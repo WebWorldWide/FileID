@@ -81,7 +81,7 @@ Untested by design: WinUI views (`Views/*.xaml.cs`), the engine process/IPC plum
 UI-thread-bound or require a live engine subprocess, and are covered by the app-startup CI smoke +
 on-hardware runs rather than unit tests.
 
-## Swift (macOS engine + app)
+## Swift (macOS app)
 
 `swift test` runs `AppleKitTests`, `SharedTests` and `FileIDAppTests` (the macos.yml gate). Corpus-dependent tests skip
 themselves when `Tests/Corpus/` is absent (it's fetched locally, too slow/fragile for CI). The macOS

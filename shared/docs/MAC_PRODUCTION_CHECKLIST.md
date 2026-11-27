@@ -9,7 +9,7 @@ Legend: [x] done with evidence · [ ] open · [~] partly (see note)
 - [x] Swift engine sources, tests and the ONNX Runtime Swift package deleted (`fa8460e6`); tract replaces ONNX Runtime everywhere.
 - [x] No Swift engine binary in any bundle; only `fileidd` opens model files and runs inference (round 4 and round 5 lane F: lsof/vmmap during scan, search, faces, chat, describe; `nm` of the FileID binary shows no inference symbols).
 - [x] CI builds and tests no Swift engine; conformance runs plain Rust (109) and app-hosted Rust (137) only.
-- [x] Docs (CLAUDE.md files, CONVERGENCE, SWIFT_ENGINE_RETIREMENT, STATE, NEXT, SHIP) describe one engine (final docs pass, 2026-11-26).
+- [x] Docs (CLAUDE.md files, STATE, NEXT, SHIP) describe one engine (final docs pass, 2026-11-26).
 
 ## 2. Adlon read-only safety
 - [x] Adlon mounted read-only at the OS level (2026-11-24; `touch` fails with EROFS).

@@ -2,7 +2,7 @@
 
 > Testing philosophy, per-platform commands, and how to add a new test. Companion to `COVERAGE.md` (per-module targets) and `CONTRIBUTING.md` (PR workflow).
 
-FileID is two binaries per platform — a Rust/Swift engine and a C#/Swift app — talking newline-delimited JSON over stdio, with the engine owning a SQLite WAL DB (migrations v1–v12, byte-faithful with macOS GRDB). Tests live at every layer of that stack and are enforced by CI: `windows-engine.yml`, `windows-app.yml`, `macos.yml`.
+FileID is two binaries per platform — a Rust engine and a C#/Swift app — talking newline-delimited JSON over stdio, with the engine owning a SQLite WAL DB (migrations v1–v12, byte-faithful with macOS GRDB). Tests live at every layer of that stack and are enforced by CI: `windows-engine.yml`, `windows-app.yml`, `macos.yml`.
 
 ## Philosophy
 
@@ -16,7 +16,7 @@ Layers that are **planned but not yet implemented** (do not assume they run toda
 
 - **C# property tests** — `FsCheck.Xunit` is not yet a dependency; no C# property tests exist.
 - **Fuzz testing** — no `cargo-fuzz` or `SharpFuzz` targets exist.
-- **Cross-platform parity testing** — the idea is that the Rust and Swift engines must produce byte-identical output for a shared fixture. Neither the `shared/parity-tests/` harness nor a CI parity job exists yet.
+- **Cross-platform parity testing** — the idea is that each platform must produce byte-identical output for a shared fixture. Neither the `shared/parity-tests/` harness nor a CI parity job exists yet.
 
 ## What CI runs
 
@@ -44,7 +44,7 @@ All three workflows run on push to `main` and on PRs touching the relevant paths
 
 ### `macos.yml` (Swift) — macos-15
 
-- `swift build -c release` (engine + app), `swift test` (AppleKitTests + SharedTests + FileIDAppTests; corpus tests self-skip when the corpus isn't present).
+- `swift build -c release` (app), `swift test` (AppleKitTests + SharedTests + FileIDAppTests; corpus tests self-skip when the corpus isn't present).
 - Engine startup smoke (asserts a `ready` event; note the macOS engine writes IPC to **stderr**, the Windows engine to **stdout**).
 - Source URL allowlist scan (same allowlist as Windows) + **telemetry-string scan** of both binaries.
 
@@ -114,7 +114,7 @@ pwsh platforms/windows/build/iterate.ps1 -Corpus C:\path -ThroughputTarget 140
 
 `iterate.ps1` builds the engine, colocates the PDFium DLL, wipes the DB, drives a full scan + face-clustering pass, then runs assertions A1–A12. It defaults `-Corpus` to `shared/test-corpus`, but that directory ships empty — unlike macOS there is no corpus generator, so pass `-Corpus` at a real library. A1–A11 are inline PowerShell checks (no crash, throughput, memory cap, WAL checkpointed, no WER dumps, no telemetry strings in the engine binary, …); A12 shells out to `build/scan_assertions.py` to verify DB content: that RAM++/CLIP actually emitted tags and that face embeddings are 128-d SFace blobs (512 bytes), which rejects stale 512-d/2048-byte ArcFace data from the old face stack.
 
-### macOS engine + app (Swift)
+### macOS app (Swift)
 
 ```bash
 cd platforms/apple
