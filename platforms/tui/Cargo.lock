@@ -854,7 +854,6 @@ dependencies = [
  "fileid-engine",
  "ratatui",
  "rusqlite",
- "serde_json",
 ]
 
 [[package]]
