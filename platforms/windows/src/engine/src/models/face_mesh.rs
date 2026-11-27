@@ -52,7 +52,6 @@ impl FaceMesh {
         Self::checked(session, input_name)
     }
 
-    #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
     pub fn load_cpu<P: AsRef<Path>>(weights: P) -> Result<Self> {
         let path = weights.as_ref();
         anyhow::ensure!(path.exists(), "Face mesh weights missing at {}", path.display());

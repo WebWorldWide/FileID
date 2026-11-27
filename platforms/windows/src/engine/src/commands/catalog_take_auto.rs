@@ -328,7 +328,6 @@ pub struct Detail<'a> {
     source: &'a [u8],
     width: u32,
     height: u32,
-    #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
     deferred: Option<Deferred<'a>>,
 }
 
@@ -344,12 +343,10 @@ impl<'a> Detail<'a> {
         Self { source, width, height, deferred: None }
     }
 
-    #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
     pub fn deferred(load: impl FnMut() -> Option<Decoded> + 'a) -> Self {
         Self { source: &[], width: 0, height: 0, deferred: Some(Deferred { load: Box::new(load), loaded: std::cell::OnceCell::new() }) }
     }
 
-    #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
     pub fn load(&mut self) -> Option<(&[u8], u32, u32)> {
         match self.deferred.as_mut() {
             None => Some((self.source, self.width, self.height)),
@@ -557,7 +554,6 @@ pub fn compute(job: ScoreJob, faces: &mut dyn TakeFaceAnalyzer) -> Scored {
 }
 
 /// One analyzer per worker, a photo each at a time.
-#[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
 pub fn compute_with<A: TakeFaceAnalyzer + Send>(job: ScoreJob, analyzers: &mut [A]) -> Scored {
     let queue = parking_lot::Mutex::new(missing(&job));
     let measured = parking_lot::Mutex::new(Vec::new());
