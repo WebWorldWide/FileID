@@ -165,10 +165,6 @@ fn enclosing_scan_root(conn: &Connection, folder: &Path) -> rusqlite::Result<Opt
         .max_by_key(|root| root.components().count()))
 }
 
-pub fn is_filesystem_root(root: &Path) -> bool {
-    root.parent().is_none()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,7 +191,6 @@ mod tests {
         insert(&conn, "/opt/x.jpg");
         let (root, count) = library_root(&conn).unwrap().unwrap();
         assert_eq!((root.as_path(), count), (Path::new("/"), 4));
-        assert!(is_filesystem_root(&root));
     }
 
     #[test]

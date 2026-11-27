@@ -180,7 +180,7 @@ pub(crate) mod tests {
         assert!(near.len() >= 10 && near.iter().filter(|(_, d)| *d == 0.0).count() >= 10, "a copy's nearest are its identical members");
     }
 
-    /// 16,000 vectors in 64 tight clusters, as the Swift engine's recall test: the graph search must
+    /// 16,000 vectors in 64 tight clusters, the graph search must
     /// still reach a query's exact ten nearest, or near matches silently drop out of search.
     #[test]
     fn dense_clusters_keep_routes_to_the_exact_nearest_neighbours() {

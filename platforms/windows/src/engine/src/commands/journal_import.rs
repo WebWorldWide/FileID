@@ -1,6 +1,6 @@
 //! One-shot import of the Swift engine's Trash journal when the Mac app switches to this engine: `trash-journal.json`
 //! batches become signed `trash_log.json` entries in the shared state folder (`paths::root()`), so only the app-hosted
-//! build calls this. The Swift file is left for a switch back.
+//! build calls this. The Swift file is left in place.
 
 use std::path::Path;
 
@@ -31,8 +31,8 @@ struct SwiftItem {
 pub(crate) const SWIFT_TRASH_JOURNAL: &str = "trash-journal.json";
 const IMPORT_MARKER: &str = "trash-journal.json.imported";
 
-/// Failures are logged and the Swift file stays, so the next start retries (`path-moves.ndjson` is shared by both
-/// engines: see `path_moves`).
+/// Failures are logged and the Swift file stays, so the next start retries (`path-moves.ndjson` keeps the format the Swift
+/// engine wrote: see `path_moves`).
 pub(crate) fn import_swift_journals() {
     let Ok(root) = paths::root() else {
         return;

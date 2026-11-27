@@ -59,6 +59,7 @@ impl<T: Send> IdleSlot<T> {
         parked.is_some()
     }
 
+    #[cfg(test)]
     pub fn is_loaded(&self) -> bool {
         self.state.lock().is_some()
     }
