@@ -43,14 +43,6 @@ pub struct Window {
     pub times: Vec<f64>,
 }
 
-pub fn pool_times(duration: f64, interval: f64) -> Vec<f64> {
-    if !duration.is_finite() || duration <= 0.0 || interval <= 0.0 {
-        return Vec::new();
-    }
-    let count = ((duration / interval).ceil() as usize).min(4_096);
-    (0..count).map(|i| (i as f64 * interval).min(duration - 0.001)).filter(|t| *t >= 0.0).collect()
-}
-
 pub fn scenes(frames: &[Frame], duration: f64) -> Vec<Scene> {
     if frames.is_empty() || !duration.is_finite() || duration <= 0.0 {
         return Vec::new();
@@ -291,9 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn pool_times_stay_inside_the_video() {
-        assert_eq!(pool_times(2.2, POOL_INTERVAL), vec![0.0, 0.5, 1.0, 1.5, 2.0]);
-        assert!(pool_times(0.0, POOL_INTERVAL).is_empty());
+    fn luma_change_is_the_share_of_pixels_that_moved() {
         assert!((luma_change(&[0, 255], &[255, 255]) - 0.5).abs() < 1e-9);
     }
 }

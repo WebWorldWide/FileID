@@ -157,10 +157,6 @@ pub fn rotate_square_rgba(rgba: &[u8], side: usize, turns: u8) -> Vec<u8> {
     out
 }
 
-pub fn fit_to_template(src: &[[f32; 2]; 5]) -> Option<(f32, f32, f32, f32)> {
-    fit_similarity(src, &TEMPLATE)
-}
-
 /// Least-squares (a, b, tx, ty) via the 4×4 normal equations.
 fn fit_similarity(src: &[[f32; 2]; 5], dst: &[[f32; 2]; 5]) -> Option<(f32, f32, f32, f32)> {
     if src.iter().chain(dst).flatten().any(|value| !value.is_finite()) { return None; }
@@ -362,7 +358,7 @@ mod tests {
 
     fn aligned_actual(case: &Aligned) -> (Option<[String; 4]>, Option<String>) {
         use sha2::Digest;
-        let fit = fit_to_template(&case.landmarks).map(|(a, b, x, y)| [a, b, x, y].map(|v| format!("{:08x}", v.to_bits())));
+        let fit = fit_similarity(&case.landmarks, &TEMPLATE).map(|(a, b, x, y)| [a, b, x, y].map(|v| format!("{:08x}", v.to_bits())));
         let crop = align_112_rgba(&pattern(case.width, case.height), case.width, case.height, &case.landmarks);
         (fit, crop.map(|bytes| hex::encode(sha2::Sha256::digest(&bytes))))
     }

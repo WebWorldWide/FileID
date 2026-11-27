@@ -110,7 +110,6 @@ pub fn engine_models_dir() -> Result<PathBuf> { Ok(root()?.join("Models")) }
 
 /// Nothing is installed here any more (tract is compiled in); the path stays so a data reset recognises it and keeps
 /// what a user put there.
-#[allow(dead_code)]
 pub fn runtime_dir() -> Result<PathBuf> { Ok(root()?.join("runtime")) }
 
 #[cfg(not(target_os = "macos"))]
