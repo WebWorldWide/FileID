@@ -18,10 +18,6 @@ internal static class FaceQueuePolicy
     public const string JobId = "face-refresh";
     public const string Unnamed = "Unnamed";
     public const string LowQualityText = "Small or blurry face";
-    public const string UpdateFacesText = "Update faces";
-    public const string PauseLabel = "Pause updating faces";
-    public const string ResumeLabel = "Resume updating faces";
-    public const string CancelLabel = "Stop updating faces";
     public const string Dismissed = "Dismissed the suggestion";
     public const int StripSize = 6;
 

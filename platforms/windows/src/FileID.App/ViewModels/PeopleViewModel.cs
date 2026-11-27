@@ -79,8 +79,6 @@ internal sealed class PeopleViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    public void NotifySelectedCountChanged() => OnPropertyChanged(nameof(SelectedCount));
-
     public bool IsLoading
     {
         get => _isLoading;

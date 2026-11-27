@@ -111,36 +111,6 @@ public sealed partial class DrillDownSheet : UserControl
         Render(moves);
     }
 
-    public void SetTreeFilter(RestructurePlan plan, string proposedPath)
-    {
-        HeaderText.Text = $"Going to: {proposedPath}";
-        var moves = new List<RestructureMove>();
-        var libRoot = plan.LibraryRoot ?? "";
-        foreach (var m in plan.Moves)
-        {
-            var dstRel = TrimRoot(m.Destination, libRoot);
-            if (dstRel.StartsWith(proposedPath, StringComparison.OrdinalIgnoreCase))
-            {
-                moves.Add(m);
-            }
-        }
-        Render(moves);
-    }
-
-    internal void SetOutcomeFilter(RestructurePlan plan, FileID.ViewModels.RestructureOutcome outcome, string title)
-    {
-        HeaderText.Text = title;
-        var moves = new List<RestructureMove>();
-        foreach (var m in plan.Moves)
-        {
-            if (FileID.ViewModels.RestructureGrouping.OutcomeForTier(m.Tier) == outcome)
-            {
-                moves.Add(m);
-            }
-        }
-        Render(moves);
-    }
-
     private void Render(IList<RestructureMove> moves)
     {
         int shown = Math.Min(moves.Count, MaxRenderedRows);
