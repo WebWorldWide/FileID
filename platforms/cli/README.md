@@ -115,8 +115,7 @@ The DB path is resolved in this order:
 5. The engine default: `$XDG_DATA_HOME/FileID/fileid.sqlite` on Unix-like
    systems or `%LOCALAPPDATA%\FileID\fileid.sqlite` on Windows
 
-On macOS, the native Swift app and Rust engine use different model formats and
-may use different implicit data roots. An explicit `--db` is forwarded to a
+On macOS, the implicit data roots can differ between the app and the engine. An explicit `--db` is forwarded to a
 spawned engine, guaranteeing that `scan --models` and subsequent reads use the
 same library. If an implicit engine scan would write somewhere other than the
 DB used by read commands, the CLI prints the exact follow-up `--db` path.
