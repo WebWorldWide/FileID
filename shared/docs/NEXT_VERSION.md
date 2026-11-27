@@ -211,7 +211,7 @@ Benchmark replacement models on identical fixtures and hardware. Promote only af
 - macOS: `FILEID_TEST_ENGINE_PATH=/tmp/fileid-next-build/debug/FileIDEngine swift test --build-system native --scratch-path /tmp/fileid-next-build --jobs 4` from `platforms/apple`. Internal scratch space avoids the Desktop FileProvider's resource-bundle signing interference. The native SwiftPM build system also avoids the default SwiftBuild stale-module failure seen during overlapping checks. Run validation sequentially against one build directory.
 - Rust: `cargo test`, `cargo clippy --all-targets -- -D warnings`, and `cargo fmt --check` from `platforms/windows/src/engine`.
 - C#: IPC project build/tests and formatting; full WinUI app checks require a Windows environment.
-- Shared: `python3 shared/scripts/check_catalog_schema.py`, documentation/model-license/privacy policy checks, and wire conformance on each platform. `check_catalog_roundtrip.py --swift-engine <binary> --rust-engine <binary>` verifies actual engine interoperability and Undo using an internal temporary catalog; the host-macOS round trip passed.
+- Shared: `python3 shared/scripts/check_catalog_schema.py`, documentation/model-license/privacy policy checks, and wire conformance on each platform.
 - Hardware: actual UI/model processing, scheduler contention/memory pressure, protected-source write tracing, output fidelity, accuracy datasets, and release packaging. Test outputs belong on the internal drive.
 
 The isolated decoder can be exercised with `FileIDEngine --sample-video <internal-source> <seconds> <internal-output.png>`. It reports actual frame time, duration, size, and modification time as JSON and rejects protected outputs before opening a source.
@@ -225,7 +225,7 @@ October 1, 2026, development binaries on the 16 GB M1 Pro: 100,000 synthetic uni
 | Swift | 22.98 ms | 113.07 ms | 137.89 ms |
 | Rust | 34.15 ms | 238.22 ms | 435.01 ms |
 
-Reproduce using `shared/scripts/benchmark_catalog_search.py --runtime swift|rust --engine <native-binary>`. The script creates and removes its own internal temporary catalog; it never creates the simulated source media. Validate loaded-model contention and representative real-data retrieval separately.
+Reproduce using `shared/scripts/benchmark_catalog_search.py --engine <native-binary>`. The script creates and removes its own internal temporary catalog; it never creates the simulated source media. Validate loaded-model contention and representative real-data retrieval separately.
 
 ## Export milestone
 

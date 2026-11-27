@@ -169,7 +169,7 @@ def check(root: Path) -> list[str]:
             continue
         if key not in exercised and key not in OUTSIDE_CONFORMANCE:
             failures.append(f"{label}: the Mac app sends it but no conformance case runs it on the Rust engine "
-                            "(add a case pinned to the Swift engine, or a reason to OUTSIDE_CONFORMANCE)")
+                            "(add a conformance case, or a reason to OUTSIDE_CONFORMANCE)")
     for key in sorted(OUTSIDE_CONFORMANCE):
         if key not in wanted:
             failures.append(f"OUTSIDE_CONFORMANCE {key}: the app no longer sends it; remove the entry")
