@@ -197,15 +197,6 @@ internal sealed partial class EngineClient
         }
     }
 
-    /// <summary>Resets Phase + LastError before a fresh user action; otherwise the sidebar's Failed branch keeps showing the previous error because Phase is still <see cref="ScanPhase.Failed"/>.</summary>
-    public void ClearPhaseAndError()
-    {
-        Phase = null;
-        LastError = null;
-        LastWarning = null;
-        _shownPhaseRank = -1;
-    }
-
     /// <summary>Full UI-state reset for wipe-and-rescan (Phase, LastProgress, LastBatch, LastError, LastWarning, LastScanDuration). Without it the sidebar shows the previous scan's "Completed" panel during the multi-second wipe window. Call BEFORE the shutdown so the transition is immediate.</summary>
     public void ResetForWipe()
     {
@@ -333,7 +324,6 @@ internal sealed partial class EngineClient
             _ui.TryEnqueue(ClearScanState);
         }
     }
-    public Task RequestStatusAsync() => SendCommandAsync(new RequestStatusCommand());
     public async Task ShutdownAsync()
     {
         var expectedExitProcess = _process;
@@ -560,7 +550,6 @@ internal sealed partial class EngineClient
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
 
-    public Task VerifyCudaPackAsync() => SendCommandAsync(new VerifyCudaPackCommand());
     /// <summary>Sends deepAnalyzeFile and awaits the terminal <c>DeepAnalyzeComplete</c> (the single-file handler always emits one: success, failure, AND the no-model early return), so a stuck or no-model run surfaces instead of leaving the stream card open with no result. A single VLM caption can be slow, so the timeout is generous and a no-response is a warning (the run may still be in flight), not an error.</summary>
     public async Task DeepAnalyzeFileAsync(long fileId, string modelKind)
     {
@@ -907,9 +896,6 @@ internal sealed partial class EngineClient
     public Task MarkPersonsAsUnknownAsync(System.Collections.Generic.IReadOnlyList<long> personIds) =>
         SendCommandAsync(new MarkPersonsAsUnknownCommand(personIds));
 
-    public Task FindMergeSuggestionsAsync() =>
-        SendCommandAsync(new FindMergeSuggestionsCommand());
-
     /// <summary>Sends findMergeSuggestions and awaits the matching <c>mergeSuggestions</c> reply (lands on <see cref="LastMergeSuggestions"/>), so the SuggestedMergesSheet shows "looking…" → result/timeout instead of sitting on the placeholder while clustering still runs. Throws TimeoutException if no reply lands within <paramref name="timeout"/>.</summary>
     public async Task<MergeSuggestions> WaitForMergeSuggestionsAsync(TimeSpan timeout, CancellationToken ct = default)
     {
@@ -946,9 +932,6 @@ internal sealed partial class EngineClient
 
     public Task MarkPersonsDifferentAsync(long sourcePersonId, long destinationPersonId, long sourceAnchorFaceId, long destinationAnchorFaceId) =>
         SendCommandAsync(new MarkPersonsDifferentCommand(sourcePersonId, destinationPersonId, sourceAnchorFaceId, destinationAnchorFaceId));
-
-    public Task EmbedImageQueryAsync(long fileId, string queryId) =>
-        SendCommandAsync(new EmbedImageQueryCommand(fileId, queryId));
 
     /// <summary>Sends restoreFromTrash and awaits the matching <c>BulkActionResult</c> (prefix "restoreFromTrash"), surfacing partial/total failure or non-response to LastError/LastWarning so the user isn't told "restored" when it timed out or some entries couldn't come back. The UndoStack listener captures the same reply independently.</summary>
     public async Task<bool> RestoreFromTrashAsync(string batchId)
@@ -987,9 +970,4 @@ internal sealed partial class EngineClient
 
     public Task RevertMergeAsync(long sourcePersonId, long destPersonId, IReadOnlyList<long> faceIdsToRevert) =>
         SendCommandAsync(new RevertMergeCommand(sourcePersonId, destPersonId, faceIdsToRevert));
-
-    /// <summary>Asks the engine to render a video keyframe out-of-process; the reply lands on <see cref="LastThumbnailGenerated"/>. <paramref name="modifiedAt"/> is echoed back so ThumbnailService can write the result under its (path, modifiedAt) cache key.</summary>
-    public Task GenerateVideoThumbnailAsync(string path, double? modifiedAt) =>
-        SendCommandAsync(new GenerateVideoThumbnailCommand(path, modifiedAt));
-
 }

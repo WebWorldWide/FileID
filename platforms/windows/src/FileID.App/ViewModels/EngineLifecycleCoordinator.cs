@@ -103,16 +103,6 @@ internal sealed class EngineLifecycleCoordinator
         }
     }
 
-    internal bool IsTerminalStopCurrent(long revision)
-    {
-        lock (_gate)
-        {
-            return _terminalStopRevision == revision
-                && _revision == revision
-                && !_shouldRun;
-        }
-    }
-
     internal bool IsCurrent(long revision, bool shouldRun)
     {
         lock (_gate)

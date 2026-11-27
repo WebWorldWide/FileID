@@ -34,19 +34,6 @@ public static class SpringEasing
         visual.StartAnimation(propertyName, spring);
     }
 
-    /// <summary>Animates the element's Translation (post-layout offset) by a delta.</summary>
-    public static void AnimateTranslation(
-        UIElement element,
-        float deltaX,
-        float deltaY,
-        double response,
-        double dampingFraction)
-    {
-        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
-        AnimateScalar(element, "Translation.X", deltaX, response, dampingFraction);
-        AnimateScalar(element, "Translation.Y", deltaY, response, dampingFraction);
-    }
-
     /// <summary>Animates uniform scale around the element's center.</summary>
     public static void AnimateScale(
         UIElement element,
