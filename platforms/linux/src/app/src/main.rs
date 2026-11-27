@@ -1,4 +1,3 @@
-#![allow(deprecated)]
 #![allow(clippy::type_complexity)]
 
 mod app_settings;

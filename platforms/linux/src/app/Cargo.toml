@@ -43,7 +43,3 @@ anyhow = "1"
 
 # NOTE: release profile lives at the workspace root (platforms/linux/Cargo.toml)
 # — a member crate's [profile] is ignored by Cargo.
-
-[lints.rust]
-unused_imports = "warn"
-dead_code      = "warn"
