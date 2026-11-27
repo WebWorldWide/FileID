@@ -35,10 +35,6 @@ enum TakeProposals {
         return distinct.subtracting([top.key])
     }
 
-    static func showsRelationChip(_ relation: String?, among relations: [String?]) -> Bool {
-        relationsShowingChip(among: relations).contains(relation)
-    }
-
     static func relationHelp(_ relation: String?) -> String? {
         switch relation {
         case "repeatedAttempts": "One camera took these one after another, so they are separate takes of the same shot."

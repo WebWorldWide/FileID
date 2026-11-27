@@ -127,15 +127,6 @@ package enum TimelineMomentAnalysis {
         return times.indices.min { abs(times[$0] - seconds) < abs(times[$1] - seconds) }
     }
 
-    package static func distinctFrameIndices(times: [Double], window: Window) throws -> [Int] {
-        guard (2...8).contains(times.count),
-              times.allSatisfy({ $0.isFinite && $0 >= window.start && $0 <= window.end }),
-              zip(times, times.dropFirst()).allSatisfy({ $0 <= $1 }) else { throw InvalidResponse() }
-        let indices = times.indices.filter { $0 == 0 || times[$0] > times[$0 - 1] }
-        guard indices.count >= 2 else { throw InvalidResponse() }
-        return indices
-    }
-
     package static func chapters(moments: [Moment], times: [Double], window: Window, fileID: Int64,
                          sourceRevision: String, modelVersion: String) -> [CatalogChapter] {
         guard (2...8).contains(times.count),

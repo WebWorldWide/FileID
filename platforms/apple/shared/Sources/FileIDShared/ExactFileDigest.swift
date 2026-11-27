@@ -74,10 +74,6 @@ public enum ExactFileDigest {
         return Match(first: firstResult.identity, second: secondResult.identity)
     }
 
-    public static func pathStillMatches(_ key: CacheKey) -> Bool {
-        pathIdentity(url: URL(fileURLWithPath: key.path)) == key
-    }
-
     private static func pathIdentity(url: URL) -> CacheKey? {
         var info = stat()
         let found = url.withUnsafeFileSystemRepresentation { path in

@@ -6,23 +6,6 @@ import Foundation
 /// scalar, never by Swift's canonical equivalence, so both engines produce
 /// byte-identical names.
 public enum SmartNameStyle {
-    public enum Style: String, Sendable { case short, descriptive, dateFirst
-        var coreLimit: Int { self == .descriptive ? 6 : 3 }
-    }
-
-    public struct Options: Sendable {
-        public var style: Style
-        public var maxLength: Int
-        public var people: Bool
-        public var event: Bool
-        public var date: Bool
-        public var learned: SmartNameLearning.Learned
-        public init(style: Style, maxLength: Int, people: Bool = false, event: Bool = false, date: Bool = false,
-                    learned: SmartNameLearning.Learned = .init()) {
-            self.style = style; self.maxLength = maxLength; self.people = people; self.event = event; self.date = date
-            self.learned = learned
-        }
-    }
 
     public typealias Key = [Unicode.Scalar]
 
@@ -55,8 +38,6 @@ public enum SmartNameStyle {
 
     public static let minLength = 4
     public static let maxLength = 120
-    static let maxStemBytes = 200
-    static let maxEventWords = 4
     static let maxTags = 3
 
     static let stop: Set<String> = [
@@ -73,7 +54,6 @@ public enum SmartNameStyle {
         "closeup", "up", "front", "background", "foreground", "side", "top", "bottom", "center",
         "middle", "person", "people", "someone", "something",
     ]
-    static let labelGeneric: Set<String> = ["untitled", "chapter", "moment", "marker", "event", "file", "photo", "image", "video", "document"]
     static let reserved: Set<String> = Set(["con", "prn", "aux", "nul"] + (0...9).flatMap { ["com\($0)", "lpt\($0)"] })
 
     public static func key(_ text: String) -> Key { Array(text.unicodeScalars) }
@@ -88,27 +68,6 @@ public enum SmartNameStyle {
         var view = String.UnicodeScalarView()
         for scalar in text.unicodeScalars { view.append(contentsOf: scalar.properties.uppercaseMapping.unicodeScalars) }
         return String(view)
-    }
-
-    static func cased(_ word: String, _ letterCase: String?) -> String {
-        switch letterCase {
-        case "upper": return upper(word)
-        case "title":
-            let scalars = Array(word.unicodeScalars)
-            guard let first = scalars.first else { return word }
-            return upper(String(first)) + string(Array(scalars.dropFirst()))
-        default: return word
-        }
-    }
-
-    static func formattedDate(_ date: String, _ format: String?) -> String {
-        switch format {
-        case "underscore": return date.replacingOccurrences(of: "-", with: "_")
-        case "dotted": return date.replacingOccurrences(of: "-", with: ".")
-        case "compact": return date.replacingOccurrences(of: "-", with: "")
-        case "month": return string(Array(date.unicodeScalars.prefix(7)))
-        default: return date
-        }
     }
 
     static func isNumeric(_ s: Unicode.Scalar) -> Bool {
@@ -171,51 +130,6 @@ public enum SmartNameStyle {
         }
     }
 
-    public static func addPersonWords(_ target: inout Set<Key>, _ part: String) {
-        for word in rawWords(part) where word.unicodeScalars.count >= 2 { target.insert(key(word)) }
-    }
-
-    public static func personDisplay(title: String?, first: String?, legacy: String?) -> String {
-        let title = trimmed(title ?? ""), first = trimmed(first ?? "")
-        if !title.isEmpty && !first.isEmpty { return title + " " + first }
-        if !first.isEmpty { return first }
-        if !title.isEmpty { return title }
-        return trimmed(legacy ?? "")
-    }
-
-    public static func isUserNamed(_ display: String) -> Bool {
-        let name = key(lower(trimmed(display)))
-        if name.isEmpty { return false }
-        var rest: ArraySlice<Unicode.Scalar>
-        if name.starts(with: "person".unicodeScalars) { rest = name.dropFirst(6) }
-        else if name.starts(with: "unknown".unicodeScalars) { rest = name.dropFirst(7) }
-        else { return true }
-        if rest.isEmpty { return false }
-        while let first = rest.first, first == " " || first == "_" || first == "-" { rest.removeFirst() }
-        return rest.isEmpty || !rest.allSatisfy { $0.isASCII && ("0"..."9").contains($0) }
-    }
-
-    public static func personToken(first: String?, legacy: String?) -> String? {
-        guard let source = [first, legacy].compactMap({ $0.map(trimmed) }).first(where: { !$0.isEmpty }),
-              let word = split(source, where: { $0.properties.isWhitespace }).first(where: { !$0.isEmpty }) else { return nil }
-        let token = lower(string(word)).unicodeScalars.filter(isWordScalar)
-        return token.count >= 2 ? string(Array(token)) : nil
-    }
-
-    public static func singleLabel(_ titles: [String]) -> String? {
-        var found: (Key, String)?
-        for title in titles {
-            let text = split(title) { $0.properties.isWhitespace }.filter { !$0.isEmpty }.map(string).joined(separator: " ")
-            let tokens = rawWords(text)
-            let usable = !text.isEmpty && text.unicodeScalars.count <= 60 && text.utf8.count <= 200 && tokens.count <= 8
-                && tokens.contains { $0.unicodeScalars.contains { $0.properties.isAlphabetic } && !labelGeneric.contains($0) }
-            guard usable else { continue }
-            let k = key(lower(text))
-            if let found { if found.0 != k { return nil } } else { found = (k, text) }
-        }
-        return found?.1
-    }
-
     public static func splitName(_ name: String) -> (stem: String, ext: String) {
         let scalars = Array(name.unicodeScalars)
         if let dot = scalars.lastIndex(of: "."), dot > 0, dot + 1 < scalars.count {
@@ -224,96 +138,4 @@ public enum SmartNameStyle {
         return (name, "")
     }
 
-    static func firstSentence(_ text: String) -> String {
-        string(split(text) { $0 == "." || $0 == "!" || $0 == "?" || $0 == "\n" }[0])
-    }
-
-    struct Pick { var people: [Bool]; var core: Int; var date = false; var event = false }
-
-    /// The name in `options`' style with its learned preferences applied, and the
-    /// preferences that changed it: each one whose removal alone gives another outcome.
-    public static func propose(_ evidence: Evidence, _ options: Options) -> Outcome {
-        var outcome = build(evidence, options)
-        for key in options.learned.activeKeys {
-            var alternative = options
-            alternative.learned = options.learned.without(key)
-            let other = build(evidence, alternative)
-            if other.stem != outcome.stem || other.reason != outcome.reason { outcome.learned.append(key) }
-        }
-        return outcome
-    }
-
-    static func build(_ evidence: Evidence, _ options: Options) -> Outcome {
-        let learned = options.learned
-        let pw = learned.dropWords.isEmpty ? evidence.personWords : evidence.personWords.union(learned.dropWords.map(key))
-        let chapter = evidence.chapter.map { words($0, personWords: pw) } ?? []
-        let stored = evidence.storedName.map { words($0, personWords: pw) } ?? []
-        let description = evidence.description.map { words(firstSentence($0), personWords: pw) } ?? []
-        let tags = words(evidence.tags.prefix(maxTags).joined(separator: " "), personWords: pw)
-        var sources: [([String], String)] = [(chapter, "chapter")]
-        sources += options.style == .descriptive
-            ? [(description, "description"), (stored, "proposedName")]
-            : [(stored, "proposedName"), (description, "description")]
-        sources.append((tags, "tags"))
-        var event = options.event ? Array((evidence.event.map { words($0, personWords: pw) } ?? []).prefix(maxEventWords)) : []
-        var (core, reason) = sources.first { !$0.0.isEmpty } ?? ([], "noEvidence")
-        if core.isEmpty {
-            guard !event.isEmpty else { return Outcome(stem: nil, reason: "noEvidence", source: "noEvidence") }
-            core = event; event = []; reason = "event"
-        }
-        core = Array(core.prefix(options.style.coreLimit))
-        var people: [String] = []
-        if options.people && !learned.omitPeople {
-            for token in evidence.people.sorted(by: { $0.unicodeScalars.lexicographicallyPrecedes($1.unicodeScalars) })
-            where people.last.map(key) != key(token) { people.append(token) }
-        }
-        if people.count > 2 { people = [] }
-        var dateFirst = options.style == .dateFirst
-        var date = dateFirst || options.date ? evidence.date : nil
-        if date != nil {
-            switch dateFirst ? learned.leadingDate : learned.trailingDate {
-            case "none": date = nil
-            case "end": dateFirst = false
-            case "start": dateFirst = true
-            default: break
-            }
-        }
-        date = date.map { formattedDate($0, learned.dateFormat) }
-        let separator = learned.separator ?? "-"
-
-        func render(_ pick: Pick) -> String {
-            var seen = Set<Key>()
-            let chosen = zip(people, pick.people).filter(\.1).map(\.0) + (pick.event ? event : []) + core.prefix(pick.core)
-            let body = chosen.filter { seen.insert(key($0)).inserted }.map { cased($0, learned.letterCase) }.joined(separator: separator)
-            guard let date, pick.date else { return body }
-            return dateFirst ? date + (separator == "-" ? " " : separator) + body : body + separator + date
-        }
-        func fits(_ pick: Pick) -> Bool {
-            let text = render(pick)
-            let words = (pick.event ? event.count : 0) + pick.core
-            return text.unicodeScalars.count <= options.maxLength && text.utf8.count <= maxStemBytes
-                && learned.maxWords.map { words <= $0 } ?? true
-        }
-        var pick = Pick(people: Array(repeating: false, count: people.count), core: 1)
-        guard fits(pick) else { return Outcome(stem: nil, reason: "budget", source: reason) }
-        func attempt(_ change: (inout Pick) -> Void) -> Bool {
-            var next = pick
-            change(&next)
-            guard fits(next) else { return false }
-            pick = next
-            return true
-        }
-        for index in people.indices { _ = attempt { $0.people[index] = true } }
-        var coreOpen = core.count < 2 || attempt { $0.core = 2 }
-        if date != nil { _ = attempt { $0.date = true } }
-        if !event.isEmpty { _ = attempt { $0.event = true } }
-        while coreOpen && pick.core < core.count {
-            let next = pick.core + 1
-            coreOpen = attempt { $0.core = next }
-        }
-        let stem = render(pick)
-        if reserved.contains(lower(stem)) { return Outcome(stem: nil, reason: "reserved", source: reason) }
-        if key(lower(stem)) == key(lower(evidence.originalStem)) { return Outcome(stem: nil, reason: "unchanged", source: reason) }
-        return Outcome(stem: stem, reason: reason, source: reason)
-    }
 }

@@ -74,17 +74,6 @@ public enum ReadOnlyLocations {
         return (try? existing.resourceValues(forKeys: [.volumeURLKey]))?.volume?.resolvingSymlinksInPath().path
     }
 
-    /// True when every URL sits on a read-only drive (used to disable a control whose targets can't be changed).
-    public static func allReadOnly(_ urls: [URL]) -> String? {
-        guard !urls.isEmpty else { return nil }
-        var name: String?
-        for url in urls {
-            guard let drive = readOnlyDriveName(for: url) else { return nil }
-            name = name ?? drive
-        }
-        return name
-    }
-
     /// The drive name and counts when any target is on a read-only drive; a batch with one such target is refused whole.
     public static func batchRefusal(_ urls: [URL]) -> BatchRefusal? {
         var first: String?

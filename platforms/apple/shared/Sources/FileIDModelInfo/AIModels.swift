@@ -224,9 +224,6 @@ public enum FaceEmbedderKind: String, CaseIterable, Sendable, Codable {
     /// L2-normalized 128-d float32 (512-byte DB blob). ArcFace's 512-d prints are not compatible.
     public var embeddingDim: Int { 128 }
 
-    /// Approximate per-face embedding cost on M1 Pro ANE (ms).
-    public var msPerFace: Double { 8.0 }
-
     public var licenseName: String { "Apache License 2.0 (OpenCV Zoo)" }
 
     /// SFace is the only embedder; `ramGB` is kept for call-site compatibility.

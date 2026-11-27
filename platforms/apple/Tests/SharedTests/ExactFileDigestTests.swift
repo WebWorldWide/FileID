@@ -46,24 +46,6 @@ struct ExactFileDigestTests {
             first: keeper, second: victim, expectedSize: size))
     }
 
-    @Test("Verified path identity rejects a same-path replacement")
-    func pathReplacementFailsIdentity() throws {
-        let bytes = Data("same bytes".utf8)
-        let keeper = try file(bytes)
-        let victim = try file(bytes)
-        let replacement = try file(bytes)
-        defer {
-            try? FileManager.default.removeItem(at: keeper)
-            try? FileManager.default.removeItem(at: victim)
-            try? FileManager.default.removeItem(at: replacement)
-        }
-        let match = try #require(ExactFileDigest.matchWithIdentity(
-            first: keeper, second: victim, expectedSize: Int64(bytes.count)))
-        try FileManager.default.removeItem(at: victim)
-        try FileManager.default.moveItem(at: replacement, to: victim)
-        #expect(!ExactFileDigest.pathStillMatches(match.second))
-    }
-
     @Test("Identical files match and stale expected sizes fail closed")
     func identicalAndStaleSize() throws {
         let bytes = Data("same bytes".utf8)

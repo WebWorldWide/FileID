@@ -59,8 +59,8 @@ struct ScanAdapterTests {
         #expect(fileid_apple_image_rgb(image, &pixels, &length, &width, &height))
         #expect(length == Int(width) * Int(height) * 3)
         fileid_apple_free(pixels)
-        // CoreGraphics resampling differs by a bit across macOS versions; parity with
-        // the Swift engine's own dHash is pinned by the scan-mac-adapters conformance case.
+        // CoreGraphics resampling differs by a bit across macOS versions; the dHash is
+        // pinned by the scan-mac-adapters conformance case.
         let hash = fileid_apple_image_dhash(image)
         #expect(hash != 0)
         #expect((hash ^ 1_212_696_624).nonzeroBitCount <= 4)

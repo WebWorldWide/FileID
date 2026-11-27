@@ -69,14 +69,4 @@ struct FileModificationTimeTests {
         #expect(!SourceRevisionMatch.same("100:\(plain)", "garbage"))
         #expect(!SourceRevisionMatch.same("100:\(Double.nan.bitPattern)", "100:\(Double.nan.bitPattern + 1)"))
     }
-
-    @Test("the face source revision is built from the stat time, not a Date")
-    func faceRevisionUsesStatTime() throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("fileid-face-rev-\(UUID().uuidString).jpg")
-        try Data([1, 2, 3]).write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
-        var times = [timespec(tv_sec: 1_724_989_629, tv_nsec: 833_179_165), timespec(tv_sec: 1_724_989_629, tv_nsec: 833_179_165)]
-        #expect(utimensat(AT_FDCWD, file.path, &times, 0) == 0)
-        #expect(FaceCacheProvenance.currentSourceRevision(path: file.path) == "3:\(0x41d9_b450_2f75_52cf as UInt64)")
-    }
 }
