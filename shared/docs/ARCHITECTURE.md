@@ -162,7 +162,7 @@ Three rules every change should follow:
 
 ## Next-version catalog and timeline (2026-10-01)
 
-Canonical `shared/catalog/v21.sql` is included directly by Rust and mirrored byte-for-byte in Swift `CatalogSchema.swift`; `check_catalog_schema.py` enforces parity. Rust now includes the existing Swift v19 text-stage and v20 full-model migrations before v21. Existing names, identities, corrections, and legacy undo records remain in their original tables. New catalog records include revisions, chapters, coverage, passages, observations/tracks, events/takes, derivative relationships, jobs, operations, recipes, corrections, and local chat. Most entities are storage foundations, not implemented product features.
+Canonical `shared/catalog/v21.sql` is included directly by the Rust migrations; `check_catalog_schema.py` enforces it. Rust includes the v19 text-stage and v20 full-model migrations before v21. Existing names, identities, corrections, and legacy undo records remain in their original tables. New catalog records include revisions, chapters, coverage, passages, observations/tracks, events/takes, derivative relationships, jobs, operations, recipes, corrections, and local chat. Most entities are storage foundations, not implemented product features.
 
 Persistent FTS indexes are incrementally maintained for file names/descriptions and chapter/passage evidence. Source size/mtime changes stale dependent observations, discard model-separated catalog embeddings, and clear generated filename/caption proposals without renaming originals. User markers remain available for reconfirmation. Embedding storage enforces model/dimensionality separation; persistent ANN retrieval is pending.
 

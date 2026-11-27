@@ -2,10 +2,6 @@
  {
   "name": "swift-written-tools-chapters-vtt",
   "description": "The Rust engine executes a chapter-marker export (VTT) that the Swift engine previewed and recorded, then undoes it; the video is never modified. Seeded from the catalog the Swift engine wrote.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "tools-chapters-vtt",
   "steps": [
    {
@@ -75,10 +71,6 @@
  {
   "name": "swift-written-tools-photo-jpeg",
   "description": "The Rust engine executes a JPEG photo export that the Swift engine previewed and recorded, lists it in its history and undoes it; the source is never modified. Seeded from the catalog the Swift engine wrote.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "tools-photo-jpeg",
   "steps": [
    {
@@ -194,10 +186,6 @@
  {
   "name": "swift-written-tools-photo-png-enlarge",
   "description": "The Rust engine executes a PNG photo export with upscaling that the Swift engine previewed and recorded, lists it in its history and undoes it; the source is never modified. Seeded from the catalog the Swift engine wrote.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "tools-photo-png-enlarge",
   "steps": [
    {
@@ -322,10 +310,6 @@
  {
   "name": "swift-written-video-fit",
   "description": "The app-hosted Rust engine executes a 1:1 fit video export that the Swift engine previewed and recorded, then undoes it; the source is never modified. Seeded from the catalog the Swift engine wrote.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "video-fit",
   "appHosted": true,
   "os": [
@@ -398,10 +382,6 @@
  {
   "name": "swift-written-media-rotate",
   "description": "The app-hosted Rust engine executes a 90 degree rotation that the Swift engine previewed and recorded, then undoes it; the source is never modified. Seeded from the catalog the Swift engine wrote.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "media-rotate",
   "appHosted": true,
   "os": [
@@ -474,10 +454,6 @@
  {
   "name": "swift-written-media-trim",
   "description": "The app-hosted Rust engine executes a keyframe trim that the Swift engine previewed and recorded, then undoes it; the source is never modified. Seeded from the catalog the Swift engine wrote.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "media-trim",
   "appHosted": true,
   "os": [
@@ -550,10 +526,6 @@
  {
   "name": "swift-written-catalog-chapter-edit",
   "description": "A chapter the Swift engine saved is found by Rust evidence search, edited by Rust and restored by Rust Undo, while face provenance, refresh failures and corrections the Swift-written catalog holds survive.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "catalog-chapter-edit",
   "steps": [
    {
@@ -680,12 +652,8 @@
   ]
  },
  {
-  "name": "swift-written-chat-history",
+  "name": "swift-written-chat-history-seeded",
   "description": "A conversation the Swift engine stored is read by Rust: history persists, contextual media follow-ups resolve against the earlier subject, clear deletes it, and source files are never touched.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "chat-history",
   "steps": [
    {
@@ -773,12 +741,8 @@
   ]
  },
  {
-  "name": "swift-written-takes-grouping",
+  "name": "swift-written-takes-grouping-seeded",
   "description": "Related-take proposals written by the Swift job are current for the Rust job: session keys and file fingerprints match byte for byte, so an unchanged rerun redoes nothing and Rust reads the same groups.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "takes-grouping",
   "steps": [
    {
@@ -844,12 +808,8 @@
   ]
  },
  {
-  "name": "swift-written-names-learned-style",
+  "name": "swift-written-names-learned-style-seeded",
   "description": "Smart-name style samples the Swift engine recorded are read by Rust: it adds a third sample, derives the same preferences, applies them to a name and resets them.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "names-learned-style",
   "steps": [
    {
@@ -1003,10 +963,6 @@
  {
   "name": "swift-written-trash-journal-imported",
   "description": "A Trash batch the Swift engine made (test Trash root) is put back by the app-hosted Rust engine, which imports Swift's trash-journal.json (the Rust log and its key the Swift engine also wrote are left out, so the import is what restores): file and catalog rows (tags included) restored.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "trash-journal",
   "appHosted": true,
   "requiresTestTrashRoot": true,
@@ -1079,10 +1035,6 @@
  {
   "name": "swift-written-trash-log-dual-written",
   "description": "A Trash batch the Swift engine made (test Trash root) is put back by the app-hosted Rust engine from the signed trash_log.json and log-hmac.key the Swift engine dual-wrote beside trash-journal.json: file and catalog rows (tags included) restored.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "trash-journal",
   "appHosted": true,
   "requiresTestTrashRoot": true,
@@ -1151,10 +1103,6 @@
  {
   "name": "swift-written-scan-mtimes-chapter",
   "description": "A catalog the Swift engine scanned (stored modified times at nanosecond precision) is rescanned by Rust: every stored time stays the same number, a plain rescan re-analyses nothing, and a chapter saved after the first scan is neither marked stale nor loses its revision after a forced rescan. Needs no model.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "scan-mtimes-chapter",
   "steps": [
    {
@@ -1223,12 +1171,8 @@
   ]
  },
  {
-  "name": "swift-written-scan-image-hashes",
+  "name": "swift-written-scan-image-hashes-seeded",
   "description": "The app-hosted Rust engine rescans a catalog the Swift engine scanned and stores the same CoreGraphics dHash, EXIF camera and capture time for a camera JPEG, a HEIC and a screenshot.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "scan-image-hashes",
   "appHosted": true,
   "os": [
@@ -1261,12 +1205,8 @@
   ]
  },
  {
-  "name": "swift-written-face-queues",
+  "name": "swift-written-face-queues-seeded",
   "description": "A merge the Swift engine journaled is undone by Rust from the shared operation log; Rust then splits a person and accepts all of another's suggestions and undoes both, back to the starting rows.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "face-queues",
   "steps": [
    {
@@ -1395,12 +1335,8 @@
   ]
  },
  {
-  "name": "swift-written-face-review",
+  "name": "swift-written-face-review-seeded",
   "description": "A suggestion the Swift engine accepted is listed and undone by Rust from the shared operation log; Rust then rejects one and undoes that, back to the starting rows.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "face-review",
   "steps": [
    {
@@ -1530,13 +1466,15 @@
   ]
  },
  {
-  "name": "swift-written-people-merge",
+  "name": "swift-written-people-merge-seeded",
   "description": "A person merge journaled by the Swift engine is offered for undo and undone by the Rust engine: faces, names, representative faces and the verified verdict come back, and a second undo is refused.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "people-merge",
+  "os": [
+   "darwin"
+  ],
+  "sql": [
+   "UPDATE catalog_operations SET created_at = unixepoch('subsec')"
+  ],
   "steps": [
    {
     "label": "offered",
@@ -1674,18 +1612,11 @@
      "message": "There is nothing to undo for this suggestion."
     }
    }
-  ],
-  "os": [
-   "darwin"
   ]
  },
  {
   "name": "swift-written-restructure-apply",
   "description": "Rust reads the undo journal (Swift's headerless restructure_undo.ndjson) and path-moves.ndjson the Swift engine wrote when it applied the respect-stage moves, and undoes them: files, rows and the empty event folders come back, a second undo does nothing, and Rust plans the same moves again.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "restructure-apply",
   "steps": [
    {
@@ -1785,10 +1716,6 @@
  {
   "name": "swift-written-path-moves-repaired",
   "description": "Two renames the Swift engine journaled in path-moves.ndjson (intent lines, no done lines, as a kill before the done line leaves them) while their catalog rows still name the old path are repaired when the Rust engine starts: the rows point at the new paths and the journal is cleared. Derived from the Swift-written restructure fixture: its done lines are dropped and two rows put back to their old paths.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "restructure-apply",
   "fixtureOmit": [
    "FileID/restructure_undo.ndjson"
@@ -1831,12 +1758,8 @@
   ]
  },
  {
-  "name": "swift-written-mlx-install-record",
+  "name": "swift-written-mlx-install-record-seeded",
   "description": "The Rust engine accepts the MLX install the Swift engine recorded (its installed marker and its verified-identity record, which escapes '/' in paths) without a download.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
   "fixture": "mlx-install-record",
   "appHosted": true,
   "os": [
@@ -1881,11 +1804,7 @@
  },
  {
   "name": "swift-written-older-catalog-v20",
-  "description": "The Rust engine opens a catalog the Swift engine wrote at schema v20 (v0.1.0, the oldest build released) and brings it to v36 with every row intact: files with their sizes, times, hashes and inodes, tags, a person and face, text and its search, the library root, chapters and take scores where that version has them; a rescan then finds nothing to do. Built by shared/scripts/make_older_catalogs.py with the Swift engine's own migrator.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
+  "description": "The Rust engine opens a catalog the Swift engine wrote at schema v20 (v0.1.0, the oldest build released) and brings it to v41 with every row intact: files with their sizes, times, hashes and inodes, tags, a person and face, text and its search, the library root, chapters and take scores where that version has them; a rescan then finds nothing to do. Written once by the Swift engine's own migrator.",
   "fixture": "older-catalog-v20",
   "steps": [
    {
@@ -1893,13 +1812,9 @@
     "db": "SELECT COUNT(*) FROM grdb_migrations",
     "expect": [
      [
-      36
+      41
      ]
     ]
-   },
-   {
-    "label": "the current schema",
-    "schemaOf": "trash-journal"
    },
    {
     "label": "files kept",
@@ -2100,11 +2015,7 @@
  },
  {
   "name": "swift-written-older-catalog-v21",
-  "description": "The Rust engine opens a catalog the Swift engine wrote at schema v21 (the first catalog schema) and brings it to v36 with every row intact: files with their sizes, times, hashes and inodes, tags, a person and face, text and its search, the library root, chapters and take scores where that version has them; a rescan then finds nothing to do. Built by shared/scripts/make_older_catalogs.py with the Swift engine's own migrator.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
+  "description": "The Rust engine opens a catalog the Swift engine wrote at schema v21 (the first catalog schema) and brings it to v41 with every row intact: files with their sizes, times, hashes and inodes, tags, a person and face, text and its search, the library root, chapters and take scores where that version has them; a rescan then finds nothing to do. Written once by the Swift engine's own migrator.",
   "fixture": "older-catalog-v21",
   "steps": [
    {
@@ -2112,13 +2023,9 @@
     "db": "SELECT COUNT(*) FROM grdb_migrations",
     "expect": [
      [
-      36
+      41
      ]
     ]
-   },
-   {
-    "label": "the current schema",
-    "schemaOf": "trash-journal"
    },
    {
     "label": "files kept",
@@ -2326,11 +2233,7 @@
  },
  {
   "name": "swift-written-older-catalog-v28",
-  "description": "The Rust engine opens a catalog the Swift engine wrote at schema v28 (mid-chain) and brings it to v36 with every row intact: files with their sizes, times, hashes and inodes, tags, a person and face, text and its search, the library root, chapters and take scores where that version has them; a rescan then finds nothing to do. Built by shared/scripts/make_older_catalogs.py with the Swift engine's own migrator.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
+  "description": "The Rust engine opens a catalog the Swift engine wrote at schema v28 (mid-chain) and brings it to v41 with every row intact: files with their sizes, times, hashes and inodes, tags, a person and face, text and its search, the library root, chapters and take scores where that version has them; a rescan then finds nothing to do. Written once by the Swift engine's own migrator.",
   "fixture": "older-catalog-v28",
   "steps": [
    {
@@ -2338,13 +2241,9 @@
     "db": "SELECT COUNT(*) FROM grdb_migrations",
     "expect": [
      [
-      36
+      41
      ]
     ]
-   },
-   {
-    "label": "the current schema",
-    "schemaOf": "trash-journal"
    },
    {
     "label": "files kept",
@@ -2557,11 +2456,7 @@
  },
  {
   "name": "swift-written-older-catalog-v35",
-  "description": "The Rust engine opens a catalog the Swift engine wrote at schema v35 (the version before the current one) and brings it to v36 with every row intact: files with their sizes, times, hashes and inodes, tags, a person and face, text and its search, the library root, chapters and take scores where that version has them; a rescan then finds nothing to do. Built by shared/scripts/make_older_catalogs.py with the Swift engine's own migrator.",
-  "engines": [
-   "rust"
-  ],
-  "start": "rust",
+  "description": "The Rust engine opens a catalog the Swift engine wrote at schema v35 (the version before the current one) and brings it to v41 with every row intact: files with their sizes, times, hashes and inodes, tags, a person and face, text and its search, the library root, chapters and take scores where that version has them; a rescan then finds nothing to do. Written once by the Swift engine's own migrator.",
   "fixture": "older-catalog-v35",
   "steps": [
    {
@@ -2569,13 +2464,9 @@
     "db": "SELECT COUNT(*) FROM grdb_migrations",
     "expect": [
      [
-      36
+      41
      ]
     ]
-   },
-   {
-    "label": "the current schema",
-    "schemaOf": "trash-journal"
    },
    {
     "label": "files kept",

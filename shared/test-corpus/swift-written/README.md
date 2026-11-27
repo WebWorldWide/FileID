@@ -56,17 +56,17 @@ again; the result must be the same folder):
 | `media-rotate` | `cross-media-swift-preview-rust-execute-rotate` | `media-rotate` |
 | `media-trim` | `cross-media-swift-preview-rust-execute-trim` | `media-trim` |
 | `catalog-chapter-edit` | `cross-catalog-chapter-edit-and-undo` | `catalog-chapter-edit` |
-| `chat-history` | `cross-chat-history-and-filters` | `chat-history` |
-| `takes-grouping` | `cross-takes-grouping-swift-then-rust` | `takes-grouping` |
-| `names-learned-style` | `cross-names-learned-style` | `names-learned-style` |
+| `chat-history` | `cross-chat-history-and-filters` | `chat-history-seeded` |
+| `takes-grouping` | `cross-takes-grouping-swift-then-rust` | `takes-grouping-seeded` |
+| `names-learned-style` | `cross-names-learned-style` | `names-learned-style-seeded` |
 | `trash-journal` | `cross-trash-swift-trashes-rust-puts-back` | `trash-journal-imported`, `trash-log-dual-written` |
 | `scan-mtimes-chapter` | `cross-scan-swift-then-rust-keeps-modified-times-and-reviewed-rows` | `scan-mtimes-chapter` |
-| `scan-image-hashes` | `cross-scan-swift-then-rust-same-image-hashes` | `scan-image-hashes` |
-| `face-queues` | `cross-face-queues-merge-split-and-undo` | `face-queues` |
-| `face-review` | `cross-face-review-resolve-and-undo` | `face-review` |
-| `people-merge` | `cross-people-merge-undo-swift-merge-rust-undo` | `people-merge` |
+| `scan-image-hashes` | `cross-scan-swift-then-rust-same-image-hashes` | `scan-image-hashes-seeded` |
+| `face-queues` | `cross-face-queues-merge-split-and-undo` | `face-queues-seeded` |
+| `face-review` | `cross-face-review-resolve-and-undo` | `face-review-seeded` |
+| `people-merge` | `cross-people-merge-undo-swift-merge-rust-undo` | `people-merge-seeded` |
 | `restructure-apply` | `cross-restructure-swift-apply-rust-undo` | `restructure-apply`, `path-moves-repaired` |
-| `mlx-install-record` | `cross-engine-mlx-install-record-swift-first` | `mlx-install-record` |
+| `mlx-install-record` | `cross-engine-mlx-install-record-swift-first` | `mlx-install-record-seeded` |
 
 Notes on single folders:
 
@@ -85,17 +85,10 @@ Notes on single folders:
 
 ## Older libraries
 
-`older-catalog-vNN` are catalogs of earlier schema versions, made by
-`shared/scripts/make_older_catalogs.py`: it copies the Swift engine's migrator verbatim out of
-`Database.swift`, compiles it against the GRDB the Swift package built, runs GRDB's own
-`migrate(upTo:)` to the version, inserts a few rows by SQL (files, tags, text, a person and
-face, and the tables that version has) and captures the folder. The cases
-`swift-written-older-catalog-v20|v21|v28|v35` start the Rust engine on each and require
-v36 with every row intact and the schema of a freshly written v36 catalog (`trash-journal`).
-They were made as:
-
-    python3 shared/scripts/make_older_catalogs.py --swift-build <SwiftPM scratch path of a built platforms/apple> \
-        --out shared/test-corpus/swift-written --version 20 --version 21 --version 28 --version 35
+`older-catalog-vNN` are catalogs at earlier schema versions, written once by the Swift engine's own
+migrator (GRDB `migrate(upTo:)`) with a few rows inserted by SQL (files, tags, text, a person and face, and the
+tables that version has). The cases `swift-written-older-catalog-v20|v21|v28|v35` start the Rust engine on them and
+require every row intact and the catalog migrated to the current schema version.
 
 `v20` is the schema of the only tag, `v0.1.0` (the last migration it registers is
 `v20_vlm_full_model`); `v21` is the first with the catalog tables; `v28` is mid-chain; `v35`

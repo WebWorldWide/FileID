@@ -86,7 +86,7 @@ On-hardware verification (the third TESTING.md layer) runs on an RTX 2060 agains
 1. **No telemetry, ever.** No analytics SDK, no crash reporter, no auto-update pings, no model-download instrumentation. The only outbound traffic is user-initiated model downloads from `huggingface.co` plus a small set of runtime/help hosts; the canonical list + rationale live in `PRIVACY.md`. CI scans every shipped binary for the 22 forbidden telemetry strings, and scans all source for off-allowlist URLs. Both are release blockers. Never weaken or remove these guarantees.
 2. **Path redaction in every log line that contains a user path.** Rust: `redact_path_for_log(path)`. C#: `PathRedactor.Redact(path)`. Swift: `redactPathForLog(_:)`. Audited at PR time.
 3. **No new dependency without a `DECISIONS.md` entry + sign-off.** Dev-deps and test-deps included — `cargo deny check` and the source-URL allowlist will catch them.
-4. **Single-writer DB.** The engine owns the only writer connection. The app reads through ephemeral read-only connections. Migrations (Rust `db/`, Swift `Database.swift`) are append-only and must stay byte-faithful across the two engines.
+4. **Single-writer DB.** The engine owns the only writer connection. The app reads through ephemeral read-only connections. Migrations (Rust `db/`) are append-only.
 5. **No `--no-verify`, no `--no-gpg-sign`, no skipping hooks.** If a hook fails, fix the underlying issue.
 6. **No `#[allow(dead_code)]` / `#pragma warning disable` / `// swiftlint:disable` without a comment explaining why.** Silent suppression is a lint failure.
 7. **`LavaLampBackground` is off-limits** (Swift `LavaLampBackground.swift` + the Win2D `LavaLampBackground.cs`). User's favorite touch; do not change without explicit sign-off.
@@ -102,7 +102,7 @@ The IPC schema is the contract — it lands first, then each platform mirrors it
 3. Add the C# DTO in `platforms/windows/src/FileID.IpcSchema/CommandPayload.cs`.
 4. Add the Swift variant in `platforms/apple/shared/Sources/FileIDShared/IPCProtocol.swift`. `python3 shared/scripts/gen_ipc_dtos.py --check` passes once both mirrors match the schema.
 5. Write the handler: `platforms/windows/src/engine/src/commands/<domain>.rs` (Windows) and the Swift dispatcher (macOS).
-6. Wire the dispatch arm: `handle_line` in `platforms/windows/src/engine/src/main.rs` (Windows) and `FileIDEngineMain.swift` (macOS).
+6. Wire the dispatch arm: `handle_line` in `platforms/windows/src/engine/src/main.rs`.
 7. Add a round-trip test in `FileID.IpcSchema.Tests/IpcCommandTests.cs` **and** `Tests/SharedTests/IPCProtocolTests.swift`.
 
 Once the `shared/parity-tests/` harness exists (not yet — see `TESTING.md`), the parity job will catch any wire-shape drift between the two engines.
