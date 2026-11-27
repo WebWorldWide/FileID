@@ -70,7 +70,7 @@ struct EngineNoticeKindsTests {
         #expect(Sidebar.errorText(kind: "vlm_model_missing", message: "") == "Install it from Describe Files, then try again.")
     }
 
-    @Test("the Swift engine's switch to faster text reading shows a card with its own words")
+    @Test("the engine's switch to faster text reading shows a card with its own words")
     func carefulTextReadingPaused() {
         #expect(!EngineClient.isQuietNotice("ocr_accurate_disabled"))
         #expect(Sidebar.showsErrorCard("ocr_accurate_disabled"))

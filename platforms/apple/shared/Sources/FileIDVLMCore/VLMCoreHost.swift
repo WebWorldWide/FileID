@@ -1,14 +1,11 @@
-// What the host engine provides to the shared MLX code. The Swift engine
-// installs its scheduler, log, downloader and state folder at launch
-// (`VLMCoreHost.install`); FileIDAppleKit installs the Rust host's offline
-// model check. Defaults: JSON lines on stderr, an in-process memory ledger, no
-// downloads. Nothing here opens a URL, socket or HTTP client.
+// What the host engine provides to the shared MLX code. FileIDAppleKit installs
+// the Rust host's offline model check (`VLMCoreHost.install`). Everything else
+// is fixed: JSON lines on stderr and an in-process memory ledger. Nothing here
+// opens a URL, socket or HTTP client.
 import FileIDModelInfo
 import Foundation
 
 package enum VLMCoreHost {
-    package typealias Log = @Sendable (_ level: String, _ event: String, _ path: String?, _ error: String?, _ extra: [String: AnyCodable]?) -> Void
-
     /// The engine's memory and compute authority.
     package protocol Scheduler: Sendable {
         func reserve(memoryMB: UInt64, cpuUnits: Int, ioUnits: Int, interactive: Bool) async throws -> UInt64
@@ -17,33 +14,25 @@ package enum VLMCoreHost {
     }
 
     /// Makes `repo`'s pinned files available under `documentsHF/models/<repo>`,
-    /// or throws. The Swift engine downloads; the Rust host only verifies.
+    /// or throws. The Rust host only verifies; it never downloads.
     package typealias FetchRepo = @Sendable (_ repo: String, _ documentsHF: URL, _ progress: @escaping @Sendable (Double, Int64, Int64) -> Void) async throws -> Void
 
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var log: Log?
-    nonisolated(unsafe) private static var scheduler: any Scheduler = MemoryLedger.shared
     nonisolated(unsafe) private static var fetch: FetchRepo?
-    nonisolated(unsafe) private static var state: URL?
 
-    package static func install(log: Log? = nil, scheduler: (any Scheduler)? = nil, fetchRepo: FetchRepo? = nil, stateDirectory: URL? = nil) {
+    package static func install(fetchRepo: @escaping FetchRepo) {
         lock.lock(); defer { lock.unlock() }
-        if let log { self.log = log }
-        if let scheduler { self.scheduler = scheduler }
-        if let fetchRepo { fetch = fetchRepo }
-        if let stateDirectory { state = stateDirectory }
+        fetch = fetchRepo
     }
 
     static func emit(_ level: String, _ event: String, path: String?, error: String?, extra: [String: AnyCodable]?) {
-        let route = lock.withLock { log }
-        if let route { return route(level, event, path, error, extra) }
         StderrLog.write(level: level, event: event, path: path, error: error, extra: extra)
     }
 
-    static var currentScheduler: any Scheduler { lock.withLock { scheduler } }
+    static var currentScheduler: any Scheduler { MemoryLedger.shared }
     static var fetchRepo: FetchRepo? { lock.withLock { fetch } }
     static var stateDirectory: URL {
-        lock.withLock { state } ?? FileManager.default.temporaryDirectory.appendingPathComponent("FileIDVLMCore", isDirectory: true)
+        FileManager.default.temporaryDirectory.appendingPathComponent("FileIDVLMCore", isDirectory: true)
     }
 
     /// Memory the default ledger holds for a loaded model, in MB.

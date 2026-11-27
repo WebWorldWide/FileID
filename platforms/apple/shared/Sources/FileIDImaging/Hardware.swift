@@ -8,8 +8,6 @@ public enum Hardware {
         Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0
     }()
 
-    public static let coreCount: Int = ProcessInfo.processInfo.processorCount
-
     /// Logical thread count, including Hyper-Threading siblings on Intel. On Apple Silicon it equals the physical core count.
     public static let logicalCoreCount: Int = max(1, ProcessInfo.processInfo.activeProcessorCount)
 
@@ -47,12 +45,6 @@ public enum Hardware {
 
     /// Worker count for the tagging stage: P + E + max(1, P/2), capped at 32. M1 Pro (8P + 2E) → 14; Mac Studio Ultra (16P + 8E) → 32.
     /// Raising M1 Pro from 14 to 18 saturated a NAS share (read latency 2 ms → 1.5 s), so 14 is the sweet spot for this tier.
-    /// Default ONNX/CoreML model inference concurrency dynamically scaled
-    /// to Apple Neural Engine (ANE) / GPU performance core count (4..12).
-    public static let defaultInferenceConcurrency: Int = {
-        max(4, min(12, performanceCoreCount))
-    }()
-
     public static let workerCap: Int = computeWorkerCap(
         performanceCores: performanceCoreCount,
         efficiencyCores: efficiencyCoreCount,

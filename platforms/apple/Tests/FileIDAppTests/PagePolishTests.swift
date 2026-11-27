@@ -11,16 +11,6 @@ struct PagePolishTests {
         #expect(TagLabel.tileChips(["Pumpkin", "Hay", "Man"], kind: "image") == ["Pumpkin", "Hay"])
     }
 
-    @Test func relationChipOnlyMarksExceptions() {
-        let same: [String?] = ["repeatedAttempts", "repeatedAttempts", "repeatedAttempts"]
-        #expect(!TakeProposals.showsRelationChip("repeatedAttempts", among: same))
-        let mixed: [String?] = ["repeatedAttempts", "repeatedAttempts", "uncertain"]
-        #expect(!TakeProposals.showsRelationChip("repeatedAttempts", among: mixed))
-        #expect(TakeProposals.showsRelationChip("uncertain", among: mixed))
-        #expect(TakeProposals.showsRelationChip("alternateViews", among: ["alternateViews"]))
-        #expect(TakeProposals.showsRelationChip("alternateViews", among: ["alternateViews", "repeatedAttempts"]))
-    }
-
     @Test func relationChipSetIsComputedFromTheWholeSection() {
         #expect(TakeProposals.relationsShowingChip(among: ["repeatedAttempts", "repeatedAttempts", "uncertain"]) == ["uncertain"])
         #expect(TakeProposals.relationsShowingChip(among: ["alternateViews", "repeatedAttempts"]) == ["alternateViews", "repeatedAttempts"])

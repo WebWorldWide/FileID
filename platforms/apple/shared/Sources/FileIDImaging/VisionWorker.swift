@@ -183,11 +183,6 @@ public final class VisionWorker: @unchecked Sendable {
         recognizeText(cgImage, level: .fast)
     }
 
-    /// Accurate OCR: line-level model with language correction and language detection. Several times slower, so only run when `TextReading` asks.
-    public func ocrAccurate(_ cgImage: CGImage) -> String {
-        ocrAccurateIfAvailable(cgImage) ?? ""
-    }
-
     /// nil when the accurate tier is warming up or paused by its breaker; the read never ran, so the caller records it as owed.
     package func ocrAccurateIfAvailable(_ cgImage: CGImage) -> String? {
         guard AccurateOCRWarmup.shared.isReady, AccurateOCRBreaker.shared.allowed else { return nil }
@@ -268,17 +263,6 @@ package final class AccurateOCRWarmup: @unchecked Sendable {
 
     package static let isEnabled = ProcessInfo.processInfo.environment["FILEID_OCR_WARMUP"] != "0"
 
-    /// The compile shares the Neural Engine with scan model loads, so it waits while a scan is queued or running.
-    package func startWhenIdle(after delay: Duration = .seconds(3), busy: @escaping @Sendable () async -> Bool) {
-        Task.detached(priority: .utility) {
-            try? await Task.sleep(for: delay)
-            while await busy() {
-                try? await Task.sleep(for: .seconds(1))
-            }
-            Self.shared.start()
-        }
-    }
-
     package func start() {
         lock.lock()
         guard !started else { lock.unlock(); return }
@@ -327,12 +311,6 @@ package final class AccurateOCRBreaker: @unchecked Sendable {
     private var consecutiveFailures = 0
     private var trippedAt: CFAbsoluteTime = 0
     private var tripHandler: (@Sendable () -> Void)?
-
-    /// Called each time the breaker trips, so the host can tell the user the accurate tier is off.
-    package func onTrip(_ handler: @escaping @Sendable () -> Void) {
-        lock.lock(); defer { lock.unlock() }
-        tripHandler = handler
-    }
 
     package var allowed: Bool {
         lock.lock(); defer { lock.unlock() }

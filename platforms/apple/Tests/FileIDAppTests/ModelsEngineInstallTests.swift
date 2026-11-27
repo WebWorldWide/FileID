@@ -33,8 +33,8 @@ struct ModelsEngineInstallTests {
         #expect(clip == (kinds["mobileclip_s2"] ?? []) + (kinds["clip_text"] ?? []))
     }
 
-    @Test("without a Rust engine the app keeps installing models itself")
-    func swiftEngineKeepsAppInstalls() {
+    @Test("model installs are inactive until a ready engine is attached")
+    func installsInactiveWithoutReadyEngine() {
         let saved = EngineModelInstall.engine
         defer { EngineModelInstall.engine = saved }
         EngineModelInstall.engine = nil

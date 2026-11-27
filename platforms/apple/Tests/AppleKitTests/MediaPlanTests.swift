@@ -6,8 +6,7 @@ import Testing
 @testable import FileIDVLMCore
 
 // The follow-people and stabilization plans the Rust engine's video export runs
-// through FileIDAppleKit. Ported from the Swift engine's VideoReframingTests and
-// VideoStabilizationTests, which leave with that engine.
+// through FileIDAppleKit.
 
 private func scratch() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("FileIDAppleKit-plan-\(UUID().uuidString)", isDirectory: true)
@@ -368,8 +367,7 @@ struct DescribeKeyframeTests {
     }
 }
 
-// Ported from the Swift engine's VideoConversionTests and CommonMediaToolsTests:
-// the same exports, run through the adapter the Rust engine calls.
+// The exports the Rust engine requests, run through the adapter it calls.
 @Suite("FileIDAppleKit video export results", .serialized)
 struct MediaVideoExportTests {
     private func movie(at url: URL, marker: Bool = false) async throws {

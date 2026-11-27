@@ -86,11 +86,6 @@ package enum HEIFDecoder {
             while cachedBytes > limit { cachedBytes -= cached.removeFirst().count }
             lock.unlock()
         }
-
-        package var bytesCached: Int {
-            lock.lock(); defer { lock.unlock() }
-            return cachedBytes
-        }
     }
 
     /// Reads into memory rather than mapping the file: a mapped file that shrinks while

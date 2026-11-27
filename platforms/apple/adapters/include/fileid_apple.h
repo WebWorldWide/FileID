@@ -239,7 +239,7 @@ void fileid_apple_ocr_warmup(void);
 bool fileid_apple_ocr_ready(void);
 bool fileid_apple_ocr_paused(void);
 
-/* Document text as the Swift engine extracts it (plain text, PDFKit, the
+/* Document text (plain text, PDFKit, the
  * Cocoa text system for Word/RTF/OpenDocument), at most max_chars. Returns
  * NULL with *out_handled false for types the caller extracts itself, NULL
  * with *out_handled true when the document has no text. */
