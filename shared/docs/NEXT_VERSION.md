@@ -4,7 +4,7 @@
 
 The latest scope is Mac first, then stop and record Windows/Linux work. The requested Mac paths now include saved-goal best takes and related-group suggestions, native stabilization/social framing/conventional photo and video enlargement, editable searchable chapters/current cast, evidence-specific short names and compatible source-checked People processing. The expanded offline catalog contains 265 permissive MLX entries (72 vision/193 text) and uses the existing verified user-triggered downloader. Chat occupies the right inspector with a searchable native model browser and selected already-loaded model binding in IPC v1.15.
 
-Full native validation passed 568 tests/118 suites, native component screenshots and standalone packaged-catalog verification. The compact model's approved download passed but sequence inference was memory-admission blocked. Broad event/identity quality, neural detail recovery, unsupported formats and production/port release gates are not inferred from those results. is the current capability/limit record and detailed Windows/Linux handoff; older open-item tables below describe earlier checkpoints. Stop automatically continuing port work after this Mac pass.
+Full native validation passed 568 tests/118 suites, native component screenshots and standalone packaged-catalog verification. The compact model's approved download passed but sequence inference was memory-admission blocked. Broad event/identity quality, neural detail recovery, unsupported formats and production/port release gates are not inferred from those results. Older open-item tables below describe earlier checkpoints. Stop automatically continuing port work after this Mac pass.
 
 
 ## 2026-10-09 Saved goals, tracked people framing and compatible face partitions
