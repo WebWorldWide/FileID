@@ -10,6 +10,7 @@ use crate::lexer::{Token, is_whitespace};
 use crate::matrix::{Matrix, page_matrix};
 use crate::object::{Dict, Object, Parser, Stream, find};
 use crate::pages::Page;
+use crate::textstring;
 
 /// A run of text from one show operator, placed in an upright frame where text reads left to right.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,7 +67,19 @@ struct Run<'a> {
     out: PageContent,
     ops: usize,
     active_forms: HashSet<u32>,
+    capture: Option<Capture>,
 }
+
+/// Glyphs inside a marked-content span with /ActualText are replaced by that text, placed where the glyphs were.
+struct Capture {
+    text: String,
+    first: Option<Chunk>,
+    end_x: f64,
+    unmapped_before: usize,
+}
+
+const MAX_ACTUAL_TEXT_CHARS: usize = 1 << 16;
+const MAX_MARKED_DEPTH: usize = 256;
 
 pub fn extract(doc: &Document, page: &Page, fonts: &mut FontCache) -> Result<PageContent> {
     let mut run = Run {
@@ -75,6 +88,7 @@ pub fn extract(doc: &Document, page: &Page, fonts: &mut FontCache) -> Result<Pag
         out: PageContent::default(),
         ops: 0,
         active_forms: HashSet::new(),
+        capture: None,
     };
     let streams = page_content_streams(doc, page)?;
     let base = GState {
@@ -94,6 +108,7 @@ pub fn extract(doc: &Document, page: &Page, fonts: &mut FontCache) -> Result<Pag
     }
     let resources = page.resources(doc);
     let result = run.execute(&joined, &resources, base, 0);
+    run.end_capture();
     match result {
         Err(e @ PdfError::LimitExceeded(_)) if run.out.chunks.is_empty() => Err(e),
         _ => Ok(run.out),
@@ -259,6 +274,19 @@ impl Run<'_> {
                     self.do_form(resources, name, s, depth)?;
                 }
             }
+            b"BMC" => s.marked.push(false),
+            b"BDC" => {
+                let captures = self.capture.is_none()
+                    && self.begin_capture(args.get(1), resources);
+                if s.marked.len() < MAX_MARKED_DEPTH {
+                    s.marked.push(captures);
+                }
+            }
+            b"EMC" => {
+                if s.marked.pop() == Some(true) {
+                    self.end_capture();
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -370,14 +398,64 @@ impl Run<'_> {
         {
             return;
         }
-        self.out.chunks.push(Chunk {
+        let chunk = Chunk {
             x: start.0,
             y: start.1,
             end_x,
             size,
             direction,
             text,
+        };
+        match &mut self.capture {
+            Some(capture) => {
+                capture.end_x = capture.end_x.max(end_x);
+                capture.first.get_or_insert(chunk);
+            }
+            None => self.out.chunks.push(chunk),
+        }
+    }
+
+    fn begin_capture(&mut self, properties: Option<&Object>, resources: &Dict) -> bool {
+        let Some(properties) = properties else {
+            return false;
+        };
+        let dict = match properties {
+            Object::Name(name) => std::str::from_utf8(name)
+                .ok()
+                .zip(resources.get("Properties"))
+                .and_then(|(name, all)| self.doc.resolve_dict(all)?.get(name).cloned())
+                .and_then(|entry| self.doc.resolve_dict(&entry)),
+            other => other.as_dict().cloned(),
+        };
+        let Some(Object::Str(bytes)) = dict.as_ref().and_then(|d| d.get("ActualText")) else {
+            return false;
+        };
+        self.capture = Some(Capture {
+            text: textstring::decode(bytes)
+                .chars()
+                .take(MAX_ACTUAL_TEXT_CHARS)
+                .collect(),
+            first: None,
+            end_x: f64::NEG_INFINITY,
+            unmapped_before: self.out.unmapped,
         });
+        true
+    }
+
+    fn end_capture(&mut self) {
+        let Some(capture) = self.capture.take() else {
+            return;
+        };
+        self.out.unmapped = capture.unmapped_before;
+        if let Some(first) = capture.first {
+            self.push_chunk(
+                capture.text,
+                (first.x, first.y),
+                capture.end_x,
+                first.size,
+                first.direction,
+            );
+        }
     }
 
     fn do_form(&mut self, resources: &Dict, name: &[u8], s: &Interp, depth: usize) -> Result<()> {
@@ -456,6 +534,7 @@ struct Interp {
     stack: Vec<GState>,
     tm: Matrix,
     tlm: Matrix,
+    marked: Vec<bool>,
 }
 
 impl Interp {
@@ -465,6 +544,7 @@ impl Interp {
             stack: Vec::new(),
             tm: Matrix::IDENTITY,
             tlm: Matrix::IDENTITY,
+            marked: Vec::new(),
         }
     }
 
@@ -631,6 +711,32 @@ mod tests {
         assert_eq!(out.chunks.len(), 2);
         assert_eq!(out.chunks[1].text, "right");
         assert!((out.chunks[1].x - (24.0 + 300.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn actual_text_replaces_the_glyphs_it_covers() {
+        let out = chunks_for(
+            "BT /F1 10 Tf 10 100 Td (before ) Tj ET /Span << /ActualText <FEFF0939> >> BDC BT /F1 10 Tf 100 100 Td (ab) Tj 0 -12 Td (cd) Tj ET EMC BT /F1 10 Tf 300 100 Td (after) Tj ET",
+        );
+        let texts: Vec<&str> = out.chunks.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(texts, ["before ", "\u{0939}", "after"]);
+        assert_eq!((out.chunks[1].x, out.chunks[1].end_x), (100.0, 112.0));
+    }
+
+    #[test]
+    fn empty_actual_text_drops_decorative_glyphs() {
+        let out = chunks_for("/Artifact << /ActualText () >> BDC BT /F1 10 Tf 0 0 Td (xx) Tj ET EMC BT /F1 10 Tf 0 20 Td (keep) Tj ET");
+        assert_eq!(out.chunks.len(), 1);
+        assert_eq!(out.chunks[0].text, "keep");
+    }
+
+    #[test]
+    fn actual_text_only_spans_cover_their_own_marked_content() {
+        let out = chunks_for(
+            "/P BMC /Span << /ActualText (X) >> BDC BT /F1 10 Tf 0 0 Td (a) Tj ET EMC BT /F1 10 Tf 20 0 Td (b) Tj ET EMC BT /F1 10 Tf 40 0 Td (c) Tj ET",
+        );
+        let texts: Vec<&str> = out.chunks.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(texts, ["X", "b", "c"]);
     }
 
     #[test]
