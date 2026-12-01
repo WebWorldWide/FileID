@@ -11,7 +11,7 @@ const BATCH: usize = 64;
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::new("info"))
+        .with_max_level(tracing::Level::INFO)
         .init();
     let args: Vec<String> = std::env::args().collect();
     let [_, labels_path, out_path] = args.as_slice() else {

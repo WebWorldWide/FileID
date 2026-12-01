@@ -23,6 +23,7 @@ mod window;
 
 use adw::prelude::*;
 use gtk::glib;
+use tracing_subscriber::prelude::*;
 
 const APP_ID: &str = "io.github.fileid.FileID";
 
@@ -30,12 +31,11 @@ fn main() -> glib::ExitCode {
     window::note_launch();
 
     // Local-only structured logging.
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .with_target(false)
+    tracing_subscriber::registry()
+        .with(fileid_engine::logging::log_filter(
+            std::env::var("RUST_LOG").ok().as_deref(),
+        ))
+        .with(tracing_subscriber::fmt::layer().with_target(false))
         .init();
     fonts::register();
 

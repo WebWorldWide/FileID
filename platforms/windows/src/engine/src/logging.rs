@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result};
 
+mod json_lines;
 mod rolling;
 
 use crate::paths;
@@ -10,15 +11,13 @@ use crate::paths;
 /// call sites. A log that can't be written (full disk, read-only or missing folder) never stops the engine: it keeps
 /// running with the stderr layer alone.
 pub(crate) fn init() -> Result<()> {
-    use tracing_subscriber::{filter::LevelFilter, fmt, prelude::*, EnvFilter};
+    use tracing_subscriber::{filter::LevelFilter, fmt, prelude::*};
 
     let file_layer = match open_log_writer() {
         Ok(file_writer) => Some(
             fmt::layer()
-                .json()
-                .with_writer(move || file_writer.clone())
-                .with_target(true)
-                .with_current_span(false),
+                .event_format(json_lines::JsonLines)
+                .with_writer(move || file_writer.clone()),
         ),
         Err(error) => {
             note_stderr(format_args!("FileIDEngine: no log file ({error:#}); logging to stderr only"));
@@ -32,16 +31,20 @@ pub(crate) fn init() -> Result<()> {
         .with_target(true)
         .with_filter(LevelFilter::WARN);
 
-    let env_filter = EnvFilter::try_from_env("FILEID_LOG")
-        .unwrap_or_else(|_| EnvFilter::new("info"));
-
     tracing_subscriber::registry()
-        .with(env_filter)
+        .with(log_filter(std::env::var("FILEID_LOG").ok().as_deref()))
         .with(file_layer)
         .with(stderr_layer)
         .init();
 
     Ok(())
+}
+
+/// Parses a `target=level,...` list (a bare level sets the default); a missing or unparsable spec means `info`.
+pub fn log_filter(spec: Option<&str>) -> tracing_subscriber::filter::Targets {
+    use tracing_subscriber::filter::{LevelFilter, Targets};
+
+    spec.and_then(|spec| spec.parse().ok()).unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO))
 }
 
 const LOG_DAYS_KEPT: usize = 14;
@@ -90,6 +93,26 @@ pub(crate) fn install_panic_hook() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_filter_reads_a_default_level_and_per_target_levels() {
+        use tracing::Level;
+        let filter = log_filter(Some("warn,fileid_engine::scan=debug"));
+        assert!(filter.would_enable("other", &Level::WARN));
+        assert!(!filter.would_enable("other", &Level::INFO));
+        assert!(filter.would_enable("fileid_engine::scan::walk", &Level::DEBUG));
+        assert!(!filter.would_enable("fileid_engine::scan::walk", &Level::TRACE));
+    }
+
+    #[test]
+    fn a_missing_or_malformed_log_filter_means_info() {
+        use tracing::Level;
+        for spec in [None, Some("fileid=verbose"), Some("a=b=c")] {
+            let filter = log_filter(spec);
+            assert!(filter.would_enable("any", &Level::INFO), "{spec:?}");
+            assert!(!filter.would_enable("any", &Level::DEBUG), "{spec:?}");
+        }
+    }
 
     #[test]
     fn a_log_folder_that_cannot_be_created_is_an_error_not_a_panic() {
