@@ -19,7 +19,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define FILEID_APPLE_ABI_VERSION 2
+#define FILEID_APPLE_ABI_VERSION 3
 
 #ifdef __cplusplus
 extern "C" {
@@ -228,6 +228,12 @@ char *fileid_apple_vision_primary(uint64_t image);
 /* The scan's text read. request JSON: classifyTags, tags, hasCamera. JSON:
  * ran, text, handwritten, fastMs, carefulMs. */
 char *fileid_apple_text_read(uint64_t image, const char *request);
+
+/* The first page of a PDF rendered by PDFKit on white, long edge max_pixel_size.
+ * *out_image receives the handle. JSON: width, height. NULL when the file is not
+ * a readable, unlocked PDF with a page. */
+char *fileid_apple_pdf_page_image(const char *path, uint32_t max_pixel_size,
+                                  uint64_t *out_image);
 
 /* OCR of an image-only PDF's first three pages. JSON: opened, text,
  * handwritten, carefulMs. */

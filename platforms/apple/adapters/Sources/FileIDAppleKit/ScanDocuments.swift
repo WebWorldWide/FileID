@@ -103,3 +103,27 @@ public func fileid_apple_document_text(
         return result.flatMap { strdup($0) }
     }
 }
+
+/// The first page of a PDF as the image Deep Analyze shows the model: PDFKit's crop box (so rotation holds), scaled to
+/// fit `maxPixelSize` on its long edge, on white.
+enum PDFPageImage {
+    static func render(path: String, maxPixelSize: Int) -> CGImage? {
+        guard maxPixelSize > 0,
+              let document = PDFDocument(url: URL(fileURLWithPath: path)), !document.isLocked,
+              let page = document.page(at: 0) else { return nil }
+        let bounds = page.bounds(for: .cropBox)
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let scale = CGFloat(maxPixelSize) / max(bounds.width, bounds.height)
+        let width = max(1, Int((bounds.width * scale).rounded()))
+        let height = max(1, Int((bounds.height * scale).rounded()))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -bounds.minX, y: -bounds.minY)
+        page.draw(with: .cropBox, to: context)
+        return context.makeImage()
+    }
+}

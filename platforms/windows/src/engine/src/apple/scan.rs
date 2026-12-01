@@ -93,6 +93,14 @@ pub fn video_keyframe(path: &Path, max_pixel_size: u32, timeout: Duration) -> Op
     image_from(reply, id)
 }
 
+pub fn pdf_page_image(path: &Path, max_pixel_size: u32) -> Option<Image> {
+    let path = c_path(path)?;
+    let mut id = 0u64;
+    // SAFETY: `path` is NUL-terminated; `id` is a valid out-pointer.
+    let reply = unsafe { ffi::fileid_apple_pdf_page_image(path.as_ptr(), max_pixel_size, &raw mut id) };
+    image_from(reply, id)
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VisionFace {

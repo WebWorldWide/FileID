@@ -111,6 +111,48 @@ struct ScanAdapterTests {
         #expect(missing["opened"] as? Bool == false)
     }
 
+    @Test func rendersTheFirstPDFPageFittedToTheRequestedEdge() throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let pdf = dir.appendingPathComponent("page.pdf")
+        var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let context = try #require(CGContext(pdf as CFURL, mediaBox: &box, nil))
+        context.beginPDFPage(nil)
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 100, y: 100, width: 200, height: 400))
+        context.endPDFPage()
+        context.closePDF()
+
+        var image: UInt64 = 0
+        let info = try json(pdf.path.withCString { fileid_apple_pdf_page_image($0, 1024, &image) })
+        defer { fileid_apple_image_release(image) }
+        #expect(image != 0)
+        #expect(info["height"] as? Int == 1024)
+        #expect(abs((info["width"] as? Int ?? 0) - 791) <= 1)
+
+        var pixels: UnsafeMutablePointer<UInt8>?
+        var length = 0
+        var width: UInt32 = 0
+        var height: UInt32 = 0
+        #expect(fileid_apple_image_rgb(image, &pixels, &length, &width, &height))
+        defer { fileid_apple_free(pixels) }
+        let rgb = try #require(pixels)
+        func pixel(_ x: Int, _ y: Int) -> UInt8 { rgb[(y * Int(width) + x) * 3] }
+        #expect(pixel(5, 5) > 240)
+        #expect(pixel(Int(width) * 200 / 612, Int(height) * 492 / 792) < 40)
+    }
+
+    @Test func refusesAPDFPageFromANonPDF() throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let text = dir.appendingPathComponent("not.pdf")
+        try Data("plain text".utf8).write(to: text)
+        var image: UInt64 = 1
+        #expect(text.path.withCString { fileid_apple_pdf_page_image($0, 1024, &image) } == nil)
+        #expect(image == 0)
+        #expect("/nonexistent/page.pdf".withCString { fileid_apple_pdf_page_image($0, 1024, &image) } == nil)
+    }
+
     @Test func extractsDocumentTextLikeDocText() throws {
         let dir = try folder()
         defer { try? FileManager.default.removeItem(at: dir) }

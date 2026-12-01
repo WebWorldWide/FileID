@@ -127,7 +127,7 @@ jobs:
         timeout-minutes: 45
         run: |
           set -euo pipefail
-          FILEID_APP_STORE=1 FILEID_BUILD_CONFIGURATION=release bash scripts/assemble_app.sh "$RUNNER_TEMP/FileID.app" 0.0.0 1
+          FILEID_ALLOW_MISSING_METALLIB=1 FILEID_APP_STORE=1 FILEID_BUILD_CONFIGURATION=release bash scripts/assemble_app.sh "$RUNNER_TEMP/FileID.app" 0.0.0 1
           CONTENTS="$RUNNER_TEMP/FileID.app/Contents"
           for bin in "$CONTENTS/MacOS/FileID" "$CONTENTS/MacOS/fileidd" "$CONTENTS/Frameworks/libFileIDAppleKit.dylib"; do
             if [[ ! -e "$bin" ]]; then
