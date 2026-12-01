@@ -227,14 +227,12 @@ fn vp8_pixel_seeds() -> Vec<Vec<u8>> {
     let mut seeds = Vec::new();
     let file = std::fs::File::open(common::fixture_dir().join("vp8.webm")).unwrap();
     seeds.push(fileid_video::keyframe_near(file, 0.25).unwrap().data);
-    let dir = std::env::var_os("FILEID_VP8_RANDOM")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::PathBuf::from(std::env::var_os("HOME").unwrap())
-                .join("FileIDDev/scratch/lab2-video/vp8random")
-        });
+    let dir = common::vp8_random_dir();
     let mut names: Vec<String> = std::fs::read_dir(dir.clone())
-        .map(|d| d.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect())
+        .map(|d| {
+            d.filter_map(|e| e.ok()?.file_name().into_string().ok())
+                .collect()
+        })
         .unwrap_or_default();
     names.retain(|n| n.ends_with(".ivf"));
     names.sort();
@@ -284,8 +282,15 @@ fn a_tiny_vp8_frame_claiming_the_largest_allowed_size_is_rejected_quickly() {
     frame.extend([0u8; 8]);
     let started = Instant::now();
     let result = fileid_video::codec::vp8::decode_planes(&frame);
-    assert!(result.is_err(), "a stream with no macroblock data must not decode");
-    assert!(started.elapsed() < MAX_CALL_TIME, "took {:?}", started.elapsed());
+    assert!(
+        result.is_err(),
+        "a stream with no macroblock data must not decode"
+    );
+    assert!(
+        started.elapsed() < MAX_CALL_TIME,
+        "took {:?}",
+        started.elapsed()
+    );
     assert!(LARGEST_ALLOCATION.load(Ordering::Relaxed) <= MAX_ALLOCATION);
 }
 

@@ -1,18 +1,16 @@
 //! Bit-exact comparison of the VP8 key-frame decoder with ffmpeg's decoders.
-//! Fixtures come from tests/make_vp8_fixtures.sh (FILEID_VP8_FIXTURES, default under ~/FileIDDev/scratch).
+//! Fixtures come from tests/make_vp8_fixtures.sh and tests/make_vp8_random.py, generated on first use.
 
 use std::path::PathBuf;
+
+mod common;
 
 use fileid_video::codec::vp8::{decode_planes, header};
 use fileid_video::demux::{self, Stop};
 use fileid_video::io::BoundedReader;
 
 fn dir() -> PathBuf {
-    match std::env::var_os("FILEID_VP8_FIXTURES") {
-        Some(d) => PathBuf::from(d),
-        None => PathBuf::from(std::env::var_os("HOME").unwrap())
-            .join("FileIDDev/scratch/lab2-video/vp8fixtures"),
-    }
+    common::vp8_fixture_dir()
 }
 
 #[derive(Default)]
@@ -96,11 +94,7 @@ fn key_frames_match_ffmpeg_bit_for_bit() {
 }
 
 fn random_dir() -> PathBuf {
-    match std::env::var_os("FILEID_VP8_RANDOM") {
-        Some(d) => PathBuf::from(d),
-        None => PathBuf::from(std::env::var_os("HOME").unwrap())
-            .join("FileIDDev/scratch/lab2-video/vp8random"),
-    }
+    common::vp8_random_dir()
 }
 
 fn ivf_frames(bytes: &[u8]) -> Vec<&[u8]> {
@@ -117,7 +111,7 @@ fn ivf_frames(bytes: &[u8]) -> Vec<&[u8]> {
 #[test]
 fn random_streams_with_every_header_feature_match_ffmpeg_bit_for_bit() {
     let mut names: Vec<String> = std::fs::read_dir(random_dir())
-        .expect("run tests/make_vp8_random.py first")
+        .expect("random VP8 streams missing")
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.ends_with(".ivf"))
         .collect();

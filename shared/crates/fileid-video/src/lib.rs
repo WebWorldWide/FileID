@@ -3,14 +3,17 @@
 pub mod bits;
 pub mod bytes;
 pub mod codec;
+pub mod dates;
 pub mod demux;
 pub mod dims;
 mod error;
 pub mod frame;
 pub mod io;
 pub mod limits;
+pub mod nal;
 pub mod seek;
 pub mod types;
+pub mod walk;
 
 use std::io::{Read, Seek};
 
