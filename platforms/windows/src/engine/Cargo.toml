@@ -22,7 +22,7 @@ path = "src/main.rs"
 
 [dependencies]
 # Async runtime + bounded channels.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "signal", "fs", "process"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "fs", "process"] }
 async-channel = "2"
 parking_lot = "0.13"
 
