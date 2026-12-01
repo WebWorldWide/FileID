@@ -19,6 +19,7 @@ path = "src/lib.rs"
 [[bin]]
 name = "FileIDEngine"
 path = "src/main.rs"
+required-features = ["audio"]
 
 [dependencies]
 # Async runtime + bounded channels.
@@ -121,7 +122,7 @@ quick-xml = "0.41"
 # audio files in the library get real content-style tag chips. MPL-2.0 (file-
 # level copyleft; fine for separate use). YAMNet sound-event tagging + Whisper
 # transcription are documented follow-ups (need offline ONNX conversion).
-symphonia = { version = "0.5", default-features = false, features = ["all-codecs", "all-formats"] }
+symphonia = { version = "0.5", default-features = false, features = ["all-codecs", "all-formats"], optional = true }
 
 # Inference: tract (pure Rust, MIT/Apache-2.0) runs every model on the CPU on
 # every platform. Pinned EXACT: minor versions have broken the API (0.22 -> 0.23).
@@ -179,15 +180,13 @@ windows = { version = "0.62", features = [
 ] }
 
 [features]
-# `pdf-analyze` is on by default so Deep Analyze handles PDFs out of the
-# box (pdfium-render bundles its own pre-built libpdfium for Windows x64
-# / arm64, no system dependency). The non-feature stub in
-# pipeline/deep_analyze.rs remains as a build-without-pdfium escape hatch
-# (e.g. for size-conscious CI smoke builds) — opt out with
-# `cargo build --no-default-features`.
-default = ["pdf-analyze"]
-# Engine-side PDF rasterization via pdfium-render. Bundles a pre-built
-# pdfium DLL (~15 MB binary cost). Enabled in `default` above.
+# The engine binary builds with everything. The CLI, TUI and GTK app depend on the library with
+# `default-features = false` and get neither audio decoding nor pdfium.
+default = ["audio", "pdf-analyze"]
+# Audio tags and container checks via symphonia. Without it audio files are catalogued with no tags.
+audio = ["dep:symphonia"]
+# Engine-side PDF rasterization via pdfium-render, which bundles a pre-built pdfium (~15 MB). Without it
+# pipeline/deep_analyze.rs falls back to a stub.
 pdf-analyze = ["dep:pdfium-render"]
 # The engine the macOS app hosts (`Contents/MacOS/fileidd`): links the Swift
 # FileIDAppleKit dylib through `src/apple/ffi.rs`, keeps state in
