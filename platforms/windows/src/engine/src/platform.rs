@@ -469,8 +469,8 @@ pub fn cpu_topology() -> CpuTopology {
         SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
     };
 
-    let logical = num_cpus::get().max(1) as u32;
-    let physical_fallback = num_cpus::get_physical().max(1) as u32;
+    let logical = cpu_count() as u32;
+    let physical_fallback = logical;
 
     unsafe {
         let mut bytes: u32 = 0;
@@ -521,7 +521,12 @@ pub fn cpu_topology() -> CpuTopology {
 
 #[cfg(target_os = "macos")]
 fn macos_perflevel_cores(level: u8) -> Option<u32> {
-    let name = std::ffi::CString::new(format!("hw.perflevel{level}.physicalcpu")).ok()?;
+    macos_sysctl_u32(&format!("hw.perflevel{level}.physicalcpu"))
+}
+
+#[cfg(target_os = "macos")]
+fn macos_sysctl_u32(name: &str) -> Option<u32> {
+    let name = std::ffi::CString::new(name).ok()?;
     let mut value: u32 = 0;
     let mut size = std::mem::size_of::<u32>();
     // SAFETY: `name` is NUL-terminated and `value`/`size` outlive the call, `size` being the buffer's size.
@@ -531,12 +536,55 @@ fn macos_perflevel_cores(level: u8) -> Option<u32> {
 
 #[cfg(not(windows))]
 pub fn cpu_topology() -> CpuTopology {
-    let logical = num_cpus::get().max(1) as u32;
+    let logical = cpu_count() as u32;
     #[cfg(target_os = "macos")]
     if let Some(p_cores) = macos_perflevel_cores(0) {
         return CpuTopology { p_cores, e_cores: macos_perflevel_cores(1).unwrap_or(0), logical };
     }
-    CpuTopology { p_cores: num_cpus::get_physical().max(1) as u32, e_cores: 0, logical }
+    CpuTopology { p_cores: physical_core_count() as u32, e_cores: 0, logical }
+}
+
+/// Logical processors this process may run on (at least 1); honours affinity masks and container CPU quotas.
+pub fn cpu_count() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
+/// Physical cores, not hardware threads; the logical count when the system does not report them.
+#[cfg(windows)]
+pub fn physical_core_count() -> usize {
+    let topology = cpu_topology();
+    (topology.p_cores + topology.e_cores) as usize
+}
+
+#[cfg(target_os = "macos")]
+pub fn physical_core_count() -> usize {
+    macos_sysctl_u32("hw.physicalcpu").map_or_else(cpu_count, |cores| cores as usize)
+}
+
+#[cfg(target_os = "linux")]
+pub fn physical_core_count() -> usize {
+    std::fs::read_to_string("/proc/cpuinfo")
+        .ok()
+        .and_then(|text| distinct_physical_cores(&text))
+        .unwrap_or_else(cpu_count)
+}
+
+/// Counts distinct (`physical id`, `core id`) pairs in `/proc/cpuinfo`; `None` where the kernel lists no core ids (most ARM kernels).
+#[cfg(any(target_os = "linux", test))]
+fn distinct_physical_cores(cpuinfo: &str) -> Option<usize> {
+    let mut cores = std::collections::HashSet::new();
+    for block in cpuinfo.split("\n\n") {
+        let field = |name: &str| {
+            block.lines().find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                (key.trim() == name).then(|| value.trim().to_owned())
+            })
+        };
+        if let Some(core) = field("core id") {
+            cores.insert((field("physical id").unwrap_or_default(), core));
+        }
+    }
+    (!cores.is_empty()).then_some(cores.len())
 }
 
 /// The one-minute load average per logical core; 0 where the system does not report one.
@@ -546,7 +594,7 @@ pub fn load_per_core() -> f64 {
         let mut load = [0.0f64; 1];
         // SAFETY: `load` has room for the one sample requested.
         if unsafe { libc::getloadavg(load.as_mut_ptr(), 1) } == 1 {
-            return load[0] / num_cpus::get().max(1) as f64;
+            return load[0] / cpu_count() as f64;
         }
     }
     0.0
@@ -720,7 +768,7 @@ impl StorageType {
 
 pub fn walk_concurrency_for(path: &Path) -> usize {
     let storage = storage_type_for_path(path);
-    let logical = num_cpus::get().max(1);
+    let logical = cpu_count();
     match storage {
         StorageType::Nvme => logical.clamp(4, 16),
         StorageType::Hdd => 2,
@@ -1610,6 +1658,23 @@ pub(crate) fn volume_of(path: &std::path::Path) -> Option<(String, String, bool)
 
 #[cfg(test)]
 mod adaptive_tests {
+    #[test]
+    fn cpu_and_physical_core_counts_are_never_zero() {
+        assert!(super::cpu_count() >= 1);
+        assert!(super::physical_core_count() >= 1);
+    }
+
+    #[test]
+    fn cpuinfo_with_hyperthreads_counts_each_physical_core_once() {
+        let cpuinfo = "processor\t: 0\nphysical id\t: 0\ncore id\t\t: 0\n\nprocessor\t: 1\nphysical id\t: 0\ncore id\t\t: 1\n\nprocessor\t: 2\nphysical id\t: 0\ncore id\t\t: 0\n\nprocessor\t: 3\nphysical id\t: 1\ncore id\t\t: 0\n";
+        assert_eq!(super::distinct_physical_cores(cpuinfo), Some(3));
+    }
+
+    #[test]
+    fn cpuinfo_without_core_ids_reports_nothing() {
+        assert_eq!(super::distinct_physical_cores("processor\t: 0\nBogoMIPS\t: 48.00\n\nprocessor\t: 1\n"), None);
+    }
+
     use super::*;
 
     #[cfg(target_os = "macos")]
@@ -1684,7 +1749,7 @@ mod adaptive_tests {
             (StorageType::Removable,  2),
             (StorageType::Network,    2),
         ];
-        let logical = num_cpus::get().max(1);
+        let logical = cpu_count();
         for (st, expected_for_low_logical) in cases {
             let got = match st {
                 StorageType::Hdd | StorageType::Removable | StorageType::Network => 2,
@@ -1730,7 +1795,7 @@ mod adaptive_tests {
     #[test]
     fn apple_silicon_reports_performance_and_efficiency_cores() {
         let topology = cpu_topology();
-        let physical = num_cpus::get_physical() as u32;
+        let physical = physical_core_count() as u32;
         assert_eq!(topology.p_cores + topology.e_cores, physical);
         assert!(topology.p_cores >= 1);
     }

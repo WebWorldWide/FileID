@@ -174,7 +174,7 @@ fn exact_hash_pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
         rayon::ThreadPoolBuilder::new()
-            .num_threads(num_cpus::get().clamp(1, EXACT_HASH_WORKERS))
+            .num_threads(crate::platform::cpu_count().clamp(1, EXACT_HASH_WORKERS))
             .thread_name(|i| format!("fileid-exact-hash-{i}"))
             .build()
             .expect("exact-duplicate hashing pool")
