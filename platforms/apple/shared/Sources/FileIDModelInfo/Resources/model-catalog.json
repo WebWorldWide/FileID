@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "auditedAt": "2026-10-10",
-  "runtime": "mlx-swift-lm 3.32.3",
+  "runtime": "mlx-swift-lm 3.33.0",
   "entries": [
     {
       "repo": "mlx-community/ABEJA-Qwen3-14B-Agentic-256k-v0.1-MLX-4bit",

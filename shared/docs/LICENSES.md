@@ -48,8 +48,8 @@ which the engine-only `deny.toml` does not apply to, not a licence matter), and
 
 | Component | Version | Licence | How distributed | Obligation | Status |
 |---|---|---|---|---|---|
-| mlx-swift (+ mlx, mlx-c, fmt, nlohmann/json: MIT; metal-cpp: Apache-2.0) | 0.32.3 | MIT | in `libFileIDAppleKit.dylib`; `mlx.metallib` built from the MLX kernels | notice | OK, in notices |
-| mlx-swift-lm (+ XGrammar Apache-2.0, `NOTICE` kept) | 3.32.3 | MIT | same | notice + Apache NOTICE | OK |
+| mlx-swift (+ mlx, mlx-c, fmt, nlohmann/json: MIT; metal-cpp: Apache-2.0) | 0.33.0 | MIT | in `libFileIDAppleKit.dylib`; `mlx.metallib` built from the MLX kernels | notice | OK, in notices |
+| mlx-swift-lm (+ XGrammar Apache-2.0, `NOTICE` kept) | 3.33.0 | MIT | same | notice + Apache NOTICE | OK |
 | swift-transformers, swift-huggingface, swift-jinja | 1.4.0 / 0.13.0 / 2.5.1 | Apache-2.0 | same | LICENSE | OK |
 | EventSource | 1.5.1 | MIT | same | notice | OK |
 | GRDB.swift | 7.12.1 | MIT (SQLite: public domain, system library) | Mac helpers | notice | OK |

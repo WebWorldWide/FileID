@@ -13,7 +13,7 @@ shared/licenses/ and shared/models/manifest.json; do not edit it by hand.
 1. Application components, runtimes, fonts
 ==============================================================================
 
-mlx-swift 0.32.3
+mlx-swift 0.33.0
   macOS Swift package; licence: MIT
   Copyright (c) 2023 ml-explore
   https://github.com/ml-explore/mlx-swift
@@ -24,7 +24,7 @@ mlx-swift 0.32.3
   includes: nlohmann/json (MIT, Copyright (c) 2013-2022 Niels Lohmann)
   includes: metal-cpp (Apache-2.0, Copyright Apple Inc.)
 
-mlx-swift-lm 3.32.3
+mlx-swift-lm 3.33.0
   macOS Swift package; licence: MIT
   Copyright (c) 2024 ml-explore
   https://github.com/ml-explore/mlx-swift-lm

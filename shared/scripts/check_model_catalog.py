@@ -10,7 +10,7 @@ def require(condition, message):
 def check(root):
     catalog = root / 'platforms/apple/shared/Sources/FileIDModelInfo/Resources/model-catalog.json'
     document = json.loads(catalog.read_text())
-    require(document['formatVersion'] == 1 and document['runtime'] == 'mlx-swift-lm 3.32.3', 'Invalid model catalog')
+    require(document['formatVersion'] == 1 and document['runtime'] == 'mlx-swift-lm 3.33.0', 'Invalid model catalog')
     entries = document['entries']
     require(len(entries) >= 200 and len({e['repo'] for e in entries}) == len(entries), 'Invalid model catalog')
     policy = {'apache-2.0', 'mit', 'bsd-2-clause', 'bsd-3-clause', 'isc'}

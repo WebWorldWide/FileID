@@ -72,7 +72,7 @@ The compact macOS runtime and opt-in model candidate are merged at `bec145e55f99
 
 ## Compact macOS VLM candidate (2026-10-08)
 
-The opt-in Qwen3.5 2B model and MLX Swift LM 3.32.3 runtime compile with the macOS app and engine. A revision-matched Metal library builds, and an isolated debug app/engine bundle launches. This does not clear the model release gate: run actual local inference on rights-cleared positive/negative/uncertain media, compare it with the incumbent on identical fixtures, measure memory and latency under background load, and validate packaged sandbox behavior. Keep it out of automatic recommendations until those results pass. No model weights are bundled, and Adlon remains read-only example data.
+The opt-in Qwen3.5 2B model and MLX Swift LM 3.33.0 runtime compile with the macOS app and engine. A revision-matched Metal library builds, and an isolated debug app/engine bundle launches. This does not clear the model release gate: run actual local inference on rights-cleared positive/negative/uncertain media, compare it with the incumbent on identical fixtures, measure memory and latency under background load, and validate packaged sandbox behavior. Keep it out of automatic recommendations until those results pass. No model weights are bundled, and Adlon remains read-only example data.
 
 ## Related-take proposal checkpoint (2026-10-08)
 
