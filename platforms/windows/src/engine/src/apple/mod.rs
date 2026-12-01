@@ -6,6 +6,8 @@ pub mod faces;
 mod ffi;
 pub(crate) mod media;
 pub mod scan;
+#[cfg(feature = "own-video")]
+pub mod video_own;
 pub mod vlm;
 
 use std::ffi::{CStr, CString, OsString, c_char};

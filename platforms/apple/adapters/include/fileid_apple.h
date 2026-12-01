@@ -170,6 +170,16 @@ char *fileid_apple_media_export(const char *request_json, const bool *cancel);
 uint8_t *fileid_apple_video_frame(const char *path, double seconds, uint32_t width,
                                   uint32_t height, double *out_seconds);
 
+/* One H.264 (hevc false) or HEVC key frame the engine's own demuxer cut out of a
+ * container AVFoundation cannot open, decoded with VideoToolbox. `sets` holds the
+ * parameter sets as big-endian u16 length plus bytes, `sample` the NAL units each
+ * prefixed by nal_length_size (1 to 4) bytes of length. Returns width*height*3 RGB
+ * bytes (freed with fileid_apple_free), the long edge at most max_edge; NULL on failure. */
+uint8_t *fileid_apple_decode_sample(bool hevc, uint32_t nal_length_size, const uint8_t *sets,
+                                    size_t sets_length, const uint8_t *sample,
+                                    size_t sample_length, uint32_t max_edge,
+                                    uint32_t *out_width, uint32_t *out_height);
+
 /* Frame pool: one sequential decode writing a JPEG no larger than max_side for
  * the first frame at or after every `interval`, plus manifest.json ({duration,
  * size, modifiedAt, frames: [{seconds, file, signature (32x18 gray)}]}), into

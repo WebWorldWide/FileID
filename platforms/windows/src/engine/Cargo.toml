@@ -21,6 +21,8 @@ name = "FileIDEngine"
 path = "src/main.rs"
 
 [dependencies]
+# In-house video demuxers, key-frame decoders and container date readers (shared/crates/fileid-video).
+fileid-video = { path = "../../../../shared/crates/fileid-video" }
 # Async runtime + bounded channels.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "signal", "fs", "process"] }
 async-channel = "2"
@@ -191,7 +193,7 @@ windows = { version = "0.62", features = [
 # pipeline/deep_analyze.rs remains as a build-without-pdfium escape hatch
 # (e.g. for size-conscious CI smoke builds) — opt out with
 # `cargo build --no-default-features`.
-default = ["pdf-analyze"]
+default = ["pdf-analyze", "own-video"]
 # Engine-side PDF rasterization via pdfium-render. Bundles a pre-built
 # pdfium DLL (~15 MB binary cost). Enabled in `default` above.
 pdf-analyze = ["dep:pdfium-render"]
@@ -206,6 +208,10 @@ apple-adapters = []
 # instead of the user's Trash, and only with a scratch catalog. Lets the
 # conformance suite and the crash harness run the Trash round trip.
 test-trash-root = ["apple-adapters"]
+
+# On the Mac, videos AVFoundation cannot open (mkv, avi, webm) get a preview: the in-house demuxer cuts out a key frame
+# and VideoToolbox decodes H.264 and HEVC. Needs `apple-adapters`; any error falls back to the embedded cover.
+own-video = []
 
 [dev-dependencies]
 # Property-based tests for pure-function invariants (path safety, dHash
