@@ -11,7 +11,7 @@ use super::chat_cards::Cards;
 use super::chat_scan_first::{self, Invitation, Library};
 use super::moments::hit_kind;
 use super::workbench_state::*;
-use super::workbenches::{is_playable_media, Engine};
+use super::workbenches::{Engine, is_playable_media};
 use crate::engine_client::EngineState;
 use crate::shell::status::Tone;
 use crate::v3;
@@ -81,7 +81,9 @@ impl ChatUi {
             self.status.set_label(TOO_LONG);
             return;
         }
-        let scope = (action == "send").then(super::chat_handoff::scope).flatten();
+        let scope = (action == "send")
+            .then(super::chat_handoff::scope)
+            .flatten();
         let request = ChatRequest {
             request_id: request_id(),
             conversation_id: CONVERSATION.into(),
@@ -93,7 +95,11 @@ impl ChatUi {
             ..ChatRequest::default()
         };
         if action == "send" {
-            self.scoped_request.replace(if scope.is_some() { request.request_id.clone() } else { String::new() });
+            self.scoped_request.replace(if scope.is_some() {
+                request.request_id.clone()
+            } else {
+                String::new()
+            });
             self.question.replace(text.clone());
         }
         let dispatch = self.state.borrow_mut().begin(&request);
@@ -141,7 +147,8 @@ impl ChatUi {
 
     fn sync_scan_first(&self) {
         let folder = crate::app_settings::last_folder().and_then(|path| {
-            path.file_name().map(|name| name.to_string_lossy().into_owned())
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
         });
         // Until the first catalog read, show plain chat rather than flash the invitation.
         let files = self.library_files.get().unwrap_or(u64::MAX);
@@ -150,7 +157,10 @@ impl ChatUi {
             scan_running: self.library_scan_running.get(),
             folder: folder.as_deref(),
         });
-        let invitation = state.intro.as_ref().and_then(|intro| intro.invitation.clone());
+        let invitation = state
+            .intro
+            .as_ref()
+            .and_then(|intro| intro.invitation.clone());
         if let Some(intro) = &state.intro {
             self.intro_body.set_label(&intro.body);
         }
@@ -161,7 +171,8 @@ impl ChatUi {
         self.invitation.replace(invitation);
         let show_intro = state.intro.is_some() && !self.has_messages.get();
         self.intro.set_visible(show_intro);
-        self.empty.set_visible(!show_intro && !self.has_messages.get());
+        self.empty
+            .set_visible(!show_intro && !self.has_messages.get());
         self.composer.set_sensitive(state.composer_enabled);
         self.send.set_sensitive(state.composer_enabled);
         self.placeholder.set_label(if !state.composer_enabled {
@@ -197,9 +208,10 @@ impl ChatUi {
         let folder = crate::app_settings::last_folder();
         let invitation = self.invitation.borrow().clone();
         let _ = match (invitation, folder) {
-            (Some(Invitation::ScanFolder(_)), Some(path)) => self
-                .intro_button
-                .activate_action("win.scan-folder", Some(&path.to_string_lossy().to_variant())),
+            (Some(Invitation::ScanFolder(_)), Some(path)) => self.intro_button.activate_action(
+                "win.scan-folder",
+                Some(&path.to_string_lossy().to_variant()),
+            ),
             _ => self.intro_button.activate_action("win.pick-folder", None),
         };
     }
@@ -215,10 +227,14 @@ impl ChatUi {
     }
 
     fn render(self: &Rc<Self>, response: ChatResponse) {
-        let busy = matches!(response.status.as_str(), "retrieving" | "queued" | "streaming");
+        let busy = matches!(
+            response.status.as_str(),
+            "retrieving" | "queued" | "streaming"
+        );
         self.set_busy(busy);
         let selection = super::chat_selection::has_results(&response.hits);
-        if response.status == "completed" && *self.scoped_request.borrow() == response.request_id
+        if response.status == "completed"
+            && *self.scoped_request.borrow() == response.request_id
             && let Some(narrowed) = super::chat_handoff::ChatScope::narrowed(&response.hits)
         {
             super::chat_handoff::set_scope(Some(narrowed));
@@ -230,11 +246,12 @@ impl ChatUi {
         self.has_messages.set(!response.messages.is_empty());
         self.sync_scan_first();
         self.clear.set_sensitive(!response.messages.is_empty());
-        self.clear.set_tooltip_text(Some(if response.messages.is_empty() {
-            "Nothing to clear yet"
-        } else {
-            "Start a new conversation. This one is deleted."
-        }));
+        self.clear
+            .set_tooltip_text(Some(if response.messages.is_empty() {
+                "Nothing to clear yet"
+            } else {
+                "Start a new conversation. This one is deleted."
+            }));
         let last_answer = response.messages.iter().rposition(|m| m.role != "user");
         for (index, message) in response.messages.iter().enumerate() {
             self.messages.append(&message_row(message));
@@ -495,13 +512,20 @@ fn build(engine: Engine, inspector: Option<Rc<dyn Fn()>>) -> gtk::Widget {
     column.set_hexpand(true);
     column.set_vexpand(true);
     let header = v3::hbox(12);
-    header.add_css_class(if compact { "v3-inspector-header" } else { "v3-chat-header" });
+    header.add_css_class(if compact {
+        "v3-inspector-header"
+    } else {
+        "v3-chat-header"
+    });
     let looking = v3::vbox(6);
     looking.set_hexpand(true);
     looking.append(&v3::section("Looking in"));
     let chips = v3::hbox(6);
     let (names, spoken): (&[&str], &str) = if compact {
-        (&["Names", "Tags", "Descriptions"], "Looking in names, tags and descriptions")
+        (
+            &["Names", "Tags", "Descriptions"],
+            "Looking in names, tags and descriptions",
+        )
     } else {
         (
             &["Names", "Tags", "Descriptions", "Chapters", "Text in files"],
@@ -539,7 +563,10 @@ fn build(engine: Engine, inspector: Option<Rc<dyn Fn()>>) -> gtk::Widget {
     empty.append(&suggestions);
     let intro = v3::vbox(10);
     intro.set_visible(false);
-    intro.append(&v3::label("Scan a folder to start chatting", &["v3-serif-34"]));
+    intro.append(&v3::label(
+        "Scan a folder to start chatting",
+        &["v3-serif-34"],
+    ));
     let intro_body = v3::wrapped("", &["v3-body", "tone-text2"]);
     intro.append(&intro_body);
     let intro_button = v3::primary("Choose a folder to scan", false);
@@ -555,7 +582,11 @@ fn build(engine: Engine, inspector: Option<Rc<dyn Fn()>>) -> gtk::Widget {
     ));
     busy.set_visible(false);
     let thread = v3::vbox(20);
-    thread.add_css_class(if compact { "v3-inspector-pad" } else { "v3-page-pad" });
+    thread.add_css_class(if compact {
+        "v3-inspector-pad"
+    } else {
+        "v3-page-pad"
+    });
     thread.append(&intro);
     thread.append(&empty);
     thread.append(&messages);
@@ -803,10 +834,15 @@ fn collapsible_sources(header: &gtk::Box, pane: &gtk::Box) -> gtk::Box {
         }
         let target = angle.clone();
         let area = chevron.clone();
-        let next = crate::spring::animate(&chevron, angle.get(), if open { 90.0 } else { 0.0 }, move |value| {
-            target.set(value);
-            area.queue_draw();
-        });
+        let next = crate::spring::animate(
+            &chevron,
+            angle.get(),
+            if open { 90.0 } else { 0.0 },
+            move |value| {
+                target.set(value);
+                area.queue_draw();
+            },
+        );
         animation.replace(Some(next));
     });
     section

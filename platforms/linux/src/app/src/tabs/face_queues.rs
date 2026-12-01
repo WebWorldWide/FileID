@@ -223,7 +223,6 @@ pub(super) fn append_unique<T: Clone, K: PartialEq>(
     }
 }
 
-
 pub(super) fn refresh_list_payload(id: &str) -> ListFaceReviewPayload {
     ListFaceReviewPayload {
         request_id: id.to_string(),
@@ -538,7 +537,6 @@ impl RefreshBar {
         }
     }
 }
-
 
 enum Pending {
     Reload,
