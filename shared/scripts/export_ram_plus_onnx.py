@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Export RAM++ (Recognize Anything Plus) to a single-pass ONNX tagger for FileID.
 
-WHY: FileID's image tagging runs on Windows GPUs/iGPUs/NPUs through ONNX Runtime
-execution providers, so it needs a single-pass ONNX graph. RAM++
+WHY: FileID's image tagging runs the ONNX graph in the engine (tract), so it needs a
+single-pass ONNX graph. RAM++
 (ram_plus_swin_large_14m) is Apache-2.0 and has no official ONNX, so we export it here.
 
 Developer-run tool, not a guaranteed-first-run black box: it loads ram_plus, wraps the
-tagging forward, exports a fixed 384x384 graph, writes the tag list, and checks the ONNX
-output against torch on a sample image.
+tagging forward, exports a fixed 384x384 graph, writes the tag list, and checks the graph's
+output width against the tag count. The numerics are checked in the engine, the shipping runtime.
 
 ONNX CONTRACT (this is what models/ram_plus.rs depends on — keep them in sync):
   input  "image"  : float32 [1, 3, 384, 384]  (RGB, ImageNet-normalized, see below)
@@ -20,7 +20,7 @@ PREPROCESS (must match ram_plus.rs exactly):
     mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225]
 
 USAGE:
-  pip install torch torchvision onnx onnxruntime onnxconverter-common pillow numpy
+  pip install torch torchvision onnx onnxconverter-common pillow
   pip install git+https://github.com/xinyu1205/recognize-anything.git
   # download ram_plus_swin_large_14m.pth from
   #   https://huggingface.co/xinyu1205/recognize-anything-plus-model
@@ -37,8 +37,6 @@ OUTPUT (place these where ram_plus.rs looks, i.e. %LOCALAPPDATA%\FileID\Models\r
 import argparse
 import os
 import sys
-
-import numpy as np
 
 IMAGENET_MEAN = [0.485, 0.456, 0.406]
 IMAGENET_STD = [0.229, 0.224, 0.225]
@@ -165,13 +163,13 @@ def load_model(checkpoint):
 
 def preprocess_pil(path):
     """Match ram_plus.rs preprocessing exactly (resize 384, ImageNet norm)."""
+    import torch
     from PIL import Image
 
     img = Image.open(path).convert("RGB").resize((IMAGE_SIZE, IMAGE_SIZE), Image.BILINEAR)
-    arr = np.asarray(img, dtype=np.float32) / 255.0  # HWC, [0,1]
-    arr = (arr - np.array(IMAGENET_MEAN, np.float32)) / np.array(IMAGENET_STD, np.float32)
-    arr = np.transpose(arr, (2, 0, 1))[None, ...]  # NCHW
-    return np.ascontiguousarray(arr, dtype=np.float32)
+    arr = torch.frombuffer(bytearray(img.tobytes()), dtype=torch.uint8).reshape(IMAGE_SIZE, IMAGE_SIZE, 3)
+    arr = (arr.float() / 255.0 - torch.tensor(IMAGENET_MEAN)) / torch.tensor(IMAGENET_STD)
+    return arr.permute(2, 0, 1)[None, ...].contiguous()
 
 
 def main():
@@ -185,7 +183,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--checkpoint", required=True, help="ram_plus_swin_large_14m.pth")
     ap.add_argument("--out-dir", default="./ram_plus_onnx")
-    ap.add_argument("--sample-image", help="optional image for ONNX-vs-torch validation")
+    ap.add_argument("--sample-image", help="optional image; prints the torch model's top tags as a wrapper sanity check")
     ap.add_argument("--opset", type=int, default=17)
     ap.add_argument(
         "--image-size",
@@ -280,7 +278,7 @@ def main():
         output_names=["logits"],
         opset_version=args.opset,
         # Constant folding of Swin-L's conv/matmul subgraphs at export time takes hours on CPU;
-        # onnxruntime folds them at session load instead.
+        # the runtime folds them at load instead.
         do_constant_folding=False,
         dynamic_axes=dyn_axes,
     )
@@ -299,12 +297,6 @@ def main():
         import onnx
         from onnxconverter_common import float16
 
-        if not args.sample_image:
-            print(
-                "WARNING: exporting fp16 WITHOUT --sample-image — no numerical check "
-                "runs. Pass --sample-image to validate top-k agreement before shipping.",
-                file=sys.stderr,
-            )
         # Softmax, layernorm, reductions and the CLS-similarity path lose precision in fp16.
         m16 = float16.convert_float_to_float16(
             onnx.load(onnx_path),
@@ -316,43 +308,23 @@ def main():
         onnx.save(m16, onnx_path)
         print(f"converted to fp16 (fp32 I/O + sensitive ops) → {onnx_path}")
 
-    # Invariant ram_plus.rs enforces at load: ONNX output dim == tag count. Checked even
-    # without --sample-image.
-    import onnxruntime as _ort
+    # Invariant ram_plus.rs enforces at load: ONNX output dim == tag count.
+    import onnx
 
-    _sess = _ort.InferenceSession(onnx_path, providers=["CPUExecutionProvider"])
-    _out = _sess.run(["logits"], {"image": np.zeros((1, 3, IMAGE_SIZE, IMAGE_SIZE), np.float32)})[0]
-    if _out.shape[-1] != len(tag_list):
+    out_dim = onnx.load(onnx_path).graph.output[0].type.tensor_type.shape.dim[-1].dim_value
+    if out_dim != len(tag_list):
         sys.exit(
-            f"FATAL: ONNX output dim {_out.shape[-1]} != {len(tag_list)} tags — the "
+            f"FATAL: ONNX output dim {out_dim} != {len(tag_list)} tags — the "
             f"tagging head is wrong (ram_plus.rs would bail at load). Fix the wrapper."
         )
-    print(f"output dim OK: {_out.shape[-1]} == {len(tag_list)} tags")
+    print(f"output dim OK: {out_dim} == {len(tag_list)} tags")
 
     if args.sample_image:
-        import onnxruntime as ort
-
-        x = preprocess_pil(args.sample_image)
         with torch.no_grad():
-            torch_logits = wrapper(torch.from_numpy(x)).numpy().reshape(-1)
-        sess = ort.InferenceSession(onnx_path, providers=["CPUExecutionProvider"])
-        onnx_logits = sess.run(["logits"], {"image": x})[0].reshape(-1)
-
-        max_abs = float(np.max(np.abs(torch_logits - onnx_logits)))
-        k = 15
-        t_top = set(np.argsort(-torch_logits)[:k].tolist())
-        o_top = set(np.argsort(-onnx_logits)[:k].tolist())
-        overlap = len(t_top & o_top)
-        print(f"validation: max|Δlogit|={max_abs:.4g}  top{k}_overlap={overlap}/{k}")
-        thr = 1.0 / (1.0 + np.exp(-onnx_logits))
-        top = np.argsort(-thr)[:k]
-        print("top tags:", [f"{tag_list[i]}={thr[i]:.2f}" for i in top])
-        if max_abs > 1e-2 or overlap < k - 2:
-            print(
-                "WARNING: ONNX and torch disagree more than expected — inspect the "
-                "wrapper forward + opset before shipping this ONNX.",
-                file=sys.stderr,
-            )
+            probabilities = torch.sigmoid(wrapper(preprocess_pil(args.sample_image)).reshape(-1))
+        top = torch.topk(probabilities, 15).indices.tolist()
+        print("torch top tags:", [f"{tag_list[i]}={probabilities[i]:.2f}" for i in top])
+        print("Compare these with the engine's RAM++ output on the same image before shipping the graph.")
 
 
 if __name__ == "__main__":
