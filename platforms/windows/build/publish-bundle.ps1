@@ -352,15 +352,23 @@ if (-not (Test-Path -LiteralPath $FetchRuntimeScript -PathType Leaf)) {
     throw "Native runtime fetcher is missing: $FetchRuntimeScript"
 }
 
+$RuntimeLicenseDirByArchitecture = @{}
+
 function Resolve-NativeRuntimeDlls($architecture) {
     Write-Host "Staging pinned native runtime inputs ($architecture)..." -ForegroundColor Cyan
     $resolved = @{}
     $output = @(& $FetchRuntimeScript -Architecture $architecture)
     foreach ($line in $output) {
+        if ($line -match '^RUNTIME_LICENSE_DIR=(.+)$') {
+            $RuntimeLicenseDirByArchitecture[$architecture] = $Matches[1]
+        }
         if ($line -match '^RUNTIME_DLL=(.+)$') {
             $path = $Matches[1]
             $resolved[[System.IO.Path]::GetFileName($path)] = $path
         }
+    }
+    if (-not $RuntimeLicenseDirByArchitecture.ContainsKey($architecture)) {
+        throw "fetch-runtime-deps.ps1 did not resolve the PDFium licence folder for $architecture."
     }
     foreach ($required in @("pdfium.dll")) {
         if (-not $resolved.ContainsKey($required) -or -not (Test-Path -LiteralPath $resolved[$required] -PathType Leaf)) {
@@ -476,6 +484,11 @@ function Stage-NativeRuntimeDlls($architecture, $rid, $platform, $expectedMachin
         Copy-Item -LiteralPath $entry.Value -Destination $destination -Force
         Assert-PeMachine $destination $expectedMachine $architecture
     }
+    $pdfiumLicenses = Join-Path $publishDir 'licenses\pdfium'
+    New-Item -ItemType Directory -Force -Path $pdfiumLicenses | Out-Null
+    $licenseSource = $RuntimeLicenseDirByArchitecture[$architecture]
+    Copy-Item -LiteralPath (Join-Path $licenseSource 'LICENSE') -Destination $pdfiumLicenses -Force
+    Copy-Item -Path (Join-Path $licenseSource 'licenses\*') -Destination $pdfiumLicenses -Recurse -Force
 }
 
 Stage-Engine "x86_64-pc-windows-msvc" "win-x64" "x64"

@@ -136,6 +136,7 @@ MMPROJ_PREFERENCE = ["f16", "F16", "bf16", "BF16", "Q8_0", "q8_0", "f32"]
 REVIEWED_BUILDS = [
     {"repo": "ggml-org/GLM-4.6V-GGUF", "quantization": "Q4_K_M", "parametersBillion": 106.0, "activeParametersBillion": 12.0},
     {"repo": "Qwen/Qwen3-VL-2B-Instruct-GGUF", "quantization": "Q4_K_M", "projector": "Q8_0"},
+    {"repo": "Qwen/Qwen3-VL-2B-Instruct-GGUF", "quantization": "Q8_0", "projector": "Q8_0"},
 ]
 
 ROLE_BY_PIPELINE = {

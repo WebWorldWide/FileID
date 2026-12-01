@@ -100,8 +100,14 @@ yyjson 0.13.0
 PDFium (bblanchon/pdfium-binaries chromium/7857) chromium/7857
   Runtime / asset; licence: Apache-2.0 AND BSD-3-Clause
   Copyright 2014 The PDFium Authors
+  Portions of this software are copyright (c) The FreeType Project (www.freetype.org). All rights reserved.
   https://github.com/bblanchon/pdfium-binaries
-  distribution: pdfium.dll staged unmodified (SHA-256 pinned); the archive's licenses/ folder lists PDFium's bundled third-party code
+  distribution: pdfium.dll staged unmodified (SHA-256 pinned). The archive's LICENSE and its whole licenses/ folder are staged next to it as licenses/pdfium in the MSI, the Store package and the tools archive, so every bundled third-party text travels with the DLL.
+  includes: FreeType (FreeType Licence, elected over GPL-2.0)
+  includes: libjpeg-turbo (BSD-3-Clause, IJG and Zlib)
+  includes: OpenJPEG (BSD-2-Clause)
+  includes: Little CMS lcms2 (MIT)
+  includes: zlib, Abseil and other code, each with its own text in licenses/pdfium
 
 llama.cpp (llama-server) b12774
   Runtime / asset; licence: MIT
@@ -124,7 +130,7 @@ GTK 4, libadwaita, GLib/GIO, Pango, Cairo, GdkPixbuf and their dependencies syst
   Runtime / asset; licence: LGPL-2.1-or-later
   https://www.gtk.org/
   distribution: linked dynamically (gtk4-rs and libadwaita-rs bindings are MIT; the C libraries are loaded as shared objects). Flatpak, distro and Nix packages use the system or GNOME runtime copies; the AppImage bundles them as replaceable shared libraries
-  note: LGPL: FileID does not modify these libraries. Source is available from the upstream projects and the distribution that supplied them; the AppImage user can replace the bundled .so files because the image can be extracted and run with its own libraries.
+  note: LGPL: FileID does not modify these libraries. Source is available from the upstream projects and the distribution that supplied them; the AppImage user can replace the bundled .so files because the image can be extracted and run with its own libraries. The AppImage carries LGPL-2.1.txt, LGPL-NOTICE.txt (written source offer and replacement steps) and, for the Adwaita icon theme (LGPL-3.0 or CC-BY-SA-3.0, used under LGPL-3.0), licenses/LGPL-3.0.txt and licenses/GPL-3.0.txt under usr/share/licenses.
 
 FFmpeg and OpenH264 (optional media runtime) FFmpeg 9.0.2 / OpenH264 2.6.0
   Runtime / asset; licence: LGPL-2.1-or-later AND BSD-2-Clause
@@ -136,13 +142,19 @@ Archivo (variable font) -
   Runtime / asset; licence: OFL-1.1
   Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
   https://github.com/Omnibus-Type/Archivo
-  distribution: Archivo-Variable.ttf bundled with the app and website; Archivo-OFL.txt sits beside it
+  distribution: Archivo-Variable.ttf bundled with the app, the website, the Flatpak and the AppImage; Archivo-OFL.txt sits beside it
 
 Instrument Serif -
   Runtime / asset; licence: OFL-1.1
   Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif)
   https://github.com/Instrument/instrument-serif
-  distribution: InstrumentSerif-Regular/Italic.ttf bundled with the app and website; InstrumentSerif-OFL.txt sits beside them
+  distribution: InstrumentSerif-Regular/Italic.ttf bundled with the app, the website, the Flatpak and the AppImage; InstrumentSerif-OFL.txt sits beside them
+
+WiX Toolset (installer build tools and Burn bootstrapper) 4.0.5
+  Runtime / asset; licence: MS-RL
+  Copyright (c) .NET Foundation and contributors
+  https://github.com/wixtoolset/wix
+  distribution: build tools are not redistributed; the Burn bootstrapper stub and the custom-action code that WiX links into FileID-Setup.exe and the MSI are compiled WiX code, unmodified, under MS-RL (file-level reciprocal). Source for the compiled files: https://github.com/wixtoolset/wix at tag v4.0.5. FileID stays on 4.0.5 and does not move to WiX 5 or later without reading the OSMF fee terms.
 
 
 ==============================================================================
@@ -184,6 +196,66 @@ Microsoft.Extensions.Caching.Memory 11.0.0
   Copyright (c) .NET Foundation and Contributors
   distribution: shipped with the Windows app
 
+Microsoft.Data.Sqlite.Core 9.0.0
+  NuGet package; licence: MIT
+  Copyright (c) .NET Foundation and Contributors
+  distribution: dependency of Microsoft.Data.Sqlite / Microsoft.Extensions.Caching.Memory, shipped with the Windows app
+
+Microsoft.Extensions.Caching.Abstractions 11.0.0
+  NuGet package; licence: MIT
+  Copyright (c) .NET Foundation and Contributors
+  distribution: dependency of Microsoft.Data.Sqlite / Microsoft.Extensions.Caching.Memory, shipped with the Windows app
+
+Microsoft.Extensions.DependencyInjection.Abstractions 11.0.0
+  NuGet package; licence: MIT
+  Copyright (c) .NET Foundation and Contributors
+  distribution: dependency of Microsoft.Data.Sqlite / Microsoft.Extensions.Caching.Memory, shipped with the Windows app
+
+Microsoft.Extensions.Logging.Abstractions 11.0.0
+  NuGet package; licence: MIT
+  Copyright (c) .NET Foundation and Contributors
+  distribution: dependency of Microsoft.Data.Sqlite / Microsoft.Extensions.Caching.Memory, shipped with the Windows app
+
+Microsoft.Extensions.Options 11.0.0
+  NuGet package; licence: MIT
+  Copyright (c) .NET Foundation and Contributors
+  distribution: dependency of Microsoft.Data.Sqlite / Microsoft.Extensions.Caching.Memory, shipped with the Windows app
+
+Microsoft.Extensions.Primitives 11.0.0
+  NuGet package; licence: MIT
+  Copyright (c) .NET Foundation and Contributors
+  distribution: dependency of Microsoft.Data.Sqlite / Microsoft.Extensions.Caching.Memory, shipped with the Windows app
+
+System.Diagnostics.DiagnosticSource 11.0.0
+  NuGet package; licence: MIT
+  Copyright (c) .NET Foundation and Contributors
+  distribution: dependency of Microsoft.Data.Sqlite / Microsoft.Extensions.Caching.Memory, shipped with the Windows app
+
+SQLitePCLRaw.core 2.1.10
+  NuGet package; licence: Apache-2.0
+  Copyright 2014-2025 SourceGear, LLC
+  https://github.com/ericsink/SQLitePCL.raw
+  distribution: managed binding shipped with the Windows app
+
+SQLitePCLRaw.provider.e_sqlite3 2.1.10
+  NuGet package; licence: Apache-2.0
+  Copyright 2014-2025 SourceGear, LLC
+  https://github.com/ericsink/SQLitePCL.raw
+  distribution: managed binding shipped with the Windows app
+
+SQLitePCLRaw.bundle_e_sqlite3 2.1.10
+  NuGet package; licence: Apache-2.0
+  Copyright 2014-2025 SourceGear, LLC
+  https://github.com/ericsink/SQLitePCL.raw
+  distribution: managed binding shipped with the Windows app
+
+Microsoft.Web.WebView2 1.0.2903.40
+  NuGet package; licence: LicenseRef-Microsoft-WebView2
+  Copyright (C) Microsoft Corporation. All rights reserved.
+  https://www.nuget.org/packages/Microsoft.Web.WebView2
+  distribution: transitive dependency of Microsoft.WindowsAppSDK; its managed wrapper may ship with the Windows app
+  note: Redistributed under the licence file inside the package, a short BSD-style grant that requires the copyright notice and licence text to travel with binaries. The package's own LICENSE.txt is not vendored in this repository; compare it with the restored nupkg on a Windows build host before release.
+
 Build-time and test-only packages (not redistributed): Microsoft.Windows.SDK.BuildTools 10.0.26100.4654 (LicenseRef-Microsoft-SDK), Microsoft.NET.Test.Sdk 17.11.1 (MIT), Microsoft.CodeCoverage $(MicrosoftCodeCoverageVersion) (MIT), xunit 2.9.3 (Apache-2.0), xunit.runner.visualstudio 2.8.2 (MIT), coverlet.collector 10.1.1 (MIT), WixToolset.Heat 4.0.5 (MS-RL), WixToolset.UI.wixext 4.0.5 (MS-RL), WixToolset.Bal.wixext 4.0.5 (MS-RL), WixToolset.Util.wixext 4.0.5 (MS-RL)
 
 
@@ -194,7 +266,7 @@ Build-time and test-only packages (not redistributed): Microsoft.Windows.SDK.Bui
 FileID does not ship model weights. When you ask for a model it is downloaded from
 Hugging Face at a pinned revision and checked against a pinned SHA-256. Each model
 stays under its publisher's licence, listed here. Models under licences that need
-your agreement (Google Gemma Terms, NVIDIA CUDA and cuDNN terms) are opt-in and
+your agreement (Google Gemma Terms) are opt-in and
 FileID shows the terms before installing them.
 
   https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF
@@ -241,6 +313,36 @@ FileID shows the terms before installing them.
     licence: MIT
   https://huggingface.co/opencv/face_recognition_sface
     licence: Apache-2.0
+Credits and attributions for the models above:
+
+YuNet face detector  [MIT]
+  YuNet by Shiqi Yu and contributors (libfacedetection), distributed through the OpenCV Zoo.
+  https://github.com/opencv/opencv_zoo
+SFace face embedder  [Apache-2.0]
+  SFace by Yaoyao Zhong and Weihong Deng (BUPT), distributed through the OpenCV Zoo.
+  https://github.com/opencv/opencv_zoo
+MediaPipe Face Mesh landmarks  [Apache-2.0]
+  Face landmark model from Google MediaPipe Face Mesh (Copyright The MediaPipe Authors), converted to ONNX by naklitechie. FileID changes nothing beyond running the converted file.
+  https://github.com/google-ai-edge/mediapipe
+CLIP ViT-B/32 and BPE vocabulary  [MIT]
+  CLIP by OpenAI (Copyright (c) 2021 OpenAI); ONNX conversion by Xenova (Transformers.js).
+  https://github.com/openai/CLIP
+RAM++ (Recognize Anything Plus) image tagger  [Apache-2.0]
+  Recognize Anything Plus Model (RAM++) by Xinyu Huang, Yi-Jie Huang, Youcai Zhang and colleagues; the ONNX export, tag list and thresholds are published by Web-World-Wide.
+  https://github.com/xinyu1205/recognize-anything
+BGE-small-en-v1.5 text embedder  [MIT]
+  BGE by the Beijing Academy of Artificial Intelligence (BAAI); ONNX conversion by Xenova.
+  https://huggingface.co/BAAI/bge-small-en-v1.5
+Qwen vision-language models  [Apache-2.0]
+  Qwen models by the Qwen team, Alibaba Cloud; GGUF and MLX conversions by ggml-org, lmstudio-community and mlx-community.
+  https://github.com/QwenLM
+Mistral Small 3.2  [Apache-2.0]
+  Mistral Small by Mistral AI; GGUF conversion by bartowski, MLX conversion by mlx-community.
+  https://mistral.ai
+Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
+  Gemma by Google. These models are opt-in; FileID shows the Gemma Terms of Use and the Prohibited Use Policy before installing them.
+  https://ai.google.dev/gemma/terms
+
 
 ==============================================================================
 4. Rust crates (660)
@@ -3470,6 +3572,30 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
+
+--- MS-RL.txt ---
+
+Microsoft Reciprocal License (MS-RL)
+
+This license governs use of the accompanying software. If you use the software, you accept this license. If you do not accept the license, do not use the software.
+
+1. Definitions
+The terms "reproduce," "reproduction," "derivative works," and "distribution" have the same meaning here as under U.S. copyright law.
+A "contribution" is the original software, or any additions or changes to the software.
+A "contributor" is any person that distributes its contribution under this license.
+"Licensed patents" are a contributor's patent claims that read directly on its contribution.
+
+2. Grant of Rights
+(A) Copyright Grant- Subject to the terms of this license, including the license conditions and limitations in section 3, each contributor grants you a non-exclusive, worldwide, royalty-free copyright license to reproduce its contribution, prepare derivative works of its contribution, and distribute its contribution or any derivative works that you create.
+(B) Patent Grant- Subject to the terms of this license, including the license conditions and limitations in section 3, each contributor grants you a non-exclusive, worldwide, royalty-free license under its licensed patents to make, have made, use, sell, offer for sale, import, and/or otherwise dispose of its contribution in the software or derivative works of the contribution in the software.
+
+3. Conditions and Limitations
+(A) Reciprocal Grants- For any file you distribute that contains code from the software (in source code or binary format), you must provide recipients the source code to that file along with a copy of this license, which license will govern that file. You may license other files that are entirely your own work and do not contain code from the software under any terms you choose.
+(B) No Trademark License- This license does not grant you rights to use any contributors' name, logo, or trademarks.
+(C) If you bring a patent claim against any contributor over patents that you claim are infringed by the software, your patent license from such contributor to the software ends automatically.
+(D) If you distribute any portion of the software, you must retain all copyright, patent, trademark, and attribution notices that are present in the software.
+(E) If you distribute any portion of the software in source code form, you may do so only under this license by including a complete copy of this license with your distribution. If you distribute any portion of the software in compiled or object code form, you may only do so under a license that complies with this license.
+(F) The software is licensed "as-is." You bear the risk of using it. The contributors give no express warranties, guarantees or conditions. You may have additional consumer rights under your local laws which this license cannot change. To the extent permitted under your local laws, the contributors exclude the implied warranties of merchantability, fitness for a particular purpose and non-infringement.
 
 --- Unicode-3.0.txt ---
 

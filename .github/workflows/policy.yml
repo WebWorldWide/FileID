@@ -58,6 +58,10 @@ jobs:
         run: python shared/scripts/test_build_model_catalog.py
       - name: Enforce reviewed model license policy
         run: python shared/scripts/check_model_license_policy.py
+      - name: Test model catalog licence check
+        run: python shared/scripts/test_check_model_catalog_licences.py
+      - name: Enforce recorded licences of every catalog model
+        run: python shared/scripts/check_model_catalog_licences.py
       - name: Test model manifest generator
         run: python shared/scripts/test_gen_model_manifest.py
       - name: Enforce macOS model table matches manifest.json
@@ -68,3 +72,7 @@ jobs:
         run: python shared/scripts/test_gen_third_party_notices.py
       - name: Enforce dependency licence allowlist and current third-party notices
         run: python shared/scripts/gen_third_party_notices.py --check
+      - name: Test release licence scope policy
+        run: python shared/scripts/test_check_release_licence_scope.py
+      - name: Enforce the release licence scope (media codecs and SF Symbols)
+        run: python shared/scripts/check_release_licence_scope.py

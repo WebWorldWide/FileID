@@ -121,6 +121,22 @@ install -Dm644 "${DATA}/${APP_ID}.svg"          "${APPDIR}/usr/share/icons/hicol
 install -Dm644 "${REPO_ROOT}/LICENSE"                   "${APPDIR}/usr/share/licenses/${APP_ID}/LICENSE"
 install -Dm644 "${REPO_ROOT}/THIRD_PARTY_NOTICES.txt"   "${APPDIR}/usr/share/licenses/${APP_ID}/THIRD_PARTY_NOTICES.txt"
 
+# The bundled GTK4/libadwaita runtime is LGPL: ship the texts, the written source offer and the
+# replacement instructions, plus the OFL texts for the bundled fonts.
+LICENSE_DIR="${APPDIR}/usr/share/licenses/${APP_ID}"
+install -Dm644 "${REPO_ROOT}/shared/licenses/texts/LGPL-2.1-or-later.txt" "${LICENSE_DIR}/LGPL-2.1.txt"
+install -Dm644 "${REPO_ROOT}/packaging/appimage/LGPL-NOTICE.txt"          "${LICENSE_DIR}/LGPL-NOTICE.txt"
+install -Dm644 "${REPO_ROOT}/packaging/appimage/licenses/LGPL-3.0.txt"    "${LICENSE_DIR}/licenses/LGPL-3.0.txt"
+install -Dm644 "${REPO_ROOT}/packaging/appimage/licenses/GPL-3.0.txt"     "${LICENSE_DIR}/licenses/GPL-3.0.txt"
+FONT_SOURCE="${REPO_ROOT}/platforms/apple/app/Sources/FileID/Resources/Fonts"
+for font in "${FONT_SOURCE}"/*.ttf; do
+  install -Dm644 "${font}" "${APPDIR}/usr/share/fonts/FileID/$(basename "${font}")"
+done
+for ofl in "${FONT_SOURCE}"/*-OFL.txt; do
+  install -Dm644 "${ofl}" "${APPDIR}/usr/share/fonts/FileID/$(basename "${ofl}")"
+  install -Dm644 "${ofl}" "${LICENSE_DIR}/fonts/$(basename "${ofl}")"
+done
+
 # linuxdeploy's root-icon (.DirIcon) step rejects a scalable-only theme on
 # some continuous builds — give it a 256px raster fallback when a
 # rasterizer is available.

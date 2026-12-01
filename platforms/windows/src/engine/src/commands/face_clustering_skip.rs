@@ -62,6 +62,9 @@ fn fingerprint_under(conn: &Connection, rules: &str) -> rusqlite::Result<String>
         put(&mut hasher, key.as_bytes());
         put(&mut hasher, value.as_bytes());
     }
+    if crate::commands::face_adapter::enabled() {
+        put(&mut hasher, b"personal-face-adapter");
+    }
     for sql in TABLES {
         let mut statement = tx.prepare(sql)?;
         let columns = statement.column_count();

@@ -171,16 +171,13 @@ jobs:
         working-directory: ${{ github.workspace }}
         # Outbound-URL allowlist over the source (the compiled binary has too many false positives
         # from runtime strings). Egress hosts: huggingface.co (model weights), github.com (llama.cpp
-        # binaries), developer.download.nvidia.com (cuDNN runtime), developer.nvidia.com (help link).
+        # binaries), ai.google.dev (Gemma terms link).
         # schemas.microsoft.com and schemas.openxmlformats.org are XML namespace identifiers, never resolved.
         # To add a host, edit the list and add a rationale entry in shared/docs/DECISIONS.md.
         run: |
           $allowedHosts = @(
             "huggingface.co",
             "github.com",
-            "developer.download.nvidia.com",
-            "developer.nvidia.com",
-            "docs.nvidia.com",
             "ai.google.dev",
             "schemas.microsoft.com",
             "schemas.openxmlformats.org"

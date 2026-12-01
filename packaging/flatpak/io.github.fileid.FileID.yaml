@@ -78,6 +78,15 @@ modules:
       - install -Dm644 licenses/THIRD_PARTY_NOTICES.txt /app/share/licenses/io.github.fileid.FileID/THIRD_PARTY_NOTICES.txt
       - |
         set -eu
+        for font in fonts/*.ttf; do
+          install -Dm644 "$font" "/app/share/fonts/FileID/$(basename "$font")"
+        done
+        for ofl in fonts/*-OFL.txt; do
+          install -Dm644 "$ofl" "/app/share/fonts/FileID/$(basename "$ofl")"
+          install -Dm644 "$ofl" "/app/share/licenses/io.github.fileid.FileID/fonts/$(basename "$ofl")"
+        done
+      - |
+        set -eu
         for sz in 64 128 256 512; do
           d="/app/share/icons/hicolor/${sz}x${sz}/apps"
           mkdir -p "$d"
@@ -98,6 +107,9 @@ modules:
       - type: dir
         path: ../../shared
         dest: shared
+      - type: dir
+        path: ../../platforms/apple/app/Sources/FileID/Resources/Fonts
+        dest: fonts
       - type: file
         path: ../../LICENSE
         dest: licenses
