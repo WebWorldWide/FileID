@@ -325,7 +325,6 @@ fn runtime_required_names(name: &str) -> Option<&'static [&'static [&'static str
             &["llama-mtmd-cli.exe", "llama-mtmd-cli"],
             &["mtmd.dll", "libmtmd.so", "libmtmd.dylib"],
         ]),
-        "cudart.zip" => Some(&[&["cudart64_12.dll"], &["cublas64_12.dll"]]),
         _ => None,
     }
 }

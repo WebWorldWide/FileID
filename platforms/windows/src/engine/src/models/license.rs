@@ -23,19 +23,14 @@ impl LicensePolicy {
 }
 
 fn policy_key(model_kind: &str) -> Option<&'static str> {
-    match model_kind {
-        // The CUDA llama runtime carries CUDA Toolkit redistributables, so the CUDA EULA governs it.
-        "llama_runtime_cuda_x64" => Some("NVIDIA-CUDA"),
-        _ => super::manifest::terms_policy_for_kind(model_kind).or_else(|| {
-            super::catalog::find(model_kind).filter(|entry| entry.terms_required).map(|entry| entry.license.as_str())
-        }),
-    }
+    super::manifest::terms_policy_for_kind(model_kind).or_else(|| {
+        super::catalog::find(model_kind).filter(|entry| entry.terms_required).map(|entry| entry.license.as_str())
+    })
 }
 
 fn display_name(key: &str) -> &'static str {
     match key {
         "Gemma" => "Google Gemma Terms of Use",
-        "NVIDIA-CUDA" => "NVIDIA CUDA Toolkit End User License Agreement",
         _ => "model license terms",
     }
 }
@@ -99,7 +94,7 @@ mod tests {
         assert_eq!(gemma.reviewed_at, "2026-07-16");
         assert_eq!(gemma.acceptance_key(), "ModelLicenseAccepted:Gemma:2026-07-16");
         assert_eq!(policy_for("paligemma_3b"), Some(gemma));
-        assert_eq!(policy_for("llama_runtime_cuda_x64").unwrap().key, "NVIDIA-CUDA");
+        assert!(policy_for("llama_runtime_cuda_x64").is_none());
         for open in ["qwen2_5_vl_7b", "arcface", "mobileclip_s2", ""] {
             assert!(policy_for(open).is_none(), "{open}");
         }
@@ -125,14 +120,12 @@ mod tests {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         let gemma = policy_for("gemma_3_4b").unwrap();
-        let cuda = policy_for("llama_runtime_cuda_x64").unwrap();
         assert!(!is_accepted(&root, &gemma));
         record(&root, &gemma).unwrap();
-        record(&root, &cuda).unwrap();
         record(&root, &gemma).unwrap();
-        assert!(is_accepted(&root, &gemma) && is_accepted(&root, &cuda));
+        assert!(is_accepted(&root, &gemma));
         let stored: Vec<String> = serde_json::from_slice(&std::fs::read(store_path(&root)).unwrap()).unwrap();
-        assert_eq!(stored, ["ModelLicenseAccepted:Gemma:2026-07-16", "ModelLicenseAccepted:NVIDIA-CUDA:2026-07-16"]);
+        assert_eq!(stored, ["ModelLicenseAccepted:Gemma:2026-07-16"]);
         let rereviewed = LicensePolicy { reviewed_at: "2099-01-01", ..gemma };
         assert!(!is_accepted(&root, &rereviewed));
         std::fs::write(store_path(&root), b"not json").unwrap();

@@ -10,8 +10,6 @@ ALLOWED_POLICIES = {
     "MIT": ("MIT", False),
     "Apache-2.0": ("Apache-2.0", False),
     "Gemma": ("LicenseRef-Gemma", True),
-    "NVIDIA-cuDNN": ("LicenseRef-NVIDIA-cuDNN", True),
-    "NVIDIA-CUDA": ("LicenseRef-NVIDIA-CUDA", True),
 }
 
 CATALOG_LICENSES = {"Apache-2.0", "MIT", "Gemma"}
