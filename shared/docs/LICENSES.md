@@ -73,7 +73,7 @@ which the engine-only `deny.toml` does not apply to, not a licence matter), and
 | Windows SDK BuildTools, test packages, WiX 4.0.5 | - | Microsoft SDK terms / MIT / Apache-2.0 / MS-RL | build and test only; WiX's compiled bootstrapper stub lands in the setup executable | MS-RL applies to WiX files only, not to FileID | OK; OWNER item 3 asks for a one-line legal read of the stub |
 | ONNX Runtime 1.22.0 (source build, no telemetry) + DirectML EP, OpenVINO and CUDA/cuDNN packs | 1.22.0 | MIT / Microsoft redistributable / Apache-2.0 / NVIDIA EULAs | **no longer shipped**: the `ort-accel` feature, `onnxruntime.dll`, `DirectML.dll`, the OpenVINO/QNN/CUDA packs and their build workflows were removed (tract runs every model) | none | OK. Row kept for history; the CUDA llama.cpp runtime is installed by the user and FileID does not ship or download it |
 | PDFium (bblanchon chromium/7857) | 7857 | Apache-2.0 + BSD-3 third-party | `pdfium.dll` | its `licenses/` folder | OK; notice entry added, staging of the folder is OWNER item 4 |
-| llama.cpp b9254, whisper.cpp v1.9.0 | - | MIT | Store bundle (`THIRD-PARTY-NOTICES.txt` + `LICENSE` staged by `fetch-store-runtimes.ps1`) | notice | OK |
+| llama.cpp b12774, whisper.cpp v1.9.0 | - | MIT | Store bundle (`THIRD-PARTY-NOTICES.txt` + `LICENSE` staged by `fetch-store-runtimes.ps1`) | notice | OK |
 | `THIRD_PARTY_NOTICES.txt`, `LICENSE.txt` | - | - | now copied into the publish directory (MSI, harvested) and the MSIX payload; `verify-store-package.ps1` requires them | - | FIXED (Windows scripts untested here) |
 
 ### Linux
@@ -81,7 +81,7 @@ which the engine-only `deny.toml` does not apply to, not a licence matter), and
 | Component | Version | Licence | How distributed | Obligation | Status |
 |---|---|---|---|---|---|
 | GTK 4, libadwaita, GLib/GIO, Pango, Cairo, GdkPixbuf | system / GNOME 49 | LGPL-2.1-or-later | **dynamic**: gtk4-rs/libadwaita-rs (MIT) bind to shared objects; Flatpak/AUR/Nix use the runtime or system copies, AppImage bundles replaceable `.so` files via linuxdeploy-plugin-gtk | LGPL text + notice, no modification, user can replace the libraries | OK; LGPL text and note added to the notices |
-| llama.cpp b9254 (`llama-server`) | b9254 | MIT | built from the pinned source with the outbound-HTTP patch; `LICENSE` + `THIRD-PARTY-NOTICES.txt` staged | notice | OK |
+| llama.cpp b12774 (`llama-server`) | b12774 | MIT | built from the pinned source with the outbound-HTTP patch; `LICENSE` + `THIRD-PARTY-NOTICES.txt` staged | notice | OK |
 | FFmpeg 9.0.2 (LGPL build, GPL/nonfree off, no network) + OpenH264 2.6.0 (BSD-2-Clause) | 9.0.2 / 2.6.0 | LGPL-2.1-or-later / BSD-2-Clause | **not in any release artifact**: local development bundle only; `stage-media.ps1` refuses `CI_RELEASE`, build script states no codec patent clearance | LGPL source + text travel with any bundle; Cisco's patent grant covers only Cisco's binaries, not a source build | OK; OWNER item 5 before ever shipping it |
 | `LICENSE` + `THIRD_PARTY_NOTICES.txt` in Flatpak (`/app/share/licenses/io.github.fileid.FileID/`), AppImage, AUR, Nix, `build.sh` dist | - | - | added to every channel | Apache-2.0 §4(a) | FIXED |
 

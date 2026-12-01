@@ -103,7 +103,7 @@ PDFium (bblanchon/pdfium-binaries chromium/7857) chromium/7857
   https://github.com/bblanchon/pdfium-binaries
   distribution: pdfium.dll staged unmodified (SHA-256 pinned); the archive's licenses/ folder lists PDFium's bundled third-party code
 
-llama.cpp (llama-server) b9254
+llama.cpp (llama-server) b12774
   Runtime / asset; licence: MIT
   Copyright (c) The ggml authors
   https://github.com/ggml-org/llama.cpp

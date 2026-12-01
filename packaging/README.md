@@ -21,14 +21,14 @@ compatible with the app's GTK 4.14/libadwaita 1.5 API floor.
 ## Deep Analyze runtime (llama.cpp)
 
 Deep Analyze, speech and chat generation run through `llama-server`. Linux
-packages build it from the pinned llama.cpp b9254 source (commit
-`e947228222147356bc7e64154d3439e142481632`, archive SHA-256
-`b45827df371f9a418680f0137f58a3a27e0e577b4c5e99e54519eea28be67241`) with
+packages build it from the pinned llama.cpp b12774 source (commit
+`171527522610996f5f0acf12334e185156ca8f44`, archive SHA-256
+`00fe7d900aac2906edb7fee0a11c7255709f72c022ac1ba54a58984562eaf60c`) with
 [`platforms/linux/build/build-llama-runtime.sh`](../platforms/linux/build/build-llama-runtime.sh).
 The builder never downloads: the channel fetches the archive and the builder
 verifies it, the vendored license sources, and the three files the FileID patch
 changes, then applies
-[`llama-b9254-no-outbound.patch`](../platforms/linux/build/patches/llama-b9254-no-outbound.patch)
+[`llama-b12774-no-outbound.patch`](../platforms/linux/build/patches/llama-b12774-no-outbound.patch)
 and checks the patched hashes. The patch disables llama.cpp's outbound HTTP
 client (model download, remote image/audio URLs, router proxy); the loopback
 inference server that the engine talks to is unchanged.

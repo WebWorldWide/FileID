@@ -12,7 +12,7 @@ exists for users who want one download with no runtime, no sandbox, and no store
 - The model runtime (tract) is compiled into `FileIDEngine`; there is no runtime
   `.so` to locate or bundle.
 - `usr/bin/RuntimeBundles/llama.cpp/` — `llama-server` and its ggml libraries,
-  built from the pinned llama.cpp b9254 source archive by
+  built from the pinned llama.cpp b12774 source archive by
   `platforms/linux/build/build-llama-runtime.sh` (see `../README.md`). The
   archive is fetched by URL + SHA-256 like the tools below. Whether
   linuxdeploy leaves this directory's `$ORIGIN` RPATHs alone has not been

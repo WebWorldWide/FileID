@@ -47,13 +47,14 @@ $llamaRoot = Join-Path $OutputRoot 'llama.cpp'
 $whisperRoot = Join-Path $OutputRoot 'whisper.cpp'
 
 Expand-VerifiedZip `
-    'llama-b9254-bin-win-vulkan-x64.zip' `
-    'https://github.com/ggml-org/llama.cpp/releases/download/b9254/llama-b9254-bin-win-vulkan-x64.zip' `
-    '45d276bdf73c80c795860e8421fe27ee4b1aa0a4d0916fe60dfc90dca1d4117b' `
+    'llama-b12774-bin-win-vulkan-x64.zip' `
+    'https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-win-vulkan-x64.zip' `
+    'd29a16265d26ef7598209caaf1a544cbfa6abe2858c24b0ce4ae6bff87a76f22' `
     $llamaRoot
+Remove-Item -LiteralPath (Join-Path $llamaRoot 'llama-connect.exe') -Force
 Copy-Item -LiteralPath (Get-VerifiedFile `
-    'llama.cpp-b9254-LICENSE.txt' `
-    'https://raw.githubusercontent.com/ggml-org/llama.cpp/b9254/LICENSE' `
+    'llama.cpp-b12774-LICENSE.txt' `
+    'https://raw.githubusercontent.com/ggml-org/llama.cpp/b12774/LICENSE' `
     '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d') `
     -Destination (Join-Path $llamaRoot 'LICENSE')
 
@@ -71,8 +72,8 @@ Copy-Item -LiteralPath (Get-VerifiedFile `
 $notices = @(
     'FileID includes the following third-party runtime components:',
     '',
-    'llama.cpp b9254 Windows Vulkan runtime',
-    'Source: https://github.com/ggml-org/llama.cpp/tree/b9254',
+    'llama.cpp b12774 Windows Vulkan runtime',
+    'Source: https://github.com/ggml-org/llama.cpp/tree/b12774',
     'License: MIT; see RuntimeBundles/llama.cpp/LICENSE.',
     '',
     'whisper.cpp v1.9.0 Windows runtime',
