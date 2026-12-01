@@ -26,7 +26,7 @@ SFace (Apache-2.0, 128-d) cannot separate look-alike family members, so large pe
 - [ ] **RAM++ speed.** The post-scan pass runs at 7.4 to 8 files/s on the M1 Pro, GPU bound. Only a quality-safe option is acceptable (measure against `tag_eval.py` before and after); the owner has asked for cleaner tags, not faster ones.
 - [ ] **GTK Library at 1000x700:** check the layout on a Linux desktop.
 - [ ] **Two app-hosted conformance cases** need a staged Qwen3-VL 2B and are skipped without it.
-- [ ] **Videos AVFoundation cannot decode** (mkv, some avi, mpg, wmv) have no preview or visual embedding without the vetted FFmpeg runtime. Decide whether to bundle it on the Mac or say so in the app.
+- [ ] **Videos AVFoundation cannot decode** (mpg, wmv, VP9 webm, AV1, MPEG-4 part 2) have no preview or visual embedding without the vetted FFmpeg runtime. mkv, avi and webm with H.264, HEVC, Motion-JPEG or VP8 now get a preview from `fileid-video` (2026-12-01); decide whether to bundle FFmpeg on the Mac for the rest or say so in the app. Visual embeddings for the newly decodable videos are not yet checked.
 - [ ] **Scan speed** is 59 to 91 files/s on the main pass against the 140 target; Vision alone bounds about 150 files/s on this machine.
 - [ ] **`.DS_Store` files** count under "hidden files or folders" in Settings ▸ Recent scans, which may look large on a Mac library. Windows and Linux do not show the "Left out" line yet.
 - [ ] **Shutdown during face grouping under load** was not re-measured above load 8 (1.34 s); the first photos of a cold scan under load were not re-timed after the longer per-file allowance.

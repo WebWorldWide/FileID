@@ -1,5 +1,12 @@
 # FileID — State
 
+## 2026-12-01 — Own video demuxers and key-frame decoders (`agent/own-video`)
+
+- **New crate `shared/crates/fileid-video`** (no dependencies, no `unsafe`): MP4/MOV, Matroska/WebM, AVI and MPEG-TS demuxers, Motion-JPEG and bit-exact VP8 key-frame decoders, NAL re-packaging for platform decoders, and ASF/AVI/Matroska date readers. Fixtures for its ffmpeg comparison tests are generated on first use.
+- **Mac preview for mkv, avi, webm.** When AVFoundation cannot open a video the engine demuxes it in process and decodes the key frame near 25 percent with VideoToolbox (H.264, HEVC) or in process (Motion-JPEG, VP8). Feature `own-video`, on by default. Of 49 real videos outside the Adlon drive, 45 had a preview before and 47 have one now, including the 184 MB Matroska that failed the lab's first round.
+- **Windows and Linux.** Motion-JPEG and VP8 frames decode in process (Windows after Media Foundation fails, Linux before ffmpeg), and Linux reads the duration from the container header before trying ffprobe. These two edits compile only on their own platforms; hosted CI is the proof.
+- **`util/video_container_dates.rs` deleted** (359 lines); the engine source diff is 280 lines added, 372 removed.
+
 ## 2026-11-24 to 2026-11-26 — Rust-only Mac app, read-only drives, whole-drive scale, Windows/Linux drill (`agent/prod-integrate`, PR #345)
 
 The owner mounted the 130k-file Adlon drive read-only and asked for a Mac app that runs only the shared Rust engine and holds up at that size. Work ran in waves of fixers with independent reviewers, tested in acceptance rounds 4 to 7 against the drive. Checklist with evidence: `MAC_PRODUCTION_CHECKLIST.md`. Reports: `~/FileIDDev/briefs/rustfinal/`.

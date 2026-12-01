@@ -97,6 +97,12 @@ yyjson 0.12.0
   https://github.com/ibireme/yyjson
   distribution: statically linked
 
+VP8 tables from RFC 6386 (fileid-video) RFC 6386
+  Runtime / asset; licence: BSD-3-Clause
+  Copyright (c) 2010, 2011, Google Inc. All rights reserved.
+  https://www.rfc-editor.org/rfc/rfc6386
+  distribution: the normative probability and quantizer tables of the VP8 specification, generated into shared/crates/fileid-video/src/codec/vp8/tables.rs and compiled into the engine; the RFC licenses its code components under the Simplified BSD licence of its section 20.26
+
 PDFium (bblanchon/pdfium-binaries chromium/7857) chromium/7857
   Runtime / asset; licence: Apache-2.0 AND BSD-3-Clause
   Copyright 2014 The PDFium Authors
