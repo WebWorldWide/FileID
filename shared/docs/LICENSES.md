@@ -50,12 +50,12 @@ which the engine-only `deny.toml` does not apply to, not a licence matter), and
 |---|---|---|---|---|---|
 | mlx-swift (+ mlx, mlx-c, fmt, nlohmann/json: MIT; metal-cpp: Apache-2.0) | 0.32.3 | MIT | in `libFileIDAppleKit.dylib`; `mlx.metallib` built from the MLX kernels | notice | OK, in notices |
 | mlx-swift-lm (+ XGrammar Apache-2.0, `NOTICE` kept) | 3.32.3 | MIT | same | notice + Apache NOTICE | OK |
-| swift-transformers, swift-huggingface, swift-jinja | 1.3.4 / 0.13.0 / 2.5.1 | Apache-2.0 | same | LICENSE | OK |
+| swift-transformers, swift-huggingface, swift-jinja | 1.4.0 / 0.13.0 / 2.5.1 | Apache-2.0 | same | LICENSE | OK |
 | EventSource | 1.5.1 | MIT | same | notice | OK |
-| GRDB.swift | 7.11.1 | MIT (SQLite: public domain, system library) | Mac helpers | notice | OK |
+| GRDB.swift | 7.12.1 | MIT (SQLite: public domain, system library) | Mac helpers | notice | OK |
 | swift-collections, swift-numerics | 1.4.1 / 1.1.1 | Apache-2.0 | static | LICENSE | OK |
 | swift-asn1, swift-crypto (incl. BoringSSL, Keccak) | 1.7.3 / 4.5.2 | Apache-2.0 (+ OpenSSL/ISC in BoringSSL) | static | LICENSE + `NOTICE` files (kept in notices) | OK |
-| yyjson | 0.12.0 | MIT | static | notice | OK |
+| yyjson | 0.13.0 | MIT | static | notice | OK |
 | swift-syntax | 603.0.2 | Apache-2.0 with Swift runtime exception | build-time macros only | none shipped | OK |
 | ONNX Runtime dylib / DLLs | 1.22.0 | MIT | no longer shipped on any platform: the engine runs on tract; `assemble_app.sh` fails if the Mac bundle holds any `*onnxruntime*` file or `fileidd` links one; Windows packages carry no `onnxruntime.dll` or `DirectML.dll` | none | OK. Row kept for history |
 | Archivo, Instrument Serif fonts | - | OFL-1.1 | bundled; OFL text next to each font in the app, website and Linux dist | keep copyright + OFL with the fonts | OK |
