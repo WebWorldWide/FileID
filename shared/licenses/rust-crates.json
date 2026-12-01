@@ -148,7 +148,7 @@
   },
   {
    "name": "anyhow",
-   "version": "1.0.104",
+   "version": "1.0.105",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -228,18 +228,6 @@
    "repository": "https://github.com/smol-rs/async-channel",
    "copyright": [
     "Authors: Stjepan Glavina <stjepang@gmail.com>"
-   ]
-  },
-  {
-   "name": "atomic",
-   "version": "0.6.1",
-   "license": "Apache-2.0/MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/Amanieu/atomic-rs",
-   "copyright": [
-    "Copyright (c) 2016 The Rust Project Developers"
    ]
   },
   {
@@ -1000,6 +988,18 @@
    ]
   },
   {
+   "name": "core_detect",
+   "version": "1.0.0",
+   "license": "MIT/Apache-2.0",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://github.com/thomcc/core_detect",
+   "copyright": [
+    "Copyright (c) 2017-2020 The Rust Project Developers"
+   ]
+  },
+  {
    "name": "cpufeatures",
    "version": "0.2.17",
    "license": "MIT OR Apache-2.0",
@@ -1086,21 +1086,7 @@
   },
   {
    "name": "crossbeam-channel",
-   "version": "0.5.15",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/crossbeam-rs/crossbeam",
-   "copyright": [
-    "Copyright (c) 2019 The Crossbeam Project Developers",
-    "COPYRIGHT AND/OR OTHER APPLICABLE LAW. ANY USE OF THE WORK OTHER THAN AS",
-    "copyright protection under copyright law or other applicable laws."
-   ]
-  },
-  {
-   "name": "crossbeam-channel",
-   "version": "0.5.16",
+   "version": "0.5.17",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -1829,18 +1815,6 @@
   },
   {
    "name": "form_urlencoded",
-   "version": "1.2.2",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/servo/rust-url",
-   "copyright": [
-    "Copyright (c) 2013-2016 The rust-url developers"
-   ]
-  },
-  {
-   "name": "form_urlencoded",
    "version": "1.2.3",
    "license": "MIT OR Apache-2.0",
    "elected": [
@@ -1879,20 +1853,7 @@
   },
   {
    "name": "futures-core",
-   "version": "0.3.32",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-lang/futures-rs",
-   "copyright": [
-    "Copyright (c) 2016 Alex Crichton",
-    "Copyright (c) 2017 The Tokio Authors"
-   ]
-  },
-  {
-   "name": "futures-core",
-   "version": "0.3.33",
+   "version": "0.3.34",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -1918,20 +1879,7 @@
   },
   {
    "name": "futures-io",
-   "version": "0.3.32",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-lang/futures-rs",
-   "copyright": [
-    "Copyright (c) 2016 Alex Crichton",
-    "Copyright (c) 2017 The Tokio Authors"
-   ]
-  },
-  {
-   "name": "futures-io",
-   "version": "0.3.33",
+   "version": "0.3.34",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -1944,20 +1892,7 @@
   },
   {
    "name": "futures-macro",
-   "version": "0.3.32",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-lang/futures-rs",
-   "copyright": [
-    "Copyright (c) 2016 Alex Crichton",
-    "Copyright (c) 2017 The Tokio Authors"
-   ]
-  },
-  {
-   "name": "futures-macro",
-   "version": "0.3.33",
+   "version": "0.3.34",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -1970,20 +1905,7 @@
   },
   {
    "name": "futures-sink",
-   "version": "0.3.32",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-lang/futures-rs",
-   "copyright": [
-    "Copyright (c) 2016 Alex Crichton",
-    "Copyright (c) 2017 The Tokio Authors"
-   ]
-  },
-  {
-   "name": "futures-sink",
-   "version": "0.3.33",
+   "version": "0.3.34",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -1996,20 +1918,7 @@
   },
   {
    "name": "futures-task",
-   "version": "0.3.32",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-lang/futures-rs",
-   "copyright": [
-    "Copyright (c) 2016 Alex Crichton",
-    "Copyright (c) 2017 The Tokio Authors"
-   ]
-  },
-  {
-   "name": "futures-task",
-   "version": "0.3.33",
+   "version": "0.3.34",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -2022,20 +1931,7 @@
   },
   {
    "name": "futures-util",
-   "version": "0.3.32",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-lang/futures-rs",
-   "copyright": [
-    "Copyright (c) 2016 Alex Crichton",
-    "Copyright (c) 2017 The Tokio Authors"
-   ]
-  },
-  {
-   "name": "futures-util",
-   "version": "0.3.33",
+   "version": "0.3.34",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -2996,7 +2892,7 @@
   },
   {
    "name": "kamadak-exif",
-   "version": "0.6.1",
+   "version": "0.6.2",
    "license": "BSD-2-Clause",
    "elected": [
     "BSD-2-Clause"
@@ -3081,30 +2977,6 @@
   },
   {
    "name": "libc",
-   "version": "0.2.186",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-lang/libc",
-   "copyright": [
-    "Copyright (c) The Rust Project Developers"
-   ]
-  },
-  {
-   "name": "libc",
-   "version": "0.2.189",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-lang/libc",
-   "copyright": [
-    "Copyright (c) The Rust Project Developers"
-   ]
-  },
-  {
-   "name": "libc",
    "version": "0.2.191",
    "license": "MIT OR Apache-2.0",
    "elected": [
@@ -3167,7 +3039,7 @@
   },
   {
    "name": "libsqlite3-sys",
-   "version": "0.39.1",
+   "version": "0.40.0",
    "license": "MIT",
    "elected": [
     "MIT"
@@ -3242,6 +3114,18 @@
   {
    "name": "lock_api",
    "version": "0.4.14",
+   "license": "MIT OR Apache-2.0",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://github.com/Amanieu/parking_lot",
+   "copyright": [
+    "Copyright (c) 2016 The Rust Project Developers"
+   ]
+  },
+  {
+   "name": "lock_api",
+   "version": "0.5.0",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -3987,6 +3871,30 @@
    ]
   },
   {
+   "name": "parking_lot",
+   "version": "0.13.0",
+   "license": "MIT OR Apache-2.0",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://github.com/Amanieu/parking_lot",
+   "copyright": [
+    "Copyright (c) 2016 The Rust Project Developers"
+   ]
+  },
+  {
+   "name": "parking_lot_core",
+   "version": "0.10.0",
+   "license": "MIT OR Apache-2.0",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://github.com/Amanieu/parking_lot",
+   "copyright": [
+    "Copyright (c) 2016 The Rust Project Developers"
+   ]
+  },
+  {
    "name": "parking_lot_core",
    "version": "0.9.12",
    "license": "MIT OR Apache-2.0",
@@ -4012,7 +3920,7 @@
   },
   {
    "name": "pdfium-render",
-   "version": "0.8.37",
+   "version": "0.9.6",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -4331,7 +4239,7 @@
   },
   {
    "name": "proptest",
-   "version": "1.11.0",
+   "version": "1.12.0",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -4572,34 +4480,8 @@
    ]
   },
   {
-   "name": "rand",
-   "version": "0.9.4",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-random/rand",
-   "copyright": [
-    "Copyright 2018 Developers of the Rand project",
-    "Copyright (c) 2014 The Rust Project Developers"
-   ]
-  },
-  {
    "name": "rand_chacha",
    "version": "0.3.1",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-random/rand",
-   "copyright": [
-    "Copyright 2018 Developers of the Rand project",
-    "Copyright (c) 2014 The Rust Project Developers"
-   ]
-  },
-  {
-   "name": "rand_chacha",
-   "version": "0.9.0",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -4625,19 +4507,6 @@
   {
    "name": "rand_core",
    "version": "0.6.4",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-random/rand",
-   "copyright": [
-    "Copyright 2018 Developers of the Rand project",
-    "Copyright (c) 2014 The Rust Project Developers"
-   ]
-  },
-  {
-   "name": "rand_core",
-   "version": "0.9.5",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -4675,7 +4544,7 @@
   },
   {
    "name": "rand_xorshift",
-   "version": "0.4.0",
+   "version": "0.5.0",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -4850,6 +4719,18 @@
    ]
   },
   {
+   "name": "redox_syscall",
+   "version": "0.9.5",
+   "license": "MIT",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://gitlab.redox-os.org/redox-os/kernel",
+   "copyright": [
+    "Copyright (c) 2017 Redox OS Developers"
+   ]
+  },
+  {
    "name": "regex",
    "version": "1.12.3",
    "license": "MIT OR Apache-2.0",
@@ -4961,7 +4842,7 @@
   },
   {
    "name": "rusqlite",
-   "version": "0.41.1",
+   "version": "0.43.0",
    "license": "MIT",
    "elected": [
     "MIT"
@@ -5500,7 +5381,7 @@
   },
   {
    "name": "smallvec",
-   "version": "1.15.1",
+   "version": "1.15.2",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -5512,12 +5393,12 @@
   },
   {
    "name": "smallvec",
-   "version": "1.15.2",
+   "version": "1.16.6",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
    ],
-   "repository": "https://github.com/servo/rust-smallvec",
+   "repository": "https://github.com/smallvec/smallvec",
    "copyright": [
     "Copyright (c) 2018 The Servo Project Developers"
    ]
@@ -5548,7 +5429,7 @@
   },
   {
    "name": "sqlite-wasm-rs",
-   "version": "0.6.2",
+   "version": "0.6.3",
    "license": "MIT",
    "elected": [
     "MIT"
@@ -6887,18 +6768,6 @@
   },
   {
    "name": "url",
-   "version": "2.5.8",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/servo/rust-url",
-   "copyright": [
-    "Copyright (c) 2013-2025 The rust-url developers"
-   ]
-  },
-  {
-   "name": "url",
    "version": "2.5.9",
    "license": "MIT OR Apache-2.0",
    "elected": [
@@ -6948,33 +6817,7 @@
   },
   {
    "name": "uuid",
-   "version": "1.23.1",
-   "license": "Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/uuid-rs/uuid",
-   "copyright": [
-    "Copyright (c) 2014 The Rust Project Developers",
-    "Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon"
-   ]
-  },
-  {
-   "name": "uuid",
-   "version": "1.24.0",
-   "license": "Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/uuid-rs/uuid",
-   "copyright": [
-    "Copyright (c) 2014 The Rust Project Developers",
-    "Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon"
-   ]
-  },
-  {
-   "name": "uuid",
-   "version": "1.29.0",
+   "version": "1.29.3",
    "license": "Apache-2.0 OR MIT",
    "elected": [
     "MIT"
@@ -7057,7 +6900,7 @@
   },
   {
    "name": "walkdir",
-   "version": "2.5.0",
+   "version": "2.5.1",
    "license": "Unlicense/MIT",
    "elected": [
     "MIT"
