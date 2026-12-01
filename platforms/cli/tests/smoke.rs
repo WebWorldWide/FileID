@@ -25,25 +25,37 @@ fn unique_dir(tag: &str) -> PathBuf {
     p
 }
 
-fn isolated_state() -> &'static std::path::Path {
+fn shared_state() -> &'static std::path::Path {
     static STATE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     STATE.get_or_init(|| unique_dir("state"))
 }
 
-fn command() -> Command {
+/// App state (the undo journal, plans, logs) lives beside each test's own library, so tests that
+/// apply a restructure in parallel never see each other's journal.
+fn state_for(args: &[&str]) -> PathBuf {
+    args.windows(2)
+        .find(|pair| pair[0] == "--db")
+        .and_then(|pair| Path::new(pair[1]).parent())
+        .map(|dir| dir.join("state"))
+        .unwrap_or_else(|| shared_state().to_path_buf())
+}
+
+fn command(args: &[&str]) -> Command {
+    let state = state_for(args);
+    std::fs::create_dir_all(&state).unwrap();
     let mut cmd = Command::new(bin());
-    cmd.env("XDG_DATA_HOME", isolated_state())
-        .env("LOCALAPPDATA", isolated_state());
+    cmd.env("XDG_DATA_HOME", &state)
+        .env("LOCALAPPDATA", &state)
+        .args(args);
     cmd
 }
 
 fn run(args: &[&str]) -> Output {
-    command().args(args).output().expect("spawn fileid binary")
+    command(args).output().expect("spawn fileid binary")
 }
 
 fn run_env(args: &[&str], envs: &[(&str, &str)]) -> Output {
-    let mut cmd = command();
-    cmd.args(args);
+    let mut cmd = command(args);
     for (k, v) in envs {
         cmd.env(k, v);
     }
@@ -78,18 +90,17 @@ fn models_download_without_a_selection_is_a_failure() {
 #[test]
 fn duplicate_model_names_are_planned_once() {
     let models = unique_dir("duplicate-model-selection").join("Models");
-    let out = command()
-        .args([
-            "--json",
-            "models",
-            "download",
-            "arcface",
-            "arcface",
-            "--dry-run",
-        ])
-        .env("FILEID_MODELS_DIR", &models)
-        .output()
-        .expect("spawn duplicate model dry-run");
+    let out = command(&[
+        "--json",
+        "models",
+        "download",
+        "arcface",
+        "arcface",
+        "--dry-run",
+    ])
+    .env("FILEID_MODELS_DIR", &models)
+    .output()
+    .expect("spawn duplicate model dry-run");
     assert!(out.status.success());
     let body = json(&out);
     assert_eq!(body["models"].as_array().map(Vec::len), Some(1));
@@ -98,8 +109,7 @@ fn duplicate_model_names_are_planned_once() {
 #[test]
 fn restricted_model_json_mode_is_single_result_and_noninteractive() {
     let models = unique_dir("restricted-json").join("Models");
-    let out = command()
-        .args(["--json", "models", "download", "gemma_3_4b", "--yes"])
+    let out = command(&["--json", "models", "download", "gemma_3_4b", "--yes"])
         .env("FILEID_MODELS_DIR", &models)
         .output()
         .expect("spawn restricted model command");
@@ -1190,8 +1200,7 @@ fn a_closed_stdout_ends_quietly_instead_of_panicking() {
     ]);
     assert!(scan.status.success());
 
-    let mut child = command()
-        .args(["--db", db.to_str().unwrap(), "restructure", "--plan"])
+    let mut child = command(&["--db", db.to_str().unwrap(), "restructure", "--plan"])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
