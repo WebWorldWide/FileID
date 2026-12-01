@@ -571,6 +571,17 @@ mod tests {
         let _ = std::fs::remove_file(&p);
     }
 
+    #[cfg(all(feature = "own-pdf", feature = "pdf-analyze"))]
+    #[test]
+    fn extract_pdf_falls_back_to_the_previous_reader_when_the_own_reader_declines() {
+        let pdf = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 52>>stream\nBT /F1 12 Tf 72 700 Td <0001000200030004> Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type0/BaseFont/Mystery/Encoding/Identity-H/DescendantFonts[<</Type/Font/Subtype/CIDFontType2/BaseFont/Mystery/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>>>]>>endobj\ntrailer<</Root 1 0 R>>\n";
+        let p = tmp_with(".pdf", pdf);
+        assert_eq!(crate::pipeline::own_pdf::text(&p, MAX_TEXT_BYTES), None);
+        let previous = extract_pdf_text(&p).ok().map(truncate_to_max);
+        assert_eq!(extract(&p, None).unwrap(), previous);
+        let _ = std::fs::remove_file(&p);
+    }
+
     #[test]
     fn extract_markdown_keeps_words() {
         let p = tmp_with(".md", b"# Heading\n\nBody text with **bold** parts.");
