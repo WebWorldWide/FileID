@@ -1,0 +1,48 @@
+LGPL libraries inside the FileID AppImage
+=========================================
+
+The FileID AppImage bundles unmodified shared libraries that are licensed
+under the GNU Lesser General Public License, version 2.1 or later: GTK 4,
+libadwaita, GLib and GIO, Pango, Cairo, GdkPixbuf, HarfBuzz and their
+dependencies. They are copied from the distribution packages on the build
+host (see the Ubuntu release named in the AppImage's release notes) and are
+loaded as ordinary shared objects. FileID does not modify them, and the
+FileID application code itself is Apache-2.0.
+
+The Adwaita icon theme carried with libadwaita is available under
+LGPL-3.0 or CC-BY-SA-3.0. FileID uses it under LGPL-3.0; the LGPL-3.0 text
+and the GPL-3.0 text it refers to sit in the licenses folder next to this
+file.
+
+Licence texts
+  LGPL-2.1.txt   licenses for the libraries above
+  licenses/LGPL-3.0.txt, licenses/GPL-3.0.txt   Adwaita icon theme
+
+Source code
+  The complete corresponding source of every bundled LGPL library is the
+  source package of the distribution release the AppImage was built on
+  (for Ubuntu, `apt source <package>` or https://packages.ubuntu.com) and
+  the upstream projects: https://gitlab.gnome.org/GNOME (GTK, libadwaita,
+  GLib, Pango, GdkPixbuf), https://www.cairographics.org and
+  https://github.com/harfbuzz/harfbuzz.
+
+Written offer
+  For three years from the date you received this AppImage, and for as long
+  as that release is offered for download, you may obtain the corresponding
+  source of the bundled LGPL libraries by opening an issue at
+  https://github.com/WebWorldWide/FileID/issues naming the AppImage file
+  and its SHA-256 sum. The source is supplied at no charge beyond the cost
+  of physically performing the distribution, or you may fetch it from the
+  distribution and upstream locations above.
+
+Replacing a library
+  You may replace any bundled library with your own build. The AppImage is
+  a plain squashfs image with no signature that blocks changes:
+
+    ./FileID-x86_64.AppImage --appimage-extract
+    cp /path/to/your/libgtk-4.so.1 squashfs-root/usr/lib/
+    squashfs-root/AppRun
+
+  The same extracted tree can be repacked with appimagetool. The Apache-2.0
+  licence of FileID does not forbid reverse engineering or modifying the
+  application to debug such a replacement.

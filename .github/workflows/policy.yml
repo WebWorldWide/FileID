@@ -68,3 +68,7 @@ jobs:
         run: python shared/scripts/test_gen_third_party_notices.py
       - name: Enforce dependency licence allowlist and current third-party notices
         run: python shared/scripts/gen_third_party_notices.py --check
+      - name: Test release licence scope policy
+        run: python shared/scripts/test_check_release_licence_scope.py
+      - name: Enforce no FFmpeg or OpenH264 in release recipes and no SF Symbols outside Apple
+        run: python shared/scripts/check_release_licence_scope.py
