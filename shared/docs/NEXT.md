@@ -8,11 +8,10 @@ The Mac app runs only the shared Rust engine and passed acceptance rounds 4 to 7
 
 ### 1. Owner-only release steps
 
-- [ ] **Notarization.** `xcrun notarytool store-credentials fileid-notary --apple-id <id> --team-id <team>` (the profile is missing). Then `bash scripts/release.sh v<next>-rc1` without `--skip-notarize`, `xcrun stapler validate dist/FileID-v<next>-rc1.dmg`, `spctl -a -vv -t exec FileID.app`. The dry run with `--skip-notarize` passed on 2026-11-15 (hardened runtime, one team ID, privacy scan clean, empty entitlements for Developer ID); repeat it once on the merged tree.
+- [ ] **Notarization.** The `fileid-notary` keychain profile exists (stored by the owner on 2026-11-30). Run `bash scripts/release.sh v<next>-rc1` without `--skip-notarize`, `xcrun stapler validate dist/FileID-v<next>-rc1.dmg`, `spctl -a -vv -t exec FileID.app`. The dry run with `--skip-notarize` passed on 2026-11-15 (hardened runtime, one team ID, privacy scan clean, empty entitlements for Developer ID); repeat it once on the merged tree.
 - [ ] **TestFlight.** Create the App Store Connect API key, set `FILEID_MAC_APP_STORE_PROFILE`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` and `APP_STORE_CONNECT_API_KEY_FILE`, then run `scripts/testflight.sh`. The App Store build must contain `fileidd` and pass the sandbox checks listed in `SHIP.md` and `APP_STORE_REVIEW.md`: a folder chosen in the open panel survives quit and reopen, Trash and Put back, Organize undo files, faces on real photos.
 - [ ] **Click-through of the signed Mac build** on a scratch library copy: sheets, hover, drag and drop, menus and shortcuts, playback, VoiceOver. Agents cannot do this without Accessibility and Screen Recording permission for the terminal.
 - [ ] **Click-through on a real Windows PC and a Linux desktop** (groups C and D below). Nothing on Windows or Linux has been seen on a screen since the 2026-11-12 audits; hosted CI is the only proof so far.
-- [ ] **Merge PR #345 to `main`** and confirm all 8 workflows are green on the merge commit.
 
 ### 2. Decision: a stronger face model
 
@@ -22,10 +21,10 @@ SFace (Apache-2.0, 128-d) cannot separate look-alike family members, so large pe
 
 - [ ] **WinUI and GTK write controls on a read-only drive.** The Mac disables them with the reason; WinUI and GTK show the READ-ONLY badge and rely on the engine’s refusal. Pre-disable them the same way.
 - [ ] **Split GGUF install** (a model whose weights come in several files).
-- [ ] **V14/V15 tags** in the `ipc.schema.json` descriptions.
 - [ ] **RAM++ speed.** The post-scan pass runs at 7.4 to 8 files/s on the M1 Pro, GPU bound. Only a quality-safe option is acceptable (measure against `tag_eval.py` before and after); the owner has asked for cleaner tags, not faster ones.
 - [ ] **GTK Library at 1000x700:** check the layout on a Linux desktop.
-- [ ] **Two app-hosted conformance cases** need a staged Qwen3-VL 2B and are skipped without it.
+- [ ] **Two app-hosted conformance cases** need a staged Qwen3-VL 2B and are skipped without it (both pass with it staged, 2026-12-01).
+- [ ] **Deferred dependency updates** (Dependabot #368, #370, #372, #348, #351): Microsoft.Data.Sqlite 11 swaps the pinned `SQLitePCLRaw.lib.e_sqlite3` for the `SQLite` native package, so the pin, licence docs, the `e_sqlite3.dll` checks in `windows-app.yml` and the MSI ICE60 handling move with it; Win2D 1.4 needs the WinUI 1.8 package while the app pins Windows App SDK 1.7; Microsoft.NET.Test.Sdk 18 moves the Shim DLL from `lib/netcoreapp3.1` to `lib/net8.0`, which `windows-app.yml` and the App.Tests project stage by path; gio and glib 0.22 must move together with gtk4 and libadwaita. Each needs a Windows or Linux desktop to verify.
 - [ ] **Videos AVFoundation cannot decode** (mkv, some avi, mpg, wmv) have no preview or visual embedding without the vetted FFmpeg runtime. Decide whether to bundle it on the Mac or say so in the app.
 - [ ] **Scan speed** is 59 to 91 files/s on the main pass against the 140 target; Vision alone bounds about 150 files/s on this machine.
 - [ ] **`.DS_Store` files** count under "hidden files or folders" in Settings ▸ Recent scans, which may look large on a Mac library. Windows and Linux do not show the "Left out" line yet.
