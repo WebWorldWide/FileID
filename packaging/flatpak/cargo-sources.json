@@ -561,19 +561,6 @@
   {
     "type": "archive",
     "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/crossbeam/crossbeam-0.8.4.crate",
-    "sha256": "1137cd7e7fc0fb5d3c5a8678be38ec56e819125d8d7907411fe24ccb943faca8",
-    "dest": "cargo/vendor/crossbeam-0.8.4"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"1137cd7e7fc0fb5d3c5a8678be38ec56e819125d8d7907411fe24ccb943faca8\",\"files\":{}}",
-    "dest": "cargo/vendor/crossbeam-0.8.4",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
     "url": "https://static.crates.io/crates/crossbeam-channel/crossbeam-channel-0.5.17.crate",
     "sha256": "98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1",
     "dest": "cargo/vendor/crossbeam-channel-0.5.17"
@@ -608,19 +595,6 @@
     "type": "inline",
     "contents": "{\"package\":\"2d6914041f254d6e9176c01941b21115dcfb7089e55135a35411081bd106ef3f\",\"files\":{}}",
     "dest": "cargo/vendor/crossbeam-epoch-0.9.20",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/crossbeam-queue/crossbeam-queue-0.3.13.crate",
-    "sha256": "803d13fb3b09d88be9f4dbc29062c66b19bf7170867ceb746d2a8689bf6c7a26",
-    "dest": "cargo/vendor/crossbeam-queue-0.3.13"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"803d13fb3b09d88be9f4dbc29062c66b19bf7170867ceb746d2a8689bf6c7a26\",\"files\":{}}",
-    "dest": "cargo/vendor/crossbeam-queue-0.3.13",
     "dest-filename": ".cargo-checksum.json"
   },
   {
@@ -1869,19 +1843,6 @@
     "type": "inline",
     "contents": "{\"package\":\"0e0c1080212aad755ea003d18543e8768dd432c48819efd73a7bf1e39b7a5a3a\",\"files\":{}}",
     "dest": "cargo/vendor/js-sys-0.3.104",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/jwalk/jwalk-0.8.1.crate",
-    "sha256": "2735847566356cd2179a2a38264839308f7079fa96e6bd5a42d740460e003c56",
-    "dest": "cargo/vendor/jwalk-0.8.1"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"2735847566356cd2179a2a38264839308f7079fa96e6bd5a42d740460e003c56\",\"files\":{}}",
-    "dest": "cargo/vendor/jwalk-0.8.1",
     "dest-filename": ".cargo-checksum.json"
   },
   {
