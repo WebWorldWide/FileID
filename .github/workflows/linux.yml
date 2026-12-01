@@ -9,6 +9,7 @@ on:
       - 'platforms/tui/**'
       - 'platforms/windows/src/engine/**'
       - 'shared/ipc-schema/**'
+      - 'shared/crates/**'
       - 'shared/scripts/check_binary_privacy.py'
       - 'shared/scripts/test_check_binary_privacy.py'
       - 'shared/scripts/conformance.py'
@@ -21,6 +22,7 @@ on:
       - 'platforms/tui/**'
       - 'platforms/windows/src/engine/**'
       - 'shared/ipc-schema/**'
+      - 'shared/crates/**'
       - 'shared/scripts/check_binary_privacy.py'
       - 'shared/scripts/test_check_binary_privacy.py'
       - 'shared/scripts/conformance.py'
@@ -82,6 +84,12 @@ jobs:
       - name: Test (lib)
         # `--lib` only: the pdf paths map an absent libpdfium to an Err instead of aborting.
         run: cargo test --lib
+
+      - name: PDF reader crate — clippy and tests
+        working-directory: shared/crates/fileid-pdf
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
 
       - name: Engine conformance
         # Cross-engine cases need the macOS engine and skip.
