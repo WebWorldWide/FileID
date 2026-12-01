@@ -93,8 +93,13 @@ jobs:
 
       # WinUI 3's MrtCore.PriGen targets need Visual Studio's AppxPackage MSBuild tooling
       # (Microsoft.Build.Packaging.Pri.Tasks.dll), which the standalone .NET SDK lacks.
-      - name: Setup MSBuild (VS WinUI tooling)
-        uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
+      - name: Put Visual Studio MSBuild on PATH
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/amd64/MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild) { throw 'Visual Studio MSBuild (amd64) was not found by vswhere.' }
+          Split-Path $msbuild | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Set NuGet package path
         shell: pwsh
