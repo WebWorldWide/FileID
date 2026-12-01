@@ -2,12 +2,20 @@
 
 const MAX_CHARS: usize = 6000;
 
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Whitespace is collapsed to single spaces; invisible direction marks, which poppler adds around runs, are dropped.
 pub fn collapse_whitespace(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    let visible: String = text.chars().filter(|&c| !is_bidi_control(c)).collect();
+    visible.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub fn strip_whitespace(text: &str) -> String {
-    text.chars().filter(|c| !c.is_whitespace()).collect()
+    text.chars()
+        .filter(|c| !c.is_whitespace() && !is_bidi_control(*c))
+        .collect()
 }
 
 fn levenshtein(a: &[char], b: &[char]) -> usize {

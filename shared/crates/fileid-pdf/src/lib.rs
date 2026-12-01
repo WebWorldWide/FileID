@@ -5,6 +5,7 @@
 //! [`PdfError::Encrypted`]; JPX, JBIG2 and CCITT images are reported as unsupported.
 #![forbid(unsafe_code)]
 
+pub mod bidi;
 pub mod content;
 pub mod doc;
 pub mod error;
@@ -24,6 +25,7 @@ pub mod recover;
 pub mod testkit;
 pub mod text;
 pub mod textstring;
+mod unicode_tables;
 pub mod xref;
 
 pub use doc::Document;

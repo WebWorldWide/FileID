@@ -1,5 +1,6 @@
 //! Turns positioned text chunks into reading-order text.
 
+use crate::bidi;
 use crate::content::Chunk;
 
 const MAX_COLUMN_DEPTH: usize = 2;
@@ -14,7 +15,11 @@ pub struct Line {
 
 /// Lays out chunks that share one upright frame.
 pub fn layout(chunks: &[Chunk]) -> String {
-    let lines = layout_lines(chunks, 0);
+    let mut lines = layout_lines(chunks, 0);
+    let base = bidi::base_of(chunks.iter().map(|c| c.text.as_str()));
+    for line in &mut lines {
+        line.text = bidi::visual_to_logical(&line.text, base);
+    }
     render(&lines)
 }
 
@@ -310,6 +315,21 @@ mod tests {
             }
         }
         assert_eq!(layout(&chunks).lines().count(), 55);
+    }
+
+    #[test]
+    fn right_to_left_lines_come_out_in_logical_order() {
+        let visual_a = "\u{5dd}\u{5d5}\u{5dc}\u{5e9}";
+        let visual_b = "\u{5d1}\u{5d0}";
+        let chunks = [
+            chunk(0.0, 100.0, visual_b),
+            chunk(30.0, 100.0, visual_a),
+            chunk(0.0, 88.0, "Latin line"),
+        ];
+        assert_eq!(
+            layout(&chunks),
+            "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5d0}\u{5d1}\nLatin line"
+        );
     }
 
     #[test]

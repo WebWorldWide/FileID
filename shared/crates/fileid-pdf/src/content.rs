@@ -276,8 +276,7 @@ impl Run<'_> {
             }
             b"BMC" => s.marked.push(false),
             b"BDC" => {
-                let captures = self.capture.is_none()
-                    && self.begin_capture(args.get(1), resources);
+                let captures = self.capture.is_none() && self.begin_capture(args.get(1), resources);
                 if s.marked.len() < MAX_MARKED_DEPTH {
                     s.marked.push(captures);
                 }
@@ -725,7 +724,9 @@ mod tests {
 
     #[test]
     fn empty_actual_text_drops_decorative_glyphs() {
-        let out = chunks_for("/Artifact << /ActualText () >> BDC BT /F1 10 Tf 0 0 Td (xx) Tj ET EMC BT /F1 10 Tf 0 20 Td (keep) Tj ET");
+        let out = chunks_for(
+            "/Artifact << /ActualText () >> BDC BT /F1 10 Tf 0 0 Td (xx) Tj ET EMC BT /F1 10 Tf 0 20 Td (keep) Tj ET",
+        );
         assert_eq!(out.chunks.len(), 1);
         assert_eq!(out.chunks[0].text, "keep");
     }
