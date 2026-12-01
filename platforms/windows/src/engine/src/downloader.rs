@@ -1,6 +1,7 @@
 // HuggingFace 12-way parallel range-GET downloader: a HEAD discovers Content-Length + ETag, 12 concurrent ranged GETs stream into `<file>.part-N` (each chunk verified against Content-Range), the parts are concatenated, the final SHA256 is checked against MODELS.md, and the result is atomically renamed into place. On cancellation the part files stay on disk so resume is cheap.
 // Privacy: this is the **only** network code in the engine. Every URL comes from the canonical SHA256-pinned manifest in `shared/docs/MODELS.md`; there is no telemetry and nothing to opt out of.
 
+use crate::util::hex;
 use anyhow::{Context, Result};
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -1146,6 +1147,7 @@ mod tests {
         resume_seed_bytes, source_chain_indicates_pin_failure, stream_hard_limit, PartProgress,
         RangeResumeAction, RetryBudget, size_fits_estimate, MAX_UNSIZED_DOWNLOAD_BYTES, PINNED_ROOT_CERTS,
     };
+    use crate::util::hex;
     use std::time::Duration;
 
     #[test]

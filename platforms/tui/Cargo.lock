@@ -794,7 +794,6 @@ dependencies = [
  "blake3",
  "chrono",
  "crossbeam-channel",
- "hex",
  "image",
  "instant-distance",
  "jpeg-decoder",

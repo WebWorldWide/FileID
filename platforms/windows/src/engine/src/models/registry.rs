@@ -3,6 +3,7 @@
 // Adding a curated model: add its artifacts to shared/models/manifest.json and a `bundle` arm naming their install
 // paths.
 
+use crate::util::hex;
 use std::path::{Path, PathBuf};
 
 use crate::paths;

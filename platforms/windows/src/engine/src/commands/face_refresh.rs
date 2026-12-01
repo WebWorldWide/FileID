@@ -1,6 +1,7 @@
 //! Durable face refresh backlog: a `faceRefresh` catalog job re-embedding faces whose stored vector is missing or from
 //! another model, processing or file version, one namespace at a time.
 
+use crate::util::hex;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};

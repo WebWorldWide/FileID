@@ -1,3 +1,4 @@
+use crate::util::hex;
 use super::super::{
     model_provenance::{self, VerifiedModel},
     resident_service::{Key, ResidentLease, ResidentService},

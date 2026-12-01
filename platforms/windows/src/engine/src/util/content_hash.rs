@@ -1,6 +1,7 @@
 //! Content-identity hashing for rename/move detection.
 //!
 //! A path is not a stable identity: a rename or move orphans the catalog row (tags, embeddings, faces). A content hash survives moves, so a moved file re-binds to its existing row. Large files hash head + interior samples + tail + size rather than the whole file; catalogs written by the retired Swift engine use the same SHA-256 recipe.
+use crate::util::hex;
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};

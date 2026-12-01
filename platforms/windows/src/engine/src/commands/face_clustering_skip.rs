@@ -5,6 +5,7 @@
 //! constraints, dismissals, review queues), the face settings in the environment and the model space, taken after a
 //! pass commits and stored beside the catalog with its summary.
 
+use crate::util::hex;
 use crate::ipc::FaceClusteringResult;
 use rusqlite::{types::ValueRef, Connection};
 use sha2::{Digest, Sha256};
