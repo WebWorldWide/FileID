@@ -24,7 +24,7 @@ path = "src/main.rs"
 # Async runtime + bounded channels.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "signal", "fs", "process"] }
 async-channel = "2"
-parking_lot = "0.12"
+parking_lot = "0.13"
 
 # Serialization — IPC protocol, settings, structured logs.
 serde      = { version = "1", features = ["derive"] }
