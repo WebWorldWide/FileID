@@ -22,7 +22,8 @@ try {
     }
     foreach ($required in @('FileID.exe', 'FileIDEngine.exe', 'FileID.pri',
             'pdfium.dll', 'Assets/StoreLogo.png', 'Assets/Square44x44Logo.png',
-            'Assets/Square150x150Logo.png', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt')) {
+            'Assets/Square150x150Logo.png', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt',
+            'licenses/pdfium/LICENSE')) {
         if (-not $archive.GetEntry($required)) { throw "Package payload missing: $required" }
     }
     foreach ($name in @('Microsoft.WindowsAppRuntime.1.7', 'Microsoft.VCLibs.140.00.UWPDesktop')) {

@@ -55,6 +55,35 @@ class RepositoryTests(unittest.TestCase):
         with mock.patch.object(notices, "declared_nuget", lambda: {**real(), "Some.New.Package": "1.0.0"}):
             self.assertTrue(any("Some.New.Package" in failure for failure in notices.check()))
 
+    def test_unlisted_transitive_nuget_package_fails(self):
+        real = notices.locked_nuget
+        with mock.patch.object(notices, "locked_nuget", lambda: {**real(), "Some.Transitive.Package": "1.0.0"}):
+            self.assertTrue(any("Some.Transitive.Package" in failure for failure in notices.check()))
+
+    def test_restored_packages_include_the_gap_packages(self):
+        restored = notices.locked_nuget()
+        for name in ("Microsoft.Web.WebView2", "SQLitePCLRaw.core", "Microsoft.Data.Sqlite.Core", "WixToolset.Bal.wixext"):
+            self.assertIn(name, restored)
+
+    def test_model_repo_without_credit_fails(self):
+        real = notices.read_json
+
+        def without_mesh_credit(path):
+            data = real(path)
+            if path.name == "components.json":
+                data = {**data, "modelCredits": [c for c in data["modelCredits"] if "MediaPipe" not in c["name"]]}
+            return data
+
+        with mock.patch.object(notices, "read_json", without_mesh_credit):
+            self.assertTrue(any("naklitechie/face-landmarks-onnx" in failure for failure in notices.check()))
+
+    def test_notices_carry_the_reciprocal_and_attribution_texts(self):
+        text = notices.NOTICES.read_text(encoding="utf-8")
+        for needle in ("Microsoft Reciprocal License (MS-RL)", "Mozilla Public License Version 2.0",
+                       "MediaPipe Face Mesh", "Copyright (c) 2021 OpenAI", "Recognize Anything Plus", "FreeType Project",
+                       "WiX Toolset"):
+            self.assertIn(needle, text)
+
     def test_disallowed_licence_fails(self):
         crates = notices.load_crates()
         crates[0] = {**crates[0], "license": "GPL-3.0-only", "elected": []}

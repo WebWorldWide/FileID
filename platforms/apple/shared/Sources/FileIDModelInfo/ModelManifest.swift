@@ -43,16 +43,6 @@ public enum ModelManifest {
             licenseURL: nil,
             termsRequired: false,
             reviewedAt: "2026-07-16"),
-        "NVIDIA-CUDA": ModelLicensePolicy(
-            spdx: "LicenseRef-NVIDIA-CUDA",
-            licenseURL: "https://docs.nvidia.com/cuda/eula/index.html",
-            termsRequired: true,
-            reviewedAt: "2026-07-16"),
-        "NVIDIA-cuDNN": ModelLicensePolicy(
-            spdx: "LicenseRef-NVIDIA-cuDNN",
-            licenseURL: "https://docs.nvidia.com/deeplearning/cudnn/latest/reference/eula.html",
-            termsRequired: true,
-            reviewedAt: "2026-07-16"),
     ]
 
     public static let artifacts: [ModelArtifact] = [

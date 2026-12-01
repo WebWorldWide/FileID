@@ -61,8 +61,14 @@ TEXT_FOR = {
 SPECIAL_CRATE_TEXTS = {"ring": "ring-LICENSE.txt"}
 KNOWN_NONSPDX = {
     "LicenseRef-Microsoft-DirectML-Redistributable", "LicenseRef-Microsoft-SDK",
-    "LicenseRef-NVIDIA-CUDA", "LicenseRef-NVIDIA-cuDNN", "LicenseRef-Public-Domain",
+    "LicenseRef-Microsoft-WebView2", "LicenseRef-Public-Domain",
 }
+
+NUGET_LOCKS = (
+    "platforms/windows/src/FileID.App/packages.lock.json",
+    "platforms/windows/installer/FileID.Msi/packages.lock.json",
+    "platforms/windows/installer/FileID.Bundle/packages.lock.json",
+)
 
 
 def parse_spdx(expression: str) -> list[frozenset[str]]:
@@ -134,6 +140,17 @@ def declared_nuget() -> dict[str, str]:
     return dict(re.findall(r'<PackageVersion Include="([^"]+)" Version="([^"]+)"', props))
 
 
+def locked_nuget() -> dict[str, str]:
+    """Every package the shipped app and installers restore, transitive ones included."""
+    resolved: dict[str, str] = {}
+    for relative in NUGET_LOCKS:
+        for framework in read_json(ROOT / relative)["dependencies"].values():
+            for name, package in framework.items():
+                if package.get("type") != "Project":
+                    resolved[name] = package.get("resolved", "")
+    return resolved
+
+
 def crate_key(entry: dict) -> tuple[str, str]:
     return entry["name"], entry["version"]
 
@@ -180,6 +197,17 @@ def check() -> list[str]:
             failures.append(f"Directory.Packages.props: {identity} {version} is not in components.json")
         elif nuget_listed[identity] != version:
             failures.append(f"Directory.Packages.props: {identity} is {version}, components.json says {nuget_listed[identity]}")
+    listed_lower = {identity.lower() for identity in nuget_listed}
+    for identity, version in sorted(locked_nuget().items()):
+        if identity.lower() not in listed_lower:
+            failures.append(f"packages.lock.json: {identity} {version} is restored for the app or installer but not in components.json")
+    manifest_repos = {a["repo"] for a in read_json(ROOT / "shared/models/manifest.json")["artifacts"]}
+    manifest_repos |= {r["repo"] for r in read_json(ROOT / "shared/models/manifest.json").get("vlmRepos", [])}
+    credited = {repo for credit in components["modelCredits"] for repo in credit["repos"]}
+    for repo in sorted(manifest_repos - credited):
+        failures.append(f"manifest repo {repo} has no entry in components.json modelCredits")
+    for repo in sorted(credited - manifest_repos):
+        failures.append(f"components.json modelCredits lists {repo}, which is not in the manifest")
     for group in ("swift", "nuget", "native"):
         for entry in components[group]:
             for licence in re.findall(r"[A-Za-z0-9.+-]+(?: WITH [A-Za-z0-9.+-]+)?", entry["license"]):
@@ -248,7 +276,7 @@ def generate() -> str:
     out.append("FileID does not ship model weights. When you ask for a model it is downloaded from\n"
                "Hugging Face at a pinned revision and checked against a pinned SHA-256. Each model\n"
                "stays under its publisher's licence, listed here. Models under licences that need\n"
-               "your agreement (Google Gemma Terms, NVIDIA CUDA and cuDNN terms) are opt-in and\n"
+               "your agreement (Google Gemma Terms) are opt-in and\n"
                "FileID shows the terms before installing them.\n\n")
     seen_repos: set[str] = set()
     rows = [(a["repo"], a["license"], a["id"]) for a in manifest["artifacts"]]
@@ -260,6 +288,11 @@ def generate() -> str:
         policy = manifest["licensePolicies"][licence]
         terms = f"  (terms: {policy['licenseUrl']}, shown before install)" if policy["termsRequired"] else ""
         out.append(f"  https://huggingface.co/{repo}\n    licence: {policy['spdx']}{terms}\n")
+
+    out.append("Credits and attributions for the models above:\n\n")
+    for credit in components["modelCredits"]:
+        out.append(f"{credit['name']}  [{credit['license']}]\n  {credit['credit']}\n  {credit['url']}\n")
+    out.append("\n")
 
     out.append(fenced(f"4. Rust crates ({len(crates)})"))
     for note in sorted({n for entry in crates for n in entry.get("elected", []) if n in COPYLEFT_NOTES}):

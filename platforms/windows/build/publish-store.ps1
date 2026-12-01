@@ -61,9 +61,15 @@ Invoke-Checked $msbuild @(
 )
 Copy-Item -LiteralPath $EnginePath -Destination (Join-Path $stage 'FileIDEngine.exe')
 $runtimeOutput = & (Join-Path $PSScriptRoot 'fetch-runtime-deps.ps1')
+$pdfiumLicenses = Join-Path $stage 'licenses\pdfium'
+New-Item -ItemType Directory -Force -Path $pdfiumLicenses | Out-Null
 foreach ($line in $runtimeOutput) {
     if ([string]$line -match '^RUNTIME_DLL=(.+)$') {
         Copy-Item -LiteralPath $Matches[1] -Destination $stage
+    }
+    elseif ([string]$line -match '^RUNTIME_LICENSE_DIR=(.+)$') {
+        Copy-Item -LiteralPath (Join-Path $Matches[1] 'LICENSE') -Destination $pdfiumLicenses
+        Copy-Item -Path (Join-Path $Matches[1] 'licenses\*') -Destination $pdfiumLicenses -Recurse
     }
 }
 $runtimeBundleDir = Join-Path $stage 'RuntimeBundles'
@@ -78,7 +84,8 @@ foreach ($required in @(
     'RuntimeBundles/llama.cpp/llama-server.exe',
     'RuntimeBundles/llama.cpp/llama-mtmd-cli.exe',
     'RuntimeBundles/whisper.cpp/Release/whisper-cli.exe',
-    'RuntimeBundles/THIRD-PARTY-NOTICES.txt'
+    'RuntimeBundles/THIRD-PARTY-NOTICES.txt',
+    'licenses/pdfium/LICENSE'
 )) {
     if (-not (Test-Path (Join-Path $stage $required))) { throw "Missing package payload: $required" }
 }
