@@ -22,7 +22,7 @@ path = "src/main.rs"
 
 [dependencies]
 # In-house video demuxers, key-frame decoders and container date readers (shared/crates/fileid-video).
-fileid-video = { path = "../../../../shared/crates/fileid-video" }
+fileid-video = { version = "0.1.0", path = "../../../../shared/crates/fileid-video" }
 # Async runtime + bounded channels.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "signal", "fs", "process"] }
 async-channel = "2"
