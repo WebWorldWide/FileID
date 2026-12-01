@@ -14,7 +14,7 @@ Status: scope only. Nothing is implemented, and the recommendation is not to bui
 ## Why it waits
 
 - Correctness is judged bit-exact against libaom or dav1d, so any wrong table entry is silent until a clip hits it.
-- The corpus value is low: AV1 is rare in the round-5 corpus compared with H.264 and HEVC, which stay on OS decoders.
+- The corpus value is low: AV1 is rare in real libraries compared with H.264 and HEVC, which stay on OS decoders.
 - AOMedia grants a royalty-free licence, but a residual patent-pool claim risk (Sisvel) remains, so counsel should clear it first.
 
 ## Cheap parts worth doing first
