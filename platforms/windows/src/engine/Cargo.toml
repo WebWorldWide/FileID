@@ -96,6 +96,10 @@ jpeg-decoder     = { version = "0.3", default-features = false }
 # feature for engine-side rasterization (Deep Analyze input).
 pdfium-render = { version = "0.8", optional = true }
 
+# In-house PDF reader (shared/crates/fileid-pdf): no dependencies, no unsafe. Reads page
+# text first; the `own-pdf` feature switches it off.
+fileid-pdf = { path = "../../../../shared/crates/fileid-pdf", optional = true }
+
 # Lock-free queues for the hottest hot paths if benchmarks justify it.
 crossbeam-channel = "0.5"
 
@@ -191,10 +195,14 @@ windows = { version = "0.62", features = [
 # pipeline/deep_analyze.rs remains as a build-without-pdfium escape hatch
 # (e.g. for size-conscious CI smoke builds) — opt out with
 # `cargo build --no-default-features`.
-default = ["pdf-analyze"]
+default = ["pdf-analyze", "own-pdf"]
 # Engine-side PDF rasterization via pdfium-render. Bundles a pre-built
 # pdfium DLL (~15 MB binary cost). Enabled in `default` above.
 pdf-analyze = ["dep:pdfium-render"]
+# Reads PDF text with the in-house `fileid-pdf` crate first. Any error, an encrypted or damaged
+# file, a file over 64 MiB, text with no Unicode mapping or a page with no text falls back to the
+# previous reader (PDFKit on the Mac, pdfium elsewhere).
+own-pdf = ["dep:fileid-pdf"]
 # The engine the macOS app hosts (`Contents/MacOS/fileidd`): links the Swift
 # FileIDAppleKit dylib through `src/apple/ffi.rs`, keeps state in
 # `~/Library/Application Support/FileID` and writes events on fd 2. Build with FileIDAppleKit on the linker path, e.g.

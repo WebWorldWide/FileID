@@ -673,6 +673,7 @@ dependencies = [
  "chrono",
  "criterion",
  "crossbeam-channel",
+ "fileid-pdf",
  "futures-util",
  "hex",
  "image",
@@ -706,6 +707,10 @@ dependencies = [
  "windows",
  "zip",
 ]
+
+[[package]]
+name = "fileid-pdf"
+version = "0.1.0"
 
 [[package]]
 name = "filetime"

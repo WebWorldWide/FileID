@@ -47,8 +47,8 @@ pub(crate) fn extract(path: &Path, bytes: Option<&[u8]>) -> Result<Option<String
         "pptx" => Some(extract_zip_xml_glob(path, bytes, "ppt/slides/slide", ".xml", &["a:t"])?),
         "xlsx" => Some(extract_zip_xml(path, bytes, &["xl/sharedStrings.xml"], &["t"])?),
         "epub" => Some(extract_epub(path, bytes)?),
-        #[cfg(feature = "pdf-analyze")]
-        "pdf" => extract_pdf_text(path).ok(),
+        #[cfg(any(feature = "pdf-analyze", feature = "own-pdf"))]
+        "pdf" => pdf_text(path),
         _ => None,
     };
     Ok(text.map(truncate_to_max))
@@ -119,6 +119,18 @@ fn read_plain(path: &Path, bytes: Option<&[u8]>) -> Result<String> {
         .read_to_end(&mut buf)
         .with_context(|| format!("read text {}", p.display()))?;
     Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+#[cfg(any(feature = "pdf-analyze", feature = "own-pdf"))]
+fn pdf_text(path: &Path) -> Option<String> {
+    #[cfg(feature = "own-pdf")]
+    if let Some(text) = crate::pipeline::own_pdf::text(path, MAX_TEXT_BYTES) {
+        return Some(text);
+    }
+    #[cfg(feature = "pdf-analyze")]
+    return extract_pdf_text(path).ok();
+    #[cfg(not(feature = "pdf-analyze"))]
+    None
 }
 
 #[cfg(feature = "pdf-analyze")]
@@ -547,6 +559,15 @@ mod tests {
         let p = tmp_with(".txt", b"hello world");
         let t = extract(&p, None).unwrap().unwrap();
         assert_eq!(t, "hello world");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[cfg(feature = "own-pdf")]
+    #[test]
+    fn extract_pdf_reads_the_text_layer_without_the_system_pdf_library() {
+        let pdf = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 44>>stream\nBT /F1 12 Tf 72 700 Td (Quarterly invoice) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n";
+        let p = tmp_with(".pdf", pdf);
+        assert_eq!(extract(&p, None).unwrap().as_deref(), Some("Quarterly invoice"));
         let _ = std::fs::remove_file(&p);
     }
 
