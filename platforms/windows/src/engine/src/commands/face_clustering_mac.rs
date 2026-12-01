@@ -1948,6 +1948,8 @@ pub(crate) fn run(database: &Arc<Mutex<Connection>>, space: &Space, cancelled: &
     let file_by_face: HashMap<i64, i64> = partition.snapshots.iter().map(|s| (s.id, s.file_id)).collect();
     let files: Vec<i64> = decoded.iter().map(|(id, _)| file_by_face.get(id).copied().unwrap_or(-id)).collect();
     let (decoded, vectors): (Vec<i64>, Vec<Vec<f32>>) = decoded.into_iter().unzip();
+    let adapter = super::face_adapter::prepare(database, &space.model, &space.processing, min_quality);
+    let vectors = super::face_adapter::adapt(adapter.as_ref(), vectors);
     let _lease = crate::resource_scheduler::ResourceScheduler::shared().reserve(
         crate::resource_scheduler::Demand { memory_mb: 64 + (vectors.len() as u64).saturating_mul(4096).div_ceil(1_048_576), cpu: 1, io: 1 },
         crate::resource_scheduler::Priority::Background,

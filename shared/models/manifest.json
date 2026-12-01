@@ -19,18 +19,6 @@
       "licenseUrl": "https://ai.google.dev/gemma/terms",
       "termsRequired": true,
       "reviewedAt": "2026-07-16"
-    },
-    "NVIDIA-cuDNN": {
-      "spdx": "LicenseRef-NVIDIA-cuDNN",
-      "licenseUrl": "https://docs.nvidia.com/deeplearning/cudnn/latest/reference/eula.html",
-      "termsRequired": true,
-      "reviewedAt": "2026-07-16"
-    },
-    "NVIDIA-CUDA": {
-      "spdx": "LicenseRef-NVIDIA-CUDA",
-      "licenseUrl": "https://docs.nvidia.com/cuda/eula/index.html",
-      "termsRequired": true,
-      "reviewedAt": "2026-07-16"
     }
   },
   "artifacts": [

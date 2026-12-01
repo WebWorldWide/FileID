@@ -43,7 +43,8 @@ jobs:
   engine:
     name: Engine (cross-platform Rust) — Linux x64
     runs-on: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON('["self-hosted","Linux","X64","fileid-adlon"]') || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    # A cold cache builds the engine twice (release and test profiles, about 13 minutes each).
+    timeout-minutes: 45
 
     defaults:
       run:
@@ -87,9 +88,10 @@ jobs:
 
       - name: PDF reader crate — clippy and tests
         working-directory: shared/crates/fileid-pdf
+        # Release: the fuzz test's per-document time budget is set for optimised code.
         run: |
           cargo clippy --all-targets --locked -- -D warnings
-          cargo test --locked
+          cargo test --release --locked
 
       - name: Engine conformance
         # Cross-engine cases need the macOS engine and skip.

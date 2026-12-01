@@ -10555,8 +10555,8 @@
    "name": "Qwen3-VL-2B-Instruct",
    "family": "Qwen3-VL",
    "upstream": "Qwen/Qwen3-VL-2B-Instruct",
-   "repo": "ggml-org/Qwen3-VL-2B-Instruct-GGUF",
-   "revision": "ea6a11058182570be6436b9a2e4ee7f7b49f908d",
+   "repo": "Qwen/Qwen3-VL-2B-Instruct-GGUF",
+   "revision": "52d6c8ffea26cc873ac5ad116f8631268d7eb503",
    "format": "gguf",
    "role": "vision",
    "quantization": "Q8_0",
@@ -10564,7 +10564,7 @@
    "termsRequired": false,
    "parametersBillion": 2.0,
    "activeParametersBillion": null,
-   "downloadBytes": 2279480352,
+   "downloadBytes": 2279480640,
    "estimatedResidentGB": 3.22,
    "tier": "small",
    "platforms": [
@@ -10575,17 +10575,17 @@
    "files": [
     {
      "role": "model",
-     "path": "Qwen3-VL-2B-Instruct-Q8_0.gguf",
-     "sha256": "b7802e29f71a9e5b5e3f83f613df898a2204342dcea71a231ea501d481813c39",
-     "bytes": 1834427296,
-     "url": "https://huggingface.co/ggml-org/Qwen3-VL-2B-Instruct-GGUF/resolve/ea6a11058182570be6436b9a2e4ee7f7b49f908d/Qwen3-VL-2B-Instruct-Q8_0.gguf"
+     "path": "Qwen3VL-2B-Instruct-Q8_0.gguf",
+     "sha256": "1e8db19207c8ce0733ddd78c2eff8a9e22c27c82f4443df94c25792ed8fe04f2",
+     "bytes": 1834427424,
+     "url": "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/52d6c8ffea26cc873ac5ad116f8631268d7eb503/Qwen3VL-2B-Instruct-Q8_0.gguf"
     },
     {
      "role": "projector",
-     "path": "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf",
-     "sha256": "69066c8f279ec85ff48ab4059f6ebba0d2932ca57667f2bbdac7d9805bca9e7b",
-     "bytes": 445053056,
-     "url": "https://huggingface.co/ggml-org/Qwen3-VL-2B-Instruct-GGUF/resolve/ea6a11058182570be6436b9a2e4ee7f7b49f908d/mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf"
+     "path": "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf",
+     "sha256": "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82",
+     "bytes": 445053216,
+     "url": "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/52d6c8ffea26cc873ac5ad116f8631268d7eb503/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
     }
    ],
    "status": "candidate",
