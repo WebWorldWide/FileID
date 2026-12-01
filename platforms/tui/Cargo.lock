@@ -813,6 +813,7 @@ dependencies = [
  "blake3",
  "chrono",
  "crossbeam-channel",
+ "fileid-video",
  "futures-util",
  "hex",
  "image",
@@ -855,6 +856,10 @@ dependencies = [
  "ratatui",
  "rusqlite",
 ]
+
+[[package]]
+name = "fileid-video"
+version = "0.0.0"
 
 [[package]]
 name = "filetime"
