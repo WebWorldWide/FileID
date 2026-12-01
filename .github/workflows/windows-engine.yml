@@ -132,21 +132,22 @@ jobs:
 
       - name: Cache cargo-audit + cargo-deny binaries
         if: matrix.label == 'x64'
-        # Caches the compiled cargo-audit and cargo-deny (about 5 minutes each to build); Bump `v1` to refresh them.
+        # Caches the compiled cargo-audit and cargo-deny (about 5 minutes each to build); the key carries the pinned versions.
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: cache-cargo-tools
         with:
           path: |
             ~/.cargo/bin/cargo-audit*
             ~/.cargo/bin/cargo-deny*
-          key: cargo-tools-${{ runner.os }}-v1
+          key: cargo-tools-audit-0.22.2-deny-0.20.2-${{ runner.os }}
 
       - name: Install cargo-audit + cargo-deny
         if: matrix.label == 'x64' && steps.cache-cargo-tools.outputs.cache-hit != 'true'
         # Skipped on cache hit.
         run: |
-          cargo install --locked cargo-audit
-          cargo install --locked cargo-deny
+          cargo install --locked cargo-audit --version 0.22.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo install --locked cargo-deny --version 0.20.2
 
       - name: cargo-deny (license + advisory + dup-version + ban gate)
         if: matrix.label == 'x64'
