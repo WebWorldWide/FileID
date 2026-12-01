@@ -23,7 +23,6 @@ pub const PORTABLE_PROCESSING: &str = "rust-align112-v1";
 pub const MAC_PROCESSING: &str = "macos-landmark-overlap-v3-orientation";
 #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
 pub const MAC_BBOX_PROCESSING: &str = "macos-bbox-crop-v3-orientation";
-#[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))]
 const REPORT_ONLY: &str = "Updating faces isn't available on this computer yet. Your People and names are unchanged.";
 const BATCH: usize = 64;
 const NO_MODEL: &str = "Install the face recognition model in Settings, then update faces again.";
@@ -725,7 +724,7 @@ fn overlap(a: &[f32; 4], b: &[f32; 4]) -> f32 {
 }
 
 #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))]
-struct OnnxBackend {
+struct TractBackend {
     yunet: crate::models::yunet::YuNet,
     sface: crate::models::sface::SFace,
 }
@@ -764,11 +763,11 @@ fn load_backend() -> Result<Box<dyn Backend>> {
     }
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
     {
-        OnnxBackend::load().map(|backend| Box::new(backend) as Box<dyn Backend>)
+        TractBackend::load().map(|backend| Box::new(backend) as Box<dyn Backend>)
     }
 }
 
-impl OnnxBackend {
+impl TractBackend {
     #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))]
     fn load() -> Result<Self> {
         if !refresh_supported() {
@@ -786,7 +785,7 @@ impl OnnxBackend {
     }
 }
 
-impl Backend for OnnxBackend {
+impl Backend for TractBackend {
     fn model(&self) -> &str {
         self.sface.model_version()
     }

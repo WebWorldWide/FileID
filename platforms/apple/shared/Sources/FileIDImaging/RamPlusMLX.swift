@@ -42,8 +42,6 @@ package final class RamPlusMLX: @unchecked Sendable {
     private let lock = NSLock()
     private var forward: (@Sendable (MLXArray) -> MLXArray)?
 
-    package var classCount: Int { classes }
-
     package init(onnxURL: URL) throws {
         typealias LoadError = CLIPVisionMLX.LoadError
         var named: [String: MLXArray] = [:]

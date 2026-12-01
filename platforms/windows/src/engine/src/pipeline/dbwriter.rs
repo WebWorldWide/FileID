@@ -1891,6 +1891,32 @@ mod tests {
         assert!(!by_ref_none, "content_hash-only match must clear by_ref");
     }
 
+    /// Every scanned file runs this lookup: on a large catalog a table scan per
+    /// file would make the writer the bottleneck of the whole scan.
+    #[test]
+    fn the_rename_heal_lookup_reads_indexes_and_never_scans_the_catalog() {
+        let conn = crate::db::test_support::memory_db();
+        conn.execute_batch(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+             INSERT INTO files (path_text, path_hash, size_bytes, scanned_at, kind, extension, file_ref, content_hash)
+             SELECT '/p/' || i || '.jpg', i, i, 0, 'image', 'jpg', CASE WHEN i % 10 = 0 THEN NULL ELSE i END, randomblob(32) FROM n;
+             ANALYZE;",
+        )
+        .unwrap();
+        let plan: Vec<String> = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {HEAL_LOOKUP_SQL}"))
+            .unwrap()
+            .query_map(
+                params![Some(5i64), Some([0u8; 32].as_slice()), "/x", Some([1u8; 32].as_slice()), 5i64, Some([2u8; 32].as_slice())],
+                |r| r.get::<_, String>(3),
+            )
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let plan = plan.join(" | ");
+        assert!(plan.contains("USING INDEX") && !plan.contains("SCAN files"), "{plan}");
+    }
+
     /// A row stamped by a pre-SHA-256 build carries a BLAKE3 digest; the lookup must match it via the legacy ?4 / ?6 fallbacks even though the current-recipe digest (?2) differs.
     #[test]
     fn heal_lookup_matches_legacy_recipe_digest_via_fallback() {

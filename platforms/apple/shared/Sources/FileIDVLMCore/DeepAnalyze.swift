@@ -34,9 +34,6 @@ public actor DeepAnalyze {
     public private(set) var loadState: LoadState = .notLoaded
     private var container: ModelContainer?
     private var loadedKind: AIModelKind?
-    private var cancelRequested: Bool = false
-    private var currentAnalysisTask: Task<AnalysisResult, Never>?
-    private var prewarmTasks: [UUID: Task<Void, Never>] = [:]
 
     /// Single-flight handle for an in-progress model load. A
     /// prewarm and a Deep Analyze run that race share THIS one task instead
@@ -151,26 +148,6 @@ public actor DeepAnalyze {
 
     init() {}
 
-    // MARK: - Cancellation
-
-    public func requestCancel() {
-        let wasCancelled = cancelRequested
-        cancelRequested = true
-        currentAnalysisTask?.cancel()
-        // Abort an in-flight cold load/download so the
-        // single-lane JobQueue doesn't stay wedged for the whole multi-GB fetch
-        // after the user cancels — but only when THIS run is the last waiter on
-        // the shared single-flight load, so a concurrent prewarm of the same
-        // model that joined the same download isn't collaterally aborted.
-        // parallelStreamingDownload honors task cancellation. The wasCancelled
-        // guard makes a repeated cancel a no-op so it can't bail twice.
-        guard !wasCancelled, let gate = currentLoadGate, let task = loadTask else { return }
-        if gate.bail() { task.cancel() }
-    }
-    public func clearCancel()   { cancelRequested = false }
-    package func cancelCurrentAnalysis() { currentAnalysisTask?.cancel() }
-    public func isCancelled() -> Bool { cancelRequested }
-
     package func answerCatalog(prompt: String, onToken: @escaping @Sendable (String) async -> Void) async throws -> String {
         try await ensureResident()
         let lease = try await residencyGate.acquire()
@@ -236,45 +213,6 @@ public actor DeepAnalyze {
         MLX.GPU.clearCache()
         return collector.snapshot()
     }
-
-    public func runCancellableAnalysis(
-        _ operation: @escaping @Sendable () async -> AnalysisResult
-    ) async -> AnalysisResult {
-        let task = Task { await operation() }
-        currentAnalysisTask = task
-        if cancelRequested { task.cancel() }
-        let result = await task.value
-        currentAnalysisTask = nil
-        return result
-    }
-
-    public func cancelPrewarm() {
-        // Cancel only the prewarm's outer task — its awaitLoad bails from
-        // the shared single-flight load and, via the waiter ref-count, cancels
-        // the shared load only when no other caller (a concurrent run) is still
-        // joined to it. Cancelling loadTask directly here would abort a joined
-        // run's load too.
-        for task in prewarmTasks.values { task.cancel() }
-    }
-
-    /// Registers the task before its body can reach the actor, so its own
-    /// completion can never run ahead of the registration.
-    @discardableResult
-    public func startPrewarm(_ work: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
-        let id = UUID()
-        let task = Task.detached(priority: .userInitiated) { [weak self] in
-            await work()
-            await self?.finishPrewarm(id)
-        }
-        prewarmTasks[id] = task
-        return task
-    }
-
-    private func finishPrewarm(_ id: UUID) { prewarmTasks[id] = nil }
-
-    var activePrewarmCount: Int { prewarmTasks.count }
-
-    public var hasActivePrewarm: Bool { !prewarmTasks.isEmpty }
 
     /// Idefics3 and SmolVLM tile images at a fixed size and crash on any other.
     nonisolated static func acceptsResize(_ context: ModelContext) -> Bool {
@@ -559,7 +497,7 @@ public actor DeepAnalyze {
     /// Frees the weights but keeps the model selected (`loadState` stays
     /// ready), so Chat and video jobs keep working and reload it on next use.
     func unloadIfIdle(since generation: Int) async {
-        guard generation == useGeneration, container != nil, currentAnalysisTask == nil, loadTask == nil,
+        guard generation == useGeneration, container != nil, loadTask == nil,
               let kind = loadedKind else { return }
         guard let lease = try? await residencyGate.acquire() else { return }
         defer { Task { await residencyGate.release(lease) } }
@@ -590,7 +528,6 @@ public actor DeepAnalyze {
         if container != nil { parkedKind = nil }
     }
 
-    package var isAnalyzing: Bool { currentAnalysisTask != nil }
     package var loadedModelKind: AIModelKind? { loadedKind }
 
     /// One fixed-prompt generation for ModelBenchmarkRunner: greedy decoding
@@ -1451,11 +1388,6 @@ public actor DeepAnalyze {
               }) else { return false }
         let generic = Set(["filename", "image", "photo", "picture", "untitled"])
         return words.allSatisfy { !generic.contains(String($0).lowercased()) }
-    }
-
-    package static func hasMinimumGeneratedFilenameWords(_ name: String?) -> Bool {
-        guard let name else { return false }
-        return name.split { $0 == "-" || $0 == "_" }.count >= 2
     }
 
     /// Clean up a VLM-proposed filename: lowercase, hyphen-separated, strip

@@ -48,10 +48,7 @@ let package = Package(
         ),
         .target(
             name: "FileIDShared",
-            dependencies: [
-                "FileIDModelInfo",
-                .product(name: "GRDB", package: "GRDB.swift")
-            ],
+            dependencies: ["FileIDModelInfo"],
             path: "shared/Sources/FileIDShared",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
@@ -135,7 +132,6 @@ let package = Package(
             name: "AppleKitTests",
             dependencies: [
                 "FileIDAppleKit", "FileIDAppleVLM", "FileIDVLMCore", "FileIDImaging", "FileIDModelInfo", "FileIDShared",
-                .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "MLXVLM", package: "mlx-swift-lm")
             ],
             path: "Tests/AppleKitTests",
@@ -145,9 +141,6 @@ let package = Package(
             name: "SharedTests",
             dependencies: ["FileIDShared", "FileIDModelInfo"],
             path: "Tests/SharedTests",
-            // PEM fixtures are read via #filePath traversal (the SPKI
-            // tests), not Bundle resources.
-            exclude: ["Fixtures"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
         .testTarget(

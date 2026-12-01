@@ -1,4 +1,3 @@
-#![allow(deprecated)]
 #![allow(clippy::type_complexity)]
 
 mod app_settings;
@@ -15,10 +14,10 @@ mod model_license;
 mod motion;
 mod shell;
 mod spring;
-mod v3;
 mod tabs;
 mod theme;
 mod thumb_cache;
+mod v3;
 mod welcome;
 mod window;
 

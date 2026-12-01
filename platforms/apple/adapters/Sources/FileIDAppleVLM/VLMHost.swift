@@ -96,11 +96,6 @@ public final class VLMHost: @unchecked Sendable {
         lock.lock(); closed = false; lock.unlock()
     }
 
-    var activeCount: Int {
-        lock.lock(); defer { lock.unlock() }
-        return tasks.count
-    }
-
     private func finish(_ handle: UInt64) {
         lock.lock()
         tasks[handle] = nil
@@ -248,7 +243,6 @@ public final class VLMHost: @unchecked Sendable {
             "footprintBytes": ModelBenchmarkRunner.physicalFootprintBytes(),
             "retainedMB": await VLMCoreHost.retainedMB(),
             "parked": await analyzer.isParked,
-            "analyzing": await analyzer.isAnalyzing,
             "metallib": metallib,
         ]
         if let kind = await analyzer.loadedModelKind { reply["loaded"] = kind.rawValue }

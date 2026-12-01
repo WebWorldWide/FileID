@@ -1305,8 +1305,8 @@ pub struct EngineInfo {
     /// consumers fall back to their own detection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
-    /// HardwareInfo snapshot — same shape as the hardwareReprobed event's hardware field. V15.9+
-    /// engines additionally populate: pCores, eCores, logicalCpuCores, workerCap, ramTotalMB,
+    /// HardwareInfo snapshot — same shape as the hardwareReprobed event's hardware field. Current
+    /// engines also populate: pCores, eCores, logicalCpuCores, workerCap, ramTotalMB,
     /// ramAvailableMB, memoryTier (low|balanced|high), vramMB, npuPresent, powerSource
     /// (ac|battery|unknown), batteryPercent, activeProfile (eco|auto|performance). Older engines
     /// omit those fields; consumers must default them.
@@ -1557,7 +1557,7 @@ pub struct RestructurePlan {
     /// bounded preview. Apply-time integrity is revalidated immediately before the first move.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confidence_counts: Option<RestructureConfidenceCounts>,
-    /// V14.7.2: engine-authoritative folder classification counts. Null on older engines.
+    /// Engine-authoritative folder classification counts. Null on older engines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_classifications: Option<FolderClassificationCounts>,
 }

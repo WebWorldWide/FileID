@@ -55,7 +55,9 @@ pub fn state(library: Library<'_>) -> ScanFirst {
     }
     let (body, invitation) = match (library.folder, library.scan_running) {
         (Some(folder), true) => (
-            format!("FileID is reading {folder} now. You can ask as soon as the first files are read. {NOTHING_MOVED}"),
+            format!(
+                "FileID is reading {folder} now. You can ask as soon as the first files are read. {NOTHING_MOVED}"
+            ),
             None,
         ),
         (Some(folder), false) => (
@@ -65,7 +67,9 @@ pub fn state(library: Library<'_>) -> ScanFirst {
             Some(Invitation::ScanFolder(folder.to_owned())),
         ),
         (None, _) => (
-            format!("{SUMMARY} Choose a folder and FileID reads it on this computer. {NOTHING_MOVED}"),
+            format!(
+                "{SUMMARY} Choose a folder and FileID reads it on this computer. {NOTHING_MOVED}"
+            ),
             Some(Invitation::ChooseFolder),
         ),
     };
@@ -113,9 +117,11 @@ mod tests {
     fn a_chosen_but_unscanned_folder_is_named_on_the_button() {
         let state = state(library(0, false, Some("Eckerts 10-4-26")));
         let intro = state.intro.unwrap();
-        assert!(intro
-            .body
-            .contains("FileID hasn't read Eckerts 10-4-26 yet. Scan it"));
+        assert!(
+            intro
+                .body
+                .contains("FileID hasn't read Eckerts 10-4-26 yet. Scan it")
+        );
         assert_eq!(
             intro.invitation,
             Some(Invitation::ScanFolder("Eckerts 10-4-26".to_owned()))

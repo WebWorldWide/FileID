@@ -4,7 +4,7 @@
 
 The latest scope is Mac first, then stop and record Windows/Linux work. The requested Mac paths now include saved-goal best takes and related-group suggestions, native stabilization/social framing/conventional photo and video enlargement, editable searchable chapters/current cast, evidence-specific short names and compatible source-checked People processing. The expanded offline catalog contains 265 permissive MLX entries (72 vision/193 text) and uses the existing verified user-triggered downloader. Chat occupies the right inspector with a searchable native model browser and selected already-loaded model binding in IPC v1.15.
 
-Full native validation passed 568 tests/118 suites, native component screenshots and standalone packaged-catalog verification. The compact model's approved download passed but sequence inference was memory-admission blocked. Broad event/identity quality, neural detail recovery, unsupported formats and production/port release gates are not inferred from those results. [MAC_FINISH.md](MAC_FINISH.md) is the current capability/limit record and detailed Windows/Linux handoff; older open-item tables below describe earlier checkpoints. Stop automatically continuing port work after this Mac pass.
+Full native validation passed 568 tests/118 suites, native component screenshots and standalone packaged-catalog verification. The compact model's approved download passed but sequence inference was memory-admission blocked. Broad event/identity quality, neural detail recovery, unsupported formats and production/port release gates are not inferred from those results. Older open-item tables below describe earlier checkpoints. Stop automatically continuing port work after this Mac pass.
 
 
 ## 2026-10-09 Saved goals, tracked people framing and compatible face partitions
@@ -211,7 +211,7 @@ Benchmark replacement models on identical fixtures and hardware. Promote only af
 - macOS: `FILEID_TEST_ENGINE_PATH=/tmp/fileid-next-build/debug/FileIDEngine swift test --build-system native --scratch-path /tmp/fileid-next-build --jobs 4` from `platforms/apple`. Internal scratch space avoids the Desktop FileProvider's resource-bundle signing interference. The native SwiftPM build system also avoids the default SwiftBuild stale-module failure seen during overlapping checks. Run validation sequentially against one build directory.
 - Rust: `cargo test`, `cargo clippy --all-targets -- -D warnings`, and `cargo fmt --check` from `platforms/windows/src/engine`.
 - C#: IPC project build/tests and formatting; full WinUI app checks require a Windows environment.
-- Shared: `python3 shared/scripts/check_catalog_schema.py`, documentation/model-license/privacy policy checks, and wire conformance on each platform. `check_catalog_roundtrip.py --swift-engine <binary> --rust-engine <binary>` verifies actual engine interoperability and Undo using an internal temporary catalog; the host-macOS round trip passed.
+- Shared: `python3 shared/scripts/check_catalog_schema.py`, documentation/model-license/privacy policy checks, and wire conformance on each platform.
 - Hardware: actual UI/model processing, scheduler contention/memory pressure, protected-source write tracing, output fidelity, accuracy datasets, and release packaging. Test outputs belong on the internal drive.
 
 The isolated decoder can be exercised with `FileIDEngine --sample-video <internal-source> <seconds> <internal-output.png>`. It reports actual frame time, duration, size, and modification time as JSON and rejects protected outputs before opening a source.
@@ -225,7 +225,7 @@ October 1, 2026, development binaries on the 16 GB M1 Pro: 100,000 synthetic uni
 | Swift | 22.98 ms | 113.07 ms | 137.89 ms |
 | Rust | 34.15 ms | 238.22 ms | 435.01 ms |
 
-Reproduce using `shared/scripts/benchmark_catalog_search.py --runtime swift|rust --engine <native-binary>`. The script creates and removes its own internal temporary catalog; it never creates the simulated source media. Validate loaded-model contention and representative real-data retrieval separately.
+Reproduce using `shared/scripts/benchmark_catalog_search.py --engine <native-binary>`. The script creates and removes its own internal temporary catalog; it never creates the simulated source media. Validate loaded-model contention and representative real-data retrieval separately.
 
 ## Export milestone
 

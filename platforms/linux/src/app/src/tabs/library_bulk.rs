@@ -44,7 +44,9 @@ async fn bulk_result(
         closer.close();
     });
     loop {
-        let Ok(event) = subscription.0.recv().await else { return None };
+        let Ok(event) = subscription.0.recv().await else {
+            return None;
+        };
         match &*event {
             EngineEvent::BulkActionResult(result) if result.action == action => {
                 let reported: HashSet<i64> =
@@ -80,7 +82,6 @@ fn landed(result: &BulkActionResult, ids: &HashSet<i64>) -> HashSet<i64> {
 fn id_list(ids: &[i64]) -> String {
     ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
 }
-
 
 pub(super) struct BulkBar {
     pub root: gtk::Box,
@@ -199,7 +200,10 @@ impl BulkBar {
         let reverse: crate::changes::Reverse = {
             let weak = Rc::downgrade(self);
             let slot = slot.clone();
-            Rc::new(move || weak.upgrade().is_some_and(|bar| run_undo_rename(&bar, slot.get())))
+            Rc::new(move || {
+                weak.upgrade()
+                    .is_some_and(|bar| run_undo_rename(&bar, slot.get()))
+            })
         };
         let entry = crate::changes::record(
             renamed as u64,
@@ -218,11 +222,19 @@ impl BulkBar {
         let reverse: crate::changes::Reverse = {
             let weak = Rc::downgrade(self);
             let slot = slot.clone();
-            Rc::new(move || weak.upgrade().is_some_and(|bar| run_undo_tags(&bar, slot.get())))
+            Rc::new(move || {
+                weak.upgrade()
+                    .is_some_and(|bar| run_undo_tags(&bar, slot.get()))
+            })
         };
         let entry = crate::changes::record(
             tagged as u64,
-            || format!("Tagged {}", crate::changes::count_label("", tagged as u64, "file").trim_start()),
+            || {
+                format!(
+                    "Tagged {}",
+                    crate::changes::count_label("", tagged as u64, "file").trim_start()
+                )
+            },
             Some(reverse),
         );
         slot.set(entry);
@@ -247,7 +259,6 @@ fn now_secs() -> f64 {
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0)
 }
-
 
 struct RenameSheet {
     bar: Rc<BulkBar>,
@@ -762,7 +773,6 @@ fn run_undo_rename(bar: &Rc<BulkBar>, entry: Option<u64>) -> bool {
     });
     true
 }
-
 
 fn open_tag_sheet(bar: &Rc<BulkBar>, anchor: &gtk::Button) {
     let rows = (bar.selected)();

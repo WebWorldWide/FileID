@@ -1,18 +1,9 @@
 import Foundation
 
-/// Log lines from the shared imaging code. The Swift engine routes them into its
-/// JSONL log at launch (`ImagingLog.route`); without a route they go to stderr
-/// as JSON lines, which under the Rust host is the engine-stderr log.
+/// Log lines from the shared imaging code: JSON lines on stderr, which under the
+/// Rust host is the engine-stderr log.
 package enum ImagingLog {
-    package typealias Route = @Sendable (_ level: String, _ event: String, _ error: String?, _ metrics: [String: Double]) -> Void
-
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var route: Route?
-
-    package static func route(to handler: @escaping Route) {
-        lock.lock(); defer { lock.unlock() }
-        route = handler
-    }
 
     package static func info(_ event: String, metrics: [String: Double] = [:]) {
         emit("info", event, error: nil, metrics: metrics)
@@ -23,10 +14,6 @@ package enum ImagingLog {
     }
 
     private static func emit(_ level: String, _ event: String, error: String?, metrics: [String: Double]) {
-        lock.lock()
-        let handler = route
-        lock.unlock()
-        if let handler { return handler(level, event, error, metrics) }
         var entry: [String: Any] = ["lvl": level, "ev": event, "src": "FileIDImaging"]
         entry["error"] = error
         for (key, value) in metrics { entry[key] = value }

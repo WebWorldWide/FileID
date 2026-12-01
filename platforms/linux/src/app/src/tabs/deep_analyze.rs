@@ -94,7 +94,13 @@ fn recommended_vlm_kind(
     free_disk_bytes: Option<u64>,
 ) -> &'static str {
     let order: &[&str] = if total_ram_gb >= 47.5 {
-        &[LARGE_VLM_KIND, "mistral_small_3_2", "qwen2_5_vl_7b", SMALL_VLM_KIND, SMALLEST_VLM_KIND]
+        &[
+            LARGE_VLM_KIND,
+            "mistral_small_3_2",
+            "qwen2_5_vl_7b",
+            SMALL_VLM_KIND,
+            SMALLEST_VLM_KIND,
+        ]
     } else if total_ram_gb >= 15.0 {
         &["qwen2_5_vl_7b", SMALL_VLM_KIND, SMALLEST_VLM_KIND]
     } else {
@@ -119,7 +125,10 @@ thread_local! {
 
 /// The engine's listModels pick among the choices on offer, or none when it is
 /// absent, not on offer, or under terms the user has not accepted.
-fn engine_recommended_kind(shown: &[VlmChoice], recommended_id: Option<&str>) -> Option<&'static str> {
+fn engine_recommended_kind(
+    shown: &[VlmChoice],
+    recommended_id: Option<&str>,
+) -> Option<&'static str> {
     let id = recommended_id?;
     shown
         .iter()
@@ -137,10 +146,15 @@ fn vlm_fits(
     if gib <= 0.0 {
         return false;
     }
-    let requested = fileid_engine::util::model_memory::estimate_download_mb((gib * 1_073_741_824.0) as u64);
+    let requested =
+        fileid_engine::util::model_memory::estimate_download_mb((gib * 1_073_741_824.0) as u64);
     let total = (total_ram_gb * 1024.0) as u64;
     let memory_fits = if available_ram_gb > 0.0 {
-        fileid_engine::util::model_memory::fits_now(total, (available_ram_gb * 1024.0) as u64, requested)
+        fileid_engine::util::model_memory::fits_now(
+            total,
+            (available_ram_gb * 1024.0) as u64,
+            requested,
+        )
     } else {
         fileid_engine::util::model_memory::fits_budget(total, requested)
     };
@@ -171,7 +185,6 @@ pub(super) fn host_recommended_vlm_kind() -> &'static str {
         .and_then(|path| fileid_engine::platform::available_disk_bytes(&path));
     recommended_vlm_kind(total, available, free)
 }
-
 
 pub fn build_deep_analyze_tab(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
     let default_kind = host_recommended_vlm_kind();
@@ -273,7 +286,8 @@ pub fn build_deep_analyze_tab(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget 
         .css_classes(["gold-button"])
         .halign(gtk::Align::Start)
         .build();
-    let smart_revealer = crate::motion::SpringRevealer::with_child(crate::motion::Slide::Down, &smart_list);
+    let smart_revealer =
+        crate::motion::SpringRevealer::with_child(crate::motion::Slide::Down, &smart_list);
     let smart_card = build_smart_card(&smart_count, &review_btn, &smart_revealer);
     smart_card.set_visible(false);
     content.append(&smart_card);
@@ -464,7 +478,6 @@ pub fn build_deep_analyze_tab(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget 
     overlay.upcast()
 }
 
-
 struct PickRow {
     key: &'static str,
     btn: gtk::Button,
@@ -532,7 +545,6 @@ struct DeepUi {
     apply_people: gtk::Button,
     apply_all: gtk::Button,
 }
-
 
 fn send_cmd(ui: &Rc<DeepUi>, payload: CommandPayload) -> bool {
     let payload = match deep_scope::prepare(payload) {
@@ -779,7 +791,9 @@ fn apply_file_tags_modes(ui: &Rc<DeepUi>, modes: &[bool]) {
         let mut succeeded = 0u32;
         let mut failed = 0u32;
         while received_results < expected_results {
-            let Ok(event) = event_rx.recv().await else { break };
+            let Ok(event) = event_rx.recv().await else {
+                break;
+            };
             match &*event {
                 EngineEvent::BulkActionResult(result) if result.action == "applyTags" => {
                     received_results += 1;
@@ -791,12 +805,19 @@ fn apply_file_tags_modes(ui: &Rc<DeepUi>, modes: &[bool]) {
             }
         }
         if deadline.fired() {
-            finish_apply_tags(&ui, generation, "FileID didn't finish adding tags. Try again in a moment.");
+            finish_apply_tags(
+                &ui,
+                generation,
+                "FileID didn't finish adding tags. Try again in a moment.",
+            );
             return;
         }
         if received_results == expected_results {
             let status = if failed == 0 {
-                format!("Done: added {} to files.", plural(succeeded as usize, "tag"))
+                format!(
+                    "Done: added {} to files.",
+                    plural(succeeded as usize, "tag")
+                )
             } else {
                 format!(
                     "Added {}; {failed} of {requested_files} couldn't be written.",
@@ -899,9 +920,10 @@ fn sync_run_state(ui: &DeepUi) {
     });
     let blocker = run_blocker(ui);
     ui.run_btn.set_sensitive(blocker.is_none());
-    ui.run_btn.set_tooltip_text(Some(blocker.as_deref().unwrap_or(
-        "Write a description and a suggested name for each file. You can stop at any time.",
-    )));
+    ui.run_btn
+        .set_tooltip_text(Some(blocker.as_deref().unwrap_or(
+            "Write a description and a suggested name for each file. You can stop at any time.",
+        )));
     ui.cancel_btn.set_visible(in_flight);
     match blocker.filter(|_| !in_flight) {
         Some(reason) => ui.run_meta.set_text(&reason),
@@ -923,8 +945,11 @@ fn plural(count: usize, noun: &str) -> String {
     )
 }
 
-
-fn rename_summary(succeeded: u32, failed: u32, messages: &[fileid_engine::ipc::BulkActionItem]) -> String {
+fn rename_summary(
+    succeeded: u32,
+    failed: u32,
+    messages: &[fileid_engine::ipc::BulkActionItem],
+) -> String {
     if failed == 0 {
         return format!("Renamed {}.", plural(succeeded as usize, "file"));
     }
@@ -933,7 +958,10 @@ fn rename_summary(succeeded: u32, failed: u32, messages: &[fileid_engine::ipc::B
         .find(|item| !item.ok)
         .and_then(|item| item.message.as_deref())
         .filter(|message| !crate::engine_errors::looks_technical(message));
-    let head = format!("Renamed {}; {failed} couldn't be renamed.", plural(succeeded as usize, "file"));
+    let head = format!(
+        "Renamed {}; {failed} couldn't be renamed.",
+        plural(succeeded as usize, "file")
+    );
     match reason {
         Some(reason) => format!("{head} {reason}"),
         None => head,
@@ -967,7 +995,6 @@ fn end_run(ui: &Rc<DeepUi>) {
     sync_run_state(ui);
 }
 
-
 fn apply_event(ui: &Rc<DeepUi>, ev: &EngineEvent) {
     match ev {
         EngineEvent::DeepAnalyzeStarting(s) => {
@@ -999,7 +1026,9 @@ fn apply_event(ui: &Rc<DeepUi>, ev: &EngineEvent) {
                 None => ui.progress_eta.set_text(""),
             }
             match p.current_path.as_deref() {
-                Some(path) => ui.progress_file.set_text(fileid_engine::util::display::basename(path)),
+                Some(path) => ui
+                    .progress_file
+                    .set_text(fileid_engine::util::display::basename(path)),
                 None => ui.progress_file.set_text(""),
             }
             match p.current_caption.as_deref().filter(|s| !s.is_empty()) {
@@ -1052,24 +1081,35 @@ fn apply_event(ui: &Rc<DeepUi>, ev: &EngineEvent) {
             ui.download_label.set_text(&m.message);
             ui.download_bar.set_fraction(m.fraction.clamp(0.0, 1.0));
             ui.download_card.set_visible(true);
-            if m.fraction >= 1.0 && ui.choices.borrow().iter().any(|choice| choice.id == m.model_kind) {
+            if m.fraction >= 1.0
+                && ui
+                    .choices
+                    .borrow()
+                    .iter()
+                    .any(|choice| choice.id == m.model_kind)
+            {
                 request_catalog(ui);
             }
         }
         EngineEvent::Ready => request_catalog(ui),
-        EngineEvent::ModelCatalog(catalog) if catalog.request_id == *ui.catalog_request.borrow() => {
-            let shown = vlm_picker::choices(&catalog.models, ui.active_kind.get(), static_kind, |id| {
-                fileid_engine::models::license::policy_for(id).is_some()
-            });
+        EngineEvent::ModelCatalog(catalog)
+            if catalog.request_id == *ui.catalog_request.borrow() =>
+        {
+            let shown =
+                vlm_picker::choices(&catalog.models, ui.active_kind.get(), static_kind, |id| {
+                    fileid_engine::models::license::policy_for(id).is_some()
+                });
             if !shown.is_empty() {
-                let recommended = engine_recommended_kind(&shown, catalog.recommended_id.as_deref());
+                let recommended =
+                    engine_recommended_kind(&shown, catalog.recommended_id.as_deref());
                 if recommended.is_some() {
                     ENGINE_RECOMMENDED_KIND.with(|cell| cell.set(recommended));
                 }
                 ui.choices.replace(shown);
                 if let Some(kind) = recommended.filter(|_| !ui.user_picked.get()) {
                     ui.active_kind.set(kind);
-                    ui.skip_check.set_tooltip_text(Some(&skip_tooltip(&active_display(ui))));
+                    ui.skip_check
+                        .set_tooltip_text(Some(&skip_tooltip(&active_display(ui))));
                 }
                 render_picker(ui);
                 refresh(ui);
@@ -1077,7 +1117,11 @@ fn apply_event(ui: &Rc<DeepUi>, ev: &EngineEvent) {
         }
         EngineEvent::ScanComplete(_) => refresh(ui),
         EngineEvent::BulkActionResult(result) if result.action == "renameFiles" => {
-            ui.apply_status.set_text(&rename_summary(result.succeeded, result.failed, &result.messages));
+            ui.apply_status.set_text(&rename_summary(
+                result.succeeded,
+                result.failed,
+                &result.messages,
+            ));
             ui.apply_status.set_visible(true);
             refresh(ui);
         }
@@ -1100,7 +1144,6 @@ pub(crate) fn error_ends_deep_run(kind: &str) -> bool {
         _ => kind.starts_with("deep_analyze"),
     }
 }
-
 
 fn refresh(ui: &Rc<DeepUi>) {
     let active = ui.active_kind.get().to_string();
@@ -1136,7 +1179,8 @@ fn apply_status(ui: &Rc<DeepUi>, c: StatusCounts) {
     ui.lbl_pending
         .set_text(&plural(c.pending.max(0) as usize, "file"));
     let secs = c.pending as f64 * active_secs_per_image(ui);
-    ui.lbl_eta.set_text(&format!("about {}", format_duration(secs)));
+    ui.lbl_eta
+        .set_text(&format!("about {}", format_duration(secs)));
     ui.lbl_eta_key.set_visible(c.pending > 0);
     ui.lbl_eta.set_visible(c.pending > 0);
     ui.status_empty.set_visible(c.total_files == 0);
@@ -1258,7 +1302,6 @@ fn build_proposed_row(ui: &Rc<DeepUi>, row: &ProposedRow) -> gtk::Box {
     hbox
 }
 
-
 pub fn vlm_runtime_available() -> bool {
     fileid_engine::models::llama_server_available()
 }
@@ -1308,7 +1351,11 @@ fn kind_display(key: &str) -> String {
 
 fn active_choice(ui: &DeepUi) -> Option<VlmChoice> {
     let active = ui.active_kind.get();
-    ui.choices.borrow().iter().find(|choice| choice.id == active).cloned()
+    ui.choices
+        .borrow()
+        .iter()
+        .find(|choice| choice.id == active)
+        .cloned()
 }
 
 fn active_display(ui: &DeepUi) -> String {
@@ -1337,7 +1384,12 @@ fn request_catalog(ui: &DeepUi) {
         return;
     }
     let id = format!("describe-models-{}", glib::monotonic_time());
-    if ui.engine.borrow_mut().list_models(&id, Some("vision")).is_ok() {
+    if ui
+        .engine
+        .borrow_mut()
+        .list_models(&id, Some("vision"))
+        .is_ok()
+    {
         ui.catalog_request.replace(id);
     }
 }
@@ -1383,7 +1435,10 @@ fn pick_row(ui: &Rc<DeepUi>, choice: &VlmChoice) -> gtk::Button {
         .label(if is_active { "●" } else { "○" })
         .valign(gtk::Align::Start)
         .build();
-    let title = gtk::Label::builder().label(&choice.name).xalign(0.0).build();
+    let title = gtk::Label::builder()
+        .label(&choice.name)
+        .xalign(0.0)
+        .build();
     if is_active {
         indicator.add_css_class("gold-accent");
         title.add_css_class("gold-accent");
@@ -1486,7 +1541,6 @@ fn model_install_info(key: &str) -> (bool, f64) {
         LookupResult::Unknown => (false, 0.0),
     }
 }
-
 
 #[derive(Clone, Copy, Default)]
 struct StatusCounts {
@@ -1659,7 +1713,6 @@ fn person_tag_name(parts: &[String], legacy: &str) -> String {
         parts.join(" ")
     }
 }
-
 
 const STARTING_SUBTITLE: &str =
     "Loading the model on this computer. The first description usually appears within 15 seconds.";
@@ -1928,7 +1981,6 @@ fn build_last_card(desc: &gtk::Label, inherited: &gtk::Label, name: &gtk::Label)
     card
 }
 
-
 fn heading(text: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(text)
@@ -1998,10 +2050,22 @@ mod recommendation_tests {
     #[test]
     fn fit_is_the_engines_memory_rule() {
         assert!(vlm_fits("gemma_3_4b", 8.0, 6.0, None));
-        assert!(!vlm_fits("qwen2_5_vl_7b", 8.0, 6.0, None), "a 7B model never fits an 8 GB machine");
-        assert!(vlm_fits("qwen2_5_vl_7b", 16.0, 0.0, None), "unknown free memory asks only about installed memory");
-        assert!(!vlm_fits("qwen2_5_vl_7b", 16.0, 3.0, None), "a busy 16 GB machine cannot load it now");
-        assert!(!vlm_fits("qwen2_5_vl_7b", 16.0, 12.0, Some(1024)), "disk still counts");
+        assert!(
+            !vlm_fits("qwen2_5_vl_7b", 8.0, 6.0, None),
+            "a 7B model never fits an 8 GB machine"
+        );
+        assert!(
+            vlm_fits("qwen2_5_vl_7b", 16.0, 0.0, None),
+            "unknown free memory asks only about installed memory"
+        );
+        assert!(
+            !vlm_fits("qwen2_5_vl_7b", 16.0, 3.0, None),
+            "a busy 16 GB machine cannot load it now"
+        );
+        assert!(
+            !vlm_fits("qwen2_5_vl_7b", 16.0, 12.0, Some(1024)),
+            "disk still counts"
+        );
         assert!(!vlm_fits("unknown_model", 64.0, 60.0, None));
     }
 
@@ -2034,9 +2098,19 @@ mod recommendation_tests {
 
     #[test]
     fn default_follows_the_engines_recommended_id() {
-        let shown = [choice("qwen2_5_vl_7b", false), choice("gemma_3_4b", true), choice(SMALL_VLM_KIND, false)];
-        assert_eq!(engine_recommended_kind(&shown, Some(SMALL_VLM_KIND)), Some(SMALL_VLM_KIND));
-        assert_eq!(engine_recommended_kind(&shown, Some("qwen2_5_vl_7b")), Some("qwen2_5_vl_7b"));
+        let shown = [
+            choice("qwen2_5_vl_7b", false),
+            choice("gemma_3_4b", true),
+            choice(SMALL_VLM_KIND, false),
+        ];
+        assert_eq!(
+            engine_recommended_kind(&shown, Some(SMALL_VLM_KIND)),
+            Some(SMALL_VLM_KIND)
+        );
+        assert_eq!(
+            engine_recommended_kind(&shown, Some("qwen2_5_vl_7b")),
+            Some("qwen2_5_vl_7b")
+        );
         assert_eq!(engine_recommended_kind(&shown, None), None);
         assert_eq!(engine_recommended_kind(&shown, Some("not_offered")), None);
     }
@@ -2070,19 +2144,42 @@ mod recommendation_tests {
     #[test]
     fn a_typical_8_gb_pc_gets_the_2b_model_that_loads_now() {
         assert_eq!(recommended_vlm_kind(8.0, 4.6, Some(PLENTY)), SMALL_VLM_KIND);
-        assert_eq!(recommended_vlm_kind(8.0, 3.7, Some(PLENTY)), SMALLEST_VLM_KIND, "45% of 8 GB is free: only the Q4_K_M loads");
-        assert_eq!(recommended_vlm_kind(8.0, 1.0, Some(PLENTY)), SMALLEST_VLM_KIND, "nothing loads now: the smallest that could ever run");
-        assert!(vlm_fits(SMALLEST_VLM_KIND, 8.0, 3.7, None) && !vlm_fits(SMALL_VLM_KIND, 8.0, 3.7, None));
+        assert_eq!(
+            recommended_vlm_kind(8.0, 3.7, Some(PLENTY)),
+            SMALLEST_VLM_KIND,
+            "45% of 8 GB is free: only the Q4_K_M loads"
+        );
+        assert_eq!(
+            recommended_vlm_kind(8.0, 1.0, Some(PLENTY)),
+            SMALLEST_VLM_KIND,
+            "nothing loads now: the smallest that could ever run"
+        );
+        assert!(
+            vlm_fits(SMALLEST_VLM_KIND, 8.0, 3.7, None)
+                && !vlm_fits(SMALL_VLM_KIND, 8.0, 3.7, None)
+        );
     }
 
     #[test]
     fn the_hundred_billion_model_leads_only_hosts_that_can_hold_it() {
         assert!(!vlm_fits(LARGE_VLM_KIND, 64.0, 0.0, None));
         assert!(vlm_fits(LARGE_VLM_KIND, 96.0, 0.0, None));
-        assert_eq!(recommended_vlm_kind(64.0, 50.0, Some(PLENTY)), "mistral_small_3_2");
-        assert_eq!(recommended_vlm_kind(96.0, 60.0, Some(PLENTY)), "mistral_small_3_2");
-        assert_eq!(recommended_vlm_kind(96.0, 90.0, Some(PLENTY)), LARGE_VLM_KIND);
-        assert_eq!(recommended_vlm_kind(128.0, 100.0, Some(PLENTY)), LARGE_VLM_KIND);
+        assert_eq!(
+            recommended_vlm_kind(64.0, 50.0, Some(PLENTY)),
+            "mistral_small_3_2"
+        );
+        assert_eq!(
+            recommended_vlm_kind(96.0, 60.0, Some(PLENTY)),
+            "mistral_small_3_2"
+        );
+        assert_eq!(
+            recommended_vlm_kind(96.0, 90.0, Some(PLENTY)),
+            LARGE_VLM_KIND
+        );
+        assert_eq!(
+            recommended_vlm_kind(128.0, 100.0, Some(PLENTY)),
+            LARGE_VLM_KIND
+        );
         assert_eq!(vlm_by_key(LARGE_VLM_KIND).license, "MIT");
     }
 
@@ -2135,7 +2232,11 @@ mod recommendation_tests {
         assert!(!error_ends_deep_run("vlm_server_payload_rejected"));
         assert!(error_ends_deep_run("deep_analyze_failed"));
         assert!(error_ends_deep_run("llama_cpp_missing"));
-        for unrelated in ["prewarm_failed", "list_roots_failed", "folder_access_denied"] {
+        for unrelated in [
+            "prewarm_failed",
+            "list_roots_failed",
+            "folder_access_denied",
+        ] {
             assert!(!error_ends_deep_run(unrelated));
         }
     }

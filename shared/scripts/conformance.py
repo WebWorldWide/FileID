@@ -60,7 +60,6 @@ before the engine's first start. --verify-fixture <name> seeds such a folder in 
 again, which must give the same folder; it needs no engine. Fixture text expands {root}, {state}, {std_root},
 {std_state} (the folders as Foundation standardizes them), {device} (the library's volume), {inode:rel},
 {state_inode:rel}, {path_hash:rel} and {std_path_hash:rel}.
-Cases that name "requires" another engine or a "start" engine need the retired Swift engine and are skipped.
 A case with "model": {"repo": "<org>/<name>"} needs that MLX model installed
 ($FILEID_CONFORMANCE_MODELS, else ~/Documents/huggingface, read only) and is skipped
 without it: a real model is too large to ship in the repo and no engine may download
@@ -85,6 +84,7 @@ symlinks (Windows without Developer Mode or the privilege).
 from __future__ import annotations
 
 import argparse
+import collections
 import contextlib
 import fnmatch
 import hashlib
@@ -216,11 +216,13 @@ class Engine:
         )
         self.events = queue.Queue()
         self.stream = {}
+        self.tail = collections.deque(maxlen=40)
         for name, stream in (("stdout", self.process.stdout), ("stderr", self.process.stderr)):
             threading.Thread(target=self._read, args=(name, stream), daemon=True).start()
 
     def _read(self, name, stream):
         for line in stream:
+            self.tail.append(f"{name}: {line.rstrip()[:300]}")
             try:
                 event = json.loads(line)
             except (json.JSONDecodeError, TypeError):
@@ -280,7 +282,13 @@ class Engine:
                 # few seconds to stop its loops and flush, so wait past that budget and
                 # say so when an exit was slow rather than failing on a busy runner.
                 started = time.monotonic()
-                self.process.wait(timeout=45)
+                try:
+                    self.process.wait(timeout=45)
+                except subprocess.TimeoutExpired:
+                    print("WARN   engine did not exit 45 s after shutdown; its last output:", flush=True)
+                    for line in list(self.tail):
+                        print(f"         {line}", flush=True)
+                    raise
                 took = time.monotonic() - started
                 if took > 10:
                     print(f"WARN   engine took {took:.1f} s to exit after shutdown", flush=True)
@@ -1373,11 +1381,9 @@ def main():
         needs_symlinks = bool(case.get("requiresSymlinks")) and not symlinks_ok
         no_model = case.get("model") and model_source(case) is None
         unhosted = case.get("appHosted") and not hosted_engine
-        needs_peer = bool(case.get("requires") or case.get("start")) or "rust" not in case.get("engines", ["rust"])
-        if needs_peer or needs_trash_root or unhosted or needs_symlinks or no_model or args.os not in case.get("os", [args.os]):
+        if needs_trash_root or unhosted or needs_symlinks or no_model or args.os not in case.get("os", [args.os]):
             counts["skip"] += 1
-            reason = ("needs the retired Swift engine" if needs_peer
-                      else "needs a test-trash-root engine build (--test-trash-root)" if needs_trash_root
+            reason = ("needs a test-trash-root engine build (--test-trash-root)" if needs_trash_root
                       else "needs a runner account that may create symlinks" if needs_symlinks
                       else "needs the engine the Mac app hosts" if unhosted
                       else f"model {case['model']['repo']} is not installed" if no_model

@@ -15,7 +15,6 @@ pub(crate) mod file_move;
 pub(crate) mod keywords;
 pub mod path_safety;
 pub mod read_only;
-#[allow(unused_imports)]
 pub use path_safety::rename_no_replace;
 pub(crate) mod zip;
 

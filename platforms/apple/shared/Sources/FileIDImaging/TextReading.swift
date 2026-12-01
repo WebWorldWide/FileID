@@ -5,7 +5,6 @@ import Foundation
 package enum TextReading {
     package static let minimumReadableCharacters = 24
     package static let garbledShareThreshold = 0.3
-    package static let maxTranscriptionCharacters = 4_000
 
     /// Scene tags (Vision classifier identifiers and RAM++ tags, lowercased with
     /// `_` read as a space) that suggest handwriting.
@@ -162,49 +161,10 @@ package enum TextReading {
         return careful
     }
 
-    /// Deep Analyze: should the VLM transcribe this file's text? Images the scan
-    /// flagged as text-bearing whose stored reading is missing, short or mangled, and
-    /// PDFs with no text layer and no OCR. Never repeats a VLM transcription.
-    package static func needsTranscription(kind: String, tags: [String], ocrText: String?, ocrSource: String?, hasDocText: Bool) -> Bool {
-        if ocrSource == "vlm" { return false }
-        let compact = (ocrText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        switch kind {
-        case "pdf":
-            return !hasDocText && compact.count < minimumReadableCharacters
-        case "image":
-            guard isTextBearing(tags) else { return false }
-            return compact.count < minimumReadableCharacters || garbled(compact).share >= garbledShareThreshold
-        default:
-            return false
-        }
-    }
-
     package static let transcriptionPrompt = """
         Transcribe every word of handwritten or printed text visible in this image, exactly as written, one line per line of text. \
         Do not describe the image and do not guess at illegible words. If there is no readable text, reply NONE. \
         End with one final line: HANDWRITTEN: yes if most of the text is handwritten, otherwise HANDWRITTEN: no.
         """
 
-    /// Parsed transcription, or nil when the model saw no readable text.
-    package static func parseTranscription(_ raw: String) -> (text: String, handwritten: Bool)? {
-        var handwritten = false
-        var lines: [String] = []
-        for line in raw.replacingOccurrences(of: "\r", with: "").split(separator: "\n", omittingEmptySubsequences: true) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let upper = trimmed.uppercased()
-            if upper.hasPrefix("HANDWRITTEN:") {
-                handwritten = upper.dropFirst("HANDWRITTEN:".count).trimmingCharacters(in: .whitespaces).hasPrefix("YES")
-                continue
-            }
-            if trimmed.hasPrefix("```") { continue }
-            lines.append(trimmed)
-        }
-        let text = String(lines.joined(separator: "\n").prefix(maxTranscriptionCharacters))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let folded = text.uppercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-        if text.isEmpty || folded == "NONE" || folded.hasPrefix("NO READABLE TEXT") || folded.hasPrefix("THE IMAGE") {
-            return nil
-        }
-        return (text, handwritten)
-    }
 }

@@ -71,8 +71,6 @@ public struct FileRow: Sendable, Hashable, Identifiable, Codable {
 
     public var url: URL { URL(fileURLWithPath: pathText) }
 
-    public var sizeMB: Double { Double(sizeBytes) / 1_048_576 }
-
     /// FAT and exFAT volumes report 1 January 1980 for a file with no date, so nothing before 1981 is a real date.
     public static let earliestRealDate = Date(timeIntervalSince1970: 347_155_200)
 
@@ -121,5 +119,4 @@ public struct DuplicateGroup: Sendable, Identifiable, Hashable {
     }
     public var reclaimableBytes: Int64 { totalBytes - (files.first?.sizeBytes ?? 0) }
     public var keeper: FileRow? { files.first }
-    public var trashable: ArraySlice<FileRow> { files.dropFirst() }
 }

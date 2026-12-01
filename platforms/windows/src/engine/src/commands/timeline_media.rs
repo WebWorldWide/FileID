@@ -93,8 +93,7 @@ enum ClipEncoder {
     Mlx {
         _hold: crate::pipeline::scan_models::AdapterHold,
     },
-    #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))]
-    Ort(Box<crate::models::mobileclip::MobileClipImage>),
+    Clip(Box<crate::models::mobileclip::MobileClipImage>),
 }
 
 impl ClipEncoder {
@@ -117,7 +116,7 @@ impl ClipEncoder {
                 return Some(Self::Mlx { _hold: hold });
             }
         }
-        crate::models::mobileclip::MobileClipImage::load(weights).ok().map(|clip| Self::Ort(Box::new(clip)))
+        crate::models::mobileclip::MobileClipImage::load(weights).ok().map(|clip| Self::Clip(Box::new(clip)))
     }
 
     fn embed(&mut self, path: &Path) -> Option<Vec<f32>> {
@@ -127,7 +126,7 @@ impl ClipEncoder {
                 let size = std::fs::metadata(path).ok()?.len();
                 crate::apple::scan::decode_image(path, size)?.clip_embedding()
             }
-            Self::Ort(clip) => {
+            Self::Clip(clip) => {
                 let image = image::open(path).ok()?.resize_exact(224, 224, image::imageops::FilterType::Triangle).to_rgb8();
                 clip.embed(image.as_raw()).ok()
             }

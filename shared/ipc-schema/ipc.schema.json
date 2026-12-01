@@ -894,7 +894,7 @@
               "workerCap":        { "type": "integer", "minimum": 1 },
               "physicalMemoryGB": { "type": "number", "minimum": 0 },
               "engine":           { "type": ["string", "null"], "enum": ["swift", "rust", null], "description": "Schema 1.26.0. Which engine implementation sent ready: swift (the macOS Swift engine) or rust (the shared Rust engine, also when the Mac app hosts it). Older engines omit it; consumers fall back to their own detection." },
-              "hardware":         { "type": ["object", "null"], "description": "HardwareInfo snapshot — same shape as the hardwareReprobed event's hardware field. V15.9+ engines additionally populate: pCores, eCores, logicalCpuCores, workerCap, ramTotalMB, ramAvailableMB, memoryTier (low|balanced|high), vramMB, npuPresent, powerSource (ac|battery|unknown), batteryPercent, activeProfile (eco|auto|performance). Older engines omit those fields; consumers must default them." }
+              "hardware":         { "type": ["object", "null"], "description": "HardwareInfo snapshot — same shape as the hardwareReprobed event's hardware field. Current engines also populate: pCores, eCores, logicalCpuCores, workerCap, ramTotalMB, ramAvailableMB, memoryTier (low|balanced|high), vramMB, npuPresent, powerSource (ac|battery|unknown), batteryPercent, activeProfile (eco|auto|performance). Older engines omit those fields; consumers must default them." }
             }
           }
         }
@@ -1194,7 +1194,7 @@
                   "source":      { "type": "string" },
                   "destination": { "type": "string" },
                   "category":    { "type": "string" },
-                  "tier":        { "type": ["string", "null"], "description": "V14.9 A7: per-move tier — Anchor / Mixed / Junk." },
+                  "tier":        { "type": ["string", "null"], "description": "Per-move tier: Anchor, Mixed or Junk." },
                   "confidence":  { "type": "string", "description": "Butler confidence band — auto / review / ask (RESTRUCTURE.md §6). Empty on older engines." },
                   "reason":      { "type": ["string", "null"], "description": "Plain-language 'why filed here', shown in the drill-down." },
                   "contentHash": { "type": ["string", "null"] },
@@ -1233,7 +1233,7 @@
                       "junkFolders":   { "type": "integer", "minimum": 0 }
                     } }
                 ],
-                "description": "V14.7.2: engine-authoritative folder classification counts. Null on older engines."
+                "description": "Engine-authoritative folder classification counts. Null on older engines."
               }
             }
           }

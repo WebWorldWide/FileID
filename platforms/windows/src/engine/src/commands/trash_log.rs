@@ -43,7 +43,6 @@ pub(crate) struct TrashLogItem {
 }
 
 impl TrashLogItem {
-    #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
     pub(crate) fn expected_inode(&self) -> Option<u64> {
         self.source_identity.map(|identity| identity.file).or_else(|| {
             self.rows

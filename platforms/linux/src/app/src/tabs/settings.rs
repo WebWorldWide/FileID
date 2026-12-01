@@ -195,7 +195,10 @@ impl ModelRow {
         }
         if !matches!(
             *self.transfer.borrow(),
-            Transfer::Missing | Transfer::Cancelled | Transfer::Failed(_) | Transfer::Refused { .. }
+            Transfer::Missing
+                | Transfer::Cancelled
+                | Transfer::Failed(_)
+                | Transfer::Refused { .. }
         ) {
             return;
         }

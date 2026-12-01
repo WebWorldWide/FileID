@@ -97,11 +97,9 @@ package enum ModelBenchmarkRunner {
 
     enum Failure: LocalizedError {
         case notInstalled(String)
-        case busy
         var errorDescription: String? {
             switch self {
             case .notInstalled(let name): return "\(name) isn't downloaded. Benchmarks only run on installed models and never download."
-            case .busy: return "Describe Files is running. Test the model after it finishes."
             }
         }
     }
@@ -113,7 +111,6 @@ package enum ModelBenchmarkRunner {
     ) async throws -> ModelBenchmark {
         guard isInstalled(kind) else { throw Failure.notInstalled(kind.displayName) }
         let analyzer = DeepAnalyze.shared
-        guard await !analyzer.isAnalyzing else { throw Failure.busy }
         let jobs = workloads(vision: kind.supportsVision)
         let total = 1 + jobs.count * runsPerWorkload
         let previous = await analyzer.loadedModelKind

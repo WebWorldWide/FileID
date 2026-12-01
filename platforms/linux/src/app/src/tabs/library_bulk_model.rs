@@ -220,7 +220,6 @@ pub(super) fn tag_title(count: usize) -> String {
     )
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct RenameOutcome {
     pub file_id: i64,

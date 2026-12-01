@@ -677,7 +677,6 @@ public struct QueueState: Codable, Sendable {
         self.totalEtaSeconds = totalEtaSeconds
     }
 
-    public var isIdle: Bool { running == nil && pending.isEmpty }
     public var depth: Int { (running == nil ? 0 : 1) + pending.count }
 }
 
@@ -788,10 +787,6 @@ public struct FaceClusteringResult: Codable, Sendable {
         self.reviewQueued = reviewQueued
     }
 
-    public func withReviewQueued(_ count: Int?) -> FaceClusteringResult {
-        FaceClusteringResult(personCount: personCount, faceCount: faceCount, unmatchedFaces: unmatchedFaces,
-                             durationSeconds: durationSeconds, deferredFaces: deferredFaces, reviewQueued: count)
-    }
 }
 
 public struct FaceReviewItem: Codable, Sendable, Equatable, Identifiable {
@@ -1132,7 +1127,7 @@ public struct ClipTextEmbedding: Codable, Sendable {
     }
 }
 
-public struct MergeSuggestionPair: Codable, Sendable {
+public struct MergeSuggestionPair: Codable, Sendable, Identifiable {
     public let sourcePersonID: Int64
     public let destinationPersonID: Int64
     public let similarity: Double
@@ -1152,6 +1147,8 @@ public struct MergeSuggestionPair: Codable, Sendable {
         self.sourceMemberCount = sourceMemberCount
         self.destinationMemberCount = destinationMemberCount
     }
+
+    public var id: String { "\(sourcePersonID):\(destinationPersonID)" }
 }
 
 public struct MergeSuggestions: Codable, Sendable {
