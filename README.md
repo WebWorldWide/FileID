@@ -94,7 +94,7 @@ All of them use the same engine, so a library scanned on one platform opens on a
 
 ## Build from source
 
-You need Rust 1.98 (`rustup`) on every platform. One script at the repository root builds each platform:
+You need Rust 1.100 (`rustup`) on every platform. One script at the repository root builds each platform:
 
 ```bash
 ./build.sh --help      # all flags

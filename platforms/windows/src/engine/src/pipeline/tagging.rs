@@ -706,7 +706,7 @@ impl TwinWaiters {
     fn enter(self: &Arc<Self>) -> Option<TwinWaiting> {
         use std::sync::atomic::Ordering::SeqCst;
         self.waiting
-            .fetch_update(SeqCst, SeqCst, |waiting| (waiting < self.limit).then_some(waiting + 1))
+            .try_update(SeqCst, SeqCst, |waiting| (waiting < self.limit).then_some(waiting + 1))
             .ok()
             .map(|_| TwinWaiting(self.clone()))
     }

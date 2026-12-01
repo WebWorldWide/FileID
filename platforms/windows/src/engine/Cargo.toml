@@ -7,7 +7,7 @@ name = "fileid-engine"
 # cross-checks this literal against VERSION and fails the build on drift.
 version = "0.1.2"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.100"
 description = "FileID engine — owns DB, scan pipeline, ML inference. Spawned as a child of the FileID app and talks newline-delimited JSON over stdio."
 license = "Apache-2.0"
 publish = false
@@ -292,6 +292,7 @@ return_self_not_must_use = "allow"
 # meaningful — the remaining pedantic checks are signal, not noise.
 uninlined_format_args   = "allow"  # `format!("{x}")` vs `format!("{}", x)` — style preference
 ignored_unit_patterns   = "allow"  # `_ = expr` vs `() = expr` — style preference
+assert_is_empty         = "allow"  # `assert!(x.is_empty())` reads better than the typed `assert_eq!` it suggests
 too_many_lines          = "allow"  # function-length lint; orthogonal to readability
 too_many_arguments      = "allow"  # IPC dispatchers take many params by design
 similar_names           = "allow"  # `srcSlot`/`dstSlot`-style pair names are clearer than aliased

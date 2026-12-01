@@ -46,12 +46,12 @@ REVIEWED_SHELL_SCRIPT_SHA256 = {
     "platforms/apple/scripts/wipe_local_state.sh": "2e5cc7bc43084c64c53bc8e415fd0ccf9beab6207e93126d55fdf6689aada6df",
     "platforms/linux/build/build.sh": "9317ee0397365c42431f38d2f20ea6b9b6690bf63f30655ffd229f23d6e224f9",
     "platforms/linux/build/build-llama-runtime.sh": "854af3a16a1fd12df48199e79bb0d6989d644aeb987c09540ed110e710e6efef",
-    "scripts/build-tools.sh": "a51e97da6eea88eda05eb211ee62f80d4274b683bf7aaba921ad06c71f3323ee",
+    "scripts/build-tools.sh": "8dc750fa0f10af21b37fb64def145a69bf1f4b935b5b37e241649f6af51d0652",
     "shared/scripts/check_tls_pins.sh": "3096b3be8c3e93030cb5c69c1157c76413e51a333c785e70392feaf46c527024",
     "shared/scripts/build_ffmpeg_lgpl_linux.sh": "18b235201c4fa3740f7c31b8bd429558520d6084a57b0a7f94beb880098be7db",
     "shared/scripts/build_ffmpeg_lgpl_windows_x64.sh": "9f1a958f27fcf20ec3ff762ca84528e0b4fcda1f88f81ccb988bf36ea3f10d46",
     "shared/scripts/run_local_audit_gate.sh": "96f0d2d77eddece17aba99229b92d7385d2c06bbead05f275b890e3eec99a2a7",
-    "shared/scripts/setup-dev.sh": "51fabe91e0068235e818599df6f3658976c7c074c4f80620643e549f3a59d971",
+    "shared/scripts/setup-dev.sh": "5fa3252925e49c65913760de7ac25b48734a4c35b23718f91d9702f6ccdfeb85",
     "tools/git-hooks/pre-commit": "30ce0c4982fb3b163e84948dd3c84f268761e03ace1428346f21f79b59e9da5b",
 }
 INTERPRETERS = {

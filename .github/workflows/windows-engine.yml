@@ -90,7 +90,7 @@ jobs:
         uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
         with:
           # Keep in sync with rust-toolchain.toml.
-          toolchain: 1.98
+          toolchain: 1.100
           targets: ${{ matrix.target }}
           components: rustfmt, clippy
 

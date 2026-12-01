@@ -54,7 +54,7 @@ jobs:
         uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
         with:
           # Keep in sync with rust-toolchain.toml.
-          toolchain: 1.98
+          toolchain: 1.100
           components: rustfmt, clippy
 
       - name: Cache cargo registry + target
@@ -122,7 +122,7 @@ jobs:
         uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
         with:
           # Matches platforms/cli/rust-toolchain.toml.
-          toolchain: 1.98
+          toolchain: 1.100
           components: rustfmt, clippy
 
       - name: Cache cargo registry + target
@@ -162,7 +162,7 @@ jobs:
         uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
         with:
           # Matches platforms/tui/rust-toolchain.toml.
-          toolchain: 1.98
+          toolchain: 1.100
           components: rustfmt, clippy
 
       - name: Cache cargo registry + target
@@ -212,8 +212,8 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
         with:
-          # The shared engine path dependency pins 1.98.
-          toolchain: 1.98
+          # The shared engine path dependency pins 1.100.
+          toolchain: 1.100
           components: rustfmt, clippy
 
       - name: Cache cargo registry + target
