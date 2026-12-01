@@ -29,9 +29,6 @@
     <!-- Win2D for hardware-accelerated 2D — LavaLamp, Sankey, IridescentBorder. -->
     <PackageVersion Include="Microsoft.Graphics.Win2D" Version="1.3.0" />
 
-    <!-- System.Reactive for IObservable<IPCEvent> stream from the engine. -->
-    <PackageVersion Include="System.Reactive" Version="6.0.1" />
-
     <!-- Read-only SQLite access from the app side. The engine owns the writer
          connection (rusqlite). Microsoft.Data.Sqlite ships native SQLite +
          FTS5 bundled, matching the engine's bundled libsqlite3 byte-for-byte. -->

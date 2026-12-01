@@ -178,8 +178,7 @@
           "Microsoft.Data.Sqlite": "[9.0.0, )",
           "Microsoft.Extensions.Caching.Memory": "[11.0.0, )",
           "Microsoft.Windows.SDK.BuildTools": "[10.0.26100.4654, )",
-          "Microsoft.WindowsAppSDK": "[1.7.250606001, )",
-          "System.Reactive": "[6.0.1, )"
+          "Microsoft.WindowsAppSDK": "[1.7.250606001, )"
         }
       },
       "fileid.ipcschema": {
@@ -248,12 +247,6 @@
         "requested": "[3.53.3, )",
         "resolved": "3.53.3",
         "contentHash": "ZXiSbBkrlw2Of/dBqny/qtQol7dlThrUD8zH/jkQicCFm2yn2BbhKsQW0+YHAzhANWz4ZJCz7gvo88BwluVhkA=="
-      },
-      "System.Reactive": {
-        "type": "CentralTransitive",
-        "requested": "[6.0.1, )",
-        "resolved": "6.0.1",
-        "contentHash": "rHaWtKDwCi9qJ3ObKo8LHPMuuwv33YbmQi7TcUK1C264V3MFnOr5Im7QgCTdLniztP3GJyeiSg5x8NqYJFqRmg=="
       }
     },
     "net10.0-windows10.0.19041/win-x64": {
