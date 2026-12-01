@@ -144,6 +144,24 @@ Instrument Serif -
   https://github.com/Instrument/instrument-serif
   distribution: InstrumentSerif-Regular/Italic.ttf bundled with the app and website; InstrumentSerif-OFL.txt sits beside them
 
+Adobe Glyph List (glyph names to Unicode, compiled into fileid-pdf) 2.0
+  Runtime / asset; licence: BSD-3-Clause
+  Copyright 2002-2019 Adobe
+  https://github.com/adobe-type-tools/agl-aglfn
+  distribution: generated into the in-house PDF reader's source (shared/crates/fileid-pdf/src/font/agl_table.rs)
+
+Adobe cmap-resources CID to Unicode tables (Japan1, GB1, CNS1, Korea1) -
+  Runtime / asset; licence: BSD-3-Clause
+  Copyright 1990-2023 Adobe
+  https://github.com/adobe-type-tools/cmap-resources
+  distribution: compiled into the in-house PDF reader as binary tables (shared/crates/fileid-pdf/src/font/cid)
+
+Unicode Character Database (bidi classes, combining classes, normalisation, mirroring) 17.0 (mirroring 13.0)
+  Runtime / asset; licence: Unicode-3.0
+  Copyright 1991-2023 Unicode, Inc.
+  https://www.unicode.org/ucd/
+  distribution: generated into the in-house PDF reader's source (shared/crates/fileid-pdf/src/unicode_tables.rs)
+
 
 ==============================================================================
 2. Windows (.NET) packages
