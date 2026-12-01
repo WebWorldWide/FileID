@@ -103,7 +103,7 @@ pub fn check(name: &str, model: &str, input: &str, tolerance: Tolerance, probes:
             "{} already exists; FILEID_GOLDEN_WRITE=1 will not overwrite it without FILEID_GOLDEN_REBASE=1",
             path.display()
         );
-        let generator = if rebase { "tract-onnx 0.23.10 cpu (rebased)" } else { "tract-onnx 0.23.10 cpu" };
+        let generator = if rebase { "tract-onnx 0.23.11 cpu (rebased)" } else { "tract-onnx 0.23.11 cpu" };
         let golden = Golden { model: model.to_owned(), generator: generator.to_owned(), input: input.to_owned(), tolerance, outputs: actual };
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, serde_json::to_string_pretty(&golden).unwrap() + "\n").unwrap();

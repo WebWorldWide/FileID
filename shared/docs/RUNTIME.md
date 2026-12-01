@@ -2,7 +2,7 @@
 
 The shared Rust engine (`fileid-engine`) runs every ONNX model it ships (CLIP image
 and text, RAM++, YuNet, SFace, Face Mesh, BGE) on **tract**: a pure-Rust ONNX
-runtime (`tract-onnx` 0.23.10, MIT / Apache-2.0) compiled into the engine binary.
+runtime (`tract-onnx` 0.23.11, MIT / Apache-2.0) compiled into the engine binary.
 There is no runtime library to install, locate, pin, sign or bundle, and it is the
 same runtime on Windows, macOS and Linux. No ONNX Runtime ships in the engine, the
 CLI, the TUI, the GTK app or any Windows package.

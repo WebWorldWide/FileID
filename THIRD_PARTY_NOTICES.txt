@@ -243,7 +243,7 @@ FileID shows the terms before installing them.
     licence: Apache-2.0
 
 ==============================================================================
-4. Rust crates (673)
+4. Rust crates (682)
 ==============================================================================
 
 Note on MPL-2.0: MPL-2.0 is file-level copyleft. FileID links these crates unmodified, so the Covered Software is the upstream source, available at the repository listed for each crate and from crates.io at the exact version shown. FileID's own source stays under Apache-2.0.
@@ -1982,28 +1982,55 @@ tracing-subscriber 0.3.23  [MIT]
 tract-core 0.23.10  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
+tract-core 0.23.11  [MIT OR Apache-2.0]
+  Authors: Mathieu Poumeyrol <kali@zoy.org>
+  https://github.com/sonos/tract
 tract-data 0.23.10  [MIT OR Apache-2.0]
+  Authors: Mathieu Poumeyrol <kali@zoy.org>
+  https://github.com/sonos/tract
+tract-data 0.23.11  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
 tract-extra 0.23.10  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
+tract-extra 0.23.11  [MIT OR Apache-2.0]
+  Authors: Mathieu Poumeyrol <kali@zoy.org>
+  https://github.com/sonos/tract
 tract-hir 0.23.10  [MIT OR Apache-2.0]
+  Authors: Mathieu Poumeyrol <kali@zoy.org>
+  https://github.com/sonos/tract
+tract-hir 0.23.11  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
 tract-linalg 0.23.10  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
+tract-linalg 0.23.11  [MIT OR Apache-2.0]
+  Authors: Mathieu Poumeyrol <kali@zoy.org>
+  https://github.com/sonos/tract
 tract-nnef 0.23.10  [MIT OR Apache-2.0]
+  Authors: Mathieu Poumeyrol <kali@zoy.org>
+  https://github.com/sonos/tract
+tract-nnef 0.23.11  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
 tract-onnx 0.23.10  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
+tract-onnx 0.23.11  [MIT OR Apache-2.0]
+  Authors: Mathieu Poumeyrol <kali@zoy.org>
+  https://github.com/sonos/tract
 tract-onnx-opl 0.23.10  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
+tract-onnx-opl 0.23.11  [MIT OR Apache-2.0]
+  Authors: Mathieu Poumeyrol <kali@zoy.org>
+  https://github.com/sonos/tract
 tract-transformers 0.23.10  [MIT OR Apache-2.0]
+  Authors: Mathieu Poumeyrol <kali@zoy.org>, Louis Chouraki <louis.chouraki@sonos.com>
+  https://github.com/sonos/tract
+tract-transformers 0.23.11  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>, Louis Chouraki <louis.chouraki@sonos.com>
   https://github.com/sonos/tract
 transpose 0.2.3  [MIT OR Apache-2.0]
