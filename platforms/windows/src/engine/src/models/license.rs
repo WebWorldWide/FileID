@@ -113,6 +113,16 @@ mod tests {
     }
 
     #[test]
+    fn every_gemma_licensed_catalog_model_asks_for_the_terms_before_install() {
+        let gemma: Vec<_> = crate::models::catalog::entries().iter().filter(|entry| entry.license == "Gemma").collect();
+        assert!(!gemma.is_empty());
+        for entry in gemma {
+            assert!(entry.terms_required, "{}", entry.id);
+            assert_eq!(policy_for(&entry.id).map(|policy| policy.key), Some("Gemma"), "{}", entry.id);
+        }
+    }
+
+    #[test]
     fn acceptance_is_versioned_merged_and_persisted() {
         let root = std::env::temp_dir().join(format!(
             "fileid-license-{}-{}",

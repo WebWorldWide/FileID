@@ -131,7 +131,7 @@ Performance target: ≥ 140 files/s on M1 Pro (macOS) or comparable mid-tier x64
 - llama.cpp (VLMs: Qwen2.5-VL 7B, Gemma 3, Mistral-Small-3.2 — all commercial-clean) with backend auto-pick (CUDA / Vulkan / CPU)
 - RAM++ ONNX (4585-tag auto-tagger, primary; CLIP scene tags as fallback) + CLIP ViT-B/32 ONNX (image + text)
 - YuNet ONNX (face detection) + SFace ONNX (128-d embedding) with 5-point similarity alignment; landmarks → PnP for pose
-- Windows.Media.Ocr (built-in WinRT OCR; PaddleOCR ONNX as opt-in)
+- Windows.Media.Ocr (built-in WinRT OCR)
 - pdfium-render, Media Foundation (PDF + video)
 
 ### Inference acceleration
