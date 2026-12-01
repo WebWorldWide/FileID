@@ -2376,6 +2376,17 @@ pub mod video {
             assert!(!format!("{error:#}").contains("FFmpeg"), "{error:#}");
         }
 
+        #[cfg(all(target_os = "macos", feature = "apple-adapters", feature = "own-video"))]
+        #[test]
+        fn videos_avfoundation_cannot_open_get_a_frame_from_the_in_house_demuxer() {
+            let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media");
+            for name in ["h264.mkv", "hevc.mkv", "h264.avi", "mjpeg.avi", "vp8.webm"] {
+                let frame = super::keyframe_25pct(&media.join(name)).unwrap_or_else(|error| panic!("{name}: {error:#}"));
+                assert_eq!((frame.width, frame.height), (320, 180), "{name}");
+                assert!(frame.rgb.iter().any(|byte| *byte != frame.rgb[0]), "{name}: flat frame");
+            }
+        }
+
         #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
         #[test]
         fn missing_runtime_is_a_clear_error() {
