@@ -1,7 +1,6 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use chrono::TimeZone;
 use fileid_video::dates::{ContainerDate, WallClock};
 
 const SECONDS_1904_TO_1970: u64 = 2_082_844_800;
@@ -200,6 +199,7 @@ fn box_at<R: Read + Seek>(reader: &mut R, at: u64, limit: u64) -> Option<([u8; 4
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use chrono::TimeZone;
     use std::io::Cursor;
 
     fn boxed(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
