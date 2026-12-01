@@ -6,7 +6,7 @@ It applies to both shipping platforms — Windows (Rust `fileid-engine` + WinUI 
 
 ## What we do — Windows Store version
 
-The Windows Store package includes its required Vulkan llama.cpp runtime and whisper.cpp runtime. These runtimes are staged from SHA-256-pinned release archives during packaging; the installed app does not fetch runtime binaries at startup.
+The Windows Store package, the MSI and the setup bundle include the Vulkan llama.cpp runtime. It is staged from a SHA-256-pinned release archive during packaging; the installed app does not fetch runtime binaries at startup.
 
 Linux packages (Flatpak, AppImage) build `llama-server` from a SHA-256-pinned llama.cpp source archive at packaging time, with a FileID patch that disables llama.cpp's outbound HTTP client (model download, remote media URLs, router proxy). The installed app never fetches it, and it serves only on loopback with a per-launch API key.
 

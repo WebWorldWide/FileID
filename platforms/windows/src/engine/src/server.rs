@@ -94,7 +94,6 @@ async fn async_main() -> Result<()> {
     // Replay AddDllDirectory for llama.cpp runtimes extracted by an earlier install; the locked DLL search path hides them until they are added.
     if let Ok(models_dir) = paths::models_dir() {
         let _ = platform::register_dll_dirs_under(&models_dir.join("llama.cpp"));
-        let _ = platform::register_dll_dirs_under(&models_dir.join("llama.cpp-cuda"));
         if let Ok(executable) = std::env::current_exe()
             && let Some(application_dir) = executable.parent() {
                 let bundled_runtimes = application_dir.join("RuntimeBundles");

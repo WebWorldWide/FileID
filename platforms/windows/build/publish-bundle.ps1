@@ -71,6 +71,7 @@ $DistDir     = Join-Path $PlatformDir "dist/installer"
 $PrereqDir   = Join-Path $PlatformDir "dist/prereqs"
 $SymbolsDir  = Join-Path $DistDir "symbols"
 $FetchRuntimeScript = Join-Path $ScriptDir "fetch-runtime-deps.ps1"
+$FetchStoreRuntimesScript = Join-Path $ScriptDir "fetch-store-runtimes.ps1"
 $PrivacyScanner = Resolve-Path (Join-Path $PlatformDir "..\..\shared\scripts\check_binary_privacy.py")
 
 $AppTfm = "net10.0-windows10.0.19041.0"
@@ -478,8 +479,21 @@ function Stage-NativeRuntimeDlls($architecture, $rid, $platform, $expectedMachin
     }
 }
 
+function Stage-LlamaRuntime($rid, $platform, $expectedMachine) {
+    $runtimeBundles = Join-Path (Resolve-PublishDir $rid $platform) "RuntimeBundles"
+    & pwsh -NoProfile -File $FetchStoreRuntimesScript -OutputRoot $runtimeBundles -CacheDir (Join-Path $PlatformDir "dist/runtime-cache")
+    if ($LASTEXITCODE -ne 0) { throw "fetch-store-runtimes.ps1 failed (exit $LASTEXITCODE)." }
+    foreach ($required in @("llama.cpp/llama-server.exe", "llama.cpp/llama-mtmd-cli.exe", "llama.cpp/LICENSE", "THIRD-PARTY-NOTICES.txt")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $runtimeBundles $required) -PathType Leaf)) {
+            throw "Missing bundled runtime payload: RuntimeBundles/$required"
+        }
+    }
+    Assert-PeMachine (Join-Path $runtimeBundles "llama.cpp/llama-server.exe") $expectedMachine $platform
+}
+
 Stage-Engine "x86_64-pc-windows-msvc" "win-x64" "x64"
 Stage-NativeRuntimeDlls "x64" "win-x64" "x64" 0x8664
+Stage-LlamaRuntime "win-x64" "x64" 0x8664
 Assert-PeMachine (Join-Path (Resolve-PublishDir "win-x64" "x64") "FileID.exe") 0x8664 "x64"
 Assert-PeMachine (Join-Path (Resolve-PublishDir "win-x64" "x64") "FileIDEngine.exe") 0x8664 "x64"
 if (-not $SkipArm64) {

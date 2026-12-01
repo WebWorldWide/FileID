@@ -355,17 +355,16 @@ fn owned_probe_bundle_priority_and_application_fallback_use_host_suffix() {
     let root = root();
     let suffix = if cfg!(windows) { ".exe" } else { "" };
     let name = format!("llama-server{suffix}");
-    let cuda = root.join("models/llama.cpp-cuda").join(&name);
     let vulkan = root.join("models/llama.cpp/bin").join(&name);
     let app = root.join("app/RuntimeBundles/llama.cpp").join(&name);
-    for path in [&cuda, &vulkan, &app] {
+    for path in [&vulkan, &app] {
         synthetic_host_binary(path);
     }
     let result = discover_at(&root.join("models"), Some(&root.join("app")), "llama-server", None).unwrap();
-    assert_eq!(result, [cuda, vulkan, app].map(|p| std::fs::canonicalize(p).unwrap()));
+    assert_eq!(result, [vulkan, app].map(|p| std::fs::canonicalize(p).unwrap()));
     receipt(
         &root,
-        serde_json::json!({"order":"CUDA,universal,application bundle","hostSuffix":suffix,"metadataOnly":true}),
+        serde_json::json!({"order":"universal,application bundle","hostSuffix":suffix,"metadataOnly":true}),
     );
 }
 #[cfg(not(windows))]

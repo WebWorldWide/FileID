@@ -38,7 +38,7 @@ pub(crate) fn validate_binary(path: &Path) -> Result<PathBuf> {
 pub(crate) fn discover_at(root: &Path, application_dir: Option<&Path>, name: &str, configured: Option<PathBuf>) -> Result<Vec<PathBuf>> {
     if let Some(configured) = configured { return validate_binary(&configured).map(|p| vec![p]); }
     let suffix = if cfg!(windows) { ".exe" } else { "" };
-    let mut dirs = vec![root.join("llama.cpp-cuda"), root.join("llama.cpp")];
+    let mut dirs = vec![root.join("llama.cpp")];
     if let Some(application_dir) = application_dir {
         dirs.push(application_dir.join("RuntimeBundles/llama.cpp"));
         #[cfg(not(windows))]

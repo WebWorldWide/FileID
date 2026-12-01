@@ -77,7 +77,6 @@ foreach ($required in @(
     'FileID.exe', 'FileIDEngine.exe', 'FileID.pri', 'pdfium.dll',
     'RuntimeBundles/llama.cpp/llama-server.exe',
     'RuntimeBundles/llama.cpp/llama-mtmd-cli.exe',
-    'RuntimeBundles/whisper.cpp/Release/whisper-cli.exe',
     'RuntimeBundles/THIRD-PARTY-NOTICES.txt'
 )) {
     if (-not (Test-Path (Join-Path $stage $required))) { throw "Missing package payload: $required" }

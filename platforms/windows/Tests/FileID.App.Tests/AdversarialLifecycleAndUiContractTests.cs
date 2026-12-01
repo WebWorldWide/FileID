@@ -318,11 +318,9 @@ public sealed class AdversarialUiSafetyContractTests
         var branch = Slice(
             settings,
             "private void OnEngineChanged",
-            "private void SyncNvidiaSection");
+            "private void HydrateToggles");
 
-        Assert.Contains(
-            "DispatcherQueue.TryEnqueue(() => { if (!_unloaded) SyncNvidiaSection(); });",
-            branch, StringComparison.Ordinal);
+        Assert.Contains("if (_unloaded) return;", branch, StringComparison.Ordinal);
     }
 
     [Fact]

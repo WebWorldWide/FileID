@@ -44,7 +44,6 @@ function Expand-VerifiedZip([string]$Name, [string]$Uri, [string]$Sha256, [strin
 }
 
 $llamaRoot = Join-Path $OutputRoot 'llama.cpp'
-$whisperRoot = Join-Path $OutputRoot 'whisper.cpp'
 
 Expand-VerifiedZip `
     'llama-b12774-bin-win-vulkan-x64.zip' `
@@ -58,31 +57,16 @@ Copy-Item -LiteralPath (Get-VerifiedFile `
     '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d') `
     -Destination (Join-Path $llamaRoot 'LICENSE')
 
-Expand-VerifiedZip `
-    'whisper-bin-x64.zip' `
-    'https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.0/whisper-bin-x64.zip' `
-    '00c4304b6be363a224a4b69829df49009f74131df8c3ce6a5878b89a11cd26ef' `
-    $whisperRoot
-Copy-Item -LiteralPath (Get-VerifiedFile `
-    'whisper.cpp-v1.9.0-LICENSE.txt' `
-    'https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.0/LICENSE' `
-    '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d') `
-    -Destination (Join-Path $whisperRoot 'LICENSE')
-
 $notices = @(
     'FileID includes the following third-party runtime components:',
     '',
     'llama.cpp b12774 Windows Vulkan runtime',
     'Source: https://github.com/ggml-org/llama.cpp/tree/b12774',
-    'License: MIT; see RuntimeBundles/llama.cpp/LICENSE.',
-    '',
-    'whisper.cpp v1.9.0 Windows runtime',
-    'Source: https://github.com/ggml-org/whisper.cpp/tree/v1.9.0',
-    'License: MIT; see RuntimeBundles/whisper.cpp/LICENSE.'
+    'License: MIT; see RuntimeBundles/llama.cpp/LICENSE.'
 )
 [IO.File]::WriteAllLines(
     (Join-Path $OutputRoot 'THIRD-PARTY-NOTICES.txt'),
     $notices,
     [Text.UTF8Encoding]::new($false))
 
-Write-Host 'Verified and staged llama.cpp Vulkan and whisper.cpp runtimes.'
+Write-Host 'Verified and staged the llama.cpp Vulkan runtime.'

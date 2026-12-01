@@ -50,10 +50,6 @@ fn early_exit_hint() -> &'static str {
 }
 
 impl VlmServer {
-    /// Candidate `llama-server` paths in preference order: the CUDA runtime
-    /// first (faster on NVIDIA), then the universal Vulkan runtime. `start`
-    /// tries each until one becomes healthy, so a present-but-broken CUDA
-    /// runtime (e.g. missing cudart DLLs) transparently falls back to Vulkan.
     #[cfg(test)]
     pub(crate) async fn start_verified(model_kind: &str, cancel: &Arc<AtomicBool>) -> Result<Self> {
         let verified = super::model_provenance::verify_installed(model_kind, cancel.clone()).await?;
@@ -66,7 +62,7 @@ impl VlmServer {
         super::native_runtime::candidates("llama-server", "FILEID_LLAMA_SERVER", cancel.clone()).await
     }
 
-    /// Starts the server and waits for `/health`. Tries each candidate binary (CUDA → Vulkan) so a broken CUDA runtime never blocks the working Vulkan one.
+    /// Starts the server and waits for `/health`. Tries each candidate binary in preference order so a broken one never blocks a working one.
     pub async fn start(gguf: &Path, mmproj: &Path, cancel: &Arc<AtomicBool>) -> Result<Self> {
         Self::start_with_arguments(gguf, mmproj, cancel, None).await
     }
@@ -163,9 +159,7 @@ impl VlmServer {
         let child = OwnedProcess::spawn(&mut cmd, Some(resources.clone()), ProcessTracker::shared()).context("spawn owned llama-server")?;
         let base_url = format!("http://127.0.0.1:{port}");
 
-        // Health-poll until ready, but bail FAST if the child exits early — a
-        // CUDA build missing its runtime DLLs dies on launch, and we don't want
-        // to wait the full timeout before falling back to Vulkan.
+        // Bail fast if the child exits early (a missing DLL kills it on launch) so the next candidate starts without waiting out the timeout.
         let health_url = format!("{base_url}/health");
         let deadline = Instant::now() + Duration::from_secs(120);
         loop {
