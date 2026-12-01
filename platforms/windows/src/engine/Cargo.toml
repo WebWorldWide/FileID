@@ -35,7 +35,7 @@ uuid       = { version = "1", features = ["v4", "serde"] }
 chrono     = { version = "0.4.20", features = ["serde"] }
 
 # SQLite. Bundled libsqlite3 + FTS5 for byte-faithful schema parity.
-rusqlite = { version = "0.43", features = ["bundled", "blob", "chrono", "limits", "modern_sqlite", "fallible_uint"] }
+rusqlite = { version = "0.43", features = ["bundled", "blob", "limits", "fallible_uint"] }
 # FTS5 ships in `bundled` since rusqlite 0.31; explicit feature flag isn't needed but documented here.
 
 # Logs — structured local-only tracing. NEVER goes off-device.
