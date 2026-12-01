@@ -143,7 +143,7 @@ fn find_gutter(chunks: &[Chunk]) -> Option<(f64, f64)> {
     sizes.sort_by(f64::total_cmp);
     let median = sizes[sizes.len() / 2].max(4.0);
     let min_run = ((1.5 * median) / BIN_WIDTH).ceil() as usize;
-    let sparse = (chunks.len() as u32 / 25).max(2);
+    let sparse = (rows(chunks).len() as u32 / 25).max(2);
     let mut best: Option<(usize, usize)> = None;
     let mut i = 0;
     while i < bins {
@@ -288,6 +288,28 @@ mod tests {
             .map(|r| chunk(50.0, 700.0 - r as f64 * 12.0, &"word ".repeat(50)))
             .collect();
         assert_eq!(layout(&chunks).lines().count(), 12);
+    }
+
+    #[test]
+    fn single_column_with_a_few_gaps_between_many_small_chunks_is_not_split() {
+        let mut chunks = Vec::new();
+        for row in 0..55 {
+            for index in 0..24 {
+                let x = 40.0 + f64::from(index) * 21.6;
+                if row < 5 && (280.0..340.0).contains(&x) {
+                    continue;
+                }
+                chunks.push(Chunk {
+                    x,
+                    y: 700.0 - f64::from(row) * 12.0,
+                    end_x: x + 21.5,
+                    size: 10.0,
+                    direction: 0,
+                    text: "a".into(),
+                });
+            }
+        }
+        assert_eq!(layout(&chunks).lines().count(), 55);
     }
 
     #[test]
