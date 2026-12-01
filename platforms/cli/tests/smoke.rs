@@ -1331,8 +1331,9 @@ fn restructuring_a_folder_plans_only_files_inside_it() {
     let canonical_root = std::fs::canonicalize(&corpus).unwrap();
     for planned in plan["moves"].as_array().unwrap() {
         let source = planned["source"].as_str().unwrap();
+        let canonical_source = std::fs::canonicalize(source).unwrap();
         assert!(
-            std::path::Path::new(source).starts_with(&canonical_root),
+            canonical_source.starts_with(&canonical_root),
             "{source} is outside {root}"
         );
     }

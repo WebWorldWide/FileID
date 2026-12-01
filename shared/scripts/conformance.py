@@ -84,6 +84,7 @@ symlinks (Windows without Developer Mode or the privilege).
 from __future__ import annotations
 
 import argparse
+import collections
 import contextlib
 import fnmatch
 import hashlib
@@ -215,11 +216,13 @@ class Engine:
         )
         self.events = queue.Queue()
         self.stream = {}
+        self.tail = collections.deque(maxlen=40)
         for name, stream in (("stdout", self.process.stdout), ("stderr", self.process.stderr)):
             threading.Thread(target=self._read, args=(name, stream), daemon=True).start()
 
     def _read(self, name, stream):
         for line in stream:
+            self.tail.append(f"{name}: {line.rstrip()[:300]}")
             try:
                 event = json.loads(line)
             except (json.JSONDecodeError, TypeError):
@@ -279,7 +282,13 @@ class Engine:
                 # few seconds to stop its loops and flush, so wait past that budget and
                 # say so when an exit was slow rather than failing on a busy runner.
                 started = time.monotonic()
-                self.process.wait(timeout=45)
+                try:
+                    self.process.wait(timeout=45)
+                except subprocess.TimeoutExpired:
+                    print("WARN   engine did not exit 45 s after shutdown; its last output:", flush=True)
+                    for line in list(self.tail):
+                        print(f"         {line}", flush=True)
+                    raise
                 took = time.monotonic() - started
                 if took > 10:
                     print(f"WARN   engine took {took:.1f} s to exit after shutdown", flush=True)
