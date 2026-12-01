@@ -31,7 +31,7 @@ let package = Package(
     ],
     dependencies: [
         // VLM inference for Deep Analyze + AI face clustering.
-        .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.32.3"),
+        .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.33.0"),
         .package(url: "https://github.com/huggingface/swift-transformers", from: "1.3.0"),
         // SQLite (WAL-mode), read-only in the app (ReadStore).
         .package(url: "https://github.com/groue/GRDB.swift", from: "7.0.0")
