@@ -8,8 +8,7 @@
       - On ARM64 host (NativeMachine == ARM64 || ProcessorArchitecture == ARM64) → install FileID-arm64.msi
       - On 32-bit-only host → condition block with an explicit "requires 64-bit Windows" message
 
-    Burn bundles require WixToolset.Bal.wixext (standard bootstrapper app)
-    and WixToolset.Util.wixext (registry searches, architecture checks).
+    Burn bundles require WixToolset.Bal.wixext (standard bootstrapper app).
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
