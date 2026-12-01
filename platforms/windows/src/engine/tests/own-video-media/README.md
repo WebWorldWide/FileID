@@ -5,3 +5,4 @@ Generated clips for the own-video tests: ffmpeg `testsrc2` at 320x180, 10 fps, 2
 - `vp8.webm`: libvpx.
 - `mjpeg.avi`: ffmpeg `mjpeg`, `-q:v 20`.
 - `dated.avi`: ffmpeg `mjpeg` 64x48, with an `ICRD` date of 2008-03-10.
+- `vp9-cover.mkv`: libvpx-vp9 64x36 with a 48x32 JPEG cover attached; no in-process decoder takes VP9, so the preview is the cover.

@@ -2387,6 +2387,15 @@ pub mod video {
             }
         }
 
+        #[cfg(all(target_os = "macos", feature = "apple-adapters", feature = "own-video"))]
+        #[test]
+        fn a_video_the_in_house_path_cannot_decode_falls_back_to_its_embedded_cover() {
+            let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media");
+            let frame = super::keyframe_25pct(&media.join("vp9-cover.mkv")).expect("the attached cover");
+            assert_eq!((frame.width, frame.height), (48, 32));
+            assert!(frame.rgb[2] > frame.rgb[0], "not the blue cover: {:?}", &frame.rgb[..3]);
+        }
+
         #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
         #[test]
         fn missing_runtime_is_a_clear_error() {

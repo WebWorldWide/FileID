@@ -2,6 +2,7 @@ pub mod content_hash;
 pub(crate) mod face_crop_stamp;
 pub(crate) mod jpeg_complete;
 pub(crate) mod takeout_sidecar;
+#[cfg(any(not(all(target_os = "macos", feature = "apple-adapters")), feature = "own-video"))]
 pub(crate) mod own_video;
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub(crate) mod video_cover_frame;
