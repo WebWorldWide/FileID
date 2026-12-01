@@ -7,7 +7,7 @@ name = "fileid-engine"
 # cross-checks this literal against VERSION and fails the build on drift.
 version = "0.1.2"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.98"
 description = "FileID engine — owns DB, scan pipeline, ML inference. Spawned as a child of the FileID app and talks newline-delimited JSON over stdio."
 license = "Apache-2.0"
 publish = false

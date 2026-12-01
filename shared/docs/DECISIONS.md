@@ -5344,3 +5344,7 @@ Dry runs against a refused target (read-only drive, no Trash) still preview, say
 ## 2026-11-26 — Dead code and Swift-engine leftovers removed
 
 The Swift engine's selection, comparison and test-map code, docs (`CONVERGENCE`, `SWIFT_ENGINE_RETIREMENT`, `SWIFT_ENGINE_TEST_MAP`, `MAC_FINISH`), unused Swift types, unused C# members, unreferenced scripts and conformance cases that could only run against the Swift engine are deleted (about 5,700 lines). Code that reads data the Swift app wrote on users' disks stays (catalog migrations, Trash journal import, MLX install records, benchmark import) with the fixtures that prove it, because existing users still have that data.
+
+## 2026-12-01 — Develop on Rust 1.100, support 1.98
+
+The pinned toolchain (`rust-toolchain.toml`, CI, build scripts) is 1.100.1, but every crate declares `rust-version = "1.98"`. Flathub's `rust-stable` SDK extension for the GNOME 49 runtime still ships 1.98.1, and cargo refuses to build a crate whose `rust-version` is newer than the compiler, so declaring 1.100 broke the Flatpak build. Nothing in the code needs 1.100 (engine, CLI, TUI and the GTK app all build on 1.98), so the declared minimum follows the oldest toolchain we ship with. Raise it only when the code uses a newer feature and the Flathub extension has caught up.

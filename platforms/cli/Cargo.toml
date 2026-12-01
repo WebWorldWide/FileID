@@ -16,7 +16,7 @@
 name = "fileid-cli"
 version = "0.1.2"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.98"
 description = "FileID — local AI file organizer. Cross-platform CLI front-end over the shared Rust engine."
 license = "Apache-2.0"
 publish = false
