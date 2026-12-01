@@ -98,7 +98,7 @@ pdfium-render = { version = "0.8", optional = true }
 
 # In-house PDF reader (shared/crates/fileid-pdf): no dependencies, no unsafe. Reads page
 # text first; the `own-pdf` feature switches it off.
-fileid-pdf = { path = "../../../../shared/crates/fileid-pdf", optional = true }
+fileid-pdf = { version = "0.1.0", path = "../../../../shared/crates/fileid-pdf", optional = true }
 
 # Lock-free queues for the hottest hot paths if benchmarks justify it.
 crossbeam-channel = "0.5"
