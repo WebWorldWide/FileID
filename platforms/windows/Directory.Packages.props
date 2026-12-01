@@ -11,7 +11,7 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
-    <MicrosoftCodeCoverageVersion>17.11.1</MicrosoftCodeCoverageVersion>
+    <MicrosoftCodeCoverageVersion>18.12.0</MicrosoftCodeCoverageVersion>
   </PropertyGroup>
 
   <ItemGroup>
