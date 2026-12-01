@@ -175,6 +175,11 @@ fn sample_pairs(set: &TrainingSet, members: &BTreeMap<u32, Vec<usize>>, count: u
             if a != b {
                 pairs.push((a, b, true));
             }
+        } else if attempts % 4 == 1 && !set.apart.is_empty() {
+            let (ga, gb) = set.apart[rng.below(set.apart.len())];
+            if let (Some(faces_a), Some(faces_b)) = (members.get(&ga), members.get(&gb)) {
+                pairs.push((faces_a[rng.below(faces_a.len())], faces_b[rng.below(faces_b.len())], false));
+            }
         } else if negative_groups.len() >= 2 {
             let a = rng.below(set.faces.len());
             let b = rng.below(set.faces.len());

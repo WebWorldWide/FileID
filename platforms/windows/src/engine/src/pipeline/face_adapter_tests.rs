@@ -162,6 +162,23 @@ fn explicit_not_the_same_person_pairs_become_negatives_between_unconfirmed_group
 }
 
 #[test]
+fn a_not_the_same_person_verdict_is_sampled_even_among_many_confirmed_faces() {
+    let mut set = synthetic(40, 10, 43);
+    let verdict_groups = [1000, 1001];
+    for group in verdict_groups {
+        set.faces.push(set.faces[0].clone());
+        set.group.push(group);
+        set.confirmed.insert(group, false);
+    }
+    set.apart.push((1000, 1001));
+    let members = members_by_group(&set);
+    let mut rng = Rng(9);
+    let pairs = sample_pairs(&set, &members, 1024, &mut rng);
+    let from_verdict = pairs.iter().filter(|&&(a, b, _)| set.group[a] == 1000 && set.group[b] == 1001).count();
+    assert!(from_verdict >= 50, "only {from_verdict} verdict pairs in {}", pairs.len());
+}
+
+#[test]
 fn training_is_deterministic_for_the_same_evidence() {
     let set = synthetic(30, 8, 51);
     let a = train(&set, &Config::default()).expect("trains");
