@@ -153,14 +153,14 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/pipeline/restructure_apply.rs": "57e28b4583edd5b03aa6dc5abdb581b01fde28ab099bd49676ec3853fd83a902",
   "platforms/windows/src/engine/src/platform.rs": "b3328d6c6597659d48728c133e3e33056a9e803727b2954245c6d78654e864e3",
   "platforms/windows/src/engine/src/shell/heic.rs": "94be6ed6cdc8bbaf07e82c178d027d6872118833e648f866bb0c376d80fe1603",
-  "platforms/windows/src/engine/src/shell/mod.rs": "d384f8acca61baac7e283e014c82a24c7e7fa3bb039416da2c810d1b503dc343",
+  "platforms/windows/src/engine/src/shell/mod.rs": "0968b919447bec59db0078031c3c0d64add8e1b5d3c625486245ab4e205a3ec0",
   "platforms/windows/src/engine/src/shell/ocr.rs": "6af135346657fb6b15461775641087568c6fc4982cf4b9999ac1d5ac2495d62d",
   "platforms/windows/src/engine/src/shell/tags.rs": "22948777a99eea7de4c1294bb42692a00a739bec81aafdeaca56142ff6cb278b",
   "platforms/windows/src/engine/src/shell/trash.rs": "08e0b346e2ce15a562a0e70ef0dc34e0fb515217e406d61707b8ab07484ee276",
-  "platforms/windows/src/engine/src/shell/video.rs": "a6bae8aaa005092408935c6bb66931fe73cd2830b84e601dac743682f63a5db1",
+  "platforms/windows/src/engine/src/shell/video.rs": "9ee536821cf2f5756da42743e5293908784d4b31f8792fefa2def0ea1db9e797",
   "platforms/windows/src/engine/src/util/content_hash.rs": "2689fef17fbafa49ce7e6b8bb2786778cfe9c7631ecdf29be090ef1bac513a13",
   "platforms/windows/src/engine/src/util/path_safety.rs": "a41abd8e0a3de5f12493feceba7e64267af8cdbb8f1e20d39414b13178f28fb1",
-  "platforms/windows/src/engine/src/apple/ffi.rs": "ccb056dcbdb5c13152789d7268cddbbbf7b25bcf1a92e7909a71d3353cf7bfc9",
+  "platforms/windows/src/engine/src/apple/ffi.rs": "e9228e930369264e848f26a7905817d86f2ec1cb67d8fcb162b91b2fdab3ebdd",
 }
 SAFE_NETWORK_CALLER_FILES = {
     "platforms/windows/src/engine/src/downloader.rs",
