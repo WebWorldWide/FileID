@@ -4,6 +4,7 @@ use crate::content::{self, FontCache};
 use crate::doc::Document;
 use crate::error::{PdfError, Result};
 use crate::meta::{self, Metadata};
+use crate::normalize;
 use crate::text;
 
 /// Result of reading a whole document's text, with the quality counters a caller may report.
@@ -95,7 +96,7 @@ fn finish(text: String) -> String {
             c => out.push(c),
         }
     }
-    out
+    normalize::nfc(&out).into_owned()
 }
 
 #[cfg(test)]
@@ -127,6 +128,11 @@ mod tests {
             finish("\u{FB01}nd\u{A0}x\u{FB03}\u{FFFD}".into()),
             "find xffi"
         );
+    }
+
+    #[test]
+    fn accents_are_composed_into_single_characters() {
+        assert_eq!(finish("cafe\u{301} A\u{30a}".into()), "caf\u{e9} \u{c5}");
     }
 
     #[test]

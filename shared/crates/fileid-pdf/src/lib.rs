@@ -17,6 +17,7 @@ pub mod lexer;
 pub mod limits;
 pub mod matrix;
 pub mod meta;
+pub mod normalize;
 pub mod object;
 pub mod objstm;
 pub mod pages;

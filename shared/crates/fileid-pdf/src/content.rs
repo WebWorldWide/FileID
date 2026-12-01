@@ -281,11 +281,7 @@ impl Run<'_> {
                     s.marked.push(captures);
                 }
             }
-            b"EMC" => {
-                if s.marked.pop() == Some(true) {
-                    self.end_capture();
-                }
-            }
+            b"EMC" if s.marked.pop() == Some(true) => self.end_capture(),
             _ => {}
         }
         Ok(())

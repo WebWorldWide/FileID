@@ -2,6 +2,7 @@
 
 use crate::bidi;
 use crate::content::Chunk;
+use crate::normalize;
 
 const MAX_COLUMN_DEPTH: usize = 2;
 const BIN_WIDTH: f64 = 2.0;
@@ -94,7 +95,7 @@ fn group_lines(chunks: &[Chunk]) -> Vec<Line> {
     rows(chunks)
         .into_iter()
         .map(|mut row| {
-            row.chunks.sort_by(|a, b| a.x.total_cmp(&b.x));
+            order_left_to_right(&mut row.chunks);
             Line {
                 y: row.y,
                 size: row.size,
@@ -105,13 +106,29 @@ fn group_lines(chunks: &[Chunk]) -> Vec<Line> {
         .collect()
 }
 
+fn is_mark_only(chunk: &Chunk) -> bool {
+    !chunk.text.is_empty() && chunk.text.chars().all(normalize::is_nonspacing_mark)
+}
+
+/// Sorts by x, then moves an accent drawn just left of its letter behind the letter.
+fn order_left_to_right(chunks: &mut [&Chunk]) {
+    chunks.sort_by(|a, b| a.x.total_cmp(&b.x));
+    for i in 0..chunks.len().saturating_sub(1) {
+        let (mark, base) = (chunks[i], chunks[i + 1]);
+        if is_mark_only(mark) && !is_mark_only(base) && base.x - mark.x <= 0.6 * mark.size {
+            chunks.swap(i, i + 1);
+        }
+    }
+}
+
 fn join_row(chunks: &[&Chunk]) -> String {
     let mut out = String::new();
     let mut previous: Option<&Chunk> = None;
     for chunk in chunks {
         if let Some(prev) = previous {
             let gap = chunk.x - prev.end_x;
-            let needs_space = gap > 0.2 * chunk.size.min(prev.size).max(1.0);
+            let needs_space =
+                gap > 0.2 * chunk.size.min(prev.size).max(1.0) && !is_mark_only(chunk);
             if needs_space && !out.ends_with(' ') && !chunk.text.starts_with(' ') {
                 out.push(' ');
             }
@@ -191,7 +208,7 @@ fn layout_columns(chunks: &[Chunk], lo: f64, hi: f64, depth: usize) -> Vec<Line>
         if row.chunks.iter().any(|c| crosses(c)) {
             flush(&mut left, &mut right, &mut out);
             let mut sorted = row.chunks.clone();
-            sorted.sort_by(|a, b| a.x.total_cmp(&b.x));
+            order_left_to_right(&mut sorted);
             out.push(Line {
                 y: row.y,
                 size: row.size,
@@ -330,6 +347,22 @@ mod tests {
             layout(&chunks),
             "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5d0}\u{5d1}\nLatin line"
         );
+    }
+
+    #[test]
+    fn a_separately_drawn_accent_attaches_to_its_letter() {
+        let mut accent = chunk(10.0, 100.0, "\u{301}");
+        accent.end_x = accent.x;
+        let chunks = [chunk(0.0, 100.0, "e"), accent];
+        assert_eq!(layout(&chunks), "e\u{301}");
+    }
+
+    #[test]
+    fn an_accent_drawn_before_its_letter_moves_after_it() {
+        let mut accent = chunk(4.0, 100.0, "\u{301}");
+        accent.end_x = accent.x;
+        let chunks = [accent, chunk(5.0, 100.0, "e"), chunk(40.0, 100.0, "x")];
+        assert_eq!(layout(&chunks), "e\u{301} x");
     }
 
     #[test]
