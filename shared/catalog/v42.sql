@@ -1,0 +1,1 @@
+CREATE TABLE face_adapters (embedding_model TEXT NOT NULL,processing_version TEXT NOT NULL,evidence TEXT NOT NULL,weights BLOB NOT NULL,positive_pairs INTEGER NOT NULL,trained_at REAL NOT NULL,PRIMARY KEY(embedding_model,processing_version));

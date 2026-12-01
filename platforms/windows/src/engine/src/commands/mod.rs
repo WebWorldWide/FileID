@@ -6,6 +6,7 @@ pub(crate) mod deep_analyze_mlx;
 pub(crate) mod mlx_models;
 pub(crate) mod deep_scope;
 pub(crate) mod embed;
+pub(crate) mod face_adapter;
 pub(crate) mod face_clustering;
 pub(crate) mod face_clustering_mac;
 pub mod face_extract_mac;

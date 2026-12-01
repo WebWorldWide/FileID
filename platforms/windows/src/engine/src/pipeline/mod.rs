@@ -11,6 +11,7 @@ pub mod batch_clip;
 pub mod dbwriter;
 pub mod face_clustering;
 pub mod identity_clustering;
+pub mod face_adapter;
 pub mod deep_analyze;
 pub(crate) mod deep_analyze_naming;
 pub(crate) mod naming_context;
