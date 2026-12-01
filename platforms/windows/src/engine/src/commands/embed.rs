@@ -242,10 +242,7 @@ mod tests {
     use crate::models::idle::{Park, PARK_AFTER};
 
     fn resident_mb() -> f64 {
-        let Ok(mut system) = sysinfo::System::new() else { return 0.0 };
-        let pid = sysinfo::Pid::from_u32(std::process::id());
-        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
-        system.process(pid).map_or(0.0, |process| process.memory() as f64 / 1_048_576.0)
+        crate::platform::mem::resident_bytes(std::process::id()).map_or(0.0, |bytes| bytes as f64 / 1_048_576.0)
     }
 
     #[test]

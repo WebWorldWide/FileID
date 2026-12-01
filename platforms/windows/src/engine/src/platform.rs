@@ -1,5 +1,206 @@
 //! Platform helpers: parent-PID watchdog, worker-count heuristic, physical memory probe, sleep guard. Non-Windows builds get stubs so the engine compiles everywhere while Windows-specific surfaces stay behind `#[cfg(windows)]`.
 
+/// Physical-memory totals and per-process resident size from each OS's own counters.
+pub(crate) mod mem {
+    /// Installed physical memory in bytes.
+    pub(crate) fn total_bytes() -> Option<u64> {
+        imp::total_bytes()
+    }
+
+    /// Physical memory the OS counts as available without paging, in bytes. On macOS this is active + inactive + free pages,
+    /// which excludes compressor pages; `platform::available_memory_mb` adds the kernel's pressure level on top.
+    pub(crate) fn available_bytes() -> Option<u64> {
+        imp::available_bytes()
+    }
+
+    /// Resident set size of `pid` in bytes, or `None` when the process is gone or not inspectable.
+    pub(crate) fn resident_bytes(pid: u32) -> Option<u64> {
+        imp::resident_bytes(pid)
+    }
+
+    #[cfg(target_os = "macos")]
+    mod imp {
+        use std::mem::{MaybeUninit, size_of};
+
+        fn page_size() -> u64 {
+            // SAFETY: sysconf has no preconditions.
+            u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(16_384)
+        }
+
+        pub(super) fn total_bytes() -> Option<u64> {
+            let mut bytes: u64 = 0;
+            let mut size = size_of::<u64>();
+            // SAFETY: the name is NUL-terminated and `bytes`/`size` describe a valid u64 buffer.
+            let read = unsafe {
+                libc::sysctlbyname(c"hw.memsize".as_ptr(), (&raw mut bytes).cast(), &mut size, std::ptr::null_mut(), 0)
+            };
+            (read == 0 && bytes > 0).then_some(bytes)
+        }
+
+        pub(super) fn available_bytes() -> Option<u64> {
+            let mut stats = MaybeUninit::<libc::vm_statistics64>::zeroed();
+            let mut count = libc::HOST_VM_INFO64_COUNT;
+            // SAFETY: `stats` is a vm_statistics64-sized buffer and `count` is its length in integers.
+            let status = unsafe {
+                #[allow(deprecated)]
+                libc::host_statistics64(libc::mach_host_self(), libc::HOST_VM_INFO64, stats.as_mut_ptr().cast(), &mut count)
+            };
+            if status != libc::KERN_SUCCESS {
+                return None;
+            }
+            // SAFETY: host_statistics64 succeeded, so the buffer is initialized.
+            let stats = unsafe { stats.assume_init() };
+            let pages = u64::from(stats.active_count) + u64::from(stats.inactive_count) + u64::from(stats.free_count);
+            Some(pages * page_size())
+        }
+
+        pub(super) fn resident_bytes(pid: u32) -> Option<u64> {
+            let mut info = MaybeUninit::<libc::proc_taskinfo>::zeroed();
+            let want = size_of::<libc::proc_taskinfo>() as libc::c_int;
+            // SAFETY: `info` is a proc_taskinfo-sized buffer and `want` is its size in bytes.
+            let got = unsafe {
+                libc::proc_pidinfo(pid.try_into().ok()?, libc::PROC_PIDTASKINFO, 0, info.as_mut_ptr().cast(), want)
+            };
+            // SAFETY: proc_pidinfo filled the whole struct when it returned its size.
+            (got == want).then(|| unsafe { info.assume_init() }.pti_resident_size)
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    mod imp {
+        pub(super) fn total_bytes() -> Option<u64> {
+            parse_meminfo(&std::fs::read_to_string("/proc/meminfo").ok()?).map(|(total, _)| total)
+        }
+
+        pub(super) fn available_bytes() -> Option<u64> {
+            parse_meminfo(&std::fs::read_to_string("/proc/meminfo").ok()?).map(|(_, available)| available)
+        }
+
+        pub(super) fn resident_bytes(pid: u32) -> Option<u64> {
+            let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
+            // SAFETY: sysconf has no preconditions.
+            let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
+            parse_statm_resident_pages(&statm).map(|pages| pages * page)
+        }
+
+        /// `(total, available)` in bytes from `/proc/meminfo`; kernels without `MemAvailable` fall back to free + buffers + cache.
+        pub(super) fn parse_meminfo(text: &str) -> Option<(u64, u64)> {
+            let field = |name: &str| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))
+                    .and_then(|rest| rest.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+                    .map(|kib| kib * 1024)
+            };
+            let total = field("MemTotal")?;
+            let available = field("MemAvailable").or_else(|| Some(field("MemFree")? + field("Buffers")? + field("Cached")?))?;
+            Some((total, available))
+        }
+
+        /// The second field of `/proc/<pid>/statm` is the resident set in pages.
+        pub(super) fn parse_statm_resident_pages(text: &str) -> Option<u64> {
+            text.split_whitespace().nth(1)?.parse().ok()
+        }
+
+        #[cfg(test)]
+        mod tests {
+            use super::{parse_meminfo, parse_statm_resident_pages};
+
+            #[test]
+            fn meminfo_reports_total_and_available_in_bytes() {
+                let text = "MemTotal:       16384000 kB\nMemFree:          100000 kB\nMemAvailable:    8192000 kB\nBuffers: 1 kB\n";
+                assert_eq!(parse_meminfo(text), Some((16_384_000 * 1024, 8_192_000 * 1024)));
+            }
+
+            #[test]
+            fn meminfo_without_memavailable_sums_free_buffers_and_cache() {
+                let text = "MemTotal: 1000 kB\nMemFree: 100 kB\nBuffers: 20 kB\nCached: 30 kB\n";
+                assert_eq!(parse_meminfo(text), Some((1000 * 1024, 150 * 1024)));
+            }
+
+            #[test]
+            fn meminfo_missing_total_is_none() {
+                assert_eq!(parse_meminfo("MemFree: 100 kB\n"), None);
+            }
+
+            #[test]
+            fn statm_resident_is_the_second_field() {
+                assert_eq!(parse_statm_resident_pages("5000 1234 300 10 0 900 0\n"), Some(1234));
+                assert_eq!(parse_statm_resident_pages("5000"), None);
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    mod imp {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+        use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+        fn status() -> Option<MEMORYSTATUSEX> {
+            let mut status = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+            // SAFETY: `status` is a MEMORYSTATUSEX with dwLength set.
+            unsafe { GlobalMemoryStatusEx(&mut status) }.ok()?;
+            Some(status)
+        }
+
+        pub(super) fn total_bytes() -> Option<u64> {
+            status().map(|s| s.ullTotalPhys)
+        }
+
+        pub(super) fn available_bytes() -> Option<u64> {
+            status().map(|s| s.ullAvailPhys)
+        }
+
+        pub(super) fn resident_bytes(pid: u32) -> Option<u64> {
+            // SAFETY: the handle is closed before returning and `counters.cb` is its own size.
+            unsafe {
+                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+                let mut counters = PROCESS_MEMORY_COUNTERS { cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
+                let read = GetProcessMemoryInfo(process, &mut counters, counters.cb);
+                let _ = CloseHandle(process);
+                read.ok()?;
+                Some(counters.WorkingSetSize as u64)
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn this_machine_reports_plausible_memory() {
+            let total = total_bytes().expect("total");
+            let available = available_bytes().expect("available");
+            assert!(total >= 256 << 20, "total {total}");
+            assert!(available > 0 && available <= total, "available {available} of {total}");
+        }
+
+        #[test]
+        fn own_resident_size_is_positive_and_below_installed_memory() {
+            let resident = resident_bytes(std::process::id()).expect("own rss");
+            assert!(resident > (1 << 20) && resident < total_bytes().unwrap(), "resident {resident}");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn another_process_reports_its_own_resident_size() {
+            let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+            let resident = resident_bytes(child.id());
+            let _ = child.kill();
+            let _ = child.wait();
+            let resident = resident.expect("child rss");
+            assert!(resident > 0 && resident < (256 << 20), "resident {resident}");
+        }
+
+        #[test]
+        fn a_pid_that_does_not_exist_has_no_resident_size() {
+            assert_eq!(resident_bytes(u32::MAX - 1), None);
+        }
+    }
+}
+
 use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::Notify;
@@ -396,44 +597,21 @@ pub fn default_worker_cap() -> u32 {
 }
 
 pub fn physical_memory_gb() -> f64 {
-    let Ok(mut sys) = sysinfo::System::new() else { return 0.0 };
-    sys.refresh_memory();
-    (sys.total_memory() as f64) / (1024.0 * 1024.0 * 1024.0)
+    mem::total_bytes().map_or(0.0, |bytes| bytes as f64 / (1024.0 * 1024.0 * 1024.0))
 }
 
-/// Available (not-in-use) physical memory in MiB; polls `GlobalMemoryStatusEx` each call, bounded by the 30 s memory-tier refresh in the scan loop.
-#[cfg(windows)]
+/// Available (not-in-use) physical memory in MiB; polled on each call, bounded by the 30 s memory-tier refresh in the scan loop.
+#[cfg(not(target_os = "macos"))]
 pub fn available_memory_mb() -> u64 {
-    use windows::Win32::System::SystemInformation::{
-        GlobalMemoryStatusEx, MEMORYSTATUSEX,
-    };
-    unsafe {
-        let mut mem = MEMORYSTATUSEX {
-            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-            ..Default::default()
-        };
-        if GlobalMemoryStatusEx(&mut mem).is_ok() {
-            mem.ullAvailPhys / (1024 * 1024)
-        } else {
-            0
-        }
-    }
+    mem::available_bytes().map_or(0, |bytes| bytes / (1024 * 1024))
 }
 
-#[cfg(all(not(windows), not(target_os = "macos")))]
-pub fn available_memory_mb() -> u64 {
-    let Ok(mut sys) = sysinfo::System::new() else { return 0 };
-    sys.refresh_memory();
-    sys.available_memory() / (1024 * 1024)
-}
-
-/// sysinfo's macOS figure subtracts compressor pages, so also credit the kernel's availability level (what `memory_pressure`
+/// The counted figure excludes compressor pages, so also credit the kernel's availability level (what `memory_pressure`
 /// reports), which counts compressible and file-backed memory the pager can
 /// reclaim.
 #[cfg(target_os = "macos")]
 pub fn available_memory_mb() -> u64 {
-    let Ok(mut sys) = sysinfo::System::new() else { return 0 };
-    sys.refresh_memory();
+    let (Some(available), Some(total)) = (mem::available_bytes(), mem::total_bytes()) else { return 0 };
     let mut level: libc::c_int = 0;
     let mut size = std::mem::size_of::<libc::c_int>();
     // SAFETY: the name is NUL-terminated and `level`/`size` describe a valid
@@ -448,8 +626,8 @@ pub fn available_memory_mb() -> u64 {
         )
     } == 0;
     macos_available_mb(
-        sys.available_memory() / (1024 * 1024),
-        sys.total_memory() / (1024 * 1024),
+        available / (1024 * 1024),
+        total / (1024 * 1024),
         read.then_some(level),
     )
 }
@@ -924,7 +1102,7 @@ pub fn process_memory_mb() -> u64 {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        // macOS / other POSIX: not implemented (sysinfo per-process refresh adds a heavy probe), returns 0.
+        // macOS / other POSIX: not implemented, returns 0.
         0
     }
 }

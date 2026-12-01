@@ -53,9 +53,8 @@ walkdir   = "2"
 # millions on 8+ cores with stat parallelism). MIT-licensed (deny.toml).
 jwalk     = "0.8"
 
-# CPU/system info for worker count + memory probes.
+# CPU count for worker sizing.
 num_cpus  = "1"
-sysinfo   = "0.40"
 
 # HTTP — only network surface, used by downloader.rs for HuggingFace model fetches.
 # rustls-tls so we don't pull openssl. HTTP/1.1 only: parallel range-GETs use one pooled connection each.
