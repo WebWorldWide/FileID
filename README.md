@@ -1,18 +1,19 @@
 <p align="center">
-  <img src="shared/docs/assets/FileID-Logo.png" width="380" alt="FileID">
+  <img src="shared/docs/assets/readme/logo.png" width="112" height="112" alt="FileID logo">
+</p>
+
+<h1 align="center">FileID</h1>
+
+<p align="center">
+  <strong>Sort, search and clean up every photo, video and document you own.<br>The AI runs on your computer. Nothing is uploaded.</strong>
 </p>
 
 <p align="center">
-  <strong>Your files, finally sorted. On your computer, not someone else's.</strong><br>
-  <em>FileID looks at every photo, video, PDF and document you own, works out what's in it, and helps you find, clean up and organize it. The AI runs on your own computer and nothing is uploaded.</em>
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-black?style=flat-square">
-  <img src="https://img.shields.io/badge/Windows-10%2F11%20x64%20%2B%20ARM64-0078d4?style=flat-square">
-  <img src="https://img.shields.io/badge/Linux-GTK4%20%2B%20libadwaita-orange?style=flat-square">
-  <img src="https://img.shields.io/badge/telemetry-none-2ea043?style=flat-square">
-  <img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square">
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="shared/docs/assets/readme/demo.mp4">Watch the demo</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#performance">Performance</a> ·
+  <a href="https://fileid.webworldwide.online">Website</a>
 </p>
 
 <p align="center">
@@ -23,280 +24,182 @@
 </p>
 
 <p align="center">
-  <a href="https://fileid.webworldwide.online">Website</a> ·
-  <a href="https://github.com/WebWorldWide/FileID/releases/latest">Download</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#performance">Performance</a> ·
-  <a href="#build-from-source">Build from source</a>
+  <img src="shared/docs/assets/readme/hero.jpg" width="100%" alt="The FileID Library on macOS: a grid of photos, PDFs and screenshots, each with tags such as Cake, Coffee and Pizza that FileID added on its own">
 </p>
 
----
+Years of photos named `IMG_4821.JPG`, a Downloads folder nobody has opened since 2019, three copies of the same video. Cloud services will sort that out if you upload everything to them. FileID does the same job on your own machine. There is no account, and it works offline.
 
-## Why FileID
+## What it does
 
-Most of us have the same problem: years of photos called `IMG_4821.JPG`, a Downloads folder nobody has looked at since 2019, three copies of the same video, and a drive so full that finding anything means scrolling and guessing.
+<p align="center">
+  <a href="shared/docs/assets/readme/demo.mp4"><img src="shared/docs/assets/readme/demo.gif" width="100%" alt="A 19-second tour of FileID: the Library, a search for 'dog on the beach', People, Duplicates, Organize Folders and Chat"></a>
+  <br><sub>A 19-second tour on a demo library. <a href="shared/docs/assets/readme/demo.mp4">Open the MP4</a>.</sub>
+</p>
 
-Cloud services will sort that out if you upload everything to them. FileID does the same job **on your own machine**:
+### Find anything
 
-- **It reads your files.** Every image is tagged ("beach", "dog", "birthday cake"), faces are grouped into people, text in screenshots and scans is read, and videos are split into moments you can jump to.
-- **It finds things the way you'd describe them.** Type *"a dog at the beach"* or *"the receipt from the hardware store"* and get the file, even if its name says nothing.
-- **It cleans up.** Exact duplicates and near-identical photos are grouped so you can pick the keeper and send the rest to the Trash, where they stay recoverable.
-- **It organizes, carefully.** Restructure suggests a tidy folder layout, keeps the folders you already made, shows every move before it happens, and can undo all of it.
-- **You can ask it.** Chat answers questions about your library ("how many photos of Kyle at the baseball game?") and cites the exact files.
+FileID reads every file it scans. Photos get tags ("dog", "beach", "sunset"), text in screenshots and scans is read, PDFs and documents are indexed, and long videos are split into moments. Search by name, by the text inside a file, or by describing what you remember.
 
-**Private by design.** There is no account, no cloud, no analytics, no crash reporting and no update pings. The only time FileID touches the internet is when *you* click to download an AI model, and that download comes straight from Hugging Face. CI scans every shipped binary for telemetry code and fails the release if it finds any.
+<img src="shared/docs/assets/readme/search.jpg" width="100%" alt="Searching the Library for 'dog on the beach' finds the beach photos with dogs first, even though their file names say nothing about dogs">
 
-**Free and open.** FileID is Apache-2.0, and every AI model it installs by default is Apache-2.0 or MIT. You can use it, change it, and build a business on it.
+### People
 
----
+Faces are grouped into people. Name someone once and FileID uses that name in descriptions, file names and Chat. When a group mixes two people, you can split it or merge it.
 
-## What's inside
+<img src="shared/docs/assets/readme/people.jpg" width="100%" alt="The People page with three people grouped from old public-domain portraits">
 
-FileID has the same layout on every platform: three areas in the sidebar (**Browse**, **Analyze**, **Act**) and one search box at the top that also lets you ask questions.
+### Duplicates
 
-| | What you get |
-|---|---|
-| **Library** | Every file in a fast grid that keeps up with libraries of 100,000+ files. Search by name, tag, text inside the file, or plain-English description. Click a file to see its details; double-click for a full preview with video and audio playback built in. |
-| **People** | Faces grouped into people automatically. Name someone once and FileID uses the name everywhere, including in captions, file names and Chat. |
-| **Cleanup** | Exact duplicates (by content hash) and look-alike photos (by perceptual hash), with the space you'd get back. Deleting moves files to the Trash, and you can restore them. |
-| **Deep Analyze** | A local vision-language model writes a caption and suggests a clear file name for photos, PDFs, documents and video frames. You review the suggestions before anything is renamed. |
-| **Search & Moments** | Searches across names, extracted text, captions and timestamps inside videos. Long videos get chapters and highlighted moments. |
-| **Best Takes** | Picks the sharpest shot from a burst or a run of similar photos. |
-| **File Tools** | Exports for photos and video (crop, fit-and-pad for social, stabilize, reframe), with preview, history and Undo. Originals are never changed. |
-| **Restructure** | A proposed folder layout shown as a flow diagram, with each move listed. Your named folders are kept, loose camera dumps are grouped into dated events, and RAW/JPEG/video folders stay separate. Apply it, and undo it if you change your mind. |
-| **Chat** | Ask questions about your library. Answers come from what FileID found in your files, with numbered citations you can open and play in place. |
-| **Settings** | AI model browser (with a "speed on this Mac" benchmark), GPU choice, appearance, logs and privacy. |
+Exact copies are checked byte by byte, and look-alike photos (a resized or re-saved copy) are grouped separately. You pick the copy to keep. The rest go to the Trash or Recycle Bin, so you can put them back.
 
-On macOS FileID also writes real **Finder tags**, so they show up in the Finder sidebar, Smart Folders and Spotlight.
+<img src="shared/docs/assets/readme/duplicates.jpg" width="100%" alt="The Duplicates page: groups of identical files with one copy marked Keep and the space each group would free">
 
-There's also a **command-line tool** (`fileid`) and a **terminal UI** (`fileid-tui`) for servers, NAS boxes and people who live in a shell. Both run on macOS, Linux and Windows.
+### Organize folders
 
----
+FileID keeps the folders you already named and suggests a home for everything else, such as dated event folders for a loose camera roll. Every move is listed before it happens. Nothing moves until you press Move, and a move can be undone.
 
-## Performance
+<img src="shared/docs/assets/readme/organize.jpg" width="100%" alt="Organize Folders: 41 files stay where they are, 32 files from Camera Roll and Downloads move into dated folders, drawn as a map from old folder to new">
 
-Speed is treated as a feature, and every number below was measured, not estimated. Unless noted, the machine is a 16 GB M1 Pro MacBook Pro reading from an external USB SSD (exFAT), on a real camera library of Sony RAW and JPEG files.
+### Ask your library
 
-### Scanning
+Chat answers questions about your files with a local AI model and cites the exact files it used, so you can check every answer.
 
-| What changed | Before | After |
+<img src="shared/docs/assets/readme/chat.jpg" width="100%" alt="Chat answering 'Show me the dog photos from the beach' with numbered citations to the matching photos and their descriptions">
+
+There is more: **Describe Files** writes a sentence about each file and suggests clearer names, which you approve before anything is renamed. **Best Takes** picks the sharpest shot from a burst. **Search & Moments** searches inside videos and suggests chapters. **File Tools** exports resized photos and trimmed or reframed video without touching the originals. On the Mac, FileID can also save its tags as Finder tags.
+
+The screenshots show the Mac app on a demo library of public-domain and CC0 photos ([credits](shared/docs/assets/readme/CREDITS.md)). The Windows and Linux apps have the same pages.
+
+## Private by design
+
+<img src="shared/docs/assets/readme/settings.jpg" width="100%" alt="FileID Settings: the privacy section says nothing is sent anywhere and the only network use is a model download you start yourself">
+
+- **Local only.** Your file index, faces, tags and chat history stay in a database on your computer. There is no account, cloud, analytics, crash reporting or update check.
+- **One kind of network request.** FileID goes online only when you choose to download an AI model, and then only to Hugging Face. CI scans every shipped binary for telemetry code and checks that network code can reach only the allowed hosts. Details and how to check this yourself: [`PRIVACY.md`](shared/docs/PRIVACY.md).
+- **Careful with your files.** Renames, moves and deletions happen only after you confirm them. Deleted files go to the Trash or Recycle Bin, and Organize moves and renames can be undone.
+- **Read-only drives stay untouched.** FileID can scan a drive mounted read-only. The engine detects it and refuses every change to it up front with a plain reason, so nothing is left half done. The Mac app marks the drive READ-ONLY and turns off the buttons that would change it.
+
+## Platforms
+
+| | App | Status |
 |---|---|---|
-| End-to-end scan, 105 Sony ARW files (warm cache) | 4.1 files/s, 1,090 MB peak | **40–42 files/s, ~660 MB** |
-| Larger RAW run, 382 files | — | **55–56 files/s** |
-| Decoding one Sony RAW (uses the camera's embedded full-size preview) | 606 ms | **35–55 ms** |
-| CLIP image embedding (search vectors), per image | 190 ms on CPU under load | **3.2 ms** batched on the GPU (MLX), >0.999 cosine match with the reference model |
-| Same RAW preview trick in the Rust engine (Windows/Linux), 7008×4672 ARW | couldn't decode on Linux | **72–92 ms** |
+| **macOS 15+** (Apple Silicon) | SwiftUI | The most complete app, tested on a 130,000-file drive |
+| **Windows 10 22H2+ and 11** (x64, ARM64) | WinUI 3, .NET 10 | Built and tested in CI. Not yet tried on a Windows PC since the latest changes |
+| **Linux** (x86_64, aarch64) | GTK4, libadwaita | Built and tested in CI. Flatpak and AppImage recipes are in [`packaging/`](packaging/) |
+| **Command line** | `fileid` and `fileid-tui` | macOS, Linux and Windows, for servers, NAS boxes and the terminal |
 
-The target is ≥140 files/s on comparable mid-tier hardware. Today's limits are disk throughput on USB drives and RAW decoding cost; the remaining work is tracked in [`NEXT.md`](shared/docs/NEXT.md).
+All of them use the same engine, so a library scanned on one platform opens on another.
 
-### Browsing and memory
-
-| What changed | Before | After |
-|---|---|---|
-| Flinging through a 3,447-file library: memory | 1.6 GB | **318 MB** |
-| Same, main-thread busy time | 86% | **53%** |
-| Library paging | first 200 files only | **all files**, 300 per page, six parallel read connections |
-| Duplicate count at 100,000 files | 251 ms | **54 ms** |
-| AI models sitting idle (parked after 5 minutes, reload on demand) | 3.1 GB | **~107 MB** |
-
-### Organizing
-
-| What changed | Before | After |
-|---|---|---|
-| Restructure planning on a 3,000-file camera folder | 10+ minutes | **~19 s** (one Accelerate matrix multiply instead of pairwise loops) |
-| Restructure moves proposed on an already-organized camera folder | 2,966 moves, many across events | **0 moves, 28 folders kept** |
-| 42 loose photos in one Downloads folder | one folder per tag | **3 correctly dated event folders** |
-
-### On-device language models (Apple MLX, 16 GB M1 Pro)
-
-| Model | Load | Reading speed (prefill) | Writing speed (decode) | Per image | Peak memory |
-|---|---|---|---|---|---|
-| Qwen3.5 0.8B, 4-bit | 3.1 s | 611 tokens/s | 45 tokens/s | 3.5 s | 1.2 GB |
-| Qwen3-VL 4B, 4-bit | 3.5 s | 145 tokens/s | 24 tokens/s | 4.4 s | 3.9 GB |
-
-Chat sends the model compact numbered evidence instead of JSON. That cut time-to-first-word on the 0.8B model from 1.07 s to **0.58 s**.
-
-### Download size
-
-The macOS disk image is **63 MB** (was 110 MB) after switching to LZMA compression. AI models are separate downloads, so you only install the ones you want.
-
----
-
-## How it works
-
-### The short version
-
-FileID is two programs that work together. The **app** is the window you click around in, built with each platform's own native toolkit. The **engine** is a background worker that reads files, runs the AI models and keeps the database. They talk through a small, strict message format. If the engine hits a bad file or a GPU driver problem and crashes, the app stays open, restarts the engine, and you carry on.
-
-### The technical version
-
-```
-┌──────────────────────────┐   newline-delimited JSON    ┌─────────────────────────────────────┐
-│  Native app              │ ──────── stdin ───────────▶ │  Engine (child process)             │
-│  SwiftUI · WinUI 3 · GTK4│ ◀─────── stdout ─────────── │  scan pipeline · ML · SQLite writer │
-│  read-only SQLite pool   │                             │  single writer, WAL                 │
-└──────────────────────────┘                             └─────────────────────────────────────┘
-              ▲                                                         │
-              └───────────── reads the same WAL database ◀──────────────┘
-```
-
-- **One contract.** Every command and event is defined once in [`shared/ipc-schema/ipc.schema.json`](shared/ipc-schema/) (currently v1.16.0) and mirrored as Swift, Rust and C# types. If they drift, the build breaks.
-- **Two engines, one database format.** macOS uses a Swift engine (GRDB, MLX, Core ML, Vision). Windows, Linux, the CLI and the TUI share one Rust engine (`rusqlite`, tract, llama.cpp). Both apply the same 24 append-only migrations byte for byte, so a library scanned on one platform opens on another.
-- **Crash isolation.** The app spawns the engine, verifies its signature, and restarts it with backoff (1 s / 4 s / 16 s) if it exits. A parent-process watchdog stops the engine if the app goes away.
-- **Single writer, many readers.** The engine owns the only write connection to a SQLite WAL database. The app reads through a pool of read-only connections, so scrolling never waits on a scan.
-
-### The scan pipeline
-
-1. **Discover**: walk the folder, skip what hasn't changed (path + size + modification time), and queue the rest.
-2. **Decode**: ImageIO / Media Foundation / `image` crate, with embedded RAW previews used when they're big enough.
-3. **Understand** (in parallel): tags (RAM++ or Apple Vision labels), a CLIP vector for semantic search, faces (Vision or YuNet → SFace), text (Vision OCR / Windows.Media.Ocr / Tesseract), PDF and document text, and video keyframes.
-4. **Hash**: SHA-256 for exact duplicates, a perceptual hash for look-alikes.
-5. **Write**: batched transactions into SQLite with FTS5 full-text indexes and stored embeddings.
-
-GPU and Neural Engine work is batched (`CLIPGPUBatcher` gathers concurrent requests into one MLX call), overlaps with CPU work, and falls back to CPU when no accelerator is available. Models are admitted only when the OS reports enough free memory, MLX's buffer cache is capped, and idle models are unloaded.
-
-### AI models
-
-Every default is permissively licensed and downloaded from its upstream Hugging Face repository. FileID doesn't redistribute weights. Full registry and license notes: [`shared/docs/MODELS.md`](shared/docs/MODELS.md).
-
-| Job | macOS | Windows / Linux | License |
-|---|---|---|---|
-| Image tags | RAM++ Swin-L (4,585 tags), Apple Vision labels | RAM++ Swin-L (ONNX, fp16) | Apache-2.0 |
-| Semantic search | CLIP ViT-B/32 on the GPU via MLX (ONNX fallback) | CLIP ViT-B/32 (ONNX) | MIT |
-| Faces | Apple Vision detection → SFace 128-d | YuNet → SFace 128-d | MIT / Apache-2.0 |
-| Text in images | Vision OCR | Windows.Media.Ocr / Tesseract | built-in |
-| Captions, renames, Chat | MLX: Qwen3-VL 4B (8 GB Macs) · Qwen3-VL 8B (16 GB) · Qwen3.5 0.8B · more in the browser | llama.cpp GGUF: Qwen2.5-VL 7B · Qwen3-VL 4B/8B · Gemma 3 · Mistral-Small-3.2 | Apache-2.0 (Gemma opt-in under its own terms) |
-
-### Hardware acceleration
-
-| Hardware | Path |
-|---|---|
-| Image, face and text models (CLIP, RAM++, faces, BGE) | tract on the CPU, the same on Windows, macOS and Linux (AVX2/AVX-512 or NEON, multithreaded matmul) |
-| Apple Silicon app scan and Describe Files | Metal (MLX), Vision for faces |
-| Describe Files and Chat on Windows and Linux (llama.cpp) | Vulkan on any GPU; CUDA on NVIDIA if you install NVIDIA's runtime yourself |
-| Anything else | CPU |
-
----
-
-## Install
-
-| Platform | Download | Notes |
-|---|---|---|
-| **macOS 15+** (Apple Silicon) | `FileID.dmg` | Drag to Applications. |
-| **Windows 10 22H2+ / 11** (x64 and ARM64) | `FileIDSetup.exe` | One installer that picks the right architecture. |
-| **Linux** (x86_64, aarch64) | build from source | Flatpak and AppImage are planned. |
-
-Get them from the [latest release](https://github.com/WebWorldWide/FileID/releases/latest). Current builds aren't yet signed with Developer ID or EV certificates, so macOS Gatekeeper and Windows SmartScreen will warn on first launch.
-
-On first launch a Welcome sheet offers the core models: RAM++ (~882 MB, tags), CLIP (~335 MB, search) and YuNet + SFace (~39 MB, faces). You can skip it and install later from Settings. Deep Analyze and Chat models are optional and live in the model browser.
-
----
+**Downloads.** The [latest release](https://github.com/WebWorldWide/FileID/releases/latest) is v0.1.0 from August 2026. It predates most of what is shown here. To try the current app, build it from source. Signed and notarized builds are not published yet.
 
 ## Build from source
 
-One script at the repo root handles every platform:
+You need Rust 1.98 (`rustup`) on every platform. One script at the repository root builds each platform:
 
 ```bash
-./build.sh -mac             # macOS: build the engine + app and launch
-./build.sh -windows         # Windows: fresh-install release build, staged to ~/Desktop/FileID, then launch
-./build.sh -linux           # Linux: build + stage the shared engine and GTK app
-./build.sh --help           # all flags
+./build.sh --help      # all flags
 ```
 
-### macOS
+> [!WARNING]
+> By default the Mac and Windows builds start from a clean slate: they delete FileID's local library database and settings (on Windows also the downloaded models). Pass `--no-wipe` to keep them.
 
-Needs Xcode 16+ with the Metal toolchain and CMake.
+**macOS** needs Xcode 16 or later with the Metal Toolchain and CMake.
 
 ```bash
-bash platforms/apple/run.sh              # wipe the dev database, build, launch
-bash platforms/apple/run.sh --no-wipe    # keep your library
-cd platforms/apple && swift test         # Shared + Engine + App test suites
+bash platforms/apple/run.sh --no-wipe    # builds the engine and the app, then opens FileID.app
 ```
 
-Dev guide: [`platforms/apple/CLAUDE.md`](platforms/apple/CLAUDE.md).
-
-### Windows
-
-Needs Rust 1.98+ (`rustup`), the .NET 10 SDK and Visual Studio Build Tools 2022 with the UWP MSBuild component.
+**Windows** needs the .NET 10 SDK and Visual Studio Build Tools 2022 with the UWP MSBuild component.
 
 ```powershell
-.\platforms\windows\build\build-all.ps1                    # incremental engine + app
-.\platforms\windows\build\build-all.ps1 -WipeDbOnly -Run   # fresh scan, keep downloaded models
-.\platforms\windows\build\publish-bundle.ps1 -SkipSign     # FileIDSetup.exe + per-arch MSIs
+.\platforms\windows\build\build-all.ps1          # engine + app
+.\platforms\windows\build\publish-bundle.ps1 -SkipSign   # FileIDSetup.exe and per-architecture MSIs
 ```
 
-> ⚠️ `./build.sh -windows` deletes `%LOCALAPPDATA%\FileID\` by default, including downloaded models. Add `--no-wipe` to keep them.
-
-Dev guide: [`platforms/windows/CLAUDE.md`](platforms/windows/CLAUDE.md).
-
-### Linux
-
-Needs Rust and the GTK4 + libadwaita development packages (`sudo apt install build-essential libgtk-4-dev libadwaita-1-dev`).
+**Linux** needs the GTK4 and libadwaita development packages (`sudo apt install build-essential libgtk-4-dev libadwaita-1-dev`).
 
 ```bash
 ./build.sh -linux --no-run
 ./platforms/linux/dist/fileid/fileid-linux
 ```
 
-Dev guide: [`platforms/linux/CLAUDE.md`](platforms/linux/CLAUDE.md).
-
-### CLI and TUI
+**CLI and TUI**
 
 ```bash
-bash scripts/build-tools.sh     # installs fileid, fileid-tui and the engine into ~/.cargo/bin
-fileid --help
-fileid-tui
+bash scripts/build-tools.sh    # installs fileid, fileid-tui and the engine into ~/.cargo/bin
 ```
 
----
+On first launch a welcome sheet offers the core models (tags, search and faces). You can skip it and install them later from Settings. Description and Chat models are optional.
 
-## Repository layout
+## How it works
+
+FileID is two programs. The **app** is the window you use, written with each platform's own toolkit. The **engine** is a background process written in Rust that reads files, runs the AI models and owns the database. The app starts the engine and restarts it if it crashes, so a bad file or a driver problem does not take the window down.
 
 ```
-FileID/
-├── platforms/
-│   ├── apple/      macOS: SwiftUI app + Swift engine (MLX, Core ML, Vision, GRDB)
-│   ├── windows/    WinUI 3 app (.NET 10) + the shared Rust engine (src/engine)
-│   ├── linux/      GTK4 / libadwaita app on the shared engine
-│   ├── cli/        `fileid` command-line tool
-│   └── tui/        `fileid-tui` terminal UI
-├── shared/
-│   ├── ipc-schema/ the app ↔ engine contract (JSON Schema)
-│   ├── docs/       architecture, decisions, models, privacy, roadmap
-│   ├── test-corpus/regression corpus + assertions
-│   └── scripts/    release gates and model tooling
-├── website/        fileid.webworldwide.online
-└── build.sh        one entry point for every platform
+  app (SwiftUI · WinUI 3 · GTK4)
+     │   commands ↓   ↑ events
+     │   (newline-delimited JSON)
+  engine (Rust): scan · AI models · SQLite writer
+     │
+  library database (SQLite, WAL)
+     └── the app reads it directly, read-only
 ```
 
-## Where your data lives
+- **One contract.** Every command and event is defined once in [`shared/ipc-schema/ipc.schema.json`](shared/ipc-schema/ipc.schema.json) and mirrored as Swift, Rust and C# types. If they drift apart, the build fails.
+- **One engine everywhere.** The same Rust engine runs on macOS, Windows and Linux and behind the CLI and TUI. On the Mac it calls Apple's own frameworks through a small Swift library: ImageIO to decode photos, Vision to find faces and read text, and MLX to run the tagging, search and description models on the GPU. On Windows and Linux it runs those models on the CPU with [tract](https://github.com/sonos/tract), a pure-Rust inference library, and the description and Chat models with llama.cpp (Vulkan on Windows).
+- **One writer.** Only the engine writes to the database. The app reads through read-only connections, so scrolling never waits for a scan.
 
-| | macOS | Windows | Linux |
-|---|---|---|---|
-| Library database | `~/Library/Application Support/FileID/fileid.sqlite` | `%LOCALAPPDATA%\FileID\fileid.sqlite` | `$XDG_DATA_HOME/FileID/fileid.sqlite` |
-| Models | `…/FileID/Models/` | `%LOCALAPPDATA%\FileID\Models\` | `$XDG_DATA_HOME/FileID/Models/` |
-| Logs (local only) | `~/Library/Logs/FileID/` | `%LOCALAPPDATA%\FileID\logs\` | `$XDG_DATA_HOME/FileID/logs/` |
+### AI models
 
-FileID never modifies the contents of your files. Renames, moves and deletions happen only when you confirm them; they're journaled so they can be undone, and deletions go to the system Trash.
+Every model FileID offers by default is licensed Apache-2.0 or MIT, so the app can be used and sold freely. Models are downloaded from their upstream Hugging Face repositories when you ask for them; FileID does not redistribute weights. Full list with licences and pinned versions: [`MODELS.md`](shared/docs/MODELS.md).
 
----
+| Job | Model | Licence |
+|---|---|---|
+| Tags | RAM++ Swin-L (4,585 tags) | Apache-2.0 |
+| Search by description | CLIP ViT-B/32 | MIT |
+| Faces | Apple Vision (Mac) or YuNet (Windows, Linux) to find faces, SFace to tell people apart | MIT, Apache-2.0 |
+| Document search | BGE-small | MIT |
+| Descriptions, file names, Chat | Qwen3-VL 2B to 8B, Mistral Small 3.2 and larger models on the Mac (MLX); Qwen2.5-VL 7B, Qwen3-VL 2B to 8B and GLM-4.6V on Windows and Linux (GGUF). FileID suggests the largest one your memory can hold | Apache-2.0, MIT |
 
-## Quality gates
+Gemma models are opt-in under Google's own terms, which FileID shows before you install one.
 
-Every push runs GitHub Actions on macOS, Windows (x64 and ARM64) and Linux:
+## Performance
 
-- **Builds and tests**: Swift test suites (600+ tests), Rust engine with strict Clippy and ~950 unit tests, .NET app/IPC tests, GTK app tests, CLI and TUI suites.
-- **Privacy**: every shipped binary is scanned for telemetry strings, and every network-capable source file must match a reviewed digest that allows only Hugging Face downloads.
-- **Supply chain**: pinned actions, `cargo deny` license/advisory checks, model license verification against `MODELS.md`.
+Measured on a 16 GB M1 Pro MacBook Pro running a release build, scanning a read-only external drive (130,108 photos, videos and documents catalogued). The machine was shared with other work, so treat ranges as ranges.
 
-## Project status
+| What | Result |
+|---|---|
+| First scan, main pass | 59 to 91 files per second |
+| Tagging pass after the scan (RAM++ on the GPU) | 7.4 to 8 files per second, about 2.7 hours for the whole drive |
+| Rescan when nothing changed | 0.7 to 6.5 seconds |
+| Reopening the app until the file count shows | 0.67 to 1.0 seconds |
+| Keyword search over 130,000 files | 50 to 56 ms median, 137 to 354 ms at the 95th percentile |
+| Search by description, 95th percentile | 430 to 550 ms |
+| Grouping 78,000 faces into people | 62 seconds, 2.6 GB peak memory |
+| Exact duplicates found | 1,608 groups, 45.1 GB, listed within seconds |
+| Peak memory during the scan | engine 4.5 to 5.4 GB, app 1.05 GB |
 
-macOS is the reference implementation and the most complete. The shared Rust engine powers Windows, Linux, the CLI and the TUI, and is tested headlessly in CI. Code signing, notarization, native GPU checks on each vendor's hardware, and Linux packaging are the remaining release gates. They're tracked in [`SHIP.md`](shared/docs/SHIP.md) and [`NEXT.md`](shared/docs/NEXT.md), with the session log in [`STATE.md`](shared/docs/STATE.md) and design rationale in [`DECISIONS.md`](shared/docs/DECISIONS.md).
+The target is 140 files per second on the main pass; it is not met yet. On Windows and Linux the scan runs on the CPU; it has not been measured on Windows or Linux hardware yet.
+
+## Known limits
+
+- The face model (SFace) cannot always tell look-alike relatives apart, so a large group can mix siblings. A stronger, permissively licensed face model is an open decision.
+- On the Mac, videos that macOS cannot decode (MKV, some AVI, MPG and WMV) get no preview or visual search.
+- The Windows and Linux apps are tested in CI but have not been checked by hand on real hardware since the latest round of changes.
+- No signed, notarized build has been published yet.
+
+## Documentation
+
+- [`ARCHITECTURE.md`](shared/docs/ARCHITECTURE.md): the two-process design, scan pipeline and model stack.
+- [`PRIVACY.md`](shared/docs/PRIVACY.md): what FileID never does, and how to verify it.
+- [`MODELS.md`](shared/docs/MODELS.md): every model, its licence and why it was chosen.
+- [`STATE.md`](shared/docs/STATE.md), [`NEXT.md`](shared/docs/NEXT.md) and [`SHIP.md`](shared/docs/SHIP.md): what changed, what is next, and what is left before 1.0.
+- [`DECISIONS.md`](shared/docs/DECISIONS.md): why things are the way they are.
 
 ## Contributing
 
-Read the root [`CLAUDE.md`](CLAUDE.md) for cross-platform principles (no telemetry, permissive models only, IPC schema first, no new dependencies without discussion), then the guide for the platform you're working on. New models go through [`MODELS.md`](shared/docs/MODELS.md) with their license checked.
+Start with the root [`CLAUDE.md`](CLAUDE.md) for the rules every platform follows: no telemetry, permissively licensed models only, the IPC schema first, and no new dependencies without a written reason. Then read the guide for your platform: [macOS](platforms/apple/CLAUDE.md), [Windows and the engine](platforms/windows/CLAUDE.md), [Linux](platforms/linux/CLAUDE.md). New models go through [`MODELS.md`](shared/docs/MODELS.md) with their licence checked.
 
-## License
+## Licence
 
-[Apache-2.0](LICENSE). Bundled fonts (Instrument Serif, Archivo) are SIL Open Font License. Every third-party dependency, runtime and model licence is listed in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt) (generated and policy-checked) and audited in [`shared/docs/LICENSES.md`](shared/docs/LICENSES.md).
+[Apache-2.0](LICENSE). The bundled fonts (Instrument Serif, Archivo) are under the SIL Open Font License. Third-party licences are listed in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt) and audited in [`LICENSES.md`](shared/docs/LICENSES.md). Photos in the README media are public domain or CC0 ([credits](shared/docs/assets/readme/CREDITS.md)).
