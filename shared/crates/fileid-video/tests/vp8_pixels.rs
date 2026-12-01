@@ -1,5 +1,5 @@
 //! Bit-exact comparison of the VP8 key-frame decoder with ffmpeg's decoders.
-//! Fixtures come from tests/make_vp8_fixtures.sh and tests/make_vp8_random.py, generated on first use.
+//! Fixtures come from tests/make_vp8_fixtures.py and tests/make_vp8_random.py, generated on first use.
 
 use std::path::PathBuf;
 
@@ -75,7 +75,7 @@ fn compare(name: &str, cov: &mut Coverage) -> usize {
 #[test]
 fn key_frames_match_ffmpeg_bit_for_bit() {
     let mut names: Vec<String> = std::fs::read_dir(dir())
-        .expect("run tests/make_vp8_fixtures.sh first")
+        .expect("run tests/make_vp8_fixtures.py first")
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.ends_with(".webm"))
         .collect();

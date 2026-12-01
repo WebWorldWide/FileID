@@ -22,7 +22,7 @@ match fileid_video::decode_keyframe(&sample) {
 
 `tests/synthetic_*.rs`, `tests/malformed.rs`, `tests/dates.rs` and the unit tests build their inputs in memory.
 
-The differential tests compare against ffmpeg. The first run generates their fixtures into the Cargo target directory with `tests/make_fixtures.sh`, `tests/make_vp8_fixtures.sh` and `tests/make_vp8_random.py`, which need `zsh`, `python3`, and `ffmpeg` and `ffprobe` with libx264, libx265, libvpx, libvpx-vp9 and libsvtav1. `FILEID_VIDEO_FIXTURES`, `FILEID_VP8_FIXTURES` and `FILEID_VP8_RANDOM` point at ready-made directories instead.
+The differential tests compare against ffmpeg. The first run generates their fixtures into the Cargo target directory with `tests/make_fixtures.py`, `tests/make_vp8_fixtures.py` and `tests/make_vp8_random.py`, which need `python3` and `ffmpeg` and `ffprobe` with libx264, libx265, libvpx, libvpx-vp9 and libsvtav1. `FILEID_VIDEO_FIXTURES`, `FILEID_VP8_FIXTURES` and `FILEID_VP8_RANDOM` point at ready-made directories instead.
 
 `FUZZ_ITERATIONS=100000 cargo test --release --test fuzz` runs the long mutation campaign: 2000 mutations per fixture in the per-fixture pass and 100000 per synthetic file.
 

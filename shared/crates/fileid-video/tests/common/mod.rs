@@ -13,7 +13,7 @@ use fileid_video::{Codec, Index};
 
 /// A fixture directory named by `var`, or one generated once by `script` (which needs ffmpeg) under the
 /// target directory and reused by later runs.
-fn generated_dir(var: &str, name: &str, script: &[&str]) -> PathBuf {
+fn generated_dir(var: &str, name: &str, script: &str) -> PathBuf {
     static GENERATING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     if let Some(dir) = std::env::var_os(var) {
         return PathBuf::from(dir);
@@ -26,23 +26,18 @@ fn generated_dir(var: &str, name: &str, script: &[&str]) -> PathBuf {
     let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
     let partial = dir.with_extension("partial");
     let _ = std::fs::remove_dir_all(&partial);
-    let (program, arguments) = match script[0] {
-        file if file.ends_with(".py") => ("python3", vec!["-I".to_string(), file.to_string()]),
-        file => ("zsh", vec![file.to_string()]),
-    };
-    let status = std::process::Command::new(program)
+    let status = std::process::Command::new("python3")
         .current_dir(&tests)
-        .args(&arguments)
+        .args(["-I", script])
         .arg(&partial)
-        .args(&script[1..])
         .status()
         .unwrap_or_else(|e| {
-            panic!("cannot run {program} for fixtures (set {var} to a prepared directory): {e}")
+            panic!("cannot run python3 for fixtures (set {var} to a prepared directory): {e}")
         });
     assert!(
         status.success(),
-        "{} failed; it needs ffmpeg with libx264, libx265, libvpx and ffprobe",
-        script[0]
+        "{} failed; it needs ffmpeg and ffprobe with libx264, libx265 and libvpx",
+        script
     );
     std::fs::write(partial.join(".complete"), b"").unwrap();
     let _ = std::fs::remove_dir_all(&dir);
@@ -54,7 +49,7 @@ pub fn fixture_dir() -> PathBuf {
     generated_dir(
         "FILEID_VIDEO_FIXTURES",
         "video-fixtures",
-        &["make_fixtures.sh"],
+        "make_fixtures.py",
     )
 }
 
@@ -62,12 +57,12 @@ pub fn vp8_fixture_dir() -> PathBuf {
     generated_dir(
         "FILEID_VP8_FIXTURES",
         "vp8-fixtures",
-        &["make_vp8_fixtures.sh"],
+        "make_vp8_fixtures.py",
     )
 }
 
 pub fn vp8_random_dir() -> PathBuf {
-    generated_dir("FILEID_VP8_RANDOM", "vp8-random", &["make_vp8_random.py"])
+    generated_dir("FILEID_VP8_RANDOM", "vp8-random", "make_vp8_random.py")
 }
 
 pub fn fixtures_with_extension(exts: &[&str]) -> Vec<String> {

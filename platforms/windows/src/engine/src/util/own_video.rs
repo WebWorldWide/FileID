@@ -4,8 +4,8 @@
 use std::fs::File;
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
-use fileid_video::{Codec, KeyframeSample};
+use anyhow::{Context, Result};
+use fileid_video::KeyframeSample;
 
 use super::path_safety::to_extended_length;
 
@@ -34,8 +34,8 @@ pub(crate) fn decode(sample: &KeyframeSample) -> Result<Frame> {
 pub(crate) fn frame_in_process(path: &Path) -> Result<Frame> {
     let file = File::open(to_extended_length(path)).context("The video could not be opened")?;
     let probe = fileid_video::probe(file).map_err(|error| anyhow::anyhow!("{error}"))?;
-    if !matches!(probe.track.codec, Codec::Mjpeg | Codec::Vp8) {
-        bail!("No in-process decoder for {:?}", probe.track.codec);
+    if !matches!(probe.track.codec, fileid_video::Codec::Mjpeg | fileid_video::Codec::Vp8) {
+        anyhow::bail!("No in-process decoder for {:?}", probe.track.codec);
     }
     decode(&quarter_sample(path)?)
 }
