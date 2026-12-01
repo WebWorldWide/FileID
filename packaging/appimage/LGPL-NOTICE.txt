@@ -3,7 +3,7 @@ LGPL libraries inside the FileID AppImage
 
 The FileID AppImage bundles unmodified shared libraries that are licensed
 under the GNU Lesser General Public License, version 2.1 or later: GTK 4,
-libadwaita, GLib and GIO, Pango, Cairo, GdkPixbuf, HarfBuzz and their
+libadwaita, GLib and GIO, Pango, Cairo, GdkPixbuf and their LGPL
 dependencies. They are copied from the distribution packages on the build
 host (see the Ubuntu release named in the AppImage's release notes) and are
 loaded as ordinary shared objects. FileID does not modify them, and the
@@ -23,8 +23,7 @@ Source code
   source package of the distribution release the AppImage was built on
   (for Ubuntu, `apt source <package>` or https://packages.ubuntu.com) and
   the upstream projects: https://gitlab.gnome.org/GNOME (GTK, libadwaita,
-  GLib, Pango, GdkPixbuf), https://www.cairographics.org and
-  https://github.com/harfbuzz/harfbuzz.
+  GLib, Pango, GdkPixbuf), https://www.cairographics.org.
 
 Written offer
   For three years from the date you received this AppImage, and for as long
