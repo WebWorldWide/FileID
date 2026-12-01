@@ -343,12 +343,17 @@ pub struct Trained {
 
 /// Fits on every confirmed identity but adopts the result only if an adapter fitted on 70% of the identities raises
 /// recall and same-versus-different separation on the other 30% without losing more than half a point of precision at
-/// both clustering thresholds. Returns
-/// `None` when the evidence is too thin or the adapter does not pass.
+/// both clustering thresholds. Returns `None` when the evidence is too thin or the adapter does not pass.
 pub fn train(set: &TrainingSet, config: &Config) -> Option<Trained> {
-    let dim = set.faces.first()?.len();
-    if set.faces.iter().any(|f| f.len() != dim) || set.faces.len() != set.group.len() {
-        return None;
+    train_with_report(set, config).1
+}
+
+/// `train`, plus the held-out evaluation of the adapter fitted on the identity split (empty when the evidence is too
+/// thin to split).
+pub fn train_with_report(set: &TrainingSet, config: &Config) -> (Vec<Evaluation>, Option<Trained>) {
+    let Some(first) = set.faces.first() else { return (Vec::new(), None) };
+    if set.faces.iter().any(|f| f.len() != first.len()) || set.faces.len() != set.group.len() {
+        return (Vec::new(), None);
     }
     let confirmed: Vec<u32> = members_by_group(set)
         .into_iter()
@@ -356,7 +361,7 @@ pub fn train(set: &TrainingSet, config: &Config) -> Option<Trained> {
         .map(|(group, _)| group)
         .collect();
     if confirmed.len() < MIN_IDENTITIES || positive_pair_count(&subset(set, &confirmed)) < MIN_POSITIVE_PAIRS {
-        return None;
+        return (Vec::new(), None);
     }
     let (train_groups, held_groups) = split_identities(&confirmed, VALIDATION_FRACTION, config.seed);
     let probe = fit(&subset(set, &train_groups), config);
@@ -366,10 +371,11 @@ pub fn train(set: &TrainingSet, config: &Config) -> Option<Trained> {
         && validation.iter().any(|e| e.adapted.1 > e.base.1)
         && validation.iter().all(|e| e.adapted_separation >= e.base_separation + MIN_SEPARATION_GAIN);
     if !passes {
-        return None;
+        return (validation, None);
     }
     let adapter = fit(set, config);
-    Some(Trained { adapter, positive_pairs: positive_pair_count(set), validation })
+    let trained = Trained { adapter, positive_pairs: positive_pair_count(set), validation: validation.clone() };
+    (validation, Some(trained))
 }
 
 #[cfg(test)]

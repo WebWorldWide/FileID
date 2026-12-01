@@ -167,3 +167,25 @@ fn applying_no_adapter_returns_the_vectors_untouched() {
     let vectors = vec![vec![1.0, 0.0], vec![0.0, 1.0]];
     assert_eq!(adapt(None, vectors.clone()), vectors);
 }
+
+/// Reports the held-out evaluation on a labelled catalog copy (people named by identity), for example one written by
+/// `shared/scripts/eval/face_embedder_eval.py --write-labelled-catalog`.
+///   FILEID_ADAPTER_EVAL_DB=<catalog.sqlite> FILEID_ADAPTER_EVAL_MODEL=<model> FILEID_ADAPTER_EVAL_PROCESSING=<processing> \
+///   cargo test --lib adapter_evaluation_on_a_labelled_catalog -- --ignored --nocapture
+#[test]
+#[ignore = "needs a labelled catalog copy"]
+fn adapter_evaluation_on_a_labelled_catalog() {
+    let path = std::env::var("FILEID_ADAPTER_EVAL_DB").expect("FILEID_ADAPTER_EVAL_DB");
+    let model = std::env::var("FILEID_ADAPTER_EVAL_MODEL").expect("FILEID_ADAPTER_EVAL_MODEL");
+    let processing = std::env::var("FILEID_ADAPTER_EVAL_PROCESSING").expect("FILEID_ADAPTER_EVAL_PROCESSING");
+    let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let evidence = load_evidence(&conn, &model, &processing, 0.0).unwrap();
+    let (validation, trained) = crate::pipeline::face_adapter::train_with_report(&evidence.set, &Config::default());
+    println!("faces {} adopted {}", evidence.set.faces.len(), trained.is_some());
+    for e in validation {
+        println!(
+            "threshold {:.2} precision {:.4} -> {:.4} recall {:.4} -> {:.4} separation {:.4} -> {:.4}",
+            e.threshold, e.base.0, e.adapted.0, e.base.1, e.adapted.1, e.base_separation, e.adapted_separation
+        );
+    }
+}

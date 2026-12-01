@@ -127,3 +127,12 @@ tag_eval.py --db <wide catalog> --home <eval home> --simulate --rules '{"refine"
 The Rust engine needs an eval home whose `models/` holds the Rust layout (`ram_plus/`, `mobileclip/`, `clip_text/`,
 `sface/`, `yunet/`). `--simulate` re-selects tags from a wide catalog the way the engine does,
 so a rule can be tried in seconds; verify the engine afterwards with a default-mode scan.
+
+## Face embedder comparison
+
+`face_embedder_eval.py` scores SFace against Apple Vision feature prints (`vision_face_prints.swift`, revision 2, run on the
+engine's stored face crops) and a hybrid of the two on the same labelled faces: pairwise precision and recall at the
+engine's grouping cosines and at thresholds chosen on the tune half, B-cubed F1, and the false-merge rate between
+siblings (`--siblings`). `--write-labelled-catalog` writes a catalog copy whose people are the labelled identities, which
+the ignored engine test `adapter_evaluation_on_a_labelled_catalog` reads to evaluate the personal face adapter.
+
