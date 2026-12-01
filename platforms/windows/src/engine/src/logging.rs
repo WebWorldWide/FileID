@@ -2,6 +2,8 @@
 
 use anyhow::{Context, Result};
 
+mod rolling;
+
 use crate::paths;
 
 /// Daily rolling JSON file in `%LOCALAPPDATA%/FileID/logs/` plus a stderr layer. Local-only; PII redaction happens at
@@ -14,7 +16,7 @@ pub(crate) fn init() -> Result<()> {
         Ok(file_writer) => Some(
             fmt::layer()
                 .json()
-                .with_writer(file_writer)
+                .with_writer(move || file_writer.clone())
                 .with_target(true)
                 .with_current_span(false),
         ),
@@ -44,25 +46,14 @@ pub(crate) fn init() -> Result<()> {
 
 const LOG_DAYS_KEPT: usize = 14;
 
-fn open_log_writer() -> Result<tracing_appender::non_blocking::NonBlocking> {
+fn open_log_writer() -> Result<rolling::DailyLog> {
     open_log_writer_in(&paths::logs_dir().context("resolving logs dir")?)
 }
 
-fn open_log_writer_in(logs_dir: &std::path::Path) -> Result<tracing_appender::non_blocking::NonBlocking> {
+fn open_log_writer_in(logs_dir: &std::path::Path) -> Result<rolling::DailyLog> {
     crate::util::read_only::require_writable(logs_dir)?;
     std::fs::create_dir_all(logs_dir).context("creating logs dir")?;
-
-    // The builder reports a file it can't create; `rolling::daily` panics instead.
-    let file_appender = tracing_appender::rolling::RollingFileAppender::builder()
-        .rotation(tracing_appender::rolling::Rotation::DAILY)
-        .filename_prefix("engine.jsonl")
-        .max_log_files(LOG_DAYS_KEPT)
-        .build(logs_dir)
-        .context("opening the log file")?;
-    let (file_writer, file_guard) = tracing_appender::non_blocking(file_appender);
-    // Leaked so the appender flushes on every event; the engine is short-lived.
-    Box::leak(Box::new(file_guard));
-    Ok(file_writer)
+    rolling::DailyLog::open(logs_dir, "engine.jsonl", LOG_DAYS_KEPT).context("opening the log file")
 }
 
 /// Writes one line to stderr and ignores a failure. `eprintln!` panics when stderr is closed or its disk is full, and
@@ -116,8 +107,6 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         for day in 1..=20 {
             std::fs::write(dir.join(format!("engine.jsonl.2020-01-{day:02}")), b"x").unwrap();
-            // The appender prunes by creation time, which Linux records at timer-tick granularity; equal times prune in any order.
-            std::thread::sleep(std::time::Duration::from_millis(20));
         }
         std::fs::write(dir.join("engine-stderr.log"), b"keep").unwrap();
         assert!(open_log_writer_in(&dir).is_ok());
