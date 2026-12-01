@@ -38,9 +38,6 @@
          CentralPackageTransitivePinningEnabled=true enforces this floor. -->
     <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
 
-    <!-- IObservable bridge for INotifyPropertyChanged + simple LRU cache. -->
-    <PackageVersion Include="Microsoft.Extensions.Caching.Memory" Version="11.0.0" />
-
     <!-- Test stack: xUnit + Microsoft.NET.Test.Sdk. -->
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageVersion Include="Microsoft.CodeCoverage" Version="$(MicrosoftCodeCoverageVersion)" />
