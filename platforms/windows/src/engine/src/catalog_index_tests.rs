@@ -1084,12 +1084,16 @@ fn a_small_catalog_is_ranked_exactly_before_its_graph_is_built() {
 fn a_catalog_past_the_exact_limit_still_answers_with_keyword_rows_while_the_graph_builds() {
     let (_directory, index) = fixture();
     index.exact_max.store(2, Ordering::Relaxed);
+    // Hold the build open so both searches see it in progress; a fast runner would otherwise finish it between them.
+    index.state.lock().worker = Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
     let hybrid = request(
         serde_json::json!({"requestID":"hybrid","action":"search","searchMode":"hybrid","query":"birthday","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
     );
     let response = index.search(&hybrid).unwrap();
+    assert_eq!(response.status, "ok");
     assert!(response.message.as_deref().unwrap().contains("Keyword results only"));
     assert_eq!(index.search(&seed()).unwrap().status, "error");
+    index.state.lock().worker = None;
     index.shutdown();
 }
 
