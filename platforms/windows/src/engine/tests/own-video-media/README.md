@@ -4,3 +4,4 @@ Generated clips for the own-video tests: ffmpeg `testsrc2` at 320x180, 10 fps, 2
 - `hevc.mkv`: libx265, `hvc1` tag.
 - `vp8.webm`: libvpx.
 - `mjpeg.avi`: ffmpeg `mjpeg`, `-q:v 20`.
+- `dated.avi`: ffmpeg `mjpeg` 64x48, with an `ICRD` date of 2008-03-10.

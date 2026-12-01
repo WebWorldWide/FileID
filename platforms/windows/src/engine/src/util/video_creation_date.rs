@@ -1,7 +1,8 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use super::video_container_dates as container_dates;
+use chrono::TimeZone;
+use fileid_video::dates::{ContainerDate, WallClock};
 
 const SECONDS_1904_TO_1970: u64 = 2_082_844_800;
 const MIN_PLAUSIBLE_UNIX: f64 = 631_152_000.0;
@@ -12,7 +13,7 @@ const BOX_TYPES_AT_FILE_START: [&[u8; 4]; 8] = [b"ftyp", b"moov", b"mdat", b"wid
 /// When a video file was shot, as Unix seconds. Apple devices write the capture time to `moov/meta` as
 /// `com.apple.quicktime.creationdate` in MP4, MOV, M4V and 3GP files; the movie header's creation time (`moov/mvhd`,
 /// ffprobe's `creation_time`) is the export time there, so the Apple key wins and the header is the fallback.
-/// WMV and ASF, AVI and Matroska carry their own dates. MPEG program and transport streams carry none. An unset
+/// WMV and ASF, AVI and Matroska carry their own dates (`fileid_video::dates`). MPEG program and transport streams carry none. An unset
 /// clock (0), a pre-1990 reset or a future date yield None.
 pub(crate) fn container_creation_unix(path: &Path) -> Option<f64> {
     let mut file = std::fs::File::open(crate::util::path_safety::to_extended_length(path)).ok()?;
@@ -20,12 +21,25 @@ pub(crate) fn container_creation_unix(path: &Path) -> Option<f64> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
     let plausible = |unix: &f64| *unix >= MIN_PLAUSIBLE_UNIX && *unix <= now + 86_400.0;
     let (apple, header) = movie_dates(&mut file, length).unwrap_or_default();
-    apple.filter(plausible).or(header.filter(plausible)).or_else(|| {
-        container_dates::asf_creation(&mut file, length)
-            .or_else(|| container_dates::avi_creation(&mut file, length))
-            .or_else(|| container_dates::matroska_creation(&mut file, length))
-            .filter(plausible)
-    })
+    apple
+        .filter(plausible)
+        .or(header.filter(plausible))
+        .or_else(|| container_header_date(&mut file, length, &chrono::Local).filter(plausible))
+}
+
+/// The date in an ASF, AVI or Matroska header. AVI names no zone, so its clock time is read in `zone`, as EXIF capture
+/// times without an offset are.
+fn container_header_date<R: Read + Seek, Tz: chrono::TimeZone>(reader: &mut R, length: u64, zone: &Tz) -> Option<f64> {
+    match fileid_video::dates::container_date(reader, length)? {
+        ContainerDate::Unix(unix) => Some(unix),
+        ContainerDate::WallClock(clock) => wall_clock_unix(clock, zone),
+    }
+}
+
+fn wall_clock_unix<Tz: chrono::TimeZone>(clock: WallClock, zone: &Tz) -> Option<f64> {
+    let day = chrono::NaiveDate::from_ymd_opt(clock.year, clock.month, clock.day)?;
+    let wall_clock = day.and_hms_opt(clock.hour, clock.minute, clock.second)?;
+    Some(zone.from_local_datetime(&wall_clock).latest()?.timestamp() as f64)
 }
 
 const APPLE_CREATION_KEY: &[u8] = b"com.apple.quicktime.creationdate";
@@ -329,6 +343,49 @@ pub(crate) mod tests {
         assert_eq!(container_creation_unix(&write("ok.mp4", 1_791_128_655)), Some(1_791_128_655.0));
         assert_eq!(container_creation_unix(&write("old.mp4", 86_400)), None);
         assert_eq!(container_creation_unix(&write("future.mp4", 4_000_000_000)), None);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    fn ebml_element(id: &[u8], payload: &[u8]) -> Vec<u8> {
+        let mut out = id.to_vec();
+        out.push(0x80 | payload.len() as u8);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    fn matroska_with(nanoseconds_since_2001: i64) -> Vec<u8> {
+        let header = ebml_element(&[0x1A, 0x45, 0xDF, 0xA3], &ebml_element(&[0x42, 0x82], b"matroska"));
+        let date = ebml_element(&[0x44, 0x61], &nanoseconds_since_2001.to_be_bytes());
+        let info = ebml_element(&[0x15, 0x49, 0xA9, 0x66], &date);
+        let segment = [vec![0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], info].concat();
+        [header, segment].concat()
+    }
+
+    #[test]
+    fn an_avi_clock_time_is_read_in_the_given_zone_not_as_utc() {
+        let clock = WallClock { year: 2008, month: 3, day: 10, hour: 15, minute: 4, second: 5 };
+        assert_eq!(wall_clock_unix(clock, &chrono::FixedOffset::east_opt(0).unwrap()), Some(1_205_161_445.0));
+        let central = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
+        assert_eq!(wall_clock_unix(clock, &central), Some(1_205_161_445.0 + 5.0 * 3600.0));
+        assert_eq!(wall_clock_unix(WallClock { month: 13, ..clock }, &central), None);
+    }
+
+    #[test]
+    fn an_avi_and_an_mkv_file_each_give_their_container_date_and_a_reset_clock_gives_none() {
+        let directory = std::env::temp_dir().join(format!("fileid-container-dates-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let date_of = |name: &str, bytes: Vec<u8>| {
+            let path = directory.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            container_creation_unix(&path)
+        };
+        let avi = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media/dated.avi")).unwrap();
+        let wall_clock = chrono::NaiveDate::from_ymd_opt(2008, 3, 10).unwrap().and_hms_opt(0, 0, 0).unwrap();
+        let local = chrono::Local.from_local_datetime(&wall_clock).latest().unwrap().timestamp() as f64;
+        assert_eq!(date_of("holiday.avi", avi), Some(local));
+        assert_eq!(date_of("holiday.mkv", matroska_with(630_000_000 * 1_000_000_000)), Some(1_608_307_200.0));
+        assert_eq!(date_of("clock-reset.mkv", matroska_with(-900_000_000 * 1_000_000_000)), None);
+        assert_eq!(date_of("holiday.mpg", vec![0, 0, 1, 0xBA, 0x44, 0, 4, 0, 4, 1, 0, 0, 3, 0xF8]), None);
         std::fs::remove_dir_all(directory).unwrap();
     }
 }
