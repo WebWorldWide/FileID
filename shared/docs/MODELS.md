@@ -1,5 +1,17 @@
 # Models — canonical registry
 
+## 2026-12-01 — Catalog licence check, catalog clean-up, training-data record
+
+**Licence check.** `shared/scripts/check_model_catalog_licences.py` reads every entry of `shared/models/catalog.json` (311), the Mac `model-catalog.json` (214, each conversion and every base in its lineage) and `shared/models/manifest.json` (32). A licence must be Apache-2.0, MIT or BSD-*; CC-BY-4.0 only for a data-only role; Gemma and NVIDIA terms only on an entry with `termsRequired`, and never on a Mac conversion. Every revision must be a pinned 40-character commit and every download URL must name it. The offline run is in `policy.yml` with its test (`test_check_model_catalog_licences.py`). `--online` fetches each of the 670 pinned repositories at its revision from `huggingface.co/api/models/<repo>/revision/<sha>` and compares the card's licence; a conversion whose card has no licence is judged by its upstream's latest card. Six repositories whose cards are missing or wrong are listed with reasons in `REVIEWED_CARD_GAPS`: the two mlx-community Gemma 3 QAT cards say `other` with licence name `qwen` (a copy error; the base is under the Gemma Terms, and both are opt-in with terms shown), and the cards of Xenova bge-small, CLIP, YuNet and SFace carry no licence field.
+
+**Gemma terms.** All 26 Gemma-licence entries in the shared catalog set `termsRequired`; the check fails the build otherwise. The engine resolves a catalog entry's terms policy through `models::license::policy_for`, which every front end reads (Windows `ModelLicenseGate`, Linux picker, CLI, Mac engine), and the test `every_gemma_licensed_catalog_model_asks_for_the_terms_before_install` pins that every Gemma-licence entry resolves to the Gemma policy. The Mac MLX catalog holds no Gemma-terms entry; its Gemma 4 conversions are Apache-2.0.
+
+**Removed or re-pinned.** The two ABEJA-Qwen3-14B-Agentic community fine-tunes (4-bit and 8-bit) left the Mac catalog (216 to 214). The Qwen3-VL 2B Q8_0 entry (`qwen3_vl_2b_instruct_gguf_q8_0`) now downloads Qwen's own `Qwen/Qwen3-VL-2B-Instruct-GGUF` at `52d6c8ffea26cc873ac5ad116f8631268d7eb503` (card licence Apache-2.0) instead of ggml-org's repository, whose card has no licence field; the file names and hashes changed and the id did not. The PaddleOCR (Windows opt-in) section was removed: no code or setting ever used it and nothing was pinned. The Mac PaddleOCR-VL MLX conversions stay; they are pinned and Apache-2.0.
+
+**Counts.** The shared catalog has 311 entries (239 Apache-2.0, 46 MIT, 26 Gemma Terms): 121 vision (85 GGUF, 36 MLX), 167 text, 11 embedding, 10 speech, 2 reranker. The Mac catalog has 214: 57 vision, 157 text. Earlier figures of 309, 333, 216 and 265 in this file counted other sets or were stale.
+
+**Training data.** The weights licences above say nothing about the data a model learned from, and for several defaults that data is not public. YuNet was trained on WIDER FACE, whose terms bar commercial use of the images and derived data. SFace's training set is not stated by the OpenCV Zoo; its paper uses CASIA-WebFace, VGGFace2 and MS-Celeb-1M, none of which is cleared for commercial use. Both are unresolved risks, tracked in `DECISIONS.md`. RAM++, CLIP, Qwen, Mistral and the speech models publish weights under permissive licences with undisclosed or web-scraped training data; that residual risk is accepted in writing in `DECISIONS.md`.
+
 ## 2026-11-19 — About-100B models at the top of the ladders, and a smaller Win/Linux 2B
 
 The owner asked for much bigger models above the current ladders for machines that can hold them, and for a Qwen3-VL 2B Q4_K_M at the end of the Windows/Linux ladder. **The big models are vetted and wired, but not run on hardware.** No weights were downloaded: the checks below read Hugging Face model cards, file lists and LFS digests (metadata only), GitHub source at the pinned runtime versions, and the GitHub releases list. The `web_search` and `fetch_content` tools were not available to this lane. Nothing here is a speed or quality claim.
@@ -63,7 +75,7 @@ Risk: GLM-4.6V is a model that thinks by default, and the engine's llama.cpp req
 
 It is the same model as the Q8_0 build already vetted, at a smaller quantization, with the Q8_0 projector (the F16 projector would add 374 MB and push the free-memory need above what a typical 8 GB PC has). On an 8 GB PC with 45% free (3.7 GB), the Q8_0 build needs 4.25 GB free and is refused; the Q4_K_M build needs 3.3 GB and loads. Test `a_typical_8_gb_pc_is_recommended_a_model_that_fits_right_now` shows that. Not measured: caption quality of Q4_K_M against Q8_0. It stays last on the ladder, so it is recommended only when the Q8_0 build won't load.
 
-**Why the catalog entries look the way they do.** `build_model_catalog.py --reviewed-builds` adds `REVIEWED_BUILDS` (the two GGUF entries above) to the existing catalog without regenerating the other 309 entries, running every licence, lineage and identity check on each. The Mac entry was written by hand into `model-catalog.json` (that catalog has no generator) and checked by `check_model_catalog.py` and `check_model_license_policy.py`.
+**Why the catalog entries look the way they do.** `build_model_catalog.py --reviewed-builds` adds `REVIEWED_BUILDS` (the two GGUF entries above) to the existing catalog without regenerating the other 309 of the 311 entries, running every licence, lineage and identity check on each. The Mac entry was written by hand into `model-catalog.json` (that catalog has no generator) and checked by `check_model_catalog.py` and `check_model_license_policy.py`.
 
 **What it would take to add the rest**
 - Qwen3.5 122B-A10B on Windows/Linux (and Qwen3-VL-235B, Mistral-Small-4, GLM-4.5V): the engine must install split GGUFs. That means downloading every shard into one folder under llama.cpp's `-NNNNN-of-NNNNN.gguf` names, passing the first shard to `llama-server`, summing all shards for memory admission (admission today reads one file), and hashing each shard. This changes `models/registry.rs`, `vlm.rs`, `vlm_server.rs`, `util/model_memory.rs` and the catalog schema, and needs the owner's approval.
@@ -183,7 +195,7 @@ Measurement plan: install each shortlisted model only with the owner's approval,
 
 ## 2026-10-13 — Extended local model catalog (333 opt-in models)
 
-`shared/models/catalog.json` (generated by `shared/scripts/build_model_catalog.py`; rationale in `DECISIONS.md`) adds opt-in models beside the curated defaults below, which remain unchanged and always win. Current contents: 113 vision (77 llama.cpp GGUF, 36 MLX), 195 text, 13 embedding, 10 speech, 2 reranker; 256 Apache-2.0, 51 MIT, 26 Gemma-terms. Vision tiers by estimated resident memory: 17 tiny (≤3 GB), 24 small (≤6 GB), 35 medium (≤12 GB), 26 large (≤24 GB), 11 extra-large (≤48 GB).
+`shared/models/catalog.json` (generated by `shared/scripts/build_model_catalog.py`; rationale in `DECISIONS.md`) adds opt-in models beside the curated defaults below, which remain unchanged and always win. Current contents (311 entries): 121 vision (85 llama.cpp GGUF, 36 MLX), 167 text, 11 embedding, 10 speech, 2 reranker; 239 Apache-2.0, 46 MIT, 26 Gemma-terms. Vision tiers by estimated resident memory: 17 tiny (≤3 GB), 24 small (≤6 GB), 35 medium (≤12 GB), 26 large (≤24 GB), 11 extra-large (≤48 GB).
 
 The shared engine runs catalog GGUF vision models through the same verified download, provenance, resident server, Deep Analyze and timeline paths as curated models (`vlm/catalog-<id>/`). Text, embedding, speech and reranker entries are listed for future consumers; macOS currently reports its curated MLX models only. Each entry is a `candidate` until `benchmarkModel` (Settings → Model catalog, or `examples/model_bench`) measures it on the user's machine. Architecture support depends on the bundled llama.cpp build; an entry newer than the runtime fails at load and the benchmark records that failure.
 
@@ -192,7 +204,7 @@ First real measurement (Linux VM, 4 vCPU, no GPU, llama.cpp b9254): SmolVLM-256M
 Regenerate with `python3 shared/scripts/build_model_catalog.py --cache <dir>` (anonymous Hugging Face API access allows 500 requests per 5 minutes; the cache makes reruns cheap), then run the runtime egress gate and the engine's catalog tests.
 ## 2026-10-10 — Offline Mac model catalog
 
-The bundled Mac resource `FileIDModelInfo/Resources/model-catalog.json` adds 265 pinned, permissive MLX conversion entries: 72 vision and 193 text models, including quantization variants. It is Mac-specific (filtered to the pinned `mlx-swift-lm` runtime) and separate from the portable `shared/models/catalog.json` above; it is checked by `shared/scripts/check_model_catalog.py`, the existing license-policy release gate, and native SharedTests. The current entries and their recorded upstream chains declare Apache-2.0. The policy also permits MIT, BSD-2-Clause, BSD-3-Clause and ISC. No additional restricted/gated model was admitted; the existing eight favorites and separately accepted Gemma terms remain unchanged.
+The bundled Mac resource `FileIDModelInfo/Resources/model-catalog.json` adds 214 pinned, permissive MLX conversion entries: 57 vision and 157 text models, including quantization variants. It is Mac-specific (filtered to the pinned `mlx-swift-lm` runtime) and separate from the portable `shared/models/catalog.json` above; it is checked by `shared/scripts/check_model_catalog.py`, the existing license-policy release gate, and native SharedTests. The current entries and their recorded upstream chains declare Apache-2.0. The policy also permits MIT, BSD-2-Clause, BSD-3-Clause and ISC. No additional restricted/gated model was admitted; the existing eight favorites and separately accepted Gemma terms remain unchanged.
 
 Metadata was audited against Hugging Face repository cards/configurations and the actual pinned `mlx-swift-lm 3.32.3` factory registries. Each entry records an immutable conversion revision, safetensors SHA-256/size, role, architecture, affine quantization and recursive upstream license lineage (bounded to six levels/twenty repositories). Unsupported quantization, incomplete processor/tokenizer templates, unavailable/gated lineage, and potential additional Llama terms were excluded. These are registered runtime candidates, not hundreds of measured-quality recommendations. The catalog is bundled and does not contact Hugging Face during browsing or inference. Updating it is an explicit developer audit, never a background update.
 
@@ -239,7 +251,7 @@ Both engines now implement RAM++, ViT-B/32 and SFace. Cross-platform face round 
 | Text semantic embedding (CLIP) | CLIP ViT-B/32 text (ONNX) + BPE vocab | **CLIP ViT-B/32 text (ONNX)** + BPE vocab | Same OpenAI BPE tokenizer port; embeddings cross-compatible. |
 | Face detection + 5-pt landmarks | Apple Vision (`VNDetectFaceRectanglesRequest`) | **YuNet (ONNX, OpenCV Zoo)** | YuNet is MIT. Different detectors → boxes aren't byte-identical, but 5-pt landmarks feed a shared alignment template so embeddings match. |
 | Face embedding | SFace (ONNX, tract CPU) | **SFace (ONNX, tract CPU)** | SFace (OpenCV Zoo) is Apache-2.0, **128-d** L2-normalized. Replaces 512-d ArcFace; person-clustering DBs round-trip once both platforms are on SFace. |
-| OCR | Apple Vision `VNRecognizeTextRequest` (fast tier) | Windows.Media.Ocr (built-in WinRT) default; PaddleOCR ONNX opt-in | Built-in OCR is fast + free + multilingual on both. |
+| OCR | Apple Vision `VNRecognizeTextRequest` (fast tier) | Windows.Media.Ocr (built-in WinRT) | Built-in OCR is fast + free + multilingual on both. |
 | Vision-language models (Deep Analyze) | MLX: Qwen2.5-VL · Qwen3-VL · Gemma 3 · Mistral Small 3.2 · PaliGemma | llama.cpp: Qwen 2.5-VL 7B · optional Qwen3-VL 4B/8B · Gemma 3 · Mistral-Small-3.2 | MLX is Apple-Silicon-only. The pinned Windows llama.cpp runtimes are x64; Linux and Windows ARM64 VLM runners remain unverified. |
 
 ## In-scan tagger
@@ -324,15 +336,6 @@ The non-commercial InsightFace stack (ArcFace `w600k_r50` + SCRFD, *"non-commerc
 
 > Install slot, sentinel (`.sentinels/arcface.installed`), and the pre-scan model gate keep the `arcface` model_kind id as a stable key — only the underlying files changed (YuNet + SFace). Re-tuned cluster cosine bands for SFace are provisional (anchored to OpenCV's ~0.36 same-identity threshold) pending labeled-corpus calibration.
 
-### PaddleOCR (Windows opt-in)
-
-| Aspect | Value |
-|---|---|
-| Source | TBD — published ONNX builds; pinned commit |
-| License | Apache 2.0 |
-| Windows layout | `%LOCALAPPDATA%\FileID\Models\paddle_ocr\` |
-| When used | Settings → Advanced → "Use PaddleOCR instead of built-in Windows.Media.Ocr" |
-
 ## Vision-language models — Deep Analyze
 
 All default/recommended VLMs are commercial-clean (Apache-2.0). Gemma-3-4B is optional under Google's Gemma Terms (commercial use permitted; terms surfaced at install). The non-commercial Qwen2.5-VL-**3B** (Qwen Research License) was dropped in favor of the Apache-2.0 7B.
@@ -344,7 +347,7 @@ All default/recommended VLMs are commercial-clean (Apache-2.0). Gemma-3-4B is op
 | **Qwen 2.5-VL 7B** | ~6.1 GB | ~12 GB | **Recommended default** (≥ 16 GB + dGPU) | Apache-2.0 | [ggml-org/Qwen2.5-VL-7B-Instruct-GGUF](https://huggingface.co/ggml-org/Qwen2.5-VL-7B-Instruct-GGUF) |
 | **Qwen3-VL 4B** | **3,333,461,920 bytes** | Not measured | Optional, manually selected | Apache-2.0 | [Official Qwen GGUF, revision `1cd86afb9a95c410a6038ab3b40d8b578c892266`](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/tree/1cd86afb9a95c410a6038ab3b40d8b578c892266) |
 | **Qwen3-VL 8B** | **6,186,814,624 bytes** | Not measured | Optional, manually selected | Apache-2.0 | [Official Qwen GGUF, revision `f982a07559d4a2f6c8744d840bf6fccab30eea96`](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/tree/f982a07559d4a2f6c8744d840bf6fccab30eea96) |
-| **Qwen3-VL 2B** (catalog GGUF Q8_0) | 2,279,480,352 bytes (1,834,427,296 + 445,053,056 projector) | Not measured; engine admission estimate ~3.2 GB | End of the default ladder: what an 8 GB PC runs when the 4B is refused for memory | Apache-2.0 | [ggml-org/Qwen3-VL-2B-Instruct-GGUF @ `ea6a11058182570be6436b9a2e4ee7f7b49f908d`](https://huggingface.co/ggml-org/Qwen3-VL-2B-Instruct-GGUF/tree/ea6a11058182570be6436b9a2e4ee7f7b49f908d) (pinned in `shared/models/catalog.json` as `qwen3_vl_2b_instruct_gguf_q8_0`) |
+| **Qwen3-VL 2B** (catalog GGUF Q8_0) | 2,279,480,640 bytes (1,834,427,424 + 445,053,216 projector) | Not measured; engine admission estimate ~3.2 GB | End of the default ladder: what an 8 GB PC runs when the 4B is refused for memory | Apache-2.0 | [Qwen/Qwen3-VL-2B-Instruct-GGUF @ `52d6c8ffea26cc873ac5ad116f8631268d7eb503`](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/tree/52d6c8ffea26cc873ac5ad116f8631268d7eb503) (pinned in `shared/models/catalog.json` as `qwen3_vl_2b_instruct_gguf_q8_0`) |
 | **Gemma 3 4B (vision)** | ~3.35 GB | ~8 GB | Lighter / weak-box fallback | Gemma Terms (opt-in) | [ggml-org/gemma-3-4b-it-GGUF](https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF) |
 | **Mistral-Small-3.2 24B** | ~15.18 GB | ~20 GB | Large opt-in captioner | Apache-2.0 | [bartowski/mistralai_Mistral-Small-3.2-24B-Instruct-2506-GGUF](https://huggingface.co/bartowski/mistralai_Mistral-Small-3.2-24B-Instruct-2506-GGUF) |
 

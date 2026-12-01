@@ -777,6 +777,7 @@ fn run_portable(db: &parking_lot::Mutex<rusqlite::Connection>) -> anyhow::Result
         // for the next run.
         let mut faces: Vec<FaceRow> = Vec::new();
         let space;
+        let quality_floor: f32;
         let held: HashSet<i64>;
         {
             let conn = db.lock();
@@ -793,6 +794,7 @@ fn run_portable(db: &parking_lot::Mutex<rusqlite::Connection>) -> anyhow::Result
                 .filter(|v| v.is_finite())
                 .map(|v| v.clamp(0.0, 1.0))
                 .unwrap_or(0.33);
+            quality_floor = min_cluster_quality;
             {
                 let mut stmt = conn.prepare(
                     "SELECT fp.id, fp.file_id, f.content_hash, fp.arcface_embedding, \
@@ -864,6 +866,13 @@ fn run_portable(db: &parking_lot::Mutex<rusqlite::Connection>) -> anyhow::Result
             // The identity snapshot is read in PHASE 3 under the persist lock: a People-tab edit committed during the
             // lock-free phase 2 must be carried forward, not clobbered by a stale capture.
             drop(conn);
+        }
+        if let Some((model, processing)) = &space
+            && let Some(adapter) = super::face_adapter::prepare(db, model, processing, f64::from(quality_floor))
+        {
+            for face in &mut faces {
+                face.embedding = adapter.apply(&face.embedding);
+            }
         }
         let face_count = faces.len() as u64;
         // Auto-consolidation is deferred to PHASE 3 so its name-based auto-merge guard uses the under-lock snapshot,

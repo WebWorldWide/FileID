@@ -15,9 +15,6 @@ internal static class ModelLicenseGate
     internal static string? PolicyKeyForModelKind(string modelKind) => modelKind switch
     {
         "gemma_3_4b" or "gemma_3_12b" or "paligemma_3b" => "Gemma",
-        "cudnn_runtime_x64" => "NVIDIA-cuDNN",
-        // The ORT CUDA pack ships CUDA Toolkit redistributables, so the CUDA Toolkit EULA governs it like the llama runtime.
-        "ort_cuda_x64" or "llama_runtime_cuda_x64" => "NVIDIA-CUDA",
         _ => null,
     };
 
@@ -75,16 +72,6 @@ internal static class ModelLicenseGate
             "Gemma",
             "Google Gemma Terms of Use",
             "https://ai.google.dev/gemma/terms",
-            "2026-07-16"),
-        "NVIDIA-cuDNN" => new Policy(
-            "NVIDIA-cuDNN",
-            "NVIDIA cuDNN Software License Agreement",
-            "https://docs.nvidia.com/deeplearning/cudnn/latest/reference/eula.html",
-            "2026-07-16"),
-        "NVIDIA-CUDA" => new Policy(
-            "NVIDIA-CUDA",
-            "NVIDIA CUDA Toolkit End User License Agreement",
-            "https://docs.nvidia.com/cuda/eula/index.html",
             "2026-07-16"),
         _ => null,
     };

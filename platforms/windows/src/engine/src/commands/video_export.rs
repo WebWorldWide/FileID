@@ -590,8 +590,8 @@ mod tests {
     fn only_the_lgpl_network_free_openh264_build_is_approved() {
         let vetted = "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers\nconfiguration: --disable-network --enable-libopenh264 --disable-autodetect";
         assert!(approved_build(vetted));
-        let homebrew = "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers\nconfiguration: --prefix=/opt/homebrew/Cellar/ffmpeg/9.0.2_1 --enable-shared --enable-version3 --enable-gpl --enable-libx264";
-        assert!(!approved_build(homebrew));
+        let system_build = "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers\nconfiguration: --prefix=/usr --enable-shared";
+        assert!(!approved_build(system_build));
         assert!(!approved_build(&format!("{vetted} --enable-gpl")));
         assert!(!approved_build(&format!("{vetted} --enable-nonfree")));
         assert!(!approved_build(&vetted.replace("--disable-network ", "")));
