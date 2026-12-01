@@ -2,7 +2,6 @@
 // Privacy: this is the **only** network code in the engine. Every URL comes from the canonical SHA256-pinned manifest in `shared/docs/MODELS.md`; there is no telemetry and nothing to opt out of.
 
 use anyhow::{Context, Result};
-use futures_util::StreamExt;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -62,7 +61,7 @@ const PINNED_ROOT_CERTS: [(&str, &[u8]); 11] = [
     ("usertrust-rsa", include_bytes!("../../../../../shared/security/pinned-roots/usertrust-rsa.pem")),
 ];
 
-/// Builds the long-lived shared `reqwest::Client` (HTTP/2 + connection pooling; one per process, cheap to clone).
+/// Builds the long-lived shared `reqwest::Client` (connection pooling; one per process, cheap to clone).
 ///
 /// Timeouts are phase-specific, not wall-clock: `connect_timeout` fast-fails DNS / TCP / TLS; `read_timeout` fails only if no bytes arrive for 60 s, so a slow-but-steady stream still finishes a 2 GB GGUF (a blanket `.timeout(300s)` killed downloads below ~7 MB/s). 60 s, not 120, so a stalled stream errors and resumes via download_range_with_retry within ~61 s, re-arming the app's 120 s no-progress install watchdog before it alarms the user; 60 s of total silence is a dead connection.
 ///
@@ -314,7 +313,7 @@ where
             req_builder = req_builder.header("Range", format!("bytes={existing_len}-"));
         }
 
-        let resp = match req_builder.send().await {
+        let mut resp = match req_builder.send().await {
             Ok(r) => r,
             Err(e) => {
                 last_err = Some(anyhow::Error::new(e).context("issuing GET"));
@@ -382,18 +381,18 @@ where
             .map(|_| Sha256::new());
 
         let hard_limit = stream_hard_limit(total, request.expected_bytes);
-        let mut stream = resp.bytes_stream();
         let mut last_report = bytes_done.load(Ordering::Relaxed);
         // Time floor alongside the byte gate: on a fast connection 1 MB intervals alone still fire tens of events per second (see PROGRESS_THROTTLE_MS).
         let mut last_report_at = Instant::now();
         let mut chunk_err: Option<anyhow::Error> = None;
 
-        while let Some(chunk) = stream.next().await {
+        loop {
             if cancel.load(Ordering::Relaxed) {
                 anyhow::bail!("download cancelled mid-chunk");
             }
-            let chunk = match chunk {
-                Ok(c) => c,
+            let chunk = match resp.chunk().await {
+                Ok(Some(c)) => c,
+                Ok(None) => break,
                 Err(e) => {
                     chunk_err = Some(anyhow::Error::new(e).context("reading chunk"));
                     break;
@@ -549,7 +548,7 @@ fn size_fits_estimate(actual: u64, expected: Option<u64>) -> bool {
 
 /// Downloads one file using up to PARALLEL_PARTS concurrent range-GETs, falling back to `download_simple` when the server lacks `Accept-Ranges: bytes`, the file is under MIN_BYTES_FOR_PARALLEL (5 MB), or the HEAD probe fails.
 ///
-/// Sharing the `reqwest::Client` is critical: HTTP/2 multiplexing + keep-alive let 12 parallel GETs hit one HuggingFace edge without re-handshaking TLS. Each range-GET retries on 429/503, transport and stream errors under the progress-aware `RetryBudget` (backoff 1s/4s/16s, Retry-After honored).
+/// Sharing the `reqwest::Client` is critical: keep-alive pooling lets the parallel GETs reuse connections to one HuggingFace edge without re-handshaking TLS. Each range-GET retries on 429/503, transport and stream errors under the progress-aware `RetryBudget` (backoff 1s/4s/16s, Retry-After honored).
 ///
 /// Cancellation: tasks poll the caller's `Arc<AtomicBool>` after every chunk, so cancel lands within a chunk write; part files survive for resume.
 pub async fn download_parallel<F>(
@@ -919,7 +918,7 @@ async fn download_range_with_retry(
             .context("acquiring http permit")?;
 
         let range_header = format!("bytes={cur_start}-{end}");
-        let resp = match client
+        let mut resp = match client
             .get(url)
             .header("Range", &range_header)
             .send()
@@ -965,13 +964,13 @@ async fn download_range_with_retry(
             .create(true).append(true).open(part_path).await
             .with_context(|| format!("opening part {}", part_path.display()))?;
 
-        let mut stream = resp.bytes_stream();
-        while let Some(chunk) = stream.next().await {
+        loop {
             if cancel.load(Ordering::Relaxed) {
                 anyhow::bail!("range cancelled mid-chunk (start={start})");
             }
-            let chunk = match chunk {
-                Ok(c) => c,
+            let chunk = match resp.chunk().await {
+                Ok(Some(c)) => c,
+                Ok(None) => break,
                 Err(e) => {
                     // Retry by continuing the OUTER loop, not recursing while holding `_permit`: recursion acquired a second permit, and under throttling all 8 holders could recurse and block on a 9th, a permanent deadlock. `continue` drops `_permit`; the loop re-stats the .part and resumes via Range on the progress-aware backoff.
                     tracing::warn!(?e, "stream error; retrying range");

@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use base64::Engine as _;
-use futures_util::StreamExt;
 use tokio::process::Command;
 use super::native_process::{OwnedProcess, ProcessTracker};
 
@@ -421,11 +420,9 @@ async fn multimodal_body(image_paths: &[&Path], prompt: &str, max_tokens: u32) -
     Ok(serde_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
 }
 
-async fn read_response_bounded(resp: reqwest::Response) -> Result<Vec<u8>> {
-    let mut stream = resp.bytes_stream();
+async fn read_response_bounded(mut resp: reqwest::Response) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.context("read VLM response chunk")?;
+    while let Some(chunk) = resp.chunk().await.context("read VLM response chunk")? {
         if bytes.len().saturating_add(chunk.len()) > MAX_VLM_RESPONSE_BYTES {
             bail!("VLM response exceeded {MAX_VLM_RESPONSE_BYTES} bytes");
         }

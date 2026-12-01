@@ -58,14 +58,13 @@ num_cpus  = "1"
 sysinfo   = "0.40"
 
 # HTTP — only network surface, used by downloader.rs for HuggingFace model fetches.
-# rustls-tls so we don't pull openssl. http2 for parallel range-GETs.
+# rustls-tls so we don't pull openssl. HTTP/1.1 only: parallel range-GETs use one pooled connection each.
 # rustls-tls-native-roots is reachable ONLY via the FILEID_DISABLE_TLS_PINNING=1
 # escape hatch: pinned builds disable built-in roots entirely, but the escape
 # hatch must trust the OS store (corporate-proxy interception CAs live there,
 # not in the compiled-in webpki bundle, so webpki-only would make the hatch
 # useless for its audience).
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "stream", "http2"] }
-futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots"] }
 
 # Hex / SHA256 for model integrity verification.
 sha2 = "0.11"
