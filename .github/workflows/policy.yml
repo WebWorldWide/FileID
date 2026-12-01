@@ -58,6 +58,10 @@ jobs:
         run: python shared/scripts/test_build_model_catalog.py
       - name: Enforce reviewed model license policy
         run: python shared/scripts/check_model_license_policy.py
+      - name: Test model catalog licence check
+        run: python shared/scripts/test_check_model_catalog_licences.py
+      - name: Enforce recorded licences of every catalog model
+        run: python shared/scripts/check_model_catalog_licences.py
       - name: Test model manifest generator
         run: python shared/scripts/test_gen_model_manifest.py
       - name: Enforce macOS model table matches manifest.json
