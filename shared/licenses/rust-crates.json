@@ -2912,18 +2912,6 @@
   },
   {
    "name": "itertools",
-   "version": "0.13.0",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-itertools/itertools",
-   "copyright": [
-    "Copyright (c) 2015"
-   ]
-  },
-  {
-   "name": "itertools",
    "version": "0.14.0",
    "license": "MIT OR Apache-2.0",
    "elected": [
@@ -6617,31 +6605,7 @@
   },
   {
    "name": "tract-core",
-   "version": "0.23.10",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/sonos/tract",
-   "copyright": [
-    "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-   ]
-  },
-  {
-   "name": "tract-core",
    "version": "0.23.11",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/sonos/tract",
-   "copyright": [
-    "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-   ]
-  },
-  {
-   "name": "tract-data",
-   "version": "0.23.10",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -6665,31 +6629,7 @@
   },
   {
    "name": "tract-extra",
-   "version": "0.23.10",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/sonos/tract",
-   "copyright": [
-    "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-   ]
-  },
-  {
-   "name": "tract-extra",
    "version": "0.23.11",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/sonos/tract",
-   "copyright": [
-    "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-   ]
-  },
-  {
-   "name": "tract-hir",
-   "version": "0.23.10",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -6713,31 +6653,7 @@
   },
   {
    "name": "tract-linalg",
-   "version": "0.23.10",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/sonos/tract",
-   "copyright": [
-    "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-   ]
-  },
-  {
-   "name": "tract-linalg",
    "version": "0.23.11",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/sonos/tract",
-   "copyright": [
-    "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-   ]
-  },
-  {
-   "name": "tract-nnef",
-   "version": "0.23.10",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -6761,31 +6677,7 @@
   },
   {
    "name": "tract-onnx",
-   "version": "0.23.10",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/sonos/tract",
-   "copyright": [
-    "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-   ]
-  },
-  {
-   "name": "tract-onnx",
    "version": "0.23.11",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/sonos/tract",
-   "copyright": [
-    "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-   ]
-  },
-  {
-   "name": "tract-onnx-opl",
-   "version": "0.23.10",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -6805,18 +6697,6 @@
    "repository": "https://github.com/sonos/tract",
    "copyright": [
     "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-   ]
-  },
-  {
-   "name": "tract-transformers",
-   "version": "0.23.10",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/sonos/tract",
-   "copyright": [
-    "Authors: Mathieu Poumeyrol <kali@zoy.org>, Louis Chouraki <louis.chouraki@sonos.com>"
    ]
   },
   {

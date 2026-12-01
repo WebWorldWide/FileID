@@ -243,7 +243,7 @@ FileID shows the terms before installing them.
     licence: Apache-2.0
 
 ==============================================================================
-4. Rust crates (682)
+4. Rust crates (672)
 ==============================================================================
 
 Note on MPL-2.0: MPL-2.0 is file-level copyleft. FileID links these crates unmodified, so the Covered Software is the upstream source, available at the repository listed for each crate and from crates.io at the exact version shown. FileID's own source stays under Apache-2.0.
@@ -1006,9 +1006,6 @@ is_terminal_polyfill 1.70.2  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/polyfill-rs/is_terminal_polyfill
 itertools 0.10.5  [MIT/Apache-2.0]
-  Copyright (c) 2015
-  https://github.com/rust-itertools/itertools
-itertools 0.13.0  [MIT OR Apache-2.0]
   Copyright (c) 2015
   https://github.com/rust-itertools/itertools
 itertools 0.14.0  [MIT OR Apache-2.0]
@@ -1979,56 +1976,29 @@ tracing-serde 0.2.0  [MIT]
 tracing-subscriber 0.3.23  [MIT]
   Copyright (c) 2019 Tokio Contributors
   https://github.com/tokio-rs/tracing
-tract-core 0.23.10  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
 tract-core 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-data 0.23.10  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
 tract-data 0.23.11  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
-tract-extra 0.23.10  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
 tract-extra 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-hir 0.23.10  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
 tract-hir 0.23.11  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
-tract-linalg 0.23.10  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
 tract-linalg 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-nnef 0.23.10  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
 tract-nnef 0.23.11  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
-tract-onnx 0.23.10  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
 tract-onnx 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-onnx-opl 0.23.10  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
 tract-onnx-opl 0.23.11  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-transformers 0.23.10  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>, Louis Chouraki <louis.chouraki@sonos.com>
   https://github.com/sonos/tract
 tract-transformers 0.23.11  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>, Louis Chouraki <louis.chouraki@sonos.com>
