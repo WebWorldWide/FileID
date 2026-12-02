@@ -5,10 +5,11 @@
 //! methods, multi-disk archives and archives with prefixed data are refused. Sizes are checked against the file and
 //! against caller limits before any data is decompressed, and output never exceeds the size the directory declares.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod archive;
 mod cp437;
+#[allow(unsafe_code)]
 mod crc32;
 mod inflate;
 

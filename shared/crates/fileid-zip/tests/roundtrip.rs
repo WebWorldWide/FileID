@@ -182,7 +182,7 @@ fn unsafe_names_have_no_enclosed_path() {
             None,
             None,
             Some("abs".into()),
-            None,
+            Some("win".into()),
             Some("a/b".into()),
             None,
             Some("d".into()),

@@ -24,7 +24,7 @@ const FLAG_ENCRYPTED: u16 = 1;
 const FLAG_STRONG_ENCRYPTION: u16 = 1 << 6;
 
 const STREAM_INPUT: usize = 64 * 1024;
-const STREAM_OUTPUT: usize = WINDOW + 64 * 1024;
+const STREAM_OUTPUT: usize = WINDOW + 256 * 1024;
 const MAX_DEFLATE_RATIO: u64 = 1032;
 
 #[derive(Clone, Debug)]
@@ -486,21 +486,22 @@ impl EntryInfo<'_> {
         }
     }
 
-    /// The name as a relative path that stays inside the extraction root, or `None` if it would escape it.
+    /// The name as a relative path that stays inside the extraction root, or `None` if it would escape it. Both
+    /// separators are accepted, a leading drive letter or root is dropped, and network and device prefixes are refused.
     pub fn enclosed_name(&self) -> Option<PathBuf> {
         if self.name.contains('\0') {
             return None;
         }
-        let mut depth = 0usize;
-        let mut path = PathBuf::new();
-        let normalized = self.name.replace('\\', "/");
-        let mut parts = normalized.split('/').peekable();
-        if normalized.starts_with('/') {
-            parts.next();
-        } else if is_drive_prefix(&normalized) {
+        let mut rest = self.name;
+        if rest.starts_with(['/', '\\']) && rest[1..].starts_with(['/', '\\']) {
             return None;
         }
-        for part in parts {
+        if is_drive_prefix(rest) {
+            rest = &rest[2..];
+        }
+        let mut depth = 0usize;
+        let mut path = PathBuf::new();
+        for part in rest.split(['/', '\\']) {
             match part {
                 "" | "." => {}
                 ".." => {

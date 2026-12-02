@@ -190,3 +190,46 @@ fn real_archives_on_this_machine_read_identically_to_the_zip_crate() {
 
 #[allow(dead_code)]
 fn _use(_: Reference) {}
+
+#[test]
+fn enclosed_names_match_the_zip_crate_for_hostile_names() {
+    let alphabet: [&str; 9] = ["a", "b", ".", "..", "/", "\\", ":", "C:", "\u{e9}"];
+    let mut rng = Rng(0xABCD);
+    let mut seen = std::collections::HashSet::new();
+    let mut entries = Vec::new();
+    for _ in 0..4000 {
+        let parts = 1 + rng.below(7);
+        let name: String = (0..parts).map(|_| alphabet[rng.below(alphabet.len())]).collect();
+        if seen.insert(name.clone()) {
+            entries.push((name, Vec::new(), false));
+        }
+    }
+    let archive = zip_crate_archive(&entries);
+    let expected = reference(&archive).unwrap();
+    let ours = Archive::new(
+        Cursor::new(&archive),
+        &Limits {
+            max_entries: 100_000,
+            ..Limits::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(ours.len(), expected.len());
+    let mut refused = 0;
+    for (index, want) in expected.iter().enumerate() {
+        let info = ours.get(index).unwrap();
+        let network_prefix = want.name.starts_with(['/', '\\']) && want.name[1..].starts_with(['/', '\\']);
+        if network_prefix {
+            assert!(
+                info.enclosed_name().is_none(),
+                "network prefix must be refused: {:?}",
+                want.name
+            );
+            refused += 1;
+        } else {
+            assert_eq!(info.enclosed_name(), want.enclosed, "enclosed name of {:?}", want.name);
+        }
+        assert_eq!(info.is_dir(), want.is_dir, "is_dir of {:?}", want.name);
+    }
+    assert!(refused > 0);
+}
