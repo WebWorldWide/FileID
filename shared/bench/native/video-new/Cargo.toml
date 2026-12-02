@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 license = "Apache-2.0"
-description = "Probe and key-frame benchmark for fileid-video. The crate lives on agent/own-video; scripts/vendor-crates.sh places it under vendor/."
+description = "Probe and key-frame benchmark for fileid-video. The crate lives on agent/own-video; scripts/vendor-crates.py places it under vendor/."
 
 [dependencies]
 bench-util = { path = "../../bench-util" }
