@@ -42,6 +42,9 @@ public sealed partial class PeopleView : UserControl, INotifyPropertyChanged
         InitializeComponent();
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.Clusters.CollectionChanged += OnClustersCollectionChanged;
+        var faceGrouping = new FileID.Views.FaceGrouping.FaceGroupingCardControl();
+        faceGrouping.StateChanged += OnFaceGroupingStateChanged;
+        FaceGroupingHost.Content = faceGrouping;
         // The _unloaded guard stops a late dispatcher continuation from touching disposed state.
         FileID.ViewModels.EngineClient.Instance.PropertyChanged += OnEngineClientChanged;
         _undonePeopleChanges = UndonePeopleChanges();
@@ -51,6 +54,23 @@ public sealed partial class PeopleView : UserControl, INotifyPropertyChanged
     }
 
     private int _undonePeopleChanges;
+
+    private bool _facesWereHidden;
+
+    private void OnFaceGroupingStateChanged(FaceGroupingCardState state)
+    {
+        var hides = FaceGroupingCard.HidesGroups(state);
+        FaceGroupingHost.Visibility = hides ? Visibility.Visible : Visibility.Collapsed;
+        if (_facesWereHidden == hides) return;
+        _facesWereHidden = hides;
+        if (!hides || _unloaded) return;
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (_unloaded) return;
+            try { await ViewModel.RefreshAsync(CancellationToken.None); }
+            catch (Exception ex) { DebugLog.Warn("PeopleView refresh after removing face grouping threw: " + ex.Message); }
+        });
+    }
 
     private static int UndonePeopleChanges()
     {
