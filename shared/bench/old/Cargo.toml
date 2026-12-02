@@ -1,0 +1,62 @@
+[package]
+name = "bench-old"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Benchmark binaries for the third-party crates the in-house components replaced, at the versions and feature sets pinned on agent/modernize. One feature per component keeps each binary's dependency closure, and so its compile time, separate."
+
+[features]
+http = ["dep:reqwest", "dep:tokio"]
+ann = ["dep:instant-distance", "dep:rayon", "dep:serde", "dep:sha2", "dep:anyhow", "dep:tracing", "dep:hex"]
+walk = ["dep:jwalk"]
+log = ["dep:tracing-appender", "dep:tracing-subscriber", "dep:tracing"]
+mem = ["dep:sysinfo"]
+hex = ["dep:hex"]
+all = ["http", "ann", "walk", "log", "mem", "hex"]
+
+[dependencies]
+bench-util = { path = "../bench-util" }
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "stream", "http2"], optional = true }
+instant-distance = { version = "=0.6.1", features = ["with-serde"], optional = true }
+rayon = { version = "=1.12.0", optional = true }
+jwalk = { version = "=0.8.1", optional = true }
+tracing-appender = { version = "=0.2.5", optional = true }
+tracing-subscriber = { version = "=0.3.23", features = ["env-filter", "json"], optional = true }
+tracing = { version = "0.1", optional = true }
+sysinfo = { version = "=0.40.1", optional = true }
+hex = { version = "=0.4.3", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"], optional = true }
+sha2 = { version = "0.11", optional = true }
+anyhow = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+
+[[bin]]
+name = "old_http"
+path = "src/bin/old_http.rs"
+required-features = ["http"]
+
+[[bin]]
+name = "old_ann"
+path = "src/bin/old_ann.rs"
+required-features = ["ann"]
+
+[[bin]]
+name = "old_walk"
+path = "src/bin/old_walk.rs"
+required-features = ["walk"]
+
+[[bin]]
+name = "old_log"
+path = "src/bin/old_log.rs"
+required-features = ["log"]
+
+[[bin]]
+name = "old_mem"
+path = "src/bin/old_mem.rs"
+required-features = ["mem"]
+
+[[bin]]
+name = "old_hex"
+path = "src/bin/old_hex.rs"
+required-features = ["hex"]
