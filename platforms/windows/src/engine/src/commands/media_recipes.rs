@@ -343,6 +343,13 @@ pub(super) trait MediaRuntime: Send + Sync {
     fn export(&self, recipe: &ToolRecipe, source: &Path, probe: &MediaProbe, _stage: &Path, stage_file: &File, cancelled: &AtomicBool) -> Result<()> {
         self.run(&ffmpeg_args(recipe, source, probe)?, stage_file, cancelled)
     }
+    /// Refuses recipes this runtime cannot perform; `probe` is the source when it has been read.
+    fn can_run(&self, _recipe: &ToolRecipe, _probe: Option<&MediaProbe>) -> Result<()> {
+        Ok(())
+    }
+    fn kind_available(&self, _kind: &str) -> bool {
+        true
+    }
     fn probe_stage(&self, path: &Path, _recipe: &ToolRecipe) -> Result<MediaProbe> {
         self.probe(path)
     }
@@ -452,13 +459,20 @@ pub(super) fn runtime() -> Option<Arc<dyn MediaRuntime>> {
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
     return Some(Arc::new(AppleRuntime));
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
-    super::video_export::available().then(|| Arc::new(VettedRuntime) as Arc<dyn MediaRuntime>)
+    if super::video_export::available() {
+        return Some(Arc::new(VettedRuntime) as Arc<dyn MediaRuntime>);
+    }
+    #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
+    Some(Arc::new(super::mp4_copy::CopyRuntime) as Arc<dyn MediaRuntime>)
 }
 
 pub(super) fn preview(runtime: &dyn MediaRuntime, recipe: &ToolRecipe, source: &Path) -> Result<&'static str> {
     validate(recipe)?;
     source_container(source).context(message::INPUT)?;
-    check_source(recipe, source, &runtime.probe(source)?)?;
+    runtime.can_run(recipe, None)?;
+    let probe = runtime.probe(source)?;
+    check_source(recipe, source, &probe)?;
+    runtime.can_run(recipe, Some(&probe))?;
     Ok(runtime.summary(recipe))
 }
 
@@ -466,6 +480,7 @@ pub(super) fn export(runtime: &dyn MediaRuntime, recipe: &ToolRecipe, source: &P
     validate(recipe)?;
     let before = runtime.probe(source)?;
     check_source(recipe, source, &before)?;
+    runtime.can_run(recipe, Some(&before))?;
     runtime.export(recipe, source, &before, stage.0, stage.1, cancelled)?;
     stage.1.sync_all()?;
     Ok(before)

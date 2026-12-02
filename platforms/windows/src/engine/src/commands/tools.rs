@@ -316,7 +316,7 @@ fn media_capabilities() -> Vec<ToolCapability> {
         .into_iter()
         .map(|(id, outputs)| ToolCapability {
             id: id.into(),
-            available: runtime.is_some(),
+            available: runtime.as_ref().is_some_and(|runtime| runtime.kind_available(id)),
             input_formats: inputs(),
             output_formats: outputs.into_iter().map(str::to_owned).collect(),
             detail: runtime.as_ref().map_or(media_recipes::UNAVAILABLE, |runtime| runtime.detail(id)).into(),
@@ -325,7 +325,7 @@ fn media_capabilities() -> Vec<ToolCapability> {
 }
 fn supports(recipe: &ToolRecipe) -> bool {
     if media_recipes::is_media(&recipe.kind) {
-        return media_recipes::validate(recipe).is_ok() && media_recipes::runtime().is_some();
+        return media_recipes::validate(recipe).is_ok() && media_recipes::runtime().is_some_and(|runtime| runtime.can_run(recipe, None).is_ok());
     }
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
     if recipe.kind == "video" || recipe.allow_upscale == Some(true) || recipe.video_framing.is_some() || recipe.video_stabilization.is_some() {
