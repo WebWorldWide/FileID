@@ -2150,6 +2150,9 @@ pub mod video {
     /// ships (`FILEID_FFMPEG_DIR`); a system `ffmpeg` on PATH is the fallback
     /// when no runtime is configured.
     pub fn keyframe_25pct(path: &Path) -> Result<VideoFrame> {
+        if let Ok(frame) = crate::util::own_video::frame_in_process(path) {
+            return Ok(VideoFrame { width: frame.width, height: frame.height, rgb: frame.rgb });
+        }
         let never = std::sync::atomic::AtomicBool::new(false);
         if let Ok(probe) = crate::commands::video_export::analysis_probe(path, &never) {
             let (width, height) = crate::commands::video_export::fitted_size(probe.width, probe.height, 1280);
@@ -2162,7 +2165,10 @@ pub mod video {
     /// The PPM stream is consumed while ffmpeg runs and the child is killed if
     /// it emits more than one bounded frame.
     fn system_keyframe_25pct(path: &Path) -> Result<VideoFrame> {
-        let seconds = probe_duration(path).map(|d| (d * 0.25).max(0.0)).unwrap_or(0.0);
+        let seconds = crate::util::own_video::duration_seconds(path)
+            .or_else(|| probe_duration(path))
+            .map(|d| (d * 0.25).max(0.0))
+            .unwrap_or(0.0);
         let bytes = run_output_bounded(
             Command::new("ffmpeg")
                 .arg("-nostdin")
@@ -2306,13 +2312,28 @@ pub mod video {
             .and_then(|image| image.rgb().context("The video frame could not be read"));
         match decoded {
             Ok((rgb, width, height)) => Ok(VideoFrame { width, height, rgb }),
-            Err(error) => embedded_frame(path).ok_or(error),
+            Err(error) => own_frame(path).or_else(|| embedded_frame(path)).ok_or(error),
         }
+    }
+
+    /// Videos AVFoundation cannot open: the in-house demuxer cuts out the key frame and decodes it.
+    #[cfg(all(target_os = "macos", feature = "apple-adapters", feature = "own-video"))]
+    fn own_frame(path: &Path) -> Option<VideoFrame> {
+        let frame = crate::apple::video_own::keyframe_25pct(path).ok()?;
+        Some(VideoFrame { width: frame.width, height: frame.height, rgb: frame.rgb })
+    }
+
+    #[cfg(all(target_os = "macos", feature = "apple-adapters", not(feature = "own-video")))]
+    fn own_frame(_path: &Path) -> Option<VideoFrame> {
+        None
     }
 
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
     pub fn keyframe_25pct(path: &Path) -> Result<VideoFrame> {
         use anyhow::Context;
+        if let Ok(frame) = crate::util::own_video::frame_in_process(path) {
+            return Ok(VideoFrame { width: frame.width, height: frame.height, rgb: frame.rgb });
+        }
         let never = std::sync::atomic::AtomicBool::new(false);
         let decoded = crate::commands::video_export::analysis_probe(path, &never)
             .context("video frames need FileID's FFmpeg runtime")
@@ -2353,6 +2374,26 @@ pub mod video {
             let error = super::keyframe_25pct(&broken).unwrap_err();
             let _ = std::fs::remove_file(&broken);
             assert!(!format!("{error:#}").contains("FFmpeg"), "{error:#}");
+        }
+
+        #[cfg(all(target_os = "macos", feature = "apple-adapters", feature = "own-video"))]
+        #[test]
+        fn videos_avfoundation_cannot_open_get_a_frame_from_the_in_house_demuxer() {
+            let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media");
+            for name in ["h264.mkv", "hevc.mkv", "h264.avi", "mjpeg.avi", "vp8.webm"] {
+                let frame = super::keyframe_25pct(&media.join(name)).unwrap_or_else(|error| panic!("{name}: {error:#}"));
+                assert_eq!((frame.width, frame.height), (320, 180), "{name}");
+                assert!(frame.rgb.iter().any(|byte| *byte != frame.rgb[0]), "{name}: flat frame");
+            }
+        }
+
+        #[cfg(all(target_os = "macos", feature = "apple-adapters", feature = "own-video"))]
+        #[test]
+        fn a_video_the_in_house_path_cannot_decode_falls_back_to_its_embedded_cover() {
+            let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media");
+            let frame = super::keyframe_25pct(&media.join("vp9-cover.mkv")).expect("the attached cover");
+            assert_eq!((frame.width, frame.height), (48, 32));
+            assert!(frame.rgb[2] > frame.rgb[0], "not the blue cover: {:?}", &frame.rgb[..3]);
         }
 
         #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]

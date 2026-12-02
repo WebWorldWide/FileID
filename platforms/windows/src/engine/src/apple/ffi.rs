@@ -119,6 +119,9 @@ unsafe extern "C" {
     /// One export from `{"recipe", "source", "output"}`: trim/remux/audio/proxy/
     /// rotate, or the fit/pad/stabilize/follow-people video export.
     pub fn fileid_apple_media_export(request_json: *const c_char, cancel: *const bool) -> *mut c_char;
+    /// One H.264/HEVC key frame cut out by the engine's own demuxer, decoded with VideoToolbox into RGB (long edge at most `max_edge`), null on failure.
+    #[cfg(feature = "own-video")]
+    pub fn fileid_apple_decode_sample(hevc: bool, nal_length_size: u32, sets: *const u8, sets_length: usize, sample: *const u8, sample_length: usize, max_edge: u32, out_width: *mut u32, out_height: *mut u32) -> *mut u8;
     /// One upright RGB frame of exactly `width`x`height`, null on failure.
     pub fn fileid_apple_video_frame(path: *const c_char, seconds: f64, width: u32, height: u32, out_seconds: *mut f64) -> *mut u8;
     /// Frame pool JPEGs and `manifest.json` in `directory`: 0, 2 invalid, 3 failed, 4 source changed.

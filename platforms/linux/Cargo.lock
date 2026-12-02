@@ -609,6 +609,7 @@ dependencies = [
  "chrono",
  "crossbeam-channel",
  "fileid-pdf",
+ "fileid-video",
  "futures-util",
  "hex",
  "image",
@@ -661,6 +662,10 @@ dependencies = [
 
 [[package]]
 name = "fileid-pdf"
+version = "0.1.0"
+
+[[package]]
+name = "fileid-video"
 version = "0.1.0"
 
 [[package]]

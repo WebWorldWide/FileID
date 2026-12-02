@@ -41,6 +41,11 @@ class CodecTests(unittest.TestCase):
     def test_libx264_fixture_fails(self):
         self.assertTrue(self.failures({"platforms/windows/src/engine/src/a.rs": 'const C: &str = "--enable-libx264";\n'}))
 
+    def test_video_fixture_generators_may_name_the_encoders_that_make_test_files(self):
+        text = 'encoder = "libx264"\n'
+        self.assertEqual(self.failures({"shared/crates/fileid-video/tests/make_fixtures.py": text}), [])
+        self.assertTrue(self.failures({"shared/crates/fileid-video/src/lib.rs": text}))
+
     def test_aur_optional_system_package_is_allowed(self):
         self.assertEqual(self.failures({"packaging/aur/PKGBUILD": "optdepends=(\n  'ffmpeg: video keyframe thumbnails'\n)\n"}), [])
 
