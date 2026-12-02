@@ -13,16 +13,16 @@ pub(crate) enum OwnBackend {}
 
 #[cfg(not(feature = "own-llm"))]
 impl OwnBackend {
-    pub(crate) async fn load(_gguf: &std::path::Path, _mmproj: &std::path::Path, _memory: std::sync::Arc<crate::resource_scheduler::Lease>) -> anyhow::Result<Option<Self>> {
-        Ok(None)
+    pub(crate) fn load(_gguf: &std::path::Path, _mmproj: &std::path::Path, _memory: std::sync::Arc<crate::resource_scheduler::Lease>) -> std::future::Ready<anyhow::Result<Option<Self>>> {
+        std::future::ready(Ok(None))
     }
-    pub(crate) async fn serve(&self, _images: &[&std::path::Path], _prompt: &str, _max_tokens: u32, _cancelled: impl Fn() -> bool + Send + Sync + 'static, _host: std::sync::Arc<crate::resource_scheduler::Lease>) -> anyhow::Result<Option<Served>> {
+    pub(crate) fn serve(&self, _images: &[&std::path::Path], _prompt: &str, _max_tokens: u32, _cancelled: impl Fn() -> bool + Send + Sync + 'static, _host: std::sync::Arc<crate::resource_scheduler::Lease>) -> std::future::Ready<anyhow::Result<Option<Served>>> {
         match *self {}
     }
-    pub(crate) async fn fallback(&self, _cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> anyhow::Result<&super::vlm_server::VlmServer> {
+    pub(crate) fn fallback(&self, _cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> std::future::Ready<anyhow::Result<&super::vlm_server::VlmServer>> {
         match *self {}
     }
-    pub(crate) async fn shutdown(self) -> anyhow::Result<()> {
+    pub(crate) fn shutdown(self) -> std::future::Ready<anyhow::Result<()>> {
         match self {}
     }
 }

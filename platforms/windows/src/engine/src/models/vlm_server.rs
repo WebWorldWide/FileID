@@ -261,13 +261,13 @@ impl VlmServer {
         self.dispatch(&[], prompt, max_tokens, cancel).await
     }
     async fn dispatch(&self, image_paths: &[&Path], prompt: &str, max_tokens: u32, cancel: Arc<AtomicBool>) -> Result<String> {
-        let _turn = tokio::select! { biased;
+        let turn = tokio::select! { biased;
             _ = wait_request_cancelled(&cancel, &self.cancel) => return Err(HostAdmissionError(anyhow!("Native request cancelled before admission")).into()),
             turn = self.request_gate.lock() => turn,
         };
         let Some(process) = &self.process else {
             let own = self.own.as_ref().context("VLM server has neither a process nor an in-process model")?;
-            return self.dispatch_own(own, _turn, image_paths, prompt, max_tokens, cancel).await;
+            return self.dispatch_own(own, turn, image_paths, prompt, max_tokens, cancel).await;
         };
         if let Some(status) = process.poll_exit()? { bail!("VLM server already exited ({status})"); }
         let stop = self.cancel.clone(); let request = cancel.clone();
