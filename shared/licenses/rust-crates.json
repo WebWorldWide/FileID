@@ -291,18 +291,6 @@
    ]
   },
   {
-   "name": "block-buffer",
-   "version": "0.12.1",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/RustCrypto/utils",
-   "copyright": [
-    "Copyright (c) 2018-2025 The RustCrypto Project Developers"
-   ]
-  },
-  {
    "name": "borsh",
    "version": "1.8.1",
    "license": "MIT OR Apache-2.0",
@@ -771,18 +759,6 @@
    ]
   },
   {
-   "name": "const-oid",
-   "version": "0.10.2",
-   "license": "Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/RustCrypto/formats",
-   "copyright": [
-    "Copyright (c) 2020-2026 The RustCrypto Project Developers"
-   ]
-  },
-  {
    "name": "constant_time_eq",
    "version": "0.4.2",
    "license": "CC0-1.0 OR MIT-0 OR Apache-2.0",
@@ -999,18 +975,6 @@
    ]
   },
   {
-   "name": "crypto-common",
-   "version": "0.2.2",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/RustCrypto/traits",
-   "copyright": [
-    "Copyright (c) 2021-2026 RustCrypto Developers"
-   ]
-  },
-  {
    "name": "darling",
    "version": "0.24.0",
    "license": "MIT",
@@ -1093,19 +1057,6 @@
    "repository": "https://github.com/JelteF/derive_more",
    "copyright": [
     "Copyright (c) 2016 Jelte Fennema"
-   ]
-  },
-  {
-   "name": "digest",
-   "version": "0.11.3",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/RustCrypto/traits",
-   "copyright": [
-    "Copyright (c) 2017-2025 RustCrypto Developers",
-    "Copyright (c) 2017 Artyom Pavlov"
    ]
   },
   {
@@ -1837,18 +1788,6 @@
    ]
   },
   {
-   "name": "hybrid-array",
-   "version": "0.4.15",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/RustCrypto/hybrid-array",
-   "copyright": [
-    "Copyright (c) 2022-2026 The RustCrypto Project Developers"
-   ]
-  },
-  {
    "name": "iana-time-zone",
    "version": "0.1.65",
    "license": "MIT OR Apache-2.0",
@@ -2483,18 +2422,6 @@
    "repository": "https://github.com/rust-ndarray/ndarray",
    "copyright": [
     "Copyright (c) 2015 - 2021 Ulrik Sverdrup \"bluss\","
-   ]
-  },
-  {
-   "name": "nix",
-   "version": "0.31.3",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/nix-rust/nix",
-   "copyright": [
-    "Copyright (c) 2015 Carl Lerche + nix-rust Authors"
    ]
   },
   {
@@ -3644,20 +3571,6 @@
    ]
   },
   {
-   "name": "sha2",
-   "version": "0.11.1",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/RustCrypto/hashes",
-   "copyright": [
-    "Copyright (c) 2016-2026 The RustCrypto Project Developers",
-    "Copyright (c) 2016 Artyom Pavlov",
-    "Copyright (c) 2009-2013 Mozilla Foundation"
-   ]
-  },
-  {
    "name": "sharded-slab",
    "version": "0.1.7",
    "license": "MIT",
@@ -4451,18 +4364,6 @@
    ]
   },
   {
-   "name": "typed-path",
-   "version": "0.12.4",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/chipsenkbeil/typed-path",
-   "copyright": [
-    "Authors: Chip Senkbeil <chip@senkbeil.org>"
-   ]
-  },
-  {
    "name": "typeid",
    "version": "1.0.3",
    "license": "MIT OR Apache-2.0",
@@ -4472,32 +4373,6 @@
    "repository": "https://github.com/dtolnay/typeid",
    "copyright": [
     "Authors: David Tolnay <dtolnay@gmail.com>"
-   ]
-  },
-  {
-   "name": "typenum",
-   "version": "1.20.0",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/paholg/typenum",
-   "copyright": [
-    "Copyright 2014 Paho Lurie-Gregg",
-    "Copyright (c) 2014 Paho Lurie-Gregg"
-   ]
-  },
-  {
-   "name": "typenum",
-   "version": "1.20.1",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/paholg/typenum",
-   "copyright": [
-    "Copyright 2014 Paho Lurie-Gregg",
-    "Copyright (c) 2014 Paho Lurie-Gregg"
    ]
   },
   {
@@ -5382,30 +5257,6 @@
    ]
   },
   {
-   "name": "zip",
-   "version": "9.0.5",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/zip-rs/zip2",
-   "copyright": [
-    "Copyright (c) 2014 Mathijs van de Nes"
-   ]
-  },
-  {
-   "name": "zlib-rs",
-   "version": "0.6.8",
-   "license": "Zlib",
-   "elected": [
-    "Zlib"
-   ],
-   "repository": "https://github.com/trifectatechfoundation/zlib-rs",
-   "copyright": [
-    "(C) 2024 Trifecta Tech Foundation"
-   ]
-  },
-  {
    "name": "zmij",
    "version": "1.0.21",
    "license": "MIT",
@@ -5427,18 +5278,6 @@
    "repository": "https://github.com/dtolnay/zmij",
    "copyright": [
     "Authors: David Tolnay <dtolnay@gmail.com>"
-   ]
-  },
-  {
-   "name": "zopfli",
-   "version": "0.8.3",
-   "license": "Apache-2.0",
-   "elected": [
-    "Apache-2.0"
-   ],
-   "repository": "https://github.com/zopfli-rs/zopfli",
-   "copyright": [
-    "Copyright 2011 Google Inc."
    ]
   },
   {
