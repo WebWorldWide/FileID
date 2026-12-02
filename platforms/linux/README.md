@@ -16,7 +16,7 @@ sudo apt install build-essential libgtk-4-dev libadwaita-1-dev  # or distro equi
 
 | Surface | Status |
 |---------|--------|
-| Shared engine | Builds and launches on Linux/WSL. Scans require `mobileclip_s2` (CLIP image encoder) and `arcface` (YuNet + SFace); real model-backed scans were not exercised without those bundles. |
+| Shared engine | Builds and launches on Linux/WSL. Scans require `mobileclip_s2` (CLIP image encoder); face grouping (`arcface`, YuNet + SFace) is opt-in behind a note; real model-backed scans were not exercised without those bundles. |
 | GTK app shell | Native dark window with gold brand palette, keyboard-accessible Library / People / Cleanup / Deep Analyze / Restructure / Settings navigation, folder picker, scan control, and live engine status. A missing-model scan error opens Settings with install guidance. |
 | Library | Wired to read-only engine SQLite queries: filename/tag/text search, kind filters, image thumbnails, and image preview. Verified with generated files under an isolated XDG data directory. |
 | Settings: scan models | Only the two required bundles are offered. Install sends user-initiated `prewarmModel`; engine events drive queued/progress/error/cancel/retry states. Installed status requires the engine registry's revision-keyed sentinel and full pinned-file SHA-256 validation in a background worker. An offline fake-engine fixture covered IPC and rejection of an unverified completion; no weights were downloaded. |

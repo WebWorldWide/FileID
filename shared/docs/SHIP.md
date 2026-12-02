@@ -144,7 +144,7 @@ tens of thousands of files locally. Three desktop apps, plus a CLI and a TUI:
 - **Windows** — shared Rust engine (`fileid-engine`) + WinUI 3 / .NET 10 C# app.
 - **Linux** — shared Rust engine + GTK4 / libadwaita app (Flatpak first).
 
-App and engine talk newline-delimited JSON over stdio (IPC 1.31.0); the engine owns
+App and engine talk newline-delimited JSON over stdio (IPC 1.32.0); the engine owns
 a SQLite WAL catalog (schema v41, written by the
 shared Rust engine through rusqlite).
 

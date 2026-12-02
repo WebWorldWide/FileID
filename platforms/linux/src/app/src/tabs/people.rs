@@ -918,7 +918,14 @@ fn apply_face_grouping(ui: &Rc<Ui>) {
         ] {
             widget.set_visible(false);
         }
+        return;
     }
+    ui.count_label.set_visible(true);
+    ui.status_label
+        .set_visible(!ui.status_label.text().is_empty());
+    ui.review_button
+        .set_visible(ui.review_counts.get().iter().sum::<i64>() > 0);
+    refresh_undo_merge(ui);
 }
 
 /// Same wording as macOS PeopleView: once photos are scanned, an empty page
