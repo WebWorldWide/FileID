@@ -14,6 +14,8 @@ pub struct LicensePolicy {
     pub display_name: &'static str,
     pub terms_url: &'static str,
     pub reviewed_at: &'static str,
+    /// The plain-language note shown before install, when the policy has one instead of a linked licence.
+    pub terms_text: Option<&'static str>,
 }
 
 impl LicensePolicy {
@@ -36,12 +38,16 @@ fn display_name(key: &str) -> &'static str {
 }
 
 pub fn policy_for(model_kind: &str) -> Option<LicensePolicy> {
+    if super::face_grouping::is_face_kind(model_kind) {
+        return Some(super::face_grouping::policy());
+    }
     let (key, policy) = super::manifest::manifest().license_policies.get_key_value(policy_key(model_kind)?)?;
     policy.terms_required.then(|| LicensePolicy {
         key,
         display_name: display_name(key),
         terms_url: &policy.license_url,
         reviewed_at: &policy.reviewed_at,
+        terms_text: None,
     })
 }
 
@@ -70,16 +76,29 @@ pub fn record(state_root: &Path, policy: &LicensePolicy) -> Result<()> {
     if !accepted.insert(policy.acceptance_key()) {
         return Ok(());
     }
+    write(state_root, &accepted)
+}
+
+fn write(state_root: &Path, accepted: &BTreeSet<String>) -> Result<()> {
     std::fs::create_dir_all(state_root).with_context(|| format!("creating {}", state_root.display()))?;
     let path = store_path(state_root);
     let temp = path.with_extension(format!("json.tmp-{}", std::process::id()));
-    std::fs::write(&temp, serde_json::to_vec(&accepted.into_iter().collect::<Vec<_>>())?)
+    std::fs::write(&temp, serde_json::to_vec(&accepted.iter().collect::<Vec<_>>())?)
         .with_context(|| format!("writing {}", temp.display()))?;
     if let Err(error) = std::fs::rename(&temp, &path) {
         let _ = std::fs::remove_file(&temp);
         return Err(error).with_context(|| format!("replacing {}", path.display()));
     }
     Ok(())
+}
+
+/// Forgets an acceptance, so the note is shown again before the next install.
+pub fn revoke(state_root: &Path, policy: &LicensePolicy) -> Result<()> {
+    let mut accepted = load(state_root)?;
+    if !accepted.remove(&policy.acceptance_key()) {
+        return Ok(());
+    }
+    write(state_root, &accepted)
 }
 
 #[cfg(test)]
@@ -95,7 +114,7 @@ mod tests {
         assert_eq!(gemma.acceptance_key(), "ModelLicenseAccepted:Gemma:2026-07-16");
         assert_eq!(policy_for("paligemma_3b"), Some(gemma));
         assert!(policy_for("llama_runtime_cuda_x64").is_none());
-        for open in ["qwen2_5_vl_7b", "arcface", "mobileclip_s2", ""] {
+        for open in ["qwen2_5_vl_7b", "mobileclip_s2", ""] {
             assert!(policy_for(open).is_none(), "{open}");
         }
     }

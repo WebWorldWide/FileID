@@ -779,7 +779,17 @@ pub struct CatalogRequest {
     /// bits (0 to 16, default 8), chained, with groups that are all byte-identical and a RAW beside
     /// its own rendered twin left out. Groups come largest first (ties by smallest file id); offset
     /// (default 0) and limit (1 to 200, default 50) select a page. It replies with similarGroups
-    /// for the page and similarGroupTotal for all of them.
+    /// for the page and similarGroupTotal for all of them. acceptFaceGrouping (schema 1.32.0)
+    /// records on this device that the user read and accepted the face grouping note (the termsText
+    /// of the face_grouping model catalog item); it changes nothing else, so it serves both the
+    /// confirm before an install and the Keep choice for a user who already had the face models,
+    /// and replies with status ok. The engine refuses to download a face model until it is recorded
+    /// (error model_license_not_accepted). removeFaceGrouping (schema 1.32.0) deletes the face
+    /// models (YuNet, SFace, Face Mesh) and every stored face vector, person, face review, merge
+    /// suggestion and face refresh job, and clears the face boxes of every file, after the client
+    /// has asked the user to confirm; it waits for other library work to finish, never touches
+    /// files on disk, and replies with status ok, or status error with a message when nothing was
+    /// removed. Scans skip face extraction whenever the face models are not installed.
     pub action: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
@@ -1268,6 +1278,16 @@ pub struct ModelCatalogItem {
     pub quantization: String,
     pub license: String,
     pub terms_required: bool,
+    /// Schema 1.32.0. The plain-language note shown, with a confirm button, before the install when
+    /// termsRequired is true and the terms are not a linked licence. Omitted for models whose terms
+    /// are a linked licence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms_text: Option<String>,
+    /// Schema 1.32.0. Whether the note has been accepted on this device; present only when
+    /// termsRequired is true. An installed model whose note is not accepted belongs to a user who
+    /// had it before it became opt-in: ask once to keep or remove it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms_accepted: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters_billion: Option<f64>,
     pub download_bytes: u64,

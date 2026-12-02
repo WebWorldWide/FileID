@@ -369,6 +369,7 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest) -> Result<Catalo
         }
         "scoreTakes" => bail!("Scoring runs outside the catalog lock"),
         "similarGroups" => return super::catalog_similar::page(conn, request),
+        super::face_grouping::ACCEPT_ACTION => return super::face_grouping::accept(request),
         "listEvents" | "suggestTakeGroups" | "saveEvent" | "deleteEvent" | "undoEventEdit" | "takeGroup"
         | "setTakeFeedback" | "undoTakeFeedback" => {
             crate::commands::catalog_takes::execute(conn, request, &mut result)?;
