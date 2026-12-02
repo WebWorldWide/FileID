@@ -201,7 +201,7 @@ pub mod trash {
         use super::*;
 
         fn scratch(tag: &str) -> PathBuf {
-            let dir = std::env::temp_dir().join(format!("fileid-mac-trash-{tag}-{}", uuid::Uuid::new_v4()));
+            let dir = std::env::temp_dir().join(format!("fileid-mac-trash-{tag}-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
             dir
         }
@@ -302,7 +302,7 @@ pub mod tags {
 
         #[test]
         fn finder_tags_round_trip_and_keep_the_users_own() {
-            let dir = std::env::temp_dir().join(format!("fileid-finder-tags-{}", uuid::Uuid::new_v4()));
+            let dir = std::env::temp_dir().join(format!("fileid-finder-tags-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
             let file = dir.join("photo.jpg");
             std::fs::write(&file, b"x").unwrap();

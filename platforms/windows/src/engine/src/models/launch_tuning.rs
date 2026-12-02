@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn profiles_round_trip_per_model_size_and_hardware() {
-        let directory = std::env::temp_dir().join(format!("fileid-tuning-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-tuning-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("model-tuning.json");
         let profile = Profile {

@@ -10,7 +10,7 @@ use crate::ipc::{self, sink::Sink, EventPayload};
 // waits for a result that will not come and can start the next scan.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_scan_cancelled_part_way_ends_with_cancelled_and_scan_complete_and_frees_its_slot() {
-    let root = std::env::temp_dir().join(format!("fileid-scan-cancel-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().join(format!("fileid-scan-cancel-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
     for i in 0..400 {
         std::fs::write(root.join(format!("note-{i:03}.txt")), format!("file number {i}")).unwrap();

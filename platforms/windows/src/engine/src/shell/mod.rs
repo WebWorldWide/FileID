@@ -780,7 +780,7 @@ pub mod thumbnail {
 
         #[test]
         fn oversized_jpeg_scales_toward_the_thumbnail_and_stays_upright() {
-            let fixture = std::env::temp_dir().join(format!("fileid-thumbnail-scaled-{}", uuid::Uuid::new_v4()));
+            let fixture = std::env::temp_dir().join(format!("fileid-thumbnail-scaled-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&fixture).unwrap();
             let path = fixture.join("large.jpg");
             let encoded = jpeg_with_orientation(2048, 1024, Some(8));
@@ -1611,7 +1611,7 @@ pub mod trash {
         #[test]
         fn emulated_directory_relative_rename_never_clobbers() {
             let base = std::env::temp_dir()
-                .join(format!("fileid-renameat-emulated-{}", uuid::Uuid::new_v4()));
+                .join(format!("fileid-renameat-emulated-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&base).unwrap();
             let dir = std::fs::File::open(&base).unwrap();
             let fd = dir.as_raw_fd();
@@ -1718,7 +1718,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-trash-mismatch-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             std::fs::create_dir_all(&base).unwrap();
             let source = base.join("source.bin");
@@ -1743,7 +1743,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-trash-dangling-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let trash = base.join("Trash");
             let files = trash.join("files");
@@ -1780,12 +1780,12 @@ pub mod trash {
             let source_dir = shared_memory.join(format!(
                 "fileid-trash-exdev-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let destination_dir = temp.join(format!(
                 "fileid-trash-exdev-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             std::fs::create_dir_all(&source_dir).unwrap();
             std::fs::create_dir_all(&destination_dir).unwrap();
@@ -1808,7 +1808,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-trash-generations-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let trash = base.join("Trash");
             let src_dir = base.join("src");
@@ -1835,7 +1835,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-trash-quarantine-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let trash = base.join("Trash");
             let src_dir = base.join("src");
@@ -1937,7 +1937,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-trash-restore-substitute-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let trash = base.join("Trash");
             let source_dir = base.join("src");
@@ -1971,7 +1971,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-restore-symlink-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let root = base.join("root");
             let outside = base.join("outside");
@@ -1993,7 +1993,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-restore-pinned-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let root = base.join("root");
             let parent = root.join("parent");
@@ -2044,7 +2044,7 @@ pub mod trash {
     mod tests {
         #[test]
         fn trash_refuses_with_a_user_facing_reason_and_moves_nothing() {
-            let dir = std::env::temp_dir().join(format!("fileid-mac-trash-{}", uuid::Uuid::new_v4()));
+            let dir = std::env::temp_dir().join(format!("fileid-mac-trash-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
             let file = dir.join("keep.txt");
             std::fs::write(&file, b"keep").unwrap();
@@ -2614,7 +2614,7 @@ pub mod heic {
     impl TempOutputDir {
         fn create() -> Result<Self> {
             let path = std::env::temp_dir()
-                .join(format!("fileid-heic-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
+                .join(format!("fileid-heic-{}-{}", std::process::id(), crate::util::uuid::Uuid::new_v4()));
             std::fs::DirBuilder::new()
                 .mode(0o700)
                 .create(&path)
@@ -2633,7 +2633,7 @@ pub mod heic {
     mod tests {
         #[test]
         fn decodes_a_heic_written_by_sips() {
-            let dir = std::env::temp_dir().join(format!("fileid-heic-test-{}", uuid::Uuid::new_v4()));
+            let dir = std::env::temp_dir().join(format!("fileid-heic-test-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
             let png = dir.join("source.png");
             let heic = dir.join("photo.heic");

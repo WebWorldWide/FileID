@@ -746,7 +746,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-prewarm-sentinel-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let runtime = root.join("runtime");
         let weights = root.join("weights");

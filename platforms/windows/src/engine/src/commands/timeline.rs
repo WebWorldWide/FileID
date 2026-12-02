@@ -277,7 +277,7 @@ pub(crate) fn enqueue(
             bail!("Timeline analysis accepts catalogued videos only")
         }
     }
-    let job_id = uuid::Uuid::new_v4().to_string();
+    let job_id = crate::util::uuid::Uuid::new_v4().to_string();
     let recipe = Recipe {
         model_kind: model.to_owned(),
         model_version: frame_model_version(model),

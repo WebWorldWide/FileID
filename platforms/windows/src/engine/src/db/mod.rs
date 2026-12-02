@@ -62,7 +62,7 @@ pub(crate) mod test_support {
     }
 
     pub(crate) fn swift_catalog(fixture: &str) -> SwiftCatalog {
-        let directory = std::env::temp_dir().join(format!("fileid-swift-catalog-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-swift-catalog-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let copy = directory.join("fileid.sqlite");
         std::fs::copy(swift_written(&format!("{fixture}/state/FileID/fileid.sqlite")), &copy).unwrap();
@@ -543,7 +543,7 @@ mod tests {
     }
 
     fn temp_db(label: &str) -> (std::path::PathBuf, TempDir) {
-        let dir = std::env::temp_dir().join(format!("fileid-db-{label}-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-db-{label}-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         (dir.join("fileid.sqlite"), TempDir(dir))
     }

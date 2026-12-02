@@ -233,7 +233,7 @@ mod tests {
     }
 
     fn fixture() -> (std::path::PathBuf, Arc<Mutex<Connection>>, String) {
-        let directory = std::env::temp_dir().join(format!("fileid-speech-resume-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-speech-resume-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("talk.mov");
         std::fs::write(&path, b"not decoded: the probe is scripted").unwrap();

@@ -433,7 +433,7 @@ async fn read_response_bounded(mut resp: fileid_http::Response) -> Result<Vec<u8
 }
 
 fn new_api_key() -> String {
-    format!("fileid-{}", uuid::Uuid::new_v4().simple())
+    format!("fileid-{}", crate::util::uuid::Uuid::new_v4().simple())
 }
 
 /// llama-server cannot inherit a pre-bound listener, so the parent must release
@@ -499,7 +499,7 @@ mod tests {
 
     #[tokio::test]
     async fn sequence_body_preserves_frame_order_and_generation_bound() {
-        let directory = std::env::temp_dir().join(format!("fileid-sequence-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-sequence-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let first = directory.join("first.jpg");
         let second = directory.join("second.png");
@@ -532,7 +532,7 @@ mod tests {
 
     #[tokio::test]
     async fn aggregate_sequence_limit_rejects_before_allocating_sparse_frames() {
-        let directory = std::env::temp_dir().join(format!("fileid-sequence-budget-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-sequence-budget-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let first = directory.join("first.jpg");
         let second = directory.join("second.jpg");
@@ -548,7 +548,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "fileid-vlm-bound-{}-{}.jpg",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let file = std::fs::File::create(&path).unwrap();
         file.set_len(MAX_VLM_ENCODED_BYTES + 1).unwrap();
@@ -563,7 +563,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "fileid-vlm-small-{}-{}.jpg",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::write(&path, [0xFF, 0xD8, 0xFF]).unwrap();
         let bytes = read_image_bounded(&path).await.unwrap();

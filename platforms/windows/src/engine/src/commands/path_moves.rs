@@ -58,7 +58,7 @@ fn append(path: &Path, line: &Line, sync: bool) -> std::io::Result<()> {
 
 /// `None` when the journal could not be written; the rename still runs and a rescan heals it through `file_ref`.
 pub(crate) fn begin_at(journal: &Path, file_id: i64, from: &Path, to: &Path, inode: u64) -> Option<String> {
-    let id = uuid::Uuid::new_v4().to_string().to_uppercase();
+    let id = crate::util::uuid::Uuid::new_v4().to_string().to_uppercase();
     let line = Line {
         intent: Some(Intent {
             id: id.clone(),
@@ -177,7 +177,7 @@ mod tests {
     use super::*;
 
     fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("fileid-path-moves-{tag}-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-path-moves-{tag}-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

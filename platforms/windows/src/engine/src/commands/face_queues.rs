@@ -711,7 +711,7 @@ fn write_verification(conn: &Connection, people: (i64, i64), anchors: (&Anchor, 
 }
 
 pub(super) fn journal(conn: &Connection, kind: &str, file: Option<i64>, before: &serde_json::Value, after: &serde_json::Value, at: f64) -> rusqlite::Result<String> {
-    let id = uuid::Uuid::new_v4().to_string();
+    let id = crate::util::uuid::Uuid::new_v4().to_string();
     let before = before.to_string();
     let plan = serde_json::json!({"type": kind, "resolution": after["resolution"], "personID": after["personID"]}).to_string();
     conn.execute(

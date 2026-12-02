@@ -113,7 +113,7 @@ impl Iterator for StoredPlanMoveIter {
 }
 
 fn plan_path_in(dir: &std::path::Path, plan_id: &str) -> anyhow::Result<PathBuf> {
-    let parsed = uuid::Uuid::parse_str(plan_id).context("invalid restructure plan ID")?;
+    let parsed = crate::util::uuid::Uuid::parse_str(plan_id).context("invalid restructure plan ID")?;
     Ok(dir.join(format!("{parsed}.ndjson")))
 }
 
@@ -180,7 +180,7 @@ fn write_stored_plan_in_with_cancel(
         }
     }
 
-    let plan_id = uuid::Uuid::new_v4().to_string();
+    let plan_id = crate::util::uuid::Uuid::new_v4().to_string();
     let final_path = plan_path_in(dir, &plan_id)?;
     let tmp_path = dir.join(format!("{plan_id}.tmp"));
     let file = OpenOptions::new()
@@ -630,7 +630,7 @@ fn plan_large_library_in_with_cancel(
 ) -> anyhow::Result<RestructurePlan> {
     std::fs::create_dir_all(dir)?;
     sweep_stale_planning_scratch(dir);
-    let planning_path = dir.join(format!("{}.planning.sqlite", uuid::Uuid::new_v4()));
+    let planning_path = dir.join(format!("{}.planning.sqlite", crate::util::uuid::Uuid::new_v4()));
     let result = (|| -> anyhow::Result<RestructurePlan> {
         let mut plan_db = rusqlite::Connection::open(&planning_path)?;
         plan_db.execute_batch(
@@ -1896,7 +1896,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "fileid-plan-spool-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let root = "/library";
         let total = RESTRUCTURE_PREVIEW_CAP + 37;
@@ -1932,7 +1932,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "fileid-plan-version-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let root = dir.join("library").to_string_lossy().into_owned();
         let (plan_id, _) = write_stored_plan_in(
@@ -1970,7 +1970,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-spool-ask-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let _ = std::fs::remove_dir_all(&root);
         let incoming = root.join("incoming");
@@ -2042,7 +2042,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-spool-apply-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let _ = std::fs::remove_dir_all(&root);
         let incoming = root.join("incoming");
@@ -2148,7 +2148,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "fileid-million-plan-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let started = std::time::Instant::now();
         let plan = plan_large_library_in(&db, "/library", &dir).unwrap();
@@ -2174,10 +2174,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "fileid-stale-scratch-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let stale = dir.join(format!("{}.planning.sqlite", uuid::Uuid::new_v4()));
+        let stale = dir.join(format!("{}.planning.sqlite", crate::util::uuid::Uuid::new_v4()));
         std::fs::write(&stale, b"orphaned by an engine kill mid-plan").unwrap();
 
         plan_large_library_in(&db, "/library", &dir).unwrap();
@@ -2207,7 +2207,7 @@ mod tests {
         )
         .unwrap();
         let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
-        let dir = std::env::temp_dir().join(format!("fileid-large-identity-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-large-identity-{}", crate::util::uuid::Uuid::new_v4()));
         let plan = plan_large_library_in(&db, "/library", &dir).unwrap();
         let moved = plan.moves.iter().find(|m| m.file_id == 7).expect("the file is planned");
         assert_eq!(moved.size_bytes, Some(1234));
@@ -2226,7 +2226,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "fileid-cancelled-plan-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let cancel = AtomicBool::new(true);
 
@@ -2307,7 +2307,7 @@ mod tests {
     async fn apply_refuses_the_whole_plan_when_a_move_leaves_a_read_only_drive() {
         use std::sync::atomic::AtomicBool;
         use std::sync::Arc;
-        let base = std::env::temp_dir().join(format!("fileid-apply-ro-{}", uuid::Uuid::new_v4()));
+        let base = std::env::temp_dir().join(format!("fileid-apply-ro-{}", crate::util::uuid::Uuid::new_v4()));
         let (library, vault) = (base.join("library"), base.join("vault"));
         std::fs::create_dir_all(&library).unwrap();
         std::fs::create_dir_all(&vault).unwrap();
@@ -2364,7 +2364,7 @@ mod tests {
     async fn apply_dispatch_skips_one_unusable_name_and_says_why() {
         use std::sync::atomic::AtomicBool;
         use std::sync::Arc;
-        let root = std::env::temp_dir().join(format!("fileid-dispatch-badname-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("fileid-dispatch-badname-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let conn = crate::db::test_support::memory_db();
         let mut moves = Vec::new();
@@ -2434,7 +2434,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-spool-held-poison-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let incoming = root.join("incoming");
         std::fs::create_dir_all(&incoming).unwrap();
@@ -2515,7 +2515,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-stale-auto-row-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let incoming = root.join("incoming");
         std::fs::create_dir_all(&incoming).unwrap();
@@ -2602,7 +2602,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-spool-preflight-cancel-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let incoming = root.join("incoming");
         std::fs::create_dir_all(&incoming).unwrap();
@@ -2722,7 +2722,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-root-tier-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let child = root.join("Existing Album");
         std::fs::create_dir_all(&child).unwrap();
@@ -2761,7 +2761,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-large-plan-noops-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&root).unwrap();
         let canonical = root
@@ -2818,7 +2818,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-plan-collisions-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let plan_dir = root.join("plans");
         std::fs::create_dir_all(root.join("Sorted")).unwrap();
@@ -2879,7 +2879,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-plan-preflight-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let incoming = root.join("incoming");
         let plan_dir = root.join("plans");
@@ -3027,7 +3027,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-plan-count-write-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let move_ = IpcMove {
             file_id: 1,
@@ -3065,7 +3065,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-plan-noop-write-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let root_text = root.to_string_lossy().into_owned();
         let no_op_path = root.join("Photos").join("a.jpg").to_string_lossy().into_owned();
@@ -3113,7 +3113,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-plan-count-read-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let root_text = root.to_string_lossy().into_owned();
         let make_move = |id| IpcMove {
@@ -3173,7 +3173,7 @@ mod tests {
 
     #[tokio::test]
     async fn respect_moves_survive_the_plan_and_their_folders_are_not_kept() {
-        let root = std::env::temp_dir().join(format!("fileid-respect-plan-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("fileid-respect-plan-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let conn = crate::db::test_support::memory_db();
         let sep19 = 1_789_840_800.0;
@@ -3232,7 +3232,7 @@ mod tests {
     // move is a no-op; on a case-sensitive one they are two and the move is real.
     #[tokio::test]
     async fn both_planners_follow_the_volumes_case_rules_for_a_case_only_destination() {
-        let root = std::env::temp_dir().join(format!("fileid-case-planner-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("fileid-case-planner-{}", crate::util::uuid::Uuid::new_v4()));
         let source = root.join("misc").join("a.bin");
         let destination = root.join("Misc").join("a.bin");
         std::fs::create_dir_all(source.parent().unwrap()).unwrap();

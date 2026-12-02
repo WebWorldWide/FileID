@@ -551,7 +551,7 @@ fn bounded_copy(path: &Path) -> Result<Removing> {
     let scale = (CHECK_SIDE as f32 / width.max(height) as f32).min(1.0);
     let (w, h) = (((width as f32 * scale) as u32).max(1), ((height as f32 * scale) as u32).max(1));
     let fitted = if scale < 1.0 { image::imageops::resize(&image, w, h, image::imageops::FilterType::Triangle) } else { image };
-    let out = std::env::temp_dir().join(format!("fileid-selection-{}.png", uuid::Uuid::new_v4()));
+    let out = std::env::temp_dir().join(format!("fileid-selection-{}.png", crate::util::uuid::Uuid::new_v4()));
     fitted.save(&out)?;
     Ok(Removing(out))
 }
@@ -586,7 +586,7 @@ impl FrameSource for Vetted {
         super::timeline_media::probe(path, cancel)
     }
     fn frame(&self, path: &Path, seconds: f64, size: (u32, u32), cancel: &AtomicBool) -> Result<Vec<u8>> {
-        let output = std::env::temp_dir().join(format!("fileid-selection-frame-{}.jpg", uuid::Uuid::new_v4()));
+        let output = std::env::temp_dir().join(format!("fileid-selection-frame-{}.jpg", crate::util::uuid::Uuid::new_v4()));
         let result = super::timeline_media::frame_jpeg(path, seconds, size, &output, cancel)
             .and_then(|()| Ok(image::open(&output)?.to_rgb8()));
         let _ = std::fs::remove_file(&output);
@@ -609,7 +609,7 @@ fn middle_frame(source: &dyn FrameSource, path: &Path, cancel: &AtomicBool) -> R
         bail!("Cancelled")
     }
     let Some(image) = image::RgbImage::from_raw(size.0, size.1, rgb) else { bail!("Invalid decoded frame") };
-    let out = std::env::temp_dir().join(format!("fileid-selection-{}.png", uuid::Uuid::new_v4()));
+    let out = std::env::temp_dir().join(format!("fileid-selection-{}.png", crate::util::uuid::Uuid::new_v4()));
     image.save(&out)?;
     Ok(Removing(out))
 }

@@ -633,7 +633,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_video_row_takes_the_container_creation_time_not_the_file_system_time() {
-        let dir = std::env::temp_dir().join(format!("fileid-video-capture-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-video-capture-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let clip = dir.join("C0029.mp4");
         std::fs::write(&clip, crate::util::video_creation_date::tests::synthetic_mp4(1_791_128_655)).unwrap();

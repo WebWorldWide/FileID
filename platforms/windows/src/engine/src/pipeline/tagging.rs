@@ -3380,7 +3380,7 @@ mod tests {
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_photo_without_an_embedded_date_takes_its_takeout_sidecar_date() {
-        let dir = std::env::temp_dir().join(format!("fileid-takeout-scan-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-takeout-scan-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("IMG_1.png");
         let bytes = tiny_png();
@@ -3418,7 +3418,7 @@ mod tests {
     async fn scan_files_wait_for_admission_instead_of_failing() {
         use crate::resource_scheduler::{Demand, Priority, ResourceScheduler};
         use std::sync::atomic::AtomicU64;
-        let dir = std::env::temp_dir().join(format!("fileid-scan-admission-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-scan-admission-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let free = Arc::new(AtomicU64::new(12_000));
         let reading = free.clone();

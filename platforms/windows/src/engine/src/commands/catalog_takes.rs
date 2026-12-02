@@ -418,7 +418,7 @@ fn journal<T: Serialize>(
     before: Option<&T>,
     after: Option<&T>,
 ) -> Result<()> {
-    let id = uuid::Uuid::new_v4().to_string();
+    let id = crate::util::uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
     let before_json = serde_json::to_string(&before)?;
     let after_json = serde_json::to_string(&after)?;

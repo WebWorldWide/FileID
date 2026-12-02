@@ -19,7 +19,7 @@ impl Drop for TempDir {
 }
 
 fn tempdir() -> TempDir {
-    let path = std::env::temp_dir().join(format!("fileid-face-refresh-{}", uuid::Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("fileid-face-refresh-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&path).unwrap();
     TempDir(path.canonicalize().unwrap())
 }

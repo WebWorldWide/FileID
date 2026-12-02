@@ -1376,7 +1376,7 @@ pub(crate) async fn handle_trash_files(
                                 let path = PathBuf::from(path);
                                 let staging_path = path.with_file_name(format!(
                                     ".fileid-trash-{}",
-                                    uuid::Uuid::new_v4()
+                                    crate::util::uuid::Uuid::new_v4()
                                 ));
                                 match crate::platform::file_identity(&path) {
                                     Some(source_identity) => {
@@ -1438,7 +1438,7 @@ pub(crate) async fn handle_trash_files(
             }
         }
 
-        let batch_id = uuid::Uuid::new_v4().to_string();
+        let batch_id = crate::util::uuid::Uuid::new_v4().to_string();
         let mut entry = TrashLogEntry {
             batch_id: batch_id.clone(),
             timestamp: std::time::SystemTime::now()
@@ -3802,7 +3802,7 @@ mod tests {
     #[cfg(not(windows))]
     #[tokio::test]
     async fn rename_accepts_a_colon_and_refuses_a_slash_with_a_plain_message() {
-        let directory = std::env::temp_dir().join(format!("fileid-rename-colon-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-rename-colon-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let source = directory.join("IMG_1.jpg");
         std::fs::write(&source, b"photo").unwrap();

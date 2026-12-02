@@ -64,8 +64,8 @@ pub(crate) fn log_hmac_key() -> anyhow::Result<Vec<u8>> {
     } else {
         // Two UUIDs = 32 bytes of OS-CSPRNG entropy.
         let mut k = Vec::with_capacity(32);
-        k.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
-        k.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
+        k.extend_from_slice(crate::util::uuid::Uuid::new_v4().as_bytes());
+        k.extend_from_slice(crate::util::uuid::Uuid::new_v4().as_bytes());
         std::fs::write(&path, &k)?;
         k
     };

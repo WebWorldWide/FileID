@@ -33,7 +33,7 @@ fn catalog_row(conn: &rusqlite::Connection, id: i64, path: &Path) {
 // file and a plan that names the wrong one must not move or overwrite anything.
 #[test]
 fn a_case_only_spelling_of_the_planned_path_follows_the_volumes_case_rules() {
-    let root = std::env::temp_dir().join(format!("fileid-case-only-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().join(format!("fileid-case-only-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
     let planned = root.join("Report.jpg");
     let live = root.join("report.jpg");

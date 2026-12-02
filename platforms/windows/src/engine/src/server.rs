@@ -683,7 +683,7 @@ fn retry_timed_out_files_when_idle(d: Dispatcher, payload: ipc::StartScanPayload
             return;
         }
         tracing::info!("[SCAN] reading timed-out files again now that the machine is idle");
-        let command = IpcCommand { id: uuid::Uuid::new_v4().to_string(), payload: CommandPayload::StartScan(ipc::StartScanPayload { rescan: false, ..payload }) };
+        let command = IpcCommand { id: crate::util::uuid::Uuid::new_v4().to_string(), payload: CommandPayload::StartScan(ipc::StartScanPayload { rescan: false, ..payload }) };
         let Ok(line) = serde_json::to_string(&command) else { return };
         handle_scan_line(d, line).await;
     });
@@ -1673,7 +1673,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_deep_analyze_slot_is_free_when_the_terminal_event_can_be_read() {
-        let dir = std::env::temp_dir().join(format!("fileid-deep-slot-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-deep-slot-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
@@ -1703,7 +1703,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_organize_folders_move_frees_its_slot_with_its_result() {
-        let dir = std::env::temp_dir().join(format!("fileid-restructure-slot-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-restructure-slot-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
@@ -1743,7 +1743,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_running_deep_analyze_still_refuses_a_second_one() {
-        let dir = std::env::temp_dir().join(format!("fileid-deep-busy-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-deep-busy-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
@@ -1797,7 +1797,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_bulk_result_from_a_spawned_task_echoes_its_id() {
-        let dir = std::env::temp_dir().join(format!("fileid-command-id-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-command-id-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);

@@ -258,7 +258,7 @@ pub(crate) async fn rasterize_for_vlm(
         }
         "model" => {
             let src = source_path.clone();
-            let dest = std::env::temp_dir().join(format!("fileid-obj-{}.png", uuid::Uuid::new_v4()));
+            let dest = std::env::temp_dir().join(format!("fileid-obj-{}.png", crate::util::uuid::Uuid::new_v4()));
             let rendered = dest.clone();
             tokio::task::spawn_blocking(move || crate::pipeline::obj_render::render_obj_to_png(&src, &rendered))
                 .await??;
@@ -354,7 +354,7 @@ async fn transcode_image_to_jpeg(
         } else {
             img
         };
-        let dest = std::env::temp_dir().join(format!("fileid-vlm-{}.jpg", uuid::Uuid::new_v4()));
+        let dest = std::env::temp_dir().join(format!("fileid-vlm-{}.jpg", crate::util::uuid::Uuid::new_v4()));
         image::DynamicImage::ImageRgb8(img.to_rgb8())
             .save_with_format(&dest, image::ImageFormat::Jpeg)
             .map_err(|e| anyhow::anyhow!("encode jpeg {}: {e}", dest.display()))?;
@@ -472,7 +472,7 @@ pub(crate) async fn vlm_server_payload_ok(
 ) -> anyhow::Result<()> {
     let test_img = std::env::temp_dir().join(format!(
         "fileid-vlm-selftest-{}.jpg",
-        uuid::Uuid::new_v4()
+        crate::util::uuid::Uuid::new_v4()
     ));
     image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
         32,
@@ -939,7 +939,7 @@ async fn transcribe_audio_name(
         .await
         .ok()?
         .ok()?;
-    let wav = std::env::temp_dir().join(format!("fileid-name-{}.wav", uuid::Uuid::new_v4()));
+    let wav = std::env::temp_dir().join(format!("fileid-name-{}.wav", crate::util::uuid::Uuid::new_v4()));
     std::fs::write(&wav, audio).ok()?;
     let reply = match crate::models::resident_service::ResidentService::shared().acquire(speech, cancel.clone()).await {
         Ok(lease) => lease
@@ -974,7 +974,7 @@ async fn rasterize_video_keyframe(path: &std::path::Path) -> anyhow::Result<std:
     };
     let dest = std::env::temp_dir().join(format!(
         "fileid-vlm-{}.jpg",
-        uuid::Uuid::new_v4()
+        crate::util::uuid::Uuid::new_v4()
     ));
     let img: image::ImageBuffer<image::Rgb<u8>, _> =
         image::ImageBuffer::from_raw(frame.width, frame.height, frame.rgb)
@@ -1011,7 +1011,7 @@ async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path:
             .map_err(|e| anyhow::anyhow!("pdfium image: {e}"))?;
         let dest = std::env::temp_dir().join(format!(
             "fileid-pdf-{}.jpg",
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         img.save(&dest)?;
         Ok(dest)

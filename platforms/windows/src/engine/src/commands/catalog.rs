@@ -385,7 +385,7 @@ fn journal_chapter(
     before: Option<&CatalogChapter>,
     after: Option<&CatalogChapter>,
 ) -> Result<()> {
-    let id = uuid::Uuid::new_v4().to_string();
+    let id = crate::util::uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
     let before_json = serde_json::to_string(&before)?;
     let after_json = serde_json::to_string(&after)?;
@@ -599,7 +599,7 @@ mod tests {
         for action in ["proposeNames", "autoTakeGroups"] {
             assert!(POOLED_READS.contains(&action), "{action}");
         }
-        let dir = std::env::temp_dir().join(format!("fileid-catalog-reader-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-catalog-reader-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let writer = crate::db::open_writer(&dir.join("fileid.sqlite")).unwrap();
         crate::db::test_support::insert_file(&writer, 1, "/internal/IMG_0001.jpg", "image");

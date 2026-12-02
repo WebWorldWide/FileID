@@ -1436,7 +1436,7 @@ pub(super) fn save_turn(conn: &mut Connection, conversation: &str, turns: &[(&st
         tx.execute(
             "INSERT INTO catalog_chat(id,conversation_id,role,text,created_at) VALUES(?1,?2,?3,?4,?5)",
             params![
-                uuid::Uuid::new_v4().to_string(),
+                crate::util::uuid::Uuid::new_v4().to_string(),
                 conversation,
                 role,
                 content,
@@ -2174,7 +2174,7 @@ mod tests {
         );
         for text in ["find birthday", "only videos"] {
             let request = ChatRequest {
-                request_id: uuid::Uuid::new_v4().to_string(),
+                request_id: crate::util::uuid::Uuid::new_v4().to_string(),
                 conversation_id: "c".into(),
                 action: "send".into(),
                 text: Some(text.into()),
@@ -2208,7 +2208,7 @@ mod tests {
         )
         .unwrap();
         let mut ask = |conversation: &str, text: &str| {
-            let request = ChatRequest { request_id: uuid::Uuid::new_v4().to_string(), conversation_id: conversation.into(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
+            let request = ChatRequest { request_id: crate::util::uuid::Uuid::new_v4().to_string(), conversation_id: conversation.into(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
             let response = execute(&mut conn, &request).unwrap();
             (response.message, response.hits.iter().map(|hit| hit.file_id).collect::<Vec<_>>())
         };
@@ -2252,7 +2252,7 @@ mod tests {
         )
         .unwrap();
         let mut ask = |conversation: &str, text: &str| {
-            let request = ChatRequest { request_id: uuid::Uuid::new_v4().to_string(), conversation_id: conversation.into(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
+            let request = ChatRequest { request_id: crate::util::uuid::Uuid::new_v4().to_string(), conversation_id: conversation.into(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
             let response = execute(&mut conn, &request).unwrap();
             (response.message, response.hits.iter().map(|hit| hit.file_id).collect::<Vec<_>>())
         };
@@ -2292,7 +2292,7 @@ mod tests {
         )
         .unwrap();
         let mut ask = |conversation: &str, text: &str| {
-            let request = ChatRequest { request_id: uuid::Uuid::new_v4().to_string(), conversation_id: conversation.into(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
+            let request = ChatRequest { request_id: crate::util::uuid::Uuid::new_v4().to_string(), conversation_id: conversation.into(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
             let response = execute(&mut conn, &request).unwrap();
             (response.message, response.hits.iter().map(|hit| hit.file_id).collect::<Vec<_>>())
         };
@@ -2332,7 +2332,7 @@ mod tests {
         )
         .unwrap();
         let mut ask = |conversation: &str, text: &str| {
-            let request = ChatRequest { request_id: uuid::Uuid::new_v4().to_string(), conversation_id: conversation.into(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
+            let request = ChatRequest { request_id: crate::util::uuid::Uuid::new_v4().to_string(), conversation_id: conversation.into(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
             let response = execute(&mut conn, &request).unwrap();
             (response.message, response.hits.iter().map(|hit| hit.file_id).collect::<Vec<_>>())
         };
@@ -2375,7 +2375,7 @@ mod tests {
         )
         .unwrap();
         let mut ask = |text: &str| {
-            let request = ChatRequest { request_id: uuid::Uuid::new_v4().to_string(), conversation_id: uuid::Uuid::new_v4().to_string(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
+            let request = ChatRequest { request_id: crate::util::uuid::Uuid::new_v4().to_string(), conversation_id: crate::util::uuid::Uuid::new_v4().to_string(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
             let response = execute(&mut conn, &request).unwrap();
             (response.message, response.hits.len())
         };
@@ -2790,7 +2790,7 @@ mod tests {
         )
         .unwrap();
         let mut ask = |text: &str| {
-            let request = ChatRequest { request_id: "r".into(), conversation_id: uuid::Uuid::new_v4().to_string(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
+            let request = ChatRequest { request_id: "r".into(), conversation_id: crate::util::uuid::Uuid::new_v4().to_string(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
             execute(&mut conn, &request).unwrap().message
         };
         let message = ask("What's in the Photos folder?");
@@ -2815,7 +2815,7 @@ mod tests {
         )
         .unwrap();
         let mut ask = |text: &str| {
-            let request = ChatRequest { request_id: uuid::Uuid::new_v4().to_string(), conversation_id: uuid::Uuid::new_v4().to_string(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
+            let request = ChatRequest { request_id: crate::util::uuid::Uuid::new_v4().to_string(), conversation_id: crate::util::uuid::Uuid::new_v4().to_string(), action: "send".into(), text: Some(text.into()), use_model: Some(false), ..Default::default() };
             execute(&mut conn, &request).unwrap().message
         };
         assert_eq!(ask("how many photos of people do I have?"), "Found 2 photos with people, using 2.0 KB.");

@@ -621,7 +621,7 @@ fn run_action(
                 items,
                 stage_paths: None,
             };
-            let id = uuid::Uuid::new_v4().to_string();
+            let id = crate::util::uuid::Uuid::new_v4().to_string();
             let plan_json = serde_json::to_string(&plan)?;
             db.with(|conn| Ok(conn.execute("INSERT INTO catalog_operations(id,plan_json,inverse_json,state,created_at) VALUES(?1,?2,'[]','preview',?3)",params![id,plan_json,chrono::Utc::now().timestamp_millis() as f64 / 1000.0])?))?;
             result.outputs = plan.items.into_iter().map(|i| i.output).collect();
@@ -702,7 +702,7 @@ fn run_action(
                     let stage = output
                         .parent()
                         .context("Invalid output folder")?
-                        .join(format!(".FileIDExport-{}.part", uuid::Uuid::new_v4()));
+                        .join(format!(".FileIDExport-{}.part", crate::util::uuid::Uuid::new_v4()));
                     read_only::require_writable(&stage)?;
                     plan.stage_paths
                         .get_or_insert_with(Vec::new)
@@ -1163,7 +1163,7 @@ mod tests {
     }
     impl Fixture {
         fn new() -> Self {
-            let root = std::env::temp_dir().join(format!("FileIDToolsTest-{}", uuid::Uuid::new_v4()));
+            let root = std::env::temp_dir().join(format!("FileIDToolsTest-{}", crate::util::uuid::Uuid::new_v4()));
             fs::create_dir_all(&root).unwrap();
             let source = root.join("Portrait.png");
             image::RgbaImage::from_pixel(32, 16, image::Rgba([255, 0, 0, 0]))
@@ -1223,11 +1223,11 @@ mod tests {
     }
     #[test]
     fn cancel_targets_only_the_registered_video_operation() {
-        let id = uuid::Uuid::new_v4().to_string();
+        let id = crate::util::uuid::Uuid::new_v4().to_string();
         let cancelled = Arc::new(AtomicBool::new(false));
         let active = ActiveExport::register(&id, cancelled.clone()).unwrap();
         assert!(ActiveExport::register(&id, Arc::new(AtomicBool::new(false))).is_err());
-        assert!(cancel_active(&action(Some(uuid::Uuid::new_v4().to_string()), "cancel")).is_err());
+        assert!(cancel_active(&action(Some(crate::util::uuid::Uuid::new_v4().to_string()), "cancel")).is_err());
         assert!(!cancelled.load(Ordering::Acquire));
         let result = cancel_active(&action(Some(id.clone()), "cancel")).unwrap();
         assert_eq!(result.operation_id.as_deref(), Some(id.as_str()));
@@ -1816,7 +1816,7 @@ mod tests {
         let fixture = Fixture::new();
         let stage = fixture
             .root
-            .join(format!(".FileIDExport-{}.part", uuid::Uuid::new_v4()));
+            .join(format!(".FileIDExport-{}.part", crate::util::uuid::Uuid::new_v4()));
         let unrelated = fixture.root.join(".FileIDExport-user.part");
         fs::write(&stage, b"Partial output").unwrap();
         fs::write(&unrelated, b"Unrelated").unwrap();
@@ -1870,9 +1870,9 @@ mod tests {
     #[test]
     fn restart_cleanup_never_deletes_what_a_stage_path_links_to() {
         let fixture = Fixture::new();
-        let aliased = fixture.root.join(format!(".FileIDExport-{}.part", uuid::Uuid::new_v4()));
+        let aliased = fixture.root.join(format!(".FileIDExport-{}.part", crate::util::uuid::Uuid::new_v4()));
         std::os::unix::fs::symlink(&fixture.source, &aliased).unwrap();
-        let real = fixture.root.join(format!(".FileIDExport-{}.part", uuid::Uuid::new_v4()));
+        let real = fixture.root.join(format!(".FileIDExport-{}.part", crate::util::uuid::Uuid::new_v4()));
         fs::write(&real, b"Partial output").unwrap();
         let original = hash(&fixture.source).unwrap();
         let plan = Plan {
@@ -2561,7 +2561,7 @@ mod tests {
 
     #[test]
     fn a_killed_exports_writer_sibling_is_removed_with_its_part_file() {
-        let dir = std::env::temp_dir().join(format!("fileid-orphan-stage-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-orphan-stage-{}", crate::util::uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         let stage = dir.join(".FileIDExport-be29b13a-0000-4000-8000-000000000000.part");
         let sibling = dir.join(".FileIDExport-be29b13a-0000-4000-8000-000000000000.part.sb-3771399d-ceVlkX");
@@ -2606,7 +2606,7 @@ pub(crate) fn recover(conn: &Connection) -> Result<()> {
                 if stage.extension().and_then(|s| s.to_str()) != Some("part")
                     || name
                         .strip_prefix(".FileIDExport-")
-                        .is_none_or(|s| uuid::Uuid::parse_str(s).is_err())
+                        .is_none_or(|s| crate::util::uuid::Uuid::parse_str(s).is_err())
                 {
                     continue;
                 }
