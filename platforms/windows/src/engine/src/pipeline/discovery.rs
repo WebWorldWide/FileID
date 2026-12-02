@@ -1784,13 +1784,16 @@ mod tests {
     /// Tiny RAII tempdir helper that bails the test if /tmp isn't writable; avoids a `tempfile` dependency.
     fn tempdir_or_skip() -> TempDir {
         let base = std::env::temp_dir();
+        // The clock ticks in microseconds on macOS, so two tests starting together need the counter to differ.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let unique = format!(
-            "fileid-discovery-test-{}-{}",
+            "fileid-discovery-test-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_nanos())
-                .unwrap_or(0)
+                .unwrap_or(0),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );
         let p = base.join(unique);
         std::fs::create_dir_all(&p).expect("tempdir creation");

@@ -11,6 +11,8 @@ use std::thread::JoinHandle;
 
 /// Batches in flight per worker before a worker blocks on the consumer.
 const BATCHES_PER_WORKER: usize = 4;
+/// A worker sends its items once it has gathered this many, or when it runs out of directories to read.
+const OUTBOX_ITEMS: usize = 256;
 
 pub(crate) struct Child<S> {
     pub name: OsString,
@@ -169,18 +171,29 @@ impl<S> Drop for StopOnPanic<'_, S> {
 
 fn work<S: Default + Send + 'static>(shared: &Shared<S>, sender: &SyncSender<Vec<WalkItem<S>>>) {
     let _guard = StopOnPanic(shared);
-    let mut next = take_dir(shared, shared.pending.lock().unwrap_or_else(|e| e.into_inner()));
+    let mut outbox = Vec::with_capacity(OUTBOX_ITEMS);
+    let mut next = take_dir(shared, sender, &mut outbox);
     while let Some(dir) = next {
-        let mut items = Vec::new();
-        let subdirs = read_dir(shared, &dir, &mut items);
-        let aborted = !items.is_empty() && sender.send(items).is_err();
-        next = finish_dir(shared, subdirs, aborted);
+        let subdirs = read_dir(shared, &dir, &mut outbox);
+        let aborted = outbox.len() >= OUTBOX_ITEMS && !flush(sender, &mut outbox);
+        next = finish_dir(shared, sender, &mut outbox, subdirs, aborted);
     }
+}
+
+/// Sends the gathered items to the consumer; false when the consumer is gone.
+fn flush<S>(sender: &SyncSender<Vec<WalkItem<S>>>, outbox: &mut Vec<WalkItem<S>>) -> bool {
+    outbox.is_empty() || sender.send(std::mem::replace(outbox, Vec::with_capacity(OUTBOX_ITEMS))).is_ok()
 }
 
 /// Records that a directory is done and returns the next one to read. The worker keeps one of the new subdirectories
 /// for itself, which saves a round trip through the shared stack, and offers the rest to idle workers.
-fn finish_dir<S>(shared: &Shared<S>, mut subdirs: Vec<PathBuf>, aborted: bool) -> Option<PathBuf> {
+fn finish_dir<S>(
+    shared: &Shared<S>,
+    sender: &SyncSender<Vec<WalkItem<S>>>,
+    outbox: &mut Vec<WalkItem<S>>,
+    mut subdirs: Vec<PathBuf>,
+    aborted: bool,
+) -> Option<PathBuf> {
     let mut pending = shared.pending.lock().unwrap_or_else(|e| e.into_inner());
     if aborted {
         shared.stop.store(true, Ordering::Release);
@@ -200,10 +213,21 @@ fn finish_dir<S>(shared: &Shared<S>, mut subdirs: Vec<PathBuf>, aborted: bool) -
         return Some(dir);
     }
     pending.in_flight -= 1;
-    take_dir(shared, pending)
+    take_dir_locked(shared, sender, outbox, pending)
 }
 
-fn take_dir<S>(shared: &Shared<S>, mut pending: MutexGuard<'_, Pending>) -> Option<PathBuf> {
+fn take_dir<S>(shared: &Shared<S>, sender: &SyncSender<Vec<WalkItem<S>>>, outbox: &mut Vec<WalkItem<S>>) -> Option<PathBuf> {
+    take_dir_locked(shared, sender, outbox, shared.pending.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Pops the next directory. A worker with nothing to read hands over what it has gathered before it waits, so the
+/// consumer never idles behind items held by a sleeping worker.
+fn take_dir_locked<'a, S>(
+    shared: &'a Shared<S>,
+    sender: &SyncSender<Vec<WalkItem<S>>>,
+    outbox: &mut Vec<WalkItem<S>>,
+    mut pending: MutexGuard<'a, Pending>,
+) -> Option<PathBuf> {
     loop {
         if shared.stop.load(Ordering::Acquire) {
             return None;
@@ -211,6 +235,16 @@ fn take_dir<S>(shared: &Shared<S>, mut pending: MutexGuard<'_, Pending>) -> Opti
         if let Some(dir) = pending.dirs.pop() {
             pending.in_flight += 1;
             return Some(dir);
+        }
+        if !outbox.is_empty() {
+            drop(pending);
+            if !flush(sender, outbox) {
+                shared.stop.store(true, Ordering::Release);
+                shared.wake.notify_all();
+                return None;
+            }
+            pending = shared.pending.lock().unwrap_or_else(|e| e.into_inner());
+            continue;
         }
         if pending.in_flight == 0 {
             shared.wake.notify_all();
