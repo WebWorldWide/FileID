@@ -5,6 +5,7 @@ use std::fmt;
 use serde_json::{Map, Value};
 use tracing::field::{Field, Visit};
 use tracing::{Event, Subscriber};
+use tracing_log::NormalizeEvent;
 use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
 use tracing_subscriber::registry::LookupSpan;
@@ -19,7 +20,8 @@ where
     fn format_event(&self, _: &FmtContext<'_, S, N>, mut writer: Writer<'_>, event: &Event<'_>) -> fmt::Result {
         let mut fields = FieldMap::default();
         event.record(&mut fields);
-        let metadata = event.metadata();
+        let normalized = event.normalized_metadata();
+        let metadata = normalized.as_ref().unwrap_or_else(|| event.metadata());
         let mut line = Map::new();
         line.insert("timestamp".into(), chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true).into());
         line.insert("level".into(), metadata.level().as_str().into());
@@ -128,6 +130,22 @@ mod tests {
         assert_eq!(lines[0]["fields"]["path"], "\"/a/b\"");
         assert_eq!(lines[0]["fields"]["shown"], "7");
         assert_eq!(lines[0]["fields"]["error"], "disk gone");
+    }
+
+    #[test]
+    fn a_log_crate_record_keeps_its_own_target_and_message() {
+        use tracing_log::log;
+        let lines = logged(|| {
+            let record = log::Record::builder()
+                .args(format_args!("from a dependency"))
+                .level(log::Level::Warn)
+                .target("tract_core::ops")
+                .build();
+            tracing_log::format_trace(&record).unwrap();
+        });
+        assert_eq!(lines[0]["target"], "tract_core::ops");
+        assert_eq!(lines[0]["level"], "WARN");
+        assert_eq!(lines[0]["fields"]["message"], "from a dependency");
     }
 
     #[test]

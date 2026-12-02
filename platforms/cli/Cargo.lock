@@ -621,6 +621,7 @@ dependencies = [
  "sha2",
  "tokio",
  "tracing",
+ "tracing-log",
  "tracing-subscriber",
  "tract-linalg",
  "tract-onnx",

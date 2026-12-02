@@ -42,6 +42,8 @@ rusqlite = { version = "0.43", features = ["bundled", "blob", "chrono", "limits"
 # Logs — structured local-only tracing. NEVER goes off-device.
 tracing            = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "tracing-log"] }
+# Already in the graph through tracing-subscriber; named here to normalise `log` records' metadata.
+tracing-log        = { version = "0.2", default-features = false, features = ["log-tracer", "std"] }
 
 # Errors.
 anyhow    = "1"
