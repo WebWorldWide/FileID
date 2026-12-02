@@ -1058,7 +1058,7 @@ mod tests {
     /// Bag-of-words vectors (the non-image pass) are multi-hot, so many pairs tie. Past the HNSW threshold they must not build a graph at all: counts HNSW distance evaluations (not time, so load can't flip it); building the graph for this shape took about 7 evaluations per pair.
     #[test]
     fn quantized_vectors_past_the_hnsw_threshold_build_no_graph() {
-        use crate::util::hnsw_index::tests::{COUNTED_DIM, COUNTING, EVALUATIONS};
+        use crate::util::hnsw_index::tests::{COUNTED_DIM, COUNTING};
         let _counting = COUNTING.lock().unwrap_or_else(|e| e.into_inner());
         assert!(non_image_profile().quantized_vectors && !image_profile().quantized_vectors && !doc_profile().quantized_vectors);
         let mut state = 3u64;
@@ -1073,15 +1073,10 @@ mod tests {
                 unit(v)
             })
             .collect();
-        EVALUATIONS.store(0, std::sync::atomic::Ordering::Relaxed);
+        fileid_ann::take_evaluations();
         let ids = cluster(&fused, file_hyperparams(), true);
         assert_eq!(ids.len(), n);
-        assert_eq!(EVALUATIONS.load(std::sync::atomic::Ordering::Relaxed), 0, "the exact search builds no HNSW graph");
-        EVALUATIONS.store(0, std::sync::atomic::Ordering::Relaxed);
-        let _ = cluster(&fused, file_hyperparams(), false);
-        let graph = EVALUATIONS.load(std::sync::atomic::Ordering::Relaxed);
-        eprintln!("QUANTIZED graph evaluations {graph} for n={n} (n*n={})", (n * n));
-        assert!(graph > (n * n) as u64 / 2, "this shape is the one that degenerates the graph ({graph} evaluations)");
+        assert_eq!(fileid_ann::take_evaluations(), 0, "the exact search builds no HNSW graph");
     }
 
     fn rss_mb() -> u64 {

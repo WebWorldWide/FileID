@@ -12,7 +12,7 @@
 //!     cargo test --release --test discovery_throughput -- --ignored --nocapture
 //!
 //! The release profile matters: the dev profile's debug assertions inside
-//! jwalk are slow enough to fail the timing budget on slower runners.
+//! the walker are slow enough to fail the timing budget on slower runners.
 
 use std::collections::HashMap;
 use std::fs;

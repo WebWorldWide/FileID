@@ -1,5 +1,6 @@
 //! Corrects copy dates to EXIF capture times, once per library folder.
 
+use crate::util::hex;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;

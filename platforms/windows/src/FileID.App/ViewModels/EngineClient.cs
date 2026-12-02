@@ -1,5 +1,5 @@
 ﻿// Owns the FileIDEngine.exe child process: spawns it after verifying its Authenticode signature (warns on Unsigned, refuses on Untrusted), reads stdout as IpcEvent frames,
-// dispatches them to the UI thread (INotifyPropertyChanged plus an IObservable<IpcEvent> for non-UI subscribers), sends IpcCommand frames on stdin, bridges stderr to DebugLog,
+// dispatches them to the UI thread (INotifyPropertyChanged plus an EventStream<IpcEvent> for non-UI subscribers), sends IpcCommand frames on stdin, bridges stderr to DebugLog,
 // throttles DeepAnalyzeFileDone to 2 Hz, and auto-respawns on crash with bounded backoff (1s, 4s, 16s within 60s) before settling in LifecycleState.Crashed after 3 strikes.
 // Privacy: every log call site that includes a path goes through PathRedactor.Redact. The engine never reaches the network on its own; only the user-initiated IPC `prewarmModel` / `deepAnalyzeAll` paths trigger downloads.
 
@@ -7,7 +7,6 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Reactive.Subjects;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
@@ -29,7 +28,7 @@ internal sealed partial class EngineClient : INotifyPropertyChanged, IDisposable
     }
 
     private readonly DispatcherQueue _ui;
-    private readonly Subject<IpcEvent> _events = new();
+    private readonly EventStream<IpcEvent> _events = new();
     private readonly object _writeLock = new();
     private readonly GenerationHealthWaiters _healthWaiters = new();
     private int _transportFailureGeneration = -1;
@@ -319,7 +318,7 @@ internal sealed partial class EngineClient : INotifyPropertyChanged, IDisposable
         private set => Set(ref _phase, value);
     }
 
-    public IObservable<IpcEvent> Events => _events;
+    public EventStream<IpcEvent> Events => _events;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

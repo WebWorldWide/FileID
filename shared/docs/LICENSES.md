@@ -68,7 +68,7 @@ which the engine-only `deny.toml` does not apply to, not a licence matter), and
 |---|---|---|---|---|---|
 | Microsoft.WindowsAppSDK | 1.7.250606001 | MIT upstream repo; framework package under Microsoft's redistribution terms | MSI/Store use the Store-managed runtime dependency | none beyond Microsoft terms | OWNER item 3 (confirm package licence on Windows) |
 | Microsoft.Graphics.Win2D | 1.3.0 | MIT | DLL in the app | notice | OK (listed in notices; not re-fetched offline) |
-| CsWinRT, System.Reactive, Microsoft.Data.Sqlite, Caching.Memory | 2.1.5 / 6.0.1 / 9.0.0 / 11.0.0 | MIT | app DLLs | notice | OK (same caveat) |
+| Microsoft.Data.Sqlite | 9.0.0 | MIT | app DLLs | notice | OK (same caveat) |
 | SQLitePCLRaw.lib.e_sqlite3 | 3.53.3 | Apache-2.0 (SQLite: public domain) | native DLL | notice | OK |
 | Windows SDK BuildTools, test packages, WiX 4.0.5 | - | Microsoft SDK terms / MIT / Apache-2.0 / MS-RL | build and test only; WiX's compiled bootstrapper stub lands in the setup executable | MS-RL applies to WiX files only, not to FileID | OK; OWNER item 3 asks for a one-line legal read of the stub |
 | ONNX Runtime 1.22.0 (source build, no telemetry) + DirectML EP, OpenVINO and CUDA/cuDNN packs | 1.22.0 | MIT / Microsoft redistributable / Apache-2.0 / NVIDIA EULAs | **no longer shipped**: the `ort-accel` feature, `onnxruntime.dll`, `DirectML.dll`, the OpenVINO/QNN/CUDA packs and their build workflows were removed (tract runs every model) | none | OK. Row kept for history; the CUDA llama.cpp runtime is installed by the user and FileID does not ship or download it |

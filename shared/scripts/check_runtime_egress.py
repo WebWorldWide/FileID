@@ -21,54 +21,32 @@ ALLOWLIST_RE = re.compile(
 STRING_RE = re.compile(r'"([^"]+)"')
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 EXPECTED_INITIAL_PREDICATE = """
+fn url_allowed(url: &Url) -> bool {
+    url.scheme() == Scheme::Https
+        && ALLOWED_DOWNLOAD_HOSTS
+            .iter()
+            .any(|d| url.host() == *d || url.host().ends_with(&format!(".{d}")))
+}
 fn download_url_allowed(url: &str) -> bool {
-    match reqwest::Url::parse(url) {
-        Ok(u) => {
-            u.scheme() == "https"
-                && u.host_str().is_some_and(|h| {
-                    ALLOWED_DOWNLOAD_HOSTS
-                        .iter()
-                        .any(|d| h == *d || h.ends_with(&format!(".{d}")))
-                })
-        }
-        Err(_) => false,
-    }
+    Url::parse(url).is_ok_and(|u| url_allowed(&u))
 }
 """
 EXPECTED_INITIAL_GUARD = """
 if !download_url_allowed(&request.url) {
-    let host = reqwest::Url::parse(&request.url)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_else(|| "<unparseable>".to_string());
+    let host = Url::parse(&request.url)
+        .map(|u| u.host().to_string())
+        .unwrap_or_else(|_| "<unparseable>".to_string());
     anyhow::bail!("refusing to download: host '{host}' is not on the https egress allowlist");
 }
 """
-EXPECTED_REDIRECT_POLICY = """
-let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
-    if attempt.previous().len() >= 10 {
-        return attempt.stop();
-    }
-    if attempt.url().scheme() != "https" {
-        return attempt.stop();
-    }
-    match attempt.url().host_str() {
-        Some(h)
-            if ALLOWED_DOWNLOAD_HOSTS
-                .iter()
-                .any(|d| h == *d || h.ends_with(&format!(".{d}"))) =>
-        {
-            attempt.follow()
-        }
-        _ => attempt.stop(),
-    }
-});
-"""
+EXPECTED_REDIRECT_POLICY = ".redirect(RedirectPolicy::limited(10, url_allowed))"
 
 EXCLUDED_SOURCE_PARTS = {
     "target", "obj", ".build", "deriveddata", "tests", "test", "benches", "examples", "scripts"
 }
 RAW_NETWORK_FILES = {
+    "shared/crates/fileid-http/src/conn.rs",
+    "shared/crates/fileid-http/src/testing.rs",
     "platforms/windows/src/engine/src/client.rs",
     "platforms/windows/src/engine/src/downloader.rs",
     "platforms/windows/src/engine/src/models/vlm_server.rs",
@@ -116,6 +94,8 @@ RAW_NETWORK_FILES = {
     "platforms/windows/src/engine/src/apple/ffi.rs",
 }
 REVIEWED_NETWORK_SOURCE_SHA256 = {
+  "shared/crates/fileid-http/src/conn.rs": "dc13e01e9fa60b3edc849cba48b6d1c1e79baeba5aff87f553c6e029e3f51442",
+  "shared/crates/fileid-http/src/testing.rs": "b1e3578780404f3ee39c3a6dfcccb6c607b66228a8eb85421b9ce644be946f60",
   "platforms/windows/src/engine/src/client.rs": "4289697f6bdf5bda0ae359890c8d71598fb07ab44bab69afbcc895243aa8a722",
   "platforms/windows/src/engine/src/shell/thumbnail.rs": "78d291eea69b38f38176ab6bbb8b3bbbd330f0cd1dfbadb494eaefdc0de31073",
   "platforms/windows/src/engine/src/models/native_process.rs": "2e07edd195e52d2f878d46e5b228d6126efcfd291e0cc6b5a3d1594d94e6ee56",
@@ -124,7 +104,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/apple/app/Sources/FileID/Database/ThumbnailService.swift": "1fca94724da8fc35e268e7d35b9df13c2ac57c85c608f8bcaf034da0c742394d",
   "platforms/apple/app/Sources/FileID/EngineClient.swift": "5ba65f09e168ca633dd6683a3e7829ec0e7c00ca423129665af9ab4b77f1585d",
   "platforms/apple/app/Sources/FileID/Services/CLIPModelInstaller.swift": "9151ff97915cc4b9e6bf6422b084ed111c007babf03626ac31f83f3ff1822774",
-  "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift": "a6bcdb94602821946e72b39677bfd139c1dbcc670c48a6d18cb98eb06ff36560",
+  "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift": "9d559a743b14852e2e40f377c7433dde347246e2c361d9ede43db051a934513b",
   "platforms/apple/shared/Sources/FileIDShared/CLIPTokenizer.swift": "cd8639c15375f192d89756dc509dcc8308c30e70e55926baa4c237c29e4d6d50",
   "platforms/apple/shared/Sources/FileIDModelInfo/ModelLicenseAcceptance.swift": "371c99d32a06dee16f7f80a1f3841fdf3307b8bce2f9112313a225448335329a",
   "platforms/linux/src/app/src/engine_client.rs": "5af999dfcaec1077cdbe63cacd430bb55eec694cd2759fd2c0223eea481b7d2c",
@@ -139,8 +119,8 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/FileID.App/ViewModels/EngineClient.cs": "dd1c03fc0c2fd0a83a90c508211113fa3d6c2c72976eee69d791eb7e21706e70",
   "platforms/windows/src/FileID.App/Views/Settings/SettingsView.xaml.cs": "a402e01663c2fabeaf908888008298cd36a0b825474ea41c9497eb5fd0fc18a6",
   "platforms/windows/src/FileID.App/Views/Sidebar/SidebarProcessingControl.xaml.cs": "eb910cee373a4534810df93499618711981699664cc47ef86ad4597a05b1be80",
-  "platforms/windows/src/engine/src/commands/bulk.rs": "fa67992c716b9072df9cc1c812b63ea64aecf828447b927996b3b371835c850b",
-  "platforms/windows/src/engine/src/commands/prewarm.rs": "9efb15955238b249dfef9032348d8c16ae39edd7a7d4ba4c4d9e36d38f3003cf",
+  "platforms/windows/src/engine/src/commands/bulk.rs": "43edc23884d70792ea1ecd7f404eb76e5defd37db24b7dc4f0582627abccc81e",
+  "platforms/windows/src/engine/src/commands/prewarm.rs": "a6d1629dfe38fefd2978357049b41f630be2a6ed396996a5c8a94af92cb208a8",
   "platforms/windows/src/engine/src/commands/restructure.rs": "85d86032f593754cb91d83ca2434a835b6a2c88371f5a9e7d828edd23dc20b5f",
   "platforms/windows/src/engine/src/commands/trash.rs": "730b37906ff1a0eae449761e19ddd722a52a0d33f83551db17d1ae7f038e75cd",
   "platforms/windows/src/engine/src/downloader.rs": "f05735c2ff5be65a51005e5f86c09c9b89c6bf4b5e336a04e79783968bdf3855",
@@ -168,7 +148,7 @@ SAFE_NETWORK_CALLER_FILES = {
 }
 RAW_NETWORK_PATTERNS = {
     ".rs": re.compile(
-        r"\b(?:reqwest\b|std::net::(?:Tcp|Udp)|tokio::net::(?:Tcp|Udp)|"
+        r"\b(?:reqwest\b|fileid_http\b|std::net::(?:Tcp|Udp)|tokio::net::(?:Tcp|Udp)|"
         r"TcpStream|TcpListener|UdpSocket|ClientWebSocket|"
         r"(?:std|tokio)::process::Command|Command::new|posix_spawn|"
         r"libc::(?:fork|vfork|exec[A-Za-z0-9_]*|system|socket|connect|sendto|getaddrinfo)|"
@@ -380,13 +360,14 @@ def _production_sources(root: Path) -> tuple[list[Path], list[str]]:
         return [], ["platforms: production source tree is missing"]
     try:
         result = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "platforms"],
+            ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+             "--", "platforms", "shared/crates"],
             check=True,
             capture_output=True,
         )
         candidates = [root / os.fsdecode(raw) for raw in result.stdout.split(b"\0") if raw]
     except (OSError, subprocess.CalledProcessError):
-        candidates = list(platforms.rglob("*"))
+        candidates = [*platforms.rglob("*"), *(root / "shared/crates").rglob("*")]
     files = []
     for path in candidates:
         if not path.is_file() or path.suffix.lower() not in RAW_NETWORK_PATTERNS:
@@ -408,13 +389,13 @@ def _rust_external_transport_violations(root: Path) -> list[str]:
         return [f"{path}: reviewed external transport is missing"]
     code = _source_code(path, path.read_text(encoding="utf-8"))
     request_sites = re.findall(
-        r"(?:\b[A-Za-z_][A-Za-z0-9_]*\s*\.|\breqwest::Client::)\s*"
+        r"(?:\b[A-Za-z_][A-Za-z0-9_]*\s*\.|\bClient::)\s*"
         r"(?:get|head|post|request|put|delete|patch|execute)\s*\(",
         code,
     )
-    if code.count("reqwest::Client::builder") != 2 \
-            or "reqwest::Client::new" in code \
-            or "reqwest::ClientBuilder" in code \
+    if code.count("Client::builder") != 2 \
+            or "Client::new" in code \
+            or "ClientBuilder" in code \
             or len(request_sites) != 4:
         return [f"{path}: raw client/request inventory differs from the reviewed transport"]
     return []
@@ -428,13 +409,13 @@ def _rust_loopback_violations(root: Path) -> list[str]:
     text = _without_comments(raw_text)
     code = _source_code(path, raw_text)
     request_sites = re.findall(
-        r"(?:\b[A-Za-z_][A-Za-z0-9_]*\s*\.|\breqwest::Client::)\s*"
+        r"(?:\b[A-Za-z_][A-Za-z0-9_]*\s*\.|\bfileid_http::Client::)\s*"
         r"(?:get|head|post|request|put|delete|patch|execute)\s*\(",
         code,
     )
-    if code.count("reqwest::Client::builder") != 1 \
-            or "reqwest::Client::new" in code \
-            or code.count("reqwest::ClientBuilder") != 1 \
+    if code.count("fileid_http::Client::builder") != 1 \
+            or "fileid_http::Client::new" in code \
+            or code.count("fileid_http::ClientBuilder") != 1 \
             or len(request_sites) != 2:
         return [f"{path}: loopback raw client/request inventory changed"]
     required = (
@@ -447,16 +428,16 @@ def _rust_loopback_violations(root: Path) -> list[str]:
     wrapper = _braced_expression(code, "fn build_loopback_client()")
     builder = _braced_expression(code, "fn build_loopback_client_with")
     reviewed_builder = (
-        "builder.no_proxy().redirect(reqwest::redirect::Policy::none())"
-        ".timeout(Duration::from_secs(300)).build()"
+        "builder.no_proxy().redirect(fileid_http::RedirectPolicy::none())"
+        ".pool_max_idle_per_host(0).timeout(Duration::from_secs(300)).build()"
     )
     wrapper_compact = re.sub(r"\s+", "", wrapper or "")
     builder_compact = re.sub(r"\s+", "", builder or "")
     contract_changed = any(_normalized(value) not in normalized for value in required) \
-        or "build_loopback_client_with(reqwest::Client::builder())" not in wrapper_compact \
+        or "build_loopback_client_with(fileid_http::Client::builder())" not in wrapper_compact \
         or reviewed_builder not in builder_compact \
         or builder_compact.count(".no_proxy()") != 1 \
-        or builder_compact.count(".redirect(reqwest::redirect::Policy::none())") != 1
+        or builder_compact.count(".redirect(fileid_http::RedirectPolicy::none())") != 1
     return [f"{path}: loopback transport differs from the reviewed no-proxy contract"] \
         if contract_changed else []
 
@@ -520,7 +501,7 @@ def source_boundary_violations(root: Path) -> list[str]:
             continue
         plumbing = _source_code(plumbing_path, plumbing_path.read_text(encoding="utf-8"))
         if re.search(
-            r"reqwest::(?:Client::(?:builder|new|get|head|post|request|put|delete|patch|execute)|ClientBuilder)|\.\s*(?:get|head|post|request|put|delete|patch|execute)\s*\(",
+            r"fileid_http::(?:Client::(?:builder|new|get|head|post|request|put|delete|patch|execute)|ClientBuilder)|\.\s*(?:get|head|post|request|put|delete|patch|execute)\s*\(",
             plumbing,
         ):
             failures.append(
@@ -589,6 +570,27 @@ def _braced_expression(text: str, marker: str, suffix: str = "") -> str | None:
                     end = suffix_index + len(suffix)
                 return text[start:end]
     return None
+
+
+def _call_expressions_structural(text: str, marker: str) -> list[str]:
+    """Every `marker ... )` call in live code, with its balanced closing parenthesis."""
+    structure = _mask_comments_and_strings(text)
+    calls = []
+    cursor = 0
+    while (start := structure.find(marker, cursor)) >= 0:
+        depth = 0
+        end = len(structure)
+        for index in range(start + len(marker) - 1, len(structure)):
+            if structure[index] == "(":
+                depth += 1
+            elif structure[index] == ")":
+                depth -= 1
+                if depth == 0:
+                    end = index + 1
+                    break
+        calls.append(text[start:end])
+        cursor = end
+    return calls
 
 
 def _braced_expression_structural(
@@ -856,15 +858,15 @@ def analyze(
         match = allowlists[0]
         hosts = set(STRING_RE.findall(downloader_text[match.start(1):match.end(1)]))
 
+    url_rule, _ = _braced_expression_structural(downloader_text, "fn url_allowed")
     predicate, _ = _braced_expression_structural(downloader_text, "fn download_url_allowed")
-    if predicate is None or _normalized(predicate) != _normalized(EXPECTED_INITIAL_PREDICATE):
+    if url_rule is None or predicate is None \
+            or _normalized(f"{url_rule}\n{predicate}") != _normalized(EXPECTED_INITIAL_PREDICATE):
         failures.append(f"{downloader}: initial URL predicate differs from the reviewed fail-closed contract")
-    redirect, _ = _braced_expression_structural(
-        downloader_text, "let redirect_policy = reqwest::redirect::Policy::custom", suffix=");"
-    )
-    if redirect is None or _normalized(redirect) != _normalized(EXPECTED_REDIRECT_POLICY):
+    redirects = _call_expressions_structural(downloader_text, ".redirect(")
+    if [_normalized(call) for call in redirects] != [_normalized(EXPECTED_REDIRECT_POLICY)]:
         failures.append(f"{downloader}: redirect policy differs from the reviewed fail-closed contract")
-    if "reqwest::redirect::Policy::limited" in downloader_text:
+    if "RedirectPolicy::limited" in downloader_text.replace(EXPECTED_REDIRECT_POLICY, "", 1):
         failures.append(f"{downloader}: unrestricted limited redirect policy is forbidden")
     guard = _normalized(EXPECTED_INITIAL_GUARD)
     for function_name, first_request in (

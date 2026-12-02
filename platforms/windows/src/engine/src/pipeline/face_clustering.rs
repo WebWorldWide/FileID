@@ -59,7 +59,7 @@ pub fn cluster(faces: &[FaceRow]) -> (Vec<ClusterAssignment>, Vec<ClusterAnchor>
         return (Vec::new(), Vec::new());
     }
 
-    // kNN searcher: below ~5 k faces brute-force O(n²) cosine beats the HNSW build overhead; above it an `instant-distance` HNSW index serves each query in O(log n). Embeddings are L2-normalized, so squared-L2 ranks neighbors like cosine.
+    // kNN searcher: below ~5 k faces brute-force O(n²) cosine beats the HNSW build overhead; above it a `fileid-ann` HNSW index serves each query in O(log n). Embeddings are L2-normalized, so squared-L2 ranks neighbors like cosine.
     const HNSW_MIN: usize = 5_000;
     let embeddings: Vec<&[f32]> = faces.iter().map(|f| f.embedding.as_slice()).collect();
     // Each file contributes one decoded still or video keyframe, so two detections in one file are negative identity evidence. Keyed by file_id (not content hash) so corresponding faces in copied files can still join.

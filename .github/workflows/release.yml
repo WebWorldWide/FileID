@@ -23,6 +23,10 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+
 jobs:
   dependency-policy:
     name: Release dependency advisory gate
@@ -31,9 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: Install Rust 1.100
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          toolchain: '1.100'
+        run: rustup toolchain install 1.100 --profile minimal --no-self-update && rustup default 1.100
       - name: Cache cargo-audit
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -80,9 +82,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Install Rust 1.100
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          toolchain: '1.100'
+        run: rustup toolchain install 1.100 --profile minimal --no-self-update && rustup default 1.100
 
       - name: Cache Cargo
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -102,6 +102,21 @@ jobs:
           cargo build --release --locked --manifest-path platforms/windows/src/engine/Cargo.toml
           cargo build --release --locked --manifest-path platforms/cli/Cargo.toml
           cargo build --release --locked --manifest-path platforms/tui/Cargo.toml
+
+      - name: Strip macOS tools
+        if: runner.os == 'macOS'
+        run: |
+          strip -x platforms/windows/src/engine/target/release/FileIDEngine
+          strip -x platforms/cli/target/release/fileid
+          strip -x platforms/tui/target/release/fileid-tui
+
+      - name: Assert tools are stripped (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          python3 shared/scripts/check_binary_stripped.py \
+            platforms/windows/src/engine/target/release/FileIDEngine \
+            platforms/cli/target/release/fileid \
+            platforms/tui/target/release/fileid-tui
 
       - name: Ad-hoc sign macOS tools
         if: runner.os == 'macOS'
@@ -172,10 +187,7 @@ jobs:
           Write-Host "Release version contract OK: $productVersion"
 
       - name: Install Rust (1.100, x64 + arm64 targets)
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          toolchain: 1.100
-          targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
+        run: rustup toolchain install 1.100 --profile minimal --no-self-update --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc && rustup default 1.100
 
       - name: Install .NET 10
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0

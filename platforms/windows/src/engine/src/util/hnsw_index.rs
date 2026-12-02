@@ -1,89 +1,73 @@
-//! Pure-Rust approximate-nearest-neighbor index (`instant-distance` HNSW) replacing brute-force cosine past ~10 k
-//! vectors (face clustering, CLIP/BGE search). Vectors must be **L2-normalized**: squared Euclidean distance is then
-//! monotonic in `1 − cosine`. Approximate retrieval can still miss true neighbors.
-// Wired into `pipeline::face_clustering` above ~5 k faces; below that the brute-force path wins because HNSW build
-// overhead exceeds the O(n²) saving.
+//! Approximate-nearest-neighbour index over `fileid-ann` (HNSW) replacing brute-force cosine past ~5 k vectors: face
+//! clustering, restructure clustering, CLIP search. Approximate retrieval can still miss true neighbours.
 
-use instant_distance::{Builder, HnswMap, Point, Search};
-use std::sync::OnceLock;
+use fileid_ann::{Index, Params, Scratch};
 
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Embedding(pub(crate) Vec<f32>);
+/// Vectors must be **L2-normalized**: squared Euclidean distance is then monotonic in `1 − cosine`.
+pub(crate) struct Graph<V> {
+    pub(crate) index: Index,
+    pub(crate) values: Vec<V>,
+    ef: usize,
+}
 
-impl Point for Embedding {
-    fn distance(&self, other: &Self) -> f32 {
-        #[cfg(test)]
-        if self.0.len() == tests::COUNTED_DIM {
-            tests::EVALUATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-        // For unit vectors ||a−b||² = 2(1 − a·b), so ordering matches cosine; no sqrt needed.
-        crate::util::vector_math::squared_l2(&self.0, &other.0)
+impl<V> Graph<V> {
+    pub(crate) fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    pub(crate) fn vector(&self, position: usize) -> &[f32] {
+        self.index.vector(position)
+    }
+
+    pub(crate) fn from_parts(index: Index, values: Vec<V>, ef: usize) -> Self {
+        Self { index, values, ef }
     }
 }
 
-pub(crate) fn build<V: Clone + Send + Sync>(points: Vec<(Vec<f32>, V)>) -> HnswMap<Embedding, V> {
-    build_with_search_limit(points, 100)
+const DEFAULT_EF: usize = 100;
+
+pub(crate) fn build<V>(points: Vec<(Vec<f32>, V)>) -> Graph<V> {
+    build_with_ef(points, DEFAULT_EF)
 }
 
-pub(crate) fn build_with_search_limit<V: Clone + Send + Sync>(points: Vec<(Vec<f32>, V)>, limit: usize) -> HnswMap<Embedding, V> {
-    let (embeds, values): (Vec<_>, Vec<_>) =
-        points.into_iter().map(|(e, v)| (Embedding(e), v)).unzip();
-    // Fixed seed: instant-distance seeds its layer-shuffle RNG from `rand::random()`, so HNSW topology, and with it the
-    // kNN sets face clustering derives cluster IDs and inherited People names from, would differ run-to-run. A fixed
-    // seed does not order the parallel insertions, so construction is kept on one worker; queries retain their caller's
-    // pool.
-    static BUILDER_POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
-    let build = || Builder::default().ef_search(limit).seed(0xF11E_1D00).build(embeds, values);
-    match BUILDER_POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(1).build().ok()) {
-        Some(pool) => pool.install(build),
-        None => {
-            tracing::warn!("HNSW construction worker unavailable; building on the caller's pool");
-            build()
-        }
+/// `ef` is the candidate list size of every search on the graph. The build is single-threaded and seeded, so the same
+/// points in the same order give the same graph and the same neighbour sets, which face clustering derives cluster IDs
+/// and inherited People names from.
+pub(crate) fn build_with_ef<V>(points: Vec<(Vec<f32>, V)>, ef: usize) -> Graph<V> {
+    let dimension = points.first().map_or(1, |(vector, _)| vector.len().max(1));
+    let mut flat = Vec::with_capacity(points.len() * dimension);
+    let mut values = Vec::with_capacity(points.len());
+    for (mut vector, value) in points {
+        vector.resize(dimension, 0.0);
+        flat.extend_from_slice(&vector);
+        values.push(value);
     }
+    Graph { index: Index::build(dimension, flat, Params::default()), values, ef }
 }
 
-/// Search only, built on every core. Scheduling changes which near-equal neighbours a node keeps, so two builds can
-/// differ; never use it where results must repeat (clustering).
-pub(crate) fn build_search_index<V: Clone + Send + Sync>(points: Vec<(Vec<f32>, V)>, limit: usize) -> HnswMap<Embedding, V> {
-    let (embeds, values): (Vec<_>, Vec<_>) = points.into_iter().map(|(e, v)| (Embedding(e), v)).unzip();
-    Builder::default().ef_search(limit).seed(0xF11E_1D00).build(embeds, values)
-}
-
-/// A fresh `Search` re-reserves and zero-fills an n-byte visited set on EVERY query (instant-distance 0.6),
-/// reintroducing the O(n²) term HNSW exists to remove; reusing the scratch makes that a no-op after the first query.
-/// Sequential use.
 #[derive(Default)]
 pub(crate) struct Searcher {
-    scratch: Search,
-    query_buf: Embedding,
+    scratch: Scratch,
 }
 
 impl Searcher {
     /// Ascending squared-L2 distance; for unit vectors cosine = `1 − d/2`.
-    pub(crate) fn top_k<V: Clone>(
-        &mut self,
-        index: &HnswMap<Embedding, V>,
-        query: &[f32],
-        k: usize,
-    ) -> Vec<(V, f32)> {
-        self.query_buf.0.clear();
-        self.query_buf.0.extend_from_slice(query);
-        index
-            .search(&self.query_buf, &mut self.scratch)
-            .take(k)
-            .map(|item| (item.value.clone(), item.distance))
+    pub(crate) fn top_k<V: Clone>(&mut self, graph: &Graph<V>, query: &[f32], k: usize) -> Vec<(V, f32)> {
+        graph
+            .index
+            .search(query, k, graph.ef, &mut self.scratch)
+            .into_iter()
+            .map(|(position, distance)| (graph.values[position as usize].clone(), distance))
             .collect()
     }
 }
 
-/// byte-identical files give identical vectors, and instant-distance's graph degenerates on thousands of tied points
-/// (5,021 vectors, 3,487 distinct: 37 s vs under a second). Identical vectors share one graph node and are expanded at
-/// query time.
+/// byte-identical files give identical vectors, and a graph over thousands of tied points spends its edges on copies. Identical vectors share one graph node and are
+/// expanded at query time.
 pub(crate) struct DedupIndex {
     members: Vec<Vec<usize>>,
     group_of: Vec<usize>,
-    index: HnswMap<Embedding, usize>,
+    index: Graph<usize>,
 }
 
 impl DedupIndex {
@@ -129,10 +113,8 @@ impl DedupIndex {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::sync::atomic::AtomicU64;
 
     pub(crate) const COUNTED_DIM: usize = 37;
-    pub(crate) static EVALUATIONS: AtomicU64 = AtomicU64::new(0);
     pub(crate) static COUNTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn norm(mut v: Vec<f32>) -> Vec<f32> {
@@ -152,10 +134,10 @@ pub(crate) mod tests {
             .collect())
     }
 
-    fn evaluations_for<R>(work: impl FnOnce() -> R) -> u64 {
-        EVALUATIONS.store(0, std::sync::atomic::Ordering::Relaxed);
+    pub(crate) fn evaluations_for<R>(work: impl FnOnce() -> R) -> u64 {
+        fileid_ann::take_evaluations();
         let _ = work();
-        EVALUATIONS.load(std::sync::atomic::Ordering::Relaxed)
+        fileid_ann::take_evaluations()
     }
 
     /// Counts distance evaluations instead of time so the result does not depend on machine load.
@@ -193,7 +175,7 @@ pub(crate) mod tests {
         };
         let centers: Vec<Vec<f32>> = (0..64).map(|_| norm((0..128).map(|_| sample()).collect())).collect();
         let vectors: Vec<Vec<f32>> = (0..16_000).map(|id| norm(centers[id % 64].iter().map(|c| c + sample() * 0.08).collect())).collect();
-        let index = build_search_index(vectors.iter().cloned().enumerate().map(|(id, v)| (v, id)).collect(), 64);
+        let index = build_with_ef(vectors.iter().cloned().enumerate().map(|(id, v)| (v, id)).collect(), 64);
         let mut searcher = Searcher::default();
         let recalls: Vec<f64> = (0..20)
             .map(|query| {
@@ -240,7 +222,7 @@ pub(crate) mod tests {
 
     #[test]
     fn empty_index_search_yields_no_hits() {
-        let idx: HnswMap<Embedding, &str> = build(Vec::<(Vec<f32>, &str)>::new());
+        let idx: Graph<&str> = build(Vec::<(Vec<f32>, &str)>::new());
         let hits = Searcher::default().top_k(&idx, &norm(vec![1.0, 0.0]), 5);
         assert!(hits.is_empty());
     }

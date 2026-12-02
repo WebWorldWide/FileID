@@ -1,5 +1,6 @@
 //! Bulk action handlers: every `BulkActionResult`-shaped IPC (apply tags, rename files, trash files, merge/rename/mark-unknown persons, merge suggestions), sharing the `emit_bulk_result` tail so the wire shape stays uniform.
 
+use crate::util::hex;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 

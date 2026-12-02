@@ -231,7 +231,7 @@ async fn async_main() -> Result<()> {
     let jobs = job_queue::JobQueue::new();
     jobs.forward_to(sink.clone());
 
-    // Shared HTTP client (HTTP/2 + connection pool) for the parallel downloader, cloned into every prewarm task.
+    // Shared HTTP client (connection pool) for the parallel downloader, cloned into every prewarm task.
     let http_client = match crate::downloader::build_shared_client() {
         Ok(c) => c,
         Err(err) => {
@@ -297,10 +297,7 @@ async fn async_main() -> Result<()> {
                         }
                         Ok(BoundedRead::Line(text)) => {
                             // Panic firewall: handle_line and the serde decode run inside this spawned loop, whose JoinHandle is only aborted, never awaited, so an uncaught panic would silently kill the loop and leave a zombie engine holding the DB writer. Catch it, emit a structured error and keep serving; parking_lot locks do not poison.
-                            let handled = futures_util::FutureExt::catch_unwind(
-                                std::panic::AssertUnwindSafe(handle_line(&d, &text)),
-                            )
-                            .await;
+                            let handled = crate::util::panic_guard::catch_panic(handle_line(&d, &text)).await;
                             if handled.is_err() {
                                 emit_handler_panic(&d.sink).await;
                             }
@@ -874,9 +871,7 @@ async fn spawn_mutation_with_interval<F>(
                 }
             },
         };
-        if futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(operation))
-            .await
-            .is_err()
+        if crate::util::panic_guard::catch_panic(operation).await.is_err()
         {
             emit_handler_panic(&sink).await;
             if let Some(event) = rejection_event {
@@ -903,9 +898,7 @@ where
 {
     let sink = sink.clone();
     tokio::spawn(async move {
-        if futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(handler))
-            .await
-            .is_err()
+        if crate::util::panic_guard::catch_panic(handler).await.is_err()
         {
             emit_handler_panic(&sink).await;
         }
@@ -996,7 +989,7 @@ struct Dispatcher {
     restructure_active: Flag,
     mutation_gate: Arc<tokio::sync::Mutex<()>>,
     jobs: job_queue::JobQueue,
-    http_client: Arc<reqwest::Client>,
+    http_client: fileid_http::Client,
 }
 
 impl Dispatcher {

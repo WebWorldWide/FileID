@@ -80,7 +80,7 @@ internal sealed partial class EngineClient
                     ? "Another folder job is already running. Wait for it to finish, then try again."
                     : error.Error.Message));
             }
-        }, error => completion.TrySetException(error),
+        },
             () => completion.TrySetException(new InvalidOperationException("The engine event stream closed.")));
         void OnLifecycleChanged(object? sender, PropertyChangedEventArgs e)
             => DebugLog.SafeRun(nameof(OnLifecycleChanged), () =>

@@ -1,3 +1,4 @@
+use crate::util::hex;
 use crate::ipc::sink::Sink;
 use crate::ipc::{
     CatalogChapter, EventPayload, IpcEvent, ToolCapability, ToolOutput, ToolRecipe, ToolRequest, ToolResponse, Wrap,

@@ -19,12 +19,13 @@ path = "src/lib.rs"
 [[bin]]
 name = "FileIDEngine"
 path = "src/main.rs"
+required-features = ["audio"]
 
 [dependencies]
 # In-house video demuxers, key-frame decoders and container date readers (shared/crates/fileid-video).
 fileid-video = { version = "0.1.0", path = "../../../../shared/crates/fileid-video" }
 # Async runtime + bounded channels.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "signal", "fs", "process"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "fs", "process"] }
 async-channel = "2"
 parking_lot = "0.13"
 
@@ -37,41 +38,27 @@ uuid       = { version = "1", features = ["v4", "serde"] }
 chrono     = { version = "0.4.20", features = ["serde"] }
 
 # SQLite. Bundled libsqlite3 + FTS5 for byte-faithful schema parity.
-rusqlite = { version = "0.43", features = ["bundled", "blob", "chrono", "limits", "modern_sqlite", "fallible_uint"] }
+rusqlite = { version = "0.43", features = ["bundled", "blob", "limits", "fallible_uint"] }
 # FTS5 ships in `bundled` since rusqlite 0.31; explicit feature flag isn't needed but documented here.
 
 # Logs — structured local-only tracing. NEVER goes off-device.
 tracing            = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-tracing-appender   = "0.2"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "tracing-log"] }
+# Already in the graph through tracing-subscriber; named here to normalise `log` records' metadata.
+tracing-log        = { version = "0.2", default-features = false, features = ["log-tracer", "std"] }
 
 # Errors.
 anyhow    = "1"
 
-# Filesystem walk + path utilities. Faster than std::fs::read_dir at scale.
+# Filesystem walk for the small tree walks (staging, model dirs); the scan's parallel walk is util::walk.
 walkdir   = "2"
-# Parallel directory walk — rayon-backed, dramatically faster than walkdir
-# on NVMe (single-thread walkdir tops out ~50K stat/s; jwalk scales to
-# millions on 8+ cores with stat parallelism). MIT-licensed (deny.toml).
-jwalk     = "0.8"
 
-# CPU/system info for worker count + memory probes.
-num_cpus  = "1"
-sysinfo   = "0.40"
 
-# HTTP — only network surface, used by downloader.rs for HuggingFace model fetches.
-# rustls-tls so we don't pull openssl. http2 for parallel range-GETs.
-# rustls-tls-native-roots is reachable ONLY via the FILEID_DISABLE_TLS_PINNING=1
-# escape hatch: pinned builds disable built-in roots entirely, but the escape
-# hatch must trust the OS store (corporate-proxy interception CAs live there,
-# not in the compiled-in webpki bundle, so webpki-only would make the hatch
-# useless for its audience).
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "stream", "http2"] }
-futures-util = "0.3"
+# HTTP — the only network surface: user-initiated model downloads (downloader.rs) and loopback calls to the local runtime (models/vlm_server.rs).
+fileid-http = { path = "../../../../shared/crates/fileid-http" }
 
-# Hex / SHA256 for model integrity verification.
+# SHA-256 for model integrity verification.
 sha2 = "0.11"
-hex  = "0.4"
 # BLAKE3 content hashing for rename/move detection (Phase 3 identity). Faster
 # than SHA-256 on commodity CPUs, pure-Rust + SIMD (no C/C++ build dep). See
 # shared/docs/DECISIONS.md.
@@ -105,18 +92,11 @@ fileid-pdf = { version = "0.1.0", path = "../../../../shared/crates/fileid-pdf",
 # Lock-free queues for the hottest hot paths if benchmarks justify it.
 crossbeam-channel = "0.5"
 
-# Pure-Rust approximate-nearest-neighbor (HNSW) for face-clustering and
-# CLIP/BGE semantic search above ~10 k vectors, where brute-force cosine
-# becomes the bottleneck. No C/C++ build dep (rejected `usearch` for that
-# reason — see shared/docs/DECISIONS.md). MIT/Apache-2.0.
-instant-distance = { version = "0.6", features = ["with-serde"] }
+# Our own approximate-nearest-neighbour (HNSW) index for face clustering and
+# CLIP/BGE semantic search above ~5 k vectors; see shared/docs/DECISIONS.md.
+fileid-ann = { path = "../../../../shared/crates/fileid-ann" }
 
-# Already linked in transitively by instant-distance; declared directly only so
-# the HNSW build can be pinned to a single-threaded pool. instant-distance
-# builds its graph with rayon, so thread scheduling — not just the RNG seed —
-# decides the graph topology and therefore the approximate-kNN neighbour sets
-# face clustering derives identities from. See shared/docs/DECISIONS.md
-# (2026-07-29). Apache-2.0/MIT.
+# Parallel iterators and the sized worker pools for capture dates and hashing.
 rayon = "1.12"
 
 # Zip extraction for the llama.cpp runtime + Performance Pack downloads,
@@ -133,7 +113,7 @@ quick-xml = "0.41"
 # audio files in the library get real content-style tag chips. MPL-2.0 (file-
 # level copyleft; fine for separate use). YAMNet sound-event tagging + Whisper
 # transcription are documented follow-ups (need offline ONNX conversion).
-symphonia = { version = "0.5", default-features = false, features = ["all-codecs", "all-formats"] }
+symphonia = { version = "0.5", default-features = false, features = ["aac", "flac", "mpa", "isomp4", "mkv", "ogg", "caf", "aiff", "wav"], optional = true }
 
 # Inference: tract (pure Rust, MIT/Apache-2.0) runs every model on the CPU on
 # every platform. Pinned EXACT: minor versions have broken the API (0.22 -> 0.23).
@@ -191,15 +171,13 @@ windows = { version = "0.62", features = [
 ] }
 
 [features]
-# `pdf-analyze` is on by default so Deep Analyze handles PDFs out of the
-# box (pdfium-render bundles its own pre-built libpdfium for Windows x64
-# / arm64, no system dependency). The non-feature stub in
-# pipeline/deep_analyze.rs remains as a build-without-pdfium escape hatch
-# (e.g. for size-conscious CI smoke builds) — opt out with
-# `cargo build --no-default-features`.
-default = ["pdf-analyze", "own-pdf", "own-video"]
-# Engine-side PDF rasterization via pdfium-render. Bundles a pre-built
-# pdfium DLL (~15 MB binary cost). Enabled in `default` above.
+# The engine binary builds with everything. The CLI, TUI and GTK app depend on the library with
+# `default-features = false` and get neither audio decoding nor pdfium.
+default = ["audio", "pdf-analyze", "own-pdf", "own-video"]
+# Audio tags and container checks via symphonia. Without it audio files are catalogued with no tags.
+audio = ["dep:symphonia"]
+# Engine-side PDF rasterization via pdfium-render, which bundles a pre-built pdfium (~15 MB). Without it
+# pipeline/deep_analyze.rs falls back to a stub.
 pdf-analyze = ["dep:pdfium-render"]
 # Reads PDF text with the in-house `fileid-pdf` crate first. Any error, an encrypted or damaged
 # file, a file over 64 MiB, text with no Unicode mapping or a page with no text falls back to the
@@ -222,9 +200,12 @@ test-trash-root = ["apple-adapters"]
 own-video = []
 
 [dev-dependencies]
+fileid-http = { path = "../../../../shared/crates/fileid-http", features = ["test-server"] }
 # Property-based tests for pure-function invariants (path safety, dHash
 # determinism, HMAC roundtrip, zip extraction safety). Dev-only.
 proptest = { version = "1", default-features = false, features = ["std"] }
+# Distance-evaluation counts for the tests that assert how much graph work a build does.
+fileid-ann = { path = "../../../../shared/crates/fileid-ann", features = ["count-evaluations"] }
 
 # Criterion micro-benchmarks. Dev-only. Bench targets under `benches/*.rs`
 # depend on the `fileid_engine` lib. default-features off keeps the build

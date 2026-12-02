@@ -12,7 +12,7 @@
 
 torch==2.13.0
 torchvision==0.28.0
-numpy==1.26.4
+numpy==1.26.4          # not imported by the export script; pinned for scipy 1.13 and torch
 pillow==13.0.0          # needs Python >= 3.11 (setup-dev builds .venv-ramplus with python3.11)
 
 # RAM++ model deps (the ones `recognize-anything` forgets to pull):
@@ -21,7 +21,6 @@ transformers==5.10.2
 fairscale==0.4.4        # ram/models/bert.py imports checkpoint_wrapper at module load
 scipy==1.13.1           # ram/models/swin_transformer.py imports scipy.interpolate (undeclared by recognize-anything; numpy-1.26-compatible pin)
 
-# ONNX export + fp16 conversion + validation:
+# ONNX export, output-width check and fp16 conversion:
 onnx==1.22.0
-onnxruntime==1.19.2
 onnxconverter-common==1.16.0

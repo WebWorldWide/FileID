@@ -1,3 +1,4 @@
+use crate::util::hex;
 use anyhow::{bail, Result};
 use sha2::{Digest, Sha256};
 use std::{io::Read, path::Path, sync::OnceLock};

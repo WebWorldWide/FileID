@@ -105,7 +105,7 @@ impl ResourceScheduler {
                         };
                         (total, available)
                     },
-                    num_cpus::get().saturating_sub(2).max(1),
+                    crate::platform::cpu_count().saturating_sub(2).max(1),
                     2,
                 )
             })

@@ -46,7 +46,7 @@ REVIEWED_SHELL_SCRIPT_SHA256 = {
     "platforms/apple/scripts/wipe_local_state.sh": "2e5cc7bc43084c64c53bc8e415fd0ccf9beab6207e93126d55fdf6689aada6df",
     "platforms/linux/build/build.sh": "95347af9a84111f18eacbe2a434eb3ba4e5e44b1cfce3a6b2a982b5e0ae12470",
     "platforms/linux/build/build-llama-runtime.sh": "854af3a16a1fd12df48199e79bb0d6989d644aeb987c09540ed110e710e6efef",
-    "scripts/build-tools.sh": "8dc750fa0f10af21b37fb64def145a69bf1f4b935b5b37e241649f6af51d0652",
+    "scripts/build-tools.sh": "00e0058d2601495112504d641642c1cea958e30566c297d2fdccbad8571e5aa1",
     "shared/scripts/check_tls_pins.sh": "3096b3be8c3e93030cb5c69c1157c76413e51a333c785e70392feaf46c527024",
     "shared/scripts/build_ffmpeg_lgpl_linux.sh": "18b235201c4fa3740f7c31b8bd429558520d6084a57b0a7f94beb880098be7db",
     "shared/scripts/build_ffmpeg_lgpl_windows_x64.sh": "9f1a958f27fcf20ec3ff762ca84528e0b4fcda1f88f81ccb988bf36ea3f10d46",

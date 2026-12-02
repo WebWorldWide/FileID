@@ -4,6 +4,7 @@
 //! `MLXModelCatalog.swift`, `AIModels.swift`, `VLMDownloader.swift` and `ModelLicenseAcceptance.swift`, so a model
 //! either engine installed serves the other.
 
+use crate::util::hex;
 use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};

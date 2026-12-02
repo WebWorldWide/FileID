@@ -23,7 +23,6 @@ None of these collect or compare coverage.
 | Platform | Command | Output |
 |---|---|---|
 | Rust (Windows) | `cd platforms/windows/src/engine && cargo llvm-cov --workspace --html --lcov --output-dir target/coverage` | HTML at `target/coverage/html/index.html`, lcov at `target/coverage/lcov.info`. Requires `cargo install cargo-llvm-cov` + the `llvm-tools-preview` rustup component. |
-| .NET (Windows) | `cd platforms/windows/Tests && dotnet test --collect:"XPlat Code Coverage" --results-directory coverage` then `reportgenerator -reports:coverage/**/coverage.cobertura.xml -targetdir:coverage/html` | HTML at `coverage/html/index.html`. Requires the `dotnet-reportgenerator-globaltool`. |
 | Swift (macOS) | `cd platforms/apple && swift test --enable-code-coverage` | profdata under `.build/.../codecov/`; export with `xcrun llvm-cov export -instr-profile <profdata> <test-bundle>`. |
 
 These are not run in CI and the tooling is not pinned; treat the numbers as a local diagnostic.

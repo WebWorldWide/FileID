@@ -1010,9 +1010,9 @@ impl Tagger {
                     let outcome = if let Some(message) = refused {
                         Err((message, 0.0))
                     } else {
-                        let fut = futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(
+                        let fut = crate::util::panic_guard::catch_panic(
                             process_file_predecoded(predecoded, &models, &vision_sem, &clip_sem, worker_idx, &coord),
-                        ));
+                        );
                         let limit = file_time_limit(crate::platform::load_per_core(), STACK_WARM.load(Ordering::Relaxed));
                         match tokio::time::timeout(limit, fut).await {
                             Ok(Ok(mut t)) => {

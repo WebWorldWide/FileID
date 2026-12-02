@@ -1,6 +1,7 @@
 //! Zero-setup Best Takes: groups of tries from capture time + CLIP + pHash (near_duplicate_grouping with TAKES/CLIPS
 //! thresholds), cached model-free scores and Keep all / Skip choices.
 
+use crate::util::hex;
 use crate::models::face_geometry::Detection;
 use crate::ipc::{
     CatalogTakeAutoGroup, CatalogTakeBox, CatalogTakeDecision, CatalogTakeGoalRanking, CatalogTakeQuality,

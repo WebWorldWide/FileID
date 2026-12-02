@@ -5,6 +5,7 @@
 // Stale plans: a plan is built from a DB snapshot and applied after an arbitrary delay, so before each move the live DB row for `file_id` must still name `source`; the payload `source` string is not authoritative.
 // Path traversal: every destination must canonicalize inside `library_root`, even if the planner is buggy or a payload is forged.
 
+use crate::util::hex;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Lines, Write};
 use std::path::{Path, PathBuf};

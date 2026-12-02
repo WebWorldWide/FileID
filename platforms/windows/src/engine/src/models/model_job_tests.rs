@@ -1,3 +1,4 @@
+use crate::util::hex;
 use super::*;
 use crate::models::test_support::receipt;
 use sha2::{Digest, Sha256};
