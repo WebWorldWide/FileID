@@ -9,6 +9,3 @@ publish = false
 
 [dependencies]
 
-
-[dev-dependencies]
-quick-xml = "=0.41.0"
