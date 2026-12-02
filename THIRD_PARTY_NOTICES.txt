@@ -330,7 +330,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (458)
+4. Rust crates (453)
 ==============================================================================
 
 adler2 2.0.1  [0BSD OR MIT OR Apache-2.0]
@@ -560,11 +560,6 @@ criterion-plot 0.5.0  [MIT/Apache-2.0]
 critical-section 1.2.0  [MIT OR Apache-2.0]
   Copyright (c) 2022 The critical-section authors
   https://github.com/rust-embedded/critical-section
-crossbeam-channel 0.5.17  [MIT OR Apache-2.0]
-  Copyright (c) 2019 The Crossbeam Project Developers
-  COPYRIGHT AND/OR OTHER APPLICABLE LAW. ANY USE OF THE WORK OTHER THAN AS
-  copyright protection under copyright law or other applicable laws.
-  https://github.com/crossbeam-rs/crossbeam
 crossbeam-deque 0.8.6  [MIT OR Apache-2.0]
   Copyright (c) 2019 The Crossbeam Project Developers
   https://github.com/crossbeam-rs/crossbeam
@@ -866,9 +861,6 @@ js-sys 0.3.104  [MIT OR Apache-2.0]
 js-sys 0.3.97  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
-kamadak-exif 0.6.2  [BSD-2-Clause]
-  Copyright (c) 2016-2023 KAMADA Ken'ichi.
-  https://github.com/kamadak/exif-rs
 kasuari 0.4.12  [MIT OR Apache-2.0]
   Copyright (c) 2016 Dylan Ede
   Copyright (c) 2024 Josh McKinney
@@ -977,9 +969,6 @@ moxcms 0.8.1  [BSD-3-Clause OR Apache-2.0]
   Copyright 2024 Radzivon Bartoshyk
   Copyright (c) Radzivon Bartoshyk. All rights reserved.
   https://github.com/awxkee/moxcms.git
-mutate_once 0.1.2  [BSD-2-Clause]
-  Copyright (c) 2019 KAMADA Ken'ichi.
-  https://github.com/kamadak/mutate_once-rs
 ndarray 0.16.1  [MIT OR Apache-2.0]
   Copyright (c) 2015 - 2021 Ulrik Sverdrup "bluss",
   https://github.com/rust-ndarray/ndarray
@@ -1121,9 +1110,6 @@ pxfm 0.1.30  [BSD-3-Clause OR Apache-2.0]
 quick-error 2.0.1  [MIT/Apache-2.0]
   Copyright (c) 2015 The quick-error Developers
   http://github.com/tailhook/quick-error
-quick-xml 0.41.0  [MIT]
-  Copyright (c) 2016 Johann Tuffe
-  https://github.com/tafia/quick-xml
 quote 1.0.45  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/quote
@@ -1542,10 +1528,6 @@ utf16string 0.2.0  [MIT OR Apache-2.0]
   Copyright (c) 2020 Armin Ronacher
   Copyright (c) 2019 Manish Goregaokar
   https://github.com/getsentry/utf16string
-uuid 1.29.3  [Apache-2.0 OR MIT]
-  Copyright (c) 2014 The Rust Project Developers
-  Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
-  https://github.com/uuid-rs/uuid
 valuable 0.1.1  [MIT]
   https://github.com/tokio-rs/valuable
 vcpkg 0.2.15  [MIT/Apache-2.0]
