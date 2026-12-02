@@ -13,7 +13,7 @@ pub(crate) enum OwnBackend {}
 
 #[cfg(not(feature = "own-llm"))]
 impl OwnBackend {
-    pub(crate) fn load(_gguf: &std::path::Path, _mmproj: &std::path::Path, _memory: std::sync::Arc<crate::resource_scheduler::Lease>) -> std::future::Ready<anyhow::Result<Option<Self>>> {
+    pub(crate) fn start(_gguf: &std::path::Path, _mmproj: &std::path::Path, _cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> std::future::Ready<anyhow::Result<Option<Self>>> {
         std::future::ready(Ok(None))
     }
     pub(crate) fn serve(&self, _images: &[&std::path::Path], _prompt: &str, _max_tokens: u32, _cancelled: impl Fn() -> bool + Send + Sync + 'static, _host: std::sync::Arc<crate::resource_scheduler::Lease>) -> std::future::Ready<anyhow::Result<Option<Served>>> {
@@ -43,10 +43,10 @@ mod enabled {
     use fileid_llm::vlm::{ImagePlacement, Vlm, VlmOptions};
     use fileid_llm::LlmError;
 
-    use super::super::native_admission::HostAdmissionError;
+    use super::super::native_admission::{reserve_host, HostAdmissionError};
     use super::super::vlm_server::{is_wav, read_image_bounded_sync, Timings, VlmServer};
     use super::Served;
-    use crate::resource_scheduler::Lease;
+    use crate::resource_scheduler::{Demand, Lease, ResourceScheduler};
 
     const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -66,10 +66,14 @@ mod enabled {
 
     impl OwnBackend {
         /// `None` when the model is not one `fileid-llm` can run, so the caller starts llama-server instead.
-        pub(crate) async fn load(gguf: &Path, mmproj: &Path, memory: Arc<Lease>) -> Result<Option<Self>> {
+        pub(crate) async fn start(gguf: &Path, mmproj: &Path, cancel: &Arc<AtomicBool>) -> Result<Option<Self>> {
+            if !Vlm::supports(gguf) { return Ok(None); }
+            crate::pipeline::scan_models::release_for_other_models();
+            let memory_mb = crate::util::model_memory::require_model_headroom(gguf, mmproj).await.map_err(HostAdmissionError)?;
+            let memory = reserve_host(ResourceScheduler::shared(), Demand { memory_mb, cpu: 1, io: 1 }, cancel.clone()).await?;
+            memory.retain_memory();
             let (gguf, mmproj) = (gguf.to_path_buf(), mmproj.to_path_buf());
             tokio::task::spawn_blocking(move || {
-                if !Vlm::supports(&gguf) { return Ok(None); }
                 let options = VlmOptions { threads: threads(), llama_attention: std::env::var_os("FILEID_OWN_LLM_LLAMA_ATTENTION").is_some_and(|v| v == "1"), ..VlmOptions::default() };
                 let vlm = Vlm::load(&gguf, &mmproj, options).map_err(|error| anyhow!("load Qwen3-VL in-process: {error}"))?;
                 Ok(Some(Self { vlm: Arc::new(Mutex::new(vlm)), gguf, mmproj, fallback: tokio::sync::OnceCell::new(), _memory: memory }))

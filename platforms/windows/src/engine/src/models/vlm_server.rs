@@ -73,26 +73,19 @@ impl VlmServer {
     pub async fn start_with_arguments(gguf: &Path, mmproj: &Path, cancel: &Arc<AtomicBool>, arguments: Option<&[String]>) -> Result<Self> {
         if arguments.is_some_and(|args| !super::launch_tuning::valid(args)) { bail!("Launch flags outside the tuning allowlist"); }
         if cancel.load(Ordering::Relaxed) { bail!("VLM server startup cancelled"); }
-        if cfg!(feature = "own-llm") && arguments.is_none() {
-            crate::pipeline::scan_models::release_for_other_models();
-            let memory_mb = crate::util::model_memory::require_model_headroom(gguf, mmproj)
-                .await.map_err(super::native_admission::HostAdmissionError)?;
-            let resources = reserve_host(ResourceScheduler::shared(), Demand { memory_mb, cpu: 1, io: 1 }, cancel.clone()).await?;
-            resources.retain_memory();
-            if let Some(own) = OwnBackend::load(gguf, mmproj, resources).await? {
-                tracing::info!(model = %crate::platform::redact_path_for_log(gguf), "[VLM-SERVER] ready (in-process)");
-                return Ok(Self {
-                    last_timings: parking_lot::Mutex::new(None),
-                    process: None,
-                    own: Some(own),
-                    base_url: String::new(),
-                    api_key: String::new(),
-                    client: build_loopback_client()?,
-                    scheduler: ResourceScheduler::shared(),
-                    cancel: Arc::new(AtomicBool::new(false)),
-                    request_gate: tokio::sync::Mutex::new(()),
-                });
-            }
+        if arguments.is_none() && let Some(own) = OwnBackend::start(gguf, mmproj, cancel).await? {
+            tracing::info!(model = %crate::platform::redact_path_for_log(gguf), "[VLM-SERVER] ready (in-process)");
+            return Ok(Self {
+                last_timings: parking_lot::Mutex::new(None),
+                process: None,
+                own: Some(own),
+                base_url: String::new(),
+                api_key: String::new(),
+                client: build_loopback_client()?,
+                scheduler: ResourceScheduler::shared(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                request_gate: tokio::sync::Mutex::new(()),
+            });
         }
         Self::start_llama_server(gguf, mmproj, cancel, arguments).await
     }

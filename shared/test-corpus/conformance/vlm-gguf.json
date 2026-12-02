@@ -1,7 +1,7 @@
 [
   {
     "name": "describe-gguf-model",
-    "description": "A GGUF vision model is staged in the case's scratch Models folder (FILEID_CONFORMANCE_GGUF/<catalog id> holding model.gguf and mmproj.gguf; the engine finds llama-server through FILEID_LLAMA_SERVER). Deep Analyze describes one photo: the run reports one processed file and no failure, and the catalog keeps a non-empty description, whichever runtime serves the model.",
+    "description": "A GGUF vision model is staged in the case's scratch Models folder (FILEID_CONFORMANCE_GGUF/<catalog id> holding model.gguf and mmproj.gguf; the engine finds llama-server through FILEID_LLAMA_SERVER). Deep Analyze describes one photo: the run reports one processed file and no failure, and the catalog keeps a non-empty description, whichever runtime serves the model. The engine the Mac app hosts runs MLX models only, so this case is for the plain engine.",
     "model": {
       "gguf": "qwen3_vl_2b_instruct_gguf_q8_0"
     },
@@ -41,6 +41,7 @@
           ]
         ]
       }
-    ]
+    ],
+    "appHosted": false
   }
 ]

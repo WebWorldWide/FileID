@@ -1397,11 +1397,13 @@ def main():
         needs_symlinks = bool(case.get("requiresSymlinks")) and not symlinks_ok
         no_model = case.get("model") and model_source(case) is None
         unhosted = case.get("appHosted") and not hosted_engine
-        if needs_trash_root or unhosted or needs_symlinks or no_model or args.os not in case.get("os", [args.os]):
+        plain_only = case.get("appHosted") is False and hosted_engine
+        if needs_trash_root or unhosted or plain_only or needs_symlinks or no_model or args.os not in case.get("os", [args.os]):
             counts["skip"] += 1
             reason = ("needs a test-trash-root engine build (--test-trash-root)" if needs_trash_root
                       else "needs a runner account that may create symlinks" if needs_symlinks
                       else "needs the engine the Mac app hosts" if unhosted
+                      else "needs the plain engine, not the one the Mac app hosts" if plain_only
                       else f"model {case['model'].get('repo') or case['model'].get('gguf')} is not installed" if no_model
                       else "not applicable here")
             print(f"SKIP   {name} ({reason})")
