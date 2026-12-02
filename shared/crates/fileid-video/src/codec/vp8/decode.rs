@@ -406,8 +406,8 @@ pub fn decode(data: &[u8]) -> Result<Planes> {
             if has_y2 {
                 predict_block(&mut planes[0], x, y, 16, ymode, have);
                 if all_y {
-                    for i in 0..16 {
-                        let residual = inverse_dct(&mb.blocks[i]);
+                    for (i, block) in mb.blocks.iter().take(16).enumerate() {
+                        let residual = inverse_dct(block);
                         add_residual(&mut planes[0], x + (i % 4) * 4, y + (i / 4) * 4, &residual);
                     }
                 }

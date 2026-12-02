@@ -983,6 +983,7 @@ async fn rasterize_video_keyframe(path: &std::path::Path) -> anyhow::Result<std:
     Ok(dest)
 }
 
+#[cfg(any(feature = "pdf-analyze", all(target_os = "macos", feature = "apple-adapters")))]
 const PDF_PAGE_EDGE: u32 = 1024;
 
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
