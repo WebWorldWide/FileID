@@ -1,0 +1,9 @@
+[workspace]
+resolver = "3"
+members = ["pdf-new", "pdf-old", "video-new"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "none"
