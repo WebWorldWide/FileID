@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('x64')]
+    [ValidateSet('x64', 'arm64')]
     [string]$Architecture = 'x64',
     [switch]$SkipEngineBuild,
     [string]$EnginePath = '',
@@ -12,6 +12,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 $platformRoot = Split-Path $PSScriptRoot -Parent
 $repoRoot = (Resolve-Path (Join-Path $platformRoot '../..')).Path
 $engineRoot = Join-Path $platformRoot 'src/engine'
+$rustTarget = @{ 'x64' = 'x86_64-pc-windows-msvc'; 'arm64' = 'aarch64-pc-windows-msvc' }[$Architecture]
 $version = (Get-Content (Join-Path $platformRoot 'VERSION') -Raw).Trim()
 & (Join-Path $PSScriptRoot 'verify-version.ps1')
 $packageVersion = "$version.0"
@@ -45,11 +46,11 @@ if (-not $sdkBin) { throw 'MakeAppx.exe from the Windows SDK is required.' }
 if (-not $SkipEngineBuild) {
     Push-Location $engineRoot
     try {
-        Invoke-Checked 'cargo' @('build', '--locked', '--release', '--target', 'x86_64-pc-windows-msvc')
+        Invoke-Checked 'cargo' @('build', '--locked', '--release', '--target', $rustTarget)
     } finally { Pop-Location }
 }
 if ([string]::IsNullOrWhiteSpace($EnginePath)) {
-    $EnginePath = Join-Path $engineRoot 'target/x86_64-pc-windows-msvc/release/FileIDEngine.exe'
+    $EnginePath = Join-Path $engineRoot "target/$rustTarget/release/FileIDEngine.exe"
 }
 if (-not (Test-Path -LiteralPath $EnginePath -PathType Leaf)) { throw "Engine not found: $EnginePath" }
 
@@ -60,7 +61,7 @@ Invoke-Checked $msbuild @(
     '/p:FileIDStoreBuild=true', "/p:PublishDir=$stage/", '/m', '/nologo'
 )
 Copy-Item -LiteralPath $EnginePath -Destination (Join-Path $stage 'FileIDEngine.exe')
-$runtimeOutput = & (Join-Path $PSScriptRoot 'fetch-runtime-deps.ps1')
+$runtimeOutput = & (Join-Path $PSScriptRoot 'fetch-runtime-deps.ps1') -Architecture $Architecture
 $pdfiumLicenses = Join-Path $stage 'licenses\pdfium'
 New-Item -ItemType Directory -Force -Path $pdfiumLicenses | Out-Null
 foreach ($line in $runtimeOutput) {
@@ -77,6 +78,7 @@ Invoke-Checked 'pwsh' @(
     '-NoProfile',
     '-File', (Join-Path $PSScriptRoot 'fetch-store-runtimes.ps1'),
     '-OutputRoot', $runtimeBundleDir,
+    '-Architecture', $Architecture,
     '-CacheDir', (Join-Path $platformRoot 'dist/runtime-cache')
 )
 foreach ($required in @(

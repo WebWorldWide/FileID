@@ -4,7 +4,10 @@ param(
     [string]$OutputRoot,
 
     [Parameter(Mandatory = $true)]
-    [string]$CacheDir
+    [string]$CacheDir,
+
+    [ValidateSet('x64', 'arm64')]
+    [string]$Architecture = 'x64'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,12 +48,17 @@ function Expand-VerifiedZip([string]$Name, [string]$Uri, [string]$Sha256, [strin
 
 $llamaRoot = Join-Path $OutputRoot 'llama.cpp'
 
+$llamaSha256 = @{
+    'x64'   = 'd29a16265d26ef7598209caaf1a544cbfa6abe2858c24b0ce4ae6bff87a76f22'
+    'arm64' = 'f361ee4fe49562933b2b795519bc39174eebcb2b4cf61f4ad0cc5fb42abe9e53'
+}[$Architecture]
+$llamaArchive = "llama-b12774-bin-win-vulkan-$Architecture.zip"
 Expand-VerifiedZip `
-    'llama-b12774-bin-win-vulkan-x64.zip' `
-    'https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-win-vulkan-x64.zip' `
-    'd29a16265d26ef7598209caaf1a544cbfa6abe2858c24b0ce4ae6bff87a76f22' `
+    $llamaArchive `
+    "https://github.com/ggml-org/llama.cpp/releases/download/b12774/$llamaArchive" `
+    $llamaSha256 `
     $llamaRoot
-Remove-Item -LiteralPath (Join-Path $llamaRoot 'llama-connect.exe') -Force
+Remove-Item -LiteralPath (Join-Path $llamaRoot 'llama-connect.exe') -Force -ErrorAction SilentlyContinue
 Copy-Item -LiteralPath (Get-VerifiedFile `
     'llama.cpp-b12774-LICENSE.txt' `
     'https://raw.githubusercontent.com/ggml-org/llama.cpp/b12774/LICENSE' `
@@ -60,7 +68,7 @@ Copy-Item -LiteralPath (Get-VerifiedFile `
 $notices = @(
     'FileID includes the following third-party runtime components:',
     '',
-    'llama.cpp b12774 Windows Vulkan runtime',
+    "llama.cpp b12774 Windows Vulkan runtime ($Architecture)",
     'Source: https://github.com/ggml-org/llama.cpp/tree/b12774',
     'License: MIT; see RuntimeBundles/llama.cpp/LICENSE.'
 )
@@ -69,4 +77,4 @@ $notices = @(
     $notices,
     [Text.UTF8Encoding]::new($false))
 
-Write-Host 'Verified and staged the llama.cpp Vulkan runtime.'
+Write-Host "Verified and staged the llama.cpp Vulkan runtime ($Architecture)."
