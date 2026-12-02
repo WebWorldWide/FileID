@@ -69,3 +69,27 @@ fn full_size_stays_within_a_few_levels_of_zune_jpeg() {
     }
     println!("worst {worst}");
 }
+
+/// Set FILEID_JPEG_CORPUS to a folder of photographs to compare every file at every scale.
+#[test]
+fn external_corpus_matches_jpeg_decoder_exactly() {
+    let Ok(dir) = std::env::var("FILEID_JPEG_CORPUS") else { return };
+    let mut stack = vec![std::path::PathBuf::from(dir)];
+    let (mut files, mut failures) = (0usize, Vec::new());
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("jpg") || x.eq_ignore_ascii_case("jpeg")) {
+                let data = std::fs::read(&path).unwrap();
+                files += 1;
+                for scale in SCALES {
+                    failures.extend(compare(&path.to_string_lossy(), &data, scale));
+                }
+            }
+        }
+    }
+    println!("{files} corpus files");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

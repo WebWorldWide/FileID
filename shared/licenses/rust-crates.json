@@ -2042,18 +2042,6 @@
    ]
   },
   {
-   "name": "jpeg-decoder",
-   "version": "0.3.2",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/image-rs/jpeg-decoder",
-   "copyright": [
-    "Copyright (c) 2016 The jpeg-decoder Developers"
-   ]
-  },
-  {
    "name": "js-sys",
    "version": "0.3.104",
    "license": "MIT OR Apache-2.0",

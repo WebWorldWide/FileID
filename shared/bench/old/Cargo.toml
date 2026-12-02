@@ -13,7 +13,10 @@ walk = ["dep:jwalk"]
 log = ["dep:tracing-appender", "dep:tracing-subscriber", "dep:tracing"]
 mem = ["dep:sysinfo"]
 hex = ["dep:hex"]
-all = ["http", "ann", "walk", "log", "mem", "hex"]
+jpeg-jd = ["dep:jpeg-decoder"]
+jpeg-zune = ["dep:image"]
+jpeg = ["jpeg-jd", "jpeg-zune"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "jpeg"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -26,6 +29,8 @@ tracing-subscriber = { version = "=0.3.23", features = ["env-filter", "json"], o
 tracing = { version = "0.1", optional = true }
 sysinfo = { version = "=0.40.1", optional = true }
 hex = { version = "=0.4.3", optional = true }
+jpeg-decoder = { version = "=0.3.2", default-features = false, optional = true }
+image = { version = "=0.25.10", default-features = false, features = ["jpeg"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"], optional = true }
 sha2 = { version = "0.11", optional = true }
 anyhow = { version = "1", optional = true }
@@ -60,3 +65,18 @@ required-features = ["mem"]
 name = "old_hex"
 path = "src/bin/old_hex.rs"
 required-features = ["hex"]
+
+[[bin]]
+name = "old_jpeg"
+path = "src/bin/old_jpeg.rs"
+required-features = ["jpeg"]
+
+[[bin]]
+name = "old_jpeg_jd"
+path = "src/bin/old_jpeg.rs"
+required-features = ["jpeg-jd"]
+
+[[bin]]
+name = "old_jpeg_zune"
+path = "src/bin/old_jpeg.rs"
+required-features = ["jpeg-zune"]

@@ -131,7 +131,7 @@ impl Pipeline {
             out_h,
             out: vec![0; total],
             lines: (0..geometry.len()).map(|_| vec![0; line_len + 32]).collect(),
-            sums: vec![0; line_len + 32],
+            sums: vec![0; line_len + 40],
             strip_out_rows: vmax * scale,
             mcu_rows,
         })
@@ -162,9 +162,9 @@ impl Pipeline {
                 let far = if y & 1 == 0 { near.saturating_sub(1) } else { (near + 1).min(c.h - 1) };
                 match c.up {
                     Up::Copy => {}
-                    Up::H2V1 => upsample::h2v1(&c.row(y)[..c.w], &mut line[..c.w * 2]),
+                    Up::H2V1 => upsample::h2v1(&c.row(y)[..c.w], sums, line),
                     Up::V2 => upsample::v2(&c.row(near)[..out_w], &c.row(far)[..out_w], &mut line[..out_w]),
-                    Up::H2V2 => upsample::h2v2(&c.row(near)[..c.w], &c.row(far)[..c.w], sums, &mut line[..c.w * 2]),
+                    Up::H2V2 => upsample::h2v2(&c.row(near)[..c.w], &c.row(far)[..c.w], sums, line),
                     Up::Replicate { hf, vf } => upsample::replicate(&c.row(y / vf)[..c.w], hf, &mut line[..c.w * hf]),
                 }
             }

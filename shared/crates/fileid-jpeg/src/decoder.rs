@@ -1,6 +1,6 @@
 use crate::bits::BitReader;
 use crate::error::{Error, Result};
-use crate::huffman::{Table, extend};
+use crate::huffman::{LOOK, LOOK_SIZE, Table, extend};
 use crate::idct::{self, Quant};
 use crate::pipeline::{CompGeometry, Pipeline, Transform};
 use crate::{Image, Info, Limits, PixelFormat, Scale};
@@ -485,9 +485,10 @@ fn decode_block<const S: usize>(br: &mut BitReader, dc: &Table, ac: &Table, pred
     *pred = pred.wrapping_add(diff);
     c[0] = *pred as i16;
     let mut k = 1usize;
+    let fast = ac.fast_ac_table();
     while k < 64 {
         br.refill();
-        let e = ac.fast_ac(br);
+        let e = fast[br.peek(LOOK) as usize & (LOOK_SIZE - 1)];
         if e != 0 {
             br.consume(e & 0xFF);
             let run = ((e >> 8) & 0xFF) as usize;
@@ -504,7 +505,7 @@ fn decode_block<const S: usize>(br: &mut BitReader, dc: &Table, ac: &Table, pred
                 return Err(Error::Malformed("coefficient run past block end"));
             }
             if S > 1 {
-                c[usize::from(ZIGZAG[k])] = v;
+                c[usize::from(ZIGZAG[k]) & 63] = v;
             }
             k += 1;
         } else {
@@ -523,7 +524,7 @@ fn decode_block<const S: usize>(br: &mut BitReader, dc: &Table, ac: &Table, pred
             }
             let v = extend(br.take(s), s);
             if S > 1 {
-                c[usize::from(ZIGZAG[k])] = v as i16;
+                c[usize::from(ZIGZAG[k]) & 63] = v as i16;
             }
             k += 1;
         }
@@ -559,6 +560,9 @@ fn stream<const S: usize>(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline) -
                         let out = &mut strip[by * S * stride + (mx * comp.h + bx) * S..];
                         if k <= 1 {
                             idct::idct_dc::<S>(c[0], q.q[0], out, stride);
+                        } else if S == 8 && k <= 10 {
+                            idct::idct8_corner(&c, q, out, stride);
+                            c = [0; 64];
                         } else {
                             idct::idct::<S>(&c, q, out, stride);
                             c = [0; 64];

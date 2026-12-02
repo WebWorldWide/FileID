@@ -2,7 +2,7 @@ use crate::bits::BitReader;
 use crate::error::{Error, Result};
 
 pub const LOOK: u32 = 10;
-const LOOK_SIZE: usize = 1 << LOOK;
+pub const LOOK_SIZE: usize = 1 << LOOK;
 
 pub struct Table {
     look: [u16; LOOK_SIZE],
@@ -81,7 +81,7 @@ impl Table {
     /// Decodes one symbol. The reader must have at least 16 bits buffered.
     #[inline(always)]
     pub fn symbol(&self, br: &mut BitReader) -> Result<u8> {
-        let e = self.look[br.peek(LOOK) as usize];
+        let e = self.look[br.peek(LOOK) as usize & (LOOK_SIZE - 1)];
         if e != 0 {
             br.consume(u32::from(e >> 8));
             return Ok(e as u8);
@@ -103,11 +103,12 @@ impl Table {
         Err(Error::Malformed("invalid Huffman code"))
     }
 
+    /// The lookahead table of packed AC entries; all zero for a DC table.
     #[inline(always)]
-    pub fn fast_ac(&self, br: &BitReader) -> u32 {
+    pub fn fast_ac_table(&self) -> &[u32; LOOK_SIZE] {
         match &self.ac {
-            Some(t) => t[br.peek(LOOK) as usize],
-            None => 0,
+            Some(t) => t,
+            None => &[0; LOOK_SIZE],
         }
     }
 }

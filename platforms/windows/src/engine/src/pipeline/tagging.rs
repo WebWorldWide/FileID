@@ -1840,22 +1840,23 @@ fn scaled_jpeg_reservation(bytes: &[u8]) -> Option<usize> {
         return None;
     }
     let floor = JPEG_SCALED_DECODE_FLOOR_EDGE;
-    let mut dec = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
-    dec.read_info().ok()?;
-    let info = dec.info()?;
-    if info.coding_process != jpeg_decoder::CodingProcess::DctSequential
-        || !matches!(info.pixel_format, jpeg_decoder::PixelFormat::RGB24 | jpeg_decoder::PixelFormat::L8)
-    {
+    let info = fileid_jpeg::info(bytes).ok()?;
+    if info.progressive || !matches!(info.components, 1 | 3) {
         return None;
     }
-    let (pw, ph) = (u32::from(info.width), u32::from(info.height));
+    let (pw, ph) = (info.width, info.height);
     if u64::from(pw) * u64::from(ph) > MAX_DECODED_PIXELS || pw.max(ph) < floor.saturating_mul(2) {
         return None;
     }
+    let scale = jpeg_scale_for(pw, ph, floor);
+    (scale.output_len(pw) as usize).checked_mul(scale.output_len(ph) as usize)?.checked_mul(9)
+}
+
+/// The DCT scale `decode_jpeg_scaled_to` picks: the smallest whose output still reaches `floor` on the long edge.
+fn jpeg_scale_for(pw: u32, ph: u32, floor: u32) -> fileid_jpeg::Scale {
     let long = pw.max(ph);
-    let req = |d: u32| -> u16 { ((u64::from(d) * u64::from(floor)) / u64::from(long)).clamp(1, u64::from(u16::MAX)) as u16 };
-    let (ow, oh) = dec.scale(req(pw), req(ph)).ok()?;
-    (usize::from(ow)).checked_mul(usize::from(oh))?.checked_mul(9)
+    let req = |d: u32| ((u64::from(d) * u64::from(floor)) / u64::from(long)).clamp(1, u64::from(u16::MAX)) as u32;
+    fileid_jpeg::Scale::for_request(pw, ph, req(pw), req(ph))
 }
 
 fn scaled_jpeg_reservation_for(path: &std::path::Path, bytes: Option<&[u8]>) -> Option<usize> {
@@ -1932,7 +1933,7 @@ pub(crate) fn exif_is_srgb(bytes: &[u8]) -> bool {
 /// Minimum long edge when DCT-scaling a JPEG. Detection, tagging and CLIP downsample far below it; only SFace's 112² crops read decode resolution, and 2048 px keeps faces wider than ~5 % of the frame at full crop fidelity (corpus-validated: identical RAM++ tags and face counts, embedding cosine ≥ 0.99).
 const JPEG_SCALED_DECODE_FLOOR_EDGE: u32 = 2048;
 
-/// DCT-scaled decode for oversized JPEGs via jpeg-decoder (zune-jpeg has no scaling API); None means use the full decoder (small images, non-RGB/L8 output, any error).
+/// DCT-scaled decode for oversized JPEGs (image-rs's zune-jpeg has no scaling API); None means use the full decoder (small images, CMYK, any error).
 fn decode_jpeg_scaled(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     decode_jpeg_scaled_to(bytes, JPEG_SCALED_DECODE_FLOOR_EDGE)
 }
@@ -1943,46 +1944,41 @@ pub(crate) fn decode_jpeg_scaled_to(bytes: &[u8], floor: u32) -> Option<(Vec<u8>
     if !jpeg_scaled_decode_enabled() {
         return None;
     }
-    let mut dec = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
-    dec.read_info().ok()?;
-    let info = dec.info()?;
-    let (pw, ph) = (u32::from(info.width), u32::from(info.height));
-    // Progressive JPEGs keep full-resolution coefficients whatever the DCT
-    // scale, so the header size, not the output size, bounds the allocation.
+    let info = fileid_jpeg::info(bytes).ok()?;
+    let (pw, ph) = (info.width, info.height);
+    // Progressive JPEGs keep full-resolution coefficients whatever the DCT scale, so the header size, not the output size, bounds the allocation.
     if u64::from(pw) * u64::from(ph) > MAX_DECODED_PIXELS {
         return None;
     }
-    let long = pw.max(ph);
-    // DCT scales are powers of two; below 2× the floor even 1/2 would land
-    // under it, so only genuinely oversized frames take this path.
-    if long < floor.saturating_mul(2) {
+    // DCT scales are powers of two; below 2x the floor even 1/2 would land under it, so only genuinely oversized frames take this path.
+    if pw.max(ph) < floor.saturating_mul(2) {
         return None;
     }
-    let req = |d: u32| -> u16 {
-        ((u64::from(d) * u64::from(floor)) / u64::from(long))
-            .clamp(1, u64::from(u16::MAX)) as u16
-    };
-    // jpeg-decoder picks the smallest DCT scale whose output covers the
-    // request, so the long edge stays >= the floor.
-    dec.scale(req(pw), req(ph)).ok()?;
-    let pixels = dec.decode().ok()?;
-    let out = dec.info()?;
-    let (w, h) = (u32::from(out.width), u32::from(out.height));
-    let rgb = match out.pixel_format {
-        jpeg_decoder::PixelFormat::RGB24 => pixels,
-        jpeg_decoder::PixelFormat::L8 => {
-            let mut rgb = Vec::with_capacity(pixels.len() * 3);
-            for l in pixels {
+    decode_jpeg_rgb(bytes, jpeg_scale_for(pw, ph, floor))
+}
+
+/// RGB8 of a grey or colour JPEG at `scale`; None for CMYK, anything over the pixel cap, or any decode error.
+fn decode_jpeg_rgb(bytes: &[u8], scale: fileid_jpeg::Scale) -> Option<(Vec<u8>, u32, u32)> {
+    let limits = fileid_jpeg::Limits { max_pixels: MAX_DECODED_PIXELS, ..fileid_jpeg::Limits::default() };
+    let image = fileid_jpeg::decode(bytes, scale, &limits).ok()?;
+    let (w, h) = (image.width, image.height);
+    let rgb = match image.format {
+        fileid_jpeg::PixelFormat::Rgb8 => image.pixels,
+        fileid_jpeg::PixelFormat::Gray8 => {
+            let mut rgb = Vec::with_capacity(image.pixels.len() * 3);
+            for l in image.pixels {
                 rgb.extend_from_slice(&[l, l, l]);
             }
             rgb
         }
-        _ => return None,
+        fileid_jpeg::PixelFormat::Cmyk8 => return None,
     };
-    if rgb.len() != (w as usize) * (h as usize) * 3 {
-        return None;
-    }
     Some((rgb, w, h))
+}
+
+fn jpeg_native_decode_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("FILEID_JPEG_NATIVE_DECODE").map_or(true, |v| v.trim() != "0"))
 }
 
 fn decode_image_sync_imagecrate(
@@ -2025,6 +2021,11 @@ fn decode_image_sync_imagecrate(
                 return apply_exif_orientation(buf, w, h, orientation);
             }
             if let Some((buf, w, h)) = decode_jpeg_scaled(bytes) {
+                return apply_exif_orientation(buf, w, h, orientation);
+            }
+            if jpeg_native_decode_enabled()
+                && let Some((buf, w, h)) = decode_jpeg_rgb(bytes, fileid_jpeg::Scale::Full)
+            {
                 return apply_exif_orientation(buf, w, h, orientation);
             }
         }

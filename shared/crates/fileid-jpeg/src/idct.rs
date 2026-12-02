@@ -87,6 +87,19 @@ pub fn idct<const S: usize>(coefs: &[i16; 64], q: &Quant, out: &mut [u8], stride
     }
 }
 
+/// As `idct::<8>` for a block whose only non-zero coefficients lie in its top-left 4x4 corner.
+#[allow(unsafe_code)]
+pub fn idct8_corner(coefs: &[i16; 64], q: &Quant, out: &mut [u8], stride: usize) {
+    assert!(out.len() > 7 * stride + 7);
+    #[cfg(target_arch = "aarch64")]
+    if q.small {
+        // SAFETY: NEON is part of the aarch64 baseline and the assert above bounds every store.
+        unsafe { neon::idct8_corner(coefs, &q.q16, out.as_mut_ptr(), stride) };
+        return;
+    }
+    scalar::idct8(coefs, &q.q, out, stride)
+}
+
 pub mod scalar {
     use super::*;
 
@@ -267,6 +280,62 @@ pub mod neon {
         }
     }
 
+    /// The transform when only the first four inputs can be non-zero.
+    #[inline(always)]
+    unsafe fn pass_half<const SH: i32>(s: [int32x4_t; 4], scale: i32) -> [int32x4_t; 8] {
+        unsafe {
+            let p1 = vmulq_n_s32(s[2], C_0541);
+            let t3 = vmlaq_n_s32(p1, s[2], C_0765);
+            let t0 = vshlq_n_s32::<12>(s[0]);
+            let sc = vdupq_n_s32(scale);
+            let x0 = vaddq_s32(vaddq_s32(t0, t3), sc);
+            let x3 = vaddq_s32(vsubq_s32(t0, t3), sc);
+            let x1 = vaddq_s32(vaddq_s32(t0, p1), sc);
+            let x2 = vaddq_s32(vsubq_s32(t0, p1), sc);
+
+            let p5 = vmulq_n_s32(vaddq_s32(s[3], s[1]), C_1175);
+            let q1 = vmlaq_n_s32(p5, s[1], C_M0899);
+            let q2 = vmlaq_n_s32(p5, s[3], C_M2562);
+            let q3 = vmulq_n_s32(s[3], C_M1961);
+            let q4 = vmulq_n_s32(s[1], C_M0390);
+            let o3 = vaddq_s32(vmulq_n_s32(s[1], C_1501), vaddq_s32(q1, q4));
+            let o2 = vaddq_s32(vmulq_n_s32(s[3], C_3072), vaddq_s32(q2, q3));
+            let o1 = vaddq_s32(q2, q4);
+            let o0 = vaddq_s32(q1, q3);
+            [
+                vshrq_n_s32::<SH>(vaddq_s32(x0, o3)),
+                vshrq_n_s32::<SH>(vaddq_s32(x1, o2)),
+                vshrq_n_s32::<SH>(vaddq_s32(x2, o1)),
+                vshrq_n_s32::<SH>(vaddq_s32(x3, o0)),
+                vshrq_n_s32::<SH>(vsubq_s32(x3, o0)),
+                vshrq_n_s32::<SH>(vsubq_s32(x2, o1)),
+                vshrq_n_s32::<SH>(vsubq_s32(x1, o2)),
+                vshrq_n_s32::<SH>(vsubq_s32(x0, o3)),
+            ]
+        }
+    }
+
+    /// # Safety
+    /// `out` must be valid for 8 bytes at each of 8 rows `stride` apart.
+    pub unsafe fn idct8_corner(c: &[i16; 64], q: &[i16; 64], out: *mut u8, stride: usize) {
+        unsafe {
+            let s: [int32x4_t; 4] = core::array::from_fn(|k| {
+                vmull_s16(vld1_s16(c.as_ptr().add(8 * k)), vld1_s16(q.as_ptr().add(8 * k)))
+            });
+            let t = pass_half::<10>(s, 512);
+            let a = transpose4(t[0], t[1], t[2], t[3]);
+            let b = transpose4(t[4], t[5], t[6], t[7]);
+            let oa = pass_half::<17>(a, X_SCALE);
+            let ob = pass_half::<17>(b, X_SCALE);
+            let w: [uint8x8_t; 8] =
+                core::array::from_fn(|x| vqmovun_s16(vcombine_s16(vqmovn_s32(oa[x]), vqmovn_s32(ob[x]))));
+            let rows = transpose_u8(w);
+            for (r, row) in rows.into_iter().enumerate() {
+                vst1_u8(out.add(r * stride), row);
+            }
+        }
+    }
+
     /// # Safety
     /// `out` must be valid for 8 bytes at each of 8 rows `stride` apart.
     pub unsafe fn idct8(c: &[i16; 64], q: &[i16; 64], out: *mut u8, stride: usize) {
@@ -358,6 +427,105 @@ pub mod neon {
                 let n = vqmovn_s32(r);
                 let b = vqmovun_s16(vcombine_s16(n, n));
                 out.add(i * stride).cast::<u32>().write_unaligned(vget_lane_u32::<0>(vreinterpret_u32_u8(b)));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+    }
+
+    fn random_block(rng: &mut Rng, extent: usize, magnitude: i64) -> [i16; 64] {
+        let mut c = [0i16; 64];
+        for row in 0..extent {
+            for col in 0..extent {
+                if rng.next() % 3 != 0 {
+                    c[row * 8 + col] = ((rng.next() % (2 * magnitude as u64 + 1)) as i64 - magnitude) as i16;
+                }
+            }
+        }
+        c
+    }
+
+    fn random_quant(rng: &mut Rng) -> Quant {
+        let mut q = [1u16; 64];
+        for v in &mut q {
+            *v = (rng.next() % 120 + 1) as u16;
+        }
+        Quant::new(q)
+    }
+
+    #[test]
+    fn vector_idct_equals_the_scalar_reference_for_every_size() {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        for round in 0..20_000 {
+            let extent = [1, 2, 3, 4, 8][round % 5];
+            let magnitude = [3, 40, 300, 1000][round % 4];
+            let c = random_block(&mut rng, extent, magnitude);
+            let q = random_quant(&mut rng);
+            let mut want = [0u8; 8 * 8];
+            let mut got = [0u8; 8 * 8];
+            scalar::idct8(&c, &q.q, &mut want, 8);
+            idct::<8>(&c, &q, &mut got, 8);
+            assert_eq!(want, got, "8x8 round {round}");
+            if extent <= 4 {
+                let mut corner = [0u8; 8 * 8];
+                idct8_corner(&c, &q, &mut corner, 8);
+                assert_eq!(want, corner, "corner round {round}");
+            }
+            let mut want4 = [0u8; 4 * 4];
+            let mut got4 = [0u8; 4 * 4];
+            scalar::idct4(&c, &q.q, &mut want4, 4);
+            idct::<4>(&c, &q, &mut got4, 4);
+            assert_eq!(want4, got4, "4x4 round {round}");
+        }
+    }
+
+    #[test]
+    fn dc_only_shortcut_equals_the_full_transform() {
+        for dc in (-2100..2100).step_by(7) {
+            for q0 in [1u16, 3, 16, 255] {
+                if (i32::from(dc) * i32::from(q0)).abs() > 100_000 {
+                    continue;
+                }
+                let mut c = [0i16; 64];
+                c[0] = dc;
+                let q = Quant::new([q0; 64]);
+                for s in [8usize, 4, 2, 1] {
+                    let mut want = [0u8; 64];
+                    let mut got = [0u8; 64];
+                    match s {
+                        8 => {
+                            idct::<8>(&c, &q, &mut want, s);
+                            idct_dc::<8>(dc, q0, &mut got, s)
+                        }
+                        4 => {
+                            idct::<4>(&c, &q, &mut want, s);
+                            idct_dc::<4>(dc, q0, &mut got, s)
+                        }
+                        2 => {
+                            idct::<2>(&c, &q, &mut want, s);
+                            idct_dc::<2>(dc, q0, &mut got, s)
+                        }
+                        _ => {
+                            idct::<1>(&c, &q, &mut want, s);
+                            idct_dc::<1>(dc, q0, &mut got, s)
+                        }
+                    }
+                    assert_eq!(want[..s * s], got[..s * s], "dc {dc} q {q0} size {s}");
+                }
             }
         }
     }

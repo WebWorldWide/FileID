@@ -70,14 +70,12 @@ fileid-meta      = { version = "0.1.0", path = "../../../../shared/crates/fileid
 # turbojpeg considered + dropped: requires a system libjpeg-turbo install
 # (no `vendored` feature upstream). The system-dep cost beats the JPEG-decode
 # speedup for the "user just downloads and runs" promise.
-# jpeg-decoder supplies the piece image-rs's zune-jpeg backend lacks: DCT-
-# scaled decode (1/2, 1/4, 1/8) for oversized JPEGs. Full-resolution decode of
-# 24-48 MP photos was the measured pipeline ceiling (~533 ms/file, memory-
-# bandwidth-bound) while every vision consumer is capped at ≤640 px input;
-# see decode_jpeg_scaled in pipeline/tagging.rs and DECISIONS 2026-07-21.
-# Pure Rust, no system deps; rayon feature off — the decoder pool owns
-# parallelism.
-jpeg-decoder     = { version = "0.3", default-features = false }
+# fileid-jpeg is the in-house baseline + progressive decoder with DCT-scaled
+# output (1/2, 1/4, 1/8) that image-rs's zune-jpeg backend lacks. Oversized
+# JPEGs decode at a reduced scale because every vision consumer is capped at
+# <=640 px input; see decode_jpeg_scaled_to in pipeline/tagging.rs and
+# DECISIONS 2026-07-21 and 2026-12-02.
+fileid-jpeg      = { version = "0.1.0", path = "../../../../shared/crates/fileid-jpeg" }
 
 # PDF rendering — PDF previews route through the C# side's Windows.Data.Pdf
 # (bundled in Windows 10+). pdfium-render is gated behind the `pdf-analyze`

@@ -13,12 +13,14 @@ walk = []
 log = ["dep:chrono", "dep:serde_json", "dep:tracing", "dep:tracing-log", "dep:tracing-subscriber"]
 mem = ["dep:libc"]
 hex = []
-all = ["http", "ann", "walk", "log", "mem", "hex"]
+jpeg = ["dep:fileid-jpeg"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "jpeg"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
 fileid-http = { path = "../../crates/fileid-http", optional = true }
 fileid-ann = { path = "../../crates/fileid-ann", optional = true }
+fileid-jpeg = { path = "../../crates/fileid-jpeg", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"], optional = true }
 chrono = { version = "0.4.20", optional = true }
 serde_json = { version = "1", features = ["preserve_order"], optional = true }
@@ -58,3 +60,8 @@ required-features = ["mem"]
 name = "new_hex"
 path = "src/bin/new_hex.rs"
 required-features = ["hex"]
+
+[[bin]]
+name = "new_jpeg"
+path = "src/bin/new_jpeg.rs"
+required-features = ["jpeg"]

@@ -1,8 +1,17 @@
 //! Chroma upsampling with jpeg-decoder's filters: triangle (3:1) for 2:1 ratios, replication otherwise.
 
-/// Horizontal 2:1. `out` holds `2 * input.len()` samples.
-pub fn h2v1(input: &[u8], out: &mut [u8]) {
+/// Horizontal 2:1. `out` holds at least `2 * input.len() + 16` samples.
+pub fn h2v1(input: &[u8], scratch: &mut [u16], out: &mut [u8]) {
     let w = input.len();
+    #[cfg(target_arch = "aarch64")]
+    if w >= 8 && scratch.len() >= w + 18 && out.len() >= w * 2 + 16 {
+        // SAFETY: NEON is baseline on aarch64; the guards above bound every access `h2v1` makes.
+        #[allow(unsafe_code)]
+        unsafe {
+            neon::h2v1(input, scratch, out)
+        };
+        return;
+    }
     if w == 1 {
         out[0] = input[0];
         out[1] = input[0];
@@ -26,9 +35,18 @@ pub fn v2(near: &[u8], far: &[u8], out: &mut [u8]) {
     }
 }
 
-/// Both directions 2:1. `scratch` is a row of 16-bit sums with `near.len()` entries.
+/// Both directions 2:1; `out` holds at least `2 * near.len() + 16` samples. `scratch` holds the row of 16-bit sums with one padding entry on each side.
 pub fn h2v2(near: &[u8], far: &[u8], scratch: &mut [u16], out: &mut [u8]) {
     let w = near.len();
+    #[cfg(target_arch = "aarch64")]
+    if w >= 8 && scratch.len() >= w + 18 && out.len() >= w * 2 + 16 {
+        // SAFETY: NEON is baseline on aarch64; the guards above bound every access `h2v2_neon` makes.
+        #[allow(unsafe_code)]
+        unsafe {
+            neon::h2v2(near, far, scratch, out)
+        };
+        return;
+    }
     let t = &mut scratch[..w];
     for ((t, &n), &f) in t.iter_mut().zip(near).zip(far) {
         *t = 3 * u16::from(n) + u16::from(f);
@@ -52,5 +70,71 @@ pub fn h2v2(near: &[u8], far: &[u8], scratch: &mut [u16], out: &mut [u8]) {
 pub fn replicate(input: &[u8], hf: usize, out: &mut [u8]) {
     for (chunk, &v) in out.chunks_exact_mut(hf).zip(input) {
         chunk.fill(v);
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+#[allow(unsafe_code)]
+mod neon {
+    use core::arch::aarch64::*;
+
+    /// # Safety
+    /// `input.len() >= 8`, `scratch.len() >= input.len() + 18`, `out.len() >= 2 * input.len() + 16`.
+    pub unsafe fn h2v1(input: &[u8], scratch: &mut [u16], out: &mut [u8]) {
+        let w = input.len();
+        let t = scratch.as_mut_ptr();
+        unsafe {
+            let mut i = 0;
+            while i < w {
+                let at = i.min(w - 8);
+                vst1q_u16(t.add(1 + at), vmovl_u8(vld1_u8(input.as_ptr().add(at))));
+                i += 8;
+            }
+            *t = *t.add(1);
+            *t.add(w + 1) = *t.add(w);
+            let two = vdupq_n_u16(2);
+            let mut j = 0;
+            while j < w {
+                let left = vld1q_u16(t.add(j));
+                let cur = vld1q_u16(t.add(j + 1));
+                let right = vld1q_u16(t.add(j + 2));
+                let base = vmlaq_n_u16(two, cur, 3);
+                let even = vshrn_n_u16::<2>(vaddq_u16(base, left));
+                let odd = vshrn_n_u16::<2>(vaddq_u16(base, right));
+                vst2_u8(out.as_mut_ptr().add(2 * j), uint8x8x2_t(even, odd));
+                j += 8;
+            }
+        }
+    }
+
+    /// # Safety
+    /// `near.len() >= 8`, `scratch.len() >= near.len() + 18`, `out.len() >= 2 * near.len() + 16`, `far.len() >= near.len()`.
+    pub unsafe fn h2v2(near: &[u8], far: &[u8], scratch: &mut [u16], out: &mut [u8]) {
+        let w = near.len();
+        let t = scratch.as_mut_ptr();
+        unsafe {
+            let three = vdup_n_u8(3);
+            let mut i = 0;
+            while i < w {
+                let n = vld1_u8(near.as_ptr().add(i.min(w - 8)));
+                let f = vld1_u8(far.as_ptr().add(i.min(w - 8)));
+                vst1q_u16(t.add(1 + i.min(w - 8)), vmlal_u8(vmovl_u8(f), n, three));
+                i += 8;
+            }
+            *t = *t.add(1);
+            *t.add(w + 1) = *t.add(w);
+            let mut j = 0;
+            let eight = vdupq_n_u16(8);
+            while j < w {
+                let left = vld1q_u16(t.add(j));
+                let cur = vld1q_u16(t.add(j + 1));
+                let right = vld1q_u16(t.add(j + 2));
+                let base = vmlaq_n_u16(eight, cur, 3);
+                let even = vshrn_n_u16::<4>(vaddq_u16(base, left));
+                let odd = vshrn_n_u16::<4>(vaddq_u16(base, right));
+                vst2_u8(out.as_mut_ptr().add(2 * j), uint8x8x2_t(even, odd));
+                j += 8;
+            }
+        }
     }
 }
