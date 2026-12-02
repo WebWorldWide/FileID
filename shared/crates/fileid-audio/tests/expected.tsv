@@ -222,13 +222,12 @@ title	text	lower
 artist	text	Mixed
 album_artist	text	Spaced
 album	text	Field Recordings, Vol. 2
-flac_multi_values.flac	6
+flac_multi_values.flac	5
 artist	text	One
 artist	text	Two
 artist	text	Three
 album_artist	text	AA
 title	text	A=B=C
-title	text	
 flac_no_frames.flac	0
 flac_picture_comment.flac	1
 title	text	Sunrise Over Quiet Hills
@@ -254,9 +253,7 @@ album_artist	text	Second
 artist	text	Third
 title	text	T1
 title	text	T2
-id3v2_2_empty_values.mp3	2
-artist	text	
-album	text	   
+id3v2_2_empty_values.mp3	0
 id3v2_2_enc_0.mp3	4
 title	text	Sunrise Over Quiet Hills
 artist	text	Ada Marlowe
@@ -285,27 +282,23 @@ title	text	Señor Ångström\x7fÿ
 artist	text	A
 artist	text	B
 album	text	no terminator
-id3v2_2_multi_enc_0.mp3	10
+id3v2_2_multi_enc_0.mp3	8
 title	text	First Title
 title	text	Second Title
-title	text	
 artist	text	Artist One
 artist	text	Artist Two
 artist	text	Artist Three
 album	text	Album One
 album	text	Album Two
-album_artist	text	
 album_artist	text	Only Second
-id3v2_2_multi_enc_1.mp3	10
+id3v2_2_multi_enc_1.mp3	8
 title	text	First Title
 title	text	Second Title
-title	text	
 artist	text	Artist One
 artist	text	Artist Two
 artist	text	Artist Three
 album	text	Album One
 album	text	䄀氀戀甀洀 吀眀漀
-album_artist	text	
 album_artist	text	Only Second
 id3v2_2_unsync_tag.mp3	2
 title	text	Café ÿþ test
@@ -320,9 +313,7 @@ album_artist	text	Second
 artist	text	Third
 title	text	T1
 title	text	T2
-id3v2_3_empty_values.mp3	2
-artist	text	
-album	text	   
+id3v2_3_empty_values.mp3	0
 id3v2_3_enc_0.mp3	4
 title	text	Sunrise Over Quiet Hills
 artist	text	Ada Marlowe
@@ -360,27 +351,23 @@ title	text	Señor Ångström\x7fÿ
 artist	text	A
 artist	text	B
 album	text	no terminator
-id3v2_3_multi_enc_0.mp3	10
+id3v2_3_multi_enc_0.mp3	8
 title	text	First Title
 title	text	Second Title
-title	text	
 artist	text	Artist One
 artist	text	Artist Two
 artist	text	Artist Three
 album	text	Album One
 album	text	Album Two
-album_artist	text	
 album_artist	text	Only Second
-id3v2_3_multi_enc_1.mp3	10
+id3v2_3_multi_enc_1.mp3	8
 title	text	First Title
 title	text	Second Title
-title	text	
 artist	text	Artist One
 artist	text	Artist Two
 artist	text	Artist Three
 album	text	Album One
 album	text	䄀氀戀甀洀 吀眀漀
-album_artist	text	
 album_artist	text	Only Second
 id3v2_3_over_mp2.mp3	1
 title	text	Sunrise Over Quiet Hills
@@ -406,9 +393,7 @@ album_artist	text	Second
 artist	text	Third
 title	text	T1
 title	text	T2
-id3v2_4_empty_values.mp3	2
-artist	text	
-album	text	   
+id3v2_4_empty_values.mp3	0
 id3v2_4_enc_0.mp3	4
 title	text	Sunrise Over Quiet Hills
 artist	text	Ada Marlowe
@@ -457,49 +442,41 @@ title	text	Señor Ångström\x7fÿ
 artist	text	A
 artist	text	B
 album	text	no terminator
-id3v2_4_multi_enc_0.mp3	10
+id3v2_4_multi_enc_0.mp3	8
 title	text	First Title
 title	text	Second Title
-title	text	
 artist	text	Artist One
 artist	text	Artist Two
 artist	text	Artist Three
 album	text	Album One
 album	text	Album Two
-album_artist	text	
 album_artist	text	Only Second
-id3v2_4_multi_enc_1.mp3	10
+id3v2_4_multi_enc_1.mp3	8
 title	text	First Title
 title	text	Second Title
-title	text	
 artist	text	Artist One
 artist	text	Artist Two
 artist	text	Artist Three
 album	text	Album One
 album	text	䄀氀戀甀洀 吀眀漀
-album_artist	text	
 album_artist	text	Only Second
-id3v2_4_multi_enc_2.mp3	10
+id3v2_4_multi_enc_2.mp3	8
 title	text	First Title
 title	text	Second Title
-title	text	
 artist	text	Artist One
 artist	text	Artist Two
 artist	text	Artist Three
 album	text	Album One
 album	text	Album Two
-album_artist	text	
 album_artist	text	Only Second
-id3v2_4_multi_enc_3.mp3	10
+id3v2_4_multi_enc_3.mp3	8
 title	text	First Title
 title	text	Second Title
-title	text	
 artist	text	Artist One
 artist	text	Artist Two
 artist	text	Artist Three
 album	text	Album One
 album	text	Album Two
-album_artist	text	
 album_artist	text	Only Second
 id3v2_4_other_text_frames.mp3	2
 title	text	Sunrise Over Quiet Hills

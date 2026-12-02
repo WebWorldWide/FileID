@@ -1,7 +1,8 @@
 //! Bounded reader for the tags the engine uses (title, artist, album artist, album) in audio files.
 //!
 //! It accepts and refuses the same files, and yields the same tags in the same order, as the
-//! symphonia 0.5.5 probe the engine used before, so catalogued data does not change.
+//! symphonia 0.5.5 probe the engine used before, so catalogued data does not change. Values that are
+//! empty after trimming NUL padding and whitespace are left out, as the engine drops them anyway.
 
 mod adts;
 mod caf;
@@ -71,10 +72,20 @@ pub fn read_tags_from_slice(bytes: &[u8]) -> Vec<Tag> {
 /// More tags than this in one file are parsed (so the file is judged as before) but not kept.
 const MAX_TAGS: usize = 4096;
 
+/// Values that are empty once NUL padding and whitespace are trimmed are dropped: nothing reads them.
 pub(crate) fn keep(tags: &mut Vec<Tag>, tag: Tag) {
-    if tags.len() < MAX_TAGS {
-        tags.push(tag);
+    if tags.len() >= MAX_TAGS {
+        return;
     }
+    if !tag.numeric
+        && tag
+            .value
+            .trim_matches(|c: char| c == '\0' || c.is_whitespace())
+            .is_empty()
+    {
+        return;
+    }
+    tags.push(tag);
 }
 
 pub(crate) struct Bad;
