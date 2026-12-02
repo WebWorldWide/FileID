@@ -128,7 +128,7 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
         Accelerator.DisplayLabel = string.IsNullOrEmpty(vendor)
             ? "Bundled GPU acceleration"
             : $"Bundled acceleration ({vendor})";
-        Accelerator.Message = "Scan models run on the CPU with tract, the same on every platform. Describe Files uses Vulkan, or CUDA if you install it.";
+        Accelerator.Message = "Scan models run on the CPU with tract, the same on every platform. Describe Files uses Vulkan.";
         Accelerator.Status = ModelInstallStatus.Installed;
         Accelerator.Fraction = 1.0;
     }
@@ -549,7 +549,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
     private static bool IsAutoInstallerOnly(string? modelKind)
     {
         return modelKind is "llama_runtime_x64"
-            or "llama_runtime_cuda_x64"
             or "llama_runtime_vulkan_x64";
     }
 

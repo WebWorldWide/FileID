@@ -119,13 +119,7 @@ llama.cpp (llama-server) b12774
   Runtime / asset; licence: MIT
   Copyright (c) The ggml authors
   https://github.com/ggml-org/llama.cpp
-  distribution: Linux: built from the pinned source with the outbound-HTTP patch; Windows: SHA-256-pinned Vulkan build. Its THIRD-PARTY-NOTICES.txt (cpp-httplib, nlohmann/json, stb_image, miniaudio, subprocess.h) is staged with it
-
-whisper.cpp v1.9.0
-  Runtime / asset; licence: MIT
-  Copyright (c) The ggml authors
-  https://github.com/ggml-org/whisper.cpp
-  distribution: SHA-256-pinned Windows runtime staged in the Store bundle
+  distribution: Linux: built from the pinned source with the outbound-HTTP patch; Windows: SHA-256-pinned Vulkan build staged by fetch-store-runtimes.ps1 in the Store package, the MSI and the setup bundle (ggml is part of the same release). Its THIRD-PARTY-NOTICES.txt (cpp-httplib, nlohmann/json, stb_image, miniaudio, subprocess.h) is staged with it
 
 SQLite (bundled by rusqlite / libsqlite3-sys) bundled
   Runtime / asset; licence: LicenseRef-Public-Domain

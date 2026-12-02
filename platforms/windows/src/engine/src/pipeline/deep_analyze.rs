@@ -983,15 +983,38 @@ async fn rasterize_video_keyframe(path: &std::path::Path) -> anyhow::Result<std:
     Ok(dest)
 }
 
-#[cfg(feature = "pdf-analyze")]
+const PDF_PAGE_EDGE: u32 = 1024;
+
+#[cfg(all(target_os = "macos", feature = "apple-adapters"))]
+async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
+    let p = path.to_path_buf();
+    tokio::task::spawn_blocking(move || -> anyhow::Result<std::path::PathBuf> {
+        let page = crate::apple::scan::pdf_page_image(&p, PDF_PAGE_EDGE)
+            .ok_or_else(|| anyhow::anyhow!("PDFKit could not render the first page"))?;
+        let (rgb, width, height) = page.rgb().ok_or_else(|| anyhow::anyhow!("PDFKit page pixels unavailable"))?;
+        let img = image::RgbImage::from_raw(width, height, rgb)
+            .ok_or_else(|| anyhow::anyhow!("PDFKit page buffer mismatch"))?;
+        let dest = std::env::temp_dir().join(format!("fileid-pdf-{}.jpg", uuid::Uuid::new_v4()));
+        img.save(&dest)?;
+        Ok(dest)
+    })
+    .await?
+}
+
+#[cfg(all(feature = "pdf-analyze", not(all(target_os = "macos", feature = "apple-adapters"))))]
 async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
     use pdfium_render::prelude::*;
     let p = path.to_path_buf();
     tokio::task::spawn_blocking(move || -> anyhow::Result<std::path::PathBuf> {
         // Pdfium::default() panics on a missing pdfium.dll. Bind explicitly so
         // the caller gets a per-file Err instead of an engine crash.
-        let bindings = Pdfium::bind_to_system_library()
-            .map_err(|e| anyhow::anyhow!("pdfium bind: {e}"))?;
+        let bindings = Pdfium::bind_to_system_library().map_err(|e| {
+            if cfg!(target_os = "linux") {
+                anyhow::anyhow!("PDF page images need the pdfium library, which this FileID package does not include ({e})")
+            } else {
+                anyhow::anyhow!("pdfium bind: {e}")
+            }
+        })?;
         let pdfium = Pdfium::new(bindings);
         let doc = pdfium
             .load_pdf_from_file(&p, None)
@@ -1001,8 +1024,8 @@ async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path:
             .get(0)
             .map_err(|_| anyhow::anyhow!("PDF has no pages"))?;
         let render_config = PdfRenderConfig::new()
-            .set_target_width(1024)
-            .set_maximum_height(1024);
+            .set_target_width(PDF_PAGE_EDGE as i32)
+            .set_maximum_height(PDF_PAGE_EDGE as i32);
         let bitmap = page
             .render_with_config(&render_config)
             .map_err(|e| anyhow::anyhow!("pdfium render: {e}"))?;
@@ -1019,7 +1042,7 @@ async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path:
     .await?
 }
 
-#[cfg(not(feature = "pdf-analyze"))]
+#[cfg(not(any(feature = "pdf-analyze", all(target_os = "macos", feature = "apple-adapters"))))]
 #[allow(clippy::unused_async)]
 async fn rasterize_pdf_page(_path: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
     anyhow::bail!(
@@ -1501,7 +1524,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "pdf-analyze")]
+    #[cfg(any(feature = "pdf-analyze", all(target_os = "macos", feature = "apple-adapters")))]
     #[test]
     fn rasterize_pdf_page_rejects_missing_file() {
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -1511,7 +1534,7 @@ mod tests {
         assert!(result.is_err(), "expected Err for missing PDF, got {:?}", result);
     }
 
-    #[cfg(not(feature = "pdf-analyze"))]
+    #[cfg(not(any(feature = "pdf-analyze", all(target_os = "macos", feature = "apple-adapters"))))]
     #[test]
     fn rasterize_pdf_page_without_feature_errors() {
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -1519,5 +1542,45 @@ mod tests {
         assert!(result.is_err(), "expected feature-gate Err");
         let err = format!("{:#}", result.unwrap_err());
         assert!(err.contains("pdf-analyze"), "err should mention feature flag: {err}");
+    }
+
+    #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
+    #[test]
+    fn rasterize_pdf_page_renders_a_generated_pdf_without_pdfium() {
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let stream = "0 0 0 rg 100 100 200 400 re f";
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << >> >>".to_string(),
+            format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()),
+        ];
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(pdf.len());
+            pdf.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+        }
+        let xref = pdf.len();
+        pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+        for offset in &offsets {
+            pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        pdf.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).as_bytes());
+        let dir = std::env::temp_dir().join(format!("fileid-pdf-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("page.pdf");
+        std::fs::write(&source, &pdf).unwrap();
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let jpeg = rt.block_on(rasterize_pdf_page(&source)).expect("PDFKit renders the page");
+        let page = image::open(&jpeg).unwrap().to_rgb8();
+        let _ = std::fs::remove_file(&jpeg);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(page.height(), PDF_PAGE_EDGE, "the long edge is the page height");
+        assert!((page.width() as i32 - 790).abs() <= 2, "aspect ratio kept: {}", page.width());
+        assert!(page.get_pixel(5, 5).0.iter().all(|c| *c > 240), "page margin is white");
+        let (x, y) = (page.width() * 200 / 612, page.height() * (792 - 300) / 792);
+        assert!(page.get_pixel(x, y).0.iter().all(|c| *c < 40), "the filled rectangle is black");
     }
 }

@@ -286,6 +286,22 @@ public func fileid_apple_video_keyframe(
     }
 }
 
+@_cdecl("fileid_apple_pdf_page_image")
+public func fileid_apple_pdf_page_image(
+    _ path: UnsafePointer<CChar>?,
+    _ maxPixelSize: UInt32,
+    _ outImage: UnsafeMutablePointer<UInt64>?
+) -> UnsafeMutablePointer<CChar>? {
+    outImage?.pointee = 0
+    guard let path = scanString(path) else { return nil }
+    return autoreleasepool {
+        guard let image = PDFPageImage.render(path: path, maxPixelSize: Int(maxPixelSize)) else { return nil }
+        let info = scanImageInfo(image, exif: nil)
+        outImage?.pointee = ScanImages.shared.insert(image)
+        return scanJSON(info)
+    }
+}
+
 /// The image's dHash. Call it after Vision and CLIP have read the image: a JPEG-backed image keeps the decode its first draw needed,
 /// so a 9x8 draw first would leave CLIP a coarse decode.
 @_cdecl("fileid_apple_image_dhash")

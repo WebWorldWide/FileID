@@ -25,7 +25,6 @@ internal static class ModelDisplaySize
             ["clip_text"] = (254 + 1 + 1),          // ≈ 256 with vocab + merges
             ["cudnn_runtime_x64"] = 430,
             ["ort_cuda_x64"] = 1_164,
-            ["llama_runtime_cuda_x64"] = 651,
             ["ort_openvino_x64"] = 40,
         };
 }

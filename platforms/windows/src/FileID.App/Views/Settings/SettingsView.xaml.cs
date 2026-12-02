@@ -138,15 +138,9 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         return $"{ts.Minutes}m{ts.Seconds:00}s";
     }
 
-    /// <summary>Probes the engine's install sentinels (written atomically after a successful prewarm) and marks the CUDA llama.cpp button and the ArcFace, CLIP and VLM slots installed when present.</summary>
+    /// <summary>Probes the engine's install sentinels (written atomically after a successful prewarm) and marks the ArcFace, CLIP and VLM slots installed when present.</summary>
     private void SyncInstallButtonStates()
     {
-        if (SentinelExists("llama_runtime_cuda_x64"))
-        {
-            InstallCudaLlamaButton.Content = "Installed";
-            InstallCudaLlamaButton.IsEnabled = false;
-            CudaLlamaStatusText.Text = "✓ CUDA llama.cpp is installed. Describe Files uses it on the next run.";
-        }
         // The engine installs SCRFD and ArcFace together under the "arcface" sentinel.
         if (SentinelExists("arcface") && Svc.Arcface.Status != Services.ModelInstallStatus.Installed)
         {
@@ -217,21 +211,8 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
                 OnPropertyChanged(nameof(GpuDiagnosticsText));
                 OnPropertyChanged(nameof(PowerDiagnosticsText));
                 OnPropertyChanged(nameof(ThumbnailDiagnosticsText));
-                DispatcherQueue.TryEnqueue(() => { if (!_unloaded) SyncNvidiaSection(); });
             }
         });
-
-    private void SyncNvidiaSection()
-    {
-        var hw = EngineClient.Instance.Info?.Hardware;
-        var isNvidia = (hw?.GpuVendor ?? "").Equals("nvidia", StringComparison.OrdinalIgnoreCase);
-        NvidiaAccelerationSection.Visibility = Visibility.Collapsed;
-
-        if (isNvidia)
-        {
-            NvidiaAccelerationSection.Visibility = Visibility.Visible;
-        }
-    }
 
     private void HydrateToggles()
     {
@@ -257,7 +238,6 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         {
             _initializingToggles = false;
         }
-        SyncNvidiaSection();
     }
 
     private static void SelectRadio(RadioButtons radios, string tag)
@@ -734,12 +714,6 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         if (seconds < 3600) return $"{seconds / 60:0}m {seconds % 60:00}s";
         return $"{seconds / 3600:0}h {(seconds % 3600) / 60:00}m";
     }
-    private void OnInstallCudaLlamaClicked(object sender, RoutedEventArgs e)
-    {
-        var pack = Path.Combine(AppPaths.ModelsDir, "llama.cpp-cuda");
-        CudaLlamaStatusText.Text = $"Place a compatible CUDA llama.cpp runtime in {pack}, then restart the engine. FileID does not download vendor runtimes.";
-    }
-
     private async void OnRestartEngineCardClicked(object sender, RoutedEventArgs e)
     {
         try

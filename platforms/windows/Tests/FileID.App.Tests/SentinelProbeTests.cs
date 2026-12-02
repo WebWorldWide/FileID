@@ -35,27 +35,27 @@ public sealed class SentinelProbeTests : IDisposable
     [Fact]
     public void FlatSentinel_ReadsInstalled()
     {
-        Touch("llama_runtime_cuda_x64.installed");
-        Assert.True(SentinelProbe.InstalledIn(_dir, "llama_runtime_cuda_x64"));
+        Touch("llama_runtime_x64.installed");
+        Assert.True(SentinelProbe.InstalledIn(_dir, "llama_runtime_x64"));
     }
 
     [Fact]
     public void HashedSentinel_ReadsInstalled()
     {
-        Touch("llama_runtime_cuda_x64-c380324c262d1b84.installed");
-        Assert.True(SentinelProbe.InstalledIn(_dir, "llama_runtime_cuda_x64"));
+        Touch("llama_runtime_x64-c380324c262d1b84.installed");
+        Assert.True(SentinelProbe.InstalledIn(_dir, "llama_runtime_x64"));
     }
 
     [Fact]
     public void NoSentinel_ReadsNotInstalled()
     {
-        Assert.False(SentinelProbe.InstalledIn(_dir, "llama_runtime_cuda_x64"));
+        Assert.False(SentinelProbe.InstalledIn(_dir, "llama_runtime_x64"));
     }
 
     [Fact]
     public void MissingDirectory_ReadsNotInstalled()
     {
-        Assert.False(SentinelProbe.InstalledIn(Path.Combine(_dir, "nope"), "llama_runtime_cuda_x64"));
+        Assert.False(SentinelProbe.InstalledIn(Path.Combine(_dir, "nope"), "llama_runtime_x64"));
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class SentinelProbeTests : IDisposable
     {
         Touch("llama_runtime_x64-bbc12079e7ab29b1.installed");
         Assert.True(SentinelProbe.InstalledIn(_dir, "llama_runtime_x64"));
-        Assert.False(SentinelProbe.InstalledIn(_dir, "llama_runtime_cuda_x64"));
+        Assert.False(SentinelProbe.InstalledIn(_dir, "llama_runtime_vulkan_x64"));
     }
 
     [Fact]
@@ -115,29 +115,9 @@ public sealed class SentinelProbeTests : IDisposable
     }
 
     [Fact]
-    public void CudaRuntime_RequiresMultimodalLibrary()
+    public void SmallCudnnDispatchShim_IsRecognizedInstalled()
     {
-        CreateSized(Path.Combine("llama.cpp-cuda", "llama-server.exe"), 20_000);
-        CreateSized(Path.Combine("llama.cpp-cuda", "llama-mtmd-cli.exe"), 20_000);
-        // Realistic sizes: cudart64_12.dll is CUDA's small runtime shim (~540 KB), NOT a multi-MB lib; 1 MB here would hide the bug where a 1 MB floor rejected the real, fully-installed pack.
-        CreateSized(Path.Combine("llama.cpp-cuda", "cudart64_12.dll"), 540_000);
-        CreateSized(Path.Combine("llama.cpp-cuda", "cublas64_12.dll"), 100_000_000);
-        Assert.False(SentinelProbe.RequiredArtifactsPresentIn(_dir, "llama_runtime_cuda_x64"));
-        CreateSized(Path.Combine("llama.cpp-cuda", "mtmd.dll"), 20_000);
-        Assert.True(SentinelProbe.RequiredArtifactsPresentIn(_dir, "llama_runtime_cuda_x64"));
-    }
-
-    [Fact]
-    public void SmallCudaDispatchShims_AreRecognizedInstalled()
-    {
-        // Regression: cudart64_12.dll (~540 KB) and cudnn64_9.dll (~260 KB) are small dispatch shims. A 1 MB size floor made SentinelProbe report a fully-installed CUDA/cuDNN pack as missing, so the app re-dispatched prewarm forever and eventually surfaced "installer stopped reporting progress".
-        CreateSized(Path.Combine("llama.cpp-cuda", "llama-server.exe"), 20_000);
-        CreateSized(Path.Combine("llama.cpp-cuda", "llama-mtmd-cli.exe"), 20_000);
-        CreateSized(Path.Combine("llama.cpp-cuda", "mtmd.dll"), 20_000);
-        CreateSized(Path.Combine("llama.cpp-cuda", "cudart64_12.dll"), 553_984);
-        CreateSized(Path.Combine("llama.cpp-cuda", "cublas64_12.dll"), 100_033_536);
-        Assert.True(SentinelProbe.RequiredArtifactsPresentIn(_dir, "llama_runtime_cuda_x64"));
-
+        // Regression: cudnn64_9.dll (~260 KB) is a small dispatch shim. A 1 MB size floor made SentinelProbe report a fully-installed cuDNN pack as missing, so the app re-dispatched prewarm forever and eventually surfaced "installer stopped reporting progress".
         CreateSized(Path.Combine("cudnn", "bin", "cudnn64_9.dll"), 265_784);
         Assert.True(SentinelProbe.RequiredArtifactsPresentIn(_dir, "cudnn_runtime_x64"));
     }
@@ -198,6 +178,6 @@ public sealed class SentinelProbeTests : IDisposable
     [Fact]
     public void UnreadableDir_ReadsNotInstalled()
     {
-        Assert.False(SentinelProbe.InstalledIn("\0invalid\0", "llama_runtime_cuda_x64"));
+        Assert.False(SentinelProbe.InstalledIn("\0invalid\0", "llama_runtime_x64"));
     }
 }
