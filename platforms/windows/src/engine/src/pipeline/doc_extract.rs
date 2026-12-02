@@ -593,6 +593,35 @@ mod tests {
     }
 
     #[test]
+    fn zip64_document_archives_are_refused() {
+        let mut builder = Builder::new().zip64();
+        builder.file("word/document.xml", b"<w:t>text</w:t>", Method::Stored);
+        let buf = builder.finish();
+        let err = open_bounded_zip(Cursor::new(&buf), Path::new("big.docx")).err().expect("ZIP64 must be refused");
+        assert!(err.to_string().contains("ZIP64"));
+    }
+
+    #[test]
+    fn an_encrypted_member_is_skipped_and_the_rest_of_the_document_is_read() {
+        let mut builder = Builder::new();
+        builder.encrypted("word/header.xml", b"secret");
+        builder.file("word/document.xml", b"<w:t>readable</w:t>", Method::Deflate);
+        let buf = builder.finish();
+        let out = extract_zip_xml_inner(Cursor::new(&buf), Path::new("a.docx"), &["word/header.xml", "word/document.xml"], &["w:t"]).unwrap();
+        assert_eq!(out.trim(), "readable");
+    }
+
+    #[test]
+    fn a_member_that_inflates_past_its_declared_size_yields_no_text() {
+        let big = vec![b'a'; 200_000];
+        let mut builder = Builder::new();
+        builder.raw_deflate("word/document.xml", &fileid_zip::writer::deflate(&big), 100, 0);
+        let buf = builder.finish();
+        let out = extract_zip_xml_inner(Cursor::new(&buf), Path::new("lie.docx"), &["word/document.xml"], &["w:t"]).unwrap();
+        assert!(out.is_empty());
+    }
+
+    #[test]
     fn truncate_respects_char_boundary() {
         let s = "é".repeat(200_000);
         let truncated = truncate_to_max(s);

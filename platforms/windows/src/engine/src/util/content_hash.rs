@@ -363,7 +363,7 @@ fn hash_with_threshold(
             }
         }
         let legacy = v2.map(|v2| LegacyHashes { v2: *v2.finalize().as_bytes(), v1: None });
-        return Ok((sha.finalize().into(), legacy));
+        return Ok((sha.finalize(), legacy));
     }
     let mut v1 = legacy.then(blake3::Hasher::new);
     let mut feed = |bytes: &[u8], interior: bool| {
@@ -399,7 +399,7 @@ fn hash_with_threshold(
         v2: *v2.finalize().as_bytes(),
         v1: Some(*v1.finalize().as_bytes()),
     });
-    Ok((sha.finalize().into(), legacy))
+    Ok((sha.finalize(), legacy))
 }
 
 fn interior_offsets(size: u64, span: usize) -> impl Iterator<Item = u64> {
@@ -705,7 +705,7 @@ mod tests {
         }
         sha.update(&body[body.len() - MB..]);
         sha.update(size.to_le_bytes());
-        let current: [u8; 32] = sha.finalize().into();
+        let current: [u8; 32] = sha.finalize();
         assert_eq!(content_hash(&p, size).unwrap(), current, "one-pass SHA-256 composite recipe");
 
         let legacy = legacy_content_hashes(&p, size).unwrap();
