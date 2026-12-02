@@ -271,7 +271,8 @@ pub(crate) fn append_at(
             .create(true)
             .append(true)
             .open(path)?;
-        writeln!(file, "{json}\t{mac}")?;
+        // One write call: O_APPEND keeps a single write whole, whereas writeln! splits into several writes that a concurrent appender can interleave.
+        file.write_all(format!("{json}\t{mac}\n").as_bytes())?;
         // A crash right after delete-to-trash must not lose the entry, or the Recycle Bin items are orphaned.
         file.sync_all()?;
     }
@@ -891,6 +892,29 @@ mod tests {
         // A never-appended batch is NOT findable: the bulk path must guarantee the append before claiming the trash
         // succeeded.
         assert!(find_batch_in(raw.as_bytes(), &key, "never-written").is_none());
+    }
+
+    #[test]
+    fn concurrent_appends_each_land_as_one_whole_signed_line() {
+        let key = log_hmac_key().unwrap();
+        let log = own_log();
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let (log, key) = (log.clone(), key.clone());
+                std::thread::spawn(move || {
+                    for n in 0..40 {
+                        append_at(&log, &key, &make_entry(&format!("concurrent-{t}-{n}"))).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+
+        let raw = std::fs::read(&log).unwrap();
+        assert_eq!(latest_entries(&raw, &key).len(), 320, "an interleaved append would leave a line that fails its signature");
+        std::fs::remove_dir_all(log.parent().unwrap()).ok();
     }
 
     fn trashed_faces_catalog() -> rusqlite::Connection {
