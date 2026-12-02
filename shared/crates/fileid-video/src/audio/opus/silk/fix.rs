@@ -37,12 +37,20 @@ pub fn smmul(a: i32, b: i32) -> i32 {
 
 #[inline]
 pub fn rshift_round(a: i32, shift: u32) -> i32 {
-    if shift == 1 { (a >> 1) + (a & 1) } else { (a >> (shift - 1)).wrapping_add(1) >> 1 }
+    if shift == 1 {
+        (a >> 1) + (a & 1)
+    } else {
+        (a >> (shift - 1)).wrapping_add(1) >> 1
+    }
 }
 
 #[inline]
 pub fn rshift_round64(a: i64, shift: u32) -> i64 {
-    if shift == 1 { (a >> 1) + (a & 1) } else { (a >> (shift - 1)).wrapping_add(1) >> 1 }
+    if shift == 1 {
+        (a >> 1) + (a & 1)
+    } else {
+        (a >> (shift - 1)).wrapping_add(1) >> 1
+    }
 }
 
 #[inline]
@@ -73,12 +81,6 @@ pub fn clz32(a: i32) -> i32 {
 #[inline]
 pub fn abs32(a: i32) -> i32 {
     a.wrapping_abs()
-}
-
-pub fn lin2log(in_lin: i32) -> i32 {
-    let lz = clz32(in_lin);
-    let frac_q7 = (in_lin as u32).rotate_right((24 - lz) as u32) as i32 & 0x7f;
-    smlawb(frac_q7, frac_q7.wrapping_mul(128 - frac_q7), 179).wrapping_add((31 - lz) << 7)
 }
 
 pub fn log2lin(in_log_q7: i32) -> i32 {

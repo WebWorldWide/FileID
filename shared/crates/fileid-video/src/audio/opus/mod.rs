@@ -1,7 +1,10 @@
 //! Opus decoder (RFC 6716): SILK, CELT and hybrid frames at 48 kHz, mono or stereo.
 //!
-//! The SILK path is integer arithmetic identical to the reference decoder; CELT is floating point. Lost packets are
-//! not concealed: a packet that carries no frame data decodes to silence of the same length.
+//! The SILK path is integer arithmetic identical to the reference decoder; CELT is floating point. A frame with no
+//! data is concealed the way libopus does, which is also how a switch between modes is bridged.
+
+// The loops keep the reference code's indexing so each can be checked against it line by line.
+#![allow(clippy::needless_range_loop)]
 
 pub mod celt;
 mod range;
@@ -68,7 +71,14 @@ fn parse_toc(toc: u8) -> Toc {
         };
         (Mode::CeltOnly, bandwidth)
     } else if toc & 0x60 == 0x60 {
-        (Mode::Hybrid, if toc & 0x10 != 0 { Bandwidth::Full } else { Bandwidth::SuperWide })
+        (
+            Mode::Hybrid,
+            if toc & 0x10 != 0 {
+                Bandwidth::Full
+            } else {
+                Bandwidth::SuperWide
+            },
+        )
     } else {
         let bandwidth = match (toc >> 5) & 3 {
             0 => Bandwidth::Narrow,
@@ -87,7 +97,12 @@ fn parse_toc(toc: u8) -> Toc {
             k => (F20 / 2) << k,
         }
     };
-    Toc { mode, bandwidth, frame_size, stereo: toc & 4 != 0 }
+    Toc {
+        mode,
+        bandwidth,
+        frame_size,
+        stereo: toc & 4 != 0,
+    }
 }
 
 fn parse_size(data: &[u8]) -> Option<(usize, usize)> {
@@ -154,7 +169,9 @@ fn parse_frames(packet: &[u8], frame_size: usize) -> Result<Vec<&[u8]>, Error> {
                         return Err(Error::InvalidPacket);
                     }
                     sizes.push(size);
-                    last_size = last_size.checked_sub(used + size).ok_or(Error::InvalidPacket)?;
+                    last_size = last_size
+                        .checked_sub(used + size)
+                        .ok_or(Error::InvalidPacket)?;
                 }
             } else {
                 if data.len() % count != 0 {
@@ -255,7 +272,7 @@ impl Decoder {
             total += self.decode_frame(Some(frame), toc.frame_size, out)?;
         }
         if self.decode_gain_q8 != 0 {
-            let gain = (6.488_140_8e-4_f32 * self.decode_gain_q8 as f32).exp2();
+            let gain = (6.488_141e-4_f32 * self.decode_gain_q8 as f32).exp2();
             for v in &mut out[start..] {
                 *v = (*v * gain).clamp(-32767.0 / 32768.0, 32767.0 / 32768.0);
             }
@@ -265,11 +282,20 @@ impl Decoder {
 
     /// Decodes one frame, or conceals one when `data` is absent or holds no more than a header byte, appending
     /// the samples to `out`. Returns the samples per channel produced.
-    fn decode_frame(&mut self, data: Option<&[u8]>, frame_size: usize, out: &mut Vec<f32>) -> Result<usize, Error> {
+    fn decode_frame(
+        &mut self,
+        data: Option<&[u8]>,
+        frame_size: usize,
+        out: &mut Vec<f32>,
+    ) -> Result<usize, Error> {
         let channels = self.channels;
         let frame_size = frame_size.min(MAX_PACKET_SAMPLES);
         let data = data.filter(|d| d.len() > 1);
-        let frame_size = if data.is_none() { frame_size.min(self.frame_size) } else { frame_size };
+        let frame_size = if data.is_none() {
+            frame_size.min(self.frame_size)
+        } else {
+            frame_size
+        };
         let mut audiosize;
         let mode;
         if data.is_some() {
@@ -277,7 +303,11 @@ impl Decoder {
             mode = self.mode;
         } else {
             audiosize = frame_size;
-            mode = if self.prev_redundancy { Mode::CeltOnly } else { self.prev_mode.unwrap_or(Mode::CeltOnly) };
+            mode = if self.prev_redundancy {
+                Mode::CeltOnly
+            } else {
+                self.prev_mode.unwrap_or(Mode::CeltOnly)
+            };
             if self.prev_mode.is_none() {
                 out.resize(out.len() + audiosize * channels, 0.0);
                 return Ok(audiosize);
@@ -306,7 +336,9 @@ impl Decoder {
 
         let mut transition = data.is_some()
             && self.prev_mode.is_some()
-            && ((mode == Mode::CeltOnly && self.prev_mode != Some(Mode::CeltOnly) && !self.prev_redundancy)
+            && ((mode == Mode::CeltOnly
+                && self.prev_mode != Some(Mode::CeltOnly)
+                && !self.prev_redundancy)
                 || (mode != Mode::CeltOnly && self.prev_mode == Some(Mode::CeltOnly)));
         let mut pcm_transition: Vec<f32> = Vec::new();
         if transition && mode == Mode::CeltOnly {
@@ -321,7 +353,8 @@ impl Decoder {
             if self.prev_mode == Some(Mode::CeltOnly) {
                 self.silk = silk::Decoder::new();
             }
-            self.silk_control.payload_size_ms = (1000 * audiosize / SAMPLE_RATE as usize).max(10) as i32;
+            self.silk_control.payload_size_ms =
+                (1000 * audiosize / SAMPLE_RATE as usize).max(10) as i32;
             if data.is_some() {
                 self.silk_control.channels_internal = self.stream_channels;
                 self.silk_control.internal_rate_hz = if mode == Mode::SilkOnly {
@@ -337,7 +370,9 @@ impl Decoder {
             let ctl = self.silk_control;
             let mut decoded = 0;
             while decoded < frame_size {
-                let n = self.silk.decode(&ctl, data.map(|_| &mut rd), decoded == 0, &mut silk_pcm);
+                let n = self
+                    .silk
+                    .decode(&ctl, data.map(|_| &mut rd), decoded == 0, &mut silk_pcm);
                 decoded += match n {
                     Some(n) => n,
                     None if data.is_none() => {
@@ -352,11 +387,22 @@ impl Decoder {
         let mut redundancy = false;
         let mut celt_to_silk = false;
         let mut redundancy_bytes = 0;
-        if data.is_some() && mode != Mode::CeltOnly && rd.tell() + 17 + 20 * i32::from(mode == Mode::Hybrid) <= 8 * len as i32 {
-            redundancy = if mode == Mode::Hybrid { rd.bit_logp(12) } else { true };
+        if data.is_some()
+            && mode != Mode::CeltOnly
+            && rd.tell() + 17 + 20 * i32::from(mode == Mode::Hybrid) <= 8 * len as i32
+        {
+            redundancy = if mode == Mode::Hybrid {
+                rd.bit_logp(12)
+            } else {
+                true
+            };
             if redundancy {
                 celt_to_silk = rd.bit_logp(1);
-                redundancy_bytes = if mode == Mode::Hybrid { rd.uint(256) as usize + 2 } else { len - ((rd.tell() as usize + 7) >> 3) };
+                redundancy_bytes = if mode == Mode::Hybrid {
+                    rd.uint(256) as usize + 2
+                } else {
+                    len - ((rd.tell() as usize + 7) >> 3)
+                };
                 if redundancy_bytes > len {
                     return Err(Error::Corrupt);
                 }
@@ -388,11 +434,15 @@ impl Decoder {
         self.celt.stream_channels = self.stream_channels;
 
         let mut redundant_audio = vec![0f32; if redundancy { F5 * channels } else { 0 }];
-        let tail = data.filter(|_| redundancy).map(|d| &d[d.len() - redundancy_bytes..]);
+        let tail = data
+            .filter(|_| redundancy)
+            .map(|d| &d[d.len() - redundancy_bytes..]);
         if let (true, Some(tail)) = (celt_to_silk, tail) {
             self.celt.start = 0;
             let mut rrd = RangeDecoder::new(tail);
-            self.celt.decode(&mut rrd, tail.len(), &mut redundant_audio, F5).map_err(|_| Error::Corrupt)?;
+            self.celt
+                .decode(&mut rrd, tail.len(), &mut redundant_audio, F5)
+                .map_err(|_| Error::Corrupt)?;
         }
         self.celt.start = start_band;
         let pcm = &mut out[at..];
@@ -402,15 +452,23 @@ impl Decoder {
             }
             let celt_frame_size = F20.min(frame_size);
             if data.is_some() {
-                self.celt.decode(&mut rd, len, pcm, celt_frame_size).map_err(|_| Error::Corrupt)?;
+                self.celt
+                    .decode(&mut rd, len, pcm, celt_frame_size)
+                    .map_err(|_| Error::Corrupt)?;
             } else {
-                self.celt.conceal(celt_frame_size, pcm).map_err(|_| Error::Corrupt)?;
+                self.celt
+                    .conceal(celt_frame_size, pcm)
+                    .map_err(|_| Error::Corrupt)?;
             }
-        } else if self.prev_mode == Some(Mode::Hybrid) && !(redundancy && celt_to_silk && self.prev_redundancy) {
+        } else if self.prev_mode == Some(Mode::Hybrid)
+            && !(redundancy && celt_to_silk && self.prev_redundancy)
+        {
             self.celt.start = 0;
             let silence = [0xFFu8, 0xFF];
             let mut srd = RangeDecoder::new(&silence);
-            self.celt.decode(&mut srd, 2, &mut pcm[..F2_5 * channels], F2_5).map_err(|_| Error::Corrupt)?;
+            self.celt
+                .decode(&mut srd, 2, &mut pcm[..F2_5 * channels], F2_5)
+                .map_err(|_| Error::Corrupt)?;
         }
         if mode != Mode::CeltOnly {
             for (p, &s) in pcm.iter_mut().zip(&silk_pcm) {
@@ -421,27 +479,56 @@ impl Decoder {
             self.celt.reset();
             self.celt.start = 0;
             let mut rrd = RangeDecoder::new(tail);
-            self.celt.decode(&mut rrd, tail.len(), &mut redundant_audio, F5).map_err(|_| Error::Corrupt)?;
+            self.celt
+                .decode(&mut rrd, tail.len(), &mut redundant_audio, F5)
+                .map_err(|_| Error::Corrupt)?;
             let from = (frame_size - F2_5) * channels;
             let mut faded = vec![0f32; F2_5 * channels];
-            smooth_fade(&pcm[from..from + F2_5 * channels], &redundant_audio[F2_5 * channels..], &mut faded, F2_5, channels);
+            smooth_fade(
+                &pcm[from..from + F2_5 * channels],
+                &redundant_audio[F2_5 * channels..],
+                &mut faded,
+                F2_5,
+                channels,
+            );
             pcm[from..from + F2_5 * channels].copy_from_slice(&faded);
         }
-        if redundancy && celt_to_silk && (self.prev_mode != Some(Mode::SilkOnly) || self.prev_redundancy) {
+        if redundancy
+            && celt_to_silk
+            && (self.prev_mode != Some(Mode::SilkOnly) || self.prev_redundancy)
+        {
             pcm[..F2_5 * channels].copy_from_slice(&redundant_audio[..F2_5 * channels]);
             let mut faded = vec![0f32; F2_5 * channels];
-            smooth_fade(&redundant_audio[F2_5 * channels..], &pcm[F2_5 * channels..2 * F2_5 * channels], &mut faded, F2_5, channels);
+            smooth_fade(
+                &redundant_audio[F2_5 * channels..],
+                &pcm[F2_5 * channels..2 * F2_5 * channels],
+                &mut faded,
+                F2_5,
+                channels,
+            );
             pcm[F2_5 * channels..2 * F2_5 * channels].copy_from_slice(&faded);
         }
         if transition {
             if audiosize >= F5 {
                 pcm[..F2_5 * channels].copy_from_slice(&pcm_transition[..F2_5 * channels]);
                 let mut faded = vec![0f32; F2_5 * channels];
-                smooth_fade(&pcm_transition[F2_5 * channels..2 * F2_5 * channels], &pcm[F2_5 * channels..2 * F2_5 * channels], &mut faded, F2_5, channels);
+                smooth_fade(
+                    &pcm_transition[F2_5 * channels..2 * F2_5 * channels],
+                    &pcm[F2_5 * channels..2 * F2_5 * channels],
+                    &mut faded,
+                    F2_5,
+                    channels,
+                );
                 pcm[F2_5 * channels..2 * F2_5 * channels].copy_from_slice(&faded);
             } else {
                 let mut faded = vec![0f32; F2_5 * channels];
-                smooth_fade(&pcm_transition[..F2_5 * channels], &pcm[..F2_5 * channels], &mut faded, F2_5, channels);
+                smooth_fade(
+                    &pcm_transition[..F2_5 * channels],
+                    &pcm[..F2_5 * channels],
+                    &mut faded,
+                    F2_5,
+                    channels,
+                );
                 pcm[..F2_5 * channels].copy_from_slice(&faded);
             }
         }

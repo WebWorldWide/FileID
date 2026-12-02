@@ -7,7 +7,7 @@ mod mdct;
 mod plc;
 mod pvq;
 mod rate;
-pub mod tables;
+pub(super) mod tables;
 
 use super::range::{BITRES, RangeDecoder};
 use bands::{BandParams, anti_collapse, denormalise_bands, quant_all_bands};
@@ -20,14 +20,28 @@ const DECODE_BUFFER_SIZE: usize = 2048;
 const COMBFILTER_MINPERIOD: i32 = 15;
 const SPREAD_NORMAL: usize = 2;
 const PREEMPH: f32 = 0.850_006_1;
-const PRED_COEF: [f32; 4] = [29440.0 / 32768.0, 26112.0 / 32768.0, 21248.0 / 32768.0, 16384.0 / 32768.0];
-const BETA_COEF: [f32; 4] = [30147.0 / 32768.0, 22282.0 / 32768.0, 12124.0 / 32768.0, 6554.0 / 32768.0];
+const PRED_COEF: [f32; 4] = [
+    29440.0 / 32768.0,
+    26112.0 / 32768.0,
+    21248.0 / 32768.0,
+    16384.0 / 32768.0,
+];
+const BETA_COEF: [f32; 4] = [
+    30147.0 / 32768.0,
+    22282.0 / 32768.0,
+    12124.0 / 32768.0,
+    6554.0 / 32768.0,
+];
 const BETA_INTRA: f32 = 4915.0 / 32768.0;
 const SMALL_ENERGY_ICDF: [u8; 3] = [2, 1, 0];
 const SPREAD_ICDF: [u8; 4] = [25, 23, 2, 0];
 const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
 const TAPSET_ICDF: [u8; 3] = [2, 1, 0];
-const COMB_GAINS: [[f32; 3]; 3] = [[0.306_640_62, 0.217_041_02, 0.129_638_67], [0.463_867_2, 0.268_066_4, 0.0], [0.799_804_7, 0.100_097_66, 0.0]];
+const COMB_GAINS: [[f32; 3]; 3] = [
+    [0.306_640_62, 0.217_041_02, 0.129_638_67],
+    [0.463_867_2, 0.268_066_4, 0.0],
+    [0.799_804_7, 0.100_097_66, 0.0],
+];
 
 #[derive(Debug)]
 pub enum Error {
@@ -71,7 +85,7 @@ fn laplace_decode(rd: &mut RangeDecoder, mut fs: u32, decay: i32) -> i32 {
         val += 1;
         fl = fs;
         let ft = 32768 - MINP * 32 - fs;
-        fs = (ft * (16384 - decay) as u32 >> 15) + MINP;
+        fs = ((ft * (16384 - decay) as u32) >> 15) + MINP;
         while fs > MINP && fm >= fl + 2 * fs {
             fs *= 2;
             fl += fs;
@@ -93,20 +107,44 @@ fn laplace_decode(rd: &mut RangeDecoder, mut fs: u32, decay: i32) -> i32 {
     val
 }
 
-fn comb_filter(buf: &mut [f32], off: usize, t0: i32, t1: i32, n: usize, g0: f32, g1: f32, tapset0: usize, tapset1: usize, overlap: usize) {
+#[allow(clippy::too_many_arguments)]
+fn comb_filter(
+    buf: &mut [f32],
+    off: usize,
+    t0: i32,
+    t1: i32,
+    n: usize,
+    g0: f32,
+    g1: f32,
+    tapset0: usize,
+    tapset1: usize,
+    overlap: usize,
+) {
     if g0 == 0.0 && g1 == 0.0 {
         return;
     }
     let t0 = t0.max(COMBFILTER_MINPERIOD) as usize;
     let t1 = t1.max(COMBFILTER_MINPERIOD) as usize;
-    let (g00, g01, g02) = (g0 * COMB_GAINS[tapset0][0], g0 * COMB_GAINS[tapset0][1], g0 * COMB_GAINS[tapset0][2]);
-    let (g10, g11, g12) = (g1 * COMB_GAINS[tapset1][0], g1 * COMB_GAINS[tapset1][1], g1 * COMB_GAINS[tapset1][2]);
+    let (g00, g01, g02) = (
+        g0 * COMB_GAINS[tapset0][0],
+        g0 * COMB_GAINS[tapset0][1],
+        g0 * COMB_GAINS[tapset0][2],
+    );
+    let (g10, g11, g12) = (
+        g1 * COMB_GAINS[tapset1][0],
+        g1 * COMB_GAINS[tapset1][1],
+        g1 * COMB_GAINS[tapset1][2],
+    );
     let at = |k: isize| (off as isize + k) as usize;
     let mut x1 = buf[at(1 - t1 as isize)];
     let mut x2 = buf[at(-(t1 as isize))];
     let mut x3 = buf[at(-1 - t1 as isize)];
     let mut x4 = buf[at(-2 - t1 as isize)];
-    let overlap = if g0 == g1 && t0 == t1 && tapset0 == tapset1 { 0 } else { overlap };
+    let overlap = if g0 == g1 && t0 == t1 && tapset0 == tapset1 {
+        0
+    } else {
+        overlap
+    };
     let mut i = 0;
     while i < overlap {
         let x0 = buf[at(i as isize - t1 as isize + 2)];
@@ -151,7 +189,10 @@ impl Decoder {
             start: 0,
             end: NB_EBANDS,
             rng: 0,
-            decode_mem: [vec![0.0; DECODE_BUFFER_SIZE + OVERLAP], vec![0.0; DECODE_BUFFER_SIZE + OVERLAP]],
+            decode_mem: [
+                vec![0.0; DECODE_BUFFER_SIZE + OVERLAP],
+                vec![0.0; DECODE_BUFFER_SIZE + OVERLAP],
+            ],
             old_band_e: [0.0; 2 * NB_EBANDS],
             old_log_e: [-28.0; 2 * NB_EBANDS],
             old_log_e2: [-28.0; 2 * NB_EBANDS],
@@ -200,7 +241,11 @@ impl Decoder {
 
     fn unquant_coarse_energy(&mut self, intra: bool, lm: usize, rd: &mut RangeDecoder) {
         let model = &E_PROB_MODEL[(lm * 2 + usize::from(intra)) * 42..];
-        let (coef, beta) = if intra { (0.0, BETA_INTRA) } else { (PRED_COEF[lm], BETA_COEF[lm]) };
+        let (coef, beta) = if intra {
+            (0.0, BETA_INTRA)
+        } else {
+            (PRED_COEF[lm], BETA_COEF[lm])
+        };
         let budget = rd.storage() as i32 * 8;
         let mut prev = [0f32; 2];
         for i in self.start..self.end {
@@ -227,11 +272,17 @@ impl Decoder {
         }
     }
 
-    fn tf_decode(&self, is_transient: bool, lm: usize, rd: &mut RangeDecoder, tf_res: &mut [i32; NB_EBANDS]) {
+    fn tf_decode(
+        &self,
+        is_transient: bool,
+        lm: usize,
+        rd: &mut RangeDecoder,
+        tf_res: &mut [i32; NB_EBANDS],
+    ) {
         let mut budget = rd.storage() as u32 * 8;
         let mut tell = rd.tell() as u32;
         let mut logp = if is_transient { 2 } else { 4 };
-        let tf_select_rsv = lm > 0 && tell + logp + 1 <= budget;
+        let tf_select_rsv = lm > 0 && tell + logp < budget;
         budget -= u32::from(tf_select_rsv);
         let mut curr = 0;
         let mut tf_changed = 0;
@@ -262,13 +313,20 @@ impl Decoder {
             }
             for c in 0..self.stream_channels {
                 let q2 = rd.bits(fine_quant[i] as u32) as f32;
-                let offset = (q2 + 0.5) * (1u32 << (14 - fine_quant[i])) as f32 * (1.0 / 16384.0) - 0.5;
+                let offset =
+                    (q2 + 0.5) * (1u32 << (14 - fine_quant[i])) as f32 * (1.0 / 16384.0) - 0.5;
                 self.old_band_e[i + c * NB_EBANDS] += offset;
             }
         }
     }
 
-    fn unquant_energy_finalise(&mut self, fine_quant: &[i32; NB_EBANDS], fine_priority: &[i32; NB_EBANDS], mut bits_left: i32, rd: &mut RangeDecoder) {
+    fn unquant_energy_finalise(
+        &mut self,
+        fine_quant: &[i32; NB_EBANDS],
+        fine_priority: &[i32; NB_EBANDS],
+        mut bits_left: i32,
+        rd: &mut RangeDecoder,
+    ) {
         for prio in 0..2 {
             let mut i = self.start;
             while i < self.end && bits_left >= self.stream_channels as i32 {
@@ -278,7 +336,8 @@ impl Decoder {
                 }
                 for c in 0..self.stream_channels {
                     let q2 = rd.bits(1) as f32;
-                    let offset = (q2 - 0.5) * (1u32 << (14 - fine_quant[i] - 1)) as f32 * (1.0 / 16384.0);
+                    let offset =
+                        (q2 - 0.5) * (1u32 << (14 - fine_quant[i] - 1)) as f32 * (1.0 / 16384.0);
                     self.old_band_e[i + c * NB_EBANDS] += offset;
                     bits_left -= 1;
                 }
@@ -287,11 +346,23 @@ impl Decoder {
         }
     }
 
-    fn synthesis(&mut self, x: &[f32], eff_end: usize, is_transient: bool, lm: usize, silence: bool, c_stream: usize) {
+    fn synthesis(
+        &mut self,
+        x: &[f32],
+        eff_end: usize,
+        is_transient: bool,
+        lm: usize,
+        silence: bool,
+        c_stream: usize,
+    ) {
         let cc = self.channels;
         let m = 1usize << lm;
         let n = SHORT_MDCT << lm;
-        let (b, nb, shift) = if is_transient { (m, SHORT_MDCT, MAX_LM) } else { (1, SHORT_MDCT << lm, MAX_LM - lm) };
+        let (b, nb, shift) = if is_transient {
+            (m, SHORT_MDCT, MAX_LM)
+        } else {
+            (1, SHORT_MDCT << lm, MAX_LM - lm)
+        };
         let mut freq = vec![0f32; n];
         let mut freq2 = vec![0f32; n];
         let base = DECODE_BUFFER_SIZE - n;
@@ -308,14 +379,30 @@ impl Decoder {
             }
         } else if cc == 1 && c_stream == 2 {
             denormalise_bands(x, &mut freq, &self.old_band_e, start, eff_end, m, silence);
-            denormalise_bands(&x[n..], &mut freq2, &self.old_band_e[NB_EBANDS..], start, eff_end, m, silence);
+            denormalise_bands(
+                &x[n..],
+                &mut freq2,
+                &self.old_band_e[NB_EBANDS..],
+                start,
+                eff_end,
+                m,
+                silence,
+            );
             for i in 0..n {
                 freq[i] = 0.5 * freq[i] + 0.5 * freq2[i];
             }
             transform(&self.imdct, &freq, &mut self.decode_mem[0]);
         } else {
             for c in 0..cc {
-                denormalise_bands(&x[c * n..], &mut freq, &self.old_band_e[c * NB_EBANDS..], start, eff_end, m, silence);
+                denormalise_bands(
+                    &x[c * n..],
+                    &mut freq,
+                    &self.old_band_e[c * NB_EBANDS..],
+                    start,
+                    eff_end,
+                    m,
+                    silence,
+                );
                 transform(&self.imdct, &freq, &mut self.decode_mem[c]);
             }
         }
@@ -342,15 +429,25 @@ impl Decoder {
 
     /// Conceals a missing frame of `frame_size` samples.
     pub fn conceal(&mut self, frame_size: usize, pcm: &mut [f32]) -> Result<usize, Error> {
-        let lm = (0..=MAX_LM).find(|&lm| SHORT_MDCT << lm == frame_size).ok_or(Error::FrameSize)?;
+        let lm = (0..=MAX_LM)
+            .find(|&lm| SHORT_MDCT << lm == frame_size)
+            .ok_or(Error::FrameSize)?;
         self.decode_lost(lm, pcm);
         Ok(frame_size)
     }
 
     /// Decodes one CELT frame of `frame_size` samples (a multiple of 2.5 ms at 48 kHz) from `rd`, whose packet is
     /// `len` bytes, and writes interleaved samples scaled to +-1.0 into `pcm`.
-    pub fn decode(&mut self, rd: &mut RangeDecoder, len: usize, pcm: &mut [f32], frame_size: usize) -> Result<usize, Error> {
-        let lm = (0..=MAX_LM).find(|&lm| SHORT_MDCT << lm == frame_size).ok_or(Error::FrameSize)?;
+    pub fn decode(
+        &mut self,
+        rd: &mut RangeDecoder,
+        len: usize,
+        pcm: &mut [f32],
+        frame_size: usize,
+    ) -> Result<usize, Error> {
+        let lm = (0..=MAX_LM)
+            .find(|&lm| SHORT_MDCT << lm == frame_size)
+            .ok_or(Error::FrameSize)?;
         if len > 1275 {
             return Err(Error::Corrupt);
         }
@@ -409,7 +506,11 @@ impl Decoder {
         } else {
             false
         };
-        let intra_ener = if tell + 3 <= total_bits { rd.bit_logp(3) } else { false };
+        let intra_ener = if tell + 3 <= total_bits {
+            rd.bit_logp(3)
+        } else {
+            false
+        };
         if !intra_ener && self.loss_duration != 0 {
             let missing = (self.loss_duration >> lm).min(10) as f32;
             let safety = match lm {
@@ -446,7 +547,7 @@ impl Decoder {
         let mut total_frac_bits = total_bits << BITRES;
         let mut tell_frac = rd.tell_frac() as i32;
         for i in start..end {
-            let width = c as i32 * band_width(i) << lm;
+            let width = (c as i32 * band_width(i)) << lm;
             let quanta = (width << BITRES).min((6 << BITRES).max(width));
             let mut loop_logp = dynalloc_logp;
             let mut boost = 0;
@@ -465,9 +566,17 @@ impl Decoder {
                 dynalloc_logp = 2.max(dynalloc_logp - 1);
             }
         }
-        let alloc_trim = if tell_frac + (6 << BITRES) <= total_frac_bits { rd.icdf(&TRIM_ICDF, 7) as i32 } else { 5 };
+        let alloc_trim = if tell_frac + (6 << BITRES) <= total_frac_bits {
+            rd.icdf(&TRIM_ICDF, 7) as i32
+        } else {
+            5
+        };
         let mut bits = ((len as i32 * 8) << BITRES) - rd.tell_frac() as i32 - 1;
-        let anti_collapse_rsv = if is_transient && lm >= 2 && bits >= ((lm as i32 + 2) << BITRES) { 1 << BITRES } else { 0 };
+        let anti_collapse_rsv = if is_transient && lm >= 2 && bits >= ((lm as i32 + 2) << BITRES) {
+            1 << BITRES
+        } else {
+            0
+        };
         bits -= anti_collapse_rsv;
         let alloc = compute_allocation(start, end, &offsets, &cap, alloc_trim, bits, c, lm, rd);
         self.unquant_fine_energy(&alloc.fine_quant, rd);
@@ -490,12 +599,30 @@ impl Decoder {
         };
         let collapse_masks = quant_all_bands(&params, &mut x, c, rd, &mut self.rng);
         let anti_collapse_on = anti_collapse_rsv > 0 && rd.bits(1) == 1;
-        self.unquant_energy_finalise(&alloc.fine_quant, &alloc.fine_priority, len as i32 * 8 - rd.tell(), rd);
+        self.unquant_energy_finalise(
+            &alloc.fine_quant,
+            &alloc.fine_priority,
+            len as i32 * 8 - rd.tell(),
+            rd,
+        );
         for mem in self.decode_mem.iter_mut().take(cc) {
             mem.copy_within(n..DECODE_BUFFER_SIZE + OVERLAP, 0);
         }
         if anti_collapse_on {
-            anti_collapse(&mut x, &collapse_masks, lm, c, n, start, end, &self.old_band_e, &self.old_log_e, &self.old_log_e2, &alloc.pulses, self.rng);
+            anti_collapse(
+                &mut x,
+                &collapse_masks,
+                lm,
+                c,
+                n,
+                start,
+                end,
+                &self.old_band_e,
+                &self.old_log_e,
+                &self.old_log_e2,
+                &alloc.pulses,
+                self.rng,
+            );
         }
         if silence {
             self.old_band_e[..c * NB_EBANDS].fill(-28.0);
@@ -562,7 +689,8 @@ impl Decoder {
         }
         let max_background_increase = ((self.loss_duration + m).min(160) as f32) * 0.001;
         for i in 0..2 * NB_EBANDS {
-            self.background_log_e[i] = (self.background_log_e[i] + max_background_increase).min(self.old_band_e[i]);
+            self.background_log_e[i] =
+                (self.background_log_e[i] + max_background_increase).min(self.old_band_e[i]);
         }
         for ch in 0..2 {
             for i in (0..start).chain(end..NB_EBANDS) {

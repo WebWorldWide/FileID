@@ -1,6 +1,6 @@
 //! SILK's decoder-side resampler from the internal 8, 12 or 16 kHz rate to the output rate.
 
-use super::fix::{rshift_round, sat16, smlawb, smulbb, smlabb, smulwb, smulww};
+use super::fix::{rshift_round, sat16, smlabb, smlawb, smulbb, smulwb, smulww};
 use super::tables::RESAMPLER_FRAC_FIR_12;
 
 const ORDER_FIR_12: usize = 8;
@@ -41,7 +41,9 @@ fn rate_id(hz: i32) -> usize {
 impl Resampler {
     pub fn new(fs_in: i32, fs_out: i32) -> Option<Self> {
         const DELAY_DEC: [[usize; 5]; 3] = [[4, 0, 2, 0, 0], [0, 9, 4, 7, 4], [0, 3, 12, 7, 7]];
-        if !matches!(fs_in, 8000 | 12000 | 16000) || !matches!(fs_out, 8000 | 12000 | 16000 | 24000 | 48000) {
+        if !matches!(fs_in, 8000 | 12000 | 16000)
+            || !matches!(fs_out, 8000 | 12000 | 16000 | 24000 | 48000)
+        {
             return None;
         }
         let mut up2x = 0;
@@ -74,11 +76,7 @@ impl Resampler {
         })
     }
 
-    pub fn out_len(&self, in_len: usize) -> usize {
-        in_len * self.fs_out_khz / self.fs_in_khz
-    }
-
-    /// `input` holds at least one millisecond of samples; `out` receives `out_len(input.len())` samples.
+    /// `input` holds at least one millisecond of samples; `out` receives `input.len()` scaled by the rate ratio.
     pub fn process(&mut self, out: &mut [i16], input: &[i16]) {
         let in_len = input.len();
         let n_samples = self.fs_in_khz - self.input_delay;
@@ -88,7 +86,11 @@ impl Resampler {
         match self.mode {
             Mode::Up2Hq => {
                 up2_hq(&mut self.s_iir, first, &delayed[..self.fs_in_khz]);
-                up2_hq(&mut self.s_iir, rest, &input[n_samples..in_len - self.input_delay]);
+                up2_hq(
+                    &mut self.s_iir,
+                    rest,
+                    &input[n_samples..in_len - self.input_delay],
+                );
             }
             Mode::IirFir => {
                 self.iir_fir(first, &delayed[..self.fs_in_khz]);
@@ -96,7 +98,8 @@ impl Resampler {
             }
             Mode::Copy => {
                 first.copy_from_slice(&delayed[..self.fs_in_khz]);
-                rest[..in_len - self.fs_in_khz].copy_from_slice(&input[n_samples..in_len - self.input_delay]);
+                rest[..in_len - self.fs_in_khz]
+                    .copy_from_slice(&input[n_samples..in_len - self.input_delay]);
             }
         }
         self.delay_buf[..self.input_delay].copy_from_slice(&input[in_len - self.input_delay..]);
@@ -109,7 +112,11 @@ impl Resampler {
         let mut n_in;
         loop {
             n_in = input.len().min(self.batch_size);
-            up2_hq(&mut self.s_iir, &mut buf[ORDER_FIR_12..ORDER_FIR_12 + 2 * n_in], &input[..n_in]);
+            up2_hq(
+                &mut self.s_iir,
+                &mut buf[ORDER_FIR_12..ORDER_FIR_12 + 2 * n_in],
+                &input[..n_in],
+            );
             let max_index_q16 = (n_in as i32) << 17;
             let mut index_q16 = 0i32;
             while index_q16 < max_index_q16 {
@@ -135,7 +142,8 @@ impl Resampler {
             }
             buf.copy_within(n_in * 2..n_in * 2 + ORDER_FIR_12, 0);
         }
-        self.s_fir.copy_from_slice(&buf[n_in * 2..n_in * 2 + ORDER_FIR_12]);
+        self.s_fir
+            .copy_from_slice(&buf[n_in * 2..n_in * 2 + ORDER_FIR_12]);
     }
 }
 

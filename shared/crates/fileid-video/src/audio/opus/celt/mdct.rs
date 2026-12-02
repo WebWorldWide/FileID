@@ -6,7 +6,7 @@ pub const OVERLAP: usize = 120;
 pub const SHORT_MDCT: usize = 120;
 pub const MAX_LM: usize = 3;
 const MAX_SHIFT: usize = 3;
-const MAX_N: usize = 2 * SHORT_MDCT << MAX_LM;
+const MAX_N: usize = (2 * SHORT_MDCT) << MAX_LM;
 
 #[derive(Clone, Copy, Default)]
 struct Cpx {
@@ -25,7 +25,7 @@ impl Fft {
         let mut factors = Vec::new();
         let mut rest = n;
         for p in [4, 2, 3, 5] {
-            while rest % p == 0 {
+            while rest.is_multiple_of(p) {
                 factors.push(p);
                 rest /= p;
             }
@@ -34,10 +34,17 @@ impl Fft {
         let twiddles = (0..n)
             .map(|k| {
                 let phase = -2.0 * std::f64::consts::PI * k as f64 / n as f64;
-                Cpx { re: phase.cos() as f32, im: phase.sin() as f32 }
+                Cpx {
+                    re: phase.cos() as f32,
+                    im: phase.sin() as f32,
+                }
             })
             .collect();
-        Self { n, factors, twiddles }
+        Self {
+            n,
+            factors,
+            twiddles,
+        }
     }
 
     fn transform(&self, input: &[Cpx], out: &mut [Cpx]) {
@@ -53,7 +60,13 @@ impl Fft {
             }
         } else {
             for j in 0..p {
-                self.work(&mut out[j * m..(j + 1) * m], &input[j * in_stride..], in_stride * p, m, &factors[1..]);
+                self.work(
+                    &mut out[j * m..(j + 1) * m],
+                    &input[j * in_stride..],
+                    in_stride * p,
+                    m,
+                    &factors[1..],
+                );
             }
         }
         let tw_stride = self.n / n;
@@ -63,7 +76,10 @@ impl Fft {
             for q in 0..p {
                 let v = out[u + q * m];
                 let w = self.twiddles[u * q * tw_stride];
-                tmp[q] = Cpx { re: v.re * w.re - v.im * w.im, im: v.re * w.im + v.im * w.re };
+                tmp[q] = Cpx {
+                    re: v.re * w.re - v.im * w.im,
+                    im: v.re * w.im + v.im * w.re,
+                };
             }
             for q2 in 0..p {
                 let mut acc = tmp[0];
@@ -85,19 +101,25 @@ pub struct Imdct {
 
 impl Imdct {
     pub fn new() -> Self {
-        let n = 2 * SHORT_MDCT << MAX_LM;
-        let ffts = (0..=MAX_SHIFT).map(|shift| Fft::new(n >> 2 >> shift)).collect();
+        let n = (2 * SHORT_MDCT) << MAX_LM;
+        let ffts = (0..=MAX_SHIFT)
+            .map(|shift| Fft::new(n >> 2 >> shift))
+            .collect();
         let trig = (0..=MAX_SHIFT)
             .map(|shift| {
                 let size = n >> shift;
-                (0..size / 2).map(|i| (2.0 * std::f64::consts::PI * (i as f64 + 0.125) / size as f64).cos() as f32).collect()
+                (0..size / 2)
+                    .map(|i| {
+                        (2.0 * std::f64::consts::PI * (i as f64 + 0.125) / size as f64).cos() as f32
+                    })
+                    .collect()
             })
             .collect();
         Self { ffts, trig }
     }
 
-    /// Transforms `n / 2` coefficients read from `input` with `stride` and writes `overlap / 2 + n / 2 + ...` samples
-    /// starting at `out[0]`, windowed and folded for overlap-add with the previous block.
+    /// Transforms the coefficients read from `input` with `stride`, then windows and folds the result for
+    /// overlap-add with the samples already in `out`, which it writes from `out[0]`.
     pub fn backward(&self, input: &[f32], stride: usize, out: &mut [f32], shift: usize) {
         let n = MAX_N >> shift;
         let n2 = n >> 1;

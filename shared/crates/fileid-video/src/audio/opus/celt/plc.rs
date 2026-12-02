@@ -81,10 +81,21 @@ fn pitch_downsample(channels: &[Vec<f32>], x_lp: &mut [f32]) {
         *c *= tmp;
     }
     let c1 = 0.8f32;
-    let num = [coef[0] + 0.8, coef[1] + c1 * coef[0], coef[2] + c1 * coef[1], coef[3] + c1 * coef[2], c1 * coef[3]];
+    let num = [
+        coef[0] + 0.8,
+        coef[1] + c1 * coef[0],
+        coef[2] + c1 * coef[1],
+        coef[3] + c1 * coef[2],
+        c1 * coef[3],
+    ];
     let mut mem = [0f32; 5];
     for v in x_lp.iter_mut().take(half) {
-        let sum = *v + num[0] * mem[0] + num[1] * mem[1] + num[2] * mem[2] + num[3] * mem[3] + num[4] * mem[4];
+        let sum = *v
+            + num[0] * mem[0]
+            + num[1] * mem[1]
+            + num[2] * mem[2]
+            + num[3] * mem[3]
+            + num[4] * mem[4];
         mem = [*v, mem[0], mem[1], mem[2], mem[3]];
         *v = sum;
     }
@@ -137,7 +148,11 @@ fn pitch_search(x_lp: &[f32], y: &[f32], len: usize, max_pitch: usize) -> usize 
         if (i as i64 - 2 * best[0] as i64).abs() > 2 && (i as i64 - 2 * best[1] as i64).abs() > 2 {
             continue;
         }
-        let sum: f32 = x_lp[..len >> 1].iter().zip(&y[i..]).map(|(a, b)| a * b).sum();
+        let sum: f32 = x_lp[..len >> 1]
+            .iter()
+            .zip(&y[i..])
+            .map(|(a, b)| a * b)
+            .sum();
         *slot = sum.max(-1.0);
     }
     let best = find_best_pitch(&xcorr, y, len >> 1, max_pitch >> 1);
@@ -160,7 +175,12 @@ impl Decoder {
     fn plc_pitch_search(&self) -> usize {
         let mut lp = vec![0f32; DECODE_BUFFER_SIZE >> 1];
         pitch_downsample(&self.decode_mem[..self.channels], &mut lp);
-        let pitch = pitch_search(&lp[PITCH_LAG_MAX >> 1..], &lp, DECODE_BUFFER_SIZE - PITCH_LAG_MAX, PITCH_LAG_MAX - PITCH_LAG_MIN);
+        let pitch = pitch_search(
+            &lp[PITCH_LAG_MAX >> 1..],
+            &lp,
+            DECODE_BUFFER_SIZE - PITCH_LAG_MAX,
+            PITCH_LAG_MAX - PITCH_LAG_MIN,
+        );
         PITCH_LAG_MAX - pitch
     }
 
@@ -186,12 +206,17 @@ impl Decoder {
                     for i in 0..OVERLAP {
                         let at = |k: isize| mem[(base as isize + i as isize + k) as usize];
                         let t = t1 as isize;
-                        etmp[i] = (at(0) + g10 * at(-t) + g11 * (at(1 - t) + at(-1 - t)) + g12 * (at(2 - t) + at(-2 - t))).clamp(-3e8, 3e8);
+                        etmp[i] = (at(0)
+                            + g10 * at(-t)
+                            + g11 * (at(1 - t) + at(-1 - t))
+                            + g12 * (at(2 - t) + at(-2 - t)))
+                        .clamp(-3e8, 3e8);
                     }
                 }
             }
             for i in 0..OVERLAP / 2 {
-                mem[base + i] = WINDOW_120[i] * etmp[OVERLAP - 1 - i] + WINDOW_120[OVERLAP - i - 1] * etmp[i];
+                mem[base + i] =
+                    WINDOW_120[i] * etmp[OVERLAP - 1 - i] + WINDOW_120[OVERLAP - i - 1] * etmp[i];
             }
         }
     }
@@ -218,7 +243,8 @@ impl Decoder {
             for c in 0..channels {
                 for i in start..end {
                     let at = c * NB_EBANDS + i;
-                    self.old_band_e[at] = self.background_log_e[at].max(self.old_band_e[at] - decay);
+                    self.old_band_e[at] =
+                        self.background_log_e[at].max(self.old_band_e[at] - decay);
                 }
             }
             let mut seed = self.rng;
@@ -250,7 +276,9 @@ impl Decoder {
             let mut exc = vec![0f32; MAX_PERIOD + LPC_ORDER];
             for c in 0..channels {
                 let buf = &mut self.decode_mem[c];
-                exc.copy_from_slice(&buf[DECODE_BUFFER_SIZE - MAX_PERIOD - LPC_ORDER..DECODE_BUFFER_SIZE]);
+                exc.copy_from_slice(
+                    &buf[DECODE_BUFFER_SIZE - MAX_PERIOD - LPC_ORDER..DECODE_BUFFER_SIZE],
+                );
                 if loss_duration == 0 {
                     let mut ac = autocorr(&exc[LPC_ORDER..], &WINDOW_120, OVERLAP, LPC_ORDER);
                     ac[0] *= 1.0001;
@@ -264,7 +292,10 @@ impl Decoder {
                 let residual: Vec<f32> = (0..exc_length)
                     .map(|i| {
                         let at = first + i;
-                        exc[at] + (0..LPC_ORDER).map(|k| coef[k] * exc[at - 1 - k]).sum::<f32>()
+                        exc[at]
+                            + (0..LPC_ORDER)
+                                .map(|k| coef[k] * exc[at - 1 - k])
+                                .sum::<f32>()
                     })
                     .collect();
                 exc[first..first + exc_length].copy_from_slice(&residual);
@@ -310,7 +341,10 @@ impl Decoder {
                     mem[0] = sum;
                     buf[base + i] = sum;
                 }
-                let s2: f32 = buf[base..base + extrapolation_len].iter().map(|v| v * v).sum();
+                let s2: f32 = buf[base..base + extrapolation_len]
+                    .iter()
+                    .map(|v| v * v)
+                    .sum();
                 if s1 <= 0.2 * s2 {
                     buf[base..base + extrapolation_len].fill(0.0);
                 } else if s1 < s2 {

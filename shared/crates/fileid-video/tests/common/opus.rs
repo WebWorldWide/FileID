@@ -13,7 +13,11 @@ pub fn scratch(name: &str) -> PathBuf {
 }
 
 pub fn ffmpeg(args: &[&str]) {
-    let status = Command::new("ffmpeg").args(["-v", "error", "-y"]).args(args).status().expect("ffmpeg");
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-y"])
+        .args(args)
+        .status()
+        .expect("ffmpeg");
     assert!(status.success(), "ffmpeg {args:?}");
 }
 
@@ -21,14 +25,20 @@ pub fn ffmpeg(args: &[&str]) {
 pub fn speech() -> [String; 2] {
     let voiced = "(0.5+0.5*sin(2*PI*3*t))*(sin(2*PI*(120*t+8*sin(2*PI*0.7*t)))+0.5*sin(2*PI*(240*t+16*sin(2*PI*0.7*t)))+0.3*sin(2*PI*(360*t+24*sin(2*PI*0.7*t)))+0.2*sin(2*PI*(720*t+48*sin(2*PI*0.7*t)))+0.15*sin(2*PI*(2400*t+150*sin(2*PI*0.7*t))))";
     let noise = "0.4*gt(sin(2*PI*1.3*t),0.8)*(random(0)-0.5)";
-    [format!("0.18*({voiced})+0.6*{noise}"), format!("0.15*({voiced})+0.3*{noise}")]
+    [
+        format!("0.18*({voiced})+0.6*{noise}"),
+        format!("0.15*({voiced})+0.3*{noise}"),
+    ]
 }
 
 /// A chord with a slow swell, high partials and decaying noise bursts, one expression per channel.
 pub fn music() -> [String; 2] {
     let chord = "0.12*sin(2*PI*220*t)+0.09*sin(2*PI*277.18*t)+0.08*sin(2*PI*329.63*t)+0.04*sin(2*PI*5000*t)+0.03*sin(2*PI*11000*t)";
     let drums = "0.35*exp(-30*mod(t,0.5))*(random(1)-0.5)";
-    [format!("({chord})*(0.6+0.4*sin(2*PI*0.5*t))+{drums}"), format!("({chord})*0.8+0.7*{drums}")]
+    [
+        format!("({chord})*(0.6+0.4*sin(2*PI*0.5*t))+{drums}"),
+        format!("({chord})*0.8+0.7*{drums}"),
+    ]
 }
 
 /// Speech for the first half of every three seconds, music for the second half.
@@ -43,14 +53,21 @@ pub fn signal(kind: &str, channels: u32) -> String {
         "music" => music(),
         _ => mixed(),
     };
-    if channels == 1 { expressions[0].clone() } else { expressions.join("|") }
+    if channels == 1 {
+        expressions[0].clone()
+    } else {
+        expressions.join("|")
+    }
 }
 
 /// Encodes `seconds` of the named signal with libopus; `codec_args` carry bitrate, application and frame duration.
 pub fn make(name: &str, kind: &str, channels: u32, seconds: f32, codec_args: &[&str]) -> PathBuf {
     let path = scratch("opus-clips").join(name);
     let layout = if channels == 1 { "mono" } else { "stereo" };
-    let source = format!("aevalsrc=exprs='{}':s=48000:d={seconds}:c={layout}", signal(kind, channels));
+    let source = format!(
+        "aevalsrc=exprs='{}':s=48000:d={seconds}:c={layout}",
+        signal(kind, channels)
+    );
     let mut args = vec!["-f", "lavfi", "-i", &source, "-c:a", "libopus"];
     args.extend_from_slice(codec_args);
     args.push(path.to_str().unwrap());
@@ -63,11 +80,24 @@ pub fn libopus_decode(path: &Path, channels: u32) -> Vec<f32> {
     let out = Command::new("ffmpeg")
         .args(["-v", "error", "-c:a", "libopus", "-i"])
         .arg(path)
-        .args(["-f", "f32le", "-ac", &channels.to_string(), "-ar", "48000", "-"])
+        .args([
+            "-f",
+            "f32le",
+            "-ac",
+            &channels.to_string(),
+            "-ar",
+            "48000",
+            "-",
+        ])
         .output()
         .unwrap();
     assert!(out.status.success());
-    out.stdout.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
+    out.stdout
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect()
 }
 
 /// Our decode of an Ogg Opus file, with the pre-skip and end trimming applied and rounded to 16 bits like ffmpeg's.
@@ -82,8 +112,13 @@ pub fn our_decode(path: &Path) -> Vec<f32> {
         decoder.decode(packet, &mut samples).unwrap();
     }
     let skip = usize::from(ogg.head.pre_skip) * channels;
-    let end = ogg.total_samples.map_or(samples.len(), |t| (skip + t as usize * channels).min(samples.len()));
-    samples[skip.min(end)..end].iter().map(|v| (v * 32768.0).round().clamp(-32768.0, 32767.0) / 32768.0).collect()
+    let end = ogg.total_samples.map_or(samples.len(), |t| {
+        (skip + t as usize * channels).min(samples.len())
+    });
+    samples[skip.min(end)..end]
+        .iter()
+        .map(|v| (v * 32768.0).round().clamp(-32768.0, 32767.0) / 32768.0)
+        .collect()
 }
 
 pub fn snr_db(reference: &[f32], ours: &[f32]) -> f64 {
@@ -102,14 +137,27 @@ pub fn snr_db(reference: &[f32], ours: &[f32]) -> f64 {
 pub fn compare(path: &Path, channels: u32) -> f64 {
     let reference = libopus_decode(path, channels);
     let ours = our_decode(path);
-    assert_eq!(ours.len(), reference.len(), "{}: sample count", path.display());
+    assert_eq!(
+        ours.len(),
+        reference.len(),
+        "{}: sample count",
+        path.display()
+    );
     snr_db(&reference, &ours)
 }
 
 /// The packet kinds in a clip: how many times the mode changes and which of S(ILK), H(ybrid) and C(ELT) appear.
 pub fn modes(path: &Path) -> (usize, String) {
     let ogg = read_ogg(&std::fs::read(path).unwrap()).unwrap();
-    let kind = |p: &Vec<u8>| if p[0] & 0x80 != 0 { 'C' } else if p[0] & 0x60 == 0x60 { 'H' } else { 'S' };
+    let kind = |p: &Vec<u8>| {
+        if p[0] & 0x80 != 0 {
+            'C'
+        } else if p[0] & 0x60 == 0x60 {
+            'H'
+        } else {
+            'S'
+        }
+    };
     let kinds: Vec<char> = ogg.packets.iter().map(kind).collect();
     let changes = kinds.windows(2).filter(|w| w[0] != w[1]).count();
     let mut seen = kinds;

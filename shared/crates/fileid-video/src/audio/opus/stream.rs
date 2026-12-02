@@ -27,7 +27,9 @@ impl Head {
         }
         let channels = bytes[9];
         if !(1..=2).contains(&channels) || bytes[18] != 0 {
-            return Err(Error::Refused("only mono and stereo Opus is decoded in process"));
+            return Err(Error::Refused(
+                "only mono and stereo Opus is decoded in process",
+            ));
         }
         Ok(Head {
             channels,
@@ -64,9 +66,13 @@ pub fn read_ogg(data: &[u8]) -> Result<OggOpus> {
         let granule = i64::from_le_bytes(data[at + 6..at + 14].try_into().unwrap());
         let page_serial = u32::from_le_bytes(data[at + 14..at + 18].try_into().unwrap());
         let segments = usize::from(data[at + 26]);
-        let table = data.get(at + 27..at + 27 + segments).ok_or(Error::Truncated)?;
+        let table = data
+            .get(at + 27..at + 27 + segments)
+            .ok_or(Error::Truncated)?;
         let body_len: usize = table.iter().map(|&s| usize::from(s)).sum();
-        let body = data.get(at + 27 + segments..at + 27 + segments + body_len).ok_or(Error::Truncated)?;
+        let body = data
+            .get(at + 27 + segments..at + 27 + segments + body_len)
+            .ok_or(Error::Truncated)?;
         at += 27 + segments + body_len;
 
         if serial.is_none() && header_type & 2 != 0 && body.starts_with(b"OpusHead") {
@@ -102,8 +108,14 @@ pub fn read_ogg(data: &[u8]) -> Result<OggOpus> {
     }
     let head = Head::parse(&packets[0])?;
     packets.drain(..2);
-    let total_samples = last_granule.and_then(|g| u64::try_from(g).ok()).map(|g| g.saturating_sub(u64::from(head.pre_skip)));
-    Ok(OggOpus { head, packets, total_samples })
+    let total_samples = last_granule
+        .and_then(|g| u64::try_from(g).ok())
+        .map(|g| g.saturating_sub(u64::from(head.pre_skip)));
+    Ok(OggOpus {
+        head,
+        packets,
+        total_samples,
+    })
 }
 
 /// Samples per channel at 48 kHz a packet decodes to, from its table of contents and frame count.
@@ -123,25 +135,45 @@ pub fn decode_packets<'a>(head: &Head, packets: impl IntoIterator<Item = &'a [u8
     let channels = usize::from(head.channels);
     let mut decoder = Decoder::new(channels).ok_or(Error::Malformed("opus channels"))?;
     decoder.set_gain_q8(i32::from(head.gain_q8));
-    let mut samples: Vec<f32> = Vec::new();
+    let mut samples: Vec<i16> = Vec::new();
+    let mut scratch: Vec<f32> = Vec::new();
     for packet in packets {
-        decoder.decode(packet, &mut samples).map_err(|_| Error::Malformed("opus packet"))?;
+        scratch.clear();
+        decoder
+            .decode(packet, &mut scratch)
+            .map_err(|_| Error::Malformed("opus packet"))?;
+        samples.extend(
+            scratch
+                .iter()
+                .map(|&v| (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16),
+        );
         if samples.len() > MAX_SAMPLES {
             return Err(Error::LimitExceeded("decoded audio length"));
         }
     }
-    let pcm = samples.iter().map(|&v| (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16).collect();
-    Ok(Pcm { sample_rate: SAMPLE_RATE, channels: u16::from(head.channels), samples: pcm })
+    Ok(Pcm {
+        sample_rate: SAMPLE_RATE,
+        channels: u16::from(head.channels),
+        samples,
+    })
 }
 
 /// Decodes a whole stream to 48 kHz 16-bit PCM, dropping the pre-skip and anything past `total` samples per channel.
-pub fn decode<'a>(head: &Head, packets: impl IntoIterator<Item = &'a [u8]>, total: Option<u64>) -> Result<Pcm> {
+pub fn decode<'a>(
+    head: &Head,
+    packets: impl IntoIterator<Item = &'a [u8]>,
+    total: Option<u64>,
+) -> Result<Pcm> {
     let mut pcm = decode_packets(head, packets)?;
     let channels = usize::from(head.channels);
     let skip = (usize::from(head.pre_skip) * channels).min(pcm.samples.len());
     pcm.samples.drain(..skip);
     if let Some(total) = total {
-        pcm.samples.truncate(usize::try_from(total).unwrap_or(usize::MAX).saturating_mul(channels));
+        pcm.samples.truncate(
+            usize::try_from(total)
+                .unwrap_or(usize::MAX)
+                .saturating_mul(channels),
+        );
     }
     Ok(pcm)
 }

@@ -1,7 +1,9 @@
 //! Bit allocation across bands (RFC 6716 section 4.3.3) and the pulse-count cache.
 
-use super::tables::{BAND_ALLOCATION, CACHE_BITS, CACHE_CAPS, CACHE_INDEX, EBAND_5MS, LOG2_FRAC_TABLE, LOG_N};
 use super::NB_EBANDS;
+use super::tables::{
+    BAND_ALLOCATION, CACHE_BITS, CACHE_CAPS, CACHE_INDEX, EBAND_5MS, LOG_N, LOG2_FRAC_TABLE,
+};
 use crate::audio::opus::range::{BITRES, RangeDecoder};
 
 pub const MAX_FINE_BITS: i32 = 8;
@@ -15,7 +17,11 @@ pub fn band_width(i: usize) -> i32 {
 }
 
 pub fn get_pulses(i: usize) -> usize {
-    if i < 8 { i } else { (8 + (i & 7)) << ((i >> 3) - 1) }
+    if i < 8 {
+        i
+    } else {
+        (8 + (i & 7)) << ((i >> 3) - 1)
+    }
 }
 
 fn cache_for(band: usize, lm_plus_one: usize) -> &'static [u8] {
@@ -37,7 +43,11 @@ pub fn bits2pulses(band: usize, lm: i32, bits: i32) -> usize {
         }
     }
     let below = if lo == 0 { -1 } else { i32::from(cache[lo]) };
-    if bits - below <= i32::from(cache[hi]) - bits { lo } else { hi }
+    if bits - below <= i32::from(cache[hi]) - bits {
+        lo
+    } else {
+        hi
+    }
 }
 
 pub fn pulses2bits(band: usize, lm: i32, pulses: usize) -> i32 {
@@ -50,7 +60,10 @@ pub fn pulses2bits(band: usize, lm: i32, pulses: usize) -> i32 {
 pub fn init_caps(cap: &mut [i32; NB_EBANDS], lm: usize, channels: usize) {
     for (i, slot) in cap.iter_mut().enumerate() {
         let n = band_width(i) << lm;
-        *slot = (i32::from(CACHE_CAPS[NB_EBANDS * (2 * lm + channels - 1) + i]) + 64) * channels as i32 * n >> 2;
+        *slot = ((i32::from(CACHE_CAPS[NB_EBANDS * (2 * lm + channels - 1) + i]) + 64)
+            * channels as i32
+            * n)
+            >> 2;
     }
 }
 
@@ -101,7 +114,7 @@ fn interp_bits2pulses(p: &Interp, mut total: i32, rd: &mut RangeDecoder) -> Allo
         let mut psum = 0;
         let mut done = false;
         for j in (start..end).rev() {
-            let tmp = p.bits1[j] + (mid * p.bits2[j] >> ALLOC_STEPS);
+            let tmp = p.bits1[j] + ((mid * p.bits2[j]) >> ALLOC_STEPS);
             if tmp >= p.thresh[j] || done {
                 done = true;
                 psum += tmp.min(p.cap[j]);
@@ -118,7 +131,7 @@ fn interp_bits2pulses(p: &Interp, mut total: i32, rd: &mut RangeDecoder) -> Allo
     let mut psum = 0;
     let mut done = false;
     for j in (start..end).rev() {
-        let mut tmp = p.bits1[j] + (lo * p.bits2[j] >> ALLOC_STEPS);
+        let mut tmp = p.bits1[j] + ((lo * p.bits2[j]) >> ALLOC_STEPS);
         if tmp < p.thresh[j] && !done {
             tmp = if tmp >= alloc_floor { alloc_floor } else { 0 };
         } else {
@@ -209,19 +222,19 @@ fn interp_bits2pulses(p: &Interp, mut total: i32, rd: &mut RangeDecoder) -> Allo
             if n == 2 {
                 offset += den << BITRES >> 2;
             }
-            if bits[j] + offset < den * 2 << BITRES {
+            if bits[j] + offset < (den * 2) << BITRES {
                 offset += nclogn >> 2;
-            } else if bits[j] + offset < den * 3 << BITRES {
+            } else if bits[j] + offset < (den * 3) << BITRES {
                 offset += nclogn >> 3;
             }
             ebits[j] = (bits[j] + offset + (den << (BITRES - 1))).max(0);
-            ebits[j] = ebits[j] / den >> BITRES;
+            ebits[j] = (ebits[j] / den) >> BITRES;
             if c * ebits[j] > (bits[j] >> BITRES) {
                 ebits[j] = bits[j] >> stereo >> BITRES;
             }
             ebits[j] = ebits[j].min(MAX_FINE_BITS);
             fine_priority[j] = i32::from(ebits[j] * (den << BITRES) >= bits[j] + offset);
-            bits[j] -= c * ebits[j] << BITRES;
+            bits[j] -= (c * ebits[j]) << BITRES;
         } else {
             excess = (bit - (c << BITRES)).max(0);
             bits[j] = bit - excess;
@@ -231,7 +244,7 @@ fn interp_bits2pulses(p: &Interp, mut total: i32, rd: &mut RangeDecoder) -> Allo
         if excess > 0 {
             let extra_fine = (excess >> (stereo + BITRES as i32)).min(MAX_FINE_BITS - ebits[j]);
             ebits[j] += extra_fine;
-            let extra_bits = extra_fine * c << BITRES;
+            let extra_bits = (extra_fine * c) << BITRES;
             fine_priority[j] = i32::from(extra_bits >= excess - balance);
             excess -= extra_bits;
         }
@@ -280,9 +293,13 @@ pub fn compute_allocation(
     let mut thresh = [0i32; NB_EBANDS];
     let mut trim_offset = [0i32; NB_EBANDS];
     for j in start..end {
-        thresh[j] = (c << BITRES).max((3 * band_width(j) << lm << BITRES) >> 4);
-        trim_offset[j] =
-            c * band_width(j) * (alloc_trim - 5 - lm as i32) * (end - j - 1) as i32 * (1 << (lm as i32 + BITRES as i32)) >> 6;
+        thresh[j] = (c << BITRES).max(((3 * band_width(j)) << lm << BITRES) >> 4);
+        trim_offset[j] = (c
+            * band_width(j)
+            * (alloc_trim - 5 - lm as i32)
+            * (end - j - 1) as i32
+            * (1 << (lm as i32 + BITRES as i32)))
+            >> 6;
         if band_width(j) << lm == 1 {
             trim_offset[j] -= c << BITRES;
         }
@@ -295,7 +312,7 @@ pub fn compute_allocation(
         let mut psum = 0;
         let mid = (lo + hi) >> 1;
         for j in (start..end).rev() {
-            let mut bitsj = c * band_width(j) * vector(mid, j) << lm >> 2;
+            let mut bitsj = (c * band_width(j) * vector(mid, j)) << lm >> 2;
             if bitsj > 0 {
                 bitsj = (bitsj + trim_offset[j]).max(0);
             }
@@ -322,8 +339,12 @@ pub fn compute_allocation(
     let mut bits2 = [0i32; NB_EBANDS];
     let mut skip_start = start;
     for j in start..end {
-        let mut bits1j = c * band_width(j) * vector(lo, j) << lm >> 2;
-        let mut bits2j = if hi >= NB_ALLOC_VECTORS { cap[j] } else { c * band_width(j) * vector(hi, j) << lm >> 2 };
+        let mut bits1j = (c * band_width(j) * vector(lo, j)) << lm >> 2;
+        let mut bits2j = if hi >= NB_ALLOC_VECTORS {
+            cap[j]
+        } else {
+            (c * band_width(j) * vector(hi, j)) << lm >> 2
+        };
         if bits1j > 0 {
             bits1j = (bits1j + trim_offset[j]).max(0);
         }

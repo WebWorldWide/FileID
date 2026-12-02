@@ -81,7 +81,7 @@ fn exp_rotation1(x: &mut [f32], len: usize, stride: usize, c: f32, s: f32) {
         x[i + stride] = c * x2 + s * x1;
         x[i] = c * x1 + ms * x2;
     }
-    if len >= 2 * stride + 1 {
+    if len > 2 * stride {
         for i in (0..=len - 2 * stride - 1).rev() {
             let (x1, x2) = (x[i], x[i + stride]);
             x[i + stride] = c * x2 + s * x1;
@@ -131,14 +131,24 @@ fn extract_collapse_mask(iy: &[i32], n: usize, b: usize) -> u32 {
     let n0 = n / b;
     let mut mask = 0u32;
     for i in 0..b {
-        let tmp = iy[i * n0..(i + 1) * n0].iter().fold(0u32, |acc, &v| acc | v as u32);
+        let tmp = iy[i * n0..(i + 1) * n0]
+            .iter()
+            .fold(0u32, |acc, &v| acc | v as u32);
         mask |= u32::from(tmp != 0) << i;
     }
     mask
 }
 
 /// Decodes one band's shape into `x` with the given gain; returns the collapse mask.
-pub fn alg_unquant(x: &mut [f32], n: usize, k: usize, spread: usize, b: usize, rd: &mut RangeDecoder, gain: f32) -> u32 {
+pub fn alg_unquant(
+    x: &mut [f32],
+    n: usize,
+    k: usize,
+    spread: usize,
+    b: usize,
+    rd: &mut RangeDecoder,
+    gain: f32,
+) -> u32 {
     let mut iy = [0i32; 256];
     let ryy = decode_pulses(&mut iy, n, k, rd);
     let g = (1.0 / ryy.sqrt()) * gain;

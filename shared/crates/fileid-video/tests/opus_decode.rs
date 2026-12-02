@@ -31,7 +31,10 @@ fn run(cases: Vec<Case>) -> (f64, usize, String) {
                     let path = make(&case.name, case.kind, case.channels, 4.0, &args);
                     let snr = compare(&path, case.channels);
                     let (changes, kinds) = modes(&path);
-                    results.lock().unwrap().push((case.name, snr, changes, kinds));
+                    results
+                        .lock()
+                        .unwrap()
+                        .push((case.name, snr, changes, kinds));
                 }
             });
         }
@@ -40,8 +43,17 @@ fn run(cases: Vec<Case>) -> (f64, usize, String) {
     let mut seen = String::new();
     let mut switches = 0;
     let mut worst = f64::MAX;
-    let failures: Vec<String> = results.iter().filter(|r| r.1 < MIN_DB).map(|r| format!("{}: {:.1} dB", r.0, r.1)).collect();
-    assert!(failures.is_empty(), "{} of {} clips below {MIN_DB} dB: {failures:?}", failures.len(), results.len());
+    let failures: Vec<String> = results
+        .iter()
+        .filter(|r| r.1 < MIN_DB)
+        .map(|r| format!("{}: {:.1} dB", r.0, r.1))
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "{} of {} clips below {MIN_DB} dB: {failures:?}",
+        failures.len(),
+        results.len()
+    );
     for (_, snr, changes, kinds) in &results {
         worst = worst.min(*snr);
         switches += changes;
@@ -55,7 +67,12 @@ fn run(cases: Vec<Case>) -> (f64, usize, String) {
 }
 
 fn case(name: &str, kind: &'static str, channels: u32, args: &[&str]) -> Case {
-    Case { name: name.to_owned(), kind, channels, args: args.iter().map(|a| (*a).to_owned()).collect() }
+    Case {
+        name: name.to_owned(),
+        kind,
+        channels,
+        args: args.iter().map(|a| (*a).to_owned()).collect(),
+    }
 }
 
 #[test]
@@ -63,24 +80,43 @@ fn every_bitrate_application_and_channel_count_matches_libopus() {
     let mut cases = Vec::new();
     for channels in [1u32, 2] {
         for kind in ["speech", "music", "mixed"] {
-            for bitrate in ["6k", "9k", "12k", "16k", "24k", "32k", "48k", "64k", "128k", "256k"] {
+            for bitrate in [
+                "6k", "9k", "12k", "16k", "24k", "32k", "48k", "64k", "128k", "256k",
+            ] {
                 for application in ["voip", "audio", "lowdelay"] {
                     let name = format!("{kind}-{channels}-{application}-{bitrate}.opus");
-                    cases.push(case(&name, kind, channels, &["-b:a", bitrate, "-application", application]));
+                    cases.push(case(
+                        &name,
+                        kind,
+                        channels,
+                        &["-b:a", bitrate, "-application", application],
+                    ));
                 }
             }
         }
     }
     let (worst, switches, seen) = run(cases);
     eprintln!("worst {worst:.1} dB, {switches} mode switches, modes {seen}");
-    assert!(switches > 0 && seen.len() == 3, "the clips must exercise SILK, hybrid and CELT frames and switches between them");
+    assert!(
+        switches > 0 && seen.len() == 3,
+        "the clips must exercise SILK, hybrid and CELT frames and switches between them"
+    );
 }
 
 #[test]
 fn stereo_at_the_top_bitrates_matches_libopus() {
     let cases = ["300k", "400k", "510k"]
         .iter()
-        .flat_map(|b| ["speech", "music"].map(|k| case(&format!("{k}-top-{b}.opus"), k, 2, &["-b:a", b, "-application", "audio"])))
+        .flat_map(|b| {
+            ["speech", "music"].map(|k| {
+                case(
+                    &format!("{k}-top-{b}.opus"),
+                    k,
+                    2,
+                    &["-b:a", b, "-application", "audio"],
+                )
+            })
+        })
         .collect();
     run(cases);
 }
@@ -93,7 +129,19 @@ fn every_frame_duration_matches_libopus() {
             for (kind, channels) in [("speech", 1u32), ("music", 2), ("mixed", 1)] {
                 for bitrate in ["12k", "32k", "96k"] {
                     let name = format!("dur{duration}-{kind}-{application}-{bitrate}.opus");
-                    cases.push(case(&name, kind, channels, &["-b:a", bitrate, "-application", application, "-frame_duration", duration]));
+                    cases.push(case(
+                        &name,
+                        kind,
+                        channels,
+                        &[
+                            "-b:a",
+                            bitrate,
+                            "-application",
+                            application,
+                            "-frame_duration",
+                            duration,
+                        ],
+                    ));
                 }
             }
         }
@@ -106,20 +154,44 @@ fn bandwidth_limits_in_band_fec_and_constant_bitrate_match_libopus() {
     let mut cases = Vec::new();
     for cutoff in ["4000", "6000", "8000", "12000", "20000"] {
         for kind in ["speech", "music"] {
-            cases.push(case(&format!("cutoff{cutoff}-{kind}.opus"), kind, 1, &["-b:a", "24k", "-cutoff", cutoff]));
+            cases.push(case(
+                &format!("cutoff{cutoff}-{kind}.opus"),
+                kind,
+                1,
+                &["-b:a", "24k", "-cutoff", cutoff],
+            ));
         }
     }
     for loss in ["5", "15", "30"] {
         for (kind, channels) in [("speech", 1u32), ("speech", 2), ("mixed", 1)] {
             for bitrate in ["16k", "32k"] {
                 let name = format!("fec{loss}-{kind}-{channels}-{bitrate}.opus");
-                cases.push(case(&name, kind, channels, &["-b:a", bitrate, "-application", "voip", "-packet_loss", loss, "-fec", "1"]));
+                cases.push(case(
+                    &name,
+                    kind,
+                    channels,
+                    &[
+                        "-b:a",
+                        bitrate,
+                        "-application",
+                        "voip",
+                        "-packet_loss",
+                        loss,
+                        "-fec",
+                        "1",
+                    ],
+                ));
             }
         }
     }
     for vbr in ["off", "constrained"] {
         for kind in ["speech", "music"] {
-            cases.push(case(&format!("vbr-{vbr}-{kind}.opus"), kind, 2, &["-b:a", "40k", "-vbr", vbr]));
+            cases.push(case(
+                &format!("vbr-{vbr}-{kind}.opus"),
+                kind,
+                2,
+                &["-b:a", "40k", "-vbr", vbr],
+            ));
         }
     }
     run(cases);
@@ -127,9 +199,18 @@ fn bandwidth_limits_in_band_fec_and_constant_bitrate_match_libopus() {
 
 #[test]
 fn packets_of_every_frame_count_are_split_correctly() {
-    let path = make("packets-120.opus", "speech", 1, 3.0, &["-b:a", "16k", "-frame_duration", "120"]);
+    let path = make(
+        "packets-120.opus",
+        "speech",
+        1,
+        3.0,
+        &["-b:a", "16k", "-frame_duration", "120"],
+    );
     let ogg = read_ogg(&std::fs::read(path).unwrap()).unwrap();
-    assert!(ogg.packets.iter().any(|p| p[0] & 3 == 3), "ffmpeg writes code 3 packets for 120 ms");
+    assert!(
+        ogg.packets.iter().any(|p| p[0] & 3 == 3),
+        "ffmpeg writes code 3 packets for 120 ms"
+    );
     for packet in &ogg.packets {
         assert_eq!(packet_samples(packet), Some(5760));
     }
