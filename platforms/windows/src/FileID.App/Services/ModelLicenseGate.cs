@@ -7,7 +7,7 @@ namespace FileID.Services;
 
 internal static class ModelLicenseGate
 {
-    private sealed record Policy(string Key, string DisplayName, string TermsUrl, string ReviewedAt);
+    private sealed record Policy(string Key, string DisplayName, string TermsUrl, string ReviewedAt, string? Note = null);
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly HashSet<string> SessionAcceptances = [];
@@ -15,6 +15,7 @@ internal static class ModelLicenseGate
     internal static string? PolicyKeyForModelKind(string modelKind) => modelKind switch
     {
         "gemma_3_4b" or "gemma_3_12b" or "paligemma_3b" => "Gemma",
+        "arcface" or "arcface_default" or "arcface_iresnet50" or "arcface_mobileface" or "arcface_scrfd" or "yunet_sface" or "sface" or "face_mesh" or "face_grouping" => FaceGroupingCard.PolicyKey,
         _ => null,
     };
 
@@ -73,8 +74,25 @@ internal static class ModelLicenseGate
             "Google Gemma Terms of Use",
             "https://ai.google.dev/gemma/terms",
             "2026-07-16"),
+        FaceGroupingCard.PolicyKey => new Policy(
+            FaceGroupingCard.PolicyKey,
+            "face grouping note",
+            "https://huggingface.co/opencv/face_recognition_sface",
+            FaceGroupingCard.ReviewedAt,
+            FaceGroupingCard.Note),
         _ => null,
     };
+
+    internal static bool IsFaceGroupingAccepted() => PolicyForKey(FaceGroupingCard.PolicyKey) is { } policy && IsAccepted(policy);
+
+    /// <summary>Records the note as accepted, for a user who already had the face models and chose to keep them.</summary>
+    internal static bool AcceptFaceGrouping() => PolicyForKey(FaceGroupingCard.PolicyKey) is { } policy && RememberAcceptance(policy);
+
+    /// <summary>The engine drops the recorded acceptance when face grouping is removed; this forgets the copy kept for the session.</summary>
+    internal static void ForgetFaceGroupingAcceptance()
+    {
+        if (PolicyForKey(FaceGroupingCard.PolicyKey) is { } policy) SessionAcceptances.Remove(AcceptanceKey(policy));
+    }
 
     private static string AcceptanceKey(Policy policy)
         => $"ModelLicenseAccepted:{policy.Key}:{policy.ReviewedAt}";
@@ -145,24 +163,28 @@ internal static class ModelLicenseGate
         var content = new StackPanel { Spacing = 12 };
         content.Children.Add(new TextBlock
         {
-            Text = $"This optional download is governed by the {policy.DisplayName}, not FileID's Apache-2.0 license. Review the terms before downloading. Selecting ‘I accept and download’ records acceptance only on this device.",
+            Text = policy.Note
+                ?? $"This optional download is governed by the {policy.DisplayName}, not FileID's Apache-2.0 license. Review the terms before downloading. Selecting ‘I accept and download’ records acceptance only on this device.",
             TextWrapping = TextWrapping.Wrap,
             MaxWidth = 520,
         });
-        content.Children.Add(new HyperlinkButton
+        if (policy.Note is null)
         {
-            Content = "Review full terms",
-            NavigateUri = new Uri(policy.TermsUrl),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Padding = new Thickness(0),
-        });
+            content.Children.Add(new HyperlinkButton
+            {
+                Content = "Review full terms",
+                NavigateUri = new Uri(policy.TermsUrl),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(0),
+            });
+        }
 
         var dialog = new ContentDialog
         {
             XamlRoot = root,
-            Title = "License acceptance required",
+            Title = policy.Note is null ? "License acceptance required" : FaceGroupingCard.Title,
             Content = content,
-            PrimaryButtonText = "I accept and download",
+            PrimaryButtonText = policy.Note is null ? "I accept and download" : "Download and agree",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
         };

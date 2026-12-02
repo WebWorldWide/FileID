@@ -57,8 +57,8 @@ code. Use the engine pipeline for image tags, visual search, faces, hashes, and
 binary-document extraction:
 
 ```bash
-fileid models download mobileclip_s2 arcface --dry-run
-fileid models download mobileclip_s2 arcface
+fileid models download mobileclip_s2 --dry-run
+fileid models download mobileclip_s2
 fileid scan ~/Pictures --models
 fileid people
 fileid search --similar ~/Pictures/IMG_4011.jpg
@@ -123,10 +123,13 @@ DB used by read commands, the CLI prints the exact follow-up `--db` path.
 ## Full-AI scan requirements
 
 `scan --models` starts `FileIDEngine` and streams its canonical newline-JSON
-events. It requires the engine binary plus these minimum models:
+events. It requires the engine binary plus this minimum model:
 
 - `mobileclip_s2` for image embeddings
-- `arcface` for face detection and recognition
+
+Face grouping is opt-in. `fileid models download arcface` shows a short note
+about the face model's training data and downloads only after you type
+`I ACCEPT`; `--all` leaves the face models out. Scans without them skip faces.
 
 The engine is resolved from `$FILEID_ENGINE_BIN`, beside `fileid`, repository
 engine build directories, and then `PATH`. Models install under the engine's

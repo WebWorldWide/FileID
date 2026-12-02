@@ -1,9 +1,9 @@
 //! The models a scan cannot start without. `clip_text` is query-time only and RAM++ tags fall back to CLIP scene tags,
-//! so neither is required.
+//! so neither is required. The face models are opt-in (`face_grouping.rs`), so a scan without them skips faces.
 
 use super::registry::{installation_complete, lookup_full, LookupResult};
 
-pub const REQUIRED_SCAN_MODELS: [&str; 2] = ["mobileclip_s2", "arcface"];
+pub const REQUIRED_SCAN_MODELS: [&str; 1] = ["mobileclip_s2"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MissingModel {

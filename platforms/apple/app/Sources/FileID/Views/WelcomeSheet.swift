@@ -10,10 +10,8 @@ struct WelcomeSheet: View {
 
     @State private var clip = CLIPModelInstaller.shared
     @State private var ramplus = ModelInstaller.ramPlus
-    @State private var arcface = ModelInstaller.face
     @State private var bge = ModelInstaller.bge
 
-    private let recommendedFace: FaceEmbedderKind
     @State private var hardwareRecommendedVLM: AIModelKind
     private let availableDiskBytes: Int64?
     @State private var selectedVLM: AIModelKind
@@ -34,7 +32,6 @@ struct WelcomeSheet: View {
         self.engine = engine
         let ram = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0
         let freeDisk = DeepAnalyzeSettings.freeDiskBytes()
-        self.recommendedFace = FaceEmbedderKind.defaultFor(ramGB: ram)
         self.availableDiskBytes = freeDisk
         let recommended = AIModelKind.safeDefaultFor(ramGB: ram,
                                                       freeDiskBytes: freeDisk)
@@ -91,15 +88,6 @@ struct WelcomeSheet: View {
                 status: ramplus.status,
                 action: { ramplus.install() },
                 cancel: { ramplus.cancel() }
-            )
-            modelRow(
-                title: "Faces",
-                detail: "Groups photos by person",
-                technical: recommendedFace.displayName,
-                size: "~\(ModelSize.label(Int64(recommendedFace.approxBytes)))",
-                status: arcface.status,
-                action: { arcface.install() },
-                cancel: { arcface.cancel() }
             )
             modelRow(
                 title: "Documents",
@@ -189,7 +177,6 @@ struct WelcomeSheet: View {
         .onAppear {
             clip.refreshStatus()
             ramplus.refreshStatus()
-            arcface.refreshStatus()
             bge.refreshStatus()
             engine.refreshVLMAdvice()
             adoptVLMAdvice(engine.vlmAdvice)
@@ -303,13 +290,12 @@ struct WelcomeSheet: View {
                     installAllRequested = true
                     if !clipInstalled, !clipInProgress { clip.install() }
                     if !ramplusInstalled, !ramplusInProgress { ramplus.install() }
-                    if !arcfaceInstalled, !arcfaceInProgress { arcface.install() }
                     if !bgeInstalled, !bgeInProgress { bge.install() }
                 }
                 .buttonStyle(DSPrimaryButtonStyle(height: 32))
                 .fixedSize()
                 .disabled(HelperGate.downloadDisabled(inProgress: installAllRequested, helperDown: helperDown))
-                .help(helperDown ? HelperGate.downloadsUnavailableNote : "Downloads search, tags, faces and documents. The description model is optional and has its own Download button.")
+                .help(helperDown ? HelperGate.downloadsUnavailableNote : "Downloads search, tags and documents. The description model is optional and has its own Download button.")
             }
             .fixedSize()
         }
@@ -445,8 +431,6 @@ struct WelcomeSheet: View {
     private var ramplusInProgress: Bool { ramplus.status.inProgress }
     private var bgeInstalled: Bool { bge.status.isInstalled }
     private var bgeInProgress: Bool { bge.status.inProgress }
-    private var arcfaceInstalled: Bool { arcface.status.isInstalled }
-    private var arcfaceInProgress: Bool { arcface.status.inProgress }
 
     private var vlmInstalled: Bool {
         ModelInstallStatus.isInstalled(kind: selectedVLM)
@@ -578,21 +562,20 @@ struct WelcomeSheet: View {
         var bytes: Int64 = 0
         if !clipInstalled { bytes += Int64(CLIPModelInstaller.approxDownloadBytes) }
         if !ramplusInstalled { bytes += ramplus.spec.approxBytes }
-        if !arcfaceInstalled { bytes += Int64(recommendedFace.approxBytes) }
         if !bgeInstalled { bytes += bge.spec.approxBytes }
         return "about " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     private var essentialsInstalled: Bool {
-        clipInstalled && ramplusInstalled && arcfaceInstalled && bgeInstalled
+        clipInstalled && ramplusInstalled && bgeInstalled
     }
 
     private var allInstalled: Bool {
         essentialsInstalled && vlmInstalled
     }
 
-    /// True while any of the four required downloads is still running.
+    /// True while any of the three required downloads is still running.
     private var essentialsInProgress: Bool {
-        clipInProgress || ramplusInProgress || arcfaceInProgress || bgeInProgress
+        clipInProgress || ramplusInProgress || bgeInProgress
     }
 }

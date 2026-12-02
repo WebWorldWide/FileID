@@ -64,7 +64,9 @@ public sealed record ModelCatalogItem(
     bool Installed,
     bool Fits,
     bool FitsNow,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ModelBenchmark? Benchmark = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ModelBenchmark? Benchmark = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TermsText = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TermsAccepted = null);
 
 public sealed record BenchmarkProgress(
     [property: JsonPropertyName("requestID")] string RequestId,

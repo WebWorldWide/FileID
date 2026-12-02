@@ -357,5 +357,12 @@
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             </StackPanel>
         </StackPanel>
+
+        <!-- Without face grouping this card replaces the page: it offers the download behind its note. -->
+        <ContentPresenter x:Name="FaceGroupingHost"
+                          Grid.RowSpan="4"
+                          Visibility="Collapsed"
+                          Padding="32"
+                          Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
     </Grid>
 </UserControl>

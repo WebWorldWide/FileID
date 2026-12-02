@@ -1,5 +1,12 @@
 # FileID — State
 
+## 2026-12-02 — Face grouping is opt-in (`agent/face-optin`)
+
+Owner decision (option A): no commercially clean face model exists, so the face models leave the default install. Details and reasoning: `DECISIONS.md` 2026-12-02.
+
+- **Contract.** IPC 1.32.0: `ModelCatalogItem.termsText` and `termsAccepted`, role `faces`, catalog actions `acceptFaceGrouping` and `removeFaceGrouping`. Rust DTOs regenerated; the C# and Swift mirrors updated, with C# schema tests.
+- **Engine.** `models/face_grouping.rs` holds the note and the policy; `commands/face_grouping.rs` and `db/face_data.rs` record the acceptance and remove face grouping (models in both layouts, face rows, people, suggestions, crops, the face refresh job, the acceptance) in one transaction. Prewarm of any face model is refused until the note is accepted. Scans load and store faces only when face grouping is installed.
+- **Apps.** One Face grouping card on the People page and in Settings (Mac SwiftUI, WinUI code-built control, GTK widget); Welcome no longer downloads faces; an install from before this change keeps working and asks Keep or Remove face data once on the next launch. CLI `models download` asks for the note, `--all` skips faces, the TUI no longer downloads them.
 ## 2026-12-01 — Own video demuxers and key-frame decoders (`agent/own-video`)
 
 - **New crate `shared/crates/fileid-video`** (no dependencies, no `unsafe`): MP4/MOV, Matroska/WebM, AVI and MPEG-TS demuxers, Motion-JPEG and bit-exact VP8 key-frame decoders, NAL re-packaging for platform decoders, and ASF/AVI/Matroska date readers. Fixtures for its ffmpeg comparison tests are generated on first use.

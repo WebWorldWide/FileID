@@ -62,8 +62,7 @@ struct SettingsTab: View {
                 ModelInstallCard.bge
 
                 DeepAnalyzeModelPickerCard(engine: engine)
-                ModelInstallCard.face
-                ModelInstallCard.faceMesh
+                FaceGroupingCardView(engine: engine)
 
                 Panel(padding: 16) {
                     DisclosureGroup(isExpanded: $showAdvanced) {
@@ -525,12 +524,11 @@ struct EssentialModelsCard: View {
     @State private var clip = CLIPModelInstaller.shared
     @State private var ramPlus = ModelInstaller.ramPlus
     @State private var bge = ModelInstaller.bge
-    @State private var face = ModelInstaller.face
     @Environment(\.helperDown) private var helperDown
 
     private var items: [(installer: any ModelInstalling, bytes: Int64)] {
         [(clip, CLIPModelInstaller.approxDownloadBytes), (ramPlus, ramPlus.spec.approxBytes),
-         (bge, bge.spec.approxBytes), (face, face.spec.approxBytes)]
+         (bge, bge.spec.approxBytes)]
     }
     private var missing: [(installer: any ModelInstalling, bytes: Int64)] {
         items.filter { !$0.installer.status.isInstalled }
@@ -545,8 +543,8 @@ struct EssentialModelsCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("AI models").font(Theme.Font.body(14, .semibold))
                     MetaText(missing.isEmpty
-                             ? "Search, tags, faces and documents are all downloaded."
-                             : "Search, tags, faces and documents each need a small model. Without them, FileID still finds files by name and by text inside them.")
+                             ? "Search, tags and documents are all downloaded."
+                             : "Search, tags and documents each need a small model. Without them, FileID still finds files by name and by text inside them.")
                     if helperDown && !missing.isEmpty {
                         MetaText(HelperGate.downloadsUnavailableNote)
                     }
@@ -608,31 +606,6 @@ extension ModelInstallCard {
             approxBytes: installer.spec.approxBytes,
             removeTitle: "Remove the Documents model?",
             fallback: "Organize Folders groups documents by file name instead.")
-    }
-
-    static var face: ModelInstallCard {
-        let installer = ModelInstaller.face
-        let kind = FaceEmbedderKind.sface
-        return ModelInstallCard(
-            installer: installer,
-            title: "Faces",
-            blurb: "Recognizes the same person across your photos so People can group them. Runs on this Mac.",
-            rows: [Row(name: "Face matcher", detail: "Tells which faces belong to the same person.", technical: "\(kind.displayName) · \(kind.subtitle) · \(kind.licenseName)", path: installer.spec.primaryFile)],
-            approxBytes: installer.spec.approxBytes,
-            removeTitle: "Remove face model?",
-            fallback: "Grouping faces stops until you download it again.")
-    }
-
-    static var faceMesh: ModelInstallCard {
-        let installer = ModelInstaller.faceMesh
-        return ModelInstallCard(
-            installer: installer,
-            title: "Closed eyes in Best Takes",
-            blurb: "Spots closed eyes more reliably when Best Takes picks the best photo of a moment. Runs on this Mac. Without it, FileID uses Apple’s built-in eye check.",
-            rows: [Row(name: "Eye checker", detail: "Measures how open each eye is.", technical: "MediaPipe Face Mesh V2 (Apache-2.0), 478 face landmarks", path: installer.spec.primaryFile)],
-            approxBytes: installer.spec.approxBytes,
-            removeTitle: "Remove the closed-eyes model?",
-            fallback: "Best Takes goes back to Apple’s built-in eye check.")
     }
 }
 

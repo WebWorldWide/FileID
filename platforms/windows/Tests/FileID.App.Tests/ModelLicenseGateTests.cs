@@ -9,6 +9,10 @@ public sealed class ModelLicenseGateTests
     [InlineData("gemma_3_4b", "Gemma")]
     [InlineData("gemma_3_12b", "Gemma")]
     [InlineData("paligemma_3b", "Gemma")]
+    [InlineData("arcface", "FaceGrouping")]
+    [InlineData("arcface_default", "FaceGrouping")]
+    [InlineData("yunet_sface", "FaceGrouping")]
+    [InlineData("face_mesh", "FaceGrouping")]
     public void RestrictedModelKindsRequireExpectedPolicy(string modelKind, string policy)
     {
         Assert.Equal(policy, ModelLicenseGate.PolicyKeyForModelKind(modelKind));

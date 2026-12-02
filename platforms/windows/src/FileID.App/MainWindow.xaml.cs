@@ -134,7 +134,13 @@ public sealed partial class MainWindow : Window
         var svc = ModelInstallerService.Instance;
         DebugLog.Info($"[INSTALL] sentinel state: clip={svc.Clip.Status} ramplus={svc.RamPlus.Status} arcface={svc.Arcface.Status} deep_vlm={svc.DeepVlm.Status}");
 
-        // Show on first launch, and on later launches whenever a core model (CLIP/RAM++/face) is missing. The opt-in
+        if (Content.XamlRoot is { } faceRoot)
+        {
+            try { await FaceGroupingController.AskExistingUsersAsync(faceRoot); }
+            catch (Exception ex) { DebugLog.Warn("MaybeShowWelcomeSheet: face grouping prompt threw: " + ex.Message); }
+        }
+
+        // Show on first launch, and on later launches whenever a core model (CLIP/RAM++) is missing. The opt-in
         // Deep Analyze VLM is excluded so it can't re-nag. A user who has never seen Welcome must see it even when
         // model files already exist.
         var seen = false;

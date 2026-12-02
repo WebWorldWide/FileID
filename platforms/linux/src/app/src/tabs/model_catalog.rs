@@ -466,6 +466,8 @@ mod tests {
             quantization: "Q4_K_M".into(),
             license: "Apache-2.0".into(),
             terms_required: false,
+            terms_text: None,
+            terms_accepted: None,
             parameters_billion: None,
             download_bytes: 2_000_000_000,
             estimated_resident_gb: resident,
@@ -520,6 +522,8 @@ mod tests {
         let gemma = ModelCatalogItem {
             license: "Gemma".into(),
             terms_required: true,
+            terms_text: None,
+            terms_accepted: None,
             ..model("g", true, "candidate", 4.0, None)
         };
         assert!(summary(&gemma).ends_with("terms shown before install"));
@@ -532,6 +536,8 @@ mod tests {
         let curated_gemma = ModelCatalogItem {
             license: "Gemma".into(),
             terms_required: true,
+            terms_text: None,
+            terms_accepted: None,
             ..model("gemma_3_4b", true, "curated", 5.0, None)
         };
         assert_eq!(
@@ -545,6 +551,8 @@ mod tests {
         let catalog_gemma = ModelCatalogItem {
             license: entry.license.clone(),
             terms_required: true,
+            terms_text: None,
+            terms_accepted: None,
             ..model(&entry.id, true, "candidate", 3.0, None)
         };
         assert_eq!(
@@ -554,6 +562,8 @@ mod tests {
         let unknown = ModelCatalogItem {
             license: "Other".into(),
             terms_required: true,
+            terms_text: None,
+            terms_accepted: None,
             ..model("not_in_any_catalog", true, "candidate", 3.0, None)
         };
         assert_eq!(terms_gate_kind(&unknown), TermsGate::Refuse);

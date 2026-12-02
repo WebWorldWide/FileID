@@ -44,7 +44,7 @@ FileID reads every file it scans. Photos get tags ("dog", "beach", "sunset"), te
 
 ### People
 
-Faces are grouped into people. Name someone once and FileID uses that name in descriptions, file names and Chat. When a group mixes two people, you can split it or merge it.
+Faces are grouped into people. Name someone once and FileID uses that name in descriptions, file names and Chat. When a group mixes two people, you can split it or merge it. Face grouping is opt-in: it downloads only after you read and confirm a short note about the face model's training data, it runs only on your device, and Settings can remove it, which also deletes the face data it made.
 
 <img src="shared/docs/assets/readme/people.jpg" width="100%" alt="The People page with three people grouped from old public-domain portraits">
 
@@ -129,7 +129,7 @@ bash platforms/apple/run.sh --no-wipe    # builds the engine and the app, then o
 bash scripts/build-tools.sh    # installs fileid, fileid-tui and the engine into ~/.cargo/bin
 ```
 
-On first launch a welcome sheet offers the core models (tags, search and faces). You can skip it and install them later from Settings. Description and Chat models are optional.
+On first launch a welcome sheet offers the core models (tags, search and documents). You can skip it and install them later from Settings. Face grouping is offered separately, on the People page and in Settings, behind a note you confirm. Description and Chat models are optional.
 
 ## How it works
 
@@ -151,13 +151,13 @@ FileID is two programs. The **app** is the window you use, written with each pla
 
 ### AI models
 
-Every model FileID offers by default is licensed Apache-2.0 or MIT, so the app can be used and sold freely. Models are downloaded from their upstream Hugging Face repositories when you ask for them; FileID does not redistribute weights. Full list with licences and pinned versions: [`MODELS.md`](shared/docs/MODELS.md).
+Every model FileID downloads by default is licensed Apache-2.0 or MIT, so the app can be used and sold freely. The face models are the exception to "commercially clean": they are not part of the default install (see Faces below). Models are downloaded from their upstream Hugging Face repositories when you ask for them; FileID does not redistribute weights. Full list with licences and pinned versions: [`MODELS.md`](shared/docs/MODELS.md).
 
 | Job | Model | Licence |
 |---|---|---|
 | Tags | RAM++ Swin-L (4,585 tags) | Apache-2.0 |
 | Search by description | CLIP ViT-B/32 | MIT |
-| Faces | Apple Vision (Mac) or YuNet (Windows, Linux) to find faces, SFace to tell people apart | MIT, Apache-2.0 |
+| Faces (opt-in) | Apple Vision (Mac) or YuNet (Windows, Linux) to find faces, SFace to tell people apart. Downloaded only after you confirm a note: the weights are MIT and Apache-2.0, but their authors trained them on public research datasets whose terms do not clearly allow commercial use | MIT, Apache-2.0 |
 | Document search | BGE-small | MIT |
 | Descriptions, file names, Chat | Qwen3-VL 2B to 8B, Mistral Small 3.2 and larger models on the Mac (MLX); Qwen2.5-VL 7B, Qwen3-VL 2B to 8B and GLM-4.6V on Windows and Linux (GGUF). FileID suggests the largest one your memory can hold | Apache-2.0, MIT |
 
@@ -183,7 +183,7 @@ The target is 140 files per second on the main pass; it is not met yet. On Windo
 
 ## Known limits
 
-- The face model (SFace) cannot always tell look-alike relatives apart, so a large group can mix siblings. A stronger, permissively licensed face model is an open decision.
+- The face model (SFace) cannot always tell look-alike relatives apart, so a large group can mix siblings. A face model with commercially clean training data does not exist yet, which is why face grouping is opt-in.
 - On the Mac, videos that macOS cannot decode (MKV, some AVI, MPG and WMV) get no preview or visual search.
 - The Windows and Linux apps are tested in CI but have not been checked by hand on real hardware since the latest round of changes.
 - No signed, notarized build has been published yet.

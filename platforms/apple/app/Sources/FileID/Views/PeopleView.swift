@@ -747,7 +747,7 @@ struct PeopleView: View {
     }
 
     private var modelMissingBanner: some View {
-        FaceModelInstallPanel(engine: engine, detectedFaces: totalFacePrints, hasPeople: !persons.isEmpty)
+        FaceGroupingCardView(engine: engine, onRemoved: { reload(); refreshFaceModelInstalled() })
             .frame(maxWidth: 560)
             .padding(.top, persons.isEmpty ? 40 : 0)
             .frame(maxWidth: .infinity)
@@ -1867,76 +1867,6 @@ private struct MergeTargetPickerSheet: View {
 }
 
 
-/// Inline install for the face model, so People can be grouped, named and
-/// tagged without a trip to Settings. Downloads only when the user clicks.
-private struct FaceModelInstallPanel: View {
-    let engine: EngineClient
-    let detectedFaces: Int
-    let hasPeople: Bool
-    @State private var installer = ModelInstaller.face
-    private let kind = FaceEmbedderKind.defaultFor(ramGB: Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824)
-
-    var body: some View {
-        Panel {
-            PanelHeader("Face recognition") {
-                MetaText(detectedFaces > 0 ? "\(Plural.noun(detectedFaces, "face", "faces")) detected" : "No faces yet", size: 11)
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                Text(PeopleHeaderText.modelPanelTitle(hasPeople: hasPeople)).font(Theme.Font.body(15, .semibold)).foregroundStyle(Theme.text1)
-                Text("It finds the same person across your photos. Then you can name people, combine duplicates and tag every photo they appear in.")
-                    .font(Theme.Font.body(13.5)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
-                statusRow
-            }
-            .padding(14)
-            PanelFooter {
-                MetaText("Downloads once (\(downloadSize)), then works offline. It runs on this Mac; your photos never leave it.", size: 11)
-                    .help("Face model: \(kind.displayName)")
-                Spacer()
-                actions
-            }
-        }
-        .onAppear { installer.refreshStatus() }
-    }
-
-    @ViewBuilder
-    private var statusRow: some View {
-        switch installer.status {
-        case .downloading(let fraction, let message, _, _):
-            VStack(alignment: .leading, spacing: 6) {
-                GrainProgressBar(progress: fraction, tone: .gold)
-                MetaText(message, size: 11)
-            }
-        case .installFailed(let reason):
-            MetaText(reason, color: Theme.danger, size: 11)
-        case .installed:
-            MetaText("Ready. Press Group faces to see people here.", color: Theme.delight, size: 11)
-        default:
-            EmptyView()
-        }
-    }
-
-    private var downloadSize: String {
-        "about \(ModelSize.label(Int64(kind.approxBytes)))"
-    }
-
-    @ViewBuilder
-    private var actions: some View {
-        switch installer.status {
-        case .downloading:
-            Button("Cancel") { installer.cancel() }.buttonStyle(DSSecondaryButtonStyle(height: 28))
-        case .installed:
-            Button { engine.runFaceClustering() } label: { Label("Group faces", systemImage: "person.2") }
-                .buttonStyle(DSPrimaryButtonStyle(height: 28))
-                .disabled(engine.faceClusteringInFlight)
-        case .installFailed:
-            Button("Retry") { installer.install() }.buttonStyle(DSPrimaryButtonStyle(height: 28))
-        default:
-            Button { installer.install() } label: { Label("Download Faces model", systemImage: "arrow.down") }
-                .buttonStyle(DSPrimaryButtonStyle(height: 28))
-        }
-    }
-}
-
 /// Moves an NSImage across a task boundary; the image is never mutated.
 struct UncheckedImage: @unchecked Sendable {
     let image: NSImage
@@ -1993,12 +1923,6 @@ enum PeopleContent: Equatable {
 }
 
 enum PeopleHeaderText {
-    static func modelPanelTitle(hasPeople: Bool) -> String {
-        hasPeople
-            ? "Grouping new faces needs the Faces model. The people below stay as they are."
-            : "Download the Faces model to sort photos by person"
-    }
-
     static func ungroupedMessage(grouping: Bool) -> String {
         grouping
             ? "FileID is sorting them into one card per person. This can take a few minutes for a large library."

@@ -41,7 +41,7 @@ mod takes_widgets;
 pub(crate) mod util;
 mod vlm_picker;
 
-mod workbench_state;
+pub(crate) mod workbench_state;
 pub mod workbenches;
 
 #[cfg(test)]

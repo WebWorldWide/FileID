@@ -356,6 +356,9 @@ fn build_window(app: &adw::Application, initial_folder: Option<PathBuf>) {
     if crate::welcome::should_show() && std::env::var("FILEID_SELF_SHOT").is_err() {
         crate::welcome::present(&window, engine.clone());
     }
+    if std::env::var("FILEID_SELF_SHOT").is_err() {
+        crate::face_grouping::ask_existing_users(&window, &engine);
+    }
 
     // Dev-only self-capture for compositors without a screenshot API. Gated by
     // `FILEID_SELF_SHOT=<path>`; `FILEID_SELF_SHOT_TAB=<name>` selects a tab.

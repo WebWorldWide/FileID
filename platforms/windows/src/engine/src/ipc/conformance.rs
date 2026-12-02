@@ -503,7 +503,7 @@ fn event_exemplars() -> Vec<EventPayload> {
             models: vec![ModelCatalogItem {
                 id: "qwen3_vl_2b_instruct_gguf_q4_k_m".into(), name: "Qwen3-VL-2B-Instruct".into(), family: "Qwen3".into(),
                 upstream: "Qwen/Qwen3-VL-2B-Instruct".into(), role: "vision".into(), format: "gguf".into(), quantization: "Q4_K_M".into(),
-                license: "Apache-2.0".into(), terms_required: false, parameters_billion: Some(2.0), download_bytes: 1_500_000_000,
+                license: "Apache-2.0".into(), terms_required: false, terms_text: None, terms_accepted: None, parameters_billion: Some(2.0), download_bytes: 1_500_000_000,
                 estimated_resident_gb: 2.3, tier: "tiny".into(), status: "verified".into(), runnable: true, installed: true, fits: true, fits_now: true,
                 benchmark: Some(ModelBenchmark {
                     measured_at: "2026-10-13T22:00:00Z".into(), hardware: "x86_64 · 16 GB · RTX 2060 6 GB".into(), load_seconds: 3.2,

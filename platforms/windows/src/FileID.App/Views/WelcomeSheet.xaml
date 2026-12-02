@@ -4,7 +4,7 @@
 
     FontIcon glyphs use numeric XML escapes (&#xE896;) so the bytes survive
     encoding passes. Per-row state flows via x:Bind OneWay against
-    ModelInstallerService.Instance.{Clip,Arcface,Vlm}.
+    ModelInstallerService.Instance.{Clip,RamPlus,Vlm}.
 -->
 <UserControl
     x:Class="FileID.Views.WelcomeSheet"
@@ -185,76 +185,6 @@
                     </Grid>
                 </Grid>
 
-                <!-- ArcFace — Face recognition. -->
-                <Grid Padding="0,4">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="28" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <FontIcon Grid.Column="0"
-                              Glyph="{x:Bind GlyphFor(Svc.Arcface.Status), Mode=OneWay}"
-                              Foreground="{x:Bind IconBrushFor(Svc.Arcface.Status), Mode=OneWay}"
-                              FontSize="22"
-                              VerticalAlignment="Top"
-                              AutomationProperties.AccessibilityView="Raw" />
-                    <StackPanel Grid.Column="1" Spacing="4" Margin="12,0,0,0" VerticalAlignment="Center">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0"
-                                       Text="Faces"
-                                       ToolTipService.ToolTip="YuNet + SFace"
-                                       Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <TextBlock Grid.Column="1"
-                                       Text="{x:Bind VlmSize(Svc.Arcface.ApproxBytes), Mode=OneWay}"
-                                       Margin="12,0,0,0"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </Grid>
-                        <TextBlock Text="Groups photos by person"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   TextWrapping="Wrap" />
-                        <ProgressBar Maximum="1"
-                                     Value="{x:Bind Svc.Arcface.Fraction, Mode=OneWay}"
-                                     IsIndeterminate="{x:Bind IsStarting(Svc.Arcface.Status, Svc.Arcface.HasStarted), Mode=OneWay}"
-                                     Foreground="{StaticResource GoldBrush}"
-                                     Visibility="{x:Bind VisibleIfDownloading(Svc.Arcface.Status), Mode=OneWay}" />
-                        <TextBlock FontFamily="Consolas"
-                                   FontSize="11"
-                                   Text="{x:Bind ProgressLabel(Svc.Arcface.Message, Svc.Arcface.Fraction, Svc.Arcface.BytesDone, Svc.Arcface.TotalBytes), Mode=OneWay}"
-                                   Visibility="{x:Bind VisibleIfDownloading(Svc.Arcface.Status), Mode=OneWay}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   TextWrapping="Wrap" />
-                        <TextBlock FontFamily="Consolas"
-                                   FontSize="11"
-                                   Text="{x:Bind RateEtaLabel(Svc.Arcface.BytesPerSecond, Svc.Arcface.EtaSeconds), Mode=OneWay}"
-                                   Visibility="{x:Bind ShowRateEta(Svc.Arcface.Status, Svc.Arcface.HasStarted), Mode=OneWay}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   TextWrapping="Wrap" />
-                        <TextBlock Text="{x:Bind ErrorLabel(Svc.Arcface.LastError), Mode=OneWay}"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                                   Visibility="{x:Bind VisibleIfFailed(Svc.Arcface.Status), Mode=OneWay}"
-                                   TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Grid Grid.Column="2" Margin="14,0,0,0" VerticalAlignment="Top">
-                        <TextBlock Text="Ready"
-                                   Foreground="{ThemeResource SystemFillColorSuccessBrush}"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   VerticalAlignment="Center"
-                                   Visibility="{x:Bind VisibleIfInstalled(Svc.Arcface.Status), Mode=OneWay}" />
-                        <Button Click="OnArcfaceActionClicked"
-                                Content="{x:Bind ButtonLabel(Svc.Arcface.Status), Mode=OneWay}"
-                                MinWidth="86"
-                                AutomationProperties.HelpText="Faces model (YuNet + SFace)"
-                                Visibility="{x:Bind ShowActionButton(Svc.Arcface.Status), Mode=OneWay}" />
-                    </Grid>
-                </Grid>
-
                 <!-- Default Deep Analyze model, recommended by hardware tier.
                      Optional Qwen3-VL choices are in the Deep Analyze tab. -->
                 <Grid Padding="0,4">
@@ -413,7 +343,7 @@
                     IsEnabled="{x:Bind InstallAllEnabled(Svc.AllInstalled, Svc.IsBusy), Mode=OneWay}"
                     Height="32"
                     MinWidth="100">
-                <TextBlock Text="{x:Bind InstallAllLabel(Svc.AllInstalled, Svc.IsBusy, Svc.Clip.Status, Svc.RamPlus.Status, Svc.Arcface.Status, Svc.DeepVlm.Status, Svc.DeepVlm.ApproxBytes), Mode=OneWay}" FontWeight="SemiBold" />
+                <TextBlock Text="{x:Bind InstallAllLabel(Svc.AllInstalled, Svc.IsBusy, Svc.Clip.Status, Svc.RamPlus.Status, Svc.DeepVlm.Status, Svc.DeepVlm.ApproxBytes), Mode=OneWay}" FontWeight="SemiBold" />
             </Button>
             <Button Grid.Column="2"
                     Click="OnSkipClicked"

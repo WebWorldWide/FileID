@@ -69,12 +69,15 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
                 await PrewarmAsync("clip_text").ConfigureAwait(false);
             }, uiDispatcher: _ui);
         Arcface = new ModelSlot(
-            displayLabel: "Face models (YuNet + SFace)",
+            displayLabel: "Face grouping (YuNet + SFace)",
             approxBytes: 39UL * 1024 * 1024,
-            installAction: () =>
+            // The note is confirmed once for both models; a declined note resets the slot, so the eye model is not offered again.
+            installAction: async () =>
             {
-                ClearCancelMarks("arcface_default");
-                return PrewarmAsync("arcface_default");
+                ClearCancelMarks("arcface_default", "face_mesh");
+                await PrewarmAsync("arcface_default").ConfigureAwait(false);
+                if (Arcface.Status == ModelInstallStatus.NotInstalled) return;
+                await PrewarmAsync("face_mesh").ConfigureAwait(false);
             }, uiDispatcher: _ui);
         RamPlus = new ModelSlot(
             displayLabel: "RAM++ image tagger",
@@ -171,7 +174,7 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
         {
             // Pre-stamp every slot to Downloading before awaiting so all rows flip together regardless of which IPC write wins the _writeLock race; LastProgressAt resets so the watchdog doesn't fire while a row waits its turn.
             var now = DateTime.UtcNow;
-            var slotsToInstall = new List<ModelSlot> { Clip, Arcface, RamPlus, DeepVlm };
+            var slotsToInstall = new List<ModelSlot> { Clip, RamPlus, DeepVlm };
             // The Accelerator is only a candidate on NVIDIA when NotInstalled/Failed.
             if (IncludeAcceleratorInInstallAll())
             {
@@ -338,7 +341,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
     {
         CoreModelsInstalled =
             Clip.Status == ModelInstallStatus.Installed
-            && Arcface.Status == ModelInstallStatus.Installed
             && RamPlus.Status == ModelInstallStatus.Installed;
         AllInstalled =
             CoreModelsInstalled

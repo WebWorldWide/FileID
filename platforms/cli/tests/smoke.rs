@@ -334,8 +334,8 @@ fn models_list_and_dry_run_need_no_network() {
         .expect("arcface entry");
     assert_eq!(
         arcface["required"].as_bool(),
-        Some(true),
-        "arcface is a scan-gate model"
+        Some(false),
+        "face grouping is opt-in, not a scan-gate model"
     );
     assert!(
         arcface["sizeBytes"].as_u64().unwrap_or(0) > 0,
@@ -664,8 +664,8 @@ fn apply_dryrun_models_and_similar_model_free() {
         "report mobileclip_s2 missing"
     );
     assert!(
-        missing.iter().any(|k| k == "arcface"),
-        "report arcface missing"
+        missing.iter().all(|k| k != "arcface"),
+        "face grouping is opt-in, so it is never reported as a missing scan model"
     );
     assert_eq!(
         file_count(&db),
@@ -1076,8 +1076,8 @@ fn no_subcommand_prints_friendly_intro() {
     );
     // The two scan-gate models are named, and the model-free fallback is explained.
     assert!(
-        s.contains("mobileclip_s2") && s.contains("arcface"),
-        "intro should name the gate models: {s}"
+        s.contains("mobileclip_s2") && s.contains("arcface") && s.contains("opt-in"),
+        "intro should name the gate model and say faces are opt-in: {s}"
     );
     assert!(
         s.contains("fileid restructure --plan"),
