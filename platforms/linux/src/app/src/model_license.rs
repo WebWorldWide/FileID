@@ -30,6 +30,16 @@ fn accepted_in(root: &Path, policy: &LicensePolicy) -> bool {
 
 // gtk::Dialog is deprecated since GTK 4.10; this is the app's only use of it.
 #[allow(deprecated)]
+fn terms_message(policy: &LicensePolicy) -> String {
+    match policy.terms_text {
+        Some(note) => note.to_owned(),
+        None => format!(
+            "This optional download is governed by the {}, not FileID's Apache-2.0 license. Review the terms before downloading. Acceptance is recorded only on this device.",
+            policy.display_name
+        ),
+    }
+}
+
 pub(crate) fn ensure_or_prompt(button: &gtk::Button, model_kind: &'static str) -> bool {
     let Some(policy) = license::policy_for(model_kind) else {
         return true;
@@ -59,7 +69,10 @@ pub(crate) fn ensure_or_prompt(button: &gtk::Button, model_kind: &'static str) -
         .destroy_with_parent(true)
         .build();
     dialog.add_button("Cancel", gtk::ResponseType::Cancel);
-    dialog.add_button("I Accept and Download", gtk::ResponseType::Accept);
+    dialog.add_button(
+        if policy.terms_text.is_some() { "Download and agree" } else { "I Accept and Download" },
+        gtk::ResponseType::Accept,
+    );
     dialog.set_default_response(gtk::ResponseType::Cancel);
 
     let content = dialog.content_area();
@@ -70,22 +83,21 @@ pub(crate) fn ensure_or_prompt(button: &gtk::Button, model_kind: &'static str) -
     content.set_margin_end(18);
     content.append(
         &gtk::Label::builder()
-            .label(format!(
-                "This optional download is governed by the {}, not FileID's Apache-2.0 license. Review the terms before downloading. Acceptance is recorded only on this device.",
-                policy.display_name
-            ))
+            .label(terms_message(&policy))
             .wrap(true)
             .xalign(0.0)
             .max_width_chars(64)
             .build(),
     );
-    content.append(
-        &gtk::LinkButton::builder()
-            .label("Review full terms")
-            .uri(policy.terms_url)
-            .halign(gtk::Align::Start)
-            .build(),
-    );
+    if policy.terms_text.is_none() {
+        content.append(
+            &gtk::LinkButton::builder()
+                .label("Review full terms")
+                .uri(policy.terms_url)
+                .halign(gtk::Align::Start)
+                .build(),
+        );
+    }
     let error_label = gtk::Label::builder()
         .xalign(0.0)
         .wrap(true)
@@ -123,6 +135,14 @@ pub(crate) fn ensure_or_prompt(button: &gtk::Button, model_kind: &'static str) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_face_note_replaces_the_licence_sentence() {
+        let face = license::policy_for("face_grouping").unwrap();
+        assert_eq!(terms_message(&face), fileid_engine::models::face_grouping::TERMS_TEXT);
+        let gemma = license::policy_for("gemma_3_4b").unwrap();
+        assert!(terms_message(&gemma).contains("Google Gemma Terms of Use"));
+    }
 
     #[test]
     fn legacy_acceptance_markers_migrate_to_the_shared_store() {

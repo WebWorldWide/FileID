@@ -11,8 +11,7 @@ use crate::ipc::sink::Sink;
 use crate::ipc::{CatalogRequest, CatalogResponse, EventPayload, IpcEvent, Wrap};
 use crate::models::face_grouping;
 
-pub const ACCEPT_ACTION: &str = "acceptFaceGrouping";
-pub const REMOVE_ACTION: &str = "removeFaceGrouping";
+pub use crate::models::face_grouping::{ACCEPT_ACTION, REMOVE_ACTION};
 
 pub fn accept(request: &CatalogRequest) -> Result<CatalogResponse> {
     let root = crate::paths::root()?;

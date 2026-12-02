@@ -10,6 +10,10 @@ use super::registry::{installation_complete, lookup_full, LookupResult};
 /// The id of the face grouping entry in the model catalog.
 pub const ITEM_ID: &str = "face_grouping";
 
+/// The catalog actions an app sends to record the user's confirmation and to remove face grouping.
+pub const ACCEPT_ACTION: &str = "acceptFaceGrouping";
+pub const REMOVE_ACTION: &str = "removeFaceGrouping";
+
 const POLICY_KEY: &str = "FaceGrouping";
 const REVIEWED_AT: &str = "2026-12-02";
 const TERMS_URL: &str = "https://huggingface.co/opencv/face_recognition_sface";

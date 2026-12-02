@@ -10,6 +10,7 @@ mod event_queue;
 mod fonts;
 mod job_replay;
 mod lavalamp;
+mod face_grouping;
 mod model_license;
 mod motion;
 mod shell;

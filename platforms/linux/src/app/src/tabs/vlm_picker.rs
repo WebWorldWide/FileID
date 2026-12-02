@@ -152,6 +152,8 @@ mod tests {
             quantization: "Q4_K_M".into(),
             license: license.into(),
             terms_required: license == "Gemma",
+            terms_text: None,
+            terms_accepted: None,
             parameters_billion: None,
             download_bytes: 3_000_000_000,
             estimated_resident_gb: resident,

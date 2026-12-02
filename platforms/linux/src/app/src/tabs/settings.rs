@@ -10,7 +10,7 @@ use gtk::glib;
 use crate::engine_client::{EngineClient, EngineState};
 use fileid_engine::models::registry::{self, LookupResult, Model};
 
-const LOCAL_MODELS: [(&str, &str, &str); 5] = [
+const LOCAL_MODELS: [(&str, &str, &str); 3] = [
     (
         "mobileclip_s2",
         "Search by description",
@@ -20,16 +20,6 @@ const LOCAL_MODELS: [(&str, &str, &str); 5] = [
         "ram_plus",
         "Photo tags",
         "Labels what's in each photo (thousands of everyday things) so you can search and sort by it. Model: RAM++ (Apache-2.0). Without it, FileID uses a simpler built-in tagger.",
-    ),
-    (
-        "arcface",
-        "Faces",
-        "Recognizes the same person across your photos so People can group them. Models: YuNet and SFace (Apache-2.0), run on this computer.",
-    ),
-    (
-        "face_mesh",
-        "Eye check · optional",
-        "Improves closed-eye detection in Best Takes. Model: Face Mesh, 4.9 MB, Apache-2.0.",
     ),
     (
         "qwen2_5_vl_7b",
@@ -411,7 +401,7 @@ pub fn build(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
             .build(),
     );
     root.append(&gtk::Label::builder()
-        .label("Search and Faces work on their own. Describe Files and finding moments in videos also need the llama.cpp runtime (llama-server); packaged builds include it, and for a source build you can point FILEID_LLAMA_SERVER at a local llama-server. Chat can't write answers with a model yet. Nothing downloads until you press Download. Ready means the files are downloaded and checked against pinned SHA-256 sums, not that a runtime is installed.")
+        .label("Search works on its own. Describe Files and finding moments in videos also need the llama.cpp runtime (llama-server); packaged builds include it, and for a source build you can point FILEID_LLAMA_SERVER at a local llama-server. Chat can't write answers with a model yet. Nothing downloads until you press Download. Ready means the files are downloaded and checked against pinned SHA-256 sums, not that a runtime is installed.")
         .xalign(0.0).wrap(true).css_classes(["dim-label"]).build());
     let connection = gtk::Label::builder()
         .label(if engine.borrow().is_ready() {
@@ -431,6 +421,7 @@ pub fn build(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
             row
         })
         .collect();
+    root.append(&crate::face_grouping::FaceCard::new(&engine, Rc::new(|_| {})).root);
     root.append(&super::model_catalog::build(engine.clone()));
     root.append(&super::settings_panels::advanced(&engine));
     let rx = engine.borrow_mut().subscribe();

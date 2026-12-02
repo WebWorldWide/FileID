@@ -32,7 +32,6 @@ const CORE_MODELS: &[(&str, &str, &str)] = &[
         "Documents",
         "Understands what documents are about",
     ),
-    ("arcface", "Faces", "Groups photos by person"),
 ];
 
 struct WelcomeRow {

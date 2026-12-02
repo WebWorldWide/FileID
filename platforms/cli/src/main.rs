@@ -22,10 +22,10 @@ const HELP_FOOTER: &str = "\
 Examples:
   fileid scan ~/Pictures              fast index — names + text, no models needed
   fileid search \"invoice 2023\"        keyword-search the library
-  fileid models download mobileclip_s2 arcface   install the required scan models
+  fileid models download mobileclip_s2   install the required scan model
   fileid scan ~/Pictures --models     full AI scan — tags · faces · visual search
 
-AI scans need two models (mobileclip_s2 + arcface); see `fileid models list`.
+AI scans need one model (mobileclip_s2); face grouping is opt-in (`fileid models download arcface`, which shows its note first). See `fileid models list`.
 Everything runs on-device — no cloud, no telemetry. Run a bare `fileid` for a tour.";
 
 #[derive(Parser)]
@@ -213,9 +213,9 @@ enum ModelsCmd {
     /// with the Deep Analyze VLMs). A large or `--all` download prompts for
     /// confirmation unless `--yes`.
     ///
-    /// Example: fileid models download arcface mobileclip_s2   (the two required)
+    /// Example: fileid models download mobileclip_s2   (the required one)
     Download {
-        /// Download the entire commercial-clean model set.
+        /// Download the entire commercial-clean default model set (face grouping is opt-in and not included).
         #[arg(long)]
         all: bool,
         /// Show what WOULD download (repos + total size); fetch nothing.
@@ -250,7 +250,7 @@ fn intro() -> &'static str {
      fileid scan ~/Pictures            index a folder fast (names + text; no models)\n  \
      fileid search \"invoice 2023\"       keyword-search what you indexed\n  \
      fileid models list                see the AI models and what's installed\n  \
-     fileid models download mobileclip_s2 arcface   install required scan models\n  \
+     fileid models download mobileclip_s2   install the required scan model\n  \
      fileid scan ~/Pictures --models   full AI scan: image tags, faces, visual search\n\
      \n\
      More\n  \
@@ -260,8 +260,8 @@ fn intro() -> &'static str {
      fileid restructure --plan         preview a tidy folder layout\n  \
      fileid info <path-or-id>          everything indexed about one file\n\
      \n\
-     The AI scan needs two models — mobileclip_s2 and arcface; `fileid models download`\n\
-     fetches them. Without models, `fileid scan` still does a fast names + plain-text index.\n\
+     The AI scan needs one model, mobileclip_s2; `fileid models download` fetches it. Face\n\
+     grouping (arcface) is opt-in and shows its note first. Without models, `fileid scan` still does a fast names + plain-text index.\n\
      \n\
      Run `fileid <command> --help` for details and an example.\n\
      (macOS: with no --db, commands read your FileID desktop app's library.)"

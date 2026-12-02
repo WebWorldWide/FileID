@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result};
 use fileid_engine::downloader::{InstallFileProgress, install_model_blocking};
-use fileid_engine::models::license;
+use fileid_engine::models::{face_grouping, license};
 use fileid_engine::models::registry::{self, LookupResult, Model};
 use fileid_engine::models::required::REQUIRED_SCAN_MODELS;
 use fileid_engine::util::display::{rate, size_pair};
@@ -58,6 +58,7 @@ fn ensure_license_acceptance(ctx: &Ctx, pending: &[&Resolved]) -> Result<()> {
                 "policy": policy.key,
                 "reviewedAt": policy.reviewed_at,
                 "termsUrl": policy.terms_url,
+                "termsText": policy.terms_text,
                 "message": "run this command interactively to review and accept the model terms",
             }));
             anyhow::bail!(
@@ -73,11 +74,16 @@ fn ensure_license_acceptance(ctx: &Ctx, pending: &[&Resolved]) -> Result<()> {
             );
         }
         eprintln!("{}", ctx.bold("License acceptance required"));
-        eprintln!(
-            "  This optional model is governed by the {}, not FileID's Apache-2.0 license.",
-            policy.display_name
-        );
-        eprintln!("  Full terms: {}", policy.terms_url);
+        match policy.terms_text {
+            Some(note) => eprintln!("  {note}"),
+            None => {
+                eprintln!(
+                    "  This optional model is governed by the {}, not FileID's Apache-2.0 license.",
+                    policy.display_name
+                );
+                eprintln!("  Full terms: {}", policy.terms_url);
+            }
+        }
         eprint!("  Type I ACCEPT to accept and download [cancel]: ");
         let _ = std::io::stderr().flush();
         let mut response = String::new();
@@ -459,7 +465,7 @@ pub fn download(ctx: &Ctx, all: bool, dry_run: bool, yes: bool, names: &[String]
     crate::ensure_engine_models_dir();
 
     let selected: Vec<&'static Catalog> = if all {
-        CATALOG.iter().collect()
+        CATALOG.iter().filter(|cat| !face_grouping::is_face_kind(cat.kind)).collect()
     } else if names.is_empty() {
         anyhow::bail!(
             "no models selected; name one or more models, or pass --all (see `fileid models list`)"
