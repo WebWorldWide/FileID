@@ -1,0 +1,22 @@
+[package]
+name = "fileid-jpeg"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Baseline and progressive JPEG decoder with DCT-domain downscaling and NEON kernels."
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+
+[dev-dependencies]
+jpeg-decoder = { version = "=0.3.2", default-features = false }
+image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[profile.release]
+debug = 0
