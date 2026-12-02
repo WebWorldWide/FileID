@@ -144,11 +144,11 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/commands/restructure.rs": "85d86032f593754cb91d83ca2434a835b6a2c88371f5a9e7d828edd23dc20b5f",
   "platforms/windows/src/engine/src/commands/trash.rs": "730b37906ff1a0eae449761e19ddd722a52a0d33f83551db17d1ae7f038e75cd",
   "platforms/windows/src/engine/src/downloader.rs": "f05735c2ff5be65a51005e5f86c09c9b89c6bf4b5e336a04e79783968bdf3855",
-  "platforms/windows/src/engine/src/server.rs": "37f65cd76e32eb33481f608b3f7645143c68382430aafdf3bab9eb758616998c",
+  "platforms/windows/src/engine/src/server.rs": "5c355aaf4431bbc3ac40e2b661c9c9fb60ebaa645c6d092fcf4d52016ae2911b",
   "platforms/windows/src/engine/src/models/runtime.rs": "fbe9ba8ea0bf70a9853bb86adae1ca365d7e25481e2d8e9674d7ac49c0765dc9",
   "platforms/windows/src/engine/src/models/vlm.rs": "b54cceff68b1d31b3d5eb102ac7654f511c2a08e02d8faa8f94871aac46b706f",
-  "platforms/windows/src/engine/src/models/vlm_server.rs": "632afa36d30878083e65219ed942ab0f510bfa6823c6614ff774557d5eddef8c",
-  "platforms/windows/src/engine/src/pipeline/deep_analyze.rs": "e92a1ad7dc5915a3ed53c1ef09e49eb29c5fb3f928b9d10d2ab5e2baf73e1942",
+  "platforms/windows/src/engine/src/models/vlm_server.rs": "f9f23a72399837e1960c9fc71f4d990f8fbaf6a49da4823daf654f9c1238a626",
+  "platforms/windows/src/engine/src/pipeline/deep_analyze.rs": "df92caa32a9892032801cd4ade615e5bd535f918ec14cca1c1048913f7778fa3",
   "platforms/windows/src/engine/src/pipeline/doc_extract.rs": "bbd9cbe1043099a57c68d5ffd8d5eab51ce3e5c65e9c62bd60e3b9b9ccec22a7",
   "platforms/windows/src/engine/src/pipeline/restructure_apply.rs": "57e28b4583edd5b03aa6dc5abdb581b01fde28ab099bd49676ec3853fd83a902",
   "platforms/windows/src/engine/src/platform.rs": "b3328d6c6597659d48728c133e3e33056a9e803727b2954245c6d78654e864e3",
@@ -160,7 +160,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/shell/video.rs": "a6bae8aaa005092408935c6bb66931fe73cd2830b84e601dac743682f63a5db1",
   "platforms/windows/src/engine/src/util/content_hash.rs": "2689fef17fbafa49ce7e6b8bb2786778cfe9c7631ecdf29be090ef1bac513a13",
   "platforms/windows/src/engine/src/util/path_safety.rs": "a41abd8e0a3de5f12493feceba7e64267af8cdbb8f1e20d39414b13178f28fb1",
-  "platforms/windows/src/engine/src/apple/ffi.rs": "ccb056dcbdb5c13152789d7268cddbbbf7b25bcf1a92e7909a71d3353cf7bfc9",
+  "platforms/windows/src/engine/src/apple/ffi.rs": "4326b2a623fc7a556aabc739b7604718282eacd89b6f1f7e88307c32df41cc74",
 }
 SAFE_NETWORK_CALLER_FILES = {
     "platforms/windows/src/engine/src/downloader.rs",
