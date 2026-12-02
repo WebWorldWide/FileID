@@ -9,7 +9,7 @@ job raises the load average itself. Runs alternate which side goes first so neit
 cache or thermal state.
 
 usage: run-micro.py <scratch dir> <results prefix> <component> [component ...]
-components: hex mem walk walk-system walk-cold log ann ann-small http pdf video
+components: hash zip hex mem walk walk-system walk-cold log ann ann-small http pdf video
 """
 import json, os, subprocess, sys, time
 
@@ -75,7 +75,14 @@ def pair(tag, new_cmd, old_cmd, reps=REPS, **extra):
 
 
 for component in components:
-    if component == "hex":
+    if component == "zip":
+        fixtures = os.path.join(scratch, "zipfix")
+        if not os.path.exists(os.path.join(fixtures, "noise.zip")):
+            subprocess.run([f"{target}/old_zip", "prepare", fixtures], check=True)
+        pair("zip", [f"{target}/new_zip", fixtures], [f"{target}/old_zip", fixtures])
+    elif component == "hash":
+        pair("hash", [f"{target}/new_hash"], [f"{target}/old_hash"])
+    elif component == "hex":
         pair("hex", [f"{target}/new_hex"], [f"{target}/old_hex"])
     elif component == "mem":
         pair("mem", [f"{target}/new_mem"], [f"{target}/old_mem"])

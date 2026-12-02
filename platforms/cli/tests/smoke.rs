@@ -6,7 +6,6 @@
 //! scan → search → info entirely with FTS (no ML models). Must run green on
 //! any host with the engine's bundled SQLite (FTS5).
 
-use sha2::Digest;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -868,7 +867,9 @@ fn seed_content_hash(db: &Path, a: &str, b: &str) {
             |row| row.get(0),
         )
         .expect("find first duplicate path");
-    let blob = sha2::Sha256::digest(std::fs::read(path).expect("read duplicate")).to_vec();
+    let blob =
+        fileid_engine::util::sha256::Sha256::digest(std::fs::read(path).expect("read duplicate"))
+            .to_vec();
     for name in [a, b] {
         conn.execute(
             "UPDATE files SET content_hash = ?1 WHERE path_text LIKE ?2",

@@ -13,7 +13,7 @@ use fileid_ann::DEFAULT_M as M;
 use crate::util::hnsw_index::Graph;
 use fileid_ann::Index;
 use anyhow::{ensure, Result};
-use sha2::{Digest, Sha256};
+use crate::util::sha256::Sha256;
 use std::io::{BufReader, BufWriter, Read, Write};
 
 const GRAPH_MAGIC: &[u8; 8] = b"FIDGRAPH";

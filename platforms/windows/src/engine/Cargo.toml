@@ -56,8 +56,8 @@ walkdir   = "2"
 # HTTP — the only network surface: user-initiated model downloads (downloader.rs) and loopback calls to the local runtime (models/vlm_server.rs).
 fileid-http = { version = "0.1.0", path = "../../../../shared/crates/fileid-http" }
 
-# SHA-256 for model integrity verification.
-sha2 = "0.11"
+# SHA-256 for model integrity verification; already in the tree through rustls.
+ring = { version = "0.17", default-features = false }
 # BLAKE3 content hashing for rename/move detection (Phase 3 identity). Faster
 # than SHA-256 on commodity CPUs, pure-Rust + SIMD (no C/C++ build dep). See
 # shared/docs/DECISIONS.md.
@@ -94,10 +94,8 @@ fileid-ann = { version = "0.1.0", path = "../../../../shared/crates/fileid-ann" 
 # Parallel iterators and the sized worker pools for capture dates and hashing.
 rayon = "1.12"
 
-# Zip extraction for the llama.cpp runtime + Performance Pack downloads,
-# AND Phase 4 OOXML document text extraction (.docx/.pptx/.xlsx are zip+xml).
-# `default-features = false` skips bzip2/zstd which we don't need.
-zip = { version = "9", default-features = false, features = ["deflate"] }
+# Zip reading for the llama.cpp runtime and Performance Pack downloads and for OOXML, ODF and EPUB text extraction.
+fileid-zip = { version = "0.1.0", path = "../../../../shared/crates/fileid-zip" }
 
 # Title, artist and album tags of audio files (mp3, flac, m4a, ogg, wav, mkv, adts); in-house, bounded, no dependencies.
 fileid-audio = { version = "0.1.0", path = "../../../../shared/crates/fileid-audio", optional = true }
@@ -189,6 +187,7 @@ own-video = []
 
 [dev-dependencies]
 fileid-http = { version = "0.1.0", path = "../../../../shared/crates/fileid-http", features = ["test-server"] }
+fileid-zip = { version = "0.1.0", path = "../../../../shared/crates/fileid-zip", features = ["writer"] }
 # Property-based tests for pure-function invariants (path safety, dHash
 # determinism, HMAC roundtrip, zip extraction safety). Dev-only.
 proptest = { version = "1", default-features = false, features = ["std"] }

@@ -1,8 +1,9 @@
 //! Pure-Rust text extraction for plain-text and Office documents (txt, md, docx, pptx, xlsx) and, with the `pdf-analyze` feature, text-layer PDFs via pdfium. Image-only PDFs go through `shell::ocr`.
-use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use fileid_zip::{Archive, Limits};
 
 /// Soft cap on text extracted per file: enough for keyword/NER extraction and a useful FTS5 snippet without bloating the DB.
 pub(crate) const MAX_TEXT_BYTES: usize = 256 * 1024;
@@ -186,14 +187,8 @@ fn extract_zip_xml_inner<R: Read + Seek>(
     let mut out = String::new();
     let mut remaining_decompressed = MAX_ARCHIVE_DECOMPRESSED_BYTES;
     for member in members {
-        let mut entry = match zip.by_name(member) {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        let xml = match read_member_bounded(&mut entry, &mut remaining_decompressed) {
-            Some(x) => x,
-            None => continue,
-        };
+        let Some(index) = zip.index_of(member) else { continue };
+        let Some(xml) = read_member_bounded(&mut zip, index, &mut remaining_decompressed) else { continue };
         if !out.is_empty() {
             out.push('\n');
         }
@@ -205,25 +200,15 @@ fn extract_zip_xml_inner<R: Read + Seek>(
     Ok(out)
 }
 
-/// Reads one zip member into a String, hard-bounded by `MAX_MEMBER_BYTES` via `take()` on the DECOMPRESSED output so a zip bomb is never fully materialized. Lossy UTF-8.
-fn read_member_bounded(entry: impl Read, remaining_decompressed: &mut u64) -> Option<String> {
+/// Reads one zip member into a String, bounded by `MAX_MEMBER_BYTES` and the archive's remaining budget; the reader never decompresses past the size the member declares, so a zip bomb is never fully materialized. Lossy UTF-8.
+fn read_member_bounded<R: Read + Seek>(archive: &mut Archive<R>, index: usize, remaining_decompressed: &mut u64) -> Option<String> {
     let allowed = MAX_MEMBER_BYTES.min(*remaining_decompressed);
     if allowed == 0 {
         return None;
     }
-    let mut buf = Vec::new();
-    if entry
-        .take(allowed.saturating_add(1))
-        .read_to_end(&mut buf)
-        .is_err()
-    {
-        return None;
-    }
-    *remaining_decompressed = (*remaining_decompressed).saturating_sub(buf.len() as u64);
-    if buf.len() as u64 > allowed {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&buf).into_owned())
+    let bytes = archive.read_entry(index, allowed).ok()?;
+    *remaining_decompressed = (*remaining_decompressed).saturating_sub(bytes.len() as u64);
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn extract_zip_xml_glob(
@@ -242,78 +227,13 @@ fn extract_zip_xml_glob(
     }
 }
 
-fn open_bounded_zip<R: Read + Seek>(mut reader: R, path: &Path) -> Result<zip::ZipArchive<R>> {
-    let end = reader.seek(SeekFrom::End(0))?;
-    let tail_len = end.min(65_557) as usize;
-    reader.seek(SeekFrom::End(-(tail_len as i64)))?;
-    let mut tail = vec![0u8; tail_len];
-    reader.read_exact(&mut tail)?;
-    let eocd = tail
-        .windows(4)
-        .enumerate()
-        .rev()
-        .find_map(|(offset, window)| {
-            if window != b"PK\x05\x06" || offset + 22 > tail.len() {
-                return None;
-            }
-            let comment_len =
-                u16::from_le_bytes([tail[offset + 20], tail[offset + 21]]) as usize;
-            (offset + 22 + comment_len == tail.len()).then_some(offset)
-        })
-        .with_context(|| format!("zip end-of-central-directory record missing: {}", path.display()))?;
-    let disk = u16::from_le_bytes([tail[eocd + 4], tail[eocd + 5]]);
-    let central_disk = u16::from_le_bytes([tail[eocd + 6], tail[eocd + 7]]);
-    let disk_entries = u16::from_le_bytes([tail[eocd + 8], tail[eocd + 9]]) as usize;
-    let entries = u16::from_le_bytes([tail[eocd + 10], tail[eocd + 11]]) as usize;
-    let central_bytes_u32 = u32::from_le_bytes([
-        tail[eocd + 12],
-        tail[eocd + 13],
-        tail[eocd + 14],
-        tail[eocd + 15],
-    ]);
-    let central_offset_u32 = u32::from_le_bytes([
-        tail[eocd + 16],
-        tail[eocd + 17],
-        tail[eocd + 18],
-        tail[eocd + 19],
-    ]);
-    anyhow::ensure!(
-        disk == 0 && central_disk == 0 && disk_entries == entries,
-        "multi-disk document archives are not accepted for text extraction"
-    );
-    anyhow::ensure!(
-        entries != u16::MAX as usize
-            && central_bytes_u32 != u32::MAX
-            && central_offset_u32 != u32::MAX,
-        "ZIP64 document archives are not accepted for text extraction"
-    );
-    anyhow::ensure!(
-        entries <= MAX_ARCHIVE_ENTRIES,
-        "document archive has {entries} entries; limit is {MAX_ARCHIVE_ENTRIES}"
-    );
-    let central_bytes = u64::from(central_bytes_u32);
-    let central_offset = u64::from(central_offset_u32);
-    anyhow::ensure!(
-        central_bytes <= MAX_CENTRAL_DIRECTORY_BYTES,
-        "document archive central directory exceeds {} bytes",
-        MAX_CENTRAL_DIRECTORY_BYTES
-    );
-    let eocd_absolute = end - tail_len as u64 + eocd as u64;
-    anyhow::ensure!(
-        central_offset.checked_add(central_bytes) == Some(eocd_absolute),
-        "document archive central directory layout is inconsistent"
-    );
-    if entries > 0 {
-        reader.seek(SeekFrom::Start(central_offset))?;
-        let mut signature = [0u8; 4];
-        reader.read_exact(&mut signature)?;
-        anyhow::ensure!(
-            &signature == b"PK\x01\x02",
-            "document archive central directory signature is invalid"
-        );
-    }
-    reader.seek(SeekFrom::Start(0))?;
-    zip::ZipArchive::new(reader).with_context(|| format!("zip open {}", path.display()))
+fn open_bounded_zip<R: Read + Seek>(reader: R, path: &Path) -> Result<Archive<R>> {
+    let limits = Limits {
+        max_entries: MAX_ARCHIVE_ENTRIES,
+        max_central_directory_bytes: MAX_CENTRAL_DIRECTORY_BYTES,
+        allow_zip64: false,
+    };
+    Archive::new(reader, &limits).map_err(|error| anyhow::anyhow!("zip open {}: {error}", path.display()))
 }
 
 fn extract_zip_xml_glob_inner<R: Read + Seek>(
@@ -324,26 +244,19 @@ fn extract_zip_xml_glob_inner<R: Read + Seek>(
     target_elems: &[&str],
 ) -> Result<String> {
     let mut zip = open_bounded_zip(reader, path)?;
-    let mut names: Vec<String> = zip
-        .file_names()
+    let mut members: Vec<(String, usize)> = zip
+        .entries()
+        .enumerate()
         .take(MAX_ARCHIVE_ENTRIES)
-        .filter_map(|n| n.ok())
-        .filter(|n| n.starts_with(prefix) && n.ends_with(suffix))
+        .filter(|(_, entry)| entry.name().starts_with(prefix) && entry.name().ends_with(suffix))
         .take(MAX_GLOB_MEMBERS)
-        .map(|n| n.into_owned())
+        .map(|(index, entry)| (entry.name().to_owned(), index))
         .collect();
-    names.sort();
+    members.sort();
     let mut out = String::new();
     let mut remaining_decompressed = MAX_ARCHIVE_DECOMPRESSED_BYTES;
-    for name in &names {
-        let mut entry = match zip.by_name(name) {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        let xml = match read_member_bounded(&mut entry, &mut remaining_decompressed) {
-            Some(x) => x,
-            None => continue,
-        };
+    for (_, index) in &members {
+        let Some(xml) = read_member_bounded(&mut zip, *index, &mut remaining_decompressed) else { continue };
         if !out.is_empty() {
             out.push('\n');
         }
@@ -368,12 +281,12 @@ fn extract_epub(path: &Path, bytes: Option<&[u8]>) -> Result<String> {
 
 fn extract_epub_inner<R: Read + Seek>(reader: R, path: &Path) -> Result<String> {
     let mut zip = open_bounded_zip(reader, path)?;
-    let mut names: Vec<String> = zip
-        .file_names()
+    let mut members: Vec<(String, usize)> = zip
+        .entries()
+        .enumerate()
         .take(MAX_ARCHIVE_ENTRIES)
-        .filter_map(|n| n.ok())
-        .filter(|n| {
-            std::path::Path::new(n.as_ref())
+        .filter(|(_, entry)| {
+            std::path::Path::new(entry.name())
                 .extension()
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| {
@@ -383,20 +296,13 @@ fn extract_epub_inner<R: Read + Seek>(reader: R, path: &Path) -> Result<String> 
                 })
         })
         .take(MAX_GLOB_MEMBERS)
-        .map(String::from)
+        .map(|(index, entry)| (entry.name().to_owned(), index))
         .collect();
-    names.sort();
+    members.sort();
     let mut out = String::new();
     let mut remaining_decompressed = MAX_ARCHIVE_DECOMPRESSED_BYTES;
-    for name in &names {
-        let mut entry = match zip.by_name(name) {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        let html = match read_member_bounded(&mut entry, &mut remaining_decompressed) {
-            Some(h) => h,
-            None => continue,
-        };
+    for (_, index) in &members {
+        let Some(html) = read_member_bounded(&mut zip, *index, &mut remaining_decompressed) else { continue };
         if !out.is_empty() {
             out.push(' ');
         }
@@ -512,6 +418,7 @@ fn xml_text_runs(xml: &str, target_elems: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fileid_zip::writer::{Builder, Method};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static N: AtomicU64 = AtomicU64::new(0);
@@ -599,18 +506,9 @@ mod tests {
 
     #[test]
     fn extract_zip_bytes_equivalent_to_path() {
-        let mut buf = Vec::new();
-        {
-            use std::io::Write;
-            let mut zw = zip::ZipWriter::new(Cursor::new(&mut buf));
-            zw.start_file::<_, ()>(
-                "word/document.xml",
-                zip::write::SimpleFileOptions::default(),
-            )
-            .unwrap();
-            zw.write_all(b"<root><w:t>hello docx</w:t></root>").unwrap();
-            zw.finish().unwrap();
-        }
+        let mut builder = Builder::new();
+        builder.file("word/document.xml", b"<root><w:t>hello docx</w:t></root>", Method::Deflate);
+        let buf = builder.finish();
         let p = tmp_with(".docx", &buf);
         let via_path = extract(&p, None).unwrap().unwrap();
         let via_bytes = extract(&p, Some(&buf)).unwrap().unwrap();
@@ -669,19 +567,11 @@ mod tests {
     fn pptx_glob_member_iteration_is_capped() {
         // A zip-bomb-shaped pptx with 2× MAX_GLOB_MEMBERS slide members, each emitting one space plus a '\n' separator. The matched set stays under MAX_TEXT_BYTES so the byte cap can't mask the count cap; we count emitted member segments (order-independent).
         const OVER_CAP: usize = MAX_GLOB_MEMBERS * 2;
-        let mut buf = Vec::new();
-        {
-            use std::io::Write;
-            let mut zw = zip::ZipWriter::new(Cursor::new(&mut buf));
-            let opts = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored);
-            for i in 0..OVER_CAP {
-                zw.start_file::<_, ()>(format!("ppt/slides/slide{i:07}.xml"), opts)
-                    .unwrap();
-                zw.write_all(b"<p><a:t> </a:t></p>").unwrap();
-            }
-            zw.finish().unwrap();
+        let mut builder = Builder::new();
+        for i in 0..OVER_CAP {
+            builder.file(&format!("ppt/slides/slide{i:07}.xml"), b"<p><a:t> </a:t></p>", Method::Stored);
         }
+        let buf = builder.finish();
         let path = std::path::Path::new("bomb.pptx");
         let out = extract_zip_xml_glob_inner(
             Cursor::new(&buf),
@@ -701,18 +591,13 @@ mod tests {
 
     #[test]
     fn archive_entry_preflight_rejects_central_directory_amplification() {
-        let mut buf = Vec::new();
-        {
-            let mut zw = zip::ZipWriter::new(Cursor::new(&mut buf));
-            let opts = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored);
-            for i in 0..=MAX_ARCHIVE_ENTRIES {
-                zw.start_file::<_, ()>(format!("noise/{i:07}.bin"), opts).unwrap();
-            }
-            zw.finish().unwrap();
+        let mut builder = Builder::new();
+        for i in 0..=MAX_ARCHIVE_ENTRIES {
+            builder.file(&format!("noise/{i:07}.bin"), b"", Method::Stored);
         }
+        let buf = builder.finish();
         let err = match open_bounded_zip(Cursor::new(&buf), Path::new("too-many.docx")) {
-            Ok(_) => panic!("entry count over the cap must fail before ZipArchive parses it"),
+            Ok(_) => panic!("entry count over the cap must fail before the central directory is parsed"),
             Err(err) => err,
         };
         assert!(err.to_string().contains("entries"));
@@ -720,18 +605,9 @@ mod tests {
 
     #[test]
     fn archive_preflight_rejects_fake_eocd_inside_the_real_comment() {
-        let mut buf = Vec::new();
-        {
-            use std::io::Write;
-            let mut zw = zip::ZipWriter::new(Cursor::new(&mut buf));
-            zw.start_file::<_, ()>(
-                "word/document.xml",
-                zip::write::SimpleFileOptions::default(),
-            )
-            .unwrap();
-            zw.write_all(b"<w:t>safe</w:t>").unwrap();
-            zw.finish().unwrap();
-        }
+        let mut builder = Builder::new();
+        builder.file("word/document.xml", b"<w:t>safe</w:t>", Method::Deflate);
+        let mut buf = builder.finish();
         let real_eocd = buf
             .windows(4)
             .rposition(|window| window == b"PK\x05\x06")
@@ -746,6 +622,35 @@ mod tests {
             Err(err) => err,
         };
         assert!(err.to_string().contains("layout"));
+    }
+
+    #[test]
+    fn zip64_document_archives_are_refused() {
+        let mut builder = Builder::new().zip64();
+        builder.file("word/document.xml", b"<w:t>text</w:t>", Method::Stored);
+        let buf = builder.finish();
+        let err = open_bounded_zip(Cursor::new(&buf), Path::new("big.docx")).err().expect("ZIP64 must be refused");
+        assert!(err.to_string().contains("ZIP64"));
+    }
+
+    #[test]
+    fn an_encrypted_member_is_skipped_and_the_rest_of_the_document_is_read() {
+        let mut builder = Builder::new();
+        builder.encrypted("word/header.xml", b"secret");
+        builder.file("word/document.xml", b"<w:t>readable</w:t>", Method::Deflate);
+        let buf = builder.finish();
+        let out = extract_zip_xml_inner(Cursor::new(&buf), Path::new("a.docx"), &["word/header.xml", "word/document.xml"], &["w:t"]).unwrap();
+        assert_eq!(out.trim(), "readable");
+    }
+
+    #[test]
+    fn a_member_that_inflates_past_its_declared_size_yields_no_text() {
+        let big = vec![b'a'; 200_000];
+        let mut builder = Builder::new();
+        builder.raw_deflate("word/document.xml", &fileid_zip::writer::deflate(&big), 100, 0);
+        let buf = builder.finish();
+        let out = extract_zip_xml_inner(Cursor::new(&buf), Path::new("lie.docx"), &["word/document.xml"], &["w:t"]).unwrap();
+        assert!(out.is_empty());
     }
 
     #[test]

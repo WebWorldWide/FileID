@@ -8,6 +8,7 @@
 use std::path::Path;
 
 use anyhow::Context;
+use fileid_zip::{Archive, Limits};
 
 pub(crate) fn extract_into_parent(zip_path: &Path) -> anyhow::Result<()> {
     const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -42,36 +43,32 @@ fn extract_archive(
     let stage_canon = std::fs::canonicalize(stage).context("canonicalizing zip staging root")?;
 
     let file = std::fs::File::open(zip_path).context("opening zip")?;
-    let mut archive = ::zip::ZipArchive::new(file).context("reading zip directory")?;
-
-    if archive.len() > max_entries {
-        anyhow::bail!(
-            "zip rejected: {} entries (cap {})",
-            archive.len(),
-            max_entries
-        );
-    }
+    let limits = Limits {
+        max_entries,
+        ..Limits::default()
+    };
+    let mut archive = Archive::new(file, &limits).map_err(|error| anyhow::anyhow!("reading zip directory: {error}"))?;
 
     let mut total_bytes: u64 = 0;
     let mut total_written: u64 = 0;
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).context("zip entry")?;
-        let name = entry
+        let info = archive.get(i).context("zip entry")?;
+        let name = info
             .enclosed_name()
             .ok_or_else(|| anyhow::anyhow!("zip contains an entry with an unsafe name"))?;
         let dest = stage_canon.join(&name);
-        if entry.is_dir() {
+        if info.is_dir() {
             create_staged_dir(&stage_canon, &dest)?;
             continue;
         }
-        if let Some(mode) = entry.unix_mode() {
+        if let Some(mode) = info.unix_mode() {
             const S_IFMT: u32 = 0o170000;
             const S_IFREG: u32 = 0o100000;
             if (mode & S_IFMT) != S_IFREG {
                 continue;
             }
         }
-        let entry_size = entry.size();
+        let entry_size = info.size();
         if entry_size > max_entry_bytes {
             anyhow::bail!(
                 "zip rejected: entry '{}' claims {} bytes (per-entry cap {})",
@@ -85,6 +82,7 @@ fn extract_archive(
             anyhow::bail!("zip rejected: cumulative size exceeds {} bytes", max_bytes);
         }
         total_bytes = total_bytes.saturating_add(entry_size);
+        let mut entry = archive.open(i).context("zip entry")?;
 
         if let Some(p) = dest.parent() {
             create_staged_dir(&stage_canon, p)?;
@@ -349,20 +347,15 @@ fn rollback_promotion(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-    use ::zip::{write::SimpleFileOptions, ZipWriter};
+    use fileid_zip::writer::{Builder, Method};
 
     fn make_zip_with_entries(temp: &Path, entries: &[(&str, &[u8])]) -> std::path::PathBuf {
         let zip_path = temp.join("test.zip");
-        let f = std::fs::File::create(&zip_path).unwrap();
-        let mut w = ZipWriter::new(f);
-        let opts: SimpleFileOptions =
-            SimpleFileOptions::default().compression_method(::zip::CompressionMethod::Stored);
+        let mut builder = Builder::new();
         for (name, data) in entries {
-            w.start_file(*name, opts).unwrap();
-            w.write_all(data).unwrap();
+            builder.file(name, data, Method::Stored);
         }
-        w.finish().unwrap();
+        std::fs::write(&zip_path, builder.finish()).unwrap();
         zip_path
     }
 
@@ -542,8 +535,8 @@ mod tests {
                 crate::util::uuid::Uuid::new_v4()
             ));
             std::fs::create_dir_all(&temp).expect("temp dir");
-            // Dedupe names: the zip crate rejects duplicates at write time, and generator collisions would fail the
-            // test for a reason unrelated to the property.
+            // Dedupe names: duplicate names make an archive invalid, and generator collisions would fail the test for a
+            // reason unrelated to the property.
             let mut seen = std::collections::HashSet::new();
             let unique_names: Vec<&str> = names
                 .iter()

@@ -13,7 +13,9 @@ walk = ["dep:jwalk"]
 log = ["dep:tracing-appender", "dep:tracing-subscriber", "dep:tracing"]
 mem = ["dep:sysinfo"]
 hex = ["dep:hex"]
-all = ["http", "ann", "walk", "log", "mem", "hex"]
+hash = ["dep:sha2"]
+zip = ["dep:zip"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -29,6 +31,7 @@ hex = { version = "=0.4.3", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"], optional = true }
 sha2 = { version = "0.11", optional = true }
 anyhow = { version = "1", optional = true }
+zip = { version = "=9.0.5", default-features = false, features = ["deflate"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 
 [[bin]]
@@ -60,3 +63,13 @@ required-features = ["mem"]
 name = "old_hex"
 path = "src/bin/old_hex.rs"
 required-features = ["hex"]
+
+[[bin]]
+name = "old_hash"
+path = "src/bin/old_hash.rs"
+required-features = ["hash"]
+
+[[bin]]
+name = "old_zip"
+path = "src/bin/old_zip.rs"
+required-features = ["zip"]

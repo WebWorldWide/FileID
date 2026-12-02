@@ -1,0 +1,20 @@
+[package]
+name = "fileid-zip"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Bounded zip reader for document text extraction and runtime-pack unpacking: central directory, ZIP64, stored and deflate entries, no encryption."
+license = "Apache-2.0"
+publish = false
+
+[features]
+writer = []
+
+[dependencies]
+
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+fileid-zip = { path = ".", features = ["writer"] }
+
+[workspace]

@@ -752,7 +752,6 @@ mod tests {
     }
     #[tokio::test]
     async fn prewarm_sentinel_accepts_extracted_runtime_and_pinned_weight() {
-        use sha2::Digest as _;
 
         let root = std::env::temp_dir().join(format!(
             "fileid-prewarm-sentinel-{}-{}",
@@ -800,7 +799,7 @@ mod tests {
             files: vec![ModelFile {
                 url: "https://huggingface.co/test/model.onnx".into(),
                 dest: weight.clone(),
-                sha256: Some(hex::encode(sha2::Sha256::digest(b"weight-a"))),
+                sha256: Some(hex::encode(crate::util::sha256::Sha256::digest(b"weight-a"))),
                 approx_bytes: 8,
             }],
         };

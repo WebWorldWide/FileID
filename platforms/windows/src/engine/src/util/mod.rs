@@ -23,6 +23,7 @@ pub mod uuid;
 pub(crate) mod walk;
 pub(crate) mod work_queue;
 pub(crate) mod zip;
+pub mod sha256;
 
 pub mod smart_name;
 pub(crate) mod smart_name_companions;

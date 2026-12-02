@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
-use sha2::{Digest, Sha256};
+use crate::util::sha256::Sha256;
 
 use crate::pipeline::face_adapter::{self, Adapter, Config, TrainingSet};
 use crate::util::hex;
