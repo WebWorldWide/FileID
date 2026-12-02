@@ -623,7 +623,7 @@ pub(super) mod tests {
         let check = |recipe: &ToolRecipe, path: &str, probe: &MediaProbe| check_source(recipe, Path::new(path), probe).err().map(|error| error.to_string());
         assert_eq!(check(&recipe("remux", "mov"), "/clip.mov", &source), Some(message::already_container("mov")));
         assert_eq!(check(&recipe("remux", "mp4"), "/clip.m4v", &source), Some(message::already_container("mp4")));
-        assert_eq!(check(&recipe("remux", "mp4"), "/clip.mkv", &source).as_deref(), Some(message::INPUT));
+        assert_eq!(check(&recipe("remux", "mp4"), "/clip.avi", &source).as_deref(), Some(message::INPUT));
         let pcm = MediaProbe { audio_codec: Some("pcm_s16le".into()), ..source.clone() };
         assert_eq!(check(&recipe("remux", "mp4"), "/clip.mov", &pcm).as_deref(), Some(message::COPY_CODECS));
         assert_eq!(check(&recipe("proxy", "mp4"), "/clip.mov", &pcm), None);

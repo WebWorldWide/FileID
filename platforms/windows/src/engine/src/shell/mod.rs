@@ -21,7 +21,7 @@
 #[cfg(windows)] pub mod video;
 #[cfg(windows)] pub mod heic;
 #[cfg(windows)] pub(crate) mod mf_media;
-#[cfg(all(unix, not(all(target_os = "macos", feature = "apple-adapters"))))] pub(crate) mod gstreamer;
+#[cfg(unix)] #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))] pub(crate) mod gstreamer;
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))] mod macos;
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))] pub use macos::{tags, trash};
 

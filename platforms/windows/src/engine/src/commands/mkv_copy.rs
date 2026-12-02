@@ -272,7 +272,7 @@ mod tests {
         }
     }
 
-    const H264_AAC: &[&str] = &["-c:v", "libx264", "-bf", "2", "-g", "15", "-c:a", "aac"];
+    const H264_AAC: &[&str] = &["-c:v", "h264", "-bf", "2", "-g", "15", "-c:a", "aac"];
     const VP9_OPUS: &[&str] = &["-c:v", "libvpx-vp9", "-g", "15", "-b:v", "200k", "-c:a", "libopus"];
 
     fn decodes_cleanly(path: &Path) {

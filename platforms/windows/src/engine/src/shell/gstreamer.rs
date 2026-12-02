@@ -304,8 +304,8 @@ pub(crate) fn frame(path: &Path, seconds: f64, width: u32, height: u32, cancelle
     ensure!(seconds.is_finite() && seconds >= 0.0 && width > 0 && height > 0, "Invalid frame request");
     let uri = file_uri(path)?;
     let pipeline = Pipeline::launch(&format!(
-        "uridecodebin uri={uri} name=d ! queue ! videoconvert ! videoscale ! video/x-raw,format=RGBx,width={width},height={height} \
-         ! appsink name=sink max-buffers=1 sync=false d. ! queue ! fakesink"
+        "uridecodebin uri={uri} name=d ! video/x-raw ! queue ! videoconvert ! videoscale ! video/x-raw,format=RGBx,width={width},height={height} \
+         ! appsink name=sink max-buffers=1 sync=false"
     ))?;
     let sink = pipeline.named("sink")?;
     let result = (|| {
@@ -336,8 +336,8 @@ pub(crate) fn audio_16k_mono(path: &Path, start: f64, length: f64, cancelled: &A
     ensure!(start.is_finite() && start >= 0.0 && length.is_finite() && length > 0.0 && length <= MAX_AUDIO_SECONDS, "Invalid audio interval");
     let uri = file_uri(path)?;
     let pipeline = Pipeline::launch(&format!(
-        "uridecodebin uri={uri} name=d ! queue ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=16000,channels=1 \
-         ! appsink name=sink sync=false d. ! queue ! fakesink"
+        "uridecodebin uri={uri} name=d ! audio/x-raw ! queue ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=16000,channels=1 \
+         ! appsink name=sink sync=false max-buffers=16"
     ))?;
     let sink = pipeline.named("sink")?;
     let wanted = (length * 16_000.0) as usize;
@@ -394,10 +394,10 @@ pub(crate) fn encode_webm_proxy(source: &Path, output: &Path, max_dimension: u32
     let uri = file_uri(source)?;
     let destination = CString::new(output.to_str().context("Invalid output path")?)?;
     ensure!(!destination.to_bytes().iter().any(|b| matches!(b, b'"' | b'\\')), "Invalid output path");
-    let audio = if has_audio { "d. ! queue ! audioconvert ! audioresample ! opusenc bitrate=64000 ! queue ! mux." } else { "d. ! queue ! fakesink" };
+    let audio = if has_audio { "d. ! audio/x-raw ! queue ! audioconvert ! audioresample ! opusenc bitrate=64000 ! queue ! mux." } else { "" };
     let bitrate = if max_dimension <= 640 { 800_000 } else { 1_600_000 };
     let pipeline = Pipeline::launch(&format!(
-        "webmmux name=mux ! filesink location=\"{}\" uridecodebin uri={uri} name=d d. ! queue ! videoconvert ! videoscale \
+        "webmmux name=mux ! filesink location=\"{}\" uridecodebin uri={uri} name=d d. ! video/x-raw ! queue ! videoconvert ! videoscale \
          ! video/x-raw,width={scaled_width},height={scaled_height} ! vp9enc target-bitrate={bitrate} deadline=1 cpu-used=4 ! queue ! mux. {audio}",
         destination.to_string_lossy()
     ))?;
@@ -445,7 +445,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let clip = dir.join("clip.mp4");
         let made = std::process::Command::new("ffmpeg")
-            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x96:rate=15:duration=2", "-f", "lavfi", "-i", "sine=duration=2", "-c:v", "libx264", "-c:a", "aac", "-shortest"])
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x96:rate=15:duration=2", "-f", "lavfi", "-i", "sine=duration=2", "-c:v", "h264", "-c:a", "aac", "-shortest"])
             .arg(&clip)
             .status();
         if made.is_ok_and(|status| status.success()) {

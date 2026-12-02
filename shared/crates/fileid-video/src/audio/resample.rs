@@ -30,39 +30,61 @@ fn mono(pcm: &Pcm) -> Vec<f32> {
         .collect()
 }
 
+fn gcd(a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
 /// Averages the channels and resamples to 16 kHz with a windowed-sinc low-pass at the lower of the two Nyquist rates.
+/// The filter taps repeat every `denominator` output samples, so they are computed once per phase.
 pub fn to_mono_16k(pcm: &Pcm) -> Vec<i16> {
     let input = mono(pcm);
     let to_i16 = |v: f32| v.round().clamp(-32768.0, 32767.0) as i16;
     if pcm.sample_rate == SPEECH_RATE || pcm.sample_rate == 0 {
         return input.into_iter().map(to_i16).collect();
     }
+    let divisor = gcd(u64::from(pcm.sample_rate), u64::from(SPEECH_RATE));
+    let (numerator, denominator) = (
+        u64::from(pcm.sample_rate) / divisor,
+        u64::from(SPEECH_RATE) / divisor,
+    );
     let step = f64::from(pcm.sample_rate) / f64::from(SPEECH_RATE);
     let cutoff = (1.0 / step).min(1.0);
-    let reach = ZERO_CROSSINGS / cutoff;
+    let reach = (ZERO_CROSSINGS / cutoff).ceil() as i64;
+    let width = (2 * reach) as usize;
     let table = kernel_table();
-    let outputs = (input.len() as f64 / step).floor() as usize;
+    let phases: Vec<Vec<f32>> = (0..denominator)
+        .map(|phase| {
+            let offset = phase as f64 / denominator as f64;
+            let mut taps: Vec<f32> = (0..width)
+                .map(|j| {
+                    let distance = ((j as i64 - reach + 1) as f64 - offset).abs()
+                        * cutoff
+                        * TABLE_STEPS as f64;
+                    let at = distance as usize;
+                    let (low, high) = (
+                        table.get(at).copied().unwrap_or(0.0),
+                        table.get(at + 1).copied().unwrap_or(0.0),
+                    );
+                    low + (high - low) * (distance - at as f64) as f32
+                })
+                .collect();
+            let sum: f32 = taps.iter().sum();
+            if sum.abs() > 1e-6 {
+                taps.iter_mut().for_each(|t| *t /= sum);
+            }
+            taps
+        })
+        .collect();
+    let outputs = (input.len() as u64 * denominator / numerator) as usize;
+    let mut padded = vec![0.0f32; reach as usize];
+    padded.extend_from_slice(&input);
+    padded.resize(padded.len() + width, 0.0);
     let mut out = Vec::with_capacity(outputs);
-    for n in 0..outputs {
-        let centre = n as f64 * step;
-        let first = (centre - reach).ceil().max(0.0) as usize;
-        let last = ((centre + reach).floor() as usize).min(input.len().saturating_sub(1));
-        let mut sum = 0.0f32;
-        let mut weight = 0.0f32;
-        for (k, sample) in input.iter().enumerate().take(last + 1).skip(first) {
-            let distance = ((k as f64 - centre).abs() * cutoff) * TABLE_STEPS as f64;
-            let at = distance as usize;
-            let Some(&low) = table.get(at) else { continue };
-            let high = table.get(at + 1).copied().unwrap_or(low);
-            let tap = low + (high - low) * (distance - at as f64) as f32;
-            sum += sample * tap;
-            weight += tap;
-        }
-        out.push(to_i16(if weight.abs() > 1e-6 {
-            sum / weight
-        } else {
-            0.0
-        }));
+    for n in 0..outputs as u64 {
+        let first = (n * numerator / denominator) as usize;
+        let taps = &phases[(n * numerator % denominator) as usize];
+        let window = &padded[first..first + width];
+        out.push(to_i16(window.iter().zip(taps).map(|(x, t)| x * t).sum()));
     }
     out
 }

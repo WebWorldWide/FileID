@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn containers_are_probed_in_process_for_duration_size_and_sound() {
         let scratch = Scratch::new("probe");
-        let Some(mp4) = scratch.make("a.mp4", true, &["-c:v", "libx264", "-c:a", "aac", "-shortest"]) else { return };
+        let Some(mp4) = scratch.make("a.mp4", true, &["-c:v", "h264", "-c:a", "aac", "-shortest"]) else { return };
         let mkv = scratch.make("a.mkv", true, &["-c:v", "libvpx-vp9", "-c:a", "libopus", "-shortest"]).unwrap();
         let avi = scratch.make("a.avi", true, &["-c:v", "mjpeg", "-an"]).unwrap();
         for (path, audio) in [(&mp4, true), (&mkv, true), (&avi, false)] {
@@ -347,7 +347,7 @@ mod tests {
         let scratch = Scratch::new("audio");
         let Some(flac_file) = scratch.make("a.flac", false, &["-c:a", "flac"]) else { return };
         let wav_file = scratch.make("a.wav", false, &["-c:a", "pcm_s16le"]).unwrap();
-        let mkv = scratch.make("a.mkv", true, &["-c:v", "libx264", "-c:a", "flac", "-shortest"]).unwrap();
+        let mkv = scratch.make("a.mkv", true, &["-c:v", "h264", "-c:a", "flac", "-shortest"]).unwrap();
         for path in [&flac_file, &wav_file, &mkv] {
             let wav_bytes = audio_wav(path, 1.0, 2.0, &never()).unwrap();
             assert_eq!(&wav_bytes[..4], b"RIFF");
@@ -382,9 +382,45 @@ mod tests {
     }
 
     #[test]
+    fn where_the_system_can_decode_h264_frames_and_speech_come_out_right() {
+        let scratch = Scratch::new("system-decode");
+        let Some(mp4) = scratch.make("a.mp4", true, &["-c:v", "h264", "-c:a", "aac", "-shortest"]) else { return };
+        if frame_support().available {
+            let frame = frame_rgb(&mp4, 2.0, 80, 48, &never()).unwrap();
+            assert_eq!(frame.len(), 80 * 48 * 3);
+            assert!(frame.iter().any(|b| *b != frame[0]));
+            assert_eq!(signal_frames(&mp4, 0.0, 2.0, &never()).unwrap().len(), 2);
+        }
+        if audio_support().available {
+            let samples = samples_of(&audio_wav(&mp4, 1.0, 2.0, &never()).unwrap());
+            assert!((samples.len() as i64 - 32_000).abs() <= 1_700, "{}", samples.len());
+            let level = rms(&samples[1000..samples.len() - 1000]);
+            assert!(level > 2_000.0 && level < 3_800.0, "{level}");
+        }
+    }
+
+    #[test]
+    fn where_the_system_can_encode_a_proxy_it_is_small_and_in_the_advertised_codecs() {
+        use super::super::media_recipes::MediaRuntime;
+        let scratch = Scratch::new("system-proxy");
+        let Some(mp4) = scratch.make("a.mp4", true, &["-c:v", "h264", "-c:a", "aac", "-s", "1280x720", "-shortest"]) else { return };
+        let (format, support) = proxy_support();
+        if !support.available {
+            return;
+        }
+        let out = scratch.0.join(format!("proxy.{format}"));
+        proxy(&mp4, &out, 640, &never()).unwrap();
+        let probe = super::super::mp4_copy::CopyRuntime.probe(&out).unwrap();
+        let (video, audio) = if format == "webm" { ("vp9", "opus") } else { ("h264", "aac") };
+        assert_eq!((probe.video_codec.as_deref(), probe.audio_codec.as_deref()), (Some(video), Some(audio)));
+        assert!(probe.width.max(probe.height) <= 640.0 && probe.width.max(probe.height) >= 600.0, "{}x{}", probe.width, probe.height);
+        assert!((probe.duration - 4.0).abs() < 0.5, "{}", probe.duration);
+    }
+
+    #[test]
     fn what_needs_a_system_decoder_says_why_when_none_is_there() {
         let scratch = Scratch::new("system");
-        let Some(mp4) = scratch.make("a.mp4", true, &["-c:v", "libx264", "-c:a", "aac", "-shortest"]) else { return };
+        let Some(mp4) = scratch.make("a.mp4", true, &["-c:v", "h264", "-c:a", "aac", "-shortest"]) else { return };
         let (frames, audio, (format, proxy)) = (frame_support(), audio_support(), proxy_support());
         assert!(!frames.reason.is_empty() && !audio.reason.is_empty() && !proxy.reason.is_empty());
         assert_eq!(format, if cfg!(windows) { "mp4" } else { "webm" });

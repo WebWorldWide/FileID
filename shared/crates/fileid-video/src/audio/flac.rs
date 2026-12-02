@@ -57,6 +57,15 @@ impl<'a> Bits<'a> {
         if count > 64 || self.left() < count as usize {
             return Err(Error::Truncated);
         }
+        let byte_at = self.pos / 8;
+        let used = (self.pos % 8) as u32;
+        if count <= 56
+            && let Some(chunk) = self.data.get(byte_at..byte_at + 8)
+        {
+            let word = u64::from_be_bytes(chunk.try_into().unwrap());
+            self.pos += count as usize;
+            return Ok((word << used) >> (64 - count));
+        }
         let mut value = 0u64;
         let mut need = count;
         while need > 0 {
@@ -82,10 +91,19 @@ impl<'a> Bits<'a> {
     fn unary(&mut self) -> Result<u32> {
         let mut zeros = 0u32;
         loop {
-            if self.read(1)? == 1 {
-                return Ok(zeros);
+            let byte_at = self.pos / 8;
+            let Some(&byte) = self.data.get(byte_at) else {
+                return Err(Error::Truncated);
+            };
+            let masked = byte << (self.pos % 8);
+            if masked != 0 {
+                let run = masked.leading_zeros();
+                self.pos += run as usize + 1;
+                return Ok(zeros + run);
             }
-            zeros += 1;
+            let skipped = 8 - (self.pos % 8) as u32;
+            zeros += skipped;
+            self.pos += skipped as usize;
             if zeros > (1 << 24) {
                 return Err(Error::Malformed("flac unary run"));
             }
@@ -112,19 +130,32 @@ fn crc8(data: &[u8]) -> u8 {
     crc
 }
 
-fn crc16(data: &[u8]) -> u16 {
-    let mut crc = 0u16;
-    for byte in data {
-        crc ^= u16::from(*byte) << 8;
-        for _ in 0..8 {
+const fn crc16_table() -> [u16; 256] {
+    let mut table = [0u16; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut crc = (i as u16) << 8;
+        let mut bit = 0;
+        while bit < 8 {
             crc = if crc & 0x8000 != 0 {
                 (crc << 1) ^ 0x8005
             } else {
                 crc << 1
             };
+            bit += 1;
         }
+        table[i] = crc;
+        i += 1;
     }
-    crc
+    table
+}
+
+static CRC16: [u16; 256] = crc16_table();
+
+fn crc16(data: &[u8]) -> u16 {
+    data.iter().fold(0u16, |crc, byte| {
+        (crc << 8) ^ CRC16[usize::from((crc >> 8) as u8 ^ byte)]
+    })
 }
 
 fn utf8_number(bits: &mut Bits) -> Result<u64> {
@@ -360,16 +391,18 @@ fn subframe(bits: &mut Bits, block: usize, depth: u32) -> Result<Vec<i32>> {
             if shift < 0 {
                 return Err(Error::Malformed("flac lpc shift"));
             }
-            let mut coefs = [0i64; MAX_ORDER];
+            let mut coefs = [0i32; MAX_ORDER];
             for c in coefs.iter_mut().take(order) {
-                *c = bits.signed(precision)?;
+                *c = bits.signed(precision)? as i32;
             }
+            coefs[..order].reverse();
             residual(bits, &mut out, order)?;
             for i in order..block {
-                let mut sum = 0i64;
-                for (j, c) in coefs.iter().take(order).enumerate() {
-                    sum += c * i64::from(out[i - 1 - j]);
-                }
+                let sum: i64 = out[i - order..i]
+                    .iter()
+                    .zip(&coefs[..order])
+                    .map(|(x, c)| i64::from(*x) * i64::from(*c))
+                    .sum();
                 out[i] = (i64::from(out[i]) + (sum >> shift)) as i32;
             }
         }

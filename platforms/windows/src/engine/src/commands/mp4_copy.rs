@@ -1183,6 +1183,7 @@ impl MediaRuntime for CopyRuntime {
             let (format, support) = media_native::proxy_support();
             ensure!(support.available, "{}", support.reason);
             ensure!(recipe.format == format, "Proxies on this computer are written as {} files.", format.to_uppercase());
+            ensure!(probe.is_none_or(|probe| probe.rotation == 0), "Videos that are stored rotated cannot be made into proxies on this computer yet.");
             return Ok(());
         }
         if mkv_copy::is_matroska_format(&recipe.format) {
@@ -1509,7 +1510,7 @@ mod tests {
         let scratch = Scratch::new("real");
         let source = scratch.path("src.mp4");
         let made = std::process::Command::new(ffmpeg)
-            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=30:duration=4", "-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-c:v", "libx264", "-g", "30", "-bf", "2", "-c:a", "aac", "-shortest", "-y"])
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=30:duration=4", "-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-c:v", "h264", "-g", "30", "-bf", "2", "-c:a", "aac", "-shortest", "-y"])
             .arg(&source)
             .status();
         if !made.is_ok_and(|status| status.success()) {

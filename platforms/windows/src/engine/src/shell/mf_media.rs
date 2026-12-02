@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Media::MediaFoundation::{
+    MF_SOURCE_READER_ALL_STREAMS,
     IMFAttributes, IMFMediaType, IMFSample, IMFSinkWriter, IMFSourceReader, MFAudioFormat_AAC, MFAudioFormat_PCM,
     MFCreateAttributes, MFCreateMediaType, MFCreateSinkWriterFromURL, MFCreateSourceReaderFromURL, MFMediaType_Audio,
     MFMediaType_Video, MFVideoFormat_H264, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
@@ -91,6 +92,7 @@ pub(crate) fn audio_16k_mono(path: &Path, start: f64, length: f64, cancelled: &A
     let stream = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
     // SAFETY: documented source-reader calls on a reader this function owns.
     unsafe {
+        reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false).context("deselect streams")?;
         reader.SetStreamSelection(stream, true).context("select audio stream")?;
         reader.SetCurrentMediaType(stream, None, &pcm_type(SPEECH_RATE, 1)?).context("This file's audio cannot be decoded to 16 kHz mono PCM on this computer")?;
         seek(&reader, start);
@@ -143,6 +145,7 @@ pub(crate) fn encode_proxy(source: &Path, output: &Path, max_dimension: u32, can
     let audio_stream = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
     // SAFETY: documented source-reader and sink-writer calls on objects this function owns; each sample is released by its wrapper.
     unsafe {
+        reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false).context("deselect streams")?;
         reader.SetStreamSelection(video_stream, true).context("select video stream")?;
         let native = reader.GetNativeMediaType(video_stream, 0).context("native video type")?;
         let (native_width, native_height) = unpack(native.GetUINT64(&MF_MT_FRAME_SIZE).unwrap_or(0));

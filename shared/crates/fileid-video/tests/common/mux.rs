@@ -6,7 +6,7 @@ use std::process::Command;
 const CLIPS: [(&str, &[&str]); 4] = [
     (
         "av_h264_aac.mkv",
-        &["-c:v", "libx264", "-bf", "2", "-g", "15", "-c:a", "aac"],
+        &["-c:v", "h264", "-bf", "2", "-g", "15", "-c:a", "aac"],
     ),
     (
         "av_vp9_opus.webm",
@@ -29,7 +29,7 @@ const CLIPS: [(&str, &[&str]); 4] = [
     ),
     (
         "av_h264_flac.mkv",
-        &["-c:v", "libx264", "-g", "15", "-c:a", "flac"],
+        &["-c:v", "h264", "-g", "15", "-c:a", "flac"],
     ),
 ];
 
