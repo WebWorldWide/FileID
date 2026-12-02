@@ -108,7 +108,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/apple/shared/Sources/FileIDShared/CLIPTokenizer.swift": "cd8639c15375f192d89756dc509dcc8308c30e70e55926baa4c237c29e4d6d50",
   "platforms/apple/shared/Sources/FileIDModelInfo/ModelLicenseAcceptance.swift": "371c99d32a06dee16f7f80a1f3841fdf3307b8bce2f9112313a225448335329a",
   "platforms/linux/src/app/src/engine_client.rs": "5af999dfcaec1077cdbe63cacd430bb55eec694cd2759fd2c0223eea481b7d2c",
-  "platforms/linux/src/app/src/tabs/settings.rs": "7d08f52740654fb52d13a269f756722ee7911950f59ff3ffc9eed412aeeba8d0",
+  "platforms/linux/src/app/src/tabs/settings.rs": "996ae79b4789647df64e69c82471eafb4537e8981de05810c2f25942e8aa8680",
   "platforms/windows/src/FileID.App/App.xaml.cs": "80786776f5b7b495afac053554baf6a606e8b8cd7bec22f8d64417e9ca2b0720",
   "platforms/windows/src/FileID.App/MainWindow.xaml.cs": "dbd04d6391603b435ac0e8f301018ee359ba1119d8375836b9dfc4c845a673d9",
   "platforms/windows/src/FileID.App/Program.cs": "e2c80a2c0c9d2f1b75485c39a1b821377b578dd17c5e0fa47fc6e66f4243098e",
