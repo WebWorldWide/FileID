@@ -102,7 +102,11 @@ fn crc8(data: &[u8]) -> u8 {
     for byte in data {
         crc ^= byte;
         for _ in 0..8 {
-            crc = if crc & 0x80 != 0 { (crc << 1) ^ 0x07 } else { crc << 1 };
+            crc = if crc & 0x80 != 0 {
+                (crc << 1) ^ 0x07
+            } else {
+                crc << 1
+            };
         }
     }
     crc
@@ -113,7 +117,11 @@ fn crc16(data: &[u8]) -> u16 {
     for byte in data {
         crc ^= u16::from(*byte) << 8;
         for _ in 0..8 {
-            crc = if crc & 0x8000 != 0 { (crc << 1) ^ 0x8005 } else { crc << 1 };
+            crc = if crc & 0x8000 != 0 {
+                (crc << 1) ^ 0x8005
+            } else {
+                crc << 1
+            };
         }
     }
     crc
@@ -163,6 +171,32 @@ impl Decoder {
 
     pub fn from_streaminfo(data: &[u8]) -> Result<Self> {
         Ok(Self::new(parse_streaminfo(data)?))
+    }
+
+    /// For Matroska, whose codec private data is `fLaC` followed by the metadata blocks.
+    pub fn from_matroska_private(private: &[u8]) -> Result<Self> {
+        if private.get(..4) != Some(b"fLaC") {
+            return Err(Error::Malformed("flac codec private"));
+        }
+        let mut at = 4;
+        loop {
+            let head = *private.get(at).ok_or(Error::Truncated)?;
+            let length = private
+                .get(at + 1..at + 4)
+                .ok_or(Error::Truncated)?
+                .iter()
+                .fold(0usize, |a, b| (a << 8) | usize::from(*b));
+            let body = private
+                .get(at + 4..at + 4 + length)
+                .ok_or(Error::Truncated)?;
+            if head & 0x7F == 0 {
+                return Self::from_streaminfo(body);
+            }
+            if head & 0x80 != 0 {
+                return Err(Error::Malformed("flac without stream info"));
+            }
+            at += 4 + length;
+        }
     }
 
     pub fn decode_frame(&self, data: &[u8]) -> Result<Frame> {
@@ -263,7 +297,14 @@ impl Decoder {
             }
             _ => {}
         }
-        Ok(Frame { block, channels, sample_rate, bits: depth as u8, planes, consumed: bits.pos / 8 })
+        Ok(Frame {
+            block,
+            channels,
+            sample_rate,
+            bits: depth as u8,
+            planes,
+            consumed: bits.pos / 8,
+        })
     }
 }
 
@@ -272,7 +313,11 @@ fn subframe(bits: &mut Bits, block: usize, depth: u32) -> Result<Vec<i32>> {
         return Err(Error::Malformed("flac subframe padding"));
     }
     let kind = bits.read(6)? as u32;
-    let wasted = if bits.read(1)? == 1 { bits.unary()? + 1 } else { 0 };
+    let wasted = if bits.read(1)? == 1 {
+        bits.unary()? + 1
+    } else {
+        0
+    };
     if wasted >= depth {
         return Err(Error::Malformed("flac wasted bits"));
     }
@@ -418,7 +463,12 @@ pub fn decode(data: &[u8], from_frame: u64, frames: u64) -> Result<Pcm> {
     let mut decoder = None;
     loop {
         let head = *data.get(at).ok_or(Error::Truncated)?;
-        let length = u32::from_be_bytes([0, *data.get(at + 1).ok_or(Error::Truncated)?, *data.get(at + 2).ok_or(Error::Truncated)?, *data.get(at + 3).ok_or(Error::Truncated)?]) as usize;
+        let length = u32::from_be_bytes([
+            0,
+            *data.get(at + 1).ok_or(Error::Truncated)?,
+            *data.get(at + 2).ok_or(Error::Truncated)?,
+            *data.get(at + 3).ok_or(Error::Truncated)?,
+        ]) as usize;
         let body = data.get(at + 4..at + 4 + length).ok_or(Error::Truncated)?;
         if head & 0x7F == 0 {
             decoder = Some(Decoder::from_streaminfo(body)?);
@@ -452,12 +502,18 @@ pub fn decode(data: &[u8], from_frame: u64, frames: u64) -> Result<Pcm> {
         }
         position += block;
     }
-    Ok(Pcm { sample_rate: rate, channels, samples: wanted })
+    Ok(Pcm {
+        sample_rate: rate,
+        channels,
+        samples: wanted,
+    })
 }
 
 fn skip_id3(data: &[u8]) -> usize {
     if data.len() >= 10 && &data[..3] == b"ID3" {
-        let size = data[6..10].iter().fold(0usize, |acc, b| (acc << 7) | usize::from(b & 0x7F));
+        let size = data[6..10]
+            .iter()
+            .fold(0usize, |acc, b| (acc << 7) | usize::from(b & 0x7F));
         return 10 + size;
     }
     0

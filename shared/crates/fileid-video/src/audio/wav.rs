@@ -8,11 +8,21 @@ const FORMAT_FLOAT: u16 = 3;
 const FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 
 fn u16_at(data: &[u8], at: usize) -> Result<u16> {
-    Ok(u16::from_le_bytes(data.get(at..at + 2).ok_or(Error::Truncated)?.try_into().unwrap()))
+    Ok(u16::from_le_bytes(
+        data.get(at..at + 2)
+            .ok_or(Error::Truncated)?
+            .try_into()
+            .unwrap(),
+    ))
 }
 
 fn u32_at(data: &[u8], at: usize) -> Result<u32> {
-    Ok(u32::from_le_bytes(data.get(at..at + 4).ok_or(Error::Truncated)?.try_into().unwrap()))
+    Ok(u32::from_le_bytes(
+        data.get(at..at + 4)
+            .ok_or(Error::Truncated)?
+            .try_into()
+            .unwrap(),
+    ))
 }
 
 /// Decodes a whole WAV file held in memory. `from_frame` and `frames` pick the part to return.
@@ -33,21 +43,44 @@ pub fn decode(data: &[u8], from_frame: u64, frames: u64) -> Result<Pcm> {
                 let channels = u16_at(data, body + 2)?;
                 let rate = u32_at(data, body + 4)?;
                 let bits = u16_at(data, body + 14)?;
-                let tag = if tag == FORMAT_EXTENSIBLE && size >= 26 { u16_at(data, body + 24)? } else { tag };
+                let tag = if tag == FORMAT_EXTENSIBLE && size >= 26 {
+                    u16_at(data, body + 24)?
+                } else {
+                    tag
+                };
                 format = Some((tag, channels, rate, bits));
             }
             b"data" => {
-                let (tag, channels, rate, bits) = format.ok_or(Error::Malformed("data before fmt"))?;
-                return pcm(&data[body..body + size], tag, channels, rate, bits, from_frame, frames);
+                let (tag, channels, rate, bits) =
+                    format.ok_or(Error::Malformed("data before fmt"))?;
+                return pcm(
+                    &data[body..body + size],
+                    tag,
+                    channels,
+                    rate,
+                    bits,
+                    from_frame,
+                    frames,
+                );
             }
             _ => {}
         }
-        at = body.checked_add(declared + (declared & 1)).ok_or(Error::Truncated)?;
+        at = body
+            .checked_add(declared + (declared & 1))
+            .ok_or(Error::Truncated)?;
     }
     Err(Error::Malformed("no data chunk"))
 }
 
-fn pcm(body: &[u8], tag: u16, channels: u16, rate: u32, bits: u16, from_frame: u64, frames: u64) -> Result<Pcm> {
+fn pcm(
+    body: &[u8],
+    tag: u16,
+    channels: u16,
+    rate: u32,
+    bits: u16,
+    from_frame: u64,
+    frames: u64,
+) -> Result<Pcm> {
     if channels == 0 || channels > 8 || rate == 0 || rate > 768_000 {
         return Err(Error::Malformed("wave format"));
     }
@@ -75,11 +108,19 @@ fn pcm(body: &[u8], tag: u16, channels: u16, rate: u32, bits: u16, from_frame: u
             _ => float_sample(f64::from_le_bytes(s.try_into().unwrap())),
         })
         .collect();
-    Ok(Pcm { sample_rate: rate, channels, samples })
+    Ok(Pcm {
+        sample_rate: rate,
+        channels,
+        samples,
+    })
 }
 
 fn float_sample(v: f64) -> i16 {
-    if v.is_nan() { 0 } else { (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16 }
+    if v.is_nan() {
+        0
+    } else {
+        (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16
+    }
 }
 
 /// A 16-bit mono WAVE file, the shape speech models read.
@@ -127,7 +168,12 @@ mod tests {
     fn integer_widths_scale_to_sixteen_bits_and_skip_odd_sized_chunks() {
         let p = decode(&wav(1, 8, 1, &[128, 255, 0]), 0, u64::MAX).unwrap();
         assert_eq!(p.samples, [0, 127 << 8, -32768]);
-        let p = decode(&wav(1, 24, 1, &[0, 0x34, 0x12, 0xff, 0xff, 0xff]), 0, u64::MAX).unwrap();
+        let p = decode(
+            &wav(1, 24, 1, &[0, 0x34, 0x12, 0xff, 0xff, 0xff]),
+            0,
+            u64::MAX,
+        )
+        .unwrap();
         assert_eq!(p.samples, [0x1234, -1]);
         let p = decode(&wav(1, 16, 2, &[1, 0, 2, 0, 3, 0, 4, 0]), 1, 1).unwrap();
         assert_eq!((p.channels, p.samples), (2, vec![3, 4]));
@@ -135,8 +181,14 @@ mod tests {
 
     #[test]
     fn float_samples_clip_and_nan_is_silence() {
-        let body: Vec<u8> = [0.5f32, 2.0, f32::NAN, -1.0].iter().flat_map(|v| v.to_le_bytes()).collect();
-        assert_eq!(decode(&wav(3, 32, 1, &body), 0, u64::MAX).unwrap().samples, [16384, 32767, 0, -32768]);
+        let body: Vec<u8> = [0.5f32, 2.0, f32::NAN, -1.0]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        assert_eq!(
+            decode(&wav(3, 32, 1, &body), 0, u64::MAX).unwrap().samples,
+            [16384, 32767, 0, -32768]
+        );
     }
 
     #[test]
@@ -150,6 +202,11 @@ mod tests {
     #[test]
     fn encoded_speech_wave_reads_back() {
         let samples = [0i16, 100, -100, 32767];
-        assert_eq!(decode(&encode_mono_16(&samples, 16_000), 0, u64::MAX).unwrap().samples, samples);
+        assert_eq!(
+            decode(&encode_mono_16(&samples, 16_000), 0, u64::MAX)
+                .unwrap()
+                .samples,
+            samples
+        );
     }
 }

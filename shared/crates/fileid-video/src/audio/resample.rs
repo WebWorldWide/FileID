@@ -11,7 +11,11 @@ fn kernel_table() -> Vec<f32> {
     (0..=width * TABLE_STEPS)
         .map(|i| {
             let x = i as f64 / TABLE_STEPS as f64;
-            let sinc = if x == 0.0 { 1.0 } else { (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x) };
+            let sinc = if x == 0.0 {
+                1.0
+            } else {
+                (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)
+            };
             let window = 0.5 + 0.5 * (std::f64::consts::PI * x / ZERO_CROSSINGS).cos();
             (sinc * window) as f32
         })
@@ -54,7 +58,11 @@ pub fn to_mono_16k(pcm: &Pcm) -> Vec<i16> {
             sum += sample * tap;
             weight += tap;
         }
-        out.push(to_i16(if weight.abs() > 1e-6 { sum / weight } else { 0.0 }));
+        out.push(to_i16(if weight.abs() > 1e-6 {
+            sum / weight
+        } else {
+            0.0
+        }));
     }
     out
 }
@@ -68,7 +76,12 @@ mod tests {
         Pcm {
             sample_rate: rate,
             channels: 1,
-            samples: (0..n).map(|i| (12_000.0 * (std::f64::consts::TAU * hz * i as f64 / f64::from(rate)).sin()) as i16).collect(),
+            samples: (0..n)
+                .map(|i| {
+                    (12_000.0 * (std::f64::consts::TAU * hz * i as f64 / f64::from(rate)).sin())
+                        as i16
+                })
+                .collect(),
         }
     }
 
@@ -80,9 +93,16 @@ mod tests {
     fn a_tone_below_the_new_nyquist_keeps_its_level_and_length() {
         for rate in [48_000, 44_100, 22_050, 8_000] {
             let out = to_mono_16k(&tone(rate, 440.0, 1.0));
-            assert!((out.len() as i64 - 16_000).abs() <= 2, "{rate}: {}", out.len());
+            assert!(
+                (out.len() as i64 - 16_000).abs() <= 2,
+                "{rate}: {}",
+                out.len()
+            );
             let level = rms(&out[1000..out.len() - 1000]);
-            assert!((level - 12_000.0 / 2f64.sqrt()).abs() < 150.0, "{rate}: {level}");
+            assert!(
+                (level - 12_000.0 / 2f64.sqrt()).abs() < 150.0,
+                "{rate}: {level}"
+            );
         }
     }
 
@@ -94,8 +114,20 @@ mod tests {
 
     #[test]
     fn stereo_is_averaged_and_silence_stays_silent() {
-        let pcm = Pcm { sample_rate: 16_000, channels: 2, samples: vec![100, 300, -50, 50, 0, 0] };
+        let pcm = Pcm {
+            sample_rate: 16_000,
+            channels: 2,
+            samples: vec![100, 300, -50, 50, 0, 0],
+        };
         assert_eq!(to_mono_16k(&pcm), [200, 0, 0]);
-        assert!(to_mono_16k(&Pcm { sample_rate: 44_100, channels: 1, samples: vec![0; 4410] }).iter().all(|s| *s == 0));
+        assert!(
+            to_mono_16k(&Pcm {
+                sample_rate: 44_100,
+                channels: 1,
+                samples: vec![0; 4410]
+            })
+            .iter()
+            .all(|s| *s == 0)
+        );
     }
 }
