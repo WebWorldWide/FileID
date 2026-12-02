@@ -1,0 +1,147 @@
+//! Opus streams: the identification header, Ogg page reading and whole-stream decoding to 16-bit PCM.
+
+use super::{Decoder, SAMPLE_RATE};
+use crate::audio::{MAX_SAMPLES, Pcm};
+use crate::{Error, Result};
+
+const MAX_PACKET_BYTES: usize = 61_440;
+const OPUS_HEAD_MIN: usize = 19;
+
+/// The identification header (RFC 7845 section 5.1) of a channel-mapping-family-0 stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Head {
+    pub channels: u8,
+    pub pre_skip: u16,
+    pub input_rate: u32,
+    pub gain_q8: i16,
+}
+
+impl Head {
+    /// Accepts mono and stereo streams; multichannel mappings are left to other decoders.
+    pub fn parse(bytes: &[u8]) -> Result<Head> {
+        if bytes.len() < OPUS_HEAD_MIN || &bytes[..8] != b"OpusHead" {
+            return Err(Error::Malformed("opus head"));
+        }
+        if bytes[8] >> 4 != 0 {
+            return Err(Error::Malformed("opus head version"));
+        }
+        let channels = bytes[9];
+        if !(1..=2).contains(&channels) || bytes[18] != 0 {
+            return Err(Error::Refused("only mono and stereo Opus is decoded in process"));
+        }
+        Ok(Head {
+            channels,
+            pre_skip: u16::from_le_bytes([bytes[10], bytes[11]]),
+            input_rate: u32::from_le_bytes(bytes[12..16].try_into().unwrap()),
+            gain_q8: i16::from_le_bytes([bytes[16], bytes[17]]),
+        })
+    }
+}
+
+/// The packets of the first Opus stream in an Ogg file.
+pub struct OggOpus {
+    pub head: Head,
+    pub packets: Vec<Vec<u8>>,
+    /// Samples per channel at 48 kHz the encoder says the stream holds after the pre-skip, from the last page.
+    pub total_samples: Option<u64>,
+}
+
+pub fn is_ogg(data: &[u8]) -> bool {
+    data.starts_with(b"OggS")
+}
+
+pub fn read_ogg(data: &[u8]) -> Result<OggOpus> {
+    let mut at = 0usize;
+    let mut serial: Option<u32> = None;
+    let mut current: Vec<u8> = Vec::new();
+    let mut packets: Vec<Vec<u8>> = Vec::new();
+    let mut last_granule: Option<i64> = None;
+    while at + 27 <= data.len() {
+        if &data[at..at + 4] != b"OggS" || data[at + 4] != 0 {
+            return Err(Error::Malformed("ogg page"));
+        }
+        let header_type = data[at + 5];
+        let granule = i64::from_le_bytes(data[at + 6..at + 14].try_into().unwrap());
+        let page_serial = u32::from_le_bytes(data[at + 14..at + 18].try_into().unwrap());
+        let segments = usize::from(data[at + 26]);
+        let table = data.get(at + 27..at + 27 + segments).ok_or(Error::Truncated)?;
+        let body_len: usize = table.iter().map(|&s| usize::from(s)).sum();
+        let body = data.get(at + 27 + segments..at + 27 + segments + body_len).ok_or(Error::Truncated)?;
+        at += 27 + segments + body_len;
+
+        if serial.is_none() && header_type & 2 != 0 && body.starts_with(b"OpusHead") {
+            serial = Some(page_serial);
+        }
+        if serial != Some(page_serial) {
+            continue;
+        }
+        if header_type & 1 == 0 && !current.is_empty() {
+            current.clear();
+        }
+        let mut offset = 0;
+        for &lace in table {
+            let lace = usize::from(lace);
+            current.extend_from_slice(&body[offset..offset + lace]);
+            offset += lace;
+            if current.len() > MAX_PACKET_BYTES {
+                return Err(Error::LimitExceeded("opus packet"));
+            }
+            if lace < 255 {
+                packets.push(std::mem::take(&mut current));
+            }
+        }
+        if granule >= 0 {
+            last_granule = Some(granule);
+        }
+        if header_type & 4 != 0 {
+            break;
+        }
+    }
+    if packets.len() < 2 {
+        return Err(Error::Malformed("ogg opus stream has no audio"));
+    }
+    let head = Head::parse(&packets[0])?;
+    packets.drain(..2);
+    let total_samples = last_granule.and_then(|g| u64::try_from(g).ok()).map(|g| g.saturating_sub(u64::from(head.pre_skip)));
+    Ok(OggOpus { head, packets, total_samples })
+}
+
+/// Samples per channel at 48 kHz a packet decodes to, from its table of contents and frame count.
+pub fn packet_samples(packet: &[u8]) -> Option<usize> {
+    let toc = *packet.first()?;
+    let per_frame = super::parse_toc(toc).frame_size;
+    let frames = match toc & 3 {
+        0 => 1,
+        1 | 2 => 2,
+        _ => usize::from(*packet.get(1)? & 0x3F),
+    };
+    Some(per_frame * frames)
+}
+
+/// Decodes packets to 48 kHz 16-bit PCM, keeping the pre-skip samples at the front.
+pub fn decode_packets<'a>(head: &Head, packets: impl IntoIterator<Item = &'a [u8]>) -> Result<Pcm> {
+    let channels = usize::from(head.channels);
+    let mut decoder = Decoder::new(channels).ok_or(Error::Malformed("opus channels"))?;
+    decoder.set_gain_q8(i32::from(head.gain_q8));
+    let mut samples: Vec<f32> = Vec::new();
+    for packet in packets {
+        decoder.decode(packet, &mut samples).map_err(|_| Error::Malformed("opus packet"))?;
+        if samples.len() > MAX_SAMPLES {
+            return Err(Error::LimitExceeded("decoded audio length"));
+        }
+    }
+    let pcm = samples.iter().map(|&v| (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16).collect();
+    Ok(Pcm { sample_rate: SAMPLE_RATE, channels: u16::from(head.channels), samples: pcm })
+}
+
+/// Decodes a whole stream to 48 kHz 16-bit PCM, dropping the pre-skip and anything past `total` samples per channel.
+pub fn decode<'a>(head: &Head, packets: impl IntoIterator<Item = &'a [u8]>, total: Option<u64>) -> Result<Pcm> {
+    let mut pcm = decode_packets(head, packets)?;
+    let channels = usize::from(head.channels);
+    let skip = (usize::from(head.pre_skip) * channels).min(pcm.samples.len());
+    pcm.samples.drain(..skip);
+    if let Some(total) = total {
+        pcm.samples.truncate(usize::try_from(total).unwrap_or(usize::MAX).saturating_mul(channels));
+    }
+    Ok(pcm)
+}
