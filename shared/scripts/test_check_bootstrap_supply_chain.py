@@ -290,7 +290,7 @@ class BootstrapSupplyChainTests(unittest.TestCase):
         self.assertEqual(REVIEWED_SHELL_SCRIPT_SHA256, {
             "platforms/linux/src/app/tests/native_launch_smoke.sh": "6350484466b32dd622e79ca01a4fb1dfa2f3ab0fb8b26cb4031eda00e5415d55",
             "build.sh": "0bccb6ce7c8c0c65e75a95ce112d967f7a31fe1f1e911d208d992f45bda0b203",
-            "packaging/appimage/build-appimage.sh": "4014999530d302a03ede57d410b29580ee18f28d26e4e8a427cd5b609188410b",
+            "packaging/appimage/build-appimage.sh": "9b1d9d69bc6f8b26962b1992f28a5af576754856a500c0550d9309f8043814ec",
             "packaging/aur/PKGBUILD": "938f53a62cfb739b74448860edc20acc8b3f312880ba44d4abb64ad5c6ba2b46",
             "platforms/apple/run.sh": "036976c2da31d285bd0a3f4a7eac0b1432c5f8a9bad28d03f7635e27e3224d90",
             "platforms/apple/scripts/assemble_app.sh": "cc55fadbaf15a3897e4a64f360c4a3a1be7f84883fe1ced12a94c0d1cffc47bc",
