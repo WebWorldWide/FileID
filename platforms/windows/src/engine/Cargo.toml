@@ -160,8 +160,10 @@ windows = { version = "0.62", features = [
 
 [features]
 # The engine binary builds with everything. The CLI, TUI and GTK app depend on the library with
-# `default-features = false` and get neither audio decoding nor pdfium.
+# `default-features = false` and get neither audio decoding, pdfium nor the model stack.
 default = ["ml", "audio", "pdf-analyze", "own-pdf", "own-video"]
+# The engine process: command handlers, IPC server, scan session, catalog index and the tract and ndarray
+# model wrappers. Without it the library is the database, IPC types, paths, shell adapters and model registry.
 ml = ["dep:tract-onnx", "dep:tract-linalg", "dep:ndarray"]
 # Audio tags and container checks via the in-house reader. Without it audio files are catalogued with no tags.
 audio = ["dep:fileid-audio"]
