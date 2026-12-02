@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use parking_lot::Mutex;
 use rusqlite::Connection;
 use tokio::sync::mpsc;
-use uuid::Uuid;
+use crate::util::uuid::Uuid;
 
 use crate::coordinator::ScanCoordinator;
 use crate::ipc::{

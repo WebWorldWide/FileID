@@ -38,7 +38,7 @@ mod tests {
 
     #[test]
     fn a_stamped_crop_is_recognised_and_keeps_its_image_data() {
-        let directory = std::env::temp_dir().join(format!("fileid-crop-stamp-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-crop-stamp-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let plain = directory.join("plain.jpg");
         let marked = directory.join("marked.jpg");

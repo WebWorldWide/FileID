@@ -132,7 +132,7 @@ impl ShortcutUndoManifest {
     fn create(dir: &Path, library_root: &Path) -> Result<Self> {
         std::fs::create_dir_all(dir)
             .with_context(|| format!("creating shortcut undo directory {}", dir.display()))?;
-        let token = uuid::Uuid::new_v4().to_string();
+        let token = crate::util::uuid::Uuid::new_v4().to_string();
         let staging_base = library_root.join(".fileid-restructure-shortcut-staging");
         std::fs::create_dir_all(&staging_base).with_context(|| {
             format!(
@@ -205,7 +205,7 @@ impl ShortcutUndoManifest {
                     .is_ok_and(|metadata| metadata.file_type().is_dir()),
             "shortcut staging directory changed before intent creation"
         );
-        let operation_id = uuid::Uuid::new_v4().to_string();
+        let operation_id = crate::util::uuid::Uuid::new_v4().to_string();
         let staging_link = self.staging_dir.join(format!("{operation_id}.link"));
         let intent_path = self
             .staging_dir
@@ -422,7 +422,7 @@ impl UndoJournal {
                     .and_then(|name| name.to_str())
                     .unwrap_or("restructure_undo.ndjson");
                 let backup =
-                    path.with_file_name(format!(".{name}.prior-{}", uuid::Uuid::new_v4()));
+                    path.with_file_name(format!(".{name}.prior-{}", crate::util::uuid::Uuid::new_v4()));
                 std::fs::rename(&path, &backup)
                     .with_context(|| format!("preserving prior undo journal {}", path.display()))?;
                 Some(backup)
@@ -584,7 +584,7 @@ fn prior_undo_journal_backups(path: &Path) -> Result<Vec<PathBuf>> {
         let Some(suffix) = file_name.strip_prefix(&prefix) else {
             continue;
         };
-        let parsed = uuid::Uuid::parse_str(suffix)
+        let parsed = crate::util::uuid::Uuid::parse_str(suffix)
             .with_context(|| format!("invalid preserved undo journal name {file_name}"))?;
         anyhow::ensure!(
             parsed.to_string() == suffix,
@@ -992,7 +992,7 @@ fn read_shortcut_intent(
     );
     let intent: ShortcutUndoIntent =
         serde_json::from_slice(&bytes[..bytes.len() - 1]).context("parsing shortcut intent")?;
-    let operation_id = uuid::Uuid::parse_str(&intent.operation_id)
+    let operation_id = crate::util::uuid::Uuid::parse_str(&intent.operation_id)
         .context("shortcut intent has an invalid operation id")?;
     anyhow::ensure!(
         operation_id.to_string() == intent.operation_id
@@ -1102,7 +1102,7 @@ fn recover_shortcut_intents(
             .context("shortcut staging entry has a non-Unicode name")?
             .to_string();
         if let Some(operation_id) = name.strip_suffix(".intent.json") {
-            let parsed = uuid::Uuid::parse_str(operation_id)
+            let parsed = crate::util::uuid::Uuid::parse_str(operation_id)
                 .context("shortcut intent filename is not a UUID")?;
             anyhow::ensure!(
                 parsed.to_string() == operation_id,
@@ -1110,7 +1110,7 @@ fn recover_shortcut_intents(
             );
             intent_paths.push((operation_id.to_string(), entry.path()));
         } else if let Some(operation_id) = name.strip_suffix(".link") {
-            let parsed = uuid::Uuid::parse_str(operation_id)
+            let parsed = crate::util::uuid::Uuid::parse_str(operation_id)
                 .context("staged shortcut filename is not a UUID")?;
             anyhow::ensure!(
                 parsed.to_string() == operation_id,
@@ -1155,7 +1155,7 @@ fn recover_shortcut_intents(
             .and_then(|name| name.to_str())
             .and_then(|name| name.strip_suffix(".link"))
             .context("committed staged shortcut has an invalid filename")?;
-        let parsed = uuid::Uuid::parse_str(operation_id)
+        let parsed = crate::util::uuid::Uuid::parse_str(operation_id)
             .context("committed staged shortcut filename is not a UUID")?;
         anyhow::ensure!(
             parsed.to_string() == operation_id
@@ -1360,7 +1360,7 @@ impl Iterator for ReverseShortcutUndoIter {
 }
 
 fn shortcut_manifest_path(dir: &Path, token: &str) -> Result<PathBuf> {
-    let parsed = uuid::Uuid::parse_str(token).context("invalid shortcut undo token")?;
+    let parsed = crate::util::uuid::Uuid::parse_str(token).context("invalid shortcut undo token")?;
     anyhow::ensure!(
         parsed.to_string() == token,
         "shortcut undo token must use canonical UUID form"
@@ -1428,7 +1428,7 @@ fn write_shortcut_undo_receipt(
     let temp = dir.join(format!(
         ".{}.{}.receipt.tmp",
         receipt.token,
-        uuid::Uuid::new_v4()
+        crate::util::uuid::Uuid::new_v4()
     ));
     let write_result = (|| -> Result<()> {
         let mut file = OpenOptions::new()
@@ -3980,7 +3980,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-apply-stream-err-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
@@ -4255,7 +4255,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "fileid-uniqdest-10k-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let destination = dir.join("Report.pdf");
         let mut claims = DestinationClaims::default();
@@ -4297,7 +4297,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-strict-race-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let incoming = root.join("incoming");
         let sorted = root.join("Sorted");
@@ -4342,7 +4342,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-undo-retry-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let original_dir = root.join("incoming");
         std::fs::create_dir_all(&original_dir).unwrap();
@@ -4478,7 +4478,7 @@ mod tests {
         std::env::temp_dir().join(format!(
             "fileid-{tag}-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ))
     }
 
@@ -5118,7 +5118,7 @@ mod tests {
         let db = Arc::new(Mutex::new(conn));
         let journal = root.join("undo.ndjson");
 
-        let outside = std::env::temp_dir().join(format!("fileid-outside-{}.jpg", uuid::Uuid::new_v4()));
+        let outside = std::env::temp_dir().join(format!("fileid-outside-{}.jpg", crate::util::uuid::Uuid::new_v4()));
         std::fs::write(&journal, headerless_swift_line(&root, &outside)).unwrap();
         let apply = RestructureApply::new(Arc::clone(&db), root.clone(), false)
             .with_undo_journal_path(journal.clone());
@@ -5401,7 +5401,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn apply_skips_an_unusable_destination_name_and_moves_the_rest() {
-        let root = std::env::temp_dir().join(format!("fileid-apply-badname-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("fileid-apply-badname-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let conn = crate::db::test_support::memory_db();
         let names = ["one.jpg", "bad\nname.jpg", "two.jpg"];
@@ -5563,12 +5563,12 @@ mod tests {
         let source_root = std::env::temp_dir().join(format!(
             "fileid-exdev-source-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let destination_root = PathBuf::from("/dev/shm").join(format!(
             "fileid-exdev-destination-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         if std::fs::create_dir_all(&source_root).is_err()
             || std::fs::create_dir_all(&destination_root).is_err()
@@ -5800,7 +5800,7 @@ mod tests {
         let root = undo_fixture_root("shortcut-unknown-token");
         std::fs::create_dir_all(&root).unwrap();
         let manifest_dir = root.join("shortcut-undo");
-        let token = uuid::Uuid::new_v4().to_string();
+        let token = crate::util::uuid::Uuid::new_v4().to_string();
         let db = Arc::new(Mutex::new(Connection::open_in_memory().unwrap()));
         let apply = RestructureApply::new(db, root.clone(), false)
             .with_shortcut_undo_dir(manifest_dir);
@@ -6501,7 +6501,7 @@ mod portable_move_tests {
     }
 
     fn fixture() -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
-        let directory = std::env::temp_dir().join(format!("fileid-portable-move-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-portable-move-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let src=directory.join("source"); let dst=directory.join("destination");
         std::fs::write(&src,b"source bytes").unwrap(); (directory,src,dst)

@@ -117,7 +117,7 @@ mod tests {
     const BATCH: &str = "258da9fe-545c-4d96-90f4-f9427b7f6a83";
 
     fn scratch(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("fileid-import-{tag}-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-import-{tag}-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

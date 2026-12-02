@@ -307,7 +307,7 @@ pub(crate) mod tests {
     #[test]
     fn a_header_at_the_unix_epoch_is_not_a_date() {
         for header in [mvhd_v0(SECONDS_1904_TO_1970 as u32), mvhd_v1(SECONDS_1904_TO_1970)] {
-            let dir = std::env::temp_dir().join(format!("fileid-video-epoch-{}", uuid::Uuid::new_v4()));
+            let dir = std::env::temp_dir().join(format!("fileid-video-epoch-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join("epoch.mp4");
             std::fs::write(&path, mp4(true, header)).unwrap();
@@ -333,7 +333,7 @@ pub(crate) mod tests {
 
     #[test]
     fn pre_1990_and_future_dates_are_dropped_at_the_file_level() {
-        let directory = std::env::temp_dir().join(format!("fileid-video-dates-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-video-dates-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let write = |name: &str, seconds: u64| {
             let path = directory.join(name);
@@ -372,7 +372,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_avi_and_an_mkv_file_each_give_their_container_date_and_a_reset_clock_gives_none() {
-        let directory = std::env::temp_dir().join(format!("fileid-container-dates-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-container-dates-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let date_of = |name: &str, bytes: Vec<u8>| {
             let path = directory.join(name);

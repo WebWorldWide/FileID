@@ -607,7 +607,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-no-replace-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&root).unwrap();
         let source = root.join("source");
@@ -628,7 +628,7 @@ mod tests {
     }
 
     fn temp_root(label: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("fileid-{label}-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("fileid-{label}-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         root
     }
@@ -708,7 +708,7 @@ mod tests {
         let Some(parent) = std::env::var_os("FILEID_TEST_NO_EXCL_DIR") else {
             return;
         };
-        let root = Path::new(&parent).join(format!("fileid-no-excl-{}", uuid::Uuid::new_v4()));
+        let root = Path::new(&parent).join(format!("fileid-no-excl-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(root.join("sub")).unwrap();
         let source = root.join("a.txt");
         let occupant = root.join("b.txt");

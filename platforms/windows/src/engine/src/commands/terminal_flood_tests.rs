@@ -52,7 +52,7 @@ where
 }
 
 fn temp_root(label: &str) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!("fileid-flood-{label}-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().join(format!("fileid-flood-{label}-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(root.join("Inbox")).unwrap();
     root
 }

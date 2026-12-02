@@ -337,7 +337,7 @@ pub(crate) async fn handle_start_scan(
 
     // Baseline Progress so sidebar stats flip from "—" to "0"; otherwise a scan where no file reaches DBWriter (empty
     // folder, all filtered, downstream stall) looks like it did nothing.
-    let session_id = uuid::Uuid::new_v4().to_string();
+    let session_id = crate::util::uuid::Uuid::new_v4().to_string();
     sink.send(IpcEvent::now(EventPayload::Progress(Wrap::new(ScanProgress {
         session_id: session_id.clone(),
         phase: ScanPhase::Discovering,

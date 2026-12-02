@@ -497,7 +497,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "fileid-artifact-status-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let file = FileEntry {
             url: "https://huggingface.co/test".into(),
@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn a_missing_optional_sidecar_does_not_make_an_install_incomplete() {
-        let root = std::env::temp_dir().join(format!("fileid-optional-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("fileid-optional-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let entry = |name: &str, bytes: &[u8]| FileEntry {
             url: format!("https://huggingface.co/test/{name}"),
@@ -546,7 +546,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-runtime-attestation-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&root).unwrap();
         let server = root.join("llama-server");

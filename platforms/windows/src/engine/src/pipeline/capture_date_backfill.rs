@@ -257,7 +257,7 @@ mod tests {
 
     #[test]
     fn a_cancelled_backfill_keeps_the_fixes_already_written_and_reports_progress() {
-        let scratch = std::env::temp_dir().join(format!("fileid-capture-dates-{}", uuid::Uuid::new_v4()));
+        let scratch = std::env::temp_dir().join(format!("fileid-capture-dates-{}", crate::util::uuid::Uuid::new_v4()));
         let (root, state) = (scratch.join("Library"), scratch.join("state"));
         std::fs::create_dir_all(&root).unwrap();
         let conn = crate::db::test_support::memory_db();
@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn a_folder_checked_by_an_older_backfill_version_is_checked_again() {
-        let scratch = std::env::temp_dir().join(format!("fileid-capture-dates-{}", uuid::Uuid::new_v4()));
+        let scratch = std::env::temp_dir().join(format!("fileid-capture-dates-{}", crate::util::uuid::Uuid::new_v4()));
         let (root, state) = (scratch.join("Library"), scratch.join("state"));
         std::fs::create_dir_all(&root).unwrap();
         let clip = root.join("clip.mp4");
@@ -318,7 +318,7 @@ mod tests {
 
     #[test]
     fn copy_dates_on_photos_and_videos_are_replaced_by_capture_times_once_per_folder() {
-        let scratch = std::env::temp_dir().join(format!("fileid-capture-dates-{}", uuid::Uuid::new_v4()));
+        let scratch = std::env::temp_dir().join(format!("fileid-capture-dates-{}", crate::util::uuid::Uuid::new_v4()));
         let (root, state) = (scratch.join("Library"), scratch.join("state"));
         std::fs::create_dir_all(&root).unwrap();
         let dated = root.join("dated.jpg");
@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn a_catalog_opened_with_its_state_folder_records_the_old_marker_and_does_no_rework() {
-        let scratch = std::env::temp_dir().join(format!("fileid-capture-dates-{}", uuid::Uuid::new_v4()));
+        let scratch = std::env::temp_dir().join(format!("fileid-capture-dates-{}", crate::util::uuid::Uuid::new_v4()));
         let (root, state, elsewhere) = (scratch.join("Library"), scratch.join("state"), scratch.join("elsewhere"));
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("1.jpg");
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn a_catalog_moved_without_its_state_folder_is_not_checked_again() {
-        let scratch = std::env::temp_dir().join(format!("fileid-capture-dates-{}", uuid::Uuid::new_v4()));
+        let scratch = std::env::temp_dir().join(format!("fileid-capture-dates-{}", crate::util::uuid::Uuid::new_v4()));
         let (root, state, elsewhere) = (scratch.join("Library"), scratch.join("state"), scratch.join("elsewhere"));
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("1.jpg");
@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn a_cancelled_pass_keeps_its_fixes_and_the_next_pass_resumes_after_them() {
-        let scratch = std::env::temp_dir().join(format!("fileid-capture-resume-{}", uuid::Uuid::new_v4()));
+        let scratch = std::env::temp_dir().join(format!("fileid-capture-resume-{}", crate::util::uuid::Uuid::new_v4()));
         let (root, state) = (scratch.join("Library"), scratch.join("state"));
         std::fs::create_dir_all(&root).unwrap();
         let conn = crate::db::test_support::memory_db();

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
-use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
 use tokio::sync::oneshot;
 
 use crate::models::ram_plus::RamPlusTagger;
@@ -40,7 +40,7 @@ struct RamPlusRequest {
 
 #[derive(Clone)]
 pub struct RamPlusBatchCoordinator {
-    sender: Sender<RamPlusRequest>,
+    sender: SyncSender<RamPlusRequest>,
 }
 
 impl RamPlusBatchCoordinator {
@@ -59,7 +59,7 @@ impl RamPlusBatchCoordinator {
             crate::platform::MemoryTier::Low => REQUEST_CHANNEL_CAP_LOW.max(batch_size),
             _ => REQUEST_CHANNEL_CAP,
         };
-        let (sender, receiver) = bounded::<RamPlusRequest>(channel_cap);
+        let (sender, receiver) = sync_channel::<RamPlusRequest>(channel_cap);
         // On spawn failure batch tagging is unavailable and the caller falls back to the single-image pool.
         if let Err(err) = std::thread::Builder::new()
             .name("fileid-ramplus-batch".to_string())
@@ -80,8 +80,8 @@ impl RamPlusBatchCoordinator {
         let req = RamPlusRequest { rgb, width, height, response: tx };
         match self.sender.try_send(req) {
             Ok(()) => {}
-            Err(crossbeam_channel::TrySendError::Disconnected(_)) => return Err(anyhow!("ram++ coordinator channel closed")),
-            Err(crossbeam_channel::TrySendError::Full(req)) => {
+            Err(TrySendError::Disconnected(_)) => return Err(anyhow!("ram++ coordinator channel closed")),
+            Err(TrySendError::Full(req)) => {
                 let sender = self.sender.clone();
                 tokio::task::spawn_blocking(move || sender.send(req))
                     .await

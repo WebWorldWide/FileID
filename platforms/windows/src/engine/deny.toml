@@ -51,8 +51,6 @@ allow = [
     "Unicode-3.0",
     "Unicode-DFS-2016",
     "Zlib",
-    "MPL-2.0",                  # file-level copyleft; only the unmodified symphonia crates use it
-                                # (statically linked; compliance note in shared/docs/LICENSES.md)
     "CC0-1.0",
     "0BSD",
     "CDLA-Permissive-2.0",      # used by webpki-root-certs / webpki-roots

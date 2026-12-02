@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn finder_tags_cross_the_interface() {
-        let dir = std::env::temp_dir().join(format!("fileid-apple-tags-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-apple-tags-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("ünïcode photo.jpg");
         std::fs::write(&file, b"x").unwrap();
@@ -221,7 +221,7 @@ mod tests {
     // Trash only through the refusal path: a missing file never reaches the user's Trash.
     #[test]
     fn trash_of_a_missing_file_reports_the_error() {
-        let missing = std::env::temp_dir().join(format!("fileid-apple-missing-{}", uuid::Uuid::new_v4()));
+        let missing = std::env::temp_dir().join(format!("fileid-apple-missing-{}", crate::util::uuid::Uuid::new_v4()));
         let error = trash_item(&missing).unwrap_err();
         assert!(!error.to_string().is_empty());
     }

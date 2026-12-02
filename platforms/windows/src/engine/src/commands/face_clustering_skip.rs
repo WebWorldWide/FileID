@@ -142,7 +142,7 @@ pub(super) fn remember(conn: &Connection, result: &FaceClusteringResult) {
     let written = (|| -> anyhow::Result<()> {
         crate::util::read_only::require_writable(&path)?;
         let remembered = Remembered { fingerprint: fingerprint(conn)?, result: result.clone() };
-        let staging = path.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
+        let staging = path.with_extension(format!("tmp-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::write(&staging, serde_json::to_vec(&remembered)?)?;
         if let Err(error) = std::fs::rename(&staging, &path) {
             let _ = std::fs::remove_file(&staging);
@@ -201,7 +201,7 @@ mod tests {
         }
     }
     fn fixture() -> Fixture {
-        let directory = std::env::temp_dir().join(format!("fileid-face-skip-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-face-skip-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let conn = crate::db::open_writer(&directory.join("catalog.sqlite")).unwrap();
         conn.execute_batch(

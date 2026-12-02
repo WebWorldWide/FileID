@@ -16,7 +16,7 @@ struct Scratch {
 impl Scratch {
     fn new(tag: &str) -> Self {
         let lock = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let dir = std::env::temp_dir().join(format!("fileid-mlx-{tag}-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-mlx-{tag}-{}-{}", std::process::id(), crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join("home")).unwrap();
         let keys = ["FILEID_HF_CACHE_ROOT", "HOME", "CFFIXED_USER_HOME", "APP_SANDBOX_CONTAINER_ID"];
         let saved = keys.iter().map(|key| (*key, std::env::var_os(key))).collect();

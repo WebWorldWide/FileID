@@ -61,7 +61,7 @@ async fn trash_ids_are_unique_in_first_seen_order_and_refusals_carry_a_reason() 
 #[tokio::test]
 async fn the_recovery_journal_names_every_file_of_a_batch_even_when_its_move_fails() {
     let _turn = JOURNAL_TURN.lock().await;
-    let dir = std::env::temp_dir().join(format!("fileid-trash-batch-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("fileid-trash-batch-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let (first, second) = (dir.join("a.jpg"), dir.join("b.jpg"));
     std::fs::write(&first, b"first").unwrap();
@@ -94,7 +94,7 @@ async fn the_recovery_journal_names_every_file_of_a_batch_even_when_its_move_fai
 #[tokio::test]
 async fn the_journal_names_the_whole_batch_before_the_first_file_moves() {
     let _turn = JOURNAL_TURN.lock().await;
-    let dir = std::env::temp_dir().join(format!("fileid-trash-order-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("fileid-trash-order-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let (first, second) = (dir.join("a.jpg"), dir.join("b.jpg"));
     std::fs::write(&first, b"first").unwrap();
@@ -143,7 +143,7 @@ async fn the_journal_names_the_whole_batch_before_the_first_file_moves() {
 #[tokio::test]
 async fn a_partial_restore_keeps_the_whole_batch_journaled_for_a_retry() {
     let _turn = JOURNAL_TURN.lock().await;
-    let dir = std::env::temp_dir().join(format!("fileid-restore-keep-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("fileid-restore-keep-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let (home, away) = (dir.join("home.jpg"), dir.join("away.jpg"));
     std::fs::write(&home, b"home").unwrap();
@@ -155,7 +155,7 @@ async fn a_partial_restore_keeps_the_whole_batch_journaled_for_a_retry() {
             [dir.to_string_lossy()],
         )
         .unwrap();
-    let batch_id = uuid::Uuid::new_v4().to_string();
+    let batch_id = crate::util::uuid::Uuid::new_v4().to_string();
     let item = |file_id: i64, path: &std::path::Path| trash_log::TrashLogItem {
         file_id,
         original_path: path.to_string_lossy().into_owned(),
@@ -228,7 +228,7 @@ async fn a_batch_with_one_read_only_file_is_refused_whole_before_any_side_effect
 #[tokio::test]
 async fn a_batch_that_moved_nothing_is_closed_in_the_journal() {
     let _turn = JOURNAL_TURN.lock().await;
-    let dir = std::env::temp_dir().join(format!("fileid-trash-closed-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("fileid-trash-closed-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("a.jpg");
     std::fs::write(&file, b"first").unwrap();

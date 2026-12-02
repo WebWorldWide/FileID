@@ -1034,7 +1034,7 @@ mod tests {
 
     #[test]
     fn a_new_group_never_takes_the_name_of_a_folder_already_in_the_library() {
-        let root = std::env::temp_dir().join(format!("fileid-group-names-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("fileid-group-names-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(root.join("beach trip")).unwrap();
         std::fs::write(root.join("notes.txt"), b"").unwrap();
         let mut used = existing_group_names(&root);

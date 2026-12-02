@@ -1053,7 +1053,7 @@ fn atomic_stream(
     maximum: u64,
     write: impl FnOnce(&mut std::fs::File) -> Result<(String, u64)>,
 ) -> Result<String> {
-    let staging = directory.join(format!("{extension}.tmp-{}", uuid::Uuid::new_v4()));
+    let staging = directory.join(format!("{extension}.tmp-{}", crate::util::uuid::Uuid::new_v4()));
     crate::util::read_only::require_writable(&staging)?;
     let result = (|| -> Result<String> {
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&staging)?;
@@ -1071,7 +1071,7 @@ fn atomic_stream(
 }
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     crate::util::read_only::require_writable(path)?;
-    let staging = path.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
+    let staging = path.with_extension(format!("tmp-{}", crate::util::uuid::Uuid::new_v4()));
     let result = (|| -> Result<()> {
         let mut file = std::fs::OpenOptions::new()
             .write(true)

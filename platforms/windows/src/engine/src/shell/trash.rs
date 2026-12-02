@@ -138,11 +138,11 @@ pub fn trash(paths: &[std::path::PathBuf]) -> Vec<bool> {
     let n = paths.len();
     let workers = POOL_SIZE.min(n);
 
-    let (input_tx, input_rx) = crossbeam_channel::bounded::<(usize, std::path::PathBuf)>(n);
-    let (output_tx, output_rx) = crossbeam_channel::bounded::<(usize, bool)>(n);
+    let queue = crate::util::work_queue::WorkQueue::new(paths.to_vec());
+    let (output_tx, output_rx) = std::sync::mpsc::channel::<(usize, bool)>();
 
     for _ in 0..workers {
-        let rx = input_rx.clone();
+        let queue = queue.clone();
         let tx = output_tx.clone();
         std::thread::spawn(move || {
             #[cfg(windows)]
@@ -153,7 +153,7 @@ pub fn trash(paths: &[std::path::PathBuf]) -> Vec<bool> {
                 )
                 .is_ok()
             };
-            while let Ok((idx, path)) = rx.recv() {
+            while let Some((idx, path)) = queue.next() {
                 let ok = trash_path(&path).is_ok();
                 let _ = tx.send((idx, ok));
             }
@@ -164,11 +164,6 @@ pub fn trash(paths: &[std::path::PathBuf]) -> Vec<bool> {
         });
     }
     drop(output_tx);
-
-    for (i, p) in paths.iter().enumerate() {
-        let _ = input_tx.send((i, p.clone()));
-    }
-    drop(input_tx);
 
     let mut result = vec![false; n];
     while let Ok((idx, ok)) = output_rx.recv() {

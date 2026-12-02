@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn lists_zip64_archives() {
-        let dir = std::env::temp_dir().join(format!("fileid-zip64-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-zip64-{}-{}", std::process::id(), crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let zip = zip_with_flags(&dir, &["big/report.rpt", "notes.txt"], true);
         let raw = std::fs::read(&zip).unwrap();
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn lists_names_and_survives_corruption() {
-        let dir = std::env::temp_dir().join(format!("fileid-zip-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-zip-{}-{}", std::process::id(), crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let zip = zip_with_flags(&dir, &["notes/jeff-rule-changes.txt", "photo.jpg", ".DS_Store"], false);
         let listed = list(&zip).unwrap();

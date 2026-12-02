@@ -205,6 +205,22 @@ use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::Notify;
 
+/// Fills `buf` from the operating system's random source. Panics when the system cannot supply random bytes.
+#[cfg(unix)]
+pub(crate) fn fill_random(buf: &mut [u8; 16]) {
+    // SAFETY: the buffer is valid for 16 writable bytes, within getentropy's 256-byte limit.
+    let status = unsafe { libc::getentropy(buf.as_mut_ptr().cast(), buf.len()) };
+    assert!(status == 0, "the operating system could not supply random bytes");
+}
+
+#[cfg(windows)]
+pub(crate) fn fill_random(buf: &mut [u8; 16]) {
+    use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
+    // SAFETY: the slice is valid for writes; a null algorithm handle selects the system RNG with this flag.
+    let status = unsafe { BCryptGenRandom(None, buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+    assert!(status.is_ok(), "the operating system could not supply random bytes");
+}
+
 pub fn available_disk_bytes(path: &Path) -> Option<u64> {
     let mut probe = path.to_path_buf();
     while !probe.exists() {

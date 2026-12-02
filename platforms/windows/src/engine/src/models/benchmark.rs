@@ -385,7 +385,7 @@ pub async fn run(model_kind: &str, tuning: bool, cancel: Arc<AtomicBool>, mut pr
     let verified = super::model_provenance::verify_installed(model_kind, cancel.clone()).await.context("The model is not installed or failed verification")?;
     let (gguf, mmproj) = verified.paths();
     let (gguf, mmproj) = (gguf.to_path_buf(), mmproj.to_path_buf());
-    let directory = std::env::temp_dir().join(format!("fileid-bench-{}", uuid::Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("fileid-bench-{}", crate::util::uuid::Uuid::new_v4()));
     let probes = write_probes(&directory)?;
     let hardware = launch_tuning::hardware_fingerprint();
     let outcome = async {
