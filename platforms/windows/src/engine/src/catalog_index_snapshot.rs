@@ -9,6 +9,7 @@
 //! Delta file: `FIDDELTA`, version u32, dimension u32, added count u64, removed count u64, added entries (i64 file id,
 //! 64 fingerprint bytes, dimension f32), removed file ids (i64).
 
+use crate::util::hex;
 use super::Entry;
 use crate::util::hnsw_index::Embedding;
 use anyhow::{ensure, Result};

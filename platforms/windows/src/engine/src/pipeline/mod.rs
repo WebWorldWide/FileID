@@ -30,6 +30,7 @@ pub mod raw_preview;
 pub mod mpf_preview;
 pub mod restructure_semantic;
 pub mod audio_meta;
+#[cfg(feature = "audio")]
 pub(crate) mod container_guard;
 #[cfg(test)]
 mod decoder_fuzz_tests;

@@ -2,6 +2,7 @@
 //! merge sidecar log entries against local tampering. The key lives at `%LOCALAPPDATA%\FileID\log-hmac.key`; NTFS ACLs
 //! restrict it to the user, enough for the threat model (another local app).
 
+use crate::util::hex;
 use crate::paths;
 
 pub(crate) fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {

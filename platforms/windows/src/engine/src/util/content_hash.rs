@@ -1,6 +1,7 @@
 //! Content-identity hashing for rename/move detection.
 //!
 //! A path is not a stable identity: a rename or move orphans the catalog row (tags, embeddings, faces). A content hash survives moves, so a moved file re-binds to its existing row. Large files hash head + interior samples + tail + size rather than the whole file; catalogs written by the retired Swift engine use the same SHA-256 recipe.
+use crate::util::hex;
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -173,7 +174,7 @@ fn exact_hash_pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
         rayon::ThreadPoolBuilder::new()
-            .num_threads(num_cpus::get().clamp(1, EXACT_HASH_WORKERS))
+            .num_threads(crate::platform::cpu_count().clamp(1, EXACT_HASH_WORKERS))
             .thread_name(|i| format!("fileid-exact-hash-{i}"))
             .build()
             .expect("exact-duplicate hashing pool")

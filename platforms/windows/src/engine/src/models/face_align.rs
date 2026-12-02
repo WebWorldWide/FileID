@@ -358,6 +358,7 @@ mod tests {
 
     fn aligned_actual(case: &Aligned) -> (Option<[String; 4]>, Option<String>) {
         use sha2::Digest;
+        use crate::util::hex;
         let fit = fit_similarity(&case.landmarks, &TEMPLATE).map(|(a, b, x, y)| [a, b, x, y].map(|v| format!("{:08x}", v.to_bits())));
         let crop = align_112_rgba(&pattern(case.width, case.height), case.width, case.height, &case.landmarks);
         (fit, crop.map(|bytes| hex::encode(sha2::Sha256::digest(&bytes))))

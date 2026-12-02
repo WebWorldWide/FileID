@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+use fileid_engine::util::hex;
 use rusqlite::params;
 
 use fileid_engine::util::content_hash::{

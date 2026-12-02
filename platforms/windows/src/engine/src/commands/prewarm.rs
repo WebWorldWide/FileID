@@ -712,6 +712,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: Arc<reqwest:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::util::hex;
 
     #[test]
     fn disk_preflight_reserves_parts_final_file_and_staging_headroom() {

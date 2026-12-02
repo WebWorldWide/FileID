@@ -475,7 +475,7 @@ fn ipc_fuzzer_never_panics_hangs_or_drops_an_error() {
             let started = std::time::Instant::now();
             let handled = tokio::time::timeout(
                 std::time::Duration::from_secs(15) + parse_cost,
-                futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(handle_line(&d, &line))),
+                crate::util::panic_guard::catch_panic(handle_line(&d, &line)),
             )
             .await;
             let sample: String = line.chars().take(400).collect();

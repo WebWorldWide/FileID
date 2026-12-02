@@ -19,6 +19,7 @@ path = "src/lib.rs"
 [[bin]]
 name = "FileIDEngine"
 path = "src/main.rs"
+required-features = ["audio"]
 
 [dependencies]
 # Async runtime + bounded channels.
@@ -29,7 +30,7 @@ parking_lot = "0.13"
 # Serialization — IPC protocol, settings, structured logs.
 serde      = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-base64     = "0.23"
+base64     = "0.22"
 uuid       = { version = "1", features = ["v4", "serde"] }
 # 0.4.20+ for RUSTSEC-2020-0071 / RUSTSEC-2020-0159 (panic-on-invalid-timestamp + localtime_r soundness).
 chrono     = { version = "0.4.20", features = ["serde"] }
@@ -40,8 +41,9 @@ rusqlite = { version = "0.43", features = ["bundled", "blob", "limits", "fallibl
 
 # Logs — structured local-only tracing. NEVER goes off-device.
 tracing            = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-tracing-appender   = "0.2"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "tracing-log"] }
+# Already in the graph through tracing-subscriber; named here to normalise `log` records' metadata.
+tracing-log        = { version = "0.2", default-features = false, features = ["log-tracer", "std"] }
 
 # Errors.
 anyhow    = "1"
@@ -53,23 +55,18 @@ walkdir   = "2"
 # millions on 8+ cores with stat parallelism). MIT-licensed (deny.toml).
 jwalk     = "0.8"
 
-# CPU/system info for worker count + memory probes.
-num_cpus  = "1"
-sysinfo   = "0.40"
 
 # HTTP — only network surface, used by downloader.rs for HuggingFace model fetches.
-# rustls-tls so we don't pull openssl. http2 for parallel range-GETs.
+# rustls-tls so we don't pull openssl. HTTP/1.1 only: parallel range-GETs use one pooled connection each.
 # rustls-tls-native-roots is reachable ONLY via the FILEID_DISABLE_TLS_PINNING=1
 # escape hatch: pinned builds disable built-in roots entirely, but the escape
 # hatch must trust the OS store (corporate-proxy interception CAs live there,
 # not in the compiled-in webpki bundle, so webpki-only would make the hatch
 # useless for its audience).
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "stream", "http2"] }
-futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots"] }
 
-# Hex / SHA256 for model integrity verification.
+# SHA-256 for model integrity verification.
 sha2 = "0.11"
-hex  = "0.4"
 # BLAKE3 content hashing for rename/move detection (Phase 3 identity). Faster
 # than SHA-256 on commodity CPUs, pure-Rust + SIMD (no C/C++ build dep). See
 # shared/docs/DECISIONS.md.
@@ -127,7 +124,7 @@ quick-xml = "0.41"
 # audio files in the library get real content-style tag chips. MPL-2.0 (file-
 # level copyleft; fine for separate use). YAMNet sound-event tagging + Whisper
 # transcription are documented follow-ups (need offline ONNX conversion).
-symphonia = { version = "0.5", default-features = false, features = ["aac", "flac", "mpa", "isomp4", "mkv", "ogg", "caf", "aiff", "wav"] }
+symphonia = { version = "0.5", default-features = false, features = ["aac", "flac", "mpa", "isomp4", "mkv", "ogg", "caf", "aiff", "wav"], optional = true }
 
 # Inference: tract (pure Rust, MIT/Apache-2.0) runs every model on the CPU on
 # every platform. Pinned EXACT: minor versions have broken the API (0.22 -> 0.23).
@@ -185,15 +182,13 @@ windows = { version = "0.62", features = [
 ] }
 
 [features]
-# `pdf-analyze` is on by default so Deep Analyze handles PDFs out of the
-# box (pdfium-render bundles its own pre-built libpdfium for Windows x64
-# / arm64, no system dependency). The non-feature stub in
-# pipeline/deep_analyze.rs remains as a build-without-pdfium escape hatch
-# (e.g. for size-conscious CI smoke builds) — opt out with
-# `cargo build --no-default-features`.
-default = ["pdf-analyze"]
-# Engine-side PDF rasterization via pdfium-render. Bundles a pre-built
-# pdfium DLL (~15 MB binary cost). Enabled in `default` above.
+# The engine binary builds with everything. The CLI, TUI and GTK app depend on the library with
+# `default-features = false` and get neither audio decoding nor pdfium.
+default = ["audio", "pdf-analyze"]
+# Audio tags and container checks via symphonia. Without it audio files are catalogued with no tags.
+audio = ["dep:symphonia"]
+# Engine-side PDF rasterization via pdfium-render, which bundles a pre-built pdfium (~15 MB). Without it
+# pipeline/deep_analyze.rs falls back to a stub.
 pdf-analyze = ["dep:pdfium-render"]
 # The engine the macOS app hosts (`Contents/MacOS/fileidd`): links the Swift
 # FileIDAppleKit dylib through `src/apple/ffi.rs`, keeps state in

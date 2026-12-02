@@ -232,18 +232,6 @@
    ]
   },
   {
-   "name": "base64",
-   "version": "0.23.1",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/marshallpierce/rust-base64",
-   "copyright": [
-    "Copyright (c) 2025 Alice Maz, Marshall Pierce"
-   ]
-  },
-  {
    "name": "bit-set",
    "version": "0.11.1",
    "license": "Apache-2.0 OR MIT",
@@ -820,18 +808,6 @@
    ]
   },
   {
-   "name": "console_log",
-   "version": "1.1.0",
-   "license": "MIT/Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/iamcodemaker/console_log",
-   "copyright": [
-    "Copyright (c) 2018 Matthew Nicholson"
-   ]
-  },
-  {
    "name": "const-oid",
    "version": "0.10.2",
    "license": "Apache-2.0 OR MIT",
@@ -1218,18 +1194,6 @@
    "copyright": [
     "Copyright (c) 2017-2025 RustCrypto Developers",
     "Copyright (c) 2017 Artyom Pavlov"
-   ]
-  },
-  {
-   "name": "dispatch2",
-   "version": "0.3.1",
-   "license": "Zlib OR Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/madsmtm/objc2",
-   "copyright": [
-    "Authors: Mads Marquart <mads@marquart.dk>, Mary <mary@mary.zone>"
    ]
   },
   {
@@ -1673,19 +1637,6 @@
    ]
   },
   {
-   "name": "futures-sink",
-   "version": "0.3.34",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rust-lang/futures-rs",
-   "copyright": [
-    "Copyright (c) 2016 Alex Crichton",
-    "Copyright (c) 2017 The Tokio Authors"
-   ]
-  },
-  {
    "name": "futures-task",
    "version": "0.3.34",
    "license": "MIT OR Apache-2.0",
@@ -1964,18 +1915,6 @@
    "repository": "https://github.com/gtk-rs/gtk4-rs",
    "copyright": [
     "Authors: The gtk-rs Project Developers"
-   ]
-  },
-  {
-   "name": "h2",
-   "version": "0.4.16",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/hyperium/h2",
-   "copyright": [
-    "Copyright (c) 2017 h2 authors"
    ]
   },
   {
@@ -2720,18 +2659,6 @@
    ]
   },
   {
-   "name": "libloading",
-   "version": "0.9.0",
-   "license": "ISC",
-   "elected": [
-    "ISC"
-   ],
-   "repository": "https://github.com/nagisa/rust_libloading/",
-   "copyright": [
-    "Copyright © 2015, Simonas Kazlauskas"
-   ]
-  },
-  {
    "name": "libm",
    "version": "0.2.16",
    "license": "MIT",
@@ -2901,18 +2828,6 @@
    "repository": "https://github.com/bluss/maplit",
    "copyright": [
     "Copyright (c) 2015"
-   ]
-  },
-  {
-   "name": "matchers",
-   "version": "0.2.0",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/hawkw/matchers",
-   "copyright": [
-    "Copyright (c) 2019 Eliza Weisman"
    ]
   },
   {
@@ -3152,31 +3067,6 @@
    ]
   },
   {
-   "name": "ntapi",
-   "version": "0.4.3",
-   "license": "Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/MSxDOS/ntapi",
-   "copyright": [
-    "Authors: MSxDOS <melcodos@gmail.com>"
-   ]
-  },
-  {
-   "name": "nu-ansi-term",
-   "version": "0.50.3",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/nushell/nu-ansi-term",
-   "copyright": [
-    "Copyright (c) 2014 Benjamin Sago",
-    "Copyright (c) 2021-2022 The Nushell Project Developers"
-   ]
-  },
-  {
    "name": "num-bigint",
    "version": "0.4.8",
    "license": "MIT OR Apache-2.0",
@@ -3198,18 +3088,6 @@
    "repository": "https://github.com/rust-num/num-complex",
    "copyright": [
     "Copyright (c) 2014 The Rust Project Developers"
-   ]
-  },
-  {
-   "name": "num-conv",
-   "version": "0.2.1",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/jhpratt/num-conv",
-   "copyright": [
-    "Copyright (c) Jacob Pratt"
    ]
   },
   {
@@ -3284,70 +3162,6 @@
     "Copyright 2021 Jacob Pratt",
     "Copyright (c) 2021 Jacob Pratt"
    ]
-  },
-  {
-   "name": "objc2",
-   "version": "0.6.5",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/madsmtm/objc2",
-   "copyright": [
-    "Authors: Mads Marquart <mads@marquart.dk>"
-   ]
-  },
-  {
-   "name": "objc2-core-foundation",
-   "version": "0.3.2",
-   "license": "Zlib OR Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/madsmtm/objc2",
-   "copyright": []
-  },
-  {
-   "name": "objc2-encode",
-   "version": "4.1.0",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/madsmtm/objc2",
-   "copyright": [
-    "Authors: Mads Marquart <mads@marquart.dk>"
-   ]
-  },
-  {
-   "name": "objc2-foundation",
-   "version": "0.3.2",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/madsmtm/objc2",
-   "copyright": []
-  },
-  {
-   "name": "objc2-io-kit",
-   "version": "0.3.2",
-   "license": "Zlib OR Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/madsmtm/objc2",
-   "copyright": []
-  },
-  {
-   "name": "objc2-open-directory",
-   "version": "0.3.2",
-   "license": "Zlib OR Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/madsmtm/objc2",
-   "copyright": []
   },
   {
    "name": "once_cell",
@@ -4944,18 +4758,6 @@
    ]
   },
   {
-   "name": "symlink",
-   "version": "0.1.0",
-   "license": "MIT/Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://gitlab.com/chris-morgan/symlink",
-   "copyright": [
-    "Copyright (c) 2014 Chris Morgan and the Teepee project developers"
-   ]
-  },
-  {
    "name": "symphonia",
    "version": "0.5.5",
    "license": "MPL-2.0",
@@ -5172,18 +4974,6 @@
    ]
   },
   {
-   "name": "sysinfo",
-   "version": "0.40.1",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/GuillaumeGomez/sysinfo",
-   "copyright": [
-    "Copyright (c) 2015 Guillaume Gomez"
-   ]
-  },
-  {
    "name": "system-deps",
    "version": "7.0.8",
    "license": "MIT OR Apache-2.0",
@@ -5305,18 +5095,6 @@
   },
   {
    "name": "time",
-   "version": "0.3.47",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/time-rs/time",
-   "copyright": [
-    "Copyright (c) Jacob Pratt et al."
-   ]
-  },
-  {
-   "name": "time",
    "version": "0.3.55",
    "license": "MIT OR Apache-2.0",
    "elected": [
@@ -5329,43 +5107,7 @@
   },
   {
    "name": "time-core",
-   "version": "0.1.8",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/time-rs/time",
-   "copyright": [
-    "Copyright (c) Jacob Pratt et al."
-   ]
-  },
-  {
-   "name": "time-core",
    "version": "0.1.9",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/time-rs/time",
-   "copyright": [
-    "Copyright (c) Jacob Pratt et al."
-   ]
-  },
-  {
-   "name": "time-macros",
-   "version": "0.2.27",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/time-rs/time",
-   "copyright": [
-    "Copyright (c) Jacob Pratt et al."
-   ]
-  },
-  {
-   "name": "time-macros",
-   "version": "0.2.32",
    "license": "MIT OR Apache-2.0",
    "elected": [
     "MIT"
@@ -5487,30 +5229,6 @@
    "copyright": [
     "Copyright 2017 quininer kel",
     "Copyright (c) 2017 quininer kel"
-   ]
-  },
-  {
-   "name": "tokio-util",
-   "version": "0.7.18",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/tokio-rs/tokio",
-   "copyright": [
-    "Copyright (c) Tokio Contributors"
-   ]
-  },
-  {
-   "name": "tokio-util",
-   "version": "0.7.19",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/tokio-rs/tokio",
-   "copyright": [
-    "Copyright (c) Tokio Contributors"
    ]
   },
   {
@@ -5685,18 +5403,6 @@
    ]
   },
   {
-   "name": "tracing-appender",
-   "version": "0.2.5",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/tokio-rs/tracing",
-   "copyright": [
-    "Copyright (c) 2019 Tokio Contributors"
-   ]
-  },
-  {
    "name": "tracing-attributes",
    "version": "0.1.31",
    "license": "MIT",
@@ -5722,18 +5428,6 @@
   },
   {
    "name": "tracing-log",
-   "version": "0.2.0",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/tokio-rs/tracing",
-   "copyright": [
-    "Copyright (c) 2019 Tokio Contributors"
-   ]
-  },
-  {
-   "name": "tracing-serde",
    "version": "0.2.0",
    "license": "MIT",
    "elected": [
@@ -6319,18 +6013,6 @@
    ],
    "repository": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-metadata",
    "copyright": []
-  },
-  {
-   "name": "wasm-streams",
-   "version": "0.4.2",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/MattiasBuelens/wasm-streams/",
-   "copyright": [
-    "Authors: Mattias Buelens <mattias@buelens.com>"
-   ]
   },
   {
    "name": "wasmparser",
