@@ -4250,6 +4250,35 @@ mod tests {
         out
     }
 
+    fn encoded_jpeg(img: &image::DynamicImage) -> Vec<u8> {
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut encoded, image::ImageFormat::Jpeg).unwrap();
+        encoded.into_inner()
+    }
+
+    #[test]
+    fn a_full_size_jpeg_decodes_natively_within_a_few_levels_of_image_rs() {
+        let img = image::RgbImage::from_fn(301, 203, |x, y| image::Rgb([(x * 255 / 301) as u8, (y * 255 / 203) as u8, ((x + y) % 256) as u8]));
+        let bytes = encoded_jpeg(&image::DynamicImage::ImageRgb8(img));
+        let (rgb, w, h) = decode_jpeg_rgb(&bytes, fileid_jpeg::Scale::Full).expect("native decode");
+        let theirs = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).unwrap().into_rgb8();
+        assert_eq!((w, h), theirs.dimensions());
+        let worst = rgb.iter().zip(theirs.as_raw()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(worst <= 6, "native decode differs from image-rs by {worst} levels");
+        let (via_pipeline, pw, ph) = decode_image_sync_imagecrate(std::path::Path::new("native.jpg"), Some(&bytes), None).unwrap();
+        assert_eq!((pw, ph), (w, h));
+        assert_eq!(via_pipeline, rgb, "the pipeline takes the native decoder for a JPEG");
+    }
+
+    #[test]
+    fn a_grey_jpeg_decodes_to_equal_channels() {
+        let img = image::GrayImage::from_fn(70, 50, |x, y| image::Luma([(x * 3 + y) as u8]));
+        let bytes = encoded_jpeg(&image::DynamicImage::ImageLuma8(img));
+        let (rgb, w, h) = decode_jpeg_rgb(&bytes, fileid_jpeg::Scale::Full).expect("native decode");
+        assert_eq!((w, h), (70, 50));
+        assert!(rgb.chunks_exact(3).all(|px| px[0] == px[1] && px[1] == px[2]));
+    }
+
     #[test]
     fn scaled_jpeg_reservation_tracks_the_reduced_frame_not_the_full_one() {
         let big = jpeg_with_orientation(4400, 3000, None);

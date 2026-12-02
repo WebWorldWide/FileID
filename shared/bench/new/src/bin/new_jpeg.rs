@@ -1,4 +1,4 @@
-use bench_util::{args, load_average, peak_rss_bytes, quantile, record};
+use bench_util::{args, cpu_seconds, load_average, peak_rss_bytes, quantile, record};
 use fileid_jpeg::{Limits, Scale, decode};
 use std::hint::black_box;
 use std::time::Instant;
@@ -27,12 +27,13 @@ fn main() {
     drop(first);
     let load = load_average();
     let mut times = Vec::new();
+    let cpu_start = cpu_seconds();
     for _ in 0..reps {
         let start = Instant::now();
         black_box(decode(black_box(&bytes), scale, &limits).unwrap());
         times.push(start.elapsed().as_secs_f64() * 1e3);
     }
     record!("impl" => "fileid-jpeg", "file" => path, "scale" => eighths, "out_w" => w, "out_h" => h, "checksum" => sum.to_string(),
-        "ms_median" => quantile(&times, 0.5), "ms_min" => quantile(&times, 0.0), "runs" => times.len(), "input_bytes" => bytes.len(),
+        "cpu_ms_per_decode" => (cpu_seconds() - cpu_start) * 1e3 / reps as f64, "ms_median" => quantile(&times, 0.5), "ms_min" => quantile(&times, 0.0), "runs" => times.len(), "input_bytes" => bytes.len(),
         "peak_rss" => peak_rss_bytes(), "load_start" => load, "load_end" => load_average());
 }
