@@ -57,7 +57,7 @@ jobs:
         working-directory: platforms/windows/src/engine
 
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
 
       - name: Prepare Adlon command paths
         if: runner.name == 'adlon-fileid-windows'
@@ -95,7 +95,7 @@ jobs:
           components: rustfmt, clippy
 
       - name: Cache cargo registry + target
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -130,7 +130,7 @@ jobs:
       - name: Cache cargo-audit + cargo-deny binaries
         if: matrix.label == 'x64'
         # Caches the compiled cargo-audit and cargo-deny (about 5 minutes each to build). Bump `v1` to refresh them.
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache-cargo-tools
         with:
           path: |
