@@ -58,7 +58,7 @@ Things that are **out of scope**:
   this is known, documented, and tracked in
   [`shared/docs/SHIP.md`](shared/docs/SHIP.md)
 - Vulnerabilities in third-party model weights or in tools you supply on `PATH`
-  (`llama-mtmd-cli`, `tesseract`, external `ffmpeg`, HEIC converters). These sit
+  (`llama-mtmd-cli`, external `ffmpeg`, HEIC converters). These sit
   inside your local trust boundary — report those upstream. FileID's own bundled
   FFmpeg runtime, the llama.cpp runtime bundled in Windows and Linux packages,
   and their staging controls remain in scope.

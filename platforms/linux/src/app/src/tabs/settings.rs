@@ -432,6 +432,7 @@ pub fn build(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
         })
         .collect();
     root.append(&super::model_catalog::build(engine.clone()));
+    root.append(&super::settings_panels::text_in_images());
     root.append(&super::settings_panels::advanced(&engine));
     let rx = engine.borrow_mut().subscribe();
     glib::MainContext::default().spawn_local(async move {

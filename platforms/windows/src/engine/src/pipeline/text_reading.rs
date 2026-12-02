@@ -4,6 +4,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 pub(crate) const MINIMUM_READABLE_CHARACTERS: usize = 24;
 const GARBLED_SHARE_THRESHOLD: f64 = 0.3;
+/// Linux has no OS text reader; Windows and macOS read printed text natively and leave the vision model to handwriting.
+const VLM_IS_THE_ONLY_TEXT_READER: bool = cfg!(target_os = "linux");
 const MAX_TRANSCRIPTION_CHARACTERS: usize = 4_000;
 
 const HANDWRITING_HINTS: &[&str] = &[
@@ -99,15 +101,27 @@ pub(crate) fn garbled(text: &str) -> (usize, f64) {
     (count, count as f64 / words.len() as f64)
 }
 
+/// A file name or format that says "screenshot or scan": the part of the OCR gate that needs no pixels. Camera photos never qualify.
+pub(crate) fn path_suggests_text(path: &std::path::Path, has_camera: bool) -> bool {
+    if has_camera {
+        return false;
+    }
+    let lower = path.file_name().and_then(|f| f.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    ["screenshot", "screen shot", "scan", "receipt", "invoice", "document"].iter().any(|word| lower.contains(word))
+        || path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("png"))
+}
+
 /// Deep Analyze: should the VLM transcribe this file's text? Text-bearing images
 /// whose stored reading is missing, short or mangled, and PDFs with no text layer
-/// and no OCR. Never repeats a VLM transcription.
+/// and no OCR. Never repeats a VLM transcription. `looks_like_text` widens the
+/// image test to screenshots and scans where the vision model is the only reader (Linux).
 pub(crate) fn needs_transcription<S: AsRef<str>>(
     kind: &str,
     tags: &[S],
     ocr_text: Option<&str>,
     ocr_source: Option<&str>,
     has_doc_text: bool,
+    looks_like_text: bool,
 ) -> bool {
     if ocr_source == Some("vlm") {
         return false;
@@ -117,7 +131,7 @@ pub(crate) fn needs_transcription<S: AsRef<str>>(
     match kind {
         "pdf" => !has_doc_text && length < MINIMUM_READABLE_CHARACTERS,
         "image" => {
-            is_text_bearing(tags)
+            (looks_like_text || is_text_bearing(tags))
                 && (length < MINIMUM_READABLE_CHARACTERS || garbled(compact).1 >= GARBLED_SHARE_THRESHOLD)
         }
         _ => false,
@@ -149,23 +163,44 @@ pub(crate) fn parse_transcription(raw: &str) -> Option<(String, bool)> {
     Some((text, handwritten))
 }
 
+/// Output bound for one read: roughly the 4,000 characters kept after parsing.
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) const READ_MAX_TOKENS: u32 = 320;
+
+/// Reads the text in one image through the resident vision model, in the shape
+/// the OS readers return: trimmed plain text, empty when the model sees none.
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) async fn read_text_with_model(
+    model: &str,
+    image: &std::path::Path,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> anyhow::Result<String> {
+    let lease = crate::models::resident_service::ResidentService::shared().acquire(model, cancel.clone()).await?;
+    let reply = lease.complete_with_cancel(image, TRANSCRIPTION_PROMPT, READ_MAX_TOKENS, cancel).await;
+    if let Err(error) = lease.finish(reply.is_ok()).await {
+        tracing::warn!(?error, "releasing the text-reading model failed");
+    }
+    Ok(parse_transcription(&reply?).map(|(text, _)| text).unwrap_or_default())
+}
+
 pub(crate) fn transcription_candidate(conn: &Connection, file_id: i64) -> rusqlite::Result<bool> {
-    let row: Option<(String, Option<String>, Option<String>, bool)> = conn
+    let row: Option<(String, Option<String>, Option<String>, bool, String, bool)> = conn
         .query_row(
-            "SELECT f.kind,o.text,o.source,EXISTS(SELECT 1 FROM doc_text d WHERE d.file_id=f.id AND length(trim(d.text))>0) \
+            "SELECT f.kind,o.text,o.source,EXISTS(SELECT 1 FROM doc_text d WHERE d.file_id=f.id AND length(trim(d.text))>0),f.path_text,f.camera_model IS NOT NULL \
              FROM files f LEFT JOIN ocr_text o ON o.file_id=f.id WHERE f.id=?1 AND f.failed=0",
             params![file_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )
         .optional()?;
-    let Some((kind, text, source, has_doc)) = row else {
+    let Some((kind, text, source, has_doc, path, has_camera)) = row else {
         return Ok(false);
     };
     let tags: Vec<String> = conn
         .prepare_cached("SELECT tag FROM tags WHERE file_id=?1 AND source IN ('auto','user','vlm')")?
         .query_map(params![file_id], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(needs_transcription(&kind, &tags, text.as_deref(), source.as_deref(), has_doc))
+    let looks_like_text = VLM_IS_THE_ONLY_TEXT_READER && path_suggests_text(std::path::Path::new(&path), has_camera);
+    Ok(needs_transcription(&kind, &tags, text.as_deref(), source.as_deref(), has_doc, looks_like_text))
 }
 
 pub(crate) fn store_transcription(conn: &Connection, file_id: i64, text: &str, handwritten: bool) -> rusqlite::Result<()> {
@@ -205,20 +240,31 @@ mod tests {
 
     #[test]
     fn transcription_targets_unread_text_bearing_images_and_scanned_pdfs() {
-        assert!(needs_transcription("image", &["whiteboard"], None, None, false));
-        assert!(needs_transcription("image", &["Sticky_Note"], Some("wifi paoword denti&t"), Some("ocr"), false));
-        assert!(!needs_transcription("image", &["dog"], None, None, false));
+        assert!(needs_transcription("image", &["whiteboard"], None, None, false, false));
+        assert!(needs_transcription("image", &["Sticky_Note"], Some("wifi paoword denti&t"), Some("ocr"), false, false));
+        assert!(!needs_transcription("image", &["dog"], None, None, false, false));
         assert!(!needs_transcription(
             "image",
             &["document"],
             Some("Quarterly revenue grew in every region this year"),
             Some("ocr"),
+            false,
             false
         ));
-        assert!(!needs_transcription("image", &["whiteboard"], Some("x"), Some("vlm"), false));
-        assert!(needs_transcription::<&str>("pdf", &[], None, None, false));
-        assert!(!needs_transcription::<&str>("pdf", &[], None, None, true));
-        assert!(!needs_transcription("video", &["whiteboard"], None, None, false));
+        assert!(!needs_transcription("image", &["whiteboard"], Some("x"), Some("vlm"), false, false));
+        assert!(needs_transcription::<&str>("pdf", &[], None, None, false, false));
+        assert!(!needs_transcription::<&str>("pdf", &[], None, None, true, false));
+        assert!(!needs_transcription("video", &["whiteboard"], None, None, false, false));
+    }
+
+    #[test]
+    fn screenshots_and_scans_are_read_by_the_model_only_where_it_is_the_sole_reader() {
+        assert!(needs_transcription("image", &["dog"], None, None, false, true));
+        assert!(!needs_transcription("image", &["dog"], None, None, false, false));
+        assert!(path_suggests_text(std::path::Path::new("/a/Screenshot 2026-01-01.jpg"), false));
+        assert!(path_suggests_text(std::path::Path::new("/a/b.PNG"), false));
+        assert!(!path_suggests_text(std::path::Path::new("/a/IMG_1.png"), true));
+        assert!(!path_suggests_text(std::path::Path::new("/a/IMG_1.jpg"), false));
     }
 
     #[test]
@@ -261,5 +307,60 @@ mod tests {
         conn.execute("UPDATE files SET modified_at=6 WHERE id=1", []).unwrap();
         let left: i64 = conn.query_row("SELECT COUNT(*) FROM ocr_text", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 0);
+    }
+    /// 5x7 glyphs for "HELLO FILE", scaled up and drawn black on white.
+    fn generated_text_image(path: &std::path::Path) {
+        const GLYPHS: [(char, [u8; 7]); 6] = [
+            ('H', [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001]),
+            ('E', [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111]),
+            ('L', [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111]),
+            ('O', [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110]),
+            ('F', [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000]),
+            ('I', [0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110]),
+        ];
+        let scale = 24u32;
+        let text: Vec<char> = "HELLO FILE".chars().collect();
+        let mut img = image::RgbImage::from_pixel(text.len() as u32 * 6 * scale + 2 * scale, 11 * scale, image::Rgb([255, 255, 255]));
+        for (index, ch) in text.iter().enumerate() {
+            let Some((_, rows)) = GLYPHS.iter().find(|(g, _)| g == ch) else { continue };
+            for (y, row) in rows.iter().enumerate() {
+                for x in 0..5u32 {
+                    if row >> (4 - x) & 1 == 1 {
+                        for dy in 0..scale {
+                            for dx in 0..scale {
+                                img.put_pixel(scale + (index as u32 * 6 + x) * scale + dx, 2 * scale + y as u32 * scale + dy, image::Rgb([0, 0, 0]));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        img.save(path).unwrap();
+    }
+
+    #[test]
+    fn a_generated_text_image_is_a_readable_png_the_gate_picks_up() {
+        let dir = std::env::temp_dir().join(format!("fileid-read-gen-{}", crate::util::uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hello.png");
+        generated_text_image(&path);
+        let (width, height) = image::image_dimensions(&path).unwrap();
+        assert!(width > height && height > 0);
+        assert!(path_suggests_text(&path, false));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    #[ignore = "loads a real vision model: set FILEID_OCR_VLM_MODEL to an installed kind, with llama-server available"]
+    async fn the_installed_vision_model_reads_generated_text() {
+        let Ok(model) = std::env::var("FILEID_OCR_VLM_MODEL") else { return };
+        let dir = std::env::temp_dir().join(format!("fileid-read-model-{}", crate::util::uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hello.png");
+        generated_text_image(&path);
+        let text = read_text_with_model(&model, &path, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))).await.unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(text.to_uppercase().contains("HELLO"), "read {text:?}");
+        assert!(text.chars().count() <= MAX_TRANSCRIPTION_CHARACTERS);
     }
 }

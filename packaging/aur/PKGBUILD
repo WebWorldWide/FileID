@@ -16,8 +16,7 @@ license=('Apache-2.0')
 # The engine runs its models on tract, linked into the binary: no ONNX Runtime.
 depends=('gtk4' 'libadwaita' 'sqlite' 'glibc' 'glib2')
 makedepends=('rust' 'cargo' 'git' 'pkgconf')
-optdepends=('tesseract: OCR for image/document text extraction'
-            'ffmpeg: video keyframe thumbnails'
+optdepends=('ffmpeg: video keyframe thumbnails'
             'libheif: HEIC/HEIF image decoding (Arch libheif bundles the libde265 HEVC decoder)')
 source=("https://github.com/WebWorldWide/FileID/archive/refs/tags/v${pkgver}.tar.gz")
 sha256sums=('74ab7b4bec76251892877468b5c784078d9c970604701cfcea307775e598f8c9')

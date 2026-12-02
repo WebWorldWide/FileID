@@ -1,5 +1,11 @@
 # FileID — State
 
+## 2026-12-02 — Models-only, lane "ocr": no system tesseract (`agent/models-only-ocr`)
+
+- **Removed** the Linux `tesseract` shell-out, the AUR optdepend and the docs that told users to install it.
+- **Linux text reading** goes through the installed vision model in Deep Analyze (widened to screenshots and scans); scans carry no inline OCR. Settings has a "Text in images" card that says unavailable, with the reason, until a vision model is installed.
+- **Tests:** generated-image tests, and an ignored model-gated test (`FILEID_OCR_VLM_MODEL`). **CI must prove:** the Linux engine and GTK app build, and the model-gated test on a machine with a model and llama-server.
+
 ## 2026-12-01 — Own video demuxers and key-frame decoders (`agent/own-video`)
 
 - **New crate `shared/crates/fileid-video`** (no dependencies, no `unsafe`): MP4/MOV, Matroska/WebM, AVI and MPEG-TS demuxers, Motion-JPEG and bit-exact VP8 key-frame decoders, NAL re-packaging for platform decoders, and ASF/AVI/Matroska date readers. Fixtures for its ffmpeg comparison tests are generated on first use.
