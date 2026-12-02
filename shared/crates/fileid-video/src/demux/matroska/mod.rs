@@ -4,6 +4,7 @@ mod cluster;
 mod cues;
 mod ebml;
 mod headers;
+pub mod streams;
 
 use std::io::{Read, Seek};
 

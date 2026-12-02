@@ -10,6 +10,7 @@ mod error;
 pub mod frame;
 pub mod io;
 pub mod limits;
+pub mod mux;
 pub mod nal;
 pub mod seek;
 pub mod types;
