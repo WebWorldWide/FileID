@@ -1268,8 +1268,9 @@ impl MediaRuntime for CopyRuntime {
     fn detail(&self, kind: &str) -> String {
         match kind {
             "trim" => "Keep a start-to-end interval by copying the video and audio without re-encoding; the cut starts at the preceding keyframe. MP4, MOV, MKV and WebM files are supported; frame-accurate (re-encoded) trims need a system encoder and are not offered. Camera and location metadata is stripped.".into(),
-            "remux" => "Move video and audio between MP4, MOV, MKV and WebM without re-encoding. MP4 and MOV take H.264/HEVC with AAC; MKV also takes VP8, VP9, AV1 and Opus, Vorbis, FLAC, MP3 or AC-3; WebM takes VP8, VP9, AV1 with Opus or Vorbis. MKV and WebM files can be remuxed only into MKV or WebM. Other codecs are refused rather than converted.".into(),
-            "audio" => "Copy the AAC audio track into an M4A file without re-encoding. Files with other audio codecs or no audio are refused.".into(),
+            "remux" => "Move video and audio between MP4, MOV, MKV and WebM without re-encoding, including fragmented MP4 sources. MP4 takes H.264, HEVC or AV1 with AAC, Opus or MP3; MOV takes H.264 or HEVC with AAC; MKV also takes VP8, VP9 and Vorbis, FLAC or AC-3 audio; WebM takes VP8, VP9, AV1 with Opus or Vorbis. Other codecs are refused rather than converted.".into(),
+            "audio" => "Copy the AAC audio track of an MP4, MOV, fragmented MP4, MKV or WebM file into an M4A file without re-encoding. Files with other audio codecs or no audio are refused.".into(),
+            "rotate" => "Turn the displayed picture 90, 180 or 270 degrees clockwise by changing its orientation metadata, without re-encoding. MP4 and MOV store it as a display matrix; MKV and WebM store it as a projection roll, which ffmpeg-based players honour.".into(),
             "proxy" => {
                 let (_, support) = media_native::proxy_support();
                 format!("Make a 640 or 960 pixel preview copy linked to its source; smaller sources are not enlarged. {}", support.reason)

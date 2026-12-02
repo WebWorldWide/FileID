@@ -359,10 +359,23 @@ fn copy_with_roll(path: &std::path::Path, roll: f64) -> Vec<u8> {
     for spec in specs.iter_mut().filter(|s| s.kind == Kind::Video) {
         spec.roll_degrees = roll;
     }
-    let writer = MatroskaWriter::new(Cursor::new(Vec::new()), DocType::Matroska, specs, "fileid-test").unwrap();
-    copy_packets(writer, &file.packets, File::open(path).unwrap(), 0, file.duration_ns, &NEVER)
-        .unwrap()
-        .into_inner()
+    let writer = MatroskaWriter::new(
+        Cursor::new(Vec::new()),
+        DocType::Matroska,
+        specs,
+        "fileid-test",
+    )
+    .unwrap();
+    copy_packets(
+        writer,
+        &file.packets,
+        File::open(path).unwrap(),
+        0,
+        file.duration_ns,
+        &NEVER,
+    )
+    .unwrap()
+    .into_inner()
 }
 
 #[test]
@@ -375,12 +388,28 @@ fn a_picture_roll_is_written_read_back_and_honoured_by_ffmpeg() {
         let path = scratch.join(format!("roll_{}.mkv", roll as i32));
         std::fs::write(&path, &bytes).unwrap();
         let read = scan(Cursor::new(bytes), &NEVER).unwrap();
-        let video = read.tracks.iter().find(|t| t.kind == TrackKind::Video).unwrap();
+        let video = read
+            .tracks
+            .iter()
+            .find(|t| t.kind == TrackKind::Video)
+            .unwrap();
         assert_eq!(video.roll_degrees, roll);
         assert_eq!(decode_errors(&path), "", "roll {roll}");
         let probed = probe_field(&path, "stream_side_data=rotation");
-        let expected = if roll == 0.0 { String::new() } else { format!("{}", if roll == 180.0 { -180 } else { roll as i32 }) };
-        assert_eq!(probed.lines().next().unwrap_or("").trim_end_matches(".000000"), expected, "ffprobe rotation for roll {roll}");
+        let expected = if roll == 0.0 {
+            String::new()
+        } else {
+            format!("{}", if roll == 180.0 { -180 } else { roll as i32 })
+        };
+        assert_eq!(
+            probed
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(".000000"),
+            expected,
+            "ffprobe rotation for roll {roll}"
+        );
         let frame = Command::new("ffmpeg")
             .args(["-v", "error", "-i"])
             .arg(&path)
@@ -389,7 +418,11 @@ fn a_picture_roll_is_written_read_back_and_honoured_by_ffmpeg() {
             .unwrap();
         let (width, height) = jpeg_size(&frame.stdout);
         let turned = roll.abs() == 90.0;
-        assert_eq!((width, height), if turned { (96, 160) } else { (160, 96) }, "autorotated size for roll {roll}");
+        assert_eq!(
+            (width, height),
+            if turned { (96, 160) } else { (160, 96) },
+            "autorotated size for roll {roll}"
+        );
     }
 }
 

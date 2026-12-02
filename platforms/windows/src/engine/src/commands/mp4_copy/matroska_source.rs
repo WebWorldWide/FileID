@@ -151,7 +151,7 @@ fn esds(b: &mut Buf, object_type: u8, config: &[u8], bits_per_second: u32) {
 }
 
 fn video_entry(info: &TrackInfo) -> Result<(String, Vec<u8>)> {
-    ensure!(info.width <= u32::from(u16::MAX) && info.height <= u32::from(u16::MAX), "Unsupported media duration or dimensions.");
+    ensure!(u16::try_from(info.width).is_ok() && u16::try_from(info.height).is_ok(), "Unsupported media duration or dimensions.");
     let private = &info.codec_private;
     let (codec, fourcc, config_box, valid): (&str, FourCc, FourCc, bool) = match info.codec_id.as_str() {
         "V_MPEG4/ISO/AVC" => ("h264", if private.get(5).is_some_and(|sets| sets & 0x1f != 0) { *b"avc1" } else { *b"avc3" }, *b"avcC", private.len() >= 7 && private[0] == 1),

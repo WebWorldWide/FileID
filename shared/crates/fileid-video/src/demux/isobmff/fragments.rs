@@ -108,7 +108,13 @@ impl State {
         Ok(self.clocks.len() - 1)
     }
 
-    fn moof(&mut self, moof: &[u8], moof_offset: u64, file_len: u64, walker: &mut Walker) -> Result<()> {
+    fn moof(
+        &mut self,
+        moof: &[u8],
+        moof_offset: u64,
+        file_len: u64,
+        walker: &mut Walker,
+    ) -> Result<()> {
         let mut previous_end = moof_offset;
         for traf in walker
             .children(moof, 1)?
@@ -149,9 +155,21 @@ impl State {
             .find(|(id, _)| *id == track_id)
             .map_or_else(Defaults::default, |(_, d)| *d);
         let defaults = Defaults {
-            duration: if flags & DEFAULT_DURATION != 0 { c.u32()? } else { trex.duration },
-            size: if flags & DEFAULT_SIZE != 0 { c.u32()? } else { trex.size },
-            flags: if flags & DEFAULT_FLAGS != 0 { c.u32()? } else { trex.flags },
+            duration: if flags & DEFAULT_DURATION != 0 {
+                c.u32()?
+            } else {
+                trex.duration
+            },
+            size: if flags & DEFAULT_SIZE != 0 {
+                c.u32()?
+            } else {
+                trex.size
+            },
+            flags: if flags & DEFAULT_FLAGS != 0 {
+                c.u32()?
+            } else {
+                trex.flags
+            },
         };
         let clock = self.clock(track_id)?;
         if let Some(tfdt) = find(&children, b"tfdt") {
@@ -223,10 +241,26 @@ impl State {
             return Err(Error::LimitExceeded("fragment sample count"));
         }
         for index in 0..count {
-            let duration = if flags & TRUN_DURATION != 0 { c.u32()? } else { defaults.duration };
-            let size = if flags & TRUN_SIZE != 0 { c.u32()? } else { defaults.size };
-            let sample_flags = if flags & TRUN_FLAGS != 0 { c.u32()? } else { defaults.flags };
-            let sample_flags = if index == 0 { first_flags.unwrap_or(sample_flags) } else { sample_flags };
+            let duration = if flags & TRUN_DURATION != 0 {
+                c.u32()?
+            } else {
+                defaults.duration
+            };
+            let size = if flags & TRUN_SIZE != 0 {
+                c.u32()?
+            } else {
+                defaults.size
+            };
+            let sample_flags = if flags & TRUN_FLAGS != 0 {
+                c.u32()?
+            } else {
+                defaults.flags
+            };
+            let sample_flags = if index == 0 {
+                first_flags.unwrap_or(sample_flags)
+            } else {
+                sample_flags
+            };
             let cts = if flags & TRUN_CTS != 0 {
                 let raw = c.u32()?;
                 if version == 0 {
@@ -262,7 +296,13 @@ impl State {
     }
 }
 
-fn read_body<R: Read + Seek>(source: &mut R, at: u64, header_len: u64, end: u64, limit: u64) -> Result<Vec<u8>> {
+fn read_body<R: Read + Seek>(
+    source: &mut R,
+    at: u64,
+    header_len: u64,
+    end: u64,
+    limit: u64,
+) -> Result<Vec<u8>> {
     let size = end - at - header_len;
     if size > limit {
         return Err(Error::LimitExceeded("fragment box size"));
@@ -292,7 +332,11 @@ pub fn is_fragmented<R: Read + Seek>(mut source: R) -> Result<bool> {
     Ok(false)
 }
 
-fn top_level<R: Read + Seek>(source: &mut R, at: u64, len: u64) -> Result<(super::boxes::BoxHeader, u64)> {
+fn top_level<R: Read + Seek>(
+    source: &mut R,
+    at: u64,
+    len: u64,
+) -> Result<(super::boxes::BoxHeader, u64)> {
     let mut head = [0u8; 16];
     let have = (len - at).min(16) as usize;
     source.seek(SeekFrom::Start(at))?;
@@ -328,7 +372,13 @@ pub fn scan<R: Read + Seek>(mut source: R, cancel: &AtomicBool) -> Result<Fragme
         let (header, end) = top_level(&mut source, at, len)?;
         match &header.kind {
             b"moov" if moov.is_none() => {
-                let body = read_body(&mut source, at, header.header_len, end, MAX_MOOV_BYTES.min(MAX_METADATA_BYTES * 8))?;
+                let body = read_body(
+                    &mut source,
+                    at,
+                    header.header_len,
+                    end,
+                    MAX_MOOV_BYTES.min(MAX_METADATA_BYTES * 8),
+                )?;
                 state.defaults = trex_defaults(&body, &mut Walker::default())?;
                 moov = Some(body);
             }

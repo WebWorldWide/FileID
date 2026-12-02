@@ -46,7 +46,7 @@ impl Drop for Scratch {
 }
 
 const H264_AAC: &[&str] = &["-c:v", "h264", "-bf", "2", "-g", "15", "-c:a", "aac"];
-const HEVC_AAC: &[&str] = &["-c:v", "libx265", "-x265-params", "log-level=error:bframes=3:keyint=15:min-keyint=15", "-tag:v", "hvc1", "-c:a", "aac"];
+const HEVC_AAC: &[&str] = &["-c:v", "hevc", "-x265-params", "log-level=error:bframes=3:keyint=15:min-keyint=15", "-tag:v", "hvc1", "-c:a", "aac"];
 const H264_OPUS: &[&str] = &["-c:v", "h264", "-bf", "2", "-g", "15", "-c:a", "libopus"];
 const H264_MP3: &[&str] = &["-c:v", "h264", "-bf", "2", "-g", "15", "-c:a", "libmp3lame"];
 const AV1_OPUS: &[&str] = &["-c:v", "libsvtav1", "-g", "15", "-c:a", "libopus"];
@@ -117,9 +117,35 @@ fn an_mkv_remuxes_into_mp4_with_every_packet_and_the_right_boxes() {
         assert_eq!(found.join(","), tags, "{name}");
         decodes_cleanly(&out);
         assert_same_streams(&source, &out, true);
+        let sound = |path: &Path| ffmpeg_text(&["-map", "0:a:0", "-t", "3"], path, &["-f", "md5", "-"]).1;
+        assert_eq!(sound(&source), sound(&out), "{name}: decoded audio");
         let (before, after) = (CopyRuntime.probe(&source).unwrap(), CopyRuntime.probe(&out).unwrap());
         assert!((after.duration - before.duration).abs() < 0.1, "{name}: {} vs {}", after.duration, before.duration);
     }
+}
+
+#[test]
+fn a_webm_with_av1_and_opus_and_a_silent_mkv_copy_into_mp4() {
+    let scratch = Scratch::new("webm-silent");
+    let Some(webm) = scratch.clip("source.webm", AV1_OPUS) else { return };
+    let out = scratch.path("from-webm.mp4");
+    run(&recipe("remux", "mp4"), &webm, &out).unwrap();
+    decodes_cleanly(&out);
+    assert_same_streams(&webm, &out, true);
+    let silent = scratch.path("silent.mkv");
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x96:rate=15:duration=2", "-c:v", "h264", "-bf", "2", "-g", "15", "-pix_fmt", "yuv420p"])
+        .arg(&silent)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let out = scratch.path("silent.mp4");
+    run(&recipe("remux", "mp4"), &silent, &out).unwrap();
+    decodes_cleanly(&out);
+    assert_same_streams(&silent, &out, false);
+    assert_eq!(probe_value(&out, "a", "stream=codec_name"), "");
+    let error = media_recipes::preview(&CopyRuntime, &recipe("audio", "m4a"), &silent).unwrap_err().to_string();
+    assert_eq!(error, media_recipes::message::NO_AUDIO);
 }
 
 #[test]
@@ -381,10 +407,12 @@ fn iterations() -> usize {
     std::env::var("FUZZ_ITERATIONS").ok().and_then(|v| v.parse().ok()).unwrap_or(1500)
 }
 
-fn exercise_movie(label: &str, bytes: Vec<u8>) {
+fn exercise_movie(label: &str, bytes: Vec<u8>) -> bool {
     let started = std::time::Instant::now();
     let length = bytes.len() as u64;
-    if let Ok(movie) = Movie::read(&mut std::io::Cursor::new(bytes), length) {
+    let read = Movie::read(&mut std::io::Cursor::new(bytes), length);
+    let parsed = read.is_ok();
+    if let Ok(movie) = read {
         for track in &movie.tracks {
             for sample in &track.samples {
                 assert!(sample.offset + u64::from(sample.size) <= length, "{label}: sample outside the file");
@@ -406,25 +434,31 @@ fn exercise_movie(label: &str, bytes: Vec<u8>) {
         let _ = movie.probe();
     }
     assert!(started.elapsed() < std::time::Duration::from_secs(5), "{label}: took {:?}", started.elapsed());
+    parsed
 }
 
 #[test]
 fn mutated_fragmented_files_never_panic_hang_or_point_outside_the_file() {
+    let (mut accepted, mut total) = (0usize, 0usize);
     let scratch = Scratch::new("fuzz-fragments");
     for (seed, flags) in FRAGMENT_LAYOUTS.into_iter().enumerate() {
         let Some(source) = fragment(&scratch, &format!("seed{seed}.mp4"), H264_AAC, flags) else { return };
         let base = std::fs::read(&source).unwrap();
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (seed as u64 + 1).wrapping_mul(0xD1B5_4A32_D192_ED03));
         for i in 0..iterations() {
-            exercise_movie(&format!("fragmented layout {seed} #{i}"), mutate(&mut rng, &base));
+            accepted += usize::from(exercise_movie(&format!("fragmented layout {seed} #{i}"), mutate(&mut rng, &base)));
+            total += 1;
         }
     }
+    assert!(accepted * 10 > total && accepted < total, "{accepted} of {total} mutants parsed");
 }
 
-fn exercise_matroska(label: &str, bytes: Vec<u8>) {
+fn exercise_matroska(label: &str, bytes: Vec<u8>) -> bool {
     let started = std::time::Instant::now();
     let length = bytes.len() as u64;
-    if let Ok(file) = fileid_video::demux::matroska::streams::scan(std::io::Cursor::new(bytes), &AtomicBool::new(false)) {
+    let scanned = fileid_video::demux::matroska::streams::scan(std::io::Cursor::new(bytes), &AtomicBool::new(false));
+    let mut converted = false;
+    if let Ok(file) = scanned {
         for container in [Container::Mp4, Container::Mov, Container::M4a] {
             for spec in [
                 CopySpec { container, keep_video: true, keep_audio: true, trim: None, rotate: None },
@@ -432,6 +466,7 @@ fn exercise_matroska(label: &str, bytes: Vec<u8>) {
                 CopySpec { container, keep_video: false, keep_audio: true, trim: None, rotate: None },
             ] {
                 let Ok(movie) = matroska_source::movie(&file, &spec) else { continue };
+                converted = true;
                 for track in &movie.tracks {
                     for sample in &track.samples {
                         assert!(sample.offset + u64::from(sample.size) <= length, "{label}: sample outside the file");
@@ -446,18 +481,22 @@ fn exercise_matroska(label: &str, bytes: Vec<u8>) {
         }
     }
     assert!(started.elapsed() < std::time::Duration::from_secs(5), "{label}: took {:?}", started.elapsed());
+    converted
 }
 
 #[test]
 fn mutated_matroska_files_never_panic_in_the_mp4_source_adapter() {
+    let (mut accepted, mut total) = (0usize, 0usize);
     let scratch = Scratch::new("fuzz-matroska");
     for (seed, codecs) in [H264_AAC, H264_OPUS, HEVC_AAC].into_iter().enumerate() {
         let Some(source) = scratch.clip(&format!("seed{seed}.mkv"), codecs) else { return };
-        let mut base = std::fs::read(&source).unwrap();
-        base.truncate(base.len().min(40_000));
+        let base = std::fs::read(&source).unwrap();
+        assert!(exercise_matroska("the unmutated seed", base.clone()), "the seed converts");
         let mut rng = Rng(0xA076_1D64_78BD_642F ^ (seed as u64 + 1).wrapping_mul(0xD1B5_4A32_D192_ED03));
         for i in 0..iterations() {
-            exercise_matroska(&format!("matroska seed {seed} #{i}"), mutate(&mut rng, &base));
+            accepted += usize::from(exercise_matroska(&format!("matroska seed {seed} #{i}"), mutate(&mut rng, &base)));
+            total += 1;
         }
     }
+    assert!(accepted * 10 > total && accepted < total, "{accepted} of {total} mutants converted");
 }

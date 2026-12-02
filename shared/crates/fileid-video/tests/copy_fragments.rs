@@ -68,7 +68,16 @@ const CLIPS: [(&str, &[&str], &str); 6] = [
     ),
     (
         "frag_vp9.mp4",
-        &["-c:v", "libvpx-vp9", "-g", "15", "-b:v", "200k", "-c:a", "aac"],
+        &[
+            "-c:v",
+            "libvpx-vp9",
+            "-g",
+            "15",
+            "-b:v",
+            "200k",
+            "-c:a",
+            "aac",
+        ],
         "frag_keyframe+empty_moov+default_base_moof",
     ),
 ];
@@ -81,8 +90,21 @@ fn fixtures() -> &'static PathBuf {
         std::fs::create_dir_all(&dir).unwrap();
         for (name, codecs, flags) in CLIPS {
             let status = Command::new("ffmpeg")
-                .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x96:rate=15:duration=3"])
-                .args(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3"])
+                .args([
+                    "-v",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=160x96:rate=15:duration=3",
+                ])
+                .args([
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:sample_rate=48000:duration=3",
+                ])
                 .args(codecs)
                 .args(["-pix_fmt", "yuv420p", "-shortest", "-movflags", flags])
                 .arg(dir.join(name))
@@ -105,11 +127,22 @@ struct Packet {
 
 fn ffprobe_packets(path: &Path) -> Vec<Packet> {
     let out = Command::new("ffprobe")
-        .args(["-v", "error", "-show_entries", "packet=stream_index,pos,size,flags,dts,duration", "-of", "csv=p=0"])
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "packet=stream_index,pos,size,flags,dts,duration",
+            "-of",
+            "csv=p=0",
+        ])
         .arg(path)
         .output()
         .expect("ffprobe");
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .map(|line| {
@@ -134,7 +167,10 @@ fn read(path: &Path) -> Fragmented {
 fn every_fragment_layout_matches_the_packets_ffprobe_finds() {
     for (name, _, _) in CLIPS {
         let path = fixtures().join(name);
-        assert!(is_fragmented(std::fs::File::open(&path).unwrap()).unwrap(), "{name}");
+        assert!(
+            is_fragmented(std::fs::File::open(&path).unwrap()).unwrap(),
+            "{name}"
+        );
         let ours = read(&path);
         let theirs = ffprobe_packets(&path);
         assert_eq!(ours.samples.len(), theirs.len(), "{name}: sample count");
@@ -148,13 +184,32 @@ fn every_fragment_layout_matches_the_packets_ffprobe_finds() {
         assert_eq!(ids.len(), 2, "{name}: both tracks present");
         for (stream, id) in ids.iter().enumerate() {
             let mine: Vec<_> = ours.samples.iter().filter(|s| s.track_id == *id).collect();
-            let other: Vec<_> = theirs.iter().filter(|p| p.stream as usize == stream).collect();
+            let other: Vec<_> = theirs
+                .iter()
+                .filter(|p| p.stream as usize == stream)
+                .collect();
             assert_eq!(mine.len(), other.len(), "{name}: track {id}");
             for (i, (a, b)) in mine.iter().zip(&other).enumerate() {
-                assert_eq!((a.offset, a.size, a.sync), (b.pos, b.size, b.key), "{name}: track {id}");
-                assert_eq!(a.dts, b.dts + mine[0].dts - other[0].dts, "{name}: decode time");
-                let expected = mine.get(i + 1).map_or(b.duration.unwrap_or(i64::from(a.duration)), |next| next.dts - a.dts);
-                assert_eq!(i64::from(a.duration), expected, "{name}: duration of sample {i}");
+                assert_eq!(
+                    (a.offset, a.size, a.sync),
+                    (b.pos, b.size, b.key),
+                    "{name}: track {id}"
+                );
+                assert_eq!(
+                    a.dts,
+                    b.dts + mine[0].dts - other[0].dts,
+                    "{name}: decode time"
+                );
+                let expected = mine
+                    .get(i + 1)
+                    .map_or(b.duration.unwrap_or(i64::from(a.duration)), |next| {
+                        next.dts - a.dts
+                    });
+                assert_eq!(
+                    i64::from(a.duration),
+                    expected,
+                    "{name}: duration of sample {i}"
+                );
             }
         }
     }
@@ -164,7 +219,17 @@ fn every_fragment_layout_matches_the_packets_ffprobe_finds() {
 fn a_file_with_a_plain_movie_box_is_not_fragmented() {
     let plain = fixtures().join("plain.mp4");
     let status = Command::new("ffmpeg")
-        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=64x48:rate=10:duration=1", "-c:v", "h264"])
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=64x48:rate=10:duration=1",
+            "-c:v",
+            "h264",
+        ])
         .arg(&plain)
         .status()
         .unwrap();
@@ -224,35 +289,62 @@ fn mutate(rng: &mut Rng, base: &[u8]) -> Vec<u8> {
     data
 }
 
-fn exercise(label: &str, input: Vec<u8>) {
+fn exercise(label: &str, input: Vec<u8>) -> bool {
     let started = Instant::now();
     let length = input.len() as u64;
     let fragmented = is_fragmented(Cursor::new(&input[..]));
-    if let Ok(file) = scan(Cursor::new(input), &AtomicBool::new(false)) {
-        assert!(fragmented.is_ok(), "{label}: scan succeeded where is_fragmented failed");
+    let accepted = scan(Cursor::new(input), &AtomicBool::new(false));
+    let parsed = accepted.is_ok();
+    if let Ok(file) = accepted {
+        assert!(
+            fragmented.is_ok(),
+            "{label}: scan succeeded where is_fragmented failed"
+        );
         for s in &file.samples {
-            assert!(s.offset + u64::from(s.size) <= length, "{label}: sample outside the file");
+            assert!(
+                s.offset + u64::from(s.size) <= length,
+                "{label}: sample outside the file"
+            );
             assert!(s.size > 0, "{label}: empty sample");
         }
     }
-    assert!(started.elapsed() < MAX_CALL_TIME, "{label}: took {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < MAX_CALL_TIME,
+        "{label}: took {:?}",
+        started.elapsed()
+    );
+    parsed
 }
 
 fn iterations() -> usize {
-    std::env::var("FUZZ_ITERATIONS").ok().and_then(|v| v.parse().ok()).unwrap_or(1500)
+    std::env::var("FUZZ_ITERATIONS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1500)
 }
 
 #[test]
 fn random_mutations_of_fragmented_files_never_panic_hang_or_over_allocate() {
+    let (mut accepted, mut total) = (0usize, 0usize);
     for (seed_index, (name, _, _)) in CLIPS.iter().enumerate() {
         let base = std::fs::read(fixtures().join(name)).unwrap();
-        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (seed_index as u64 + 1).wrapping_mul(0xD1B5_4A32_D192_ED03));
+        let mut rng = Rng(
+            0x9E37_79B9_7F4A_7C15 ^ (seed_index as u64 + 1).wrapping_mul(0xD1B5_4A32_D192_ED03)
+        );
         for i in 0..iterations() {
-            exercise(&format!("{name} #{i}"), mutate(&mut rng, &base));
+            accepted += usize::from(exercise(&format!("{name} #{i}"), mutate(&mut rng, &base)));
+            total += 1;
         }
     }
+    assert!(
+        accepted * 10 > total && accepted < total,
+        "the mutants should reach the parser, not stop at the first box: {accepted} of {total} parsed"
+    );
     let largest = LARGEST_ALLOCATION.load(Ordering::Relaxed);
-    assert!(largest <= MAX_ALLOCATION, "largest single allocation was {largest} bytes");
+    assert!(
+        largest <= MAX_ALLOCATION,
+        "largest single allocation was {largest} bytes"
+    );
 }
 
 #[test]
