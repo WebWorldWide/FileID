@@ -116,13 +116,24 @@ impl Pipeline {
             } else if hmax % g.h != 0 || vmax % g.v != 0 {
                 return Err(Error::Unsupported("non-integer subsampling ratio"));
             } else {
-                Up::Replicate { hf: hmax / g.h, vf: vmax / g.v }
+                Up::Replicate {
+                    hf: hmax / g.h,
+                    vf: vmax / g.v,
+                }
             };
             let stride = g.blocks_w * scale;
             let strip_rows = g.v * scale;
             let strip_len = strip_rows * stride;
             line_len = line_len.max(w * (hmax / g.h).max(1));
-            comps.push(PComp { stride, strip_len, strip_rows, w, h, up, ring: vec![0; strip_len * 3] });
+            comps.push(PComp {
+                stride,
+                strip_len,
+                strip_rows,
+                w,
+                h,
+                up,
+                ring: vec![0; strip_len * 3],
+            });
         }
         Ok(Self {
             comps,
@@ -153,13 +164,25 @@ impl Pipeline {
     fn emit(&mut self, mcu_row: usize) {
         let y0 = mcu_row * self.strip_out_rows;
         let y1 = ((mcu_row + 1) * self.strip_out_rows).min(self.out_h);
-        let Pipeline { comps, transform, out_w, out, lines, sums, .. } = self;
+        let Pipeline {
+            comps,
+            transform,
+            out_w,
+            out,
+            lines,
+            sums,
+            ..
+        } = self;
         let out_w = *out_w;
         let channels = transform.channels();
         for y in y0..y1 {
             for (c, line) in comps.iter().zip(lines.iter_mut()) {
                 let near = y >> 1;
-                let far = if y & 1 == 0 { near.saturating_sub(1) } else { (near + 1).min(c.h - 1) };
+                let far = if y & 1 == 0 {
+                    near.saturating_sub(1)
+                } else {
+                    (near + 1).min(c.h - 1)
+                };
                 match c.up {
                     Up::Copy => {}
                     Up::H2V1 => upsample::h2v1(&c.row(y)[..c.w], sums, line),

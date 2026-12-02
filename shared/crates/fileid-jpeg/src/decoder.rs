@@ -6,8 +6,9 @@ use crate::pipeline::{CompGeometry, Pipeline, Transform};
 use crate::{Image, Info, Limits, PixelFormat, Scale};
 
 pub(crate) const ZIGZAG: [u8; 64] = [
-    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35,
-    42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21,
+    28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54,
+    47, 55, 62, 63,
 ];
 
 #[derive(Clone)]
@@ -84,7 +85,16 @@ pub(crate) fn parse_frame(seg: &[u8], progressive: bool) -> Result<Frame> {
         if n == 1 {
             (h, v) = (1, 1);
         }
-        comps.push(Comp { id: b[0], h, v, tq: usize::from(b[2]), blocks_w: 0, blocks_h: 0, nb_w: 0, nb_h: 0 });
+        comps.push(Comp {
+            id: b[0],
+            h,
+            v,
+            tq: usize::from(b[2]),
+            blocks_w: 0,
+            blocks_h: 0,
+            nb_w: 0,
+            nb_h: 0,
+        });
     }
     let hmax = comps.iter().map(|c| c.h).max().unwrap();
     let vmax = comps.iter().map(|c| c.v).max().unwrap();
@@ -96,7 +106,14 @@ pub(crate) fn parse_frame(seg: &[u8], progressive: bool) -> Result<Frame> {
         c.nb_w = (width * c.h).div_ceil(hmax).div_ceil(8);
         c.nb_h = (height * c.v).div_ceil(vmax).div_ceil(8);
     }
-    Ok(Frame { width, height, progressive, comps, mcus_x, mcus_y })
+    Ok(Frame {
+        width,
+        height,
+        progressive,
+        comps,
+        mcus_x,
+        mcus_y,
+    })
 }
 
 pub(crate) fn info(data: &[u8]) -> Result<Info> {
@@ -157,7 +174,11 @@ impl<'a> Decoder<'a> {
     }
 
     fn skip_soi(&self) -> Result<()> {
-        if self.data.starts_with(&[0xFF, 0xD8]) { Ok(()) } else { Err(Error::Malformed("missing start of image")) }
+        if self.data.starts_with(&[0xFF, 0xD8]) {
+            Ok(())
+        } else {
+            Err(Error::Malformed("missing start of image"))
+        }
     }
 
     /// Finds the next marker at or after `from`; returns its code and the offset of its 0xFF.
@@ -229,7 +250,10 @@ impl<'a> Decoder<'a> {
                     let seg = self.segment(at)?;
                     let scan = self.parse_scan(seg)?;
                     let start = at + 2 + be16(self.data, at + 2)?;
-                    let frame = self.frame.as_ref().ok_or(Error::Malformed("scan before frame header"))?;
+                    let frame = self
+                        .frame
+                        .as_ref()
+                        .ok_or(Error::Malformed("scan before frame header"))?;
                     if !frame.progressive && self.coefs.is_none() && scan.comps.len() == frame.comps.len() {
                         return self.stream_scan(&scan, start);
                     }
@@ -263,10 +287,16 @@ impl<'a> Decoder<'a> {
                 return Err(Error::Malformed("quantisation table header"));
             }
             let size = if pq == 0 { 64 } else { 128 };
-            let body = seg.get(1..1 + size).ok_or(Error::Malformed("short quantisation table"))?;
+            let body = seg
+                .get(1..1 + size)
+                .ok_or(Error::Malformed("short quantisation table"))?;
             let mut table = [0u16; 64];
             for (i, &z) in ZIGZAG.iter().enumerate() {
-                table[usize::from(z)] = if pq == 0 { u16::from(body[i]) } else { u16::from(body[2 * i]) << 8 | u16::from(body[2 * i + 1]) };
+                table[usize::from(z)] = if pq == 0 {
+                    u16::from(body[i])
+                } else {
+                    u16::from(body[2 * i]) << 8 | u16::from(body[2 * i + 1])
+                };
             }
             self.quant[tq] = Some(table);
             seg = &seg[1 + size..];
@@ -287,14 +317,21 @@ impl<'a> Decoder<'a> {
             let total: usize = counts.iter().map(|&c| usize::from(c)).sum();
             let symbols = seg.get(17..17 + total).ok_or(Error::Malformed("short Huffman table"))?;
             let table = Box::new(Table::new(&counts, symbols, class == 1)?);
-            if class == 0 { self.dc[index] = Some(table) } else { self.ac[index] = Some(table) }
+            if class == 0 {
+                self.dc[index] = Some(table)
+            } else {
+                self.ac[index] = Some(table)
+            }
             seg = &seg[17 + total..];
         }
         Ok(())
     }
 
     fn parse_scan(&self, seg: &[u8]) -> Result<Scan> {
-        let frame = self.frame.as_ref().ok_or(Error::Malformed("scan before frame header"))?;
+        let frame = self
+            .frame
+            .as_ref()
+            .ok_or(Error::Malformed("scan before frame header"))?;
         let n = usize::from(*seg.first().ok_or(Error::Malformed("short scan header"))?);
         if n == 0 || n > frame.comps.len() || seg.len() != 4 + 2 * n {
             return Err(Error::Malformed("scan header"));
@@ -302,7 +339,11 @@ impl<'a> Decoder<'a> {
         let mut comps = Vec::with_capacity(n);
         for i in 0..n {
             let (id, t) = (seg[1 + 2 * i], seg[2 + 2 * i]);
-            let idx = frame.comps.iter().position(|c| c.id == id).ok_or(Error::Malformed("scan names unknown component"))?;
+            let idx = frame
+                .comps
+                .iter()
+                .position(|c| c.id == id)
+                .ok_or(Error::Malformed("scan names unknown component"))?;
             if comps.iter().any(|c: &ScanComp| c.idx == idx) {
                 return Err(Error::Malformed("component repeated in scan"));
             }
@@ -314,9 +355,21 @@ impl<'a> Decoder<'a> {
         }
         let (ss, se, a) = (usize::from(seg[1 + 2 * n]), usize::from(seg[2 + 2 * n]), seg[3 + 2 * n]);
         let scan = if frame.progressive {
-            Scan { comps, ss, se, ah: u32::from(a >> 4), al: u32::from(a & 15) }
+            Scan {
+                comps,
+                ss,
+                se,
+                ah: u32::from(a >> 4),
+                al: u32::from(a & 15),
+            }
         } else {
-            Scan { comps, ss: 0, se: 63, ah: 0, al: 0 }
+            Scan {
+                comps,
+                ss: 0,
+                se: 63,
+                ah: 0,
+                al: 0,
+            }
         };
         if frame.progressive {
             let ok = scan.ss <= scan.se
@@ -383,9 +436,24 @@ impl<'a> Decoder<'a> {
 
     fn pipeline(&self) -> Result<Pipeline> {
         let frame = self.frame.as_ref().unwrap();
-        let geometry: Vec<CompGeometry> =
-            frame.comps.iter().map(|c| CompGeometry { h: c.h, v: c.v, blocks_w: c.blocks_w }).collect();
-        Pipeline::new(frame.width, frame.height, self.scale.size(), &geometry, self.transform()?, frame.mcus_y, self.limits.max_output_bytes)
+        let geometry: Vec<CompGeometry> = frame
+            .comps
+            .iter()
+            .map(|c| CompGeometry {
+                h: c.h,
+                v: c.v,
+                blocks_w: c.blocks_w,
+            })
+            .collect();
+        Pipeline::new(
+            frame.width,
+            frame.height,
+            self.scale.size(),
+            &geometry,
+            self.transform()?,
+            frame.mcus_y,
+            self.limits.max_output_bytes,
+        )
     }
 
     fn quants(&self) -> Result<Vec<Quant>> {
@@ -393,7 +461,11 @@ impl<'a> Decoder<'a> {
         frame
             .comps
             .iter()
-            .map(|c| self.quant[c.tq].map(Quant::new).ok_or(Error::Malformed("scan uses undefined quantisation table")))
+            .map(|c| {
+                self.quant[c.tq]
+                    .map(Quant::new)
+                    .ok_or(Error::Malformed("scan uses undefined quantisation table"))
+            })
             .collect()
     }
 
@@ -404,7 +476,12 @@ impl<'a> Decoder<'a> {
             _ => PixelFormat::Rgb8,
         };
         let (width, height) = (pipe.out_w as u32, pipe.out_h as u32);
-        Image { width, height, format, pixels: pipe.into_output() }
+        Image {
+            width,
+            height,
+            format,
+            pixels: pipe.into_output(),
+        }
     }
 
     fn stream_scan(&mut self, scan: &Scan, start: usize) -> Result<Image> {
@@ -413,7 +490,13 @@ impl<'a> Decoder<'a> {
         let mut pipe = self.pipeline()?;
         let frame = self.frame.as_ref().unwrap();
         let mut br = BitReader::new(self.data, start);
-        let args = Stream { frame, scan, tables: &tables, quants: &quants, restart: self.restart };
+        let args = Stream {
+            frame,
+            scan,
+            tables: &tables,
+            quants: &quants,
+            restart: self.restart,
+        };
         match self.scale {
             Scale::Full => stream::<8>(&args, &mut br, &mut pipe)?,
             Scale::Half => stream::<4>(&args, &mut br, &mut pipe)?,
@@ -435,7 +518,9 @@ impl<'a> Decoder<'a> {
             let mut bufs = Vec::with_capacity(frame.comps.len());
             for c in &frame.comps {
                 let blocks = c.blocks_w.checked_mul(c.blocks_h).ok_or(Error::TooLarge)?;
-                total = total.checked_add(blocks.checked_mul(2 * per_block).ok_or(Error::TooLarge)?).ok_or(Error::TooLarge)?;
+                total = total
+                    .checked_add(blocks.checked_mul(2 * per_block).ok_or(Error::TooLarge)?)
+                    .ok_or(Error::TooLarge)?;
                 if total > self.limits.max_coefficient_bytes {
                     return Err(Error::TooLarge);
                 }
@@ -478,7 +563,13 @@ struct Stream<'s> {
 }
 
 #[inline(always)]
-fn decode_block<const S: usize>(br: &mut BitReader, dc: &Table, ac: &Table, pred: &mut i32, c: &mut [i16; 64]) -> Result<usize> {
+fn decode_block<const S: usize>(
+    br: &mut BitReader,
+    dc: &Table,
+    ac: &Table,
+    pred: &mut i32,
+    c: &mut [i16; 64],
+) -> Result<usize> {
     br.refill();
     let s = u32::from(dc.symbol(br)?);
     if s > 15 {
@@ -543,7 +634,7 @@ fn stream<const S: usize>(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline) -
     let mut done = 0usize;
     for my in 0..frame.mcus_y {
         for mx in 0..frame.mcus_x {
-            if a.restart > 0 && done > 0 && done % a.restart == 0 {
+            if a.restart > 0 && done > 0 && done.is_multiple_of(a.restart) {
                 if !br.restart() {
                     return Err(Error::Malformed("missing restart marker"));
                 }
@@ -606,7 +697,7 @@ fn run_coefficient_scan(
     let mut done = 0usize;
     for my in 0..mcus_y {
         for mx in 0..mcus_x {
-            if restart > 0 && done > 0 && done % restart == 0 {
+            if restart > 0 && done > 0 && done.is_multiple_of(restart) {
                 if !br.restart() {
                     return Err(Error::Malformed("missing restart marker"));
                 }

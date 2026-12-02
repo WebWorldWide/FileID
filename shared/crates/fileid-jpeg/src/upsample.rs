@@ -74,10 +74,8 @@ pub fn replicate(input: &[u8], hf: usize, out: &mut [u8]) {
 }
 
 #[cfg(target_arch = "aarch64")]
-#[allow(unsafe_code)]
 use neon as simd;
 #[cfg(target_arch = "x86_64")]
-#[allow(unsafe_code)]
 use sse as simd;
 
 #[cfg(target_arch = "x86_64")]

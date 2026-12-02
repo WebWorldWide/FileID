@@ -73,7 +73,11 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_pixels: 1 << 28, max_output_bytes: 1 << 30, max_coefficient_bytes: 1 << 30 }
+        Self {
+            max_pixels: 1 << 28,
+            max_output_bytes: 1 << 30,
+            max_coefficient_bytes: 1 << 30,
+        }
     }
 }
 
@@ -90,7 +94,11 @@ impl Info {
     pub fn coefficient_bytes(&self, scale: Scale) -> u64 {
         let per_block: u64 = if scale == Scale::Eighth { 2 } else { 128 };
         let blocks = u64::from(self.width.next_multiple_of(32) / 8) * u64::from(self.height.next_multiple_of(32) / 8);
-        if self.progressive { blocks * u64::from(self.components) * per_block } else { 0 }
+        if self.progressive {
+            blocks * u64::from(self.components) * per_block
+        } else {
+            0
+        }
     }
 }
 

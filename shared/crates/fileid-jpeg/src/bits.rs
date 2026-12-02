@@ -20,7 +20,14 @@ fn has_ff(v: u64) -> bool {
 
 impl<'a> BitReader<'a> {
     pub fn new(data: &'a [u8], pos: usize) -> Self {
-        Self { data, pos, buf: 0, n: 0, pad: 0, ended: false }
+        Self {
+            data,
+            pos,
+            buf: 0,
+            n: 0,
+            pad: 0,
+            ended: false,
+        }
     }
 
     #[inline(always)]

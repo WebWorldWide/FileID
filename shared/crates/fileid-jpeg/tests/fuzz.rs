@@ -119,18 +119,30 @@ fn mutate(seed: &[u8], other: &[u8], rng: &mut Rng) -> Vec<u8> {
 }
 
 fn tight() -> Limits {
-    Limits { max_pixels: 1 << 24, max_output_bytes: 48 << 20, max_coefficient_bytes: 48 << 20 }
+    Limits {
+        max_pixels: 1 << 24,
+        max_output_bytes: 48 << 20,
+        max_coefficient_bytes: 48 << 20,
+    }
 }
 
 fn check(data: &[u8], scale: Scale, label: &str) {
     let limits = tight();
     let started = Instant::now();
     let result = catch_unwind(AssertUnwindSafe(|| decode(data, scale, &limits)));
-    assert!(started.elapsed() < MAX_CALL_TIME, "{label}: took {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < MAX_CALL_TIME,
+        "{label}: took {:?}",
+        started.elapsed()
+    );
     match result {
         Err(_) => panic!("{label}: panicked"),
         Ok(Ok(image)) => {
-            assert_eq!(image.pixels.len(), image.width as usize * image.height as usize * image.format.channels(), "{label}");
+            assert_eq!(
+                image.pixels.len(),
+                image.width as usize * image.height as usize * image.format.channels(),
+                "{label}"
+            );
             let header = info(data).expect("a decodable file has a readable header");
             assert_eq!(image.width, scale.output_len(header.width), "{label}");
             assert_eq!(image.height, scale.output_len(header.height), "{label}");
@@ -143,7 +155,10 @@ fn check(data: &[u8], scale: Scale, label: &str) {
 fn mutated_files_never_panic_or_exceed_bounds() {
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let seeds = fixtures();
-    let mutants: usize = std::env::var("FILEID_JPEG_FUZZ_MUTANTS").ok().and_then(|v| v.parse().ok()).unwrap_or(30_000);
+    let mutants: usize = std::env::var("FILEID_JPEG_FUZZ_MUTANTS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30_000);
     let mut rng = Rng(0x2545_F491_4F6C_DD1D);
     PEAK.store(0, Ordering::Relaxed);
     let mut accepted = 0usize;
@@ -157,15 +172,25 @@ fn mutated_files_never_panic_or_exceed_bounds() {
             accepted += 1;
         }
     }
-    println!("{mutants} mutants, {accepted} still decode, peak heap {} KiB", PEAK.load(Ordering::Relaxed) / 1024);
-    assert!(PEAK.load(Ordering::Relaxed) < 160 << 20, "peak heap {}", PEAK.load(Ordering::Relaxed));
+    println!(
+        "{mutants} mutants, {accepted} still decode, peak heap {} KiB",
+        PEAK.load(Ordering::Relaxed) / 1024
+    );
+    assert!(
+        PEAK.load(Ordering::Relaxed) < 160 << 20,
+        "peak heap {}",
+        PEAK.load(Ordering::Relaxed)
+    );
     assert!(accepted > 0);
 }
 
 #[test]
 fn every_prefix_of_a_file_fails_cleanly() {
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    for (name, data) in fixtures().iter().filter(|(n, _)| n.starts_with("w100h75") || n.starts_with("w17h33")) {
+    for (name, data) in fixtures()
+        .iter()
+        .filter(|(n, _)| n.starts_with("w100h75") || n.starts_with("w17h33"))
+    {
         for len in (0..data.len()).step_by(7) {
             check(&data[..len], Scale::Full, &format!("{name} prefix {len}"));
         }
@@ -201,23 +226,36 @@ fn a_small_file_claiming_a_large_frame_fails_quickly_without_touching_the_whole_
     data[sof + 5..sof + 9].copy_from_slice(&[0x3F, 0xFF, 0x3F, 0xFF]);
     let started = Instant::now();
     assert!(decode(&data, Scale::Full, &limits()).is_err());
-    assert!(started.elapsed() < Duration::from_secs(2), "took {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "took {:?}",
+        started.elapsed()
+    );
 }
 
 #[test]
 fn coefficient_budget_refuses_progressive_files_that_do_not_fit() {
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let (_, data) = fixtures().into_iter().find(|(n, _)| n == "w640h480_420_prog.jpg").unwrap();
-    let small = Limits { max_coefficient_bytes: 1 << 16, ..Limits::default() };
+    let (_, data) = fixtures()
+        .into_iter()
+        .find(|(n, _)| n == "w640h480_420_prog.jpg")
+        .unwrap();
+    let small = Limits {
+        max_coefficient_bytes: 1 << 16,
+        ..Limits::default()
+    };
     assert_eq!(decode(&data, Scale::Full, &small).unwrap_err(), Error::TooLarge);
-    assert_eq!(info(&data).unwrap().coefficient_bytes(Scale::Full) > 1 << 16, true);
+    assert!(info(&data).unwrap().coefficient_bytes(Scale::Full) > 1 << 16);
 }
 
 #[test]
 fn output_budget_applies_per_scale() {
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let (_, data) = fixtures().into_iter().find(|(n, _)| n == "w640h480_420.jpg").unwrap();
-    let limits = Limits { max_output_bytes: 640 * 480 * 3 / 4 + 3, ..Limits::default() };
+    let limits = Limits {
+        max_output_bytes: 640 * 480 * 3 / 4 + 3,
+        ..Limits::default()
+    };
     assert_eq!(decode(&data, Scale::Full, &limits).unwrap_err(), Error::TooLarge);
     assert!(decode(&data, Scale::Half, &limits).is_ok());
 }

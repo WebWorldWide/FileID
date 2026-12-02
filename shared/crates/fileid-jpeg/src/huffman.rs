@@ -39,7 +39,10 @@ impl Table {
                         let shift = LOOK - len as u32;
                         let first = ((code + i as u32) << shift) as usize;
                         let entry = ((len as u16) << 8) | u16::from(t.values[index + i]);
-                        t.look.get_mut(first..first + (1 << shift)).ok_or(Error::Malformed("oversubscribed Huffman table"))?.fill(entry);
+                        t.look
+                            .get_mut(first..first + (1 << shift))
+                            .ok_or(Error::Malformed("oversubscribed Huffman table"))?
+                            .fill(entry);
                     }
                 }
                 index += count;

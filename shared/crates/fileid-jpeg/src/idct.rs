@@ -9,17 +9,30 @@ const fn f2f(x: f32) -> i32 {
     (x * 4096.0 + 0.5) as i32
 }
 
+// Reference constants: each literal must round to the same f32 as in the decoders whose output this one matches.
+#[allow(clippy::excessive_precision)]
 const C_0541: i32 = f2f(0.5411961);
+#[allow(clippy::excessive_precision)]
 const C_M1847: i32 = f2f(-1.847759065);
+#[allow(clippy::excessive_precision)]
 const C_0765: i32 = f2f(0.765366865);
+#[allow(clippy::excessive_precision)]
 const C_1175: i32 = f2f(1.175875602);
+#[allow(clippy::excessive_precision)]
 const C_0298: i32 = f2f(0.298631336);
+#[allow(clippy::excessive_precision)]
 const C_2053: i32 = f2f(2.053119869);
+#[allow(clippy::excessive_precision)]
 const C_3072: i32 = f2f(3.072711026);
+#[allow(clippy::excessive_precision)]
 const C_1501: i32 = f2f(1.501321110);
+#[allow(clippy::excessive_precision)]
 const C_M0899: i32 = f2f(-0.899976223);
+#[allow(clippy::excessive_precision)]
 const C_M2562: i32 = f2f(-2.562915447);
+#[allow(clippy::excessive_precision)]
 const C_M1961: i32 = f2f(-1.961570560);
+#[allow(clippy::excessive_precision)]
 const C_M0390: i32 = f2f(-0.390180644);
 
 const X_SCALE: i32 = 65536 + (128 << 17);
@@ -33,7 +46,11 @@ pub struct Quant {
 impl Quant {
     pub fn new(q: [u16; 64]) -> Self {
         let small = q.iter().all(|&v| v <= i16::MAX as u16);
-        Self { q, q16: q.map(|v| v as i16), small }
+        Self {
+            q,
+            q16: q.map(|v| v as i16),
+            small,
+        }
     }
 }
 
@@ -54,12 +71,15 @@ pub fn dc_value_eighth(dc: i16, q0: u16) -> u8 {
 
 /// Writes a block whose AC coefficients are all zero.
 pub fn idct_dc<const S: usize>(dc: i16, q0: u16, out: &mut [u8], stride: usize) {
-    let v = if S == 1 { dc_value_eighth(dc, q0) } else { dc_value(dc, q0) };
+    let v = if S == 1 {
+        dc_value_eighth(dc, q0)
+    } else {
+        dc_value(dc, q0)
+    };
     for row in 0..S {
         out[row * stride..row * stride + S].fill(v);
     }
 }
-
 
 #[derive(Clone, Copy)]
 enum Kernel {
@@ -171,8 +191,8 @@ pub mod scalar {
             temp[i + 24] = (x[3] + t[0]) >> 10;
             temp[i + 32] = (x[3] - t[0]) >> 10;
         }
-        for (r, row) in temp.chunks_exact(8).enumerate() {
-            let (x, t) = kernel(row.try_into().unwrap(), X_SCALE);
+        for (r, row) in temp.as_chunks::<8>().0.iter().enumerate() {
+            let (x, t) = kernel(*row, X_SCALE);
             let o = &mut out[r * stride..r * stride + 8];
             o[0] = clamp((x[0] + t[3]) >> 17);
             o[7] = clamp((x[0] - t[3]) >> 17);
@@ -376,7 +396,12 @@ mod kernels {
             let p1 = (u1 + u3).mul(C_0541);
             let t0 = p1 + u3.mul(C_M1847);
             let t2 = p1 + u1.mul(C_0765);
-            V::transpose((y0 + t2).shr::<17>(), (y2 + t0).shr::<17>(), (y2 - t0).shr::<17>(), (y0 - t2).shr::<17>())
+            V::transpose(
+                (y0 + t2).shr::<17>(),
+                (y2 + t0).shr::<17>(),
+                (y2 - t0).shr::<17>(),
+                (y0 - t2).shr::<17>(),
+            )
         }
     }
 }
@@ -493,7 +518,9 @@ mod neon {
             for (i, r) in rows.into_iter().enumerate() {
                 let n = vqmovn_s32(r.0);
                 let b = vqmovun_s16(vcombine_s16(n, n));
-                out.add(i * stride).cast::<u32>().write_unaligned(vget_lane_u32::<0>(vreinterpret_u32_u8(b)));
+                out.add(i * stride)
+                    .cast::<u32>()
+                    .write_unaligned(vget_lane_u32::<0>(vreinterpret_u32_u8(b)));
             }
         }
     }
@@ -622,7 +649,9 @@ mod sse {
             for (i, r) in rows.into_iter().enumerate() {
                 let words = _mm_packs_epi32(r.0, r.0);
                 let bytes = _mm_packus_epi16(words, words);
-                out.add(i * stride).cast::<i32>().write_unaligned(_mm_cvtsi128_si32(bytes));
+                out.add(i * stride)
+                    .cast::<i32>()
+                    .write_unaligned(_mm_cvtsi128_si32(bytes));
             }
         }
     }
@@ -647,7 +676,7 @@ mod tests {
         let mut c = [0i16; 64];
         for row in 0..extent {
             for col in 0..extent {
-                if rng.next() % 3 != 0 {
+                if !rng.next().is_multiple_of(3) {
                     c[row * 8 + col] = ((rng.next() % (2 * magnitude as u64 + 1)) as i64 - magnitude) as i16;
                 }
             }

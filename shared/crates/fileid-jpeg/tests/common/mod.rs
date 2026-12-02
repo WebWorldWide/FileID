@@ -15,7 +15,12 @@ pub fn fixtures() -> Vec<(String, Vec<u8>)> {
         .unwrap()
         .filter_map(|e| e.ok())
         .filter(|e| e.path().extension().is_some_and(|x| x == "jpg"))
-        .map(|e| (e.file_name().to_string_lossy().into_owned(), std::fs::read(e.path()).unwrap()))
+        .map(|e| {
+            (
+                e.file_name().to_string_lossy().into_owned(),
+                std::fs::read(e.path()).unwrap(),
+            )
+        })
         .collect();
     out.sort();
     out
@@ -32,7 +37,10 @@ pub fn repo_jpegs() -> Vec<(String, Vec<u8>)> {
             let p = e.path();
             if p.is_dir() {
                 stack.push(p);
-            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jpg") || x.eq_ignore_ascii_case("jpeg")) {
+            } else if p
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("jpg") || x.eq_ignore_ascii_case("jpeg"))
+            {
                 out.push((p.to_string_lossy().into_owned(), std::fs::read(&p).unwrap()));
             }
         }
@@ -53,7 +61,10 @@ pub fn reference(data: &[u8], scale: Scale) -> Result<Reference, jpeg_decoder::E
     let mut d = jpeg_decoder::Decoder::new(std::io::Cursor::new(data));
     d.read_info()?;
     let info = d.info().unwrap();
-    let (rw, rh) = (scale.output_len(u32::from(info.width)), scale.output_len(u32::from(info.height)));
+    let (rw, rh) = (
+        scale.output_len(u32::from(info.width)),
+        scale.output_len(u32::from(info.height)),
+    );
     if Scale::for_request(u32::from(info.width), u32::from(info.height), rw, rh) != scale {
         return Err(jpeg_decoder::Error::Format("scale not reachable by request".into()));
     }
@@ -66,7 +77,12 @@ pub fn reference(data: &[u8], scale: Scale) -> Result<Reference, jpeg_decoder::E
         jpeg_decoder::PixelFormat::CMYK32 => PixelFormat::Cmyk8,
         jpeg_decoder::PixelFormat::L16 => panic!("16-bit"),
     };
-    Ok(Reference { width: u32::from(out.width), height: u32::from(out.height), format, pixels })
+    Ok(Reference {
+        width: u32::from(out.width),
+        height: u32::from(out.height),
+        format,
+        pixels,
+    })
 }
 
 pub fn limits() -> Limits {

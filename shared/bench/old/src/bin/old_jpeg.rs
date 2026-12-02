@@ -25,17 +25,24 @@ fn scaled(bytes: &[u8], eighths: usize) -> (Vec<u8>, u32, u32) {
 
 #[cfg(feature = "jpeg-zune")]
 fn full(bytes: &[u8]) -> (Vec<u8>, u32, u32) {
-    let rgb = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).unwrap().into_rgb8();
+    let rgb = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
+        .unwrap()
+        .into_rgb8();
     let (w, h) = rgb.dimensions();
     (rgb.into_raw(), w, h)
 }
 
 fn main() {
     let a = args();
-    let (mode, eighths, reps, path): (&str, usize, usize, &str) = (&a[0], a[1].parse().unwrap(), a[2].parse().unwrap(), &a[3]);
+    let (mode, eighths, reps, path): (&str, usize, usize, &str) =
+        (&a[0], a[1].parse().unwrap(), a[2].parse().unwrap(), &a[3]);
     let run = |bytes: &[u8]| -> (Vec<u8>, u32, u32) {
         #[cfg(all(feature = "jpeg-jd", feature = "jpeg-zune"))]
-        return if mode == "zune" { full(bytes) } else { scaled(bytes, eighths) };
+        return if mode == "zune" {
+            full(bytes)
+        } else {
+            scaled(bytes, eighths)
+        };
         #[cfg(all(feature = "jpeg-jd", not(feature = "jpeg-zune")))]
         return scaled(bytes, eighths);
         #[cfg(all(feature = "jpeg-zune", not(feature = "jpeg-jd")))]
@@ -52,7 +59,11 @@ fn main() {
         black_box(run(black_box(&bytes)));
         times.push(start.elapsed().as_secs_f64() * 1e3);
     }
-    let name = if cfg!(not(feature = "jpeg-jd")) || mode == "zune" { "zune-jpeg" } else { "jpeg-decoder" };
+    let name = if cfg!(not(feature = "jpeg-jd")) || mode == "zune" {
+        "zune-jpeg"
+    } else {
+        "jpeg-decoder"
+    };
     record!("impl" => name, "file" => path, "scale" => eighths, "out_w" => w, "out_h" => h, "checksum" => sum.to_string(),
         "ms_median" => quantile(&times, 0.5), "ms_min" => quantile(&times, 0.0), "runs" => times.len(), "input_bytes" => bytes.len(),
         "peak_rss" => peak_rss_bytes(), "load_start" => load, "load_end" => load_average());

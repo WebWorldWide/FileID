@@ -22,7 +22,11 @@ pub fn ycbcr_pixel(y: u8, cb: u8, cr: u8) -> [u8; 3] {
     let y = i32::from(y) * (1 << FIXED) + HALF;
     let cb = i32::from(cb) - 128;
     let cr = i32::from(cr) - 128;
-    [clamp(y + CR_R * cr), clamp(y - CB_G * cb - CR_G * cr), clamp(y + CB_B * cb)]
+    [
+        clamp(y + CR_R * cr),
+        clamp(y - CB_G * cb - CR_G * cr),
+        clamp(y + CB_B * cb),
+    ]
 }
 
 pub fn ycbcr_row(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) {
@@ -73,14 +77,14 @@ pub fn rgb_row(r: &[u8], g: &[u8], b: &[u8], out: &mut [u8]) {
 }
 
 pub fn ycck_row(c: &[u8], m: &[u8], y: &[u8], k: &[u8], out: &mut [u8]) {
-    for (i, px) in out.chunks_exact_mut(4).enumerate() {
+    for (i, px) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let [r, g, b] = ycbcr_pixel(c[i], m[i], y[i]);
         px.copy_from_slice(&[r, g, b, 255 - k[i]]);
     }
 }
 
 pub fn cmyk_row(c: &[u8], m: &[u8], y: &[u8], k: &[u8], out: &mut [u8]) {
-    for (i, px) in out.chunks_exact_mut(4).enumerate() {
+    for (i, px) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         px.copy_from_slice(&[255 - c[i], 255 - m[i], 255 - y[i], 255 - k[i]]);
     }
 }
@@ -98,7 +102,11 @@ mod neon {
             let r = vmlaq_n_s32(base, cr, CR_R);
             let g = vmlsq_n_s32(vmlsq_n_s32(base, cb, CB_G), cr, CR_G);
             let b = vmlaq_n_s32(base, cb, CB_B);
-            [vqmovn_s32(vshrq_n_s32::<20>(r)), vqmovn_s32(vshrq_n_s32::<20>(g)), vqmovn_s32(vshrq_n_s32::<20>(b))]
+            [
+                vqmovn_s32(vshrq_n_s32::<20>(r)),
+                vqmovn_s32(vshrq_n_s32::<20>(g)),
+                vqmovn_s32(vshrq_n_s32::<20>(b)),
+            ]
         }
     }
 
@@ -125,7 +133,11 @@ mod neon {
                     let y16 = vreinterpretq_s16_u16(vmovl_u8(yh));
                     let cb16 = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(cbh)), bias);
                     let cr16 = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(crh)), bias);
-                    rgb[half * 2] = group(vmovl_s16(vget_low_s16(y16)), vmovl_s16(vget_low_s16(cb16)), vmovl_s16(vget_low_s16(cr16)));
+                    rgb[half * 2] = group(
+                        vmovl_s16(vget_low_s16(y16)),
+                        vmovl_s16(vget_low_s16(cb16)),
+                        vmovl_s16(vget_low_s16(cr16)),
+                    );
                     rgb[half * 2 + 1] = group(vmovl_high_s16(y16), vmovl_high_s16(cb16), vmovl_high_s16(cr16));
                 }
                 let r = vcombine_u8(
@@ -154,7 +166,11 @@ mod neon {
         unsafe {
             let mut i = 0;
             while i < n {
-                let px = uint8x16x3_t(vld1q_u8(r.as_ptr().add(i)), vld1q_u8(g.as_ptr().add(i)), vld1q_u8(b.as_ptr().add(i)));
+                let px = uint8x16x3_t(
+                    vld1q_u8(r.as_ptr().add(i)),
+                    vld1q_u8(g.as_ptr().add(i)),
+                    vld1q_u8(b.as_ptr().add(i)),
+                );
                 vst3q_u8(out.as_mut_ptr().add(i * 3), px);
                 i += 16;
             }
@@ -198,7 +214,11 @@ mod sse {
                 _mm_mullo_epi32(crr, _mm_set1_epi32(CR_G)),
             );
             let b = _mm_add_epi32(base, _mm_mullo_epi32(cbb, _mm_set1_epi32(CB_B)));
-            [_mm_srai_epi32::<20>(r), _mm_srai_epi32::<20>(g), _mm_srai_epi32::<20>(b)]
+            [
+                _mm_srai_epi32::<20>(r),
+                _mm_srai_epi32::<20>(g),
+                _mm_srai_epi32::<20>(b),
+            ]
         }
     }
 
@@ -225,10 +245,18 @@ mod sse {
         unsafe {
             let mut i = 0;
             while i < n {
-                let g: [[__m128i; 3]; 4] = core::array::from_fn(|k| group(y.as_ptr().add(i + 4 * k), cb.as_ptr().add(i + 4 * k), cr.as_ptr().add(i + 4 * k)));
-                let planes: [__m128i; 3] = core::array::from_fn(|c| _mm_packus_epi16(_mm_packs_epi32(g[0][c], g[1][c]), _mm_packs_epi32(g[2][c], g[3][c])));
-                for part in 0..3 {
-                    let mix = |c: usize| _mm_shuffle_epi8(planes[c], _mm_loadu_si128(MASKS[part][c].as_ptr().cast()));
+                let g: [[__m128i; 3]; 4] = core::array::from_fn(|k| {
+                    group(
+                        y.as_ptr().add(i + 4 * k),
+                        cb.as_ptr().add(i + 4 * k),
+                        cr.as_ptr().add(i + 4 * k),
+                    )
+                });
+                let planes: [__m128i; 3] = core::array::from_fn(|c| {
+                    _mm_packus_epi16(_mm_packs_epi32(g[0][c], g[1][c]), _mm_packs_epi32(g[2][c], g[3][c]))
+                });
+                for (part, masks) in MASKS.iter().enumerate() {
+                    let mix = |c: usize| _mm_shuffle_epi8(planes[c], _mm_loadu_si128(masks[c].as_ptr().cast()));
                     let v = _mm_or_si128(_mm_or_si128(mix(0), mix(1)), mix(2));
                     _mm_storeu_si128(out.as_mut_ptr().add(i * 3 + 16 * part).cast(), v);
                 }
