@@ -25,8 +25,13 @@ env:
 
 jobs:
   kernels:
-    name: AVX2 / VNNI kernels equal the scalar reference
+    name: AVX2 / VNNI kernels equal the scalar reference (runner ${{ matrix.runner }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Hosted runners land on different CPUs; several copies raise the odds that one has VNNI.
+        runner: [1, 2, 3, 4, 5, 6]
     timeout-minutes: 30
     defaults:
       run:
