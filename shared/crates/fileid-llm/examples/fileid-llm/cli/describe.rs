@@ -7,11 +7,11 @@ use std::time::Instant;
 use super::args::Args;
 use super::json_out::Object;
 use super::session::load_average;
-use crate::error::{LlmError, Result};
-use crate::gguf::Gguf;
-use crate::kernel::Isa;
-use crate::vision::{ImageEmbeddings, ImageLimits, RgbImage, VisionEncoder, preprocess};
-use crate::vlm::{ImagePlacement, Vlm, VlmOptions};
+use fileid_llm::error::{LlmError, Result};
+use fileid_llm::gguf::Gguf;
+use fileid_llm::kernel::Isa;
+use fileid_llm::vision::{ImageEmbeddings, ImageLimits, RgbImage, VisionEncoder, preprocess};
+use fileid_llm::vlm::{ImagePlacement, Vlm, VlmOptions};
 
 fn options(args: &Args) -> Result<VlmOptions> {
     let isa = match args.optional("isa") {

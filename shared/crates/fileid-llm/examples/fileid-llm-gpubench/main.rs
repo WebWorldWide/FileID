@@ -13,9 +13,13 @@ fn main() {
 }
 
 #[cfg(all(feature = "gpu-experimental", target_os = "macos"))]
+#[allow(dead_code)]
+mod metal;
+
+#[cfg(all(feature = "gpu-experimental", target_os = "macos"))]
 mod bench {
+    use crate::metal::{Buffer, Device, Dispatch, Pipeline};
     use fileid_llm::gguf::{GgmlType, Gguf};
-    use fileid_llm::gpu::metal::{Buffer, Device, Dispatch, Pipeline};
     use fileid_llm::kernel::{Input, Isa, Pool, QMatrix};
     use fileid_llm::quant::activation::QuantizedActivation;
     use fileid_llm::quant::{dequantize_row, q8_0};
@@ -23,7 +27,7 @@ mod bench {
     use std::fs::File;
     use std::time::Instant;
 
-    const SRC: &str = include_str!("../gpu/shaders/q8_matvec.metal");
+    const SRC: &str = include_str!("shaders/q8_matvec.metal");
     const NR: usize = 4;
     const NSG: usize = 2;
 

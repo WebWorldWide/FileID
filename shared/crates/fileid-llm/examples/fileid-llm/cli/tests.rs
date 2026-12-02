@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::gguf::GgmlType;
-use crate::json::Json;
-use crate::model::synthetic::synthetic_gguf;
+use fileid_llm::gguf::GgmlType;
+use fileid_llm::json::Json;
+use fileid_llm::model::synthetic::synthetic_gguf;
 
 fn args(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| s.to_string()).collect()

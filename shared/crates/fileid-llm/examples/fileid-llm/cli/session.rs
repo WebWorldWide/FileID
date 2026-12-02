@@ -5,11 +5,11 @@ use std::path::Path;
 use std::time::Instant;
 
 use super::args::Args;
-use crate::error::{LlmError, Result};
-use crate::gguf::Gguf;
-use crate::kernel::Isa;
-use crate::model::{Model, ModelOptions};
-use crate::tokenizer::Tokenizer;
+use fileid_llm::error::{LlmError, Result};
+use fileid_llm::gguf::Gguf;
+use fileid_llm::kernel::Isa;
+use fileid_llm::model::{Model, ModelOptions};
+use fileid_llm::tokenizer::Tokenizer;
 
 pub struct Session {
     pub model: Model,

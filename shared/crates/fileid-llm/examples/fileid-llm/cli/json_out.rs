@@ -55,7 +55,7 @@ impl Object {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::json::Json;
+    use fileid_llm::json::Json;
 
     #[test]
     fn output_parses_back_with_the_json_reader() {

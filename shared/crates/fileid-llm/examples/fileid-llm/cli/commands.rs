@@ -6,9 +6,9 @@ use std::time::Instant;
 use super::args::Args;
 use super::json_out::Object;
 use super::session::{Session, cpu_seconds, load_average};
-use crate::error::{LlmError, Result};
-use crate::sampler::{Sampler, SamplerConfig, argmax};
-use crate::tokenizer::{ChatMessage, Role, render_chatml};
+use fileid_llm::error::{LlmError, Result};
+use fileid_llm::sampler::{Sampler, SamplerConfig, argmax};
+use fileid_llm::tokenizer::{ChatMessage, Role, render_chatml};
 
 pub const USAGE: &str = "usage: fileid-llm <gen|logits|bench|describe|embed-image> [--model FILE] [--threads N] [--ctx N] [--isa scalar|neon]
   gen    --prompt TEXT [--chat] [--max-tokens N] [--temperature T] [--top-k K] [--top-p P] [--seed S]

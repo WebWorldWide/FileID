@@ -11,9 +11,9 @@ description = "Lab prototype: FileID-owned transformer runtime (GGUF, quantised 
 [features]
 gpu-experimental = []
 
-[[bin]]
+[[example]]
 name = "fileid-llm-gpubench"
-path = "src/bin/fileid-llm-gpubench.rs"
+path = "examples/fileid-llm-gpubench/main.rs"
 required-features = ["gpu-experimental"]
 
 [lints.rust]

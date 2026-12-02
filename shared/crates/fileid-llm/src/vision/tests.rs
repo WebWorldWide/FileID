@@ -35,9 +35,13 @@ fn the_miniature_projector_reads_back_its_configuration() {
 fn an_image_becomes_one_finite_vector_per_merged_token() {
     let enc = encoder(2);
     let prepared = preprocess(&picture(30, 20, 1), enc.config(), ImageLimits::default()).unwrap();
-    assert_eq!((prepared.width % 8, prepared.height % 8), (0, 0));
+    let edge = 2 * synthetic::PATCH;
+    assert_eq!((prepared.width % edge, prepared.height % edge), (0, 0));
     let out = enc.encode(&prepared).unwrap();
-    assert_eq!(out.tokens(), (prepared.width / 8) * (prepared.height / 8));
+    assert_eq!(
+        out.tokens(),
+        (prepared.width / edge) * (prepared.height / edge)
+    );
     assert_eq!(out.deepstack.len(), 1);
     assert_eq!(out.main.len(), out.tokens() * synthetic::PROJECTION);
     assert!(

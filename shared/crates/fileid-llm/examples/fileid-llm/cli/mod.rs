@@ -7,8 +7,8 @@ mod describe;
 mod json_out;
 mod session;
 
-use crate::error::Result;
 use args::Args;
+use fileid_llm::error::Result;
 
 pub fn run(args: &[String]) -> Result<String> {
     let Some((command, rest)) = args.split_first() else {

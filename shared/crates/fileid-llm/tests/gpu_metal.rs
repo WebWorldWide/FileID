@@ -3,10 +3,14 @@
 //! that exercise the ragged tails (rows not a multiple of 8, blocks per row not a multiple of 8).
 #![cfg(all(feature = "gpu-experimental", target_os = "macos"))]
 
-use fileid_llm::gpu::metal::{Device, Dispatch};
-use fileid_llm::rng::Rng;
+#[path = "../examples/fileid-llm-gpubench/metal.rs"]
+#[allow(dead_code)]
+mod metal;
 
-const SRC: &str = include_str!("../src/gpu/shaders/q8_matvec.metal");
+use fileid_llm::rng::Rng;
+use metal::{Device, Dispatch};
+
+const SRC: &str = include_str!("../examples/fileid-llm-gpubench/shaders/q8_matvec.metal");
 
 fn run_case(dev: &Device, rows: usize, nb: usize, seed: u64) {
     let mut rng = Rng::new(seed);

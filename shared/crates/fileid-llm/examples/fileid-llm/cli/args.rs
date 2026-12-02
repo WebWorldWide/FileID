@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::HashMap;
 
-use crate::error::{LlmError, Result};
+use fileid_llm::error::{LlmError, Result};
 
 /// `--key value` pairs and bare `--flag`s after the sub-command.
 pub struct Args {
