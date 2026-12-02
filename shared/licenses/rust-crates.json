@@ -4992,6 +4992,18 @@
    ]
   },
   {
+   "name": "symphonia-codec-aac",
+   "version": "0.5.5",
+   "license": "MPL-2.0",
+   "elected": [
+    "MPL-2.0"
+   ],
+   "repository": "https://github.com/pdeljanov/Symphonia",
+   "copyright": [
+    "Authors: Philip Deljanov <philip.deljanov@gmail.com>, Kostya Shishkov <kostya.shiskov@gmail.com>"
+   ]
+  },
+  {
    "name": "symphonia-core",
    "version": "0.5.5",
    "license": "MPL-2.0",

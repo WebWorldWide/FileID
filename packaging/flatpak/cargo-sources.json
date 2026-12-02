@@ -3720,6 +3720,19 @@
   {
     "type": "archive",
     "archive-type": "tar-gzip",
+    "url": "https://static.crates.io/crates/symphonia-codec-aac/symphonia-codec-aac-0.5.5.crate",
+    "sha256": "4c263845aa86881416849c1729a54c7f55164f8b96111dba59de46849e73a790",
+    "dest": "cargo/vendor/symphonia-codec-aac-0.5.5"
+  },
+  {
+    "type": "inline",
+    "contents": "{\"package\":\"4c263845aa86881416849c1729a54c7f55164f8b96111dba59de46849e73a790\",\"files\":{}}",
+    "dest": "cargo/vendor/symphonia-codec-aac-0.5.5",
+    "dest-filename": ".cargo-checksum.json"
+  },
+  {
+    "type": "archive",
+    "archive-type": "tar-gzip",
     "url": "https://static.crates.io/crates/symphonia-core/symphonia-core-0.5.5.crate",
     "sha256": "ea00cc4f79b7f6bb7ff87eddc065a1066f3a43fe1875979056672c9ef948c2af",
     "dest": "cargo/vendor/symphonia-core-0.5.5"

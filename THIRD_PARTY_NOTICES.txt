@@ -243,7 +243,7 @@ FileID shows the terms before installing them.
     licence: Apache-2.0
 
 ==============================================================================
-4. Rust crates (588)
+4. Rust crates (589)
 ==============================================================================
 
 Note on MPL-2.0: MPL-2.0 is file-level copyleft. FileID links these crates unmodified, so the Covered Software is the upstream source, available at the repository listed for each crate and from crates.io at the exact version shown. FileID's own source stays under Apache-2.0.
@@ -1551,6 +1551,9 @@ symphonia-bundle-flac 0.5.5  [MPL-2.0]
   https://github.com/pdeljanov/Symphonia
 symphonia-bundle-mp3 0.5.5  [MPL-2.0]
   Authors: Philip Deljanov <philip.deljanov@gmail.com>
+  https://github.com/pdeljanov/Symphonia
+symphonia-codec-aac 0.5.5  [MPL-2.0]
+  Authors: Philip Deljanov <philip.deljanov@gmail.com>, Kostya Shishkov <kostya.shiskov@gmail.com>
   https://github.com/pdeljanov/Symphonia
 symphonia-core 0.5.5  [MPL-2.0]
   Authors: Philip Deljanov <philip.deljanov@gmail.com>
