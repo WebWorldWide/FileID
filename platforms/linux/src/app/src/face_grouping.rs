@@ -43,7 +43,10 @@ pub(crate) fn note() -> &'static str {
 pub(crate) const REMOVE_WARNING: &str = "This deletes the face models and every face vector, person and name FileID made from your photos. Your photos and other tags are not touched. You can turn face grouping on again later.";
 
 pub(crate) fn size_label() -> String {
-    format!("about {}", fileid_engine::util::display::file_size(engine::download_bytes()))
+    format!(
+        "about {}",
+        fileid_engine::util::display::file_size(engine::download_bytes())
+    )
 }
 
 fn state_root() -> Option<std::path::PathBuf> {
@@ -81,7 +84,13 @@ impl FaceCard {
             .margin_end(16)
             .css_classes(["fileid-glass"])
             .build();
-        root.append(&gtk::Label::builder().label("Face grouping").xalign(0.0).css_classes(["heading"]).build());
+        root.append(
+            &gtk::Label::builder()
+                .label("Face grouping")
+                .xalign(0.0)
+                .css_classes(["heading"])
+                .build(),
+        );
         root.append(
             &gtk::Label::builder()
                 .label("Groups photos by who is in them, on this computer.")
@@ -89,10 +98,20 @@ impl FaceCard {
                 .wrap(true)
                 .build(),
         );
-        root.append(&gtk::Label::builder().label(note()).xalign(0.0).wrap(true).css_classes(["dim-label"]).build());
         root.append(
             &gtk::Label::builder()
-                .label(format!("Downloads {} from huggingface.co when you confirm.", size_label()))
+                .label(note())
+                .xalign(0.0)
+                .wrap(true)
+                .css_classes(["dim-label"])
+                .build(),
+        );
+        root.append(
+            &gtk::Label::builder()
+                .label(format!(
+                    "Downloads {} from huggingface.co when you confirm.",
+                    size_label()
+                ))
                 .xalign(0.0)
                 .css_classes(["dim-label"])
                 .build(),
@@ -102,11 +121,23 @@ impl FaceCard {
         let progress = gtk::ProgressBar::new();
         progress.set_visible(false);
         root.append(&progress);
-        let actions = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).build();
-        let install = gtk::Button::builder().label("Download and agree").css_classes(["suggested-action"]).build();
+        let actions = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(8)
+            .build();
+        let install = gtk::Button::builder()
+            .label("Download and agree")
+            .css_classes(["suggested-action"])
+            .build();
         let cancel = gtk::Button::with_label("Cancel");
-        let keep = gtk::Button::builder().label("Keep").css_classes(["suggested-action"]).build();
-        let remove = gtk::Button::builder().label("Remove face grouping").css_classes(["destructive-action"]).build();
+        let keep = gtk::Button::builder()
+            .label("Keep")
+            .css_classes(["suggested-action"])
+            .build();
+        let remove = gtk::Button::builder()
+            .label("Remove face grouping")
+            .css_classes(["destructive-action"])
+            .build();
         for button in [&install, &cancel, &keep, &remove] {
             actions.append(button);
         }
@@ -162,8 +193,13 @@ impl FaceCard {
         self.install.set_visible(card == Card::Offer);
         self.cancel.set_visible(installing);
         self.keep.set_visible(card == Card::Choose);
-        self.remove.set_visible(matches!(card, Card::Ready | Card::Choose));
-        self.remove.set_label(if card == Card::Choose { "Remove face data" } else { "Remove face grouping" });
+        self.remove
+            .set_visible(matches!(card, Card::Ready | Card::Choose));
+        self.remove.set_label(if card == Card::Choose {
+            "Remove face data"
+        } else {
+            "Remove face grouping"
+        });
         self.progress.set_visible(installing);
         if !installing {
             self.status.set_label(match card {
@@ -188,7 +224,9 @@ impl FaceCard {
         });
         let weak = Rc::downgrade(self);
         glib::MainContext::default().spawn_local(async move {
-            let Ok(installed) = rx.recv().await else { return };
+            let Ok(installed) = rx.recv().await else {
+                return;
+            };
             let Some(card) = weak.upgrade() else { return };
             if card.revision.get() != revision {
                 return;
@@ -204,7 +242,9 @@ impl FaceCard {
         if !crate::model_license::ensure_or_prompt(button, MODEL_KIND) {
             return;
         }
-        let Some(engine) = self.engine.upgrade() else { return };
+        let Some(engine) = self.engine.upgrade() else {
+            return;
+        };
         let mut sent = Ok(());
         for kind in INSTALL_KINDS {
             sent = sent.and_then(|()| engine.borrow_mut().prewarm_model(kind));
@@ -213,13 +253,16 @@ impl FaceCard {
             Ok(()) => {
                 self.installing.set(true);
                 self.removing.replace(None);
-                self.status.set_label("Queued. Waiting for FileID to get ready…");
+                self.status
+                    .set_label("Queued. Waiting for FileID to get ready…");
                 self.progress.set_fraction(0.0);
                 self.render(Card::Installing);
             }
             Err(error) => {
-                self.status.set_label("FileID is still getting ready. Try again in a moment.");
-                self.status.set_tooltip_text(Some(&format!("Could not start download: {error}")));
+                self.status
+                    .set_label("FileID is still getting ready. Try again in a moment.");
+                self.status
+                    .set_tooltip_text(Some(&format!("Could not start download: {error}")));
             }
         }
     }
@@ -239,7 +282,6 @@ impl FaceCard {
         }
     }
 
-    #[allow(deprecated)]
     fn confirm_remove(self: &Rc<Self>, button: &gtk::Button) {
         let dialog = adw::AlertDialog::new(Some("Remove face grouping?"), Some(REMOVE_WARNING));
         dialog.add_response("cancel", "Cancel");
@@ -259,16 +301,24 @@ impl FaceCard {
     }
 
     pub(crate) fn send_remove(self: &Rc<Self>) {
-        let Some(engine) = self.engine.upgrade() else { return };
+        let Some(engine) = self.engine.upgrade() else {
+            return;
+        };
         let request = crate::tabs::workbench_state::catalog_request(engine::REMOVE_ACTION);
         let id = request.request_id.clone();
-        let sent = engine.borrow_mut().send(CommandPayload::CatalogRequest(Box::new(CatalogRequestPayload { request })));
+        let sent = engine
+            .borrow_mut()
+            .send(CommandPayload::CatalogRequest(Box::new(
+                CatalogRequestPayload { request },
+            )));
         match sent {
             Ok(()) => {
                 self.removing.replace(Some(id));
                 self.status.set_label("Removing face grouping…");
             }
-            Err(_) => self.status.set_label("FileID is still getting ready. Try again in a moment."),
+            Err(_) => self
+                .status
+                .set_label("FileID is still getting ready. Try again in a moment."),
         }
     }
 
@@ -279,25 +329,40 @@ impl FaceCard {
             while let Ok(event) = rx.recv().await {
                 let Some(card) = weak.upgrade() else { return };
                 match &*event {
-                    EngineState::ModelDownloadProgress(progress) if INSTALL_KINDS.contains(&progress.model_kind.as_str()) => {
+                    EngineState::ModelDownloadProgress(progress)
+                        if INSTALL_KINDS.contains(&progress.model_kind.as_str()) =>
+                    {
                         if progress.model_kind == "arcface" && card.installing.get() {
                             if progress.fraction >= 1.0 {
                                 card.refresh();
                             } else {
-                                card.progress.set_fraction(progress.fraction.clamp(0.0, 0.999));
+                                card.progress
+                                    .set_fraction(progress.fraction.clamp(0.0, 0.999));
                                 card.status.set_label(&progress.message);
                             }
                         }
                     }
-                    EngineState::Error { kind, message, model_kind: Some(model) } if INSTALL_KINDS.contains(&model.as_str()) && card.installing.get() => {
+                    EngineState::Error {
+                        kind,
+                        message,
+                        model_kind: Some(model),
+                    } if INSTALL_KINDS.contains(&model.as_str()) && card.installing.get() => {
                         card.installing.set(false);
-                        card.status.set_label(&crate::engine_errors::sentence(kind, message));
+                        card.status
+                            .set_label(&crate::engine_errors::sentence(kind, message));
                         card.render(card_for(false, accepted(), false));
                     }
-                    EngineState::CatalogResponse(reply) if card.removing.borrow().as_deref() == Some(reply.request_id.as_str()) => {
+                    EngineState::CatalogResponse(reply)
+                        if card.removing.borrow().as_deref() == Some(reply.request_id.as_str()) =>
+                    {
                         card.removing.replace(None);
                         if reply.status != "ok" {
-                            card.status.set_label(reply.message.as_deref().unwrap_or("Face grouping wasn't removed."));
+                            card.status.set_label(
+                                reply
+                                    .message
+                                    .as_deref()
+                                    .unwrap_or("Face grouping wasn't removed."),
+                            );
                         }
                         card.refresh();
                     }
@@ -309,8 +374,10 @@ impl FaceCard {
 }
 
 /// Asks, once, about face models an earlier version installed: keep them, or remove them with the face data.
-#[allow(deprecated)]
-pub(crate) fn ask_existing_users(window: &adw::ApplicationWindow, engine: &Rc<RefCell<EngineClient>>) {
+pub(crate) fn ask_existing_users(
+    window: &adw::ApplicationWindow,
+    engine: &Rc<RefCell<EngineClient>>,
+) {
     let weak_window = window.downgrade();
     let engine = engine.clone();
     let (tx, rx) = async_channel::bounded(1);
@@ -321,8 +388,16 @@ pub(crate) fn ask_existing_users(window: &adw::ApplicationWindow, engine: &Rc<Re
         if !rx.recv().await.unwrap_or(false) {
             return;
         }
-        let Some(window) = weak_window.upgrade() else { return };
-        let dialog = adw::AlertDialog::new(Some("Face grouping"), Some(&format!("{}\n\nYour faces and people are still here. Keep them, or remove them now.", note())));
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let dialog = adw::AlertDialog::new(
+            Some("Face grouping"),
+            Some(&format!(
+                "{}\n\nYour faces and people are still here. Keep them, or remove them now.",
+                note()
+            )),
+        );
         dialog.add_response("remove", "Remove face data");
         dialog.add_response("keep", "Keep");
         dialog.set_response_appearance("keep", adw::ResponseAppearance::Suggested);
@@ -331,7 +406,11 @@ pub(crate) fn ask_existing_users(window: &adw::ApplicationWindow, engine: &Rc<Re
         dialog.connect_response(None, move |_, response| match response {
             "remove" => {
                 let request = crate::tabs::workbench_state::catalog_request(engine::REMOVE_ACTION);
-                let _ = engine.borrow_mut().send(CommandPayload::CatalogRequest(Box::new(CatalogRequestPayload { request })));
+                let _ = engine
+                    .borrow_mut()
+                    .send(CommandPayload::CatalogRequest(Box::new(
+                        CatalogRequestPayload { request },
+                    )));
             }
             _ => {
                 if let Some(root) = state_root() {
@@ -350,17 +429,32 @@ mod tests {
     #[test]
     fn the_card_follows_install_and_acceptance() {
         assert_eq!(card_for(false, false, false), Card::Offer);
-        assert_eq!(card_for(false, true, false), Card::Offer, "removed models offer the card again");
+        assert_eq!(
+            card_for(false, true, false),
+            Card::Offer,
+            "removed models offer the card again"
+        );
         assert_eq!(card_for(false, false, true), Card::Installing);
         assert_eq!(card_for(true, true, false), Card::Ready);
-        assert_eq!(card_for(true, false, false), Card::Choose, "an install made before the opt-in asks Keep or Remove once");
-        assert_eq!(card_for(true, true, true), Card::Ready, "a finished install is ready even if the flag is stale");
+        assert_eq!(
+            card_for(true, false, false),
+            Card::Choose,
+            "an install made before the opt-in asks Keep or Remove once"
+        );
+        assert_eq!(
+            card_for(true, true, true),
+            Card::Ready,
+            "a finished install is ready even if the flag is stale"
+        );
     }
 
     #[test]
     fn people_shows_the_card_instead_of_groups_until_it_is_installed() {
         assert!(groups_hidden(Card::Offer) && groups_hidden(Card::Installing));
-        assert!(!groups_hidden(Card::Ready) && !groups_hidden(Card::Choose), "existing groups stay visible while the choice is pending");
+        assert!(
+            !groups_hidden(Card::Ready) && !groups_hidden(Card::Choose),
+            "existing groups stay visible while the choice is pending"
+        );
     }
 
     #[test]
@@ -381,6 +475,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a display; run alone with XDG_DATA_HOME pointing at scratch"]
     fn each_state_shows_its_own_controls() {
         if !crate::display_test::init() {
             return;

@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result};
 use fileid_engine::downloader::{InstallFileProgress, install_model_blocking};
-use fileid_engine::models::{face_grouping, license};
 use fileid_engine::models::registry::{self, LookupResult, Model};
 use fileid_engine::models::required::REQUIRED_SCAN_MODELS;
+use fileid_engine::models::{face_grouping, license};
 use fileid_engine::util::display::{rate, size_pair};
 
 use crate::context::{Ctx, display_path, file_size_i64, print_json, truncate};
@@ -465,7 +465,10 @@ pub fn download(ctx: &Ctx, all: bool, dry_run: bool, yes: bool, names: &[String]
     crate::ensure_engine_models_dir();
 
     let selected: Vec<&'static Catalog> = if all {
-        CATALOG.iter().filter(|cat| !face_grouping::is_face_kind(cat.kind)).collect()
+        CATALOG
+            .iter()
+            .filter(|cat| !face_grouping::is_face_kind(cat.kind))
+            .collect()
     } else if names.is_empty() {
         anyhow::bail!(
             "no models selected; name one or more models, or pass --all (see `fileid models list`)"

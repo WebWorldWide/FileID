@@ -28,8 +28,6 @@ fn accepted_in(root: &Path, policy: &LicensePolicy) -> bool {
     true
 }
 
-// gtk::Dialog is deprecated since GTK 4.10; this is the app's only use of it.
-#[allow(deprecated)]
 fn terms_message(policy: &LicensePolicy) -> String {
     match policy.terms_text {
         Some(note) => note.to_owned(),
@@ -40,6 +38,8 @@ fn terms_message(policy: &LicensePolicy) -> String {
     }
 }
 
+// gtk::Dialog is deprecated since GTK 4.10; this is the app's only use of it.
+#[allow(deprecated)]
 pub(crate) fn ensure_or_prompt(button: &gtk::Button, model_kind: &'static str) -> bool {
     let Some(policy) = license::policy_for(model_kind) else {
         return true;
@@ -70,7 +70,11 @@ pub(crate) fn ensure_or_prompt(button: &gtk::Button, model_kind: &'static str) -
         .build();
     dialog.add_button("Cancel", gtk::ResponseType::Cancel);
     dialog.add_button(
-        if policy.terms_text.is_some() { "Download and agree" } else { "I Accept and Download" },
+        if policy.terms_text.is_some() {
+            "Download and agree"
+        } else {
+            "I Accept and Download"
+        },
         gtk::ResponseType::Accept,
     );
     dialog.set_default_response(gtk::ResponseType::Cancel);
@@ -139,7 +143,10 @@ mod tests {
     #[test]
     fn the_face_note_replaces_the_licence_sentence() {
         let face = license::policy_for("face_grouping").unwrap();
-        assert_eq!(terms_message(&face), fileid_engine::models::face_grouping::TERMS_TEXT);
+        assert_eq!(
+            terms_message(&face),
+            fileid_engine::models::face_grouping::TERMS_TEXT
+        );
         let gemma = license::policy_for("gemma_3_4b").unwrap();
         assert!(terms_message(&gemma).contains("Google Gemma Terms of Use"));
     }

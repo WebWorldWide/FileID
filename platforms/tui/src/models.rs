@@ -16,12 +16,7 @@ use crate::data::{self, LoadMsg};
 /// `ram_plus`) and text search (`clip_text`, `bge_text`). The Deep-Analyze VLMs
 /// (~24 GB) are left out — the TUI has no tab for them — and so are the face
 /// models, which are opt-in behind a note the TUI cannot show.
-const DOWNLOAD_MODELS: [&str; 4] = [
-    "mobileclip_s2",
-    "ram_plus",
-    "clip_text",
-    "bge_text",
-];
+const DOWNLOAD_MODELS: [&str; 4] = ["mobileclip_s2", "ram_plus", "clip_text", "bge_text"];
 
 /// Held by the UI thread so quitting can stop an in-flight download.
 #[derive(Clone)]

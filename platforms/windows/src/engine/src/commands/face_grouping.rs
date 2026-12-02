@@ -11,7 +11,7 @@ use crate::ipc::sink::Sink;
 use crate::ipc::{CatalogRequest, CatalogResponse, EventPayload, IpcEvent, Wrap};
 use crate::models::face_grouping;
 
-pub use crate::models::face_grouping::{ACCEPT_ACTION, REMOVE_ACTION};
+pub use crate::models::face_grouping::REMOVE_ACTION;
 
 pub fn accept(request: &CatalogRequest) -> Result<CatalogResponse> {
     let root = crate::paths::root()?;
@@ -93,7 +93,7 @@ mod tests {
         assert!(item.terms_required);
         assert_eq!(item.terms_text.as_deref(), Some(face_grouping::TERMS_TEXT));
         assert_eq!(item.terms_accepted, Some(false));
-        accept(&request(ACCEPT_ACTION)).unwrap();
+        accept(&request(face_grouping::ACCEPT_ACTION)).unwrap();
         assert_eq!(catalog_item().terms_accepted, Some(true));
         license::revoke(&state_root(), &face_grouping::policy()).unwrap();
     }
@@ -123,7 +123,7 @@ mod tests {
         }
         assert!(!crate::commands::prewarm::face_grouping_refused("mobileclip_s2"));
 
-        accept(&request(ACCEPT_ACTION)).unwrap();
+        accept(&request(face_grouping::ACCEPT_ACTION)).unwrap();
         for kind in ["arcface", "yunet_sface", "face_mesh", "face_grouping"] {
             assert!(!crate::commands::prewarm::face_grouping_refused(kind), "{kind} after accepting");
         }
@@ -144,7 +144,7 @@ mod tests {
         let rows: i64 = library.lock().query_row("SELECT COUNT(*) FROM face_prints", [], |row| row.get(0)).unwrap();
         assert_eq!(rows, 1, "no face data is touched before the user chooses");
 
-        accept(&request(ACCEPT_ACTION)).unwrap();
+        accept(&request(face_grouping::ACCEPT_ACTION)).unwrap();
         let kept = catalog_item();
         assert_eq!((kept.installed, kept.terms_accepted), (true, Some(true)), "Keep records the acceptance and nothing else");
         assert!(!crate::commands::prewarm::face_grouping_refused("arcface"));

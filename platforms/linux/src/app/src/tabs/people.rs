@@ -585,7 +585,8 @@ pub fn build(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
             &engine,
             Rc::new(move |state| {
                 if let Some(ui) = ui_slot.borrow().upgrade() {
-                    ui.face_grouping_hides.set(crate::face_grouping::groups_hidden(state));
+                    ui.face_grouping_hides
+                        .set(crate::face_grouping::groups_hidden(state));
                     refresh_view(&ui);
                 }
             }),

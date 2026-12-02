@@ -101,5 +101,44 @@
       {"label": "page size out of range refused", "catalog": {"action": "similarGroups", "limit": 201},
        "expect": {"status": "error"}}
     ]
+  },
+  {
+    "name": "catalog-face-grouping-accept-then-remove-keeps-the-library",
+    "description": "acceptFaceGrouping records the note on this device and replies ok; removeFaceGrouping deletes the face vectors and people it made and leaves every file, so the library still lists its photos. Both engines answer in the same shape.",
+    "sql": [
+      "INSERT INTO files(id,path_text,path_hash,size_bytes,modified_at,scanned_at,kind,extension,has_faces) VALUES(1,'/internal/a.jpg',1,100,10,0,'image','jpg',1)",
+      "INSERT INTO persons(id,name,file_count,created_at) VALUES(1,'Kim',1,0)",
+      "INSERT INTO face_prints(id,file_id,person_id,print_data,bbox) VALUES(1,1,1,X'00','0,0,1,1')"
+    ],
+    "steps": [
+      {
+        "label": "accept",
+        "catalog": {
+          "action": "acceptFaceGrouping"
+        },
+        "expect": {
+          "status": "ok"
+        }
+      },
+      {
+        "label": "remove",
+        "catalog": {
+          "action": "removeFaceGrouping"
+        },
+        "expect": {
+          "status": "ok"
+        }
+      },
+      {
+        "label": "the photo is still listed",
+        "catalog": {
+          "action": "search",
+          "query": "a.jpg"
+        },
+        "expect": {
+          "status": "ok"
+        }
+      }
+    ]
   }
 ]
