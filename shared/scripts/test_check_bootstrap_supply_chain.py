@@ -290,7 +290,7 @@ class BootstrapSupplyChainTests(unittest.TestCase):
         self.assertEqual(REVIEWED_SHELL_SCRIPT_SHA256, {
             "platforms/linux/src/app/tests/native_launch_smoke.sh": "6350484466b32dd622e79ca01a4fb1dfa2f3ab0fb8b26cb4031eda00e5415d55",
             "build.sh": "0bccb6ce7c8c0c65e75a95ce112d967f7a31fe1f1e911d208d992f45bda0b203",
-            "packaging/appimage/build-appimage.sh": "35ce78d880dbad8fe943805afa4b9bd776fd0c8a4b8a8e2b039177066194369c",
+            "packaging/appimage/build-appimage.sh": "325323753e3841bdbd523ea770f595b38018d95e0e18aaa2d54fb7161d319f4f",
             "packaging/aur/PKGBUILD": "de07136c5526e85e3a07e1208ef4a5346ecb3a2cf526a82dc446244005614cb1",
             "platforms/apple/run.sh": "036976c2da31d285bd0a3f4a7eac0b1432c5f8a9bad28d03f7635e27e3224d90",
             "platforms/apple/scripts/assemble_app.sh": "dbe206e9a6d2785703f8e9ff17340f59599ec96188bbb1fe85f59106579ca6e1",
@@ -301,7 +301,7 @@ class BootstrapSupplyChainTests(unittest.TestCase):
             "platforms/apple/scripts/testflight.sh": "0a6b73aa896f6eb225f5c0f7947631d55d99e35d632b05d32140c018ce5a2b9f",
             "platforms/apple/scripts/release.sh": "c2da74ff7730894b775fa73db773e4105de25fe5a4c61d2e4c27ec41361b8cd5",
             "platforms/apple/scripts/wipe_local_state.sh": "2e5cc7bc43084c64c53bc8e415fd0ccf9beab6207e93126d55fdf6689aada6df",
-            "platforms/linux/build/build.sh": "9317ee0397365c42431f38d2f20ea6b9b6690bf63f30655ffd229f23d6e224f9",
+            "platforms/linux/build/build.sh": "95347af9a84111f18eacbe2a434eb3ba4e5e44b1cfce3a6b2a982b5e0ae12470",
             "platforms/linux/build/build-llama-runtime.sh": "fe712236753a9dcc4b8e37d9629e0a0b4856e2899eeae013aca335f87cff76a3",
             "scripts/build-tools.sh": "a51e97da6eea88eda05eb211ee62f80d4274b683bf7aaba921ad06c71f3323ee",
             "shared/scripts/check_tls_pins.sh": "3096b3be8c3e93030cb5c69c1157c76413e51a333c785e70392feaf46c527024",

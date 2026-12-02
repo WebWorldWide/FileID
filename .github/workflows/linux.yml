@@ -43,7 +43,8 @@ jobs:
   engine:
     name: Engine (cross-platform Rust) — Linux x64
     runs-on: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON('["self-hosted","Linux","X64","fileid-adlon"]') || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    # A cold cache builds the engine twice (release and test profiles, about 13 minutes each).
+    timeout-minutes: 45
 
     defaults:
       run:

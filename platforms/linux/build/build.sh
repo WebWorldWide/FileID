@@ -61,6 +61,7 @@ mkdir -p "$DIST_DIR/fonts"
 cp -f "$FONT_SOURCE"/*.ttf "$FONT_SOURCE"/*-OFL.txt "$DIST_DIR/fonts/" || fail "font staging failed"
 cp -f "$REPO_ROOT/LICENSE" "$REPO_ROOT/THIRD_PARTY_NOTICES.txt" "$DIST_DIR/" || fail "licence staging failed"
 if [[ -n "${FILEID_LINUX_MEDIA_DIR:-}" ]]; then
+  [[ "${CI_RELEASE:-}" != "true" ]] || fail "release builds never bundle the FFmpeg/OpenH264 media runtime"
   media_source="$FILEID_LINUX_MEDIA_DIR"
   [[ "$media_source" = /* && -d "$media_source" && ! -L "$media_source" ]] || fail "FILEID_LINUX_MEDIA_DIR must be an absolute regular directory"
   media_source="$(realpath -e "$media_source")"

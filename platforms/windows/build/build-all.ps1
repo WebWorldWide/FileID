@@ -292,6 +292,9 @@ if (-not $SkipEngine) {
 }
 
 if ($MediaDir) {
+    if ($env:CI_RELEASE -eq 'true') {
+        throw 'Release builds never bundle the FFmpeg/OpenH264 media runtime.'
+    }
     $stageMedia = Join-Path $ScriptDir 'stage-media.ps1'
     & $stageMedia -SourceDir $MediaDir -DestinationRoot $StagingDir
 }

@@ -3,6 +3,10 @@
 #
 #   - pdfium.dll: GitHub bblanchon/pdfium-binaries chromium/7857 (Apache-2.0).
 #
+# It also prints RUNTIME_LICENSE_DIR=<path> for the archive's own licence
+# files (PDFium's LICENSE and its licenses\ folder of bundled third-party
+# texts, including FreeType); packaging stages them beside pdfium.dll.
+#
 # Every remote archive and extracted DLL is SHA-256 pinned and re-verified on
 # each run; stale or corrupt cache entries are discarded, not trusted.
 
@@ -154,3 +158,10 @@ foreach ($entry in $PinnedArtifacts.GetEnumerator()) {
 foreach ($entry in $PinnedArtifacts.GetEnumerator()) {
     Write-Output "RUNTIME_DLL=$($entry.Value)"
 }
+
+foreach ($required in @('LICENSE', 'licenses')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $PdfiumExtract $required))) {
+        throw "The PDFium archive has no $required; its licence texts must ship with pdfium.dll."
+    }
+}
+Write-Output "RUNTIME_LICENSE_DIR=$PdfiumExtract"
