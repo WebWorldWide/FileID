@@ -64,10 +64,10 @@ fn no_clobber_rename_bound(
     }
 
     let destination_parent = dst.parent().context("rename destination has no parent")?;
-    let parent_handle = super::trash::open_windows_directory_lock(destination_parent)?;
-    let held_source = super::trash::windows_handle_path(&source_file)?;
+    let parent_handle = crate::util::path_safety::open_windows_directory_lock(destination_parent)?;
+    let held_source = crate::util::path_safety::windows_handle_path(&source_file)?;
     let held_source_parent = held_source.parent().context("rename source has no parent")?;
-    let held_parent = super::trash::windows_handle_path(&parent_handle)?;
+    let held_parent = crate::util::path_safety::windows_handle_path(&parent_handle)?;
     if crate::util::path_safety::normalize_for_exclusion(&held_parent)
         != crate::util::path_safety::normalize_for_exclusion(held_source_parent)
     {
@@ -91,7 +91,7 @@ fn no_clobber_rename_bound(
             std::ptr::addr_of_mut!((*rename).FileName).cast::<u16>(),
             destination_wide.len(),
         );
-        super::trash::nt_rename_relative(
+        crate::util::path_safety::nt_rename_relative(
             HANDLE(source_file.as_raw_handle()),
             rename.cast(),
             u32::try_from(byte_len)?,

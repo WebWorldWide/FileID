@@ -2771,13 +2771,13 @@ fn remove_recorded_shortcut(
 
     let expected_parent = crate::platform::file_identity(parent)
         .context("reading shortcut parent identity")?;
-    let parent_handle = crate::commands::trash::open_windows_directory_lock(parent)?;
+    let parent_handle = crate::util::path_safety::open_windows_directory_lock(parent)?;
     anyhow::ensure!(
         crate::platform::file_identity_from_file(&parent_handle) == Some(expected_parent)
             && crate::platform::file_identity(parent) == Some(expected_parent),
         "shortcut parent changed during validation"
     );
-    let held_parent = crate::commands::trash::windows_handle_path(&parent_handle)?;
+    let held_parent = crate::util::path_safety::windows_handle_path(&parent_handle)?;
     anyhow::ensure!(
         ci_starts_with(&held_parent, canonical_root),
         "shortcut parent escaped the selected library root"
@@ -3104,12 +3104,12 @@ fn rename_staged_shortcut(
 
     let expected_parent = crate::platform::file_identity(final_parent)
         .context("reading shortcut destination parent identity")?;
-    let parent_handle = crate::commands::trash::open_windows_directory_lock(final_parent)?;
+    let parent_handle = crate::util::path_safety::open_windows_directory_lock(final_parent)?;
     anyhow::ensure!(
         crate::platform::file_identity_from_file(&parent_handle) == Some(expected_parent)
             && crate::platform::file_identity(final_parent) == Some(expected_parent)
             && ci_starts_with(
-                &crate::commands::trash::windows_handle_path(&parent_handle)?,
+                &crate::util::path_safety::windows_handle_path(&parent_handle)?,
                 canonical_root
             ),
         "shortcut destination parent changed during staged rename"
@@ -3134,7 +3134,7 @@ fn rename_staged_shortcut(
             std::ptr::addr_of_mut!((*rename).FileName).cast::<u16>(),
             destination_wide.len(),
         );
-        crate::commands::trash::nt_rename_relative(
+        crate::util::path_safety::nt_rename_relative(
             raw_handle,
             rename.cast(),
             u32::try_from(byte_len)?,
@@ -3220,13 +3220,13 @@ fn move_file(
         let destination_parent = dst.parent().context("restructure destination has no parent")?;
         let expected_parent = crate::platform::file_identity(destination_parent)
             .context("read restructure destination parent identity")?;
-        let parent_handle = crate::commands::trash::open_windows_directory_lock(destination_parent)?;
+        let parent_handle = crate::util::path_safety::open_windows_directory_lock(destination_parent)?;
         anyhow::ensure!(
             crate::platform::file_identity_from_file(&parent_handle) == Some(expected_parent)
                 && crate::platform::file_identity(destination_parent) == Some(expected_parent),
             "restructure destination parent changed during validation"
         );
-        let held_parent = crate::commands::trash::windows_handle_path(&parent_handle)?;
+        let held_parent = crate::util::path_safety::windows_handle_path(&parent_handle)?;
         anyhow::ensure!(
             ci_starts_with(&held_parent, canonical_root),
             "restructure destination parent escaped the authorized library root"
@@ -3249,7 +3249,7 @@ fn move_file(
                 std::ptr::addr_of_mut!((*rename).FileName).cast::<u16>(),
                 destination_wide.len(),
             );
-            crate::commands::trash::nt_rename_relative(
+            crate::util::path_safety::nt_rename_relative(
                 HANDLE(source_file.as_raw_handle()),
                 rename.cast(),
                 u32::try_from(byte_len)?,
@@ -3294,13 +3294,13 @@ fn make_symlink(
 
         let expected_parent = crate::platform::file_identity(parent)
             .context("read shortcut destination parent identity")?;
-        let parent_handle = crate::commands::trash::open_windows_directory_lock(parent)?;
+        let parent_handle = crate::util::path_safety::open_windows_directory_lock(parent)?;
         anyhow::ensure!(
             crate::platform::file_identity_from_file(&parent_handle) == Some(expected_parent)
                 && crate::platform::file_identity(parent) == Some(expected_parent),
             "shortcut destination parent changed during validation"
         );
-        let held_parent = crate::commands::trash::windows_handle_path(&parent_handle)?;
+        let held_parent = crate::util::path_safety::windows_handle_path(&parent_handle)?;
         anyhow::ensure!(
             ci_starts_with(&held_parent, canonical_root),
             "shortcut destination parent escaped the selected library root"
