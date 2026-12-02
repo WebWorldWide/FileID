@@ -24,6 +24,21 @@ public class EventStreamTests
     }
 
     [Fact]
+    public void DisposingOneSubscriptionLeavesAnotherOfTheSameDelegate()
+    {
+        var stream = new EventStream<int>();
+        var count = 0;
+        Action<int> handler = _ => count++;
+        var first = stream.Subscribe(handler);
+        stream.Subscribe(handler);
+
+        first.Dispose();
+        stream.OnNext(1);
+
+        Assert.Equal(1, count);
+    }
+
+    [Fact]
     public void DisposedSubscriptionStopsReceiving()
     {
         var stream = new EventStream<int>();

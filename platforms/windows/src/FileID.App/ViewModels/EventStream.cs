@@ -60,10 +60,14 @@ internal sealed class EventStream<T>
 
     private void Remove(Handler handler)
     {
-        lock (_gate) _handlers = _handlers.Where(h => h != handler).ToArray();
+        lock (_gate) _handlers = _handlers.Where(h => !ReferenceEquals(h, handler)).ToArray();
     }
 
-    private sealed record Handler(Action<T> OnNext, Action? OnCompleted);
+    private sealed class Handler(Action<T> onNext, Action? onCompleted)
+    {
+        public Action<T> OnNext { get; } = onNext;
+        public Action? OnCompleted { get; } = onCompleted;
+    }
 
     private sealed class Subscription(EventStream<T>? owner, Handler? handler) : IDisposable
     {
