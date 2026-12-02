@@ -43,6 +43,7 @@ Uninstalling deletes the binaries. The user-data directory is intentionally **no
 ## What we *can't* promise
 
 - **The OS sees your files.** macOS Spotlight indexes paths whether or not FileID talks to it; Windows Search may observe FileID's file activity through modification timestamps. We don't control the OS.
+- **Face grouping is opt-in.** FileID does not download a face model, detect faces for People, or store face vectors until you open the Face grouping card and confirm its note. The note says the face model was trained by its authors on public research datasets whose terms do not clearly allow commercial use. The model runs only on your device; face vectors, people and names stay in the local database. Removing face grouping in Settings deletes the face models, every stored face vector, person and name, and the saved face crops; your photos are not touched. Your confirmation is stored only on your device.
 - **Downloaded weights are governed by their upstream license.** The weights are static files — they don't phone home — but the HuggingFace download itself is observable to your network operator (it's a CDN GET). A network operator could see, for example, "this IP downloaded Qwen2.5-VL-7B." FileID's role ends once the file is on disk. Use a VPN if that's a concern.
 
 If you find behavior that contradicts anything in this document, file a GitHub issue — it's a release blocker.

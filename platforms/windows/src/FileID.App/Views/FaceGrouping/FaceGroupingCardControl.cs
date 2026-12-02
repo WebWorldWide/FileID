@@ -61,7 +61,8 @@ internal sealed class FaceGroupingCardControl : UserControl
         Refresh();
     }
 
-    private void OnSlotChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => Refresh();
+    private void OnSlotChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) =>
+        DebugLog.SafeRun("FaceGroupingCardControl.OnSlotChanged", Refresh);
 
     private static async Task SafeAsync(Func<Task> action)
     {
