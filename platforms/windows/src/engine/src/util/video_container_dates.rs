@@ -339,7 +339,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_wmv_an_avi_and_an_mkv_file_each_give_their_container_date() {
-        let directory = std::env::temp_dir().join(format!("fileid-container-dates-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-container-dates-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let date_of = |name: &str, bytes: Vec<u8>| {
             let path = directory.join(name);

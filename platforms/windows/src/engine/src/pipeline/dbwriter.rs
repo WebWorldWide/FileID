@@ -3256,7 +3256,7 @@ mod failure_memory_tests {
 
     /// A failure is only recorded for a file that is still on disk.
     fn on_disk(name: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("fileid-failure-memory-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-failure-memory-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);
         std::fs::write(&path, b"broken").unwrap();
@@ -3375,7 +3375,7 @@ mod timeout_retry_tests {
 
     #[test]
     fn a_timed_out_file_that_a_later_pass_reads_again_is_not_counted_as_failed_yet() {
-        let folder = std::env::temp_dir().join(format!("fileid-timeout-retry-{}", uuid::Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("fileid-timeout-retry-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         let (a, b) = (folder.join("a.jpg"), folder.join("b.jpg"));
         std::fs::write(&a, b"jpeg").unwrap();
@@ -3546,7 +3546,7 @@ mod rescan_preservation_tests {
 
     #[test]
     fn a_file_deleted_after_discovery_gets_no_failed_row_but_a_broken_one_does() {
-        let dir = std::env::temp_dir().join(format!("fileid-vanish-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-vanish-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let (gone, broken, known) = (dir.join("deleted.jpg"), dir.join("broken.jpg"), dir.join("known.jpg"));
         std::fs::write(&broken, b"not a jpeg").unwrap();

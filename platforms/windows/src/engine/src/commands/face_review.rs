@@ -475,7 +475,7 @@ pub(crate) fn record_reassignment(conn: &Connection, face: i64, previous: Option
     let after = serde_json::json!({"faceID": face, "personID": destination}).to_string();
     conn.execute(
         "INSERT INTO catalog_corrections(id,file_id,kind,before_json,after_json,created_at) VALUES(?1,?2,'face_reassign',?3,?4,?5)",
-        params![uuid::Uuid::new_v4().to_string(), file, before, after, at],
+        params![crate::util::uuid::Uuid::new_v4().to_string(), file, before, after, at],
     )?;
     conn.execute("DELETE FROM face_review_candidates WHERE face_id=?1", [face])?;
     upsert_outcome(conn, face, &face_namespace(conn, face)?, "manual", at)
@@ -710,7 +710,7 @@ fn resolve_face_in(conn: &Connection, request: &str, face_id: i64, person_id: i6
         _ => "ignored",
     };
     upsert_outcome(conn, face_id, &face_namespace(conn, face_id)?, final_outcome, at)?;
-    let id = uuid::Uuid::new_v4().to_string();
+    let id = crate::util::uuid::Uuid::new_v4().to_string();
     let before = serde_json::json!({
         "faceID": face_id,
         "outcome": outcome,
@@ -943,7 +943,7 @@ fn accept_all_in(conn: &Connection, request: &str, person: i64) -> rusqlite::Res
          representative_face_id=COALESCE(representative_face_id, ?2) WHERE id=?1",
         params![person, accepted[0]],
     )?;
-    let id = uuid::Uuid::new_v4().to_string();
+    let id = crate::util::uuid::Uuid::new_v4().to_string();
     let before = serde_json::json!({"personID": person, "faces": entries}).to_string();
     let after = serde_json::json!({
         "personID": person,

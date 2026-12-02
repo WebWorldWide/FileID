@@ -190,7 +190,7 @@ fn undo_twice_changes_nothing() {
 
 #[test]
 fn journal_survives_reopen_and_the_last_token_undoes_newest_first() {
-    let dir = std::env::temp_dir().join(format!("fileid-merge-undo-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("fileid-merge-undo-{}", crate::util::uuid::Uuid::new_v4()));
     let path = dir.join("t.sqlite");
     let (a, b, c, first, second);
     {

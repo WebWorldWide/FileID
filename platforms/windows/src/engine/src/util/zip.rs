@@ -17,7 +17,7 @@ pub(crate) fn extract_into_parent(zip_path: &Path) -> anyhow::Result<()> {
     let parent = zip_path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("zip has no parent dir"))?;
-    let stage = parent.join(format!(".fileid-extract-{}", uuid::Uuid::new_v4()));
+    let stage = parent.join(format!(".fileid-extract-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir(&stage).context("creating private zip staging directory")?;
 
     let result = extract_archive(
@@ -164,7 +164,7 @@ where
         anyhow::bail!("zip destination root is not a real directory");
     }
 
-    let backup = parent.join(format!(".fileid-backup-{}", uuid::Uuid::new_v4()));
+    let backup = parent.join(format!(".fileid-backup-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir(&backup).context("creating zip promotion backup")?;
     let mut files = Vec::new();
     for entry in walkdir::WalkDir::new(stage).follow_links(false) {
@@ -368,7 +368,7 @@ mod tests {
 
     #[test]
     fn a_blocked_destination_folder_leaves_no_backup_directory_behind() {
-        let temp = std::env::temp_dir().join(format!("fileid_zip_blocked_{}", uuid::Uuid::new_v4()));
+        let temp = std::env::temp_dir().join(format!("fileid_zip_blocked_{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&temp).unwrap();
         std::fs::write(temp.join("bin"), b"a file where a folder is needed").unwrap();
         let zip = make_zip_with_entries(&temp, &[("bin/x.dll", b"x")]);
@@ -386,7 +386,7 @@ mod tests {
     fn extracts_simple_zip() {
         let temp = std::env::temp_dir().join(format!(
             "fileid_zip_simple_{}",
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&temp).unwrap();
         let zip = make_zip_with_entries(&temp, &[("a.txt", b"hello"), ("nested/b.txt", b"world")]);
@@ -400,7 +400,7 @@ mod tests {
     fn extraction_failure_leaves_live_files_unchanged() {
         let temp = std::env::temp_dir().join(format!(
             "fileid_zip_atomic_{}",
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&temp).unwrap();
         std::fs::write(temp.join("a.txt"), b"old").unwrap();
@@ -417,7 +417,7 @@ mod tests {
     fn existing_hard_link_is_replaced_without_touching_its_target() {
         let temp = std::env::temp_dir().join(format!(
             "fileid_zip_hardlink_{}",
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let install = temp.join("install");
         std::fs::create_dir_all(&install).unwrap();
@@ -435,7 +435,7 @@ mod tests {
     fn sequential_archives_preserve_unrelated_nested_files() {
         let temp = std::env::temp_dir().join(format!(
             "fileid_zip_merge_{}",
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&temp).unwrap();
         let first = make_zip_with_entries(&temp, &[("bin/keep.dll", b"keep")]);
@@ -453,7 +453,7 @@ mod tests {
     fn backup_directory_failure_rolls_back_earlier_originals() {
         let temp = std::env::temp_dir().join(format!(
             "fileid_zip_backup_dir_{}",
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let stage = temp.join("stage");
         let parent = temp.join("install");
@@ -488,7 +488,7 @@ mod tests {
     fn failed_rollback_retains_original_backup() {
         let temp = std::env::temp_dir().join(format!(
             "fileid_zip_rollback_{}",
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let stage = temp.join("stage");
         let parent = temp.join("install");
@@ -519,7 +519,7 @@ mod tests {
     fn rejects_zip_slip_via_parent_traversal() {
         let temp = std::env::temp_dir().join(format!(
             "fileid_zip_slip_{}",
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&temp).unwrap();
         let zip = make_zip_with_entries(&temp, &[("../escape.txt", b"oops")]);
@@ -539,7 +539,7 @@ mod tests {
         ) {
             let temp = std::env::temp_dir().join(format!(
                 "fileid_zip_prop_{}",
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             std::fs::create_dir_all(&temp).expect("temp dir");
             // Dedupe names: the zip crate rejects duplicates at write time, and generator collisions would fail the

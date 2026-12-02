@@ -116,7 +116,7 @@ mod tests {
 
     #[test]
     fn a_log_folder_that_cannot_be_created_is_an_error_not_a_panic() {
-        let dir = std::env::temp_dir().join(format!("fileid-log-blocked-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-log-blocked-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let blocker = dir.join("not-a-folder");
         std::fs::write(&blocker, b"file").unwrap();
@@ -126,7 +126,7 @@ mod tests {
 
     #[test]
     fn old_daily_logs_are_pruned_to_the_retention_window() {
-        let dir = std::env::temp_dir().join(format!("fileid-log-prune-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-log-prune-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         for day in 1..=20 {
             std::fs::write(dir.join(format!("engine.jsonl.2020-01-{day:02}")), b"x").unwrap();
@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn a_writable_log_folder_opens() {
-        let dir = std::env::temp_dir().join(format!("fileid-log-open-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-log-open-{}", crate::util::uuid::Uuid::new_v4()));
         assert!(open_log_writer_in(&dir).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }

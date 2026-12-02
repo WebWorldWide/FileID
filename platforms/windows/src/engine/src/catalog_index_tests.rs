@@ -6,7 +6,7 @@ impl Drop for Directory {
     }
 }
 fn fixture() -> (Directory, Arc<CatalogIndex>) {
-    let directory = Directory(std::env::temp_dir().join(format!("fileid-catalog-index-{}", uuid::Uuid::new_v4())));
+    let directory = Directory(std::env::temp_dir().join(format!("fileid-catalog-index-{}", crate::util::uuid::Uuid::new_v4())));
     std::fs::create_dir(&directory.0).unwrap();
     let path = directory.0.join("catalog.sqlite");
     let writer = Arc::new(Mutex::new(db::open_writer(&path).unwrap()));
@@ -677,7 +677,7 @@ fn capture_window_reaches_files_beyond_the_ranked_hundred() {
 }
 #[test]
 fn text_search_puts_good_matches_first_and_keyword_evidence_makes_a_file_good_without_counting_it_strong() {
-    let directory = Directory(std::env::temp_dir().join(format!("fileid-catalog-strength-{}", uuid::Uuid::new_v4())));
+    let directory = Directory(std::env::temp_dir().join(format!("fileid-catalog-strength-{}", crate::util::uuid::Uuid::new_v4())));
     std::fs::create_dir(&directory.0).unwrap();
     let path = directory.0.join("catalog.sqlite");
     let writer = Arc::new(Mutex::new(db::open_writer(&path).unwrap()));

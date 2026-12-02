@@ -325,7 +325,7 @@ fn run_one(kind: Kind, bytes: &[u8], scratch: &Path, problems: &mut Vec<String>)
 
 #[test]
 fn decoder_fuzzer_never_panics_hangs_or_overruns_the_pixel_cap() {
-    let scratch = std::env::temp_dir().join(format!("fileid-decoder-fuzz-{}", uuid::Uuid::new_v4()));
+    let scratch = std::env::temp_dir().join(format!("fileid-decoder-fuzz-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&scratch).unwrap();
     let total = iterations("FILEID_FUZZ_DECODER_ITERATIONS", 400);
     let heavy = std::env::var_os("FILEID_FUZZ_DECODER_ITERATIONS").is_some();

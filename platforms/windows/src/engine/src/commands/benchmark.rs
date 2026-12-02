@@ -72,7 +72,7 @@ mod tests {
     fn a_model_that_is_not_installed_is_refused_without_a_download() {
         let _env = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let saved = std::env::var_os("FILEID_MODELS_DIR");
-        let models = std::env::temp_dir().join(format!("fileid-bench-empty-{}", uuid::Uuid::new_v4()));
+        let models = std::env::temp_dir().join(format!("fileid-bench-empty-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&models).unwrap();
         unsafe { std::env::set_var("FILEID_MODELS_DIR", &models) };
         let (sink, mut events) = Sink::channel_for_test(64);

@@ -5,7 +5,7 @@ use crate::ipc::{self, sink::Sink, EventPayload};
 // and together they add up to the number of moves in the plan.
 #[tokio::test]
 async fn the_plan_publishes_confidence_counts_that_match_its_moves_and_sum_to_the_total() {
-    let root = std::env::temp_dir().join(format!("fileid-plan-counts-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().join(format!("fileid-plan-counts-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
     let conn = crate::db::test_support::memory_db();
     let sep19 = 1_789_840_800.0;

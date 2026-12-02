@@ -31,7 +31,6 @@ parking_lot = "0.13"
 serde      = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 base64     = "0.23"
-uuid       = { version = "1", features = ["v4", "serde"] }
 # 0.4.20+ for RUSTSEC-2020-0071 / RUSTSEC-2020-0159 (panic-on-invalid-timestamp + localtime_r soundness).
 chrono     = { version = "0.4.20", features = ["serde"] }
 
@@ -82,9 +81,6 @@ jpeg-decoder     = { version = "0.3", default-features = false }
 # (bundled in Windows 10+). pdfium-render is gated behind the `pdf-analyze`
 # feature for engine-side rasterization (Deep Analyze input).
 pdfium-render = { version = "0.9", optional = true }
-
-# Lock-free queues for the hottest hot paths if benchmarks justify it.
-crossbeam-channel = "0.5"
 
 # Our own approximate-nearest-neighbour (HNSW) index for face clustering and
 # CLIP/BGE semantic search above ~5 k vectors; see shared/docs/DECISIONS.md.

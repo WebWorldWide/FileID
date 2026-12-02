@@ -903,20 +903,6 @@
    ]
   },
   {
-   "name": "crossbeam-channel",
-   "version": "0.5.17",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/crossbeam-rs/crossbeam",
-   "copyright": [
-    "Copyright (c) 2019 The Crossbeam Project Developers",
-    "COPYRIGHT AND/OR OTHER APPLICABLE LAW. ANY USE OF THE WORK OTHER THAN AS",
-    "copyright protection under copyright law or other applicable laws."
-   ]
-  },
-  {
    "name": "crossbeam-deque",
    "version": "0.8.6",
    "license": "MIT OR Apache-2.0",
@@ -4647,19 +4633,6 @@
    "copyright": [
     "Copyright (c) 2020 Armin Ronacher",
     "Copyright (c) 2019 Manish Goregaokar"
-   ]
-  },
-  {
-   "name": "uuid",
-   "version": "1.29.3",
-   "license": "Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/uuid-rs/uuid",
-   "copyright": [
-    "Copyright (c) 2014 The Rust Project Developers",
-    "Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon"
    ]
   },
   {

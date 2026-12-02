@@ -392,7 +392,7 @@ fn seed_catalog(db: &rusqlite::Connection, root: &str) {
 #[test]
 fn ipc_fuzzer_never_panics_hangs_or_drops_an_error() {
     let _env_lock = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let state = std::env::temp_dir().join(format!("fileid-ipc-fuzz-{}", uuid::Uuid::new_v4()));
+    let state = std::env::temp_dir().join(format!("fileid-ipc-fuzz-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&state).unwrap();
     let db_path = state.join("FileID/fileid.sqlite");
     let _env = EnvGuard::set(&[("XDG_DATA_HOME", &state), ("LOCALAPPDATA", &state), ("FILEID_DB", &db_path)]);
@@ -593,7 +593,7 @@ async fn start_scan_with_no_database_answers_db_unavailable_then_a_terminal_phas
 // and the first still finishes with its own result.
 #[tokio::test]
 async fn a_second_organize_folders_move_is_refused_while_the_first_runs_and_the_first_completes() {
-    let dir = std::env::temp_dir().join(format!("fileid-restructure-excl-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("fileid-restructure-excl-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
     let (sink, mut events) = Sink::channel_for_test(64);

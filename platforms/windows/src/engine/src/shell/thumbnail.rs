@@ -160,7 +160,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "fileid-shell-thumbnail-{}-{}.png",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
             96,

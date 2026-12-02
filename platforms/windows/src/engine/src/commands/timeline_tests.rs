@@ -224,7 +224,7 @@ fn chapter_suggestions_replace_drafts_but_keep_user_edits() {
 
 #[test]
 fn chapter_suggestions_persist_when_source_is_unchanged() {
-    let directory = std::env::temp_dir().join(format!("fileid-timeline-test-{}", uuid::Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("fileid-timeline-test-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("party.mov");
     std::fs::write(&path, vec![0u8; 100]).unwrap();
@@ -284,7 +284,7 @@ fn vetted_runtime_decodes_signals_and_frames_for_analysis() {
         eprintln!("vetted FFmpeg runtime not staged; skipping");
         return;
     }
-    let directory = std::env::temp_dir().join(format!("fileid-timeline-media-{}", uuid::Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("fileid-timeline-media-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&directory).unwrap();
     let source = directory.join("fixture.mp4");
     video_export::generate_test_video(&source);
@@ -390,7 +390,7 @@ fn media_fixture(lavfi: &str) -> Option<(PathBuf, Arc<Mutex<Connection>>)> {
         eprintln!("vetted FFmpeg runtime not staged; skipping");
         return None;
     }
-    let directory = std::env::temp_dir().join(format!("fileid-timeline-e2e-{}", uuid::Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("fileid-timeline-e2e-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("clip.mp4");
     video_export::generate_silent_test_video(&path, lavfi);
@@ -566,7 +566,7 @@ async fn every_video_is_tried_even_when_the_first_cannot_be_read() {
     let (sink, _events) = Sink::channel_for_test(1_024);
     let job = start(&database.lock(), &id).unwrap().unwrap();
     let model = scripted(vec!["unused"], None);
-    let frames = std::env::temp_dir().join(format!("fileid-timeline-skip-{}", uuid::Uuid::new_v4()));
+    let frames = std::env::temp_dir().join(format!("fileid-timeline-skip-{}", crate::util::uuid::Uuid::new_v4()));
     let outcome = process(&id, &job, &model, &frames, &Arc::new(AtomicBool::new(false)), &sink, &database, 1.0).await;
     assert!(outcome.is_err(), "when no video could be read the job reports it");
     let checkpoint: String = database.lock().query_row("SELECT checkpoint_json FROM catalog_jobs WHERE id=?1", [&id], |r| r.get(0)).unwrap();
@@ -607,7 +607,7 @@ async fn an_unreadable_video_between_model_failures_does_not_count_against_the_m
 }
 
 fn frame_file(pixel: impl Fn(u32, u32) -> u8) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("fileid-frame-{}.png", uuid::Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("fileid-frame-{}.png", crate::util::uuid::Uuid::new_v4()));
     image::GrayImage::from_fn(64, 64, |x, y| image::Luma([pixel(x, y)])).save(&path).unwrap();
     path
 }
@@ -801,7 +801,7 @@ async fn speech_pass_transcribes_audio_chunks_and_resumes_by_chunk() {
         eprintln!("vetted FFmpeg runtime not staged; skipping");
         return;
     }
-    let directory = std::env::temp_dir().join(format!("fileid-timeline-speech-{}", uuid::Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("fileid-timeline-speech-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("talk.mp4");
     video_export::generate_test_video(&path);
@@ -953,7 +953,7 @@ impl FrameModel for OrderedModel {
 
 #[tokio::test]
 async fn next_moment_window_decodes_while_the_model_runs() {
-    let directory = std::env::temp_dir().join(format!("fileid-timeline-prefetch-{}", uuid::Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("fileid-timeline-prefetch-{}", crate::util::uuid::Uuid::new_v4()));
     let frames = directory.join("frames");
     std::fs::create_dir_all(&frames).unwrap();
     let path = directory.join("clip.mp4");
@@ -1031,7 +1031,7 @@ async fn next_moment_window_decodes_while_the_model_runs() {
 
 #[tokio::test]
 async fn a_malformed_moment_reply_leaves_only_its_window_incomplete() {
-    let directory = std::env::temp_dir().join(format!("fileid-timeline-malformed-{}", uuid::Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("fileid-timeline-malformed-{}", crate::util::uuid::Uuid::new_v4()));
     let frames = directory.join("frames");
     std::fs::create_dir_all(&frames).unwrap();
     let path = directory.join("clip.mp4");

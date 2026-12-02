@@ -77,7 +77,7 @@ impl PlatformRestoreTarget {
         }
         let sentinel_path = parent.join(format!(
             ".fileid-restore-lock-{}",
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::OpenOptions::new()
             .write(true)
@@ -1564,7 +1564,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!(
             "fileid-restore-claim-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&base).unwrap();
         let root = std::fs::canonicalize(&base).unwrap();
@@ -1594,7 +1594,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!(
             "fileid-restore-parent-lock-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let parent = base.join("parent");
         let moved = base.join("moved-parent");
@@ -1616,10 +1616,10 @@ mod tests {
         let base = std::env::temp_dir().join(format!(
             "fileid-recycle-restore-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&base).unwrap();
-        let claim = base.join(format!(".fileid-trash-{}.txt", uuid::Uuid::new_v4()));
+        let claim = base.join(format!(".fileid-trash-{}.txt", crate::util::uuid::Uuid::new_v4()));
         let original = base.join("restored.txt");
         std::fs::write(&claim, b"payload").unwrap();
         let expected = crate::platform::file_identity(&claim);
@@ -1664,7 +1664,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!(
             "fileid-restore-catalog-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&base).unwrap();
         let path = base.join("restored.bin");
@@ -1710,7 +1710,7 @@ mod tests {
 
     #[test]
     fn a_second_put_back_of_a_finished_batch_is_refused_but_an_unfinished_one_completes() {
-        let base = std::env::temp_dir().join(format!("fileid-restore-twice-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
+        let base = std::env::temp_dir().join(format!("fileid-restore-twice-{}-{}", std::process::id(), crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&base).unwrap();
         let path = base.join("back.bin");
         std::fs::write(&path, b"payload").unwrap();
@@ -1749,7 +1749,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!(
             "fileid-restore-savepoint-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&base).unwrap();
         let mut conn = crate::db::test_support::memory_db();
@@ -1838,7 +1838,7 @@ mod tests {
 
     #[test]
     fn a_refused_put_back_on_an_unplugged_drive_asks_to_reconnect_it() {
-        let base = std::env::temp_dir().join(format!("fileid-unplugged-{}", uuid::Uuid::new_v4()));
+        let base = std::env::temp_dir().join(format!("fileid-unplugged-{}", crate::util::uuid::Uuid::new_v4()));
         let present = base.join("present");
         let missing = base.join("missing-drive");
         std::fs::create_dir_all(&present).unwrap();
@@ -1862,7 +1862,7 @@ mod tests {
 
     #[test]
     fn a_wiped_catalog_still_authorizes_the_root_the_journal_recorded() {
-        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!("fileid-wipe-restore-{}", uuid::Uuid::new_v4()));
+        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!("fileid-wipe-restore-{}", crate::util::uuid::Uuid::new_v4()));
         let library = base.join("library");
         let elsewhere = base.join("elsewhere");
         std::fs::create_dir_all(library.join("sub")).unwrap();
@@ -1888,7 +1888,7 @@ mod tests {
 
     #[test]
     fn trashing_records_the_innermost_root_that_contains_the_file() {
-        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!("fileid-root-of-{}", uuid::Uuid::new_v4()));
+        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!("fileid-root-of-{}", crate::util::uuid::Uuid::new_v4()));
         let outer = base.join("photos");
         let inner = outer.join("trips");
         std::fs::create_dir_all(&inner).unwrap();

@@ -1189,24 +1189,19 @@ fn checked_trash_candidates(candidates: &[TrashCandidate]) -> Vec<CheckedTrashOu
 
     const POOL_SIZE: usize = 8;
     let n = candidates.len();
-    let (input_tx, input_rx) = crossbeam_channel::bounded::<(usize, TrashCandidate)>(n);
-    let (output_tx, output_rx) =
-        crossbeam_channel::bounded::<(usize, CheckedTrashOutcome)>(n);
+    let queue = crate::util::work_queue::WorkQueue::new(candidates.to_vec());
+    let (output_tx, output_rx) = std::sync::mpsc::channel::<(usize, CheckedTrashOutcome)>();
 
     for _ in 0..POOL_SIZE.min(n) {
-        let rx = input_rx.clone();
+        let queue = queue.clone();
         let tx = output_tx.clone();
         std::thread::spawn(move || {
-            while let Ok((index, candidate)) = rx.recv() {
+            while let Some((index, candidate)) = queue.next() {
                 let _ = tx.send((index, checked_trash_one(&candidate)));
             }
         });
     }
     drop(output_tx);
-    for (index, candidate) in candidates.iter().cloned().enumerate() {
-        let _ = input_tx.send((index, candidate));
-    }
-    drop(input_tx);
 
     let mut outcomes: Vec<Option<CheckedTrashOutcome>> =
         std::iter::repeat_with(|| None).take(n).collect();
@@ -1376,7 +1371,7 @@ pub(crate) async fn handle_trash_files(
                                 let path = PathBuf::from(path);
                                 let staging_path = path.with_file_name(format!(
                                     ".fileid-trash-{}",
-                                    uuid::Uuid::new_v4()
+                                    crate::util::uuid::Uuid::new_v4()
                                 ));
                                 match crate::platform::file_identity(&path) {
                                     Some(source_identity) => {
@@ -1438,7 +1433,7 @@ pub(crate) async fn handle_trash_files(
             }
         }
 
-        let batch_id = uuid::Uuid::new_v4().to_string();
+        let batch_id = crate::util::uuid::Uuid::new_v4().to_string();
         let mut entry = TrashLogEntry {
             batch_id: batch_id.clone(),
             timestamp: std::time::SystemTime::now()
@@ -3802,7 +3797,7 @@ mod tests {
     #[cfg(not(windows))]
     #[tokio::test]
     async fn rename_accepts_a_colon_and_refuses_a_slash_with_a_plain_message() {
-        let directory = std::env::temp_dir().join(format!("fileid-rename-colon-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-rename-colon-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let source = directory.join("IMG_1.jpg");
         std::fs::write(&source, b"photo").unwrap();

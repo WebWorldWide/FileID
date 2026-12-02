@@ -640,7 +640,7 @@ pub(super) mod tests {
     struct Scratch(std::path::PathBuf);
     impl Scratch {
         fn new() -> Self {
-            let path = std::env::temp_dir().join(format!("fileid-media-recipes-{}", uuid::Uuid::new_v4()));
+            let path = std::env::temp_dir().join(format!("fileid-media-recipes-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir(&path).unwrap();
             Self(path)
         }

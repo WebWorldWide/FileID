@@ -1397,7 +1397,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_skip_reports_the_files_size_as_its_total() {
-        let dir = std::env::temp_dir().join(format!("fileid-pin-total-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-pin-total-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let request = pinned_request(&dir, b"already here", Some(12));
         let seen = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
@@ -1412,7 +1412,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_cancelled_download_does_not_hash_the_existing_file() {
-        let dir = std::env::temp_dir().join(format!("fileid-pin-cancel-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-pin-cancel-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let request = pinned_request(&dir, b"already here", Some(12));
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
@@ -1424,7 +1424,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_file_far_from_the_registry_size_is_not_hashed() {
-        let dir = std::env::temp_dir().join(format!("fileid-pin-size-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-pin-size-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let request = pinned_request(&dir, b"already here", Some(12_000));
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

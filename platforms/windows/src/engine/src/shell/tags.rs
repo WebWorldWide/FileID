@@ -194,7 +194,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "fileid-tags-test-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);

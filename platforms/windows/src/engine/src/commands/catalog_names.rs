@@ -363,7 +363,7 @@ pub(crate) fn learn(conn: &mut Connection, request: &CatalogRequest) -> Result<V
         let after = serde_json::json!({"applied": edit.applied});
         tx.execute(
             "INSERT INTO catalog_corrections(id,file_id,kind,before_json,after_json,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
-            params![uuid::Uuid::new_v4().to_string(), edit.file_id, SAMPLE_KIND, before.to_string(), after.to_string(), now],
+            params![crate::util::uuid::Uuid::new_v4().to_string(), edit.file_id, SAMPLE_KIND, before.to_string(), after.to_string(), now],
         )?;
     }
     tx.execute(
