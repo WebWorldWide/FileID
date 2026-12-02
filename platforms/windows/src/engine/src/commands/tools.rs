@@ -1505,7 +1505,7 @@ mod tests {
             serde_json::from_str(r#"{"kind":"video","format":"mp4","maxDimension":1920,"videoAspectRatio":"9:16"}"#)
                 .unwrap();
         assert_eq!(framed.video_aspect_ratio.as_deref(), Some("9:16"));
-        assert_eq!(supports(&framed), super::super::video_export::available());
+        assert_eq!(supports(&framed), super::super::timeline_media::available());
         assert!(serde_json::from_str::<ToolRecipe>(
             r#"{"kind":"video","format":"mp4","maxDimension":1920,"videoAspectRatio":1}"#
         )
