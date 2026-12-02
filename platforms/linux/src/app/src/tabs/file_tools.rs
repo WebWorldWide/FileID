@@ -446,7 +446,20 @@ impl ToolsUi {
     }
 
     fn recipe(&self) -> ToolRecipe {
-        self.choice.borrow().recipe()
+        let mut recipe = self.choice.borrow().recipe();
+        if recipe.kind == "proxy" {
+            let advertised = self
+                .state
+                .borrow()
+                .capabilities
+                .iter()
+                .find(|c| c.id == "proxy")
+                .and_then(|c| c.output_formats.first().cloned());
+            if let Some(format) = advertised {
+                recipe.format = format;
+            }
+        }
+        recipe
     }
 
     pub(super) fn update(&self) {

@@ -11,6 +11,7 @@ pub enum Error {
     UnknownContainer,
     NoVideoTrack,
     Unsupported { codec: Codec },
+    Refused(&'static str),
     Io(std::io::Error),
 }
 
@@ -26,6 +27,7 @@ impl fmt::Display for Error {
             Self::UnknownContainer => f.write_str("not a recognised video container"),
             Self::NoVideoTrack => f.write_str("container has no video track"),
             Self::Unsupported { codec } => write!(f, "no in-process decoder for {codec:?}"),
+            Self::Refused(why) => write!(f, "cannot write this stream: {why}"),
             Self::Io(err) => write!(f, "read failed: {err}"),
         }
     }

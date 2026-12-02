@@ -83,7 +83,7 @@ fn enqueue_records_portable_recipe_and_rejects_unusable_requests() {
     let no_ffmpeg = enqueue(&mut conn, &ok, Some("qwen3_vl_4b"), false)
         .unwrap_err()
         .to_string();
-    assert!(no_ffmpeg.contains("FFmpeg"));
+    assert!(no_ffmpeg.contains("cannot decode video here"));
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM catalog_jobs", [], |r| r.get(0))
         .unwrap();

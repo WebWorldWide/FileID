@@ -15,7 +15,9 @@ use windows::Win32::Media::MediaFoundation::{
     MFSTARTUP_FULL,
 };
 
-const READF_ENDOFSTREAM: u32 = 0x00000002;
+const EXACT_FRAME_ATTEMPTS: u32 = 900;
+const EXACT_TOLERANCE_100NS: i64 = 200_000;
+pub(super) const READF_ENDOFSTREAM: u32 = 0x00000002;
 const READF_NEWSTREAM: u32 = 0x00000004;
 const READF_CURRENTMEDIATYPECHANGED: u32 = 0x00000010;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
@@ -42,12 +44,12 @@ fn video_frame_fits_reservation(width: u32, height: u32) -> bool {
 /// Balances a successful `CoInitializeEx` with `CoUninitialize` on drop, scoping the COM apartment to one `keyframe_25pct` call.
 /// Keyframe extraction runs on recycled tokio blocking-pool and decoder-pool threads. Leaving such a thread MTA let a later shell op (trash / tags / thumbnail) hit RPC_E_CHANGED_MODE on its own STA init and run in the wrong apartment; per-call init with uninit on every exit path leaves the thread as it was.
 /// `did_init` is true only when we performed the init (S_OK / S_FALSE); on RPC_E_CHANGED_MODE an outer caller owns the apartment and ref count, so we must not uninitialize.
-struct ComScope {
+pub(super) struct ComScope {
     did_init: bool,
 }
 
 impl ComScope {
-    fn enter() -> Self {
+    pub(super) fn enter() -> Self {
         // MTA: these worker threads don't pump a message loop. A prior STA init
         // on the thread yields RPC_E_CHANGED_MODE — MF still works against the
         // existing apartment, we just don't own (or release) it.
@@ -64,7 +66,7 @@ impl Drop for ComScope {
     }
 }
 
-fn ensure_mf_started() {
+pub(super) fn ensure_mf_started() {
     MF_INIT.call_once(|| unsafe {
         // Best-effort startup. MF persists for the process lifetime once
         // started; we never call MFShutdown — process exit cleans up.
@@ -101,7 +103,29 @@ pub fn keyframe_25pct(path: &Path) -> Result<VideoFrame> {
     })
 }
 
+/// What `media_foundation_frame` should return: the Library preview (a frame near a quarter of the way in, at most
+/// 1280 pixels) or the frame at an exact time and size for analysis.
+#[derive(Clone, Copy)]
+enum Request {
+    Preview,
+    At { seconds: f64, width: u32, height: u32 },
+}
+
 fn media_foundation_frame(path: &Path) -> Result<VideoFrame> {
+    media_foundation_request(path, Request::Preview)
+}
+
+/// The frame at `seconds` scaled to exactly `width` by `height`, as RGB bytes, from any codec Media Foundation can
+/// decode on this computer.
+pub(crate) fn frame_at(path: &Path, seconds: f64, width: u32, height: u32) -> Result<Vec<u8>> {
+    anyhow::ensure!(seconds.is_finite() && seconds >= 0.0 && width > 0 && height > 0, "Invalid frame request");
+    anyhow::ensure!(video_frame_fits_reservation(width, height), "The requested frame exceeds the decode memory reservation");
+    let frame = media_foundation_request(path, Request::At { seconds, width, height })?;
+    anyhow::ensure!((frame.width, frame.height) == (width, height), "Media Foundation returned a frame of another size");
+    Ok(frame.rgb)
+}
+
+fn media_foundation_request(path: &Path, request: Request) -> Result<VideoFrame> {
     let _com = ComScope::enter();
     ensure_mf_started();
 
@@ -145,7 +169,10 @@ fn media_foundation_frame(path: &Path) -> Result<VideoFrame> {
             native_width > 0 && native_height > 0,
             "native video dimensions are unavailable"
         );
-        let scaled = scaled_video_dimensions(native_width, native_height, 1_280);
+        let scaled = match request {
+            Request::Preview => scaled_video_dimensions(native_width, native_height, 1_280),
+            Request::At { width, height, .. } => Some((width, height)),
+        };
         if let Some((width, height)) = scaled {
             let packed = (u64::from(width) << 32) | u64::from(height);
             media_type
@@ -189,11 +216,12 @@ fn media_foundation_frame(path: &Path) -> Result<VideoFrame> {
         // MF seek. Reading from 25% then yields only format notifications and
         // no sample. Start at zero for those containers; the first decodable
         // frame is still a valid preview and keeps the whole archive usable.
-        let target_100ns = if seek_to_quarter(path) {
-            (duration_100ns / 4).max(0)
-        } else {
-            0
+        let target_100ns = match request {
+            Request::Preview if seek_to_quarter(path) => (duration_100ns / 4).max(0),
+            Request::Preview => 0,
+            Request::At { seconds, .. } => (seconds * 1e7) as i64,
         };
+        let exact = matches!(request, Request::At { .. });
 
         if target_100ns > 0 {
             let pv: PROPVARIANT = i64_to_propvariant(target_100ns);
@@ -202,7 +230,9 @@ fn media_foundation_frame(path: &Path) -> Result<VideoFrame> {
         }
 
         let mut last_dims: Option<(u32, u32)> = None;
-        for _ in 0..32 {
+        let attempts = if exact { EXACT_FRAME_ATTEMPTS } else { 32 };
+        let mut skipped = 0u32;
+        for _ in 0..attempts {
             let mut stream_index = 0u32;
             let mut flags = 0u32;
             let mut sample = None;
@@ -232,6 +262,11 @@ fn media_foundation_frame(path: &Path) -> Result<VideoFrame> {
                 }
             }
             let Some(sample) = sample else { continue };
+            // After a seek the decoder starts at the previous keyframe; skip the pictures before the requested time.
+            if exact && skipped < EXACT_FRAME_ATTEMPTS - 1 && sample.GetSampleTime().is_ok_and(|time| time + EXACT_TOLERANCE_100NS < target_100ns) {
+                skipped += 1;
+                continue;
+            }
 
             let (w, h) = match last_dims {
                 Some(d) => d,
@@ -291,7 +326,7 @@ fn media_foundation_frame(path: &Path) -> Result<VideoFrame> {
             });
         }
 
-        anyhow::bail!("ReadSample produced no frame after 32 attempts")
+        anyhow::bail!("ReadSample produced no frame after {attempts} attempts")
     }
 }
 
@@ -305,7 +340,7 @@ fn seek_to_quarter(path: &Path) -> bool {
     )
 }
 
-fn propvariant_to_i64(pv: &PROPVARIANT) -> Option<i64> {
+pub(super) fn propvariant_to_i64(pv: &PROPVARIANT) -> Option<i64> {
     // MF_PD_DURATION arrives as VT_UI8 (UINT64): try the unsigned conversion first and saturate into i64, otherwise the i64 TryFrom fails, the duration resolves to 0 and the keyframe is taken from frame 0 instead of 25%.
     if let Ok(u) = u64::try_from(pv) {
         return Some(u.min(i64::MAX as u64) as i64);
@@ -313,7 +348,7 @@ fn propvariant_to_i64(pv: &PROPVARIANT) -> Option<i64> {
     i64::try_from(pv).ok()
 }
 
-fn i64_to_propvariant(v: i64) -> PROPVARIANT {
+pub(super) fn i64_to_propvariant(v: i64) -> PROPVARIANT {
     PROPVARIANT::from(v)
 }
 

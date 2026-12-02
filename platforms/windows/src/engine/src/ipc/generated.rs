@@ -313,13 +313,17 @@ pub struct ToolRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ToolRecipe {
     /// trim, remux, audio, proxy and rotate are the common-media recipes (schema 1.20.0). trim
-    /// keeps trimStartSeconds..trimEndSeconds as MP4 or MOV. remux moves H.264/HEVC video and AAC
-    /// audio between MP4 and MOV without re-encoding. audio writes the single audio track as AAC in
-    /// M4A. proxy writes a small H.264/AAC MP4 linked to its source with the catalog role proxy.
-    /// rotate changes the display orientation by rotationDegrees without re-encoding. Every output
-    /// is reopened and checked for streams, duration, audio/video sync and orientation before
-    /// publication. An engine that cannot perform a recipe faithfully must refuse it before
-    /// creating any output, never substitute a different operation.
+    /// keeps trimStartSeconds..trimEndSeconds as MP4 or MOV (schema 1.32.0: or MKV or WebM on
+    /// engines that advertise them). remux moves H.264/HEVC video and AAC audio between MP4 and MOV
+    /// without re-encoding (schema 1.32.0: MKV and WebM sources and outputs for VP8, VP9, AV1,
+    /// H.264, HEVC with AAC, Opus, Vorbis, FLAC, MP3 or AC-3, where the container allows; WebM
+    /// takes only VP8, VP9, AV1, Opus and Vorbis). audio writes the single audio track as AAC in
+    /// M4A. proxy writes a small H.264/AAC MP4 linked to its source with the catalog role proxy
+    /// (schema 1.32.0: engines without an H.264 encoder write VP9/Opus WebM instead, and advertise
+    /// that as the proxy output format). rotate changes the display orientation by rotationDegrees
+    /// without re-encoding. Every output is reopened and checked for streams, duration, audio/video
+    /// sync and orientation before publication. An engine that cannot perform a recipe faithfully
+    /// must refuse it before creating any output, never substitute a different operation.
     pub kind: String,
     pub format: String,
     /// Longest output side in pixels. proxy accepts 640 or 960. trim, remux, audio and rotate do

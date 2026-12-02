@@ -1,0 +1,447 @@
+//! Video analysis without FFmpeg: probing, frames at a time, speech audio, signal frames and the proxy copy.
+//!
+//! Probing and the royalty-free decoders (FLAC, PCM, Motion-JPEG) run in this process. Everything else uses the
+//! decoders the operating system already has: Media Foundation on Windows and, when installed, GStreamer on Linux.
+//! Nothing here bundles a codec, and a machine without a needed decoder reports the plain reason instead of failing late.
+
+use super::mkv_copy;
+use super::mp4_copy::Movie;
+use super::video_export::AnalysisProbe;
+use crate::pipeline::timeline_analysis::{MAX_DURATION_SECONDS, SIGNAL_HEIGHT, SIGNAL_WIDTH};
+use anyhow::{ensure, Context, Result};
+use fileid_video::audio::{self, flac, wav};
+use fileid_video::demux::matroska::streams::{self, TrackKind};
+use fileid_video::Codec;
+use std::{
+    fs::File,
+    io::Read,
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+const MAX_AUDIO_FILE_BYTES: u64 = 1 << 30;
+const SIGNAL_OVERSAMPLE: usize = 4;
+const MAX_FRAME_SIDE: u32 = 4_096;
+
+/// Whether a capability works on this computer and, in plain words, why or why not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Support {
+    pub(crate) available: bool,
+    pub(crate) reason: String,
+}
+
+impl Support {
+    fn yes(reason: &str) -> Self {
+        Self { available: true, reason: reason.into() }
+    }
+
+    fn no(reason: impl Into<String>) -> Self {
+        Self { available: false, reason: reason.into() }
+    }
+}
+
+#[cfg(windows)]
+const MEDIA_FOUNDATION: &str = "Windows decodes the video with Media Foundation: H.264 and MPEG-4 always, HEVC, VP9 and AV1 when the Microsoft codec extensions are installed.";
+
+#[cfg(unix)]
+fn gstreamer_decoders() -> Support {
+    use crate::shell::gstreamer;
+    match gstreamer::unavailable_reason() {
+        Some(reason) => Support::no(format!("{reason} Motion-JPEG video, WAV and FLAC audio still work without it.")),
+        None if gstreamer::has_elements(&["uridecodebin", "videoconvert", "audioconvert", "appsink"]) => {
+            Support::yes("GStreamer on this computer decodes the video and audio; what it can open depends on the plugins installed (H.264, HEVC and AAC need gst-libav).")
+        }
+        None => Support::no("GStreamer is installed but lacks its base plugins (uridecodebin, videoconvert, audioconvert); install gst-plugins-base."),
+    }
+}
+
+/// Frames at a time (thumbnail frames, timeline and signal frames).
+pub(crate) fn frame_support() -> Support {
+    #[cfg(windows)]
+    return Support::yes(MEDIA_FOUNDATION);
+    #[cfg(unix)]
+    return gstreamer_decoders();
+}
+
+/// Audio decoded to 16 kHz mono for speech models.
+pub(crate) fn audio_support() -> Support {
+    #[cfg(windows)]
+    return Support::yes(MEDIA_FOUNDATION);
+    #[cfg(unix)]
+    return gstreamer_decoders();
+}
+
+/// The format a proxy copy is written in on this computer, and whether it can be written.
+pub(crate) fn proxy_support() -> (&'static str, Support) {
+    #[cfg(windows)]
+    return ("mp4", Support::yes("Windows writes the 640 or 960 pixel copy as H.264 and AAC with its own Media Foundation encoders."));
+    #[cfg(unix)]
+    return (
+        "webm",
+        if crate::shell::gstreamer::unavailable_reason().is_some() {
+            Support::no(crate::shell::gstreamer::MISSING)
+        } else if crate::shell::gstreamer::has_elements(&["vp9enc", "opusenc", "webmmux"]) {
+            Support::yes("GStreamer on this computer writes the 640 or 960 pixel copy as VP9 and Opus in WebM; no patent-pooled encoder is used.")
+        } else {
+            Support::no("GStreamer is installed but has no VP9 and Opus encoder; install gst-plugins-good and gst-plugins-base.")
+        },
+    );
+}
+
+/// Timeline analysis needs frames, and speech needs audio; frames alone are enough to start.
+pub(crate) fn frames_available() -> bool {
+    frame_support().available
+}
+
+fn too_large(path: &Path) -> Result<()> {
+    ensure!(std::fs::metadata(path)?.len() <= MAX_AUDIO_FILE_BYTES, "This audio file is too large to decode in memory");
+    Ok(())
+}
+
+fn read_head(path: &Path) -> Result<[u8; 12]> {
+    let mut head = [0u8; 12];
+    File::open(path).context("Cannot open the media file")?.read_exact(&mut head).context("The media file is too short")?;
+    Ok(head)
+}
+
+fn limits_ok(duration: f64, width: u32, height: u32) -> Result<()> {
+    ensure!(duration.is_finite() && duration > 0.0 && duration <= MAX_DURATION_SECONDS && width > 0 && height > 0 && width <= 16_384 && height <= 16_384, "Unsupported video duration or dimensions");
+    Ok(())
+}
+
+/// Duration, size and whether there is sound, read from the container without decoding anything.
+pub(crate) fn probe(source: &Path) -> Result<AnalysisProbe> {
+    if mkv_copy::is_matroska(source) {
+        let probe = mkv_copy::probe(source)?;
+        ensure!(probe.video_count > 0, "The file has no video stream");
+        limits_ok(probe.duration, probe.width as u32, probe.height as u32)?;
+        return Ok(AnalysisProbe { duration: probe.duration, width: probe.width as u32, height: probe.height as u32, has_audio: probe.audio_count > 0 });
+    }
+    if let Ok(movie) = Movie::open(source)
+        && let Ok(probe) = movie.probe()
+        && probe.video_count > 0
+    {
+        limits_ok(probe.duration, probe.width as u32, probe.height as u32)?;
+        return Ok(AnalysisProbe { duration: probe.duration, width: probe.width as u32, height: probe.height as u32, has_audio: probe.audio_count > 0 });
+    }
+    let info = fileid_video::probe(File::open(source).context("Cannot open the media file")?).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let duration = info.track.duration_ns.map_or(0.0, |ns| ns as f64 / 1e9);
+    limits_ok(duration, info.track.width, info.track.height)?;
+    Ok(AnalysisProbe { duration, width: info.track.width, height: info.track.height, has_audio: false })
+}
+
+fn resize_rgb(rgb: Vec<u8>, from: (u32, u32), to: (u32, u32)) -> Result<Vec<u8>> {
+    if from == to {
+        return Ok(rgb);
+    }
+    let image = image::RgbImage::from_raw(from.0, from.1, rgb).context("Invalid decoded frame")?;
+    Ok(image::imageops::resize(&image, to.0, to.1, image::imageops::FilterType::Triangle).into_raw())
+}
+
+fn motion_jpeg_frame(source: &Path, seconds: f64, size: (u32, u32)) -> Result<Vec<u8>> {
+    let info = fileid_video::probe(File::open(source)?).map_err(|error| anyhow::anyhow!("{error}"))?;
+    ensure!(info.track.codec == Codec::Mjpeg, "not Motion-JPEG");
+    let duration = info.track.duration_ns.map_or(0.0, |ns| ns as f64 / 1e9);
+    let fraction = if duration > 0.0 { (seconds / duration).clamp(0.0, 1.0) } else { 0.0 };
+    let sample = fileid_video::keyframe_near(File::open(source)?, fraction).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let frame = fileid_video::decode_keyframe(&sample).map_err(|error| anyhow::anyhow!("{error}"))?;
+    resize_rgb(frame.rgb, (frame.width, frame.height), size)
+}
+
+/// The picture at `seconds`, scaled to exactly `width` by `height`, as RGB bytes.
+pub(crate) fn frame_rgb(source: &Path, seconds: f64, width: u32, height: u32, cancelled: &AtomicBool) -> Result<Vec<u8>> {
+    ensure!(width > 0 && height > 0 && width <= MAX_FRAME_SIDE && height <= MAX_FRAME_SIDE && seconds.is_finite() && seconds >= 0.0, "Invalid frame request");
+    ensure!(!cancelled.load(Ordering::Acquire), "Export cancelled before publication");
+    if let Ok(frame) = motion_jpeg_frame(source, seconds, (width, height)) {
+        return Ok(frame);
+    }
+    let support = frame_support();
+    ensure!(support.available, "{}", support.reason);
+    #[cfg(windows)]
+    return crate::shell::video::frame_at(source, seconds, width, height);
+    #[cfg(unix)]
+    return crate::shell::gstreamer::frame(source, seconds, width, height, cancelled);
+}
+
+/// 1 fps grayscale signatures for `[start, end)`, keyed by media time.
+pub(crate) fn signal_frames(source: &Path, start: f64, end: f64, cancelled: &AtomicBool) -> Result<Vec<(f64, Vec<u8>)>> {
+    ensure!(start.is_finite() && end.is_finite() && start >= 0.0 && end > start && end - start <= MAX_DURATION_SECONDS, "Invalid signal interval");
+    let (wide, tall) = (SIGNAL_WIDTH * SIGNAL_OVERSAMPLE, SIGNAL_HEIGHT * SIGNAL_OVERSAMPLE);
+    let mut frames = Vec::new();
+    let mut at = start;
+    while at < end {
+        let rgb = frame_rgb(source, at, wide as u32, tall as u32, cancelled)?;
+        let mut gray = vec![0u8; SIGNAL_WIDTH * SIGNAL_HEIGHT];
+        for y in 0..SIGNAL_HEIGHT {
+            for x in 0..SIGNAL_WIDTH {
+                let mut sum = 0u32;
+                for dy in 0..SIGNAL_OVERSAMPLE {
+                    for dx in 0..SIGNAL_OVERSAMPLE {
+                        let i = ((y * SIGNAL_OVERSAMPLE + dy) * wide + x * SIGNAL_OVERSAMPLE + dx) * 3;
+                        sum += (299 * u32::from(rgb[i]) + 587 * u32::from(rgb[i + 1]) + 114 * u32::from(rgb[i + 2])) / 1000;
+                    }
+                }
+                gray[y * SIGNAL_WIDTH + x] = (sum / (SIGNAL_OVERSAMPLE * SIGNAL_OVERSAMPLE) as u32) as u8;
+            }
+        }
+        frames.push((at, gray));
+        at += 1.0;
+    }
+    Ok(frames)
+}
+
+fn window(pcm: &audio::Pcm, start: f64, length: f64) -> Vec<i16> {
+    let mono = audio::to_mono_16k(pcm);
+    let from = ((start * 16_000.0) as usize).min(mono.len());
+    let to = (from + (length * 16_000.0) as usize).min(mono.len());
+    mono[from..to].to_vec()
+}
+
+fn flac_in_matroska(source: &Path, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
+    let file = streams::scan(File::open(source)?, cancelled).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let Some(track) = file.tracks.iter().find(|t| t.kind == TrackKind::Audio) else { return Ok(None) };
+    if track.codec_id != "A_FLAC" {
+        return Ok(None);
+    }
+    let decoder = flac::Decoder::from_matroska_private(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let mut data = File::open(source)?;
+    let lead = 1_000_000_000;
+    let (low, high) = (((start * 1e9) as i64).saturating_sub(lead), ((start + length) * 1e9) as i64);
+    let (mut samples, mut rate, mut channels, mut first) = (Vec::new(), 0, 1u16, None);
+    for packet in file.packets.iter().filter(|p| p.track == track.number && p.pts_ns >= low && p.pts_ns <= high) {
+        ensure!(!cancelled.load(Ordering::Acquire), "Export cancelled before publication");
+        let frame = decoder.decode_frame(&read_at(&mut data, packet.offset, packet.size as usize)?).map_err(|error| anyhow::anyhow!("{error}"))?;
+        flac::interleave(&frame, &mut samples).map_err(|error| anyhow::anyhow!("{error}"))?;
+        (rate, channels) = (frame.sample_rate, frame.channels as u16);
+        first.get_or_insert(packet.pts_ns as f64 / 1e9);
+    }
+    let Some(first) = first else { return Ok(None) };
+    let mono = audio::to_mono_16k(&audio::Pcm { sample_rate: rate, channels, samples });
+    let begin = (((start - first) * 16_000.0).max(0.0)) as usize;
+    let end = (begin + (length * 16_000.0) as usize).min(mono.len());
+    Ok((begin < end).then(|| mono[begin..end].to_vec()))
+}
+
+fn read_at(file: &mut File, offset: u64, length: usize) -> Result<Vec<u8>> {
+    use std::io::{Seek, SeekFrom};
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = vec![0u8; length];
+    file.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Samples decoded in this process, for the royalty-free formats only.
+fn in_process_audio(source: &Path, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
+    let head = read_head(source)?;
+    let is_flac = head.starts_with(b"fLaC") || head.starts_with(b"ID3");
+    let is_wav = head.starts_with(b"RIFF") && &head[8..12] == b"WAVE";
+    if !is_flac && !is_wav && !mkv_copy::is_matroska(source) {
+        return Ok(None);
+    }
+    if mkv_copy::is_matroska(source) {
+        return flac_in_matroska(source, start, length, cancelled);
+    }
+    too_large(source)?;
+    let data = std::fs::read(source)?;
+    let decode = |from: u64, count: u64| if is_wav { wav::decode(&data, from, count) } else { flac::decode(&data, from, count) };
+    let rate = decode(0, 0).map_err(|error| anyhow::anyhow!("{error}"))?.sample_rate;
+    let pcm = decode((start * f64::from(rate)) as u64, (length * f64::from(rate)).ceil() as u64).map_err(|error| anyhow::anyhow!("{error}"))?;
+    Ok(Some(window(&pcm, 0.0, length)))
+}
+
+/// A 16 kHz mono 16-bit WAVE file of `[start, start + length)` seconds of the first audio stream.
+pub(crate) fn audio_wav(source: &Path, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Vec<u8>> {
+    ensure!(start.is_finite() && start >= 0.0 && length.is_finite() && length > 0.0 && length <= 600.0, "Invalid audio interval");
+    let samples = match in_process_audio(source, start, length, cancelled) {
+        Ok(Some(samples)) => samples,
+        Ok(None) | Err(_) => {
+            let support = audio_support();
+            ensure!(support.available, "{}", support.reason);
+            #[cfg(windows)]
+            let decoded = crate::shell::mf_media::audio_16k_mono(source, start, length, cancelled);
+            #[cfg(unix)]
+            let decoded = crate::shell::gstreamer::audio_16k_mono(source, start, length, cancelled);
+            decoded?
+        }
+    };
+    ensure!(!samples.is_empty(), "No audio was decoded at that time");
+    Ok(wav::encode_mono_16(&samples, 16_000))
+}
+
+/// Writes the proxy copy at `output` (the path must not exist) in this computer's proxy format.
+pub(crate) fn proxy(source: &Path, output: &Path, max_dimension: u32, cancelled: &AtomicBool) -> Result<()> {
+    let (_, support) = proxy_support();
+    ensure!(support.available, "{}", support.reason);
+    #[cfg(windows)]
+    return crate::shell::mf_media::encode_proxy(source, output, max_dimension, cancelled);
+    #[cfg(unix)]
+    {
+        let info = probe(source)?;
+        let has_audio = info.has_audio;
+        crate::shell::gstreamer::encode_webm_proxy(source, output, max_dimension, info.width, info.height, has_audio, cancelled)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    struct Scratch(PathBuf);
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let dir = std::env::temp_dir().join(format!("fileid-native-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+        fn make(&self, name: &str, video: bool, codecs: &[&str]) -> Option<PathBuf> {
+            Command::new("ffmpeg").arg("-version").output().ok()?;
+            let out = self.0.join(name);
+            let mut command = Command::new("ffmpeg");
+            command.args(["-v", "error", "-y"]);
+            if video {
+                command.args(["-f", "lavfi", "-i", "testsrc2=size=160x96:rate=10:duration=4"]);
+            }
+            command.args(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=4"]);
+            let status = command.args(codecs).arg(&out).status().unwrap();
+            assert!(status.success(), "ffmpeg could not make {name}");
+            Some(out)
+        }
+    }
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn never() -> AtomicBool {
+        AtomicBool::new(false)
+    }
+
+    fn rms(samples: &[i16]) -> f64 {
+        (samples.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / samples.len() as f64).sqrt()
+    }
+
+    fn samples_of(wav_bytes: &[u8]) -> Vec<i16> {
+        wav::decode(wav_bytes, 0, u64::MAX).unwrap().samples
+    }
+
+    #[test]
+    fn containers_are_probed_in_process_for_duration_size_and_sound() {
+        let scratch = Scratch::new("probe");
+        let Some(mp4) = scratch.make("a.mp4", true, &["-c:v", "h264", "-c:a", "aac", "-shortest"]) else { return };
+        let mkv = scratch.make("a.mkv", true, &["-c:v", "libvpx-vp9", "-c:a", "libopus", "-shortest"]).unwrap();
+        let avi = scratch.make("a.avi", true, &["-c:v", "mjpeg", "-an"]).unwrap();
+        for (path, audio) in [(&mp4, true), (&mkv, true), (&avi, false)] {
+            let probe = probe(path).unwrap();
+            assert_eq!((probe.width, probe.height, probe.has_audio), (160, 96, audio), "{}", path.display());
+            assert!((probe.duration - 4.0).abs() < 0.3, "{}: {}", path.display(), probe.duration);
+        }
+        assert!(probe(&scratch.0.join("missing.mp4")).is_err());
+    }
+
+    #[test]
+    fn royalty_free_audio_formats_decode_to_speech_audio_without_any_system_decoder() {
+        let scratch = Scratch::new("audio");
+        let Some(flac_file) = scratch.make("a.flac", false, &["-c:a", "flac"]) else { return };
+        let wav_file = scratch.make("a.wav", false, &["-c:a", "pcm_s16le"]).unwrap();
+        let mkv = scratch.make("a.mkv", true, &["-c:v", "h264", "-c:a", "flac", "-shortest"]).unwrap();
+        for path in [&flac_file, &wav_file, &mkv] {
+            let wav_bytes = audio_wav(path, 1.0, 2.0, &never()).unwrap();
+            assert_eq!(&wav_bytes[..4], b"RIFF");
+            let samples = samples_of(&wav_bytes);
+            assert!((samples.len() as i64 - 32_000).abs() <= 1_700, "{}: {}", path.display(), samples.len());
+            let level = rms(&samples[1000..samples.len() - 1000]);
+            assert!(level > 2_600.0 && level < 3_200.0, "{}: {level}", path.display());
+        }
+        assert!(audio_wav(&flac_file, 0.0, 700.0, &never()).is_err());
+    }
+
+    #[test]
+    fn motion_jpeg_frames_and_signal_frames_come_from_this_process() {
+        let scratch = Scratch::new("mjpeg");
+        let Some(avi) = scratch.make("a.avi", true, &["-c:v", "mjpeg", "-q:v", "3", "-an"]) else { return };
+        let frame = frame_rgb(&avi, 2.0, 80, 48, &never()).unwrap();
+        assert_eq!(frame.len(), 80 * 48 * 3);
+        let reference = Command::new("ffmpeg")
+            .args(["-v", "error", "-ss", "2", "-i"])
+            .arg(&avi)
+            .args(["-frames:v", "1", "-vf", "scale=80:48", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        let difference = frame.iter().zip(&reference).map(|(a, b)| (i32::from(*a) - i32::from(*b)).abs()).sum::<i32>() as f64 / frame.len() as f64;
+        assert!(difference < 25.0, "mean difference {difference}");
+        let signals = signal_frames(&avi, 0.0, 3.0, &never()).unwrap();
+        assert_eq!(signals.iter().map(|(t, _)| *t).collect::<Vec<_>>(), [0.0, 1.0, 2.0]);
+        assert!(signals.iter().all(|(_, pixels)| pixels.len() == SIGNAL_WIDTH * SIGNAL_HEIGHT));
+        assert_ne!(signals[0].1, signals[2].1);
+        assert!(frame_rgb(&avi, 2.0, 80, 48, &AtomicBool::new(true)).is_err());
+    }
+
+    #[test]
+    fn where_the_system_can_decode_h264_frames_and_speech_come_out_right() {
+        let scratch = Scratch::new("system-decode");
+        let Some(mp4) = scratch.make("a.mp4", true, &["-c:v", "h264", "-c:a", "aac", "-shortest"]) else { return };
+        if frame_support().available {
+            let frame = frame_rgb(&mp4, 2.0, 80, 48, &never()).unwrap();
+            assert_eq!(frame.len(), 80 * 48 * 3);
+            assert!(frame.iter().any(|b| *b != frame[0]));
+            assert_eq!(signal_frames(&mp4, 0.0, 2.0, &never()).unwrap().len(), 2);
+        }
+        if audio_support().available {
+            let samples = samples_of(&audio_wav(&mp4, 1.0, 2.0, &never()).unwrap());
+            assert!((samples.len() as i64 - 32_000).abs() <= 1_700, "{}", samples.len());
+            let level = rms(&samples[1000..samples.len() - 1000]);
+            assert!(level > 2_000.0 && level < 3_800.0, "{level}");
+        }
+    }
+
+    #[test]
+    fn where_the_system_can_encode_a_proxy_it_is_small_and_in_the_advertised_codecs() {
+        use super::super::media_recipes::MediaRuntime;
+        let scratch = Scratch::new("system-proxy");
+        let Some(mp4) = scratch.make("a.mp4", true, &["-c:v", "h264", "-c:a", "aac", "-s", "1280x720", "-shortest"]) else { return };
+        let (format, support) = proxy_support();
+        if !support.available {
+            return;
+        }
+        let out = scratch.0.join(format!("proxy.{format}"));
+        proxy(&mp4, &out, 640, &never()).unwrap();
+        let probe = super::super::mp4_copy::CopyRuntime.probe(&out).unwrap();
+        let (video, audio) = if format == "webm" { ("vp9", "opus") } else { ("h264", "aac") };
+        assert_eq!((probe.video_codec.as_deref(), probe.audio_codec.as_deref()), (Some(video), Some(audio)));
+        assert!(probe.width.max(probe.height) <= 640.0 && probe.width.max(probe.height) >= 600.0, "{}x{}", probe.width, probe.height);
+        assert!((probe.duration - 4.0).abs() < 0.5, "{}", probe.duration);
+    }
+
+    #[test]
+    fn absurd_frame_and_interval_requests_are_refused_before_any_decoder_runs() {
+        let never = AtomicBool::new(false);
+        let missing = Path::new("missing.mp4");
+        assert_eq!(frame_rgb(missing, 0.0, MAX_FRAME_SIDE + 1, 8, &never).unwrap_err().to_string(), "Invalid frame request");
+        assert_eq!(signal_frames(missing, 0.0, MAX_DURATION_SECONDS + 1.0, &never).unwrap_err().to_string(), "Invalid signal interval");
+        assert!(signal_frames(missing, f64::NAN, 5.0, &never).is_err());
+    }
+
+    #[test]
+    fn what_needs_a_system_decoder_says_why_when_none_is_there() {
+        let scratch = Scratch::new("system");
+        let Some(mp4) = scratch.make("a.mp4", true, &["-c:v", "h264", "-c:a", "aac", "-shortest"]) else { return };
+        let (frames, audio, (format, proxy)) = (frame_support(), audio_support(), proxy_support());
+        assert!(!frames.reason.is_empty() && !audio.reason.is_empty() && !proxy.reason.is_empty());
+        assert_eq!(format, if cfg!(windows) { "mp4" } else { "webm" });
+        if !frames.available {
+            assert_eq!(frame_rgb(&mp4, 1.0, 32, 18, &never()).unwrap_err().to_string(), frames.reason);
+        }
+        if !audio.available {
+            assert_eq!(audio_wav(&mp4, 0.0, 1.0, &never()).unwrap_err().to_string(), audio.reason);
+        }
+        if !proxy.available {
+            assert_eq!(super::proxy(&mp4, &scratch.0.join("p.webm"), 640, &never()).unwrap_err().to_string(), proxy.reason);
+        }
+    }
+}

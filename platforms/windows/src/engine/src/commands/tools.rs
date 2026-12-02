@@ -218,7 +218,7 @@ fn portable_video_capabilities() -> Vec<ToolCapability> {
 fn portable_capabilities() -> Vec<ToolCapability> {
     vec![ToolCapability{id:"photo".into(),available:true,input_formats:vec!["png".into(),"jpeg".into()],output_formats:vec!["png".into(),"jpeg".into(),"tiff".into()],detail:"Single-image conversion and bounded resize. Enlarge smaller photos with conventional interpolation when selected; this does not recover missing detail. EXIF orientation is applied. Camera/location metadata is stripped; inputs with embedded ICC profiles are rejected until color-managed conversion is available. Output is 8-bit SDR. JPEG transparency is flattened onto white. HEIC/TIFF inputs are not yet supported on this adapter.".into()},
     ToolCapability{id:"chapters".into(),available:true,input_formats:vec!["catalog chapters".into()],output_formats:vec!["json".into(),"vtt".into()],detail:"Export current chapter markers. WebVTT is a chapter cue list, not speech subtitles.".into()},
-    ToolCapability{id:"video".into(),available:super::video_export::available(),input_formats:vec!["mp4".into(),"mov".into(),"m4v".into()],output_formats:vec!["mp4".into()],detail:"Vetted local FFmpeg/OpenH264 runtime exports 1280 or 1920 pixel H.264/AAC MP4. Source, 9:16, 16:9, 1:1 and 4:5 frames fit the entire image with padding. SDR only; one video and at most one audio stream. Originals are preserved.".into()},
+    ToolCapability{id:"video".into(),available:super::video_export::available(),input_formats:vec!["mp4".into(),"mov".into(),"m4v".into()],output_formats:vec!["mp4".into()],detail:if super::video_export::available() { "Vetted local FFmpeg/OpenH264 runtime exports 1280 or 1920 pixel H.264/AAC MP4. Source, 9:16, 16:9, 1:1 and 4:5 frames fit the entire image with padding. SDR only; one video and at most one audio stream. Originals are preserved.".into() } else { "Re-framing a video into a new H.264 file needs the FFmpeg runtime, which is not installed with this build. Trim, remux and proxy copies of video files work without it.".into() }},
     ToolCapability{id:"videoEnhancement".into(),available:false,input_formats:vec![],output_formats:vec![],detail:"Stabilization, AI upscaling, and tracked reframing are not installed yet.".into()}]
 }
 
@@ -311,21 +311,30 @@ mod apple_video {
 }
 fn media_capabilities() -> Vec<ToolCapability> {
     let runtime = media_recipes::runtime();
-    let inputs = || vec!["mp4".to_owned(), "mov".to_owned(), "m4v".to_owned()];
-    [("trim", vec!["mp4", "mov"]), ("remux", vec!["mp4", "mov"]), ("audio", vec!["m4a"]), ("proxy", vec!["mp4"]), ("rotate", vec!["mp4", "mov"])]
+    let matroska = runtime.as_ref().is_some_and(|runtime| runtime.matroska());
+    let inputs = |id: &str| {
+        let mut formats = vec!["mp4".to_owned(), "mov".to_owned(), "m4v".to_owned()];
+        if matroska && matches!(id, "trim" | "remux") {
+            formats.extend(["mkv".to_owned(), "webm".to_owned()]);
+        }
+        formats
+    };
+    let copy_outputs = if matroska { vec!["mp4", "mov", "mkv", "webm"] } else { vec!["mp4", "mov"] };
+    let proxy_output = runtime.as_ref().map_or("mp4", |runtime| runtime.proxy_format());
+    [("trim", copy_outputs.clone()), ("remux", copy_outputs), ("audio", vec!["m4a"]), ("proxy", vec![proxy_output]), ("rotate", vec!["mp4", "mov"])]
         .into_iter()
         .map(|(id, outputs)| ToolCapability {
             id: id.into(),
-            available: runtime.is_some(),
-            input_formats: inputs(),
+            available: runtime.as_ref().is_some_and(|runtime| runtime.kind_available(id)),
+            input_formats: inputs(id),
             output_formats: outputs.into_iter().map(str::to_owned).collect(),
-            detail: runtime.as_ref().map_or(media_recipes::UNAVAILABLE, |runtime| runtime.detail(id)).into(),
+            detail: runtime.as_ref().map_or_else(|| media_recipes::UNAVAILABLE.to_owned(), |runtime| runtime.detail(id)),
         })
         .collect()
 }
 fn supports(recipe: &ToolRecipe) -> bool {
     if media_recipes::is_media(&recipe.kind) {
-        return media_recipes::validate(recipe).is_ok() && media_recipes::runtime().is_some();
+        return media_recipes::validate(recipe).is_ok() && media_recipes::runtime().is_some_and(|runtime| runtime.can_run(recipe, None).is_ok());
     }
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
     if recipe.kind == "video" || recipe.allow_upscale == Some(true) || recipe.video_framing.is_some() || recipe.video_stabilization.is_some() {
@@ -1496,7 +1505,7 @@ mod tests {
             serde_json::from_str(r#"{"kind":"video","format":"mp4","maxDimension":1920,"videoAspectRatio":"9:16"}"#)
                 .unwrap();
         assert_eq!(framed.video_aspect_ratio.as_deref(), Some("9:16"));
-        assert_eq!(supports(&framed), super::super::timeline_media::available());
+        assert_eq!(supports(&framed), super::super::video_export::available());
         assert!(serde_json::from_str::<ToolRecipe>(
             r#"{"kind":"video","format":"mp4","maxDimension":1920,"videoAspectRatio":1}"#
         )

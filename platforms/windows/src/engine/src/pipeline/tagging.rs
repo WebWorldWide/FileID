@@ -2054,7 +2054,7 @@ fn decode_image_sync_imagecrate(
 /// macOS gets video frames only from AVFoundation in the Mac app's engine or FileID's optional FFmpeg runtime; Windows (Media Foundation) always has a decoder.
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub(crate) fn video_frames_available() -> bool {
-    cfg!(all(target_os = "macos", feature = "apple-adapters")) || crate::commands::ffmpeg_runtime_available()
+    cfg!(all(target_os = "macos", feature = "apple-adapters")) || crate::commands::ffmpeg_runtime_available() || crate::commands::media_frames_available()
 }
 #[cfg(windows)]
 pub(crate) fn video_frames_available() -> bool {
@@ -2063,7 +2063,7 @@ pub(crate) fn video_frames_available() -> bool {
 /// Linux decodes through the bundled FFmpeg runtime or a system `ffmpeg`; with neither, videos are catalogued without a frame instead of stored as failed rows.
 #[cfg(target_os = "linux")]
 pub(crate) fn video_frames_available() -> bool {
-    crate::commands::ffmpeg_runtime_available() || executable_on_path("ffmpeg")
+    crate::commands::ffmpeg_runtime_available() || executable_on_path("ffmpeg") || crate::commands::media_frames_available()
 }
 #[cfg(target_os = "linux")]
 fn executable_on_path(name: &str) -> bool {
