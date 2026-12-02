@@ -44,7 +44,7 @@ FileID reads every file it scans. Photos get tags ("dog", "beach", "sunset"), te
 
 ### People
 
-Faces are grouped into people. Name someone once and FileID uses that name in descriptions, file names and Chat. When a group mixes two people, you can split it or merge it.
+Faces are grouped into people. Name someone once and FileID uses that name in descriptions, file names and Chat. When a group mixes two people, you can split it or merge it. Face grouping is opt-in: it downloads only after you read and confirm a short note about the face model's training data, it runs only on your device, and Settings can remove it, which also deletes the face data it made.
 
 <img src="shared/docs/assets/readme/people.jpg" width="100%" alt="The People page with three people grouped from old public-domain portraits">
 
@@ -66,7 +66,7 @@ Chat answers questions about your files with a local AI model and cites the exac
 
 <img src="shared/docs/assets/readme/chat.jpg" width="100%" alt="Chat answering 'Show me the dog photos from the beach' with numbered citations to the matching photos and their descriptions">
 
-There is more: **Describe Files** writes a sentence about each file and suggests clearer names, which you approve before anything is renamed. **Best Takes** picks the sharpest shot from a burst. **Search & Moments** searches inside videos and suggests chapters. **File Tools** exports resized photos and trimmed or reframed video without touching the originals. On the Mac, FileID can also save its tags as Finder tags.
+There is more: **Describe Files** writes a sentence about each file and suggests clearer names, which you approve before anything is renamed. **Best Takes** picks the sharpest shot from a burst. **Search & Moments** searches inside videos and suggests chapters. **File Tools** exports resized photos and trimmed or reframed video without touching the originals. On the Mac, FileID can also save its tags as Finder tags. **PDF and audio reading** and **video previews** (including mkv, avi and webm on the Mac) use FileID's own readers.
 
 The screenshots show the Mac app on a demo library of public-domain and CC0 photos ([credits](shared/docs/assets/readme/CREDITS.md)). The Windows and Linux apps have the same pages.
 
@@ -76,6 +76,7 @@ The screenshots show the Mac app on a demo library of public-domain and CC0 phot
 
 - **Local only.** Your file index, faces, tags and chat history stay in a database on your computer. There is no account, cloud, analytics, crash reporting or update check.
 - **One kind of network request.** FileID goes online only when you choose to download an AI model, and then only to Hugging Face. CI scans every shipped binary for telemetry code and checks that network code can reach only the allowed hosts. Details and how to check this yourself: [`PRIVACY.md`](shared/docs/PRIVACY.md).
+- **Everything runs on your machine; you only download models.** Scanning, tags, search, faces, PDF and audio reading, video previews, descriptions and Chat all run on your computer with the runtimes that ship in the app. The one thing you download is the AI models you choose. FileID has no server to send anything to.
 - **Careful with your files.** Renames, moves and deletions happen only after you confirm them. Deleted files go to the Trash or Recycle Bin, and Organize moves and renames can be undone.
 - **Read-only drives stay untouched.** FileID can scan a drive mounted read-only. The engine detects it and refuses every change to it up front with a plain reason, so nothing is left half done. The Mac app marks the drive READ-ONLY and turns off the buttons that would change it.
 
@@ -129,7 +130,7 @@ bash platforms/apple/run.sh --no-wipe    # builds the engine and the app, then o
 bash scripts/build-tools.sh    # installs fileid, fileid-tui and the engine into ~/.cargo/bin
 ```
 
-On first launch a welcome sheet offers the core models (tags, search and faces). You can skip it and install them later from Settings. Description and Chat models are optional.
+On first launch a welcome sheet offers the core models (tags, search and documents). You can skip it and install them later from Settings. Face grouping is offered separately, on the People page and in Settings, behind a note you confirm. Description and Chat models are optional.
 
 ## How it works
 
@@ -151,13 +152,13 @@ FileID is two programs. The **app** is the window you use, written with each pla
 
 ### AI models
 
-Every model FileID offers by default is licensed Apache-2.0 or MIT, so the app can be used and sold freely. Models are downloaded from their upstream Hugging Face repositories when you ask for them; FileID does not redistribute weights. Full list with licences and pinned versions: [`MODELS.md`](shared/docs/MODELS.md).
+Every model FileID downloads by default is licensed Apache-2.0 or MIT, so the app can be used and sold freely. The face models are the exception to "commercially clean": they are not part of the default install (see Faces below). Models are downloaded from their upstream Hugging Face repositories when you ask for them; FileID does not redistribute weights. Full list with licences and pinned versions: [`MODELS.md`](shared/docs/MODELS.md).
 
 | Job | Model | Licence |
 |---|---|---|
 | Tags | RAM++ Swin-L (4,585 tags) | Apache-2.0 |
 | Search by description | CLIP ViT-B/32 | MIT |
-| Faces | Apple Vision (Mac) or YuNet (Windows, Linux) to find faces, SFace to tell people apart | MIT, Apache-2.0 |
+| Faces (opt-in) | Apple Vision (Mac) or YuNet (Windows, Linux) to find faces, SFace to tell people apart. Downloaded only after you confirm a note: the weights are MIT and Apache-2.0, but their authors trained them on public research datasets whose terms do not clearly allow commercial use | MIT, Apache-2.0 |
 | Document search | BGE-small | MIT |
 | Descriptions, file names, Chat | Qwen3-VL 2B to 8B, Mistral Small 3.2 and larger models on the Mac (MLX); Qwen2.5-VL 7B, Qwen3-VL 2B to 8B and GLM-4.6V on Windows and Linux (GGUF). FileID suggests the largest one your memory can hold | Apache-2.0, MIT |
 
@@ -181,10 +182,26 @@ Measured on a 16 GB M1 Pro MacBook Pro running a release build, scanning a read-
 
 The target is 140 files per second on the main pass; it is not met yet. On Windows and Linux the scan runs on the CPU; it has not been measured on Windows or Linux hardware yet.
 
+### An owned stack
+
+FileID replaces third-party code with its own where its own is faster and smaller, and keeps the operating system's frameworks, the model runtimes, TLS, SQLite and the native toolkits. The engine's dependency tree went from 387 crates to 235 (CLI 396 to 236, TUI 434 to 279, GTK app 442 to 293). Each replacement is measured against the code it replaced with `shared/bench` (medians of 7 runs, machine load under 6; see [`STATE.md`](shared/docs/STATE.md)), and release binaries are stripped.
+
+| In-house piece | Replaced | Speed | Stripped size |
+|---|---|---|---|
+| `fileid-http` (downloads) | reqwest | 2.37x on one stream, 0.38x the CPU a GiB | 0.63x |
+| `fileid-pdf` (PDF text) | pdfium, PDFKit | 2.1x and 5.1x on 677 PDFs | 0.13x including libpdfium |
+| `fileid-ann` (search index) | instant-distance | builds 7x to 25x faster, queries 1.1x to 2.6x | 0.73x |
+| logging | tracing-appender, tracing-subscriber JSON | 1.8x to 2.4x the events a second | 0.47x |
+| directory walk | jwalk | level (1.00x to 1.04x), 0.62x to 0.67x the memory | 0.80x |
+| memory probes | sysinfo | 1.3x, process size 41x | 0.91x |
+
+Release binaries after stripping (Mac): engine 55.3 MB to 40.9 MB, CLI 46.0 MB to 30.4 MB.
+
 ## Known limits
 
-- The face model (SFace) cannot always tell look-alike relatives apart, so a large group can mix siblings. A stronger, permissively licensed face model is an open decision.
-- On the Mac, videos that macOS cannot decode (MKV, some AVI, MPG and WMV) get no preview or visual search.
+- The face model (SFace) cannot always tell look-alike relatives apart, so a large group can mix siblings. A face model with commercially clean training data does not exist yet, which is why face grouping is opt-in.
+- On the Mac, videos that macOS cannot decode get a preview only if they are mkv, avi or webm with H.264, HEVC, Motion-JPEG or VP8. MPG, WMV, VP9 and AV1 files get no preview or visual search.
+- On Linux, PDF text is read, but the packages carry no pdfium, so Deep Analyze cannot render a PDF page there yet.
 - The Windows and Linux apps are tested in CI but have not been checked by hand on real hardware since the latest round of changes.
 - No signed, notarized build has been published yet.
 

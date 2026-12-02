@@ -59,6 +59,30 @@ Two binaries per platform. The app spawns the engine as a child process. They ta
 
 When the engine crashes the app respawns it with bounded backoff (1 s / 4 s / 16 s within a 60 s window). Three failures in a row puts the app in `.crashed` state; user dismisses or retries.
 
+## Owned stack and the models-only principle
+
+A user downloads models and nothing else. The app, the engine and every runtime that is not a model ship in the installer; the only network egress is the user-initiated model download from `huggingface.co`. Where a feature still needs something the package does not carry, that is a gap and it is listed in `NEXT.md`, not a design.
+
+What ships is our own code, the operating system's own pieces, model runtimes and a short list of vetted libraries:
+
+- **Kept on purpose.** OS frameworks (Vision, AVFoundation, PDFKit, Speech and CryptoKit on the Mac; Media Foundation and Windows.Media.Ocr on Windows; GStreamer is planned for Linux video decoding), model runtimes until ours win (tract for ONNX, MLX on the Mac, llama.cpp for GGUF), rustls and ring for TLS, SQLite, and the native UI toolkits. Patent-pooled codecs (H.264, HEVC, AAC) stay with the OS decoders, because writing a decoder does not remove the patent licence.
+- **The rule for replacing a library.** An in-house version is adopted only when it beats the library on speed and on stripped size, measured with the dev-only harness in `shared/bench` (load under 6, medians of 7 or more runs). A replacement that loses is reported and either reverted or kept with the numbers recorded. Results are in `STATE.md` (2026-12-02) and `DECISIONS.md`.
+
+In-house libraries live in `shared/crates/<name>`, outside any platform folder, as path dependencies of the engine. Each has its own `[workspace]`, unit tests, a seeded mutation fuzz test for every parser, and a README that states the licence of any data embedded in it. CI runs a crate's clippy and tests on Linux and rebuilds the engine workflows when `shared/crates/**` changes.
+
+| Crate | What it does | Replaced |
+|---|---|---|
+| `fileid-http` | HTTP/1.1 client over rustls for model downloads and the loopback runtime calls: strict head parser, chunked decoder, keep-alive pool, proxy variables, https-only redirects on the Hugging Face hosts | reqwest, hyper, h2 and about 60 more crates |
+| `fileid-ann` | Deterministic HNSW index over f32 vectors with a bounds-checked snapshot format; used for visual search and face grouping | instant-distance |
+| `fileid-pdf` | Reads PDF page count, metadata, text (CJK, right-to-left, `/ActualText`) and the main page image; never renders. The engine tries it first and falls back to PDFKit or pdfium on any error | most pdfium calls |
+| `fileid-video` | MP4/MOV, Matroska/WebM, AVI and MPEG-TS demuxers, Motion-JPEG and VP8 key-frame decoders, NAL re-packaging for OS decoders, container date readers | `video_container_dates.rs`, many ffprobe and ffmpeg spawns |
+| `fileid-audio` | Title, artist, album artist and album tags of MP3, FLAC, MP4, Ogg, WAV and ADTS files, with the same results as the library it replaced | symphonia |
+| `fileid-meta` | Bounded EXIF reader for JPEG, TIFF, PNG, WebP and HEIF, and a small XML tokenizer | kamadak-exif, quick-xml |
+
+Smaller replacements live inside the engine: `util::walk` (parallel directory walk), `platform::mem` (memory totals and process size from OS calls), `logging::rolling` and `logging::json_lines` (daily log file, JSON lines), `util::hex` and `util::uuid`. `shared/bench` compares each with the code it replaced. Release binaries are stripped by `shared/scripts/strip-release.sh` and checked by `check_binary_stripped.py`.
+
+Still to build or measure: a GPU backend for the in-house LLM runtime (`fileid-llm`, lab only; MLX and llama.cpp stay until it matches them), FFmpeg-free media on every platform (`NEXT.md`), and a Linux pdfium or an in-house page renderer.
+
 ## Storage
 
 SQLite via WAL journaling. Schema versioned through v42 (v42 adds `face_adapters`, the optional personal face adapter trained on the user's own confirmations and keyed to the embedder; v41 adds `scan_sessions.skipped`, the reasons a scan left files and folders out, shown under Settings > Recent scans; v40 adds `library_roots.capture_dates_checked`, the version of the capture-date check a folder has had, so a catalog moved without its state folder is not read through again; v39 adds a trigram full-text index `files_search_fts` behind partial-name search; v38 adds the `files.name_sort` key with its keyset indexes for Name and Kind paging; v37 adds plain size and taken-date indexes on `files`; v36 moves the scan's failure memory from `scan_catchup.stages = 4` into its own `scan_failures` table; v35 adds indexes on the child tables' file and person columns so the invalidation trigger and deletes stop scanning whole tables; v34 is `scan_catchup`, the per-file marker for tagging and careful text owed after a scan; v27 is chat retrieval, v28 is take quality, v29 is the library_roots registry, v30 is the directory expression index behind Chat's folder totals, v31 holds the library-wide related-take proposals and their per-file fingerprints, v32 the face review queue (assessed faces, pending suggestions and rejected-identity constraints), v33 the merge and split suggestion queues, their dismissals and the model-separated face refresh backlog; see `platforms/apple/engine/Sources/FileIDEngine/Storage/Database.swift` for the canonical migration list, and `platforms/windows/src/engine/src/db/migrations.rs` for the byte-faithful Rust port). Both engines use the same `grdb_migrations` tracking table so a database created on one platform can be opened by the other.
@@ -128,15 +152,15 @@ Performance target: ≥ 140 files/s on M1 Pro (macOS) or comparable mid-tier x64
 
 ### Windows
 - tract (CPU) for every ONNX model — see Inference acceleration below and `shared/docs/RUNTIME.md`
-- llama.cpp (VLMs: Qwen2.5-VL 7B, Gemma 3, Mistral-Small-3.2 — all commercial-clean) with backend auto-pick (CUDA / Vulkan / CPU)
+- llama.cpp (VLMs: Qwen2.5-VL 7B, Gemma 3, Mistral-Small-3.2 — all commercial-clean), pinned b12774 Vulkan build shipped in the Store package, the MSI and the setup bundle (x64); no CUDA path
 - RAM++ ONNX (4585-tag auto-tagger, primary; CLIP scene tags as fallback) + CLIP ViT-B/32 ONNX (image + text)
 - YuNet ONNX (face detection) + SFace ONNX (128-d embedding) with 5-point similarity alignment; landmarks → PnP for pose
 - Windows.Media.Ocr (built-in WinRT OCR)
-- pdfium-render, Media Foundation (PDF + video)
+- `fileid-pdf` for PDF text (pdfium-render for page images and as the fallback), Media Foundation for video, `fileid-video` for Motion-JPEG and VP8 frames Media Foundation cannot open
 
 ### Inference acceleration
 
-Every ONNX model runs on tract on the CPU, the same on Windows, macOS and Linux (AVX2/AVX-512 on x64, NEON on arm64; matmul threaded over the performance cores). There is no per-vendor execution provider and no Performance Pack. GPU inference is a later, measured, cross-platform decision (tract-metal, tract-cuda and wgpu are the candidates); see `shared/docs/RUNTIME.md` and DECISIONS (2026-11-18). llama.cpp (Describe Files, Chat) is separate: Vulkan on any GPU, CUDA if the user installs it.
+Every ONNX model runs on tract on the CPU, the same on Windows, macOS and Linux (AVX2/AVX-512 on x64, NEON on arm64; matmul threaded over the performance cores). There is no per-vendor execution provider and no Performance Pack. GPU inference is a later, measured, cross-platform decision (tract-metal, tract-cuda and wgpu are the candidates); see `shared/docs/RUNTIME.md` and DECISIONS (2026-11-18). llama.cpp (Describe Files, Chat) is separate: the pinned Vulkan build on Windows (any GPU), a CPU build on Linux, MLX on the Mac. CUDA is not used.
 
 ## Visual language
 
