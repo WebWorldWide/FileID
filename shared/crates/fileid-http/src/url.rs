@@ -82,6 +82,7 @@ impl Url {
 
     /// Resolves a `Location` value against this URL.
     pub fn join(&self, reference: &str) -> Result<Url> {
+        let reference = &percent_encode_unsafe(reference);
         if starts_with_ignore_case(reference, "http://")
             || starts_with_ignore_case(reference, "https://")
         {
@@ -130,6 +131,19 @@ impl fmt::Display for Url {
             self.target
         )
     }
+}
+
+/// Servers sometimes send a `Location` with raw spaces or UTF-8; browsers and URL libraries encode those bytes rather than fail the redirect.
+fn percent_encode_unsafe(reference: &str) -> String {
+    let mut out = String::with_capacity(reference.len());
+    for b in reference.bytes() {
+        if b == b' ' || b >= 0x80 {
+            out.push_str(&format!("%{b:02X}"));
+        } else {
+            out.push(char::from(b));
+        }
+    }
+    out
 }
 
 fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {
@@ -323,7 +337,23 @@ mod tests {
             "/org/model/resolve/main/file.bin?v=2"
         );
         assert!(base.join("ftp://elsewhere/").is_err());
-        assert!(base.join("/bad path").is_err());
+        assert!(base.join("/bad\tpath").is_err());
+    }
+
+    #[test]
+    fn join_encodes_spaces_and_utf8_in_a_location() {
+        let base = parse("https://huggingface.co/a/b");
+        assert_eq!(
+            base.join("/x y/\u{e9}.bin").unwrap().target(),
+            "/x%20y/%C3%A9.bin"
+        );
+        assert_eq!(
+            base.join("https://cdn.hf.co/\u{e9}?q=a b")
+                .unwrap()
+                .to_string(),
+            "https://cdn.hf.co/%C3%A9?q=a%20b"
+        );
+        assert!(base.join("https://h\u{e9}.co/").is_err());
     }
 
     #[test]
