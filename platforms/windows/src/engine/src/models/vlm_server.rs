@@ -27,7 +27,7 @@ pub struct VlmServer {
     process: OwnedProcess,
     base_url: String,
     api_key: String,
-    client: reqwest::Client,
+    client: fileid_http::Client,
     scheduler: Arc<ResourceScheduler>,
     cancel: Arc<AtomicBool>,
     request_gate: tokio::sync::Mutex<()>,
@@ -318,14 +318,15 @@ fn parse_timings(value: &serde_json::Value) -> Option<Timings> {
     })
 }
 
-fn build_loopback_client() -> Result<reqwest::Client> {
-    build_loopback_client_with(reqwest::Client::builder())
+fn build_loopback_client() -> Result<fileid_http::Client> {
+    build_loopback_client_with(fileid_http::Client::builder())
 }
 
-fn build_loopback_client_with(builder: reqwest::ClientBuilder) -> Result<reqwest::Client> {
+fn build_loopback_client_with(builder: fileid_http::ClientBuilder) -> Result<fileid_http::Client> {
     builder
         .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
+        .redirect(fileid_http::RedirectPolicy::none())
+        .pool_max_idle_per_host(0)
         .timeout(Duration::from_secs(300))
         .build()
         .context("build VLM HTTP client")
@@ -420,7 +421,7 @@ async fn multimodal_body(image_paths: &[&Path], prompt: &str, max_tokens: u32) -
     Ok(serde_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
 }
 
-async fn read_response_bounded(mut resp: reqwest::Response) -> Result<Vec<u8>> {
+async fn read_response_bounded(mut resp: fileid_http::Response) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     while let Some(chunk) = resp.chunk().await.context("read VLM response chunk")? {
         if bytes.len().saturating_add(chunk.len()) > MAX_VLM_RESPONSE_BYTES {
@@ -605,7 +606,7 @@ mod tests {
             .build()
             .unwrap();
         let response = runtime
-            .block_on(async { build_loopback_client().unwrap().get(redirect_url).send().await })
+            .block_on(async { build_loopback_client().unwrap().get(&redirect_url).send().await })
             .unwrap();
         server.join().unwrap();
         assert!(response.status().is_redirection());
@@ -632,15 +633,15 @@ mod tests {
             )
             .unwrap();
         });
-        let configured = reqwest::Client::builder()
-            .proxy(reqwest::Proxy::all(proxy_url).unwrap());
+        let configured = fileid_http::Client::builder()
+            .proxy(fileid_http::ProxyConfig::all(&proxy_url, None).unwrap());
         let client = build_loopback_client_with(configured).unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
         let response = runtime
-            .block_on(async { client.get(target_url).send().await })
+            .block_on(async { client.get(&target_url).send().await })
             .unwrap();
         server.join().unwrap();
         assert!(response.status().is_success());

@@ -3,7 +3,7 @@
 
 use crate::util::hex;
 use anyhow::{Context, Result};
-use std::error::Error;
+use fileid_http::{Client, RedirectPolicy, Scheme, TrustRoots, Url};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -26,25 +26,23 @@ fn http_semaphore() -> &'static Arc<tokio::sync::Semaphore> {
     SEMA.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_HTTP_REQUESTS)))
 }
 
-/// Hosts FileID permits user-initiated model downloads from: HF and its CDN only. Suffix-match with a leading dot for subdomains so "evilhuggingface.co" never matches ".huggingface.co". Gates BOTH the INITIAL request URL (`download_url_allowed`, in `download_simple` / `download_parallel`) and redirect hops (the reqwest redirect policy in `build_shared_client`), so the egress invariant is a runtime guarantee, not only the `registry.rs` URL list plus a CI grep.
+/// Hosts FileID permits user-initiated model downloads from: HF and its CDN only. Suffix-match with a leading dot for subdomains so "evilhuggingface.co" never matches ".huggingface.co". Gates BOTH the INITIAL request URL (`download_url_allowed`, in `download_simple` / `download_parallel`) and redirect hops (the redirect policy in `build_shared_client`), so the egress invariant is a runtime guarantee, not only the `registry.rs` URL list plus a CI grep.
 const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
     "huggingface.co",
     "hf.co",
 ];
 
-/// True iff `url` parses, is https, and its host is on (or a subdomain of) the egress allowlist; anything else is refused before any network I/O.
+/// True iff `url` is https and its host is on (or a subdomain of) the egress allowlist; the redirect policy applies the same rule to every hop.
+fn url_allowed(url: &Url) -> bool {
+    url.scheme() == Scheme::Https
+        && ALLOWED_DOWNLOAD_HOSTS
+            .iter()
+            .any(|d| url.host() == *d || url.host().ends_with(&format!(".{d}")))
+}
+
+/// True iff `url` parses and passes `url_allowed`; anything else is refused before any network I/O.
 fn download_url_allowed(url: &str) -> bool {
-    match reqwest::Url::parse(url) {
-        Ok(u) => {
-            u.scheme() == "https"
-                && u.host_str().is_some_and(|h| {
-                    ALLOWED_DOWNLOAD_HOSTS
-                        .iter()
-                        .any(|d| h == *d || h.ends_with(&format!(".{d}")))
-                })
-        }
-        Err(_) => false,
-    }
+    Url::parse(url).is_ok_and(|u| url_allowed(&u))
 }
 
 /// CA-allowlist TLS pinning (SECURITY.md hardening item; shared/security/tls-pins.json). These PEMs become the ONLY trust anchors on the download client, so an active MITM holding any other OS-trusted CA (interception proxy, compromised CA) fails the handshake instead of silently re-signing the connection. Root-level pins, not leaf/intermediate: leaves rotate ~90 days and CDNs move between CA families, while these roots are stable for decades. Defense-in-depth alongside per-artifact SHA256.
@@ -62,94 +60,53 @@ const PINNED_ROOT_CERTS: [(&str, &[u8]); 11] = [
     ("usertrust-rsa", include_bytes!("../../../../../shared/security/pinned-roots/usertrust-rsa.pem")),
 ];
 
-/// Builds the long-lived shared `reqwest::Client` (connection pooling; one per process, cheap to clone).
+/// Builds the long-lived shared HTTP client (HTTP/1.1 with connection pooling; one per process, cheap to clone).
 ///
 /// Timeouts are phase-specific, not wall-clock: `connect_timeout` fast-fails DNS / TCP / TLS; `read_timeout` fails only if no bytes arrive for 60 s, so a slow-but-steady stream still finishes a 2 GB GGUF (a blanket `.timeout(300s)` killed downloads below ~7 MB/s). 60 s, not 120, so a stalled stream errors and resumes via download_range_with_retry within ~61 s, re-arming the app's 120 s no-progress install watchdog before it alarms the user; 60 s of total silence is a dead connection.
 ///
-/// TLS trust is pinned to `PINNED_ROOT_CERTS` (built-in roots disabled), per shared/security/tls-pins.json. `FILEID_DISABLE_TLS_PINNING=1` reverts to the OS root store: validation only ever changes, never the egress surface, and it is logged loudly as a diagnostic escape hatch for networks that intercept HTTPS.
-pub fn fail_closed_client() -> Arc<reqwest::Client> {
-    Arc::new(
-        reqwest::Client::builder()
-            .tls_built_in_root_certs(false)
-            .build()
-            .expect("no-roots fallback client"),
-    )
-}
-
-pub fn build_shared_client() -> Result<Arc<reqwest::Client>> {
-    // Restrict redirects to Hugging Face and its CDN. reqwest's default follows 10 redirects to ANY host, so an on-path attacker could bounce a 302 chain off-allowlist and dodge the check on the ORIGINAL URL. Suffix-match with a leading dot so "evilhuggingface.co" never matches ".huggingface.co".
-    let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
-        if attempt.previous().len() >= 10 {
-            return attempt.stop();
-        }
-        // Never follow a redirect off https: the host allowlist alone would let a 302 downgrade to plaintext http:// on an allowlisted host. Every allowlisted CDN serves https, so no legitimate redirect is blocked.
-        if attempt.url().scheme() != "https" {
-            return attempt.stop();
-        }
-        match attempt.url().host_str() {
-            Some(h)
-                if ALLOWED_DOWNLOAD_HOSTS
-                    .iter()
-                    .any(|d| h == *d || h.ends_with(&format!(".{d}"))) =>
-            {
-                attempt.follow()
-            }
-            _ => attempt.stop(),
-        }
-    });
-    let mut builder = reqwest::Client::builder()
-        .user_agent("FileID/0.1 (+local)")
-        .pool_idle_timeout(Some(Duration::from_secs(60)))
-        .pool_max_idle_per_host(PARALLEL_PARTS * 2)
-        .connect_timeout(Duration::from_secs(30))
-        .read_timeout(Duration::from_secs(60))
-        .redirect(redirect_policy);
-    if matches!(std::env::var("FILEID_DISABLE_TLS_PINNING").as_deref(), Ok("1")) {
+/// Redirects follow only allowlisted https targets, so an on-path attacker cannot bounce a 302 chain off the allowlist or downgrade it to plaintext.
+///
+/// TLS trust is pinned to `PINNED_ROOT_CERTS`, per shared/security/tls-pins.json. `FILEID_DISABLE_TLS_PINNING=1` reverts to the OS root store: validation only ever changes, never the egress surface, and it is logged loudly as a diagnostic escape hatch for networks that intercept HTTPS.
+pub fn build_shared_client() -> Result<Client> {
+    let roots = if matches!(std::env::var("FILEID_DISABLE_TLS_PINNING").as_deref(), Ok("1")) {
         tracing::warn!(
             "FILEID_DISABLE_TLS_PINNING=1 — CA-allowlist TLS pinning is DISABLED; model \
              downloads will trust the OS root store, including any locally installed \
              interception/proxy CA. Diagnostic escape hatch only; unset the variable to \
              restore pinning."
         );
+        TrustRoots::system()
     } else {
-        builder = builder.tls_built_in_root_certs(false);
-        for (slug, pem) in PINNED_ROOT_CERTS {
-            builder = builder.add_root_certificate(
-                reqwest::Certificate::from_pem(pem)
-                    .with_context(|| format!("parsing pinned root CA '{slug}'"))?,
-            );
-        }
-    }
-    let c = builder.build().context("building shared reqwest client")?;
-    Ok(Arc::new(c))
+        TrustRoots::from_pem(PINNED_ROOT_CERTS.iter().map(|(_, pem)| *pem)).context("loading pinned root CAs")?
+    };
+    Client::builder()
+        .user_agent("FileID/0.1 (+local)")
+        .pool_idle_timeout(Duration::from_secs(60))
+        .pool_max_idle_per_host(PARALLEL_PARTS * 2)
+        .connect_timeout(Duration::from_secs(30))
+        .read_timeout(Duration::from_secs(60))
+        .redirect(RedirectPolicy::limited(10, url_allowed))
+        .trust_roots(roots)
+        .build()
+        .context("building shared HTTP client")
+}
+
+/// A client that trusts no certificate authority, so every https request fails its handshake.
+pub fn fail_closed_client() -> Client {
+    Client::builder()
+        .no_proxy()
+        .trust_roots(TrustRoots::empty())
+        .build()
+        .expect("a client without proxy or roots cannot fail to build")
 }
 
 fn message_indicates_pin_failure(msg: &str) -> bool {
     msg.contains("UnknownIssuer") || msg.contains("invalid peer certificate")
 }
 
-/// rustls reports a chain that doesn't end at a pinned root as `invalid peer certificate: UnknownIssuer`, but only as Display text buried in the reqwest → hyper → io source chain (no typed variant survives), so a string match over the chain is the only stable detection.
-fn source_chain_indicates_pin_failure(err: &(dyn Error + 'static)) -> bool {
-    let mut cur: Option<&(dyn Error + 'static)> = Some(err);
-    while let Some(e) = cur {
-        if message_indicates_pin_failure(&e.to_string()) {
-            return true;
-        }
-        cur = e.source();
-    }
-    false
-}
-
-pub fn is_pin_failure(err: &reqwest::Error) -> bool {
-    source_chain_indicates_pin_failure(err)
-}
-
-/// Pin detection for this module's `anyhow::Error`s: `chain()` descends every context layer and wrapped source, so it sees the rustls message wherever the retry loops buried it.
+/// rustls reports a chain that doesn't end at a pinned root as `invalid peer certificate: UnknownIssuer`, but only as Display text on the io error under the client's connect error (no typed variant survives), so a string match over the error chain is the only stable detection. `chain()` descends every context layer and wrapped source, so it finds the message wherever the retry loops buried it.
 pub fn chain_has_pin_failure(err: &anyhow::Error) -> bool {
-    err.chain().any(|e| match e.downcast_ref::<reqwest::Error>() {
-        Some(re) => is_pin_failure(re),
-        None => message_indicates_pin_failure(&e.to_string()),
-    })
+    err.chain().any(|e| message_indicates_pin_failure(&e.to_string()))
 }
 
 fn io_error_is_disk_full(e: &std::io::Error) -> bool {
@@ -248,11 +205,11 @@ impl RetryBudget {
     }
 }
 
-/// The simple non-parallel path: used when the server lacks `Accept-Ranges: bytes`, the file is below `MIN_BYTES_FOR_PARALLEL`, or as the parallel path's fallback when HEAD is unreliable. Takes the shared `reqwest::Client` so small files (config.json, tokenizer.json) don't each pay a TLS handshake.
+/// The simple non-parallel path: used when the server lacks `Accept-Ranges: bytes`, the file is below `MIN_BYTES_FOR_PARALLEL`, or as the parallel path's fallback when HEAD is unreliable. Takes the shared `Client` so small files (config.json, tokenizer.json) don't each pay a TLS handshake.
 ///
 /// Retries are progress-aware (`RetryBudget`) on stream errors, transport errors and 429/5xx; each retry stats the `.part` file and resumes via `Range:` so a 2 GB GGUF doesn't restart from byte 0 after one TLS hiccup.
 pub async fn download_simple<F>(
-    client: Arc<reqwest::Client>,
+    client: Client,
     request: DownloadRequest,
     cancel: Arc<AtomicBool>,
     mut progress: F,
@@ -261,10 +218,9 @@ where
     F: FnMut(DownloadProgress),
 {
     if !download_url_allowed(&request.url) {
-        let host = reqwest::Url::parse(&request.url)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_string))
-            .unwrap_or_else(|| "<unparseable>".to_string());
+        let host = Url::parse(&request.url)
+            .map(|u| u.host().to_string())
+            .unwrap_or_else(|_| "<unparseable>".to_string());
         anyhow::bail!("refusing to download: host '{host}' is not on the https egress allowlist");
     }
     if let Some(parent) = request.destination.parent() {
@@ -311,7 +267,7 @@ where
 
         let mut req_builder = client.get(&request.url);
         if existing_len > 0 {
-            req_builder = req_builder.header("Range", format!("bytes={existing_len}-"));
+            req_builder = req_builder.header("Range", &format!("bytes={existing_len}-"));
         }
 
         let mut resp = match req_builder.send().await {
@@ -324,8 +280,7 @@ where
 
         let status = resp.status();
         if status.as_u16() == 429 || status.is_server_error() {
-            if let Some(s) = resp.headers().get("retry-after").and_then(|v| v.to_str().ok())
-                .and_then(|s| s.parse::<u64>().ok())
+            if let Some(s) = resp.headers().get("retry-after").and_then(|s| s.parse::<u64>().ok())
             {
                 tokio::time::sleep(Duration::from_secs(s.min(60))).await;
             }
@@ -388,9 +343,6 @@ where
         let mut chunk_err: Option<anyhow::Error> = None;
 
         loop {
-            if cancel.load(Ordering::Relaxed) {
-                anyhow::bail!("download cancelled mid-chunk");
-            }
             let chunk = match resp.chunk().await {
                 Ok(Some(c)) => c,
                 Ok(None) => break,
@@ -399,6 +351,9 @@ where
                     break;
                 }
             };
+            if cancel.load(Ordering::Relaxed) {
+                anyhow::bail!("download cancelled mid-chunk");
+            }
             let current = bytes_done.load(Ordering::Relaxed);
             let next = current
                 .checked_add(chunk.len() as u64)
@@ -549,11 +504,11 @@ fn size_fits_estimate(actual: u64, expected: Option<u64>) -> bool {
 
 /// Downloads one file using up to PARALLEL_PARTS concurrent range-GETs, falling back to `download_simple` when the server lacks `Accept-Ranges: bytes`, the file is under MIN_BYTES_FOR_PARALLEL (5 MB), or the HEAD probe fails.
 ///
-/// Sharing the `reqwest::Client` is critical: keep-alive pooling lets the parallel GETs reuse connections to one HuggingFace edge without re-handshaking TLS. Each range-GET retries on 429/503, transport and stream errors under the progress-aware `RetryBudget` (backoff 1s/4s/16s, Retry-After honored).
+/// Sharing the `Client` is critical: its connection pool keeps the TLS sessions of the parallel GETs alive across range retries and the HEAD probe, instead of re-handshaking per request. Each range-GET retries on 429/503, transport and stream errors under the progress-aware `RetryBudget` (backoff 1s/4s/16s, Retry-After honored).
 ///
 /// Cancellation: tasks poll the caller's `Arc<AtomicBool>` after every chunk, so cancel lands within a chunk write; part files survive for resume.
 pub async fn download_parallel<F>(
-    client: Arc<reqwest::Client>,
+    client: Client,
     request: DownloadRequest,
     cancel: Arc<AtomicBool>,
     mut progress: F,
@@ -562,10 +517,9 @@ where
     F: FnMut(DownloadProgress) + Send + 'static,
 {
     if !download_url_allowed(&request.url) {
-        let host = reqwest::Url::parse(&request.url)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_string))
-            .unwrap_or_else(|| "<unparseable>".to_string());
+        let host = Url::parse(&request.url)
+            .map(|u| u.host().to_string())
+            .unwrap_or_else(|_| "<unparseable>".to_string());
         anyhow::bail!("refusing to download: host '{host}' is not on the https egress allowlist");
     }
     if let Some(length) = destination_matches_pin(&request, &cancel).await {
@@ -585,7 +539,7 @@ where
             .with_context(|| format!("creating parent {}", parent.display()))?;
     }
 
-    // HEAD probe for Content-Length + Accept-Ranges. HuggingFace 302s to a CDN (reqwest follows, so we read the CDN's status); the CDN sometimes omits `Accept-Ranges` on HEAD though it honors `Range:` on GET, so fall back to a one-byte range probe before degrading to the slower single-stream path.
+    // HEAD probe for Content-Length + Accept-Ranges. HuggingFace 302s to a CDN (the client follows, so we read the CDN's status); the CDN sometimes omits `Accept-Ranges` on HEAD though it honors `Range:` on GET, so fall back to a one-byte range probe before degrading to the slower single-stream path.
     let head_resp = client.head(&request.url).send().await.ok();
     let head_total = head_resp
         .as_ref()
@@ -595,10 +549,8 @@ where
     let head_supports_ranges = head_resp
         .as_ref()
         .filter(|r| r.status().is_success())
-        .and_then(|r| r.headers().get("accept-ranges").cloned())
-        .and_then(|v| v.to_str().ok().map(|s| s.to_owned()))
-        .map(|s| s.contains("bytes"))
-        .unwrap_or(false);
+        .and_then(|r| r.headers().get("accept-ranges"))
+        .is_some_and(|v| v.contains("bytes"));
 
     // HEAD said no (or failed) but the file is large: send `GET ... Range: bytes=0-0`; a 206 means ranges work despite HEAD's silence.
     let (total, supports_ranges) = if head_supports_ranges && head_total >= MIN_BYTES_FOR_PARALLEL {
@@ -786,7 +738,7 @@ where
 
 /// One-byte `Range:` probe confirming ranges work when HEAD didn't advertise them. `Some((total, true))` on 206 (total from `Content-Range`), `Some((total, false))` on 200 (Range ignored; total = `Content-Length`), `None` on transport failure. A hint to the parallel path, not a requirement.
 async fn probe_range_support(
-    client: &reqwest::Client,
+    client: &Client,
     url: &str,
 ) -> Option<(u64, bool)> {
     let resp = client
@@ -800,7 +752,6 @@ async fn probe_range_support(
         let total = resp
             .headers()
             .get("content-range")
-            .and_then(|v| v.to_str().ok())
             .and_then(|s| s.rsplit('/').next())
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(0);
@@ -868,7 +819,7 @@ fn classify_range_status(status: u16, existing_len: u64) -> RangeResumeAction {
 ///
 /// Progress goes out as `PartProgress` over `tx`: `Advanced` per written chunk and, on DiscardAndRetry, one `Rewound(existing_len)` un-counting the discarded prefix. It travels the SAME channel (not a direct `fetch_sub`) so the drainer applies it after this part's queued `Advanced` deltas; a direct subtract could overtake them and underflow.
 async fn download_range_with_retry(
-    client: &reqwest::Client,
+    client: &Client,
     url: &str,
     start: u64,
     end: u64,
@@ -934,8 +885,7 @@ async fn download_range_with_retry(
         };
         let status = resp.status();
         if status.as_u16() == 429 || status.is_server_error() {
-            if let Some(s) = resp.headers().get("retry-after").and_then(|v| v.to_str().ok())
-                .and_then(|s| s.parse::<u64>().ok())
+            if let Some(s) = resp.headers().get("retry-after").and_then(|s| s.parse::<u64>().ok())
             {
                 tokio::time::sleep(Duration::from_secs(s.min(60))).await;
             }
@@ -966,9 +916,6 @@ async fn download_range_with_retry(
             .with_context(|| format!("opening part {}", part_path.display()))?;
 
         loop {
-            if cancel.load(Ordering::Relaxed) {
-                anyhow::bail!("range cancelled mid-chunk (start={start})");
-            }
             let chunk = match resp.chunk().await {
                 Ok(Some(c)) => c,
                 Ok(None) => break,
@@ -979,6 +926,9 @@ async fn download_range_with_retry(
                     continue 'retry;
                 }
             };
+            if cancel.load(Ordering::Relaxed) {
+                anyhow::bail!("range cancelled mid-chunk (start={start})");
+            }
             tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await
                 .context("writing range chunk")?;
             let _ = tx.send(PartProgress::Advanced(chunk.len() as u64)).await;
@@ -990,7 +940,7 @@ async fn download_range_with_retry(
 
 /// The file listing of one pinned Hugging Face repo revision (the Mac app's MLX models), fetched through [`download_simple`] (same allowlisted, CA-pinned, redirect-checked path as model files) into `scratch`, read back and removed. The caller verifies every listed file it then downloads.
 pub async fn fetch_repo_listing(
-    client: Arc<reqwest::Client>,
+    client: Client,
     repo: &str,
     revision: &str,
     scratch: &Path,
@@ -1144,10 +1094,11 @@ mod tests {
     use super::{
         apply_part_progress, chain_has_disk_full, chain_has_pin_failure, check_size_plausible,
         classify_range_status, download_url_allowed, message_indicates_pin_failure,
-        resume_seed_bytes, source_chain_indicates_pin_failure, stream_hard_limit, PartProgress,
+        resume_seed_bytes, stream_hard_limit, PartProgress,
         RangeResumeAction, RetryBudget, size_fits_estimate, MAX_UNSIZED_DOWNLOAD_BYTES, PINNED_ROOT_CERTS,
     };
     use crate::util::hex;
+    use fileid_http::{Client, ProxyConfig, TrustRoots};
     use std::time::Duration;
 
     #[test]
@@ -1155,7 +1106,7 @@ mod tests {
         assert_eq!(PINNED_ROOT_CERTS.len(), 11);
         for (slug, pem) in PINNED_ROOT_CERTS {
             assert!(
-                reqwest::Certificate::from_pem(pem).is_ok(),
+                TrustRoots::from_pem([pem]).is_ok(),
                 "pinned root '{slug}' failed to parse"
             );
         }
@@ -1205,30 +1156,6 @@ mod tests {
         ));
     }
 
-    // Outer error whose Display does NOT include its source (the hyper wrapping shape), so the test exercises the source() walk and not just the top-level message.
-    #[derive(Debug)]
-    struct OpaqueWrap(std::io::Error);
-    impl std::fmt::Display for OpaqueWrap {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            write!(f, "error trying to connect")
-        }
-    }
-    impl std::error::Error for OpaqueWrap {
-        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-            Some(&self.0)
-        }
-    }
-
-    #[test]
-    fn pin_failure_source_chain_walk_finds_nested_rustls_message() {
-        let wrapped = OpaqueWrap(std::io::Error::other(
-            "invalid peer certificate: UnknownIssuer",
-        ));
-        assert!(source_chain_indicates_pin_failure(&wrapped));
-        let plain = OpaqueWrap(std::io::Error::other("connection reset by peer"));
-        assert!(!source_chain_indicates_pin_failure(&plain));
-    }
-
     #[test]
     fn chain_disk_full_detected_through_anyhow_context_layers() {
         let err = anyhow::Error::new(std::io::Error::new(
@@ -1250,16 +1177,16 @@ mod tests {
         assert!(!chain_has_disk_full(&plain));
     }
 
-    #[test]
-    fn chain_pin_failure_detected_through_anyhow_context_layers() {
-        let err = anyhow::Error::new(OpaqueWrap(std::io::Error::other(
-            "invalid peer certificate: UnknownIssuer",
-        )))
-        .context("issuing GET")
-        .context("downloading model.onnx");
+    #[tokio::test]
+    async fn a_server_outside_the_pinned_roots_is_reported_as_a_pin_failure() {
+        use fileid_http::testing::{Reply, TestServer};
+        let server = TestServer::https(|_| Reply::new(200, "never delivered")).await;
+        let client = super::build_shared_client().unwrap();
+        let error = client.get(&server.url("/model.onnx")).send().await.expect_err("handshake must fail");
+        let err = anyhow::Error::new(error).context("issuing GET").context("downloading model.onnx");
         assert!(chain_has_pin_failure(&err));
 
-        let plain = anyhow::anyhow!("HTTP 429 Too Many Requests").context("issuing GET");
+        let plain = anyhow::anyhow!("HTTP 429").context("issuing GET");
         assert!(!chain_has_pin_failure(&plain));
     }
 
@@ -1437,12 +1364,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let dest = dir.join("weights.bin");
         std::fs::write(&dest, b"already here").unwrap();
-        let client = std::sync::Arc::new(
-            reqwest::Client::builder()
-                .proxy(reqwest::Proxy::all("http://127.0.0.1:9").unwrap())
-                .build()
-                .unwrap(),
-        );
+        let client = offline_client();
         let request = super::DownloadRequest {
             url: "https://huggingface.co/x/y/resolve/main/weights.bin".into(),
             destination: dest.clone(),
@@ -1457,10 +1379,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    fn offline_client() -> std::sync::Arc<reqwest::Client> {
-        std::sync::Arc::new(
-            reqwest::Client::builder().proxy(reqwest::Proxy::all("http://127.0.0.1:9").unwrap()).build().unwrap(),
-        )
+    fn offline_client() -> Client {
+        Client::builder().proxy(ProxyConfig::all("http://127.0.0.1:9", None).unwrap()).build().unwrap()
     }
 
     fn pinned_request(dir: &std::path::Path, bytes: &[u8], expected_bytes: Option<u64>) -> super::DownloadRequest {

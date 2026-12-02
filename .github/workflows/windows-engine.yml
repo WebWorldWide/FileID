@@ -6,6 +6,7 @@ on:
     paths:
       - 'platforms/windows/**'
       - 'shared/ipc-schema/**'
+      - 'shared/crates/**'
       - 'shared/scripts/check_binary_privacy.py'
       - 'shared/scripts/test_check_binary_privacy.py'
       - 'shared/scripts/conformance.py'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'platforms/windows/**'
       - 'shared/ipc-schema/**'
+      - 'shared/crates/**'
       - 'shared/scripts/check_binary_privacy.py'
       - 'shared/scripts/test_check_binary_privacy.py'
       - 'shared/scripts/conformance.py'

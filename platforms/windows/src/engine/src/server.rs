@@ -990,7 +990,7 @@ struct Dispatcher {
     restructure_active: Flag,
     mutation_gate: Arc<tokio::sync::Mutex<()>>,
     jobs: job_queue::JobQueue,
-    http_client: Arc<reqwest::Client>,
+    http_client: fileid_http::Client,
 }
 
 impl Dispatcher {
