@@ -194,7 +194,8 @@ impl Model {
     }
 
     /// Evaluates attention for small batches the way llama.cpp's CPU kernel does, in half
-    /// precision. Much slower; for token-for-token comparison with that runtime.
+    /// precision, for token-for-token agreement with that runtime. Off by default on a bare
+    /// `Model`; `Vlm` turns it on.
     pub fn set_llama_attention(&mut self, on: bool) {
         self.llama_attention = on && self.config.head_dim.is_multiple_of(32);
     }

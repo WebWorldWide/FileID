@@ -8,6 +8,8 @@ mod qmatrix;
 mod tiny_q8;
 
 #[cfg(target_arch = "aarch64")]
+pub mod fp16_neon;
+#[cfg(target_arch = "aarch64")]
 mod gemm_neon;
 #[cfg(target_arch = "aarch64")]
 mod half_neon;

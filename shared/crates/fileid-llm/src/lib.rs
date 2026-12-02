@@ -4,6 +4,8 @@
 pub mod convert;
 pub mod error;
 pub mod flash;
+#[cfg(target_arch = "aarch64")]
+mod flash_neon;
 pub mod gguf;
 pub mod json;
 pub mod kernel;

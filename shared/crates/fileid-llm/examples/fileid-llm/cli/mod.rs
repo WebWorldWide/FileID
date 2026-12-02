@@ -14,7 +14,16 @@ pub fn run(args: &[String]) -> Result<String> {
     let Some((command, rest)) = args.split_first() else {
         return Ok(commands::USAGE.to_string());
     };
-    let parsed = Args::parse(rest, &["chat", "image-last", "exact", "llama-attention"])?;
+    let parsed = Args::parse(
+        rest,
+        &[
+            "chat",
+            "image-last",
+            "exact",
+            "llama-attention",
+            "fast-attention",
+        ],
+    )?;
     match command.as_str() {
         "gen" => commands::generate(&parsed),
         "logits" => commands::dump_logits(&parsed),

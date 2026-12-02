@@ -29,7 +29,8 @@ fn options(args: &Args) -> Result<VlmOptions> {
             min_tokens: args.number("image-min-tokens", defaults.min_tokens)?,
             max_tokens: args.number("image-max-tokens", defaults.max_tokens)?,
         },
-        llama_attention: args.flag("llama-attention"),
+        llama_attention: !args.flag("fast-attention")
+            && (args.flag("llama-attention") || fileid_llm::vlm::llama_arithmetic_is_native()),
     })
 }
 
