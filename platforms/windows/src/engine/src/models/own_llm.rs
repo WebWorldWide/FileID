@@ -1,0 +1,136 @@
+// In-process Qwen3-VL backend for `VlmServer`, built on the in-house `fileid-llm` runtime (CPU).
+// Without the `own-llm` feature this is an empty type and every request goes to llama-server.
+
+use super::vlm_server::Timings;
+
+pub(crate) struct Served {
+    pub(crate) text: String,
+    pub(crate) timings: Option<Timings>,
+}
+
+#[cfg(not(feature = "own-llm"))]
+pub(crate) enum OwnBackend {}
+
+#[cfg(not(feature = "own-llm"))]
+impl OwnBackend {
+    pub(crate) async fn load(_gguf: &std::path::Path, _mmproj: &std::path::Path, _memory: std::sync::Arc<crate::resource_scheduler::Lease>) -> anyhow::Result<Option<Self>> {
+        Ok(None)
+    }
+    pub(crate) async fn serve(&self, _images: &[&std::path::Path], _prompt: &str, _max_tokens: u32, _cancelled: impl Fn() -> bool + Send + Sync + 'static, _host: std::sync::Arc<crate::resource_scheduler::Lease>) -> anyhow::Result<Option<Served>> {
+        match *self {}
+    }
+    pub(crate) async fn fallback(&self, _cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> anyhow::Result<&super::vlm_server::VlmServer> {
+        match *self {}
+    }
+    pub(crate) async fn shutdown(self) -> anyhow::Result<()> {
+        match self {}
+    }
+}
+
+#[cfg(feature = "own-llm")]
+pub(crate) use enabled::OwnBackend;
+
+#[cfg(feature = "own-llm")]
+mod enabled {
+    use std::io::Cursor;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    use anyhow::{anyhow, Context, Result};
+    use fileid_llm::vision::RgbImage;
+    use fileid_llm::vlm::{ImagePlacement, Vlm, VlmOptions};
+    use fileid_llm::LlmError;
+
+    use super::super::native_admission::HostAdmissionError;
+    use super::super::vlm_server::{is_wav, read_image_bounded_sync, Timings, VlmServer};
+    use super::Served;
+    use crate::resource_scheduler::Lease;
+
+    const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
+
+    pub(crate) struct OwnBackend {
+        vlm: Arc<Mutex<Vlm>>,
+        gguf: PathBuf,
+        mmproj: PathBuf,
+        fallback: tokio::sync::OnceCell<Box<VlmServer>>,
+        _memory: Arc<Lease>,
+    }
+
+    fn threads() -> usize {
+        std::env::var("FILEID_OWN_LLM_THREADS").ok().and_then(|v| v.parse().ok()).filter(|n| (1..=64).contains(n)).unwrap_or_else(|| {
+            std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(2).clamp(1, 8))
+        })
+    }
+
+    impl OwnBackend {
+        /// `None` when the model is not one `fileid-llm` can run, so the caller starts llama-server instead.
+        pub(crate) async fn load(gguf: &Path, mmproj: &Path, memory: Arc<Lease>) -> Result<Option<Self>> {
+            let (gguf, mmproj) = (gguf.to_path_buf(), mmproj.to_path_buf());
+            tokio::task::spawn_blocking(move || {
+                if !Vlm::supports(&gguf) { return Ok(None); }
+                let options = VlmOptions { threads: threads(), ..VlmOptions::default() };
+                let vlm = Vlm::load(&gguf, &mmproj, options).map_err(|error| anyhow!("load Qwen3-VL in-process: {error}"))?;
+                Ok(Some(Self { vlm: Arc::new(Mutex::new(vlm)), gguf, mmproj, fallback: tokio::sync::OnceCell::new(), _memory: memory }))
+            }).await.context("join in-process model load")?
+        }
+
+        /// `None` when this request needs llama-server: several images, audio, or bytes this decoder cannot read.
+        pub(crate) async fn serve(&self, images: &[&Path], prompt: &str, max_tokens: u32, cancelled: impl Fn() -> bool + Send + Sync + 'static, host: Arc<Lease>) -> Result<Option<Served>> {
+            if images.len() > 1 { return Ok(None); }
+            let image = images.first().map(|path| path.to_path_buf());
+            let prompt = prompt.to_owned();
+            let vlm = self.vlm.clone();
+            tokio::task::spawn_blocking(move || {
+                let _host = host;
+                let picture = match &image {
+                    None => None,
+                    Some(path) => {
+                        let bytes = read_image_bounded_sync(path, MAX_IMAGE_BYTES)?;
+                        if bytes.is_empty() || is_wav(&bytes) { return Ok(None); }
+                        match decode_rgb(&bytes) { Some(picture) => Some(picture), None => return Ok(None) }
+                    }
+                };
+                let mut vlm = vlm.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                vlm.set_cancel(Some(Box::new(cancelled)));
+                let started = Instant::now();
+                let result = match &picture {
+                    Some(picture) => vlm.describe(picture, &prompt, max_tokens as usize, ImagePlacement::AfterText),
+                    None => vlm.chat(&prompt, max_tokens as usize),
+                };
+                vlm.set_cancel(None);
+                let description = match result {
+                    Ok(description) => description,
+                    Err(LlmError::Cancelled) => return Err(HostAdmissionError(anyhow!("Native request cancelled")).into()),
+                    Err(error) => return Err(anyhow!("in-process Qwen3-VL request: {error}")),
+                };
+                let t = &description.timings;
+                let prompt_seconds = (t.encode_seconds + t.prefill_seconds).max(f64::EPSILON);
+                let timings = Timings {
+                    prompt_tokens: description.prompt_tokens as u64,
+                    prompt_per_second: description.prompt_tokens as f64 / prompt_seconds,
+                    predicted_tokens: description.ids.len() as u64,
+                    predicted_per_second: description.ids.len() as f64 / t.decode_seconds.max(f64::EPSILON),
+                };
+                tracing::debug!(elapsed_ms = started.elapsed().as_millis() as u64, "[OWN-LLM] request served");
+                Ok(Some(Served { text: description.text.trim().to_string(), timings: Some(timings) }))
+            }).await.context("join in-process request")?
+        }
+
+        /// llama-server for the requests above, started on first use with the same model files.
+        pub(crate) async fn fallback(&self, cancel: &Arc<AtomicBool>) -> Result<&VlmServer> {
+            self.fallback.get_or_try_init(|| async { VlmServer::start_llama_server(&self.gguf, &self.mmproj, cancel, None).await.map(Box::new) }).await.map(|server| &**server)
+        }
+
+        pub(crate) async fn shutdown(self) -> Result<()> {
+            match self.fallback.into_inner() { Some(server) => Box::pin(server.shutdown()).await, None => Ok(()) }
+        }
+    }
+
+    fn decode_rgb(bytes: &[u8]) -> Option<RgbImage> {
+        let decoded = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.decode().ok()?.to_rgb8();
+        let (width, height) = decoded.dimensions();
+        RgbImage::new(width as usize, height as usize, decoded.into_raw()).ok()
+    }
+}

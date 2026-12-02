@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Command-line front end shared by the `fileid-llm` binary and the gate driver.
+
+mod args;
+mod commands;
+mod describe;
+mod json_out;
+mod session;
+
+use crate::error::Result;
+use args::Args;
+
+pub fn run(args: &[String]) -> Result<String> {
+    let Some((command, rest)) = args.split_first() else {
+        return Ok(commands::USAGE.to_string());
+    };
+    let parsed = Args::parse(rest, &["chat", "image-last", "exact", "llama-attention"])?;
+    match command.as_str() {
+        "gen" => commands::generate(&parsed),
+        "logits" => commands::dump_logits(&parsed),
+        "bench" => commands::bench(&parsed),
+        "describe" => describe::describe(&parsed),
+        "embed-image" => describe::embed(&parsed),
+        _ => Ok(commands::USAGE.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests;

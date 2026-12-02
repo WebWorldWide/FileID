@@ -110,7 +110,8 @@ async fn fixture(root: &Path, url: String) -> (Arc<VlmServer>, Arc<ProcessTracke
     lease.retain_memory();
     let server = Arc::new(VlmServer {
         last_timings: parking_lot::Mutex::new(None),
-        process,
+        process: Some(process),
+        own: None,
         base_url: url,
         api_key: "generated-auth".into(),
         client: build_loopback_client().unwrap(),
@@ -142,7 +143,7 @@ async fn request_lifetime_local_missing_image_preserves_native_and_next_completi
     let (listen, url) = listener();
     let (server, tracker, s) = fixture(&root, url).await;
     assert!(server.complete(&root.join("absent.png"), "generated", 1).await.is_err());
-    assert!(server.process.poll_exit().unwrap().is_none());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     assert_eq!(snapshot(&s), (64, 0, 0, 1));
     let observed = s.clone();
     let worker = std::thread::spawn(move || {
@@ -178,7 +179,7 @@ async fn terminal_error_keeps_native(status: &'static str, body: &'static [u8], 
         .await
         .unwrap_err();
     assert!(format!("{error:#}").contains(expected_error));
-    assert!(server.process.poll_exit().unwrap().is_none());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     assert_eq!(snapshot(&s), (64, 0, 0, 1));
     assert!(server
         .complete(&root.join("image.png"), "generated", 1)
@@ -297,7 +298,7 @@ async fn request_lifetime_abandoned_predispatch_read_keeps_worker_charge_after_n
     assert_eq!(snapshot(&s), (576, 1, 1, 2));
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
-    assert!(server.process.poll_exit().unwrap().is_none());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     assert_eq!(snapshot(&s), (576, 1, 1, 2));
     server.process.request_stop();
     server.process.wait_exit().await.unwrap();

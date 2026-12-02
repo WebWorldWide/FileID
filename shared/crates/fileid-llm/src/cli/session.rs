@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
+use std::time::Instant;
+
+use super::args::Args;
+use crate::error::{LlmError, Result};
+use crate::gguf::Gguf;
+use crate::kernel::Isa;
+use crate::model::{Model, ModelOptions};
+use crate::tokenizer::Tokenizer;
+
+pub struct Session {
+    pub model: Model,
+    pub tokenizer: Tokenizer,
+    pub stop_tokens: Vec<u32>,
+    pub load_seconds: f64,
+}
+
+impl Session {
+    pub fn open(args: &Args) -> Result<Self> {
+        let started = Instant::now();
+        let path = Path::new(args.required("model")?);
+        let file = File::open(path)?;
+        let len = file.metadata()?.len();
+        let gguf = Gguf::read(BufReader::new(file), len)?;
+        let isa = match args.optional("isa") {
+            None => None,
+            Some("scalar") => Some(Isa::Scalar),
+            #[cfg(target_arch = "aarch64")]
+            Some("neon") => Some(Isa::Neon),
+            Some(other) => return Err(LlmError::Unsupported(format!("--isa {other}"))),
+        };
+        let options = ModelOptions {
+            threads: args.number("threads", 4)?,
+            max_ctx: args.number("ctx", 2048)?,
+            isa,
+        };
+        let mut source = BufReader::with_capacity(1 << 20, File::open(path)?);
+        let mut model = Model::load(&gguf, &mut source, options)?;
+        model.set_llama_attention(args.flag("llama-attention"));
+        let tokenizer = Tokenizer::from_gguf(&gguf)?;
+        let stop_tokens = ["<|im_end|>", "<|endoftext|>"]
+            .iter()
+            .filter_map(|t| tokenizer.token_id(t))
+            .collect();
+        Ok(Self {
+            model,
+            tokenizer,
+            stop_tokens,
+            load_seconds: started.elapsed().as_secs_f64(),
+        })
+    }
+}
+
+/// One-minute load average, or `NaN` when the platform will not say.
+pub fn load_average() -> f64 {
+    std::process::Command::new("sysctl")
+        .args(["-n", "vm.loadavg"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|s| s.split_whitespace().find_map(|w| w.parse::<f64>().ok()))
+        .unwrap_or(f64::NAN)
+}
+
+#[repr(C)]
+struct Timeval {
+    seconds: i64,
+    micros: i32,
+}
+
+#[repr(C)]
+struct Rusage {
+    user: Timeval,
+    system: Timeval,
+    rest: [i64; 14],
+}
+
+unsafe extern "C" {
+    fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+}
+
+/// User plus system CPU seconds this process has used on every thread, or `NaN` when unknown.
+/// Unlike wall time it does not grow when other processes crowd the cores.
+pub fn cpu_seconds() -> f64 {
+    let mut usage = Rusage {
+        user: Timeval {
+            seconds: 0,
+            micros: 0,
+        },
+        system: Timeval {
+            seconds: 0,
+            micros: 0,
+        },
+        rest: [0; 14],
+    };
+    // SAFETY: `usage` matches the C `struct rusage` layout on 64-bit Unix and lives for the call;
+    // 0 is RUSAGE_SELF.
+    if unsafe { getrusage(0, &mut usage) } != 0 {
+        return f64::NAN;
+    }
+    let seconds = |t: &Timeval| t.seconds as f64 + f64::from(t.micros) * 1e-6;
+    seconds(&usage.user) + seconds(&usage.system)
+}

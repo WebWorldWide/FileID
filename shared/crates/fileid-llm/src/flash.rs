@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Attention for one query row, evaluated in the order and with the single-precision rounding of
+//! the tiled flash-attention kernel in llama.cpp's CPU backend: keys are taken 64 at a time,
+//! scores are fused multiply-add chains, the softmax is online per tile and uses the same
+//! exponential approximation, and values accumulate in 64-key blocks. It exists so that long
+//! batches can be compared with llama.cpp number for number.
+
+use crate::quant::f16::f16_to_f32;
+
+pub const TILE: usize = 64;
+
+/// Keys transposed per tile and values widened to single precision, built once per head.
+pub struct TiledKv {
+    dk: usize,
+    dv: usize,
+    n_kv: usize,
+    keys: Vec<f32>,
+    values: Vec<f32>,
+}
+
+impl TiledKv {
+    pub fn new<'a>(
+        dk: usize,
+        dv: usize,
+        n_kv: usize,
+        key: impl Fn(usize) -> &'a [u16],
+        value: impl Fn(usize) -> &'a [u16],
+    ) -> Self {
+        let tiles = n_kv.div_ceil(TILE);
+        let mut keys = vec![0f32; tiles * dk * TILE];
+        let mut values = vec![0f32; n_kv * dv];
+        for pos in 0..n_kv {
+            let (tile, lane) = (pos / TILE, pos % TILE);
+            for (d, k) in key(pos).iter().enumerate() {
+                keys[(tile * dk + d) * TILE + lane] = f16_to_f32(*k);
+            }
+            for (slot, v) in values[pos * dv..(pos + 1) * dv].iter_mut().zip(value(pos)) {
+                *slot = f16_to_f32(*v);
+            }
+        }
+        Self {
+            dk,
+            dv,
+            n_kv,
+            keys,
+            values,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.n_kv
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.n_kv == 0
+    }
+}
+
+/// The exponential approximation of llama.cpp's NEON kernels (maximum error about 1.95 ulp),
+/// including its flush to zero below -103.97 and to infinity above 88.38.
+pub fn approx_exp(x: f32) -> f32 {
+    const R: f32 = f32::from_bits(0x4b40_0000);
+    const LOG2_E: f32 = f32::from_bits(0x3fb8_aa3b);
+    const LN2_HI: f32 = f32::from_bits(0x3f31_7200);
+    const LN2_LO: f32 = f32::from_bits(0x35bf_be8e);
+    const C0: f32 = f32::from_bits(0x3f7f_fff6);
+    const C1: f32 = f32::from_bits(0x3eff_fedb);
+    const C2: f32 = f32::from_bits(0x3e2a_af33);
+    const C3: f32 = f32::from_bits(0x3d2b_9f17);
+    const C4: f32 = f32::from_bits(0x3c07_2010);
+    let z = x.mul_add(LOG2_E, R);
+    let n = z - R;
+    let b = (-n).mul_add(LN2_LO, (-n).mul_add(LN2_HI, x));
+    let e = z.to_bits() << 23;
+    let k = f32::from_bits(e.wrapping_add(1.0f32.to_bits()));
+    let u = b * b;
+    let p_low = C2.mul_add(b, C1);
+    let p_high = C4.mul_add(b, C3);
+    let inner = p_high.mul_add(u, p_low);
+    let j = inner.mul_add(u, C0 * b);
+    if n.abs() <= 126.0 {
+        return j.mul_add(k, k);
+    }
+    let d = if n <= 0.0 { 0x8200_0000u32 } else { 0 };
+    let s1 = f32::from_bits(d.wrapping_add(0x7f00_0000));
+    let s2 = f32::from_bits(e.wrapping_sub(d));
+    if n.abs() > 192.0 {
+        s1 * s1
+    } else {
+        j.mul_add(s2, s2) * s1
+    }
+}
+
+/// Attention output (`dv` floats) for `query` over the first `visible` keys.
+pub fn attend_row(kv: &TiledKv, query: &[f32], visible: usize, scale: f32, out: &mut [f32]) {
+    let (dk, dv) = (kv.dk, kv.dv);
+    let mut sum = 0f32;
+    let mut max = f32::NEG_INFINITY;
+    let mut acc = vec![0f32; dv];
+    let mut scores = [0f32; TILE];
+    for tile in 0..visible.div_ceil(TILE) {
+        let live = (visible - tile * TILE).min(TILE);
+        scores.fill(0.0);
+        for (d, q) in query.iter().enumerate().take(dk) {
+            let keys = &kv.keys[(tile * dk + d) * TILE..][..TILE];
+            for (s, k) in scores.iter_mut().zip(keys) {
+                *s = k.mul_add(*q, *s);
+            }
+        }
+        scores[live..].fill(f32::NEG_INFINITY);
+        for s in &mut scores[..live] {
+            *s *= scale;
+        }
+        let tile_max = scores[..live]
+            .iter()
+            .fold(f32::NEG_INFINITY, |m, s| m.max(*s));
+        let new_max = max.max(tile_max);
+        if new_max > max {
+            let shrink = (max - new_max).exp();
+            acc.iter_mut().for_each(|a| *a *= shrink);
+            sum *= shrink;
+        }
+        max = new_max;
+        let mut tile_sum = 0f64;
+        for group in scores.chunks_exact_mut(4) {
+            for s in group.iter_mut() {
+                *s = approx_exp(*s - new_max);
+            }
+            tile_sum += f64::from((group[0] + group[1]) + (group[2] + group[3]));
+        }
+        sum = (f64::from(sum) + tile_sum) as f32;
+        for (offset, weight) in scores[..live].iter().enumerate() {
+            let row = &kv.values[(tile * TILE + offset) * dv..][..dv];
+            for (a, v) in acc.iter_mut().zip(row) {
+                *a = v.mul_add(*weight, *a);
+            }
+        }
+    }
+    let inverse = if sum == 0.0 { 0.0 } else { 1.0 / sum };
+    for (o, a) in out.iter_mut().zip(&acc) {
+        *o = a * inverse;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::quant::f16::f32_to_f16;
+    use crate::rng::Rng;
+
+    #[test]
+    fn the_exponential_stays_within_two_ulp_and_flushes_at_the_extremes() {
+        let mut x = -80.0f32;
+        while x < 88.0 {
+            let want = f64::from(x).exp();
+            let got = f64::from(approx_exp(x));
+            assert!(
+                ((got - want) / want).abs() < 3e-7,
+                "x = {x}: {got} vs {want}"
+            );
+            x += 0.0173;
+        }
+        assert_eq!(approx_exp(0.0), 1.0);
+        assert_eq!(approx_exp(f32::NEG_INFINITY), 0.0);
+        assert_eq!(approx_exp(-200.0), 0.0);
+        assert_eq!(approx_exp(100.0), f32::INFINITY);
+    }
+
+    fn naive(
+        q: &[f32],
+        keys: &[Vec<f32>],
+        values: &[Vec<f32>],
+        visible: usize,
+        scale: f32,
+    ) -> Vec<f64> {
+        let scores: Vec<f64> = keys[..visible]
+            .iter()
+            .map(|k| {
+                k.iter()
+                    .zip(q)
+                    .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                    .sum::<f64>()
+                    * f64::from(scale)
+            })
+            .collect();
+        let max = scores.iter().fold(f64::MIN, |m, s| m.max(*s));
+        let exps: Vec<f64> = scores.iter().map(|s| (s - max).exp()).collect();
+        let total: f64 = exps.iter().sum();
+        (0..q.len())
+            .map(|d| {
+                exps.iter()
+                    .zip(values)
+                    .map(|(e, v)| e / total * f64::from(v[d]))
+                    .sum()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rows_match_a_double_precision_softmax_across_tile_boundaries() {
+        let (dk, n_kv) = (32, 200);
+        let mut rng = Rng::new(9);
+        let mut random = |len: usize| -> Vec<f32> { (0..len).map(|_| rng.next_normal()).collect() };
+        let half = |v: Vec<f32>| -> Vec<u16> { v.iter().map(|x| f32_to_f16(*x)).collect() };
+        let keys: Vec<Vec<u16>> = (0..n_kv).map(|_| half(random(dk))).collect();
+        let values: Vec<Vec<u16>> = (0..n_kv).map(|_| half(random(dk))).collect();
+        let q = random(dk);
+        let kv = TiledKv::new(dk, dk, n_kv, |p| &keys[p], |p| &values[p]);
+        let wide = |rows: &[Vec<u16>]| -> Vec<Vec<f32>> {
+            rows.iter()
+                .map(|r| r.iter().map(|h| f16_to_f32(*h)).collect())
+                .collect()
+        };
+        let (keys, values) = (wide(&keys), wide(&values));
+        for visible in [1, 63, 64, 65, 130, 200] {
+            let mut got = vec![0f32; dk];
+            attend_row(&kv, &q, visible, 0.25, &mut got);
+            let want = naive(&q, &keys, &values, visible, 0.25);
+            for (g, w) in got.iter().zip(&want) {
+                assert!(
+                    (f64::from(*g) - w).abs() < 2e-5,
+                    "visible {visible}: {g} vs {w}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn keys_past_the_visible_count_never_contribute() {
+        let dk = 8;
+        let keys: Vec<Vec<u16>> = (0..70)
+            .map(|p| vec![f32_to_f16(p as f32 * 0.01); dk])
+            .collect();
+        let values: Vec<Vec<u16>> = (0..70).map(|p| vec![f32_to_f16(p as f32); dk]).collect();
+        let kv = TiledKv::new(dk, dk, 70, |p| &keys[p], |p| &values[p]);
+        let mut out = vec![0f32; dk];
+        attend_row(&kv, &[1.0; 8], 1, 1.0, &mut out);
+        assert_eq!(out, vec![0.0; dk]);
+        attend_row(&kv, &[0.0; 8], 2, 1.0, &mut out);
+        assert!((out[0] - 0.5).abs() < 1e-6);
+    }
+}

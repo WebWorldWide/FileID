@@ -1,0 +1,40 @@
+[package]
+name = "fileid-llm"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Lab prototype: FileID-owned transformer runtime (GGUF, quantised CPU kernels, Qwen3 decoder)"
+
+[workspace]
+
+[features]
+gpu-experimental = []
+
+[[bin]]
+name = "fileid-llm-gpubench"
+path = "src/bin/fileid-llm-gpubench.rs"
+required-features = ["gpu-experimental"]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+chunks_exact_to_as_chunks = "allow"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = 0
+strip = "none"
+
+[profile.dev]
+opt-level = 1
+debug = 0
+strip = "none"
+
+[profile.test]
+opt-level = 2
+debug = 0
+strip = "none"

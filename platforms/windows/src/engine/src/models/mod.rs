@@ -35,6 +35,7 @@ pub mod sface;
 pub mod yunet;
 pub mod vlm;
 pub mod vlm_server;
+pub(crate) mod own_llm;
 pub(crate) mod native_process;
 pub(crate) mod native_admission;
 pub(crate) mod native_probe;
