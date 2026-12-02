@@ -2118,18 +2118,6 @@
    ]
   },
   {
-   "name": "kamadak-exif",
-   "version": "0.6.2",
-   "license": "BSD-2-Clause",
-   "elected": [
-    "BSD-2-Clause"
-   ],
-   "repository": "https://github.com/kamadak/exif-rs",
-   "copyright": [
-    "Copyright (c) 2016-2023 KAMADA Ken'ichi."
-   ]
-  },
-  {
    "name": "kasuari",
    "version": "0.4.12",
    "license": "MIT OR Apache-2.0",
@@ -2523,18 +2511,6 @@
    "copyright": [
     "Copyright 2024 Radzivon Bartoshyk",
     "Copyright (c) Radzivon Bartoshyk. All rights reserved."
-   ]
-  },
-  {
-   "name": "mutate_once",
-   "version": "0.1.2",
-   "license": "BSD-2-Clause",
-   "elected": [
-    "BSD-2-Clause"
-   ],
-   "repository": "https://github.com/kamadak/mutate_once-rs",
-   "copyright": [
-    "Copyright (c) 2019 KAMADA Ken'ichi."
    ]
   },
   {
@@ -3095,18 +3071,6 @@
    "repository": "http://github.com/tailhook/quick-error",
    "copyright": [
     "Copyright (c) 2015 The quick-error Developers"
-   ]
-  },
-  {
-   "name": "quick-xml",
-   "version": "0.41.0",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/tafia/quick-xml",
-   "copyright": [
-    "Copyright (c) 2016 Johann Tuffe"
    ]
   },
   {

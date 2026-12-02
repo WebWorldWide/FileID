@@ -330,7 +330,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (473)
+4. Rust crates (470)
 ==============================================================================
 
 Note on MPL-2.0: MPL-2.0 is file-level copyleft. FileID links these crates unmodified, so the Covered Software is the upstream source, available at the repository listed for each crate and from crates.io at the exact version shown. FileID's own source stays under Apache-2.0.
@@ -878,9 +878,6 @@ js-sys 0.3.104  [MIT OR Apache-2.0]
 js-sys 0.3.97  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
-kamadak-exif 0.6.2  [BSD-2-Clause]
-  Copyright (c) 2016-2023 KAMADA Ken'ichi.
-  https://github.com/kamadak/exif-rs
 kasuari 0.4.12  [MIT OR Apache-2.0]
   Copyright (c) 2016 Dylan Ede
   Copyright (c) 2024 Josh McKinney
@@ -989,9 +986,6 @@ moxcms 0.8.1  [BSD-3-Clause OR Apache-2.0]
   Copyright 2024 Radzivon Bartoshyk
   Copyright (c) Radzivon Bartoshyk. All rights reserved.
   https://github.com/awxkee/moxcms.git
-mutate_once 0.1.2  [BSD-2-Clause]
-  Copyright (c) 2019 KAMADA Ken'ichi.
-  https://github.com/kamadak/mutate_once-rs
 ndarray 0.16.1  [MIT OR Apache-2.0]
   Copyright (c) 2015 - 2021 Ulrik Sverdrup "bluss",
   https://github.com/rust-ndarray/ndarray
@@ -1133,9 +1127,6 @@ pxfm 0.1.30  [BSD-3-Clause OR Apache-2.0]
 quick-error 2.0.1  [MIT/Apache-2.0]
   Copyright (c) 2015 The quick-error Developers
   http://github.com/tailhook/quick-error
-quick-xml 0.41.0  [MIT]
-  Copyright (c) 2016 Johann Tuffe
-  https://github.com/tafia/quick-xml
 quote 1.0.45  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/quote
