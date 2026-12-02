@@ -243,7 +243,7 @@ FileID shows the terms before installing them.
     licence: Apache-2.0
 
 ==============================================================================
-4. Rust crates (660)
+4. Rust crates (586)
 ==============================================================================
 
 Note on MPL-2.0: MPL-2.0 is file-level copyleft. FileID links these crates unmodified, so the Covered Software is the upstream source, available at the repository listed for each crate and from crates.io at the exact version shown. FileID's own source stays under Apache-2.0.
@@ -307,10 +307,6 @@ arrayvec 0.7.8  [MIT OR Apache-2.0]
 async-channel 2.5.0  [Apache-2.0 OR MIT]
   Authors: Stjepan Glavina <stjepang@gmail.com>
   https://github.com/smol-rs/async-channel
-atomic-waker 1.1.2  [Apache-2.0 OR MIT]
-  Copyright (c) 2016 Alex Crichton
-  Copyright (c) 2017 The Tokio Authors
-  https://github.com/smol-rs/atomic-waker
 autocfg 1.5.0  [Apache-2.0 OR MIT]
   Copyright (c) 2018 Josh Stone
   https://github.com/cuviper/autocfg
@@ -605,12 +601,6 @@ digest 0.11.3  [MIT OR Apache-2.0]
 dispatch2 0.3.1  [Zlib OR Apache-2.0 OR MIT]
   Authors: Mads Marquart <mads@marquart.dk>, Mary <mary@mary.zone>
   https://github.com/madsmtm/objc2
-displaydoc 0.2.5  [MIT OR Apache-2.0]
-  Authors: Jane Lusby <jlusby@yaah.dev>
-  https://github.com/yaahc/displaydoc
-displaydoc 0.2.7  [MIT OR Apache-2.0]
-  Authors: Jane Lusby <jlusby@yaah.dev>
-  https://github.com/yaahc/displaydoc
 document-features 0.2.12  [MIT OR Apache-2.0]
   Copyright (c) 2020 Olivier Goffart <ogoffart@sixtyfps.io>
   https://github.com/slint-ui/document-features
@@ -709,13 +699,6 @@ foldhash 0.1.5  [Zlib]
 foldhash 0.2.0  [Zlib]
   Copyright (c) 2024 Orson Peters
   https://github.com/orlp/foldhash
-form_urlencoded 1.2.3  [MIT OR Apache-2.0]
-  Copyright (c) 2013-2016 The rust-url developers
-  https://github.com/servo/rust-url
-futures-channel 0.3.32  [MIT OR Apache-2.0]
-  Copyright (c) 2016 Alex Crichton
-  Copyright (c) 2017 The Tokio Authors
-  https://github.com/rust-lang/futures-rs
 futures-channel 0.3.33  [MIT OR Apache-2.0]
   Copyright (c) 2016 Alex Crichton
   Copyright (c) 2017 The Tokio Authors
@@ -733,10 +716,6 @@ futures-io 0.3.34  [MIT OR Apache-2.0]
   Copyright (c) 2017 The Tokio Authors
   https://github.com/rust-lang/futures-rs
 futures-macro 0.3.34  [MIT OR Apache-2.0]
-  Copyright (c) 2016 Alex Crichton
-  Copyright (c) 2017 The Tokio Authors
-  https://github.com/rust-lang/futures-rs
-futures-sink 0.3.34  [MIT OR Apache-2.0]
   Copyright (c) 2016 Alex Crichton
   Copyright (c) 2017 The Tokio Authors
   https://github.com/rust-lang/futures-rs
@@ -821,9 +800,6 @@ gtk4-macros 0.9.5  [MIT]
 gtk4-sys 0.9.6  [MIT]
   Authors: The gtk-rs Project Developers
   https://github.com/gtk-rs/gtk4-rs
-h2 0.4.16  [MIT]
-  Copyright (c) 2017 h2 authors
-  https://github.com/hyperium/h2
 half 2.7.1  [MIT OR Apache-2.0]
   Authors: Kathryn Long <squeeself@gmail.com>
   https://github.com/VoidStarKat/half-rs
@@ -851,45 +827,9 @@ hex 0.4.3  [MIT OR Apache-2.0]
   Copyright (c) 2013-2014 The Rust Project Developers.
   Copyright (c) 2015-2020 The rust-hex Developers
   https://github.com/KokaKiwi/rust-hex
-http 1.4.0  [MIT OR Apache-2.0]
-  Copyright 2017 http-rs authors
-  Copyright (c) 2017 http-rs authors
-  https://github.com/hyperium/http
-http 1.5.0  [MIT OR Apache-2.0]
-  Copyright 2017 http-rs authors
-  Copyright (c) 2017 http-rs authors
-  https://github.com/hyperium/http
-http-body 1.0.1  [MIT]
-  Copyright (c) 2019-2024 Sean McArthur & Hyper Contributors
-  https://github.com/hyperium/http-body
-http-body 1.1.0  [MIT]
-  Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
-  https://github.com/hyperium/http-body
-http-body-util 0.1.3  [MIT]
-  Copyright (c) 2019-2025 Sean McArthur & Hyper Contributors
-  https://github.com/hyperium/http-body
-http-body-util 0.1.4  [MIT]
-  Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
-  https://github.com/hyperium/http-body
-httparse 1.10.1  [MIT OR Apache-2.0]
-  Copyright (c) 2015-2025 Sean McArthur
-  https://github.com/seanmonstar/httparse
 hybrid-array 0.4.15  [MIT OR Apache-2.0]
   Copyright (c) 2022-2026 The RustCrypto Project Developers
   https://github.com/RustCrypto/hybrid-array
-hyper 1.11.0  [MIT]
-  Copyright (c) 2014-2026 Sean McArthur
-  https://github.com/hyperium/hyper
-hyper 1.9.0  [MIT]
-  Copyright (c) 2014-2026 Sean McArthur
-  https://github.com/hyperium/hyper
-hyper-rustls 0.27.9  [Apache-2.0 OR ISC OR MIT]
-  Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
-  Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
-  https://github.com/rustls/hyper-rustls
-hyper-util 0.1.20  [MIT]
-  Copyright (c) 2023-2025 Sean McArthur
-  https://github.com/hyperium/hyper-util
 iana-time-zone 0.1.65  [MIT OR Apache-2.0]
   Copyright 2020 Andrew Straw
   Copyright (c) 2020 Andrew D. Straw
@@ -898,46 +838,12 @@ iana-time-zone-haiku 0.1.2  [MIT OR Apache-2.0]
   Copyright 2020 Andrew Straw
   Copyright (c) 2020 Andrew D. Straw
   https://github.com/strawlab/iana-time-zone
-icu_collections 2.2.0  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
-icu_locale_core 2.2.0  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
-icu_normalizer 2.2.0  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
-icu_normalizer_data 2.2.0  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
-icu_properties 2.2.0  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
-icu_properties_data 2.2.0  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
-icu_provider 2.2.0  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
 id-arena 2.3.0  [MIT/Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/fitzgen/id-arena
 ident_case 1.0.1  [MIT/Apache-2.0]
   Authors: Ted Driggs <ted.driggs@outlook.com>
   https://github.com/TedDriggs/ident_case
-idna 1.1.0  [MIT OR Apache-2.0]
-  Copyright (c) 2013-2025 The rust-url developers
-  https://github.com/servo/rust-url/
-idna_adapter 1.2.2  [Apache-2.0 OR MIT]
-  Copyright (c) The rust-url developers
-  https://github.com/hsivonen/idna_adapter
 image 0.25.10  [MIT OR Apache-2.0]
   Authors: The image-rs Developers
   https://github.com/image-rs/image
@@ -958,15 +864,6 @@ instant-distance 0.6.1  [MIT OR Apache-2.0]
 inventory 0.3.25  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/inventory
-ipnet 2.12.0  [MIT OR Apache-2.0]
-  Copyright 2017 Juniper Networks, Inc.
-  https://github.com/krisprice/ipnet
-ipnet 2.12.1  [MIT OR Apache-2.0]
-  Copyright 2017 Juniper Networks, Inc.
-  https://github.com/krisprice/ipnet
-iri-string 0.7.12  [MIT OR Apache-2.0]
-  Copyright 2019-2024 YOSHIOKA Takuma
-  https://github.com/lo48576/iri-string
 is-terminal 0.4.17  [MIT]
   Copyright (c) 2015-2019 Doug Tangren
   https://github.com/sunfishcode/is-terminal
@@ -1049,10 +946,6 @@ linux-raw-sys 0.12.1  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
 linux-raw-sys 0.4.15  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   Authors: Dan Gohman <dev@sunfishcode.online>
   https://github.com/sunfishcode/linux-raw-sys
-litemap 0.8.2  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
 litrs 1.0.0  [MIT OR Apache-2.0]
   Copyright (c) 2020 Project Developers
   https://github.com/LukasKalbertodt/litrs
@@ -1071,9 +964,6 @@ log 0.4.33  [MIT OR Apache-2.0]
 lru 0.18.2  [MIT]
   Copyright (c) 2016 Jerome Froelich
   https://github.com/jeromefroe/lru-rs.git
-lru-slab 0.1.2  [MIT OR Apache-2.0 OR Zlib]
-  Copyright (c) 2024 The lru-slab Developers
-  https://github.com/Ralith/lru-slab
 mac_address 1.1.8  [MIT OR Apache-2.0]
   Copyright 2018 Wesley Norris
   Copyright © 2018 Wesley Norris
@@ -1267,9 +1157,6 @@ pastey 0.2.3  [MIT OR Apache-2.0]
 pdfium-render 0.9.6  [MIT OR Apache-2.0]
   Authors: Alastair Carey <alastair@alastaircarey.com>
   https://github.com/ajrcarey/pdfium-render
-percent-encoding 2.3.2  [MIT OR Apache-2.0]
-  Copyright (c) 2013-2025 The rust-url developers
-  https://github.com/servo/rust-url/
 pest 2.8.8  [MIT OR Apache-2.0]
   Authors: Dragoș Tiselice <dragostiselice@gmail.com>
   https://github.com/pest-parser/pest
@@ -1317,10 +1204,6 @@ portable-atomic 1.15.0  [Apache-2.0 OR MIT]
   https://github.com/taiki-e/portable-atomic
 portable-atomic-util 0.2.7  [Apache-2.0 OR MIT]
   https://github.com/taiki-e/portable-atomic-util
-potential_utf 0.1.5  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
 powerfmt 0.2.0  [MIT OR Apache-2.0]
   Copyright 2023 Jacob Pratt et al.
   Copyright (c) 2023 Jacob Pratt et al.
@@ -1367,21 +1250,6 @@ quick-error 2.0.1  [MIT/Apache-2.0]
 quick-xml 0.41.0  [MIT]
   Copyright (c) 2016 Johann Tuffe
   https://github.com/tafia/quick-xml
-quinn 0.11.11  [MIT OR Apache-2.0]
-  Copyright (c) 2018 The quinn Developers
-  https://github.com/quinn-rs/quinn
-quinn 0.11.9  [MIT OR Apache-2.0]
-  Copyright (c) 2018 The quinn Developers
-  https://github.com/quinn-rs/quinn
-quinn-proto 0.11.19  [MIT OR Apache-2.0]
-  Copyright (c) 2018 The quinn Developers
-  https://github.com/quinn-rs/quinn
-quinn-udp 0.5.14  [MIT OR Apache-2.0]
-  Copyright (c) 2018 The quinn Developers
-  https://github.com/quinn-rs/quinn
-quinn-udp 0.5.15  [MIT OR Apache-2.0]
-  Copyright (c) 2018 The quinn Developers
-  https://github.com/quinn-rs/quinn
 quote 1.0.45  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/quote
@@ -1422,10 +1290,6 @@ rand_core 0.6.4  [MIT OR Apache-2.0]
 rand_distr 0.6.0  [MIT OR Apache-2.0]
   Copyright 2018 Developers of the Rand project
   https://github.com/rust-random/rand_distr
-rand_pcg 0.10.2  [MIT OR Apache-2.0]
-  Copyright (c) 2014-2017 Melissa O'Neill and PCG Project contributors
-  Copyright 2018 Developers of the Rand project
-  https://github.com/rust-random/rngs
 rand_xorshift 0.5.0  [MIT OR Apache-2.0]
   Copyright 2018 Developers of the Rand project
   Copyright (c) 2014 The Rust Project Developers
@@ -1497,10 +1361,6 @@ regex-syntax 0.8.10  [MIT OR Apache-2.0]
 regex-syntax 0.8.11  [MIT OR Apache-2.0]
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/rust-lang/regex
-reqwest 0.12.28  [MIT OR Apache-2.0]
-  Copyright 2016 Sean McArthur
-  Copyright (c) 2016-2025 Sean McArthur
-  https://github.com/seanmonstar/reqwest
 ring 0.17.14  [Apache-2.0 AND ISC]
   Copyright (c) 2009 The Go Authors. All rights reserved.
   Copyright 2015 The Chromium Authors. All rights reserved.
@@ -1511,12 +1371,6 @@ rsqlite-vfs 0.2.0  [MIT]
 rusqlite 0.43.0  [MIT]
   Copyright (c) 2014 The rusqlite developers
   https://github.com/rusqlite/rusqlite
-rustc-hash 2.1.2  [Apache-2.0 OR MIT]
-  Authors: The Rust Project Developers
-  https://github.com/rust-lang/rustc-hash
-rustc-hash 2.1.3  [Apache-2.0 OR MIT]
-  Authors: The Rust Project Developers
-  https://github.com/rust-lang/rustc-hash
 rustc_version 0.4.1  [MIT OR Apache-2.0]
   Copyright (c) 2016 The Rust Project Developers
   https://github.com/djc/rustc-version-rs
@@ -1606,9 +1460,6 @@ serde_json 1.0.154  [MIT OR Apache-2.0]
 serde_spanned 1.1.1  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/toml-rs/toml
-serde_urlencoded 0.7.1  [MIT/Apache-2.0]
-  Copyright (c) 2016 Anthony Ramine
-  https://github.com/nox/serde_urlencoded
 sha2 0.10.9  [MIT OR Apache-2.0]
   Copyright (c) 2006-2009 Graydon Hoare
   Copyright (c) 2009-2013 Mozilla Foundation
@@ -1667,9 +1518,6 @@ socket2 0.6.5  [MIT OR Apache-2.0]
 sqlite-wasm-rs 0.6.3  [MIT]
   Copyright (c) 2024 Spxg
   https://github.com/Spxg/sqlite-wasm-rs
-stable_deref_trait 1.2.1  [MIT OR Apache-2.0]
-  Copyright (c) 2017 Robert Grosse
-  https://github.com/storyyeller/stable_deref_trait
 static_assertions 1.1.0  [MIT OR Apache-2.0]
   Copyright (c) 2017 Nikolai Vazquez
   https://github.com/nvzqz/static-assertions-rs
@@ -1761,12 +1609,6 @@ syn 3.0.3  [MIT OR Apache-2.0]
 syn 3.0.9  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/syn
-sync_wrapper 1.0.2  [Apache-2.0]
-  Authors: Actyx AG <developer@actyx.io>
-  https://github.com/Actyx/sync_wrapper
-synstructure 0.13.2  [MIT]
-  Copyright 2016 Nika Layzell
-  https://github.com/mystor/synstructure
 sysinfo 0.40.1  [MIT]
   Copyright (c) 2015 Guillaume Gomez
   https://github.com/GuillaumeGomez/sysinfo
@@ -1836,24 +1678,9 @@ time-macros 0.2.27  [MIT OR Apache-2.0]
 time-macros 0.2.32  [MIT OR Apache-2.0]
   Copyright (c) Jacob Pratt et al.
   https://github.com/time-rs/time
-tinystr 0.8.3  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
 tinytemplate 1.2.1  [Apache-2.0 OR MIT]
   Copyright (c) 2019 Brook Heisler
   https://github.com/bheisler/TinyTemplate
-tinyvec 1.11.0  [Zlib OR Apache-2.0 OR MIT]
-  Copyright (c) 2019 Daniel "Lokathor" Gee.
-  https://github.com/Lokathor/tinyvec
-tinyvec 1.12.0  [Zlib OR Apache-2.0 OR MIT]
-  Copyright (c) 2019 Daniel "Lokathor" Gee.
-  https://github.com/Lokathor/tinyvec
-tinyvec_macros 0.1.1  [MIT OR Apache-2.0 OR Zlib]
-  Copyright 2020 Tomasz "Soveu" Marx
-  Copyright (c) 2020 Soveu
-  (C) 2020 Tomasz "Soveu" Marx
-  https://github.com/Soveu/tinyvec_macros
 tokio 1.54.1  [MIT]
   Copyright (c) Tokio Contributors
   https://github.com/tokio-rs/tokio
@@ -1869,12 +1696,6 @@ tokio-rustls 0.26.4  [MIT OR Apache-2.0]
   Copyright 2017 quininer kel
   Copyright (c) 2017 quininer kel
   https://github.com/rustls/tokio-rustls
-tokio-util 0.7.18  [MIT]
-  Copyright (c) Tokio Contributors
-  https://github.com/tokio-rs/tokio
-tokio-util 0.7.19  [MIT]
-  Copyright (c) Tokio Contributors
-  https://github.com/tokio-rs/tokio
 toml 1.1.4+spec-1.1.0  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/toml-rs/toml
@@ -1902,21 +1723,6 @@ toml_parser 1.1.5+spec-1.1.0  [MIT OR Apache-2.0]
 toml_writer 1.1.2+spec-1.1.0  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/toml-rs/toml
-tower 0.5.3  [MIT]
-  Copyright (c) 2019 Tower Contributors
-  https://github.com/tower-rs/tower
-tower-http 0.6.11  [MIT]
-  Copyright (c) 2019-2021 Tower Contributors
-  https://github.com/tower-rs/tower-http
-tower-http 0.6.8  [MIT]
-  Copyright (c) 2019-2021 Tower Contributors
-  https://github.com/tower-rs/tower-http
-tower-layer 0.3.3  [MIT]
-  Copyright (c) 2019 Tower Contributors
-  https://github.com/tower-rs/tower
-tower-service 0.3.3  [MIT]
-  Copyright (c) 2019 Tower Contributors
-  https://github.com/tower-rs/tower
 tracing 0.1.44  [MIT]
   Copyright (c) 2019 Tokio Contributors
   https://github.com/tokio-rs/tracing
@@ -1969,10 +1775,6 @@ transpose 0.2.3  [MIT OR Apache-2.0]
   Copyright 2022 The transpose developers
   Copyright (c) 2022 The transpose Developers
   https://github.com/ejmahler/transpose
-try-lock 0.2.5  [MIT]
-  Copyright (c) 2018-2023 Sean McArthur
-  Copyright (c) 2016 Alex Crichton
-  https://github.com/seanmonstar/try-lock
 typed-path 0.12.4  [MIT OR Apache-2.0]
   Authors: Chip Senkbeil <chip@senkbeil.org>
   https://github.com/chipsenkbeil/typed-path
@@ -2012,16 +1814,10 @@ unicode-xid 0.2.6  [MIT OR Apache-2.0]
 untrusted 0.9.0  [ISC]
   Authors: Brian Smith <brian@briansmith.org>
   https://github.com/briansmith/untrusted
-url 2.5.9  [MIT OR Apache-2.0]
-  Copyright (c) 2013-2025 The rust-url developers
-  https://github.com/servo/rust-url
 utf16string 0.2.0  [MIT OR Apache-2.0]
   Copyright (c) 2020 Armin Ronacher
   Copyright (c) 2019 Manish Goregaokar
   https://github.com/getsentry/utf16string
-utf8_iter 1.0.4  [Apache-2.0 OR MIT]
-  Copyright Mozilla Foundation
-  https://github.com/hsivonen/utf8_iter
 utf8parse 0.2.2  [Apache-2.0 OR MIT]
   Copyright (c) 2016 Joe Wilm
   https://github.com/alacritty/vte
@@ -2049,9 +1845,6 @@ vtparse 0.6.2  [MIT]
 walkdir 2.5.1  [Unlicense/MIT]
   Copyright (c) 2015 Andrew Gallant
   https://github.com/BurntSushi/walkdir
-want 0.3.1  [MIT]
-  Copyright (c) 2018-2019 Sean McArthur
-  https://github.com/seanmonstar/want
 wasi 0.11.1+wasi-snapshot-preview1  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   Authors: The Cranelift Project Developers
   https://github.com/bytecodealliance/wasi
@@ -2096,9 +1889,6 @@ wasm-encoder 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-encoder
 wasm-metadata 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-metadata
-wasm-streams 0.4.2  [MIT OR Apache-2.0]
-  Authors: Mattias Buelens <mattias@buelens.com>
-  https://github.com/MattiasBuelens/wasm-streams/
 wasmparser 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   Authors: Yury Delendik <ydelendik@mozilla.com>
   https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser
@@ -2108,10 +1898,6 @@ web-sys 0.3.104  [MIT OR Apache-2.0]
 web-sys 0.3.97  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys
-web-time 1.1.0  [MIT OR Apache-2.0]
-  Copyright 2023 dAxpeDDa
-  Copyright (c) 2023 dAxpeDDa
-  https://github.com/daxpedda/web-time
 webpki-roots 1.0.10  [CDLA-Permissive-2.0]
   https://github.com/rustls/webpki-roots
 weezl 0.1.12  [MIT OR Apache-2.0]
@@ -2243,25 +2029,9 @@ wit-component 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
 wit-parser 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   Authors: Alex Crichton <alex@alexcrichton.com>
   https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-parser
-writeable 0.6.3  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
 xattr 1.6.1  [MIT OR Apache-2.0]
   Copyright (c) 2015 Steven Allen
   https://github.com/Stebalien/xattr
-yoke 0.8.2  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
-yoke 0.8.3  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
-yoke-derive 0.8.2  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
 zerocopy 0.8.48  [BSD-2-Clause OR Apache-2.0 OR MIT]
   Copyright 2023 The Fuchsia Authors
   Copyright 2019 The Fuchsia Authors.
@@ -2278,36 +2048,12 @@ zerocopy-derive 0.8.56  [BSD-2-Clause OR Apache-2.0 OR MIT]
   Copyright 2023 The Fuchsia Authors
   Copyright 2019 The Fuchsia Authors.
   https://github.com/google/zerocopy
-zerofrom 0.1.7  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
-zerofrom 0.1.8  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
-zerofrom-derive 0.1.7  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
 zeroize 1.8.2  [Apache-2.0 OR MIT]
   Copyright (c) 2018-2021 The RustCrypto Project Developers
   https://github.com/RustCrypto/utils
 zeroize 1.9.0  [Apache-2.0 OR MIT]
   Copyright (c) 2018-2026 The RustCrypto Project Developers
   https://github.com/RustCrypto/utils
-zerotrie 0.2.4  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
-zerovec 0.11.6  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
-zerovec-derive 0.11.3  [Unicode-3.0]
-  COPYRIGHT AND PERMISSION NOTICE
-  Copyright © 2020-2024 Unicode, Inc.
-  https://github.com/unicode-org/icu4x
 zip 9.0.5  [MIT]
   Copyright (c) 2014 Mathijs van de Nes
   https://github.com/zip-rs/zip2

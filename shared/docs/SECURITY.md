@@ -51,8 +51,7 @@ changed (rationale in `DECISIONS.md`).
 CA-allowlist pinning (root SPKI set + backups, NOT leaf pins) for the model-download hosts.
 Pins live in `shared/security/tls-pins.json` + `pinned-roots/*.pem` (11 roots covering
 huggingface.co, its CDNs, and GitHub releases); `shared/scripts/check_tls_pins.sh` asserts the
-two representations match in CI. macOS: the shared Rust engine's `reqwest` client does the downloading, the Swift app opens no connection. Windows: `reqwest` built with `.tls_built_in_root_certs(false)` +
-only the embedded roots; the fail-closed fallback client has no roots at all. Escape hatch
+two representations match in CI. macOS: the shared Rust engine's `fileid-http` client does the downloading, the Swift app opens no connection. Windows: `fileid-http` built with only the embedded roots as trust anchors; the fail-closed fallback client has no roots at all. Escape hatch
 `FILEID_DISABLE_TLS_PINNING=1` logs loudly and changes no egress. SHA256 above remains the
 primary integrity control; pinning is defense-in-depth.
 

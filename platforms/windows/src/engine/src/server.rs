@@ -232,7 +232,7 @@ async fn async_main() -> Result<()> {
     let jobs = job_queue::JobQueue::new();
     jobs.forward_to(sink.clone());
 
-    // Shared HTTP client (HTTP/2 + connection pool) for the parallel downloader, cloned into every prewarm task.
+    // Shared HTTP client (connection pool) for the parallel downloader, cloned into every prewarm task.
     let http_client = match crate::downloader::build_shared_client() {
         Ok(c) => c,
         Err(err) => {
@@ -997,7 +997,7 @@ struct Dispatcher {
     restructure_active: Flag,
     mutation_gate: Arc<tokio::sync::Mutex<()>>,
     jobs: job_queue::JobQueue,
-    http_client: Arc<reqwest::Client>,
+    http_client: fileid_http::Client,
 }
 
 impl Dispatcher {

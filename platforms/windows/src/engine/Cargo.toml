@@ -57,14 +57,8 @@ jwalk     = "0.8"
 num_cpus  = "1"
 sysinfo   = "0.40"
 
-# HTTP — only network surface, used by downloader.rs for HuggingFace model fetches.
-# rustls-tls so we don't pull openssl. http2 for parallel range-GETs.
-# rustls-tls-native-roots is reachable ONLY via the FILEID_DISABLE_TLS_PINNING=1
-# escape hatch: pinned builds disable built-in roots entirely, but the escape
-# hatch must trust the OS store (corporate-proxy interception CAs live there,
-# not in the compiled-in webpki bundle, so webpki-only would make the hatch
-# useless for its audience).
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "stream", "http2"] }
+# HTTP — the only network surface: user-initiated model downloads (downloader.rs) and loopback calls to the local runtime (models/vlm_server.rs).
+fileid-http = { path = "../../../../shared/crates/fileid-http" }
 futures-util = "0.3"
 
 # Hex / SHA256 for model integrity verification.
@@ -208,6 +202,7 @@ apple-adapters = []
 test-trash-root = ["apple-adapters"]
 
 [dev-dependencies]
+fileid-http = { path = "../../../../shared/crates/fileid-http", features = ["test-server"] }
 # Property-based tests for pure-function invariants (path safety, dHash
 # determinism, HMAC roundtrip, zip extraction safety). Dev-only.
 proptest = { version = "1", default-features = false, features = ["std"] }
