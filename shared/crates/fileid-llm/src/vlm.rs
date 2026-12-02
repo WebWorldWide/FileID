@@ -16,6 +16,8 @@ use crate::vision::{ImageEmbeddings, ImageLimits, RgbImage, VisionEncoder, prepr
 
 const START: &str = "<|vision_start|>";
 const END: &str = "<|vision_end|>";
+const PLAIN_GENERATION_PROMPT: &str =
+    "{%- if add_generation_prompt %}\n    {{- '<|im_start|>assistant\\n' }}\n{%- endif %}";
 
 #[derive(Debug, Clone, Copy)]
 pub struct VlmOptions {
@@ -136,7 +138,9 @@ impl Vlm {
         })
     }
 
-    /// Whether `text_model` is a GGUF this runtime can drive together with a Qwen3-VL projector.
+    /// Whether `text_model` is a GGUF this runtime can drive together with a Qwen3-VL projector:
+    /// the `qwen3vl` architecture, and a chat template whose generation prompt is a plain open
+    /// assistant turn (the thinking variants open a reasoning block this runtime does not write).
     pub fn supports(text_model: &Path) -> bool {
         let Ok(file) = File::open(text_model) else {
             return false;
@@ -145,9 +149,10 @@ impl Vlm {
             return false;
         };
         Gguf::read(BufReader::new(file), len).is_ok_and(|gguf| {
-            gguf.meta("general.architecture")
-                .and_then(|m| m.as_str())
-                .is_some_and(|arch| arch == "qwen3vl")
+            let text = |key: &str| gguf.meta(key).and_then(|m| m.as_str());
+            text("general.architecture") == Some("qwen3vl")
+                && text("tokenizer.chat_template")
+                    .is_some_and(|template| template.contains(PLAIN_GENERATION_PROMPT))
         })
     }
 
@@ -418,29 +423,41 @@ mod tests {
     use super::*;
     use crate::gguf::{MetaValue, write_gguf};
 
-    fn file_with_architecture(tag: &str, arch: &str) -> PathBuf {
+    fn file_with_architecture(tag: &str, arch: &str, template: &str) -> PathBuf {
         let path =
             std::env::temp_dir().join(format!("fileid-llm-vlm-{tag}-{}.gguf", std::process::id()));
-        let metadata = vec![(
-            "general.architecture".to_string(),
-            MetaValue::Str(arch.into()),
-        )];
+        let metadata = vec![
+            (
+                "general.architecture".to_string(),
+                MetaValue::Str(arch.into()),
+            ),
+            (
+                "tokenizer.chat_template".to_string(),
+                MetaValue::Str(template.into()),
+            ),
+        ];
         let mut bytes = Vec::new();
         write_gguf(&mut bytes, &metadata, &[], |_| Ok(Vec::new())).unwrap();
         std::fs::write(&path, bytes).unwrap();
         path
     }
 
+    const PLAIN: &str =
+        "{%- if add_generation_prompt %}\n    {{- '<|im_start|>assistant\\n' }}\n{%- endif %}";
+    const THINKING: &str = "{%- if add_generation_prompt %}\n    {{- '<|im_start|>assistant\\n<think>\\n' }}\n{%- endif %}";
+
     #[test]
-    fn only_qwen3vl_text_models_are_supported() {
-        let vl = file_with_architecture("vl", "qwen3vl");
-        let text = file_with_architecture("text", "qwen3");
-        let llama = file_with_architecture("llama", "llama");
+    fn only_plain_qwen3vl_text_models_are_supported() {
+        let vl = file_with_architecture("vl", "qwen3vl", PLAIN);
+        let thinking = file_with_architecture("thinking", "qwen3vl", THINKING);
+        let text = file_with_architecture("text", "qwen3", PLAIN);
+        let llama = file_with_architecture("llama", "llama", PLAIN);
         assert!(Vlm::supports(&vl));
+        assert!(!Vlm::supports(&thinking));
         assert!(!Vlm::supports(&text));
         assert!(!Vlm::supports(&llama));
         assert!(!Vlm::supports(Path::new("/nonexistent/model.gguf")));
-        for path in [vl, text, llama] {
+        for path in [vl, thinking, text, llama] {
             let _ = std::fs::remove_file(path);
         }
     }

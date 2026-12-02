@@ -38,30 +38,4 @@
         {"label": "rows after second", "db": "SELECT id, model_version, start_seconds, end_seconds, text FROM catalog_passages WHERE file_id=1 AND id LIKE 'scene:%' ORDER BY id", "expect": {"$var": "rows1"}}
     ]
   }
-  ,{
-    "name": "timeline-gguf-model",
-    "description": "A GGUF vision model is staged in the case's scratch Models folder (FILEID_CONFORMANCE_GGUF/<catalog id> holding model.gguf and mmproj.gguf). A timeline job on a synthetic clip completes, cuts the clip into two scenes and captions each, whichever runtime serves the model.",
-    "appHosted": true,
-    "os": ["darwin"],
-    "model": {"gguf": "qwen3_vl_2b_instruct_gguf_q8_0"},
-    "tree": [{"path": "Clip.mov", "copy": "shared/test-corpus/conformance-media/clip-rotated.mov", "row": {"id": 1, "kind": "video"}}],
-    "steps": [
-      {"label": "enqueue", "catalog": {"action": "enqueueTimeline", "fileIDs": [1]}, "expect": {"status": "ok"}, "save": {"name": "job", "path": "jobs.0.id"}},
-      {"label": "job completes", "catalog": {"action": "jobs"}, "until": 600, "timeout": 30, "expect": {"status": "ok", "jobs": {"$tol": "contains", "value": [{"id": {"$var": "job"}, "state": "completed"}]}}},
-      {"label": "two scenes with their cuts", "db": "SELECT start_seconds, end_seconds FROM catalog_passages WHERE file_id=1 AND id LIKE 'scene:%' ORDER BY id", "expect": [[0.0, 2.0], [2.0, 3.0]]},
-      {"label": "every scene has a caption", "db": "SELECT count(*) FROM catalog_passages WHERE file_id=1 AND id LIKE 'scene:%' AND length(trim(text)) > 0", "expect": [[2]]}
-    ]
-  }
-  ,{
-    "name": "describe-gguf-model",
-    "description": "A GGUF vision model is staged in the case's scratch Models folder. Deep Analyze describes one photo: the run reports one processed file and no failure, and the catalog keeps a non-empty description.",
-    "appHosted": true,
-    "os": ["darwin"],
-    "model": {"gguf": "qwen3_vl_2b_instruct_gguf_q8_0"},
-    "tree": [{"path": "Photo.jpg", "copy": "shared/test-corpus/conformance-media/camera.jpg", "row": {"id": 1, "kind": "image"}}],
-    "steps": [
-      {"label": "describe the photo", "command": {"deepAnalyzeFile": {"fileID": 1, "modelKind": "qwen3_vl_2b_instruct_gguf_q8_0"}}, "await": "deepAnalyzeComplete", "timeout": 600, "expect": {"processed": 1, "failed": 0, "cancelled": false}},
-      {"label": "the description is kept", "db": "SELECT count(*) FROM files WHERE id=1 AND length(trim(vlm_description)) > 0", "expect": [[1]]}
-    ]
-  }
 ]

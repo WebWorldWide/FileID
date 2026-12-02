@@ -1,6 +1,6 @@
-# fileid-llm (lab prototype)
+# fileid-llm
 
-FileID's own transformer runtime in pure Rust with no third-party dependencies: GGUF reader and writer, Q8_0 / Q4_K / F16 kernels (portable and AArch64 `sdot`), a persistent thread pool, a byte-level BPE tokenizer, and a Qwen3 decoder with an f16 KV cache. It lives outside every workspace and is not shipped.
+FileID's own transformer runtime in pure Rust with no third-party dependencies: GGUF reader and writer, Q8_0 / Q4_K / F16 kernels (portable and AArch64 `sdot`), a persistent thread pool, a byte-level BPE tokenizer, and a Qwen3 decoder with an f16 KV cache. It lives outside every workspace. The engine links it only with its off-by-default `own-llm` feature, to serve Qwen3-VL describe and text chat in-process on the CPU; llama-server serves everything else.
 
 Everything here is written from public format descriptions and published algorithms and is Apache-2.0. No llama.cpp or MLX source is used or translated; they are only intended as black-box binaries for measurement. This is an engineering note, not a legal opinion on patents.
 
@@ -14,7 +14,10 @@ Everything here is written from public format descriptions and published algorit
 | `src/tokenizer` | Qwen pre-tokenizer, byte-level BPE, ChatML renderer |
 | `src/model` | Config, weights, RoPE, RMSNorm, attention, decoder, synthetic test model |
 | `src/convert` | `fileid-llm-convert`: MLX 4-bit safetensors to a text-only GGUF |
-| `src/cli` | `fileid-llm gen \| logits \| bench` |
+| `src/vlm.rs`, `src/vision` | Qwen3-VL image description and text chat on a text GGUF plus its projector (the engine's `own-llm` feature calls this) |
+| `examples/fileid-llm` | Command line tool: `fileid-llm gen \| logits \| bench \| describe \| embed-image` |
+| `examples/fileid-llm-convert.rs` | MLX 4-bit safetensors to GGUF |
+| `examples/fileid-llm-gpubench` | Metal Q8_0 matvec prototype (`--features gpu-experimental`, macOS) |
 | `bench/` | 20-prompt set, gate driver, logit comparison, reference BPE |
 | `tools/` | Unicode table generator |
 
@@ -23,10 +26,10 @@ Everything here is written from public format descriptions and published algorit
 ## Use
 
 ```
-cargo build --release
-fileid-llm-convert <mlx-model-dir> model-q8_0.gguf q8_0     # or f16, q4_k
-fileid-llm gen --model model-q8_0.gguf --prompt "The capital of France is" --threads 6
-fileid-llm bench --model model-q8_0.gguf --threads 4 --prompt-tokens 512 --gen-tokens 128
+cargo build --release --examples
+target/release/examples/fileid-llm-convert <mlx-model-dir> model-q8_0.gguf q8_0     # or f16, q4_k
+target/release/examples/fileid-llm gen --model model-q8_0.gguf --prompt "The capital of France is" --threads 6
+target/release/examples/fileid-llm bench --model model-q8_0.gguf --threads 4 --prompt-tokens 512 --gen-tokens 128
 FILEID_LLM_GGUF=model-q8_0.gguf cargo test --release      # adds real-weight gates
 python3 -I bench/ref_bpe.py tokenizer.json tests/golden    # regenerate tokenizer goldens
 ```

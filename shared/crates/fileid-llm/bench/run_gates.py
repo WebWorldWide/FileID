@@ -54,7 +54,7 @@ def main():
     env = dict(os.environ, CARGO_TARGET_DIR=target)
     report = {"model": model, "load_average_at_start": load_average()}
     report["crate_gates"] = crate_gates(model, env)
-    binary = os.path.join(target, "release", "fileid-llm")
+    binary = os.path.join(target, "release", "examples", "fileid-llm")
     report["bench"] = bench_rows(binary, model, [4, 6, 8], 3)
     counted = [r for r in report["bench"] if r["counted"]]
     report["bench_note"] = (
