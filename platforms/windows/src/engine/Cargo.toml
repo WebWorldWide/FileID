@@ -51,7 +51,7 @@ walkdir   = "2"
 # Parallel directory walk — rayon-backed, dramatically faster than walkdir
 # on NVMe (single-thread walkdir tops out ~50K stat/s; jwalk scales to
 # millions on 8+ cores with stat parallelism). MIT-licensed (deny.toml).
-jwalk     = "0.8"
+jwalk     = "0.9"
 
 # CPU/system info for worker count + memory probes.
 num_cpus  = "1"
@@ -120,14 +120,14 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # Streaming XML pull-parser for Phase 4 OOXML text extraction. Pure-Rust,
 # tiny, MIT-licensed. The alternative (`xml-rs`) is heavier + DOM-oriented.
-quick-xml = "0.41"
+quick-xml = "0.42"
 
 # Phase 5: pure-Rust audio metadata + decode (no Java/ffmpeg system dep). Used
 # to read artist/album/title/genre/year tags from mp3/flac/wav/ogg/m4a/aac so
 # audio files in the library get real content-style tag chips. MPL-2.0 (file-
 # level copyleft; fine for separate use). YAMNet sound-event tagging + Whisper
 # transcription are documented follow-ups (need offline ONNX conversion).
-symphonia = { version = "0.5", default-features = false, features = ["all-codecs", "all-formats"] }
+symphonia = { version = "0.6", default-features = false, features = ["all-codecs", "all-formats"] }
 
 # Inference: tract (pure Rust, MIT/Apache-2.0) runs every model on the CPU on
 # every platform. Pinned EXACT: minor versions have broken the API (0.22 -> 0.23).
@@ -137,7 +137,7 @@ tract-onnx = "=0.23.11"
 # tract's multithreaded matmul is a cargo feature of its own kernel crate that
 # tract-onnx does not expose; the same pinned version, already in the tree.
 tract-linalg = { version = "=0.23.11", features = ["multithread-mm"] }
-ndarray = "0.16"
+ndarray = "0.17"
 
 # libc is for getppid() / parent-death + inode file_ref in platform.rs.
 [target.'cfg(not(windows))'.dependencies]
@@ -215,7 +215,7 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 # Criterion micro-benchmarks. Dev-only. Bench targets under `benches/*.rs`
 # depend on the `fileid_engine` lib. default-features off keeps the build
 # minimal — no plotters/HTML report machinery in CI.
-criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 
 [[bench]]
 name = "tagging_hashes"
