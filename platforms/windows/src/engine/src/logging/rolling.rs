@@ -17,7 +17,7 @@ use chrono::{NaiveDate, Utc};
 use tracing_subscriber::fmt::MakeWriter;
 
 const SHARDS: usize = 8;
-const SHARD_LINES: usize = 8_192;
+const SHARD_LINES: usize = 4_096;
 const POLL_INTERVAL: Duration = Duration::from_millis(1);
 const IDLE_POLLS: u32 = 100;
 /// The writer gathers whatever is already queued, up to this many bytes, into one `write` call.
