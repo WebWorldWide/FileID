@@ -30,6 +30,7 @@ impl<'a> BitReader<'a> {
 
     /// The next `count` (at most 32) bits without consuming them.
     pub fn peek(&self, count: u32) -> u32 {
+        debug_assert!(count <= 32);
         ((self.word() >> (self.pos & 7)) & ((1u64 << count) - 1)) as u32
     }
 

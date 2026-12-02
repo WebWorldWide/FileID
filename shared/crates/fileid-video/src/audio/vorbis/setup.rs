@@ -55,7 +55,9 @@ pub fn parse_identification(packet: &[u8]) -> Result<Identification> {
     }
     let channels = r.take(8)? as usize;
     let sample_rate = r.take(32)?;
-    r.take(32 * 3)?;
+    for _ in 0..3 {
+        r.take(32)?;
+    }
     let small = r.take(4)?;
     let large = r.take(4)?;
     if !r.take_flag()? {
