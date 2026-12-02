@@ -38,7 +38,7 @@ pub(crate) fn build_hardware_info() -> HardwareInfo {
         gpu_vendor: mac.map_or(vendor_str, |(vendor, ..)| vendor).into(),
         adapter_name: mac.map(|(_, adapter, _)| adapter.to_owned()).or_else(|| probe.adapter_name.clone()),
         execution_provider: mac.map_or(crate::models::runtime::inference_backend(), |(.., provider)| provider).into(),
-        physical_cpu_cores: num_cpus::get_physical().max(1) as u32,
+        physical_cpu_cores: crate::platform::physical_core_count() as u32,
         cuda_pack_present: false,
         openvino_pack_present: false,
         qnn_pack_present: false,

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use image::RgbImage;
 
-use super::video_container_dates::element_at;
+use fileid_video::walk::ebml_element_at as element_at;
 
 const MAX_EDGE: u32 = 1280;
 const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
@@ -158,8 +158,26 @@ fn riff_chunk_at<R: Read + Seek>(reader: &mut R, at: u64, limit: u64) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::util::video_container_dates::tests::{avi_with, list, riff_chunk};
     use std::io::Cursor;
+
+    fn riff_chunk(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut out = kind.to_vec();
+        out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        out.extend_from_slice(payload);
+        if payload.len() % 2 == 1 {
+            out.push(0);
+        }
+        out
+    }
+
+    fn list(kind: &[u8; 4], children: Vec<u8>) -> Vec<u8> {
+        riff_chunk(b"LIST", &[kind.as_slice(), &children].concat())
+    }
+
+    fn avi_with(chunks: Vec<u8>) -> Vec<u8> {
+        let movi = riff_chunk(b"LIST", &[b"movi".as_slice(), &[0; 64]].concat());
+        riff_chunk(b"RIFF", &[b"AVI ".to_vec(), chunks, movi].concat())
+    }
 
     fn jpeg(width: u32, height: u32) -> Vec<u8> {
         let mut bytes = Vec::new();

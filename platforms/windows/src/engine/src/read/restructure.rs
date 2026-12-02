@@ -1,3 +1,4 @@
+use crate::util::hex;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;

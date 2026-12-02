@@ -4,7 +4,7 @@
 
 use parking_lot::Mutex;
 use std::sync::Arc;
-use uuid::Uuid;
+use crate::util::uuid::Uuid;
 
 use crate::ipc::{JobCategory, QueueState, QueuedJob};
 

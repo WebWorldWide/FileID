@@ -2,13 +2,16 @@ pub mod content_hash;
 pub(crate) mod face_crop_stamp;
 pub(crate) mod jpeg_complete;
 pub(crate) mod takeout_sidecar;
-pub(crate) mod video_container_dates;
+#[cfg(any(not(all(target_os = "macos", feature = "apple-adapters")), feature = "own-video"))]
+pub(crate) mod own_video;
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub(crate) mod video_cover_frame;
 pub(crate) mod video_creation_date;
 pub mod display;
 pub mod user_message;
+pub mod hex;
 pub(crate) mod hmac;
+pub(crate) mod panic_guard;
 pub(crate) mod icc;
 pub(crate) mod hnsw_index;
 pub(crate) mod file_move;
@@ -16,6 +19,9 @@ pub(crate) mod keywords;
 pub mod path_safety;
 pub mod read_only;
 pub use path_safety::rename_no_replace;
+pub mod uuid;
+pub(crate) mod walk;
+pub(crate) mod work_queue;
 pub(crate) mod zip;
 
 pub mod smart_name;

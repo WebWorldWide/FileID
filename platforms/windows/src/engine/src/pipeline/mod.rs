@@ -30,11 +30,13 @@ pub mod raw_preview;
 pub mod mpf_preview;
 pub mod restructure_semantic;
 pub mod audio_meta;
-pub(crate) mod container_guard;
+#[cfg(feature = "audio")]
 #[cfg(test)]
 mod decoder_fuzz_tests;
 pub mod obj_render;
 pub mod doc_extract;
+#[cfg(feature = "own-pdf")]
+pub mod own_pdf;
 pub(crate) mod text_reading;
 pub(crate) mod timeline_analysis;
 #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]

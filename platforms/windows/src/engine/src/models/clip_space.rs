@@ -1,3 +1,4 @@
+use crate::util::hex;
 use anyhow::{bail, Result};
 use sha2::{Digest, Sha256};
 use std::{io::Read, path::Path, sync::OnceLock};
@@ -129,7 +130,7 @@ mod tests {
     #[test]
     fn unverified_or_empty_installed_artifacts_cannot_load_as_current_clip() {
         let path =
-            std::env::temp_dir().join(format!("fileid-clip-artifact-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("fileid-clip-artifact-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::write(&path, b"unverified local fixture").unwrap();
         assert!(verify(&path, "mobileclip_s2", 0)
             .unwrap_err()
@@ -142,7 +143,7 @@ mod tests {
     }
     #[test]
     fn an_unchanged_verified_file_is_not_hashed_again_but_a_changed_one_is() {
-        let path = std::env::temp_dir().join(format!("fileid-clip-cache-{}", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("fileid-clip-cache-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::write(&path, b"first").unwrap();
         let hashes = std::sync::atomic::AtomicUsize::new(0);
         let ok = |_: &Path, _: &str, _: usize| {
@@ -164,7 +165,7 @@ mod tests {
 
     #[test]
     fn verified_load_keeps_the_model_only_when_the_weights_check_out() {
-        let path = std::env::temp_dir().join(format!("fileid-clip-load-{}", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("fileid-clip-load-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::write(&path, b"unverified local fixture").unwrap();
         let ran = std::sync::atomic::AtomicBool::new(false);
         let refused = load_verified(&[(path.as_path(), "mobileclip_s2", 0)], || {

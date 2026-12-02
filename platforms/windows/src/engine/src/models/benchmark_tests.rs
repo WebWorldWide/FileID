@@ -21,7 +21,7 @@ fn median_handles_even_odd_and_empty() {
 
 #[test]
 fn probes_render_deterministically_with_expected_answers() {
-    let directory = std::env::temp_dir().join(format!("fileid-bench-probes-{}", uuid::Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("fileid-bench-probes-{}", crate::util::uuid::Uuid::new_v4()));
     let probes = write_probes(&directory).unwrap();
     assert_eq!(probes.iter().map(|p| p.expected).collect::<Vec<_>>(), ["3", "blue", "5", "green", "12345"]);
     for probe in &probes {
@@ -93,7 +93,7 @@ async fn tuning_keeps_fastest_identical_output_only() {
 
 #[test]
 fn stored_results_round_trip_in_the_swift_format() {
-    let directory = std::env::temp_dir().join(format!("fileid-bench-store-{}", uuid::Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("fileid-bench-store-{}", crate::util::uuid::Uuid::new_v4()));
     let path = directory.join("first-run").join("model-benchmarks.json");
     let benchmark = summarize(&Measurement { load_seconds: 1.0, ..Measurement::default() }, "h1", None);
     save_in(&path, "m", benchmark.clone(), "h1").unwrap();
@@ -112,7 +112,7 @@ fn stored_results_round_trip_in_the_swift_format() {
 
 #[test]
 fn rust_format_file_is_imported_once() {
-    let directory = std::env::temp_dir().join(format!("fileid-bench-import-{}", uuid::Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("fileid-bench-import-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("model-benchmarks.json");
     let benchmark = summarize(&Measurement { load_seconds: 1.0, ..Measurement::default() }, "h1", None);

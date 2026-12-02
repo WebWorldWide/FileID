@@ -1,0 +1,9 @@
+[package]
+name = "bench-util"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Timing, statistics, process counters and data generators shared by the benchmark binaries. Standard library only."
+
+[dependencies]

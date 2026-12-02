@@ -31,6 +31,7 @@ let package = Package(
     ],
     dependencies: [
         // VLM inference for Deep Analyze + AI face clustering.
+        .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.33.0"),
         .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.33.0"),
         .package(url: "https://github.com/huggingface/swift-transformers", exact: "1.4.0"),
         // SQLite (WAL-mode), read-only in the app (ReadStore).
@@ -58,7 +59,7 @@ let package = Package(
         .target(
             name: "FileIDImaging",
             dependencies: [
-                .product(name: "MLXLMCommon", package: "mlx-swift-lm")
+                .product(name: "MLX", package: "mlx-swift")
             ],
             path: "shared/Sources/FileIDImaging",
             swiftSettings: [.swiftLanguageMode(.v6)]
@@ -74,10 +75,11 @@ let package = Package(
             dependencies: [
                 "FileIDModelInfo",
                 "FileIDImaging",
+                .product(name: "MLX",                  package: "mlx-swift"),
+                .product(name: "MLXNN",                package: "mlx-swift"),
                 .product(name: "MLXLMCommon",          package: "mlx-swift-lm"),
                 .product(name: "MLXVLM",               package: "mlx-swift-lm"),
                 .product(name: "MLXLLM",               package: "mlx-swift-lm"),
-                .product(name: "MLXHuggingFace",       package: "mlx-swift-lm"),
                 .product(name: "Tokenizers",           package: "swift-transformers")
             ],
             path: "shared/Sources/FileIDVLMCore",
@@ -107,7 +109,7 @@ let package = Package(
                 "FileIDModelInfo",
                 "FileIDImaging",
                 "FileIDVLMCore",
-                .product(name: "MLXLMCommon",          package: "mlx-swift-lm")
+                .product(name: "MLX", package: "mlx-swift")
             ],
             path: "adapters/Sources/FileIDAppleVLM",
             swiftSettings: [.swiftLanguageMode(.v6)]
@@ -121,8 +123,7 @@ let package = Package(
             dependencies: [
                 "FileIDModelInfo",
                 "FileIDImaging",
-                "FileIDAppleVLM",
-                .product(name: "MLXLMCommon", package: "mlx-swift-lm")
+                "FileIDAppleVLM"
             ],
             path: "adapters/Sources/FileIDAppleKit",
             swiftSettings: [.swiftLanguageMode(.v6)]
@@ -131,8 +132,7 @@ let package = Package(
         .testTarget(
             name: "AppleKitTests",
             dependencies: [
-                "FileIDAppleKit", "FileIDAppleVLM", "FileIDVLMCore", "FileIDImaging", "FileIDModelInfo", "FileIDShared",
-                .product(name: "MLXVLM", package: "mlx-swift-lm")
+                "FileIDAppleKit", "FileIDAppleVLM", "FileIDVLMCore", "FileIDImaging", "FileIDModelInfo", "FileIDShared"
             ],
             path: "Tests/AppleKitTests",
             swiftSettings: [.swiftLanguageMode(.v6)]

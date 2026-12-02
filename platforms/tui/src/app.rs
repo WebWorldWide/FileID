@@ -1,11 +1,11 @@
-//! Backend-agnostic app state and key handling: a state machine over [`crossterm::event::KeyCode`], unit-testable without a terminal. `ui.rs` renders a `&App`; `main.rs` feeds it keys and load messages. Errors stay inline and never escape into the render loop.
+//! Backend-agnostic app state and key handling: a state machine over [`ratatui::crossterm::event::KeyCode`], unit-testable without a terminal. `ui.rs` renders a `&App`; `main.rs` feeds it keys and load messages. Errors stay inline and never escape into the render loop.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 
 use fileid_engine::pipeline::discovery::FileKind;
 

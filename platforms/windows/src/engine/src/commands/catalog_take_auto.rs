@@ -1,6 +1,7 @@
 //! Zero-setup Best Takes: groups of tries from capture time + CLIP + pHash (near_duplicate_grouping with TAKES/CLIPS
 //! thresholds), cached model-free scores and Keep all / Skip choices.
 
+use crate::util::hex;
 use crate::models::face_geometry::Detection;
 use crate::ipc::{
     CatalogTakeAutoGroup, CatalogTakeBox, CatalogTakeDecision, CatalogTakeGoalRanking, CatalogTakeQuality,
@@ -726,7 +727,7 @@ fn video_signals(path: &Path) -> Option<Signals> {
 /// The Mac app's engine has no FFmpeg runtime; it takes frames from AVFoundation.
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
 fn take_frame(path: &Path, seconds: f64, size: (u32, u32), cancelled: &std::sync::atomic::AtomicBool) -> Option<Vec<u8>> {
-    let output = std::env::temp_dir().join(format!("fileid-take-frame-{}.jpg", uuid::Uuid::new_v4()));
+    let output = std::env::temp_dir().join(format!("fileid-take-frame-{}.jpg", crate::util::uuid::Uuid::new_v4()));
     let decoded = super::timeline_media::frame_jpeg(path, seconds, size, &output, cancelled)
         .ok()
         .and_then(|()| image::open(&output).ok());
@@ -809,7 +810,7 @@ mod tests {
 
     #[test]
     fn a_wide_frame_without_faces_is_tiled_and_judged_at_the_tile_scale() {
-        let directory = std::env::temp_dir().join(format!("fileid-take-tiles-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-take-tiles-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let path = directory.join("wide.png");
         image::RgbImage::from_fn(4096, 2048, |x, y| image::Rgb([(x % 251) as u8, (y % 241) as u8, 128])).save(&path).unwrap();
@@ -1003,7 +1004,7 @@ mod tests {
 
     #[test]
     fn scoring_reads_png_tries_and_caches_by_revision() {
-        let dir = std::env::temp_dir().join(format!("fileid-takes-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-takes-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let conn = crate::db::test_support::memory_db();
         for (id, blur) in [(1i64, 0usize), (2, 3)] {
@@ -1078,7 +1079,7 @@ mod tests {
                 Some(vec![])
             }
         }
-        let dir = std::env::temp_dir().join(format!("fileid-takes-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-takes-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let conn = crate::db::test_support::memory_db();
         for id in 1i64..=4 {

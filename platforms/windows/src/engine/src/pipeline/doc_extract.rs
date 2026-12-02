@@ -47,8 +47,8 @@ pub(crate) fn extract(path: &Path, bytes: Option<&[u8]>) -> Result<Option<String
         "pptx" => Some(extract_zip_xml_glob(path, bytes, "ppt/slides/slide", ".xml", &["a:t"])?),
         "xlsx" => Some(extract_zip_xml(path, bytes, &["xl/sharedStrings.xml"], &["t"])?),
         "epub" => Some(extract_epub(path, bytes)?),
-        #[cfg(feature = "pdf-analyze")]
-        "pdf" => extract_pdf_text(path).ok(),
+        #[cfg(any(feature = "pdf-analyze", feature = "own-pdf"))]
+        "pdf" => pdf_text(path),
         _ => None,
     };
     Ok(text.map(truncate_to_max))
@@ -119,6 +119,18 @@ fn read_plain(path: &Path, bytes: Option<&[u8]>) -> Result<String> {
         .read_to_end(&mut buf)
         .with_context(|| format!("read text {}", p.display()))?;
     Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+#[cfg(any(feature = "pdf-analyze", feature = "own-pdf"))]
+fn pdf_text(path: &Path) -> Option<String> {
+    #[cfg(feature = "own-pdf")]
+    if let Some(text) = crate::pipeline::own_pdf::text(path, MAX_TEXT_BYTES) {
+        return Some(text);
+    }
+    #[cfg(feature = "pdf-analyze")]
+    return extract_pdf_text(path).ok();
+    #[cfg(not(feature = "pdf-analyze"))]
+    None
 }
 
 #[cfg(feature = "pdf-analyze")]
@@ -446,10 +458,9 @@ fn push_separator(out: &mut String) {
     }
 }
 
-/// Walks `xml` with quick-xml's pull parser, accumulating text from every element whose local name is in `target_elems` (namespace prefix ignored): `["w:t", "t"]` matches `<w:t>`, `<a:t>` and bare `<t>`.
+/// Walks `xml` with the in-house tokenizer, accumulating text from every element whose local name is in `target_elems` (namespace prefix ignored): `["w:t", "t"]` matches `<w:t>`, `<a:t>` and bare `<t>`.
 fn xml_text_runs(xml: &str, target_elems: &[&str]) -> String {
-    use quick_xml::events::Event;
-    use quick_xml::reader::Reader;
+    use fileid_meta::xml::{Event, Reader, resolve_reference};
 
     let matches = |name: &str| -> bool {
         let local = name.rsplit_once(':').map_or(name, |(_, l)| l);
@@ -459,53 +470,35 @@ fn xml_text_runs(xml: &str, target_elems: &[&str]) -> String {
         })
     };
 
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(false);
+    let mut reader = Reader::new(xml);
     let mut out = String::new();
     let mut depth: u32 = 0;
     loop {
-        match reader.read_event() {
-            Ok(Event::Start(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                if matches(&name) {
+        match reader.next_event() {
+            Ok(Event::Start(name)) => {
+                if matches(name) {
                     depth += 1;
                 }
-                if is_inline_break(&name) {
+                if is_inline_break(name) {
                     push_separator(&mut out);
                 }
             }
-            Ok(Event::Empty(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                if is_inline_break(&name) {
+            Ok(Event::Empty(name)) => {
+                if is_inline_break(name) {
                     push_separator(&mut out);
                 }
             }
-            Ok(Event::End(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                if matches(&name) && depth > 0 {
+            Ok(Event::End(name)) => {
+                if matches(name) && depth > 0 {
                     depth -= 1;
                 }
-                if is_block_boundary(&name) {
+                if is_block_boundary(name) {
                     push_separator(&mut out);
                 }
             }
-            Ok(Event::Text(t)) if depth > 0 => {
-                // quick-xml 0.41 emits entity refs as separate `GeneralRef`
-                // events, so `Text` payloads are already entity-free — a plain
-                // charset decode restores the run faithfully.
-                if let Ok(s) = t.decode() {
-                    out.push_str(&s);
-                }
-            }
-            Ok(Event::GeneralRef(r)) if depth > 0 => {
-                // Resolve numeric char refs and the five predefined named entities; drop unknown custom entities.
-                if let Ok(Some(ch)) = r.resolve_char_ref() {
-                    out.push(ch);
-                } else if let Ok(name) = r.decode()
-                    && let Some(rep) = quick_xml::escape::resolve_predefined_entity(&name) {
-                        out.push_str(rep);
-                    }
-            }
+            Ok(Event::Text(text)) if depth > 0 => out.push_str(text),
+            // Numeric character references and the five predefined entities; declared entities are dropped.
+            Ok(Event::Reference(name)) if depth > 0 => out.extend(resolve_reference(name)),
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
@@ -547,6 +540,26 @@ mod tests {
         let p = tmp_with(".txt", b"hello world");
         let t = extract(&p, None).unwrap().unwrap();
         assert_eq!(t, "hello world");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[cfg(feature = "own-pdf")]
+    #[test]
+    fn extract_pdf_reads_the_text_layer_without_the_system_pdf_library() {
+        let pdf = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 44>>stream\nBT /F1 12 Tf 72 700 Td (Quarterly invoice) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n";
+        let p = tmp_with(".pdf", pdf);
+        assert_eq!(extract(&p, None).unwrap().as_deref(), Some("Quarterly invoice"));
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[cfg(all(feature = "own-pdf", feature = "pdf-analyze"))]
+    #[test]
+    fn extract_pdf_falls_back_to_the_previous_reader_when_the_own_reader_declines() {
+        let pdf = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 52>>stream\nBT /F1 12 Tf 72 700 Td <0001000200030004> Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type0/BaseFont/Mystery/Encoding/Identity-H/DescendantFonts[<</Type/Font/Subtype/CIDFontType2/BaseFont/Mystery/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>>>]>>endobj\ntrailer<</Root 1 0 R>>\n";
+        let p = tmp_with(".pdf", pdf);
+        assert_eq!(crate::pipeline::own_pdf::text(&p, MAX_TEXT_BYTES), None);
+        let previous = extract_pdf_text(&p).ok().map(truncate_to_max);
+        assert_eq!(extract(&p, None).unwrap(), previous);
         let _ = std::fs::remove_file(&p);
     }
 

@@ -7,7 +7,7 @@
 #   bash scripts/assemble_app.sh <output-bundle-path> [version] [build-number]
 #
 # Expects .build/release/FileID to exist (caller builds). Copies the cached
-# mlx.metallib beside libFileIDAppleKit when present; warns when absent (Deep Analyze needs it at runtime).
+# mlx.metallib beside libFileIDAppleKit; fails when it is absent (Deep Analyze needs it at runtime).
 #
 # The one engine is the shared Rust engine: the script builds FileIDAppleKit and
 # the Rust engine with --features apple-adapters and bundles them as
@@ -112,6 +112,7 @@ if grep -aqF 'FILEID_TEST_TRASH_ROOT' "$RUST_ENGINE"; then
 fi
 cp "$RUST_ENGINE" "$CONTENTS/MacOS/fileidd"
 chmod +x "$CONTENTS/MacOS/fileidd"
+[ "$BUILD_CONFIGURATION" = "release" ] && sh "$PROJECT_DIR/../../shared/scripts/strip-release.sh" "$CONTENTS/MacOS/fileidd"
 cp "$APPLE_KIT" "$CONTENTS/Frameworks/libFileIDAppleKit.dylib"
 xcrun swift-stdlib-tool --copy --platform macosx \
     --scan-executable "$CONTENTS/Frameworks/libFileIDAppleKit.dylib" \
@@ -123,8 +124,9 @@ strip_foreign_rpaths "$CONTENTS/MacOS/fileidd"
 if [ -f "$METALLIB_CACHE" ]; then
     cp "$METALLIB_CACHE" "$CONTENTS/Frameworks/mlx.metallib"
 else
-    echo "⚠️  $METALLIB_CACHE missing — fileidd's MLX models will fail at runtime."
-    echo "   Run bash run.sh once on a Mac with Xcode + Metal Toolchain to build it."
+    echo "❌ $METALLIB_CACHE missing — fileidd's MLX models would fail at runtime." >&2
+    echo "   Build it with: bash scripts/ensure_mlx_metallib.sh (needs Xcode + Metal Toolchain), then re-run." >&2
+    [ "${FILEID_ALLOW_MISSING_METALLIB:-0}" = "1" ] || exit 1
 fi
 if ! otool -l "$CONTENTS/MacOS/fileidd" | grep -F 'path @executable_path/../Frameworks' >/dev/null; then
     install_name_tool -add_rpath '@executable_path/../Frameworks' "$CONTENTS/MacOS/fileidd"

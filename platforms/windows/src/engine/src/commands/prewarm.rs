@@ -129,7 +129,7 @@ async fn prepare_repo_install(
     sink: &Sink,
     model_kind: &str,
     repo: &'static mlx::Repo,
-    http_client: &Arc<reqwest::Client>,
+    http_client: &fileid_http::Client,
     cancel: &Arc<AtomicBool>,
 ) -> Option<mlx::Plan> {
     if !mlx::terms_accepted(repo) {
@@ -224,7 +224,7 @@ async fn write_install_sentinel(model: &registry::Model, tmp: &std::path::Path) 
 pub(crate) async fn handle_prewarm_model(
     sink: Sink,
     model_kind: String,
-    http_client: Arc<reqwest::Client>,
+    http_client: fileid_http::Client,
 ) {
     crate::pipeline::catch_up::forget_careful_reader_failures();
     // The Mac app's engine prewarms an MLX model by verifying or downloading the repo, writing its install records, then loading it through FileIDAppleKit.
@@ -243,7 +243,7 @@ pub(crate) async fn handle_prewarm_model(
     install_model(sink, model_kind, http_client).await;
 }
 
-async fn install_model(sink: Sink, model_kind: String, http_client: Arc<reqwest::Client>) {
+async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http::Client) {
     // Immediate "Queued" event so the welcome sheet row leaves its captionless spinner as soon as the engine sees the command.
     sink.send(IpcEvent::now(EventPayload::ModelDownloadProgress(Wrap::new(
         ModelDownloadProgress {
@@ -712,6 +712,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: Arc<reqwest:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::util::hex;
 
     #[test]
     fn disk_preflight_reserves_parts_final_file_and_staging_headroom() {
@@ -745,7 +746,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "fileid-prewarm-sentinel-{}-{}",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let runtime = root.join("runtime");
         let weights = root.join("weights");

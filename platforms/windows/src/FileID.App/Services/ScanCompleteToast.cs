@@ -1,7 +1,6 @@
 ﻿// Fires a Windows shell toast when a scan completes. Started once at app startup and lives for the process; the toast text stays local.
 
 using System;
-using System.Reactive.Linq;
 using FileID.IpcSchema;
 using FileID.ViewModels;
 using Windows.Data.Xml.Dom;
@@ -16,15 +15,13 @@ public static class ScanCompleteToast
     public static void Start()
     {
         if (_sub is not null) return;
-        _sub = EngineClient.Instance.Events
-            .OfType<IpcEvent>()
-            .Subscribe(ev =>
+        _sub = EngineClient.Instance.Events.Subscribe(ev =>
+        {
+            if (ev.Payload is ScanCompleteEvent sc)
             {
-                if (ev.Payload is ScanCompleteEvent sc)
-                {
-                    Show(sc.Result);
-                }
-            });
+                Show(sc.Result);
+            }
+        });
     }
 
     private static void Show(ScanComplete result)

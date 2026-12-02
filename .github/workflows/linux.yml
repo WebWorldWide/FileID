@@ -8,7 +8,9 @@ on:
       - 'platforms/cli/**'
       - 'platforms/tui/**'
       - 'platforms/windows/src/engine/**'
+      - 'shared/crates/**'
       - 'shared/ipc-schema/**'
+      - 'shared/crates/**'
       - 'shared/scripts/check_binary_privacy.py'
       - 'shared/scripts/test_check_binary_privacy.py'
       - 'shared/scripts/conformance.py'
@@ -20,7 +22,9 @@ on:
       - 'platforms/cli/**'
       - 'platforms/tui/**'
       - 'platforms/windows/src/engine/**'
+      - 'shared/crates/**'
       - 'shared/ipc-schema/**'
+      - 'shared/crates/**'
       - 'shared/scripts/check_binary_privacy.py'
       - 'shared/scripts/test_check_binary_privacy.py'
       - 'shared/scripts/conformance.py'
@@ -35,6 +39,10 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
 
 jobs:
   # Engine: builds and tests the shared Rust engine on Linux (its Win32 surface is cfg(windows)-gated).
@@ -52,11 +60,8 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          # Keep in sync with rust-toolchain.toml.
-          toolchain: 1.100
-          components: rustfmt, clippy
+        # Keep in sync with rust-toolchain.toml.
+        run: rustup toolchain install 1.100 --profile minimal --no-self-update --component rustfmt --component clippy && rustup default 1.100
 
       - name: Cache cargo registry + target
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -80,9 +85,19 @@ jobs:
       - name: Build (release)
         run: cargo build --release
 
+      - name: Strip and assert the symbol table is gone
+        run: sh "$GITHUB_WORKSPACE/shared/scripts/strip-release.sh" target/release/FileIDEngine
+
       - name: Test (lib)
         # `--lib` only: the pdf paths map an absent libpdfium to an Err instead of aborting.
         run: cargo test --lib
+
+      - name: PDF reader crate — clippy and tests
+        working-directory: shared/crates/fileid-pdf
+        # Release: the fuzz test's per-document time budget is set for optimised code.
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --release --locked
 
       - name: Engine conformance
         # Cross-engine cases need the macOS engine and skip.
@@ -120,11 +135,8 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          # Matches platforms/cli/rust-toolchain.toml.
-          toolchain: 1.100
-          components: rustfmt, clippy
+        # Matches platforms/cli/rust-toolchain.toml.
+        run: rustup toolchain install 1.100 --profile minimal --no-self-update --component rustfmt --component clippy && rustup default 1.100
 
       - name: Cache cargo registry + target
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -160,11 +172,8 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          # Matches platforms/tui/rust-toolchain.toml.
-          toolchain: 1.100
-          components: rustfmt, clippy
+        # Matches platforms/tui/rust-toolchain.toml.
+        run: rustup toolchain install 1.100 --profile minimal --no-self-update --component rustfmt --component clippy && rustup default 1.100
 
       - name: Cache cargo registry + target
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -211,11 +220,8 @@ jobs:
             pkg-config
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          # The shared engine path dependency pins 1.100.
-          toolchain: 1.100
-          components: rustfmt, clippy
+        # The shared engine path dependency pins 1.100.
+        run: rustup toolchain install 1.100 --profile minimal --no-self-update --component rustfmt --component clippy && rustup default 1.100
 
       - name: Cache cargo registry + target
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

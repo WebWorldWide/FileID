@@ -505,7 +505,7 @@ mod tests {
         for magic in [0x4F52, 0x55] {
             let raw = tiff_block(magic, &[(0x0110, ascii("E-M1MarkIII")), (0x0112, (3, 1, vec![6, 0]))], &date(), 0x00FF_FFF0);
             assert!(
-                exif::Reader::new().read_from_container(&mut std::io::Cursor::new(&raw)).is_err(),
+                fileid_meta::exif::read(&raw).is_err(),
                 "the generic reader rejects {magic:#x}"
             );
             let (model, _, _, captured) = parse_exif_fields(&raw).expect("RAW EXIF");
@@ -533,7 +533,7 @@ mod tests {
         }
         let mut cr3 = bmff_box(b"ftyp", b"crx \0\0\0\x01crx isom");
         cr3.extend(bmff_box(b"moov", &bmff_box(b"uuid", &canon)));
-        assert!(exif::Reader::new().read_from_container(&mut std::io::Cursor::new(&cr3)).is_err());
+        assert!(fileid_meta::exif::read(&cr3).is_err());
         let (model, lat, lon, captured) = parse_exif_fields(&cr3).expect("CR3 EXIF");
         assert_eq!(model.as_deref(), Some("Canon EOS R5"));
         assert!((lat.unwrap() - 38.5).abs() < 1e-9 && (lon.unwrap() + 90.25).abs() < 1e-9, "{lat:?} {lon:?}");

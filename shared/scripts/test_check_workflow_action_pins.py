@@ -26,7 +26,7 @@ class WorkflowActionPinTests(unittest.TestCase):
             "  local-reusable:\n    uses: ./.github/workflows/local.yaml\n"
             "  test:\n    steps:\n"
             f"      - uses: actions/checkout@{COMMIT} # v4\n"
-            f"      - uses: owner/repo/sub/action@{COMMIT}\n"
+            f"      - uses: actions/cache/restore@{COMMIT}\n"
             "      - uses: ./.github/actions/local\n"
             f"      - uses: docker://registry.example:5000/team/image:3.22@sha256:{DIGEST}\n"
             "      - name: Looks like policy text\n"
@@ -106,6 +106,18 @@ class WorkflowActionPinTests(unittest.TestCase):
         for line in bad_lines:
             with self.subTest(line=line):
                 self.assertTrue(self.check(self.workflow(line)))
+
+    def test_rejects_third_party_actions_even_when_pinned_to_a_commit(self) -> None:
+        for reference in (
+            "dtolnay/rust-toolchain",
+            "microsoft/setup-msbuild",
+            "owner/repo/sub/action",
+            "actions-rs/toolchain",
+        ):
+            with self.subTest(reference=reference):
+                found = self.check(self.workflow(f"      - uses: {reference}@{COMMIT}\n"))
+                self.assertEqual(len(found), 1)
+                self.assertIn("allowlist", found[0])
 
     def test_rejects_mutable_or_invalid_docker_references(self) -> None:
         bad = [

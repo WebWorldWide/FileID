@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
-use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError, TrySendError};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
 use tokio::sync::oneshot;
 
 use crate::models::mobileclip::MobileClipImage;
@@ -28,7 +28,7 @@ struct ClipRequest {
 
 #[derive(Clone)]
 pub struct ClipBatchCoordinator {
-    sender: Sender<ClipRequest>,
+    sender: SyncSender<ClipRequest>,
 }
 
 impl ClipBatchCoordinator {
@@ -36,7 +36,7 @@ impl ClipBatchCoordinator {
     pub fn spawn(mut model: MobileClipImage) -> Arc<Self> {
         let batch_size = read_env_usize("FILEID_CLIP_BATCH_SIZE", DEFAULT_BATCH_SIZE).max(1);
         let batch_timeout_ms = read_env_usize("FILEID_CLIP_BATCH_TIMEOUT_MS", DEFAULT_BATCH_TIMEOUT_MS as usize) as u64;
-        let (sender, receiver) = bounded::<ClipRequest>(REQUEST_CHANNEL_CAP);
+        let (sender, receiver) = sync_channel::<ClipRequest>(REQUEST_CHANNEL_CAP);
         // Don't panic mid-scan if the OS refuses a new thread (handle/memory
         // pressure on a very large library). On failure the closure — and with
         // it `receiver` — is dropped, disconnecting the channel; `embed()` then

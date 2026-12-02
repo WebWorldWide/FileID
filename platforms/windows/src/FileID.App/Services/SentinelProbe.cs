@@ -81,12 +81,6 @@ internal static class SentinelProbe
                 && TreeContains(Path.Combine("packs", "cuda"), 100_000, "nvrtc64_120_0.dll"),
             "ort_openvino_x64" => TreeContains(Path.Combine("packs", "openvino"), 1_000_000, "onnxruntime.dll")
                 && TreeContains(Path.Combine("packs", "openvino"), 1_000_000, "onnxruntime_providers_openvino.dll"),
-            // cudart64_12.dll is a small shim (~540 KB); a 1 MB floor would report an installed pack as missing and re-dispatch its prewarm forever.
-            "llama_runtime_cuda_x64" => TreeContains("llama.cpp-cuda", 20_000, "llama-server.exe")
-                && TreeContains("llama.cpp-cuda", 20_000, "llama-mtmd-cli.exe")
-                && TreeContains("llama.cpp-cuda", 20_000, "mtmd.dll")
-                && TreeContains("llama.cpp-cuda", 100_000, "cudart64_12.dll")
-                && TreeContains("llama.cpp-cuda", 1_000_000, "cublas64_12.dll"),
             "face_mesh" => FilePresent(Path.Combine("face_mesh", "face_landmarks.onnx"), 1_000_000),
             "bge_text" => FilePresent(Path.Combine("bge_text", "bge_small.onnx"), 1_000_000)
                 && FilePresent(Path.Combine("bge_text", "vocab.txt"), 1_000),

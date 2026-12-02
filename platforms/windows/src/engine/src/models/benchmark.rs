@@ -147,12 +147,6 @@ struct PeakSampler {
     stop: Arc<AtomicBool>,
 }
 
-fn resident_bytes(system: &mut sysinfo::System, pid: sysinfo::Pid) -> Option<u64> {
-    (system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true) > 0)
-        .then(|| system.process(pid).map(sysinfo::Process::memory))
-        .flatten()
-}
-
 impl PeakSampler {
     fn start(pid: Option<u32>) -> Self {
         let peak = Arc::new(AtomicU64::new(0));
@@ -160,10 +154,8 @@ impl PeakSampler {
         if let Some(pid) = pid {
             let (peak, stop) = (peak.clone(), stop.clone());
             std::thread::spawn(move || {
-                let Ok(mut system) = sysinfo::System::new() else { return };
-                let pid = sysinfo::Pid::from_u32(pid);
                 while !stop.load(Ordering::Relaxed) {
-                    if let Some(bytes) = resident_bytes(&mut system, pid) {
+                    if let Some(bytes) = crate::platform::mem::resident_bytes(pid) {
                         peak.fetch_max(bytes, Ordering::Relaxed);
                     }
                     std::thread::sleep(Duration::from_millis(200));
@@ -178,8 +170,7 @@ impl PeakSampler {
         // A run shorter than the sampler's first refresh would otherwise report no memory.
         if self.peak.load(Ordering::Relaxed) == 0
             && let Some(pid) = self.pid {
-                let bytes = sysinfo::System::new().ok().and_then(|mut system| resident_bytes(&mut system, sysinfo::Pid::from_u32(pid)));
-                self.peak.fetch_max(bytes.unwrap_or(0), Ordering::Relaxed);
+                self.peak.fetch_max(crate::platform::mem::resident_bytes(pid).unwrap_or(0), Ordering::Relaxed);
             }
         self.peak.load(Ordering::Relaxed)
     }
@@ -394,7 +385,7 @@ pub async fn run(model_kind: &str, tuning: bool, cancel: Arc<AtomicBool>, mut pr
     let verified = super::model_provenance::verify_installed(model_kind, cancel.clone()).await.context("The model is not installed or failed verification")?;
     let (gguf, mmproj) = verified.paths();
     let (gguf, mmproj) = (gguf.to_path_buf(), mmproj.to_path_buf());
-    let directory = std::env::temp_dir().join(format!("fileid-bench-{}", uuid::Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("fileid-bench-{}", crate::util::uuid::Uuid::new_v4()));
     let probes = write_probes(&directory)?;
     let hardware = launch_tuning::hardware_fingerprint();
     let outcome = async {

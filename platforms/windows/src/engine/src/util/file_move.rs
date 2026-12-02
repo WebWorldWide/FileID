@@ -103,7 +103,7 @@ pub(crate) fn move_with_io(
             "Move destination has no parent",
         )
     })?;
-    let stage = parent.join(format!(".fileid-move-{}", uuid::Uuid::new_v4()));
+    let stage = parent.join(format!(".fileid-move-{}", crate::util::uuid::Uuid::new_v4()));
     let mut output = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -226,7 +226,7 @@ mod tests {
     fn volumes_without_hard_links_still_move_without_clobbering() {
         for cross_device in [false, true] {
             let directory = Directory(
-                std::env::temp_dir().join(format!("fileid-no-links-{}", uuid::Uuid::new_v4())),
+                std::env::temp_dir().join(format!("fileid-no-links-{}", crate::util::uuid::Uuid::new_v4())),
             );
             fs::create_dir(&directory.0).unwrap();
             let source = directory.0.join("source");
@@ -262,7 +262,7 @@ mod tests {
     fn cross_device_copy_cleanup_delete_and_publication_failures_preserve_true_state() {
         for scenario in ["complete", "copy", "cleanup", "delete", "race"] {
             let directory = Directory(
-                std::env::temp_dir().join(format!("fileid-safe-move-{}", uuid::Uuid::new_v4())),
+                std::env::temp_dir().join(format!("fileid-safe-move-{}", crate::util::uuid::Uuid::new_v4())),
             );
             fs::create_dir(&directory.0).unwrap();
             let source = directory.0.join("source");

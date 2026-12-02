@@ -371,7 +371,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS doc_fts USING fts5(
 );
 "#;
 
-// v9: per-volume USN journal cursor. Never written: scans use the `jwalk` +
+// v9: per-volume USN journal cursor. Never written: scans use the parallel walk +
 // timestamp-skip path. Kept because applied migrations are immutable.
 const V9_USN_STATE: &str = r#"
 CREATE TABLE IF NOT EXISTS usn_state (

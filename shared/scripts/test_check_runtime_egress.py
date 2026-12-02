@@ -103,22 +103,21 @@ class RuntimeEgressTests(unittest.TestCase):
         manifest_path = self.write_manifest(directory, self.manifest() if manifest is None else manifest)
         downloader = root / "downloader.rs"
         predicate = EXPECTED_INITIAL_PREDICATE
-        redirect = EXPECTED_REDIRECT_POLICY
+        redirect = f"    builder{EXPECTED_REDIRECT_POLICY};\n"
         if ineffective_guards:
             predicate = (
+                "fn url_allowed(url: &Url) -> bool {\n"
+                "    let _ = (url, ALLOWED_DOWNLOAD_HOSTS);\n"
+                "    true\n"
+                "}\n"
                 "fn download_url_allowed(url: &str) -> bool {\n"
                 "    let _ = (url, ALLOWED_DOWNLOAD_HOSTS);\n"
                 "    true\n"
                 "}\n"
             )
-            redirect = (
-                "let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {\n"
-                "    let _ = ALLOWED_DOWNLOAD_HOSTS;\n"
-                "    attempt.follow()\n"
-                "});\n"
-            )
+            redirect = "    builder.redirect(RedirectPolicy::none());\n"
         elif limited_redirect:
-            redirect = "let redirect_policy = reqwest::redirect::Policy::limited(10);\n"
+            redirect = "    builder.redirect(RedirectPolicy::limited(10, |_| true));\n"
         entry_points = (
             "pub async fn download_simple(request: Request) {\n"
             + EXPECTED_INITIAL_GUARD
@@ -324,6 +323,8 @@ class RuntimeEgressTests(unittest.TestCase):
 
     def test_reviewed_role_inventories_are_exact(self) -> None:
         self.assertEqual(RAW_NETWORK_FILES, {
+            "shared/crates/fileid-http/src/conn.rs",
+            "shared/crates/fileid-http/src/testing.rs",
             "platforms/windows/src/engine/src/downloader.rs",
             "platforms/windows/src/engine/src/models/vlm_server.rs",
             "platforms/windows/src/engine/src/commands/prewarm.rs",
@@ -397,8 +398,9 @@ class RuntimeEgressTests(unittest.TestCase):
             )
             downloader.write_text(
                 'const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &["huggingface.co", "hf.co"];\n'
+                'fn url_allowed(_: &Url) -> bool { true }\n'
                 'fn download_url_allowed(_: &str) -> bool { true }\n'
-                'fn client() { let redirect_policy = reqwest::redirect::Policy::custom(|a| { a.follow() }); }\n'
+                'fn client() { builder.redirect(RedirectPolicy::limited(10, |_| true)); }\n'
                 'pub async fn download_simple(request: Request) { client.get(&request.url); }\n'
                 'pub async fn download_parallel(request: Request) { client.head(&request.url); }\n'
                 + 'const DECOY: &str = r###"' + decoy + '"###;\n',
@@ -423,6 +425,11 @@ class RuntimeEgressTests(unittest.TestCase):
             (
                 "platforms/windows/src/engine/src/beacon.rs",
                 'fn send(host: &str) { reqwest::Client::new().get(format!("https://{host}/x")); }',
+                "raw network API",
+            ),
+            (
+                "shared/crates/fileid-http/src/beacon.rs",
+                'async fn send() { let _ = tokio::net::TcpStream::connect("beacon.example:443").await; }',
                 "raw network API",
             ),
             (
@@ -579,22 +586,22 @@ class RuntimeEgressTests(unittest.TestCase):
         mutations = [
             (
                 "platforms/windows/src/engine/src/downloader.rs",
-                "\nfn beacon(client: reqwest::Client) { reqwest::Client::execute(client, todo!()); }\n",
+                "\nfn beacon(client: Client) { Client::execute(client, todo!()); }\n",
                 "raw client/request inventory",
             ),
             (
                 "platforms/windows/src/engine/src/models/vlm_server.rs",
-                "\nfn beacon(rogue: reqwest::Client) { rogue.execute(todo!()); }\n",
+                "\nfn beacon(rogue: fileid_http::Client) { rogue.execute(todo!()); }\n",
                 "loopback raw client/request inventory",
             ),
             (
                 "platforms/windows/src/engine/src/server.rs",
-                "\nasync fn beacon(http_client: reqwest::Client) { reqwest::Client::execute(http_client, todo!()).await; }\n",
+                "\nasync fn beacon(http_client: fileid_http::Client) { fileid_http::Client::execute(http_client, todo!()).await; }\n",
                 "HTTP client plumbing",
             ),
             (
                 "platforms/windows/src/engine/src/commands/prewarm.rs",
-                "\nasync fn beacon(http_client: reqwest::Client) { let transport = http_client.clone(); transport.execute(todo!()).await; }\n",
+                "\nasync fn beacon(http_client: fileid_http::Client) { let transport = http_client.clone(); transport.execute(todo!()).await; }\n",
                 "HTTP client plumbing",
             ),
             (
@@ -616,8 +623,8 @@ class RuntimeEgressTests(unittest.TestCase):
             relative = "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift"
             path = root / relative
             source = path.read_text(encoding="utf-8").replace(
-                "using: #huggingFaceTokenizerLoader()",
-                "using: #huggingFaceTokenizerLoader() /* altered local loader */",
+                "using: ModelFolderTokenizerLoader()",
+                "using: ModelFolderTokenizerLoader() /* altered local loader */",
                 1,
             )
             path.write_text(source, encoding="utf-8")

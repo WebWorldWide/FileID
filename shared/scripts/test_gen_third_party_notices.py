@@ -79,7 +79,7 @@ class RepositoryTests(unittest.TestCase):
 
     def test_notices_carry_the_reciprocal_and_attribution_texts(self):
         text = notices.NOTICES.read_text(encoding="utf-8")
-        for needle in ("Microsoft Reciprocal License (MS-RL)", "Mozilla Public License Version 2.0",
+        for needle in ("Microsoft Reciprocal License (MS-RL)",
                        "MediaPipe Face Mesh", "Copyright (c) 2021 OpenAI", "Recognize Anything Plus", "FreeType Project",
                        "WiX Toolset"):
             self.assertIn(needle, text)
@@ -97,7 +97,7 @@ class RepositoryTests(unittest.TestCase):
     def test_notices_include_model_terms_and_copyleft_note(self):
         text = notices.NOTICES.read_text(encoding="utf-8")
         self.assertIn("https://ai.google.dev/gemma/terms", text)
-        self.assertIn("Note on MPL-2.0", text)
+        self.assertNotIn("Note on MPL-2.0", text)
         self.assertIn("Apache License", text)
 
 

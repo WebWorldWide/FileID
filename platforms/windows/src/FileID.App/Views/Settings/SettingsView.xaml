@@ -408,44 +408,6 @@
                                    TextWrapping="Wrap"
                                    Text="Applies to Describe Files and Chat. Scanning always runs on the CPU. Persisted across launches; takes effect the next time Describe Files starts." />
                     </StackPanel>
-
-                    <!-- NVIDIA controls for the optional CUDA llama.cpp runtime. -->
-                    <StackPanel x:Name="NvidiaAccelerationSection"
-                                Visibility="Collapsed"
-                                Spacing="10">
-                        <TextBlock Text="NVIDIA acceleration"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   FontWeight="SemiBold"
-                                   CharacterSpacing="40" />
-
-                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   TextWrapping="Wrap"
-                                   Text="CUDA is optional and used only by Describe Files and Chat. Scanning runs on the CPU. FileID does not download vendor runtimes." />
-
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock Text="CUDA for Describe Files"
-                                           Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                                <TextBlock x:Name="CudaLlamaStatusText"
-                                           Style="{StaticResource CaptionTextBlockStyle}"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           TextWrapping="Wrap"
-                                           Text="Optional locally installed CUDA llama.cpp runtime. Describe Files prefers it on NVIDIA GPUs; Vulkan remains available as fallback."/>
-                            </StackPanel>
-                            <Button Grid.Column="1"
-                                    x:Name="InstallCudaLlamaButton"
-                                    Content="Setup steps"
-                                    Click="OnInstallCudaLlamaClicked"
-                                    AutomationProperties.Name="Show CUDA runtime setup for Describe Files"
-                                    ToolTipService.ToolTip="Shows the local CUDA runtime directory; FileID does not download vendor runtimes." />
-                        </Grid>
-                    </StackPanel>
                 </StackPanel>
             </Border>
 

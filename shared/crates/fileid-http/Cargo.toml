@@ -1,0 +1,25 @@
+[package]
+name = "fileid-http"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Small HTTP/1.1 client over rustls for FileID's user-initiated model downloads and loopback runtime calls."
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+tokio = { version = "1", features = ["net", "io-util", "time", "rt", "sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+rustls-native-certs = "0.8"
+webpki-roots = "1"
+base64 = "0.23"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time", "sync"] }
+
+[features]
+test-server = []
+
+[workspace]

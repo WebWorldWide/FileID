@@ -780,7 +780,7 @@ pub mod thumbnail {
 
         #[test]
         fn oversized_jpeg_scales_toward_the_thumbnail_and_stays_upright() {
-            let fixture = std::env::temp_dir().join(format!("fileid-thumbnail-scaled-{}", uuid::Uuid::new_v4()));
+            let fixture = std::env::temp_dir().join(format!("fileid-thumbnail-scaled-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&fixture).unwrap();
             let path = fixture.join("large.jpg");
             let encoded = jpeg_with_orientation(2048, 1024, Some(8));
@@ -1611,7 +1611,7 @@ pub mod trash {
         #[test]
         fn emulated_directory_relative_rename_never_clobbers() {
             let base = std::env::temp_dir()
-                .join(format!("fileid-renameat-emulated-{}", uuid::Uuid::new_v4()));
+                .join(format!("fileid-renameat-emulated-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&base).unwrap();
             let dir = std::fs::File::open(&base).unwrap();
             let fd = dir.as_raw_fd();
@@ -1718,7 +1718,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-trash-mismatch-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             std::fs::create_dir_all(&base).unwrap();
             let source = base.join("source.bin");
@@ -1743,7 +1743,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-trash-dangling-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let trash = base.join("Trash");
             let files = trash.join("files");
@@ -1780,12 +1780,12 @@ pub mod trash {
             let source_dir = shared_memory.join(format!(
                 "fileid-trash-exdev-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let destination_dir = temp.join(format!(
                 "fileid-trash-exdev-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             std::fs::create_dir_all(&source_dir).unwrap();
             std::fs::create_dir_all(&destination_dir).unwrap();
@@ -1808,7 +1808,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-trash-generations-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let trash = base.join("Trash");
             let src_dir = base.join("src");
@@ -1835,7 +1835,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-trash-quarantine-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let trash = base.join("Trash");
             let src_dir = base.join("src");
@@ -1937,7 +1937,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-trash-restore-substitute-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let trash = base.join("Trash");
             let source_dir = base.join("src");
@@ -1971,7 +1971,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-restore-symlink-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let root = base.join("root");
             let outside = base.join("outside");
@@ -1993,7 +1993,7 @@ pub mod trash {
             let base = std::env::temp_dir().join(format!(
                 "fileid-restore-pinned-{}-{}",
                 std::process::id(),
-                uuid::Uuid::new_v4()
+                crate::util::uuid::Uuid::new_v4()
             ));
             let root = base.join("root");
             let parent = root.join("parent");
@@ -2044,7 +2044,7 @@ pub mod trash {
     mod tests {
         #[test]
         fn trash_refuses_with_a_user_facing_reason_and_moves_nothing() {
-            let dir = std::env::temp_dir().join(format!("fileid-mac-trash-{}", uuid::Uuid::new_v4()));
+            let dir = std::env::temp_dir().join(format!("fileid-mac-trash-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
             let file = dir.join("keep.txt");
             std::fs::write(&file, b"keep").unwrap();
@@ -2150,6 +2150,9 @@ pub mod video {
     /// ships (`FILEID_FFMPEG_DIR`); a system `ffmpeg` on PATH is the fallback
     /// when no runtime is configured.
     pub fn keyframe_25pct(path: &Path) -> Result<VideoFrame> {
+        if let Ok(frame) = crate::util::own_video::frame_in_process(path) {
+            return Ok(VideoFrame { width: frame.width, height: frame.height, rgb: frame.rgb });
+        }
         let never = std::sync::atomic::AtomicBool::new(false);
         if let Ok(probe) = crate::commands::video_export::analysis_probe(path, &never) {
             let (width, height) = crate::commands::video_export::fitted_size(probe.width, probe.height, 1280);
@@ -2162,7 +2165,10 @@ pub mod video {
     /// The PPM stream is consumed while ffmpeg runs and the child is killed if
     /// it emits more than one bounded frame.
     fn system_keyframe_25pct(path: &Path) -> Result<VideoFrame> {
-        let seconds = probe_duration(path).map(|d| (d * 0.25).max(0.0)).unwrap_or(0.0);
+        let seconds = crate::util::own_video::duration_seconds(path)
+            .or_else(|| probe_duration(path))
+            .map(|d| (d * 0.25).max(0.0))
+            .unwrap_or(0.0);
         let bytes = run_output_bounded(
             Command::new("ffmpeg")
                 .arg("-nostdin")
@@ -2306,13 +2312,28 @@ pub mod video {
             .and_then(|image| image.rgb().context("The video frame could not be read"));
         match decoded {
             Ok((rgb, width, height)) => Ok(VideoFrame { width, height, rgb }),
-            Err(error) => embedded_frame(path).ok_or(error),
+            Err(error) => own_frame(path).or_else(|| embedded_frame(path)).ok_or(error),
         }
+    }
+
+    /// Videos AVFoundation cannot open: the in-house demuxer cuts out the key frame and decodes it.
+    #[cfg(all(target_os = "macos", feature = "apple-adapters", feature = "own-video"))]
+    fn own_frame(path: &Path) -> Option<VideoFrame> {
+        let frame = crate::apple::video_own::keyframe_25pct(path).ok()?;
+        Some(VideoFrame { width: frame.width, height: frame.height, rgb: frame.rgb })
+    }
+
+    #[cfg(all(target_os = "macos", feature = "apple-adapters", not(feature = "own-video")))]
+    fn own_frame(_path: &Path) -> Option<VideoFrame> {
+        None
     }
 
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
     pub fn keyframe_25pct(path: &Path) -> Result<VideoFrame> {
         use anyhow::Context;
+        if let Ok(frame) = crate::util::own_video::frame_in_process(path) {
+            return Ok(VideoFrame { width: frame.width, height: frame.height, rgb: frame.rgb });
+        }
         let never = std::sync::atomic::AtomicBool::new(false);
         let decoded = crate::commands::video_export::analysis_probe(path, &never)
             .context("video frames need FileID's FFmpeg runtime")
@@ -2353,6 +2374,26 @@ pub mod video {
             let error = super::keyframe_25pct(&broken).unwrap_err();
             let _ = std::fs::remove_file(&broken);
             assert!(!format!("{error:#}").contains("FFmpeg"), "{error:#}");
+        }
+
+        #[cfg(all(target_os = "macos", feature = "apple-adapters", feature = "own-video"))]
+        #[test]
+        fn videos_avfoundation_cannot_open_get_a_frame_from_the_in_house_demuxer() {
+            let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media");
+            for name in ["h264.mkv", "hevc.mkv", "h264.avi", "mjpeg.avi", "vp8.webm"] {
+                let frame = super::keyframe_25pct(&media.join(name)).unwrap_or_else(|error| panic!("{name}: {error:#}"));
+                assert_eq!((frame.width, frame.height), (320, 180), "{name}");
+                assert!(frame.rgb.iter().any(|byte| *byte != frame.rgb[0]), "{name}: flat frame");
+            }
+        }
+
+        #[cfg(all(target_os = "macos", feature = "apple-adapters", feature = "own-video"))]
+        #[test]
+        fn a_video_the_in_house_path_cannot_decode_falls_back_to_its_embedded_cover() {
+            let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media");
+            let frame = super::keyframe_25pct(&media.join("vp9-cover.mkv")).expect("the attached cover");
+            assert_eq!((frame.width, frame.height), (48, 32));
+            assert!(frame.rgb[2] > frame.rgb[0], "not the blue cover: {:?}", &frame.rgb[..3]);
         }
 
         #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
@@ -2614,7 +2655,7 @@ pub mod heic {
     impl TempOutputDir {
         fn create() -> Result<Self> {
             let path = std::env::temp_dir()
-                .join(format!("fileid-heic-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
+                .join(format!("fileid-heic-{}-{}", std::process::id(), crate::util::uuid::Uuid::new_v4()));
             std::fs::DirBuilder::new()
                 .mode(0o700)
                 .create(&path)
@@ -2633,7 +2674,7 @@ pub mod heic {
     mod tests {
         #[test]
         fn decodes_a_heic_written_by_sips() {
-            let dir = std::env::temp_dir().join(format!("fileid-heic-test-{}", uuid::Uuid::new_v4()));
+            let dir = std::env::temp_dir().join(format!("fileid-heic-test-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
             let png = dir.join("source.png");
             let heic = dir.join("photo.heic");

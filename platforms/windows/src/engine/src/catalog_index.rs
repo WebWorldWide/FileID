@@ -3,10 +3,9 @@ use crate::{
     ipc::{CatalogHit, CatalogRequest, CatalogResponse},
     models::{clip_space, search_strength},
     resource_scheduler::{Demand, Priority, ResourceScheduler},
-    util::hnsw_index::{self, Embedding, Searcher},
+    util::hnsw_index::{self, Graph, Searcher},
 };
 use anyhow::{bail, ensure, Result};
-use instant_distance::HnswMap;
 use parking_lot::{Condvar, Mutex};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -30,7 +29,6 @@ pub const PAUSED_BY_USER_MESSAGE: &str = "Visual search is paused. Resume it to 
 const INTERRUPTED_MESSAGE: &str = "Interrupted. Resume visual index preparation from the last verified snapshot.";
 static CURRENT: Mutex<std::sync::Weak<CatalogIndex>> = Mutex::new(std::sync::Weak::new());
 const MAX_GRAPH_BYTES: u64 = snapshot::max_graph_bytes(clip_space::DIMENSION, MAX_FILES);
-const LEGACY_MAX_GRAPH_BYTES: u64 = 512 * 1024 * 1024;
 const EF_SEARCH: usize = 1000;
 /// Past this many changes (or a tenth of the graph) the graph is rebuilt instead.
 const MIN_PENDING_BEFORE_REBUILD: usize = 256;
@@ -57,13 +55,13 @@ struct Manifest {
     dimension: usize,
     revision: Revision,
     graph_hash: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    format: Option<u32>,
+    #[serde(default)]
+    format: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     delta_hash: Option<String>,
 }
 struct Cache {
-    graph: Arc<HnswMap<Embedding, Entry>>,
+    graph: Arc<Graph<Entry>>,
     added: Vec<(Vec<f32>, Entry)>,
     removed: HashSet<i64>,
     revision: Revision,
@@ -76,7 +74,7 @@ struct Saved {
     retry_at: Option<std::time::Instant>,
 }
 impl Cache {
-    fn built(graph: HnswMap<Embedding, Entry>, revision: Revision) -> Self {
+    fn built(graph: Graph<Entry>, revision: Revision) -> Self {
         Self { graph: Arc::new(graph), added: Vec::new(), removed: HashSet::new(), revision, lease: None, saved: Mutex::default() }
     }
     fn pending(&self) -> usize {
@@ -658,11 +656,10 @@ impl CatalogIndex {
         } else {
             None
         };
-        // Loading holds the validated arrays and the graph at once; a JSON snapshot is parsed into a value tree many
-        // times its size.
+        // Loading holds the validated arrays and the graph at once.
         let disk_mb = candidate
             .as_ref()
-            .map(|(manifest, bytes)| bytes.div_ceil(1_048_576) * if manifest.format.is_some() { 3 } else { 20 })
+            .map(|(_, bytes)| bytes.div_ceil(1_048_576) * 3)
             .unwrap_or(0);
         let rebuild_memory_mb = 64 + (count as u64).saturating_mul(BUILD_BYTES_PER_POINT).div_ceil(1_048_576);
         let reserve = |memory_mb| {
@@ -754,14 +751,15 @@ impl CatalogIndex {
         }
         let mut points: BTreeMap<i64, (Vec<f32>, Entry)> = cache
             .graph
+            .values
             .iter()
-            .zip(&cache.graph.values)
+            .enumerate()
             .filter(|(_, entry)| !removed.contains(&entry.file_id))
-            .map(|((_, point), entry)| (entry.file_id, (point.0.clone(), entry.clone())))
+            .map(|(position, entry)| (entry.file_id, (cache.graph.vector(position).to_vec(), entry.clone())))
             .collect();
         points.extend(added);
         check(cancel)?;
-        Ok(Cache::built(hnsw_index::build_search_index(points.into_values().collect(), EF_SEARCH), latest))
+        Ok(Cache::built(hnsw_index::build_with_ef(points.into_values().collect(), EF_SEARCH), latest))
     }
     fn rebuild(&self, conn: &Connection, latest: Revision, cancel: &AtomicBool) -> Result<Cache> {
         let mut stmt = conn.prepare("SELECT e.file_id,e.embedding FROM clip_embeddings e JOIN files f ON f.id=e.file_id WHERE e.model=?1 AND f.failed=0 ORDER BY e.file_id")?;
@@ -792,7 +790,7 @@ impl CatalogIndex {
             }
             ensure!(points.len() <= MAX_FILES, "Visual index capacity exceeded");
         }
-        let graph = hnsw_index::build_search_index(points, EF_SEARCH);
+        let graph = hnsw_index::build_with_ef(points, EF_SEARCH);
         check(cancel)?;
         Ok(Cache::built(graph, latest))
     }
@@ -807,7 +805,7 @@ impl CatalogIndex {
             model: clip_space::model_id(),
             dimension: clip_space::DIMENSION,
             max_points: MAX_FILES,
-            ef_search: EF_SEARCH as u64,
+            ef: EF_SEARCH,
             valid: &clip_space::valid,
         }
     }
@@ -861,7 +859,7 @@ impl CatalogIndex {
         let graph_hash = match on_disk {
             Some(hash) => hash,
             None => atomic_stream(&self.directory, "graph", MAX_GRAPH_BYTES, |file| {
-                snapshot::write_graph(file, clip_space::model_id(), clip_space::DIMENSION, &cache.graph, &stop)
+                snapshot::write_graph(file, clip_space::model_id(), &cache.graph, &stop)
             })?,
         };
         check(cancel)?;
@@ -882,7 +880,7 @@ impl CatalogIndex {
             dimension: clip_space::DIMENSION,
             revision: cache.revision.clone(),
             graph_hash,
-            format: Some(snapshot::VERSION),
+            format: snapshot::VERSION,
             delta_hash,
         };
         atomic_write(&self.manifest_path(), &serde_json::to_vec(&manifest)?)?;
@@ -925,14 +923,13 @@ impl CatalogIndex {
                 && manifest.dimension == clip_space::DIMENSION
                 && can_advance(conn, &manifest.revision, latest)?
                 && valid_digest(&manifest.graph_hash)
-                && manifest.format.is_none_or(|format| format == snapshot::VERSION)
+                && manifest.format == snapshot::VERSION
                 && manifest.delta_hash.as_deref().is_none_or(valid_digest),
             "Incompatible visual index snapshot"
         );
-        let limit = if manifest.format.is_some() { MAX_GRAPH_BYTES } else { LEGACY_MAX_GRAPH_BYTES };
         let metadata = std::fs::metadata(self.directory.join(format!("{}.graph", manifest.graph_hash)))?;
         ensure!(
-            metadata.is_file() && metadata.len() > 0 && metadata.len() <= limit,
+            metadata.is_file() && metadata.len() > 0 && metadata.len() <= MAX_GRAPH_BYTES,
             "Invalid or oversized visual index cache"
         );
         let mut bytes = metadata.len();
@@ -952,15 +949,6 @@ impl CatalogIndex {
     }
     fn load_graph(&self, manifest: Manifest) -> Result<Cache> {
         let path = self.directory.join(format!("{}.graph", manifest.graph_hash));
-        if manifest.format.is_none() {
-            let graph = bounded_read(&path, LEGACY_MAX_GRAPH_BYTES)?;
-            ensure!(
-                clip_space::digest(&graph) == manifest.graph_hash,
-                "Visual graph checksum mismatch"
-            );
-            validate_graph(&graph)?;
-            return Ok(Cache::built(serde_json::from_slice(&graph)?, manifest.revision));
-        }
         let shape = Self::shape();
         let (file, length) = open_bounded(&path, MAX_GRAPH_BYTES)?;
         let graph = snapshot::read_graph(file, length, &manifest.graph_hash, &shape)?;
@@ -1065,7 +1053,7 @@ fn atomic_stream(
     maximum: u64,
     write: impl FnOnce(&mut std::fs::File) -> Result<(String, u64)>,
 ) -> Result<String> {
-    let staging = directory.join(format!("{extension}.tmp-{}", uuid::Uuid::new_v4()));
+    let staging = directory.join(format!("{extension}.tmp-{}", crate::util::uuid::Uuid::new_v4()));
     crate::util::read_only::require_writable(&staging)?;
     let result = (|| -> Result<String> {
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&staging)?;
@@ -1083,7 +1071,7 @@ fn atomic_stream(
 }
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     crate::util::read_only::require_writable(path)?;
-    let staging = path.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
+    let staging = path.with_extension(format!("tmp-{}", crate::util::uuid::Uuid::new_v4()));
     let result = (|| -> Result<()> {
         let mut file = std::fs::OpenOptions::new()
             .write(true)
@@ -1099,62 +1087,6 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         let _ = std::fs::remove_file(staging);
     }
     result
-}
-// Validate private HNSW topology before the crate's unchecked indexing can see disk data; binary snapshots are
-// validated as read.
-fn validate_graph(bytes: &[u8]) -> Result<()> {
-    let value: serde_json::Value = serde_json::from_slice(bytes)?;
-
-    let points = array(&value["hnsw"]["points"])?;
-    let entries = array(&value["values"])?;
-    let count = points.len();
-    ensure!(
-        count <= MAX_FILES && entries.len() == count && value["hnsw"]["ef_search"].as_u64() == Some(1000),
-        "Invalid visual graph capacity"
-    );
-    let mut ids = std::collections::HashSet::new();
-    for (point, entry) in points.iter().zip(entries) {
-        let vector: Vec<f32> = serde_json::from_value(point.clone())?;
-        ensure!(clip_space::valid(&vector), "Invalid visual graph vector");
-        let id = entry["file_id"].as_i64().unwrap_or(0);
-        ensure!(
-            id > 0 && ids.insert(id) && entry["fingerprint"].as_str().is_some_and(valid_digest),
-            "Invalid visual graph entry"
-        );
-    }
-    let zero = array(&value["hnsw"]["zero"])?;
-    ensure!(zero.len() == count, "Invalid graph node count");
-    let layers = array(&value["hnsw"]["layers"])?;
-    ensure!(layers.len() <= 32, "Invalid graph layer count");
-    ensure!(layers.iter().all(serde_json::Value::is_array), "Malformed graph layer");
-    let mut capacity = count;
-    for (nodes, width) in std::iter::once((zero, 64)).chain(
-        layers
-            .iter()
-            .map(|layer| (layer.as_array().expect("validated graph layer"), 32)),
-    ) {
-        ensure!(
-            nodes.len() <= capacity && (count == 0 || !nodes.is_empty()),
-            "Invalid graph layer capacity"
-        );
-        capacity = nodes.len();
-        for node in nodes {
-            let edges = array(node)?;
-            ensure!(edges.len() == width, "Invalid graph edge count");
-            for edge in edges {
-                let id = edge.as_u64().ok_or_else(|| anyhow::anyhow!("Invalid graph neighbor"))?;
-                ensure!(
-                    id == u64::from(u32::MAX) || id < nodes.len() as u64,
-                    "Graph neighbor out of bounds"
-                );
-            }
-        }
-    }
-    Ok(())
-}
-
-fn array(value: &serde_json::Value) -> Result<&Vec<serde_json::Value>> {
-    value.as_array().ok_or_else(|| anyhow::anyhow!("Malformed graph array"))
 }
 fn normalize(vector: &mut [f32]) {
     let norm = vector.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>().sqrt() as f32;

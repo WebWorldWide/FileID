@@ -2318,7 +2318,7 @@ mod tests {
     #[test]
     fn browser_dotfile_toggle_reflects_state_in_hint() {
         use crate::app::{App, Browser};
-        use crossterm::event::{KeyCode, KeyModifiers};
+        use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 
         let base = std::env::temp_dir().join(format!("fileid-ui-dot-{}", std::process::id()));
         std::fs::create_dir_all(base.join("Shown")).unwrap();

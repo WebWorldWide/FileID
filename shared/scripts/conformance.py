@@ -64,7 +64,9 @@ A case with "model": {"repo": "<org>/<name>"} needs that MLX model installed
 ($FILEID_CONFORMANCE_MODELS, else ~/Documents/huggingface, read only) and is skipped
 without it: a real model is too large to ship in the repo and no engine may download
 one here. The harness clones the install into the case's scratch Hugging Face root and
-sets FILEID_HF_CACHE_ROOT for every engine it starts.
+sets FILEID_HF_CACHE_ROOT for every engine it starts. The app-hosted engine loads an MLX
+model only with mlx.metallib (the SwiftPM mlx-swift_Cmlx bundle's default.metallib, renamed)
+beside libFileIDAppleKit.dylib; without it every prewarm fails with prewarm_failed.
 A case may list knownDivergences ({"engine", "reason", optional "os" list and
 "run": false when running it is unsafe}). A divergent case is expected to fail on
 that engine; if it passes, the marker is stale and the run fails so the tracker

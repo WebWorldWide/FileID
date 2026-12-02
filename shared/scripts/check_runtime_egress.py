@@ -21,54 +21,32 @@ ALLOWLIST_RE = re.compile(
 STRING_RE = re.compile(r'"([^"]+)"')
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 EXPECTED_INITIAL_PREDICATE = """
+fn url_allowed(url: &Url) -> bool {
+    url.scheme() == Scheme::Https
+        && ALLOWED_DOWNLOAD_HOSTS
+            .iter()
+            .any(|d| url.host() == *d || url.host().ends_with(&format!(".{d}")))
+}
 fn download_url_allowed(url: &str) -> bool {
-    match reqwest::Url::parse(url) {
-        Ok(u) => {
-            u.scheme() == "https"
-                && u.host_str().is_some_and(|h| {
-                    ALLOWED_DOWNLOAD_HOSTS
-                        .iter()
-                        .any(|d| h == *d || h.ends_with(&format!(".{d}")))
-                })
-        }
-        Err(_) => false,
-    }
+    Url::parse(url).is_ok_and(|u| url_allowed(&u))
 }
 """
 EXPECTED_INITIAL_GUARD = """
 if !download_url_allowed(&request.url) {
-    let host = reqwest::Url::parse(&request.url)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_else(|| "<unparseable>".to_string());
+    let host = Url::parse(&request.url)
+        .map(|u| u.host().to_string())
+        .unwrap_or_else(|_| "<unparseable>".to_string());
     anyhow::bail!("refusing to download: host '{host}' is not on the https egress allowlist");
 }
 """
-EXPECTED_REDIRECT_POLICY = """
-let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
-    if attempt.previous().len() >= 10 {
-        return attempt.stop();
-    }
-    if attempt.url().scheme() != "https" {
-        return attempt.stop();
-    }
-    match attempt.url().host_str() {
-        Some(h)
-            if ALLOWED_DOWNLOAD_HOSTS
-                .iter()
-                .any(|d| h == *d || h.ends_with(&format!(".{d}"))) =>
-        {
-            attempt.follow()
-        }
-        _ => attempt.stop(),
-    }
-});
-"""
+EXPECTED_REDIRECT_POLICY = ".redirect(RedirectPolicy::limited(10, url_allowed))"
 
 EXCLUDED_SOURCE_PARTS = {
     "target", "obj", ".build", "deriveddata", "tests", "test", "benches", "examples", "scripts"
 }
 RAW_NETWORK_FILES = {
+    "shared/crates/fileid-http/src/conn.rs",
+    "shared/crates/fileid-http/src/testing.rs",
     "platforms/windows/src/engine/src/client.rs",
     "platforms/windows/src/engine/src/downloader.rs",
     "platforms/windows/src/engine/src/models/vlm_server.rs",
@@ -116,15 +94,17 @@ RAW_NETWORK_FILES = {
     "platforms/windows/src/engine/src/apple/ffi.rs",
 }
 REVIEWED_NETWORK_SOURCE_SHA256 = {
+  "shared/crates/fileid-http/src/conn.rs": "dc13e01e9fa60b3edc849cba48b6d1c1e79baeba5aff87f553c6e029e3f51442",
+  "shared/crates/fileid-http/src/testing.rs": "b1e3578780404f3ee39c3a6dfcccb6c607b66228a8eb85421b9ce644be946f60",
   "platforms/windows/src/engine/src/client.rs": "4289697f6bdf5bda0ae359890c8d71598fb07ab44bab69afbcc895243aa8a722",
-  "platforms/windows/src/engine/src/shell/thumbnail.rs": "78d291eea69b38f38176ab6bbb8b3bbbd330f0cd1dfbadb494eaefdc0de31073",
+  "platforms/windows/src/engine/src/shell/thumbnail.rs": "1c8fdd875c7a383b3d8fca18524ecfcf769a1c2ed00a4ec84076a36db865f320",
   "platforms/windows/src/engine/src/models/native_process.rs": "2e07edd195e52d2f878d46e5b228d6126efcfd291e0cc6b5a3d1594d94e6ee56",
   "platforms/windows/src/engine/src/commands/deep_scope.rs": "b27bc00306e18525bf697a20cb7a2aac2598989c05f4e7d4ef07154d518388a3",
-  "platforms/windows/src/engine/src/commands/video_export.rs": "2d5c25ed0f6efa76a6d99d15eadb7e04c8ee4297d126fac2e7542aeaddb20d23",
+  "platforms/windows/src/engine/src/commands/video_export.rs": "27f4d0562f96eed0918c96fce27edd438d697dd0c4c5d4fa98c824d27f0c566f",
   "platforms/apple/app/Sources/FileID/Database/ThumbnailService.swift": "1fca94724da8fc35e268e7d35b9df13c2ac57c85c608f8bcaf034da0c742394d",
   "platforms/apple/app/Sources/FileID/EngineClient.swift": "5ba65f09e168ca633dd6683a3e7829ec0e7c00ca423129665af9ab4b77f1585d",
   "platforms/apple/app/Sources/FileID/Services/CLIPModelInstaller.swift": "9151ff97915cc4b9e6bf6422b084ed111c007babf03626ac31f83f3ff1822774",
-  "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift": "a6bcdb94602821946e72b39677bfd139c1dbcc670c48a6d18cb98eb06ff36560",
+  "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift": "9d559a743b14852e2e40f377c7433dde347246e2c361d9ede43db051a934513b",
   "platforms/apple/shared/Sources/FileIDShared/CLIPTokenizer.swift": "cd8639c15375f192d89756dc509dcc8308c30e70e55926baa4c237c29e4d6d50",
   "platforms/apple/shared/Sources/FileIDModelInfo/ModelLicenseAcceptance.swift": "371c99d32a06dee16f7f80a1f3841fdf3307b8bce2f9112313a225448335329a",
   "platforms/linux/src/app/src/engine_client.rs": "5af999dfcaec1077cdbe63cacd430bb55eec694cd2759fd2c0223eea481b7d2c",
@@ -135,32 +115,32 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/FileID.App/Services/FolderPickerService.cs": "6334e8e0ab66cb52f6595132387b1ced387440b4a02ef523b2ca12d08c8eb5ef",
   "platforms/windows/src/FileID.App/Services/SafeOpen.cs": "6e38be9b1afa2407064eae5d4b39d18159c635b04efda6bf6e0b565829d713b6",
   "platforms/windows/src/FileID.App/Services/WinVerifyTrustChecker.cs": "ecb3083d052fb488d86704c78ff758a0e9be18ca29d3406fce6ee63f1a58427e",
-  "platforms/windows/src/FileID.App/ViewModels/EngineClient.Commands.cs": "c019c137a15a56bda9bd001da99686b1742364e21881e16a2a3b7ba2420df5d8",
-  "platforms/windows/src/FileID.App/ViewModels/EngineClient.cs": "dd1c03fc0c2fd0a83a90c508211113fa3d6c2c72976eee69d791eb7e21706e70",
-  "platforms/windows/src/FileID.App/Views/Settings/SettingsView.xaml.cs": "568cba449e1e55dbde610df8a201ab4bf9ccbad9ddf25872cac15009f998e6a4",
+  "platforms/windows/src/FileID.App/ViewModels/EngineClient.Commands.cs": "09e798055e8fa1dc6a3b1db1b917f7145af432c9a6fce1c79e681e94361a55f1",
+  "platforms/windows/src/FileID.App/ViewModels/EngineClient.cs": "dc4b892d4d2370a2e31cf96199b1efe5ce578b2283837e42f58be2c714df936e",
+  "platforms/windows/src/FileID.App/Views/Settings/SettingsView.xaml.cs": "a402e01663c2fabeaf908888008298cd36a0b825474ea41c9497eb5fd0fc18a6",
   "platforms/windows/src/FileID.App/Views/Sidebar/SidebarProcessingControl.xaml.cs": "eb910cee373a4534810df93499618711981699664cc47ef86ad4597a05b1be80",
-  "platforms/windows/src/engine/src/commands/bulk.rs": "fa67992c716b9072df9cc1c812b63ea64aecf828447b927996b3b371835c850b",
-  "platforms/windows/src/engine/src/commands/prewarm.rs": "9efb15955238b249dfef9032348d8c16ae39edd7a7d4ba4c4d9e36d38f3003cf",
-  "platforms/windows/src/engine/src/commands/restructure.rs": "85d86032f593754cb91d83ca2434a835b6a2c88371f5a9e7d828edd23dc20b5f",
-  "platforms/windows/src/engine/src/commands/trash.rs": "730b37906ff1a0eae449761e19ddd722a52a0d33f83551db17d1ae7f038e75cd",
-  "platforms/windows/src/engine/src/downloader.rs": "f05735c2ff5be65a51005e5f86c09c9b89c6bf4b5e336a04e79783968bdf3855",
-  "platforms/windows/src/engine/src/server.rs": "37f65cd76e32eb33481f608b3f7645143c68382430aafdf3bab9eb758616998c",
+  "platforms/windows/src/engine/src/commands/bulk.rs": "87547e8e9e015781e6e801f66a372399ab0b91845d7d7cc8874898e8af858ba2",
+  "platforms/windows/src/engine/src/commands/prewarm.rs": "65cadb1dedf44bd893380e73baec0be7b0f86d8fb0c0af2327ce20d4fe1c4a24",
+  "platforms/windows/src/engine/src/commands/restructure.rs": "1806d6f0027deb757d9ceb375bb8f1098c8b35497a93156d0533fc5783e1071b",
+  "platforms/windows/src/engine/src/commands/trash.rs": "e0a3809de8788e4683c5510762dbd0a04a41ad32720956fea706ce77f47b07a5",
+  "platforms/windows/src/engine/src/downloader.rs": "6692488acbef99fe7a869a943e62980dfd93a883e693765d016e1971ac7cd2f3",
+  "platforms/windows/src/engine/src/server.rs": "b67e6860e7467136c8a5ee23812a8a2c31d17015764d0ba8e45376fde17c42e5",
   "platforms/windows/src/engine/src/models/runtime.rs": "fbe9ba8ea0bf70a9853bb86adae1ca365d7e25481e2d8e9674d7ac49c0765dc9",
   "platforms/windows/src/engine/src/models/vlm.rs": "b54cceff68b1d31b3d5eb102ac7654f511c2a08e02d8faa8f94871aac46b706f",
-  "platforms/windows/src/engine/src/models/vlm_server.rs": "632afa36d30878083e65219ed942ab0f510bfa6823c6614ff774557d5eddef8c",
-  "platforms/windows/src/engine/src/pipeline/deep_analyze.rs": "e92a1ad7dc5915a3ed53c1ef09e49eb29c5fb3f928b9d10d2ab5e2baf73e1942",
-  "platforms/windows/src/engine/src/pipeline/doc_extract.rs": "bbd9cbe1043099a57c68d5ffd8d5eab51ce3e5c65e9c62bd60e3b9b9ccec22a7",
-  "platforms/windows/src/engine/src/pipeline/restructure_apply.rs": "57e28b4583edd5b03aa6dc5abdb581b01fde28ab099bd49676ec3853fd83a902",
-  "platforms/windows/src/engine/src/platform.rs": "b3328d6c6597659d48728c133e3e33056a9e803727b2954245c6d78654e864e3",
+  "platforms/windows/src/engine/src/models/vlm_server.rs": "53bf6b31ac74438dccf93b6453e05f2185387e17b28476a07ffdac92dc75f11d",
+  "platforms/windows/src/engine/src/pipeline/deep_analyze.rs": "3ede39fe3e5a30d6ccc135456024722ed7daf3d499ffa4ebfc2dae5b17b8f70f",
+  "platforms/windows/src/engine/src/pipeline/doc_extract.rs": "700bbd5215c683bb46f580e44a285cab41a0a16be2980f32981ed801b4c4467c",
+  "platforms/windows/src/engine/src/pipeline/restructure_apply.rs": "2e9a435f8e56f6561a2ea12aaa1c7ca6f58eb9448ba248d9e2b459bc201e48ec",
+  "platforms/windows/src/engine/src/platform.rs": "8931caf7c40adcf16b6263452e898a220e116438c32403ccfc23ccb9c93abf59",
   "platforms/windows/src/engine/src/shell/heic.rs": "94be6ed6cdc8bbaf07e82c178d027d6872118833e648f866bb0c376d80fe1603",
-  "platforms/windows/src/engine/src/shell/mod.rs": "d384f8acca61baac7e283e014c82a24c7e7fa3bb039416da2c810d1b503dc343",
+  "platforms/windows/src/engine/src/shell/mod.rs": "5665857528f2df7d66c333ab83803446cb1efc9411e633b96ebedb25e1a4a237",
   "platforms/windows/src/engine/src/shell/ocr.rs": "6af135346657fb6b15461775641087568c6fc4982cf4b9999ac1d5ac2495d62d",
-  "platforms/windows/src/engine/src/shell/tags.rs": "22948777a99eea7de4c1294bb42692a00a739bec81aafdeaca56142ff6cb278b",
-  "platforms/windows/src/engine/src/shell/trash.rs": "08e0b346e2ce15a562a0e70ef0dc34e0fb515217e406d61707b8ab07484ee276",
-  "platforms/windows/src/engine/src/shell/video.rs": "a6bae8aaa005092408935c6bb66931fe73cd2830b84e601dac743682f63a5db1",
-  "platforms/windows/src/engine/src/util/content_hash.rs": "2689fef17fbafa49ce7e6b8bb2786778cfe9c7631ecdf29be090ef1bac513a13",
-  "platforms/windows/src/engine/src/util/path_safety.rs": "a41abd8e0a3de5f12493feceba7e64267af8cdbb8f1e20d39414b13178f28fb1",
-  "platforms/windows/src/engine/src/apple/ffi.rs": "ccb056dcbdb5c13152789d7268cddbbbf7b25bcf1a92e7909a71d3353cf7bfc9",
+  "platforms/windows/src/engine/src/shell/tags.rs": "745cd08ddd200116f2adfff66b6ffeba21ab5997be06732503b9019c2f898a49",
+  "platforms/windows/src/engine/src/shell/trash.rs": "74b88544e5ecec58bda01a0fa5186428f412b4a78210ccf1904115534ea5d779",
+  "platforms/windows/src/engine/src/shell/video.rs": "9ee536821cf2f5756da42743e5293908784d4b31f8792fefa2def0ea1db9e797",
+  "platforms/windows/src/engine/src/util/content_hash.rs": "1e3ab1f0ebbc748131334c4bf8d59b0ed147d90730a4df2897312f66153f8511",
+  "platforms/windows/src/engine/src/util/path_safety.rs": "0c4538caddfbbc8a9cb8d7ea61270b10de6f709a05fe9772e7a4db7ca1f43d9a",
+  "platforms/windows/src/engine/src/apple/ffi.rs": "a50476fef9f79ca0485dfcde614eb6f4c7ed52834c0d8f209e6fd490d6f1095e",
 }
 SAFE_NETWORK_CALLER_FILES = {
     "platforms/windows/src/engine/src/downloader.rs",
@@ -168,7 +148,7 @@ SAFE_NETWORK_CALLER_FILES = {
 }
 RAW_NETWORK_PATTERNS = {
     ".rs": re.compile(
-        r"\b(?:reqwest\b|std::net::(?:Tcp|Udp)|tokio::net::(?:Tcp|Udp)|"
+        r"\b(?:reqwest\b|fileid_http\b|std::net::(?:Tcp|Udp)|tokio::net::(?:Tcp|Udp)|"
         r"TcpStream|TcpListener|UdpSocket|ClientWebSocket|"
         r"(?:std|tokio)::process::Command|Command::new|posix_spawn|"
         r"libc::(?:fork|vfork|exec[A-Za-z0-9_]*|system|socket|connect|sendto|getaddrinfo)|"
@@ -380,13 +360,14 @@ def _production_sources(root: Path) -> tuple[list[Path], list[str]]:
         return [], ["platforms: production source tree is missing"]
     try:
         result = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "platforms"],
+            ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+             "--", "platforms", "shared/crates"],
             check=True,
             capture_output=True,
         )
         candidates = [root / os.fsdecode(raw) for raw in result.stdout.split(b"\0") if raw]
     except (OSError, subprocess.CalledProcessError):
-        candidates = list(platforms.rglob("*"))
+        candidates = [*platforms.rglob("*"), *(root / "shared/crates").rglob("*")]
     files = []
     for path in candidates:
         if not path.is_file() or path.suffix.lower() not in RAW_NETWORK_PATTERNS:
@@ -408,13 +389,13 @@ def _rust_external_transport_violations(root: Path) -> list[str]:
         return [f"{path}: reviewed external transport is missing"]
     code = _source_code(path, path.read_text(encoding="utf-8"))
     request_sites = re.findall(
-        r"(?:\b[A-Za-z_][A-Za-z0-9_]*\s*\.|\breqwest::Client::)\s*"
+        r"(?:\b[A-Za-z_][A-Za-z0-9_]*\s*\.|\bClient::)\s*"
         r"(?:get|head|post|request|put|delete|patch|execute)\s*\(",
         code,
     )
-    if code.count("reqwest::Client::builder") != 2 \
-            or "reqwest::Client::new" in code \
-            or "reqwest::ClientBuilder" in code \
+    if code.count("Client::builder") != 2 \
+            or "Client::new" in code \
+            or "ClientBuilder" in code \
             or len(request_sites) != 4:
         return [f"{path}: raw client/request inventory differs from the reviewed transport"]
     return []
@@ -428,13 +409,13 @@ def _rust_loopback_violations(root: Path) -> list[str]:
     text = _without_comments(raw_text)
     code = _source_code(path, raw_text)
     request_sites = re.findall(
-        r"(?:\b[A-Za-z_][A-Za-z0-9_]*\s*\.|\breqwest::Client::)\s*"
+        r"(?:\b[A-Za-z_][A-Za-z0-9_]*\s*\.|\bfileid_http::Client::)\s*"
         r"(?:get|head|post|request|put|delete|patch|execute)\s*\(",
         code,
     )
-    if code.count("reqwest::Client::builder") != 1 \
-            or "reqwest::Client::new" in code \
-            or code.count("reqwest::ClientBuilder") != 1 \
+    if code.count("fileid_http::Client::builder") != 1 \
+            or "fileid_http::Client::new" in code \
+            or code.count("fileid_http::ClientBuilder") != 1 \
             or len(request_sites) != 2:
         return [f"{path}: loopback raw client/request inventory changed"]
     required = (
@@ -447,16 +428,16 @@ def _rust_loopback_violations(root: Path) -> list[str]:
     wrapper = _braced_expression(code, "fn build_loopback_client()")
     builder = _braced_expression(code, "fn build_loopback_client_with")
     reviewed_builder = (
-        "builder.no_proxy().redirect(reqwest::redirect::Policy::none())"
-        ".timeout(Duration::from_secs(300)).build()"
+        "builder.no_proxy().redirect(fileid_http::RedirectPolicy::none())"
+        ".pool_max_idle_per_host(0).timeout(Duration::from_secs(300)).build()"
     )
     wrapper_compact = re.sub(r"\s+", "", wrapper or "")
     builder_compact = re.sub(r"\s+", "", builder or "")
     contract_changed = any(_normalized(value) not in normalized for value in required) \
-        or "build_loopback_client_with(reqwest::Client::builder())" not in wrapper_compact \
+        or "build_loopback_client_with(fileid_http::Client::builder())" not in wrapper_compact \
         or reviewed_builder not in builder_compact \
         or builder_compact.count(".no_proxy()") != 1 \
-        or builder_compact.count(".redirect(reqwest::redirect::Policy::none())") != 1
+        or builder_compact.count(".redirect(fileid_http::RedirectPolicy::none())") != 1
     return [f"{path}: loopback transport differs from the reviewed no-proxy contract"] \
         if contract_changed else []
 
@@ -520,7 +501,7 @@ def source_boundary_violations(root: Path) -> list[str]:
             continue
         plumbing = _source_code(plumbing_path, plumbing_path.read_text(encoding="utf-8"))
         if re.search(
-            r"reqwest::(?:Client::(?:builder|new|get|head|post|request|put|delete|patch|execute)|ClientBuilder)|\.\s*(?:get|head|post|request|put|delete|patch|execute)\s*\(",
+            r"fileid_http::(?:Client::(?:builder|new|get|head|post|request|put|delete|patch|execute)|ClientBuilder)|\.\s*(?:get|head|post|request|put|delete|patch|execute)\s*\(",
             plumbing,
         ):
             failures.append(
@@ -589,6 +570,27 @@ def _braced_expression(text: str, marker: str, suffix: str = "") -> str | None:
                     end = suffix_index + len(suffix)
                 return text[start:end]
     return None
+
+
+def _call_expressions_structural(text: str, marker: str) -> list[str]:
+    """Every `marker ... )` call in live code, with its balanced closing parenthesis."""
+    structure = _mask_comments_and_strings(text)
+    calls = []
+    cursor = 0
+    while (start := structure.find(marker, cursor)) >= 0:
+        depth = 0
+        end = len(structure)
+        for index in range(start + len(marker) - 1, len(structure)):
+            if structure[index] == "(":
+                depth += 1
+            elif structure[index] == ")":
+                depth -= 1
+                if depth == 0:
+                    end = index + 1
+                    break
+        calls.append(text[start:end])
+        cursor = end
+    return calls
 
 
 def _braced_expression_structural(
@@ -856,15 +858,15 @@ def analyze(
         match = allowlists[0]
         hosts = set(STRING_RE.findall(downloader_text[match.start(1):match.end(1)]))
 
+    url_rule, _ = _braced_expression_structural(downloader_text, "fn url_allowed")
     predicate, _ = _braced_expression_structural(downloader_text, "fn download_url_allowed")
-    if predicate is None or _normalized(predicate) != _normalized(EXPECTED_INITIAL_PREDICATE):
+    if url_rule is None or predicate is None \
+            or _normalized(f"{url_rule}\n{predicate}") != _normalized(EXPECTED_INITIAL_PREDICATE):
         failures.append(f"{downloader}: initial URL predicate differs from the reviewed fail-closed contract")
-    redirect, _ = _braced_expression_structural(
-        downloader_text, "let redirect_policy = reqwest::redirect::Policy::custom", suffix=");"
-    )
-    if redirect is None or _normalized(redirect) != _normalized(EXPECTED_REDIRECT_POLICY):
+    redirects = _call_expressions_structural(downloader_text, ".redirect(")
+    if [_normalized(call) for call in redirects] != [_normalized(EXPECTED_REDIRECT_POLICY)]:
         failures.append(f"{downloader}: redirect policy differs from the reviewed fail-closed contract")
-    if "reqwest::redirect::Policy::limited" in downloader_text:
+    if "RedirectPolicy::limited" in downloader_text.replace(EXPECTED_REDIRECT_POLICY, "", 1):
         failures.append(f"{downloader}: unrestricted limited redirect policy is forbidden")
     guard = _normalized(EXPECTED_INITIAL_GUARD)
     for function_name, first_request in (

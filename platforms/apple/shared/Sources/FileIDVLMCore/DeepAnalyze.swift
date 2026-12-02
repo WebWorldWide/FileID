@@ -6,15 +6,13 @@ import Foundation
 import AVFoundation
 import AppKit
 import CoreImage
-import CommonCrypto
+import CryptoKit
 import ImageIO
 import QuickLookThumbnailing
 import MLX
 import MLXLMCommon
 import MLXVLM
 import MLXLLM
-import MLXHuggingFace
-import Tokenizers
 import FileIDModelInfo
 import FileIDImaging
 
@@ -417,9 +415,9 @@ public actor DeepAnalyze {
             let loaded: ModelContainer
             let downloader = LocalVLMDownloader(repo: kind.sourceRepo, directory: modelDirectory)
             if kind.supportsVision {
-                loaded = try await VLMModelFactory.shared.loadContainer(from: downloader, using: #huggingFaceTokenizerLoader(), configuration: Self.vlmConfig(for: kind))
+                loaded = try await VLMModelFactory.shared.loadContainer(from: downloader, using: ModelFolderTokenizerLoader(), configuration: Self.vlmConfig(for: kind))
             } else {
-                loaded = try await LLMModelFactory.shared.loadContainer(from: downloader, using: #huggingFaceTokenizerLoader(), configuration: ModelConfiguration(id: kind.sourceRepo))
+                loaded = try await LLMModelFactory.shared.loadContainer(from: downloader, using: ModelFolderTokenizerLoader(), configuration: ModelConfiguration(id: kind.sourceRepo))
             }
             JSONLog.shared.info(ev: "deep_loadcontainer_returned",
                                 extra: ["kind": AnyCodable(kind.rawValue)])
@@ -1575,21 +1573,17 @@ public actor DeepAnalyze {
               let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
 
-        var ctx = CC_SHA1_CTX()
-        CC_SHA1_Init(&ctx)
-        let header = Array("blob \(size.int64Value)\u{0}".utf8)
-        header.withUnsafeBytes { _ = CC_SHA1_Update(&ctx, $0.baseAddress, CC_LONG($0.count)) }
+        var hasher = Insecure.SHA1()
+        hasher.update(data: Array("blob \(size.int64Value)\u{0}".utf8))
 
         let chunkSize = 4 * 1024 * 1024
         while true {
             let chunk: Data
             do { chunk = try handle.read(upToCount: chunkSize) ?? Data() } catch { return nil }
             if chunk.isEmpty { break }
-            chunk.withUnsafeBytes { _ = CC_SHA1_Update(&ctx, $0.baseAddress, CC_LONG(chunk.count)) }
+            hasher.update(data: chunk)
         }
-        var digest = [UInt8](repeating: 0, count: 20)
-        CC_SHA1_Final(&digest, &ctx)
-        return digest.map { String(format: "%02x", $0) }.joined()
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: - Image loader (engine-local, no Vision dependency)

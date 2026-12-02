@@ -35,6 +35,11 @@ DEV_ONLY = {
     "platforms/windows/build/stage-media.ps1": "CI_RELEASE",
 }
 
+FIXTURE_GENERATORS = {
+    "shared/crates/fileid-video/tests/common/mod.rs",
+    "shared/crates/fileid-video/tests/make_fixtures.py",
+}
+
 SYSTEM_PACKAGE_HINT = re.compile(r"^\s*'ffmpeg: ")
 
 NON_APPLE_TREES = ("platforms/windows", "platforms/linux", "packaging", "website", "platforms/cli", "platforms/tui")
@@ -80,6 +85,8 @@ def fixture_failures() -> list[str]:
         if not path.is_file() or path.suffix not in suffixes or GENERATED_DIRS & parts or path.resolve() == this:
             continue
         if path.name == "test_check_release_licence_scope.py":
+            continue
+        if path.relative_to(ROOT).as_posix() in FIXTURE_GENERATORS:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         if re.search(r"libx264|libx265", text):

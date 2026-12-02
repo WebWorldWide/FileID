@@ -1,3 +1,4 @@
+use crate::util::hex;
 use std::{io::Read, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 use anyhow::{anyhow, bail, Context, Result};
 use sha2::{Digest, Sha256};

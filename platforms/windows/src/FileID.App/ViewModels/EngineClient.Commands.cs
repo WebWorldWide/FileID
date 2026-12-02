@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
-using System.Reactive.Linq;
 using System.Threading;
 using FileID.IpcSchema;
 using FileID.Services;
@@ -830,7 +829,7 @@ internal sealed partial class EngineClient
             if (ev.Payload is RestructureApplyResultEvent result) completion.TrySetResult(result.Result);
             else if (ev.Payload is ErrorEvent { Error.Kind: "undo_restructure" } error)
                 completion.TrySetException(new InvalidOperationException(error.Error.Message));
-        }, error => completion.TrySetException(error),
+        },
             () => completion.TrySetException(new InvalidOperationException("The engine event stream closed.")));
         void OnLifecycleChanged(object? sender, PropertyChangedEventArgs e)
             => DebugLog.SafeRun(nameof(OnLifecycleChanged), () =>

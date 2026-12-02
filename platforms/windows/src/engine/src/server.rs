@@ -94,7 +94,6 @@ async fn async_main() -> Result<()> {
     // Replay AddDllDirectory for llama.cpp runtimes extracted by an earlier install; the locked DLL search path hides them until they are added.
     if let Ok(models_dir) = paths::models_dir() {
         let _ = platform::register_dll_dirs_under(&models_dir.join("llama.cpp"));
-        let _ = platform::register_dll_dirs_under(&models_dir.join("llama.cpp-cuda"));
         if let Ok(executable) = std::env::current_exe()
             && let Some(application_dir) = executable.parent() {
                 let bundled_runtimes = application_dir.join("RuntimeBundles");
@@ -232,7 +231,7 @@ async fn async_main() -> Result<()> {
     let jobs = job_queue::JobQueue::new();
     jobs.forward_to(sink.clone());
 
-    // Shared HTTP client (HTTP/2 + connection pool) for the parallel downloader, cloned into every prewarm task.
+    // Shared HTTP client (connection pool) for the parallel downloader, cloned into every prewarm task.
     let http_client = match crate::downloader::build_shared_client() {
         Ok(c) => c,
         Err(err) => {
@@ -298,10 +297,7 @@ async fn async_main() -> Result<()> {
                         }
                         Ok(BoundedRead::Line(text)) => {
                             // Panic firewall: handle_line and the serde decode run inside this spawned loop, whose JoinHandle is only aborted, never awaited, so an uncaught panic would silently kill the loop and leave a zombie engine holding the DB writer. Catch it, emit a structured error and keep serving; parking_lot locks do not poison.
-                            let handled = futures_util::FutureExt::catch_unwind(
-                                std::panic::AssertUnwindSafe(handle_line(&d, &text)),
-                            )
-                            .await;
+                            let handled = crate::util::panic_guard::catch_panic(handle_line(&d, &text)).await;
                             if handled.is_err() {
                                 emit_handler_panic(&d.sink).await;
                             }
@@ -686,7 +682,7 @@ fn retry_timed_out_files_when_idle(d: Dispatcher, payload: ipc::StartScanPayload
             return;
         }
         tracing::info!("[SCAN] reading timed-out files again now that the machine is idle");
-        let command = IpcCommand { id: uuid::Uuid::new_v4().to_string(), payload: CommandPayload::StartScan(ipc::StartScanPayload { rescan: false, ..payload }) };
+        let command = IpcCommand { id: crate::util::uuid::Uuid::new_v4().to_string(), payload: CommandPayload::StartScan(ipc::StartScanPayload { rescan: false, ..payload }) };
         let Ok(line) = serde_json::to_string(&command) else { return };
         handle_scan_line(d, line).await;
     });
@@ -875,9 +871,7 @@ async fn spawn_mutation_with_interval<F>(
                 }
             },
         };
-        if futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(operation))
-            .await
-            .is_err()
+        if crate::util::panic_guard::catch_panic(operation).await.is_err()
         {
             emit_handler_panic(&sink).await;
             if let Some(event) = rejection_event {
@@ -904,9 +898,7 @@ where
 {
     let sink = sink.clone();
     tokio::spawn(async move {
-        if futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(handler))
-            .await
-            .is_err()
+        if crate::util::panic_guard::catch_panic(handler).await.is_err()
         {
             emit_handler_panic(&sink).await;
         }
@@ -997,7 +989,7 @@ struct Dispatcher {
     restructure_active: Flag,
     mutation_gate: Arc<tokio::sync::Mutex<()>>,
     jobs: job_queue::JobQueue,
-    http_client: Arc<reqwest::Client>,
+    http_client: fileid_http::Client,
 }
 
 impl Dispatcher {
@@ -1680,7 +1672,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_deep_analyze_slot_is_free_when_the_terminal_event_can_be_read() {
-        let dir = std::env::temp_dir().join(format!("fileid-deep-slot-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-deep-slot-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
@@ -1710,7 +1702,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_organize_folders_move_frees_its_slot_with_its_result() {
-        let dir = std::env::temp_dir().join(format!("fileid-restructure-slot-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-restructure-slot-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
@@ -1750,7 +1742,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_running_deep_analyze_still_refuses_a_second_one() {
-        let dir = std::env::temp_dir().join(format!("fileid-deep-busy-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-deep-busy-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
@@ -1804,7 +1796,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_bulk_result_from_a_spawned_task_echoes_its_id() {
-        let dir = std::env::temp_dir().join(format!("fileid-command-id-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-command-id-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);

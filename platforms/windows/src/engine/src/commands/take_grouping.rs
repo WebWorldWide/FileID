@@ -1,6 +1,7 @@
 //! Library-wide related-take proposals: a durable `takeGrouping` catalog job grouping tries by capture session, CLIP
 //! similarity and user-named people.
 
+use crate::util::hex;
 use super::catalog_take_auto::{self as auto, apply_decisions, rank};
 use crate::ipc::sink::Sink;
 use crate::ipc::{CatalogRequest, CatalogResponse, CatalogTakeAutoGroup, EventPayload, IpcEvent, Wrap};

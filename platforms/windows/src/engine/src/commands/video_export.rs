@@ -617,7 +617,7 @@ mod tests {
     }
 
     fn tempfile_stage() -> (PathBuf, File) {
-        let path = std::env::temp_dir().join(format!("fileid-stage-{}.part", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("fileid-stage-{}.part", crate::util::uuid::Uuid::new_v4()));
         let file = File::create(&path).unwrap();
         (path, file)
     }
@@ -687,7 +687,7 @@ mod tests {
     #[test]
     fn engine_parent_death_terminates_video_worker() {
         if std::env::var_os("FILEID_FFMPEG_DIR").is_none() { return; }
-        let record = std::env::temp_dir().join(format!("fileid-child-pid-{}", uuid::Uuid::new_v4()));
+        let record = std::env::temp_dir().join(format!("fileid-child-pid-{}", crate::util::uuid::Uuid::new_v4()));
         let status = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "commands::video_export::tests::parent_death_child_helper"])
             .env("FILEID_PARENT_DEATH_TEST", &record)
@@ -711,7 +711,7 @@ mod tests {
             return;
         }
         let runtime = runtime().unwrap();
-        let directory = std::env::temp_dir().join(format!("fileid-video-qa-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-video-qa-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         struct Cleanup(PathBuf);
         impl Drop for Cleanup {

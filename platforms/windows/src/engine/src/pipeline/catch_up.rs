@@ -1504,7 +1504,7 @@ mod tests {
     #[tokio::test]
     async fn one_slow_file_does_not_hold_back_the_workers_that_are_free() {
         // The shared scheduler admits cores minus two; with one CPU slot the second worker rightly waits.
-        if num_cpus::get().saturating_sub(2) < 2 {
+        if crate::platform::cpu_count().saturating_sub(2) < 2 {
             eprintln!("skipped: this machine gives background work a single CPU slot");
             return;
         }

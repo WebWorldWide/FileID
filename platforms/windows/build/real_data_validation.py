@@ -755,66 +755,29 @@ def centroid_metrics(rows: list[sqlite3.Row]) -> dict[str, Any]:
 
     pair_counts: dict[str, int] | None = None
     top_pairs: list[dict[str, Any]] | None = None
-    numpy_error: str | None = None
-    pair_backend: str | None = None
     if vectors:
-        try:
-            import numpy as np
-
-            ids = np.asarray([item[0] for item in vectors], dtype=np.int64)
-            matrix = np.asarray([item[1] for item in vectors], dtype=np.float32)
-            thresholds = (0.75, 0.80, 0.85, 0.88)
-            counts = {f"{threshold:.2f}": 0 for threshold in thresholds}
-            best: list[tuple[float, int, int]] = []
-            for start in range(0, len(matrix), 256):
-                block = matrix[start : start + 256] @ matrix.T
-                for local_index in range(block.shape[0]):
-                    global_index = start + local_index
-                    values = block[local_index, global_index + 1 :]
-                    for threshold in thresholds:
-                        counts[f"{threshold:.2f}"] += int(np.count_nonzero(values >= threshold))
-                    if values.size:
-                        take = min(20, int(values.size))
-                        candidate_indexes = np.argpartition(values, -take)[-take:]
-                        for candidate in candidate_indexes:
-                            best.append(
-                                (
-                                    float(values[candidate]),
-                                    int(ids[global_index]),
-                                    int(ids[global_index + 1 + int(candidate)]),
-                                )
-                            )
-            pair_counts = counts
-            top_pairs = [
-                {"similarity": score, "leftPersonID": left, "rightPersonID": right}
-                for score, left, right in sorted(best, reverse=True)[:20]
-            ]
-            pair_backend = "numpy"
-        except (ImportError, OSError, ValueError) as error:
-            numpy_error = str(error)
-            thresholds = (0.75, 0.80, 0.85, 0.88)
-            counts = {f"{threshold:.2f}": 0 for threshold in thresholds}
-            best: list[tuple[float, int, int]] = []
-            for left_index, (left_id, left) in enumerate(vectors):
-                for right_id, right in vectors[left_index + 1 :]:
-                    score = sum(
-                        left_value * right_value
-                        for left_value, right_value in zip(left, right, strict=True)
-                    )
-                    for threshold in thresholds:
-                        if score >= threshold:
-                            counts[f"{threshold:.2f}"] += 1
-                    item = (score, left_id, right_id)
-                    if len(best) < 20:
-                        heapq.heappush(best, item)
-                    elif item > best[0]:
-                        heapq.heapreplace(best, item)
-            pair_counts = counts
-            top_pairs = [
-                {"similarity": score, "leftPersonID": left, "rightPersonID": right}
-                for score, left, right in sorted(best, reverse=True)
-            ]
-            pair_backend = "stdlib"
+        thresholds = (0.75, 0.80, 0.85, 0.88)
+        counts = {f"{threshold:.2f}": 0 for threshold in thresholds}
+        best: list[tuple[float, int, int]] = []
+        for left_index, (left_id, left) in enumerate(vectors):
+            for right_id, right in vectors[left_index + 1 :]:
+                score = sum(
+                    left_value * right_value
+                    for left_value, right_value in zip(left, right, strict=True)
+                )
+                for threshold in thresholds:
+                    if score >= threshold:
+                        counts[f"{threshold:.2f}"] += 1
+                item = (score, left_id, right_id)
+                if len(best) < 20:
+                    heapq.heappush(best, item)
+                elif item > best[0]:
+                    heapq.heapreplace(best, item)
+        pair_counts = counts
+        top_pairs = [
+            {"similarity": score, "leftPersonID": left, "rightPersonID": right}
+            for score, left, right in sorted(best, reverse=True)
+        ]
 
     return {
         "rows": len(rows),
@@ -825,8 +788,6 @@ def centroid_metrics(rows: list[sqlite3.Row]) -> dict[str, Any]:
         "invalidAnchorRadius": invalid_radius,
         "crossPersonPairCounts": pair_counts,
         "topCrossPersonPairs": top_pairs,
-        "pairCalculationBackend": pair_backend,
-        "numpyError": numpy_error,
     }
 
 

@@ -1571,7 +1571,7 @@ mod tests {
 
     #[test]
     fn a_pass_starts_after_a_scan_only_while_faces_wait_for_a_person_and_the_catalog_moved() {
-        let directory = std::env::temp_dir().join(format!("fileid-after-scan-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-after-scan-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let db = parking_lot::Mutex::new(crate::db::open_writer(&directory.join("catalog.sqlite")).unwrap());
         assert!(!needed_after_scan(&db), "no faces");
@@ -1598,7 +1598,7 @@ mod tests {
     }
 
     fn catalog_with_waiting_face() -> (std::path::PathBuf, std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>) {
-        let directory = std::env::temp_dir().join(format!("fileid-resume-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-resume-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let db = std::sync::Arc::new(parking_lot::Mutex::new(crate::db::open_writer(&directory.join("catalog.sqlite")).unwrap()));
         db.lock()

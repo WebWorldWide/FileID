@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a GitHub workflow executes code through a mutable reference."""
+"""Fail when a GitHub workflow executes code through a mutable reference or an action outside the allowlist."""
 
 from __future__ import annotations
 
@@ -13,6 +13,18 @@ MAPPING_RE = re.compile(
 USES_RE = re.compile(r"^[^\s#]+$")
 REMOTE_ACTION_RE = re.compile(
     r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$"
+)
+ALLOWED_REMOTE_ACTIONS = frozenset(
+    {
+        "actions/cache",
+        "actions/checkout",
+        "actions/configure-pages",
+        "actions/deploy-pages",
+        "actions/download-artifact",
+        "actions/setup-dotnet",
+        "actions/upload-artifact",
+        "actions/upload-pages-artifact",
+    }
 )
 REMOTE_WORKFLOW_RE = re.compile(
     r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/"
@@ -162,6 +174,9 @@ def _reference_failure(reference: str, *, job_level: bool) -> str | None:
     target = reference.rsplit("@", 1)[0]
     if any(part in {".", ".."} for part in target.split("/")):
         return "remote action paths cannot contain dot or traversal segments"
+    repository = "/".join(target.split("/")[:2])
+    if repository not in ALLOWED_REMOTE_ACTIONS:
+        return f"remote action {repository} is not on the allowlist; replace it with a few lines of shell"
     return None
 
 

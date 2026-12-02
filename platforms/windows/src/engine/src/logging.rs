@@ -2,21 +2,22 @@
 
 use anyhow::{Context, Result};
 
+mod json_lines;
+mod rolling;
+
 use crate::paths;
 
 /// Daily rolling JSON file in `%LOCALAPPDATA%/FileID/logs/` plus a stderr layer. Local-only; PII redaction happens at
 /// call sites. A log that can't be written (full disk, read-only or missing folder) never stops the engine: it keeps
 /// running with the stderr layer alone.
 pub(crate) fn init() -> Result<()> {
-    use tracing_subscriber::{filter::LevelFilter, fmt, prelude::*, EnvFilter};
+    use tracing_subscriber::{filter::LevelFilter, fmt, prelude::*};
 
     let file_layer = match open_log_writer() {
         Ok(file_writer) => Some(
             fmt::layer()
-                .json()
-                .with_writer(file_writer)
-                .with_target(true)
-                .with_current_span(false),
+                .event_format(json_lines::JsonLines)
+                .with_writer(file_writer),
         ),
         Err(error) => {
             note_stderr(format_args!("FileIDEngine: no log file ({error:#}); logging to stderr only"));
@@ -30,11 +31,8 @@ pub(crate) fn init() -> Result<()> {
         .with_target(true)
         .with_filter(LevelFilter::WARN);
 
-    let env_filter = EnvFilter::try_from_env("FILEID_LOG")
-        .unwrap_or_else(|_| EnvFilter::new("info"));
-
     tracing_subscriber::registry()
-        .with(env_filter)
+        .with(log_filter(std::env::var("FILEID_LOG").ok().as_deref()))
         .with(file_layer)
         .with(stderr_layer)
         .init();
@@ -42,27 +40,23 @@ pub(crate) fn init() -> Result<()> {
     Ok(())
 }
 
+/// Parses a `target=level,...` list (a bare level sets the default); a missing or unparsable spec means `info`.
+pub fn log_filter(spec: Option<&str>) -> tracing_subscriber::filter::Targets {
+    use tracing_subscriber::filter::{LevelFilter, Targets};
+
+    spec.and_then(|spec| spec.parse().ok()).unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO))
+}
+
 const LOG_DAYS_KEPT: usize = 14;
 
-fn open_log_writer() -> Result<tracing_appender::non_blocking::NonBlocking> {
+fn open_log_writer() -> Result<rolling::DailyLog> {
     open_log_writer_in(&paths::logs_dir().context("resolving logs dir")?)
 }
 
-fn open_log_writer_in(logs_dir: &std::path::Path) -> Result<tracing_appender::non_blocking::NonBlocking> {
+fn open_log_writer_in(logs_dir: &std::path::Path) -> Result<rolling::DailyLog> {
     crate::util::read_only::require_writable(logs_dir)?;
     std::fs::create_dir_all(logs_dir).context("creating logs dir")?;
-
-    // The builder reports a file it can't create; `rolling::daily` panics instead.
-    let file_appender = tracing_appender::rolling::RollingFileAppender::builder()
-        .rotation(tracing_appender::rolling::Rotation::DAILY)
-        .filename_prefix("engine.jsonl")
-        .max_log_files(LOG_DAYS_KEPT)
-        .build(logs_dir)
-        .context("opening the log file")?;
-    let (file_writer, file_guard) = tracing_appender::non_blocking(file_appender);
-    // Leaked so the appender flushes on every event; the engine is short-lived.
-    Box::leak(Box::new(file_guard));
-    Ok(file_writer)
+    rolling::DailyLog::open(logs_dir, "engine.jsonl", LOG_DAYS_KEPT).context("opening the log file")
 }
 
 /// Writes one line to stderr and ignores a failure. `eprintln!` panics when stderr is closed or its disk is full, and
@@ -101,8 +95,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_log_filter_reads_a_default_level_and_per_target_levels() {
+        use tracing::Level;
+        let filter = log_filter(Some("warn,fileid_engine::scan=debug"));
+        assert!(filter.would_enable("other", &Level::WARN));
+        assert!(!filter.would_enable("other", &Level::INFO));
+        assert!(filter.would_enable("fileid_engine::scan::walk", &Level::DEBUG));
+        assert!(!filter.would_enable("fileid_engine::scan::walk", &Level::TRACE));
+    }
+
+    #[test]
+    fn a_missing_or_malformed_log_filter_means_info() {
+        use tracing::Level;
+        for spec in [None, Some("fileid=verbose"), Some("a=b=c")] {
+            let filter = log_filter(spec);
+            assert!(filter.would_enable("any", &Level::INFO), "{spec:?}");
+            assert!(!filter.would_enable("any", &Level::DEBUG), "{spec:?}");
+        }
+    }
+
+    #[test]
     fn a_log_folder_that_cannot_be_created_is_an_error_not_a_panic() {
-        let dir = std::env::temp_dir().join(format!("fileid-log-blocked-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-log-blocked-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let blocker = dir.join("not-a-folder");
         std::fs::write(&blocker, b"file").unwrap();
@@ -112,12 +126,10 @@ mod tests {
 
     #[test]
     fn old_daily_logs_are_pruned_to_the_retention_window() {
-        let dir = std::env::temp_dir().join(format!("fileid-log-prune-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-log-prune-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         for day in 1..=20 {
             std::fs::write(dir.join(format!("engine.jsonl.2020-01-{day:02}")), b"x").unwrap();
-            // The appender prunes by creation time, which Linux records at timer-tick granularity; equal times prune in any order.
-            std::thread::sleep(std::time::Duration::from_millis(20));
         }
         std::fs::write(dir.join("engine-stderr.log"), b"keep").unwrap();
         assert!(open_log_writer_in(&dir).is_ok());
@@ -132,7 +144,7 @@ mod tests {
 
     #[test]
     fn a_writable_log_folder_opens() {
-        let dir = std::env::temp_dir().join(format!("fileid-log-open-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-log-open-{}", crate::util::uuid::Uuid::new_v4()));
         assert!(open_log_writer_in(&dir).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -6,7 +6,7 @@ impl Drop for Directory {
     }
 }
 fn fixture() -> (Directory, Arc<CatalogIndex>) {
-    let directory = Directory(std::env::temp_dir().join(format!("fileid-catalog-index-{}", uuid::Uuid::new_v4())));
+    let directory = Directory(std::env::temp_dir().join(format!("fileid-catalog-index-{}", crate::util::uuid::Uuid::new_v4())));
     std::fs::create_dir(&directory.0).unwrap();
     let path = directory.0.join("catalog.sqlite");
     let writer = Arc::new(Mutex::new(db::open_writer(&path).unwrap()));
@@ -229,33 +229,25 @@ fn incompatible_model_nonce_dimension_and_topology_never_restore() {
     }
     std::fs::write(index.manifest_path(), &original).unwrap();
     let manifest: Manifest = serde_json::from_slice(&original).unwrap();
-    assert_eq!(manifest.format, Some(snapshot::VERSION));
+    assert_eq!(manifest.format, snapshot::VERSION);
     let graph_path = index.directory.join(format!("{}.graph", manifest.graph_hash));
     let bytes = std::fs::read(graph_path).unwrap();
     let shape = CatalogIndex::shape();
     let read = |bytes: &[u8]| snapshot::read_graph(bytes, bytes.len() as u64, &clip_space::digest(bytes), &shape);
     assert!(read(&bytes).is_ok());
     let header = 8 + 4 + 4 + 4 + clip_space::model_id().len() + 8;
-    let first_neighbour = header + 8 + 8 + 3 * (8 + 4 * 512) + 8;
+    let first_neighbour = header + 4 + 4 + 8 + 4 + 3 + 3 * 4 * 512;
     let mut topology = bytes.clone();
     topology[first_neighbour..first_neighbour + 4].copy_from_slice(&200_000u32.to_le_bytes());
-    assert!(read(&topology).err().unwrap().to_string().contains("out of bounds"));
+    assert!(read(&topology).err().unwrap().to_string().contains("invalid neighbour"));
     let mut dimension = bytes.clone();
     dimension[12..16].copy_from_slice(&1u32.to_le_bytes());
     assert!(read(&dimension).is_err());
     let mut vector = bytes.clone();
-    let first_value = header + 8 + 8 + 8;
+    let first_value = header + 4 + 4 + 8 + 4 + 3;
     vector[first_value..first_value + 4].copy_from_slice(&9.0f32.to_le_bytes());
     assert!(read(&vector).err().unwrap().to_string().contains("vector"));
 
-    let cache = index.state.lock().cache.clone().unwrap();
-    let json = serde_json::to_vec(&*cache.graph).unwrap();
-    assert!(validate_graph(&json).is_ok());
-    let mut graph: serde_json::Value = serde_json::from_slice(&json).unwrap();
-    graph["hnsw"]["zero"][0][0] = serde_json::json!(200000);
-    assert!(validate_graph(&serde_json::to_vec(&graph).unwrap()).is_err());
-    graph["hnsw"]["points"][0] = serde_json::json!([1.0]);
-    assert!(validate_graph(&serde_json::to_vec(&graph).unwrap()).is_err());
     index.shutdown();
 }
 #[test]
@@ -685,7 +677,7 @@ fn capture_window_reaches_files_beyond_the_ranked_hundred() {
 }
 #[test]
 fn text_search_puts_good_matches_first_and_keyword_evidence_makes_a_file_good_without_counting_it_strong() {
-    let directory = Directory(std::env::temp_dir().join(format!("fileid-catalog-strength-{}", uuid::Uuid::new_v4())));
+    let directory = Directory(std::env::temp_dir().join(format!("fileid-catalog-strength-{}", crate::util::uuid::Uuid::new_v4())));
     std::fs::create_dir(&directory.0).unwrap();
     let path = directory.0.join("catalog.sqlite");
     let writer = Arc::new(Mutex::new(db::open_writer(&path).unwrap()));
@@ -748,11 +740,12 @@ fn add_photo(index: &CatalogIndex, id: i64, vector: &[f32]) {
 fn seeded_ids(index: &Arc<CatalogIndex>) -> Vec<i64> {
     index.search(&seed()).unwrap().hits.iter().map(|hit| hit.file_id).collect()
 }
-fn graph_entries(graph: &HnswMap<Embedding, Entry>) -> Vec<(Vec<u32>, i64, String)> {
+fn graph_entries(graph: &Graph<Entry>) -> Vec<(Vec<u32>, i64, String)> {
     graph
+        .values
         .iter()
-        .zip(&graph.values)
-        .map(|((_, point), entry)| (point.0.iter().map(|v| v.to_bits()).collect(), entry.file_id, entry.fingerprint.clone()))
+        .enumerate()
+        .map(|(position, entry)| (graph.vector(position).iter().map(|v| v.to_bits()).collect(), entry.file_id, entry.fingerprint.clone()))
         .collect()
 }
 
@@ -925,29 +918,29 @@ fn a_failed_save_keeps_search_working_and_is_retried() {
 }
 
 #[test]
-fn a_json_snapshot_from_an_older_engine_is_read_once_and_rewritten_as_binary() {
+fn a_snapshot_from_an_older_engine_is_ignored_and_rebuilt_in_the_current_format() {
     let (_directory, index) = fixture();
     ready(&index);
     let cache = index.state.lock().cache.clone().unwrap();
-    let binary: Manifest = serde_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
-    let json = serde_json::to_vec(&*cache.graph).unwrap();
-    let legacy_hash = clip_space::digest(&json);
-    std::fs::remove_file(index.directory.join(format!("{}.graph", binary.graph_hash))).unwrap();
-    std::fs::write(index.directory.join(format!("{legacy_hash}.graph")), &json).unwrap();
-    let legacy = serde_json::json!({"model": binary.model, "dimension": binary.dimension, "revision": binary.revision, "graph_hash": legacy_hash});
-    std::fs::write(index.manifest_path(), serde_json::to_vec(&legacy).unwrap()).unwrap();
+    let current: Manifest = serde_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
+    let older = b"a graph in an older layout";
+    let older_hash = clip_space::digest(older);
+    std::fs::remove_file(index.directory.join(format!("{}.graph", current.graph_hash))).unwrap();
+    std::fs::write(index.directory.join(format!("{older_hash}.graph")), older).unwrap();
+    let manifest = serde_json::json!({"model": current.model, "dimension": current.dimension, "revision": current.revision, "graph_hash": older_hash, "format": snapshot::VERSION - 1});
+    std::fs::write(index.manifest_path(), serde_json::to_vec(&manifest).unwrap()).unwrap();
     index.close();
 
-    let migrated = CatalogIndex::with_scheduler(index.writer.clone(), index.database.clone(), index.directory.clone(), index.scheduler.clone());
-    ready(&migrated);
-    assert_eq!(seeded_ids(&migrated), vec![2, 3]);
+    let rebuilt = CatalogIndex::with_scheduler(index.writer.clone(), index.database.clone(), index.directory.clone(), index.scheduler.clone());
+    ready(&rebuilt);
+    assert_eq!(seeded_ids(&rebuilt), vec![2, 3]);
     let manifest: Manifest = serde_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
-    assert_eq!(manifest.format, Some(snapshot::VERSION));
-    assert_eq!(manifest.graph_hash, binary.graph_hash, "the migrated graph is the one the JSON held");
-    assert!(!index.directory.join(format!("{legacy_hash}.graph")).exists(), "the JSON snapshot is removed after migration");
-    let restored = migrated.state.lock().cache.clone().unwrap();
+    assert_eq!(manifest.format, snapshot::VERSION);
+    assert_eq!(manifest.graph_hash, current.graph_hash, "the rebuilt graph is the one the first build wrote");
+    assert!(!index.directory.join(format!("{older_hash}.graph")).exists(), "the older snapshot is removed once the new one is saved");
+    let restored = rebuilt.state.lock().cache.clone().unwrap();
     assert_eq!(graph_entries(&restored.graph), graph_entries(&cache.graph));
-    migrated.close();
+    rebuilt.close();
 }
 
 #[test]
@@ -1000,38 +993,38 @@ fn a_library_past_eighty_thousand_photos_round_trips_within_the_size_limit() {
     let points: Vec<(Vec<f32>, Entry)> = (0..COUNT)
         .map(|index| (unit(index as u64 + 1, DIMENSION), Entry { file_id: index as i64 + 1, fingerprint: format!("{:064x}", index) }))
         .collect();
-    let graph = hnsw_index::build_search_index(points, EF_SEARCH);
+    let graph = hnsw_index::build_with_ef(points, EF_SEARCH);
     let valid = |vector: &[f32]| vector.len() == DIMENSION && vector.iter().all(|value| value.is_finite());
-    let shape = snapshot::Shape { model: "test-model", dimension: DIMENSION, max_points: MAX_FILES, ef_search: EF_SEARCH as u64, valid: &valid };
+    let shape = snapshot::Shape { model: "test-model", dimension: DIMENSION, max_points: MAX_FILES, ef: EF_SEARCH, valid: &valid };
     let mut bytes = Vec::new();
-    let (hash, written) = snapshot::write_graph(&mut bytes, shape.model, DIMENSION, &graph, &|| false).unwrap();
+    let (hash, written) = snapshot::write_graph(&mut bytes, shape.model, &graph, &|| false).unwrap();
     assert_eq!(written, bytes.len() as u64);
     assert_eq!(hash, clip_space::digest(&bytes));
     assert!(written <= snapshot::max_graph_bytes(DIMENSION, COUNT), "{written} bytes for {COUNT} points");
     let per_point_overhead = (written - (COUNT * 4 * DIMENSION) as u64).div_ceil(COUNT as u64);
     let at_full_size = MAX_FILES as u64 * (4 * clip_space::DIMENSION as u64 + per_point_overhead);
     assert!(at_full_size <= MAX_GRAPH_BYTES, "a full library of real vectors needs {at_full_size} bytes");
-    assert!(COUNT as u64 * (4 * clip_space::DIMENSION as u64 + per_point_overhead) < LEGACY_MAX_GRAPH_BYTES);
+    assert!(COUNT as u64 * (4 * clip_space::DIMENSION as u64 + per_point_overhead) < MAX_GRAPH_BYTES);
     const { assert!(MAX_GRAPH_BYTES < 1 << 30) };
 
     let restored = snapshot::read_graph(&bytes[..], written, &hash, &shape).unwrap();
     assert_eq!(graph_entries(&restored), graph_entries(&graph));
     let mut again = Vec::new();
-    snapshot::write_graph(&mut again, shape.model, DIMENSION, &restored, &|| false).unwrap();
+    snapshot::write_graph(&mut again, shape.model, &restored, &|| false).unwrap();
     assert!(again == bytes, "the restored graph has the same neighbours");
     let query = unit(7, DIMENSION);
-    let ids = |graph: &HnswMap<Embedding, Entry>| Searcher::default().top_k(graph, &query, 50).into_iter().map(|(entry, _)| entry.file_id).collect::<Vec<_>>();
+    let ids = |graph: &Graph<Entry>| Searcher::default().top_k(graph, &query, 50).into_iter().map(|(entry, _)| entry.file_id).collect::<Vec<_>>();
     assert_eq!(ids(&restored), ids(&graph));
     assert_eq!(ids(&graph)[0], 7);
 
-    let stopped = snapshot::write_graph(&mut Vec::new(), shape.model, DIMENSION, &graph, &|| true);
+    let stopped = snapshot::write_graph(&mut Vec::new(), shape.model, &graph, &|| true);
     assert!(stopped.is_err(), "a cancelled save stops writing");
 }
 
 #[test]
 fn change_files_round_trip_and_reject_damage() {
     let valid = |vector: &[f32]| vector.len() == 4;
-    let shape = snapshot::Shape { model: "m", dimension: 4, max_points: 10, ef_search: EF_SEARCH as u64, valid: &valid };
+    let shape = snapshot::Shape { model: "m", dimension: 4, max_points: 10, ef: EF_SEARCH, valid: &valid };
     let delta = snapshot::Delta {
         added: vec![(vec![1.0, 0.0, 0.0, 0.0], Entry { file_id: 9, fingerprint: "a".repeat(64) }), (vec![0.0, 1.0, 0.0, 0.0], Entry { file_id: 4, fingerprint: "b".repeat(64) })],
         removed: vec![4, 7],

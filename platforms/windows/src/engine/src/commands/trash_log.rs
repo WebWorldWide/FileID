@@ -271,7 +271,8 @@ pub(crate) fn append_at(
             .create(true)
             .append(true)
             .open(path)?;
-        writeln!(file, "{json}\t{mac}")?;
+        // One write call: O_APPEND keeps a single write whole, whereas writeln! splits into several writes that a concurrent appender can interleave.
+        file.write_all(format!("{json}\t{mac}\n").as_bytes())?;
         // A crash right after delete-to-trash must not lose the entry, or the Recycle Bin items are orphaned.
         file.sync_all()?;
     }
@@ -582,12 +583,12 @@ mod tests {
     use crate::util::hmac::{hmac_sha256_hex, log_hmac_key};
 
     fn claimed_fixture(tag: &str) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf, String) {
-        let dir = std::env::temp_dir().join(format!("fileid-claim-{tag}-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-claim-{tag}-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let original = dir.join("photo.jpg");
         std::fs::write(&original, b"bytes").unwrap();
         let identity = crate::platform::file_identity(&original).unwrap();
-        let claim = dir.join(format!(".fileid-trash-{}", uuid::Uuid::new_v4()));
+        let claim = dir.join(format!(".fileid-trash-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::rename(&original, &claim).unwrap();
         let mut entry = make_entry("claimed");
         entry.items[0].original_path = original.to_string_lossy().into_owned();
@@ -643,7 +644,7 @@ mod tests {
 
     #[test]
     fn a_dropped_trashed_row_recounts_its_people() {
-        let gone = std::env::temp_dir().join(format!("fileid-gone-{}", uuid::Uuid::new_v4())).join("face.jpg");
+        let gone = std::env::temp_dir().join(format!("fileid-gone-{}", crate::util::uuid::Uuid::new_v4())).join("face.jpg");
         let gone_path = gone.to_string_lossy().into_owned();
         let conn = crate::db::test_support::memory_db();
         crate::db::test_support::insert_file(&conn, 9_001, &gone_path, "image");
@@ -653,7 +654,7 @@ mod tests {
              INSERT INTO face_prints(id,file_id,person_id,print_data,bbox) VALUES(1,9001,1,X'00','[]'),(2,9002,1,X'00','[]'),(3,9001,2,X'00','[]');",
         )
         .unwrap();
-        let mut entry = make_entry(&format!("recount-{}", uuid::Uuid::new_v4()));
+        let mut entry = make_entry(&format!("recount-{}", crate::util::uuid::Uuid::new_v4()));
         entry.items[0].file_id = 9_001;
         entry.items[0].original_path = gone_path.clone();
         let log = own_log();
@@ -672,17 +673,17 @@ mod tests {
 
     #[test]
     fn traffic_in_the_shared_log_cannot_push_a_batch_out_of_the_reconcile_window() {
-        let gone = std::env::temp_dir().join(format!("fileid-gone-{}", uuid::Uuid::new_v4())).join("a.jpg");
+        let gone = std::env::temp_dir().join(format!("fileid-gone-{}", crate::util::uuid::Uuid::new_v4())).join("a.jpg");
         let gone_path = gone.to_string_lossy().into_owned();
         let conn = crate::db::test_support::memory_db();
         crate::db::test_support::insert_file(&conn, 9_101, &gone_path, "image");
-        let mut entry = make_entry(&format!("window-{}", uuid::Uuid::new_v4()));
+        let mut entry = make_entry(&format!("window-{}", crate::util::uuid::Uuid::new_v4()));
         entry.items[0].file_id = 9_101;
         entry.items[0].original_path = gone_path;
         let log = own_log();
         append_at(&log, &log_hmac_key().unwrap(), &entry).unwrap();
         for n in 0..=RECONCILE_BATCHES {
-            append(&make_entry(&format!("noise-{n}-{}", uuid::Uuid::new_v4()))).unwrap();
+            append(&make_entry(&format!("noise-{n}-{}", crate::util::uuid::Uuid::new_v4()))).unwrap();
         }
         let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
 
@@ -695,11 +696,11 @@ mod tests {
         items: usize,
         in_trash: usize,
     ) -> (std::path::PathBuf, std::path::PathBuf, Vec<std::path::PathBuf>, TrashLogEntry, std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>) {
-        let dir = std::env::temp_dir().join(format!("fileid-interrupted-trash-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-interrupted-trash-{}", crate::util::uuid::Uuid::new_v4()));
         let trash = dir.join("Trash");
         std::fs::create_dir_all(&trash).unwrap();
         let conn = crate::db::test_support::memory_db();
-        let mut entry = make_entry(&format!("interrupted-{}", uuid::Uuid::new_v4()));
+        let mut entry = make_entry(&format!("interrupted-{}", crate::util::uuid::Uuid::new_v4()));
         entry.items.clear();
         let mut originals = Vec::new();
         for index in 0..items {
@@ -893,6 +894,29 @@ mod tests {
         assert!(find_batch_in(raw.as_bytes(), &key, "never-written").is_none());
     }
 
+    #[test]
+    fn concurrent_appends_each_land_as_one_whole_signed_line() {
+        let key = log_hmac_key().unwrap();
+        let log = own_log();
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let (log, key) = (log.clone(), key.clone());
+                std::thread::spawn(move || {
+                    for n in 0..40 {
+                        append_at(&log, &key, &make_entry(&format!("concurrent-{t}-{n}"))).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+
+        let raw = std::fs::read(&log).unwrap();
+        assert_eq!(latest_entries(&raw, &key).len(), 320, "an interleaved append would leave a line that fails its signature");
+        std::fs::remove_dir_all(log.parent().unwrap()).ok();
+    }
+
     fn trashed_faces_catalog() -> rusqlite::Connection {
         let conn = crate::db::test_support::memory_db();
         conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
@@ -1009,7 +1033,7 @@ mod tests {
 
 #[cfg(test)]
 fn own_log() -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("fileid-own-log-{}", uuid::Uuid::new_v4())).join("trash_log.json")
+    std::env::temp_dir().join(format!("fileid-own-log-{}", crate::util::uuid::Uuid::new_v4())).join("trash_log.json")
 }
 
 #[cfg(test)]
@@ -1050,7 +1074,7 @@ mod reconcile_tests {
     // A kill between the Trash move and the catalog commit leaves a row for a file that is now in the Trash.
     #[test]
     fn startup_drops_only_rows_of_signed_batches_whose_file_is_gone_and_found_in_the_trash() {
-        let dir = std::env::temp_dir().join(format!("fileid-reconcile-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("fileid-reconcile-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let gone = dir.join("gone.jpg");
         let forged = dir.join("forged.jpg");
@@ -1067,7 +1091,7 @@ mod reconcile_tests {
         let db = Arc::new(parking_lot::Mutex::new(conn));
 
         let key = log_hmac_key().unwrap();
-        let batch = uuid::Uuid::new_v4().to_string();
+        let batch = crate::util::uuid::Uuid::new_v4().to_string();
         let signed = entry(&format!("ok-{batch}"), &[(1, &gone), (3, &unfound), (4, &present)]);
         let log = own_log();
         append_at(&log, &key, &signed).unwrap();

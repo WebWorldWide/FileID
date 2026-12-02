@@ -1,0 +1,17 @@
+[package]
+name = "fileid-pdf"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Dependency-free PDF reader for FileID: text, metadata and page count"
+publish = false
+
+[workspace]
+
+[dependencies]
+
+[dev-dependencies]
+miniz_oxide = "=0.8.9"
+
+[profile.release]
+debug = 0

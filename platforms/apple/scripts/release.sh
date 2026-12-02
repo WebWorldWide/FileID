@@ -71,8 +71,8 @@ trap cleanup EXIT INT TERM
 
 # ── Preconditions ────────────────────────────────────────────────────────────
 if [ ! -f "$METALLIB_CACHE" ]; then
-    echo "❌ $METALLIB_CACHE missing — Deep Analyze would be broken in the shipped app."
-    echo "   Build it once with: bash run.sh (needs Xcode + Metal Toolchain), then re-run."
+    echo "❌ $METALLIB_CACHE missing — Deep Analyze would be broken in the shipped app." >&2
+    echo "   Build it with: bash scripts/ensure_mlx_metallib.sh (needs Xcode + Metal Toolchain), then re-run." >&2
     exit 1
 fi
 

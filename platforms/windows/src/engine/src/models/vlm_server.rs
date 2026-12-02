@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use base64::Engine as _;
-use futures_util::StreamExt;
 use tokio::process::Command;
 use super::native_process::{OwnedProcess, ProcessTracker};
 
@@ -28,7 +27,7 @@ pub struct VlmServer {
     process: OwnedProcess,
     base_url: String,
     api_key: String,
-    client: reqwest::Client,
+    client: fileid_http::Client,
     scheduler: Arc<ResourceScheduler>,
     cancel: Arc<AtomicBool>,
     request_gate: tokio::sync::Mutex<()>,
@@ -50,10 +49,6 @@ fn early_exit_hint() -> &'static str {
 }
 
 impl VlmServer {
-    /// Candidate `llama-server` paths in preference order: the CUDA runtime
-    /// first (faster on NVIDIA), then the universal Vulkan runtime. `start`
-    /// tries each until one becomes healthy, so a present-but-broken CUDA
-    /// runtime (e.g. missing cudart DLLs) transparently falls back to Vulkan.
     #[cfg(test)]
     pub(crate) async fn start_verified(model_kind: &str, cancel: &Arc<AtomicBool>) -> Result<Self> {
         let verified = super::model_provenance::verify_installed(model_kind, cancel.clone()).await?;
@@ -66,7 +61,7 @@ impl VlmServer {
         super::native_runtime::candidates("llama-server", "FILEID_LLAMA_SERVER", cancel.clone()).await
     }
 
-    /// Starts the server and waits for `/health`. Tries each candidate binary (CUDA → Vulkan) so a broken CUDA runtime never blocks the working Vulkan one.
+    /// Starts the server and waits for `/health`. Tries each candidate binary in preference order so a broken one never blocks a working one.
     pub async fn start(gguf: &Path, mmproj: &Path, cancel: &Arc<AtomicBool>) -> Result<Self> {
         Self::start_with_arguments(gguf, mmproj, cancel, None).await
     }
@@ -163,9 +158,7 @@ impl VlmServer {
         let child = OwnedProcess::spawn(&mut cmd, Some(resources.clone()), ProcessTracker::shared()).context("spawn owned llama-server")?;
         let base_url = format!("http://127.0.0.1:{port}");
 
-        // Health-poll until ready, but bail FAST if the child exits early — a
-        // CUDA build missing its runtime DLLs dies on launch, and we don't want
-        // to wait the full timeout before falling back to Vulkan.
+        // Bail fast if the child exits early (a missing DLL kills it on launch) so the next candidate starts without waiting out the timeout.
         let health_url = format!("{base_url}/health");
         let deadline = Instant::now() + Duration::from_secs(120);
         loop {
@@ -319,14 +312,15 @@ fn parse_timings(value: &serde_json::Value) -> Option<Timings> {
     })
 }
 
-fn build_loopback_client() -> Result<reqwest::Client> {
-    build_loopback_client_with(reqwest::Client::builder())
+fn build_loopback_client() -> Result<fileid_http::Client> {
+    build_loopback_client_with(fileid_http::Client::builder())
 }
 
-fn build_loopback_client_with(builder: reqwest::ClientBuilder) -> Result<reqwest::Client> {
+fn build_loopback_client_with(builder: fileid_http::ClientBuilder) -> Result<fileid_http::Client> {
     builder
         .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
+        .redirect(fileid_http::RedirectPolicy::none())
+        .pool_max_idle_per_host(0)
         .timeout(Duration::from_secs(300))
         .build()
         .context("build VLM HTTP client")
@@ -421,11 +415,9 @@ async fn multimodal_body(image_paths: &[&Path], prompt: &str, max_tokens: u32) -
     Ok(serde_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
 }
 
-async fn read_response_bounded(resp: reqwest::Response) -> Result<Vec<u8>> {
-    let mut stream = resp.bytes_stream();
+async fn read_response_bounded(mut resp: fileid_http::Response) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.context("read VLM response chunk")?;
+    while let Some(chunk) = resp.chunk().await.context("read VLM response chunk")? {
         if bytes.len().saturating_add(chunk.len()) > MAX_VLM_RESPONSE_BYTES {
             bail!("VLM response exceeded {MAX_VLM_RESPONSE_BYTES} bytes");
         }
@@ -435,7 +427,7 @@ async fn read_response_bounded(resp: reqwest::Response) -> Result<Vec<u8>> {
 }
 
 fn new_api_key() -> String {
-    format!("fileid-{}", uuid::Uuid::new_v4().simple())
+    format!("fileid-{}", crate::util::uuid::Uuid::new_v4().simple())
 }
 
 /// llama-server cannot inherit a pre-bound listener, so the parent must release
@@ -501,7 +493,7 @@ mod tests {
 
     #[tokio::test]
     async fn sequence_body_preserves_frame_order_and_generation_bound() {
-        let directory = std::env::temp_dir().join(format!("fileid-sequence-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-sequence-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let first = directory.join("first.jpg");
         let second = directory.join("second.png");
@@ -534,7 +526,7 @@ mod tests {
 
     #[tokio::test]
     async fn aggregate_sequence_limit_rejects_before_allocating_sparse_frames() {
-        let directory = std::env::temp_dir().join(format!("fileid-sequence-budget-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("fileid-sequence-budget-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let first = directory.join("first.jpg");
         let second = directory.join("second.jpg");
@@ -550,7 +542,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "fileid-vlm-bound-{}-{}.jpg",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         let file = std::fs::File::create(&path).unwrap();
         file.set_len(MAX_VLM_ENCODED_BYTES + 1).unwrap();
@@ -565,7 +557,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "fileid-vlm-small-{}-{}.jpg",
             std::process::id(),
-            uuid::Uuid::new_v4()
+            crate::util::uuid::Uuid::new_v4()
         ));
         std::fs::write(&path, [0xFF, 0xD8, 0xFF]).unwrap();
         let bytes = read_image_bounded(&path).await.unwrap();
@@ -608,7 +600,7 @@ mod tests {
             .build()
             .unwrap();
         let response = runtime
-            .block_on(async { build_loopback_client().unwrap().get(redirect_url).send().await })
+            .block_on(async { build_loopback_client().unwrap().get(&redirect_url).send().await })
             .unwrap();
         server.join().unwrap();
         assert!(response.status().is_redirection());
@@ -635,15 +627,15 @@ mod tests {
             )
             .unwrap();
         });
-        let configured = reqwest::Client::builder()
-            .proxy(reqwest::Proxy::all(proxy_url).unwrap());
+        let configured = fileid_http::Client::builder()
+            .proxy(fileid_http::ProxyConfig::all(&proxy_url, None).unwrap());
         let client = build_loopback_client_with(configured).unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
         let response = runtime
-            .block_on(async { client.get(target_url).send().await })
+            .block_on(async { client.get(&target_url).send().await })
             .unwrap();
         server.join().unwrap();
         assert!(response.status().is_success());
