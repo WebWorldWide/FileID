@@ -46,7 +46,10 @@ impl<R: Read + Seek> Input<R> {
         if end > self.len {
             return None;
         }
-        if buf.is_empty() {
+        if buf.len() <= 64 {
+            for (i, slot) in buf.iter_mut().enumerate() {
+                *slot = self.byte(off + i as u64)?;
+            }
             return Some(());
         }
         self.r.seek(SeekFrom::Start(off)).ok()?;

@@ -10,6 +10,8 @@ const HEADER_SIZE: usize = 27;
 const PAGE_MAX: u64 = (HEADER_SIZE + 255 + 255 * 255) as u64;
 const MAX_PACKET: usize = 16 * 1024 * 1024;
 const MAX_STREAMS: usize = 256;
+/// Page bytes hashed while hunting for a valid page in one file; a real file needs a few hundred KiB.
+const PAGE_BUDGET: u64 = 256 * 1024 * 1024;
 
 pub(crate) fn vorbis_comment(s: &str) -> Option<Tag> {
     let (key, value) = s.split_once('=')?;
@@ -68,7 +70,7 @@ impl Page {
     }
 }
 
-fn try_next_page<R: Read + Seek>(c: &mut Cur<'_, R>) -> Result<Page, PageErr> {
+fn try_next_page<R: Read + Seek>(c: &mut Cur<'_, R>, budget: &mut u64) -> Result<Page, PageErr> {
     let io = |_| PageErr::Io;
     let mut marker = u32::from_be_bytes(c.arr().map_err(io)?);
     while marker.to_be_bytes() != *MARKER {
@@ -101,6 +103,7 @@ fn try_next_page<R: Read + Seek>(c: &mut Cur<'_, R>) -> Result<Page, PageErr> {
             packet_len = 0;
         }
     }
+    *budget = budget.checked_sub(body_len as u64 + 27).ok_or(PageErr::Io)?;
     let body = c.bytes(body_len as u64).map_err(io)?;
     calc = crc32(calc, &body);
     if calc != crc {
@@ -117,9 +120,9 @@ fn try_next_page<R: Read + Seek>(c: &mut Cur<'_, R>) -> Result<Page, PageErr> {
     })
 }
 
-fn next_page<R: Read + Seek>(c: &mut Cur<'_, R>) -> Res<Page> {
+fn next_page<R: Read + Seek>(c: &mut Cur<'_, R>, budget: &mut u64) -> Res<Page> {
     loop {
-        match try_next_page(c) {
+        match try_next_page(c, budget) {
             Ok(p) => return Ok(p),
             Err(PageErr::Io) => return Err(Bad),
             Err(PageErr::Corrupt) => {}
@@ -322,8 +325,9 @@ fn comment_tags(packet: &[u8], skip: usize) -> Res<Vec<Tag>> {
 /// `at` is the offset of the first `OggS`. Returns the tags of the first metadata packet.
 pub(crate) fn read<R: Read + Seek>(inp: &mut Input<R>, at: u64) -> Res<Vec<Tag>> {
     let total = inp.len();
+    let mut budget = PAGE_BUDGET;
     let mut c = Cur::new(inp, at);
-    let mut page = try_next_page(&mut c).map_err(|_| Bad)?;
+    let mut page = try_next_page(&mut c, &mut budget).map_err(|_| Bad)?;
     if !page.is_first {
         return Err(Bad);
     }
@@ -349,7 +353,7 @@ pub(crate) fn read<R: Read + Seek>(inp: &mut Input<R>, at: u64) -> Res<Vec<Tag>>
                 },
             );
         }
-        page = try_next_page(&mut c).map_err(|_| Bad)?;
+        page = try_next_page(&mut c, &mut budget).map_err(|_| Bad)?;
     }
     let mut first: Option<Vec<Tag>> = None;
     loop {
@@ -364,9 +368,9 @@ pub(crate) fn read<R: Read + Seek>(inp: &mut Input<R>, at: u64) -> Res<Vec<Tag>>
             }
         }
         byte_range_start = c.pos;
-        page = try_next_page(&mut c).map_err(|_| Bad)?;
+        page = try_next_page(&mut c, &mut budget).map_err(|_| Bad)?;
     }
-    probe_stream_end(&mut c, &streams, byte_range_start, total)?;
+    probe_stream_end(&mut c, &streams, byte_range_start, total, &mut budget)?;
     Ok(first.unwrap_or_default())
 }
 
@@ -375,6 +379,7 @@ fn scan_stream_end<R: Read + Seek>(
     mut serial: u32,
     streams: &BTreeMap<u32, Stream>,
     end: u64,
+    budget: &mut u64,
 ) -> bool {
     let saved_end = c.end;
     c.end = end.min(saved_end).max(c.pos);
@@ -384,7 +389,7 @@ fn scan_stream_end<R: Read + Seek>(
             break;
         }
         found = true;
-        match next_page(c) {
+        match next_page(c, budget) {
             Ok(p) => serial = p.serial,
             Err(_) => break,
         }
@@ -398,6 +403,7 @@ fn probe_stream_end<R: Read + Seek>(
     streams: &BTreeMap<u32, Stream>,
     start: u64,
     total: u64,
+    budget: &mut u64,
 ) -> Res<()> {
     let linear = streams.len() as u64 * PAGE_MAX;
     c.pos = if total >= linear && start <= total - linear {
@@ -405,14 +411,14 @@ fn probe_stream_end<R: Read + Seek>(
     } else {
         start
     };
-    let page = next_page(c)?;
-    let mut found = scan_stream_end(c, page.serial, streams, total);
+    let page = next_page(c, budget)?;
+    let mut found = scan_stream_end(c, page.serial, streams, total, budget);
     if !found {
         let (mut lo, mut hi) = (start, total);
         loop {
             let mid = (hi + lo) / 2;
             c.pos = mid;
-            let Ok(p) = next_page(c) else { break };
+            let Ok(p) = next_page(c, budget) else { break };
             if streams.contains_key(&p.serial) {
                 lo = mid;
             } else {
@@ -423,8 +429,8 @@ fn probe_stream_end<R: Read + Seek>(
             }
         }
         c.pos = lo;
-        let page = next_page(c)?;
-        found = scan_stream_end(c, page.serial, streams, hi);
+        let page = next_page(c, budget)?;
+        found = scan_stream_end(c, page.serial, streams, hi, budget);
     }
     let _ = found;
     Ok(())
