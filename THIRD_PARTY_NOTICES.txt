@@ -150,12 +150,6 @@ Instrument Serif -
   https://github.com/Instrument/instrument-serif
   distribution: InstrumentSerif-Regular/Italic.ttf bundled with the app, the website, the Flatpak and the AppImage; InstrumentSerif-OFL.txt sits beside them
 
-WiX Toolset (installer build tools and Burn bootstrapper) 4.0.5
-  Runtime / asset; licence: MS-RL
-  Copyright (c) .NET Foundation and contributors
-  https://github.com/wixtoolset/wix
-  distribution: build tools are not redistributed; the Burn bootstrapper stub and the custom-action code that WiX links into FileID-Setup.exe and the MSI are compiled WiX code, unmodified, under MS-RL (file-level reciprocal). Source for the compiled files: https://github.com/wixtoolset/wix at tag v4.0.5. FileID stays on 4.0.5 and does not move to WiX 5 or later without reading the OSMF fee terms.
-
 Adobe Glyph List (glyph names to Unicode, compiled into fileid-pdf) 2.0
   Runtime / asset; licence: BSD-3-Clause
   Copyright 2002-2019 Adobe
@@ -173,6 +167,12 @@ Unicode Character Database (bidi classes, combining classes, normalisation, mirr
   Copyright 1991-2023 Unicode, Inc.
   https://www.unicode.org/ucd/
   distribution: generated into the in-house PDF reader's source (shared/crates/fileid-pdf/src/unicode_tables.rs)
+
+WiX Toolset (installer build tools and Burn bootstrapper) 4.0.5
+  Runtime / asset; licence: MS-RL
+  Copyright (c) .NET Foundation and contributors
+  https://github.com/wixtoolset/wix
+  distribution: build tools are not redistributed; the Burn bootstrapper stub and the custom-action code that WiX links into FileID-Setup.exe and the MSI are compiled WiX code, unmodified, under MS-RL (file-level reciprocal). Source for the compiled files: https://github.com/wixtoolset/wix at tag v4.0.5. FileID stays on 4.0.5 and does not move to WiX 5 or later without reading the OSMF fee terms.
 
 
 ==============================================================================
