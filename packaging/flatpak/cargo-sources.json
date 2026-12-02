@@ -1380,19 +1380,6 @@
   {
     "type": "archive",
     "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/kamadak-exif/kamadak-exif-0.6.2.crate",
-    "sha256": "8772c92c0f41c4a672cbdee6728253e5ae8fcc1c5eb5c6c676579565684bbf68",
-    "dest": "cargo/vendor/kamadak-exif-0.6.2"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"8772c92c0f41c4a672cbdee6728253e5ae8fcc1c5eb5c6c676579565684bbf68\",\"files\":{}}",
-    "dest": "cargo/vendor/kamadak-exif-0.6.2",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
     "url": "https://static.crates.io/crates/lazy_static/lazy_static-1.5.0.crate",
     "sha256": "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe",
     "dest": "cargo/vendor/lazy_static-1.5.0"
@@ -1635,19 +1622,6 @@
     "type": "inline",
     "contents": "{\"package\":\"bb85c154ba489f01b25c0d36ae69a87e4a1c73a72631fc6c0eb6dde34a73e44b\",\"files\":{}}",
     "dest": "cargo/vendor/moxcms-0.8.1",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/mutate_once/mutate_once-0.1.2.crate",
-    "sha256": "13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af",
-    "dest": "cargo/vendor/mutate_once-0.1.2"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af\",\"files\":{}}",
-    "dest": "cargo/vendor/mutate_once-0.1.2",
     "dest-filename": ".cargo-checksum.json"
   },
   {
@@ -2038,19 +2012,6 @@
     "type": "inline",
     "contents": "{\"package\":\"a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3\",\"files\":{}}",
     "dest": "cargo/vendor/quick-error-2.0.1",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/quick-xml/quick-xml-0.41.0.crate",
-    "sha256": "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1",
-    "dest": "cargo/vendor/quick-xml-0.41.0"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1\",\"files\":{}}",
-    "dest": "cargo/vendor/quick-xml-0.41.0",
     "dest-filename": ".cargo-checksum.json"
   },
   {

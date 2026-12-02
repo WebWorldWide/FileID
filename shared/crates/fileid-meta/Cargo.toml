@@ -1,0 +1,11 @@
+[package]
+name = "fileid-meta"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Bounded readers for image metadata (EXIF in JPEG, TIFF, PNG, WebP and HEIF) and a small XML tokenizer."
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use fileid_meta::exif::{Context as ExifContext, Tag, Value};
 use parking_lot::Mutex;
 use sha2::Digest;
 use tokio::sync::{mpsc, Semaphore};
@@ -1922,12 +1923,10 @@ fn decode_mpf_preview_with(
 
 /// EXIF ColorSpace == 1 (sRGB); false for Adobe RGB, uncalibrated files or no EXIF, whose preview colour may not match.
 pub(crate) fn exif_is_srgb(bytes: &[u8]) -> bool {
-    let Ok(exif) = exif::Reader::new().read_from_container(&mut std::io::Cursor::new(bytes)) else {
+    let Ok(exif) = fileid_meta::exif::read(bytes) else {
         return false;
     };
-    exif.get_field(exif::Tag::ColorSpace, exif::In::PRIMARY)
-        .and_then(|field| field.value.get_uint(0))
-        == Some(1)
+    exif.get(Tag::COLOR_SPACE).and_then(|value| value.get_uint(0)) == Some(1)
 }
 
 /// Minimum long edge when DCT-scaling a JPEG. Detection, tagging and CLIP downsample far below it; only SFace's 112² crops read decode resolution, and 2048 px keeps faces wider than ~5 % of the frame at full crop fidelity (corpus-validated: identical RAM++ tags and face counts, embedding cosine ≥ 0.99).
@@ -2874,13 +2873,8 @@ async fn run_ocr_blocking(rgb: Vec<u8>, w: u32, h: u32) -> anyhow::Result<Option
 
 /// EXIF orientation (IFD0 tag 0x0112) or `None`. Camera JPEGs are stored in sensor order with a tag; macOS honours it but the `image` crate and the DCT-scaled path do not, which would feed every consumer (phash, CLIP, RAM++, faces) sideways frames and cost face recall on portraits.
 pub(crate) fn exif_orientation(bytes: &[u8]) -> Option<image::metadata::Orientation> {
-    let exif = exif::Reader::new()
-        .read_from_container(&mut std::io::Cursor::new(bytes))
-        .ok()?;
-    let raw = exif
-        .get_field(exif::Tag::Orientation, exif::In::PRIMARY)?
-        .value
-        .get_uint(0)?;
+    let exif = fileid_meta::exif::read(bytes).ok()?;
+    let raw = exif.get(Tag::ORIENTATION)?.get_uint(0)?;
     image::metadata::Orientation::from_exif(u8::try_from(raw).ok()?)
 }
 
@@ -2928,14 +2922,14 @@ struct PrimaryExif {
 }
 
 fn read_primary_exif(bytes: &[u8]) -> PrimaryExif {
-    match exif::Reader::new().read_from_container(&mut std::io::Cursor::new(bytes)) {
+    match fileid_meta::exif::read(bytes) {
         Ok(exif) => PrimaryExif {
-            fields: Some(exif_fields(|tag| exif.get_field(tag, exif::In::PRIMARY))),
+            fields: Some(exif_fields(|tag| exif.get(tag))),
             orientation: exif
-                .get_field(exif::Tag::Orientation, exif::In::PRIMARY)
-                .and_then(|field| field.value.get_uint(0))
+                .get(Tag::ORIENTATION)
+                .and_then(|value| value.get_uint(0))
                 .and_then(|raw| image::metadata::Orientation::from_exif(u8::try_from(raw).ok()?)),
-            srgb: exif.get_field(exif::Tag::ColorSpace, exif::In::PRIMARY).and_then(|field| field.value.get_uint(0)) == Some(1),
+            srgb: exif.get(Tag::COLOR_SPACE).and_then(|value| value.get_uint(0)) == Some(1),
         },
         Err(_) => PrimaryExif { fields: raw_exif_fields(bytes), orientation: None, srgb: false },
     }
@@ -2944,31 +2938,27 @@ fn read_primary_exif(bytes: &[u8]) -> PrimaryExif {
 /// Camera RAWs the generic reader rejects (ORF, RW2, CR3, RAF), read as ImageIO does: the container's EXIF first, gaps filled from the preview's.
 fn raw_exif_fields(bytes: &[u8]) -> Option<ExifFields> {
     use super::raw_preview::RawExif;
-    let read = |block: Vec<u8>| {
-        exif::Reader::new()
-            .continue_on_error(true)
-            .read_raw(block)
-            .or_else(|error| error.distill_partial_result(|_| {}))
-            .ok()
-    };
+    fn read(block: &[u8]) -> Option<fileid_meta::exif::Exif<'_>> {
+        fileid_meta::exif::read_tiff_lenient(block).ok()
+    }
     let container = match super::raw_preview::exif_blocks(bytes) {
-        Some(RawExif::Tiff(tiff)) => read(tiff).map(|exif| exif_fields(|tag| exif.get_field(tag, exif::In::PRIMARY))),
+        Some(RawExif::Tiff(tiff)) => read(&tiff).map(|exif| exif_fields(|tag| exif.get(tag))),
         Some(RawExif::Cr3 { ifd0, exif, gps }) => {
-            let [ifd0, exif, gps] = [ifd0, exif, gps].map(|block| block.and_then(|block| read(block.to_vec())));
+            let [ifd0, exif, gps] = [ifd0, exif, gps].map(|block| block.and_then(read));
             Some(exif_fields(|tag| {
-                let block = match tag.context() {
-                    exif::Context::Exif => exif.as_ref(),
-                    exif::Context::Gps => gps.as_ref(),
+                let block = match tag.context {
+                    ExifContext::Exif => exif.as_ref(),
+                    ExifContext::Gps => gps.as_ref(),
                     _ => ifd0.as_ref(),
                 }?;
-                block.get_field(exif::Tag(exif::Context::Tiff, tag.number()), exif::In::PRIMARY)
+                block.get(Tag::new(ExifContext::Tiff, tag.number))
             }))
         }
         None => None,
     };
     let preview = super::raw_preview::embedded_jpeg_head(bytes)
-        .and_then(|jpeg| exif::Reader::new().read_from_container(&mut std::io::Cursor::new(jpeg)).ok())
-        .map(|exif| exif_fields(|tag| exif.get_field(tag, exif::In::PRIMARY)));
+        .and_then(|jpeg| fileid_meta::exif::read(jpeg).ok())
+        .map(|exif| exif_fields(|tag| exif.get(tag)));
     match (container, preview) {
         (Some((model, lat, lon, captured)), Some((p_model, p_lat, p_lon, p_captured))) => {
             let (lat, lon) = if lat.is_some() && lon.is_some() { (lat, lon) } else { (p_lat, p_lon) };
@@ -2978,16 +2968,16 @@ fn raw_exif_fields(bytes: &[u8]) -> Option<ExifFields> {
     }
 }
 
-fn exif_fields<'a>(field: impl Fn(exif::Tag) -> Option<&'a exif::Field>) -> ExifFields {
-    let camera_model = field(exif::Tag::Model)
-        .map(|f| f.display_value().to_string().trim_matches('"').to_string())
+fn exif_fields(field: impl Fn(Tag) -> Option<Value>) -> ExifFields {
+    let camera_model = field(Tag::MODEL)
+        .map(|value| value.to_string().trim_matches('"').to_string())
         .filter(|s| !s.is_empty());
     // A zero denominator or a junk value would store NaN/inf or an impossible place.
-    let lat = read_gps_coord(&field, exif::Tag::GPSLatitude, exif::Tag::GPSLatitudeRef)
+    let lat = read_gps_coord(&field, Tag::GPS_LATITUDE, Tag::GPS_LATITUDE_REF)
         .filter(|v| v.is_finite() && v.abs() <= 90.0);
-    let lon = read_gps_coord(&field, exif::Tag::GPSLongitude, exif::Tag::GPSLongitudeRef)
+    let lon = read_gps_coord(&field, Tag::GPS_LONGITUDE, Tag::GPS_LONGITUDE_REF)
         .filter(|v| v.is_finite() && v.abs() <= 180.0);
-    let captured = [exif::Tag::DateTimeOriginal, exif::Tag::DateTimeDigitized]
+    let captured = [Tag::DATE_TIME_ORIGINAL, Tag::DATE_TIME_DIGITIZED]
         .into_iter()
         .find_map(|tag| exif_capture_unix(&field, tag));
     (camera_model, lat, lon, captured)
@@ -2996,16 +2986,16 @@ fn exif_fields<'a>(field: impl Fn(exif::Tag) -> Option<&'a exif::Field>) -> Exif
 /// EXIF wall-clock time with its OffsetTime* companion when present, else read
 /// in the machine's zone (what the camera clock meant). Out-of-range or
 /// placeholder ("0000:00:00 …") values yield None.
-fn exif_capture_unix<'a>(field: &impl Fn(exif::Tag) -> Option<&'a exif::Field>, tag: exif::Tag) -> Option<f64> {
-    let ascii = |tag: exif::Tag| match &field(tag)?.value {
-        exif::Value::Ascii(parts) => parts.first().map(|p| String::from_utf8_lossy(p).into_owned()),
+fn exif_capture_unix(field: &impl Fn(Tag) -> Option<Value>, tag: Tag) -> Option<f64> {
+    let ascii = |tag: Tag| match field(tag)? {
+        Value::Ascii(parts) => parts.first().map(|p| String::from_utf8_lossy(p).into_owned()),
         _ => None,
     };
     let text = ascii(tag)?;
-    let (offset_tag, subsec_tag) = if tag == exif::Tag::DateTimeOriginal {
-        (exif::Tag::OffsetTimeOriginal, exif::Tag::SubSecTimeOriginal)
+    let (offset_tag, subsec_tag) = if tag == Tag::DATE_TIME_ORIGINAL {
+        (Tag::OFFSET_TIME_ORIGINAL, Tag::SUB_SEC_TIME_ORIGINAL)
     } else {
-        (exif::Tag::OffsetTimeDigitized, exif::Tag::SubSecTimeDigitized)
+        (Tag::OFFSET_TIME_DIGITIZED, Tag::SUB_SEC_TIME_DIGITIZED)
     };
     let seconds = exif_datetime_to_unix(&text, ascii(offset_tag).as_deref(), chrono::Utc::now().timestamp() as f64)?;
     Some(seconds + ascii(subsec_tag).as_deref().map_or(0.0, exif_subsec_fraction))
@@ -3088,16 +3078,12 @@ fn exif_from_head(path: &std::path::Path) -> Option<ExifFields> {
     Some(parse_exif_fields(&head).unwrap_or((None, None, None, None)))
 }
 
-fn read_gps_coord<'a>(
-    field: &impl Fn(exif::Tag) -> Option<&'a exif::Field>,
-    value_tag: exif::Tag,
-    ref_tag: exif::Tag,
-) -> Option<f64> {
-    let value_field = field(value_tag)?;
-    let ref_field = field(ref_tag)?;
+fn read_gps_coord(field: &impl Fn(Tag) -> Option<Value>, value_tag: Tag, ref_tag: Tag) -> Option<f64> {
+    let value = field(value_tag)?;
+    let reference = field(ref_tag)?;
 
-    let dms = match &value_field.value {
-        exif::Value::Rational(r) if r.len() >= 3 => [
+    let dms = match &value {
+        Value::Rational(r) if r.len() >= 3 => [
             r[0].to_f64(),
             r[1].to_f64(),
             r[2].to_f64(),
@@ -3106,8 +3092,8 @@ fn read_gps_coord<'a>(
     };
     let mut decimal = dms[0] + dms[1] / 60.0 + dms[2] / 3600.0;
 
-    let hemisphere = match &ref_field.value {
-        exif::Value::Ascii(parts) => parts.first().and_then(|part| part.first()).copied(),
+    let hemisphere = match &reference {
+        Value::Ascii(parts) => parts.first().and_then(|part| part.first()).copied(),
         _ => None,
     };
     if matches!(hemisphere, Some(b'S' | b'W')) {

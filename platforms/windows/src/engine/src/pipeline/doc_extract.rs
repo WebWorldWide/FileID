@@ -446,10 +446,9 @@ fn push_separator(out: &mut String) {
     }
 }
 
-/// Walks `xml` with quick-xml's pull parser, accumulating text from every element whose local name is in `target_elems` (namespace prefix ignored): `["w:t", "t"]` matches `<w:t>`, `<a:t>` and bare `<t>`.
+/// Walks `xml` with the in-house tokenizer, accumulating text from every element whose local name is in `target_elems` (namespace prefix ignored): `["w:t", "t"]` matches `<w:t>`, `<a:t>` and bare `<t>`.
 fn xml_text_runs(xml: &str, target_elems: &[&str]) -> String {
-    use quick_xml::events::Event;
-    use quick_xml::reader::Reader;
+    use fileid_meta::xml::{Event, Reader, resolve_reference};
 
     let matches = |name: &str| -> bool {
         let local = name.rsplit_once(':').map_or(name, |(_, l)| l);
@@ -459,53 +458,35 @@ fn xml_text_runs(xml: &str, target_elems: &[&str]) -> String {
         })
     };
 
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(false);
+    let mut reader = Reader::new(xml);
     let mut out = String::new();
     let mut depth: u32 = 0;
     loop {
-        match reader.read_event() {
-            Ok(Event::Start(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                if matches(&name) {
+        match reader.next_event() {
+            Ok(Event::Start(name)) => {
+                if matches(name) {
                     depth += 1;
                 }
-                if is_inline_break(&name) {
+                if is_inline_break(name) {
                     push_separator(&mut out);
                 }
             }
-            Ok(Event::Empty(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                if is_inline_break(&name) {
+            Ok(Event::Empty(name)) => {
+                if is_inline_break(name) {
                     push_separator(&mut out);
                 }
             }
-            Ok(Event::End(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                if matches(&name) && depth > 0 {
+            Ok(Event::End(name)) => {
+                if matches(name) && depth > 0 {
                     depth -= 1;
                 }
-                if is_block_boundary(&name) {
+                if is_block_boundary(name) {
                     push_separator(&mut out);
                 }
             }
-            Ok(Event::Text(t)) if depth > 0 => {
-                // quick-xml 0.41 emits entity refs as separate `GeneralRef`
-                // events, so `Text` payloads are already entity-free — a plain
-                // charset decode restores the run faithfully.
-                if let Ok(s) = t.decode() {
-                    out.push_str(&s);
-                }
-            }
-            Ok(Event::GeneralRef(r)) if depth > 0 => {
-                // Resolve numeric char refs and the five predefined named entities; drop unknown custom entities.
-                if let Ok(Some(ch)) = r.resolve_char_ref() {
-                    out.push(ch);
-                } else if let Ok(name) = r.decode()
-                    && let Some(rep) = quick_xml::escape::resolve_predefined_entity(&name) {
-                        out.push_str(rep);
-                    }
-            }
+            Ok(Event::Text(text)) if depth > 0 => out.push_str(text),
+            // Numeric character references and the five predefined entities; declared entities are dropped.
+            Ok(Event::Reference(name)) if depth > 0 => out.extend(resolve_reference(name)),
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
