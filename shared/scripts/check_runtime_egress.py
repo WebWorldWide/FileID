@@ -137,7 +137,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/FileID.App/Services/WinVerifyTrustChecker.cs": "ecb3083d052fb488d86704c78ff758a0e9be18ca29d3406fce6ee63f1a58427e",
   "platforms/windows/src/FileID.App/ViewModels/EngineClient.Commands.cs": "c019c137a15a56bda9bd001da99686b1742364e21881e16a2a3b7ba2420df5d8",
   "platforms/windows/src/FileID.App/ViewModels/EngineClient.cs": "dd1c03fc0c2fd0a83a90c508211113fa3d6c2c72976eee69d791eb7e21706e70",
-  "platforms/windows/src/FileID.App/Views/Settings/SettingsView.xaml.cs": "568cba449e1e55dbde610df8a201ab4bf9ccbad9ddf25872cac15009f998e6a4",
+  "platforms/windows/src/FileID.App/Views/Settings/SettingsView.xaml.cs": "a402e01663c2fabeaf908888008298cd36a0b825474ea41c9497eb5fd0fc18a6",
   "platforms/windows/src/FileID.App/Views/Sidebar/SidebarProcessingControl.xaml.cs": "eb910cee373a4534810df93499618711981699664cc47ef86ad4597a05b1be80",
   "platforms/windows/src/engine/src/commands/bulk.rs": "fa67992c716b9072df9cc1c812b63ea64aecf828447b927996b3b371835c850b",
   "platforms/windows/src/engine/src/commands/prewarm.rs": "9efb15955238b249dfef9032348d8c16ae39edd7a7d4ba4c4d9e36d38f3003cf",
