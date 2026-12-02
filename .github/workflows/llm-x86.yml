@@ -32,10 +32,11 @@ jobs:
       run:
         working-directory: shared/crates/fileid-llm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-      - name: Toolchain
-        run: rustup show
+      - name: Install Rust
+        # Keep in sync with shared/crates/fileid-llm/rust-toolchain.toml.
+        run: rustup toolchain install 1.98 --profile minimal --no-self-update --component clippy && rustup default 1.98
 
       - name: CPU features
         run: grep -m1 -o 'avx2\|avx512_vnni\|avx_vnni' /proc/cpuinfo | sort -u; grep -m1 'model name' /proc/cpuinfo; grep -m1 flags /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx2|fma|f16c|avx512vl|avx512_vnni|avx_vnni)$' | tr '\n' ' '
