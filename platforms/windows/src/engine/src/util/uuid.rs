@@ -21,7 +21,7 @@ impl Uuid {
     /// A random (version 4) UUID from the operating system's random source. Panics when the OS cannot supply random bytes.
     pub fn new_v4() -> Self {
         let mut bytes = [0u8; 16];
-        fill_random(&mut bytes);
+        crate::platform::fill_random(&mut bytes);
         bytes[6] = (bytes[6] & 0x0f) | 0x40;
         bytes[8] = (bytes[8] & 0x3f) | 0x80;
         Self(bytes)
@@ -115,21 +115,6 @@ impl fmt::Display for Simple<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write_hex(f, &self.0.0)
     }
-}
-
-#[cfg(unix)]
-fn fill_random(buf: &mut [u8; 16]) {
-    // SAFETY: the buffer is valid for 16 writable bytes, within getentropy's 256-byte limit.
-    let status = unsafe { libc::getentropy(buf.as_mut_ptr().cast(), buf.len()) };
-    assert!(status == 0, "the operating system could not supply random bytes");
-}
-
-#[cfg(windows)]
-fn fill_random(buf: &mut [u8; 16]) {
-    use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
-    // SAFETY: the slice is valid for writes; a null algorithm handle selects the system RNG with this flag.
-    let status = unsafe { BCryptGenRandom(None, buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
-    assert!(status.is_ok(), "the operating system could not supply random bytes");
 }
 
 #[cfg(test)]
