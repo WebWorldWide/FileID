@@ -330,7 +330,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (473)
+4. Rust crates (471)
 ==============================================================================
 
 Note on MPL-2.0: MPL-2.0 is file-level copyleft. FileID links these crates unmodified, so the Covered Software is the upstream source, available at the repository listed for each crate and from crates.io at the exact version shown. FileID's own source stays under Apache-2.0.
@@ -565,11 +565,6 @@ criterion-plot 0.5.0  [MIT/Apache-2.0]
 critical-section 1.2.0  [MIT OR Apache-2.0]
   Copyright (c) 2022 The critical-section authors
   https://github.com/rust-embedded/critical-section
-crossbeam-channel 0.5.17  [MIT OR Apache-2.0]
-  Copyright (c) 2019 The Crossbeam Project Developers
-  COPYRIGHT AND/OR OTHER APPLICABLE LAW. ANY USE OF THE WORK OTHER THAN AS
-  copyright protection under copyright law or other applicable laws.
-  https://github.com/crossbeam-rs/crossbeam
 crossbeam-deque 0.8.6  [MIT OR Apache-2.0]
   Copyright (c) 2019 The Crossbeam Project Developers
   https://github.com/crossbeam-rs/crossbeam
@@ -1590,10 +1585,6 @@ utf16string 0.2.0  [MIT OR Apache-2.0]
   Copyright (c) 2020 Armin Ronacher
   Copyright (c) 2019 Manish Goregaokar
   https://github.com/getsentry/utf16string
-uuid 1.29.3  [Apache-2.0 OR MIT]
-  Copyright (c) 2014 The Rust Project Developers
-  Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
-  https://github.com/uuid-rs/uuid
 valuable 0.1.1  [MIT]
   https://github.com/tokio-rs/valuable
 vcpkg 0.2.15  [MIT/Apache-2.0]
