@@ -208,6 +208,32 @@ mod tests {
         out
     }
 
+    fn adts_with_id3_title(title: &str) -> Vec<u8> {
+        let mut frame = vec![0u8; 24];
+        frame[..7].copy_from_slice(&[0xFF, 0xF1, 0x50, 0x40, 0x03, 0x1F, 0xFC]);
+        let mut text = vec![3u8];
+        text.extend_from_slice(title.as_bytes());
+        let mut tit2 = b"TIT2".to_vec();
+        tit2.extend_from_slice(&(text.len() as u32).to_be_bytes());
+        tit2.extend_from_slice(&[0, 0]);
+        tit2.extend_from_slice(&text);
+        let size = tit2.len() as u32;
+        let mut out = b"ID3\x03\x00\x00".to_vec();
+        out.extend_from_slice(&[(size >> 21) as u8 & 0x7F, (size >> 14) as u8 & 0x7F, (size >> 7) as u8 & 0x7F, size as u8 & 0x7F]);
+        out.extend_from_slice(&tit2);
+        for _ in 0..8 {
+            out.extend_from_slice(&frame);
+        }
+        out
+    }
+
+    #[test]
+    fn an_adts_aac_file_keeps_its_id3_title() {
+        let bytes = adts_with_id3_title("Adts Title");
+        let tags = extract(Path::new("song.aac"), Some(&bytes));
+        assert!(tags.iter().any(|(label, _)| label == "Adts Title"), "{tags:?}");
+    }
+
     #[test]
     fn a_wav_with_a_zero_sample_rate_gives_no_tags_instead_of_panicking() {
         let bytes = wav_with_sample_rate(0);

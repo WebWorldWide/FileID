@@ -32,14 +32,10 @@ path = "src/main.rs"
 # engine's `pdf-analyze` (pdfium) feature — the TUI never rasterizes PDFs.
 fileid-engine = { path = "../windows/src/engine", default-features = false }
 
-# Terminal UI. ratatui (immediate-mode TUI framework) + crossterm (its default,
-# pure-Rust terminal backend: raw mode, alt-screen, key events). Both are
-# pure-Rust with NO system-library / C build dependency, so they keep the
-# "user just downloads and runs" promise and CI builds with no extra apt
-# packages. These are the only genuinely new dependencies this crate
-# introduces; justified in shared/docs/DECISIONS.md.
-ratatui   = "0.30"
-crossterm = "0.28"
+# Terminal UI: ratatui with its crossterm backend (raw mode, alt-screen, key
+# events), re-exported as `ratatui::crossterm` so there is one crossterm
+# version. Pure Rust, no system library. Justified in shared/docs/DECISIONS.md.
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
 
 # Already an engine dependency; declaring it here at the same version means
 # Cargo unifies it (no new crate in the lock graph). Used for the read SQL the

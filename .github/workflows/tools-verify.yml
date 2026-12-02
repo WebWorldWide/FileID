@@ -51,6 +51,7 @@ jobs:
       - name: Packaging policy tests
         run: |
           python shared/scripts/test_check_binary_privacy.py
+          python shared/scripts/test_check_binary_stripped.py
           python scripts/test_package_tools.py
 
       - name: Format
@@ -85,6 +86,21 @@ jobs:
           cargo build --release --locked --manifest-path platforms/windows/src/engine/Cargo.toml
           cargo build --release --locked --manifest-path platforms/cli/Cargo.toml
           cargo build --release --locked --manifest-path platforms/tui/Cargo.toml
+
+      - name: Strip macOS tools
+        if: runner.os == 'macOS'
+        run: |
+          strip -x platforms/windows/src/engine/target/release/FileIDEngine
+          strip -x platforms/cli/target/release/fileid
+          strip -x platforms/tui/target/release/fileid-tui
+
+      - name: Assert tools are stripped (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          python3 shared/scripts/check_binary_stripped.py \
+            platforms/windows/src/engine/target/release/FileIDEngine \
+            platforms/cli/target/release/fileid \
+            platforms/tui/target/release/fileid-tui
 
       - name: Smoke + privacy (Unix)
         if: runner.os != 'Windows'

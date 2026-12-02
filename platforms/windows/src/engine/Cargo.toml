@@ -22,7 +22,7 @@ path = "src/main.rs"
 
 [dependencies]
 # Async runtime + bounded channels.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "signal", "fs", "process"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "fs", "process"] }
 async-channel = "2"
 parking_lot = "0.13"
 
@@ -35,7 +35,7 @@ uuid       = { version = "1", features = ["v4", "serde"] }
 chrono     = { version = "0.4.20", features = ["serde"] }
 
 # SQLite. Bundled libsqlite3 + FTS5 for byte-faithful schema parity.
-rusqlite = { version = "0.43", features = ["bundled", "blob", "chrono", "limits", "modern_sqlite", "fallible_uint"] }
+rusqlite = { version = "0.43", features = ["bundled", "blob", "limits", "fallible_uint"] }
 # FTS5 ships in `bundled` since rusqlite 0.31; explicit feature flag isn't needed but documented here.
 
 # Logs — structured local-only tracing. NEVER goes off-device.
@@ -127,7 +127,7 @@ quick-xml = "0.41"
 # audio files in the library get real content-style tag chips. MPL-2.0 (file-
 # level copyleft; fine for separate use). YAMNet sound-event tagging + Whisper
 # transcription are documented follow-ups (need offline ONNX conversion).
-symphonia = { version = "0.5", default-features = false, features = ["all-codecs", "all-formats"] }
+symphonia = { version = "0.5", default-features = false, features = ["aac", "flac", "mpa", "isomp4", "mkv", "ogg", "caf", "aiff", "wav"] }
 
 # Inference: tract (pure Rust, MIT/Apache-2.0) runs every model on the CPU on
 # every platform. Pinned EXACT: minor versions have broken the API (0.22 -> 0.23).
