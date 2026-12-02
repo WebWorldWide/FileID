@@ -345,7 +345,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (660)
+4. Rust crates (654)
 ==============================================================================
 
 Note on MPL-2.0: MPL-2.0 is file-level copyleft. FileID links these crates unmodified, so the Covered Software is the upstream source, available at the repository listed for each crate and from crates.io at the exact version shown. FileID's own source stays under Apache-2.0.
@@ -1055,8 +1055,6 @@ instability 0.3.13  [MIT]
   Copyright (c) 2020 Stephen M. Coakley
   Copyright (c) The Ratatui Developers
   https://github.com/ratatui/instability
-instant-distance 0.6.1  [MIT OR Apache-2.0]
-  https://github.com/InstantDomain/instant-distance
 inventory 0.3.25  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/inventory
@@ -1327,9 +1325,6 @@ oorandom 11.1.5  [MIT]
 openssl-probe 0.2.1  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/rustls/openssl-probe
-ordered-float 3.9.2  [MIT]
-  Copyright (c) 2015 Jonathan Reem
-  https://github.com/reem/rust-ordered-float
 ordered-float 4.6.0  [MIT]
   Copyright (c) 2015 Jonathan Reem
   https://github.com/reem/rust-ordered-float
@@ -1427,10 +1422,6 @@ powerfmt 0.2.0  [MIT OR Apache-2.0]
   Copyright 2023 Jacob Pratt et al.
   Copyright (c) 2023 Jacob Pratt et al.
   https://github.com/jhpratt/powerfmt
-ppv-lite86 0.2.21  [MIT OR Apache-2.0]
-  Copyright 2019 The CryptoCorrosion Contributors
-  Copyright (c) 2019 The CryptoCorrosion Contributors
-  https://github.com/cryptocorrosion/cryptocorrosion
 prettyplease 0.2.37  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/prettyplease
@@ -1502,15 +1493,7 @@ rand 0.10.3  [MIT OR Apache-2.0]
   Copyright 2018 Developers of the Rand project
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/rust-random/rand
-rand 0.8.6  [MIT OR Apache-2.0]
-  Copyright 2018 Developers of the Rand project
-  Copyright (c) 2014 The Rust Project Developers
-  https://github.com/rust-random/rand
 rand 0.8.7  [MIT OR Apache-2.0]
-  Copyright 2018 Developers of the Rand project
-  Copyright (c) 2014 The Rust Project Developers
-  https://github.com/rust-random/rand
-rand_chacha 0.3.1  [MIT OR Apache-2.0]
   Copyright 2018 Developers of the Rand project
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/rust-random/rand
@@ -1687,10 +1670,6 @@ serde 1.0.228  [MIT OR Apache-2.0]
 serde 1.0.229  [MIT OR Apache-2.0]
   Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
   https://github.com/serde-rs/serde
-serde-big-array 0.5.1  [MIT OR Apache-2.0]
-  Copyright 2018
-  Copyright (c) 2018
-  https://github.com/est31/serde-big-array
 serde_core 1.0.228  [MIT OR Apache-2.0]
   Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
   https://github.com/serde-rs/serde

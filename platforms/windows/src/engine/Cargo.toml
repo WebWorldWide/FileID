@@ -99,18 +99,11 @@ pdfium-render = { version = "0.9", optional = true }
 # Lock-free queues for the hottest hot paths if benchmarks justify it.
 crossbeam-channel = "0.5"
 
-# Pure-Rust approximate-nearest-neighbor (HNSW) for face-clustering and
-# CLIP/BGE semantic search above ~10 k vectors, where brute-force cosine
-# becomes the bottleneck. No C/C++ build dep (rejected `usearch` for that
-# reason — see shared/docs/DECISIONS.md). MIT/Apache-2.0.
-instant-distance = { version = "0.6", features = ["with-serde"] }
+# Our own approximate-nearest-neighbour (HNSW) index for face clustering and
+# CLIP/BGE semantic search above ~5 k vectors; see shared/docs/DECISIONS.md.
+fileid-ann = { path = "../../../../shared/crates/fileid-ann" }
 
-# Already linked in transitively by instant-distance; declared directly only so
-# the HNSW build can be pinned to a single-threaded pool. instant-distance
-# builds its graph with rayon, so thread scheduling — not just the RNG seed —
-# decides the graph topology and therefore the approximate-kNN neighbour sets
-# face clustering derives identities from. See shared/docs/DECISIONS.md
-# (2026-07-29). Apache-2.0/MIT.
+# Parallel iterators and the sized worker pools for capture dates and hashing.
 rayon = "1.12"
 
 # Zip extraction for the llama.cpp runtime + Performance Pack downloads,
@@ -211,6 +204,8 @@ test-trash-root = ["apple-adapters"]
 # Property-based tests for pure-function invariants (path safety, dHash
 # determinism, HMAC roundtrip, zip extraction safety). Dev-only.
 proptest = { version = "1", default-features = false, features = ["std"] }
+# Distance-evaluation counts for the tests that assert how much graph work a build does.
+fileid-ann = { path = "../../../../shared/crates/fileid-ann", features = ["count-evaluations"] }
 
 # Criterion micro-benchmarks. Dev-only. Bench targets under `benches/*.rs`
 # depend on the `fileid_engine` lib. default-features off keeps the build
