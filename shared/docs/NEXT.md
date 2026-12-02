@@ -19,6 +19,7 @@ SFace (Apache-2.0, 128-d) cannot separate look-alike family members, so large pe
 
 ### 3. Follow-ups
 
+- [ ] **Lean merge (`agent/lean`).** Refresh the digests listed in the 2026-12-01 "Lean" entry of `STATE.md`, push, and watch hosted CI (Windows, Linux, Flatpak). Then time a real model download over `fileid-http` against the live Hugging Face CDN (HTTP/1.1, one connection per range) and compare with the old reqwest numbers; the CLI, TUI and GTK app still link tract, ndarray and the model wrappers because `commands` and `scan_session` reach back into the engine core (see the "Lean engine" paragraph in `DECISIONS.md`).
 - [ ] **WinUI and GTK write controls on a read-only drive.** The Mac disables them with the reason; WinUI and GTK show the READ-ONLY badge and rely on the engine’s refusal. Pre-disable them the same way.
 - [ ] **Split GGUF install** (a model whose weights come in several files).
 - [ ] **RAM++ speed.** The post-scan pass runs at 7.4 to 8 files/s on the M1 Pro, GPU bound. Only a quality-safe option is acceptable (measure against `tag_eval.py` before and after); the owner has asked for cleaner tags, not faster ones.

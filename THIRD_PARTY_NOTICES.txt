@@ -330,7 +330,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (474)
+4. Rust crates (473)
 ==============================================================================
 
 Note on MPL-2.0: MPL-2.0 is file-level copyleft. FileID links these crates unmodified, so the Covered Software is the upstream source, available at the repository listed for each crate and from crates.io at the exact version shown. FileID's own source stays under Apache-2.0.
@@ -385,9 +385,6 @@ autocfg 1.5.0  [Apache-2.0 OR MIT]
 autocfg 1.5.1  [Apache-2.0 OR MIT]
   Copyright (c) 2018 Josh Stone
   https://github.com/cuviper/autocfg
-base64 0.22.1  [MIT OR Apache-2.0]
-  Copyright (c) 2015 Alice Maz
-  https://github.com/marshallpierce/rust-base64
 base64 0.23.1  [MIT OR Apache-2.0]
   Copyright (c) 2025 Alice Maz, Marshall Pierce
   https://github.com/marshallpierce/rust-base64
