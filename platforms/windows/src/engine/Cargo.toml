@@ -82,9 +82,6 @@ jpeg-decoder     = { version = "0.3", default-features = false }
 # feature for engine-side rasterization (Deep Analyze input).
 pdfium-render = { version = "0.9", optional = true }
 
-# Lock-free queues for the hottest hot paths if benchmarks justify it.
-crossbeam-channel = "0.5"
-
 # Our own approximate-nearest-neighbour (HNSW) index for face clustering and
 # CLIP/BGE semantic search above ~5 k vectors; see shared/docs/DECISIONS.md.
 fileid-ann = { path = "../../../../shared/crates/fileid-ann" }
