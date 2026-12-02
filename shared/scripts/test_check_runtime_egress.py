@@ -623,8 +623,8 @@ class RuntimeEgressTests(unittest.TestCase):
             relative = "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift"
             path = root / relative
             source = path.read_text(encoding="utf-8").replace(
-                "using: #huggingFaceTokenizerLoader()",
-                "using: #huggingFaceTokenizerLoader() /* altered local loader */",
+                "using: ModelFolderTokenizerLoader()",
+                "using: ModelFolderTokenizerLoader() /* altered local loader */",
                 1,
             )
             path.write_text(source, encoding="utf-8")
