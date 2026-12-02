@@ -483,7 +483,7 @@ fn excerpt(text: &str, question: &str) -> String {
         let lower = window(start).to_lowercase();
         wanted.iter().filter(|word| lower.contains(word.as_str())).count()
     };
-    let best = starts.iter().copied().max_by_key(|&start| (score(start), start)).unwrap_or(0);
+    let best = starts.iter().map(|&start| (score(start), start)).max().filter(|&(found, _)| found > 0).map_or(0, |(_, start)| start);
     window(best).to_owned()
 }
 
@@ -2821,6 +2821,17 @@ mod tests {
         assert!(echoes_prompt("[2] gettysburg.txt (doc, taken 2026-12-02): Tags: lincoln"));
         assert!(!echoes_prompt("[2] shows the chat window (the left pane): a dog."));
         assert!(!echoes_prompt("Two photos show a child on a scooter: child-scooter-04-15.jpg [1] and another [2]."));
+    }
+
+    #[test]
+    fn an_excerpt_with_no_matching_word_is_the_opening_and_a_huge_text_is_fast() {
+        let text = format!("The opening sentence is here. {}", "Filler words go on. ".repeat(40));
+        assert!(excerpt(&text, "What is the airspeed velocity?").starts_with("The opening sentence is here."));
+        assert!(excerpt(&text, "").starts_with("The opening sentence is here."));
+        let huge = "a. ".repeat(88_000);
+        let started = std::time::Instant::now();
+        let _ = excerpt(&huge, "velocity of airspeed");
+        assert!(started.elapsed() < std::time::Duration::from_secs(3), "{:?}", started.elapsed());
     }
 
     #[test]

@@ -175,16 +175,18 @@ public actor DeepAnalyze {
                 warm = .init(input: input, cache: nil, state: nil)
                 stream = try MLXLMCommon.generate(input: input, parameters: parameters, context: context)
             }
+            var stoppedEarly = false
             for await item in stream {
                 try Task.checkCancellation()
                 if let chunk = item.chunk {
                     collector.append(chunk)
                     await onToken(chunk)
-                    if tune.loopGuard, Self.endsAnswer(collector.snapshot()) { break }
+                    if tune.loopGuard, Self.endsAnswer(collector.snapshot()) { stoppedEarly = true; break }
                 }
                 if let info = item.info { stats.record("answer", info) }
             }
-            promptCache.store(warm, prompt: input, context: context)
+            // The generation task may still be stepping the cache after an early break, so it is not trimmed and kept.
+            if !stoppedEarly { promptCache.store(warm, prompt: input, context: context) }
         }
         let answer = collector.snapshot()
         return (tune.loopGuard ? Self.withoutRepeatedSentence(Self.withoutEvidenceEcho(answer)) : answer).trimmingCharacters(in: .whitespacesAndNewlines)
