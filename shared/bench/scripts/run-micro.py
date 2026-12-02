@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Runs the benchmark binaries under a load gate and appends one JSON line per result to <results>.jsonl.
 
-A job starts only when the machine's one-minute load average is below LOAD_LIMIT (6); it waits up to WAIT_SECONDS
-(an hour) for that. A result whose own start or end load was at or above the limit is retried, and after the retries
-are used up it is kept with "quiet": false so the report can mark it indicative. Runs alternate which side goes
-first so neither side always inherits the other's cache or thermal state.
+A job starts only when the machine's one-minute load average is below LOAD_LIMIT (6). Waiting draws on one budget
+shared by all jobs (WAIT_SECONDS, an hour by default); once it is spent, jobs run at once. A result whose load at its
+own start was at or above the limit is retried, and when the retries are used up it is kept with "quiet": false so
+the report marks it indicative. The load at the end of a job is recorded but not gated on, because a multi-threaded
+job raises the load average itself. Runs alternate which side goes first so neither side always inherits the other's
+cache or thermal state.
 
 usage: run-micro.py <scratch dir> <results prefix> <component> [component ...]
-components: hex mem walk walk-system walk-cold log ann http pdf video
+components: hex mem walk walk-system walk-cold log ann ann-small http pdf video
 """
 import json, os, subprocess, sys, time
 
@@ -27,12 +29,16 @@ def load():
     return float(subprocess.check_output(["sysctl", "-n", "vm.loadavg"]).split()[1])
 
 
+budget = [WAIT_SECONDS]
+
+
 def wait_quiet():
-    deadline = time.time() + WAIT_SECONDS
+    """Waits for a quiet machine, drawing on one shared budget; once it is spent, jobs run at once and are marked busy."""
     while load() >= LOAD_LIMIT:
-        if time.time() > deadline:
+        if budget[0] <= 0:
             return False
         time.sleep(10)
+        budget[0] -= 10
     return True
 
 
@@ -47,10 +53,8 @@ def run(tag, command, parse=True, **extra):
             return []
         records = [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
         end_load = load()
-        quiet = quiet_start and end_load < LOAD_LIMIT and all(
-            r.get("load_start", 0) < LOAD_LIMIT and r.get("load_end", 0) < LOAD_LIMIT for r in records
-        )
-        if quiet or attempt == ATTEMPTS - 1:
+        quiet = quiet_start and all(r.get("load_start", 0) < LOAD_LIMIT for r in records)
+        if quiet or attempt == ATTEMPTS - 1 or budget[0] <= 0:
             for record in records:
                 record.update(tag=tag, quiet=quiet, wall_seconds=round(time.time() - started, 2), end_load=end_load, **extra)
                 out.write(json.dumps(record) + "\n")
@@ -86,7 +90,9 @@ for component in components:
         for rep in range(REPS):
             for side in (("new", "old") if rep % 2 == 0 else ("old", "new")):
                 tree = os.path.join(scratch, f"cold-{side}-{rep}")
+                subprocess.run([f"{target}/mktree", tree], check=True)
                 run("walk-cold-stat", [f"{target}/{side}_walk", tree, "stat", "8", "1"], side=side, rep=rep)
+                subprocess.run(["rm", "-rf", tree])
     elif component == "log":
         log_dir = os.path.join(scratch, "logs")
         for threads in (1, 4, 8):
@@ -98,8 +104,9 @@ for component in components:
                         run(f"log-{label}-{threads}", [f"{target}/{side}_log", directory, str(threads), str(per_thread), str(rate)],
                             side=side, rep=rep, producers=threads, mode=label)
                         subprocess.run(["rm", "-rf", directory])
-    elif component == "ann":
-        for n, dim, reps in ((1000, 128, 7), (1000, 512, 7), (10000, 128, 7), (10000, 512, 7), (100000, 128, 3), (100000, 512, 3)):
+    elif component in ("ann", "ann-small"):
+        sizes = ((1000, 128, 7), (1000, 512, 7), (10000, 128, 7), (10000, 512, 7), (100000, 128, 3), (100000, 512, 3))
+        for n, dim, reps in sizes[:4] if component == "ann-small" else sizes:
             for side in ("new", "old"):
                 run(f"ann-{n}-{dim}", [f"{target}/{side}_ann", str(n), str(dim), str(reps)], side=side, n_points=n, dimension=dim)
     elif component == "http":
