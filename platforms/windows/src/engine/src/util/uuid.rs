@@ -210,4 +210,39 @@ mod tests {
         let id = Uuid::parse_str("67e55044-10b1-426f-9247-bb680e5fe0c8").unwrap();
         assert_eq!(id.as_bytes(), &[0x67, 0xe5, 0x50, 0x44, 0x10, 0xb1, 0x42, 0x6f, 0x92, 0x47, 0xbb, 0x68, 0x0e, 0x5f, 0xe0, 0xc8]);
     }
+
+    #[test]
+    fn parse_is_bounded_and_panic_free_on_hostile_text() {
+        // Byte lengths that match an accepted form but hold multi-byte characters or misplaced separators.
+        let multibyte = "\u{e9}".repeat(18);
+        assert_eq!(multibyte.len(), 36);
+        let hostile = [
+            multibyte,
+            "\u{1f600}".repeat(9),
+            "-".repeat(36),
+            "{".repeat(38),
+            "urn:uuid:".to_owned() + &"-".repeat(36),
+            "a".repeat(1 << 20),
+            "{}".repeat(1 << 18),
+        ];
+        for text in &hostile {
+            assert!(Uuid::parse_str(text).is_err());
+        }
+        let valid = "67e55044-10b1-426f-9247-bb680e5fe0c8";
+        for cut in 0..valid.len() {
+            assert!(Uuid::parse_str(&valid[..cut]).is_err(), "prefix of {cut} bytes");
+        }
+    }
+
+    #[test]
+    fn parse_survives_every_single_byte_substitution() {
+        let valid = "urn:uuid:67e55044-10b1-426f-9247-bb680e5fe0c8";
+        for position in 0..valid.len() {
+            for byte in 0u8..=127 {
+                let mut mutant = valid.as_bytes().to_vec();
+                mutant[position] = byte;
+                let _ = Uuid::parse_str(std::str::from_utf8(&mutant).unwrap());
+            }
+        }
+    }
 }
