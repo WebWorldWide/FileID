@@ -112,8 +112,7 @@ if grep -aqF 'FILEID_TEST_TRASH_ROOT' "$RUST_ENGINE"; then
 fi
 cp "$RUST_ENGINE" "$CONTENTS/MacOS/fileidd"
 chmod +x "$CONTENTS/MacOS/fileidd"
-# rustc strips macOS binaries through rust-objcopy, which fails on some toolchains; strip -x always works.
-[ "$BUILD_CONFIGURATION" = "release" ] && strip -x "$CONTENTS/MacOS/fileidd"
+[ "$BUILD_CONFIGURATION" = "release" ] && sh "$PROJECT_DIR/../../shared/scripts/strip-release.sh" "$CONTENTS/MacOS/fileidd"
 cp "$APPLE_KIT" "$CONTENTS/Frameworks/libFileIDAppleKit.dylib"
 xcrun swift-stdlib-tool --copy --platform macosx \
     --scan-executable "$CONTENTS/Frameworks/libFileIDAppleKit.dylib" \

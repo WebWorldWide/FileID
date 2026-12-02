@@ -59,6 +59,7 @@ modules:
     buildsystem: simple
     build-options:
       no-debuginfo: true
+      strip: true
       append-path: /usr/lib/sdk/rust-stable/bin
       env:
         CARGO_HOME: /run/build/fileid/cargo

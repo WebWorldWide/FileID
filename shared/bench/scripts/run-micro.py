@@ -20,7 +20,7 @@ REPS = 7
 
 scratch, prefix, components = sys.argv[1], sys.argv[2], sys.argv[3:]
 bench = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-target = os.path.expanduser("~/FileIDDev/scratch/owned-bench-target/release")
+target = os.path.expanduser(os.environ.get("BENCH_TARGET", "~/FileIDDev/scratch/owned-bench-target") + "/release")
 native = os.path.expanduser("~/FileIDDev/scratch/owned-bench-target-native/release")
 out = open(prefix + ".jsonl", "a")
 

@@ -103,6 +103,7 @@ TARGET="${REPO_ROOT}/platforms/linux/target/release"
 # --- 3. Stage AppDir ----------------------------------------------------------
 install -Dm755 "${TARGET}/fileid-linux" "${APPDIR}/usr/bin/fileid-linux"
 install -Dm755 "${TARGET}/FileIDEngine" "${APPDIR}/usr/bin/FileIDEngine"
+sh "${REPO_ROOT}/shared/scripts/strip-release.sh" "${APPDIR}/usr/bin/fileid-linux" "${APPDIR}/usr/bin/FileIDEngine"
 
 # llama.cpp runtime for Deep Analyze, beside FileIDEngine where the engine
 # looks for it. Kept out of usr/lib so linuxdeploy's library pass does not

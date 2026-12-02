@@ -6,6 +6,12 @@ from pathlib import Path
 from check_binary_stripped import MACHO_LOCAL_SYMBOL_LIMIT, main, problem
 
 
+def pe(symbols: int) -> bytes:
+    image = bytearray(0x40)
+    struct.pack_into("<I", image, 0x3C, 0x40)
+    return bytes(b"MZ" + image[2:]) + b"PE\0\0" + struct.pack("<HHIII", 0x8664, 3, 0, 0, symbols)
+
+
 def macho(local_symbols: int) -> bytes:
     header = struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 2, 1, 80, 0, 0)
     dysymtab = struct.pack("<II", 0x0B, 80) + struct.pack("<I", 0) + struct.pack("<I", local_symbols)
@@ -55,8 +61,11 @@ class BinaryStrippedTests(unittest.TestCase):
     def test_stripped_elf_passes(self) -> None:
         self.assertIsNone(self.check(elf(False)))
 
-    def test_pe_is_accepted(self) -> None:
-        self.assertIsNone(self.check(b"MZ" + bytes(100)))
+    def test_pe_without_coff_symbols_passes(self) -> None:
+        self.assertIsNone(self.check(pe(0)))
+
+    def test_pe_listing_coff_symbols_fails(self) -> None:
+        self.assertIn("COFF symbols", self.check(pe(1200)))
 
     def test_exit_status_reports_failure(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -79,11 +79,19 @@ fn log_bytes(dir: &Path) -> u64 {
 }
 
 fn log_lines(dir: &Path) -> u64 {
-    log_files(dir)
-        .iter()
-        .filter_map(|p| std::fs::read(p).ok())
-        .map(|bytes| bytes.iter().filter(|&&b| b == b'\n').count() as u64)
-        .sum()
+    use std::io::Read;
+    let mut buffer = vec![0u8; 1 << 20];
+    let mut lines = 0;
+    for path in log_files(dir) {
+        let Ok(mut file) = std::fs::File::open(path) else { continue };
+        while let Ok(read) = file.read(&mut buffer) {
+            if read == 0 {
+                break;
+            }
+            lines += buffer[..read].iter().filter(|&&b| b == b'\n').count() as u64;
+        }
+    }
+    lines
 }
 
 pub fn report(rate_per_thread: u64, implementation: &str, threads: usize, outcome: &Outcome, load_start: f64) {

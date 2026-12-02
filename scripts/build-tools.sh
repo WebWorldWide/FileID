@@ -80,8 +80,7 @@ install_bin() {
     local tmp="$BIN_DIR/.${name}.tmp.$$"
     cp -f "$src" "$tmp"
     chmod +x "$tmp"
-    # rustc strips macOS binaries through rust-objcopy, which fails on some toolchains; strip -x always works.
-    [ "$(uname -s)" = Darwin ] && strip -x "$tmp"
+    sh "$REPO_ROOT/shared/scripts/strip-release.sh" "$tmp"
     mv -f "$tmp" "$BIN_DIR/$name"      # atomic replace, even if $name is running
     echo "    $name  ->  $BIN_DIR/$name"
 }

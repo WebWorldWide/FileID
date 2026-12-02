@@ -1,8 +1,10 @@
 //! One JSON object per event: `{"timestamp","level","fields":{"message",...},"target"}`.
+//!
+//! The line is written straight into the formatter's buffer, so an event costs no intermediate allocation.
 
-use std::fmt;
+use std::fmt::{self, Write as _};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde_json::{Map, Value};
 use tracing::field::{Field, Visit};
 use tracing::{Event, Subscriber};
 use tracing_log::NormalizeEvent;
@@ -18,50 +20,145 @@ where
     N: for<'a> FormatFields<'a> + 'static,
 {
     fn format_event(&self, _: &FmtContext<'_, S, N>, mut writer: Writer<'_>, event: &Event<'_>) -> fmt::Result {
-        let mut fields = FieldMap::default();
-        event.record(&mut fields);
         let normalized = event.normalized_metadata();
         let metadata = normalized.as_ref().unwrap_or_else(|| event.metadata());
-        let mut line = Map::new();
-        line.insert("timestamp".into(), chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true).into());
-        line.insert("level".into(), metadata.level().as_str().into());
-        line.insert("fields".into(), Value::Object(fields.0));
-        line.insert("target".into(), metadata.target().into());
-        writeln!(writer, "{}", Value::Object(line))
+        writer.write_str("{\"timestamp\":\"")?;
+        write_timestamp(&mut writer)?;
+        write!(writer, "\",\"level\":\"{}\",\"fields\":{{", metadata.level().as_str())?;
+        let mut fields = FieldWriter { out: &mut writer, first: true, result: Ok(()) };
+        event.record(&mut fields);
+        fields.result?;
+        writer.write_str("},\"target\":")?;
+        write_string(&mut writer, metadata.target())?;
+        writer.write_str("}\n")
     }
 }
 
-#[derive(Default)]
-struct FieldMap(Map<String, Value>);
+struct FieldWriter<'a, 'w> {
+    out: &'a mut Writer<'w>,
+    first: bool,
+    result: fmt::Result,
+}
 
-impl Visit for FieldMap {
+impl FieldWriter<'_, '_> {
+    fn key(&mut self, field: &Field) -> fmt::Result {
+        if !self.first {
+            self.out.write_char(',')?;
+        }
+        self.first = false;
+        write_string(self.out, field.name())?;
+        self.out.write_char(':')
+    }
+
+    fn put(&mut self, field: &Field, value: impl FnOnce(&mut Writer<'_>) -> fmt::Result) {
+        if self.result.is_ok() {
+            self.result = self.key(field).and_then(|()| value(self.out));
+        }
+    }
+}
+
+impl Visit for FieldWriter<'_, '_> {
     fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        self.0.insert(field.name().into(), format!("{value:?}").into());
+        self.put(field, |out| {
+            out.write_char('"')?;
+            write!(Escaped(out), "{value:?}")?;
+            out.write_char('"')
+        });
     }
 
     fn record_str(&mut self, field: &Field, value: &str) {
-        self.0.insert(field.name().into(), value.into());
+        self.put(field, |out| write_string(out, value));
     }
 
     fn record_i64(&mut self, field: &Field, value: i64) {
-        self.0.insert(field.name().into(), value.into());
+        self.put(field, |out| write!(out, "{value}"));
     }
 
     fn record_u64(&mut self, field: &Field, value: u64) {
-        self.0.insert(field.name().into(), value.into());
+        self.put(field, |out| write!(out, "{value}"));
     }
 
     fn record_bool(&mut self, field: &Field, value: bool) {
-        self.0.insert(field.name().into(), value.into());
+        self.put(field, |out| write!(out, "{value}"));
     }
 
     fn record_f64(&mut self, field: &Field, value: f64) {
-        self.0.insert(field.name().into(), value.into());
+        self.put(field, |out| if value.is_finite() { write!(out, "{value:?}") } else { out.write_str("null") });
     }
 
     fn record_error(&mut self, field: &Field, value: &(dyn std::error::Error + 'static)) {
-        self.0.insert(field.name().into(), value.to_string().into());
+        self.put(field, |out| {
+            out.write_char('"')?;
+            write!(Escaped(out), "{value}")?;
+            out.write_char('"')
+        });
     }
+}
+
+fn write_string(out: &mut Writer<'_>, text: &str) -> fmt::Result {
+    out.write_char('"')?;
+    Escaped(out).write_str(text)?;
+    out.write_char('"')
+}
+
+/// Escapes what JSON requires (quote, backslash, control characters) and passes everything else through.
+struct Escaped<'a, 'w>(&'a mut Writer<'w>);
+
+impl fmt::Write for Escaped<'_, '_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let mut clean_from = 0;
+        for (at, byte) in text.bytes().enumerate() {
+            let replacement = match byte {
+                b'"' => "\\\"",
+                b'\\' => "\\\\",
+                b'\n' => "\\n",
+                b'\r' => "\\r",
+                b'\t' => "\\t",
+                0x08 => "\\b",
+                0x0c => "\\f",
+                0..0x20 => {
+                    self.0.write_str(&text[clean_from..at])?;
+                    clean_from = at + 1;
+                    write!(self.0, "\\u{byte:04x}")?;
+                    continue;
+                }
+                _ => continue,
+            };
+            self.0.write_str(&text[clean_from..at])?;
+            clean_from = at + 1;
+            self.0.write_str(replacement)?;
+        }
+        self.0.write_str(&text[clean_from..])
+    }
+}
+
+/// RFC 3339 in UTC with microseconds, for example `2024-06-12T15:30:12.123456Z`.
+fn write_timestamp(out: &mut Writer<'_>) -> fmt::Result {
+    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let (days, seconds) = ((since_epoch.as_secs() / 86_400) as i64, since_epoch.as_secs() % 86_400);
+    let (year, month, day) = civil_from_days(days);
+    write!(
+        out,
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:06}Z",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60,
+        since_epoch.subsec_micros()
+    )
+}
+
+/// Proleptic Gregorian date for a count of days since 1970-01-01.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * month_index + 2) / 5 + 1) as u32;
+    let month = if month_index < 10 { month_index + 3 } else { month_index - 9 } as u32;
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    (year, month, day)
 }
 
 #[cfg(test)]
@@ -153,5 +250,38 @@ mod tests {
         let lines = logged(|| tracing::info!("first\nsecond"));
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0]["fields"]["message"], "first\nsecond");
+    }
+
+    #[test]
+    fn control_characters_and_non_finite_numbers_stay_valid_json() {
+        let lines = logged(|| tracing::info!(text = "tab\there \u{1} \u{1f} \\ é", ratio = f64::NAN, big = 1e21, whole = 1.0, "bell \u{7}"));
+        assert_eq!(lines[0]["fields"]["text"], "tab\there \u{1} \u{1f} \\ é");
+        assert!(lines[0]["fields"]["ratio"].is_null());
+        assert_eq!(lines[0]["fields"]["big"], 1e21);
+        assert_eq!(lines[0]["fields"]["whole"], 1.0);
+        assert_eq!(lines[0]["fields"]["message"], "bell \u{7}");
+    }
+
+    #[test]
+    fn a_line_has_keys_in_a_fixed_order_and_a_microsecond_timestamp() {
+        let captured = Captured::default();
+        let subscriber = tracing_subscriber::fmt().event_format(JsonLines).with_writer(captured.clone()).finish();
+        tracing::subscriber::with_default(subscriber, || tracing::info!(a = 1_u64, "m"));
+        let text = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        assert!(text.starts_with("{\"timestamp\":\""));
+        assert!(text.contains("\",\"level\":\"INFO\",\"fields\":{"));
+        assert!(text.ends_with(&format!("}},\"target\":\"{}\"}}\n", module_path!())));
+        let stamp = &text[14..text.find("\",\"level").unwrap()];
+        assert_eq!(stamp.len(), 27);
+        assert!(chrono::DateTime::parse_from_rfc3339(stamp).is_ok());
+    }
+
+    #[test]
+    fn civil_dates_match_chrono_across_centuries() {
+        use chrono::Datelike;
+        for days in (-800_000..2_000_000).step_by(997).chain([0, 19_000, 11_016, 11_017, 18_321]) {
+            let expected = chrono::NaiveDate::from_num_days_from_ce_opt(days as i32 + 719_163).unwrap();
+            assert_eq!(super::civil_from_days(days), (i64::from(expected.year()), expected.month(), expected.day()), "day {days}");
+        }
     }
 }

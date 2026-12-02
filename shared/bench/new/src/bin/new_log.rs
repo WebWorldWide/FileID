@@ -19,7 +19,7 @@ fn main() {
     let writer = rolling::DailyLog::open(dir, "engine.jsonl", 14).unwrap();
     tracing_subscriber::registry()
         .with(Targets::new().with_default(LevelFilter::INFO))
-        .with(fmt::layer().event_format(json_lines::JsonLines).with_writer(move || writer.clone()))
+        .with(fmt::layer().event_format(json_lines::JsonLines).with_writer(writer))
         .init();
     let path = "/Users/example/Pictures/2024/holiday/IMG_20240612_153012.heic".to_owned();
     let outcome = logbench::drive(dir, threads, per_thread, rate, move |thread, sequence| {
