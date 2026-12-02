@@ -47,10 +47,17 @@ pub fn mixed() -> [String; 2] {
     [0, 1].map(|c| format!("if(lt(mod(t,3),1.5),{},{})", s[c], m[c]))
 }
 
+/// Speech that stops for a second and a half out of every two, so the encoder goes discontinuous.
+pub fn gapped() -> [String; 2] {
+    let s = speech();
+    [0, 1].map(|c| format!("if(lt(mod(t,2),0.5),{},0)", s[c]))
+}
+
 pub fn signal(kind: &str, channels: u32) -> String {
     let expressions = match kind {
         "speech" => speech(),
         "music" => music(),
+        "gapped" => gapped(),
         _ => mixed(),
     };
     if channels == 1 {

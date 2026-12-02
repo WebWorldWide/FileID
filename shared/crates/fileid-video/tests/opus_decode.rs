@@ -13,6 +13,9 @@ use fileid_video::audio::opus::stream::{Head, packet_samples, read_ogg};
 
 const MIN_DB: f64 = 90.0;
 
+/// Concealed audio is not normative and differs by a few 16-bit steps between libopus versions.
+const MIN_DB_CONCEALED: f64 = 60.0;
+
 struct Case {
     name: String,
     kind: &'static str,
@@ -21,6 +24,10 @@ struct Case {
 }
 
 fn run(cases: Vec<Case>) -> (f64, usize, String) {
+    run_at_least(cases, MIN_DB)
+}
+
+fn run_at_least(cases: Vec<Case>, min_db: f64) -> (f64, usize, String) {
     let work = Mutex::new(cases);
     let results = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -45,12 +52,12 @@ fn run(cases: Vec<Case>) -> (f64, usize, String) {
     let mut worst = f64::MAX;
     let failures: Vec<String> = results
         .iter()
-        .filter(|r| r.1 < MIN_DB)
+        .filter(|r| r.1 < min_db)
         .map(|r| format!("{}: {:.1} dB", r.0, r.1))
         .collect();
     assert!(
         failures.is_empty(),
-        "{} of {} clips below {MIN_DB} dB: {failures:?}",
+        "{} of {} clips below {min_db} dB: {failures:?}",
         failures.len(),
         results.len()
     );
@@ -195,6 +202,35 @@ fn bandwidth_limits_in_band_fec_and_constant_bitrate_match_libopus() {
         }
     }
     run(cases);
+}
+
+#[test]
+fn discontinuous_transmission_is_concealed_like_libopus() {
+    let mut cases = Vec::new();
+    for (channels, application) in [(1u32, "voip"), (2, "voip"), (1, "audio"), (1, "lowdelay")] {
+        for bitrate in ["12k", "24k", "48k"] {
+            let name = format!("dtx-{channels}-{application}-{bitrate}.opus");
+            cases.push(case(
+                &name,
+                "gapped",
+                channels,
+                &["-b:a", bitrate, "-application", application, "-dtx", "1"],
+            ));
+        }
+    }
+    run_at_least(cases, MIN_DB_CONCEALED);
+    let path = make(
+        "dtx-check.opus",
+        "gapped",
+        1,
+        4.0,
+        &["-b:a", "16k", "-application", "voip", "-dtx", "1"],
+    );
+    let ogg = read_ogg(&std::fs::read(path).unwrap()).unwrap();
+    assert!(
+        ogg.packets.iter().any(|p| p.len() <= 2),
+        "the encoder must have gone discontinuous"
+    );
 }
 
 #[test]

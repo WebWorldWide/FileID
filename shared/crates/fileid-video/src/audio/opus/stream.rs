@@ -52,6 +52,7 @@ pub fn is_ogg(data: &[u8]) -> bool {
     data.starts_with(b"OggS")
 }
 
+/// Reads the first Opus stream; a file cut short yields the packets before the cut.
 pub fn read_ogg(data: &[u8]) -> Result<OggOpus> {
     let mut at = 0usize;
     let mut serial: Option<u32> = None;
@@ -66,13 +67,13 @@ pub fn read_ogg(data: &[u8]) -> Result<OggOpus> {
         let granule = i64::from_le_bytes(data[at + 6..at + 14].try_into().unwrap());
         let page_serial = u32::from_le_bytes(data[at + 14..at + 18].try_into().unwrap());
         let segments = usize::from(data[at + 26]);
-        let table = data
-            .get(at + 27..at + 27 + segments)
-            .ok_or(Error::Truncated)?;
+        let Some(table) = data.get(at + 27..at + 27 + segments) else {
+            break;
+        };
         let body_len: usize = table.iter().map(|&s| usize::from(s)).sum();
-        let body = data
-            .get(at + 27 + segments..at + 27 + segments + body_len)
-            .ok_or(Error::Truncated)?;
+        let Some(body) = data.get(at + 27 + segments..at + 27 + segments + body_len) else {
+            break;
+        };
         at += 27 + segments + body_len;
 
         if serial.is_none() && header_type & 2 != 0 && body.starts_with(b"OpusHead") {
@@ -176,4 +177,103 @@ pub fn decode<'a>(
         );
     }
     Ok(pcm)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(serial: u32, kind: u8, granule: i64, lacing: &[u8], body: &[u8]) -> Vec<u8> {
+        let mut out = b"OggS".to_vec();
+        out.push(0);
+        out.push(kind);
+        out.extend_from_slice(&granule.to_le_bytes());
+        out.extend_from_slice(&serial.to_le_bytes());
+        out.extend_from_slice(&[0; 8]);
+        out.push(lacing.len() as u8);
+        out.extend_from_slice(lacing);
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn head(channels: u8, pre_skip: u16) -> Vec<u8> {
+        let mut h = b"OpusHead\x01".to_vec();
+        h.push(channels);
+        h.extend_from_slice(&pre_skip.to_le_bytes());
+        h.extend_from_slice(&48_000u32.to_le_bytes());
+        h.extend_from_slice(&[0, 0, 0]);
+        h
+    }
+
+    fn file(audio: &[u8]) -> Vec<u8> {
+        let head = head(2, 312);
+        let mut data = page(7, 2, 0, &[head.len() as u8], &head);
+        data.extend(page(7, 0, 0, &[8], b"OpusTags"));
+        data.extend_from_slice(audio);
+        data
+    }
+
+    #[test]
+    fn packets_pages_and_the_stream_length_are_read() {
+        let mut data = file(&page(7, 0, 960, &[3, 2], &[0xF8, 1, 2, 0xF8, 9]));
+        data.extend(page(7, 4, 2 * 960, &[4], &[0xF8, 5, 6, 7]));
+        let ogg = read_ogg(&data).unwrap();
+        assert_eq!(
+            ogg.head,
+            Head {
+                channels: 2,
+                pre_skip: 312,
+                input_rate: 48_000,
+                gain_q8: 0
+            }
+        );
+        assert_eq!(
+            ogg.packets,
+            [vec![0xF8, 1, 2], vec![0xF8, 9], vec![0xF8, 5, 6, 7]]
+        );
+        assert_eq!(ogg.total_samples, Some(2 * 960 - 312));
+    }
+
+    #[test]
+    fn a_packet_continued_over_a_page_boundary_is_joined() {
+        let long: Vec<u8> = (0..300u32).map(|v| v as u8).collect();
+        let mut data = file(&page(7, 0, -1, &[255], &long[..255]));
+        data.extend(page(7, 1, 960, &[45], &long[255..]));
+        let ogg = read_ogg(&data).unwrap();
+        assert_eq!(ogg.packets, [long]);
+    }
+
+    #[test]
+    fn other_logical_streams_are_ignored() {
+        let mut data = file(&[]);
+        data.extend(page(9, 0, 960, &[2], &[0xFC, 0]));
+        data.extend(page(7, 4, 960, &[2], &[0xF8, 1]));
+        assert_eq!(read_ogg(&data).unwrap().packets, [vec![0xF8, 1]]);
+    }
+
+    #[test]
+    fn files_that_are_not_ogg_opus_or_are_cut_short_are_refused() {
+        assert!(read_ogg(b"RIFF....WAVE").is_err());
+        let vorbis = page(1, 2, 0, &[7], b"\x01vorbis");
+        assert!(read_ogg(&vorbis).is_err());
+        let data = file(&page(7, 0, 960, &[3], &[0xF8, 1, 2]));
+        for cut in [10, 30] {
+            assert!(read_ogg(&data[..cut]).is_err(), "cut at {cut}");
+        }
+        let cut = read_ogg(&data[..data.len() - 2]).unwrap();
+        assert!(cut.packets.is_empty());
+    }
+
+    #[test]
+    fn a_stream_decodes_to_pcm_without_its_pre_skip() {
+        let head = Head::parse(&head(1, 120)).unwrap();
+        let packets = [[0xF8u8, 0xFF, 0xFF]];
+        let pcm = decode(&head, packets.iter().map(|p| p.as_slice()), Some(500)).unwrap();
+        assert_eq!(
+            (pcm.sample_rate, pcm.channels, pcm.samples.len()),
+            (48_000, 1, 500)
+        );
+        let whole = decode(&head, packets.iter().map(|p| p.as_slice()), None).unwrap();
+        assert_eq!(whole.samples.len(), 960 - 120);
+    }
 }

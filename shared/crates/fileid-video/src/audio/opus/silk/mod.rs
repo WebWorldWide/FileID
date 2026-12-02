@@ -34,6 +34,7 @@ const MAX_LOOPS: usize = 20;
 const MAX_LPC_STABILIZE_ITERATIONS: i32 = 16;
 const A_LIMIT: i32 = 16_773_022;
 const MIN_INV_GAIN_Q30: i32 = 107_374;
+const BWE_AFTER_LOSS_Q16: i32 = 63570;
 
 struct NlsfCodebook {
     n_vectors: usize,
@@ -343,6 +344,12 @@ impl Channel {
         }
         self.prev_nlsf_q15 = nlsf_q15;
 
+        if self.loss_cnt > 0 {
+            for coef in &mut params.pred_coef_q12 {
+                bwexpander(coef, self.lpc_order, BWE_AFTER_LOSS_Q16);
+            }
+        }
+
         if ind.signal_type == TYPE_VOICED {
             decode_pitch(
                 ind.lag_index,
@@ -410,8 +417,18 @@ impl Channel {
 
         for k in 0..self.nb_subfr {
             let a_q12: [i16; MAX_LPC_ORDER] = params.pred_coef_q12[k >> 1];
+            let mut signal_type = self.indices.signal_type;
+            if self.loss_cnt > 0
+                && self.prev_signal_type == TYPE_VOICED
+                && signal_type != TYPE_VOICED
+                && k < MAX_NB_SUBFR / 2
+            {
+                params.ltp_coef_q14[k * LTP_ORDER..(k + 1) * LTP_ORDER].fill(0);
+                params.ltp_coef_q14[k * LTP_ORDER + LTP_ORDER / 2] = 1 << 12;
+                signal_type = TYPE_VOICED;
+                params.pitch_l[k] = self.lag_prev;
+            }
             let b_q14 = &params.ltp_coef_q14[k * LTP_ORDER..(k + 1) * LTP_ORDER];
-            let signal_type = self.indices.signal_type;
             let gain_q10 = params.gains_q16[k] >> 6;
             let mut inv_gain_q31 = inverse32_var_q(params.gains_q16[k], 47);
 

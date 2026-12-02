@@ -537,3 +537,102 @@ impl Decoder {
         Ok(audiosize)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sizes(packet: &[u8]) -> Result<Vec<usize>, Error> {
+        let toc = parse_toc(packet[0]);
+        parse_frames(packet, toc.frame_size).map(|frames| frames.iter().map(|f| f.len()).collect())
+    }
+
+    #[test]
+    fn a_single_frame_takes_the_rest_of_the_packet() {
+        assert_eq!(sizes(&[0xF8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), Ok(vec![10]));
+        assert_eq!(sizes(&[0xF8]), Ok(vec![0]));
+    }
+
+    #[test]
+    fn two_equal_frames_need_an_even_payload() {
+        assert_eq!(sizes(&[0xF9, 1, 2, 3, 4, 5, 6, 7, 8]), Ok(vec![4, 4]));
+        assert_eq!(sizes(&[0xF9, 1, 2, 3]), Err(Error::InvalidPacket));
+    }
+
+    #[test]
+    fn two_frames_carry_the_size_of_the_first() {
+        assert_eq!(sizes(&[0xFA, 3, 1, 2, 3, 4, 5, 6, 7, 8]), Ok(vec![3, 5]));
+        assert_eq!(sizes(&[0xFA, 9, 1, 2, 3]), Err(Error::InvalidPacket));
+        assert_eq!(sizes(&[0xFA, 252, 1, 1, 2]), Err(Error::InvalidPacket));
+    }
+
+    #[test]
+    fn arbitrary_frame_counts_in_constant_and_variable_layouts() {
+        assert_eq!(
+            sizes(&[0xFB, 3, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
+            Ok(vec![3, 3, 3])
+        );
+        assert_eq!(
+            sizes(&[0xFB, 3, 1, 2, 3, 4, 5, 6, 7, 8]),
+            Err(Error::InvalidPacket)
+        );
+        assert_eq!(
+            sizes(&[0xFB, 0x80 | 0x40 | 2, 1, 2, 7, 7, 8, 8, 8, 0]),
+            Ok(vec![2, 3])
+        );
+        assert_eq!(
+            sizes(&[0xFB, 0x80 | 2, 5, 1, 2, 3, 4, 5, 6]),
+            Ok(vec![5, 1])
+        );
+        assert_eq!(
+            sizes(&[0xFB, 0x80 | 2, 9, 1, 2, 3]),
+            Err(Error::InvalidPacket)
+        );
+    }
+
+    #[test]
+    fn zero_frames_too_many_frames_and_oversize_frames_are_refused() {
+        assert_eq!(sizes(&[0xFB, 0]), Err(Error::InvalidPacket));
+        assert_eq!(sizes(&[0xFB, 7]), Err(Error::InvalidPacket));
+        let mut long = vec![0xF8];
+        long.resize(1 + MAX_FRAME_BYTES + 1, 0);
+        assert_eq!(sizes(&long), Err(Error::InvalidPacket));
+        long.pop();
+        assert_eq!(sizes(&long), Ok(vec![MAX_FRAME_BYTES]));
+    }
+
+    #[test]
+    fn the_table_of_contents_gives_mode_bandwidth_size_and_channels() {
+        let celt = parse_toc(0xFC);
+        assert!(
+            celt.mode == Mode::CeltOnly
+                && celt.bandwidth == Bandwidth::Full
+                && celt.frame_size == 960
+                && celt.stereo
+        );
+        let hybrid = parse_toc(0x60);
+        assert!(
+            hybrid.mode == Mode::Hybrid
+                && hybrid.bandwidth == Bandwidth::SuperWide
+                && hybrid.frame_size == 480
+                && !hybrid.stereo
+        );
+        let silk = parse_toc(0x1B);
+        assert!(
+            silk.mode == Mode::SilkOnly
+                && silk.bandwidth == Bandwidth::Narrow
+                && silk.frame_size == 2880
+        );
+        assert_eq!(parse_toc(0x80).frame_size, 120);
+    }
+
+    #[test]
+    fn an_empty_packet_is_an_error_and_a_bare_header_is_concealed_as_silence() {
+        let mut decoder = Decoder::new(2).unwrap();
+        let mut out = Vec::new();
+        assert_eq!(decoder.decode(&[], &mut out), Err(Error::InvalidPacket));
+        assert_eq!(decoder.decode(&[0xFC], &mut out), Ok(960));
+        assert_eq!(out.len(), 960 * 2);
+        assert!(out.iter().all(|&v| v == 0.0));
+    }
+}

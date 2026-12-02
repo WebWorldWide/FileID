@@ -4,6 +4,7 @@
 usage: make_opus_tables.py <opus-source-dir> <fileid-video crate dir>
 """
 import re
+import struct
 import subprocess
 import sys
 
@@ -56,10 +57,20 @@ def numbers(path, name, occurrence=0):
     return out
 
 
+def shortest_f32(value):
+    """The shortest decimal that reads back as the same f32."""
+    target = struct.unpack("f", struct.pack("f", float(value)))[0]
+    for digits in range(1, 10):
+        text = f"{target:.{digits}g}"
+        if struct.unpack("f", struct.pack("f", float(text)))[0] == target:
+            return text if any(c in text for c in ".e") else text + ".0"
+    return repr(target)
+
+
 def emit(rust_name, rust_type, values, public=True):
     vis = "pub " if public else ""
     if rust_type in ("f32",):
-        items = [repr(float(v)) for v in values]
+        items = [shortest_f32(v) for v in values]
     else:
         items = [str(v) for v in values]
     lines = []
