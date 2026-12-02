@@ -67,6 +67,8 @@ pub(crate) mod video_export;
 mod media_recipes;
 #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))]
 mod mp4_copy;
+#[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))]
+mod mkv_copy;
 
 #[cfg(not(windows))]
 pub(crate) fn ffmpeg_runtime_available() -> bool {

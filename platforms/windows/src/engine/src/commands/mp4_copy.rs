@@ -2,6 +2,7 @@
 //! Nothing is decoded or encoded, so no codec runtime and no patent-pooled code is involved.
 
 use super::media_recipes::{MediaProbe, MediaRuntime};
+use super::mkv_copy;
 use crate::ipc::ToolRecipe;
 use anyhow::{bail, ensure, Context, Result};
 use std::{
@@ -181,6 +182,11 @@ fn codec_name(kind: Kind, fourcc: &FourCc, entry: &[u8]) -> String {
 }
 
 fn esds_object_type(entry: &[u8]) -> Option<u8> {
+    esds_config(entry).map(|(object_type, _)| object_type)
+}
+
+/// The object type of the decoder config descriptor and its decoder-specific bytes (the AAC AudioSpecificConfig).
+fn esds_config(entry: &[u8]) -> Option<(u8, Vec<u8>)> {
     let at = entry.windows(4).position(|window| window == b"esds")?;
     let mut cursor = Cursor::new(entry.get(at + 4..)?);
     cursor.take(4).ok()?;
@@ -196,7 +202,7 @@ fn esds_object_type(entry: &[u8]) -> Option<u8> {
         }
         Some((tag, length))
     };
-    let (tag, _) = descriptor(&mut cursor)?;
+    let (mut tag, _) = descriptor(&mut cursor)?;
     if tag == 0x03 {
         cursor.u16().ok()?;
         let flags = cursor.u8().ok()?;
@@ -210,10 +216,20 @@ fn esds_object_type(entry: &[u8]) -> Option<u8> {
         if flags & 0x20 != 0 {
             cursor.u16().ok()?;
         }
-        let (tag, _) = descriptor(&mut cursor)?;
-        return (tag == 0x04).then(|| cursor.u8().ok()).flatten();
+        tag = descriptor(&mut cursor)?.0;
     }
-    (tag == 0x04).then(|| cursor.u8().ok()).flatten()
+    if tag != 0x04 {
+        return None;
+    }
+    let object_type = cursor.u8().ok()?;
+    let mut config = Vec::new();
+    if cursor.take(12).is_ok()
+        && let Some((0x05, length)) = descriptor(&mut cursor)
+        && let Ok(bytes) = cursor.take(length)
+    {
+        config = bytes.to_vec();
+    }
+    Some((object_type, config))
 }
 
 fn video_entry_hdr(entry: &[u8]) -> bool {
@@ -958,6 +974,142 @@ pub(super) fn copy(movie: &Movie, source: &Path, spec: &CopySpec, stage: &File, 
     Ok(())
 }
 
+/// What the Matroska writer needs from an MP4/MOV source: track descriptions, the samples as packets in decode
+/// order, and the time every packet moves earlier so the first picture starts at zero.
+pub(super) struct MatroskaInput {
+    pub tracks: Vec<fileid_video::mux::matroska::TrackSpec>,
+    pub packets: Vec<fileid_video::demux::matroska::streams::PacketRef>,
+    pub shift_ns: i64,
+    pub duration_ns: u64,
+}
+
+const NANOS: i128 = 1_000_000_000;
+
+fn entry_of(track: &Track) -> Result<&[u8]> {
+    let size = u32::from_be_bytes(track.stsd.get(8..12).context("Invalid sample description")?.try_into()?) as usize;
+    track.stsd.get(8..8 + size).context("Invalid sample description")
+}
+
+fn audio_children(entry: &[u8]) -> Result<Vec<(FourCc, &[u8])>> {
+    let version = u16::from_be_bytes(entry.get(16..18).context("Invalid audio sample description")?.try_into()?);
+    let start = match version {
+        0 => 36,
+        1 => 52,
+        _ => 72,
+    };
+    children(entry.get(start..).context("Invalid audio sample description")?)
+}
+
+fn opus_head(dops: &[u8]) -> Result<(Vec<u8>, u64)> {
+    ensure!(dops.len() >= 11, "Invalid Opus configuration");
+    let pre_skip = u16::from_be_bytes([dops[2], dops[3]]);
+    let mut head = b"OpusHead".to_vec();
+    head.push(1);
+    head.push(dops[1]);
+    head.extend(pre_skip.to_le_bytes());
+    head.extend(u32::from_be_bytes(dops[4..8].try_into()?).to_le_bytes());
+    head.extend(i16::from_be_bytes([dops[8], dops[9]]).to_le_bytes());
+    head.extend_from_slice(&dops[10..]);
+    Ok((head, u64::from(pre_skip) * 1_000_000_000 / 48_000))
+}
+
+fn matroska_track(number: u64, track: &Track) -> Result<fileid_video::mux::matroska::TrackSpec> {
+    use fileid_video::mux::matroska::TrackSpec;
+    let entry = entry_of(track)?;
+    let fourcc: FourCc = entry.get(4..8).context("Invalid sample description")?.try_into()?;
+    let unsupported = || format!("Copying {} into MKV or WebM is not supported.", track.codec);
+    let mut spec = match track.kind {
+        Kind::Video => {
+            ensure!(track.rotation() == 0, "Rotated video cannot be copied into MKV or WebM yet.");
+            let boxes = children(entry.get(86..).context("Invalid video sample description")?)?;
+            let (id, private) = match &fourcc {
+                b"avc1" | b"avc3" => ("V_MPEG4/ISO/AVC", find(&boxes, b"avcC").context("Missing avcC box")?.to_vec()),
+                b"hvc1" | b"hev1" => ("V_MPEGH/ISO/HEVC", find(&boxes, b"hvcC").context("Missing hvcC box")?.to_vec()),
+                b"av01" => ("V_AV1", find(&boxes, b"av1C").context("Missing av1C box")?.to_vec()),
+                b"vp09" => ("V_VP9", Vec::new()),
+                _ => bail!(unsupported()),
+            };
+            TrackSpec::video(number, id, private, track.width, track.height)
+        }
+        Kind::Audio => {
+            let channels = u32::from(u16::from_be_bytes(entry.get(24..26).context("Invalid audio sample description")?.try_into()?));
+            let rate = f64::from(u16::from_be_bytes(entry.get(32..34).context("Invalid audio sample description")?.try_into()?));
+            let (id, private) = match (&fourcc, track.codec.as_str()) {
+                (b"mp4a", "aac") => ("A_AAC", esds_config(entry).map(|(_, config)| config).filter(|c| !c.is_empty()).context("Missing AAC configuration")?),
+                (b"mp4a", "mp3") => ("A_MPEG/L3", Vec::new()),
+                (b"ac-3", _) => ("A_AC3", Vec::new()),
+                (b"ec-3", _) => ("A_EAC3", Vec::new()),
+                (b"Opus", _) => {
+                    let boxes = audio_children(entry)?;
+                    let (head, delay) = opus_head(find(&boxes, b"dOps").context("Missing dOps box")?)?;
+                    let mut spec = TrackSpec::audio(number, "A_OPUS", head, 48_000.0, channels.max(1));
+                    spec.codec_delay_ns = delay;
+                    spec.seek_preroll_ns = 80_000_000;
+                    return Ok(spec);
+                }
+                (b"fLaC", _) => {
+                    let boxes = audio_children(entry)?;
+                    let mut private = b"fLaC".to_vec();
+                    private.extend_from_slice(find(&boxes, b"dfLa").and_then(|b| b.get(4..)).context("Missing dfLa box")?);
+                    ("A_FLAC", private)
+                }
+                _ => bail!(unsupported()),
+            };
+            TrackSpec::audio(number, id, private, rate, channels.max(1))
+        }
+    };
+    spec.language = language_of(track.lang);
+    Ok(spec)
+}
+
+fn language_of(packed: u16) -> String {
+    let letters: String = [10, 5, 0].iter().map(|shift| char::from(((packed >> shift) & 0x1f) as u8 + 0x60)).collect();
+    if letters.chars().all(|c| c.is_ascii_lowercase()) { letters } else { "und".into() }
+}
+
+pub(super) fn matroska_input(movie: &Movie, spec: &CopySpec) -> Result<MatroskaInput> {
+    use fileid_video::demux::matroska::streams::PacketRef;
+    let outs = plan(movie, spec)?;
+    let movie_scale = i128::from(movie.timescale);
+    let mut tracks = Vec::new();
+    let mut ordered: Vec<(i128, PacketRef)> = Vec::new();
+    let mut lowest = 0i128;
+    let mut end = 0i128;
+    for (index, out) in outs.iter().enumerate() {
+        let number = index as u64 + 1;
+        tracks.push(matroska_track(number, out.track)?);
+        let scale = i128::from(out.track.timescale);
+        let lead = i128::from(out.empty) * NANOS / movie_scale;
+        let dts0 = out.dts0();
+        for sample in out.samples() {
+            let decode = i128::from(sample.dts - dts0) * NANOS / scale + lead;
+            let present = i128::from(sample.dts - dts0 + i64::from(sample.cts_off) - out.media_time) * NANOS / scale + lead;
+            let length = i128::from(sample.dur) * NANOS / scale;
+            lowest = lowest.min(present);
+            end = end.max(present + length);
+            ordered.push((
+                decode,
+                PacketRef {
+                    track: number,
+                    pts_ns: i64::try_from(present).context("A timestamp is out of range")?,
+                    duration_ns: Some(length as u64),
+                    key: out.track.kind == Kind::Audio || sample.sync,
+                    offset: sample.offset,
+                    size: sample.size,
+                },
+            ));
+        }
+    }
+    ordered.sort_by_key(|(decode, _)| *decode);
+    let shift_ns = i64::try_from(lowest).context("A timestamp is out of range")?;
+    Ok(MatroskaInput {
+        tracks,
+        packets: ordered.into_iter().map(|(_, packet)| packet).collect(),
+        shift_ns,
+        duration_ns: u64::try_from(end - lowest).unwrap_or(0),
+    })
+}
+
 pub(super) fn spec_for(recipe: &ToolRecipe) -> Result<CopySpec> {
     let container = match recipe.format.as_str() {
         "mov" => Container::Mov,
@@ -986,6 +1138,9 @@ pub(super) struct CopyRuntime;
 
 impl MediaRuntime for CopyRuntime {
     fn probe(&self, path: &Path) -> Result<MediaProbe> {
+        if mkv_copy::is_matroska(path) {
+            return mkv_copy::probe(path);
+        }
         Movie::open(path)?.probe()
     }
 
@@ -994,11 +1149,36 @@ impl MediaRuntime for CopyRuntime {
     }
 
     fn export(&self, recipe: &ToolRecipe, source: &Path, _: &MediaProbe, _: &Path, stage_file: &File, cancelled: &AtomicBool) -> Result<()> {
+        if mkv_copy::is_matroska_format(&recipe.format) {
+            let spec = mkv_copy::spec_for(recipe)?;
+            return if mkv_copy::is_matroska(source) {
+                mkv_copy::from_matroska(&spec, source, stage_file, cancelled)
+            } else {
+                mkv_copy::from_mp4(&spec, source, stage_file, cancelled)
+            };
+        }
+        ensure!(!mkv_copy::is_matroska(source), mkv_copy::UNSUPPORTED);
         let spec = spec_for(recipe)?;
         copy(&Movie::open(source)?, source, &spec, stage_file, cancelled)
     }
 
+    fn matroska(&self) -> bool {
+        true
+    }
+
+    fn can_run_source(&self, recipe: &ToolRecipe, source: &Path) -> Result<()> {
+        ensure!(mkv_copy::is_matroska_format(&recipe.format) || !mkv_copy::is_matroska(source), mkv_copy::UNSUPPORTED);
+        Ok(())
+    }
+
     fn can_run(&self, recipe: &ToolRecipe, probe: Option<&MediaProbe>) -> Result<()> {
+        if mkv_copy::is_matroska_format(&recipe.format) {
+            mkv_copy::spec_for(recipe)?;
+            if let Some(probe) = probe {
+                mkv_copy::check_codecs(recipe, probe)?;
+            }
+            return Ok(());
+        }
         spec_for(recipe)?;
         if recipe.kind == "audio"
             && let Some(probe) = probe {
@@ -1021,7 +1201,8 @@ impl MediaRuntime for CopyRuntime {
 
     fn detail(&self, kind: &str) -> &'static str {
         match kind {
-            "trim" => "Keep a start-to-end interval by copying H.264/HEVC video and AAC audio without re-encoding; the cut starts at the preceding keyframe. Frame-accurate (re-encoded) trims need a system encoder and are not offered. Camera and location metadata is stripped.",
+            "trim" => "Keep a start-to-end interval by copying the video and audio without re-encoding; the cut starts at the preceding keyframe. MP4, MOV, MKV and WebM files are supported; frame-accurate (re-encoded) trims need a system encoder and are not offered. Camera and location metadata is stripped.",
+            "remux" => "Move video and audio between MP4, MOV, MKV and WebM without re-encoding. MP4 and MOV take H.264/HEVC with AAC; MKV also takes VP8, VP9, AV1 and Opus, Vorbis, FLAC, MP3 or AC-3; WebM takes VP8, VP9, AV1 with Opus or Vorbis. MKV and WebM files can be remuxed only into MKV or WebM. Other codecs are refused rather than converted.",
             "audio" => "Copy the AAC audio track into an M4A file without re-encoding. Files with other audio codecs or no audio are refused.",
             "proxy" => UNSUPPORTED,
             other => super::media_recipes::detail(other),

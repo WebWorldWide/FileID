@@ -65,7 +65,7 @@ pub(super) fn validate(recipe: &ToolRecipe) -> Result<()> {
     let format = recipe.format.as_str();
     match recipe.kind.as_str() {
         "trim" => {
-            ensure!(["mp4", "mov"].contains(&format), message::TRIM_FORMAT);
+            ensure!(["mp4", "mov", "mkv", "webm"].contains(&format), message::TRIM_FORMAT);
             let mode = recipe.trim_mode.as_deref().filter(|mode| ["keyframe", "exact"].contains(mode));
             let mode = mode.context(message::TRIM_MODE)?;
             ensure!(mode == "keyframe" || format == "mp4", message::EXACT_TRIM_FORMAT);
@@ -76,7 +76,7 @@ pub(super) fn validate(recipe: &ToolRecipe) -> Result<()> {
             ensure!(start >= 0.0, message::TRIM_NEGATIVE);
             ensure!(end - start >= 0.1, message::TRIM_RANGE);
         }
-        "remux" => ensure!(["mp4", "mov"].contains(&format), message::REMUX_FORMAT),
+        "remux" => ensure!(["mp4", "mov", "mkv", "webm"].contains(&format), message::REMUX_FORMAT),
         "audio" => ensure!(format == "m4a", message::AUDIO_FORMAT),
         "proxy" => ensure!(format == "mp4" && [640, 960].contains(&recipe.max_dimension), message::PROXY_FORMAT),
         _ => {
@@ -113,6 +113,8 @@ fn source_container(source: &Path) -> Option<&'static str> {
     match source.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "mp4" | "m4v" => Some("mp4"),
         "mov" => Some("mov"),
+        "mkv" => Some("mkv"),
+        "webm" => Some("webm"),
         _ => None,
     }
 }
@@ -194,11 +196,15 @@ pub(super) fn check_source(recipe: &ToolRecipe, source: &Path, probe: &MediaProb
     }
     ensure!(probe.video_count == 1, message::NO_VIDEO);
     if copies_streams(recipe) {
-        ensure!(
-            matches!(probe.video_codec.as_deref(), Some("h264" | "hevc"))
-                && (probe.audio_count == 0 || probe.audio_codec.as_deref() == Some("aac")),
-            message::COPY_CODECS
-        );
+        if matches!(container, "mkv" | "webm") || super::mkv_copy::is_matroska_format(&recipe.format) {
+            super::mkv_copy::check_codecs(recipe, probe)?;
+        } else {
+            ensure!(
+                matches!(probe.video_codec.as_deref(), Some("h264" | "hevc"))
+                    && (probe.audio_count == 0 || probe.audio_codec.as_deref() == Some("aac")),
+                message::COPY_CODECS
+            );
+        }
     } else {
         ensure!(!probe.hdr, message::HDR);
     }
@@ -344,7 +350,16 @@ pub(super) trait MediaRuntime: Send + Sync {
         self.run(&ffmpeg_args(recipe, source, probe)?, stage_file, cancelled)
     }
     /// Refuses recipes this runtime cannot perform; `probe` is the source when it has been read.
-    fn can_run(&self, _recipe: &ToolRecipe, _probe: Option<&MediaProbe>) -> Result<()> {
+    fn can_run(&self, recipe: &ToolRecipe, _probe: Option<&MediaProbe>) -> Result<()> {
+        ensure!(self.matroska() || !super::mkv_copy::is_matroska_format(&recipe.format), message::REMUX_FORMAT);
+        Ok(())
+    }
+    /// Whether MKV and WebM files are accepted as sources and written as outputs.
+    fn matroska(&self) -> bool {
+        false
+    }
+    /// Refuses a recipe the source file's container cannot take, before any output exists.
+    fn can_run_source(&self, _recipe: &ToolRecipe, _source: &Path) -> Result<()> {
         Ok(())
     }
     fn kind_available(&self, _kind: &str) -> bool {
@@ -443,11 +458,36 @@ struct VettedRuntime;
 
 impl MediaRuntime for VettedRuntime {
     fn probe(&self, path: &Path) -> Result<MediaProbe> {
+        if super::mkv_copy::is_matroska(path) {
+            return super::mkv_copy::probe(path);
+        }
         parse_probe(&super::video_export::probe_json(path)?)
     }
 
     fn run(&self, args: &[String], stage: &File, cancelled: &AtomicBool) -> Result<()> {
         super::video_export::run_to_stage(args, stage, cancelled)
+    }
+
+    fn export(&self, recipe: &ToolRecipe, source: &Path, probe: &MediaProbe, stage: &Path, stage_file: &File, cancelled: &AtomicBool) -> Result<()> {
+        if super::mkv_copy::is_matroska_format(&recipe.format) || super::mkv_copy::is_matroska(source) {
+            return super::mp4_copy::CopyRuntime.export(recipe, source, probe, stage, stage_file, cancelled);
+        }
+        self.run(&ffmpeg_args(recipe, source, probe)?, stage_file, cancelled)
+    }
+
+    fn can_run(&self, recipe: &ToolRecipe, probe: Option<&MediaProbe>) -> Result<()> {
+        if super::mkv_copy::is_matroska_format(&recipe.format) {
+            return super::mp4_copy::CopyRuntime.can_run(recipe, probe);
+        }
+        Ok(())
+    }
+
+    fn matroska(&self) -> bool {
+        true
+    }
+
+    fn can_run_source(&self, recipe: &ToolRecipe, source: &Path) -> Result<()> {
+        super::mp4_copy::CopyRuntime.can_run_source(recipe, source)
     }
 }
 
@@ -466,9 +506,15 @@ pub(super) fn runtime() -> Option<Arc<dyn MediaRuntime>> {
     Some(Arc::new(super::mp4_copy::CopyRuntime) as Arc<dyn MediaRuntime>)
 }
 
+fn check_input(runtime: &dyn MediaRuntime, recipe: &ToolRecipe, source: &Path) -> Result<()> {
+    let container = source_container(source).context(message::INPUT)?;
+    ensure!(runtime.matroska() || !matches!(container, "mkv" | "webm"), message::INPUT);
+    runtime.can_run_source(recipe, source)
+}
+
 pub(super) fn preview(runtime: &dyn MediaRuntime, recipe: &ToolRecipe, source: &Path) -> Result<&'static str> {
     validate(recipe)?;
-    source_container(source).context(message::INPUT)?;
+    check_input(runtime, recipe, source)?;
     runtime.can_run(recipe, None)?;
     let probe = runtime.probe(source)?;
     check_source(recipe, source, &probe)?;
@@ -478,6 +524,7 @@ pub(super) fn preview(runtime: &dyn MediaRuntime, recipe: &ToolRecipe, source: &
 
 pub(super) fn export(runtime: &dyn MediaRuntime, recipe: &ToolRecipe, source: &Path, stage: (&Path, &File), cancelled: &AtomicBool) -> Result<MediaProbe> {
     validate(recipe)?;
+    check_input(runtime, recipe, source)?;
     let before = runtime.probe(source)?;
     check_source(recipe, source, &before)?;
     runtime.can_run(recipe, Some(&before))?;

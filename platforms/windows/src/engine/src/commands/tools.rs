@@ -311,13 +311,21 @@ mod apple_video {
 }
 fn media_capabilities() -> Vec<ToolCapability> {
     let runtime = media_recipes::runtime();
-    let inputs = || vec!["mp4".to_owned(), "mov".to_owned(), "m4v".to_owned()];
-    [("trim", vec!["mp4", "mov"]), ("remux", vec!["mp4", "mov"]), ("audio", vec!["m4a"]), ("proxy", vec!["mp4"]), ("rotate", vec!["mp4", "mov"])]
+    let matroska = runtime.as_ref().is_some_and(|runtime| runtime.matroska());
+    let inputs = |id: &str| {
+        let mut formats = vec!["mp4".to_owned(), "mov".to_owned(), "m4v".to_owned()];
+        if matroska && matches!(id, "trim" | "remux") {
+            formats.extend(["mkv".to_owned(), "webm".to_owned()]);
+        }
+        formats
+    };
+    let copy_outputs = if matroska { vec!["mp4", "mov", "mkv", "webm"] } else { vec!["mp4", "mov"] };
+    [("trim", copy_outputs.clone()), ("remux", copy_outputs), ("audio", vec!["m4a"]), ("proxy", vec!["mp4"]), ("rotate", vec!["mp4", "mov"])]
         .into_iter()
         .map(|(id, outputs)| ToolCapability {
             id: id.into(),
             available: runtime.as_ref().is_some_and(|runtime| runtime.kind_available(id)),
-            input_formats: inputs(),
+            input_formats: inputs(id),
             output_formats: outputs.into_iter().map(str::to_owned).collect(),
             detail: runtime.as_ref().map_or(media_recipes::UNAVAILABLE, |runtime| runtime.detail(id)).into(),
         })
