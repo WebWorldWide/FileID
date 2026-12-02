@@ -124,3 +124,23 @@ fn a_tiff_of_overlapping_pointer_entries_is_cut_off_by_the_entry_budget() {
     );
     assert!(started.elapsed().as_secs() < 5, "the entry budget must bound the work");
 }
+
+#[test]
+fn a_huge_ascii_value_of_separators_does_not_multiply_the_input() {
+    let _serial = ONE_AT_A_TIME.lock().unwrap();
+    let len: usize = 8 << 20;
+    let mut data = b"II*\0\x08\0\0\0\x01\0".to_vec();
+    data.extend_from_slice(&0x0110u16.to_le_bytes());
+    data.extend_from_slice(&2u16.to_le_bytes());
+    data.extend_from_slice(&(len as u32).to_le_bytes());
+    data.extend_from_slice(&18u32.to_le_bytes());
+    data.extend_from_slice(&0u32.to_le_bytes());
+    data.resize(18 + len, 0);
+    let before = LIVE.load(Ordering::Relaxed);
+    PEAK.store(before, Ordering::Relaxed);
+    let exif = exif::read(&data).expect("readable");
+    let model = exif.get(exif::Tag::MODEL).expect("model").to_string();
+    let peak = PEAK.load(Ordering::Relaxed).saturating_sub(before);
+    assert!(model.len() < 1 << 20, "{} rendered bytes", model.len());
+    assert!(peak < len, "peaked at {peak} bytes for a {len} byte string value");
+}

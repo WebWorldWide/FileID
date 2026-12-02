@@ -6,6 +6,8 @@ use super::{Context, Error, Tag};
 const MAX_TOP_LEVEL_IFDS: u16 = 8;
 const MAX_ENTRIES_EXAMINED: usize = 1 << 18;
 const ENTRY_LEN: usize = 12;
+/// A run of separators would otherwise cost an empty string (24 bytes) per input byte.
+const MAX_ASCII_STRINGS: usize = 1024;
 
 const EXIF_POINTER: Tag = Tag::new(Context::Tiff, 0x8769);
 const GPS_POINTER: Tag = Tag::new(Context::Tiff, 0x8825);
@@ -280,8 +282,9 @@ pub(super) fn read_value(data: &[u8], little_endian: bool, entry: &Entry) -> Val
     match entry.kind {
         1 => Value::Byte(bytes.to_vec()),
         2 => {
-            let mut parts: Vec<Vec<u8>> = bytes.split(|&b| b == 0).map(<[u8]>::to_vec).collect();
-            if parts.last().is_some_and(Vec::is_empty) {
+            let mut pieces = bytes.split(|&b| b == 0);
+            let mut parts: Vec<Vec<u8>> = pieces.by_ref().take(MAX_ASCII_STRINGS).map(<[u8]>::to_vec).collect();
+            if pieces.next().is_none() && parts.last().is_some_and(Vec::is_empty) {
                 parts.pop();
             }
             Value::Ascii(parts)
