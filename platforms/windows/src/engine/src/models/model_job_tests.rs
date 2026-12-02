@@ -1,7 +1,7 @@
 use crate::util::hex;
 use super::*;
 use crate::models::test_support::receipt;
-use sha2::{Digest, Sha256};
+use crate::util::sha256::Sha256;
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicU64, AtomicUsize},

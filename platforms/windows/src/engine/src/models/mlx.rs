@@ -467,7 +467,7 @@ fn read_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
 }
 
 pub fn sha256_file(path: &Path) -> Option<String> {
-    use sha2::{Digest as _, Sha256};
+    use crate::util::sha256::Sha256;
     let mut file = std::fs::File::open(path).ok()?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];
@@ -482,7 +482,7 @@ pub fn sha256_file(path: &Path) -> Option<String> {
 }
 
 fn sha256_bytes(bytes: &[u8]) -> String {
-    use sha2::{Digest as _, Sha256};
+    use crate::util::sha256::Sha256;
     hex::encode(Sha256::digest(bytes))
 }
 

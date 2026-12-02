@@ -5,7 +5,7 @@ use super::super::{
     runtime_cache,
 };
 use super::*;
-use sha2::{Digest, Sha256};
+use crate::util::sha256::Sha256;
 use std::{
     io::{Read, Write},
     path::PathBuf,

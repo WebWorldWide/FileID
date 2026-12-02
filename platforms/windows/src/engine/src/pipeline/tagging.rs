@@ -7,11 +7,10 @@ use std::time::{Duration, Instant};
 
 use fileid_meta::exif::{Context as ExifContext, Tag, Value};
 use parking_lot::Mutex;
-use sha2::Digest;
 use tokio::sync::{mpsc, Semaphore};
 
 fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
-    let digest = sha2::Sha256::digest(bytes);
+    let digest = crate::util::sha256::Sha256::digest(bytes);
     let mut out = [0u8; 32];
     out.copy_from_slice(&digest);
     out

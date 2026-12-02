@@ -6,7 +6,6 @@
 //! the first 4 MiB of real camera files from `FILEID_FUZZ_CORPUS`.
 
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -96,17 +95,12 @@ fn cr3(preview: &[u8]) -> Vec<u8> {
 }
 
 fn zip(entries: &[(&str, Vec<u8>)], deflate: bool) -> Vec<u8> {
-    let mut buf = std::io::Cursor::new(Vec::new());
-    {
-        let mut zw = zip::ZipWriter::new(&mut buf);
-        let method = if deflate { zip::CompressionMethod::Deflated } else { zip::CompressionMethod::Stored };
-        for (name, body) in entries {
-            zw.start_file::<_, ()>(*name, zip::write::SimpleFileOptions::default().compression_method(method)).unwrap();
-            zw.write_all(body).unwrap();
-        }
-        zw.finish().unwrap();
+    let method = if deflate { fileid_zip::writer::Method::Deflate } else { fileid_zip::writer::Method::Stored };
+    let mut builder = fileid_zip::writer::Builder::new();
+    for (name, body) in entries {
+        builder.file(name, body, method);
     }
-    buf.into_inner()
+    builder.finish()
 }
 
 fn id3_mp3() -> Vec<u8> {

@@ -1,7 +1,7 @@
 use crate::util::hex;
 use std::{path::PathBuf, sync::{Arc, atomic::{AtomicBool, Ordering}}, io::Read};
 use anyhow::{anyhow, bail, Result};
-use sha2::{Digest, Sha256};
+use crate::util::sha256::Sha256;
 use super::native_admission::{reserve_host, HostAdmissionError};
 use crate::resource_scheduler::{Demand,ResourceScheduler};
 #[derive(Debug,PartialEq,Eq)]

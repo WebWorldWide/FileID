@@ -6,8 +6,6 @@ use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use sha2::Digest;
-
 /// Files at or below this size are hashed in full; larger files use the sampled composite.
 pub(crate) const FULL_HASH_MAX_BYTES: u64 = 16 * 1024 * 1024;
 const CHUNK: usize = 1024 * 1024;
@@ -118,7 +116,7 @@ fn exact_file_sha256_until_with_identity(
             "could not capture exact file handle identity",
         )
     })?;
-    let mut sha = sha2::Sha256::new();
+    let mut sha = crate::util::sha256::Sha256::new();
     let mut buffer = vec![0u8; 1024 * 1024];
     loop {
         if should_cancel() {
@@ -192,7 +190,7 @@ fn sample_sha256(path: &Path, expected_size: u64) -> std::io::Result<[u8; 32]> {
     if !metadata.is_file() || metadata.len() != expected_size {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "file type or size changed before sampling"));
     }
-    let mut sha = sha2::Sha256::new();
+    let mut sha = crate::util::sha256::Sha256::new();
     let mut buffer = vec![0u8; SAMPLE_CHUNK];
     let head = SAMPLE_CHUNK.min(expected_size as usize);
     file.read_exact(&mut buffer[..head])?;
@@ -350,7 +348,7 @@ fn hash_with_threshold(
     legacy: bool,
 ) -> std::io::Result<([u8; 32], Option<LegacyHashes>)> {
     let mut f = std::fs::File::open(super::path_safety::to_extended_length(path))?;
-    let mut sha = sha2::Sha256::new();
+    let mut sha = crate::util::sha256::Sha256::new();
     let mut v2 = legacy.then(blake3::Hasher::new);
     if size <= full_max {
         let mut buf = vec![0u8; 64 * 1024];
@@ -699,7 +697,7 @@ mod tests {
         h.update(&size.to_le_bytes());
         let stamped_by_v001 = *h.finalize().as_bytes();
 
-        let mut sha = sha2::Sha256::new();
+        let mut sha = crate::util::sha256::Sha256::new();
         sha.update(&body[..MB]);
         for k in 1..=4u64 {
             let off = (size * k / 5) as usize;

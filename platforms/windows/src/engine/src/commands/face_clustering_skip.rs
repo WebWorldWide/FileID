@@ -8,7 +8,7 @@
 use crate::util::hex;
 use crate::ipc::FaceClusteringResult;
 use rusqlite::{types::ValueRef, Connection};
-use sha2::{Digest, Sha256};
+use crate::util::sha256::Sha256;
 use std::path::PathBuf;
 
 const VERSION: &str = "face-clustering-fingerprint-1";
