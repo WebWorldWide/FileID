@@ -166,6 +166,14 @@ fn went_missing(error: &std::io::Error) -> bool {
         || matches!(error.raw_os_error(), Some(libc::ENXIO | libc::ENODEV | libc::EIO | libc::ENOTDIR))
 }
 
+fn pdf_text(path: &Path) -> Option<String> {
+    #[cfg(feature = "own-pdf")]
+    if let Some(text) = crate::pipeline::own_pdf::text(path, STORED_TEXT_CHARS * 4) {
+        return Some(text);
+    }
+    scan::document_text(path, STORED_TEXT_CHARS).flatten()
+}
+
 fn stored_text(text: Option<String>) -> Option<String> {
     let trimmed = text?.trim().to_string();
     (!trimmed.is_empty()).then(|| trimmed.chars().take(STORED_TEXT_CHARS).collect())
@@ -203,7 +211,7 @@ pub(super) fn predecode(file: DiscoveredFile, legacy: bool, twins: Option<&TwinR
             FileKind::Pdf => {
                 frame.large_pdf = file.size_bytes as f64 / 1_048_576.0 > 20.0;
                 if !frame.large_pdf {
-                    doc_text = stored_text(scan::document_text(&file.path, STORED_TEXT_CHARS).flatten());
+                    doc_text = stored_text(pdf_text(&file.path));
                 }
             }
             FileKind::Doc => {

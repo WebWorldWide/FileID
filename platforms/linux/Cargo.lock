@@ -608,6 +608,7 @@ dependencies = [
  "blake3",
  "chrono",
  "crossbeam-channel",
+ "fileid-pdf",
  "futures-util",
  "hex",
  "image",
@@ -657,6 +658,10 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
 ]
+
+[[package]]
+name = "fileid-pdf"
+version = "0.1.0"
 
 [[package]]
 name = "filetime"
