@@ -2,11 +2,17 @@
 
 pub mod archive_names;
 pub(crate) mod capture_date_backfill;
+pub mod decode;
 pub mod discovery;
+pub mod tagged;
+#[cfg(feature = "ml")]
 pub mod tagging;
 pub mod twin_reuse;
+#[cfg(feature = "ml")]
 pub mod catch_up;
+#[cfg(feature = "ml")]
 pub mod scan_models;
+#[cfg(feature = "ml")]
 pub mod batch_clip;
 pub mod dbwriter;
 pub mod face_clustering;

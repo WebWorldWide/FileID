@@ -10,7 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use tokio::sync::mpsc;
 
 use crate::coordinator::ScanCoordinator;
-use crate::pipeline::tagging::TaggedFile;
+use crate::pipeline::tagged::TaggedFile;
 use crate::platform::{dbwriter_batch_size_for, memory_tier};
 
 /// Fallback flush size if adaptive sizing yields nothing; `current_batch_size()` picks Low=64, Balanced=250, High=500.
@@ -815,7 +815,7 @@ impl DbWriter {
 
                 if f.failed {
                     *failed += 1;
-                    if self.timeouts_are_retried && f.error_message.as_deref() == Some(crate::pipeline::tagging::TIMED_OUT_MESSAGE) {
+                    if self.timeouts_are_retried && f.error_message.as_deref() == Some(crate::pipeline::tagged::TIMED_OUT_MESSAGE) {
                         self.retried_timeouts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
                 } else if matches!(
@@ -837,7 +837,7 @@ impl DbWriter {
                 clip.push(f.clip_ms);
                 let insert_ms = insert_started.elapsed().as_secs_f64() * 1000.0;
                 store.push(insert_ms);
-                if crate::pipeline::tagging::perf_trace_enabled() {
+                if crate::pipeline::tagged::perf_trace_enabled() {
                     tracing::debug!(
                         target: "FileIDEngine::perf",
                         stage = "db_write_done",
@@ -1281,7 +1281,7 @@ mod tests {
     use super::*;
     use crate::db::name_sort::name_sort_key;
     use crate::pipeline::discovery::FileKind;
-    use crate::pipeline::tagging::DetectedFace;
+    use crate::pipeline::tagged::DetectedFace;
     use rusqlite::OptionalExtension;
     use std::path::PathBuf;
 
@@ -2387,8 +2387,8 @@ mod tests {
         file.faces_evaluated = true;
         file.has_faces = true;
         file.vision_faces = Some(vec![
-            crate::pipeline::tagging::VisionFace { bbox: "0.1000,0.2000,0.3000,0.4000".into(), quality: Some(0.5), excluded: false },
-            crate::pipeline::tagging::VisionFace { bbox: "0.6000,0.6000,0.0100,0.0100".into(), quality: None, excluded: true },
+            crate::pipeline::tagged::VisionFace { bbox: "0.1000,0.2000,0.3000,0.4000".into(), quality: Some(0.5), excluded: false },
+            crate::pipeline::tagged::VisionFace { bbox: "0.6000,0.6000,0.0100,0.0100".into(), quality: None, excluded: true },
         ]);
         file.ocr_stage_ran = true;
         file.has_text = true;
@@ -2425,7 +2425,7 @@ mod tests {
         file.faces_evaluated = true;
         let mut embedding = vec![0.0; 128];
         embedding[0] = 1.0;
-        file.faces.push(crate::pipeline::tagging::DetectedFace {
+        file.faces.push(crate::pipeline::tagged::DetectedFace {
             bbox: [1.0, 2.0, 10.0, 10.0],
             embedding,
             embedding_model: Some("fixture-weight-hash".to_owned()),
@@ -2696,7 +2696,7 @@ mod tests {
 mod twin_reuse_tests {
     use super::*;
     use crate::pipeline::discovery::FileKind;
-    use crate::pipeline::tagging::DetectedFace;
+    use crate::pipeline::tagged::DetectedFace;
     use std::path::PathBuf;
 
     fn image(path: &str, hash: [u8; 32]) -> TaggedFile {
@@ -3365,7 +3365,7 @@ mod timeout_retry_tests {
             moved_from_known_row: false,
         });
         file.failed = true;
-        file.error_message = Some(crate::pipeline::tagging::TIMED_OUT_MESSAGE.to_string());
+        file.error_message = Some(crate::pipeline::tagged::TIMED_OUT_MESSAGE.to_string());
         file
     }
 

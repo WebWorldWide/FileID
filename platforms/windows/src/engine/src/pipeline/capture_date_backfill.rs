@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 use rusqlite::{params, Connection};
 use sha2::Digest;
 
-use crate::scan_session::{prefix_upper_bound, root_descendant_prefix};
+use crate::scan_roots::{prefix_upper_bound, root_descendant_prefix};
 
 const VERSION: &str = "v4";
 const READ_CHUNK: usize = 200;
@@ -149,7 +149,7 @@ fn run_chunked(
             let captured = readable_here
                 .then(|| match kind.as_str() {
                     "video" => crate::util::video_creation_date::container_creation_unix(path),
-                    _ => super::tagging::capture_time_from_head(path),
+                    _ => super::decode::capture_time_from_head(path),
                 })
                 .flatten()?;
             stored.is_none_or(|stored| (stored - captured).abs() > 1.0).then_some((*id, captured))

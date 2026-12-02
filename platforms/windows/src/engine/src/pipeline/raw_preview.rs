@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn olympus_panasonic_and_canon_raws_report_camera_date_and_place() {
-        use crate::pipeline::tagging::{exif_datetime_to_unix, parse_exif_fields};
+        use crate::pipeline::decode::{exif_datetime_to_unix, parse_exif_fields};
         let now = chrono::Utc::now().timestamp() as f64;
         let taken = exif_datetime_to_unix("2026:09:19 18:30:00", Some("-05:00"), now);
         assert!(taken.is_some());
@@ -555,7 +555,7 @@ mod tests {
         raf.extend_from_slice(&preview);
         let head = &raf[..raf.len() - preview.len() / 2];
         for bytes in [&raf[..], head] {
-            let (model, _, _, captured) = crate::pipeline::tagging::parse_exif_fields(bytes).expect("RAF EXIF");
+            let (model, _, _, captured) = crate::pipeline::decode::parse_exif_fields(bytes).expect("RAF EXIF");
             assert_eq!(model.as_deref(), Some("X-T5"));
             assert!(captured.is_some());
         }

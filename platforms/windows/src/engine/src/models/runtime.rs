@@ -3,7 +3,7 @@
 // probe the Hardware card shows, the device-removed marker the llama.cpp path
 // and the pipeline consult, and the user's "force CPU" setting.
 
-use super::inference::TRACT_CPU;
+pub const TRACT_CPU: &str = "tract-cpu";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code))]

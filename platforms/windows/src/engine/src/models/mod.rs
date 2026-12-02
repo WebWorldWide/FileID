@@ -2,6 +2,7 @@
 // (macOS). Loading is fail-soft: a missing model's load returns Err and the pipeline's `load_optional` degrades that
 // stage to a no-op.
 
+#[cfg(feature = "ml")]
 pub mod bge_text;
 pub mod catalog;
 pub(crate) mod resident_model;
@@ -10,6 +11,7 @@ pub mod license;
 pub mod manifest;
 pub mod mlx;
 pub mod benchmark;
+#[cfg(feature = "ml")]
 pub mod clip_text;
 pub mod clip_space;
 pub mod clip_tokenizer;
@@ -18,20 +20,28 @@ mod golden;
 #[cfg(test)]
 mod test_support;
 pub mod idle;
+#[cfg(feature = "ml")]
 pub mod inference;
+#[cfg(feature = "ml")]
 pub mod mobileclip;
+#[cfg(feature = "ml")]
 pub mod ram_plus;
+#[cfg(feature = "ml")]
 pub mod ram_plus_batch;
 pub mod registry;
 pub mod required;
 pub mod runtime;
+#[cfg(feature = "ml")]
 pub mod scene_vocab;
 pub mod search_strength;
 pub mod face_align;
 pub mod face_landmark_match;
 pub mod face_geometry;
+#[cfg(feature = "ml")]
 pub mod face_mesh;
+#[cfg(feature = "ml")]
 pub mod sface;
+#[cfg(feature = "ml")]
 pub mod yunet;
 pub mod vlm;
 pub mod vlm_server;
@@ -43,6 +53,7 @@ pub(crate) mod model_provenance;
 pub(crate) mod model_job;
 pub(crate) mod runtime_cache;
 pub(crate) mod resident_service;
+pub mod weights;
 pub mod wordpiece_tokenizer;
 
 pub use clip_tokenizer::ClipTokenizer;

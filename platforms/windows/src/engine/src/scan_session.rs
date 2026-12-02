@@ -15,8 +15,10 @@ use crate::ipc::{
 use crate::pipeline::dbwriter::{BatchStats, DbWriter};
 use crate::pipeline::discovery::{path_fingerprint_text, Discovery, SkipFingerprint};
 use crate::pipeline::scan_models::ModelSource;
-use crate::pipeline::tagging::{Tagger, TaggedFile};
+use crate::pipeline::tagged::TaggedFile;
+use crate::pipeline::tagging::Tagger;
 use crate::platform::{PriorityBoost, SleepGuard};
+use crate::scan_roots::{prefix_upper_bound, root_descendant_prefix, scan_root_reachable, HIDDEN_ROW_MESSAGE, record_library_root_started};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionPhase {
@@ -119,42 +121,6 @@ pub struct ScanSession {
     /// Decided by the first pass; a follow-up starts with that pass's rows.
     capture_dates_current: Option<bool>,
     progress_floor: ProgressFloor,
-}
-
-/// Lists `root` among the library's scanned locations and marks its scan as running.
-pub fn record_library_root_started(conn: &rusqlite::Connection, root: &Path, started_unix: f64, display: Option<&str>) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT INTO library_roots(path,display,kind,added_at,last_status) VALUES(?1,COALESCE(?4,?1),?2,?3,'running') \
-         ON CONFLICT(path) DO UPDATE SET last_status='running', display=COALESCE(?4,display)",
-        rusqlite::params![root.to_string_lossy(), library_root_kind(root), started_unix, display],
-    )
-    .map(|_| ())
-}
-
-pub fn record_library_root_finished(conn: &rusqlite::Connection, root: &Path, completed_unix: f64, status: &str) -> rusqlite::Result<()> {
-    conn.execute(
-        "UPDATE library_roots SET last_scan_at=?1,last_status=?2 WHERE path=?3",
-        rusqlite::params![completed_unix, status, root.to_string_lossy()],
-    )
-    .map(|_| ())
-}
-
-fn library_root_kind(root: &Path) -> &'static str {
-    let text = root.to_string_lossy();
-    if text.starts_with("\\\\") {
-        return "network";
-    }
-    #[cfg(windows)]
-    match crate::platform::storage_type_for_path(root) {
-        crate::platform::StorageType::Network => return "network",
-        crate::platform::StorageType::Removable => return "external",
-        _ => {}
-    }
-    if external_mount_prefix(&text) { "external" } else { "internal" }
-}
-
-fn external_mount_prefix(text: &str) -> bool {
-    ["/Volumes/", "/media/", "/run/media/"].iter().any(|prefix| text.starts_with(prefix))
 }
 
 /// True when a directory the walk read was modified after `since` or is gone.
@@ -1092,7 +1058,7 @@ pub fn timeout_retry_backoff(round: u32) -> Duration {
 pub(crate) fn count_retryable_timeouts(conn: &Connection, root: &Path, since: f64) -> u64 {
     let lo = root_descendant_prefix(root);
     let hi = prefix_upper_bound(&lo);
-    let [current, per_file, vision] = crate::pipeline::tagging::TIMEOUT_MESSAGES;
+    let [current, per_file, vision] = crate::pipeline::tagged::TIMEOUT_MESSAGES;
     let base = "SELECT COUNT(*) FROM files f WHERE f.failed = 1 AND f.error_message IN (?1, ?2, ?3) AND f.scanned_at >= ?4 \
                 AND f.path_text >= ?5 \
                 AND COALESCE((SELECT c.attempts FROM scan_failures c WHERE c.file_id = f.id), 0) < ?6";
@@ -1619,7 +1585,7 @@ pub(crate) const SKIP_SET_VIDEO_CLIP_GATE: &str =
 fn video_clip_gate() -> &'static str {
     if cfg!(all(not(windows), not(target_os = "linux")))
         && clip_can_embed()
-        && crate::pipeline::tagging::video_frames_available()
+        && crate::pipeline::decode::video_frames_available()
     {
         SKIP_SET_VIDEO_CLIP_GATE
     } else {
@@ -1633,13 +1599,13 @@ fn clip_can_embed() -> bool {
 }
 
 fn clip_installed() -> bool {
-    crate::models::mobileclip::default_weights_path().is_ok_and(|p| p.exists())
+    crate::models::weights::mobileclip().is_ok_and(|p| p.exists())
 }
 
 /// True once the BGE document embedder's weights are on disk, the same probe the tagger uses (tagging.rs). Gates `SKIP_SET_TEXT_EMBED_GATE`:
 /// with no model installed no doc could embed, so forcing embeddingless docs out of the skip set would re-walk every doc on every scan.
 fn bge_installed() -> bool {
-    crate::models::bge_text::default_weights_path()
+    crate::models::weights::bge_text()
         .map(|p| p.exists())
         .unwrap_or(false)
 }
@@ -1683,54 +1649,6 @@ fn should_reconcile_missing_rows(
     test_file_cap: u64,
 ) -> bool {
     !cancelled && !gpu_dead && discovery_done && discovery_errors == 0 && test_file_cap == 0
-}
-
-/// False when the scan root cannot be trusted to reflect the library: missing, not a directory, empty or unreadable, or (macOS) a leftover
-/// `/Volumes/<name>` folder on the boot volume after the drive was unplugged.
-pub fn scan_root_reachable(root: &Path) -> bool {
-    root_is_trustworthy(root, &device_of)
-}
-
-#[cfg(target_os = "macos")]
-fn device_of(path: &Path) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(path).ok().map(|meta| meta.dev())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn device_of(_path: &Path) -> Option<u64> {
-    None
-}
-
-/// `device_of` is the seam for the mount-point check (see [`is_unmounted_volume_stub`]).
-fn root_is_trustworthy(root: &Path, device_of: &dyn Fn(&Path) -> Option<u64>) -> bool {
-    if !root.is_dir() {
-        return false;
-    }
-    if !std::fs::read_dir(root).is_ok_and(|mut entries| entries.next().is_some()) {
-        return false;
-    }
-    !(cfg!(target_os = "macos") && is_unmounted_volume_stub(root, device_of))
-}
-
-/// A folder under `/Volumes` that sits on the same device as `/Volumes` itself is not a
-/// mounted drive: macOS leaves it behind when a drive is unplugged. A symlink there (the
-/// boot volume's own entry) is not a stub.
-fn is_unmounted_volume_stub(root: &Path, device_of: &dyn Fn(&Path) -> Option<u64>) -> bool {
-    let volumes = Path::new("/Volumes");
-    if root == volumes || !root.starts_with(volumes) {
-        return false;
-    }
-    if std::fs::canonicalize(root).is_ok_and(|resolved| resolved != root) {
-        return false;
-    }
-    matches!((device_of(root), device_of(volumes)), (Some(here), Some(there)) if here == there)
-}
-
-pub(crate) fn root_descendant_prefix(root: &Path) -> String {
-    let mut prefix = root.to_string_lossy().trim_end_matches(['\\', '/']).to_string();
-    prefix.push(std::path::MAIN_SEPARATOR);
-    prefix
 }
 
 fn soft_hide_missing_rows(
@@ -1782,7 +1700,6 @@ fn soft_hide_missing_rows(
 /// `FILEID_HIDDEN_RETENTION_DAYS` overrides it (tests and the soak; 0 removes at the end of the scan that hid the row).
 pub(crate) const HIDDEN_ROW_RETENTION_DAYS: f64 = 30.0;
 const HIDDEN_PURGE_BATCH: usize = 200;
-pub(crate) const HIDDEN_ROW_MESSAGE: &str = "File is no longer present under the completed scan root.";
 
 pub(crate) fn hidden_retention_days() -> f64 {
     parse_retention_days(std::env::var("FILEID_HIDDEN_RETENTION_DAYS").ok().as_deref())
@@ -1970,27 +1887,6 @@ pub(crate) fn purge_excluded_rows(
     purged
 }
 
-/// Exclusive upper bound for a sargable prefix range: `prefix` with its last
-/// Unicode scalar incremented, so `path_text >= prefix AND path_text < upper`
-/// selects exactly the rows `LIKE 'prefix%'` would (BINARY collation). Returns
-/// None when no finite bound exists.
-pub(crate) fn prefix_upper_bound(prefix: &str) -> Option<String> {
-    let mut chars: Vec<char> = prefix.chars().collect();
-    while let Some(last) = chars.pop() {
-        let mut cp = last as u32 + 1;
-        // Jump the UTF-16 surrogate gap; those code points are not scalars.
-        if (0xD800..=0xDFFF).contains(&cp) {
-            cp = 0xE000;
-        }
-        if let Some(next) = char::from_u32(cp) {
-            chars.push(next);
-            return Some(chars.iter().collect());
-        }
-        // cp > 0x10FFFF (last was char::MAX) — carry into the previous char.
-    }
-    None
-}
-
 const PROGRESS_THROTTLE_MS: u128 = 100;
 const PROGRESS_THROTTLE_FILES: u64 = 1000;
 
@@ -2061,15 +1957,6 @@ fn maybe_emit_progress(
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn removable_mount_roots_are_filed_as_external() {
-        assert!(external_mount_prefix("/media/me/USB"));
-        assert!(external_mount_prefix("/run/media/me/USB"));
-        assert!(external_mount_prefix("/Volumes/Photos"));
-        assert!(!external_mount_prefix("/home/me/Pictures"));
-        assert!(!external_mount_prefix("/mnt/c/Users"));
-    }
-
     use super::*;
 
     struct NeverWarm;
@@ -2127,36 +2014,6 @@ mod tests {
     }
 
     #[test]
-    fn a_scan_root_must_exist_be_a_folder_and_list_something() {
-        let dir = std::env::temp_dir().join(format!("fileid-root-guard-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let no_device = |_: &Path| None;
-        assert!(!root_is_trustworthy(&dir.join("missing"), &no_device), "missing");
-        let file = dir.join("file.txt");
-        std::fs::write(&file, b"x").unwrap();
-        assert!(!root_is_trustworthy(&file, &no_device), "a file");
-        let empty = dir.join("empty");
-        std::fs::create_dir_all(&empty).unwrap();
-        assert!(!root_is_trustworthy(&empty, &no_device), "empty");
-        assert!(root_is_trustworthy(&dir, &no_device), "a folder with entries");
-        assert!(scan_root_reachable(&dir));
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_leftover_volumes_folder_on_the_boot_device_is_a_stub() {
-        let same = |_: &Path| Some(7);
-        let mounted = |path: &Path| Some(if path == Path::new("/Volumes") { 7 } else { 9 });
-        let root = Path::new("/Volumes/Stub/Photos");
-        assert!(is_unmounted_volume_stub(root, &same));
-        assert!(!is_unmounted_volume_stub(root, &mounted), "a mounted drive has its own device");
-        assert!(!is_unmounted_volume_stub(Path::new("/Users/me/Photos"), &same), "only /Volumes");
-        assert!(!is_unmounted_volume_stub(Path::new("/Volumes"), &same));
-        assert!(!is_unmounted_volume_stub(root, &|_: &Path| None), "no device: do not guess");
-    }
-
-    #[test]
     fn an_unreachable_root_keeps_the_notice_for_a_disconnected_drive() {
         let notice = discovery_notice(0, 40, 0, 0, "/lib", false).unwrap();
         assert_eq!(notice.kind, "empty_folder");
@@ -2200,50 +2057,11 @@ mod tests {
     }
 
     #[test]
-    fn files_that_keep_failing_join_the_skip_set_with_their_stored_size_and_date() {
-        let conn = crate::db::test_support::memory_db();
-        let sep = std::path::MAIN_SEPARATOR;
-        let path = |name: &str| format!("{sep}lib{sep}{name}");
-        let context = crate::pipeline::catch_up::failure_context();
-        let add = |id: i64, name: &str, failed: i64, owes: bool, attempts: i64, build: &str| {
-            crate::db::test_support::insert_file(&conn, id, &path(name), "image");
-            conn.execute("UPDATE files SET failed = ?2 WHERE id = ?1", rusqlite::params![id, failed]).unwrap();
-            let sql = if owes {
-                "INSERT INTO scan_catchup (file_id, stages, size_bytes, modified_at, vision, face_count, attempts, created_at) VALUES (?1, 1, 100, 10, ?3, 0, ?2, 0)"
-            } else {
-                "INSERT INTO scan_failures (file_id, size_bytes, modified_at, engine_build, attempts, failed_at) VALUES (?1, 100, 10, ?3, ?2, 0)"
-            };
-            conn.execute(sql, rusqlite::params![id, attempts, build]).unwrap();
-        };
-        add(1, "given-up.jpg", 1, false, 3, context);
-        add(2, "two-tries.jpg", 1, false, 2, context);
-        add(3, "other-build.jpg", 1, false, 5, "fileid-engine 0.0.0 portable");
-        add(4, "owes-tags.jpg", 0, true, 3, "{}");
-        add(5, "fine-now.jpg", 0, false, 3, context);
-        crate::db::test_support::insert_file(&conn, 6, &format!("{sep}elsewhere{sep}given-up.jpg"), "image");
-        conn.execute("UPDATE files SET failed = 1 WHERE id = 6", []).unwrap();
-        conn.execute(
-            "INSERT INTO scan_failures (file_id, size_bytes, modified_at, engine_build, attempts, failed_at) VALUES (6, 100, 10, ?1, 3, 0)",
-            [context],
-        )
-        .unwrap();
-
-        let lo = root_descendant_prefix(Path::new(&format!("{sep}lib")));
-        let hi = prefix_upper_bound(&lo);
-        let mut set = std::collections::HashMap::new();
-        assert_eq!(add_given_up_failures(&conn, &mut set, &lo, hi.as_deref()), 1);
-        assert_eq!(set.get(&path_fingerprint_text(&path("given-up.jpg"))), Some(&(100, Some(10.0))));
-
-        let mut everywhere = std::collections::HashMap::new();
-        assert_eq!(add_given_up_failures(&conn, &mut everywhere, "", None), 2);
-    }
-
-    #[test]
     fn only_this_scans_timed_out_files_with_retries_left_are_read_again() {
         let conn = crate::db::test_support::memory_db();
         let sep = std::path::MAIN_SEPARATOR;
         let path = |name: &str| format!("{sep}lib{sep}{name}");
-        let [current, per_file, vision] = crate::pipeline::tagging::TIMEOUT_MESSAGES;
+        let [current, per_file, vision] = crate::pipeline::tagged::TIMEOUT_MESSAGES;
         let add = |id: i64, name: &str, message: &str, scanned_at: f64, attempts: Option<i64>| {
             crate::db::test_support::insert_file(&conn, id, &path(name), "image");
             conn.execute(
@@ -2515,20 +2333,6 @@ mod tests {
         assert!(eta > 3000.0, "eta should be ~hours ({eta}s)");
     }
 
-    /// The prefix upper bound must select exactly the rows `LIKE 'prefix%'` would under BINARY collation, i.e. lo <= x < hi iff x starts with prefix.
-    #[test]
-    fn prefix_upper_bound_brackets_the_prefix() {
-        let lo = r"C:\Users\a\Photos";
-        let hi = prefix_upper_bound(lo).unwrap();
-        assert!(lo < hi.as_str(), "lo must sort before hi");
-        let child = r"C:\Users\a\Photos\2024\img.jpg";
-        assert!(lo <= child && child < hi.as_str());
-        let sibling = r"C:\Users\a\Pictures\x.jpg";
-        assert!(!(lo <= sibling && sibling < hi.as_str()));
-        assert_eq!(prefix_upper_bound(""), None);
-        assert_eq!(prefix_upper_bound("abc").as_deref(), Some("abd"));
-    }
-
     #[test]
     fn completed_walk_soft_hides_only_unseen_active_rows_and_preserves_metadata() {
         let mut conn = rusqlite::Connection::open_in_memory().unwrap();
@@ -2625,100 +2429,11 @@ mod tests {
     }
 
     #[test]
-    fn a_hidden_row_last_seen_31_days_ago_is_removed_with_what_hangs_off_it_and_its_person_is_reconciled() {
-        let db = retention_db();
-        let old = hidden_row(&db, "old.jpg", 31.0, true, Some(HIDDEN_ROW_MESSAGE));
-        let keep = hidden_row(&db, "keep.jpg", 1.0, false, None);
-        {
-            let conn = db.lock();
-            conn.execute("INSERT INTO persons (id, name, file_count, created_at) VALUES (7, 'Pat', 2, 0)", []).unwrap();
-            conn.execute("INSERT INTO tags (file_id, tag, source) VALUES (?1, 'beach', 'user')", [old]).unwrap();
-            conn.execute("INSERT INTO doc_text (file_id, text) VALUES (?1, 'hello')", [old]).unwrap();
-            conn.execute("INSERT INTO clip_embeddings (file_id, embedding, model) VALUES (?1, X'00', 'm')", [old]).unwrap();
-            conn.execute("INSERT INTO face_prints (id, file_id, print_data, bbox, person_id) VALUES (50, ?1, X'00', '[]', 7)", [old]).unwrap();
-            conn.execute("INSERT INTO face_prints (id, file_id, print_data, bbox, person_id) VALUES (51, ?1, X'00', '[]', 7)", [keep]).unwrap();
-            conn.execute("UPDATE persons SET representative_face_id = 50 WHERE id = 7", []).unwrap();
-        }
-        let out = purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| false);
-        assert_eq!(out.removed, 1);
-        assert!(!row_exists(&db, old) && row_exists(&db, keep));
-        let conn = db.lock();
-        for table in ["tags", "doc_text", "clip_embeddings"] {
-            let n: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table} WHERE file_id = ?1"), [old], |r| r.get(0)).unwrap();
-            assert_eq!(n, 0, "{table} rows go with the file");
-        }
-        let faces: i64 = conn.query_row("SELECT COUNT(*) FROM face_prints WHERE file_id = ?1", [old], |r| r.get(0)).unwrap();
-        assert_eq!(faces, 0);
-        let person: (i64, Option<i64>) = conn.query_row("SELECT file_count, representative_face_id FROM persons WHERE id = 7", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
-        assert_eq!(person, (1, Some(51)), "count recomputed and the representative moved to a surviving face");
-    }
-
-    #[test]
-    fn a_person_left_with_no_faces_has_a_zero_count_and_no_representative() {
-        let db = retention_db();
-        let old = hidden_row(&db, "old.jpg", 40.0, true, Some(HIDDEN_ROW_MESSAGE));
-        {
-            let conn = db.lock();
-            conn.execute("INSERT INTO persons (id, name, file_count, created_at) VALUES (7, 'Pat', 1, 0)", []).unwrap();
-            conn.execute("INSERT INTO face_prints (id, file_id, print_data, bbox, person_id) VALUES (50, ?1, X'00', '[]', 7)", [old]).unwrap();
-            conn.execute("UPDATE persons SET representative_face_id = 50 WHERE id = 7", []).unwrap();
-        }
-        purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| false);
-        let person: (i64, Option<i64>) = db.lock().query_row("SELECT file_count, representative_face_id FROM persons WHERE id = 7", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
-        assert_eq!(person, (0, None));
-    }
-
-    #[test]
-    fn a_hidden_row_last_seen_29_days_ago_stays() {
-        let db = retention_db();
-        let id = hidden_row(&db, "recent.jpg", 29.0, true, Some(HIDDEN_ROW_MESSAGE));
-        assert_eq!(purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| false).removed, 0);
-        assert!(row_exists(&db, id));
-    }
-
-    #[test]
     fn a_row_that_failed_for_another_reason_stays_however_old() {
         let db = retention_db();
         let id = hidden_row(&db, "corrupt.jpg", 400.0, true, Some("Could not decode image"));
         assert_eq!(purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| false).removed, 0);
         assert!(row_exists(&db, id));
-    }
-
-    #[test]
-    fn nothing_outside_the_walked_location_is_removed() {
-        let db = retention_db();
-        let id = hidden_row(&db, "old.jpg", 90.0, true, Some(HIDDEN_ROW_MESSAGE));
-        let other = Path::new(if cfg!(windows) { r"C:\elsewhere" } else { "/elsewhere" });
-        assert_eq!(purge_expired_hidden_rows(&db, other, NOW, 30.0, &|| false).removed, 0);
-        assert!(row_exists(&db, id));
-    }
-
-    #[test]
-    fn a_cancelled_scan_removes_nothing() {
-        let db = retention_db();
-        let id = hidden_row(&db, "old.jpg", 90.0, true, Some(HIDDEN_ROW_MESSAGE));
-        assert_eq!(purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| true).removed, 0);
-        assert!(row_exists(&db, id));
-    }
-
-    #[test]
-    fn a_last_seen_time_in_the_future_removes_nothing_at_all() {
-        let db = retention_db();
-        let old = hidden_row(&db, "old.jpg", 90.0, true, Some(HIDDEN_ROW_MESSAGE));
-        hidden_row(&db, "future.jpg", -2.0, false, None);
-        let out = purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| false);
-        assert!(out.skipped_for_clock && out.removed == 0);
-        assert!(row_exists(&db, old));
-    }
-
-    #[test]
-    fn a_large_purge_runs_in_bounded_batches() {
-        let db = retention_db();
-        for i in 0..(HIDDEN_PURGE_BATCH * 2 + 5) {
-            hidden_row(&db, &format!("f{i}.jpg"), 60.0, true, Some(HIDDEN_ROW_MESSAGE));
-        }
-        let out = purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| false);
-        assert_eq!((out.removed, out.batches), ((HIDDEN_PURGE_BATCH * 2 + 5) as u64, 3));
     }
 
     #[test]
@@ -2898,50 +2613,6 @@ mod tests {
         mark_heal_done(&healed, "/a/");
         assert!(!heal_due(true, &healed, "/a/"), "after a finished scan the root is not reopened again");
         assert!(heal_due(true, &healed, "/b/"), "another root still gets its own pass");
-    }
-
-    /// Crash self-heal: after an unclean shutdown, a file with committed face_prints rows but a missing crop JPEG must be pulled out of the skip set
-    /// (so it reprocesses), while a file whose crops all exist stays in it.
-    #[test]
-    fn reconcile_missing_face_crops_reopens_only_crop_missing_files() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch(
-            "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL UNIQUE);
-             CREATE TABLE face_prints (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL);",
-        )
-        .unwrap();
-        conn.execute("INSERT INTO files (id, path_text) VALUES (1, 'C:\\Lib\\a.jpg')", [])
-            .unwrap();
-        conn.execute("INSERT INTO files (id, path_text) VALUES (2, 'C:\\Lib\\b.jpg')", [])
-            .unwrap();
-        // a.jpg: two faces (10, 11). b.jpg: one face (20).
-        for (fid, file) in [(10, 1), (11, 1), (20, 2)] {
-            conn.execute(
-                "INSERT INTO face_prints (id, file_id) VALUES (?1, ?2)",
-                rusqlite::params![fid, file],
-            )
-            .unwrap();
-        }
-        let tmp = std::env::temp_dir().join(format!("fileid-crop-test-{}", std::process::id()));
-        let faces = tmp.join("face_crops");
-        std::fs::create_dir_all(&faces).unwrap();
-        // b.jpg's crop exists; a.jpg is missing crop 11 (killed mid-crop-write).
-        std::fs::write(faces.join("20.jpg"), b"x").unwrap();
-        std::fs::write(faces.join("10.jpg"), b"x").unwrap();
-
-        let mut set = std::collections::HashMap::new();
-        set.insert(path_fingerprint_text("C:\\Lib\\a.jpg"), (1i64, None));
-        set.insert(path_fingerprint_text("C:\\Lib\\b.jpg"), (2i64, None));
-
-        let lo = "C:\\Lib\\";
-        let hi = prefix_upper_bound(lo);
-        let removed =
-            reconcile_missing_face_crops_in(&conn, &mut set, lo, hi.as_deref(), &faces);
-        std::fs::remove_dir_all(&tmp).ok();
-
-        assert_eq!(removed, 1, "only a.jpg (missing a crop) should be reopened");
-        assert!(!set.contains_key(&path_fingerprint_text("C:\\Lib\\a.jpg")), "a.jpg reopened");
-        assert!(set.contains_key(&path_fingerprint_text("C:\\Lib\\b.jpg")), "b.jpg stays skipped");
     }
 
     /// The incremental skip set must not skip a file whose placeholder state changed (dehydrated to hydrated). An online-only placeholder is recorded with
@@ -3420,5 +3091,177 @@ mod tests {
         while events.try_recv().is_ok() {}
         tokio::time::sleep(Duration::from_millis(30)).await;
         assert!(events.try_recv().is_err(), "the heartbeat stopped before the terminal event");
+    }
+
+    #[test]
+    fn files_that_keep_failing_join_the_skip_set_with_their_stored_size_and_date() {
+        let conn = crate::db::test_support::memory_db();
+        let sep = std::path::MAIN_SEPARATOR;
+        let path = |name: &str| format!("{sep}lib{sep}{name}");
+        let context = crate::pipeline::catch_up::failure_context();
+        let add = |id: i64, name: &str, failed: i64, owes: bool, attempts: i64, build: &str| {
+            crate::db::test_support::insert_file(&conn, id, &path(name), "image");
+            conn.execute("UPDATE files SET failed = ?2 WHERE id = ?1", rusqlite::params![id, failed]).unwrap();
+            let sql = if owes {
+                "INSERT INTO scan_catchup (file_id, stages, size_bytes, modified_at, vision, face_count, attempts, created_at) VALUES (?1, 1, 100, 10, ?3, 0, ?2, 0)"
+            } else {
+                "INSERT INTO scan_failures (file_id, size_bytes, modified_at, engine_build, attempts, failed_at) VALUES (?1, 100, 10, ?3, ?2, 0)"
+            };
+            conn.execute(sql, rusqlite::params![id, attempts, build]).unwrap();
+        };
+        add(1, "given-up.jpg", 1, false, 3, context);
+        add(2, "two-tries.jpg", 1, false, 2, context);
+        add(3, "other-build.jpg", 1, false, 5, "fileid-engine 0.0.0 portable");
+        add(4, "owes-tags.jpg", 0, true, 3, "{}");
+        add(5, "fine-now.jpg", 0, false, 3, context);
+        crate::db::test_support::insert_file(&conn, 6, &format!("{sep}elsewhere{sep}given-up.jpg"), "image");
+        conn.execute("UPDATE files SET failed = 1 WHERE id = 6", []).unwrap();
+        conn.execute(
+            "INSERT INTO scan_failures (file_id, size_bytes, modified_at, engine_build, attempts, failed_at) VALUES (6, 100, 10, ?1, 3, 0)",
+            [context],
+        )
+        .unwrap();
+
+        let lo = root_descendant_prefix(Path::new(&format!("{sep}lib")));
+        let hi = prefix_upper_bound(&lo);
+        let mut set = std::collections::HashMap::new();
+        assert_eq!(add_given_up_failures(&conn, &mut set, &lo, hi.as_deref()), 1);
+        assert_eq!(set.get(&path_fingerprint_text(&path("given-up.jpg"))), Some(&(100, Some(10.0))));
+
+        let mut everywhere = std::collections::HashMap::new();
+        assert_eq!(add_given_up_failures(&conn, &mut everywhere, "", None), 2);
+    }
+
+    #[test]
+    fn a_hidden_row_last_seen_31_days_ago_is_removed_with_what_hangs_off_it_and_its_person_is_reconciled() {
+        let db = retention_db();
+        let old = hidden_row(&db, "old.jpg", 31.0, true, Some(HIDDEN_ROW_MESSAGE));
+        let keep = hidden_row(&db, "keep.jpg", 1.0, false, None);
+        {
+            let conn = db.lock();
+            conn.execute("INSERT INTO persons (id, name, file_count, created_at) VALUES (7, 'Pat', 2, 0)", []).unwrap();
+            conn.execute("INSERT INTO tags (file_id, tag, source) VALUES (?1, 'beach', 'user')", [old]).unwrap();
+            conn.execute("INSERT INTO doc_text (file_id, text) VALUES (?1, 'hello')", [old]).unwrap();
+            conn.execute("INSERT INTO clip_embeddings (file_id, embedding, model) VALUES (?1, X'00', 'm')", [old]).unwrap();
+            conn.execute("INSERT INTO face_prints (id, file_id, print_data, bbox, person_id) VALUES (50, ?1, X'00', '[]', 7)", [old]).unwrap();
+            conn.execute("INSERT INTO face_prints (id, file_id, print_data, bbox, person_id) VALUES (51, ?1, X'00', '[]', 7)", [keep]).unwrap();
+            conn.execute("UPDATE persons SET representative_face_id = 50 WHERE id = 7", []).unwrap();
+        }
+        let out = purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| false);
+        assert_eq!(out.removed, 1);
+        assert!(!row_exists(&db, old) && row_exists(&db, keep));
+        let conn = db.lock();
+        for table in ["tags", "doc_text", "clip_embeddings"] {
+            let n: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table} WHERE file_id = ?1"), [old], |r| r.get(0)).unwrap();
+            assert_eq!(n, 0, "{table} rows go with the file");
+        }
+        let faces: i64 = conn.query_row("SELECT COUNT(*) FROM face_prints WHERE file_id = ?1", [old], |r| r.get(0)).unwrap();
+        assert_eq!(faces, 0);
+        let person: (i64, Option<i64>) = conn.query_row("SELECT file_count, representative_face_id FROM persons WHERE id = 7", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(person, (1, Some(51)), "count recomputed and the representative moved to a surviving face");
+    }
+
+    #[test]
+    fn a_person_left_with_no_faces_has_a_zero_count_and_no_representative() {
+        let db = retention_db();
+        let old = hidden_row(&db, "old.jpg", 40.0, true, Some(HIDDEN_ROW_MESSAGE));
+        {
+            let conn = db.lock();
+            conn.execute("INSERT INTO persons (id, name, file_count, created_at) VALUES (7, 'Pat', 1, 0)", []).unwrap();
+            conn.execute("INSERT INTO face_prints (id, file_id, print_data, bbox, person_id) VALUES (50, ?1, X'00', '[]', 7)", [old]).unwrap();
+            conn.execute("UPDATE persons SET representative_face_id = 50 WHERE id = 7", []).unwrap();
+        }
+        purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| false);
+        let person: (i64, Option<i64>) = db.lock().query_row("SELECT file_count, representative_face_id FROM persons WHERE id = 7", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(person, (0, None));
+    }
+
+    #[test]
+    fn a_hidden_row_last_seen_29_days_ago_stays() {
+        let db = retention_db();
+        let id = hidden_row(&db, "recent.jpg", 29.0, true, Some(HIDDEN_ROW_MESSAGE));
+        assert_eq!(purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| false).removed, 0);
+        assert!(row_exists(&db, id));
+    }
+
+    #[test]
+    fn nothing_outside_the_walked_location_is_removed() {
+        let db = retention_db();
+        let id = hidden_row(&db, "old.jpg", 90.0, true, Some(HIDDEN_ROW_MESSAGE));
+        let other = Path::new(if cfg!(windows) { r"C:\elsewhere" } else { "/elsewhere" });
+        assert_eq!(purge_expired_hidden_rows(&db, other, NOW, 30.0, &|| false).removed, 0);
+        assert!(row_exists(&db, id));
+    }
+
+    #[test]
+    fn a_cancelled_scan_removes_nothing() {
+        let db = retention_db();
+        let id = hidden_row(&db, "old.jpg", 90.0, true, Some(HIDDEN_ROW_MESSAGE));
+        assert_eq!(purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| true).removed, 0);
+        assert!(row_exists(&db, id));
+    }
+
+    #[test]
+    fn a_last_seen_time_in_the_future_removes_nothing_at_all() {
+        let db = retention_db();
+        let old = hidden_row(&db, "old.jpg", 90.0, true, Some(HIDDEN_ROW_MESSAGE));
+        hidden_row(&db, "future.jpg", -2.0, false, None);
+        let out = purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| false);
+        assert!(out.skipped_for_clock && out.removed == 0);
+        assert!(row_exists(&db, old));
+    }
+
+    #[test]
+    fn a_large_purge_runs_in_bounded_batches() {
+        let db = retention_db();
+        for i in 0..(HIDDEN_PURGE_BATCH * 2 + 5) {
+            hidden_row(&db, &format!("f{i}.jpg"), 60.0, true, Some(HIDDEN_ROW_MESSAGE));
+        }
+        let out = purge_expired_hidden_rows(&db, lib_root(), NOW, 30.0, &|| false);
+        assert_eq!((out.removed, out.batches), ((HIDDEN_PURGE_BATCH * 2 + 5) as u64, 3));
+    }
+
+    /// Crash self-heal: after an unclean shutdown, a file with committed face_prints rows but a missing crop JPEG must be pulled out of the skip set
+    /// (so it reprocesses), while a file whose crops all exist stays in it.
+    #[test]
+    fn reconcile_missing_face_crops_reopens_only_crop_missing_files() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL UNIQUE);
+             CREATE TABLE face_prints (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL);",
+        )
+        .unwrap();
+        conn.execute("INSERT INTO files (id, path_text) VALUES (1, 'C:\\Lib\\a.jpg')", [])
+            .unwrap();
+        conn.execute("INSERT INTO files (id, path_text) VALUES (2, 'C:\\Lib\\b.jpg')", [])
+            .unwrap();
+        // a.jpg: two faces (10, 11). b.jpg: one face (20).
+        for (fid, file) in [(10, 1), (11, 1), (20, 2)] {
+            conn.execute(
+                "INSERT INTO face_prints (id, file_id) VALUES (?1, ?2)",
+                rusqlite::params![fid, file],
+            )
+            .unwrap();
+        }
+        let tmp = std::env::temp_dir().join(format!("fileid-crop-test-{}", std::process::id()));
+        let faces = tmp.join("face_crops");
+        std::fs::create_dir_all(&faces).unwrap();
+        // b.jpg's crop exists; a.jpg is missing crop 11 (killed mid-crop-write).
+        std::fs::write(faces.join("20.jpg"), b"x").unwrap();
+        std::fs::write(faces.join("10.jpg"), b"x").unwrap();
+
+        let mut set = std::collections::HashMap::new();
+        set.insert(path_fingerprint_text("C:\\Lib\\a.jpg"), (1i64, None));
+        set.insert(path_fingerprint_text("C:\\Lib\\b.jpg"), (2i64, None));
+
+        let lo = "C:\\Lib\\";
+        let hi = prefix_upper_bound(lo);
+        let removed =
+            reconcile_missing_face_crops_in(&conn, &mut set, lo, hi.as_deref(), &faces);
+        std::fs::remove_dir_all(&tmp).ok();
+
+        assert_eq!(removed, 1, "only a.jpg (missing a crop) should be reopened");
+        assert!(!set.contains_key(&path_fingerprint_text("C:\\Lib\\a.jpg")), "a.jpg reopened");
+        assert!(set.contains_key(&path_fingerprint_text("C:\\Lib\\b.jpg")), "b.jpg stays skipped");
     }
 }

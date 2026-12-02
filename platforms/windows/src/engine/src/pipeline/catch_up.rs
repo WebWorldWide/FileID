@@ -354,8 +354,8 @@ pub struct Summary {
 }
 
 fn scope(root: Option<&std::path::Path>) -> Option<(String, String)> {
-    let lo = crate::scan_session::root_descendant_prefix(root?);
-    let hi = crate::scan_session::prefix_upper_bound(&lo)?;
+    let lo = crate::scan_roots::root_descendant_prefix(root?);
+    let hi = crate::scan_roots::prefix_upper_bound(&lo)?;
     Some((lo, hi))
 }
 
@@ -874,7 +874,7 @@ mod tests {
     use crate::coordinator::ScanCoordinator;
     use crate::pipeline::dbwriter::DbWriter;
     use crate::pipeline::discovery::{DiscoveredFile, FileKind};
-    use crate::pipeline::tagging::TaggedFile;
+    use crate::pipeline::tagged::TaggedFile;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;

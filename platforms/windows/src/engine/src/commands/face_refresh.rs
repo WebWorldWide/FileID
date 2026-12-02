@@ -792,7 +792,7 @@ impl Backend for TractBackend {
     }
 
     fn embed(&mut self, path: &Path, boxes: &[String]) -> Vec<std::result::Result<Vec<f32>, &'static str>> {
-        let Ok((rgb, width, height)) = crate::pipeline::tagging::decode_image_sync(path, None) else {
+        let Ok((rgb, width, height)) = crate::pipeline::decode::decode_image_sync(path, None) else {
             return boxes.iter().map(|_| Err("decode_failed")).collect();
         };
         let detections = self.yunet.detect(&rgb, width, height).unwrap_or_default();
@@ -810,7 +810,7 @@ impl Backend for TractBackend {
                     .max_by(|a, b| a.0.total_cmp(&b.0));
                 let crop = matched
                     .and_then(|(_, detection)| crate::models::face_align::align_112(&rgb, width, height, &detection.landmarks))
-                    .or_else(|| crate::pipeline::tagging::crop_and_resize_face(&rgb, width, height, &target))
+                    .or_else(|| crate::pipeline::decode::crop_and_resize_face(&rgb, width, height, &target))
                     .ok_or("no_crop")?;
                 self.sface.embed(&crop).map_err(|_| "no_embedding")
             })

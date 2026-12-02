@@ -1526,7 +1526,7 @@ mod tests {
     fn an_answer_says_how_many_files_could_not_be_read_yet() {
         let mut conn = crate::db::test_support::memory_db();
         conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,vlm_description) VALUES(1,'/lib/birthday.mov',1,100,0,'video','mov','Birthday gift opening')", []).unwrap();
-        for (id, message) in [(2, "Vision pass timed out"), (3, "per-file timeout after 60s"), (4, crate::scan_session::HIDDEN_ROW_MESSAGE)] {
+        for (id, message) in [(2, "Vision pass timed out"), (3, "per-file timeout after 60s"), (4, crate::scan_roots::HIDDEN_ROW_MESSAGE)] {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,failed,error_message) VALUES(?1,'/lib/slow'||?1||'.jpg',?1+10,100,0,'image','jpg',1,?2)",
                 params![id, message],

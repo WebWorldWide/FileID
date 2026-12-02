@@ -171,9 +171,7 @@ fn fill_clip_chw(chw: &mut Array4<f32>, image_index: usize, rgb: &[u8], n: usize
 }
 
 pub fn default_weights_path() -> Result<PathBuf> {
-    Ok(crate::paths::installed_model_file(
-        &crate::paths::models_dir()?.join("mobileclip").join("mobileclip_s2_image.onnx"),
-    ))
+    super::weights::mobileclip()
 }
 
 #[cfg(test)]

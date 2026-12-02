@@ -40,7 +40,7 @@ pub fn scoring_vector(query: &str, supplied: &[f32], encode: &dyn Fn(&str) -> Op
 }
 
 pub fn live_encoder(text: &str) -> Option<Vec<f32>> {
-    super::clip_text::default_weights_path()
+    super::weights::clip_text()
         .is_ok_and(|path| path.exists())
         .then(|| crate::commands::embed::embed_text_blocking(text).ok())
         .flatten()

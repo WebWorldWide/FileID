@@ -19,7 +19,7 @@ path = "src/lib.rs"
 [[bin]]
 name = "FileIDEngine"
 path = "src/main.rs"
-required-features = ["audio"]
+required-features = ["audio", "ml"]
 
 [dependencies]
 # In-house video demuxers, key-frame decoders and container date readers (shared/crates/fileid-video).
@@ -106,11 +106,11 @@ fileid-audio = { version = "0.1.0", path = "../../../../shared/crates/fileid-aud
 # every platform. Pinned EXACT: minor versions have broken the API (0.22 -> 0.23).
 # shared/docs/DECISIONS.md (2026-11-18) has the rationale and the rejected
 # alternatives.
-tract-onnx = "=0.23.11"
+tract-onnx = { version = "=0.23.11", optional = true }
 # tract's multithreaded matmul is a cargo feature of its own kernel crate that
 # tract-onnx does not expose; the same pinned version, already in the tree.
-tract-linalg = { version = "=0.23.11", features = ["multithread-mm"] }
-ndarray = "0.16"
+tract-linalg = { version = "=0.23.11", features = ["multithread-mm"], optional = true }
+ndarray = { version = "0.16", optional = true }
 
 # libc is for getppid() / parent-death + inode file_ref in platform.rs.
 [target.'cfg(not(windows))'.dependencies]
@@ -161,7 +161,8 @@ windows = { version = "0.62", features = [
 [features]
 # The engine binary builds with everything. The CLI, TUI and GTK app depend on the library with
 # `default-features = false` and get neither audio decoding nor pdfium.
-default = ["audio", "pdf-analyze", "own-pdf", "own-video"]
+default = ["ml", "audio", "pdf-analyze", "own-pdf", "own-video"]
+ml = ["dep:tract-onnx", "dep:tract-linalg", "dep:ndarray"]
 # Audio tags and container checks via the in-house reader. Without it audio files are catalogued with no tags.
 audio = ["dep:fileid-audio"]
 # Engine-side PDF rasterization via pdfium-render, which bundles a pre-built pdfium (~15 MB). Without it

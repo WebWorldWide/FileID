@@ -271,7 +271,7 @@ fn mutate(mut bytes: Vec<u8>, rng: &mut Rng) -> Vec<u8> {
 fn check_frame(frame: Option<&(Vec<u8>, u32, u32)>) -> Option<String> {
     let (rgb, w, h) = frame?;
     let pixels = u64::from(*w) * u64::from(*h);
-    if pixels > super::tagging::MAX_DECODED_PIXELS {
+    if pixels > super::decode::MAX_DECODED_PIXELS {
         return Some(format!("decoded {w}x{h} over the pixel cap"));
     }
     if rgb.len() as u64 != pixels * 3 {
@@ -281,7 +281,7 @@ fn check_frame(frame: Option<&(Vec<u8>, u32, u32)>) -> Option<String> {
 }
 
 fn run_one(kind: Kind, bytes: &[u8], scratch: &Path, problems: &mut Vec<String>) {
-    use super::tagging as t;
+    use super::decode as t;
     let text = String::from_utf8_lossy(&bytes[..bytes.len().min(256 * 1024)]);
     match kind {
         Kind::Image(ext) => {
