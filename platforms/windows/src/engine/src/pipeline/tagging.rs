@@ -321,6 +321,8 @@ pub struct ModelStack {
     /// The Mac adapters run this scan: unloaded face and RAM++ pools are expected, not load failures.
     pub apple_scan: bool,
     pub apple_clip: bool,
+    /// The Mac adapters store the faces Vision finds only while face grouping is installed.
+    pub faces_enabled: bool,
     /// Keeps the Mac adapter's CLIP and RAM++ loaded; the last drop frees them.
     pub adapter_hold: Option<crate::pipeline::scan_models::AdapterHold>,
 }
@@ -501,6 +503,7 @@ impl ModelStack {
             pool_size,
             apple_scan: false,
             apple_clip: false,
+            faces_enabled: false,
             adapter_hold: None,
         }
     }
@@ -526,6 +529,7 @@ impl ModelStack {
             pool_size: 1,
             apple_scan: false,
             apple_clip: false,
+            faces_enabled: false,
             adapter_hold: None,
         }
     }

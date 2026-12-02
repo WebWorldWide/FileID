@@ -59,6 +59,10 @@ pub fn accept(state_root: &Path) -> anyhow::Result<()> {
 /// Face grouping is installed when the face embedder is. The landmark model only serves the closed-eye check, so it
 /// can be missing.
 pub fn installed() -> bool {
+    #[cfg(test)]
+    if PRETEND_INSTALLED.load(std::sync::atomic::Ordering::Relaxed) {
+        return true;
+    }
     matches!(lookup_full("arcface"), LookupResult::Found(model) if installation_complete(&model))
 }
 
@@ -139,3 +143,11 @@ mod tests {
         std::fs::remove_dir_all(root).ok();
     }
 }
+
+/// The real weights are pinned by SHA-256 and cannot be faked, so tests that need an installed state set this.
+#[cfg(test)]
+pub(crate) static PRETEND_INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tests that read or change the recorded acceptance share one state folder; they take this lock.
+#[cfg(test)]
+pub(crate) static ACCEPTANCE_TESTS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());

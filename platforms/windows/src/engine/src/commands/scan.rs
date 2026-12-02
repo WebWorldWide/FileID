@@ -200,7 +200,7 @@ fn slower_path_notice(models: &ModelStack, missing_models: &[&str]) -> Option<Ip
 
 fn models_that_failed_to_load(models: &ModelStack, missing_models: &[&str]) -> Vec<&'static str> {
     let mut failed_to_load = Vec::new();
-    if (models.scrfd.is_none() || models.arcface.is_none()) && !missing_models.contains(&"arcface") && !models.apple_scan {
+    if (models.scrfd.is_none() || models.arcface.is_none()) && models::face_grouping::installed() && !models.apple_scan {
         failed_to_load.push("face detection + recognition");
     }
     if models.mobileclip_pool.is_none()
@@ -496,6 +496,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_scan_without_face_grouping_loads_no_face_models_and_reports_no_failure() {
+        assert!(!models::required::REQUIRED_SCAN_MODELS.contains(&"arcface"));
+        let stack = ModelStack::empty();
+        assert!(stack.scrfd.is_none() && stack.arcface.is_none());
+        let _serial = models::face_grouping::ACCEPTANCE_TESTS.lock();
+        if !models::face_grouping::installed() {
+            assert!(models_that_failed_to_load(&stack, &["mobileclip_s2"]).is_empty());
+        }
+    }
 
     use std::sync::atomic::{AtomicBool, Ordering};
 
