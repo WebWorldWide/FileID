@@ -75,7 +75,7 @@ In progress / not done: butler restructure P2–P4 (VLM group naming, confidence
 
 - **Edition 2024, MSRV 1.100** (toolchain pinned in `rust-toolchain.toml`, both Windows targets).
 - **No new dependencies without asking.** Locked set in `Cargo.toml`; new crates need a `DECISIONS.md` justification.
-- **No telemetry.** `engine/src/downloader.rs` permits only user-triggered Hugging Face model downloads. The Vulkan llama.cpp runtime for the description model ships in every x64 package (Store, MSI, setup bundle); FileID does not fetch vendor runtime archives. The engine's own models run on tract (CPU); there is no ONNX Runtime or DirectML path.
+- **No telemetry.** `engine/src/downloader.rs` permits only user-triggered Hugging Face model downloads. The Vulkan llama.cpp runtime for the description model ships in every x64 and ARM64 package (Store, MSI, setup bundle; the ARM64 one is the upstream win-vulkan-arm64 archive pinned in fetch-store-runtimes.ps1); FileID does not fetch vendor runtime archives. The engine's own models run on tract (CPU); there is no ONNX Runtime or DirectML path.
 - **Path redaction.** `redact_path_for_log(path)` before any `tracing::*!()` that includes a user path.
 - **Default to no comments** — only a non-obvious *why* (workaround, invariant, perf pitfall).
 - **Sync mirrors for cancellation.** Hot loops check `AtomicBool::load(Relaxed)` instead of `await`-ing the coordinator (no per-file actor hop).

@@ -73,7 +73,7 @@ which the engine-only `deny.toml` does not apply to, not a licence matter), and
 | Windows SDK BuildTools, test packages, WiX 4.0.5 | - | Microsoft SDK terms / MIT / Apache-2.0 / MS-RL | build and test only; WiX's compiled bootstrapper stub lands in the setup executable | MS-RL applies to WiX files only, not to FileID | OK; OWNER item 3 asks for a one-line legal read of the stub |
 | ONNX Runtime 1.22.0 (source build, no telemetry) + DirectML EP, OpenVINO and CUDA/cuDNN packs | 1.22.0 | MIT / Microsoft redistributable / Apache-2.0 / NVIDIA EULAs | **no longer shipped**: the `ort-accel` feature, `onnxruntime.dll`, `DirectML.dll`, the OpenVINO/QNN/CUDA packs and their build workflows were removed (tract runs every model) | none | OK. Row kept for history; the CUDA llama.cpp runtime is installed by the user and FileID does not ship or download it |
 | PDFium (bblanchon chromium/7857) | 7857 | Apache-2.0 + BSD-3 third-party | `pdfium.dll` | its `licenses/` folder | OK; notice entry added, staging of the folder is OWNER item 4 |
-| llama.cpp b12774 | - | MIT | Store package, x64 MSI and setup bundle (`THIRD-PARTY-NOTICES.txt` + `LICENSE` staged by `fetch-store-runtimes.ps1`) | notice | OK |
+| llama.cpp b12774 | - | MIT | Store package, x64 and ARM64 MSI and setup bundle (`THIRD-PARTY-NOTICES.txt` + `LICENSE` staged by `fetch-store-runtimes.ps1`) | notice | OK |
 | `THIRD_PARTY_NOTICES.txt`, `LICENSE.txt` | - | - | now copied into the publish directory (MSI, harvested) and the MSIX payload; `verify-store-package.ps1` requires them | - | FIXED (Windows scripts untested here) |
 
 ### Linux

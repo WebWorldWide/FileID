@@ -494,7 +494,7 @@ function Stage-NativeRuntimeDlls($architecture, $rid, $platform, $expectedMachin
 
 function Stage-LlamaRuntime($rid, $platform, $expectedMachine) {
     $runtimeBundles = Join-Path (Resolve-PublishDir $rid $platform) "RuntimeBundles"
-    & pwsh -NoProfile -File $FetchStoreRuntimesScript -OutputRoot $runtimeBundles -CacheDir (Join-Path $PlatformDir "dist/runtime-cache")
+    & pwsh -NoProfile -File $FetchStoreRuntimesScript -OutputRoot $runtimeBundles -Architecture $platform -CacheDir (Join-Path $PlatformDir "dist/runtime-cache")
     if ($LASTEXITCODE -ne 0) { throw "fetch-store-runtimes.ps1 failed (exit $LASTEXITCODE)." }
     foreach ($required in @("llama.cpp/llama-server.exe", "llama.cpp/llama-mtmd-cli.exe", "llama.cpp/LICENSE", "THIRD-PARTY-NOTICES.txt")) {
         if (-not (Test-Path -LiteralPath (Join-Path $runtimeBundles $required) -PathType Leaf)) {
@@ -512,6 +512,7 @@ Assert-PeMachine (Join-Path (Resolve-PublishDir "win-x64" "x64") "FileIDEngine.e
 if (-not $SkipArm64) {
     Stage-Engine "aarch64-pc-windows-msvc" "win-arm64" "arm64"
     Stage-NativeRuntimeDlls "arm64" "win-arm64" "arm64" 0xAA64
+    Stage-LlamaRuntime "win-arm64" "arm64" 0xAA64
     Assert-PeMachine (Join-Path (Resolve-PublishDir "win-arm64" "arm64") "FileID.exe") 0xAA64 "ARM64"
     Assert-PeMachine (Join-Path (Resolve-PublishDir "win-arm64" "arm64") "FileIDEngine.exe") 0xAA64 "ARM64"
 }

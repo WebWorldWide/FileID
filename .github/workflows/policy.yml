@@ -76,3 +76,5 @@ jobs:
         run: python shared/scripts/test_check_release_licence_scope.py
       - name: Enforce the release licence scope (media codecs and SF Symbols)
         run: python shared/scripts/check_release_licence_scope.py
+      - name: Test Windows llama.cpp runtime pins
+        run: python shared/scripts/test_windows_llama_runtime_pins.py
