@@ -241,7 +241,7 @@ mod tests {
         };
         assert_eq!(percent, 80);
         assert!(
-            label.starts_with("arcface · ") && label.ends_with("model 2/5"),
+            label.starts_with("arcface · ") && label.ends_with("model 2/4"),
             "{label}"
         );
         sink(progress(0, 1, 20, Some(100)));

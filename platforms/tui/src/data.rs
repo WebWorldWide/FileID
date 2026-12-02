@@ -107,7 +107,7 @@ pub enum LoadMsg {
     ScanPartial(String),
     /// AI-model install progress from [`crate::models`]: `percent` is the 0–100
     /// overall figure, `label` a short human string like
-    /// `arcface · 182/271 MB · 3.4 MB/s · model 2/5`. Drives the install gauge.
+    /// `arcface · 182/271 MB · 3.4 MB/s · model 2/4`. Drives the install gauge.
     DownloadProgress {
         percent: u16,
         label: String,
