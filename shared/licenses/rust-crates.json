@@ -25,6 +25,18 @@
    ]
   },
   {
+   "name": "alloca",
+   "version": "0.4.0",
+   "license": "MIT",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://github.com/playXE/alloca-rs",
+   "copyright": [
+    "Copyright (c) 2021 Adel Prokurov"
+   ]
+  },
+  {
    "name": "allocator-api2",
    "version": "0.2.21",
    "license": "MIT OR Apache-2.0",
@@ -281,6 +293,18 @@
   {
    "name": "blake3",
    "version": "1.8.7",
+   "license": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
+   "elected": [
+    "Apache-2.0"
+   ],
+   "repository": "https://github.com/BLAKE3-team/BLAKE3",
+   "copyright": [
+    "Copyright 2019 Jack O'Connor and Samuel Neves"
+   ]
+  },
+  {
+   "name": "blake3",
+   "version": "1.8.8",
    "license": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
    "elected": [
     "Apache-2.0"
@@ -795,6 +819,18 @@
    ]
   },
   {
+   "name": "constant_time_eq",
+   "version": "0.6.2",
+   "license": "CC0-1.0 OR MIT-0 OR Apache-2.0",
+   "elected": [
+    "Apache-2.0"
+   ],
+   "repository": "https://codeberg.org/cesarb/constant_time_eq",
+   "copyright": [
+    "Authors: Cesar Eduardo Barros <cesarb@cesarb.eti.br>"
+   ]
+  },
+  {
    "name": "convert_case",
    "version": "0.10.0",
    "license": "MIT",
@@ -879,6 +915,18 @@
    ]
   },
   {
+   "name": "criterion",
+   "version": "0.8.2",
+   "license": "Apache-2.0 OR MIT",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://github.com/criterion-rs/criterion.rs",
+   "copyright": [
+    "Copyright (c) 2014 Jorge Aparicio"
+   ]
+  },
+  {
    "name": "criterion-plot",
    "version": "0.5.0",
    "license": "MIT/Apache-2.0",
@@ -886,6 +934,18 @@
     "MIT"
    ],
    "repository": "https://github.com/bheisler/criterion.rs",
+   "copyright": [
+    "Copyright (c) 2014 Jorge Aparicio"
+   ]
+  },
+  {
+   "name": "criterion-plot",
+   "version": "0.8.2",
+   "license": "Apache-2.0 OR MIT",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://github.com/criterion-rs/criterion.rs",
    "copyright": [
     "Copyright (c) 2014 Jorge Aparicio"
    ]
@@ -1995,6 +2055,18 @@
   },
   {
    "name": "itertools",
+   "version": "0.13.0",
+   "license": "MIT OR Apache-2.0",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://github.com/rust-itertools/itertools",
+   "copyright": [
+    "Copyright (c) 2015"
+   ]
+  },
+  {
+   "name": "itertools",
    "version": "0.14.0",
    "license": "MIT OR Apache-2.0",
    "elected": [
@@ -2640,6 +2712,18 @@
    "repository": "https://github.com/rustls/openssl-probe",
    "copyright": [
     "Copyright (c) 2014 Alex Crichton"
+   ]
+  },
+  {
+   "name": "page_size",
+   "version": "0.6.0",
+   "license": "MIT/Apache-2.0",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://github.com/Elzair/page_size_rs",
+   "copyright": [
+    "Copyright (c) 2014 The Rust Project Developers"
    ]
   },
   {
