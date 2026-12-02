@@ -9,7 +9,6 @@ using System.Threading.Tasks;
 using System.Threading.Channels;
 using FileID.IpcSchema;
 using FileID.ViewModels;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace FileID.Services;
@@ -67,7 +66,7 @@ internal sealed class ThumbnailService : IDisposable
     internal const int WorkerCount = 3;
     private readonly long _decodedBytesPerEntry;
     private readonly int _requestPx;
-    private readonly MemoryCache _cache;
+    private readonly ByteBudgetLruCache<string, BitmapImage> _cache;
     private readonly Channel<ThumbnailRequest> _queue;
     private readonly CancellationTokenSource _cts = new();
     private static ThumbnailService? s_shared;
@@ -111,10 +110,8 @@ internal sealed class ThumbnailService : IDisposable
         _videoPixelSize = VideoPixelSize(scale);
         _requestPx = ImagePixelSize(scale);
         _decodedBytesPerEntry = (long)_requestPx * _requestPx * 4;
-        _cache = new MemoryCache(new MemoryCacheOptions
-        {
-            SizeLimit = _requestPx > TilePx ? L1CacheByteBudgetHighDpi : L1CacheByteBudget,
-        });
+        _cache = new ByteBudgetLruCache<string, BitmapImage>(
+            _requestPx > TilePx ? L1CacheByteBudgetHighDpi : L1CacheByteBudget);
         _queue = CreateRequestChannel();
         // Fault sink so a DrainAsync exception is logged instead of surfacing as an UnobservedTaskException at GC time.
         for (var i = 0; i < WorkerCount; i++)
@@ -132,7 +129,7 @@ internal sealed class ThumbnailService : IDisposable
     {
         if (DebugLog.TraceEnabled) DebugLog.Trace($"[THUMB] REQUEST file={PathRedactor.Redact(path)}");
         var key = CacheKey(path, modifiedAt);
-        if (_cache.TryGetValue(key, out BitmapImage? cached) && cached != null)
+        if (_cache.TryGet(key, out var cached) && cached != null)
         {
             if (DebugLog.TraceEnabled) DebugLog.Trace($"[THUMB] L1_HIT file={PathRedactor.Redact(path)}");
             return Task.FromResult<BitmapImage?>(cached);
@@ -167,13 +164,9 @@ internal sealed class ThumbnailService : IDisposable
                 if (bmp != null)
                 {
                     var key = CacheKey(req.Path, req.ModifiedAt);
-                    _cache.Set(key, bmp, new MemoryCacheEntryOptions
-                    {
-                        Size = VideoExtensions.Contains(Path.GetExtension(req.Path))
-                            ? (long)_videoPixelSize * _videoPixelSize * 4
-                            : _decodedBytesPerEntry,
-                        SlidingExpiration = TimeSpan.FromMinutes(15),
-                    });
+                    _cache.Set(key, bmp, VideoExtensions.Contains(Path.GetExtension(req.Path))
+                        ? (long)_videoPixelSize * _videoPixelSize * 4
+                        : _decodedBytesPerEntry);
                     req.Completion.TrySetResult(bmp);
                 }
                 else if (TryBeginVideoThumbnailRequest(req))
@@ -317,11 +310,7 @@ internal sealed class ThumbnailService : IDisposable
                 return;
             }
 
-            _cache.Set(key, bmp, new MemoryCacheEntryOptions
-            {
-                Size = (long)_videoPixelSize * _videoPixelSize * 4,
-                SlidingExpiration = TimeSpan.FromMinutes(15),
-            });
+            _cache.Set(key, bmp, (long)_videoPixelSize * _videoPixelSize * 4);
             if (DebugLog.TraceEnabled) DebugLog.Trace($"[THUMB] BITMAP_SET file={PathRedactor.Redact(evt.Path)} src=engine-video");
 
             TaskCompletionSource<BitmapImage?>? pending;
@@ -659,7 +648,7 @@ internal sealed class ThumbnailService : IDisposable
         // Cancel + complete; do NOT Wait on the worker.
         try { _cts.Cancel(); } catch { /* swallow */ }
         try { _queue.Writer.TryComplete(); } catch { /* swallow */ }
-        try { _cache.Dispose(); } catch { /* swallow */ }
+        _cache.Clear();
         try { _cts.Dispose(); } catch { /* swallow */ }
     }
 
