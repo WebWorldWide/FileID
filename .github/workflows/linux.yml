@@ -99,6 +99,12 @@ jobs:
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --release --locked
 
+      - name: In-house LLM runtime — clippy and tests
+        working-directory: shared/crates/fileid-llm
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+
       - name: Engine conformance
         # Cross-engine cases need the macOS engine and skip.
         timeout-minutes: 15
