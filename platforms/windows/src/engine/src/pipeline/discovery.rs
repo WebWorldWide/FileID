@@ -1,4 +1,4 @@
-// Discovery walks the user-picked root and emits one DiscoveredFile per readable file the scan should consider. jwalk stats in parallel on `walk_concurrency_for(root)` threads (see platform.rs); process_read_dir prunes noise directories so we never recurse into them.
+// Discovery walks the user-picked root and emits one DiscoveredFile per readable file the scan should consider. a parallel walker (util::walk) stats on `walk_concurrency_for(root)` threads (see platform.rs); process_read_dir prunes noise directories so we never recurse into them.
 // The counter is bumped BEFORE the blocking send so it tracks the walk even when the channel fills. The channel cap is memory-tier-scaled (see discovery_channel_cap): a corpus that fits walks to completion at filesystem speed, so `done`, the total and DiscoveryComplete are truthful even when the ML stage is far slower.
 // Filters: hidden files and folders (leading `.`), thumbs.db, desktop.ini and the like, symlinks (not followed), zero-byte files, and unsupported kinds are skipped before tagging.
 
@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 
 use crate::coordinator::ScanCoordinator;
 use crate::db::zero_byte::ZeroByteObservation;
+use crate::util::walk::{Walk, WalkItem};
 
 /// Fixed-size key for the incremental-rescan cache: keeping every catalogued `PathBuf` duplicated the full path string for the whole scan (hundreds of MiB at million-file scale). A 128-bit BLAKE3 fingerprint keeps collision risk negligible with a per-file footprint independent of path length.
 pub(crate) type SkipFingerprint = [u8; 16];
@@ -442,7 +443,7 @@ impl Discovery {
         self
     }
 
-    /// Spawns a tokio blocking task (jwalk's iterator is sync); closes the channel when traversal completes OR cancellation is requested.
+    /// Spawns a tokio blocking task (the walk iterator is sync); closes the channel when traversal completes OR cancellation is requested.
     pub fn spawn(self) -> DiscoveryHandle {
         let channel_cap = discovery_channel_cap(crate::platform::memory_tier());
         let (tx, rx) = mpsc::channel(channel_cap);
@@ -502,57 +503,39 @@ impl Discovery {
         );
 
         let join = tokio::task::spawn_blocking(move || {
-            // jwalk runs process_read_dir on the rayon pool: directory pruning and the per-file stat/file_ref open happen in parallel, and the consumer loop only sends the precomputed payload in traversal order.
+            // The walk runs the per-directory hook on its worker threads: directory pruning and the per-file stat/file_ref open happen in parallel, and the consumer loop only sends the precomputed payload in traversal order.
             let coord_for_dir = coordinator.clone();
             let context_for_dir = context.clone();
             let excl_for_dir = exclusions.clone();
             let seen_for_dir = seen_paths_inner.clone();
             let dirs_for_dir = seen_dirs_inner.clone();
-            // Walk a verbatim ("\\?\") root so directories past MAX_PATH (260) are traversable (std/jwalk silently fail on them; the engine .exe has no long-path manifest). Children inherit the prefix and it is stripped on emit. Falls back to the plain root if the converted form isn't statable.
+            // Walk a verbatim ("\\?\") root so directories past MAX_PATH (260) are traversable (std silently fails on them; the engine .exe has no long-path manifest). Children inherit the prefix and it is stripped on emit. Falls back to the plain root if the converted form isn't statable.
             let verbatim_root = crate::util::path_safety::to_extended_length(&root);
             let walk_root = if std::fs::metadata(&verbatim_root).is_ok() {
                 verbatim_root
             } else {
                 root.clone()
             };
-            let walker = jwalk::WalkDirGeneric::<(
-                (),
-                (Option<DiscoveredFile>, Option<ZeroByteObservation>),
-            )>::new(&walk_root)
-                .follow_links(false)
-                .skip_hidden(false) // own dot-file filter also catches thumbs.db etc.
-                .parallelism(jwalk::Parallelism::RayonNewPool(walk_threads))
-                .process_read_dir(move |_depth, dir_path, _state, children| {
+            let walker = Walk::<(Option<DiscoveredFile>, Option<ZeroByteObservation>)>::new(
+                &walk_root,
+                walk_threads,
+                move |dir_path, children| {
                     if coord_for_dir.is_cancelled() {
                         children.clear();
                         return;
                     }
                     dirs_for_dir.lock().push(dir_path.to_path_buf());
                     // A directory looks like a dev tree only if a build-system marker sits directly in it; this gates the ambiguous build-dir names (target/build/obj/bin/venv) so a user's ordinary "build" or "bin" folder isn't pruned. has_build_marker costs a lowercase alloc per file, so it is read only when an ambiguous build dir is present.
-                    let has_ambiguous_build_dir = children.iter().any(|res| {
-                        res.as_ref()
-                            .ok()
-                            .map(|e| {
-                                e.file_type().is_dir()
-                                    && is_ambiguous_build_directory(&e.file_name().to_string_lossy())
-                            })
-                            .unwrap_or(false)
+                    let has_ambiguous_build_dir = children.iter().any(|child| {
+                        child.file_type.is_dir() && is_ambiguous_build_directory(&child.name.to_string_lossy())
                     });
                     let has_build_marker = has_ambiguous_build_dir
-                        && children.iter().any(|res| {
-                            res.as_ref()
-                                .ok()
-                                .map(|e| {
-                                    e.file_type().is_file()
-                                        && is_build_marker(&e.file_name().to_string_lossy())
-                                })
-                                .unwrap_or(false)
-                        });
-                    children.retain(|res| {
-                        let Ok(entry) = res.as_ref() else { return true; };
-                        let file_type = entry.file_type();
-                        let name = entry.file_name();
-                        let name = name.to_string_lossy();
+                        && children
+                            .iter()
+                            .any(|child| child.file_type.is_file() && is_build_marker(&child.name.to_string_lossy()));
+                    children.retain(|child| {
+                        let file_type = child.file_type;
+                        let name = child.name.to_string_lossy();
                         if file_type.is_dir() {
                             if is_noise_directory(&name) {
                                 context_for_dir.skipped.note_folder();
@@ -560,7 +543,7 @@ impl Discovery {
                             }
                             // User exclusions: normalized equality on the child's full path. dir_path carries the walk root's "\\?\" prefix when present; normalize strips it so verbatim and plain roots match the same stored exclusion.
                             if !excl_for_dir.is_empty() {
-                                let full = dir_path.join(entry.file_name());
+                                let full = dir_path.join(&child.name);
                                 let norm = crate::util::path_safety::normalize_for_exclusion_match(&full);
                                 if excl_for_dir.contains(&norm) {
                                     return false;
@@ -584,59 +567,63 @@ impl Discovery {
                     });
                     // Parallel stage: per-file stat + file_ref open on the rayon pool, stored in client_state. Fingerprints merge once per directory to avoid a global lock per file in million-file incremental walks.
                     let mut seen_in_directory = Vec::new();
-                    for res in children.iter_mut() {
-                        let Ok(entry) = res.as_mut() else { continue };
-                        if !entry.file_type().is_file() {
+                    for child in children.iter_mut() {
+                        if !child.file_type.is_file() {
                             continue;
                         }
-                        let entry_path = entry.path();
+                        let entry_path = dir_path.join(&child.name);
                         let classified = classify_entry_in(&entry_path, &context_for_dir);
                         if let Some(path_hash) = classified.seen_path_hash {
                             seen_in_directory.push(path_hash);
                         }
-                        entry.client_state = (classified.discovered, classified.zero_byte);
+                        child.state = (classified.discovered, classified.zero_byte);
                     }
                     if !seen_in_directory.is_empty() {
                         seen_for_dir.lock().extend(seen_in_directory);
                     }
-                });
+                },
+            );
 
-            for entry in walker {
+            for item in walker {
                 if coordinator.is_cancelled() {
                     break;
                 }
                 if test_file_cap > 0 && count_inner.load(Ordering::Relaxed) >= test_file_cap {
                     break;
                 }
-                let entry = match entry {
-                    Ok(e) => e,
-                    Err(error) => {
+                let state = match item {
+                    WalkItem::File(state) => state,
+                    WalkItem::ChildError(error) => {
                         error_count_inner.fetch_add(1, Ordering::Relaxed);
                         tracing::warn!(
                             path = %error
                                 .path()
                                 .map(crate::platform::redact_path_for_log)
                                 .unwrap_or_default(),
-                            kind = ?error.io_error().map(std::io::Error::kind),
+                            kind = ?error.kind(),
                             "[DISCOVERY] could not read a directory entry (permission denied, \
                              removed during the scan, or a stale network handle); skipping it"
                         );
                         continue;
                     }
+                    // A failed read_dir is reported, not dropped: an unreadable directory would otherwise pass as a clean walk and reconciliation would soft-hide every catalogued file under it.
+                    WalkItem::ListError(error) => {
+                        error_count_inner.fetch_add(1, Ordering::Relaxed);
+                        tracing::warn!(
+                            path = %error
+                                .path()
+                                .map(crate::platform::redact_path_for_log)
+                                .unwrap_or_default(),
+                            kind = ?error.kind(),
+                            "[DISCOVERY] could not list a directory (permission denied, \
+                             removed during the scan, or a stale network handle); its files \
+                             are left as they were in the catalog"
+                        );
+                        continue;
+                    }
                 };
-                // jwalk stores a failed read_dir on the directory's own entry instead of yielding an Err item. Count it, or an unreadable directory passes as a clean walk and reconciliation soft-hides every catalogued file under it.
-                if let Some(error) = entry.read_children_error.as_ref() {
-                    error_count_inner.fetch_add(1, Ordering::Relaxed);
-                    tracing::warn!(
-                        path = %crate::platform::redact_path_for_log(entry.path()),
-                        kind = ?error.io_error().map(std::io::Error::kind),
-                        "[DISCOVERY] could not list a directory (permission denied, \
-                         removed during the scan, or a stale network handle); its files \
-                         are left as they were in the catalog"
-                    );
-                }
                 // Zero-byte observations use their own bounded path so they never enter decode/model work or inflate content-work totals.
-                let (discovered, zero_byte) = entry.client_state;
+                let (discovered, zero_byte) = state;
                 if let Some(observation) = zero_byte {
                     if zero_byte_tx.blocking_send(observation).is_err() {
                         break;
@@ -683,7 +670,7 @@ impl Discovery {
     }
 }
 
-/// Builds the `DiscoveredFile` payload for one file (stat + `file_ref` open) on the jwalk/rayon pool so these syscalls fan out instead of serializing on the consumer thread. Also returns a stable path hash for reconciliation: already-current supported files are "seen" even though they skip tagging. `entry_path` is the verbatim-prefixed walk path; FS opens reconvert via `to_extended_length`.
+/// Builds the `DiscoveredFile` payload for one file (stat + `file_ref` open) on the walk workers so these syscalls fan out instead of serializing on the consumer thread. Also returns a stable path hash for reconciliation: already-current supported files are "seen" even though they skip tagging. `entry_path` is the verbatim-prefixed walk path; FS opens reconvert via `to_extended_length`.
 #[cfg(test)]
 fn classify_entry(
     entry_path: &std::path::Path,
@@ -715,7 +702,7 @@ fn classify_entry_in(entry_path: &std::path::Path, context: &WalkContext) -> Cla
             seen_path_hash: None,
         };
     }
-    // follow_links is false on the walk, so symlink_metadata matches jwalk's own DirEntry::metadata.
+    // follow_links is false on the walk, so symlink_metadata matches the walk's own file types.
     let metadata = match std::fs::symlink_metadata(entry_path) {
         Ok(m) => m,
         Err(error) => {
@@ -1628,7 +1615,7 @@ mod tests {
                 let done = handle.done.clone();
                 let seen_paths = handle.seen_paths.clone();
                 let mut rx = handle.rx;
-                // Wait for the walk to finish; the budget is generous (15s) because the rayon walk shares the thread pool with the rest of the suite, and a tight 2s poll flaked.
+                // Wait for the walk to finish; the budget is generous (15s) because the walk shares the CPU with the rest of the suite, and a tight 2s poll flaked.
                 for _ in 0..750 {
                     if done.load(Ordering::Acquire) {
                         break;
