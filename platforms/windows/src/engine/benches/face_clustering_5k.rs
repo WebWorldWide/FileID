@@ -1,7 +1,8 @@
 //! Face clustering on a synthetic 5K-face corpus; the O(n²) similarity pass is the hot loop. `cargo bench -p
 //! fileid-engine --bench face_clustering_5k`.
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{criterion_group, criterion_main, Criterion};
+use std::hint::black_box;
 use fileid_engine::pipeline::face_clustering::{cluster, FaceRow};
 
 /// Model embeddings are unit-length; reproducing that keeps the clusterer's cosine similarities realistic.

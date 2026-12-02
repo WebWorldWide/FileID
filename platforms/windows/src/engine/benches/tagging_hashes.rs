@@ -1,7 +1,8 @@
 //! `compute_dhash` and `resize_rgb_nearest` on fixed synthetic buffers: pure CPU functions run for every image during
 //! scan, so a regression hits throughput linearly. `cargo bench -p fileid-engine --bench tagging_hashes`.
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};
+use criterion::{criterion_group, criterion_main, Criterion, Throughput};
+use std::hint::black_box;
 use fileid_engine::pipeline::tagging::{compute_dhash, resize_rgb_nearest};
 
 fn synthetic_rgb(size: usize) -> Vec<u8> {

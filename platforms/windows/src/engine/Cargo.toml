@@ -110,7 +110,7 @@ tract-onnx = "=0.23.11"
 # tract's multithreaded matmul is a cargo feature of its own kernel crate that
 # tract-onnx does not expose; the same pinned version, already in the tree.
 tract-linalg = { version = "=0.23.11", features = ["multithread-mm"] }
-ndarray = "0.16"
+ndarray = "0.17"
 
 # libc is for getppid() / parent-death + inode file_ref in platform.rs.
 [target.'cfg(not(windows))'.dependencies]
@@ -198,7 +198,7 @@ fileid-ann = { version = "0.1.0", path = "../../../../shared/crates/fileid-ann",
 # Criterion micro-benchmarks. Dev-only. Bench targets under `benches/*.rs`
 # depend on the `fileid_engine` lib. default-features off keeps the build
 # minimal — no plotters/HTML report machinery in CI.
-criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 
 [[bench]]
 name = "tagging_hashes"
