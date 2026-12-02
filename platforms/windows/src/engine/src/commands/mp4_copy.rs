@@ -2,7 +2,7 @@
 //! Nothing is decoded or encoded, so no codec runtime and no patent-pooled code is involved.
 
 use super::media_recipes::{MediaProbe, MediaRuntime};
-use super::mkv_copy;
+use super::{media_native, mkv_copy};
 use crate::ipc::ToolRecipe;
 use anyhow::{bail, ensure, Context, Result};
 use std::{
@@ -1148,7 +1148,14 @@ impl MediaRuntime for CopyRuntime {
         bail!("Unsupported media worker arguments")
     }
 
-    fn export(&self, recipe: &ToolRecipe, source: &Path, _: &MediaProbe, _: &Path, stage_file: &File, cancelled: &AtomicBool) -> Result<()> {
+    fn export(&self, recipe: &ToolRecipe, source: &Path, _: &MediaProbe, stage: &Path, stage_file: &File, cancelled: &AtomicBool) -> Result<()> {
+        if recipe.kind == "proxy" {
+            ensure!(std::fs::metadata(stage)?.len() == 0, "The staged output is occupied.");
+            std::fs::remove_file(stage)?;
+            media_native::proxy(source, stage, recipe.max_dimension, cancelled)?;
+            File::open(stage)?.sync_all()?;
+            return Ok(());
+        }
         if mkv_copy::is_matroska_format(&recipe.format) {
             let spec = mkv_copy::spec_for(recipe)?;
             return if mkv_copy::is_matroska(source) {
@@ -1172,6 +1179,12 @@ impl MediaRuntime for CopyRuntime {
     }
 
     fn can_run(&self, recipe: &ToolRecipe, probe: Option<&MediaProbe>) -> Result<()> {
+        if recipe.kind == "proxy" {
+            let (format, support) = media_native::proxy_support();
+            ensure!(support.available, "{}", support.reason);
+            ensure!(recipe.format == format, "Proxies on this computer are written as {} files.", format.to_uppercase());
+            return Ok(());
+        }
         if mkv_copy::is_matroska_format(&recipe.format) {
             mkv_copy::spec_for(recipe)?;
             if let Some(probe) = probe {
@@ -1188,7 +1201,11 @@ impl MediaRuntime for CopyRuntime {
     }
 
     fn kind_available(&self, kind: &str) -> bool {
-        kind != "proxy"
+        kind != "proxy" || media_native::proxy_support().1.available
+    }
+
+    fn proxy_format(&self) -> &'static str {
+        media_native::proxy_support().0
     }
 
     fn summary(&self, recipe: &ToolRecipe) -> &'static str {
@@ -1199,13 +1216,16 @@ impl MediaRuntime for CopyRuntime {
         }
     }
 
-    fn detail(&self, kind: &str) -> &'static str {
+    fn detail(&self, kind: &str) -> String {
         match kind {
-            "trim" => "Keep a start-to-end interval by copying the video and audio without re-encoding; the cut starts at the preceding keyframe. MP4, MOV, MKV and WebM files are supported; frame-accurate (re-encoded) trims need a system encoder and are not offered. Camera and location metadata is stripped.",
-            "remux" => "Move video and audio between MP4, MOV, MKV and WebM without re-encoding. MP4 and MOV take H.264/HEVC with AAC; MKV also takes VP8, VP9, AV1 and Opus, Vorbis, FLAC, MP3 or AC-3; WebM takes VP8, VP9, AV1 with Opus or Vorbis. MKV and WebM files can be remuxed only into MKV or WebM. Other codecs are refused rather than converted.",
-            "audio" => "Copy the AAC audio track into an M4A file without re-encoding. Files with other audio codecs or no audio are refused.",
-            "proxy" => UNSUPPORTED,
-            other => super::media_recipes::detail(other),
+            "trim" => "Keep a start-to-end interval by copying the video and audio without re-encoding; the cut starts at the preceding keyframe. MP4, MOV, MKV and WebM files are supported; frame-accurate (re-encoded) trims need a system encoder and are not offered. Camera and location metadata is stripped.".into(),
+            "remux" => "Move video and audio between MP4, MOV, MKV and WebM without re-encoding. MP4 and MOV take H.264/HEVC with AAC; MKV also takes VP8, VP9, AV1 and Opus, Vorbis, FLAC, MP3 or AC-3; WebM takes VP8, VP9, AV1 with Opus or Vorbis. MKV and WebM files can be remuxed only into MKV or WebM. Other codecs are refused rather than converted.".into(),
+            "audio" => "Copy the AAC audio track into an M4A file without re-encoding. Files with other audio codecs or no audio are refused.".into(),
+            "proxy" => {
+                let (_, support) = media_native::proxy_support();
+                format!("Make a 640 or 960 pixel preview copy linked to its source; smaller sources are not enlarged. {}", support.reason)
+            }
+            other => super::media_recipes::detail(other).into(),
         }
     }
 }

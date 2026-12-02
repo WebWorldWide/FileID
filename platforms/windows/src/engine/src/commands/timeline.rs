@@ -260,7 +260,7 @@ pub(crate) fn enqueue(
         bail!("Invalid timeline analysis mode")
     }
     if !ffmpeg {
-        bail!("Timeline analysis needs the vetted local FFmpeg runtime, which is not installed with this build.")
+        bail!("Timeline analysis cannot decode video here. {}", super::media_native::frame_support().reason)
     }
     let Some(model) = model else {
         bail!(NO_VISUAL_MODEL)

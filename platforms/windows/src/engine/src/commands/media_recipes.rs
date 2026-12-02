@@ -78,7 +78,7 @@ pub(super) fn validate(recipe: &ToolRecipe) -> Result<()> {
         }
         "remux" => ensure!(["mp4", "mov", "mkv", "webm"].contains(&format), message::REMUX_FORMAT),
         "audio" => ensure!(format == "m4a", message::AUDIO_FORMAT),
-        "proxy" => ensure!(format == "mp4" && [640, 960].contains(&recipe.max_dimension), message::PROXY_FORMAT),
+        "proxy" => ensure!(["mp4", "webm"].contains(&format) && [640, 960].contains(&recipe.max_dimension), message::PROXY_FORMAT),
         _ => {
             ensure!(matches!(recipe.rotation_degrees, Some(90 | 180 | 270)), message::ROTATION);
             ensure!(["mp4", "mov"].contains(&format), message::ROTATE_FORMAT);
@@ -294,7 +294,8 @@ pub(super) fn verify(recipe: &ToolRecipe, source: &MediaProbe, output: &MediaPro
         ensure!(output.video_codec == source.video_codec && output.audio_codec == source.audio_codec,
             "Output validation rejected re-encoded streams.");
     } else {
-        ensure!(output.video_codec.as_deref() == Some("h264") && (source.audio_count == 0 || output.audio_codec.as_deref() == Some("aac")),
+        let (video, audio) = if recipe.format == "webm" { ("vp9", "opus") } else { ("h264", "aac") };
+        ensure!(output.video_codec.as_deref() == Some(video) && (source.audio_count == 0 || output.audio_codec.as_deref() == Some(audio)),
             "Output validation rejected the codec.");
     }
     let length = end - start;
@@ -337,6 +338,7 @@ pub(super) fn summary(recipe: &ToolRecipe) -> &'static str {
         ("trim", _) => "Streams copied without re-encoding; the output may start at the keyframe before the requested time.",
         ("remux", _) => "Streams copied into a new container without re-encoding.",
         ("audio", _) => "Audio converted to AAC.",
+        ("proxy", _) if recipe.format == "webm" => "Small VP9 and Opus preview copy linked to its source.",
         ("proxy", _) => "Small H.264 preview copy linked to its source.",
         _ => "Orientation changed; streams copied without re-encoding.",
     }
@@ -365,14 +367,18 @@ pub(super) trait MediaRuntime: Send + Sync {
     fn kind_available(&self, _kind: &str) -> bool {
         true
     }
+    /// The container a proxy copy is written in.
+    fn proxy_format(&self) -> &'static str {
+        "mp4"
+    }
     fn probe_stage(&self, path: &Path, _recipe: &ToolRecipe) -> Result<MediaProbe> {
         self.probe(path)
     }
     fn summary(&self, recipe: &ToolRecipe) -> &'static str {
         summary(recipe)
     }
-    fn detail(&self, kind: &str) -> &'static str {
-        detail(kind)
+    fn detail(&self, kind: &str) -> String {
+        detail(kind).into()
     }
 }
 
@@ -437,12 +443,12 @@ impl MediaRuntime for AppleRuntime {
         }
     }
 
-    fn detail(&self, kind: &str) -> &'static str {
+    fn detail(&self, kind: &str) -> String {
         match kind {
-            "trim" => "Keep a start-to-end interval. Keyframe mode copies H.264/HEVC video and AAC audio without re-encoding; exact mode re-encodes to H.264/AAC MP4 for a frame-accurate cut and refuses HDR. Outputs are reopened to check streams, duration and audio/video sync. Originals are preserved.",
-            "remux" => "Move H.264/HEVC video and AAC audio between MP4 and MOV without re-encoding. Other codecs are refused rather than converted. Camera/location metadata is stripped; timed metadata and timecode tracks are not carried over.",
-            "rotate" => "Turn the displayed picture 90, 180 or 270 degrees clockwise by changing its orientation matrix. H.264/HEVC video and AAC audio are copied without re-encoding.",
-            other => detail(other),
+            "trim" => "Keep a start-to-end interval. Keyframe mode copies H.264/HEVC video and AAC audio without re-encoding; exact mode re-encodes to H.264/AAC MP4 for a frame-accurate cut and refuses HDR. Outputs are reopened to check streams, duration and audio/video sync. Originals are preserved.".into(),
+            "remux" => "Move H.264/HEVC video and AAC audio between MP4 and MOV without re-encoding. Other codecs are refused rather than converted. Camera/location metadata is stripped; timed metadata and timecode tracks are not carried over.".into(),
+            "rotate" => "Turn the displayed picture 90, 180 or 270 degrees clockwise by changing its orientation matrix. H.264/HEVC video and AAC audio are copied without re-encoding.".into(),
+            other => detail(other).into(),
         }
     }
 }

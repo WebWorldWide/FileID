@@ -69,6 +69,13 @@ mod media_recipes;
 mod mp4_copy;
 #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))]
 mod mkv_copy;
+#[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))]
+mod media_native;
+
+#[cfg(not(windows))]
+pub(crate) fn media_frames_available() -> bool {
+    media_native::frames_available()
+}
 
 #[cfg(not(windows))]
 pub(crate) fn ffmpeg_runtime_available() -> bool {

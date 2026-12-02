@@ -399,7 +399,7 @@ fn parse_analysis_probe(data: &[u8]) -> Result<AnalysisProbe> {
 }
 
 pub(crate) fn analysis_probe(source: &Path, cancelled: &AtomicBool) -> Result<AnalysisProbe> {
-    let runtime = runtime()?;
+    let Ok(runtime) = runtime() else { return super::media_native::probe(source) };
     let mut args = vec!["-v".to_owned(), "error".to_owned()];
     args.extend(input_args(source)?);
     args.extend(["-show_streams", "-show_format", "-of", "json", "-i"].map(str::to_owned));
@@ -429,7 +429,7 @@ const SIGNAL_TIMEOUT: Duration = Duration::from_secs(90);
 pub(crate) fn signal_frames(source: &Path, start: f64, end: f64, cancelled: &AtomicBool) -> Result<Vec<(f64, Vec<u8>)>> {
     use crate::pipeline::timeline_analysis::{SIGNAL_HEIGHT, SIGNAL_WIDTH};
     ensure!(end > start, "Invalid signal interval");
-    let runtime = runtime()?;
+    let Ok(runtime) = runtime() else { return super::media_native::signal_frames(source, start, end, cancelled) };
     let filter = format!("fps=1,scale={SIGNAL_WIDTH}:{SIGNAL_HEIGHT}:flags=area");
     let args = decode_args(source, start, Some(end - start), &filter, "gray")?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -446,7 +446,7 @@ pub(crate) const SPEECH_SAMPLE_RATE: u32 = 16_000;
 
 pub(crate) fn audio_wav(source: &Path, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Vec<u8>> {
     ensure!(start.is_finite() && start >= 0.0 && length.is_finite() && length > 0.0 && length <= 600.0, "Invalid audio interval");
-    let runtime = runtime()?;
+    let Ok(runtime) = runtime() else { return super::media_native::audio_wav(source, start, length, cancelled) };
     let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-nostdin"].map(str::to_owned).into();
     args.extend(["-ss".to_owned(), format!("{start:.3}"), "-t".to_owned(), format!("{length:.3}")]);
     args.extend(input_args(source)?);
@@ -491,7 +491,7 @@ pub(crate) fn fitted_size(width: u32, height: u32, max_side: u32) -> (u32, u32) 
 }
 
 pub(crate) fn frame_rgb(source: &Path, seconds: f64, width: u32, height: u32, cancelled: &AtomicBool) -> Result<Vec<u8>> {
-    let runtime = runtime()?;
+    let Ok(runtime) = runtime() else { return super::media_native::frame_rgb(source, seconds, width, height, cancelled) };
     let filter = format!("scale={width}:{height}:flags=bicubic");
     let mut args = decode_args(source, seconds, None, &filter, "rgb24")?;
     let position = args.iter().position(|arg| arg == "-vf").context("Invalid decoder arguments")?;
