@@ -1,18 +1,19 @@
 //! `emit_ready` (engine startup handshake) and `verifyCudaPack` (kept in the contract; answers with the same
 //! `HardwareInfo` shape).
 
-use crate::ipc::{
-    sink::Sink, EngineInfo, EventPayload, HardwareInfo, HardwareReprobed, IpcEvent, Wrap,
-};
+use crate::ipc::HardwareInfo;
+#[cfg(feature = "ml")]
+use crate::ipc::{sink::Sink, EngineInfo, EventPayload, HardwareReprobed, IpcEvent, Wrap};
 use crate::models::runtime::{GpuVendor, RuntimeProbe};
 use crate::platform;
 
+#[cfg(feature = "ml")]
 const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The Mac-hosted engine runs picture search and tagging on the graphics chip through MLX (Metal), with the tract CPU copies as the
 /// fallback, so reporting "no GPU, tract-cpu" would tell diagnostics the opposite.
 fn mac_graphics() -> Option<(&'static str, &'static str, &'static str)> {
-    (crate::paths::APP_HOSTED && crate::pipeline::tagging::apple_scan_enabled())
+    (crate::paths::APP_HOSTED && crate::pipeline::tagged::apple_scan_enabled())
         .then_some(("apple", "Apple silicon GPU (Metal)", "apple-metal (MLX), tract-cpu fallback"))
 }
 
@@ -59,6 +60,7 @@ pub(crate) fn build_hardware_info() -> HardwareInfo {
     }
 }
 
+#[cfg(feature = "ml")]
 pub(crate) async fn emit_ready(sink: &Sink) {
     let hardware = build_hardware_info();
     let info = EngineInfo {
@@ -73,6 +75,7 @@ pub(crate) async fn emit_ready(sink: &Sink) {
         .await;
 }
 
+#[cfg(feature = "ml")]
 /// No GPU pack exists (every model runs on the CPU), so this re-emits the hardware snapshot with a diagnostics string
 /// saying so; kept in the IPC contract for older apps.
 pub(crate) async fn handle_verify_cuda_pack(sink: &Sink) {

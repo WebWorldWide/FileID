@@ -2,7 +2,7 @@
 //! scan, so a regression hits throughput linearly. `cargo bench -p fileid-engine --bench tagging_hashes`.
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};
-use fileid_engine::pipeline::tagging::{compute_dhash, resize_rgb_nearest};
+use fileid_engine::pipeline::decode::{compute_dhash, resize_rgb_nearest};
 
 fn synthetic_rgb(size: usize) -> Vec<u8> {
     // Deterministic gradient so runs compare across machines (we bench the hash, not the RNG).

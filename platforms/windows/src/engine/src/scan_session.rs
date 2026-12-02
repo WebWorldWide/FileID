@@ -1585,7 +1585,7 @@ pub(crate) const SKIP_SET_VIDEO_CLIP_GATE: &str =
 fn video_clip_gate() -> &'static str {
     if cfg!(all(not(windows), not(target_os = "linux")))
         && clip_can_embed()
-        && crate::pipeline::decode::video_frames_available()
+        && crate::pipeline::tagging::video_frames_available()
     {
         SKIP_SET_VIDEO_CLIP_GATE
     } else {

@@ -19,7 +19,7 @@ use crate::ipc::{CatalogRequest, CatalogResponse, EventPayload, FaceRefreshStatu
 
 pub const JOB_ID: &str = "face-refresh";
 pub const JOB_KIND: &str = "faceRefresh";
-pub const PORTABLE_PROCESSING: &str = "rust-align112-v1";
+pub use crate::models::face_align::PORTABLE_PROCESSING;
 #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
 pub const MAC_PROCESSING: &str = "macos-landmark-overlap-v3-orientation";
 #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]

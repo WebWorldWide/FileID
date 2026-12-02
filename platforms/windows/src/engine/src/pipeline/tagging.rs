@@ -40,7 +40,7 @@ pub use super::tagged::{DetectedFace, TaggedFile, VisionFace};
 use super::decode::{
     STATS_MPF_PREVIEWS, compute_dhash, crop_and_resize_face, decode_image_sync, decode_image_sync_with, decode_video_keyframe_sync,
     exif_from_head, open_image_file, probe_image_decode_reservation_bytes, read_primary_exif, resize_rgb_quality,
-    scaled_jpeg_reservation_for, video_capture_fields, video_frames_available, ExifFields,
+    scaled_jpeg_reservation_for, video_capture_fields, ExifFields,
 };
 use crate::models::runtime::error_has_device_removed_marker;
 use crate::models::{bge_text::BgeText, face_align, face_geometry, mobileclip::MobileClipImage, scene_vocab::SceneLabeler, sface::SFace, yunet::YuNet};
@@ -1483,6 +1483,25 @@ fn predecode_one(
     }
 }
 
+/// macOS gets video frames only from AVFoundation in the Mac app's engine or FileID's optional FFmpeg runtime; Windows (Media Foundation) always has a decoder.
+#[cfg(all(not(windows), not(target_os = "linux")))]
+pub(crate) fn video_frames_available() -> bool {
+    cfg!(all(target_os = "macos", feature = "apple-adapters")) || crate::commands::ffmpeg_runtime_available()
+}
+#[cfg(windows)]
+pub(crate) fn video_frames_available() -> bool {
+    true
+}
+/// Linux decodes through the bundled FFmpeg runtime or a system `ffmpeg`; with neither, videos are catalogued without a frame instead of stored as failed rows.
+#[cfg(target_os = "linux")]
+pub(crate) fn video_frames_available() -> bool {
+    crate::commands::ffmpeg_runtime_available() || executable_on_path("ffmpeg")
+}
+#[cfg(target_os = "linux")]
+fn executable_on_path(name: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(name).is_file()))
+}
+
 /// A photo or video with no embedded capture date takes the one in its Google Takeout sidecar.
 fn use_takeout_capture_date(tagged: &mut TaggedFile) {
     if tagged.captured_from_exif || !matches!(tagged.kind, FileKind::Image | FileKind::Video) {
@@ -2281,7 +2300,6 @@ async fn run_ocr_blocking(rgb: Vec<u8>, w: u32, h: u32) -> anyhow::Result<Option
 
 #[cfg(test)]
 mod tests {
-    use crate::pipeline::decode::tests::tiny_png;
     #[test]
     fn a_busy_machine_gets_more_time_per_file_and_a_quiet_one_the_normal_budget() {
         assert_eq!(file_time_limit(0.2, true), PER_FILE_TIMEOUT);
@@ -2323,6 +2341,7 @@ mod tests {
     fn image_files_are_read_into_memory_never_mapped() {
         for (name, source) in [
             ("tagging.rs", include_str!("tagging.rs")),
+            ("decode.rs", include_str!("decode.rs")),
             ("shell/mod.rs", include_str!("../shell/mod.rs")),
         ] {
             let production = production_part(source);
@@ -2394,7 +2413,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fileid-takeout-scan-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("IMG_1.png");
-        let bytes = tiny_png();
+        let bytes = crate::pipeline::decode::tests::tiny_png();
         std::fs::write(&path, &bytes).unwrap();
         std::fs::write(dir.join("IMG_1.png.supplemental-metadata.json"), r#"{"photoTakenTime":{"timestamp":"1546300800"}}"#).unwrap();
         let (tx, rx) = mpsc::channel(4);
@@ -2505,7 +2524,7 @@ mod tests {
     fn a_copy_of_an_image_in_flight_is_hashed_but_not_decoded() {
         let dir = std::env::temp_dir().join(format!("fileid-twin-pending-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let png = tiny_png();
+        let png = crate::pipeline::decode::tests::tiny_png();
         let (coord, budget, twins) = (ScanCoordinator::new(), PredecodeBudget::new(64 << 20), TwinRegistry::new());
         let owner = predecode_one(twin_image(&dir, "a.png", &png), &coord, &budget, false, Some(&twins), false).unwrap();
         assert!(matches!(owner.twin, TwinClaim::Owner));
@@ -2525,7 +2544,7 @@ mod tests {
     async fn a_waiting_copy_reuses_a_finished_owner_and_decodes_only_when_it_failed() {
         let dir = std::env::temp_dir().join(format!("fileid-twin-settle-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let png = tiny_png();
+        let png = crate::pipeline::decode::tests::tiny_png();
         let (coord, budget) = (ScanCoordinator::new(), PredecodeBudget::new(64 << 20));
         let pending = |twins: &Arc<TwinRegistry>, name: &str| {
             let item = predecode_one(twin_image(&dir, name, &png), &coord, &budget, false, Some(twins), false).unwrap();
@@ -2605,7 +2624,7 @@ mod tests {
     fn decoders_queue_an_owner_before_the_copies_that_wait_for_it() {
         let dir = std::env::temp_dir().join(format!("fileid-twin-order-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let png = tiny_png();
+        let png = crate::pipeline::decode::tests::tiny_png();
         let (coord, budget, twins) = (ScanCoordinator::new(), PredecodeBudget::new(64 << 20), TwinRegistry::new());
         let owner = predecode_one(twin_image(&dir, "owner.png", &png), &coord, &budget, false, Some(&twins), true).unwrap();
         assert_eq!(OWNED_TWIN.take(), owner.content_hash);
@@ -2641,7 +2660,7 @@ mod tests {
     async fn identical_images_all_complete_when_no_analysis_can_be_shared() {
         let dir = std::env::temp_dir().join(format!("fileid-twin-e2e-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let png = tiny_png();
+        let png = crate::pipeline::decode::tests::tiny_png();
         let (tx, rx) = mpsc::channel(16);
         // No models: every analysis publishes "not reusable", so each copy in
         // turn claims the image and analyzes itself.

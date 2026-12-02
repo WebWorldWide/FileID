@@ -8,7 +8,6 @@ pub mod tagged;
 #[cfg(feature = "ml")]
 pub mod tagging;
 pub mod twin_reuse;
-#[cfg(feature = "ml")]
 pub mod catch_up;
 #[cfg(feature = "ml")]
 pub mod scan_models;
@@ -18,8 +17,11 @@ pub mod dbwriter;
 pub mod face_clustering;
 pub mod identity_clustering;
 pub mod face_adapter;
+#[cfg(feature = "ml")]
 pub mod deep_analyze;
+#[cfg(feature = "ml")]
 pub(crate) mod deep_analyze_naming;
+#[cfg(feature = "ml")]
 pub(crate) mod naming_context;
 pub mod near_duplicate_grouping;
 pub mod take_scoring;

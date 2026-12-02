@@ -26,7 +26,7 @@ pub const FAILURE_RETRY_LIMIT: i64 = 3;
 pub fn failure_context() -> &'static str {
     static CONTEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     CONTEXT.get_or_init(|| {
-        let decoders = if crate::pipeline::tagging::apple_scan_enabled() { "apple" } else { "portable" };
+        let decoders = if crate::pipeline::tagged::apple_scan_enabled() { "apple" } else { "portable" };
         format!("fileid-engine {} {decoders}", env!("CARGO_PKG_VERSION"))
     })
 }

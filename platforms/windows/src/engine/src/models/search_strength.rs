@@ -39,6 +39,7 @@ pub fn scoring_vector(query: &str, supplied: &[f32], encode: &dyn Fn(&str) -> Op
     encode(&prompt(words)).filter(|vector| vector.len() == supplied.len()).unwrap_or_else(|| supplied.to_vec())
 }
 
+#[cfg(feature = "ml")]
 pub fn live_encoder(text: &str) -> Option<Vec<f32>> {
     super::weights::clip_text()
         .is_ok_and(|path| path.exists())

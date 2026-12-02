@@ -30,7 +30,6 @@ pub(crate) mod face_review;
 pub(crate) mod folder_access;
 #[cfg(feature = "ml")]
 pub(crate) mod person_merge;
-#[cfg(feature = "ml")]
 pub(crate) mod hardware;
 #[cfg(feature = "ml")]
 pub(crate) mod prewarm;
@@ -109,11 +108,12 @@ pub mod benchmark;
 pub mod timeline;
 #[cfg(feature = "ml")]
 mod timeline_media;
-#[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))]
+#[cfg_attr(any(not(feature = "ml"), all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
 pub(crate) mod video_export;
+#[cfg_attr(not(feature = "ml"), allow(dead_code))]
 mod media_recipes;
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), feature = "ml"))]
 pub(crate) fn ffmpeg_runtime_available() -> bool {
     video_export::available()
 }

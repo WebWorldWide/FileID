@@ -175,3 +175,14 @@ pub(crate) fn perf_trace_enabled() -> bool {
             .unwrap_or(false)
     })
 }
+
+pub(crate) fn apple_scan_enabled() -> bool {
+    #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
+    {
+        super::tagging::apple_scan_enabled()
+    }
+    #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
+    {
+        false
+    }
+}
