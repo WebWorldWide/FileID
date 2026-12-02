@@ -263,6 +263,38 @@ mod tests {
     }
 
     #[test]
+    fn random_text_round_trips_through_a_json_parser() {
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let texts: Vec<String> = (0..3000)
+            .map(|_| {
+                (0..next() % 40)
+                    .map(|_| match next() % 4 {
+                        0 => char::from_u32((next() % 0x80) as u32).unwrap(),
+                        1 => ['"', '\\', '\n', '\r', '\t', '\u{8}', '\u{c}', '\u{7f}', '\u{2028}', '/'][(next() % 10) as usize],
+                        2 => char::from_u32((next() % 0x20) as u32).unwrap(),
+                        _ => char::from_u32((next() % 0x11_0000) as u32).unwrap_or('\u{fffd}'),
+                    })
+                    .collect()
+            })
+            .collect();
+        let lines = logged(|| {
+            for text in &texts {
+                tracing::info!(text = text.as_str(), "m");
+            }
+        });
+        assert_eq!(lines.len(), texts.len());
+        for (line, text) in lines.iter().zip(&texts) {
+            assert_eq!(line["fields"]["text"], text.as_str());
+        }
+    }
+
+    #[test]
     fn a_line_has_keys_in_a_fixed_order_and_a_microsecond_timestamp() {
         let captured = Captured::default();
         let subscriber = tracing_subscriber::fmt().event_format(JsonLines).with_writer(captured.clone()).finish();
