@@ -259,3 +259,34 @@ fn output_budget_applies_per_scale() {
     assert_eq!(decode(&data, Scale::Full, &limits).unwrap_err(), Error::TooLarge);
     assert!(decode(&data, Scale::Half, &limits).is_ok());
 }
+
+#[test]
+fn a_progressive_file_with_only_ac_scans_is_refused_at_every_scale() {
+    let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (_, data) = fixtures()
+        .into_iter()
+        .find(|(n, _)| n == "w100h75_420_prog.jpg")
+        .unwrap();
+    let mut starts: Vec<usize> = data
+        .windows(2)
+        .enumerate()
+        .filter(|(_, w)| *w == [0xFF, 0xDA])
+        .map(|(i, _)| i)
+        .collect();
+    let end = data.len() - 2;
+    starts.push(end);
+    let mut kept = data[..starts[0]].to_vec();
+    for pair in starts.windows(2) {
+        let scan = &data[pair[0]..pair[1]];
+        let components = usize::from(scan[4]);
+        let spectral_start = scan[5 + 2 * components];
+        if spectral_start > 0 {
+            kept.extend_from_slice(scan);
+        }
+    }
+    kept.extend_from_slice(&[0xFF, 0xD9]);
+    for scale in SCALES {
+        check(&kept, scale, "progressive file with AC scans only");
+    }
+    assert!(decode(&kept, Scale::Eighth, &limits()).is_err());
+}

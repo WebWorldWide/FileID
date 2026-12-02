@@ -103,6 +103,8 @@ def quiet_note(prefixes):
 
 
 def section(title, tables, component, notes, speed_table=None, prefixes=None):
+    if component and f"{component}-new" not in sizes:
+        return
     size_md, size_verdict = size_table(component) if component else ("", "n/a")
     speed = speed_table.speed_verdict() if speed_table else "n/a"
     memory = speed_table.memory_verdict() if speed_table else "n/a"

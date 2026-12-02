@@ -206,11 +206,10 @@ impl<'a> Decoder<'a> {
     pub(crate) fn decode(&mut self) -> Result<Image> {
         self.skip_soi()?;
         let mut pos = 2;
-        let mut scans = 0usize;
         loop {
             let (marker, at) = match self.next_marker(pos) {
                 Ok(m) => m,
-                Err(Error::Truncated) if scans > 0 => break,
+                Err(Error::Truncated) if self.coefs.is_some() => break,
                 Err(e) => return Err(e),
             };
             match marker {
@@ -258,7 +257,6 @@ impl<'a> Decoder<'a> {
                         return self.stream_scan(&scan, start);
                     }
                     pos = self.coefficient_scan(&scan, start)?;
-                    scans += 1;
                     continue;
                 }
                 0xD9 => break,
@@ -274,7 +272,7 @@ impl<'a> Decoder<'a> {
             }
             pos = at + 2 + be16(self.data, at + 2)?;
         }
-        if scans == 0 {
+        if self.coefs.is_none() {
             return Err(Error::Malformed("no image data"));
         }
         self.finish_coefficients()
