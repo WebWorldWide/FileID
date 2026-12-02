@@ -13,8 +13,6 @@ import MLX
 import MLXLMCommon
 import MLXVLM
 import MLXLLM
-import MLXHuggingFace
-import Tokenizers
 import FileIDModelInfo
 import FileIDImaging
 
@@ -417,9 +415,9 @@ public actor DeepAnalyze {
             let loaded: ModelContainer
             let downloader = LocalVLMDownloader(repo: kind.sourceRepo, directory: modelDirectory)
             if kind.supportsVision {
-                loaded = try await VLMModelFactory.shared.loadContainer(from: downloader, using: #huggingFaceTokenizerLoader(), configuration: Self.vlmConfig(for: kind))
+                loaded = try await VLMModelFactory.shared.loadContainer(from: downloader, using: ModelFolderTokenizerLoader(), configuration: Self.vlmConfig(for: kind))
             } else {
-                loaded = try await LLMModelFactory.shared.loadContainer(from: downloader, using: #huggingFaceTokenizerLoader(), configuration: ModelConfiguration(id: kind.sourceRepo))
+                loaded = try await LLMModelFactory.shared.loadContainer(from: downloader, using: ModelFolderTokenizerLoader(), configuration: ModelConfiguration(id: kind.sourceRepo))
             }
             JSONLog.shared.info(ev: "deep_loadcontainer_returned",
                                 extra: ["kind": AnyCodable(kind.rawValue)])
