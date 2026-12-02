@@ -927,7 +927,7 @@ impl CatalogIndex {
                 && manifest.delta_hash.as_deref().is_none_or(valid_digest),
             "Incompatible visual index snapshot"
         );
-                let metadata = std::fs::metadata(self.directory.join(format!("{}.graph", manifest.graph_hash)))?;
+        let metadata = std::fs::metadata(self.directory.join(format!("{}.graph", manifest.graph_hash)))?;
         ensure!(
             metadata.is_file() && metadata.len() > 0 && metadata.len() <= MAX_GRAPH_BYTES,
             "Invalid or oversized visual index cache"
