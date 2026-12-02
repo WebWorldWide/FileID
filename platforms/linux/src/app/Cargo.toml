@@ -11,6 +11,11 @@ publish = false
 name = "fileid-linux"
 path = "src/main.rs"
 
+[features]
+# Builds the FileIDEngine binary from this workspace with the engine's full default feature set
+# (the app itself depends on the engine library with default features off).
+engine = ["fileid-engine/default"]
+
 [dependencies]
 # GTK4 + libadwaita Rust bindings (gtk4 0.9 / libadwaita 0.7) target gtk4 4.14+ /
 # libadwaita 1.5+, which ship on Ubuntu 24.04, Fedora 40, and Arch

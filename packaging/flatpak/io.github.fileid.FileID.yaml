@@ -70,7 +70,7 @@ modules:
         cargo --version
         cd platforms/linux
         cargo build --release --locked --offline
-        cargo build --release --locked --offline -p fileid-engine --bin FileIDEngine
+        cargo build --release --locked --offline -p fileid-engine -p fileid-linux --features fileid-linux/engine --bin FileIDEngine
       - install -Dm755 platforms/linux/target/release/fileid-linux /app/bin/fileid-linux
       - install -Dm755 platforms/linux/target/release/FileIDEngine /app/bin/FileIDEngine
       - install -Dm644 platforms/linux/data/io.github.fileid.FileID.desktop /app/share/applications/io.github.fileid.FileID.desktop

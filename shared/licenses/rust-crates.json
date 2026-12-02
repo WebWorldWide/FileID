@@ -771,6 +771,18 @@
    ]
   },
   {
+   "name": "console_log",
+   "version": "1.1.0",
+   "license": "MIT/Apache-2.0",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://github.com/iamcodemaker/console_log",
+   "copyright": [
+    "Copyright (c) 2018 Matthew Nicholson"
+   ]
+  },
+  {
    "name": "const-oid",
    "version": "0.10.2",
    "license": "Apache-2.0 OR MIT",
@@ -2141,6 +2153,18 @@
   {
    "name": "libloading",
    "version": "0.8.9",
+   "license": "ISC",
+   "elected": [
+    "ISC"
+   ],
+   "repository": "https://github.com/nagisa/rust_libloading/",
+   "copyright": [
+    "Copyright © 2015, Simonas Kazlauskas"
+   ]
+  },
+  {
+   "name": "libloading",
+   "version": "0.9.0",
    "license": "ISC",
    "elected": [
     "ISC"
@@ -4726,6 +4750,18 @@
    ]
   },
   {
+   "name": "wasm-bindgen-futures",
+   "version": "0.4.77",
+   "license": "MIT OR Apache-2.0",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures",
+   "copyright": [
+    "Copyright (c) 2014 Alex Crichton"
+   ]
+  },
+  {
    "name": "wasm-bindgen-macro",
    "version": "0.2.120",
    "license": "MIT OR Apache-2.0",
@@ -4829,6 +4865,18 @@
    "repository": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser",
    "copyright": [
     "Authors: Yury Delendik <ydelendik@mozilla.com>"
+   ]
+  },
+  {
+   "name": "web-sys",
+   "version": "0.3.104",
+   "license": "MIT OR Apache-2.0",
+   "elected": [
+    "MIT"
+   ],
+   "repository": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys",
+   "copyright": [
+    "Copyright (c) 2014 Alex Crichton"
    ]
   },
   {

@@ -96,7 +96,7 @@ fetch_source \
 echo "Building fileid-linux + FileIDEngine (release)…"
 ( cd "${REPO_ROOT}/platforms/linux" \
     && cargo build --release --locked \
-    && cargo build --release --locked -p fileid-engine --bin FileIDEngine )
+    && cargo build --release --locked -p fileid-engine -p fileid-linux --features fileid-linux/engine --bin FileIDEngine )
 
 TARGET="${REPO_ROOT}/platforms/linux/target/release"
 
