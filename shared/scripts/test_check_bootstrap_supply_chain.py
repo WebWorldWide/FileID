@@ -293,7 +293,7 @@ class BootstrapSupplyChainTests(unittest.TestCase):
             "packaging/appimage/build-appimage.sh": "4014999530d302a03ede57d410b29580ee18f28d26e4e8a427cd5b609188410b",
             "packaging/aur/PKGBUILD": "de07136c5526e85e3a07e1208ef4a5346ecb3a2cf526a82dc446244005614cb1",
             "platforms/apple/run.sh": "036976c2da31d285bd0a3f4a7eac0b1432c5f8a9bad28d03f7635e27e3224d90",
-            "platforms/apple/scripts/assemble_app.sh": "311ba104f3126c4a92b8b210fd40073faa8052fcdf53f7c5c8e8fd1c6f9e3eb8",
+            "platforms/apple/scripts/assemble_app.sh": "9c9a7430ec1b7adf42be995f3455444b1bc621079bccd4a1c4c83668426f0cc9",
             "platforms/apple/scripts/build_corpus.sh": "a5f53f4df77c07dc7aefd4e0c31dbbaa90dac92e68d3e614c789c36320cced87",
             "platforms/apple/scripts/build_dmg.sh": "f94530031b064c8619eba0ee19bfaf5435876ed0913fe0b5fedb63022fa73a7d",
             "platforms/apple/scripts/ensure_mlx_metallib.sh": "814daff5af2738d7720d0612f5df25a865d83a3c3e3811c8c0090a5b2e9d2700",

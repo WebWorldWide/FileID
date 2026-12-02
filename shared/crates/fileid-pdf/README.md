@@ -23,7 +23,7 @@ Every allocation is bounded by `Limits` (objects, decoded stream size, document 
 - `cargo test` runs unit tests, golden text tests, generated documents, the corpus tests and the fuzz tests.
 - `tests/fuzz.rs` mutates documents and builds decompression bombs; `tests/corpus_fuzz.rs` mutates every generated corpus file. Both must finish without a panic, a timeout or an allocation above the caps.
 - `FILEID_PDF_FUZZ_MUTANTS` raises the mutant count for a nightly run.
-- `src/bin/pdfgate` compares the reader with poppler, PDFKit and pdfium on a folder of PDFs; `tools/` has the corpus generator and the table generators.
+- `examples/pdfgate` (`cargo run --release --example pdfgate`) compares the reader with poppler, PDFKit and pdfium on a folder of PDFs; `tools/` has the corpus generator and the table generators.
 
 ## Embedded data and licences
 
