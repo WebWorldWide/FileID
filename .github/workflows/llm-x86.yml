@@ -1,0 +1,50 @@
+name: In-house LLM runtime (x86-64)
+
+on:
+  push:
+    branches: ['agent/**']
+    paths:
+      - 'shared/crates/fileid-llm/**'
+      - '.github/workflows/llm-x86.yml'
+  pull_request:
+    paths:
+      - 'shared/crates/fileid-llm/**'
+      - '.github/workflows/llm-x86.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+
+jobs:
+  kernels:
+    name: AVX2 / VNNI kernels equal the scalar reference
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: shared/crates/fileid-llm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: rustup show
+
+      - name: CPU features
+        run: grep -m1 -o 'avx2\|avx512_vnni\|avx_vnni' /proc/cpuinfo | sort -u; grep -m1 'model name' /proc/cpuinfo; grep -m1 flags /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx2|fma|f16c|avx512vl|avx512_vnni|avx_vnni)$' | tr '\n' ' '
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests (release, includes the fuzz suites)
+        run: cargo test --release --locked
+
+      - name: Kernel throughput by instruction set
+        run: cargo test --release --locked --lib kernel::tests::probe -- --ignored --nocapture --test-threads=1

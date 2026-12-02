@@ -30,6 +30,12 @@ impl Session {
             Some("scalar") => Some(Isa::Scalar),
             #[cfg(target_arch = "aarch64")]
             Some("neon") => Some(Isa::Neon),
+            #[cfg(target_arch = "x86_64")]
+            Some("avx2") => Some(Isa::Avx2),
+            #[cfg(target_arch = "x86_64")]
+            Some("avxvnni") => Some(Isa::AvxVnni),
+            #[cfg(target_arch = "x86_64")]
+            Some("avx512vnni") => Some(Isa::Avx512Vnni),
             Some(other) => return Err(LlmError::Unsupported(format!("--isa {other}"))),
         };
         let options = ModelOptions {

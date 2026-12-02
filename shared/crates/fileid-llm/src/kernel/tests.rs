@@ -63,23 +63,81 @@ fn scalar_kernels_match_a_dequantised_f64_oracle() {
     }
 }
 
-#[cfg(target_arch = "aarch64")]
 #[test]
-fn neon_kernels_equal_scalar_bit_for_bit_on_ten_thousand_blocks() {
-    if Isa::detect() != Isa::Neon {
-        return;
-    }
+fn vector_kernels_equal_scalar_bit_for_bit_on_ten_thousand_blocks() {
     let mut rng = Rng::new(32);
     let pool = Pool::new(1);
     for (dtype, cols) in [(GgmlType::Q8_0, 32 * 40), (GgmlType::Q4K, 256 * 10)] {
         let rows = 10_000 / (cols / dtype.block_layout().unwrap().0) + 3;
         let m = QMatrix::from_f32(dtype, rows, cols, &random(&mut rng, rows * cols, 0.3)).unwrap();
         let xs: Vec<Vec<f32>> = (0..13).map(|_| random(&mut rng, cols, 2.0)).collect();
-        let scalar = run(&m, &xs, &pool, Isa::Scalar);
-        let neon = run(&m, &xs, &pool, Isa::Neon);
-        let scalar_bits: Vec<u32> = scalar.iter().map(|v| v.to_bits()).collect();
-        let neon_bits: Vec<u32> = neon.iter().map(|v| v.to_bits()).collect();
-        assert_eq!(scalar_bits, neon_bits, "{dtype:?}");
+        let scalar = bits(&run(&m, &xs, &pool, Isa::Scalar));
+        for isa in Isa::available() {
+            assert_eq!(scalar, bits(&run(&m, &xs, &pool, isa)), "{dtype:?} {isa:?}");
+        }
+    }
+}
+
+fn bits(values: &[f32]) -> Vec<u32> {
+    values.iter().map(|v| v.to_bits()).collect()
+}
+
+fn raw_matrix(
+    dtype: GgmlType,
+    rows: usize,
+    cols: usize,
+    rng: &mut Rng,
+    weight: Option<u8>,
+) -> QMatrix {
+    use crate::quant::f16::f32_to_f16;
+    let byte = |rng: &mut Rng| weight.unwrap_or_else(|| (rng.next_normal() * 90.0) as i8 as u8);
+    let mut data = Vec::new();
+    for _ in 0..rows {
+        if dtype == GgmlType::Q8_0 {
+            for _ in 0..cols / 32 {
+                data.extend_from_slice(&f32_to_f16(rng.next_normal() * 0.02).to_le_bytes());
+                data.extend((0..32).map(|_| byte(rng)));
+            }
+        } else {
+            for _ in 0..cols / 256 {
+                data.extend_from_slice(&f32_to_f16(rng.next_normal() * 0.02).to_le_bytes());
+                data.extend_from_slice(&f32_to_f16(rng.next_normal() * 0.02).to_le_bytes());
+                data.extend((0..12).map(|_| byte(rng)));
+                data.extend((0..128).map(|_| byte(rng)));
+            }
+        }
+    }
+    QMatrix::new(dtype, rows, cols, data).unwrap()
+}
+
+#[test]
+fn vector_kernels_equal_scalar_on_extreme_weights_and_activations() {
+    let mut rng = Rng::new(42);
+    let pool = Pool::new(1);
+    let extremes = [
+        vec![127.0f32; 512],
+        vec![-127.0; 512],
+        (0..512)
+            .map(|i| if i % 2 == 0 { 127.0 } else { -127.0 })
+            .collect(),
+        (0..512)
+            .map(|i| if i % 7 == 0 { 300.0 } else { 0.01 })
+            .collect(),
+    ];
+    for dtype in [GgmlType::Q8_0, GgmlType::Q4K] {
+        for weight in [Some(0x80), Some(0x7f), Some(0xff), Some(0x00), None] {
+            for rows in [1, 6, 9] {
+                let m = raw_matrix(dtype, rows, 512, &mut rng, weight);
+                let scalar = bits(&run(&m, &extremes, &pool, Isa::Scalar));
+                for isa in Isa::available() {
+                    assert_eq!(
+                        scalar,
+                        bits(&run(&m, &extremes, &pool, isa)),
+                        "{dtype:?} weight {weight:?} {rows} rows {isa:?}"
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -188,7 +246,6 @@ fn repacked_rows_dequantise_exactly_like_the_file_layout() {
     }
 }
 
-#[cfg(target_arch = "aarch64")]
 #[test]
 fn f16_cache_reads_match_the_scalar_versions_bit_for_bit() {
     use crate::quant::f16::f32_to_f16;
@@ -199,17 +256,19 @@ fn f16_cache_reads_match_the_scalar_versions_bit_for_bit() {
             .iter()
             .map(|v| f32_to_f16(*v))
             .collect();
-        assert_eq!(
-            dot_f32_f16(Isa::Neon, &a, &b).to_bits(),
-            dot_f32_f16(Isa::Scalar, &a, &b).to_bits(),
-            "dot, length {len}"
-        );
-        let mut neon = random(&mut rng, len, 1.0);
-        let mut scalar = neon.clone();
-        axpy_f16(Isa::Neon, 0.37, &b, &mut neon);
-        axpy_f16(Isa::Scalar, 0.37, &b, &mut scalar);
-        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-        assert_eq!(bits(&neon), bits(&scalar), "axpy, length {len}");
+        let seed = random(&mut rng, len, 1.0);
+        let mut want = seed.clone();
+        axpy_f16(Isa::Scalar, 0.37, &b, &mut want);
+        for isa in Isa::available() {
+            assert_eq!(
+                dot_f32_f16(isa, &a, &b).to_bits(),
+                dot_f32_f16(Isa::Scalar, &a, &b).to_bits(),
+                "dot, length {len}, {isa:?}"
+            );
+            let mut got = seed.clone();
+            axpy_f16(isa, 0.37, &b, &mut got);
+            assert_eq!(bits(&got), bits(&want), "axpy, length {len}, {isa:?}");
+        }
     }
 }
 
@@ -303,8 +362,11 @@ fn quantised_products_equal_an_f64_product_of_the_quantised_operands() {
 fn probe_matmul_throughput() {
     let mut rng = Rng::new(36);
     let pool = Pool::new(1);
-    let isa = Isa::detect();
-    for (dtype, cols) in [(GgmlType::Q8_0, 2048), (GgmlType::Q4K, 2048)] {
+    println!("available instruction sets: {:?}", Isa::available());
+    for (isa, (dtype, cols)) in Isa::available()
+        .into_iter()
+        .flat_map(|isa| [(GgmlType::Q8_0, 2048), (GgmlType::Q4K, 2048)].map(|shape| (isa, shape)))
+    {
         let rows = 2048;
         let m = QMatrix::from_f32(dtype, rows, cols, &random(&mut rng, rows * cols, 0.1)).unwrap();
         for tokens in [1usize, 4, 128] {
@@ -327,7 +389,7 @@ fn probe_matmul_throughput() {
             }
             let macs = (rows * cols * tokens) as f64;
             println!(
-                "{dtype:?} tokens {tokens:3}: best {:.3} ms, {:.1} GMAC/s",
+                "{isa:?} {dtype:?} tokens {tokens:3}: best {:.3} ms, {:.1} GMAC/s",
                 best * 1e3,
                 macs / best / 1e9
             );

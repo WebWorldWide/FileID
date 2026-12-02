@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Portable reference dot products. The NEON kernels must match these bit for bit.
+//! Portable reference dot products. The NEON and x86 kernels must match these bit for bit.
 
 use crate::quant::f16::f16_to_f32;
 

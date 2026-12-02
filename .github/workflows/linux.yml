@@ -103,7 +103,7 @@ jobs:
         working-directory: shared/crates/fileid-llm
         run: |
           cargo clippy --all-targets --locked -- -D warnings
-          cargo test --locked
+          cargo test --release --locked
 
       - name: Engine conformance
         # Cross-engine cases need the macOS engine and skip.
