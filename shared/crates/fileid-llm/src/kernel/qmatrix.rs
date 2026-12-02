@@ -146,6 +146,11 @@ impl QMatrix {
         Self::new(dtype, rows, cols, data)
     }
 
+    /// Whether products read the activation's per-256 quantisation (`QuantizedActivation::k`).
+    pub fn reads_super_activation(&self) -> bool {
+        self.dtype == GgmlType::Q4K
+    }
+
     /// Size of the weights in the file layout.
     pub fn byte_len(&self) -> usize {
         self.rows * self.row_bytes

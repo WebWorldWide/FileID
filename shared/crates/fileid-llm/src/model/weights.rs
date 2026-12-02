@@ -67,6 +67,15 @@ impl Weights {
         self.output.as_ref().unwrap_or(&self.tok_embd)
     }
 
+    /// Whether any product reads the per-256 activation quantisation.
+    pub fn reads_super_activation(&self) -> bool {
+        self.layers.iter().any(|l| {
+            [&l.wq, &l.wk, &l.wv, &l.wo, &l.w_gate, &l.w_up, &l.w_down]
+                .iter()
+                .any(|m| m.reads_super_activation())
+        }) || self.output_head().reads_super_activation()
+    }
+
     pub fn weight_bytes(&self) -> usize {
         let layers: usize = self
             .layers

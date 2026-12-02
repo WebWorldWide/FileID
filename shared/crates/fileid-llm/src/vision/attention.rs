@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Bidirectional multi-head attention over every image patch.
 //!
-//! Queries are processed four at a time against eight keys at a time so the inner loops are plain
-//! fused multiply-adds over small fixed arrays, which the compiler turns into SIMD code.
+//! Queries are processed four at a time against sixteen keys at a time, so each loaded key vector
+//! feeds four fused multiply-adds. AArch64 uses explicit NEON for the two product loops; other
+//! targets use plain loops over small fixed arrays.
 
 use super::math::fast_exp;
 use crate::flash::{TiledKv, attend_row};
@@ -10,7 +11,7 @@ use crate::kernel::Pool;
 use crate::quant::f16::f32_to_f16;
 
 const QB: usize = 4;
-const KB: usize = 8;
+const KB: usize = 16;
 const DB: usize = 16;
 
 /// Per-head operands in the layouts the kernel reads: queries and values row-major
@@ -138,6 +139,33 @@ pub fn attend_all_llama(
 }
 
 fn score_block(q: &[f32], kt: &[f32], d: usize, nk: usize, scale: f32, scores: &mut [f32]) {
+    #[cfg(target_arch = "aarch64")]
+    {
+        assert!(
+            q.len() >= QB * d
+                && kt.len() >= d * nk
+                && scores.len() >= QB * nk
+                && d.is_multiple_of(4)
+                && nk.is_multiple_of(KB),
+            "operands do not fit the score tile"
+        );
+        // SAFETY: `neon` is baseline on aarch64 and the assertion above bounds every read and
+        // write the kernel makes.
+        unsafe { neon::score_block(q, kt, d, nk, scale, scores) };
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    score_block_portable(q, kt, d, nk, scale, scores);
+}
+
+#[cfg(not(target_arch = "aarch64"))]
+fn score_block_portable(
+    q: &[f32],
+    kt: &[f32],
+    d: usize,
+    nk: usize,
+    scale: f32,
+    scores: &mut [f32],
+) {
     for j in (0..nk).step_by(KB) {
         let mut acc = [[0f32; KB]; QB];
         for dim in 0..d {
@@ -173,6 +201,24 @@ fn softmax_row(live: &mut [f32], padding: &mut [f32]) {
 }
 
 fn weigh_values(scores: &[f32], v: &[f32], d: usize, nk: usize, out: &mut [f32]) {
+    #[cfg(target_arch = "aarch64")]
+    {
+        assert!(
+            scores.len() >= QB * nk
+                && v.len() >= nk * d
+                && out.len() >= QB * d
+                && d.is_multiple_of(DB),
+            "operands do not fit the value tile"
+        );
+        // SAFETY: as for `score_block`.
+        unsafe { neon::weigh_values(scores, v, d, nk, out) };
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    weigh_values_portable(scores, v, d, nk, out);
+}
+
+#[cfg(not(target_arch = "aarch64"))]
+fn weigh_values_portable(scores: &[f32], v: &[f32], d: usize, nk: usize, out: &mut [f32]) {
     for dim0 in (0..d).step_by(DB) {
         let mut acc = [[0f32; DB]; QB];
         for j in 0..nk {
@@ -186,6 +232,102 @@ fn weigh_values(scores: &[f32], v: &[f32], d: usize, nk: usize, out: &mut [f32])
         }
         for (qi, row) in acc.iter().enumerate() {
             out[qi * d + dim0..][..DB].copy_from_slice(row);
+        }
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+mod neon {
+    use std::arch::aarch64::{
+        float32x4_t, vdupq_n_f32, vfmaq_laneq_f32, vld1q_f32, vmulq_n_f32, vst1q_f32,
+    };
+
+    use super::{DB, KB, QB};
+
+    /// `acc[qi][c] += lane * x[lane][c]` over the four lanes of `by[qi]`. A macro so the
+    /// intrinsics expand inside the callers' `neon` context.
+    macro_rules! fma_lanes {
+        ($acc:expr, $x:expr, $by:expr) => {
+            for (qi, row) in $acc.iter_mut().enumerate() {
+                for (c, a) in row.iter_mut().enumerate() {
+                    *a = vfmaq_laneq_f32::<0>(*a, $x[0][c], $by[qi]);
+                    *a = vfmaq_laneq_f32::<1>(*a, $x[1][c], $by[qi]);
+                    *a = vfmaq_laneq_f32::<2>(*a, $x[2][c], $by[qi]);
+                    *a = vfmaq_laneq_f32::<3>(*a, $x[3][c], $by[qi]);
+                }
+            }
+        };
+    }
+
+    /// `scores[qi * nk + j]` = `scale` times the dot product of query `qi` with key `j`, summed
+    /// over dimensions in order with one fused multiply-add each. `d` is a multiple of four.
+    #[target_feature(enable = "neon")]
+    pub unsafe fn score_block(
+        q: &[f32],
+        kt: &[f32],
+        d: usize,
+        nk: usize,
+        scale: f32,
+        scores: &mut [f32],
+    ) {
+        for j in (0..nk).step_by(KB) {
+            let mut acc = [[vdupq_n_f32(0.0); KB / 4]; QB];
+            for dim in (0..d).step_by(4) {
+                // SAFETY: the caller guarantees `q` holds `QB * d` values, `kt` holds `d * nk`,
+                // `dim + 4 <= d` and `j + KB <= nk`.
+                let (queries, keys): ([float32x4_t; QB], [[float32x4_t; KB / 4]; 4]) = unsafe {
+                    (
+                        std::array::from_fn(|qi| vld1q_f32(q.as_ptr().add(qi * d + dim))),
+                        std::array::from_fn(|l| {
+                            std::array::from_fn(|c| {
+                                vld1q_f32(kt.as_ptr().add((dim + l) * nk + j + 4 * c))
+                            })
+                        }),
+                    )
+                };
+                fma_lanes!(acc, keys, queries);
+            }
+            for (qi, row) in acc.iter().enumerate() {
+                for (c, a) in row.iter().enumerate() {
+                    // SAFETY: the caller guarantees `scores` holds `QB * nk` values.
+                    unsafe {
+                        vst1q_f32(
+                            scores.as_mut_ptr().add(qi * nk + j + 4 * c),
+                            vmulq_n_f32(*a, scale),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// `out[qi * d + dim]` = sum over keys of `scores[qi * nk + j] * v[j * d + dim]`, in key order.
+    /// `nk` is a multiple of four.
+    #[target_feature(enable = "neon")]
+    pub unsafe fn weigh_values(scores: &[f32], v: &[f32], d: usize, nk: usize, out: &mut [f32]) {
+        for dim0 in (0..d).step_by(DB) {
+            let mut acc = [[vdupq_n_f32(0.0); DB / 4]; QB];
+            for j in (0..nk).step_by(4) {
+                // SAFETY: the caller guarantees `v` holds `nk * d` values, `scores` holds
+                // `QB * nk`, `j + 4 <= nk` and `dim0 + DB <= d`.
+                let (weights, vals): ([float32x4_t; QB], [[float32x4_t; DB / 4]; 4]) = unsafe {
+                    (
+                        std::array::from_fn(|qi| vld1q_f32(scores.as_ptr().add(qi * nk + j))),
+                        std::array::from_fn(|l| {
+                            std::array::from_fn(|c| {
+                                vld1q_f32(v.as_ptr().add((j + l) * d + dim0 + 4 * c))
+                            })
+                        }),
+                    )
+                };
+                fma_lanes!(acc, vals, weights);
+            }
+            for (qi, row) in acc.iter().enumerate() {
+                for (c, a) in row.iter().enumerate() {
+                    // SAFETY: the caller guarantees `out` holds `QB * d` values.
+                    unsafe { vst1q_f32(out.as_mut_ptr().add(qi * d + dim0 + 4 * c), *a) };
+                }
+            }
         }
     }
 }

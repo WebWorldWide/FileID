@@ -66,10 +66,16 @@ impl QuantizedActivation {
     /// The integers use the exact scale; the stored scale is rounded to half precision, as the
     /// Q8_0 activation format of llama.cpp stores it, so products match that runtime's.
     pub fn quantize(&mut self, x: &[f32]) {
+        self.quantize_for(x, true);
+    }
+
+    /// Like [`Self::quantize`]; the per-256 form is built only when `super_form` is set, which
+    /// only Q4_K weights read.
+    pub fn quantize_for(&mut self, x: &[f32], super_form: bool) {
         debug_assert!(x.len().is_multiple_of(GROUP));
         self.scales.clear();
         self.qs.clear();
-        if x.len().is_multiple_of(SUPER_GROUP) {
+        if super_form && x.len().is_multiple_of(SUPER_GROUP) {
             self.k.quantize(x);
         } else {
             self.k = SuperActivation::default();

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Element-wise operations for the vision tower.
 
+use std::sync::OnceLock;
+
 use crate::kernel::Pool;
 use crate::quant::f16::{f16_to_f32, f32_to_f16};
 
@@ -99,25 +101,36 @@ pub fn layer_norm_rows_llama(
 const GELU_COEF: f32 = 0.044_715;
 const SQRT_2_OVER_PI: f32 = 0.797_884_6;
 
+fn gelu_of_half(half: u16) -> f32 {
+    let x = f16_to_f32(half);
+    let cubic = (GELU_COEF * x).mul_add(x, 1.0);
+    let inner = (SQRT_2_OVER_PI * x) * cubic;
+    f16_to_f32(f32_to_f16((0.5 * x) * (1.0 + inner.tanh())))
+}
+
+/// The result for every half-precision input, so a lookup replaces the `tanh`.
+fn gelu_table() -> &'static [f32] {
+    static TABLE: OnceLock<Box<[f32]>> = OnceLock::new();
+    TABLE.get_or_init(|| (0..=u16::MAX).map(gelu_of_half).collect())
+}
+
 /// The tanh form of GELU as llama.cpp's CPU backend evaluates it: the input is rounded to half
 /// precision, looked up, and the result rounded to half precision again.
-pub fn gelu_f16_table(x: f32) -> f32 {
+fn gelu_with(table: &[f32], x: f32) -> f32 {
     if x <= -10.0 {
         return 0.0;
     }
     if x >= 10.0 {
         return x;
     }
-    let x = f16_to_f32(f32_to_f16(x));
-    let cubic = (GELU_COEF * x).mul_add(x, 1.0);
-    let inner = (SQRT_2_OVER_PI * x) * cubic;
-    f16_to_f32(f32_to_f16((0.5 * x) * (1.0 + inner.tanh())))
+    table[usize::from(f32_to_f16(x))]
 }
 
 pub fn gelu_in_place(pool: &Pool, x: &mut [f32]) {
+    let table = gelu_table();
     pool.for_each_chunk_mut(x, 8192, &|_, piece| {
         for v in piece {
-            *v = gelu_f16_table(*v);
+            *v = gelu_with(table, *v);
         }
     });
 }
@@ -125,6 +138,10 @@ pub fn gelu_in_place(pool: &Pool, x: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gelu_f16_table(x: f32) -> f32 {
+        gelu_with(gelu_table(), x)
+    }
 
     #[test]
     fn fast_exp_tracks_std_exp_across_the_softmax_range() {
@@ -195,6 +212,35 @@ mod tests {
     fn gelu_table_entry_where_fusing_the_cubic_term_changes_the_half_result() {
         let x = f16_to_f32(0xbfff);
         assert_eq!(f32_to_f16(gelu_f16_table(x)), 43475);
+    }
+
+    #[test]
+    fn the_lookup_equals_evaluating_the_formula_for_every_half_input_and_a_float_sweep() {
+        let direct = |x: f32| -> f32 {
+            if x <= -10.0 {
+                return 0.0;
+            }
+            if x >= 10.0 {
+                return x;
+            }
+            let x = f16_to_f32(f32_to_f16(x));
+            let cubic = (GELU_COEF * x).mul_add(x, 1.0);
+            let inner = (SQRT_2_OVER_PI * x) * cubic;
+            f16_to_f32(f32_to_f16((0.5 * x) * (1.0 + inner.tanh())))
+        };
+        for half in 0..=u16::MAX {
+            let x = f16_to_f32(half);
+            assert_eq!(
+                gelu_f16_table(x).to_bits(),
+                direct(x).to_bits(),
+                "{half:#06x}"
+            );
+        }
+        let mut x = -12.0f32;
+        while x < 12.0 {
+            assert_eq!(gelu_f16_table(x).to_bits(), direct(x).to_bits(), "{x}");
+            x += 0.000_731;
+        }
     }
 
     #[test]
