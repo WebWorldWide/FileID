@@ -791,7 +791,7 @@ fn progressive_block(
     let mut k = scan.ss;
     let correct = |br: &mut BitReader, v: &mut i16| {
         if br.bit() && *v & p1 == 0 {
-            *v += if *v >= 0 { p1 } else { m1 };
+            *v = v.wrapping_add(if *v >= 0 { p1 } else { m1 });
         }
     };
     if *eobrun == 0 {
