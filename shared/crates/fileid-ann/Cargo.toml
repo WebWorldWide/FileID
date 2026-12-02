@@ -1,0 +1,13 @@
+[package]
+name = "fileid-ann"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Deterministic HNSW approximate nearest-neighbour index over f32 vectors, with a bounds-checked snapshot format."
+license = "Apache-2.0"
+publish = false
+
+[features]
+count-evaluations = []
+
+[dependencies]
