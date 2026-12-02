@@ -9,5 +9,3 @@ publish = false
 
 [dependencies]
 
-[dev-dependencies]
-kamadak-exif = "=0.6.2"
