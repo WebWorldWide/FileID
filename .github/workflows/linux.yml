@@ -85,6 +85,9 @@ jobs:
       - name: Build (release)
         run: cargo build --release
 
+      - name: Strip and assert the symbol table is gone
+        run: sh "$GITHUB_WORKSPACE/shared/scripts/strip-release.sh" target/release/FileIDEngine
+
       - name: Test (lib)
         # `--lib` only: the pdf paths map an absent libpdfium to an Err instead of aborting.
         run: cargo test --lib

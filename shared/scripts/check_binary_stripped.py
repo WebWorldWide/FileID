@@ -7,8 +7,8 @@ prints a warning, leaving a binary about a third larger. The release builds run
 `strip -x` afterwards; this check proves it worked.
 
 Mach-O: fails when the symbol table keeps local symbols. ELF: fails when a
-`.symtab` section exists. PE files keep their symbols in a separate PDB and are
-accepted.
+`.symtab` section exists. PE: fails when the COFF header lists symbols; MSVC
+images keep theirs in a separate PDB and list none.
 """
 
 from __future__ import annotations
@@ -60,12 +60,20 @@ def elf_has_symtab(data: bytes) -> bool:
     )
 
 
+def pe_symbol_count(data: bytes) -> int:
+    (header,) = struct.unpack_from("<I", data, 0x3C)
+    if data[header : header + 4] != b"PE\0\0":
+        raise ValueError("not a PE image")
+    return struct.unpack_from("<I", data, header + 16)[0]
+
+
 def problem(path: Path) -> str | None:
     data = path.read_bytes()
     if data[:4] == ELF_MAGIC:
         return "keeps its .symtab section" if elf_has_symtab(data) else None
     if data[:2] == b"MZ":
-        return None
+        count = pe_symbol_count(data)
+        return f"lists {count} COFF symbols" if count else None
     for base in macho_slices(data):
         locals_ = macho_local_symbols(data, base)
         if locals_ > MACHO_LOCAL_SYMBOL_LIMIT:
@@ -82,7 +90,7 @@ def main(argv: list[str]) -> int:
         path = Path(name)
         found = problem(path)
         if found:
-            print(f"FAIL {path}: {found}; run strip -x (macOS) or check the release profile")
+            print(f"FAIL {path}: {found}; run shared/scripts/strip-release.sh")
             failures += 1
         else:
             print(f"ok   {path}: {path.stat().st_size} bytes")

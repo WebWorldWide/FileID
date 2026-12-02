@@ -17,7 +17,7 @@ pub(crate) fn init() -> Result<()> {
         Ok(file_writer) => Some(
             fmt::layer()
                 .event_format(json_lines::JsonLines)
-                .with_writer(move || file_writer.clone()),
+                .with_writer(file_writer),
         ),
         Err(error) => {
             note_stderr(format_args!("FileIDEngine: no log file ({error:#}); logging to stderr only"));

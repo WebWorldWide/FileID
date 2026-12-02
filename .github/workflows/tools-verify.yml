@@ -88,20 +88,22 @@ jobs:
           cargo build --release --locked --manifest-path platforms/cli/Cargo.toml
           cargo build --release --locked --manifest-path platforms/tui/Cargo.toml
 
-      - name: Strip macOS tools
-        if: runner.os == 'macOS'
-        run: |
-          strip -x platforms/windows/src/engine/target/release/FileIDEngine
-          strip -x platforms/cli/target/release/fileid
-          strip -x platforms/tui/target/release/fileid-tui
-
-      - name: Assert tools are stripped (Unix)
+      - name: Strip tools and assert the symbol table is gone (Unix)
         if: runner.os != 'Windows'
         run: |
-          python3 shared/scripts/check_binary_stripped.py \
+          sh shared/scripts/strip-release.sh \
             platforms/windows/src/engine/target/release/FileIDEngine \
             platforms/cli/target/release/fileid \
             platforms/tui/target/release/fileid-tui
+
+      - name: Assert tools carry no symbol table (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          python shared/scripts/check_binary_stripped.py \
+            platforms/windows/src/engine/target/release/FileIDEngine.exe \
+            platforms/cli/target/release/fileid.exe \
+            platforms/tui/target/release/fileid-tui.exe
 
       - name: Smoke + privacy (Unix)
         if: runner.os != 'Windows'

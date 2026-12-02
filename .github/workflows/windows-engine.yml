@@ -218,6 +218,10 @@ jobs:
       - name: Build (release)
         run: cargo build --release --target ${{ matrix.target }}
 
+      - name: Assert the release binary carries no symbol table
+        shell: bash
+        run: python "$GITHUB_WORKSPACE/shared/scripts/check_binary_stripped.py" "target/${{ matrix.target }}/release/FileIDEngine.exe"
+
       - name: Test
         if: matrix.cross == false
         # --all-targets also runs the unit tests inside lib modules, not just integration tests.

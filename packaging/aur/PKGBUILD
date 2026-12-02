@@ -21,7 +21,7 @@ optdepends=('tesseract: OCR for image/document text extraction'
             'libheif: HEIC/HEIF image decoding (Arch libheif bundles the libde265 HEVC decoder)')
 source=("https://github.com/WebWorldWide/FileID/archive/refs/tags/v${pkgver}.tar.gz")
 sha256sums=('74ab7b4bec76251892877468b5c784078d9c970604701cfcea307775e598f8c9')
-options=('!lto')  # the engine's release profile already sets fat LTO
+options=('!lto' 'strip')  # the engine's release profile already sets fat LTO
 
 prepare() {
   cd "${srcdir}/FileID-${pkgver}/platforms/linux"
