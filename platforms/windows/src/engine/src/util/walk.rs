@@ -350,7 +350,7 @@ mod tests {
         build_tree(tmp.path());
         let expected: BTreeSet<String> = ["top.txt", "a/one.txt", "a/b/two.txt", "a/b/c/three.txt", "d/four.txt", "e/f/five.txt"]
             .iter()
-            .map(|file| tmp.path().join(file).to_string_lossy().into_owned())
+            .map(|file| file.split('/').fold(tmp.path().to_path_buf(), |path, part| path.join(part)).to_string_lossy().into_owned())
             .collect();
         for threads in [1, 2, 8] {
             let (files, child_errors, list_errors) = collect(tmp.path(), threads, "skip");
