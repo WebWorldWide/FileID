@@ -59,7 +59,6 @@ modules:
     buildsystem: simple
     build-options:
       no-debuginfo: true
-      strip: true
       append-path: /usr/lib/sdk/rust-stable/bin
       env:
         CARGO_HOME: /run/build/fileid/cargo
@@ -71,6 +70,8 @@ modules:
         cd platforms/linux
         cargo build --release --locked --offline
         cargo build --release --locked --offline -p fileid-engine -p fileid-linux --features fileid-linux/engine --bin FileIDEngine
+      # Strip only FileID's own binaries; the llama.cpp runtime module stays byte-identical to its pinned checksums.
+      - strip --strip-all platforms/linux/target/release/fileid-linux platforms/linux/target/release/FileIDEngine
       - install -Dm755 platforms/linux/target/release/fileid-linux /app/bin/fileid-linux
       - install -Dm755 platforms/linux/target/release/FileIDEngine /app/bin/FileIDEngine
       - install -Dm644 platforms/linux/data/io.github.fileid.FileID.desktop /app/share/applications/io.github.fileid.FileID.desktop
