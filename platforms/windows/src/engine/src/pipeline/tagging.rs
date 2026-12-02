@@ -2771,26 +2771,7 @@ fn ocr_gate(path: &std::path::Path, tag_names: &[&str], width: u32, height: u32,
     if has_camera {
         return false;
     }
-    let lower = path
-        .file_name()
-        .and_then(|f| f.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
-    if lower.contains("screenshot")
-        || lower.contains("screen shot")
-        || lower.contains("scan")
-        || lower.contains("receipt")
-        || lower.contains("invoice")
-        || lower.contains("document")
-    {
-        return true;
-    }
-    // PNG without a camera model is often a screenshot or document — run OCR.
-    if let Some(ext) = path.extension().and_then(|e| e.to_str())
-        && ext.eq_ignore_ascii_case("png") {
-            return true;
-        }
-    false
+    super::text_reading::path_suggests_text(path, false)
 }
 
 /// Year + camera-family chips from signals already on hand (no inference, no I/O).

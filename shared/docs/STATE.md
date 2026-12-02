@@ -1,5 +1,11 @@
 # FileID — State
 
+## 2026-12-02 — Models-only, lane "ocr": no system tesseract (`agent/models-only-ocr`)
+
+- **Removed** the Linux `tesseract` shell-out, the AUR optdepend and the docs that told users to install it.
+- **Linux text reading** goes through the installed vision model in Deep Analyze (widened to screenshots and scans); scans carry no inline OCR. Settings has a "Text in images" card that says unavailable, with the reason, until a vision model is installed.
+- **Tests:** generated-image tests, and an ignored model-gated test (`FILEID_OCR_VLM_MODEL`). **CI must prove:** the Linux engine and GTK app build, and the model-gated test on a machine with a model and llama-server.
+
 ## 2026-12-02 — Windows ARM64 gets the llama.cpp runtime (`agent/models-only-arm64`)
 
 - Upstream publishes `llama-b12774-bin-win-vulkan-arm64.zip` (SHA-256 `f361ee4f...e9e53`, PE machine 0xAA64, no `llama-connect.exe`), so nothing is built in CI. `fetch-store-runtimes.ps1` takes `-Architecture x64|arm64` and pins both archives; `publish-bundle.ps1` stages and PE-checks it for win-arm64 (MSI and setup bundle); the MSI wixproj now requires `llama-server.exe` on both platforms; `publish-store.ps1` accepts `arm64` and `verify-store-package.ps1` checks the engine and llama-server PE machine against the manifest architecture.

@@ -132,6 +132,25 @@ pub fn appearance() -> gtk::Widget {
     card.upcast()
 }
 
+/// Whether text in images can be read: Linux has no OS text reader, so the downloaded vision model does it.
+pub fn text_in_images() -> gtk::Widget {
+    let card = card("Text in images");
+    let status = note("");
+    let refresh = {
+        let status = status.clone();
+        move || {
+            status.set_label(&match fileid_engine::shell::ocr::unavailable_reason() {
+                Some(reason) => format!("Unavailable. {reason}"),
+                None => "Available. Deep Analyze reads text in screenshots, scans, notes and whiteboards with your vision model.".to_owned(),
+            });
+        }
+    };
+    refresh();
+    card.connect_map(move |_| refresh());
+    card.append(&status);
+    card.upcast()
+}
+
 pub fn organize_folders() -> gtk::Widget {
     let card = card("Organize Folders");
     let ids = app_settings::GRANULARITY_IDS;

@@ -85,7 +85,7 @@ These are blockers for full feature parity on Linux but not for the scaffold. Se
 | Module | Linux implementation | Complexity |
 |---|---|---|
 | `shell/thumbnail` | Image thumbnails/preview are wired through the existing image decoder; XDG thumbnail caching and video thumbnails remain unsupported | open |
-| `shell/ocr` | tesseract via `tesseract-rs` | ~5 days |
+| `shell/ocr` | No OS reader: Deep Analyze reads text through the installed vision model; Settings reports it unavailable until one is installed | done |
 | `shell/video` | ffmpeg via `ffmpeg-next` for keyframe extraction | ~2 days |
 | `shell/reveal` | `xdg-open` subprocess + DBus `org.freedesktop.FileManager1.ShowItems` | ~1 day |
 | `shell/tags` | xattr `user.xdg.tags` (XDG standard) via `xattr-rs` | ~1 day |

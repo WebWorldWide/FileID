@@ -4,7 +4,7 @@
 // reveal → org.freedesktop.FileManager1.ShowItems (dbus-send/gdbus), falling back to `xdg-open` on the parent dir
 // trash  → freedesktop Trash spec ($XDG_DATA_HOME/Trash + .trashinfo)
 // tags   → user.xdg.tags xattr via libc
-// ocr    → tesseract CLI (best-effort; empty when absent)
+// ocr    → none inline; Deep Analyze reads text through the installed vision model (`unavailable_reason` says when none is)
 // video  → ffmpeg keyframe → P6 PPM we parse (best-effort)
 // heic   → libheif tools (heif-dec/heif-convert) → temp PNG → `image` decode (best-effort; needs the HEVC plugin `libheif-plugin-libde265`, else the file is cleanly skipped)
 // macOS (where the CLI and TUI run this engine) uses system tools where they always exist:
@@ -2060,45 +2060,48 @@ pub mod trash {
 
 #[cfg(target_os = "linux")]
 pub mod ocr {
-    use super::linux_util::{run_output_bounded, temp_file};
     use anyhow::Result;
-    use std::io::Write;
-    use std::path::Path;
-    use std::process::Command;
-    use std::time::Duration;
 
-    /// Best-effort OCR via the `tesseract` CLI. The buffer is tightly-packed
-    /// RGB8 (3 bytes/pixel), matching the Windows `recognize`. Writes a P6 PPM
-    /// to a temp file, runs `tesseract <ppm> stdout`, returns the text. Never
-    /// fails: a missing or erroring tesseract yields empty text.
-    pub fn recognize(rgb: &[u8], width: u32, height: u32) -> Result<String> {
-        const MAX_DIM: u32 = 16384;
-        if width == 0 || height == 0 || width > MAX_DIM || height > MAX_DIM {
-            return Ok(String::new());
-        }
-        let need = (width as usize) * (height as usize) * 3;
-        if rgb.len() < need {
-            return Ok(String::new());
-        }
-        let img = temp_file("ppm");
-        if write_ppm(&rgb[..need], width, height, &img).is_err() {
-            let _ = std::fs::remove_file(&img);
-            return Ok(String::new());
-        }
-        let output = run_output_bounded(
-            Command::new("tesseract").arg(&img).arg("stdout"),
-            16 * 1024 * 1024,
-            Duration::from_secs(60),
-        );
-        let _ = std::fs::remove_file(&img);
-        Ok(output.map(|stdout| String::from_utf8_lossy(&stdout).trim().to_string()).unwrap_or_default())
+    pub const NEEDS_VISION_MODEL: &str =
+        "Reading text in images needs a vision model. Install one from Settings, then run Deep Analyze.";
+
+    /// Scans carry no inline OCR on Linux: there is no OS text reader, and loading the vision model per image would stall the scan. Deep Analyze reads text-bearing images through the model instead (`text_reading::read_text_with_model`). Empty text keeps scans quiet.
+    pub fn recognize(_rgb: &[u8], _width: u32, _height: u32) -> Result<String> {
+        Ok(String::new())
     }
 
-    fn write_ppm(rgb: &[u8], width: u32, height: u32, path: &Path) -> std::io::Result<()> {
-        let mut f = std::fs::File::create(path)?;
-        write!(f, "P6\n{width} {height}\n255\n")?;
-        f.write_all(rgb)?;
-        Ok(())
+    /// `None` when a vision model is installed to read text; otherwise why OCR is unavailable.
+    pub fn unavailable_reason() -> Option<&'static str> {
+        reason(crate::models::resident_model::any_installed())
+    }
+
+    /// Text in one image, read by the installed vision model `model`: trimmed plain text, the same shape as the Mac and Windows readers, empty when none is visible. Output is bounded to a few hundred tokens.
+    pub async fn read_image(
+        model: &str,
+        image: &std::path::Path,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Result<String> {
+        crate::pipeline::text_reading::read_text_with_model(model, image, cancel).await
+    }
+
+    fn reason(vision_model_installed: bool) -> Option<&'static str> {
+        (!vision_model_installed).then_some(NEEDS_VISION_MODEL)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn a_scan_gets_empty_text_from_a_generated_image_and_spawns_nothing() {
+            let rgb: Vec<u8> = (0..64 * 64).flat_map(|i| if (i / 64) % 8 < 4 { [0, 0, 0] } else { [255, 255, 255] }).collect();
+            assert_eq!(super::recognize(&rgb, 64, 64).unwrap(), "");
+            assert_eq!(super::recognize(&[], 0, 0).unwrap(), "");
+        }
+
+        #[test]
+        fn the_reason_names_the_fix_only_when_no_vision_model_is_installed() {
+            assert!(super::reason(false).is_some_and(|text| text.contains("vision model")));
+            assert_eq!(super::reason(true), None);
+        }
     }
 }
 

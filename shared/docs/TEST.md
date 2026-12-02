@@ -196,7 +196,7 @@ These need the real OS + GPU/NPU; they cannot be verified headlessly. For each, 
 
 ### Linux (GTK4 + libadwaita) — `platforms/linux`
 - Install system deps, `cargo build --release`, run `fileid-linux`. Verify on Debian/Ubuntu/Arch/Gentoo/NixOS or via the Flatpak/AppImage.
-- E2E: six-tab walk; LavaLamp (Cairo) renders, dark theme follows system, gold palette via CSS. Confirm the shell backends work: Trash (freedesktop), reveal (FileManager1/xdg-open), tags (xattr), OCR (tesseract), video thumbs (ffmpeg).
+- E2E: six-tab walk; LavaLamp (Cairo) renders, dark theme follows system, gold palette via CSS. Confirm the shell backends work: Trash (freedesktop), reveal (FileManager1/xdg-open), tags (xattr), text in images (vision model, Settings > Text in images), video thumbs (ffmpeg).
 
 Parity check: the app under test must match the **macOS reference** — same palette (gold `#FFCC00`, lavender `#B19BCE`, cyan `#A0E2EA`, pink `#F2A6C0`), same spring feel (response 0.35–0.4 / damping 0.78–0.8), same six tabs and behaviors.
 
@@ -220,7 +220,7 @@ Parity check: the app under test must match the **macOS reference** — same pal
 | Need | macOS | Windows | Linux |
 |---|---|---|---|
 | AI models (mobileclip_s2, arcface, …) | `fileid models download …` → `~/.local/share/FileID/Models` | `%LOCALAPPDATA%\FileID\Models` | `~/.local/share/FileID/Models` |
-| System libs | — | — | `libgtk-4-dev libadwaita-1-dev`; `tesseract`, `ffmpeg` for OCR/video |
+| System libs | — | — | `libgtk-4-dev libadwaita-1-dev`; `ffmpeg` for video |
 
 
 ---
