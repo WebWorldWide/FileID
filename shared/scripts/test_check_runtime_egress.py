@@ -323,6 +323,8 @@ class RuntimeEgressTests(unittest.TestCase):
 
     def test_reviewed_role_inventories_are_exact(self) -> None:
         self.assertEqual(RAW_NETWORK_FILES, {
+            "shared/crates/fileid-http/src/conn.rs",
+            "shared/crates/fileid-http/src/testing.rs",
             "platforms/windows/src/engine/src/downloader.rs",
             "platforms/windows/src/engine/src/models/vlm_server.rs",
             "platforms/windows/src/engine/src/commands/prewarm.rs",

@@ -94,6 +94,8 @@ RAW_NETWORK_FILES = {
     "platforms/windows/src/engine/src/apple/ffi.rs",
 }
 REVIEWED_NETWORK_SOURCE_SHA256 = {
+  "shared/crates/fileid-http/src/conn.rs": "dc13e01e9fa60b3edc849cba48b6d1c1e79baeba5aff87f553c6e029e3f51442",
+  "shared/crates/fileid-http/src/testing.rs": "b1e3578780404f3ee39c3a6dfcccb6c607b66228a8eb85421b9ce644be946f60",
   "platforms/windows/src/engine/src/client.rs": "4289697f6bdf5bda0ae359890c8d71598fb07ab44bab69afbcc895243aa8a722",
   "platforms/windows/src/engine/src/shell/thumbnail.rs": "78d291eea69b38f38176ab6bbb8b3bbbd330f0cd1dfbadb494eaefdc0de31073",
   "platforms/windows/src/engine/src/models/native_process.rs": "2e07edd195e52d2f878d46e5b228d6126efcfd291e0cc6b5a3d1594d94e6ee56",
