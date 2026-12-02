@@ -134,3 +134,7 @@ mod enabled {
         RgbImage::new(width as usize, height as usize, decoded.into_raw()).ok()
     }
 }
+
+#[cfg(all(test, feature = "own-llm"))]
+#[path = "own_llm_tests.rs"]
+mod tests;

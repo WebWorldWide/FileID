@@ -403,7 +403,7 @@ fn independent_request_actual_startup_and_pipeline_do_not_retain_old_job_cancel_
     assert!(source.contains("cancel: Arc::new(AtomicBool::new(false))"));
     assert!(source.contains("move || stop.load(Ordering::Relaxed) || request.load(Ordering::Relaxed)"));
     assert!(source.contains("if cancelled && native_incomplete"));
-    assert!(source.contains("self.process.stop_and_wait().await"));
+    assert!(source.contains("process.stop_and_wait().await"));
     let pipeline = include_str!("../pipeline/deep_analyze.rs");
     let start = pipeline.find("async fn complete_cancellable(").unwrap();
     let end = pipeline[start..].find("/// Analyze one file").unwrap() + start;

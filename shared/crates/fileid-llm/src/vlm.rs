@@ -67,6 +67,9 @@ pub struct Description {
     pub timings: Timings,
 }
 
+/// Generated token ids and, per forced token, whether greedy decoding agreed and by what logit gap.
+type Decoded = (Vec<u32>, Vec<(bool, f32)>);
+
 pub struct Vlm {
     model: Model,
     tokenizer: Tokenizer,
@@ -241,7 +244,7 @@ impl Vlm {
         mut logits: Vec<f32>,
         max_tokens: usize,
         force: &[u32],
-    ) -> Result<(Vec<u32>, Vec<(bool, f32)>)> {
+    ) -> Result<Decoded> {
         let mut ids = Vec::new();
         let mut forced_agreement = Vec::new();
         while ids.len() < max_tokens {
@@ -407,5 +410,47 @@ impl Vlm {
                 decode_seconds,
             },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gguf::{MetaValue, write_gguf};
+
+    fn file_with_architecture(tag: &str, arch: &str) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("fileid-llm-vlm-{tag}-{}.gguf", std::process::id()));
+        let metadata = vec![(
+            "general.architecture".to_string(),
+            MetaValue::Str(arch.into()),
+        )];
+        let mut bytes = Vec::new();
+        write_gguf(&mut bytes, &metadata, &[], |_| Ok(Vec::new())).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    #[test]
+    fn only_qwen3vl_text_models_are_supported() {
+        let vl = file_with_architecture("vl", "qwen3vl");
+        let text = file_with_architecture("text", "qwen3");
+        let llama = file_with_architecture("llama", "llama");
+        assert!(Vlm::supports(&vl));
+        assert!(!Vlm::supports(&text));
+        assert!(!Vlm::supports(&llama));
+        assert!(!Vlm::supports(Path::new("/nonexistent/model.gguf")));
+        for path in [vl, text, llama] {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_gguf_is_not_supported() {
+        let path =
+            std::env::temp_dir().join(format!("fileid-llm-vlm-junk-{}.gguf", std::process::id()));
+        std::fs::write(&path, b"not a gguf file").unwrap();
+        assert!(!Vlm::supports(&path));
+        let _ = std::fs::remove_file(path);
     }
 }
