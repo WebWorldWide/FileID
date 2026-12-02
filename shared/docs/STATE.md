@@ -1,5 +1,12 @@
 # FileID — State
 
+## 2026-12-01 — Wave 3, lane "tags": `fileid-audio` replaces symphonia (`agent/w3-tags`, from `agent/lean`)
+
+The engine's audio tag reading now runs on our own `shared/crates/fileid-audio` instead of symphonia (details and the proof in `DECISIONS.md`). Engine unique crates 255 to 237; CLI 239, TUI 282 and GTK app 294 are unchanged because they build the engine without the `audio` feature. `container_guard.rs` (the pre-flight that kept symphonia from allocating what a header claimed) is deleted. Notices regenerated (473 to 458 crates), `deny.toml` and `LICENSES.md` no longer carry MPL-2.0.
+
+- **Same output.** 227 of 227 corpus files agree with symphonia; 678,000 mutants agree on 677,993 and abort or stall symphonia on the other seven.
+- **Not changed.** AIFF, CAF and Matroska carry no tags, as before (symphonia never mapped them).
+
 ## 2026-12-01 — Lean: a fully owned stack (`agent/lean`, from `agent/modernize`)
 
 Six lanes merged with `--no-ff`: frontends, engine, platforms, http, hnsw and walk. None was rejected; each review found and fixed one defect first (the symphonia trim dropped AAC tags, the log formatter lost `log` record targets, `EventStream` removed equal subscriptions together, the HTTP parser needed one more bound, an HNSW fix, and a corrected claim about `num_cpus`). Nothing is pushed.

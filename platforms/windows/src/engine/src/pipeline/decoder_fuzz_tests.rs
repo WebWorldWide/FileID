@@ -311,8 +311,6 @@ fn run_one(kind: Kind, bytes: &[u8], scratch: &Path, problems: &mut Vec<String>)
         }
         Kind::Audio(ext) => {
             let _ = super::audio_meta::extract(&scratch.join(format!("fuzz.{ext}")), Some(bytes));
-            #[cfg(feature = "audio")]
-            let _ = super::container_guard::symphonia_safe(super::container_guard::Source::Bytes(bytes));
         }
         Kind::Obj => {
             let path = scratch.join("fuzz.obj");

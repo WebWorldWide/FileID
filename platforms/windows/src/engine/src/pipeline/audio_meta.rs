@@ -1,9 +1,9 @@
-//! Audio artist/album/title tags via symphonia (pure Rust, no ffmpeg). `extract` returns `(label, score)` pairs for `TaggedFile.tags`; the score is `None` since these are metadata facts, not model probabilities. Builds without the `audio` feature read no tags.
+//! Audio artist/album/title tags via the in-house `fileid-audio` reader. `extract` returns `(label, score)` pairs for `TaggedFile.tags`; the score is `None` since these are metadata facts, not model probabilities. Builds without the `audio` feature read no tags.
 
 #[cfg(feature = "audio")]
-mod symphonia_tags;
+mod container_tags;
 #[cfg(feature = "audio")]
-pub(crate) use symphonia_tags::{extract, extract_structured};
+pub(crate) use container_tags::{extract, extract_structured};
 
 #[cfg(not(feature = "audio"))]
 pub(crate) fn extract(_path: &std::path::Path, _bytes: Option<&[u8]>) -> Vec<(String, Option<f32>)> {

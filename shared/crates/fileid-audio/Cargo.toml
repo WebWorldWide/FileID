@@ -1,0 +1,12 @@
+[package]
+name = "fileid-audio"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Bounded, panic-free reader for the title, artist, album artist and album tags of audio files (MP3, FLAC, MP4, Ogg, WAV, AIFF, CAF, Matroska, ADTS)."
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+
+[workspace]
