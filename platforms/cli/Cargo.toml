@@ -41,7 +41,7 @@ clap = { version = "4", features = ["derive"] }
 # the same versions means Cargo unifies them (no new crates in the lock graph).
 # rusqlite for the read/write SQL the CLI runs against the engine's DB; the
 # engine's wider feature set (blob/chrono/limits/modern_sqlite) is unified in.
-rusqlite   = { version = "0.41", features = ["bundled"] }
+rusqlite   = { version = "0.43", features = ["bundled"] }
 serde      = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow     = "1"
@@ -51,7 +51,7 @@ walkdir    = "2"
 # declaring it here at the same version adds NO crate to the lock graph, it just
 # makes the type nameable so `restructure --apply` calls the engine's exact
 # apply path in-process (zero drift). Justified in shared/docs/DECISIONS.md.
-parking_lot = "0.12"
+parking_lot = "0.13"
 # SHA-256 (the smoke tests re-hash duplicates) and hex (`dedupe` output). Both
 # are EXACT engine dependency versions, so Cargo unifies them and adds NO crate
 # to the lock graph (same pattern as parking_lot above).

@@ -6,7 +6,7 @@ enum ModelCatalogData {
 {
   "formatVersion": 1,
   "auditedAt": "2026-10-10",
-  "runtime": "mlx-swift-lm 3.32.3",
+  "runtime": "mlx-swift-lm 3.33.0",
   "entries": [
     {
       "repo": "mlx-community/gemma-4-12B-it-qat-OptiQ-4bit",

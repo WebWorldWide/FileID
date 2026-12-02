@@ -130,8 +130,8 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --show-error --location --retry 3 \
-            -o "$RUNNER_TEMP/llama.cpp-b9254.tar.gz" \
-            https://codeload.github.com/ggml-org/llama.cpp/tar.gz/e947228222147356bc7e64154d3439e142481632
+            -o "$RUNNER_TEMP/llama.cpp-b12774.tar.gz" \
+            https://codeload.github.com/ggml-org/llama.cpp/tar.gz/171527522610996f5f0acf12334e185156ca8f44
 
       - name: Build with the shared builder (verifies the archive SHA-256)
         run: |
@@ -139,7 +139,7 @@ jobs:
           extra=()
           if [ "$BACKEND" = vulkan ]; then extra=(--vulkan); fi
           platforms/linux/build/build-llama-runtime.sh \
-            --archive "$RUNNER_TEMP/llama.cpp-b9254.tar.gz" \
+            --archive "$RUNNER_TEMP/llama.cpp-b12774.tar.gz" \
             --output "$RUNNER_TEMP/llama-runtime" "${extra[@]}"
 
       - name: Version, checksums and outbound-HTTP refusal

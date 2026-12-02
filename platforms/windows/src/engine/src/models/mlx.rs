@@ -20,7 +20,7 @@ const MAC_CATALOG_JSON: &str = include_str!("../../../../../apple/shared/Sources
 #[cfg(not(target_os = "macos"))]
 const MAC_CATALOG_JSON: &str = "";
 
-const RUNTIME: &str = "mlx-swift-lm 3.32.3";
+const RUNTIME: &str = "mlx-swift-lm 3.33.0";
 const CATALOG_LICENSES: [&str; 5] = ["apache-2.0", "mit", "bsd-2-clause", "bsd-3-clause", "isc"];
 
 const TEXT_ARCHITECTURES: &[&str] = &[

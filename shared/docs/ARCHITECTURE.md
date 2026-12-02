@@ -124,7 +124,7 @@ Performance target: ≥ 140 files/s on M1 Pro (macOS) or comparable mid-tier x64
 - Apple Vision (face rects + quality + OCR)
 - tract, the pure-Rust ONNX runtime inside the shared Rust engine (CLIP ViT-B/32 image/text, RAM++, BGE-small; CPU). Scan CLIP and RAM++ run on MLX through the adapters
 - tract, CPU (SFace 128-d embedder; legacy service names still say ArcFace)
-- MLX Swift LM 3.32.3 (Deep Analyze: Qwen2.5-VL, Qwen3-VL, opt-in Qwen3.5 2B, Gemma 3, Mistral Small 3.2, PaliGemma). FileID verifies the pinned VLM repository locally before its offline-only MLX factory adapter loads weights and tokenizers; model residency still passes memory admission.
+- MLX Swift LM 3.33.0 (Deep Analyze: Qwen2.5-VL, Qwen3-VL, opt-in Qwen3.5 2B, Gemma 3, Mistral Small 3.2, PaliGemma). FileID verifies the pinned VLM repository locally before its offline-only MLX factory adapter loads weights and tokenizers; model residency still passes memory admission.
 
 ### Windows
 - tract (CPU) for every ONNX model — see Inference acceleration below and `shared/docs/RUNTIME.md`

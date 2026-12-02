@@ -1006,7 +1006,9 @@ async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path:
         let bitmap = page
             .render_with_config(&render_config)
             .map_err(|e| anyhow::anyhow!("pdfium render: {e}"))?;
-        let img = bitmap.as_image();
+        let img = bitmap
+            .as_image()
+            .map_err(|e| anyhow::anyhow!("pdfium image: {e}"))?;
         let dest = std::env::temp_dir().join(format!(
             "fileid-pdf-{}.jpg",
             uuid::Uuid::new_v4()

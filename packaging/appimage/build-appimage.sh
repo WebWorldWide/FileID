@@ -86,11 +86,11 @@ fetch \
   "${LD_GTK}" \
   "b0f4cbc684a0103a9651f0955b635eaea0096b3a66c0f5a2c2aa337960375171"
 
-LLAMA_ARCHIVE="${TOOLS}/llama.cpp-b9254.tar.gz"
+LLAMA_ARCHIVE="${TOOLS}/llama.cpp-b12774.tar.gz"
 fetch_source \
-  "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/e947228222147356bc7e64154d3439e142481632" \
+  "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/171527522610996f5f0acf12334e185156ca8f44" \
   "${LLAMA_ARCHIVE}" \
-  "b45827df371f9a418680f0137f58a3a27e0e577b4c5e99e54519eea28be67241"
+  "00fe7d900aac2906edb7fee0a11c7255709f72c022ac1ba54a58984562eaf60c"
 
 # --- 2. Build the workspace (release) -----------------------------------------
 echo "Building fileid-linux + FileIDEngine (release)…"

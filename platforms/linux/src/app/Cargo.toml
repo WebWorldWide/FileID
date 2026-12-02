@@ -33,7 +33,7 @@ serde_json = "1"
 # mirroring macOS/Windows `ReadStore`. rusqlite is already a transitive dep via
 # `fileid-engine`; declaring it directly (with `bundled`) pins the same
 # libsqlite3 + FTS5 build the engine links. Justified in shared/docs/DECISIONS.md.
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 # Structured local-only stderr logging. NEVER transmits.
 tracing            = "0.1"

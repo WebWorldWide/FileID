@@ -73,7 +73,7 @@ public enum MLXModelCatalog {
         func repo(_ value: String) -> Bool {
             value.range(of: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", options: .regularExpression) != nil && !value.contains("..")
         }
-        guard document.formatVersion == 1, document.runtime == "mlx-swift-lm 3.32.3",
+        guard document.formatVersion == 1, document.runtime == "mlx-swift-lm 3.33.0",
               Set(document.entries.map(\.repo)).count == document.entries.count,
               document.entries.allSatisfy({ model in
                   repo(model.repo) && hex(model.revision, count: 40) && policies.contains(model.license) &&

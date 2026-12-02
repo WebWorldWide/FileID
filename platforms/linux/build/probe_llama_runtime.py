@@ -13,8 +13,8 @@ import tempfile
 import threading
 from pathlib import Path
 
-BUILD = "9254"
-COMMIT = "e947228222147356bc7e64154d3439e142481632"
+BUILD = "12774"
+COMMIT = "171527522610996f5f0acf12334e185156ca8f44"
 
 
 def check_sums(runtime: Path) -> list[str]:
@@ -83,7 +83,7 @@ def main() -> int:
             scratch = Path(raw)
             version = run(server, ["--version"], scratch)
             text = version.stdout + version.stderr
-            if version.returncode != 0 or f"version: {BUILD} ({COMMIT})" not in text:
+            if version.returncode != 0 or f"(build {BUILD}, commit {COMMIT})" not in text:
                 failures.append(f"--version: exit {version.returncode}: {text.strip()[:400]}")
             target = scratch / "never-downloaded.gguf"
             url = f"http://127.0.0.1:{trap.server_port}/model.gguf"
