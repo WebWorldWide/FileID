@@ -29,7 +29,7 @@ path = "src/main.rs"
 # Reuse the engine crate directly so the IPC/DB contract can never drift:
 # same schema + migrations, same FileKind classification, same restructure
 # rule cascade. `default-features = false` drops the engine's `pdf-analyze`
-# (pdfium) and `audio` (symphonia) features: the CLI never rasterizes PDFs or
+# (pdfium) and `audio` (tag reader) features: the CLI never rasterizes PDFs or
 # reads audio tags in process, and the engine supports the no-default-features
 # build.
 fileid-engine = { path = "../windows/src/engine", default-features = false }

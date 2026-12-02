@@ -1595,7 +1595,7 @@ fn predecode_one(
                 _ => None,
             }
         };
-        // Audio container metadata via symphonia (pure Rust); reuses file_bytes when present.
+        // Audio container metadata via fileid-audio; reuses file_bytes when present.
         let audio_tags = if file.online_only {
             Vec::new()
         } else {

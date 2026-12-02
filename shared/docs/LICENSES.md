@@ -4,7 +4,7 @@ Audit of 2026-11-18 on branch `agent/prod-license` (from `agent/prod-integrate`)
 `agent/prod-tract` dependency changes (tract replaces ONNX Runtime as the default inference
 backend). FileID is **Apache-2.0** (`LICENSE`); it must stay open source and commercially
 distributable. Result: **no blocker**. Every default dependency and model weight is permissive,
-the one file-level copyleft family (MPL-2.0, `symphonia`) is documented, LGPL components are
+the one file-level copyleft family (MPL-2.0, `symphonia`) was removed on 2026-12-01 when `fileid-audio` replaced it, LGPL components are
 dynamically linked and unmodified, and nothing non-commercial ships or is offered. What was
 missing was a distributable notices file; it now exists and is enforced. Open owner/legal
 items are at the end.
@@ -16,7 +16,7 @@ a decision or a check this audit could not do (no network, no Windows machine).
 
 | Gate | What it blocks |
 |---|---|
-| `cargo deny check licenses bans` (`platforms/windows/src/engine/deny.toml`, CI `windows-engine.yml`) | any engine dependency outside the allowlist (Apache-2.0, MIT, BSD-2/3, ISC, Unicode, Zlib, MPL-2.0, CC0, 0BSD, CDLA-Permissive-2.0) |
+| `cargo deny check licenses bans` (`platforms/windows/src/engine/deny.toml`, CI `windows-engine.yml`) | any engine dependency outside the allowlist (Apache-2.0, MIT, BSD-2/3, ISC, Unicode, Zlib, CC0, 0BSD, CDLA-Permissive-2.0) |
 | `shared/scripts/gen_third_party_notices.py --check` (CI `policy.yml`, new) | a crate in any of the four `Cargo.lock` files, a `Package.resolved` pin, or a `Directory.Packages.props` package with no reviewed licence entry; a licence outside the allowlist (GPL/AGPL/LGPL/EPL/CDDL/unknown have no election and fail); a stale `THIRD_PARTY_NOTICES.txt` |
 | `shared/scripts/check_model_license_policy.py` (CI `policy.yml`) | a model entry whose licence is not Apache-2.0/MIT, or Gemma/NVIDIA without `termsRequired`; denylist of non-commercial families (Qwen 3B/72B, Llama, Apple research, LFM, ...) |
 | `shared/scripts/check_binary_privacy.py` | telemetry strings in shipped binaries |
@@ -33,7 +33,7 @@ gate; after that merge run `--refresh` and drop stale entries if wanted.
 | Component | Version | Licence | How distributed | Obligation | Status |
 |---|---|---|---|---|---|
 | 671 registry crates (all four `Cargo.lock`, three targets, plus `prod-tract` locks) | locked | every one allowlisted: overwhelmingly MIT / Apache-2.0 / dual, then Unicode-3.0, BSD-2/3, ISC, Zlib, CDLA-Permissive-2.0, MPL-2.0 (below), WTFPL (TUI only: `terminfo`) | statically linked into `fileidd` / `FileIDEngine` / `fileid` / `fileid-tui` / `fileid-linux` | notices (copyright + permission text) in `THIRD_PARTY_NOTICES.txt` | OK; `cargo deny` licenses ok on all four manifests, bans ok on the engine |
-| `symphonia` 0.5.5 and 15 `symphonia-*` crates | 0.5.5 | MPL-2.0 | statically linked, unmodified | file-level copyleft: keep the notice, offer the upstream source (crates.io exact version / repository, listed in the notices); FileID's own code stays Apache-2.0 | OK, documented (comment in `deny.toml` corrected; "safe to dynamically link" was wrong, static linking an unmodified MPL crate is fine) |
+| `symphonia` 0.5.5 and 15 `symphonia-*` crates | 0.5.5 | MPL-2.0 | statically linked, unmodified | file-level copyleft: keep the notice, offer the upstream source (crates.io exact version / repository, listed in the notices); FileID's own code stays Apache-2.0 | OK, documented (comment in `deny.toml` corrected; "safe to dynamically link" was wrong, static linking an unmodified MPL crate is fine) Removed 2026-12-01: `shared/crates/fileid-audio` reads the tags in house, and no MPL-2.0 crate remains in any lock. |
 | `ring` | 0.17.14 | Apache-2.0 AND ISC (+ OpenSSL/BoringSSL-style parts) | statically linked | full `LICENSE` incl. BoringSSL text | OK, full text in notices |
 | `encoding_rs` | 0.8.35 | (Apache-2.0 OR MIT) AND BSD-3-Clause | statically linked | notice | OK |
 | `termina` 0.3.3 | 0.3.3 | MIT OR MPL-2.0 | TUI | elect MIT | OK |
