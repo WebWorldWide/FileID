@@ -18,6 +18,7 @@ pub(crate) mod keywords;
 pub mod path_safety;
 pub mod read_only;
 pub use path_safety::rename_no_replace;
+pub mod uuid;
 pub(crate) mod walk;
 pub(crate) mod zip;
 
