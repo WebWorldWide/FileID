@@ -291,7 +291,7 @@ class BootstrapSupplyChainTests(unittest.TestCase):
             "platforms/linux/src/app/tests/native_launch_smoke.sh": "6350484466b32dd622e79ca01a4fb1dfa2f3ab0fb8b26cb4031eda00e5415d55",
             "build.sh": "0bccb6ce7c8c0c65e75a95ce112d967f7a31fe1f1e911d208d992f45bda0b203",
             "packaging/appimage/build-appimage.sh": "239149e86730802848d159033d9f2a5dc49063a2fe0646657a2eee2027cd8897",
-            "packaging/aur/PKGBUILD": "fad26e3ed6f14f212dd0355b57f82799dd84319958cb40e750ee0b22788818b0",
+            "packaging/aur/PKGBUILD": "3dd59c48bdb7d08347c2b8ed2c0ad0f8d36c56abdb0b8a327db56ff4eb1b1c89",
             "platforms/apple/run.sh": "036976c2da31d285bd0a3f4a7eac0b1432c5f8a9bad28d03f7635e27e3224d90",
             "platforms/apple/scripts/assemble_app.sh": "84ef5deb3973e18fd2dd859114befb84864927bc5c317a5d9c0a43a917aa4a7e",
             "platforms/apple/scripts/build_corpus.sh": "a5f53f4df77c07dc7aefd4e0c31dbbaa90dac92e68d3e614c789c36320cced87",

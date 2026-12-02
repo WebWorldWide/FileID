@@ -136,6 +136,8 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/platform.rs": "8931caf7c40adcf16b6263452e898a220e116438c32403ccfc23ccb9c93abf59",
   "platforms/windows/src/engine/src/shell/heic.rs": "94be6ed6cdc8bbaf07e82c178d027d6872118833e648f866bb0c376d80fe1603",
   "platforms/windows/src/engine/src/shell/mod.rs": "fa33a8d80bfc124d71eb409b7cfd4c048d8ad366378db425809e94e96e492351",
+  "platforms/windows/src/engine/src/shell/mf_media.rs": "a8e58e35e7490292f9bc98729a3570aad85f7fc0856d6716a3d7d691db56c6b3",
+  "platforms/windows/src/engine/src/shell/gstreamer.rs": "17ba3cc3c6c2decaf2e883fefa79719bc3185744e16f4bbce0442c21b7733972",
   "platforms/windows/src/engine/src/shell/ocr.rs": "6af135346657fb6b15461775641087568c6fc4982cf4b9999ac1d5ac2495d62d",
   "platforms/windows/src/engine/src/shell/tags.rs": "745cd08ddd200116f2adfff66b6ffeba21ab5997be06732503b9019c2f898a49",
   "platforms/windows/src/engine/src/shell/trash.rs": "74b88544e5ecec58bda01a0fa5186428f412b4a78210ccf1904115534ea5d779",
