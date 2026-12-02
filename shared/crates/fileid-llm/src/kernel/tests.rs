@@ -111,6 +111,32 @@ fn raw_matrix(
 }
 
 #[test]
+fn vector_kernels_equal_scalar_on_ragged_shapes() {
+    let mut rng = Rng::new(43);
+    let pool = Pool::new(1);
+    for (dtype, unit) in [(GgmlType::Q8_0, 32), (GgmlType::Q4K, 256)] {
+        for blocks in [1, 2, 3, 5] {
+            let cols = blocks * unit;
+            for rows in [1, 2, 3, 4, 5, 7, 9] {
+                let m = raw_matrix(dtype, rows, cols, &mut rng, None);
+                for tokens in 1..=9 {
+                    let xs: Vec<Vec<f32>> =
+                        (0..tokens).map(|_| random(&mut rng, cols, 1.5)).collect();
+                    let scalar = bits(&run(&m, &xs, &pool, Isa::Scalar));
+                    for isa in Isa::available() {
+                        assert_eq!(
+                            scalar,
+                            bits(&run(&m, &xs, &pool, isa)),
+                            "{dtype:?} {rows}x{cols} {tokens} tokens {isa:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn vector_kernels_equal_scalar_on_extreme_weights_and_activations() {
     let mut rng = Rng::new(42);
     let pool = Pool::new(1);
