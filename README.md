@@ -190,7 +190,7 @@ FileID replaces third-party code with its own where its own is faster and smalle
 |---|---|---|---|
 | `fileid-http` (downloads) | reqwest | 2.37x on one stream, 0.38x the CPU a GiB | 0.63x |
 | `fileid-pdf` (PDF text) | pdfium, PDFKit | 2.1x and 5.1x on 677 PDFs | 0.13x including libpdfium |
-| `fileid-ann` (search index) | instant-distance | builds 7x to 25x faster, queries 1.1x to 2.6x | 0.73x |
+| `fileid-ann` (search index) | instant-distance | builds 7x to 25x faster on one thread, which is how the engine builds (1.10x slower on all cores at 100,000 x 512); queries 1.1x to 2.6x | 0.73x |
 | logging | tracing-appender, tracing-subscriber JSON | 1.8x to 2.4x the events a second | 0.47x |
 | directory walk | jwalk | level (1.00x to 1.04x), 0.62x to 0.67x the memory | 0.80x |
 | memory probes | sysinfo | 1.3x, process size 41x | 0.91x |
