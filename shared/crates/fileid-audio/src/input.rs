@@ -1,0 +1,171 @@
+use std::io::{Read, Seek, SeekFrom};
+
+const BLOCK: u64 = 64 * 1024;
+const MAX_READ: usize = 64 * 1024 * 1024;
+
+pub(crate) struct Input<R> {
+    r: R,
+    len: u64,
+    block_start: u64,
+    block: Vec<u8>,
+}
+
+impl<R: Read + Seek> Input<R> {
+    pub(crate) fn new(mut r: R) -> Option<Self> {
+        let len = r.seek(SeekFrom::End(0)).ok()?;
+        Some(Self {
+            r,
+            len,
+            block_start: 0,
+            block: Vec::new(),
+        })
+    }
+
+    pub(crate) fn len(&self) -> u64 {
+        self.len
+    }
+
+    pub(crate) fn byte(&mut self, off: u64) -> Option<u8> {
+        if off >= self.len {
+            return None;
+        }
+        if off < self.block_start || off >= self.block_start + self.block.len() as u64 {
+            let start = off - off % BLOCK;
+            let n = (self.len - start).min(BLOCK) as usize;
+            let mut block = vec![0u8; n];
+            self.r.seek(SeekFrom::Start(start)).ok()?;
+            self.r.read_exact(&mut block).ok()?;
+            self.block = block;
+            self.block_start = start;
+        }
+        Some(self.block[(off - self.block_start) as usize])
+    }
+
+    pub(crate) fn fill(&mut self, off: u64, buf: &mut [u8]) -> Option<()> {
+        let end = off.checked_add(buf.len() as u64)?;
+        if end > self.len {
+            return None;
+        }
+        if buf.is_empty() {
+            return Some(());
+        }
+        self.r.seek(SeekFrom::Start(off)).ok()?;
+        self.r.read_exact(buf).ok()
+    }
+
+    pub(crate) fn read(&mut self, off: u64, n: usize) -> Option<Vec<u8>> {
+        if n > MAX_READ || off.checked_add(n as u64)? > self.len {
+            return None;
+        }
+        let mut v = vec![0u8; n];
+        self.fill(off, &mut v)?;
+        Some(v)
+    }
+
+    pub(crate) fn be32(&mut self, off: u64) -> Option<u32> {
+        let mut b = [0u8; 4];
+        self.fill(off, &mut b)?;
+        Some(u32::from_be_bytes(b))
+    }
+}
+
+use crate::{Bad, Res};
+
+/// A bounded cursor: reads past `end` or past the end of the file fail.
+pub(crate) struct Cur<'a, R> {
+    pub(crate) inp: &'a mut Input<R>,
+    pub(crate) pos: u64,
+    pub(crate) end: u64,
+}
+
+impl<'a, R: Read + Seek> Cur<'a, R> {
+    pub(crate) fn new(inp: &'a mut Input<R>, pos: u64) -> Self {
+        let end = inp.len();
+        Self { inp, pos, end }
+    }
+
+    pub(crate) fn avail(&self) -> u64 {
+        self.end.saturating_sub(self.pos)
+    }
+
+    pub(crate) fn u8(&mut self) -> Res<u8> {
+        if self.pos >= self.end {
+            return Err(Bad);
+        }
+        let b = self.inp.byte(self.pos).ok_or(Bad)?;
+        self.pos += 1;
+        Ok(b)
+    }
+
+    pub(crate) fn arr<const N: usize>(&mut self) -> Res<[u8; N]> {
+        if self.avail() < N as u64 {
+            return Err(Bad);
+        }
+        let mut b = [0u8; N];
+        self.inp.fill(self.pos, &mut b).ok_or(Bad)?;
+        self.pos += N as u64;
+        Ok(b)
+    }
+
+    pub(crate) fn be16(&mut self) -> Res<u16> {
+        Ok(u16::from_be_bytes(self.arr()?))
+    }
+
+    pub(crate) fn be24(&mut self) -> Res<u32> {
+        let b = self.arr::<3>()?;
+        Ok(u32::from_be_bytes([0, b[0], b[1], b[2]]))
+    }
+
+    pub(crate) fn be32(&mut self) -> Res<u32> {
+        Ok(u32::from_be_bytes(self.arr()?))
+    }
+
+    pub(crate) fn be64(&mut self) -> Res<u64> {
+        Ok(u64::from_be_bytes(self.arr()?))
+    }
+
+    pub(crate) fn le16(&mut self) -> Res<u16> {
+        Ok(u16::from_le_bytes(self.arr()?))
+    }
+
+    pub(crate) fn le32(&mut self) -> Res<u32> {
+        Ok(u32::from_le_bytes(self.arr()?))
+    }
+
+    pub(crate) fn skip(&mut self, n: u64) -> Res<()> {
+        let to = self.pos.checked_add(n).ok_or(Bad)?;
+        if to > self.end || to > self.inp.len() {
+            return Err(Bad);
+        }
+        self.pos = to;
+        Ok(())
+    }
+
+    pub(crate) fn bytes(&mut self, n: u64) -> Res<Vec<u8>> {
+        if n > self.avail() {
+            return Err(Bad);
+        }
+        let v = self
+            .inp
+            .read(self.pos, usize::try_from(n).map_err(|_| Bad)?)
+            .ok_or(Bad)?;
+        self.pos += n;
+        Ok(v)
+    }
+
+    /// Runs `f` with reads limited to the next `len` bytes, then continues after them.
+    pub(crate) fn scoped<T>(&mut self, len: u64, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        let start = self.pos;
+        let block_end = start.checked_add(len).ok_or(Bad)?;
+        let old_end = self.end;
+        self.end = block_end.min(old_end);
+        let out = f(self);
+        self.end = old_end;
+        let out = out?;
+        if block_end > old_end || block_end > self.inp.len() {
+            return Err(Bad);
+        }
+        self.pos = block_end;
+        Ok(out)
+    }
+}
