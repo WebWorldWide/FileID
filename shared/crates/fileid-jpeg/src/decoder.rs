@@ -1,4 +1,4 @@
-use crate::bits::BitReader;
+use crate::bits::{BitReader, skip_entropy};
 use crate::error::{Error, Result};
 use crate::huffman::{LOOK, LOOK_SIZE, Table, extend};
 use crate::idct::{self, Quant};
@@ -27,8 +27,6 @@ pub(crate) struct Frame {
     height: usize,
     progressive: bool,
     comps: Vec<Comp>,
-    hmax: usize,
-    vmax: usize,
     mcus_x: usize,
     mcus_y: usize,
 }
@@ -98,7 +96,7 @@ pub(crate) fn parse_frame(seg: &[u8], progressive: bool) -> Result<Frame> {
         c.nb_w = (width * c.h).div_ceil(hmax).div_ceil(8);
         c.nb_h = (height * c.v).div_ceil(vmax).div_ceil(8);
     }
-    Ok(Frame { width, height, progressive, comps, hmax, vmax, mcus_x, mcus_y })
+    Ok(Frame { width, height, progressive, comps, mcus_x, mcus_y })
 }
 
 pub(crate) fn info(data: &[u8]) -> Result<Info> {
@@ -426,17 +424,22 @@ impl<'a> Decoder<'a> {
     }
 
     fn coefficient_scan(&mut self, scan: &Scan, start: usize) -> Result<usize> {
+        let dc_only = self.scale == Scale::Eighth;
+        let frame = self.frame.as_ref().unwrap();
+        if dc_only && frame.progressive && scan.ss > 0 {
+            return Ok(skip_entropy(self.data, start));
+        }
         if self.coefs.is_none() {
-            let frame = self.frame.as_ref().unwrap();
+            let per_block = if dc_only { 1 } else { 64 };
             let mut total = 0usize;
             let mut bufs = Vec::with_capacity(frame.comps.len());
             for c in &frame.comps {
                 let blocks = c.blocks_w.checked_mul(c.blocks_h).ok_or(Error::TooLarge)?;
-                total = total.checked_add(blocks.checked_mul(128).ok_or(Error::TooLarge)?).ok_or(Error::TooLarge)?;
+                total = total.checked_add(blocks.checked_mul(2 * per_block).ok_or(Error::TooLarge)?).ok_or(Error::TooLarge)?;
                 if total > self.limits.max_coefficient_bytes {
                     return Err(Error::TooLarge);
                 }
-                bufs.push(vec![0i16; blocks * 64]);
+                bufs.push(vec![0i16; blocks * per_block]);
             }
             self.coefs = Some(bufs);
         }
@@ -444,7 +447,7 @@ impl<'a> Decoder<'a> {
         let tables = self.tables(scan)?;
         let frame = self.frame.as_ref().unwrap();
         let mut br = BitReader::new(self.data, start);
-        let done = run_coefficient_scan(frame, scan, &tables, self.restart, &mut bufs, &mut br);
+        let done = run_coefficient_scan(frame, scan, &tables, self.restart, dc_only, &mut bufs, &mut br);
         let next = br.finish();
         self.coefs = Some(bufs);
         done?;
@@ -460,7 +463,7 @@ impl<'a> Decoder<'a> {
             Scale::Full => reconstruct::<8>(frame, bufs, &quants, &mut pipe),
             Scale::Half => reconstruct::<4>(frame, bufs, &quants, &mut pipe),
             Scale::Quarter => reconstruct::<2>(frame, bufs, &quants, &mut pipe),
-            Scale::Eighth => reconstruct::<1>(frame, bufs, &quants, &mut pipe),
+            Scale::Eighth => reconstruct_dc(frame, bufs, &quants, &mut pipe),
         }
         Ok(self.image(pipe))
     }
@@ -585,9 +588,12 @@ fn run_coefficient_scan(
     scan: &Scan,
     tables: &[(Option<&Table>, Option<&Table>)],
     restart: usize,
+    dc_only: bool,
     bufs: &mut [Vec<i16>],
     br: &mut BitReader,
 ) -> Result<()> {
+    let per_block = if dc_only { 1 } else { 64 };
+    let mut scratch = [0i16; 64];
     let interleaved = scan.comps.len() > 1;
     let (mcus_x, mcus_y) = if interleaved {
         (frame.mcus_x, frame.mcus_y)
@@ -615,10 +621,14 @@ fn run_coefficient_scan(
                 for by in 0..bh {
                     for bx in 0..bw {
                         let index = (my * bh + by) * comp.blocks_w + mx * bw + bx;
-                        let block: &mut [i16; 64] = (&mut bufs[sc.idx][index * 64..index * 64 + 64]).try_into().unwrap();
+                        let block = &mut bufs[sc.idx][index * per_block..(index + 1) * per_block];
                         if frame.progressive {
                             progressive_block(br, scan, dc, ac, &mut preds[si], &mut eobrun, block)?;
+                        } else if dc_only {
+                            decode_block::<1>(br, dc.unwrap(), ac.unwrap(), &mut preds[si], &mut scratch)?;
+                            block[0] = scratch[0];
                         } else {
+                            let block: &mut [i16; 64] = block.try_into().unwrap();
                             decode_block::<8>(br, dc.unwrap(), ac.unwrap(), &mut preds[si], block)?;
                         }
                     }
@@ -639,7 +649,7 @@ fn progressive_block(
     ac: Option<&Table>,
     pred: &mut i32,
     eobrun: &mut u32,
-    c: &mut [i16; 64],
+    c: &mut [i16],
 ) -> Result<()> {
     if scan.ss == 0 {
         if scan.ah == 0 {
@@ -743,6 +753,23 @@ fn progressive_block(
         *eobrun -= 1;
     }
     Ok(())
+}
+
+fn reconstruct_dc(frame: &Frame, bufs: &[Vec<i16>], quants: &[Quant], pipe: &mut Pipeline) {
+    for my in 0..frame.mcus_y {
+        for (ci, comp) in frame.comps.iter().enumerate() {
+            let pc = &mut pipe.comps[ci];
+            let stride = pc.stride;
+            let strip = pc.strip_mut(my);
+            for by in 0..comp.v {
+                let row = (my * comp.v + by) * comp.blocks_w;
+                for bx in 0..comp.blocks_w {
+                    strip[by * stride + bx] = idct::dc_value_eighth(bufs[ci][row + bx], quants[ci].q[0]);
+                }
+            }
+        }
+        pipe.finish_strip(my);
+    }
 }
 
 fn reconstruct<const S: usize>(frame: &Frame, bufs: &[Vec<i16>], quants: &[Quant], pipe: &mut Pipeline) {

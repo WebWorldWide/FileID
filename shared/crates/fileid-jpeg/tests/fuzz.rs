@@ -210,7 +210,7 @@ fn coefficient_budget_refuses_progressive_files_that_do_not_fit() {
     let (_, data) = fixtures().into_iter().find(|(n, _)| n == "w640h480_420_prog.jpg").unwrap();
     let small = Limits { max_coefficient_bytes: 1 << 16, ..Limits::default() };
     assert_eq!(decode(&data, Scale::Full, &small).unwrap_err(), Error::TooLarge);
-    assert_eq!(info(&data).unwrap().coefficient_bytes() > 1 << 16, true);
+    assert_eq!(info(&data).unwrap().coefficient_bytes(Scale::Full) > 1 << 16, true);
 }
 
 #[test]

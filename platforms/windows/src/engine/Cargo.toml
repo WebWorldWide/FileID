@@ -74,7 +74,7 @@ fileid-meta      = { version = "0.1.0", path = "../../../../shared/crates/fileid
 # output (1/2, 1/4, 1/8) that image-rs's zune-jpeg backend lacks. Oversized
 # JPEGs decode at a reduced scale because every vision consumer is capped at
 # <=640 px input; see decode_jpeg_scaled_to in pipeline/tagging.rs and
-# DECISIONS 2026-07-21 and 2026-12-02.
+# DECISIONS 2026-07-21.
 fileid-jpeg      = { version = "0.1.0", path = "../../../../shared/crates/fileid-jpeg" }
 
 # PDF rendering — PDF previews route through the C# side's Windows.Data.Pdf

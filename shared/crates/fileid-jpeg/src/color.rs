@@ -36,7 +36,17 @@ pub fn ycbcr_row(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) {
             neon::ycbcr(y, cb, cr, out)
         }
     };
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(target_arch = "x86_64")]
+    let done = if std::arch::is_x86_feature_detected!("sse4.1") {
+        // SAFETY: SSE4.1 was detected and all four slices hold `n` pixels.
+        #[allow(unsafe_code)]
+        unsafe {
+            sse::ycbcr(y, cb, cr, out)
+        }
+    } else {
+        0
+    };
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     let done = 0;
     for i in done..n {
         out[i * 3..i * 3 + 3].copy_from_slice(&ycbcr_pixel(y[i], cb[i], cr[i]));
@@ -150,5 +160,81 @@ mod neon {
             }
         }
         n
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[allow(unsafe_code)]
+mod sse {
+    use super::*;
+    use core::arch::x86_64::*;
+
+    /// Shuffle control that gathers output bytes `16 * part ..` of an interleaved row from `channel`'s 16 samples.
+    const fn gather(part: usize, channel: usize) -> [i8; 16] {
+        let mut mask = [-128i8; 16];
+        let mut j = 0;
+        while j < 16 {
+            let i = 16 * part + j;
+            if i % 3 == channel {
+                mask[j] = (i / 3) as i8;
+            }
+            j += 1;
+        }
+        mask
+    }
+
+    #[inline(always)]
+    unsafe fn group(y: *const u8, cb: *const u8, cr: *const u8) -> [__m128i; 3] {
+        unsafe {
+            let load = |p: *const u8| _mm_cvtepu8_epi32(_mm_cvtsi32_si128(p.cast::<i32>().read_unaligned()));
+            let bias = _mm_set1_epi32(128);
+            let yy = load(y);
+            let cbb = _mm_sub_epi32(load(cb), bias);
+            let crr = _mm_sub_epi32(load(cr), bias);
+            let base = _mm_add_epi32(_mm_slli_epi32::<20>(yy), _mm_set1_epi32(HALF));
+            let r = _mm_add_epi32(base, _mm_mullo_epi32(crr, _mm_set1_epi32(CR_R)));
+            let g = _mm_sub_epi32(
+                _mm_sub_epi32(base, _mm_mullo_epi32(cbb, _mm_set1_epi32(CB_G))),
+                _mm_mullo_epi32(crr, _mm_set1_epi32(CR_G)),
+            );
+            let b = _mm_add_epi32(base, _mm_mullo_epi32(cbb, _mm_set1_epi32(CB_B)));
+            [_mm_srai_epi32::<20>(r), _mm_srai_epi32::<20>(g), _mm_srai_epi32::<20>(b)]
+        }
+    }
+
+    /// Converts whole 16-pixel groups and returns how many pixels it did.
+    ///
+    /// # Safety
+    /// The CPU must support SSE4.1 and every input slice holds `out.len() / 3` bytes.
+    #[target_feature(enable = "sse4.1")]
+    pub unsafe fn ycbcr(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) -> usize {
+        let n = out.len() / 3 / 16 * 16;
+        const MASKS: [[[i8; 16]; 3]; 3] = {
+            let mut m = [[[0i8; 16]; 3]; 3];
+            let mut part = 0;
+            while part < 3 {
+                let mut ch = 0;
+                while ch < 3 {
+                    m[part][ch] = gather(part, ch);
+                    ch += 1;
+                }
+                part += 1;
+            }
+            m
+        };
+        unsafe {
+            let mut i = 0;
+            while i < n {
+                let g: [[__m128i; 3]; 4] = core::array::from_fn(|k| group(y.as_ptr().add(i + 4 * k), cb.as_ptr().add(i + 4 * k), cr.as_ptr().add(i + 4 * k)));
+                let planes: [__m128i; 3] = core::array::from_fn(|c| _mm_packus_epi16(_mm_packs_epi32(g[0][c], g[1][c]), _mm_packs_epi32(g[2][c], g[3][c])));
+                for part in 0..3 {
+                    let mix = |c: usize| _mm_shuffle_epi8(planes[c], _mm_loadu_si128(MASKS[part][c].as_ptr().cast()));
+                    let v = _mm_or_si128(_mm_or_si128(mix(0), mix(1)), mix(2));
+                    _mm_storeu_si128(out.as_mut_ptr().add(i * 3 + 16 * part).cast(), v);
+                }
+                i += 16;
+            }
+            n
+        }
     }
 }

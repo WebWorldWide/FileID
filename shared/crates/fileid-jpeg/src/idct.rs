@@ -60,29 +60,47 @@ pub fn idct_dc<const S: usize>(dc: i16, q0: u16, out: &mut [u8], stride: usize) 
     }
 }
 
+
+#[derive(Clone, Copy)]
+enum Kernel {
+    Scalar,
+    #[cfg(target_arch = "aarch64")]
+    Neon,
+    #[cfg(target_arch = "x86_64")]
+    Sse41,
+}
+
+#[inline]
+fn kernel(q: &Quant) -> Kernel {
+    if !q.small {
+        return Kernel::Scalar;
+    }
+    #[cfg(target_arch = "aarch64")]
+    return Kernel::Neon;
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("sse4.1") {
+        return Kernel::Sse41;
+    }
+    #[allow(unreachable_code)]
+    Kernel::Scalar
+}
+
 #[allow(unsafe_code)]
 pub fn idct<const S: usize>(coefs: &[i16; 64], q: &Quant, out: &mut [u8], stride: usize) {
     assert!(out.len() > (S - 1) * stride + S - 1);
-    match S {
-        8 => {
-            #[cfg(target_arch = "aarch64")]
-            if q.small {
-                // SAFETY: NEON is part of the aarch64 baseline and the assert above bounds every store.
-                unsafe { neon::idct8(coefs, &q.q16, out.as_mut_ptr(), stride) };
-                return;
-            }
-            scalar::idct8(coefs, &q.q, out, stride)
-        }
-        4 => {
-            #[cfg(target_arch = "aarch64")]
-            if q.small {
-                // SAFETY: as above; four-byte stores stay inside the asserted range.
-                unsafe { neon::idct4(coefs, &q.q16, out.as_mut_ptr(), stride) };
-                return;
-            }
-            scalar::idct4(coefs, &q.q, out, stride)
-        }
-        2 => scalar::idct2(coefs, &q.q, out, stride),
+    match (S, kernel(q)) {
+        // SAFETY: the vector kernels are chosen only when the CPU has them, and the assert above bounds every store.
+        #[cfg(target_arch = "aarch64")]
+        (8, Kernel::Neon) => unsafe { neon::idct8(coefs, &q.q16, out.as_mut_ptr(), stride) },
+        #[cfg(target_arch = "aarch64")]
+        (4, Kernel::Neon) => unsafe { neon::idct4(coefs, &q.q16, out.as_mut_ptr(), stride) },
+        #[cfg(target_arch = "x86_64")]
+        (8, Kernel::Sse41) => unsafe { sse::idct8(coefs, &q.q16, out.as_mut_ptr(), stride) },
+        #[cfg(target_arch = "x86_64")]
+        (4, Kernel::Sse41) => unsafe { sse::idct4(coefs, &q.q16, out.as_mut_ptr(), stride) },
+        (8, _) => scalar::idct8(coefs, &q.q, out, stride),
+        (4, _) => scalar::idct4(coefs, &q.q, out, stride),
+        (2, _) => scalar::idct2(coefs, &q.q, out, stride),
         _ => out[0] = dc_value_eighth(coefs[0], q.q[0]),
     }
 }
@@ -91,13 +109,14 @@ pub fn idct<const S: usize>(coefs: &[i16; 64], q: &Quant, out: &mut [u8], stride
 #[allow(unsafe_code)]
 pub fn idct8_corner(coefs: &[i16; 64], q: &Quant, out: &mut [u8], stride: usize) {
     assert!(out.len() > 7 * stride + 7);
-    #[cfg(target_arch = "aarch64")]
-    if q.small {
-        // SAFETY: NEON is part of the aarch64 baseline and the assert above bounds every store.
-        unsafe { neon::idct8_corner(coefs, &q.q16, out.as_mut_ptr(), stride) };
-        return;
+    match kernel(q) {
+        // SAFETY: as in `idct`.
+        #[cfg(target_arch = "aarch64")]
+        Kernel::Neon => unsafe { neon::idct8_corner(coefs, &q.q16, out.as_mut_ptr(), stride) },
+        #[cfg(target_arch = "x86_64")]
+        Kernel::Sse41 => unsafe { sse::idct8_corner(coefs, &q.q16, out.as_mut_ptr(), stride) },
+        Kernel::Scalar => scalar::idct8(coefs, &q.q, out, stride),
     }
-    scalar::idct8(coefs, &q.q, out, stride)
 }
 
 pub mod scalar {
@@ -215,161 +234,220 @@ pub mod scalar {
     }
 }
 
-#[cfg(target_arch = "aarch64")]
+/// Four 32-bit lanes with wrapping arithmetic, the unit the vector kernels are written in.
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 #[allow(unsafe_code)]
-pub mod neon {
+trait V4: Copy + core::ops::Add<Output = Self> + core::ops::Sub<Output = Self> {
+    fn splat(x: i32) -> Self;
+    fn mul(self, c: i32) -> Self;
+    fn shl<const N: i32>(self) -> Self;
+    fn shr<const N: i32>(self) -> Self;
+    /// Four coefficients times four quantiser entries.
+    ///
+    /// # Safety
+    /// Both pointers must be valid for four `i16` reads.
+    unsafe fn load_dq(c: *const i16, q: *const i16) -> Self;
+    /// Rows to columns of a 4x4 block.
+    fn transpose(a: Self, b: Self, c: Self, d: Self) -> [Self; 4];
+}
+
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+#[allow(unsafe_code)]
+mod kernels {
     use super::*;
-    use core::arch::aarch64::*;
 
     #[inline(always)]
-    unsafe fn pass<const SH: i32>(s: [int32x4_t; 8], scale: i32) -> [int32x4_t; 8] {
-        unsafe {
-            let p1 = vmulq_n_s32(vaddq_s32(s[2], s[6]), C_0541);
-            let t2 = vmlaq_n_s32(p1, s[6], C_M1847);
-            let t3 = vmlaq_n_s32(p1, s[2], C_0765);
-            let t0 = vshlq_n_s32::<12>(vaddq_s32(s[0], s[4]));
-            let t1 = vshlq_n_s32::<12>(vsubq_s32(s[0], s[4]));
-            let sc = vdupq_n_s32(scale);
-            let x0 = vaddq_s32(vaddq_s32(t0, t3), sc);
-            let x3 = vaddq_s32(vsubq_s32(t0, t3), sc);
-            let x1 = vaddq_s32(vaddq_s32(t1, t2), sc);
-            let x2 = vaddq_s32(vsubq_s32(t1, t2), sc);
+    pub fn pass<V: V4, const SH: i32>(s: [V; 8], scale: i32) -> [V; 8] {
+        let p1 = (s[2] + s[6]).mul(C_0541);
+        let t2 = p1 + s[6].mul(C_M1847);
+        let t3 = p1 + s[2].mul(C_0765);
+        let t0 = (s[0] + s[4]).shl::<12>();
+        let t1 = (s[0] - s[4]).shl::<12>();
+        let sc = V::splat(scale);
+        let x0 = t0 + t3 + sc;
+        let x3 = t0 - t3 + sc;
+        let x1 = t1 + t2 + sc;
+        let x2 = t1 - t2 + sc;
 
-            let (mut o0, mut o1, mut o2, mut o3) = (s[7], s[5], s[3], s[1]);
-            let p3 = vaddq_s32(o0, o2);
-            let p4 = vaddq_s32(o1, o3);
-            let p1 = vaddq_s32(o0, o3);
-            let p2 = vaddq_s32(o1, o2);
-            let p5 = vmulq_n_s32(vaddq_s32(p3, p4), C_1175);
-            o0 = vmulq_n_s32(o0, C_0298);
-            o1 = vmulq_n_s32(o1, C_2053);
-            o2 = vmulq_n_s32(o2, C_3072);
-            o3 = vmulq_n_s32(o3, C_1501);
-            let p1 = vmlaq_n_s32(p5, p1, C_M0899);
-            let p2 = vmlaq_n_s32(p5, p2, C_M2562);
-            let p3 = vmulq_n_s32(p3, C_M1961);
-            let p4 = vmulq_n_s32(p4, C_M0390);
-            o3 = vaddq_s32(o3, vaddq_s32(p1, p4));
-            o2 = vaddq_s32(o2, vaddq_s32(p2, p3));
-            o1 = vaddq_s32(o1, vaddq_s32(p2, p4));
-            o0 = vaddq_s32(o0, vaddq_s32(p1, p3));
-            [
-                vshrq_n_s32::<SH>(vaddq_s32(x0, o3)),
-                vshrq_n_s32::<SH>(vaddq_s32(x1, o2)),
-                vshrq_n_s32::<SH>(vaddq_s32(x2, o1)),
-                vshrq_n_s32::<SH>(vaddq_s32(x3, o0)),
-                vshrq_n_s32::<SH>(vsubq_s32(x3, o0)),
-                vshrq_n_s32::<SH>(vsubq_s32(x2, o1)),
-                vshrq_n_s32::<SH>(vsubq_s32(x1, o2)),
-                vshrq_n_s32::<SH>(vsubq_s32(x0, o3)),
-            ]
-        }
-    }
-
-    #[inline(always)]
-    unsafe fn transpose4(a: int32x4_t, b: int32x4_t, c: int32x4_t, d: int32x4_t) -> [int32x4_t; 4] {
-        unsafe {
-            let ab = vtrnq_s32(a, b);
-            let cd = vtrnq_s32(c, d);
-            [
-                vcombine_s32(vget_low_s32(ab.0), vget_low_s32(cd.0)),
-                vcombine_s32(vget_low_s32(ab.1), vget_low_s32(cd.1)),
-                vcombine_s32(vget_high_s32(ab.0), vget_high_s32(cd.0)),
-                vcombine_s32(vget_high_s32(ab.1), vget_high_s32(cd.1)),
-            ]
-        }
+        let (o0, o1, o2, o3) = (s[7], s[5], s[3], s[1]);
+        let p3 = o0 + o2;
+        let p4 = o1 + o3;
+        let p1 = o0 + o3;
+        let p2 = o1 + o2;
+        let p5 = (p3 + p4).mul(C_1175);
+        let (o0, o1, o2, o3) = (o0.mul(C_0298), o1.mul(C_2053), o2.mul(C_3072), o3.mul(C_1501));
+        let p1 = p5 + p1.mul(C_M0899);
+        let p2 = p5 + p2.mul(C_M2562);
+        let p3 = p3.mul(C_M1961);
+        let p4 = p4.mul(C_M0390);
+        let o3 = o3 + p1 + p4;
+        let o2 = o2 + p2 + p3;
+        let o1 = o1 + p2 + p4;
+        let o0 = o0 + p1 + p3;
+        [
+            (x0 + o3).shr::<SH>(),
+            (x1 + o2).shr::<SH>(),
+            (x2 + o1).shr::<SH>(),
+            (x3 + o0).shr::<SH>(),
+            (x3 - o0).shr::<SH>(),
+            (x2 - o1).shr::<SH>(),
+            (x1 - o2).shr::<SH>(),
+            (x0 - o3).shr::<SH>(),
+        ]
     }
 
     /// The transform when only the first four inputs can be non-zero.
     #[inline(always)]
-    unsafe fn pass_half<const SH: i32>(s: [int32x4_t; 4], scale: i32) -> [int32x4_t; 8] {
-        unsafe {
-            let p1 = vmulq_n_s32(s[2], C_0541);
-            let t3 = vmlaq_n_s32(p1, s[2], C_0765);
-            let t0 = vshlq_n_s32::<12>(s[0]);
-            let sc = vdupq_n_s32(scale);
-            let x0 = vaddq_s32(vaddq_s32(t0, t3), sc);
-            let x3 = vaddq_s32(vsubq_s32(t0, t3), sc);
-            let x1 = vaddq_s32(vaddq_s32(t0, p1), sc);
-            let x2 = vaddq_s32(vsubq_s32(t0, p1), sc);
+    pub fn pass_half<V: V4, const SH: i32>(s: [V; 4], scale: i32) -> [V; 8] {
+        let p1 = s[2].mul(C_0541);
+        let t3 = p1 + s[2].mul(C_0765);
+        let t0 = s[0].shl::<12>();
+        let sc = V::splat(scale);
+        let x0 = t0 + t3 + sc;
+        let x3 = t0 - t3 + sc;
+        let x1 = t0 + p1 + sc;
+        let x2 = t0 - p1 + sc;
 
-            let p5 = vmulq_n_s32(vaddq_s32(s[3], s[1]), C_1175);
-            let q1 = vmlaq_n_s32(p5, s[1], C_M0899);
-            let q2 = vmlaq_n_s32(p5, s[3], C_M2562);
-            let q3 = vmulq_n_s32(s[3], C_M1961);
-            let q4 = vmulq_n_s32(s[1], C_M0390);
-            let o3 = vaddq_s32(vmulq_n_s32(s[1], C_1501), vaddq_s32(q1, q4));
-            let o2 = vaddq_s32(vmulq_n_s32(s[3], C_3072), vaddq_s32(q2, q3));
-            let o1 = vaddq_s32(q2, q4);
-            let o0 = vaddq_s32(q1, q3);
-            [
-                vshrq_n_s32::<SH>(vaddq_s32(x0, o3)),
-                vshrq_n_s32::<SH>(vaddq_s32(x1, o2)),
-                vshrq_n_s32::<SH>(vaddq_s32(x2, o1)),
-                vshrq_n_s32::<SH>(vaddq_s32(x3, o0)),
-                vshrq_n_s32::<SH>(vsubq_s32(x3, o0)),
-                vshrq_n_s32::<SH>(vsubq_s32(x2, o1)),
-                vshrq_n_s32::<SH>(vsubq_s32(x1, o2)),
-                vshrq_n_s32::<SH>(vsubq_s32(x0, o3)),
-            ]
-        }
+        let p5 = (s[3] + s[1]).mul(C_1175);
+        let q1 = p5 + s[1].mul(C_M0899);
+        let q2 = p5 + s[3].mul(C_M2562);
+        let q3 = s[3].mul(C_M1961);
+        let q4 = s[1].mul(C_M0390);
+        let o3 = s[1].mul(C_1501) + q1 + q4;
+        let o2 = s[3].mul(C_3072) + q2 + q3;
+        let o1 = q2 + q4;
+        let o0 = q1 + q3;
+        [
+            (x0 + o3).shr::<SH>(),
+            (x1 + o2).shr::<SH>(),
+            (x2 + o1).shr::<SH>(),
+            (x3 + o0).shr::<SH>(),
+            (x3 - o0).shr::<SH>(),
+            (x2 - o1).shr::<SH>(),
+            (x1 - o2).shr::<SH>(),
+            (x0 - o3).shr::<SH>(),
+        ]
     }
 
-    /// # Safety
-    /// `out` must be valid for 8 bytes at each of 8 rows `stride` apart.
-    pub unsafe fn idct8_corner(c: &[i16; 64], q: &[i16; 64], out: *mut u8, stride: usize) {
+    /// Both passes of the full 8x8 transform; returns columns of 8 output rows split into rows 0-3 and 4-7.
+    #[inline(always)]
+    pub unsafe fn full<V: V4>(c: *const i16, q: *const i16) -> ([V; 8], [V; 8]) {
         unsafe {
-            let s: [int32x4_t; 4] = core::array::from_fn(|k| {
-                vmull_s16(vld1_s16(c.as_ptr().add(8 * k)), vld1_s16(q.as_ptr().add(8 * k)))
-            });
-            let t = pass_half::<10>(s, 512);
-            let a = transpose4(t[0], t[1], t[2], t[3]);
-            let b = transpose4(t[4], t[5], t[6], t[7]);
-            let oa = pass_half::<17>(a, X_SCALE);
-            let ob = pass_half::<17>(b, X_SCALE);
-            let w: [uint8x8_t; 8] =
-                core::array::from_fn(|x| vqmovun_s16(vcombine_s16(vqmovn_s32(oa[x]), vqmovn_s32(ob[x]))));
-            let rows = transpose_u8(w);
-            for (r, row) in rows.into_iter().enumerate() {
-                vst1_u8(out.add(r * stride), row);
-            }
-        }
-    }
-
-    /// # Safety
-    /// `out` must be valid for 8 bytes at each of 8 rows `stride` apart.
-    pub unsafe fn idct8(c: &[i16; 64], q: &[i16; 64], out: *mut u8, stride: usize) {
-        unsafe {
-            let mut lo = [vdupq_n_s32(0); 8];
-            let mut hi = [vdupq_n_s32(0); 8];
-            for k in 0..8 {
-                let cv = vld1q_s16(c.as_ptr().add(8 * k));
-                let qv = vld1q_s16(q.as_ptr().add(8 * k));
-                lo[k] = vmull_s16(vget_low_s16(cv), vget_low_s16(qv));
-                hi[k] = vmull_high_s16(cv, qv);
-            }
-            let tl = pass::<10>(lo, 512);
-            let th = pass::<10>(hi, 512);
-            let a0 = transpose4(tl[0], tl[1], tl[2], tl[3]);
-            let b0 = transpose4(tl[4], tl[5], tl[6], tl[7]);
-            let a1 = transpose4(th[0], th[1], th[2], th[3]);
-            let b1 = transpose4(th[4], th[5], th[6], th[7]);
+            let lo: [V; 8] = core::array::from_fn(|k| V::load_dq(c.add(8 * k), q.add(8 * k)));
+            let hi: [V; 8] = core::array::from_fn(|k| V::load_dq(c.add(8 * k + 4), q.add(8 * k + 4)));
+            let tl = pass::<V, 10>(lo, 512);
+            let th = pass::<V, 10>(hi, 512);
+            let a0 = V::transpose(tl[0], tl[1], tl[2], tl[3]);
+            let b0 = V::transpose(tl[4], tl[5], tl[6], tl[7]);
+            let a1 = V::transpose(th[0], th[1], th[2], th[3]);
+            let b1 = V::transpose(th[4], th[5], th[6], th[7]);
             let va = [a0[0], a0[1], a0[2], a0[3], a1[0], a1[1], a1[2], a1[3]];
             let vb = [b0[0], b0[1], b0[2], b0[3], b1[0], b1[1], b1[2], b1[3]];
-            let oa = pass::<17>(va, X_SCALE);
-            let ob = pass::<17>(vb, X_SCALE);
-            let w: [uint8x8_t; 8] =
-                core::array::from_fn(|x| vqmovun_s16(vcombine_s16(vqmovn_s32(oa[x]), vqmovn_s32(ob[x]))));
-            let rows = transpose_u8(w);
-            for (r, row) in rows.into_iter().enumerate() {
-                vst1_u8(out.add(r * stride), row);
+            (pass::<V, 17>(va, X_SCALE), pass::<V, 17>(vb, X_SCALE))
+        }
+    }
+
+    #[inline(always)]
+    pub unsafe fn corner<V: V4>(c: *const i16, q: *const i16) -> ([V; 8], [V; 8]) {
+        unsafe {
+            let s: [V; 4] = core::array::from_fn(|k| V::load_dq(c.add(8 * k), q.add(8 * k)));
+            let t = pass_half::<V, 10>(s, 512);
+            let a = V::transpose(t[0], t[1], t[2], t[3]);
+            let b = V::transpose(t[4], t[5], t[6], t[7]);
+            (pass_half::<V, 17>(a, X_SCALE), pass_half::<V, 17>(b, X_SCALE))
+        }
+    }
+
+    /// The 4x4 transform; returns the four output rows.
+    #[inline(always)]
+    pub unsafe fn four<V: V4>(c: *const i16, q: *const i16) -> [V; 4] {
+        unsafe {
+            let s: [V; 4] = core::array::from_fn(|k| V::load_dq(c.add(8 * k), q.add(8 * k)));
+            let x0 = (s[0] + s[2]).shl::<2>();
+            let x2 = (s[0] - s[2]).shl::<2>();
+            let p1 = (s[1] + s[3]).mul(C_0541);
+            let r512 = V::splat(512);
+            let t0 = (p1 + s[3].mul(C_M1847) + r512).shr::<10>();
+            let t2 = (p1 + s[1].mul(C_0765) + r512).shr::<10>();
+            let [u0, u1, u2, u3] = V::transpose(x0 + t2, x2 + t0, x2 - t0, x0 - t2);
+            let round = V::splat((1 << 16) + (128 << 17));
+            let y0 = (u0 + u2).shl::<12>() + round;
+            let y2 = (u0 - u2).shl::<12>() + round;
+            let p1 = (u1 + u3).mul(C_0541);
+            let t0 = p1 + u3.mul(C_M1847);
+            let t2 = p1 + u1.mul(C_0765);
+            V::transpose((y0 + t2).shr::<17>(), (y2 + t0).shr::<17>(), (y2 - t0).shr::<17>(), (y0 - t2).shr::<17>())
+        }
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+#[allow(unsafe_code, unused_unsafe)]
+mod neon {
+    use super::kernels;
+    use super::*;
+    use core::arch::aarch64::*;
+
+    #[derive(Clone, Copy)]
+    struct N(int32x4_t);
+
+    impl core::ops::Add for N {
+        type Output = N;
+        #[inline(always)]
+        fn add(self, o: N) -> N {
+            N(unsafe { vaddq_s32(self.0, o.0) })
+        }
+    }
+
+    impl core::ops::Sub for N {
+        type Output = N;
+        #[inline(always)]
+        fn sub(self, o: N) -> N {
+            N(unsafe { vsubq_s32(self.0, o.0) })
+        }
+    }
+
+    impl V4 for N {
+        #[inline(always)]
+        fn splat(x: i32) -> N {
+            N(unsafe { vdupq_n_s32(x) })
+        }
+        #[inline(always)]
+        fn mul(self, c: i32) -> N {
+            N(unsafe { vmulq_n_s32(self.0, c) })
+        }
+        #[inline(always)]
+        fn shl<const K: i32>(self) -> N {
+            N(unsafe { vshlq_n_s32::<K>(self.0) })
+        }
+        #[inline(always)]
+        fn shr<const K: i32>(self) -> N {
+            N(unsafe { vshrq_n_s32::<K>(self.0) })
+        }
+        #[inline(always)]
+        unsafe fn load_dq(c: *const i16, q: *const i16) -> N {
+            N(unsafe { vmull_s16(vld1_s16(c), vld1_s16(q)) })
+        }
+        #[inline(always)]
+        fn transpose(a: N, b: N, c: N, d: N) -> [N; 4] {
+            unsafe {
+                let ab = vtrnq_s32(a.0, b.0);
+                let cd = vtrnq_s32(c.0, d.0);
+                [
+                    N(vcombine_s32(vget_low_s32(ab.0), vget_low_s32(cd.0))),
+                    N(vcombine_s32(vget_low_s32(ab.1), vget_low_s32(cd.1))),
+                    N(vcombine_s32(vget_high_s32(ab.0), vget_high_s32(cd.0))),
+                    N(vcombine_s32(vget_high_s32(ab.1), vget_high_s32(cd.1))),
+                ]
             }
         }
     }
 
     #[inline(always)]
-    unsafe fn transpose_u8(w: [uint8x8_t; 8]) -> [uint8x8_t; 8] {
+    unsafe fn store8(oa: [N; 8], ob: [N; 8], out: *mut u8, stride: usize) {
         unsafe {
+            let w: [uint8x8_t; 8] =
+                core::array::from_fn(|x| vqmovun_s16(vcombine_s16(vqmovn_s32(oa[x].0), vqmovn_s32(ob[x].0))));
             let t0 = vtrn_u8(w[0], w[1]);
             let t1 = vtrn_u8(w[2], w[3]);
             let t2 = vtrn_u8(w[4], w[5]);
@@ -382,16 +460,28 @@ pub mod neon {
             let z01 = vtrn_u32(vreinterpret_u32_u16(u0.1), vreinterpret_u32_u16(v0.1));
             let z10 = vtrn_u32(vreinterpret_u32_u16(u1.0), vreinterpret_u32_u16(v1.0));
             let z11 = vtrn_u32(vreinterpret_u32_u16(u1.1), vreinterpret_u32_u16(v1.1));
-            [
-                vreinterpret_u8_u32(z00.0),
-                vreinterpret_u8_u32(z10.0),
-                vreinterpret_u8_u32(z01.0),
-                vreinterpret_u8_u32(z11.0),
-                vreinterpret_u8_u32(z00.1),
-                vreinterpret_u8_u32(z10.1),
-                vreinterpret_u8_u32(z01.1),
-                vreinterpret_u8_u32(z11.1),
-            ]
+            let rows = [z00.0, z10.0, z01.0, z11.0, z00.1, z10.1, z01.1, z11.1];
+            for (r, row) in rows.into_iter().enumerate() {
+                vst1_u8(out.add(r * stride), vreinterpret_u8_u32(row));
+            }
+        }
+    }
+
+    /// # Safety
+    /// `out` must be valid for 8 bytes at each of 8 rows `stride` apart.
+    pub unsafe fn idct8(c: &[i16; 64], q: &[i16; 64], out: *mut u8, stride: usize) {
+        unsafe {
+            let (oa, ob) = kernels::full::<N>(c.as_ptr(), q.as_ptr());
+            store8(oa, ob, out, stride);
+        }
+    }
+
+    /// # Safety
+    /// As `idct8`.
+    pub unsafe fn idct8_corner(c: &[i16; 64], q: &[i16; 64], out: *mut u8, stride: usize) {
+        unsafe {
+            let (oa, ob) = kernels::corner::<N>(c.as_ptr(), q.as_ptr());
+            store8(oa, ob, out, stride);
         }
     }
 
@@ -399,34 +489,140 @@ pub mod neon {
     /// `out` must be valid for 4 bytes at each of 4 rows `stride` apart.
     pub unsafe fn idct4(c: &[i16; 64], q: &[i16; 64], out: *mut u8, stride: usize) {
         unsafe {
-            let s: [int32x4_t; 4] = core::array::from_fn(|k| {
-                vmull_s16(vld1_s16(c.as_ptr().add(8 * k)), vld1_s16(q.as_ptr().add(8 * k)))
-            });
-            let x0 = vshlq_n_s32::<2>(vaddq_s32(s[0], s[2]));
-            let x2 = vshlq_n_s32::<2>(vsubq_s32(s[0], s[2]));
-            let p1 = vmulq_n_s32(vaddq_s32(s[1], s[3]), C_0541);
-            let r512 = vdupq_n_s32(512);
-            let t0 = vshrq_n_s32::<10>(vaddq_s32(vmlaq_n_s32(p1, s[3], C_M1847), r512));
-            let t2 = vshrq_n_s32::<10>(vaddq_s32(vmlaq_n_s32(p1, s[1], C_0765), r512));
-            let rows = [vaddq_s32(x0, t2), vaddq_s32(x2, t0), vsubq_s32(x2, t0), vsubq_s32(x0, t2)];
-            let [u0, u1, u2, u3] = transpose4(rows[0], rows[1], rows[2], rows[3]);
-            let round = vdupq_n_s32((1 << 16) + (128 << 17));
-            let y0 = vaddq_s32(vshlq_n_s32::<12>(vaddq_s32(u0, u2)), round);
-            let y2 = vaddq_s32(vshlq_n_s32::<12>(vsubq_s32(u0, u2)), round);
-            let p1 = vmulq_n_s32(vaddq_s32(u1, u3), C_0541);
-            let t0 = vmlaq_n_s32(p1, u3, C_M1847);
-            let t2 = vmlaq_n_s32(p1, u1, C_0765);
-            let cols = [
-                vshrq_n_s32::<17>(vaddq_s32(y0, t2)),
-                vshrq_n_s32::<17>(vaddq_s32(y2, t0)),
-                vshrq_n_s32::<17>(vsubq_s32(y2, t0)),
-                vshrq_n_s32::<17>(vsubq_s32(y0, t2)),
-            ];
-            let [r0, r1, r2, r3] = transpose4(cols[0], cols[1], cols[2], cols[3]);
-            for (i, r) in [r0, r1, r2, r3].into_iter().enumerate() {
-                let n = vqmovn_s32(r);
+            let rows = kernels::four::<N>(c.as_ptr(), q.as_ptr());
+            for (i, r) in rows.into_iter().enumerate() {
+                let n = vqmovn_s32(r.0);
                 let b = vqmovun_s16(vcombine_s16(n, n));
                 out.add(i * stride).cast::<u32>().write_unaligned(vget_lane_u32::<0>(vreinterpret_u32_u8(b)));
+            }
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[allow(unsafe_code, unused_unsafe)]
+mod sse {
+    use super::kernels;
+    use super::*;
+    use core::arch::x86_64::*;
+
+    #[derive(Clone, Copy)]
+    struct S(__m128i);
+
+    impl core::ops::Add for S {
+        type Output = S;
+        #[inline(always)]
+        fn add(self, o: S) -> S {
+            S(unsafe { _mm_add_epi32(self.0, o.0) })
+        }
+    }
+
+    impl core::ops::Sub for S {
+        type Output = S;
+        #[inline(always)]
+        fn sub(self, o: S) -> S {
+            S(unsafe { _mm_sub_epi32(self.0, o.0) })
+        }
+    }
+
+    impl V4 for S {
+        #[inline(always)]
+        fn splat(x: i32) -> S {
+            S(unsafe { _mm_set1_epi32(x) })
+        }
+        #[inline(always)]
+        fn mul(self, c: i32) -> S {
+            S(unsafe { _mm_mullo_epi32(self.0, _mm_set1_epi32(c)) })
+        }
+        #[inline(always)]
+        fn shl<const K: i32>(self) -> S {
+            S(unsafe { _mm_slli_epi32::<K>(self.0) })
+        }
+        #[inline(always)]
+        fn shr<const K: i32>(self) -> S {
+            S(unsafe { _mm_srai_epi32::<K>(self.0) })
+        }
+        #[inline(always)]
+        unsafe fn load_dq(c: *const i16, q: *const i16) -> S {
+            unsafe {
+                let cv = _mm_cvtepi16_epi32(_mm_loadl_epi64(c.cast()));
+                let qv = _mm_cvtepi16_epi32(_mm_loadl_epi64(q.cast()));
+                S(_mm_mullo_epi32(cv, qv))
+            }
+        }
+        #[inline(always)]
+        fn transpose(a: S, b: S, c: S, d: S) -> [S; 4] {
+            unsafe {
+                let ab_lo = _mm_unpacklo_epi32(a.0, b.0);
+                let cd_lo = _mm_unpacklo_epi32(c.0, d.0);
+                let ab_hi = _mm_unpackhi_epi32(a.0, b.0);
+                let cd_hi = _mm_unpackhi_epi32(c.0, d.0);
+                [
+                    S(_mm_unpacklo_epi64(ab_lo, cd_lo)),
+                    S(_mm_unpackhi_epi64(ab_lo, cd_lo)),
+                    S(_mm_unpacklo_epi64(ab_hi, cd_hi)),
+                    S(_mm_unpackhi_epi64(ab_hi, cd_hi)),
+                ]
+            }
+        }
+    }
+
+    #[inline(always)]
+    unsafe fn store8(oa: [S; 8], ob: [S; 8], out: *mut u8, stride: usize) {
+        unsafe {
+            let w: [__m128i; 8] = core::array::from_fn(|x| {
+                let words = _mm_packs_epi32(oa[x].0, ob[x].0);
+                _mm_packus_epi16(words, words)
+            });
+            let a01 = _mm_unpacklo_epi8(w[0], w[1]);
+            let a23 = _mm_unpacklo_epi8(w[2], w[3]);
+            let a45 = _mm_unpacklo_epi8(w[4], w[5]);
+            let a67 = _mm_unpacklo_epi8(w[6], w[7]);
+            let lo0123 = _mm_unpacklo_epi16(a01, a23);
+            let hi0123 = _mm_unpackhi_epi16(a01, a23);
+            let lo4567 = _mm_unpacklo_epi16(a45, a67);
+            let hi4567 = _mm_unpackhi_epi16(a45, a67);
+            let r01 = _mm_unpacklo_epi32(lo0123, lo4567);
+            let r23 = _mm_unpackhi_epi32(lo0123, lo4567);
+            let r45 = _mm_unpacklo_epi32(hi0123, hi4567);
+            let r67 = _mm_unpackhi_epi32(hi0123, hi4567);
+            for (i, pair) in [r01, r23, r45, r67].into_iter().enumerate() {
+                _mm_storel_epi64(out.add(2 * i * stride).cast(), pair);
+                _mm_storel_epi64(out.add((2 * i + 1) * stride).cast(), _mm_srli_si128::<8>(pair));
+            }
+        }
+    }
+
+    /// # Safety
+    /// The CPU must support SSE4.1 and `out` must be valid for 8 bytes at each of 8 rows `stride` apart.
+    #[target_feature(enable = "sse4.1")]
+    pub unsafe fn idct8(c: &[i16; 64], q: &[i16; 64], out: *mut u8, stride: usize) {
+        unsafe {
+            let (oa, ob) = kernels::full::<S>(c.as_ptr(), q.as_ptr());
+            store8(oa, ob, out, stride);
+        }
+    }
+
+    /// # Safety
+    /// As `idct8`.
+    #[target_feature(enable = "sse4.1")]
+    pub unsafe fn idct8_corner(c: &[i16; 64], q: &[i16; 64], out: *mut u8, stride: usize) {
+        unsafe {
+            let (oa, ob) = kernels::corner::<S>(c.as_ptr(), q.as_ptr());
+            store8(oa, ob, out, stride);
+        }
+    }
+
+    /// # Safety
+    /// The CPU must support SSE4.1 and `out` must be valid for 4 bytes at each of 4 rows `stride` apart.
+    #[target_feature(enable = "sse4.1")]
+    pub unsafe fn idct4(c: &[i16; 64], q: &[i16; 64], out: *mut u8, stride: usize) {
+        unsafe {
+            let rows = kernels::four::<S>(c.as_ptr(), q.as_ptr());
+            for (i, r) in rows.into_iter().enumerate() {
+                let words = _mm_packs_epi32(r.0, r.0);
+                let bytes = _mm_packus_epi16(words, words);
+                out.add(i * stride).cast::<i32>().write_unaligned(_mm_cvtsi128_si32(bytes));
             }
         }
     }
@@ -489,6 +685,38 @@ mod tests {
             let mut got4 = [0u8; 4 * 4];
             scalar::idct4(&c, &q.q, &mut want4, 4);
             idct::<4>(&c, &q, &mut got4, 4);
+            assert_eq!(want4, got4, "4x4 round {round}");
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    #[allow(unsafe_code)]
+    fn sse_kernels_equal_the_scalar_reference() {
+        if !std::arch::is_x86_feature_detected!("sse4.1") {
+            return;
+        }
+        let mut rng = Rng(0xD1B5_4A32_D192_ED03);
+        for round in 0..5_000 {
+            let extent = [1, 3, 4, 8][round % 4];
+            let c = random_block(&mut rng, extent, [5, 90, 700][round % 3]);
+            let q = random_quant(&mut rng);
+            let mut want = [0u8; 64];
+            scalar::idct8(&c, &q.q, &mut want, 8);
+            let (mut full, mut corner) = ([0u8; 64], [0u8; 64]);
+            // SAFETY: SSE4.1 was detected above and both buffers hold 8 rows of 8 bytes.
+            unsafe {
+                sse::idct8(&c, &q.q16, full.as_mut_ptr(), 8);
+                if extent <= 4 {
+                    sse::idct8_corner(&c, &q.q16, corner.as_mut_ptr(), 8);
+                    assert_eq!(want, corner, "corner round {round}");
+                }
+            }
+            assert_eq!(want, full, "full round {round}");
+            let (mut want4, mut got4) = ([0u8; 16], [0u8; 16]);
+            scalar::idct4(&c, &q.q, &mut want4, 4);
+            // SAFETY: as above, four rows of four bytes.
+            unsafe { sse::idct4(&c, &q.q16, got4.as_mut_ptr(), 4) };
             assert_eq!(want4, got4, "4x4 round {round}");
         }
     }

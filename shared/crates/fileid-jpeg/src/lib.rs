@@ -86,9 +86,11 @@ pub struct Info {
 }
 
 impl Info {
-    /// Bytes of coefficient storage a multi-scan or progressive file needs; zero when it streams.
-    pub fn coefficient_bytes(&self) -> u64 {
-        if self.progressive { u64::from(self.width.next_multiple_of(16)) * u64::from(self.height.next_multiple_of(16)) * 2 * u64::from(self.components) } else { 0 }
+    /// Upper bound on the coefficient storage a progressive file needs at `scale`; zero for a file that streams.
+    pub fn coefficient_bytes(&self, scale: Scale) -> u64 {
+        let per_block: u64 = if scale == Scale::Eighth { 2 } else { 128 };
+        let blocks = u64::from(self.width.next_multiple_of(32) / 8) * u64::from(self.height.next_multiple_of(32) / 8);
+        if self.progressive { blocks * u64::from(self.components) * per_block } else { 0 }
     }
 }
 

@@ -157,3 +157,15 @@ impl<'a> BitReader<'a> {
         None
     }
 }
+
+/// Offset of the next marker that ends entropy-coded data (restart markers and stuffed bytes do not), or the data length.
+pub fn skip_entropy(data: &[u8], from: usize) -> usize {
+    let mut i = from;
+    while i + 1 < data.len() {
+        if data[i] == 0xFF && data[i + 1] != 0 && data[i + 1] != 0xFF && !(0xD0..=0xD7).contains(&data[i + 1]) {
+            return i;
+        }
+        i += 1;
+    }
+    data.len()
+}
