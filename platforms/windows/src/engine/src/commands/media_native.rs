@@ -21,6 +21,7 @@ use std::{
 
 const MAX_AUDIO_FILE_BYTES: u64 = 1 << 30;
 const SIGNAL_OVERSAMPLE: usize = 4;
+const MAX_FRAME_SIDE: u32 = 4_096;
 
 /// Whether a capability works on this computer and, in plain words, why or why not.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,7 +150,7 @@ fn motion_jpeg_frame(source: &Path, seconds: f64, size: (u32, u32)) -> Result<Ve
 
 /// The picture at `seconds`, scaled to exactly `width` by `height`, as RGB bytes.
 pub(crate) fn frame_rgb(source: &Path, seconds: f64, width: u32, height: u32, cancelled: &AtomicBool) -> Result<Vec<u8>> {
-    ensure!(width > 0 && height > 0 && seconds.is_finite() && seconds >= 0.0, "Invalid frame request");
+    ensure!(width > 0 && height > 0 && width <= MAX_FRAME_SIDE && height <= MAX_FRAME_SIDE && seconds.is_finite() && seconds >= 0.0, "Invalid frame request");
     ensure!(!cancelled.load(Ordering::Acquire), "Export cancelled before publication");
     if let Ok(frame) = motion_jpeg_frame(source, seconds, (width, height)) {
         return Ok(frame);
@@ -164,7 +165,7 @@ pub(crate) fn frame_rgb(source: &Path, seconds: f64, width: u32, height: u32, ca
 
 /// 1 fps grayscale signatures for `[start, end)`, keyed by media time.
 pub(crate) fn signal_frames(source: &Path, start: f64, end: f64, cancelled: &AtomicBool) -> Result<Vec<(f64, Vec<u8>)>> {
-    ensure!(end > start, "Invalid signal interval");
+    ensure!(start.is_finite() && end.is_finite() && start >= 0.0 && end > start && end - start <= MAX_DURATION_SECONDS, "Invalid signal interval");
     let (wide, tall) = (SIGNAL_WIDTH * SIGNAL_OVERSAMPLE, SIGNAL_HEIGHT * SIGNAL_OVERSAMPLE);
     let mut frames = Vec::new();
     let mut at = start;
@@ -415,6 +416,15 @@ mod tests {
         assert_eq!((probe.video_codec.as_deref(), probe.audio_codec.as_deref()), (Some(video), Some(audio)));
         assert!(probe.width.max(probe.height) <= 640.0 && probe.width.max(probe.height) >= 600.0, "{}x{}", probe.width, probe.height);
         assert!((probe.duration - 4.0).abs() < 0.5, "{}", probe.duration);
+    }
+
+    #[test]
+    fn absurd_frame_and_interval_requests_are_refused_before_any_decoder_runs() {
+        let never = AtomicBool::new(false);
+        let missing = Path::new("missing.mp4");
+        assert_eq!(frame_rgb(missing, 0.0, MAX_FRAME_SIDE + 1, 8, &never).unwrap_err().to_string(), "Invalid frame request");
+        assert_eq!(signal_frames(missing, 0.0, MAX_DURATION_SECONDS + 1.0, &never).unwrap_err().to_string(), "Invalid signal interval");
+        assert!(signal_frames(missing, f64::NAN, 5.0, &never).is_err());
     }
 
     #[test]
