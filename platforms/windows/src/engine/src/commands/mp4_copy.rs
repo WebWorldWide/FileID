@@ -509,7 +509,7 @@ fn attach_fragments(tracks: &mut [Track], found: &[fragments::FragmentSample]) -
             let mut next = track.samples[0].dts;
             for sample in &mut track.samples {
                 sample.dts = next;
-                next += i64::from(sample.dur);
+                next = next.saturating_add(i64::from(sample.dur));
             }
         }
     }

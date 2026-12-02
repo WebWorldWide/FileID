@@ -24,6 +24,8 @@ const NON_SYNC: u32 = 0x1_0000;
 const DEPENDS_ON_OTHERS: u32 = 0x0100_0000;
 
 const MAX_SAMPLES: usize = 30_000_000;
+// A sample table costs 40 bytes a sample however small the sample is, so the count is tied to the file's size.
+const MIN_AVERAGE_SAMPLE_BYTES: u64 = 4;
 const MAX_TRACKS: usize = 64;
 const MAX_MOOF_BYTES: u64 = 64 << 20;
 const MAX_MOOV_BYTES: u64 = 256 << 20;
@@ -237,7 +239,9 @@ impl State {
         if per_sample > 0 && count > c.remaining() / per_sample {
             return Err(Error::Truncated);
         }
-        if self.samples.len().saturating_add(count) > MAX_SAMPLES {
+        let total = self.samples.len().saturating_add(count);
+        if total > MAX_SAMPLES || (total as u64).saturating_mul(MIN_AVERAGE_SAMPLE_BYTES) > file_len
+        {
             return Err(Error::LimitExceeded("fragment sample count"));
         }
         for index in 0..count {

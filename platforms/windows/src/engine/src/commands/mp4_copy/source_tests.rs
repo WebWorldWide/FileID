@@ -500,3 +500,141 @@ fn mutated_matroska_files_never_panic_in_the_mp4_source_adapter() {
     }
     assert!(accepted * 10 > total && accepted < total, "{accepted} of {total} mutants converted");
 }
+
+fn pipeline(movie: &Movie, spec: &CopySpec) {
+    if let Ok(outs) = plan(movie, spec) {
+        let chunks: Vec<_> = outs.iter().map(chunks_of).collect();
+        let offsets: Vec<Vec<u64>> = chunks.iter().map(|list| vec![0; list.len()]).collect();
+        let _ = build_moov(&outs, movie.timescale, &offsets, &chunks, false);
+    }
+}
+
+const EXTREMES: [i64; 8] = [i64::MAX, i64::MIN, i64::MAX / 2, i64::MIN / 2, 1 << 53, -(1 << 53), u32::MAX as i64, -1];
+
+#[test]
+fn extreme_matroska_timestamps_are_refused_or_handled_without_overflow() {
+    let scratch = Scratch::new("hostile-times");
+    for codecs in [H264_AAC, H264_OPUS] {
+        let Some(source) = scratch.clip("seed.mkv", codecs) else { return };
+        let base = fileid_video::demux::matroska::streams::scan(File::open(&source).unwrap(), &AtomicBool::new(false)).unwrap();
+        for (slot, extreme) in (0..base.packets.len().min(40)).flat_map(|i| EXTREMES.iter().map(move |e| (i, *e))) {
+            let mut file = base.clone();
+            file.packets[slot].pts_ns = extreme;
+            let last = file.packets.len() - 1 - slot % 3;
+            file.packets[last].pts_ns = extreme.wrapping_neg();
+            for container in [Container::Mp4, Container::Mov, Container::M4a] {
+                for trim in [None, Some((0.4, 1.2))] {
+                    let spec = CopySpec { container, keep_video: true, keep_audio: true, trim, rotate: Some(90) };
+                    if let Ok(movie) = matroska_source::movie(&file, &spec) {
+                        pipeline(&movie, &spec);
+                    }
+                }
+            }
+        }
+        for slot in 0..base.packets.len().min(40) {
+            let mut file = base.clone();
+            file.packets[slot].duration_ns = Some(u64::MAX);
+            let spec = CopySpec { container: Container::Mp4, keep_video: true, keep_audio: true, trim: None, rotate: None };
+            if let Ok(movie) = matroska_source::movie(&file, &spec) {
+                pipeline(&movie, &spec);
+            }
+        }
+    }
+}
+
+fn first_box(bytes: &[u8], from: usize, to: usize, kind: &[u8; 4]) -> Option<(usize, usize)> {
+    let mut at = from;
+    while at + 8 <= to {
+        let size = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        if size < 8 || at + size > to {
+            return None;
+        }
+        if &bytes[at + 4..at + 8] == kind {
+            return Some((at, size));
+        }
+        at += size;
+    }
+    None
+}
+
+/// Rewrites every tfdt as version 1 with `start` plus the old value, and every trun duration with `duration` when set.
+fn hostile_fragments(bytes: &[u8], start: u64, duration: Option<u32>) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at + 8 <= bytes.len() {
+        let size = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        let kind: [u8; 4] = bytes[at + 4..at + 8].try_into().unwrap();
+        if &kind != b"moof" {
+            out.extend_from_slice(&bytes[at..at + size]);
+            at += size;
+            continue;
+        }
+        let mut moof = bytes[at..at + size].to_vec();
+        let mut cursor = 8;
+        while let Some((traf_at, traf_size)) = first_box(&moof, cursor, moof.len(), b"traf") {
+            if let Some((tfdt_at, tfdt_size)) = first_box(&moof, traf_at + 8, traf_at + traf_size, b"tfdt") {
+                let old = if moof[tfdt_at + 8] == 1 { u64::from_be_bytes(moof[tfdt_at + 12..tfdt_at + 20].try_into().unwrap()) } else { u64::from(u32::from_be_bytes(moof[tfdt_at + 12..tfdt_at + 16].try_into().unwrap())) };
+                let mut tfdt = 20u32.to_be_bytes().to_vec();
+                tfdt.extend_from_slice(b"tfdt");
+                tfdt.extend_from_slice(&[1, 0, 0, 0]);
+                tfdt.extend_from_slice(&start.wrapping_add(old).to_be_bytes());
+                moof.splice(tfdt_at..tfdt_at + tfdt_size, tfdt);
+                let grown = (traf_size + 20 - tfdt_size) as u32;
+                moof[traf_at..traf_at + 4].copy_from_slice(&grown.to_be_bytes());
+                let total = moof.len() as u32;
+                moof[0..4].copy_from_slice(&total.to_be_bytes());
+                let delta = 20 - tfdt_size as i32;
+                let mut inner = traf_at + 8;
+                while let Some((trun_at, trun_size)) = first_box(&moof, inner, traf_at + grown as usize, b"trun") {
+                    let flags = u32::from_be_bytes(moof[trun_at + 8..trun_at + 12].try_into().unwrap()) & 0xFF_FFFF;
+                    if flags & 1 != 0 {
+                        let offset = i32::from_be_bytes(moof[trun_at + 16..trun_at + 20].try_into().unwrap()) + delta;
+                        moof[trun_at + 16..trun_at + 20].copy_from_slice(&offset.to_be_bytes());
+                    }
+                    if let (Some(value), true) = (duration, flags & 0x100 != 0) {
+                        let count = u32::from_be_bytes(moof[trun_at + 12..trun_at + 16].try_into().unwrap()) as usize;
+                        let fields = [0x100, 0x200, 0x400, 0x800].iter().filter(|bit| flags & **bit != 0).count() * 4;
+                        let mut sample = trun_at + 16 + if flags & 1 != 0 { 4 } else { 0 } + if flags & 4 != 0 { 4 } else { 0 };
+                        for _ in 0..count {
+                            moof[sample..sample + 4].copy_from_slice(&value.to_be_bytes());
+                            sample += fields;
+                        }
+                    }
+                    inner = trun_at + trun_size;
+                }
+                cursor = traf_at + grown as usize;
+            } else {
+                cursor = traf_at + traf_size;
+            }
+        }
+        out.extend_from_slice(&moof);
+        at += size;
+    }
+    out
+}
+
+#[test]
+fn extreme_fragment_decode_times_and_durations_are_refused_or_handled_without_overflow() {
+    let scratch = Scratch::new("hostile-fragments");
+    let Some(source) = fragment(&scratch, "source.mp4", H264_AAC, "frag_keyframe+empty_moov+default_base_moof") else { return };
+    let base = std::fs::read(&source).unwrap();
+    assert!(Movie::read(&mut std::io::Cursor::new(hostile_fragments(&base, 0, None)), base.len() as u64 + 400).is_ok(), "the rewriting itself keeps the file valid");
+    let mut reached = 0;
+    for start in [0, 1 << 40, i64::MAX as u64 - 1000, i64::MAX as u64, i64::MAX as u64 + 1, u64::MAX, u64::MAX - 5] {
+        for duration in [None, Some(u32::MAX), Some(0), Some(1 << 31)] {
+            let bytes = hostile_fragments(&base, start, duration);
+            let length = bytes.len() as u64;
+            if let Ok(movie) = Movie::read(&mut std::io::Cursor::new(bytes), length) {
+                reached += 1;
+                for container in [Container::Mp4, Container::Mov, Container::M4a] {
+                    for trim in [None, Some((0.4, 1.2))] {
+                        pipeline(&movie, &CopySpec { container, keep_video: true, keep_audio: true, trim, rotate: Some(90) });
+                    }
+                }
+                let _ = movie.probe();
+            }
+        }
+    }
+    eprintln!("hostile fragment files read: {reached}");
+    assert!(reached >= 8, "{reached}");
+}

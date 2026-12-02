@@ -358,3 +358,47 @@ fn truncating_a_fragmented_file_at_every_early_offset_and_a_stride_beyond_is_saf
         }
     }
 }
+
+fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+    out.extend_from_slice(kind);
+    out.extend_from_slice(body);
+    out
+}
+
+#[test]
+fn a_huge_sample_count_with_default_sizes_is_bounded_by_the_file_and_the_sample_limit() {
+    for count in [u32::MAX, 20_000_000] {
+        huge_count(count);
+    }
+}
+
+fn huge_count(count: u32) {
+    let mut trex = vec![0u8; 4];
+    trex.extend_from_slice(&1u32.to_be_bytes());
+    trex.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0]);
+    let moov = boxed(b"moov", &boxed(b"mvex", &boxed(b"trex", &trex)));
+    let mut tfhd = vec![0, 0x02, 0, 0];
+    tfhd.extend_from_slice(&1u32.to_be_bytes());
+    let mut trun = vec![0, 0, 0, 0];
+    trun.extend_from_slice(&count.to_be_bytes());
+    let moof = boxed(
+        b"moof",
+        &boxed(
+            b"traf",
+            &[boxed(b"tfhd", &tfhd), boxed(b"trun", &trun)].concat(),
+        ),
+    );
+    let mut file = boxed(b"ftyp", b"isom\0\0\0\0isom");
+    file.extend(moov);
+    file.extend(moof);
+    file.extend(boxed(b"mdat", &vec![0u8; 8 << 20]));
+    let started = Instant::now();
+    let result = scan(Cursor::new(file), &AtomicBool::new(false));
+    assert!(
+        result.is_err(),
+        "four billion samples cannot come from an 8 MiB file"
+    );
+    assert!(started.elapsed() < MAX_CALL_TIME);
+    assert!(LARGEST_ALLOCATION.load(Ordering::Relaxed) <= MAX_ALLOCATION);
+}
