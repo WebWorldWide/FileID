@@ -21,9 +21,31 @@ const VIDEO_CODECS: [&str; 5] = ["h264", "hevc", "vp8", "vp9", "av1"];
 const AUDIO_CODECS: [&str; 7] = ["aac", "opus", "vorbis", "flac", "mp3", "ac3", "eac3"];
 const WEBM_VIDEO_CODECS: [&str; 3] = ["vp8", "vp9", "av1"];
 const WEBM_AUDIO_CODECS: [&str; 2] = ["opus", "vorbis"];
+const MP4_VIDEO_CODECS: [&str; 3] = ["h264", "hevc", "av1"];
+const MP4_AUDIO_CODECS: [&str; 3] = ["aac", "opus", "mp3"];
+const MOV_VIDEO_CODECS: [&str; 2] = ["h264", "hevc"];
+const MOV_AUDIO_CODECS: [&str; 1] = ["aac"];
 const NANOS: f64 = 1e9;
 
-pub(super) const UNSUPPORTED: &str = "MKV and WebM files can be remuxed to MKV or WebM and trimmed at a keyframe; other recipes would re-encode or write a different container, which this build does not do. Nothing was created.";
+pub(super) const UNSUPPORTED: &str = "MKV and WebM files can be remuxed, trimmed at a keyframe or rotated without re-encoding; other recipes would re-encode, which this build does not do. Nothing was created.";
+
+const QUARTER_TURN_TOLERANCE: f64 = 1.0;
+
+/// The ffmpeg-convention picture roll that displays a picture turned `clockwise` degrees clockwise.
+pub(super) fn roll_of_clockwise(clockwise: u32) -> f64 {
+    match clockwise % 360 {
+        90 => -90.0,
+        180 => 180.0,
+        270 => 90.0,
+        _ => 0.0,
+    }
+}
+
+/// The clockwise quarter turn a roll stands for, or `None` for any other angle.
+pub(super) fn clockwise_of_roll(roll: f64) -> Option<u32> {
+    let quarters = (-roll / 90.0).round();
+    ((-roll - quarters * 90.0).abs() <= QUARTER_TURN_TOLERANCE).then(|| ((quarters as i64) * 90).rem_euclid(360) as u32)
+}
 
 pub(super) fn is_matroska(path: &Path) -> bool {
     let mut head = [0u8; 4];
@@ -52,7 +74,7 @@ fn codec_name(codec_id: &str) -> String {
     }
 }
 
-fn scan(path: &Path, cancel: &AtomicBool) -> Result<MatroskaFile> {
+pub(super) fn scan(path: &Path, cancel: &AtomicBool) -> Result<MatroskaFile> {
     let file = File::open(path).context("Cannot open the media file")?;
     streams::scan(file, cancel).map_err(|error| {
         if cancel.load(Ordering::Relaxed) { anyhow::anyhow!("Export cancelled before publication") } else { anyhow::anyhow!("{error}") }
@@ -106,7 +128,9 @@ pub(super) fn probe(path: &Path) -> Result<MediaProbe> {
             video.width > 0 && video.height > 0 && video.width <= 8192 && video.height <= 8192 && u64::from(video.width) * u64::from(video.height) <= 32_000_000,
             "Unsupported media duration or dimensions."
         );
-        (probe.width, probe.height) = (f64::from(video.width), f64::from(video.height));
+        probe.rotation = clockwise_of_roll(video.roll_degrees).unwrap_or(0);
+        let (w, h) = (f64::from(video.width), f64::from(video.height));
+        (probe.width, probe.height) = if probe.rotation % 180 == 90 { (h, w) } else { (w, h) };
         probe.video_codec = Some(codec_name(&video.codec_id));
         probe.video_start = Some(track_span(&file, video).context("Invalid video timestamps.")?.start);
         probe.hdr = video.hdr;
@@ -125,38 +149,62 @@ pub(super) fn probe(path: &Path) -> Result<MediaProbe> {
 pub(super) struct MkvSpec {
     doc: DocType,
     trim: Option<(f64, f64)>,
+    rotate: Option<u32>,
 }
 
 pub(super) fn spec_for(recipe: &ToolRecipe) -> Result<MkvSpec> {
     let doc = if recipe.format == "webm" { DocType::WebM } else { DocType::Matroska };
     match recipe.kind.as_str() {
-        "remux" => Ok(MkvSpec { doc, trim: None }),
+        "remux" => Ok(MkvSpec { doc, trim: None, rotate: None }),
+        "rotate" => Ok(MkvSpec { doc, trim: None, rotate: Some(recipe.rotation_degrees.context("Choose a rotation.")?) }),
         "trim" if recipe.trim_mode.as_deref() == Some("keyframe") => Ok(MkvSpec {
             doc,
             trim: Some((recipe.trim_start_seconds.context("Choose a trim start.")?, recipe.trim_end_seconds.context("Choose a trim end.")?)),
+            rotate: None,
         }),
         _ => bail!(UNSUPPORTED),
     }
 }
 
 pub(super) fn check_codecs(recipe: &ToolRecipe, probe: &MediaProbe) -> Result<()> {
-    let webm = recipe.format == "webm";
     let video = probe.video_codec.as_deref().unwrap_or_default();
     let audio = probe.audio_codec.as_deref();
-    let (video_ok, audio_ok): (&[&str], &[&str]) = if webm { (&WEBM_VIDEO_CODECS, &WEBM_AUDIO_CODECS) } else { (&VIDEO_CODECS, &AUDIO_CODECS) };
-    ensure!(
-        video_ok.contains(&video) && audio.is_none_or(|codec| audio_ok.contains(&codec)),
-        if webm {
-            "WebM carries VP8, VP9 or AV1 video with Opus or Vorbis audio; these codecs would need re-encoding, which this recipe does not do."
-        } else {
-            "MKV copy supports H.264, HEVC, VP8, VP9 or AV1 video with AAC, Opus, Vorbis, FLAC, MP3 or AC-3 audio; these codecs would need re-encoding, which this recipe does not do."
-        }
-    );
+    let (video_ok, audio_ok, refusal): (&[&str], &[&str], &str) = match recipe.format.as_str() {
+        "webm" => (
+            &WEBM_VIDEO_CODECS,
+            &WEBM_AUDIO_CODECS,
+            "WebM carries VP8, VP9 or AV1 video with Opus or Vorbis audio; these codecs would need re-encoding, which this recipe does not do.",
+        ),
+        "mkv" => (
+            &VIDEO_CODECS,
+            &AUDIO_CODECS,
+            "MKV copy supports H.264, HEVC, VP8, VP9 or AV1 video with AAC, Opus, Vorbis, FLAC, MP3 or AC-3 audio; these codecs would need re-encoding, which this recipe does not do.",
+        ),
+        "mov" => (
+            &MOV_VIDEO_CODECS,
+            &MOV_AUDIO_CODECS,
+            "MKV and WebM files copy into MOV as H.264 or HEVC video with AAC audio; these codecs would need re-encoding, which this recipe does not do.",
+        ),
+        _ => (
+            &MP4_VIDEO_CODECS,
+            &MP4_AUDIO_CODECS,
+            "MKV and WebM files copy into MP4 as H.264, HEVC or AV1 video with AAC, Opus or MP3 audio; these codecs would need re-encoding, which this recipe does not do.",
+        ),
+    };
+    ensure!(video_ok.contains(&video) && audio.is_none_or(|codec| audio_ok.contains(&codec)), "{refusal}");
     Ok(())
 }
 
-fn track_spec(track: &TrackInfo) -> TrackSpec {
-    TrackSpec {
+fn track_spec(track: &TrackInfo, rotate: Option<u32>) -> Result<TrackSpec> {
+    let roll_degrees = match (track.kind, rotate) {
+        (TrackKind::Video, Some(extra)) => {
+            let current = clockwise_of_roll(track.roll_degrees).context("This video is rotated by an angle other than a quarter turn.")?;
+            roll_of_clockwise((current + extra) % 360)
+        }
+        (TrackKind::Video, None) => track.roll_degrees,
+        _ => 0.0,
+    };
+    Ok(TrackSpec {
         number: track.number,
         kind: if track.kind == TrackKind::Video { Kind::Video } else { Kind::Audio },
         codec_id: track.codec_id.clone(),
@@ -170,7 +218,8 @@ fn track_spec(track: &TrackInfo) -> TrackSpec {
         codec_delay_ns: track.codec_delay_ns,
         seek_preroll_ns: track.seek_preroll_ns,
         language: track.language.clone(),
-    }
+        roll_degrees,
+    })
 }
 
 fn finish(
@@ -221,14 +270,20 @@ pub(super) fn from_matroska(spec: &MkvSpec, source: &Path, stage: &File, cancell
         .map(|span| span.end)
         .fold(0.0, f64::max);
     let duration_ns = ((end * NANOS) as i64 - shift).max(0) as u64;
-    let tracks = kept.iter().map(|track| track_spec(track)).collect();
+    let tracks = kept.iter().map(|track| track_spec(track, spec.rotate)).collect::<Result<Vec<_>>>()?;
     finish(spec, tracks, &selected, source, shift, duration_ns, stage, cancelled)
 }
 
 pub(super) fn from_mp4(spec: &MkvSpec, source: &Path, stage: &File, cancelled: &AtomicBool) -> Result<()> {
-    let copy = CopySpec { container: mp4_copy::Container::Mp4, keep_video: true, keep_audio: true, trim: spec.trim, rotate: None };
+    let copy = CopySpec { container: mp4_copy::Container::Mp4, keep_video: true, keep_audio: true, trim: spec.trim, rotate: spec.rotate };
     let input = mp4_copy::matroska_input(&Movie::open(source)?, &copy)?;
     finish(spec, input.tracks, &input.packets, source, input.shift_ns, input.duration_ns, stage, cancelled)
+}
+
+pub(super) fn to_mp4(spec: &CopySpec, source: &Path, stage: &File, cancelled: &AtomicBool) -> Result<()> {
+    let file = scan(source, cancelled)?;
+    let movie = mp4_copy::movie_from_matroska(&file, spec)?;
+    mp4_copy::copy(&movie, source, spec, stage, cancelled)
 }
 
 #[cfg(test)]
@@ -344,15 +399,17 @@ mod tests {
     }
 
     #[test]
-    fn an_mkv_cannot_become_an_mp4_or_lose_its_picture() {
+    fn an_mkv_cannot_lose_its_picture_or_be_converted_to_another_codec() {
         let scratch = Scratch::new("mkv-refusals");
         let Some(source) = scratch.clip("source.mkv", H264_AAC) else { return };
         for (kind, format) in [("remux", "mp4"), ("remux", "mov"), ("audio", "m4a"), ("rotate", "mp4")] {
             let mut r = recipe(kind, format);
             r.rotation_degrees = (kind == "rotate").then_some(90);
-            let error = media_recipes::preview(&CopyRuntime, &r, &source).unwrap_err();
-            assert_eq!(error.to_string(), UNSUPPORTED, "{kind} {format}");
+            media_recipes::preview(&CopyRuntime, &r, &source).unwrap();
         }
+        let mut proxy = recipe("proxy", "mp4");
+        proxy.max_dimension = 640;
+        assert!(spec_for(&proxy).is_err());
     }
 
     #[test]
@@ -379,6 +436,8 @@ mod tests {
         assert!(Plain.can_run(&recipe("remux", "mkv"), None).is_err());
         assert!(CopyRuntime.can_run(&recipe("remux", "mkv"), None).is_ok());
         assert!(CopyRuntime.can_run(&recipe("rotate", "mkv"), None).is_err());
+        let turned = ToolRecipe { rotation_degrees: Some(90), ..recipe("rotate", "mkv") };
+        assert!(CopyRuntime.can_run(&turned, None).is_ok());
         let scratch = Scratch::new("plain");
         let Some(source) = scratch.clip("source.mkv", H264_AAC) else { return };
         assert_eq!(media_recipes::preview(&Plain, &recipe("remux", "mp4"), &source).unwrap_err().to_string(), media_recipes::message::INPUT);
