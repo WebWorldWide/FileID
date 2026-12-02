@@ -461,3 +461,170 @@ pub fn corpus(wanted: &[&str]) -> Vec<PathBuf> {
     }
     files
 }
+
+const ELEMENTS: &[&str] = &[
+    "w:p",
+    "w:r",
+    "w:t",
+    "a:t",
+    "t",
+    "si",
+    "p",
+    "h",
+    "text:span",
+    "br",
+    "tab",
+    "text:line-break",
+    "x:y",
+    "b",
+    "root",
+    "w:document",
+    "a:p",
+    "è",
+    "",
+    "T",
+];
+
+fn element(rng: &mut Rng) -> String {
+    ELEMENTS[rng.below(ELEMENTS.len())].to_string()
+}
+
+fn attributes(rng: &mut Rng) -> String {
+    let mut out = String::new();
+    for _ in 0..rng.below(3) {
+        out.push_str(match rng.below(9) {
+            0 => " a=\"v\"",
+            1 => " b='w'",
+            2 => " c=\"x>y\"",
+            3 => " d='p\"q>'",
+            4 => " e",
+            5 => "\tf = \"g\"\n",
+            6 => " xml:space=\"preserve\"",
+            7 => " h=\"1 < 2 & 3\"",
+            _ => " i=\"\"",
+        });
+    }
+    out
+}
+
+const WORDS: &[&str] = &[
+    "hello",
+    " world ",
+    "naïve",
+    "日本語",
+    "a\u{a0}b",
+    "\r\n",
+    "tab\there",
+    "emoji 😀",
+    "x",
+    "  ",
+];
+
+fn entity(rng: &mut Rng) -> &'static str {
+    const ENTITIES: &[&str] = &[
+        "&amp;",
+        "&lt;",
+        "&gt;",
+        "&quot;",
+        "&apos;",
+        "&#65;",
+        "&#x41;",
+        "&#X41;",
+        "&#0;",
+        "&#xD800;",
+        "&#x110000;",
+        "&#-1;",
+        "&#+65;",
+        "&#;",
+        "&#x;",
+        "&foo;",
+        "&;",
+        "&amp",
+        "&",
+        "&nbsp;",
+        "&#x1F600;",
+        "&#4294967296;",
+        "&Amp;",
+    ];
+    ENTITIES[rng.below(ENTITIES.len())]
+}
+
+fn construct(rng: &mut Rng) -> &'static str {
+    const CONSTRUCTS: &[&str] = &[
+        "<!-- a comment -->",
+        "<!---->",
+        "<!-->",
+        "<!--->",
+        "<!-- a -- b -->",
+        "<![CDATA[ raw <b> & text ]]>",
+        "<![CDATA[]]>",
+        "<![CDATA]]>",
+        "<![CDATA[ unclosed",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>",
+        "<?pi data?>",
+        "<?>",
+        "<??>",
+        "<?x>",
+        "<!DOCTYPE html>",
+        "<!DOCTYPE>",
+        "<!doctype a SYSTEM \"b>c\">",
+        "<!DOCTYPE a [<!ENTITY x \"y>z\"><!-- c > --><?pi > ?><!ELEMENT a (b)>]>",
+        "<!DOCTYPE a [<!ATTLIST a b CDATA 'x>y'>]>",
+        "<!DOCTYPE a [<!NOTATION n SYSTEM 'u'><!FOO bar>]>",
+        "<!DOCTYPE a [ unclosed",
+        "<!X>",
+        "<!",
+        "<",
+        "&",
+        ">",
+        "]]>",
+        "<a",
+        "<a b=\"unclosed>",
+    ];
+    CONSTRUCTS[rng.below(CONSTRUCTS.len())]
+}
+
+/// Random markup built from the constructs office documents use plus many that break the rules.
+pub fn random_xml(rng: &mut Rng) -> String {
+    let mut out = String::new();
+    if rng.chance(8) {
+        out.push('\u{feff}');
+    }
+    let mut open: Vec<String> = Vec::new();
+    for _ in 0..3 + rng.below(60) {
+        match rng.below(16) {
+            0..=3 => {
+                let name = element(rng);
+                out.push_str(&format!("<{name}{}>", attributes(rng)));
+                open.push(name);
+            }
+            4..=6 => {
+                if let Some(name) = open.pop() {
+                    let name = if rng.chance(6) { element(rng) } else { name };
+                    let pad = if rng.chance(15) { " \n" } else { "" };
+                    out.push_str(&format!("</{name}{pad}>"));
+                } else if rng.chance(30) {
+                    out.push_str("</x>");
+                }
+            }
+            7 => out.push_str(&format!("<{}{}/>", element(rng), attributes(rng))),
+            8..=10 => out.push_str(WORDS[rng.below(WORDS.len())]),
+            11 | 12 => out.push_str(entity(rng)),
+            13 => out.push_str(construct(rng)),
+            14 => out.push_str(if rng.chance(50) { " " } else { "\n  " }),
+            _ => {
+                let name = element(rng);
+                out.push_str(&format!(
+                    "<{name}><{name}>{}</{name}></{name}>",
+                    WORDS[rng.below(WORDS.len())]
+                ));
+            }
+        }
+    }
+    if rng.chance(70) {
+        while let Some(name) = open.pop() {
+            out.push_str(&format!("</{name}>"));
+        }
+    }
+    out
+}
