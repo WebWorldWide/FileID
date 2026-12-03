@@ -57,9 +57,9 @@ mod tests {
         block[208..210].copy_from_slice(&0x3c00u16.to_le_bytes());
         let mut out = vec![0f32; BLOCK_ELEMS];
         dequantize_row(&block, &mut out);
-        assert_eq!(out[0], 2.0 * f32::from(0x0f - 32i8));
-        assert_eq!(out[32], 3.0 * f32::from(0x03 - 32i8) + 0.0);
-        assert_eq!(out[64], -2.0 * f32::from(0x01 + (3 << 4) - 32i8));
-        assert_eq!(out[96], 5.0 * f32::from(((0b11) << 4) - 32i8));
+        assert_eq!(out[0], 2.0 * (15.0 - 32.0));
+        assert_eq!(out[32], 3.0 * (19.0 - 32.0));
+        assert_eq!(out[64], -2.0 * (33.0 - 32.0));
+        assert_eq!(out[96], 5.0 * (48.0 - 32.0));
     }
 }

@@ -710,7 +710,7 @@ pub struct Pipeline {
 impl Pipeline {
     /// `spirv` is a SPIR-V binary; `constants` fill specialisation constants 0, 1, ...
     pub fn new(context: &Arc<Context>, spirv: &[u8], constants: &[u32]) -> Result<Self> {
-        if spirv.len() % 4 != 0 || spirv.is_empty() {
+        if !spirv.len().is_multiple_of(4) || spirv.is_empty() {
             return Err(LlmError::Format(
                 "SPIR-V is not a whole number of words".into(),
             ));

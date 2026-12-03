@@ -427,7 +427,7 @@ macro_rules! functions {
                         let raw = unsafe { get(instance, concat!($name, "\0").as_ptr().cast()) };
                         match raw {
                             // SAFETY: the pointer has the signature declared for this name.
-                            Some(f) => unsafe { std::mem::transmute::<_, unsafe extern "system" fn($($arg),*) $(-> $ret)?>(f) },
+                            Some(f) => unsafe { std::mem::transmute::<VoidFn, unsafe extern "system" fn($($arg),*) $(-> $ret)?>(f) },
                             None => return Err(format!("{} is missing from the Vulkan loader", $name)),
                         }
                     }, )*

@@ -115,9 +115,7 @@ impl Matrix {
             ));
         }
         let limit = (ctx.info().max_storage_buffer_range as usize).min(256 << 20);
-        let per_part = (limit / format.main_row_bytes(cols).max(1))
-            .min(MAX_PART_ROWS)
-            .max(1);
+        let per_part = (limit / format.main_row_bytes(cols).max(1)).clamp(1, MAX_PART_ROWS);
         let mut parts = Vec::new();
         let mut first = 0;
         while first < rows {
