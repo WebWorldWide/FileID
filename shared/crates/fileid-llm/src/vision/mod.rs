@@ -12,7 +12,7 @@ mod posembed;
 mod resample;
 pub mod synthetic;
 
-pub use config::VisionConfig;
+pub use config::{Projector, VisionConfig};
 pub use encoder::{ImageEmbeddings, VisionEncoder};
 pub use image::{ImageLimits, Preprocessed, RgbImage, preprocess, target_size};
 

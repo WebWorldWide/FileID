@@ -110,6 +110,20 @@ impl Default for ImageLimits {
     }
 }
 
+impl ImageLimits {
+    /// `self`, with the projector's own maximum when `self` is still the default.
+    pub fn for_projector(self, projector: super::config::Projector) -> Self {
+        if self == Self::default() && projector == super::config::Projector::Pixtral {
+            Self {
+                min_tokens: 8,
+                max_tokens: 1024,
+            }
+        } else {
+            self
+        }
+    }
+}
+
 /// An image resized to the model's grid and normalised, as three planes (R, then G, then B).
 #[derive(Debug, Clone)]
 pub struct Preprocessed {

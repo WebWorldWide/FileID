@@ -75,7 +75,7 @@ pub fn embed(args: &Args) -> Result<String> {
     let load_seconds = started.elapsed().as_secs_f64();
     let picture = image(args)?;
     let started = Instant::now();
-    let prepared = preprocess(&picture, encoder.config(), options.limits)?;
+    let prepared = preprocess(&picture, encoder.config(), options.limits.for_projector(encoder.config().projector))?;
     let mut trace = Vec::new();
     let embeddings =
         encoder.encode_traced(&prepared, args.optional("trace-dir").map(|_| &mut trace))?;

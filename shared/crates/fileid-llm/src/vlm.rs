@@ -12,8 +12,11 @@ use crate::kernel::Isa;
 use crate::model::{Model, ModelOptions, text_position};
 use crate::sampler::argmax;
 use crate::tokenizer::Tokenizer;
-use crate::vision::{ImageEmbeddings, ImageLimits, RgbImage, VisionEncoder, preprocess};
+use crate::vision::{
+    ImageEmbeddings, ImageLimits, Projector, RgbImage, VisionEncoder, preprocess,
+};
 
+const QWEN25_SYSTEM: &str = "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n";
 const START: &str = "<|vision_start|>";
 const END: &str = "<|vision_end|>";
 const PLAIN_GENERATION_PROMPT: &str =
@@ -89,7 +92,18 @@ pub struct Description {
 /// Generated token ids and, per forced token, whether greedy decoding agreed and by what logit gap.
 type Decoded = (Vec<u32>, Vec<(bool, f32)>);
 
+/// The model family a text model and projector pair belong to; it decides the prompt layout and
+/// how image tokens take rotary positions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Family {
+    Qwen3,
+    Qwen25,
+    Mistral,
+}
+
 pub struct Vlm {
+    family: Family,
+    bos: Option<u32>,
     model: Model,
     tokenizer: Tokenizer,
     vision: VisionEncoder,
@@ -126,12 +140,22 @@ impl Vlm {
         } else {
             VisionEncoder::load(&mm_gguf, &mut mm_source, options.threads, options.isa)?
         };
+        let arch = text_gguf
+            .meta("general.architecture")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        let family = match (arch, vision.config().projector) {
+            ("qwen3vl", Projector::Qwen3) => Family::Qwen3,
+            ("qwen2vl", Projector::Qwen25) => Family::Qwen25,
+            ("llama", Projector::Pixtral) => Family::Mistral,
+            _ => {
+                return Err(LlmError::Unsupported(format!(
+                    "language model {arch} with this projector"
+                )));
+            }
+        };
+        let limits = options.limits.for_projector(vision.config().projector);
         let config = model.config();
-        if config.rope_sections == [0; 4] {
-            return Err(LlmError::Unsupported(
-                "the language model has no multi-axis rotary positions".into(),
-            ));
-        }
         if vision.config().projection_dim != config.hidden
             || vision.config().deepstack_layers.len() != config.n_deepstack
         {
@@ -140,24 +164,38 @@ impl Vlm {
             ));
         }
         let tokenizer = Tokenizer::from_gguf(&text_gguf)?;
-        let stop_tokens = ["<|im_end|>", "<|endoftext|>"]
+        let stop_names: &[&str] = if family == Family::Mistral {
+            &["</s>"]
+        } else {
+            &["<|im_end|>", "<|endoftext|>"]
+        };
+        let stop_tokens = stop_names
             .iter()
             .filter_map(|t| tokenizer.token_id(t))
             .collect();
+        let bos = (family == Family::Mistral).then(|| {
+            text_gguf
+                .meta("tokenizer.ggml.bos_token_id")
+                .and_then(|v| v.as_u64())
+                .map_or(1, |id| id as u32)
+        });
         Ok(Self {
+            family,
+            bos,
             model,
             tokenizer,
             vision,
             stop_tokens,
-            limits: options.limits,
+            limits,
             trace_dir: None,
             cancel: None,
         })
     }
 
-    /// Whether `text_model` is a GGUF this runtime can drive together with a Qwen3-VL projector:
-    /// the `qwen3vl` architecture, and a chat template whose generation prompt is a plain open
-    /// assistant turn (the thinking variants open a reasoning block this runtime does not write).
+    /// Whether `text_model` is a GGUF this runtime can drive together with a vision projector: the
+    /// `qwen3vl` architecture with a chat template whose generation prompt is a plain open assistant
+    /// turn (the thinking variants open a reasoning block this runtime does not write), `qwen2vl`,
+    /// or a Tekken-tokenised `llama` model (Mistral).
     pub fn supports(text_model: &Path) -> bool {
         let Ok(file) = File::open(text_model) else {
             return false;
@@ -167,9 +205,13 @@ impl Vlm {
         };
         Gguf::read(BufReader::new(file), len).is_ok_and(|gguf| {
             let text = |key: &str| gguf.meta(key).and_then(|m| m.as_str());
-            text("general.architecture") == Some("qwen3vl")
-                && text("tokenizer.chat_template")
-                    .is_some_and(|template| template.contains(PLAIN_GENERATION_PROMPT))
+            match text("general.architecture") {
+                Some("qwen3vl") => text("tokenizer.chat_template")
+                    .is_some_and(|template| template.contains(PLAIN_GENERATION_PROMPT)),
+                Some("qwen2vl") => true,
+                Some("llama") => text("tokenizer.ggml.pre") == Some("tekken"),
+                _ => false,
+            }
         })
     }
 
@@ -214,6 +256,10 @@ impl Vlm {
             std::fs::write(dir.join(file), bytes)?;
         }
         Ok(())
+    }
+
+    pub fn family(&self) -> Family {
+        self.family
     }
 
     pub fn vision(&self) -> &VisionEncoder {
@@ -289,12 +335,57 @@ impl Vlm {
         Ok((ids, forced_agreement))
     }
 
+    fn chat_tokens(&self, prompt: &str) -> Vec<u32> {
+        match self.family {
+            Family::Qwen3 => self.tokenizer.encode(&format!(
+                "<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
+            )),
+            Family::Qwen25 => self.tokenizer.encode(&format!(
+                "{QWEN25_SYSTEM}<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
+            )),
+            Family::Mistral => {
+                let mut ids: Vec<u32> = self.bos.into_iter().collect();
+                ids.extend(self.tokenizer.encode(&format!("[INST]{prompt}[/INST]")));
+                ids
+            }
+        }
+    }
+
+    /// The token ids before and after the image for a question placed `placement` the image.
+    fn prompt_parts(&self, prompt: &str, placement: ImagePlacement) -> (Vec<u32>, Vec<u32>) {
+        let (open, close) = match self.family {
+            Family::Mistral => ("[INST]", "[IMG_END]"),
+            _ => (START, END),
+        };
+        let (head, tail) = match (self.family, placement) {
+            (Family::Mistral, ImagePlacement::BeforeText) => {
+                (open.to_string(), format!("{close}{prompt}[/INST]"))
+            }
+            (Family::Mistral, ImagePlacement::AfterText) => {
+                (format!("{open}{prompt}"), format!("{close}[/INST]"))
+            }
+            (_, ImagePlacement::BeforeText) => (
+                format!("<|im_start|>user\n{open}"),
+                format!("{close}{prompt}<|im_end|>\n<|im_start|>assistant\n"),
+            ),
+            (_, ImagePlacement::AfterText) => (
+                format!("<|im_start|>user\n{prompt}{open}"),
+                format!("{close}<|im_end|>\n<|im_start|>assistant\n"),
+            ),
+        };
+        let head = match self.family {
+            Family::Qwen25 => format!("{QWEN25_SYSTEM}{head}"),
+            _ => head,
+        };
+        let mut head_ids: Vec<u32> = self.bos.into_iter().collect();
+        head_ids.extend(self.tokenizer.encode(&head));
+        (head_ids, self.tokenizer.encode(&tail))
+    }
+
     /// Answers a text-only `prompt` with greedy decoding, at most `max_tokens` new tokens.
     pub fn chat(&mut self, prompt: &str, max_tokens: usize) -> Result<Description> {
         self.check_cancel()?;
-        let tokens = self.tokenizer.encode(&format!(
-            "<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
-        ));
+        let tokens = self.chat_tokens(prompt);
         self.model
             .resize_context(tokens.len() + max_tokens.saturating_add(1));
         let started = Instant::now();
@@ -333,18 +424,7 @@ impl Vlm {
         placement: ImagePlacement,
         force: &[u32],
     ) -> Result<Description> {
-        let (head, tail) = match placement {
-            ImagePlacement::BeforeText => (
-                format!("<|im_start|>user\n{START}"),
-                format!("{END}{prompt}<|im_end|>\n<|im_start|>assistant\n"),
-            ),
-            ImagePlacement::AfterText => (
-                format!("<|im_start|>user\n{prompt}{START}"),
-                format!("{END}<|im_end|>\n<|im_start|>assistant\n"),
-            ),
-        };
-        let head = self.tokenizer.encode(&head);
-        let tail = self.tokenizer.encode(&tail);
+        let (head, tail) = self.prompt_parts(prompt, placement);
         let image_tokens = embeddings.tokens();
         let prompt_tokens = head.len() + image_tokens + tail.len();
         self.model
@@ -368,21 +448,26 @@ impl Vlm {
 
         let origin = self.model.next_position();
         let (gw, gh) = (embeddings.grid_w, embeddings.grid_h);
-        let positions: Vec<[u32; 4]> = (0..image_tokens)
-            .map(|i| {
-                let (y, x) = ((i / gw) as u32, (i % gw) as u32);
-                let t = origin as u32;
-                [t, t + y, t + x, 0]
-            })
-            .collect();
+        let (positions, after): (Vec<[u32; 4]>, usize) = if self.family == Family::Mistral {
+            (
+                (0..image_tokens).map(|i| text_position(origin + i)).collect(),
+                origin + image_tokens,
+            )
+        } else {
+            (
+                (0..image_tokens)
+                    .map(|i| {
+                        let (y, x) = ((i / gw) as u32, (i % gw) as u32);
+                        let t = origin as u32;
+                        [t, t + y, t + x, 0]
+                    })
+                    .collect(),
+                origin + gw.max(gh),
+            )
+        };
         let extra: Vec<&[f32]> = embeddings.deepstack.iter().map(Vec::as_slice).collect();
-        self.model.forward_embeddings(
-            &embeddings.main,
-            &positions,
-            &extra,
-            origin + gw.max(gh),
-            false,
-        )?;
+        self.model
+            .forward_embeddings(&embeddings.main, &positions, &extra, after, false)?;
         self.write_trace(1)?;
 
         self.check_cancel()?;
