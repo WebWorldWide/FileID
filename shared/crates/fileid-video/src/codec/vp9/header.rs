@@ -107,6 +107,27 @@ pub fn is_key_frame(data: &[u8]) -> Option<bool> {
     Some(bits.bit().ok()? == 0)
 }
 
+/// Whether the frame is an intra-only frame (a hidden non-key frame that predicts only from itself).
+pub fn is_intra_only(data: &[u8]) -> bool {
+    let mut bits = BitReader::new(data);
+    let flags = (|| -> Result<bool> {
+        if bits.bits(2)? != 2 {
+            return Ok(false);
+        }
+        let low = bits.bit()?;
+        let high = bits.bit()?;
+        if low | high << 1 == 3 {
+            bits.bit()?;
+        }
+        let show_existing = bits.bit()? == 1;
+        let non_key = bits.bit()? == 1;
+        let show_frame = bits.bit()? == 1;
+        bits.bit()?;
+        Ok(!show_existing && non_key && !show_frame && bits.bit()? == 1)
+    })();
+    flags.unwrap_or(false)
+}
+
 fn unsupported() -> Error {
     Error::Unsupported { codec: Codec::Vp9 }
 }

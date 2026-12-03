@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 mod common;
 
-use fileid_video::codec::vp9::{decode_picture, header};
+use fileid_video::codec::vp9::{decode_frame, decode_picture, header};
 use fileid_video::demux::{self, Stop};
 use fileid_video::io::BoundedReader;
 
@@ -105,4 +105,54 @@ fn key_frames_match_ffmpeg_bit_for_bit() {
     assert!(cov.multi_tile_columns > 0, "no tile columns");
     assert!(cov.multi_tile_rows > 0, "no tile rows");
     assert!(cov.ten_bit > 0, "no 10-bit");
+}
+
+fn ivf_first_frame(bytes: &[u8]) -> (&[u8], usize, usize) {
+    let width = usize::from(u16::from_le_bytes([bytes[12], bytes[13]]));
+    let height = usize::from(u16::from_le_bytes([bytes[14], bytes[15]]));
+    let len = u32::from_le_bytes(bytes[32..36].try_into().unwrap()) as usize;
+    (&bytes[44..44 + len], width, height)
+}
+
+#[test]
+fn rewritten_headers_and_intra_only_frames_match_ffmpeg_and_libvpx_bit_for_bit() {
+    let dir = common::vp9_mutant_dir();
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".ivf"))
+        .collect();
+    names.sort();
+    let mut failures = Vec::new();
+    let (mut compared, mut intra_only, mut segmented, mut deltas) = (0, 0, 0, 0);
+    for name in &names {
+        let bytes = std::fs::read(dir.join(name)).unwrap();
+        let expected = std::fs::read(dir.join(format!("{name}.yuv"))).unwrap();
+        let (frame, w, h) = ivf_first_frame(&bytes);
+        let hdr = header::parse(frame).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let picture = decode_frame(frame).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let wide = hdr.bit_depth == 10;
+        assert_eq!((hdr.width as usize, hdr.height as usize), (w, h), "{name}");
+        let mut got = Vec::new();
+        for plane in &picture.planes {
+            for &sample in plane {
+                if wide {
+                    got.extend_from_slice(&sample.to_le_bytes());
+                } else {
+                    got.push(sample as u8);
+                }
+            }
+        }
+        if got != expected {
+            failures.push(name.clone());
+            continue;
+        }
+        compared += 1;
+        intra_only += usize::from(hdr.intra_only);
+        segmented += usize::from(hdr.segmentation.enabled);
+        deltas += usize::from(hdr.loop_filter.delta_enabled);
+    }
+    assert!(failures.is_empty(), "pixels differ from the reference: {failures:?}");
+    eprintln!("{compared} rewritten streams bit-exact: {intra_only} intra-only, {segmented} segmented, {deltas} with filter deltas");
+    assert!(compared >= 100 && intra_only >= 5 && segmented >= 10 && deltas >= 5);
 }

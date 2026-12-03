@@ -49,16 +49,23 @@ pub fn split_superframe(packet: &[u8]) -> Result<Vec<&[u8]>> {
     Ok(frames)
 }
 
-/// The first key frame of a packet, decoded at the stream's bit depth.
+/// Decodes one key frame or intra-only frame at the stream's bit depth.
+pub fn decode_frame(frame: &[u8]) -> Result<Picture> {
+    decode::decode(frame)
+}
+
+/// The first key frame of a packet, or failing that its first intra-only frame, decoded at the stream's bit depth.
 pub fn decode_picture(packet: &[u8]) -> Result<Picture> {
-    let frame = split_superframe(packet)?
-        .into_iter()
+    let frames = split_superframe(packet)?;
+    let frame = frames
+        .iter()
         .find(|frame| header::is_key_frame(frame) == Some(true))
+        .or_else(|| frames.iter().find(|frame| header::is_intra_only(frame)))
         .ok_or(Error::Unsupported { codec: Codec::Vp9 })?;
     decode::decode(frame)
 }
 
-/// Decodes the first key frame of a packet to 8-bit planes; deeper samples keep their top eight bits.
+/// Decodes the first key or intra-only frame of a packet to 8-bit planes; deeper samples keep their top eight bits.
 pub fn decode_planes(packet: &[u8]) -> Result<Planes> {
     let picture = decode_picture(packet)?;
     let shift = picture.bit_depth - 8;

@@ -4,8 +4,11 @@ use super::transform_gen::{iadst4, iadst8, iadst16, idct4, idct8, idct16, idct32
 
 type Transform = fn(&[i64], &mut [i64]);
 
-/// A one-dimensional transform on hostile input is replaced by zeros, as the reference does.
-const MAX_MAGNITUDE: i64 = 1 << 25;
+/// A one-dimensional transform whose input is out of range is replaced by zeros. The high-bit-depth reference
+/// refuses inputs of 2^25 and over; the 8-bit reference computes whatever it is given, and the bound here only
+/// keeps the 64-bit arithmetic from overflowing.
+const MAX_MAGNITUDE_HIGH: i64 = 1 << 25;
+const MAX_MAGNITUDE_8: i64 = 1 << 40;
 
 const ROUND_SHIFT: [u32; 4] = [4, 5, 6, 6];
 
@@ -25,8 +28,8 @@ fn transform(size_log2: usize, adst: bool) -> Transform {
     }
 }
 
-fn run(f: Transform, input: &[i64], output: &mut [i64]) {
-    if input.iter().any(|v| v.abs() >= MAX_MAGNITUDE) {
+fn run(f: Transform, input: &[i64], output: &mut [i64], limit: i64) {
+    if input.iter().any(|v| v.abs() >= limit) {
         output.fill(0);
     } else {
         f(input, output);
@@ -53,6 +56,7 @@ pub fn inverse_add(
     let rows = transform(size_log2, tx_type & ADST_HORIZONTAL != 0);
     let columns = transform(size_log2, tx_type & ADST_VERTICAL != 0);
     let shift = ROUND_SHIFT[size_log2];
+    let limit = if bit_depth > 8 { MAX_MAGNITUDE_HIGH } else { MAX_MAGNITUDE_8 };
 
     let mut intermediate = [0i64; 32 * 32];
     let mut row_in = [0i64; 32];
@@ -66,7 +70,12 @@ pub fn inverse_add(
         for (dst, src) in row_in.iter_mut().zip(row) {
             *dst = i64::from(*src);
         }
-        run(rows, &row_in[..n], out);
+        run(rows, &row_in[..n], out, limit);
+        if bit_depth == 8 {
+            for value in out.iter_mut() {
+                *value = i64::from(*value as i16);
+            }
+        }
     }
     let mut column_in = [0i64; 32];
     let mut column_out = [0i64; 32];
@@ -74,7 +83,7 @@ pub fn inverse_add(
         for y in 0..n {
             column_in[y] = intermediate[y * n + x];
         }
-        run(columns, &column_in[..n], &mut column_out[..n]);
+        run(columns, &column_in[..n], &mut column_out[..n], limit);
         for y in 0..n {
             let delta = (column_out[y] + (1 << (shift - 1))) >> shift;
             add(&mut dst[y * stride + x], delta, max);

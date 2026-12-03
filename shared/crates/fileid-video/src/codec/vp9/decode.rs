@@ -593,6 +593,8 @@ fn read_coefficients(
 ) -> usize {
     let max_eob = 16usize << (tx * 2);
     let shift = u32::from(tx == 3);
+    // Both reference decoders keep 8-bit coefficients in 16 bits, so an out-of-range value wraps.
+    let wrap_16_bit = cat6.len() == CAT6_PROBS_8.len();
     let band_of = |c: usize| usize::from(if tx == 0 { COEFBAND_TRANS_4X4[c] } else { COEFBAND_TRANS_8X8_PLUS[c] });
     let mut cache = [0u8; 1024];
     let mut dqv = i64::from(dq[0]);
@@ -650,7 +652,8 @@ fn read_coefficients(
             }
         };
         let negative = reader.flag();
-        coefs[position] = if negative { -magnitude } else { magnitude } as i32;
+        let value = if negative { -magnitude } else { magnitude };
+        coefs[position] = if wrap_16_bit { i32::from(value as i16) } else { value as i32 };
         c += 1;
         ctx = (1 + usize::from(cache[usize::from(neighbors[2 * c])]) + usize::from(cache[usize::from(neighbors[2 * c + 1])])) >> 1;
         dqv = i64::from(dq[1]);
