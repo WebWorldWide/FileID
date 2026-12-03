@@ -80,7 +80,7 @@ class RepositoryTests(unittest.TestCase):
     def test_notices_carry_the_reciprocal_and_attribution_texts(self):
         text = notices.NOTICES.read_text(encoding="utf-8")
         for needle in ("Microsoft Reciprocal License (MS-RL)",
-                       "MediaPipe Face Mesh", "Copyright (c) 2021 OpenAI", "Recognize Anything Plus", "FreeType Project",
+                       "MediaPipe Face Mesh", "Copyright (c) 2021 OpenAI", "Recognize Anything Plus",
                        "WiX Toolset"):
             self.assertIn(needle, text)
 

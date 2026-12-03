@@ -7,6 +7,8 @@ use anyhow::Context;
 use crate::ipc::{self, sink::Sink, BulkActionItem, BulkActionResult};
 
 use super::bulk::emit_bulk_result;
+#[cfg(windows)]
+use crate::util::path_safety::{nt_rename_relative, open_windows_directory_lock, windows_handle_path};
 use super::trash_log;
 
 /// Per-target restore decision made before touching the Recycle Bin, keeping the conflict rule and the root-containment rule in one pure, testable place.
@@ -199,121 +201,6 @@ impl PlatformRestoreTarget {
         .context("move restored claim into its authorized parent")?;
         Ok(actual)
     }
-}
-
-#[cfg(windows)]
-#[repr(C)]
-struct IoStatusBlock {
-    status_or_pointer: usize,
-    information: usize,
-}
-
-#[cfg(windows)]
-pub(crate) unsafe fn nt_rename_relative(
-    handle: windows::Win32::Foundation::HANDLE,
-    information: *const std::ffi::c_void,
-    length: u32,
-) -> std::io::Result<()> {
-    #[link(name = "ntdll")]
-    unsafe extern "system" {
-        fn NtSetInformationFile(
-            file_handle: *mut std::ffi::c_void,
-            io_status_block: *mut IoStatusBlock,
-            file_information: *const std::ffi::c_void,
-            length: u32,
-            file_information_class: u32,
-        ) -> i32;
-        fn RtlNtStatusToDosError(status: i32) -> u32;
-    }
-
-    let mut io_status = IoStatusBlock {
-        status_or_pointer: 0,
-        information: 0,
-    };
-    let status = unsafe {
-        NtSetInformationFile(
-            handle.0,
-            &mut io_status,
-            information,
-            length,
-            10,
-        )
-    };
-    if status >= 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::from_raw_os_error(
-            unsafe { RtlNtStatusToDosError(status) } as i32,
-        ))
-    }
-}
-
-#[cfg(windows)]
-pub(crate) fn windows_handle_path(file: &std::fs::File) -> anyhow::Result<std::path::PathBuf> {
-    use std::os::windows::ffi::OsStringExt;
-    use std::os::windows::io::AsRawHandle;
-    use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::Storage::FileSystem::{
-        GetFinalPathNameByHandleW, GETFINALPATHNAMEBYHANDLE_FLAGS,
-    };
-
-    let handle = HANDLE(file.as_raw_handle());
-    let mut buffer = vec![0u16; 512];
-    loop {
-        let length = unsafe {
-            GetFinalPathNameByHandleW(handle, &mut buffer, GETFINALPATHNAMEBYHANDLE_FLAGS(0))
-        } as usize;
-        if length == 0 {
-            return Err(std::io::Error::last_os_error()).context("resolve restore parent handle");
-        }
-        if length < buffer.len() {
-            return Ok(std::path::PathBuf::from(std::ffi::OsString::from_wide(
-                &buffer[..length],
-            )));
-        }
-        buffer.resize(length + 1, 0);
-    }
-}
-
-#[cfg(windows)]
-pub(crate) fn open_windows_directory_lock(path: &std::path::Path) -> anyhow::Result<std::fs::File> {
-    use std::os::windows::ffi::OsStrExt;
-    use std::os::windows::io::FromRawHandle;
-    use windows::core::PCWSTR;
-    use windows::Win32::Storage::FileSystem::{
-        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
-        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-    };
-
-    let path = crate::util::path_safety::to_extended_length(path);
-    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
-    wide.push(0);
-    let handle = unsafe {
-        CreateFileW(
-            PCWSTR(wide.as_ptr()),
-            FILE_READ_ATTRIBUTES.0,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            None,
-            OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-            None,
-        )
-    }
-    .map_err(windows_io_error)?;
-    if handle.is_invalid() {
-        return Err(std::io::Error::last_os_error()).context("open restore directory");
-    }
-    let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    unsafe { GetFileInformationByHandle(handle, &mut info) }
-        .map_err(windows_io_error)?;
-    if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-        unsafe {
-            let _ = windows::Win32::Foundation::CloseHandle(handle);
-        }
-        anyhow::bail!("restore path contains a junction or reparse point");
-    }
-    Ok(unsafe { std::fs::File::from_raw_handle(handle.0 as _) })
 }
 
 #[cfg(target_os = "linux")]
@@ -897,7 +784,6 @@ pub(crate) fn invoke_windows_restore_batch(
 fn invoke_windows_restore_chunk(
     wanted_paths: &[&str],
 ) -> std::collections::HashMap<String, std::path::PathBuf> {
-    use base64::Engine;
     use std::io::Read;
     use std::os::windows::ffi::OsStringExt;
 
@@ -978,7 +864,7 @@ fn invoke_windows_restore_chunk(
         return std::collections::HashMap::new();
     };
     let decode_path = |encoded: &str| -> Option<std::path::PathBuf> {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+        let bytes = crate::util::base64::decode(encoded).ok()?;
         if bytes.len() % 2 != 0 {
             return None;
         }

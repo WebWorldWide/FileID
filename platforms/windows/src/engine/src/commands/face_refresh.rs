@@ -19,7 +19,7 @@ use crate::ipc::{CatalogRequest, CatalogResponse, EventPayload, FaceRefreshStatu
 
 pub const JOB_ID: &str = "face-refresh";
 pub const JOB_KIND: &str = "faceRefresh";
-pub const PORTABLE_PROCESSING: &str = "rust-align112-v1";
+pub use crate::models::face_align::PORTABLE_PROCESSING;
 #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
 pub const MAC_PROCESSING: &str = "macos-landmark-overlap-v3-orientation";
 #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
@@ -792,7 +792,7 @@ impl Backend for TractBackend {
     }
 
     fn embed(&mut self, path: &Path, boxes: &[String]) -> Vec<std::result::Result<Vec<f32>, &'static str>> {
-        let Ok((rgb, width, height)) = crate::pipeline::tagging::decode_image_sync(path, None) else {
+        let Ok((rgb, width, height)) = crate::pipeline::decode::decode_image_sync(path, None) else {
             return boxes.iter().map(|_| Err("decode_failed")).collect();
         };
         let detections = self.yunet.detect(&rgb, width, height).unwrap_or_default();
@@ -810,7 +810,7 @@ impl Backend for TractBackend {
                     .max_by(|a, b| a.0.total_cmp(&b.0));
                 let crop = matched
                     .and_then(|(_, detection)| crate::models::face_align::align_112(&rgb, width, height, &detection.landmarks))
-                    .or_else(|| crate::pipeline::tagging::crop_and_resize_face(&rgb, width, height, &target))
+                    .or_else(|| crate::pipeline::decode::crop_and_resize_face(&rgb, width, height, &target))
                     .ok_or("no_crop")?;
                 self.sface.embed(&crop).map_err(|_| "no_embedding")
             })

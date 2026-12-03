@@ -1,4 +1,4 @@
-//! Pure-Rust text extraction for plain-text and Office documents (txt, md, docx, pptx, xlsx) and, with the `pdf-analyze` feature, text-layer PDFs via pdfium. Image-only PDFs go through `shell::ocr`.
+//! Pure-Rust text extraction for plain-text and Office documents (txt, md, docx, pptx, xlsx) and, with the `own-pdf` feature, text-layer PDFs via `fileid-pdf`. Image-only PDFs go through `shell::ocr`.
 use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 
@@ -26,7 +26,7 @@ const MAX_CENTRAL_DIRECTORY_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Extracts text from `path` based on extension. `Ok(None)` for both unsupported document types (e.g. legacy `.doc`) and non-documents; callers don't distinguish.
 ///
-/// `bytes` is an optional pre-read buffer (the decoder thread reads small files once for hashing and extraction), sparing the zip/text paths a second open. PDF always uses the path because pdfium owns the file handle.
+/// `bytes` is an optional pre-read buffer (the decoder thread reads small files once for hashing and extraction), sparing the zip/text paths a second open. PDF always uses the path: `own_pdf` reads the file under its own size cap.
 pub(crate) fn extract(path: &Path, bytes: Option<&[u8]>) -> Result<Option<String>> {
     let ext = path
         .extension()
@@ -48,8 +48,8 @@ pub(crate) fn extract(path: &Path, bytes: Option<&[u8]>) -> Result<Option<String
         "pptx" => Some(extract_zip_xml_glob(path, bytes, "ppt/slides/slide", ".xml", &["a:t"])?),
         "xlsx" => Some(extract_zip_xml(path, bytes, &["xl/sharedStrings.xml"], &["t"])?),
         "epub" => Some(extract_epub(path, bytes)?),
-        #[cfg(any(feature = "pdf-analyze", feature = "own-pdf"))]
-        "pdf" => pdf_text(path),
+        #[cfg(feature = "own-pdf")]
+        "pdf" => crate::pipeline::own_pdf::text(path, MAX_TEXT_BYTES),
         _ => None,
     };
     Ok(text.map(truncate_to_max))
@@ -120,46 +120,6 @@ fn read_plain(path: &Path, bytes: Option<&[u8]>) -> Result<String> {
         .read_to_end(&mut buf)
         .with_context(|| format!("read text {}", p.display()))?;
     Ok(String::from_utf8_lossy(&buf).into_owned())
-}
-
-#[cfg(any(feature = "pdf-analyze", feature = "own-pdf"))]
-fn pdf_text(path: &Path) -> Option<String> {
-    #[cfg(feature = "own-pdf")]
-    if let Some(text) = crate::pipeline::own_pdf::text(path, MAX_TEXT_BYTES) {
-        return Some(text);
-    }
-    #[cfg(feature = "pdf-analyze")]
-    return extract_pdf_text(path).ok();
-    #[cfg(not(feature = "pdf-analyze"))]
-    None
-}
-
-#[cfg(feature = "pdf-analyze")]
-fn extract_pdf_text(path: &Path) -> Result<String> {
-    use pdfium_render::prelude::Pdfium;
-
-    let p = crate::util::path_safety::to_extended_length(path);
-    // Pdfium::default() panics on a missing pdfium.dll. Bind explicitly so a
-    // missing or broken DLL becomes a per-file Err, which extract() treats as "no PDF text".
-    let bindings = Pdfium::bind_to_system_library()
-        .map_err(|e| anyhow::anyhow!("pdfium bind: {e}"))?;
-    let pdfium = Pdfium::new(bindings);
-    let doc = pdfium
-        .load_pdf_from_file(&p, None)
-        .with_context(|| format!("pdfium load {}", path.display()))?;
-    let mut out = String::new();
-    for page in doc.pages().iter() {
-        let Ok(text) = page.text() else { continue };
-        let s = text.all();
-        if !out.is_empty() && !s.is_empty() {
-            out.push('\n');
-        }
-        out.push_str(&s);
-        if out.len() > MAX_TEXT_BYTES {
-            break;
-        }
-    }
-    Ok(out)
 }
 
 fn extract_zip_xml(
@@ -452,21 +412,10 @@ mod tests {
 
     #[cfg(feature = "own-pdf")]
     #[test]
-    fn extract_pdf_reads_the_text_layer_without_the_system_pdf_library() {
+    fn extract_pdf_reads_the_text_layer() {
         let pdf = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 44>>stream\nBT /F1 12 Tf 72 700 Td (Quarterly invoice) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n";
         let p = tmp_with(".pdf", pdf);
         assert_eq!(extract(&p, None).unwrap().as_deref(), Some("Quarterly invoice"));
-        let _ = std::fs::remove_file(&p);
-    }
-
-    #[cfg(all(feature = "own-pdf", feature = "pdf-analyze"))]
-    #[test]
-    fn extract_pdf_falls_back_to_the_previous_reader_when_the_own_reader_declines() {
-        let pdf = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 52>>stream\nBT /F1 12 Tf 72 700 Td <0001000200030004> Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type0/BaseFont/Mystery/Encoding/Identity-H/DescendantFonts[<</Type/Font/Subtype/CIDFontType2/BaseFont/Mystery/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>>>]>>endobj\ntrailer<</Root 1 0 R>>\n";
-        let p = tmp_with(".pdf", pdf);
-        assert_eq!(crate::pipeline::own_pdf::text(&p, MAX_TEXT_BYTES), None);
-        let previous = extract_pdf_text(&p).ok().map(truncate_to_max);
-        assert_eq!(extract(&p, None).unwrap(), previous);
         let _ = std::fs::remove_file(&p);
     }
 

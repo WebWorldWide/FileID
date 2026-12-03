@@ -546,7 +546,7 @@ impl Drop for Removing {
 }
 
 fn bounded_copy(path: &Path) -> Result<Removing> {
-    let (pixels, width, height) = crate::pipeline::tagging::decode_image_sync(path, None)?;
+    let (pixels, width, height) = crate::pipeline::decode::decode_image_sync(path, None)?;
     let Some(image) = image::RgbImage::from_raw(width, height, pixels) else { bail!("Unreadable photo") };
     let scale = (CHECK_SIDE as f32 / width.max(height) as f32).min(1.0);
     let (w, h) = (((width as f32 * scale) as u32).max(1), ((height as f32 * scale) as u32).max(1));

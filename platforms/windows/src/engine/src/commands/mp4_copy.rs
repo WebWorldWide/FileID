@@ -3,6 +3,7 @@
 
 use super::media_recipes::{MediaProbe, MediaRuntime};
 use super::{media_native, mkv_copy};
+use fileid_video::demux::isobmff::fragments;
 use crate::ipc::ToolRecipe;
 use anyhow::{bail, ensure, Context, Result};
 use std::{
@@ -11,6 +12,8 @@ use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
+
+mod matroska_source;
 
 const MAX_MOOV: u64 = 256 << 20;
 const MAX_SAMPLES: u64 = 30_000_000;
@@ -38,6 +41,7 @@ enum Kind {
 
 #[derive(Clone, Debug)]
 struct Track {
+    id: u32,
     kind: Kind,
     timescale: u32,
     samples: Vec<Sample>,
@@ -124,15 +128,18 @@ fn must<'a>(items: &[(FourCc, &'a [u8])], kind: &FourCc) -> Result<&'a [u8]> {
     find(items, kind).with_context(|| format!("Missing {} box", String::from_utf8_lossy(kind)))
 }
 
-fn read_moov(file: &mut File) -> Result<Vec<u8>> {
-    let length = file.metadata()?.len();
+enum Layout {
+    Plain(Vec<u8>),
+    Fragmented(fragments::Fragmented),
+}
+
+fn read_layout<R: Read + Seek>(file: &mut R, length: u64) -> Result<Layout> {
     let mut at = 0u64;
     let mut moov = None;
     while at + 8 <= length {
         file.seek(SeekFrom::Start(at))?;
         let mut head = [0u8; 16];
-        let got = file.read(&mut head[..8])?;
-        ensure!(got == 8, "Truncated media file");
+        file.read_exact(&mut head[..8])?;
         let short = u64::from(u32::from_be_bytes(head[0..4].try_into()?));
         let kind: FourCc = head[4..8].try_into()?;
         let (header, size) = match short {
@@ -145,7 +152,10 @@ fn read_moov(file: &mut File) -> Result<Vec<u8>> {
         };
         ensure!(size >= header && size <= length - at, "Invalid media box size");
         match &kind {
-            b"moof" | b"mfra" => bail!("Fragmented MP4 files are not supported by the built-in copier"),
+            b"moof" | b"mfra" => {
+                file.seek(SeekFrom::Start(0))?;
+                return fragments::scan(&mut *file, &AtomicBool::new(false)).map(Layout::Fragmented).map_err(|error| anyhow::anyhow!("{error}"));
+            }
             b"moov" if moov.is_none() => {
                 let body = size - header;
                 ensure!(body <= MAX_MOOV, "The movie header is too large");
@@ -158,7 +168,7 @@ fn read_moov(file: &mut File) -> Result<Vec<u8>> {
         }
         at += size;
     }
-    moov.context("The file has no movie header")
+    moov.map(Layout::Plain).context("The file has no movie header")
 }
 
 fn codec_name(kind: Kind, fourcc: &FourCc, entry: &[u8]) -> String {
@@ -173,6 +183,7 @@ fn codec_name(kind: Kind, fourcc: &FourCc, entry: &[u8]) -> String {
             Some(0x69 | 0x6b) => "mp3".into(),
             _ => "mp4a".into(),
         },
+        (Kind::Audio, b".mp3" | b"mp3 ") => "mp3".into(),
         (Kind::Audio, b"ac-3") => "ac3".into(),
         (Kind::Audio, b"ec-3") => "eac3".into(),
         (Kind::Audio, b"Opus") => "opus".into(),
@@ -351,12 +362,13 @@ fn sample_tables(stbl: &[(FourCc, &[u8])], file_len: u64) -> Result<Vec<Sample>>
     Ok(samples)
 }
 
-fn parse_track(trak: &[u8], file_len: u64) -> Result<Option<Result<Track, FourCc>>> {
+fn parse_track(trak: &[u8], file_len: u64, fragmented: bool) -> Result<Option<Result<Track, FourCc>>> {
     let boxes = children(trak)?;
     let mut tkhd = Cursor::new(must(&boxes, b"tkhd")?);
     let version = tkhd.u8()?;
     tkhd.take(3)?;
-    tkhd.take(if version == 1 { 20 } else { 12 })?;
+    let ids = tkhd.take(if version == 1 { 20 } else { 12 })?;
+    let id = u32::from_be_bytes(ids[ids.len() - 4..].try_into()?);
     tkhd.take(if version == 1 { 12 } else { 8 })?;
     tkhd.take(8 + 8)?;
     let mut matrix = [0i32; 9];
@@ -422,8 +434,9 @@ fn parse_track(trak: &[u8], file_len: u64) -> Result<Option<Result<Track, FourCc
             }
         }
     let samples = sample_tables(&stbl, file_len)?;
-    ensure!(!samples.is_empty(), "A track has no samples");
+    ensure!(fragmented || !samples.is_empty(), "A track has no samples");
     Ok(Some(Ok(Track {
+        id,
         kind,
         timescale,
         samples,
@@ -481,11 +494,41 @@ impl Track {
     }
 }
 
+fn attach_fragments(tracks: &mut [Track], found: &[fragments::FragmentSample]) -> Result<()> {
+    for track in tracks.iter_mut() {
+        let before = track.samples.len();
+        track.samples.extend(found.iter().filter(|sample| sample.track_id == track.id).map(|sample| Sample {
+            offset: sample.offset,
+            size: sample.size,
+            dts: sample.dts,
+            cts_off: sample.cts_offset,
+            dur: sample.duration,
+            sync: sample.sync,
+        }));
+        ensure!(!track.samples.is_empty(), "A track has no samples");
+        if track.samples.len() > before {
+            let mut next = track.samples[0].dts;
+            for sample in &mut track.samples {
+                sample.dts = next;
+                next = next.saturating_add(i64::from(sample.dur));
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Movie {
     pub(super) fn open(path: &Path) -> Result<Self> {
         let mut file = File::open(path).context("Cannot open the media file")?;
         let length = file.metadata()?.len();
-        let moov = read_moov(&mut file)?;
+        Self::read(&mut file, length)
+    }
+
+    fn read<R: Read + Seek>(file: &mut R, length: u64) -> Result<Self> {
+        let (moov, fragments) = match read_layout(file, length)? {
+            Layout::Plain(moov) => (moov, None),
+            Layout::Fragmented(found) => (found.moov, Some(found.samples)),
+        };
         let boxes = children(&moov)?;
         let mut mvhd = Cursor::new(must(&boxes, b"mvhd")?);
         let version = mvhd.u8()?;
@@ -496,12 +539,15 @@ impl Movie {
         let (mut tracks, mut other) = (Vec::new(), 0usize);
         for (kind, body) in &boxes {
             if kind == b"trak" {
-                match parse_track(body, length)? {
+                match parse_track(body, length, fragments.is_some())? {
                     None => {}
                     Some(Ok(track)) => tracks.push(track),
                     Some(Err(_)) => other += 1,
                 }
             }
+        }
+        if let Some(found) = fragments {
+            attach_fragments(&mut tracks, &found)?;
         }
         Ok(Self { timescale, tracks, other })
     }
@@ -512,6 +558,12 @@ impl Movie {
 
     fn count(&self, kind: Kind) -> usize {
         self.tracks.iter().filter(|track| track.kind == kind).count()
+    }
+
+    /// The first audio track's MPEG audio frames as (presentation seconds, file offset, size); `None` for any other codec.
+    pub(super) fn mpeg_audio_packets(&self) -> Option<Vec<(f64, u64, u32)>> {
+        let audio = self.track(Kind::Audio).filter(|track| track.codec == "mp3")?;
+        Some(audio.samples.iter().map(|sample| (audio.presentation(sample, self.timescale), sample.offset, sample.size)).collect())
     }
 
     pub(super) fn probe(&self) -> Result<MediaProbe> {
@@ -1013,14 +1065,14 @@ fn opus_head(dops: &[u8]) -> Result<(Vec<u8>, u64)> {
     Ok((head, u64::from(pre_skip) * 1_000_000_000 / 48_000))
 }
 
-fn matroska_track(number: u64, track: &Track) -> Result<fileid_video::mux::matroska::TrackSpec> {
+fn matroska_track(number: u64, out: &Out) -> Result<fileid_video::mux::matroska::TrackSpec> {
     use fileid_video::mux::matroska::TrackSpec;
+    let track = out.track;
     let entry = entry_of(track)?;
     let fourcc: FourCc = entry.get(4..8).context("Invalid sample description")?.try_into()?;
     let unsupported = || format!("Copying {} into MKV or WebM is not supported.", track.codec);
     let mut spec = match track.kind {
         Kind::Video => {
-            ensure!(track.rotation() == 0, "Rotated video cannot be copied into MKV or WebM yet.");
             let boxes = children(entry.get(86..).context("Invalid video sample description")?)?;
             let (id, private) = match &fourcc {
                 b"avc1" | b"avc3" => ("V_MPEG4/ISO/AVC", find(&boxes, b"avcC").context("Missing avcC box")?.to_vec()),
@@ -1029,7 +1081,9 @@ fn matroska_track(number: u64, track: &Track) -> Result<fileid_video::mux::matro
                 b"vp09" => ("V_VP9", Vec::new()),
                 _ => bail!(unsupported()),
             };
-            TrackSpec::video(number, id, private, track.width, track.height)
+            let mut spec = TrackSpec::video(number, id, private, track.width, track.height);
+            spec.roll_degrees = mkv_copy::roll_of_clockwise(out.rotation);
+            spec
         }
         Kind::Audio => {
             let channels = u32::from(u16::from_be_bytes(entry.get(24..26).context("Invalid audio sample description")?.try_into()?));
@@ -1077,7 +1131,7 @@ pub(super) fn matroska_input(movie: &Movie, spec: &CopySpec) -> Result<MatroskaI
     let mut end = 0i128;
     for (index, out) in outs.iter().enumerate() {
         let number = index as u64 + 1;
-        tracks.push(matroska_track(number, out.track)?);
+        tracks.push(matroska_track(number, out)?);
         let scale = i128::from(out.track.timescale);
         let lead = i128::from(out.empty) * NANOS / movie_scale;
         let dts0 = out.dts0();
@@ -1108,6 +1162,10 @@ pub(super) fn matroska_input(movie: &Movie, spec: &CopySpec) -> Result<MatroskaI
         shift_ns,
         duration_ns: u64::try_from(end - lowest).unwrap_or(0),
     })
+}
+
+pub(super) fn movie_from_matroska(file: &fileid_video::demux::matroska::streams::MatroskaFile, spec: &CopySpec) -> Result<Movie> {
+    matroska_source::movie(file, spec)
 }
 
 pub(super) fn spec_for(recipe: &ToolRecipe) -> Result<CopySpec> {
@@ -1164,18 +1222,15 @@ impl MediaRuntime for CopyRuntime {
                 mkv_copy::from_mp4(&spec, source, stage_file, cancelled)
             };
         }
-        ensure!(!mkv_copy::is_matroska(source), mkv_copy::UNSUPPORTED);
         let spec = spec_for(recipe)?;
+        if mkv_copy::is_matroska(source) {
+            return mkv_copy::to_mp4(&spec, source, stage_file, cancelled);
+        }
         copy(&Movie::open(source)?, source, &spec, stage_file, cancelled)
     }
 
     fn matroska(&self) -> bool {
         true
-    }
-
-    fn can_run_source(&self, recipe: &ToolRecipe, source: &Path) -> Result<()> {
-        ensure!(mkv_copy::is_matroska_format(&recipe.format) || !mkv_copy::is_matroska(source), mkv_copy::UNSUPPORTED);
-        Ok(())
     }
 
     fn can_run(&self, recipe: &ToolRecipe, probe: Option<&MediaProbe>) -> Result<()> {
@@ -1220,8 +1275,9 @@ impl MediaRuntime for CopyRuntime {
     fn detail(&self, kind: &str) -> String {
         match kind {
             "trim" => "Keep a start-to-end interval by copying the video and audio without re-encoding; the cut starts at the preceding keyframe. MP4, MOV, MKV and WebM files are supported; frame-accurate (re-encoded) trims need a system encoder and are not offered. Camera and location metadata is stripped.".into(),
-            "remux" => "Move video and audio between MP4, MOV, MKV and WebM without re-encoding. MP4 and MOV take H.264/HEVC with AAC; MKV also takes VP8, VP9, AV1 and Opus, Vorbis, FLAC, MP3 or AC-3; WebM takes VP8, VP9, AV1 with Opus or Vorbis. MKV and WebM files can be remuxed only into MKV or WebM. Other codecs are refused rather than converted.".into(),
-            "audio" => "Copy the AAC audio track into an M4A file without re-encoding. Files with other audio codecs or no audio are refused.".into(),
+            "remux" => "Move video and audio between MP4, MOV, MKV and WebM without re-encoding, including fragmented MP4 sources. MP4 takes H.264, HEVC or AV1 with AAC, Opus or MP3; MOV takes H.264 or HEVC with AAC; MKV also takes VP8, VP9 and Vorbis, FLAC or AC-3 audio; WebM takes VP8, VP9, AV1 with Opus or Vorbis. Other codecs are refused rather than converted.".into(),
+            "audio" => "Copy the AAC audio track of an MP4, MOV, fragmented MP4, MKV or WebM file into an M4A file without re-encoding. Files with other audio codecs or no audio are refused.".into(),
+            "rotate" => "Turn the displayed picture 90, 180 or 270 degrees clockwise by changing its orientation metadata, without re-encoding. MP4 and MOV store it as a display matrix; MKV and WebM store it as a projection roll, which ffmpeg-based players honour.".into(),
             "proxy" => {
                 let (_, support) = media_native::proxy_support();
                 format!("Make a 640 or 960 pixel preview copy linked to its source; smaller sources are not enlarged. {}", support.reason)
@@ -1230,6 +1286,9 @@ impl MediaRuntime for CopyRuntime {
         }
     }
 }
+
+#[cfg(test)]
+mod source_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1324,8 +1383,8 @@ mod tests {
         }
         std::fs::write(&data, &bytes).unwrap();
         let tracks = vec![
-            Track { kind: Kind::Video, timescale: 30000, samples: video, matrix: matrix_for(rotation), width: 96, height: 54, stsd: stsd(entry_video(b"avc1", 96, 54)), codec: "h264".into(), hdr: false, lang: 0x55c4, empty: 0, media_time: 2000, segment: None },
-            Track { kind: Kind::Audio, timescale: 48000, samples: audio, matrix: IDENTITY, width: 0, height: 0, stsd: stsd(entry_audio()), codec: "aac".into(), hdr: false, lang: 0x55c4, empty: audio_lead, media_time: 0, segment: None },
+            Track { id: 1, kind: Kind::Video, timescale: 30000, samples: video, matrix: matrix_for(rotation), width: 96, height: 54, stsd: stsd(entry_video(b"avc1", 96, 54)), codec: "h264".into(), hdr: false, lang: 0x55c4, empty: 0, media_time: 2000, segment: None },
+            Track { id: 2, kind: Kind::Audio, timescale: 48000, samples: audio, matrix: IDENTITY, width: 0, height: 0, stsd: stsd(entry_audio()), codec: "aac".into(), hdr: false, lang: 0x55c4, empty: audio_lead, media_time: 0, segment: None },
         ];
         let movie = Movie { timescale: 1000, tracks, other: 0 };
         let spec = CopySpec { container: Container::Mp4, keep_video: true, keep_audio: true, trim: None, rotate: None };

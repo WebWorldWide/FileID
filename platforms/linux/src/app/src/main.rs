@@ -2,6 +2,7 @@
 
 mod app_settings;
 mod changes;
+mod channel;
 #[cfg(test)]
 mod display_test;
 mod engine_client;
@@ -23,8 +24,8 @@ mod welcome;
 mod window;
 
 use adw::prelude::*;
+use fileid_engine::logging;
 use gtk::glib;
-use tracing_subscriber::prelude::*;
 
 const APP_ID: &str = "io.github.fileid.FileID";
 
@@ -32,12 +33,13 @@ fn main() -> glib::ExitCode {
     window::note_launch();
 
     // Local-only structured logging.
-    tracing_subscriber::registry()
-        .with(fileid_engine::logging::log_filter(
-            std::env::var("RUST_LOG").ok().as_deref(),
-        ))
-        .with(tracing_subscriber::fmt::layer().with_target(false))
-        .init();
+    let filter = logging::log_filter(std::env::var("RUST_LOG").ok().as_deref());
+    logging::install(logging::Logger::new(filter).text(
+        logging::Stdout,
+        tracing::level_filters::LevelFilter::TRACE,
+        false,
+    ))
+    .expect("installing the logger");
     fonts::register();
 
     let app = adw::Application::builder()

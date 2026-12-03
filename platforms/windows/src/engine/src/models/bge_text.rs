@@ -116,7 +116,7 @@ impl BgeText {
 }
 
 pub fn default_weights_path() -> Result<PathBuf> {
-    Ok(crate::paths::models_dir()?.join("bge_text").join("bge_small.onnx"))
+    super::weights::bge_text()
 }
 
 pub fn default_vocab_path() -> Result<PathBuf> {

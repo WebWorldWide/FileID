@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Apache-2.0
+// Per-head RMS norm and half-split ("NEOX") rotary embedding of the queries and keys, then the
+// f16 key/value cache write. Workgroup x selects a query head, a key head or a value head; y is
+// the token.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 128) in;
+layout(std430, binding = 0) buffer Q { float q[]; };
+layout(std430, binding = 1) readonly buffer K { float kin[]; };
+layout(std430, binding = 2) readonly buffer V { float vin[]; };
+layout(std430, binding = 3) readonly buffer NormW { float nw[]; };
+layout(std430, binding = 4) readonly buffer Rot { float rot[]; };
+layout(std430, binding = 5) buffer KCache { uint kc[]; };
+layout(std430, binding = 6) buffer VCache { uint vc[]; };
+layout(push_constant) uniform Push {
+    uint n_heads;
+    uint n_kv;
+    uint hd;
+    uint start;
+    uint max_ctx;
+    float eps;
+} pc;
+
+shared float xs[256];
+shared float red[128];
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint w = gl_WorkGroupID.x;
+    uint tok = gl_WorkGroupID.y;
+    uint hd = pc.hd;
+    uint half_dim = hd / 2u;
+    bool is_q = w < pc.n_heads;
+    bool is_v = w >= pc.n_heads + pc.n_kv;
+    uint head = is_q ? w : (is_v ? w - pc.n_heads - pc.n_kv : w - pc.n_heads);
+
+    for (uint d = tid; d < hd; d += 128u) {
+        if (is_q) {
+            xs[d] = q[(tok * pc.n_heads + head) * hd + d];
+        } else if (is_v) {
+            xs[d] = vin[(tok * pc.n_kv + head) * hd + d];
+        } else {
+            xs[d] = kin[(tok * pc.n_kv + head) * hd + d];
+        }
+    }
+    barrier();
+
+    if (!is_v) {
+        float sum = 0.0;
+        for (uint d = tid; d < hd; d += 128u) {
+            sum += xs[d] * xs[d];
+        }
+        red[tid] = sum;
+        barrier();
+        for (uint s = 64u; s > 0u; s >>= 1) {
+            if (tid < s) {
+                red[tid] += red[tid + s];
+            }
+            barrier();
+        }
+        float scale = 1.0 / sqrt(red[0] / float(hd) + pc.eps);
+        uint wbase = is_q ? 0u : hd;
+        for (uint d = tid; d < hd; d += 128u) {
+            xs[d] = xs[d] * scale * nw[wbase + d];
+        }
+        barrier();
+        uint rbase = tok * hd;
+        for (uint i = tid; i < half_dim; i += 128u) {
+            float c = rot[rbase + i];
+            float s = rot[rbase + half_dim + i];
+            float a = xs[i];
+            float b = xs[i + half_dim];
+            xs[i] = fma(a, c, -(b * s));
+            xs[i + half_dim] = fma(a, s, b * c);
+        }
+        barrier();
+    }
+
+    if (is_q) {
+        for (uint d = tid; d < hd; d += 128u) {
+            q[(tok * pc.n_heads + head) * hd + d] = xs[d];
+        }
+    } else {
+        uint at = (head * pc.max_ctx + pc.start + tok) * hd / 2u;
+        for (uint j = tid; j < half_dim; j += 128u) {
+            uint word = f32_to_f16(xs[2u * j]) | (f32_to_f16(xs[2u * j + 1u]) << 16);
+            if (is_v) {
+                vc[at + j] = word;
+            } else {
+                kc[at + j] = word;
+            }
+        }
+    }
+}

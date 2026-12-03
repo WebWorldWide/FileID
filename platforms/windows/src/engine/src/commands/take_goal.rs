@@ -164,7 +164,7 @@ fn image_paths(conn: &Connection, ids: &[i64]) -> Result<Vec<PathBuf>> {
 fn write_sheet(paths: &[PathBuf]) -> Result<Option<PathBuf>> {
     let shots: Vec<_> = paths
         .iter()
-        .map(|path| crate::pipeline::tagging::decode_image_sync(path, None).ok())
+        .map(|path| crate::pipeline::decode::decode_image_sync(path, None).ok())
         .collect();
     let Some(sheet) = contact_sheet(&shots) else { return Ok(None) };
     let out = std::env::temp_dir().join(format!("fileid-goal-sheet-{}.png", crate::util::uuid::Uuid::new_v4()));

@@ -36,7 +36,7 @@ pub(super) struct FileDetails {
 
 /// People and tags for one file, read off the main loop on a short-lived
 /// read connection (one per selection, never per tile).
-pub(super) fn read_details(file_id: i64) -> async_channel::Receiver<FileDetails> {
+pub(super) fn read_details(file_id: i64) -> crate::channel::Receiver<FileDetails> {
     crate::engine_client::read_db(move |conn| details_from(conn, file_id))
 }
 

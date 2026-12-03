@@ -19,20 +19,18 @@ path = "src/lib.rs"
 [[bin]]
 name = "FileIDEngine"
 path = "src/main.rs"
-required-features = ["audio"]
+required-features = ["audio", "ml"]
 
 [dependencies]
 # In-house video demuxers, key-frame decoders and container date readers (shared/crates/fileid-video).
 fileid-video = { version = "0.1.0", path = "../../../../shared/crates/fileid-video" }
 # Async runtime + bounded channels.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "fs", "process"] }
-async-channel = "2"
 parking_lot = "0.13"
 
 # Serialization — IPC protocol, settings, structured logs.
 serde      = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-base64     = "0.23"
 # 0.4.20+ for RUSTSEC-2020-0071 / RUSTSEC-2020-0159 (panic-on-invalid-timestamp + localtime_r soundness).
 chrono     = { version = "0.4.20", features = ["serde"] }
 
@@ -41,16 +39,16 @@ rusqlite = { version = "0.43", features = ["bundled", "blob", "limits", "fallibl
 # FTS5 ships in `bundled` since rusqlite 0.31; explicit feature flag isn't needed but documented here.
 
 # Logs — structured local-only tracing. NEVER goes off-device.
-tracing            = "0.1"
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "tracing-log"] }
-# Already in the graph through tracing-subscriber; named here to normalise `log` records' metadata.
-tracing-log        = { version = "0.2", default-features = false, features = ["log-tracer", "std"] }
+# The subscriber, its filter and formats are in-house (src/logging/).
+tracing            = { version = "0.1", default-features = false, features = ["std"] }
+# tract logs through `log`; src/logging/log_bridge.rs forwards its records. Already in the graph through tract, so
+# it is only enabled with the `ml` feature.
+log                = { version = "0.4", optional = true }
 
 # Errors.
 anyhow    = "1"
 
 # Filesystem walk for the small tree walks (staging, model dirs); the scan's parallel walk is util::walk.
-walkdir   = "2"
 
 
 # HTTP — the only network surface: user-initiated model downloads (downloader.rs) and loopback calls to the local runtime (models/vlm_server.rs).
@@ -70,23 +68,18 @@ fileid-meta      = { version = "0.1.0", path = "../../../../shared/crates/fileid
 # turbojpeg considered + dropped: requires a system libjpeg-turbo install
 # (no `vendored` feature upstream). The system-dep cost beats the JPEG-decode
 # speedup for the "user just downloads and runs" promise.
-# jpeg-decoder supplies the piece image-rs's zune-jpeg backend lacks: DCT-
-# scaled decode (1/2, 1/4, 1/8) for oversized JPEGs. Full-resolution decode of
-# 24-48 MP photos was the measured pipeline ceiling (~533 ms/file, memory-
-# bandwidth-bound) while every vision consumer is capped at ≤640 px input;
-# see decode_jpeg_scaled in pipeline/tagging.rs and DECISIONS 2026-07-21.
-# Pure Rust, no system deps; rayon feature off — the decoder pool owns
-# parallelism.
-jpeg-decoder     = { version = "0.3", default-features = false }
+# fileid-jpeg is the in-house baseline + progressive decoder with DCT-scaled
+# output (1/2, 1/4, 1/8) that image-rs's zune-jpeg backend lacks. Oversized
+# JPEGs decode at a reduced scale because every vision consumer is capped at
+# <=640 px input; see decode_jpeg_scaled_to in pipeline/tagging.rs and
+# DECISIONS 2026-07-21.
+fileid-jpeg      = { version = "0.1.0", path = "../../../../shared/crates/fileid-jpeg" }
 
-# PDF rendering — PDF previews route through the C# side's Windows.Data.Pdf
-# (bundled in Windows 10+). pdfium-render is gated behind the `pdf-analyze`
-# feature for engine-side rasterization (Deep Analyze input).
-pdfium-render = { version = "0.9", optional = true }
-
-# In-house PDF reader (shared/crates/fileid-pdf): no dependencies, no unsafe. Reads page
-# text first; the `own-pdf` feature switches it off.
+# In-house PDF reader (shared/crates/fileid-pdf): no dependencies, no unsafe. Page text and scan
+# pictures, behind the `own-pdf` feature.
 fileid-pdf = { version = "0.1.0", path = "../../../../shared/crates/fileid-pdf", optional = true }
+# In-house Qwen3-VL runtime (shared/crates/fileid-llm), used in-process on CPU only with the `own-llm` feature.
+fileid-llm = { version = "0.1.0", path = "../../../../shared/crates/fileid-llm", optional = true }
 # Our own approximate-nearest-neighbour (HNSW) index for face clustering and
 # CLIP/BGE semantic search above ~5 k vectors; see shared/docs/DECISIONS.md.
 fileid-ann = { version = "0.1.0", path = "../../../../shared/crates/fileid-ann" }
@@ -104,11 +97,11 @@ fileid-audio = { version = "0.1.0", path = "../../../../shared/crates/fileid-aud
 # every platform. Pinned EXACT: minor versions have broken the API (0.22 -> 0.23).
 # shared/docs/DECISIONS.md (2026-11-18) has the rationale and the rejected
 # alternatives.
-tract-onnx = "=0.23.11"
+tract-onnx = { version = "=0.23.11", optional = true }
 # tract's multithreaded matmul is a cargo feature of its own kernel crate that
 # tract-onnx does not expose; the same pinned version, already in the tree.
-tract-linalg = { version = "=0.23.11", features = ["multithread-mm"] }
-ndarray = "0.17"
+tract-linalg = { version = "=0.23.11", features = ["multithread-mm"], optional = true }
+ndarray = { version = "0.17", optional = true }
 
 # libc is for getppid() / parent-death + inode file_ref in platform.rs.
 [target.'cfg(not(windows))'.dependencies]
@@ -117,7 +110,7 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 # Windows-rs — IFileOperation, IFileOpenDialog, Windows.Media.Ocr (WinRT), IThumbnailProvider,
 # SetThreadExecutionState, WinVerifyTrust, Media Foundation IMFSourceReader, IPropertyStore,
-# Authenticode, GlobalMemoryStatusEx.
+# Authenticode, GlobalMemoryStatusEx, Windows.Data.Pdf (Deep Analyze page images).
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_System_Com",
@@ -147,6 +140,7 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Data_Pdf",
     "Media_Ocr",
     "Storage",
     "Storage_Streams",
@@ -158,23 +152,24 @@ windows = { version = "0.62", features = [
 
 [features]
 # The engine binary builds with everything. The CLI, TUI and GTK app depend on the library with
-# `default-features = false` and get neither audio decoding nor pdfium.
-default = ["audio", "pdf-analyze", "own-pdf", "own-video"]
+# `default-features = false` and get neither audio decoding, PDF text nor the model stack.
+default = ["ml", "audio", "own-pdf", "own-video"]
+# The engine process: command handlers, IPC server, scan session, catalog index and the tract and ndarray
+# model wrappers. Without it the library is the database, IPC types, paths, shell adapters and model registry.
+ml = ["dep:tract-onnx", "dep:tract-linalg", "dep:ndarray", "dep:log"]
 # Audio tags and container checks via the in-house reader. Without it audio files are catalogued with no tags.
 audio = ["dep:fileid-audio"]
-# Engine-side PDF rasterization via pdfium-render, which bundles a pre-built pdfium (~15 MB). Without it
-# pipeline/deep_analyze.rs falls back to a stub.
-pdf-analyze = ["dep:pdfium-render"]
-# Reads PDF text with the in-house `fileid-pdf` crate first. Any error, an encrypted or damaged
-# file, a file over 64 MiB, text with no Unicode mapping or a page with no text falls back to the
-# previous reader (PDFKit on the Mac, pdfium elsewhere).
+# PDF text and the page picture of a scan through the in-house `fileid-pdf` crate. Any error, an encrypted
+# or damaged file, a file over 64 MiB, text with no Unicode mapping or a page with no text falls back to
+# PDFKit on the Mac and gives no text elsewhere. Pages are drawn by the OS: PDFKit on the Mac,
+# Windows.Data.Pdf on Windows; Linux reads the text layer instead (DECISIONS 2026-12-02).
 own-pdf = ["dep:fileid-pdf"]
 # The engine the macOS app hosts (`Contents/MacOS/fileidd`): links the Swift
 # FileIDAppleKit dylib through `src/apple/ffi.rs`, keeps state in
 # `~/Library/Application Support/FileID` and writes events on fd 2. Build with FileIDAppleKit on the linker path, e.g.
 # `LIBRARY_PATH=<swift build dir> cargo build --features apple-adapters`.
 # macOS only; CLI and TUI never enable it.
-apple-adapters = []
+apple-adapters = ["ml"]
 # Test builds only, never shipped (`assemble_app.sh` refuses the binary):
 # the app-hosted engine moves trashed files into `$FILEID_TEST_TRASH_ROOT`
 # instead of the user's Trash, and only with a scratch catalog. Lets the
@@ -184,6 +179,8 @@ test-trash-root = ["apple-adapters"]
 # On the Mac, videos AVFoundation cannot open (mkv, avi, webm) get a preview: the in-house demuxer cuts out a key frame
 # and VideoToolbox decodes H.264 and HEVC. Needs `apple-adapters`; any error falls back to the embedded cover.
 own-video = []
+# Serves describe and chat for Qwen3-VL GGUF models in-process with `fileid-llm` on the CPU. Other models, several images and audio still go to llama-server. Off by default (see DECISIONS.md).
+own-llm = ["dep:fileid-llm"]
 
 [dev-dependencies]
 fileid-http = { version = "0.1.0", path = "../../../../shared/crates/fileid-http", features = ["test-server"] }

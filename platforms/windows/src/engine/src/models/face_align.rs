@@ -3,6 +3,9 @@
 
 const OUT: usize = 112;
 
+/// Stored on every face the portable pipeline embeds, so a change of alignment or embedder can be told from the rows it made.
+pub const PORTABLE_PROCESSING: &str = "rust-align112-v1";
+
 /// Reject the crop when more than this fraction of pixels sample outside the source: edge-clamp replication smears
 /// corrupt the SFace embedding, and the caller falls back to the bbox crop. Env-overridable.
 fn max_out_of_bounds_fraction() -> f32 {

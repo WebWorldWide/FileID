@@ -74,7 +74,7 @@ In-house libraries live in `shared/crates/<name>`, outside any platform folder, 
 |---|---|---|
 | `fileid-http` | HTTP/1.1 client over rustls for model downloads and the loopback runtime calls: strict head parser, chunked decoder, keep-alive pool, proxy variables, https-only redirects on the Hugging Face hosts | reqwest, hyper, h2 and about 60 more crates |
 | `fileid-ann` | Deterministic HNSW index over f32 vectors with a bounds-checked snapshot format; used for visual search and face grouping | instant-distance |
-| `fileid-pdf` | Reads PDF page count, metadata, text (CJK, right-to-left, `/ActualText`) and the main page image; never renders. The engine tries it first and falls back to PDFKit or pdfium on any error | most pdfium calls |
+| `fileid-pdf` | Reads PDF page count, metadata, text (CJK, right-to-left, `/ActualText`) and the main page image; never renders. The engine tries it first and falls back to PDFKit on the Mac on any error; elsewhere it is the only PDF text reader | all pdfium calls |
 | `fileid-video` | MP4/MOV, Matroska/WebM, AVI and MPEG-TS demuxers, Motion-JPEG and VP8 key-frame decoders, NAL re-packaging for OS decoders, container date readers | `video_container_dates.rs`, many ffprobe and ffmpeg spawns |
 | `fileid-audio` | Title, artist, album artist and album tags of MP3, FLAC, MP4, Ogg, WAV and ADTS files, with the same results as the library it replaced | symphonia |
 | `fileid-meta` | Bounded EXIF reader for JPEG, TIFF, PNG, WebP and HEIF, and a small XML tokenizer | kamadak-exif, quick-xml |
@@ -156,7 +156,7 @@ Performance target: ≥ 140 files/s on M1 Pro (macOS) or comparable mid-tier x64
 - RAM++ ONNX (4585-tag auto-tagger, primary; CLIP scene tags as fallback) + CLIP ViT-B/32 ONNX (image + text)
 - YuNet ONNX (face detection) + SFace ONNX (128-d embedding) with 5-point similarity alignment; landmarks → PnP for pose
 - Windows.Media.Ocr (built-in WinRT OCR)
-- `fileid-pdf` for PDF text (pdfium-render for page images and as the fallback), Media Foundation for video, `fileid-video` for Motion-JPEG and VP8 frames Media Foundation cannot open
+- `fileid-pdf` for PDF text and scanned-page pictures, `Windows.Data.Pdf` for other page images, Media Foundation for video, `fileid-video` for Motion-JPEG and VP8 frames Media Foundation cannot open
 
 ### Inference acceleration
 

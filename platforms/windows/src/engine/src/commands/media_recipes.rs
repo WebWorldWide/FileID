@@ -81,7 +81,7 @@ pub(super) fn validate(recipe: &ToolRecipe) -> Result<()> {
         "proxy" => ensure!(["mp4", "webm"].contains(&format) && [640, 960].contains(&recipe.max_dimension), message::PROXY_FORMAT),
         _ => {
             ensure!(matches!(recipe.rotation_degrees, Some(90 | 180 | 270)), message::ROTATION);
-            ensure!(["mp4", "mov"].contains(&format), message::ROTATE_FORMAT);
+            ensure!(["mp4", "mov", "mkv", "webm"].contains(&format), message::ROTATE_FORMAT);
         }
     }
     Ok(())

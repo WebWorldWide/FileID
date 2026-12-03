@@ -79,7 +79,6 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy (-D warnings, full)
-        # pdfium-render binds libpdfium at runtime, so this compiles with no system pdfium.
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Build (release)
@@ -89,12 +88,24 @@ jobs:
         run: sh "$GITHUB_WORKSPACE/shared/scripts/strip-release.sh" target/release/FileIDEngine
 
       - name: Test (lib)
-        # `--lib` only: the pdf paths map an absent libpdfium to an Err instead of aborting.
         run: cargo test --lib
 
       - name: PDF reader crate — clippy and tests
         working-directory: shared/crates/fileid-pdf
         # Release: the fuzz test's per-document time budget is set for optimised code.
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --release --locked
+
+      - name: In-house LLM runtime — clippy and tests
+        working-directory: shared/crates/fileid-llm
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --release --locked
+
+      - name: JPEG decoder crate — clippy and tests
+        working-directory: shared/crates/fileid-jpeg
+        # Release: the fuzz tests' time budget is set for optimised code. Runs the SSE4.1 kernels on the hosted x86_64 runner.
         run: |
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --release --locked
@@ -121,7 +132,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/shared/scripts/check_binary_privacy.py" \
             target/release/FileIDEngine
 
-  # CLI: its own Cargo workspace, linking the engine as a library with default-features = false (no pdfium).
+  # CLI: its own Cargo workspace, linking the engine as a library with default-features = false.
   cli:
     name: CLI (fileid) — Linux x64
     runs-on: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON('["self-hosted","Linux","X64","fileid-adlon"]') || 'ubuntu-latest' }}

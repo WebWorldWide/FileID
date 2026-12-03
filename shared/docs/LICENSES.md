@@ -72,7 +72,7 @@ which the engine-only `deny.toml` does not apply to, not a licence matter), and
 | SQLitePCLRaw.lib.e_sqlite3 | 3.53.3 | Apache-2.0 (SQLite: public domain) | native DLL | notice | OK |
 | Windows SDK BuildTools, test packages, WiX 4.0.5 | - | Microsoft SDK terms / MIT / Apache-2.0 / MS-RL | build and test only; WiX's compiled bootstrapper stub lands in the setup executable | MS-RL applies to WiX files only, not to FileID | OK; OWNER item 3 asks for a one-line legal read of the stub |
 | ONNX Runtime 1.22.0 (source build, no telemetry) + DirectML EP, OpenVINO and CUDA/cuDNN packs | 1.22.0 | MIT / Microsoft redistributable / Apache-2.0 / NVIDIA EULAs | **no longer shipped**: the `ort-accel` feature, `onnxruntime.dll`, `DirectML.dll`, the OpenVINO/QNN/CUDA packs and their build workflows were removed (tract runs every model) | none | OK. Row kept for history; the CUDA llama.cpp runtime is installed by the user and FileID does not ship or download it |
-| PDFium (bblanchon chromium/7857) | 7857 | Apache-2.0 + BSD-3 third-party | `pdfium.dll` | its `licenses/` folder | OK; notice entry added, staging of the folder is OWNER item 4 |
+| PDFium (bblanchon chromium/7857) | 7857 | Apache-2.0 + BSD-3 third-party | **no longer shipped**: the engine draws PDF pages with Windows.Data.Pdf; `publish-bundle.ps1`, the MSI project and `verify-store-package.ps1` refuse `pdfium.dll` | none | OK. Row kept for history |
 | llama.cpp b12774 | - | MIT | Store package, x64 and ARM64 MSI and setup bundle (`THIRD-PARTY-NOTICES.txt` + `LICENSE` staged by `fetch-store-runtimes.ps1`) | notice | OK |
 | `THIRD_PARTY_NOTICES.txt`, `LICENSE.txt` | - | - | now copied into the publish directory (MSI, harvested) and the MSIX payload; `verify-store-package.ps1` requires them | - | FIXED (Windows scripts untested here) |
 
@@ -126,7 +126,7 @@ The weights are never bundled; they are downloaded at a pinned revision after th
    `shared/licenses/components.json` (WindowsAppSDK especially). WiX's MS-RL bootstrapper stub in the
    setup executable deserves a one-line legal confirmation (the WiX FAQ says output is not
    subject to MS-RL).
-4. **ONNX Runtime third-party notices.** No longer applies: no FileID binary carries ONNX Runtime. (The vendored Swift package and the Swift engine were deleted 2026-11-18.) PDFium's `licenses/` folder still needs staging.
+4. **ONNX Runtime third-party notices.** No longer applies: no FileID binary carries ONNX Runtime. (The vendored Swift package and the Swift engine were deleted 2026-11-18.) PDFium no longer ships either.
 5. **FFmpeg/OpenH264.** If a media runtime is ever shipped: ship the LGPL source + licence it
    already records, and get codec patent clearance (a source-built OpenH264 has no Cisco grant).
 6. **SFace training data.** The weights are Apache-2.0 but the repo does not state the training

@@ -10,24 +10,26 @@ description = "Benchmark binaries for the in-house components. One feature per c
 http = ["dep:fileid-http", "dep:tokio"]
 ann = ["dep:fileid-ann", "dep:sha2", "dep:anyhow"]
 walk = []
-log = ["dep:chrono", "dep:serde_json", "dep:tracing", "dep:tracing-log", "dep:tracing-subscriber"]
+log = ["dep:chrono", "dep:tracing"]
 mem = ["dep:libc"]
 hex = []
 hash = ["dep:ring"]
 zip = ["dep:fileid-zip"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip"]
+jpeg = ["dep:fileid-jpeg"]
+base64 = []
+dirlist = []
+mpmc = ["dep:tokio"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
 fileid-http = { path = "../../crates/fileid-http", optional = true }
 fileid-ann = { path = "../../crates/fileid-ann", optional = true }
 fileid-zip = { path = "../../crates/fileid-zip", optional = true }
+fileid-jpeg = { path = "../../crates/fileid-jpeg", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"], optional = true }
 chrono = { version = "0.4.20", optional = true }
-serde_json = { version = "1", features = ["preserve_order"], optional = true }
-tracing = { version = "0.1", optional = true }
-tracing-log = { version = "0.2", default-features = false, features = ["log-tracer", "std"], optional = true }
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "tracing-log"], optional = true }
+tracing = { version = "0.1", default-features = false, features = ["std"], optional = true }
 libc = { version = "0.2", optional = true }
 sha2 = { version = "0.11", optional = true }
 ring = { version = "0.17", default-features = false, optional = true }
@@ -72,3 +74,23 @@ required-features = ["hash"]
 name = "new_zip"
 path = "src/bin/new_zip.rs"
 required-features = ["zip"]
+
+[[bin]]
+name = "new_jpeg"
+path = "src/bin/new_jpeg.rs"
+required-features = ["jpeg"]
+
+[[bin]]
+name = "new_base64"
+path = "src/bin/new_base64.rs"
+required-features = ["base64"]
+
+[[bin]]
+name = "new_dirlist"
+path = "src/bin/new_dirlist.rs"
+required-features = ["dirlist"]
+
+[[bin]]
+name = "new_mpmc"
+path = "src/bin/new_mpmc.rs"
+required-features = ["mpmc"]

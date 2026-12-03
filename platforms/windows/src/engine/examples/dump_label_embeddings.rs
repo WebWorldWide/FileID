@@ -10,9 +10,8 @@ use fileid_engine::models::ClipTokenizer;
 const BATCH: usize = 64;
 
 fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::INFO)
-        .init();
+    use fileid_engine::logging::{self, Logger, Stdout};
+    logging::install(Logger::new(logging::log_filter(Some("info"))).text(Stdout, tracing::level_filters::LevelFilter::TRACE, true))?;
     let args: Vec<String> = std::env::args().collect();
     let [_, labels_path, out_path] = args.as_slice() else {
         anyhow::bail!("usage: dump_label_embeddings <labels.txt> <out.f32>");

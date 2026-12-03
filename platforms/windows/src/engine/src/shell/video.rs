@@ -94,7 +94,7 @@ fn scaled_video_dimensions(width: u32, height: u32, max_edge: u32) -> Option<(u3
     ))
 }
 
-/// Media Foundation first; a Motion-JPEG or VP8 video it cannot open (webm without the VP8 extension) is decoded
+/// Media Foundation first; a Motion-JPEG, VP8 or VP9 video it cannot open (webm without the VP8 or VP9 extension) is decoded
 /// in process.
 pub fn keyframe_25pct(path: &Path) -> Result<VideoFrame> {
     media_foundation_frame(path).or_else(|error| match crate::util::own_video::frame_in_process(path) {

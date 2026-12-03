@@ -10,9 +10,9 @@ use super::native_admission::{reserve_host, HostAdmissionError, RequestWork};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
-use base64::Engine as _;
 use tokio::process::Command;
 use super::native_process::{OwnedProcess, ProcessTracker};
+use super::own_llm::OwnBackend;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Timings {
@@ -24,7 +24,8 @@ pub struct Timings {
 
 pub struct VlmServer {
     last_timings: parking_lot::Mutex<Option<Timings>>,
-    process: OwnedProcess,
+    process: Option<OwnedProcess>,
+    own: Option<OwnBackend>,
     base_url: String,
     api_key: String,
     client: fileid_http::Client,
@@ -71,6 +72,26 @@ impl VlmServer {
     pub async fn start_with_arguments(gguf: &Path, mmproj: &Path, cancel: &Arc<AtomicBool>, arguments: Option<&[String]>) -> Result<Self> {
         if arguments.is_some_and(|args| !super::launch_tuning::valid(args)) { bail!("Launch flags outside the tuning allowlist"); }
         if cancel.load(Ordering::Relaxed) { bail!("VLM server startup cancelled"); }
+        if arguments.is_none() && let Some(own) = OwnBackend::start(gguf, mmproj, cancel).await? {
+            tracing::info!(model = %crate::platform::redact_path_for_log(gguf), "[VLM-SERVER] ready (in-process)");
+            return Ok(Self {
+                last_timings: parking_lot::Mutex::new(None),
+                process: None,
+                own: Some(own),
+                base_url: String::new(),
+                api_key: String::new(),
+                client: build_loopback_client()?,
+                scheduler: ResourceScheduler::shared(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                request_gate: tokio::sync::Mutex::new(()),
+            });
+        }
+        Self::start_llama_server(gguf, mmproj, cancel, arguments).await
+    }
+
+    pub(crate) async fn start_llama_server(gguf: &Path, mmproj: &Path, cancel: &Arc<AtomicBool>, arguments: Option<&[String]>) -> Result<Self> {
+        if cancel.load(Ordering::Relaxed) { bail!("VLM server startup cancelled"); }
+        #[cfg(feature = "ml")]
         crate::pipeline::scan_models::release_for_other_models();
         let memory_mb = crate::util::model_memory::require_model_headroom(gguf,mmproj)
             .await.map_err(super::native_admission::HostAdmissionError)?;
@@ -203,7 +224,8 @@ impl VlmServer {
         resources.retain_memory();
         Ok(Self {
             last_timings: parking_lot::Mutex::new(None),
-            process: child,
+            process: Some(child),
+            own: None,
             base_url,
             api_key,
             client,
@@ -232,16 +254,20 @@ impl VlmServer {
         self.dispatch(&[], prompt, max_tokens, cancel).await
     }
     async fn dispatch(&self, image_paths: &[&Path], prompt: &str, max_tokens: u32, cancel: Arc<AtomicBool>) -> Result<String> {
-        let _turn = tokio::select! { biased;
+        let turn = tokio::select! { biased;
             _ = wait_request_cancelled(&cancel, &self.cancel) => return Err(HostAdmissionError(anyhow!("Native request cancelled before admission")).into()),
             turn = self.request_gate.lock() => turn,
         };
-        if let Some(status) = self.process.poll_exit()? { bail!("VLM server already exited ({status})"); }
+        let Some(process) = &self.process else {
+            let own = self.own.as_ref().context("VLM server has neither a process nor an in-process model")?;
+            return self.dispatch_own(own, turn, image_paths, prompt, max_tokens, cancel).await;
+        };
+        if let Some(status) = process.poll_exit()? { bail!("VLM server already exited ({status})"); }
         let stop = self.cancel.clone(); let request = cancel.clone();
         let resources = super::native_admission::reserve_host_when(self.scheduler.clone(), Demand { memory_mb: 512, cpu: 1, io: 1 },
             move || stop.load(Ordering::Relaxed) || request.load(Ordering::Relaxed)).await?;
         if cancel.load(Ordering::Relaxed) || self.cancel.load(Ordering::Relaxed) { return Err(HostAdmissionError(anyhow!("Native request cancelled before dispatch")).into()); }
-        let mut work = RequestWork::new(&self.process, resources)?;
+        let mut work = RequestWork::new(process, resources)?;
         let (result, cancelled) = tokio::select! { biased;
             _ = wait_request_cancelled(&cancel, &self.cancel) => (Err(HostAdmissionError(anyhow!("Native request cancelled")).into()), true),
             result = self.complete_owned(image_paths, prompt, max_tokens, &mut work) => (result, false),
@@ -249,8 +275,24 @@ impl VlmServer {
         let native_incomplete = work.native_incomplete();
         drop(work);
         if cancelled && native_incomplete
-            && let Err(cleanup) = self.process.stop_and_wait().await { return Err(HostAdmissionError(cleanup.context("Cancelled request cleanup failed")).into()); }
+            && let Err(cleanup) = process.stop_and_wait().await { return Err(HostAdmissionError(cleanup.context("Cancelled request cleanup failed")).into()); }
         result
+    }
+
+    async fn dispatch_own(&self, own: &OwnBackend, turn: tokio::sync::MutexGuard<'_, ()>, image_paths: &[&Path], prompt: &str, max_tokens: u32, cancel: Arc<AtomicBool>) -> Result<String> {
+        let (stop, request) = (self.cancel.clone(), cancel.clone());
+        let cancelled = move || stop.load(Ordering::Relaxed) || request.load(Ordering::Relaxed);
+        let resources = super::native_admission::reserve_host_when(self.scheduler.clone(), Demand { memory_mb: 512, cpu: 1, io: 1 }, cancelled.clone()).await?;
+        if cancelled() { return Err(HostAdmissionError(anyhow!("Native request cancelled before dispatch")).into()); }
+        if let Some(served) = own.serve(image_paths, prompt, max_tokens, cancelled, resources).await? {
+            *self.last_timings.lock() = served.timings;
+            return Ok(served.text);
+        }
+        drop(turn);
+        let fallback = own.fallback(&self.cancel).await?;
+        let text = Box::pin(fallback.dispatch(image_paths, prompt, max_tokens, cancel)).await?;
+        *self.last_timings.lock() = fallback.last_timings();
+        Ok(text)
     }
 
     pub fn last_timings(&self) -> Option<Timings> {
@@ -258,15 +300,16 @@ impl VlmServer {
     }
 
     pub(crate) fn pid(&self) -> Option<u32> {
-        self.process.pid()
+        self.process.as_ref().and_then(OwnedProcess::pid)
     }
 
     pub(crate) fn reusable_idle(&self) -> bool {
-        !self.cancel.load(Ordering::Relaxed) && self.process.reusable_idle()
+        !self.cancel.load(Ordering::Relaxed) && self.process.as_ref().is_none_or(OwnedProcess::reusable_idle)
     }
     pub(crate) async fn shutdown(self) -> Result<()> {
         self.cancel.store(true, Ordering::Relaxed);
-        self.process.shutdown().await
+        if let Some(own) = self.own { own.shutdown().await?; }
+        match self.process { Some(process) => process.shutdown().await, None => Ok(()) }
     }
 
     async fn complete_owned(&self, image_paths: &[&Path], prompt: &str, max_tokens: u32, work: &mut RequestWork<'_>) -> Result<String> {
@@ -340,7 +383,7 @@ async fn read_image_bounded(path: &Path) -> Result<Vec<u8>> {
     tokio::task::spawn_blocking(move || read_image_bounded_sync(&path, MAX_VLM_ENCODED_BYTES)).await.context("join fixture image read")?
 }
 
-fn read_image_bounded_sync(path: &Path, limit: u64) -> Result<Vec<u8>> {
+pub(super) fn read_image_bounded_sync(path: &Path, limit: u64) -> Result<Vec<u8>> {
     use std::io::Read;
     let safe_path = crate::platform::redact_path_for_log(path);
     let len = std::fs::metadata(path).with_context(|| format!("stat image {safe_path}"))?.len();
@@ -363,7 +406,7 @@ fn validate_sequence(image_paths: &[&Path], prompt: &str, max_tokens: u32) -> Re
     validate_prompt(prompt, max_tokens)
 }
 
-fn is_wav(bytes: &[u8]) -> bool {
+pub(super) fn is_wav(bytes: &[u8]) -> bool {
     bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE"
 }
 
@@ -385,9 +428,9 @@ async fn multimodal_body_admitted(image_paths: &[&Path], prompt: &str, max_token
         remaining -= bytes.len() as u64;
         // Speech models take audio through the same multimodal channel.
         if is_wav(&bytes) {
-            content.push(serde_json::json!({"type": "input_audio", "input_audio": {"data": base64::engine::general_purpose::STANDARD.encode(&bytes), "format": "wav"}}));
+            content.push(serde_json::json!({"type": "input_audio", "input_audio": {"data": crate::util::base64::encode(&bytes), "format": "wav"}}));
         } else {
-            content.push(serde_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), base64::engine::general_purpose::STANDARD.encode(&bytes))}}));
+            content.push(serde_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), crate::util::base64::encode(&bytes))}}));
         }
     }
     Ok(serde_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
@@ -410,7 +453,7 @@ async fn multimodal_body(image_paths: &[&Path], prompt: &str, max_tokens: u32) -
         let bytes = tokio::task::spawn_blocking(move || read_image_bounded_sync(&path, remaining)).await.context("join fixture image read")??;
         if bytes.is_empty() { bail!("A visual-model frame is empty"); }
         remaining -= bytes.len() as u64;
-        content.push(serde_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), base64::engine::general_purpose::STANDARD.encode(&bytes))}}));
+        content.push(serde_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), crate::util::base64::encode(&bytes))}}));
     }
     Ok(serde_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
 }
@@ -506,8 +549,8 @@ mod tests {
         let content = body["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content.len(), 3);
         assert_eq!(content[0]["text"], "Frame times: 1, 2");
-        assert_eq!(content[1]["image_url"]["url"], format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)));
-        assert_eq!(content[2]["image_url"]["url"], format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)));
+        assert_eq!(content[1]["image_url"]["url"], format!("data:image/png;base64,{}", crate::util::base64::encode(png)));
+        assert_eq!(content[2]["image_url"]["url"], format!("data:image/jpeg;base64,{}", crate::util::base64::encode(jpeg)));
         assert_eq!(body["max_tokens"], 512);
         assert_eq!(body["n_predict"], 512);
         assert_eq!(body["temperature"], 0.0);

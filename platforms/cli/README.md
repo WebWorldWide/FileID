@@ -20,8 +20,7 @@ fileid --help
 ```
 
 The script builds `FileIDEngine`, `fileid`, and `fileid-tui` in release mode and
-installs them in `~/.cargo/bin`. On Windows, the PowerShell installer also
-stages PDFium:
+installs them in `~/.cargo/bin`. On Windows, use the PowerShell installer:
 
 ```powershell
 .\scripts\build-tools.ps1

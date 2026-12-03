@@ -1,4 +1,4 @@
-// Windows shell + system integrations: each Win32 submodule is a thin RAII wrapper over a Win32 / WinRT API (trash, ocr, tags, video, heic). Sleep prevention lives in `crate::platform` because it is cross-cutting.
+// Windows shell + system integrations: each Win32 submodule is a thin RAII wrapper over a Win32 / WinRT API (trash, ocr, tags, video, heic, pdf_page). Sleep prevention lives in `crate::platform` because it is cross-cutting.
 // On other targets each module is replaced by a same-surface fallback.
 // Linux carries real, dependency-free backends built on std + libc + subprocess:
 // reveal → org.freedesktop.FileManager1.ShowItems (dbus-send/gdbus), falling back to `xdg-open` on the parent dir
@@ -20,6 +20,7 @@
 #[cfg(windows)] pub mod ocr;
 #[cfg(windows)] pub mod video;
 #[cfg(windows)] pub mod heic;
+#[cfg(windows)] pub mod pdf_page;
 #[cfg(windows)] pub(crate) mod mf_media;
 #[cfg(unix)] #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))] pub(crate) mod gstreamer;
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))] mod macos;
@@ -651,11 +652,11 @@ pub mod thumbnail {
     }
 
     fn decode_upright(path: &Path, dim: u32) -> Result<image::DynamicImage> {
-        use crate::pipeline::{raw_preview, tagging};
+        use crate::pipeline::{decode, raw_preview};
         let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
-        let bytes = tagging::read_image_bytes(path).context("reading thumbnail source")?;
+        let bytes = decode::read_image_bytes(path).context("reading thumbnail source")?;
         if raw_preview::is_raw_extension(&ext)
-            && let Some((rgb, w, h)) = tagging::decode_raw_preview_at_least(path, Some(&bytes), 1, dim) {
+            && let Some((rgb, w, h)) = decode::decode_raw_preview_at_least(path, Some(&bytes), 1, dim) {
                 return rgb_image(rgb, w, h);
             }
         match decode_with_orientation(&bytes, dim) {
@@ -669,24 +670,24 @@ pub mod thumbnail {
     }
 
     fn decode_with_orientation(bytes: &[u8], dim: u32) -> Result<image::DynamicImage> {
-        use crate::pipeline::tagging;
+        use crate::pipeline::decode;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<image::DynamicImage> {
             let reader = || {
                 image::ImageReader::new(std::io::Cursor::new(bytes))
                     .with_guessed_format()
                     .context("detecting image format")
             };
-            let orientation = tagging::exif_orientation(bytes);
+            let orientation = decode::exif_orientation(bytes);
             let decoder = reader()?;
             let scaled = (decoder.format() == Some(image::ImageFormat::Jpeg))
-                .then(|| tagging::decode_jpeg_scaled_to(bytes, dim))
+                .then(|| decode::decode_jpeg_scaled_to(bytes, dim))
                 .flatten();
             let mut image = match scaled {
                 Some((rgb, w, h)) => rgb_image(rgb, w, h)?,
                 None => {
                     let (w, h) = reader()?.into_dimensions().context("reading thumbnail dimensions")?;
                     anyhow::ensure!(
-                        u64::from(w) * u64::from(h) <= tagging::MAX_DECODED_PIXELS,
+                        u64::from(w) * u64::from(h) <= decode::MAX_DECODED_PIXELS,
                         "image too large to thumbnail"
                     );
                     decoder.decode().context("decoding thumbnail source")?
@@ -787,7 +788,7 @@ pub mod thumbnail {
             let path = fixture.join("large.jpg");
             let encoded = jpeg_with_orientation(2048, 1024, Some(8));
             std::fs::write(&path, &encoded).unwrap();
-            let (rgb, w, h) = crate::pipeline::tagging::decode_jpeg_scaled_to(&encoded, 256).expect("DCT-scaled");
+            let (rgb, w, h) = crate::pipeline::decode::decode_jpeg_scaled_to(&encoded, 256).expect("DCT-scaled");
             assert_eq!((w, h), (256, 128), "1/8 scale still covers the 256 px request");
             assert_eq!(rgb.len(), 256 * 128 * 3);
             let thumb = render_oriented(&path, 256).unwrap();
@@ -2390,7 +2391,7 @@ pub mod video {
         #[test]
         fn videos_avfoundation_cannot_open_get_a_frame_from_the_in_house_demuxer() {
             let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media");
-            for name in ["h264.mkv", "hevc.mkv", "h264.avi", "mjpeg.avi", "vp8.webm"] {
+            for name in ["h264.mkv", "hevc.mkv", "h264.avi", "mjpeg.avi", "vp8.webm", "vp9.webm"] {
                 let frame = super::keyframe_25pct(&media.join(name)).unwrap_or_else(|error| panic!("{name}: {error:#}"));
                 assert_eq!((frame.width, frame.height), (320, 180), "{name}");
                 assert!(frame.rgb.iter().any(|byte| *byte != frame.rgb[0]), "{name}: flat frame");
@@ -2401,7 +2402,7 @@ pub mod video {
         #[test]
         fn a_video_the_in_house_path_cannot_decode_falls_back_to_its_embedded_cover() {
             let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media");
-            let frame = super::keyframe_25pct(&media.join("vp9-cover.mkv")).expect("the attached cover");
+            let frame = super::keyframe_25pct(&media.join("mpeg4-cover.mkv")).expect("the attached cover");
             assert_eq!((frame.width, frame.height), (48, 32));
             assert!(frame.rgb[2] > frame.rgb[0], "not the blue cover: {:?}", &frame.rgb[..3]);
         }

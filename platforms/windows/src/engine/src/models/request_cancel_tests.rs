@@ -106,7 +106,8 @@ async fn fixture(
     lease.retain_memory();
     let server = Arc::new(VlmServer {
         last_timings: parking_lot::Mutex::new(None),
-        process,
+        process: Some(process),
+        own: None,
         base_url: url,
         api_key: "generated-auth".into(),
         client: build_loopback_client().unwrap(),
@@ -175,7 +176,7 @@ async fn independent_request_precancel_preserves_idle_native_for_next_request() 
         .await
         .unwrap();
     worker.join().unwrap();
-    assert!(server.process.poll_exit().unwrap().is_none());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     receipt(
         &root,
         serde_json::json!({"precancelledRequestOnly":true,"healthyNextRequest":true}),
@@ -253,7 +254,7 @@ async fn queued(server: &Arc<VlmServer>, root: &Path, s: &ResourceScheduler, sto
     assert!(error.downcast_ref::<HostAdmissionError>().is_some());
     assert_eq!(s.snapshot().waiting, 0);
     assert_eq!(snapshot(s), (72, 1, 1, 2));
-    assert!(server.process.poll_exit().unwrap().is_none());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     drop(blocker);
 }
 #[tokio::test]
@@ -306,7 +307,7 @@ async fn independent_request_dispatched_cancel_returns_only_after_confirmed_reap
         .unwrap()
         .unwrap_err();
     assert!(error.downcast_ref::<HostAdmissionError>().is_some());
-    assert!(server.process.poll_exit().unwrap().is_some());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_some());
     assert_eq!(snapshot(&s), (0, 0, 0, 0));
     assert!(tracker.allows_fallback());
     assert!(!server.cancel.load(Ordering::Relaxed));
@@ -352,7 +353,7 @@ async fn independent_request_predispatch_fifo_cancel_preserves_native_and_live_r
         .unwrap()
         .unwrap_err();
     assert!(error.downcast_ref::<HostAdmissionError>().is_some());
-    assert!(server.process.poll_exit().unwrap().is_none());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     assert_eq!(snapshot(&s), (576, 1, 1, 2));
     drop(writer);
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -386,7 +387,7 @@ async fn independent_request_abandoned_dispatch_is_retained_by_shared_shutdown()
     request.abort();
     assert!(request.await.unwrap_err().is_cancelled());
     tracker.shutdown().await.unwrap();
-    assert!(server.process.poll_exit().unwrap().is_some());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_some());
     assert_eq!(snapshot(&s), (0, 0, 0, 0));
     release.send(false).unwrap();
     worker.join().unwrap();
@@ -402,7 +403,7 @@ fn independent_request_actual_startup_and_pipeline_do_not_retain_old_job_cancel_
     assert!(source.contains("cancel: Arc::new(AtomicBool::new(false))"));
     assert!(source.contains("move || stop.load(Ordering::Relaxed) || request.load(Ordering::Relaxed)"));
     assert!(source.contains("if cancelled && native_incomplete"));
-    assert!(source.contains("self.process.stop_and_wait().await"));
+    assert!(source.contains("process.stop_and_wait().await"));
     let pipeline = include_str!("../pipeline/deep_analyze.rs");
     let start = pipeline.find("async fn complete_cancellable(").unwrap();
     let end = pipeline[start..].find("/// Analyze one file").unwrap() + start;

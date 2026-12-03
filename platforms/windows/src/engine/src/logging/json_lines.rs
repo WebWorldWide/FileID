@@ -1,93 +1,80 @@
 //! One JSON object per event: `{"timestamp","level","fields":{"message",...},"target"}`.
 //!
-//! The line is written straight into the formatter's buffer, so an event costs no intermediate allocation.
+//! The line is written straight into the caller's buffer, so an event costs no intermediate allocation.
 
 use std::fmt::{self, Write as _};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use tracing::field::{Field, Visit};
-use tracing::{Event, Subscriber};
-use tracing_log::NormalizeEvent;
-use tracing_subscriber::fmt::format::Writer;
-use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
-use tracing_subscriber::registry::LookupSpan;
+use tracing::Level;
 
-pub(crate) struct JsonLines;
+use super::subscriber::Fields;
 
-impl<S, N> FormatEvent<S, N> for JsonLines
-where
-    S: Subscriber + for<'a> LookupSpan<'a>,
-    N: for<'a> FormatFields<'a> + 'static,
-{
-    fn format_event(&self, _: &FmtContext<'_, S, N>, mut writer: Writer<'_>, event: &Event<'_>) -> fmt::Result {
-        let normalized = event.normalized_metadata();
-        let metadata = normalized.as_ref().unwrap_or_else(|| event.metadata());
-        writer.write_str("{\"timestamp\":\"")?;
-        write_timestamp(&mut writer)?;
-        write!(writer, "\",\"level\":\"{}\",\"fields\":{{", metadata.level().as_str())?;
-        let mut fields = FieldWriter { out: &mut writer, first: true, result: Ok(()) };
-        event.record(&mut fields);
-        fields.result?;
-        writer.write_str("},\"target\":")?;
-        write_string(&mut writer, metadata.target())?;
-        writer.write_str("}\n")
-    }
+pub(crate) fn write_line(out: &mut String, since_epoch: Duration, level: Level, target: &str, record: &dyn Fn(&mut dyn Fields)) -> fmt::Result {
+    out.write_str("{\"timestamp\":\"")?;
+    write_timestamp(out, since_epoch)?;
+    write!(out, "\",\"level\":\"{}\",\"fields\":{{", level.as_str())?;
+    let mut fields = FieldWriter { out, first: true, result: Ok(()) };
+    record(&mut fields);
+    fields.result?;
+    out.write_str("},\"target\":")?;
+    write_string(out, target)?;
+    out.write_str("}\n")
 }
 
-struct FieldWriter<'a, 'w> {
-    out: &'a mut Writer<'w>,
+struct FieldWriter<'a> {
+    out: &'a mut String,
     first: bool,
     result: fmt::Result,
 }
 
-impl FieldWriter<'_, '_> {
-    fn key(&mut self, field: &Field) -> fmt::Result {
+impl FieldWriter<'_> {
+    fn key(&mut self, name: &str) -> fmt::Result {
         if !self.first {
             self.out.write_char(',')?;
         }
         self.first = false;
-        write_string(self.out, field.name())?;
+        write_string(self.out, name)?;
         self.out.write_char(':')
     }
 
-    fn put(&mut self, field: &Field, value: impl FnOnce(&mut Writer<'_>) -> fmt::Result) {
+    fn put(&mut self, name: &str, value: impl FnOnce(&mut String) -> fmt::Result) {
         if self.result.is_ok() {
-            self.result = self.key(field).and_then(|()| value(self.out));
+            self.result = self.key(name).and_then(|()| value(self.out));
         }
     }
 }
 
-impl Visit for FieldWriter<'_, '_> {
-    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        self.put(field, |out| {
+impl Fields for FieldWriter<'_> {
+    fn debug(&mut self, name: &str, value: &dyn fmt::Debug) {
+        self.put(name, |out| {
             out.write_char('"')?;
             write!(Escaped(out), "{value:?}")?;
             out.write_char('"')
         });
     }
 
-    fn record_str(&mut self, field: &Field, value: &str) {
-        self.put(field, |out| write_string(out, value));
+    fn str(&mut self, name: &str, value: &str) {
+        self.put(name, |out| write_string(out, value));
     }
 
-    fn record_i64(&mut self, field: &Field, value: i64) {
-        self.put(field, |out| write!(out, "{value}"));
+    fn i64(&mut self, name: &str, value: i64) {
+        self.put(name, |out| write!(out, "{value}"));
     }
 
-    fn record_u64(&mut self, field: &Field, value: u64) {
-        self.put(field, |out| write!(out, "{value}"));
+    fn u64(&mut self, name: &str, value: u64) {
+        self.put(name, |out| write!(out, "{value}"));
     }
 
-    fn record_bool(&mut self, field: &Field, value: bool) {
-        self.put(field, |out| write!(out, "{value}"));
+    fn bool(&mut self, name: &str, value: bool) {
+        self.put(name, |out| write!(out, "{value}"));
     }
 
-    fn record_f64(&mut self, field: &Field, value: f64) {
-        self.put(field, |out| if value.is_finite() { write!(out, "{value:?}") } else { out.write_str("null") });
+    fn f64(&mut self, name: &str, value: f64) {
+        self.put(name, |out| if value.is_finite() { write!(out, "{value:?}") } else { out.write_str("null") });
     }
 
-    fn record_error(&mut self, field: &Field, value: &(dyn std::error::Error + 'static)) {
-        self.put(field, |out| {
+    fn error(&mut self, name: &str, value: &(dyn std::error::Error + 'static)) {
+        self.put(name, |out| {
             out.write_char('"')?;
             write!(Escaped(out), "{value}")?;
             out.write_char('"')
@@ -95,16 +82,16 @@ impl Visit for FieldWriter<'_, '_> {
     }
 }
 
-fn write_string(out: &mut Writer<'_>, text: &str) -> fmt::Result {
+fn write_string(out: &mut String, text: &str) -> fmt::Result {
     out.write_char('"')?;
     Escaped(out).write_str(text)?;
     out.write_char('"')
 }
 
 /// Escapes what JSON requires (quote, backslash, control characters) and passes everything else through.
-struct Escaped<'a, 'w>(&'a mut Writer<'w>);
+struct Escaped<'a>(&'a mut String);
 
-impl fmt::Write for Escaped<'_, '_> {
+impl fmt::Write for Escaped<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         let mut clean_from = 0;
         for (at, byte) in text.bytes().enumerate() {
@@ -133,8 +120,7 @@ impl fmt::Write for Escaped<'_, '_> {
 }
 
 /// RFC 3339 in UTC with microseconds, for example `2024-06-12T15:30:12.123456Z`.
-fn write_timestamp(out: &mut Writer<'_>) -> fmt::Result {
-    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+pub(super) fn write_timestamp(out: &mut String, since_epoch: Duration) -> fmt::Result {
     let (days, seconds) = ((since_epoch.as_secs() / 86_400) as i64, since_epoch.as_secs() % 86_400);
     let (year, month, day) = civil_from_days(days);
     write!(
@@ -163,40 +149,22 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
     use std::sync::{Arc, Mutex};
 
-    use tracing_subscriber::fmt::MakeWriter;
+    use crate::logging::{Filter, Logger};
+    use tracing::level_filters::LevelFilter;
 
-    use super::JsonLines;
-
-    #[derive(Clone, Default)]
-    struct Captured(Arc<Mutex<Vec<u8>>>);
-
-    impl Write for Captured {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl MakeWriter<'_> for Captured {
-        type Writer = Captured;
-
-        fn make_writer(&self) -> Captured {
-            self.clone()
-        }
+    fn captured() -> (Arc<Mutex<Vec<u8>>>, Logger) {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let sink = bytes.clone();
+        let logger = Logger::new(Filter::with_default(LevelFilter::TRACE)).json_lines(move |line: &[u8]| sink.lock().unwrap().extend_from_slice(line));
+        (bytes, logger)
     }
 
     fn logged(emit: impl FnOnce()) -> Vec<serde_json::Value> {
-        let captured = Captured::default();
-        let subscriber = tracing_subscriber::fmt().event_format(JsonLines).with_writer(captured.clone()).finish();
-        tracing::subscriber::with_default(subscriber, emit);
-        let text = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        let (bytes, logger) = captured();
+        tracing::subscriber::with_default(logger, emit);
+        let text = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
         text.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
     }
 
@@ -227,22 +195,6 @@ mod tests {
         assert_eq!(lines[0]["fields"]["path"], "\"/a/b\"");
         assert_eq!(lines[0]["fields"]["shown"], "7");
         assert_eq!(lines[0]["fields"]["error"], "disk gone");
-    }
-
-    #[test]
-    fn a_log_crate_record_keeps_its_own_target_and_message() {
-        use tracing_log::log;
-        let lines = logged(|| {
-            let record = log::Record::builder()
-                .args(format_args!("from a dependency"))
-                .level(log::Level::Warn)
-                .target("tract_core::ops")
-                .build();
-            tracing_log::format_trace(&record).unwrap();
-        });
-        assert_eq!(lines[0]["target"], "tract_core::ops");
-        assert_eq!(lines[0]["level"], "WARN");
-        assert_eq!(lines[0]["fields"]["message"], "from a dependency");
     }
 
     #[test]
@@ -296,10 +248,9 @@ mod tests {
 
     #[test]
     fn a_line_has_keys_in_a_fixed_order_and_a_microsecond_timestamp() {
-        let captured = Captured::default();
-        let subscriber = tracing_subscriber::fmt().event_format(JsonLines).with_writer(captured.clone()).finish();
-        tracing::subscriber::with_default(subscriber, || tracing::info!(a = 1_u64, "m"));
-        let text = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        let (bytes, logger) = captured();
+        tracing::subscriber::with_default(logger, || tracing::info!(a = 1_u64, "m"));
+        let text = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
         assert!(text.starts_with("{\"timestamp\":\""));
         assert!(text.contains("\",\"level\":\"INFO\",\"fields\":{"));
         assert!(text.ends_with(&format!("}},\"target\":\"{}\"}}\n", module_path!())));

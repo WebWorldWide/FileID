@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use fileid_meta::exif::{Context as ExifContext, Tag, Value};
 use parking_lot::Mutex;
 use tokio::sync::{mpsc, Semaphore};
 
@@ -19,16 +18,6 @@ fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
 fn composite_hashes(file: &DiscoveredFile, legacy: bool) -> (Option<[u8; 32]>, Option<LegacyHashes>) {
     crate::util::content_hash::content_hashes(&file.path, file.size_bytes, legacy)
         .map_or((None, None), |(hash, legacy)| (Some(hash), legacy))
-}
-
-/// Per-stage `[PERF]` tracing for perf investigations; off unless `FILEID_PERF_TRACE=1`.
-pub(crate) fn perf_trace_enabled() -> bool {
-    static FLAG: OnceLock<bool> = OnceLock::new();
-    *FLAG.get_or_init(|| {
-        std::env::var("FILEID_PERF_TRACE")
-            .map(|s| !s.is_empty() && s != "0")
-            .unwrap_or(false)
-    })
 }
 
 #[inline]
@@ -45,6 +34,13 @@ fn perf_trace(stage: &str, path: &std::path::Path, elapsed_ms: f64) {
 }
 
 use crate::coordinator::ScanCoordinator;
+pub(crate) use super::tagged::{perf_trace_enabled, BUSY_MESSAGE, TIMED_OUT_MESSAGE, UNDECODABLE_IMAGE_MESSAGE};
+pub use super::tagged::{DetectedFace, TaggedFile, VisionFace};
+use super::decode::{
+    STATS_MPF_PREVIEWS, compute_dhash, crop_and_resize_face, decode_image_sync, decode_image_sync_with, decode_video_keyframe_sync,
+    exif_from_head, open_image_file, probe_image_decode_reservation_bytes, read_primary_exif, resize_rgb_quality,
+    scaled_jpeg_reservation_for, video_capture_fields, ExifFields,
+};
 use crate::models::runtime::error_has_device_removed_marker;
 use crate::models::{bge_text::BgeText, face_align, face_geometry, mobileclip::MobileClipImage, scene_vocab::SceneLabeler, sface::SFace, yunet::YuNet};
 use crate::pipeline::batch_clip::ClipBatchCoordinator;
@@ -71,7 +67,6 @@ static STATS_TOTAL_US: AtomicU64 = AtomicU64::new(0);
 static STATS_RAMPLUS_US: AtomicU64 = AtomicU64::new(0);
 static STATS_VISION_WAIT_US: AtomicU64 = AtomicU64::new(0);
 pub static STATS_TWIN_REUSED: AtomicU64 = AtomicU64::new(0);
-pub static STATS_MPF_PREVIEWS: AtomicU64 = AtomicU64::new(0);
 const STATS_PERIOD: u64 = 100;
 
 fn record_stage(stage: &AtomicU64, started: Instant) {
@@ -130,156 +125,6 @@ const VISION_CONCURRENCY: usize = 4;
 
 const CLIP_CONCURRENCY: usize = 2;
 
-/// Must match the macOS value (0.15) so the same library yields the same embeddings and cluster IDs across platforms.
-const FACE_CROP_PAD: f32 = 0.15;
-
-/// Embeddings are L2-normalized float32 vectors stored as raw little-endian bytes.
-#[derive(Debug, Clone)]
-pub struct TaggedFile {
-    pub path: PathBuf,
-    pub kind: FileKind,
-    pub size_bytes: u64,
-    pub modified_unix: f64,
-    /// Unix seconds from `DiscoveredFile.created_unix`; excluded from the INSERT's ON CONFLICT DO UPDATE so a rescan never clobbers it.
-    pub created_unix: Option<f64>,
-    /// `created_unix` is the EXIF capture time, so a rescan replaces the stored value (a filesystem birth time never does).
-    pub captured_from_exif: bool,
-    pub scanned_unix: f64,
-
-    pub has_faces: bool,
-    pub faces: Vec<DetectedFace>,
-    /// Vision boxes without vectors; `Some` only on the Mac adapters path, which leaves the file revision to the Mac face pipeline.
-    pub vision_faces: Option<Vec<VisionFace>>,
-
-    pub has_text: bool,
-    pub ocr_text: Option<String>,
-    pub ocr_handwritten: bool,
-
-    pub phash: Option<i64>,
-    pub aesthetic: Option<f64>,
-    pub image_width: u32,
-    pub image_height: u32,
-    pub clip_embedding: Option<Vec<f32>>,
-
-    pub camera_model: Option<String>,
-    pub location_lat: Option<f64>,
-    pub location_lon: Option<f64>,
-
-    pub vision_ms: f64,
-    pub clip_ms: f64,
-    pub total_ms: f64,
-
-    pub failed: bool,
-    pub error_message: Option<String>,
-
-    /// Volume-local identity (`DiscoveredFile.file_ref`) and SHA-256 content identity. The dbwriter re-binds a moved file matching either to its existing row instead of orphaning its tags, embeddings and faces. Both nullable.
-    pub file_ref: Option<u64>,
-    pub content_hash: Option<[u8; 32]>,
-    /// Frozen pre-SHA-256 BLAKE3 digests, computed only when the catalog may hold rows they could heal.
-    pub legacy_hashes: Option<LegacyHashes>,
-
-    /// 384-d L2-normalized BGE-small vector of the doc text, persisted to `text_embeddings`; `None` when BGE isn't installed or no doc text.
-    pub text_embedding: Option<Vec<f32>>,
-
-    /// Extracted doc text, persisted to `doc_text` + `doc_fts`; capped at `doc_extract::MAX_TEXT_BYTES` upstream.
-    pub doc_text: Option<String>,
-
-    /// `(label, score)` pairs: CLIP scene labels (softmax probability) plus enriched extras (Year, camera family) with a `None` score. Persisted as `source='auto'`; VLM tags come from Deep Analyze.
-    pub tags: Vec<(String, Option<f32>)>,
-
-    /// True iff face detect/embed actually ran this scan. The dbwriter's stale-`face_prints` DELETE keys on this, not `faces.is_empty()`: a zero-face re-process must clear orphaned faces, but a face-disabled or GPU-dead session must not wipe valid rows.
-    pub faces_evaluated: bool,
-
-    /// True iff OCR / doc-text extraction ran this scan; same contract as `faces_evaluated` for the `ocr_*` / `doc_*` delete-then-reinsert.
-    pub ocr_stage_ran: bool,
-    pub doc_stage_ran: bool,
-    /// Doc/pdf extraction ran (whether or not text was found); persisted as `files.text_stage_done` so the BGE backfill stops re-walking docs with no embeddable text.
-    pub text_stage_done: bool,
-
-    /// True iff tagging actually produced this file's tag set; same contract as `faces_evaluated` for the `source='auto'` delete-then-reinsert, so timeout and GPU-dead rows (empty `tags`) never wipe prior auto-tags. Left false on those rows.
-    pub tags_evaluated: bool,
-    /// A byte-identical image was already analyzed: the writer copies that row's tags, embedding, faces and text. Stage flags stay false so nothing from a prior scan at this path is deleted before the copy.
-    pub reuse_twin: bool,
-    /// Known row that moved (same id, size and date, old path gone): nothing was read; the writer re-binds the row to this path or writes nothing.
-    pub heal_only: bool,
-    /// `failed` came from machine state (cancelled, admission refused, GPU lost), not the file; not counted toward the stop-retrying memory.
-    pub failure_is_transient: bool,
-    pub catch_up: Option<crate::pipeline::catch_up::Marker>,
-}
-
-impl TaggedFile {
-    pub(crate) fn bare(file: &DiscoveredFile) -> Self {
-        Self {
-            path: file.path.clone(),
-            kind: file.kind,
-            size_bytes: file.size_bytes,
-            modified_unix: file.modified_unix,
-            created_unix: file.created_unix,
-            captured_from_exif: false,
-            scanned_unix: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs_f64(),
-            has_faces: false,
-            faces: Vec::new(),
-            vision_faces: None,
-            has_text: false,
-            ocr_text: None,
-            ocr_handwritten: false,
-            phash: None,
-            aesthetic: None,
-            image_width: 0,
-            image_height: 0,
-            clip_embedding: None,
-            camera_model: None,
-            location_lat: None,
-            location_lon: None,
-            vision_ms: 0.0,
-            clip_ms: 0.0,
-            total_ms: 0.0,
-            failed: false,
-            error_message: None,
-            file_ref: file.file_ref,
-            content_hash: None,
-            legacy_hashes: None,
-            text_embedding: None,
-            doc_text: None,
-            tags: Vec::new(),
-            faces_evaluated: false,
-            ocr_stage_ran: false,
-            doc_stage_ran: false,
-            text_stage_done: false,
-            tags_evaluated: false,
-            reuse_twin: false,
-            heal_only: false,
-            failure_is_transient: false,
-            catch_up: None,
-        }
-    }
-}
-
-/// A face from Apple Vision's primary pass: normalized "x,y,w,h" box (lower-left origin), capture quality and the clustering hold; the vector comes later.
-#[derive(Debug, Clone, PartialEq)]
-pub struct VisionFace {
-    pub bbox: String,
-    pub quality: Option<f64>,
-    pub excluded: bool,
-}
-
-#[derive(Debug, Clone)]
-pub struct DetectedFace {
-    pub bbox: [f32; 4],          // x, y, w, h in image pixels
-    pub embedding: Vec<f32>,
-    pub embedding_model: Option<String>,
-    pub roll: f32,
-    pub yaw: f32,
-    pub pitch: f32,
-    pub quality: f32,
-    /// True when the face should not anchor clustering; the row + crop still persist so the user can attach it to a person later.
-    pub excluded: bool,
-    /// Tightly-packed RGB8 112×112 ArcFace crop, written by the dbwriter to face_crops/<face_id>.jpg; cleared after persist to avoid holding ~37 KB per face.
-    pub crop_rgb_112: Option<Vec<u8>>,
-}
 
 // Face-quality limits (pose in radians). No quality floor: `det.score * geom_conf` never drops below 0.045. FACE_MIN_BBOX_MIN_DIM_PX is the real size gate; the area fraction only backstops degenerate detections.
 // The floor is in decode-space pixels and video keyframes decode ~3x smaller than stills; one shared constant is deliberate.
@@ -677,16 +522,6 @@ fn file_time_limit(load_per_core: f64, stack_warm: bool) -> Duration {
     let limit = PER_FILE_TIMEOUT.mul_f64(load_per_core.clamp(1.0, MAX_LOAD_STRETCH));
     if stack_warm { limit } else { limit.max(COLD_START_TIMEOUT) }
 }
-/// What a row says when a read timed out: the file is fine, the machine was too busy, and the engine reads it again.
-pub(crate) const TIMED_OUT_MESSAGE: &str = "FileID ran out of time reading this file; it will try again";
-/// What a row says when the scheduler refused the file for lack of time or memory; the row is transient, so the next scan reads it again.
-pub(crate) const BUSY_MESSAGE: &str = "FileID was too busy or low on memory to read this file; it will try again";
-/// What a row says when a decoder rejected the image; the codec's own text goes to the log only.
-pub(crate) const UNDECODABLE_IMAGE_MESSAGE: &str = "FileID couldn't read this image; the file may be damaged or in a format it doesn't support";
-/// The wording earlier builds stored for the same failure; catalogs written by them still hold it.
-const LEGACY_TIMEOUT_MESSAGES: [&str; 2] = ["per-file timeout after 60s", "Vision pass timed out"];
-/// Stored `error_message` of a row that failed only because the machine was too busy, so a retry may succeed.
-pub(crate) const TIMEOUT_MESSAGES: [&str; 3] = [TIMED_OUT_MESSAGE, LEGACY_TIMEOUT_MESSAGES[0], LEGACY_TIMEOUT_MESSAGES[1]];
 
 /// Wait for the first copy's analysis before analyzing itself; shorter than `PER_FILE_TIMEOUT` and spent before that timer starts, so waiting never fails the copy.
 const TWIN_WAIT_PATIENCE: Duration = Duration::from_secs(45);
@@ -835,7 +670,7 @@ impl Tagger {
 
         let (out_tx, out_rx) = mpsc::channel(TAGGING_CHANNEL_CAP);
 
-        let (raw_tx, raw_rx) = async_channel::bounded::<DiscoveredFile>(TAGGING_CHANNEL_CAP);
+        let (raw_tx, raw_rx) = crate::util::mpmc::bounded::<DiscoveredFile>(TAGGING_CHANNEL_CAP);
         let coordinator_pump = self.coordinator.clone();
         let models_for_pump = self.models.clone();
         tokio::spawn(async move {
@@ -900,7 +735,7 @@ impl Tagger {
             _ => budget_cap.max(self.worker_count),
         };
         let (predecoded_tx, predecoded_rx) =
-            async_channel::bounded::<PreDecoded>(predecoded_cap);
+            crate::util::mpmc::bounded::<PreDecoded>(predecoded_cap);
         let byte_budget = PredecodeBudget::new(predecode_budget_mb * 1024 * 1024);
         let mut decoder_handles = Vec::with_capacity(decoder_count);
         for decoder_idx in 0..decoder_count {
@@ -1346,8 +1181,8 @@ fn wait_unless_cancelled<T>(coord: &ScanCoordinator, future: impl std::future::F
 
 /// Decoder-pool worker: a sync OS thread so blocking decode doesn't tie up tokio's runtime threads.
 fn run_decoder_thread(
-    rx: async_channel::Receiver<DiscoveredFile>,
-    tx: async_channel::Sender<PreDecoded>,
+    rx: crate::util::mpmc::Receiver<DiscoveredFile>,
+    tx: crate::util::mpmc::Sender<PreDecoded>,
     coord: ScanCoordinator,
     budget: Arc<PredecodeBudget>,
     legacy: bool,
@@ -1651,406 +1486,6 @@ fn predecode_one(
     }
 }
 
-/// Sequential-read open on Windows: FILE_FLAG_SEQUENTIAL_SCAN keeps the cache manager from polluting the standby list and is friendlier to real-time AV scanning.
-#[cfg(windows)]
-fn open_read_sequential(p: &std::path::Path) -> std::io::Result<std::fs::File> {
-    use std::os::windows::fs::OpenOptionsExt;
-    const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
-    std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(FILE_FLAG_SEQUENTIAL_SCAN)
-        .open(p)
-}
-
-#[cfg(not(windows))]
-fn open_read_sequential(p: &std::path::Path) -> std::io::Result<std::fs::File> {
-    std::fs::File::open(p)
-}
-
-/// Opens a file for decoder-thread pre-reading with `\\?\` long-path support and a short backoff for transient sharing/lock violations (another app writing, AV scanner); genuine errors fail fast.
-pub(crate) fn open_image_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
-    let p = crate::util::path_safety::to_extended_length(path);
-    let mut last_err: Option<std::io::Error> = None;
-    for attempt in 0..3u32 {
-        match open_read_sequential(&p) {
-            Ok(f) => return Ok(f),
-            Err(e) => {
-                // ERROR_SHARING_VIOLATION (32) / ERROR_LOCK_VIOLATION (33) are the only retryable cases.
-                let transient = matches!(e.raw_os_error(), Some(32 | 33));
-                last_err = Some(e);
-                if !transient || attempt == 2 {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50 * (u64::from(attempt) + 1)));
-            }
-        }
-    }
-    Err(last_err.unwrap_or_else(|| std::io::Error::other("open failed")))
-}
-
-/// Largest file `read_image_bytes` will buffer; RAW and TIFF files above it are refused as an ordinary per-file error.
-const MAX_IMAGE_FILE_BYTES: u64 = 256 * 1024 * 1024;
-
-/// Reads an image file into memory. A mapped file raises SIGBUS (killing the engine) when the drive is pulled or the file is truncated mid-decode; a read turns the same event into an `Err` for that one file.
-pub(crate) fn read_image_bytes(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
-    let file = open_image_file(path)?;
-    read_capped(file, MAX_IMAGE_FILE_BYTES)
-}
-
-/// First bytes of an image file, enough for a JPEG's headers (APP segments are 64 KB each); reading the whole file only to size a reservation would double the I/O of every large image.
-fn read_image_head(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
-    const HEAD_BYTES: u64 = 4 * 1024 * 1024;
-    let file = open_image_file(path)?;
-    let mut buf = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(file, HEAD_BYTES), &mut buf)?;
-    Ok(buf)
-}
-
-fn read_capped(mut file: impl std::io::Read + Len, cap: u64) -> std::io::Result<Vec<u8>> {
-    let len = file.len()?;
-    if len > cap {
-        return Err(std::io::Error::other(format!("image file is {len} bytes, over the {cap}-byte read cap")));
-    }
-    let mut buf = Vec::new();
-    buf.try_reserve_exact(len as usize).map_err(|_| std::io::Error::from(std::io::ErrorKind::OutOfMemory))?;
-    std::io::Read::read_to_end(&mut std::io::Read::take(&mut file, cap + 1), &mut buf)?;
-    if buf.len() as u64 > cap {
-        return Err(std::io::Error::other("image file grew past the read cap while reading"));
-    }
-    Ok(buf)
-}
-
-trait Len {
-    fn len(&self) -> std::io::Result<u64>;
-}
-
-impl Len for std::fs::File {
-    fn len(&self) -> std::io::Result<u64> {
-        self.metadata().map(|m| m.len())
-    }
-}
-
-/// Decodes an image to RGB8 on the calling thread, rejecting images over `MAX_DECODED_PIXELS` before commit; `catch_unwind` turns a panicking codec into Err.
-/// On Windows it falls back to the WinRT BitmapDecoder (HEIF, camera RAW, system codecs) when image-rs fails; a missing codec only marks that file undecodable.
-pub(crate) fn decode_image_sync(path: &std::path::Path, bytes: Option<&[u8]>) -> anyhow::Result<(Vec<u8>, u32, u32)> {
-    decode_image_sync_with(path, bytes, None)
-}
-
-fn decode_image_sync_with(
-    path: &std::path::Path,
-    bytes: Option<&[u8]>,
-    exif: Option<&PrimaryExif>,
-) -> anyhow::Result<(Vec<u8>, u32, u32)> {
-    let is_raw = path
-        .extension()
-        .and_then(|s| s.to_str())
-        .is_some_and(super::raw_preview::is_raw_extension);
-    if is_raw
-        && let Some(out) = decode_raw_preview(path, bytes) {
-            return Ok(out);
-        }
-    let primary = decode_image_sync_imagecrate(path, bytes, exif);
-    if primary.is_ok() {
-        return primary;
-    }
-    // WIC may provide codecs image-rs lacks (HEIF, camera RAW); decode_image_sync is only called for files already classified as images.
-    #[cfg(windows)]
-    {
-        match shell::heic::decode(path) {
-            Ok(out) => return Ok(out),
-            Err(wic_err) => {
-                tracing::debug!(?wic_err, "Windows bitmap decoder fallback did not decode image");
-            }
-        }
-    }
-    // Linux (libheif CLI tools) and macOS (sips): best-effort HEIC/HEIF via shell::heic::decode; if the tools are absent or fail, fall through to the image-rs error so the file is just skipped.
-    #[cfg(not(windows))]
-    {
-        let ext = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|s| s.to_ascii_lowercase())
-            .unwrap_or_default();
-        if (ext == "heic" || ext == "heif")
-            && let Ok(out) = shell::heic::decode(path) {
-                return Ok(out);
-            }
-    }
-    primary
-}
-
-/// Camera RAW: largest embedded JPEG preview (≥ 1024 px) with the container's orientation; None falls back to the full decoders.
-fn decode_raw_preview(path: &std::path::Path, bytes: Option<&[u8]>) -> Option<(Vec<u8>, u32, u32)> {
-    decode_raw_preview_at_least(path, bytes, 1024, JPEG_SCALED_DECODE_FLOOR_EDGE)
-}
-
-/// Upright RGB of a RAW's largest embedded preview with long edge ≥ `min_edge`, DCT-scaled to no less than `scale_floor`; thumbnails accept smaller previews than the scan.
-pub(crate) fn decode_raw_preview_at_least(
-    path: &std::path::Path,
-    bytes: Option<&[u8]>,
-    min_edge: u32,
-    scale_floor: u32,
-) -> Option<(Vec<u8>, u32, u32)> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let owned;
-        let bytes: &[u8] = if let Some(pre_read) = bytes {
-            pre_read
-        } else {
-            owned = read_image_bytes(path).ok()?;
-            &owned
-        };
-        let jpeg = super::raw_preview::largest_embedded_jpeg(bytes)?;
-        let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(jpeg), image::ImageFormat::Jpeg)
-            .into_dimensions()
-            .ok()?;
-        if w.max(h) < min_edge {
-            return None;
-        }
-        let orientation = raw_orientation(bytes, jpeg);
-        let (buf, w, h) = decode_jpeg_scaled_to(jpeg, scale_floor).or_else(|| {
-            let rgb = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg).ok()?.into_rgb8();
-            let (w, h) = rgb.dimensions();
-            Some((rgb.into_raw(), w, h))
-        })?;
-        apply_exif_orientation(buf, w, h, orientation).ok()
-    }))
-    .ok()
-    .flatten()
-}
-
-/// Conservative reservation for an image decoded from pre-read bytes: decoder output plus a possible RGB8 conversion. Only headers are read, so admission precedes allocation.
-pub(crate) fn probe_image_decode_reservation_bytes(bytes: &[u8]) -> Option<usize> {
-    use image::ImageDecoder;
-    use std::io::Cursor;
-
-    let decoder = image::ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?
-        .into_decoder()
-        .ok()?;
-    let (w, h) = decoder.dimensions();
-    let pixels = u64::from(w).checked_mul(u64::from(h))?;
-    if pixels == 0 || pixels > MAX_DECODED_PIXELS {
-        return None;
-    }
-    let final_rgb = pixels.checked_mul(3)?;
-    usize::try_from(decoder.total_bytes().checked_add(final_rgb)?).ok()
-}
-
-/// Budget charge for a sequential JPEG that `decode_jpeg_scaled_to` decodes at a DCT-reduced scale: component planes + interleaved RGB + orientation copy at scaled size. Mirrors its eligibility checks; `None` keeps the full-frame reservation.
-fn scaled_jpeg_reservation(bytes: &[u8]) -> Option<usize> {
-    if !jpeg_scaled_decode_enabled() || !bytes.starts_with(&[0xFF, 0xD8]) {
-        return None;
-    }
-    let floor = JPEG_SCALED_DECODE_FLOOR_EDGE;
-    let mut dec = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
-    dec.read_info().ok()?;
-    let info = dec.info()?;
-    if info.coding_process != jpeg_decoder::CodingProcess::DctSequential
-        || !matches!(info.pixel_format, jpeg_decoder::PixelFormat::RGB24 | jpeg_decoder::PixelFormat::L8)
-    {
-        return None;
-    }
-    let (pw, ph) = (u32::from(info.width), u32::from(info.height));
-    if u64::from(pw) * u64::from(ph) > MAX_DECODED_PIXELS || pw.max(ph) < floor.saturating_mul(2) {
-        return None;
-    }
-    let long = pw.max(ph);
-    let req = |d: u32| -> u16 { ((u64::from(d) * u64::from(floor)) / u64::from(long)).clamp(1, u64::from(u16::MAX)) as u16 };
-    let (ow, oh) = dec.scale(req(pw), req(ph)).ok()?;
-    (usize::from(ow)).checked_mul(usize::from(oh))?.checked_mul(9)
-}
-
-fn scaled_jpeg_reservation_for(path: &std::path::Path, bytes: Option<&[u8]>) -> Option<usize> {
-    if let Some(bytes) = bytes {
-        return scaled_jpeg_reservation(bytes);
-    }
-    if !jpeg_scaled_decode_enabled() {
-        return None;
-    }
-    let bytes = read_image_head(path).ok()?;
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scaled_jpeg_reservation(&bytes))).ok().flatten()
-}
-
-fn jpeg_scaled_decode_enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("FILEID_JPEG_SCALED_DECODE").map_or(true, |v| v.trim() != "0"))
-}
-
-/// A camera JPEG's MPF large preview, decoded in place of the full frame: full image ≥ a third larger than `floor`, tagged sRGB, upright, whole frame, long side ≥ two thirds of `floor`.
-/// Native size up to a third above `floor`, DCT-scaled above. The caller applies the primary orientation; `None` keeps the existing paths. `FILEID_JPEG_MPF_PREVIEW=0` disables it.
-#[cfg(test)]
-pub(crate) fn decode_mpf_preview(bytes: &[u8], primary_w: u32, primary_h: u32, floor: u32) -> Option<(Vec<u8>, u32, u32)> {
-    decode_mpf_preview_with(bytes, primary_w, primary_h, floor, None)
-}
-
-fn decode_mpf_preview_with(
-    bytes: &[u8],
-    primary_w: u32,
-    primary_h: u32,
-    floor: u32,
-    srgb: Option<bool>,
-) -> Option<(Vec<u8>, u32, u32)> {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ENABLED.get_or_init(|| std::env::var("FILEID_JPEG_MPF_PREVIEW").map_or(true, |v| v.trim() != "0")) {
-        return None;
-    }
-    let cap = floor.saturating_mul(4) / 3;
-    if primary_w.max(primary_h) < cap || !srgb.unwrap_or_else(|| exif_is_srgb(bytes)) {
-        return None;
-    }
-    let preview = super::mpf_preview::largest_preview(bytes)?;
-    let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(preview), image::ImageFormat::Jpeg)
-        .into_dimensions()
-        .ok()?;
-    if !super::mpf_preview::same_shape(w, h, primary_w, primary_h) || w.max(h) * 3 < floor * 2 {
-        return None;
-    }
-    if exif_orientation(preview).is_some_and(|o| o != image::metadata::Orientation::NoTransforms) {
-        return None;
-    }
-    let decoded = if w.max(h) < cap {
-        let rgb = image::load_from_memory_with_format(preview, image::ImageFormat::Jpeg).ok()?.into_rgb8();
-        let (w, h) = rgb.dimensions();
-        (rgb.into_raw(), w, h)
-    } else {
-        decode_jpeg_scaled_to(preview, floor).or_else(|| {
-            let rgb = image::load_from_memory_with_format(preview, image::ImageFormat::Jpeg).ok()?.into_rgb8();
-            let (w, h) = rgb.dimensions();
-            Some((rgb.into_raw(), w, h))
-        })?
-    };
-    STATS_MPF_PREVIEWS.fetch_add(1, Ordering::Relaxed);
-    Some(decoded)
-}
-
-/// EXIF ColorSpace == 1 (sRGB); false for Adobe RGB, uncalibrated files or no EXIF, whose preview colour may not match.
-pub(crate) fn exif_is_srgb(bytes: &[u8]) -> bool {
-    let Ok(exif) = fileid_meta::exif::read(bytes) else {
-        return false;
-    };
-    exif.get(Tag::COLOR_SPACE).and_then(|value| value.get_uint(0)) == Some(1)
-}
-
-/// Minimum long edge when DCT-scaling a JPEG. Detection, tagging and CLIP downsample far below it; only SFace's 112² crops read decode resolution, and 2048 px keeps faces wider than ~5 % of the frame at full crop fidelity (corpus-validated: identical RAM++ tags and face counts, embedding cosine ≥ 0.99).
-const JPEG_SCALED_DECODE_FLOOR_EDGE: u32 = 2048;
-
-/// DCT-scaled decode for oversized JPEGs via jpeg-decoder (zune-jpeg has no scaling API); None means use the full decoder (small images, non-RGB/L8 output, any error).
-fn decode_jpeg_scaled(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
-    decode_jpeg_scaled_to(bytes, JPEG_SCALED_DECODE_FLOOR_EDGE)
-}
-
-pub(crate) fn decode_jpeg_scaled_to(bytes: &[u8], floor: u32) -> Option<(Vec<u8>, u32, u32)> {
-    let floor = floor.max(1);
-    // FILEID_JPEG_SCALED_DECODE=0 restores full-resolution decode (also the A/B control).
-    if !jpeg_scaled_decode_enabled() {
-        return None;
-    }
-    let mut dec = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
-    dec.read_info().ok()?;
-    let info = dec.info()?;
-    let (pw, ph) = (u32::from(info.width), u32::from(info.height));
-    // Progressive JPEGs keep full-resolution coefficients whatever the DCT
-    // scale, so the header size, not the output size, bounds the allocation.
-    if u64::from(pw) * u64::from(ph) > MAX_DECODED_PIXELS {
-        return None;
-    }
-    let long = pw.max(ph);
-    // DCT scales are powers of two; below 2× the floor even 1/2 would land
-    // under it, so only genuinely oversized frames take this path.
-    if long < floor.saturating_mul(2) {
-        return None;
-    }
-    let req = |d: u32| -> u16 {
-        ((u64::from(d) * u64::from(floor)) / u64::from(long))
-            .clamp(1, u64::from(u16::MAX)) as u16
-    };
-    // jpeg-decoder picks the smallest DCT scale whose output covers the
-    // request, so the long edge stays >= the floor.
-    dec.scale(req(pw), req(ph)).ok()?;
-    let pixels = dec.decode().ok()?;
-    let out = dec.info()?;
-    let (w, h) = (u32::from(out.width), u32::from(out.height));
-    let rgb = match out.pixel_format {
-        jpeg_decoder::PixelFormat::RGB24 => pixels,
-        jpeg_decoder::PixelFormat::L8 => {
-            let mut rgb = Vec::with_capacity(pixels.len() * 3);
-            for l in pixels {
-                rgb.extend_from_slice(&[l, l, l]);
-            }
-            rgb
-        }
-        _ => return None,
-    };
-    if rgb.len() != (w as usize) * (h as usize) * 3 {
-        return None;
-    }
-    Some((rgb, w, h))
-}
-
-fn decode_image_sync_imagecrate(
-    path: &std::path::Path,
-    bytes: Option<&[u8]>,
-    exif: Option<&PrimaryExif>,
-) -> anyhow::Result<(Vec<u8>, u32, u32)> {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> anyhow::Result<(Vec<u8>, u32, u32)> {
-        use std::io::Cursor;
-        let owned;
-        let bytes: &[u8] = if let Some(pre_read) = bytes {
-            pre_read
-        } else {
-            owned = read_image_bytes(path).map_err(|e| anyhow::anyhow!("read: {e}"))?;
-            &owned
-        };
-
-        let peek = image::ImageReader::new(Cursor::new(bytes))
-            .with_guessed_format()
-            .map_err(|e| anyhow::anyhow!("guess format (peek): {e}"))?;
-        let (pw, ph) = peek
-            .into_dimensions()
-            .map_err(|e| anyhow::anyhow!("dimensions: {e}"))?;
-        let pixels = pw as u64 * ph as u64;
-        if pixels > MAX_DECODED_PIXELS {
-            anyhow::bail!(
-                "image dimensions {}×{} ({} pixels) exceed cap of {} — refusing to decode",
-                pw, ph, pixels, MAX_DECODED_PIXELS
-            );
-        }
-        let reader = image::ImageReader::new(Cursor::new(bytes))
-            .with_guessed_format()
-            .map_err(|e| anyhow::anyhow!("guess format (decode): {e}"))?;
-        // Oversized JPEGs decode at a DCT-reduced scale (full decode is memory-bandwidth-bound; every vision consumer downsamples far below the floor); any failure falls through to the full decoder.
-        // Orientation is read once from the same bytes both paths use; neither the image crate nor the scaled path applies it.
-        let orientation = exif.map_or_else(|| exif_orientation(bytes), |exif| exif.orientation);
-        if reader.format() == Some(image::ImageFormat::Jpeg) {
-            let srgb = exif.map(|exif| exif.srgb);
-            if let Some((buf, w, h)) = decode_mpf_preview_with(bytes, pw, ph, JPEG_SCALED_DECODE_FLOOR_EDGE, srgb) {
-                return apply_exif_orientation(buf, w, h, orientation);
-            }
-            if let Some((buf, w, h)) = decode_jpeg_scaled(bytes) {
-                return apply_exif_orientation(buf, w, h, orientation);
-            }
-        }
-        let dyn_img = reader.decode().map_err(|e| anyhow::anyhow!("decode: {e}"))?;
-        let rgb = dyn_img.into_rgb8();
-        let (w, h) = rgb.dimensions();
-        apply_exif_orientation(rgb.into_raw(), w, h, orientation)
-    }));
-    match result {
-        Ok(r) => r,
-        Err(panic_payload) => {
-            let msg = if let Some(s) = panic_payload.downcast_ref::<&'static str>() {
-                (*s).to_string()
-            } else if let Some(s) = panic_payload.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "non-string panic payload".to_string()
-            };
-            anyhow::bail!("image decoder panicked (adversarial input?): {msg}");
-        }
-    }
-}
-
 /// macOS gets video frames only from AVFoundation in the Mac app's engine or FileID's optional FFmpeg runtime; Windows (Media Foundation) always has a decoder.
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub(crate) fn video_frames_available() -> bool {
@@ -2068,11 +1503,6 @@ pub(crate) fn video_frames_available() -> bool {
 #[cfg(target_os = "linux")]
 fn executable_on_path(name: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(name).is_file()))
-}
-
-fn decode_video_keyframe_sync(path: &std::path::Path) -> anyhow::Result<(Vec<u8>, u32, u32)> {
-    let frame = shell::video::keyframe_25pct(path)?;
-    Ok((frame.rgb, frame.width, frame.height))
 }
 
 /// A photo or video with no embedded capture date takes the one in its Google Takeout sidecar.
@@ -2838,9 +2268,6 @@ fn local_unix_seconds_to_year(unix: f64) -> Option<i32> {
     }
 }
 
-/// Hard cap on image dimensions: a 100 KB JPEG can decode to 4 GB, so reject before decode. 50 MP ≈ 150 MB RGB8.
-pub(crate) const MAX_DECODED_PIXELS: u64 = 50_000_000;
-
 async fn run_ocr_blocking(rgb: Vec<u8>, w: u32, h: u32) -> anyhow::Result<Option<String>> {
     tokio::task::spawn_blocking(move || -> anyhow::Result<Option<String>> {
         match shell::ocr::recognize(&rgb, w, h) {
@@ -2853,377 +2280,6 @@ async fn run_ocr_blocking(rgb: Vec<u8>, w: u32, h: u32) -> anyhow::Result<Option
         }
     })
     .await?
-}
-
-/// EXIF orientation (IFD0 tag 0x0112) or `None`. Camera JPEGs are stored in sensor order with a tag; macOS honours it but the `image` crate and the DCT-scaled path do not, which would feed every consumer (phash, CLIP, RAM++, faces) sideways frames and cost face recall on portraits.
-pub(crate) fn exif_orientation(bytes: &[u8]) -> Option<image::metadata::Orientation> {
-    let exif = fileid_meta::exif::read(bytes).ok()?;
-    let raw = exif.get(Tag::ORIENTATION)?.get_uint(0)?;
-    image::metadata::Orientation::from_exif(u8::try_from(raw).ok()?)
-}
-
-/// A RAW's orientation: the container's IFD0 tag (ORF, RW2, CR3 need the RAW-aware reader), then generic EXIF, then the preview's own EXIF (the only record Fujifilm RAF keeps).
-pub(crate) fn raw_orientation(container: &[u8], jpeg: &[u8]) -> Option<image::metadata::Orientation> {
-    super::raw_preview::orientation(container)
-        .and_then(|v| image::metadata::Orientation::from_exif(u8::try_from(v).ok()?))
-        .or_else(|| exif_orientation(container))
-        .or_else(|| exif_orientation(jpeg))
-}
-
-/// Rotates/flips a decoded RGB frame upright; a missing tag or the identity orientation returns the buffer untouched.
-fn apply_exif_orientation(
-    buf: Vec<u8>,
-    w: u32,
-    h: u32,
-    orientation: Option<image::metadata::Orientation>,
-) -> anyhow::Result<(Vec<u8>, u32, u32)> {
-    let Some(orientation) = orientation else {
-        return Ok((buf, w, h));
-    };
-    if orientation == image::metadata::Orientation::NoTransforms {
-        return Ok((buf, w, h));
-    }
-    let img = image::RgbImage::from_raw(w, h, buf)
-        .ok_or_else(|| anyhow::anyhow!("orientation: {w}x{h} does not match the decoded buffer"))?;
-    let mut dyn_img = image::DynamicImage::ImageRgb8(img);
-    dyn_img.apply_orientation(orientation);
-    let rgb = dyn_img.into_rgb8();
-    let (ow, oh) = rgb.dimensions();
-    Ok((rgb.into_raw(), ow, oh))
-}
-
-/// Camera model, latitude, longitude and capture time (Unix seconds).
-pub(crate) type ExifFields = (Option<String>, Option<f64>, Option<f64>, Option<f64>);
-
-pub(crate) fn parse_exif_fields(bytes: &[u8]) -> Option<ExifFields> {
-    read_primary_exif(bytes).fields
-}
-
-struct PrimaryExif {
-    fields: Option<ExifFields>,
-    orientation: Option<image::metadata::Orientation>,
-    srgb: bool,
-}
-
-fn read_primary_exif(bytes: &[u8]) -> PrimaryExif {
-    match fileid_meta::exif::read(bytes) {
-        Ok(exif) => PrimaryExif {
-            fields: Some(exif_fields(|tag| exif.get(tag))),
-            orientation: exif
-                .get(Tag::ORIENTATION)
-                .and_then(|value| value.get_uint(0))
-                .and_then(|raw| image::metadata::Orientation::from_exif(u8::try_from(raw).ok()?)),
-            srgb: exif.get(Tag::COLOR_SPACE).and_then(|value| value.get_uint(0)) == Some(1),
-        },
-        Err(_) => PrimaryExif { fields: raw_exif_fields(bytes), orientation: None, srgb: false },
-    }
-}
-
-/// Camera RAWs the generic reader rejects (ORF, RW2, CR3, RAF), read as ImageIO does: the container's EXIF first, gaps filled from the preview's.
-fn raw_exif_fields(bytes: &[u8]) -> Option<ExifFields> {
-    use super::raw_preview::RawExif;
-    fn read(block: &[u8]) -> Option<fileid_meta::exif::Exif<'_>> {
-        fileid_meta::exif::read_tiff_lenient(block).ok()
-    }
-    let container = match super::raw_preview::exif_blocks(bytes) {
-        Some(RawExif::Tiff(tiff)) => read(&tiff).map(|exif| exif_fields(|tag| exif.get(tag))),
-        Some(RawExif::Cr3 { ifd0, exif, gps }) => {
-            let [ifd0, exif, gps] = [ifd0, exif, gps].map(|block| block.and_then(read));
-            Some(exif_fields(|tag| {
-                let block = match tag.context {
-                    ExifContext::Exif => exif.as_ref(),
-                    ExifContext::Gps => gps.as_ref(),
-                    _ => ifd0.as_ref(),
-                }?;
-                block.get(Tag::new(ExifContext::Tiff, tag.number))
-            }))
-        }
-        None => None,
-    };
-    let preview = super::raw_preview::embedded_jpeg_head(bytes)
-        .and_then(|jpeg| fileid_meta::exif::read(jpeg).ok())
-        .map(|exif| exif_fields(|tag| exif.get(tag)));
-    match (container, preview) {
-        (Some((model, lat, lon, captured)), Some((p_model, p_lat, p_lon, p_captured))) => {
-            let (lat, lon) = if lat.is_some() && lon.is_some() { (lat, lon) } else { (p_lat, p_lon) };
-            Some((model.or(p_model), lat, lon, captured.or(p_captured)))
-        }
-        (container, preview) => container.or(preview),
-    }
-}
-
-fn exif_fields(field: impl Fn(Tag) -> Option<Value>) -> ExifFields {
-    let camera_model = field(Tag::MODEL)
-        .map(|value| value.to_string().trim_matches('"').to_string())
-        .filter(|s| !s.is_empty());
-    // A zero denominator or a junk value would store NaN/inf or an impossible place.
-    let lat = read_gps_coord(&field, Tag::GPS_LATITUDE, Tag::GPS_LATITUDE_REF)
-        .filter(|v| v.is_finite() && v.abs() <= 90.0);
-    let lon = read_gps_coord(&field, Tag::GPS_LONGITUDE, Tag::GPS_LONGITUDE_REF)
-        .filter(|v| v.is_finite() && v.abs() <= 180.0);
-    let captured = [Tag::DATE_TIME_ORIGINAL, Tag::DATE_TIME_DIGITIZED]
-        .into_iter()
-        .find_map(|tag| exif_capture_unix(&field, tag));
-    (camera_model, lat, lon, captured)
-}
-
-/// EXIF wall-clock time with its OffsetTime* companion when present, else read
-/// in the machine's zone (what the camera clock meant). Out-of-range or
-/// placeholder ("0000:00:00 …") values yield None.
-fn exif_capture_unix(field: &impl Fn(Tag) -> Option<Value>, tag: Tag) -> Option<f64> {
-    let ascii = |tag: Tag| match field(tag)? {
-        Value::Ascii(parts) => parts.first().map(|p| String::from_utf8_lossy(p).into_owned()),
-        _ => None,
-    };
-    let text = ascii(tag)?;
-    let (offset_tag, subsec_tag) = if tag == Tag::DATE_TIME_ORIGINAL {
-        (Tag::OFFSET_TIME_ORIGINAL, Tag::SUB_SEC_TIME_ORIGINAL)
-    } else {
-        (Tag::OFFSET_TIME_DIGITIZED, Tag::SUB_SEC_TIME_DIGITIZED)
-    };
-    let seconds = exif_datetime_to_unix(&text, ascii(offset_tag).as_deref(), chrono::Utc::now().timestamp() as f64)?;
-    Some(seconds + ascii(subsec_tag).as_deref().map_or(0.0, exif_subsec_fraction))
-}
-
-/// SubSecTime* digits as a fraction of a second ("5" → 0.5, "123" → 0.123), so
-/// burst frames shot within one second keep their order. Non-digits end it.
-pub(crate) fn exif_subsec_fraction(text: &str) -> f64 {
-    let digits: String = text.trim().chars().take_while(char::is_ascii_digit).take(9).collect();
-    if digits.is_empty() {
-        return 0.0;
-    }
-    digits.parse::<f64>().map_or(0.0, |value| value / 10f64.powi(digits.len() as i32))
-}
-
-pub(crate) fn exif_datetime_to_unix(text: &str, offset: Option<&str>, now_unix: f64) -> Option<f64> {
-    exif_datetime_in(text, offset, now_unix, &chrono::Local)
-}
-
-/// A wall time that occurs twice when
-/// clocks fall back reads as the later (standard-time) instant, and one that
-/// never occurs when they spring forward is rejected.
-fn exif_datetime_in<Tz: chrono::TimeZone>(text: &str, offset: Option<&str>, now_unix: f64, zone: &Tz) -> Option<f64> {
-    use chrono::TimeZone;
-    let naive = chrono::NaiveDateTime::parse_from_str(text.trim().trim_end_matches('\0'), "%Y:%m:%d %H:%M:%S").ok()?;
-    let unix = match offset.and_then(exif_offset) {
-        Some(fixed) => fixed.from_local_datetime(&naive).single()?.timestamp(),
-        None => zone.from_local_datetime(&naive).latest()?.timestamp(),
-    } as f64;
-    // Before 1990 is almost always a reset camera clock; the future is a wrong one.
-    (unix >= 631_152_000.0 && unix <= now_unix + 86_400.0).then_some(unix)
-}
-
-/// `±HH:MM`, the only OffsetTime* form accepted.
-fn exif_offset(text: &str) -> Option<chrono::FixedOffset> {
-    let text = text.trim();
-    let sign = match text.as_bytes() {
-        [b'+', _, _, _, _, _] => 1,
-        [b'-', _, _, _, _, _] => -1,
-        _ => return None,
-    };
-    let hours: i32 = text.get(1..3)?.parse().ok()?;
-    let minutes: i32 = text.get(4..6)?.parse().ok()?;
-    chrono::FixedOffset::east_opt(sign * (hours * 3_600 + minutes * 60))
-}
-
-/// EXIF for an image too large to read fully: the APP1/TIFF IFD chain sits at the front, so a bounded 4 MB head read recovers camera/GPS. Returns `Some((None, None, None))` for a readable file with no parseable EXIF.
-const EXIF_HEAD_BYTES: u64 = 4 * 1024 * 1024;
-
-/// EXIF capture time read from the front of the file only. JPEG, PNG, CR3,
-/// RAF and the TIFF RAWs keep it in the first 256 KiB; HEIF/AVIF and TIFF
-/// containers can place it later, so they get the full head window.
-pub(crate) fn capture_time_from_head(path: &std::path::Path) -> Option<f64> {
-    use std::io::Read;
-    const FIRST: u64 = 256 * 1024;
-    let file = open_image_file(path).ok()?;
-    let mut head = Vec::new();
-    (&file).take(FIRST).read_to_end(&mut head).ok()?;
-    if let Some(captured) = parse_exif_fields(&head).and_then(|fields| fields.3) {
-        return Some(captured);
-    }
-    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
-    let deep = matches!(ext.as_str(), "heic" | "heif" | "avif" | "tif" | "tiff") || super::raw_preview::is_raw_extension(&ext);
-    if !deep || (head.len() as u64) < FIRST {
-        return None;
-    }
-    (&file).take(EXIF_HEAD_BYTES - FIRST).read_to_end(&mut head).ok()?;
-    parse_exif_fields(&head)?.3
-}
-
-/// A video's container creation time shaped like an image's EXIF result, so both scan paths carry it the same way.
-pub(crate) fn video_capture_fields(path: &std::path::Path) -> Option<ExifFields> {
-    crate::util::video_creation_date::container_creation_unix(path).map(|captured| (None, None, None, Some(captured)))
-}
-
-fn exif_from_head(path: &std::path::Path) -> Option<ExifFields> {
-    let f = open_image_file(path).ok()?;
-    let mut head = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(f, EXIF_HEAD_BYTES), &mut head).ok()?;
-    Some(parse_exif_fields(&head).unwrap_or((None, None, None, None)))
-}
-
-fn read_gps_coord(field: &impl Fn(Tag) -> Option<Value>, value_tag: Tag, ref_tag: Tag) -> Option<f64> {
-    let value = field(value_tag)?;
-    let reference = field(ref_tag)?;
-
-    let dms = match &value {
-        Value::Rational(r) if r.len() >= 3 => [
-            r[0].to_f64(),
-            r[1].to_f64(),
-            r[2].to_f64(),
-        ],
-        _ => return None,
-    };
-    let mut decimal = dms[0] + dms[1] / 60.0 + dms[2] / 3600.0;
-
-    let hemisphere = match &reference {
-        Value::Ascii(parts) => parts.first().and_then(|part| part.first()).copied(),
-        _ => None,
-    };
-    if matches!(hemisphere, Some(b'S' | b'W')) {
-        decimal = -decimal;
-    }
-    Some(decimal)
-}
-
-pub(crate) fn crop_and_resize_face(
-    rgb: &[u8],
-    img_w: u32,
-    img_h: u32,
-    bbox: &[f32; 4],
-) -> Option<Vec<u8>> {
-    let pad_w = bbox[2] * FACE_CROP_PAD;
-    let pad_h = bbox[3] * FACE_CROP_PAD;
-    let x1 = (bbox[0] - pad_w).max(0.0).round() as i32;
-    let y1 = (bbox[1] - pad_h).max(0.0).round() as i32;
-    let x2 = (bbox[0] + bbox[2] + pad_w).min(img_w as f32).round() as i32;
-    let y2 = (bbox[1] + bbox[3] + pad_h).min(img_h as f32).round() as i32;
-
-    let crop_w = (x2 - x1).max(1) as usize;
-    let crop_h = (y2 - y1).max(1) as usize;
-    if crop_w < 16 || crop_h < 16 {
-        return None;
-    }
-
-    let mut crop = vec![0u8; crop_w * crop_h * 3];
-    for cy in 0..crop_h {
-        let sy = (y1 as usize) + cy;
-        if sy >= img_h as usize { continue; }
-        for cx in 0..crop_w {
-            let sx = (x1 as usize) + cx;
-            if sx >= img_w as usize { continue; }
-            let s = (sy * img_w as usize + sx) * 3;
-            let d = (cy * crop_w + cx) * 3;
-            crop[d] = rgb[s];
-            crop[d + 1] = rgb[s + 1];
-            crop[d + 2] = rgb[s + 2];
-        }
-    }
-
-    Some(resize_rgb_nearest(&crop, crop_w, crop_h, 112, 112))
-}
-
-/// Nearest-neighbor resize: fine for the dHash (9×8) and the 112px face crop, NOT for CLIP, where one-step decimation of a multi-megapixel source aliases and shifts the embedding; use [`resize_rgb_quality`].
-pub fn resize_rgb_nearest(
-    rgb: &[u8],
-    src_w: usize,
-    src_h: usize,
-    dst_w: usize,
-    dst_h: usize,
-) -> Vec<u8> {
-    let mut out = vec![0u8; dst_w * dst_h * 3];
-    if src_w == 0 || src_h == 0 {
-        return out;
-    }
-    let sx_step = src_w as f32 / dst_w as f32;
-    let sy_step = src_h as f32 / dst_h as f32;
-    for dy in 0..dst_h {
-        let sy = ((dy as f32 + 0.5) * sy_step) as usize;
-        let sy = sy.min(src_h - 1);
-        for dx in 0..dst_w {
-            let sx = ((dx as f32 + 0.5) * sx_step) as usize;
-            let sx = sx.min(src_w - 1);
-            let s = (sy * src_w + sx) * 3;
-            let d = (dy * dst_w + dx) * 3;
-            out[d] = rgb[s];
-            out[d + 1] = rgb[s + 1];
-            out[d + 2] = rgb[s + 2];
-        }
-    }
-    out
-}
-
-/// Bilinear resize for the CLIP 224×224 input. One-step nearest decimation aliases and diverges from the macOS reference (`.high` after a 512px pre-shrink); Triangle closely matches it and is the filter RAM++ preprocessing already trusts. Falls back to nearest if the buffer can't form an image.
-pub fn resize_rgb_quality(
-    rgb: &[u8],
-    src_w: usize,
-    src_h: usize,
-    dst_w: usize,
-    dst_h: usize,
-) -> Vec<u8> {
-    let src = match image::ImageBuffer::<image::Rgb<u8>, &[u8]>::from_raw(
-        src_w as u32,
-        src_h as u32,
-        rgb,
-    ) {
-        Some(img) => img,
-        None => return resize_rgb_nearest(rgb, src_w, src_h, dst_w, dst_h),
-    };
-    image::imageops::resize(
-        &src,
-        dst_w as u32,
-        dst_h as u32,
-        image::imageops::FilterType::Triangle,
-    )
-    .into_raw()
-}
-
-pub fn compute_dhash_for_path(path: &std::path::Path) -> anyhow::Result<i64> {
-    let (width, height) = image::ImageReader::open(path)?
-        .with_guessed_format()?
-        .into_dimensions()?;
-    let pixels = u64::from(width).saturating_mul(u64::from(height));
-    anyhow::ensure!(
-        pixels > 0 && pixels <= MAX_DECODED_PIXELS,
-        "image dimensions exceed the perceptual-hash safety cap"
-    );
-    let image = image::ImageReader::open(path)?
-        .with_guessed_format()?
-        .decode()?
-        .to_rgb8();
-    Ok(compute_dhash(
-        image.as_raw(),
-        width as usize,
-        height as usize,
-    ))
-}
-
-/// Difference hash: 9×8 grayscale → 64 bits, one per horizontal-adjacent comparison.
-pub fn compute_dhash(rgb: &[u8], width: usize, height: usize) -> i64 {
-    if width == 0 || height == 0 || rgb.len() < width * height * 3 {
-        return 0;
-    }
-    let small = resize_rgb_nearest(rgb, width, height, 9, 8);
-    let mut bits: u64 = 0;
-    for y in 0..8 {
-        for x in 0..8 {
-            let l = grayscale(&small, 9, x, y);
-            let r = grayscale(&small, 9, x + 1, y);
-            if l > r {
-                bits |= 1u64 << (y * 8 + x);
-            }
-        }
-    }
-    bits as i64
-}
-
-fn grayscale(rgb: &[u8], stride: usize, x: usize, y: usize) -> u8 {
-    let i = (y * stride + x) * 3;
-    let r = rgb[i] as u32;
-    let g = rgb[i + 1] as u32;
-    let b = rgb[i + 2] as u32;
-    // Rec. 601 luma.
-    ((299 * r + 587 * g + 114 * b) / 1000) as u8
 }
 
 #[cfg(test)]
@@ -3269,24 +2325,12 @@ mod tests {
     fn image_files_are_read_into_memory_never_mapped() {
         for (name, source) in [
             ("tagging.rs", include_str!("tagging.rs")),
+            ("decode.rs", include_str!("decode.rs")),
             ("shell/mod.rs", include_str!("../shell/mod.rs")),
         ] {
             let production = production_part(source);
             assert!(!production.contains("Mmap::map"), "{name} maps a file; a pulled drive would SIGBUS the engine");
         }
-    }
-
-    #[test]
-    fn reading_an_image_refuses_a_file_over_the_cap_and_a_missing_file_as_plain_errors() {
-        let dir = std::env::temp_dir().join(format!("fileid-read-cap-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("big.tif");
-        std::fs::write(&path, vec![0u8; 4096]).unwrap();
-        assert_eq!(read_capped(std::fs::File::open(&path).unwrap(), 8192).unwrap().len(), 4096);
-        assert!(read_capped(std::fs::File::open(&path).unwrap(), 1024).is_err());
-        assert!(read_image_bytes(&dir.join("gone.jpg")).is_err());
-        assert!(decode_image_sync(&dir.join("gone.jpg"), None).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3353,7 +2397,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fileid-takeout-scan-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("IMG_1.png");
-        let bytes = tiny_png();
+        let bytes = crate::pipeline::decode::tests::tiny_png();
         std::fs::write(&path, &bytes).unwrap();
         std::fs::write(dir.join("IMG_1.png.supplemental-metadata.json"), r#"{"photoTakenTime":{"timestamp":"1546300800"}}"#).unwrap();
         let (tx, rx) = mpsc::channel(4);
@@ -3459,20 +2503,12 @@ mod tests {
         }
     }
 
-    fn tiny_png() -> Vec<u8> {
-        let mut bytes = Vec::new();
-        image::RgbImage::from_pixel(8, 8, image::Rgb([200, 40, 40]))
-            .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
-            .unwrap();
-        bytes
-    }
-
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
     #[test]
     fn a_copy_of_an_image_in_flight_is_hashed_but_not_decoded() {
         let dir = std::env::temp_dir().join(format!("fileid-twin-pending-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let png = tiny_png();
+        let png = crate::pipeline::decode::tests::tiny_png();
         let (coord, budget, twins) = (ScanCoordinator::new(), PredecodeBudget::new(64 << 20), TwinRegistry::new());
         let owner = predecode_one(twin_image(&dir, "a.png", &png), &coord, &budget, false, Some(&twins), false).unwrap();
         assert!(matches!(owner.twin, TwinClaim::Owner));
@@ -3492,7 +2528,7 @@ mod tests {
     async fn a_waiting_copy_reuses_a_finished_owner_and_decodes_only_when_it_failed() {
         let dir = std::env::temp_dir().join(format!("fileid-twin-settle-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let png = tiny_png();
+        let png = crate::pipeline::decode::tests::tiny_png();
         let (coord, budget) = (ScanCoordinator::new(), PredecodeBudget::new(64 << 20));
         let pending = |twins: &Arc<TwinRegistry>, name: &str| {
             let item = predecode_one(twin_image(&dir, name, &png), &coord, &budget, false, Some(twins), false).unwrap();
@@ -3572,14 +2608,14 @@ mod tests {
     fn decoders_queue_an_owner_before_the_copies_that_wait_for_it() {
         let dir = std::env::temp_dir().join(format!("fileid-twin-order-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let png = tiny_png();
+        let png = crate::pipeline::decode::tests::tiny_png();
         let (coord, budget, twins) = (ScanCoordinator::new(), PredecodeBudget::new(64 << 20), TwinRegistry::new());
         let owner = predecode_one(twin_image(&dir, "owner.png", &png), &coord, &budget, false, Some(&twins), true).unwrap();
         assert_eq!(OWNED_TWIN.take(), owner.content_hash);
         let hash = owner.content_hash.unwrap();
 
-        let (raw_tx, raw_rx) = async_channel::bounded::<DiscoveredFile>(4);
-        let (predecoded_tx, predecoded_rx) = async_channel::bounded::<PreDecoded>(8);
+        let (raw_tx, raw_rx) = crate::util::mpmc::bounded::<DiscoveredFile>(4);
+        let (predecoded_tx, predecoded_rx) = crate::util::mpmc::bounded::<PreDecoded>(8);
         raw_tx.send_blocking(twin_image(&dir, "copy1.png", &png)).unwrap();
         raw_tx.send_blocking(twin_image(&dir, "copy2.png", &png)).unwrap();
         drop(raw_tx);
@@ -3608,7 +2644,7 @@ mod tests {
     async fn identical_images_all_complete_when_no_analysis_can_be_shared() {
         let dir = std::env::temp_dir().join(format!("fileid-twin-e2e-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let png = tiny_png();
+        let png = crate::pipeline::decode::tests::tiny_png();
         let (tx, rx) = mpsc::channel(16);
         // No models: every analysis publishes "not reusable", so each copy in
         // turn claims the image and analyzes itself.
@@ -3893,12 +2929,6 @@ mod tests {
         assert!((1..=MODEL_POOL_SIZE).contains(&resolve_pool_size(16)));
     }
 
-    #[test]
-    fn dhash_solid_color_is_zero() {
-        let rgb = vec![128u8; 64 * 64 * 3];
-        assert_eq!(compute_dhash(&rgb, 64, 64), 0);
-    }
-
     /// A third frame that would overflow the byte-weighted budget must wait until an earlier reservation drops.
     #[test]
     fn predecode_budget_weighs_frames_by_actual_bytes() {
@@ -3955,19 +2985,6 @@ mod tests {
     }
 
     #[test]
-    fn image_probe_accounts_source_and_rgb_conversion() {
-        let image = image::RgbImage::from_pixel(4, 3, image::Rgb([1, 2, 3]));
-        let mut encoded = Vec::new();
-        image::DynamicImage::ImageRgb8(image)
-            .write_to(
-                &mut std::io::Cursor::new(&mut encoded),
-                image::ImageFormat::Png,
-            )
-            .unwrap();
-        assert_eq!(probe_image_decode_reservation_bytes(&encoded), Some(4 * 3 * 6));
-    }
-
-    #[test]
     fn predecode_budget_clamps_oversize_frame_to_capacity() {
         let coord = ScanCoordinator::new();
         let budget = PredecodeBudget::new(100);
@@ -3988,8 +3005,8 @@ mod tests {
 
     #[test]
     fn decoder_blocked_on_full_output_exits_on_cancel() {
-        let (raw_tx, raw_rx) = async_channel::bounded(2);
-        let (predecoded_tx, _predecoded_rx) = async_channel::bounded(1);
+        let (raw_tx, raw_rx) = crate::util::mpmc::bounded(2);
+        let (predecoded_tx, _predecoded_rx) = crate::util::mpmc::bounded(1);
         let coord = ScanCoordinator::new();
         let worker_coord = coord.clone();
         let budget = PredecodeBudget::new(1024);
@@ -4029,8 +3046,8 @@ mod tests {
         for name in names {
             std::fs::write(dir.join(name), b"text").unwrap();
         }
-        let (raw_tx, raw_rx) = async_channel::bounded(names.len());
-        let (predecoded_tx, predecoded_rx) = async_channel::bounded(names.len());
+        let (raw_tx, raw_rx) = crate::util::mpmc::bounded(names.len());
+        let (predecoded_tx, predecoded_rx) = crate::util::mpmc::bounded(names.len());
         for name in names {
             raw_tx
                 .send_blocking(DiscoveredFile {
@@ -4055,39 +3072,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(all(not(windows), not(target_os = "linux")))]
-    #[test]
-    fn video_is_catalogued_without_a_frame_when_the_ffmpeg_runtime_is_absent() {
-        if std::env::var_os("FILEID_FFMPEG_DIR").is_some() || video_frames_available() {
-            return;
-        }
-        let dir = std::env::temp_dir().join(format!("fileid-decoder-video-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("clip.mov");
-        std::fs::write(&path, vec![7u8; 4096]).unwrap();
-        let item = predecode_one(
-            DiscoveredFile {
-                path: path.clone(),
-                kind: FileKind::Video,
-                size_bytes: 4096,
-                modified_unix: 0.0,
-                created_unix: None,
-                online_only: false,
-                moved_from_known_row: false,
-                file_ref: None,
-            },
-            &ScanCoordinator::new(),
-            &PredecodeBudget::new(256 << 20),
-            false,
-            Some(&TwinRegistry::new()),
-            true,
-        )
-        .expect("not cancelled");
-        assert!(item.decoded.is_none(), "a missing frame runtime must not mark the video failed");
-        assert!(item.content_hash.is_some());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     #[test]
     fn decoder_computes_legacy_digests_from_its_single_read_only_when_asked() {
         let dir = std::env::temp_dir().join(format!("fileid-decoder-legacy-{}", std::process::id()));
@@ -4097,8 +3081,8 @@ mod tests {
             std::fs::write(dir.join(name), name.repeat(5000)).unwrap();
         }
         for legacy in [true, false] {
-            let (raw_tx, raw_rx) = async_channel::bounded(files.len());
-            let (predecoded_tx, predecoded_rx) = async_channel::bounded(files.len());
+            let (raw_tx, raw_rx) = crate::util::mpmc::bounded(files.len());
+            let (predecoded_tx, predecoded_rx) = crate::util::mpmc::bounded(files.len());
             for (name, kind) in files {
                 raw_tx
                     .send_blocking(DiscoveredFile {
@@ -4128,8 +3112,8 @@ mod tests {
 
     #[test]
     fn idle_decoder_exits_on_cancel_while_discovery_sender_stays_open() {
-        let (_raw_tx, raw_rx) = async_channel::bounded(1);
-        let (predecoded_tx, _predecoded_rx) = async_channel::bounded(1);
+        let (_raw_tx, raw_rx) = crate::util::mpmc::bounded(1);
+        let (predecoded_tx, _predecoded_rx) = crate::util::mpmc::bounded(1);
         let coord = ScanCoordinator::new();
         let worker_coord = coord.clone();
         let budget = PredecodeBudget::new(1024);
@@ -4156,261 +3140,6 @@ mod tests {
         assert!(budget.acquire(50, &coord).is_none());
     }
 
-    #[test]
-    fn mpf_preview_replaces_the_full_decode_under_the_mac_rules() {
-        use crate::pipeline::mpf_preview::test_support::{jpeg_with_mpf_preview, solid_jpeg};
-        let primary = solid_jpeg(600, 400, [200, 30, 30]);
-        let preview = solid_jpeg(300, 200, [30, 200, 30]);
-        let file = jpeg_with_mpf_preview(&primary, &preview, true);
-        let (rgb, w, h) = decode_mpf_preview(&file, 600, 400, 300).expect("preview decodes");
-        assert_eq!((w, h), (300, 200));
-        assert!(rgb[1] > 150 && rgb[0] < 100, "the frame comes from the green preview");
-        assert!(decode_mpf_preview(&file, 600, 400, 2048).is_none(), "a full image under 4/3 of the floor decodes itself");
-        assert!(decode_mpf_preview(&file, 600, 400, 460).is_none(), "a preview under 2/3 of the floor is too small");
-        let not_srgb = jpeg_with_mpf_preview(&primary, &preview, false);
-        assert!(decode_mpf_preview(&not_srgb, 600, 400, 300).is_none());
-        assert!(decode_mpf_preview(&primary, 600, 400, 300).is_none(), "no MPF index, no preview");
-        let (_, w, h) = decode_image_sync_imagecrate(std::path::Path::new("mpf-test.jpg"), Some(&file), None).unwrap();
-        assert_eq!((w, h), (600, 400), "the scan floor is 2048, so this small file still decodes in full");
-    }
-
-    #[test]
-    fn exif_orientation_transforms_the_decoded_frame() {
-        use image::metadata::Orientation;
-
-        let buf = vec![255, 0, 0, 0, 255, 0];
-
-        let (out, w, h) = apply_exif_orientation(buf.clone(), 2, 1, None).unwrap();
-        assert_eq!((out, w, h), (buf.clone(), 2, 1));
-        let (out, w, h) =
-            apply_exif_orientation(buf.clone(), 2, 1, Some(Orientation::NoTransforms)).unwrap();
-        assert_eq!((out, w, h), (buf.clone(), 2, 1));
-
-        // A quarter turn swaps the reported dimensions — this is what stops face
-        // detection from seeing portrait photos on their side.
-        for turn in [Orientation::Rotate90, Orientation::Rotate270] {
-            let (out, w, h) = apply_exif_orientation(buf.clone(), 2, 1, Some(turn)).unwrap();
-            assert_eq!((w, h), (1, 2), "{turn:?} must swap dimensions");
-            assert_eq!(out.len(), buf.len(), "{turn:?} must preserve pixel count");
-        }
-
-        let (out, w, h) =
-            apply_exif_orientation(buf.clone(), 2, 1, Some(Orientation::Rotate180)).unwrap();
-        assert_eq!((w, h), (2, 1));
-        assert_eq!(out, vec![0, 255, 0, 255, 0, 0]);
-
-        assert!(apply_exif_orientation(vec![1, 2, 3], 9, 9, Some(Orientation::Rotate90)).is_err());
-    }
-
-    #[test]
-    fn one_exif_read_agrees_with_the_separate_readers_and_decodes_the_same_frame() {
-        let path = std::path::Path::new("oriented.jpg");
-        for bytes in [jpeg_with_orientation(6, 4, Some(6)), jpeg_with_orientation(6, 4, None), tiny_png(), b"not an image".to_vec()] {
-            let read = read_primary_exif(&bytes);
-            assert_eq!(read.orientation, exif_orientation(&bytes));
-            assert_eq!(read.srgb, exif_is_srgb(&bytes));
-            assert_eq!(read.fields, parse_exif_fields(&bytes));
-            let hinted = decode_image_sync_with(path, Some(&bytes), Some(&read)).ok();
-            assert_eq!(hinted, decode_image_sync(path, Some(&bytes)).ok());
-        }
-        let turned = jpeg_with_orientation(6, 4, Some(6));
-        let (_, w, h) = decode_image_sync_with(path, Some(&turned), Some(&read_primary_exif(&turned))).unwrap();
-        assert_eq!((w, h), (4, 6), "the orientation handed down is applied");
-    }
-
-    fn jpeg_with_orientation(width: u32, height: u32, orientation: Option<u8>) -> Vec<u8> {
-        let img = image::RgbImage::from_pixel(width, height, image::Rgb([90, 140, 200]));
-        let mut encoded = std::io::Cursor::new(Vec::new());
-        img.write_to(&mut encoded, image::ImageFormat::Jpeg).unwrap();
-        let encoded = encoded.into_inner();
-        let Some(value) = orientation else { return encoded };
-        let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x22];
-        out.extend_from_slice(b"Exif\0\0");
-        out.extend_from_slice(&[0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00]);
-        out.extend_from_slice(&[0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, value, 0x00, 0x00, 0x00]);
-        out.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]);
-        out.extend_from_slice(&encoded[2..]);
-        out
-    }
-
-    #[test]
-    fn scaled_jpeg_reservation_tracks_the_reduced_frame_not_the_full_one() {
-        let big = jpeg_with_orientation(4400, 3000, None);
-        let reserved = scaled_jpeg_reservation(&big).expect("sequential JPEG above twice the floor is scaled");
-        let (rgb, w, h) = decode_jpeg_scaled(&big).expect("scaled decode");
-        assert!((w as usize) * (h as usize) * 9 == reserved, "{w}x{h} vs {reserved}");
-        assert!(reserved >= rgb.len() * 3);
-        let full = probe_image_decode_reservation_bytes(&big).unwrap();
-        assert!(reserved * 2 < full, "scaled {reserved} should be far below full {full}");
-
-        let dir = std::env::temp_dir().join(format!("fileid-jpeg-reservation-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("big.jpg");
-        std::fs::write(&path, &big).unwrap();
-        assert_eq!(scaled_jpeg_reservation_for(&path, None), Some(reserved));
-        assert_eq!(scaled_jpeg_reservation_for(&path, Some(&big)), Some(reserved));
-        std::fs::write(dir.join("not.jpg"), b"not a jpeg at all").unwrap();
-        let mut padded = big.clone();
-        padded.resize(40 * 1024 * 1024, 0);
-        std::fs::write(dir.join("padded.jpg"), &padded).unwrap();
-        assert_eq!(scaled_jpeg_reservation_for(&dir.join("padded.jpg"), None), Some(reserved), "only the head of a large file is needed");
-        assert!(production_source().contains("read_image_head(path).ok()?"), "the reservation must not read the whole file");
-        assert_eq!(scaled_jpeg_reservation_for(&dir.join("not.jpg"), None), None);
-        assert_eq!(scaled_jpeg_reservation_for(&dir.join("missing.jpg"), None), None);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn scaled_jpeg_reservation_defers_to_the_full_reservation_when_no_scaling_happens() {
-        assert_eq!(scaled_jpeg_reservation(&jpeg_with_orientation(800, 600, None)), None);
-        assert_eq!(scaled_jpeg_reservation(&jpeg_with_orientation(4000, 3000, None)), None, "long edge below twice the floor");
-        assert_eq!(scaled_jpeg_reservation(&[0x89, b'P', b'N', b'G']), None);
-        assert_eq!(scaled_jpeg_reservation(&[]), None);
-    }
-
-    #[test]
-    fn raw_orientation_reads_olympus_headers_and_fuji_previews() {
-        use image::metadata::Orientation;
-        let mut orf = b"IIRO".to_vec();
-        orf.extend_from_slice(&[0x08, 0x00, 0x00, 0x00, 0x01, 0x00]);
-        orf.extend_from_slice(&[0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00]);
-        orf.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]);
-        assert!(exif_orientation(&orf).is_none(), "the generic reader rejects ORF");
-        let plain = jpeg_with_orientation(8, 8, None);
-        assert_eq!(raw_orientation(&orf, &plain), Some(Orientation::Rotate90));
-
-        let preview = jpeg_with_orientation(1200, 800, Some(6));
-        let mut raf = b"FUJIFILMCCD-RAW 0201FF383501".to_vec();
-        raf.resize(100, 0);
-        raf[84..88].copy_from_slice(&100u32.to_be_bytes());
-        raf[88..92].copy_from_slice(&(preview.len() as u32).to_be_bytes());
-        raf.extend_from_slice(&preview);
-        let (_, w, h) = decode_raw_preview(std::path::Path::new("portrait.RAF"), Some(&raf)).expect("RAF preview");
-        assert!(h > w, "the preview's own EXIF turns a portrait RAF upright: {w}x{h}");
-    }
-
-    #[test]
-    fn exif_datetime_reads_offsets_and_rejects_placeholders() {
-        let now = 1_900_000_000.0;
-        assert_eq!(exif_datetime_to_unix("2019:07:04 12:00:00", Some("+00:00"), now), Some(1_562_241_600.0));
-        assert_eq!(exif_datetime_to_unix("2019:07:04 14:00:00", Some("+02:00"), now), Some(1_562_241_600.0));
-        assert!(exif_datetime_to_unix("2019:07:04 12:00:00", None, now).is_some());
-        assert_eq!(exif_datetime_to_unix("0000:00:00 00:00:00", None, now), None);
-        assert_eq!(exif_datetime_to_unix("1980:01:01 00:00:00", Some("+00:00"), now), None);
-        assert_eq!(exif_datetime_to_unix("2099:01:01 00:00:00", Some("+00:00"), now), None);
-        assert_eq!(exif_datetime_to_unix("    :  :     :  :  ", None, now), None);
-        for (text, want) in [("5", 0.5), ("123", 0.123), (" 07\0", 0.07), ("", 0.0), ("ab", 0.0)] {
-            assert!((exif_subsec_fraction(text) - want).abs() < 1e-9, "{text:?}");
-        }
-        for malformed in ["+0200", "+02", "Z", "02:00", "+02:00:00"] {
-            assert_eq!(exif_offset(malformed), None, "{malformed}");
-        }
-        assert_eq!(exif_offset(" -05:30 "), chrono::FixedOffset::west_opt(5 * 3_600 + 30 * 60));
-    }
-
-    /// America/Chicago in 2026: CDT from 2026-03-08 08:00 UTC to 2026-11-01 07:00 UTC.
-    #[derive(Clone, Copy)]
-    struct Chicago2026;
-
-    impl Chicago2026 {
-        const SPRING: i64 = 1_772_956_800;
-        const FALL: i64 = 1_793_516_400;
-
-        fn at(utc: i64) -> chrono::FixedOffset {
-            let hours = if (Self::SPRING..Self::FALL).contains(&utc) { 5 } else { 6 };
-            chrono::FixedOffset::west_opt(hours * 3_600).unwrap()
-        }
-    }
-
-    impl chrono::TimeZone for Chicago2026 {
-        type Offset = chrono::FixedOffset;
-        fn from_offset(_: &chrono::FixedOffset) -> Self {
-            Chicago2026
-        }
-        fn offset_from_local_date(&self, local: &chrono::NaiveDate) -> chrono::MappedLocalTime<chrono::FixedOffset> {
-            self.offset_from_local_datetime(&local.and_hms_opt(12, 0, 0).unwrap())
-        }
-        fn offset_from_local_datetime(&self, local: &chrono::NaiveDateTime) -> chrono::MappedLocalTime<chrono::FixedOffset> {
-            let wall = local.and_utc().timestamp();
-            let [cdt, cst] = [5, 6].map(|hours| chrono::FixedOffset::west_opt(hours * 3_600).unwrap());
-            let fits = |offset: chrono::FixedOffset| Self::at(wall - i64::from(offset.local_minus_utc())) == offset;
-            match (fits(cdt), fits(cst)) {
-                (true, true) => chrono::MappedLocalTime::Ambiguous(cdt, cst),
-                (true, false) => chrono::MappedLocalTime::Single(cdt),
-                (false, true) => chrono::MappedLocalTime::Single(cst),
-                (false, false) => chrono::MappedLocalTime::None,
-            }
-        }
-        fn offset_from_utc_date(&self, utc: &chrono::NaiveDate) -> chrono::FixedOffset {
-            Self::at(utc.and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp())
-        }
-        fn offset_from_utc_datetime(&self, utc: &chrono::NaiveDateTime) -> chrono::FixedOffset {
-            Self::at(utc.and_utc().timestamp())
-        }
-    }
-
-    /// Values returned in America/Chicago: the
-    /// repeated 01:30 on 2026-11-01 is the CST instant, the skipped 02:30 on
-    /// 2026-03-08 is no date, and its neighbours are unchanged.
-    #[test]
-    fn exif_wall_times_across_daylight_saving_match_macos() {
-        let now = 1_900_000_000.0;
-        let at = |text: &str| exif_datetime_in(text, None, now, &Chicago2026);
-        assert_eq!(at("2026:11:01 01:30:00"), Some(1_793_518_200.0));
-        assert_eq!(at("2026:11:01 00:59:59"), Some(1_793_512_799.0));
-        assert_eq!(at("2026:11:01 02:00:00"), Some(1_793_520_000.0));
-        assert_eq!(at("2026:03:08 02:30:00"), None);
-        assert_eq!(at("2026:03:08 03:30:00"), Some(1_772_958_600.0));
-        assert_eq!(exif_datetime_in("2026:11:01 01:30:00", Some("-05:00"), now, &Chicago2026), Some(1_793_514_600.0));
-    }
-
-    #[test]
-    fn exif_from_head_extracts_camera_model() {
-        let mut jpeg: Vec<u8> = vec![0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x28];
-        jpeg.extend_from_slice(b"Exif\0\0");
-        jpeg.extend_from_slice(&[
-            0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, // II*\0, IFD0 @ 8
-            0x01, 0x00, // 1 entry
-            0x10, 0x01, 0x02, 0x00, 0x06, 0x00, 0x00, 0x00, // Model, ASCII, count 6
-            0x1A, 0x00, 0x00, 0x00, // value @ 26
-            0x00, 0x00, 0x00, 0x00, // next IFD: none
-        ]);
-        jpeg.extend_from_slice(b"Pixel\0");
-        jpeg.extend_from_slice(&[0xFF, 0xD9]);
-
-        let p = std::env::temp_dir().join(format!(
-            "fileid-exifhead-{}.jpg",
-            std::process::id()
-        ));
-        std::fs::write(&p, &jpeg).unwrap();
-        let (model, lat, lon, _) = exif_from_head(&p).expect("readable file must yield Some");
-        assert_eq!(model.as_deref(), Some("Pixel"));
-        assert_eq!((lat, lon), (None, None));
-        let _ = std::fs::remove_file(&p);
-    }
-
-    #[test]
-    fn dhash_changes_with_horizontal_gradient() {
-        // A decreasing gradient sets every bit: the result is -1 (all ones).
-        let mut rgb = vec![0u8; 64 * 64 * 3];
-        for y in 0..64 {
-            for x in 0..64 {
-                let v = (252 - x * 4) as u8;
-                let i = (y * 64 + x) * 3;
-                rgb[i] = v; rgb[i + 1] = v; rgb[i + 2] = v;
-            }
-        }
-        let h = compute_dhash(&rgb, 64, 64);
-        assert_ne!(h, 0);
-    }
-
-    #[test]
-    fn resize_nearest_preserves_extent() {
-        let rgb = vec![200u8; 16 * 16 * 3];
-        let out = resize_rgb_nearest(&rgb, 16, 16, 4, 4);
-        assert_eq!(out.len(), 4 * 4 * 3);
-        assert!(out.iter().all(|&v| v == 200));
-    }
 
     fn synthetic_candidate(ordinal: usize, quality: f32) -> FaceCandidate {
         FaceCandidate {
@@ -4477,21 +3206,6 @@ mod tests {
         assert_eq!(parse_face_max_per_image(Some("8")), 8);
         assert_eq!(parse_face_max_per_image(Some("512")), FACE_MAX_PER_IMAGE);
         assert_eq!(parse_face_max_per_image(Some("invalid")), FACE_MAX_PER_IMAGE);
-    }
-
-    #[test]
-    fn crop_face_returns_112x112() {
-        let rgb = vec![100u8; 200 * 200 * 3];
-        let bbox = [50.0, 60.0, 80.0, 80.0];
-        let crop = crop_and_resize_face(&rgb, 200, 200, &bbox).expect("crop");
-        assert_eq!(crop.len(), 112 * 112 * 3);
-    }
-
-    #[test]
-    fn crop_face_rejects_tiny_bbox() {
-        let rgb = vec![100u8; 200 * 200 * 3];
-        let bbox = [50.0, 50.0, 4.0, 4.0];
-        assert!(crop_and_resize_face(&rgb, 200, 200, &bbox).is_none());
     }
 
     fn stub_tagged(w: u32, h: u32, size_bytes: u64) -> TaggedFile {
@@ -4625,5 +3339,38 @@ mod tests {
         let size_score: f64 = (5_000_000.0_f64 / (100.0 * 1024.0 * 1024.0)).min(1.0);
         let expected = size_score * 0.5 + res_score * 0.5;
         assert!(expected > 0.0 && expected < 1.0, "score should be in (0, 1)");
+    }
+
+    #[cfg(all(not(windows), not(target_os = "linux")))]
+    #[test]
+    fn video_is_catalogued_without_a_frame_when_the_ffmpeg_runtime_is_absent() {
+        if std::env::var_os("FILEID_FFMPEG_DIR").is_some() || video_frames_available() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("fileid-decoder-video-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("clip.mov");
+        std::fs::write(&path, vec![7u8; 4096]).unwrap();
+        let item = predecode_one(
+            DiscoveredFile {
+                path: path.clone(),
+                kind: FileKind::Video,
+                size_bytes: 4096,
+                modified_unix: 0.0,
+                created_unix: None,
+                online_only: false,
+                moved_from_known_row: false,
+                file_ref: None,
+            },
+            &ScanCoordinator::new(),
+            &PredecodeBudget::new(256 << 20),
+            false,
+            Some(&TwinRegistry::new()),
+            true,
+        )
+        .expect("not cancelled");
+        assert!(item.decoded.is_none(), "a missing frame runtime must not mark the video failed");
+        assert!(item.content_hash.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

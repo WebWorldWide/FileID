@@ -728,7 +728,7 @@ fn remove_quarantined_victim(
         });
         size_matches
             && victim.planned_phash.is_some_and(|planned| {
-                fileid_engine::pipeline::tagging::compute_dhash_for_path(&quarantine)
+                fileid_engine::pipeline::decode::compute_dhash_for_path(&quarantine)
                     .is_ok_and(|live| live == planned)
             })
     };
@@ -762,7 +762,7 @@ fn remove_quarantined_victim(
             std::fs::metadata(original)
                 .is_ok_and(|metadata| metadata.is_file() && metadata.len() == size)
                 && victim.planned_phash.is_some_and(|planned| {
-                    fileid_engine::pipeline::tagging::compute_dhash_for_path(original)
+                    fileid_engine::pipeline::decode::compute_dhash_for_path(original)
                         .is_ok_and(|live| live == planned)
                 })
         })
@@ -932,7 +932,7 @@ fn similar_keeper_still_matches(guard: &SimilarKeeperGuard) -> bool {
         std::fs::metadata(&guard.keeper_path)
             .is_ok_and(|metadata| metadata.is_file() && metadata.len() == size)
             && guard.planned_phash.is_some_and(|planned| {
-                fileid_engine::pipeline::tagging::compute_dhash_for_path(Path::new(
+                fileid_engine::pipeline::decode::compute_dhash_for_path(Path::new(
                     &guard.keeper_path,
                 ))
                 .is_ok_and(|live| live == planned)
@@ -1172,7 +1172,7 @@ mod tests {
         assert_eq!(original.len(), replacement.len());
         let victim_path = temp_file("similar-replaced", &original);
         let planned_phash =
-            fileid_engine::pipeline::tagging::compute_dhash_for_path(&victim_path).unwrap();
+            fileid_engine::pipeline::decode::compute_dhash_for_path(&victim_path).unwrap();
         std::fs::write(&victim_path, &replacement).unwrap();
         let victim = Victim {
             id: 1,
@@ -1346,7 +1346,7 @@ mod tests {
         let keeper = temp_file("similar-apply-keeper", &bytes);
         let victim_path = temp_file("similar-apply-victim", &bytes);
         let planned_phash =
-            fileid_engine::pipeline::tagging::compute_dhash_for_path(&keeper).unwrap();
+            fileid_engine::pipeline::decode::compute_dhash_for_path(&keeper).unwrap();
         let mut conn = rusqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         conn.execute(

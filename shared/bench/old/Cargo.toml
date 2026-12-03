@@ -15,7 +15,13 @@ mem = ["dep:sysinfo"]
 hex = ["dep:hex"]
 hash = ["dep:sha2"]
 zip = ["dep:zip"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip"]
+jpeg-jd = ["dep:jpeg-decoder"]
+jpeg-zune = ["dep:image"]
+jpeg = ["jpeg-jd", "jpeg-zune"]
+base64 = ["dep:base64"]
+dirlist = ["dep:walkdir"]
+mpmc = ["dep:async-channel", "dep:tokio"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -28,11 +34,16 @@ tracing-subscriber = { version = "=0.3.23", features = ["env-filter", "json"], o
 tracing = { version = "0.1", optional = true }
 sysinfo = { version = "=0.40.1", optional = true }
 hex = { version = "=0.4.3", optional = true }
+jpeg-decoder = { version = "=0.3.2", default-features = false, optional = true }
+image = { version = "=0.25.10", default-features = false, features = ["jpeg"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"], optional = true }
 sha2 = { version = "0.11", optional = true }
 anyhow = { version = "1", optional = true }
 zip = { version = "=9.0.5", default-features = false, features = ["deflate"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
+base64 = { version = "=0.23.1", optional = true }
+walkdir = { version = "=2.5.1", optional = true }
+async-channel = { version = "=2.5.0", optional = true }
 
 [[bin]]
 name = "old_http"
@@ -73,3 +84,33 @@ required-features = ["hash"]
 name = "old_zip"
 path = "src/bin/old_zip.rs"
 required-features = ["zip"]
+
+[[bin]]
+name = "old_jpeg"
+path = "src/bin/old_jpeg.rs"
+required-features = ["jpeg"]
+
+[[bin]]
+name = "old_jpeg_jd"
+path = "src/bin/old_jpeg.rs"
+required-features = ["jpeg-jd"]
+
+[[bin]]
+name = "old_jpeg_zune"
+path = "src/bin/old_jpeg.rs"
+required-features = ["jpeg-zune"]
+
+[[bin]]
+name = "old_base64"
+path = "src/bin/old_base64.rs"
+required-features = ["base64"]
+
+[[bin]]
+name = "old_dirlist"
+path = "src/bin/old_dirlist.rs"
+required-features = ["dirlist"]
+
+[[bin]]
+name = "old_mpmc"
+path = "src/bin/old_mpmc.rs"
+required-features = ["mpmc"]

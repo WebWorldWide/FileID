@@ -84,7 +84,8 @@ async fn fixture(
     (
         Arc::new(VlmServer {
             last_timings: parking_lot::Mutex::new(None),
-            process,
+            process: Some(process),
+            own: None,
             base_url: url,
             api_key: "generated-auth".into(),
             client: build_loopback_client().unwrap(),
@@ -227,7 +228,7 @@ async fn host_admission_abandoned_pending_complete_cleans_queue_without_dispatch
     assert!(task.await.unwrap_err().is_cancelled());
     wait_active(&s, 2, 0).await;
     assert!(matches!(listen.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-    assert!(server.process.poll_exit().unwrap().is_none());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     drop(holder);
     drop(server);
     wait_active(&s, 0, 0).await;
@@ -261,7 +262,7 @@ async fn host_admission_abandoned_dispatched_complete_stops_actual_native_owner(
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
     wait_active(&s, 0, 0).await;
-    assert!(server.process.poll_exit().unwrap().is_some());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_some());
     release_tx.send(()).unwrap();
     worker.join().unwrap();
     drop(server);

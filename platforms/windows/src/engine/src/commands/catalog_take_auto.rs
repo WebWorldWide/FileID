@@ -377,7 +377,7 @@ impl<'a> Detail<'a> {
         let pixels = if (rw as usize, rh as usize) == (tile.width, tile.height) {
             region
         } else {
-            crate::pipeline::tagging::resize_rgb_quality(&region, tile.width, tile.height, rw as usize, rh as usize)
+            crate::pipeline::decode::resize_rgb_quality(&region, tile.width, tile.height, rw as usize, rh as usize)
         };
         let local = Detection {
             bbox: [(x1 - left as f32) * scale, (y1 - top as f32) * scale, (x2 - left as f32) * scale, (y2 - top as f32) * scale],
@@ -671,7 +671,7 @@ pub(crate) fn tiled_faces(faces: &mut dyn TakeFaceAnalyzer, wide: &[u8], ww: u32
 
 #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))]
 fn image_signals(path: &Path, faces: &mut dyn TakeFaceAnalyzer) -> Option<(Signals, bool)> {
-    let (source, sw, sh) = crate::pipeline::tagging::decode_image_sync(path, None).ok()?;
+    let (source, sw, sh) = crate::pipeline::decode::decode_image_sync(path, None).ok()?;
     let (rgb, w, h) = fit_from(&source, sw, sh, take_scoring::ANALYSIS_LONG_SIDE);
     let luma = Luma::from_rgb(&rgb, w as usize, h as usize);
     let mut detail = (sw.max(sh) > take_scoring::ANALYSIS_LONG_SIDE).then(|| Detail::new(&source, sw, sh));
@@ -697,7 +697,7 @@ fn fit_from(rgb: &[u8], w: u32, h: u32, long_side: u32) -> (Vec<u8>, u32, u32) {
     }
     let scale = long_side as f64 / w.max(h) as f64;
     let (nw, nh) = (((w as f64 * scale).round() as u32).max(1), ((h as f64 * scale).round() as u32).max(1));
-    (crate::pipeline::tagging::resize_rgb_quality(rgb, w as usize, h as usize, nw as usize, nh as usize), nw, nh)
+    (crate::pipeline::decode::resize_rgb_quality(rgb, w as usize, h as usize, nw as usize, nh as usize), nw, nh)
 }
 
 pub(crate) fn crop_rgb(rgb: &[u8], width: usize, tile: &take_scoring::Tile) -> Vec<u8> {

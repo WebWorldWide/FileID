@@ -391,7 +391,7 @@ pub async fn run(model_kind: &str, tuning: bool, cancel: Arc<AtomicBool>, mut pr
     let outcome = async {
         progress("loading", 0, 1);
         let started = Instant::now();
-        let server = VlmServer::start(&gguf, &mmproj, &cancel).await?;
+        let server = VlmServer::start_llama_server(&gguf, &mmproj, &cancel, None).await?;
         let load_seconds = started.elapsed().as_secs_f64();
         let measured = measure(&server, &probes, &cancel, |done, total| progress("measuring", done, total)).await;
         let baseline = if tuning && measured.is_ok() { Some(tuning_sample(&server, &probes[0], &cancel).await) } else { None };

@@ -103,6 +103,8 @@ def quiet_note(prefixes):
 
 
 def section(title, tables, component, notes, speed_table=None, prefixes=None):
+    if component and f"{component}-new" not in sizes:
+        return
     size_md, size_verdict = size_table(component) if component else ("", "n/a")
     speed = speed_table.speed_verdict() if speed_table else "n/a"
     memory = speed_table.memory_verdict() if speed_table else "n/a"
@@ -247,6 +249,50 @@ for name in files:
 vid = native.get("bench-video-new")
 size_md = f"fileid-video harness binary: {vid['stripped_bytes']:,} bytes stripped, compile {vid['compile_seconds']} s (load {vid['load_before']:.0f}).\n" if vid else ""
 sections.append("## fileid-video vs AVFoundation and ffprobe\n\n" + "\n".join(lines) + f"\n\n{size_md}\n{quiet_note('video')}\n")
+
+# jpeg --------------------------------------------------------------------------------------------------------------
+jpeg_files = sorted({r["file_name"] for r in rows if r.get("tag") == "jpeg"})
+
+
+def jpeg_ms(side, name, scale):
+    return med("jpeg", side, "ms_median", lambda r: r["file_name"] == name and r["scale"] == scale)
+
+
+def jpeg_rss(side, scale):
+    values = [med("jpeg", side, "peak_rss", lambda r, n=name: r["file_name"] == n and r["scale"] == scale) for name in jpeg_files]
+    return max(v for v in values if v) / 2**20 if any(values) else None
+
+
+tables = []
+jpeg_t = Table("jpeg", "jpeg-decoder")
+for scale, label in ((8, "full size"), (4, "1/2 scale"), (2, "1/4 scale"), (1, "1/8 scale")):
+    pairs = [(jpeg_ms("new", n, scale), jpeg_ms("jpeg-decoder", n, scale)) for n in jpeg_files]
+    pairs = [(a, b) for a, b in pairs if a and b]
+    if not pairs:
+        continue
+    jpeg_t.add(f"{label}: sum of per-file median decode times, ms ({len(pairs)} files)", sum(a for a, _ in pairs), sum(b for _, b in pairs), "lower")
+    wins = sum(1 for a, b in pairs if a < b * (1 - TIE))
+    jpeg_t.add(f"{label}: files at least 5% faster (of {len(pairs)})", wins, len(pairs), "higher", "{:,.0f}", primary=False)
+    jpeg_t.add(f"{label}: peak RSS of the largest file, MiB", jpeg_rss("new", scale), jpeg_rss("jpeg-decoder", scale), "lower")
+tables.append("Against jpeg-decoder 0.3.2 (the engine's DCT-scaled decoder). Output bytes are identical, so every record's checksum matches:\n\n" + jpeg_t.render())
+zune_t = Table("zune", "zune-jpeg 0.5 through image 0.25")
+pairs = [(jpeg_ms("new", n, 8), jpeg_ms("zune-jpeg", n, 8)) for n in jpeg_files]
+pairs = [(a, b) for a, b in pairs if a and b]
+if pairs:
+    zune_t.add(f"full size: sum of per-file median decode times, ms ({len(pairs)} files)", sum(a for a, _ in pairs), sum(b for _, b in pairs), "lower")
+    zune_t.add(f"full size: files at least 5% faster (of {len(pairs)})", sum(1 for a, b in pairs if a < b * (1 - TIE)), len(pairs), "higher", "{:,.0f}", primary=False)
+    zune_t.add("full size: peak RSS of the largest file, MiB", jpeg_rss("new", 8), jpeg_rss("zune-jpeg", 8), "lower")
+    tables.append("Against zune-jpeg through image 0.25 (the engine's full-size decoder; it has no scaled mode, so only full size is compared). zune-jpeg's output differs from the libjpeg family by up to a few levels, so its pixels are not identical:\n\n" + zune_t.render())
+detail = ["| File | 8/8 new | 8/8 jpeg-decoder | 8/8 zune-jpeg | 1/8 new | 1/8 jpeg-decoder |", "|---|---|---|---|---|---|"]
+fm = lambda v: "-" if v is None else f"{v:.1f}"
+for name in jpeg_files:
+    detail.append(f"| {name} | {fm(jpeg_ms('new', name, 8))} | {fm(jpeg_ms('jpeg-decoder', name, 8))} | {fm(jpeg_ms('zune-jpeg', name, 8))} | {fm(jpeg_ms('new', name, 1))} | {fm(jpeg_ms('jpeg-decoder', name, 1))} |")
+tables.append("Per file, median milliseconds per decode:\n\n" + "\n".join(detail))
+extra = ""
+if "jpeg-old-jd" in sizes and "jpeg-old-zune" in sizes:
+    extra = (f"Stripped harness binaries: in-house {sizes['jpeg-new']['stripped_bytes']:,}; jpeg-decoder alone {sizes['jpeg-old-jd']['stripped_bytes']:,}; "
+             f"zune-jpeg through image alone {sizes['jpeg-old-zune']['stripped_bytes']:,}; both {sizes['jpeg-old']['stripped_bytes']:,}. ")
+section("fileid-jpeg vs jpeg-decoder and zune-jpeg", tables, "jpeg", extra + "Medians of 7 process runs of 9 timed decodes each, runs alternating which decoder goes first.", jpeg_t, "jpeg")
 
 # binaries ----------------------------------------------------------------------------------------------------------
 lines = ["| Binary | agent/modernize stripped bytes | agent/lean stripped bytes | Difference | Ratio lean / modernize |", "|---|---|---|---|---|"]

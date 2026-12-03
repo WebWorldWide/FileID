@@ -50,9 +50,14 @@ def build(label, package, features, binary):
     return result
 
 
+EXTRA = {"jpeg": [("old-jd", "bench-old", "jpeg-jd", "old_jpeg_jd"), ("old-zune", "bench-old", "jpeg-zune", "old_jpeg_zune")]}
+
 results = [build("baseline", "bench-util", "", "baseline")]
 for component in components:
     for side, package in (("new", "bench-new"), ("old", "bench-old")):
         results.append(build(f"{component}-{side}", package, component, f"{side}_{component}"))
+        print(json.dumps(results[-1]), flush=True)
+    for side, package, features, binary in EXTRA.get(component, []):
+        results.append(build(f"{component}-{side}", package, features, binary))
         print(json.dumps(results[-1]), flush=True)
 json.dump(results, open(out_path, "w"), indent=1)

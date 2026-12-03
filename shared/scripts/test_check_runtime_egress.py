@@ -370,8 +370,6 @@ class RuntimeEgressTests(unittest.TestCase):
             "platforms/windows/src/FileID.App/Services/FolderPickerService.cs",
             "platforms/windows/src/FileID.App/Services/WinVerifyTrustChecker.cs",
             "platforms/windows/src/engine/src/models/runtime.rs",
-            "platforms/windows/src/engine/src/pipeline/deep_analyze.rs",
-            "platforms/windows/src/engine/src/pipeline/doc_extract.rs",
             "platforms/windows/src/engine/src/pipeline/restructure_apply.rs",
             "platforms/windows/src/engine/src/shell/heic.rs",
             "platforms/windows/src/engine/src/shell/ocr.rs",
@@ -379,6 +377,9 @@ class RuntimeEgressTests(unittest.TestCase):
             "platforms/windows/src/engine/src/shell/thumbnail.rs",
             "platforms/windows/src/engine/src/shell/trash.rs",
             "platforms/windows/src/engine/src/shell/video.rs",
+            # The Vulkan backend opens the OS's Vulkan loader (or FILEID_VULKAN_LIB) by name; no sockets or processes.
+            "shared/crates/fileid-llm/src/vulkan/loader.rs",
+            "shared/crates/fileid-llm/src/vulkan/ffi.rs",
             "platforms/windows/src/engine/src/util/content_hash.rs",
             "platforms/windows/src/engine/src/util/path_safety.rs",
         })

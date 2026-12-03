@@ -144,10 +144,13 @@ pub fn open_writer(db_path: &Path) -> Result<Connection> {
         }
     }
 
-    crate::commands::tools::recover(&conn)?;
-    crate::catalog_index::CatalogIndex::recover(&conn)?;
-    crate::commands::take_grouping::recover(&conn)?;
-    crate::commands::face_refresh::recover(&conn)?;
+    #[cfg(feature = "ml")]
+    {
+        crate::commands::tools::recover(&conn)?;
+        crate::catalog_index::CatalogIndex::recover(&conn)?;
+        crate::commands::take_grouping::recover(&conn)?;
+        crate::commands::face_refresh::recover(&conn)?;
+    }
     Ok(conn)
 }
 

@@ -288,6 +288,34 @@ fn read_dir<S: Default>(shared: &Shared<S>, dir: &Path, items: &mut Vec<WalkItem
     subdirs
 }
 
+/// Every entry below `root` down to `max_depth` levels (its children are level 1), without following symlinks, in no particular order. With `strict` the first directory that cannot be read is an error; otherwise it is skipped.
+pub(crate) fn entries(root: &Path, max_depth: usize, strict: bool) -> io::Result<Vec<(PathBuf, FileType)>> {
+    let mut out = Vec::new();
+    let mut pending = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = pending.pop() {
+        if depth >= max_depth {
+            continue;
+        }
+        let listing = match std::fs::read_dir(&dir) {
+            Ok(listing) => listing,
+            Err(error) if strict => return Err(error),
+            Err(_) => continue,
+        };
+        for entry in listing {
+            let (path, file_type) = match entry.and_then(|entry| Ok((entry.path(), entry.file_type()?))) {
+                Ok(item) => item,
+                Err(error) if strict => return Err(error),
+                Err(_) => continue,
+            };
+            if file_type.is_dir() {
+                pending.push((path.clone(), depth + 1));
+            }
+            out.push((path, file_type));
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,5 +456,37 @@ mod tests {
         });
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| walk.count()));
         assert!(outcome.is_err());
+    }
+
+    #[test]
+    fn entries_lists_every_level_up_to_the_limit_without_following_links() {
+        let tmp = TempDir::new();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("a/b/c")).unwrap();
+        std::fs::write(root.join("top.txt"), b"1").unwrap();
+        std::fs::write(root.join("a/one.txt"), b"1").unwrap();
+        std::fs::write(root.join("a/b/c/deep.txt"), b"1").unwrap();
+        let names = |depth| {
+            let mut names: Vec<String> = entries(root, depth, true)
+                .unwrap()
+                .into_iter()
+                .map(|(path, _)| path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"))
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(1), ["a", "top.txt"]);
+        assert_eq!(names(2), ["a", "a/b", "a/one.txt", "top.txt"]);
+        assert_eq!(names(9), ["a", "a/b", "a/b/c", "a/b/c/deep.txt", "a/one.txt", "top.txt"]);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("a"), root.join("link")).unwrap();
+            let found = entries(root, 9, true).unwrap();
+            let link = found.iter().find(|(path, _)| path.ends_with("link")).unwrap();
+            assert!(link.1.is_symlink());
+            assert!(!found.iter().any(|(path, _)| path != &root.join("link") && path.starts_with(root.join("link"))));
+        }
+        assert!(entries(&root.join("missing"), 3, true).is_err());
+        assert!(entries(&root.join("missing"), 3, false).unwrap().is_empty());
     }
 }

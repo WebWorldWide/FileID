@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: Apache-2.0
+// Vulkan GLSL twin of q8_matvec_split.metal. NOT compiled or run in the lab (no Vulkan loader or
+// glslc on the dev Mac). Dev-time build: glslc -O --target-env=vulkan1.1 q8_matvec.comp -o q8_matvec.spv
+#version 450
+#extension GL_EXT_shader_8bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+layout(local_size_x = 64) in; // two 32-wide subgroups; Windows/Linux subgroup size varies (32 NV, 64 AMD, 8-32 Intel), see GPU.md
+layout(std430, binding = 0) readonly buffer Scales { float16_t scales[]; };
+layout(std430, binding = 1) readonly buffer Qs { int8_t qs[]; };
+layout(std430, binding = 2) readonly buffer X { float x[]; };
+layout(std430, binding = 3) writeonly buffer Y { float y[]; };
+layout(push_constant) uniform Args { uint rows; uint nb; } a;
+
+void main() {
+    // One row per subgroup-sized slice of lanes; a portable version loops lanes over blocks
+    // and reduces with subgroupAdd.
+    uint row = gl_WorkGroupID.x * (gl_WorkGroupSize.x / gl_SubgroupSize) + gl_SubgroupID;
+    if (row >= a.rows) return;
+    float sum = 0.0;
+    for (uint ib = gl_SubgroupInvocationID; ib < a.nb; ib += gl_SubgroupSize) {
+        uint b = row * a.nb + ib;
+        float acc = 0.0;
+        for (uint i = 0; i < 32; ++i) acc += float(qs[b * 32 + i]) * x[ib * 32 + i];
+        sum += float(scales[b]) * acc;
+    }
+    sum = subgroupAdd(sum);
+    if (gl_SubgroupInvocationID == 0) y[row] = sum;
+}
