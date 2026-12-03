@@ -74,7 +74,10 @@ mod enabled {
             memory.retain_memory();
             let (gguf, mmproj) = (gguf.to_path_buf(), mmproj.to_path_buf());
             tokio::task::spawn_blocking(move || {
-                let options = VlmOptions { threads: threads(), llama_attention: std::env::var_os("FILEID_OWN_LLM_LLAMA_ATTENTION").is_some_and(|v| v == "1"), ..VlmOptions::default() };
+                let flag = |name: &str| std::env::var_os(name).is_some_and(|v| v == "1");
+                let defaults = VlmOptions::default();
+                let llama_attention = !flag("FILEID_OWN_LLM_FAST_ATTENTION") && (flag("FILEID_OWN_LLM_LLAMA_ATTENTION") || defaults.llama_attention);
+                let options = VlmOptions { threads: threads(), llama_attention, ..defaults };
                 let vlm = Vlm::load(&gguf, &mmproj, options).map_err(|error| anyhow!("load Qwen3-VL in-process: {error}"))?;
                 Ok(Some(Self { vlm: Arc::new(Mutex::new(vlm)), gguf, mmproj, fallback: tokio::sync::OnceCell::new(), _memory: memory }))
             }).await.context("join in-process model load")?
