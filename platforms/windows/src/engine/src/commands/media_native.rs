@@ -213,7 +213,7 @@ fn audio_in_matroska(source: &Path, start: f64, length: f64, cancelled: &AtomicB
 }
 
 fn flac_track(source: &Path, file: &streams::MatroskaFile, track: &streams::TrackInfo, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
-    let mut decoder = flac::Decoder::from_matroska_private(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let decoder = flac::Decoder::from_matroska_private(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
     let mut data = File::open(source)?;
     let lead = 1_000_000_000;
     let (low, high) = (((start * 1e9) as i64).saturating_sub(lead), ((start + length) * 1e9) as i64);
