@@ -158,6 +158,11 @@ impl QMatrix {
         Self::new(dtype, rows, cols, data)
     }
 
+    /// Whether products read the activation's per-256 quantisation (`QuantizedActivation::k`).
+    pub fn reads_super_activation(&self) -> bool {
+        self.dtype == GgmlType::Q4K
+    }
+
     /// Size of the weights in the file layout.
     pub fn byte_len(&self) -> usize {
         self.rows * self.row_bytes
@@ -201,7 +206,11 @@ impl QMatrix {
                         let group = (first + local) / packed::GROUP_ROWS;
                         let live = (count - local).min(packed::GROUP_ROWS);
                         let at = (token, (first + local, live));
-                        let mut t = sweep::<8>(packed, group, chunk, 0, at, out, isa);
+                        let mut t = 0;
+                        // Eight-token Q4_K tiles need more vector registers than exist and spill.
+                        if packed.kind != GgmlType::Q4K {
+                            t = sweep::<8>(packed, group, chunk, t, at, out, isa);
+                        }
                         t = sweep::<4>(packed, group, chunk, t, at, out, isa);
                         sweep::<1>(packed, group, chunk, t, at, out, isa);
                     }

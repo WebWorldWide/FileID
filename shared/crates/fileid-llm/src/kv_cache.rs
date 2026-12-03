@@ -3,7 +3,19 @@
 //! attention scan over positions reads contiguous memory.
 
 use crate::error::{LlmError, Result};
+use crate::kernel::Pool;
 use crate::quant::f16::f32_to_f16;
+
+struct SendPtr(*mut u16);
+
+// SAFETY: the pointer is only used to write disjoint per-head ranges while the cache is borrowed.
+unsafe impl Sync for SendPtr {}
+
+impl SendPtr {
+    fn get(&self) -> *mut u16 {
+        self.0
+    }
+}
 
 pub struct KvCache {
     n_kv_heads: usize,
@@ -80,6 +92,61 @@ impl KvCache {
         Ok(())
     }
 
+    /// Stores `tokens` consecutive rows (`k` and `v` hold `n_kv_heads * head_dim` floats per row)
+    /// from position `first_pos` on, one pool chunk per head.
+    pub fn write_rows(
+        &mut self,
+        pool: &Pool,
+        layer: usize,
+        first_pos: usize,
+        k: &[f32],
+        v: &[f32],
+    ) -> Result<()> {
+        let width = self.n_kv_heads * self.head_dim;
+        let tokens = k.len() / width;
+        assert!(
+            k.len() == tokens * width && v.len() == k.len(),
+            "key and value rows disagree"
+        );
+        if first_pos + tokens > self.max_ctx {
+            return Err(LlmError::ContextFull {
+                capacity: self.max_ctx,
+            });
+        }
+        let dim = self.head_dim;
+        assert!(
+            (layer + 1) * self.n_kv_heads * self.max_ctx * dim <= self.keys.len(),
+            "layer {layer} is outside the cache"
+        );
+        let keys = SendPtr(self.keys.as_mut_ptr());
+        let values = SendPtr(self.values.as_mut_ptr());
+        let (n_kv_heads, max_ctx) = (self.n_kv_heads, self.max_ctx);
+        pool.run(n_kv_heads, &|head| {
+            let at = ((layer * n_kv_heads + head) * max_ctx + first_pos) * dim;
+            for t in 0..tokens {
+                let src = t * width + head * dim;
+                // SAFETY: head `head` owns positions `first_pos..first_pos + tokens` of its own
+                // `[layer][head]` plane, which lies inside the buffers (checked against
+                // `max_ctx` above) and no other chunk writes.
+                let (key, value) = unsafe {
+                    (
+                        std::slice::from_raw_parts_mut(keys.get().add(at + t * dim), dim),
+                        std::slice::from_raw_parts_mut(values.get().add(at + t * dim), dim),
+                    )
+                };
+                for ((dk, dv), (x, y)) in key
+                    .iter_mut()
+                    .zip(value)
+                    .zip(k[src..src + dim].iter().zip(&v[src..src + dim]))
+                {
+                    *dk = f32_to_f16(*x);
+                    *dv = f32_to_f16(*y);
+                }
+            }
+        });
+        Ok(())
+    }
+
     pub fn commit(&mut self, new_len: usize) {
         self.len = new_len;
     }
@@ -112,6 +179,31 @@ mod tests {
         assert_eq!(read(cache.value(1, 1, 3)), [-4.0, -5.0, -6.0, -7.0]);
         assert_eq!(read(cache.key(0, 0, 3)), [0.0; 4]);
         assert_eq!(read(cache.key(1, 0, 2)), [0.0; 4]);
+    }
+
+    #[test]
+    fn writing_rows_in_parallel_matches_writing_them_one_by_one() {
+        let (heads, dim, tokens) = (3, 8, 7);
+        let k: Vec<f32> = (0..tokens * heads * dim)
+            .map(|i| (i as f32 * 0.37).sin())
+            .collect();
+        let v: Vec<f32> = (0..tokens * heads * dim)
+            .map(|i| (i as f32 * 0.11).cos())
+            .collect();
+        let mut one = KvCache::new(2, heads, dim, 16);
+        let mut many = KvCache::new(2, heads, dim, 16);
+        let width = heads * dim;
+        for t in 0..tokens {
+            one.write(1, 4 + t, &k[t * width..][..width], &v[t * width..][..width])
+                .unwrap();
+        }
+        many.write_rows(&Pool::new(3), 1, 4, &k, &v).unwrap();
+        assert_eq!(one.keys, many.keys);
+        assert_eq!(one.values, many.values);
+        assert!(matches!(
+            many.write_rows(&Pool::new(1), 0, 10, &k, &v),
+            Err(LlmError::ContextFull { capacity: 16 })
+        ));
     }
 
     #[test]

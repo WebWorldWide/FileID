@@ -49,40 +49,101 @@ pub struct Model {
     layer_trace: Option<Vec<Vec<f32>>>,
     row_trace: Option<Vec<(String, Vec<f32>)>>,
     llama_attention: bool,
+    super_form: bool,
+    scratch: Scratch,
 }
 
-fn quantize_rows(pool: &Pool, acts: &mut [QuantizedActivation], x: &[f32], width: usize) {
-    let per = acts.len().div_ceil(pool.threads() * 2).max(1);
+/// Buffers reused by every layer and every call, so a long prompt does not fault in fresh pages
+/// for each projection.
+#[derive(Default)]
+struct Scratch {
+    acts: Vec<QuantizedActivation>,
+    normed: Vec<f32>,
+    q: Vec<f32>,
+    k: Vec<f32>,
+    v: Vec<f32>,
+    attn: Vec<f32>,
+    projected: Vec<f32>,
+    gate: Vec<f32>,
+    up: Vec<f32>,
+    hidden: Vec<f32>,
+    down: Vec<f32>,
+}
+
+fn rows_per_chunk(pool: &Pool, rows: usize) -> usize {
+    rows.div_ceil(pool.threads() * 2).max(1)
+}
+
+fn quantize_rows(
+    pool: &Pool,
+    acts: &mut [QuantizedActivation],
+    x: &[f32],
+    width: usize,
+    super_form: bool,
+) {
+    let per = rows_per_chunk(pool, acts.len());
     pool.for_each_chunk_mut(acts, per, &|chunk, piece| {
         for (i, act) in piece.iter_mut().enumerate() {
             let row = chunk * per + i;
-            act.quantize(&x[row * width..(row + 1) * width]);
+            act.quantize_for(&x[row * width..(row + 1) * width], super_form);
         }
     });
 }
 
-fn norm_rows(pool: &Pool, x: &[f32], weight: &[f32], eps: f32, out: &mut [f32]) {
+/// Normalises every row of `x` into `normed` and quantises the result in the same pass.
+fn norm_quantize_rows(
+    pool: &Pool,
+    x: &[f32],
+    weight: &[f32],
+    eps: f32,
+    normed: &mut [f32],
+    acts: &mut [QuantizedActivation],
+    super_form: bool,
+) {
     let width = weight.len();
-    let per = (x.len() / width).div_ceil(pool.threads() * 2).max(1);
-    pool.for_each_chunk_mut(out, per * width, &|chunk, piece| {
-        let first = chunk * per * width;
-        for (i, dst) in piece.chunks_exact_mut(width).enumerate() {
-            let at = first + i * width;
+    let per = rows_per_chunk(pool, acts.len());
+    pool.for_each_chunk_pair_mut(normed, per * width, acts, per, &|chunk, out, acts| {
+        let first = chunk * per;
+        for (i, (dst, act)) in out.chunks_exact_mut(width).zip(acts).enumerate() {
+            let at = (first + i) * width;
             rms_norm(&x[at..at + width], weight, eps, dst);
+            act.quantize_for(dst, super_form);
         }
     });
 }
 
-fn gated(pool: &Pool, gate: &[f32], up: &[f32]) -> Vec<f32> {
-    let mut out = vec![0f32; gate.len()];
-    let per = gate.len().div_ceil(pool.threads() * 2).max(1);
-    pool.for_each_chunk_mut(&mut out, per, &|chunk, piece| {
-        let first = chunk * per;
-        for (i, o) in piece.iter_mut().enumerate() {
-            *o = silu(gate[first + i]) * up[first + i];
+/// `silu(gate) * up` into `hidden`, quantised for the next product. Fewer rows than chunks
+/// cannot split by rows, so that case splits the elements and quantises afterwards.
+fn gate_quantize_rows(
+    pool: &Pool,
+    (gate, up): (&[f32], &[f32]),
+    hidden: &mut [f32],
+    acts: &mut [QuantizedActivation],
+    super_form: bool,
+) {
+    let width = gate.len() / acts.len();
+    if acts.len() < pool.threads() * 2 {
+        let per = gate.len().div_ceil(pool.threads() * 2).max(1);
+        pool.for_each_chunk_mut(hidden, per, &|chunk, piece| {
+            let first = chunk * per;
+            for (i, o) in piece.iter_mut().enumerate() {
+                *o = silu(gate[first + i]) * up[first + i];
+            }
+        });
+        quantize_rows(pool, acts, hidden, width, super_form);
+        return;
+    }
+    let per = rows_per_chunk(pool, acts.len());
+    pool.for_each_chunk_pair_mut(hidden, per * width, acts, per, &|chunk, out, acts| {
+        let first = chunk * per * width;
+        for (i, (dst, act)) in out.chunks_exact_mut(width).zip(acts).enumerate() {
+            let at = first + i * width;
+            for (j, o) in dst.iter_mut().enumerate() {
+                *o = silu(gate[at + j]) * up[at + j];
+            }
+            act.quantize_for(dst, super_form);
         }
     });
-    out
 }
 
 fn inputs<'a>(x: &'a [f32], width: usize, acts: &'a [QuantizedActivation]) -> Vec<Input<'a>> {
@@ -97,28 +158,16 @@ fn project_group<const N: usize>(
     x: &[f32],
     width: usize,
     acts: &[QuantizedActivation],
-    pool: &Pool,
-    isa: Isa,
-) -> [Vec<f32>; N] {
+    outs: [&mut Vec<f32>; N],
+    (pool, isa): (&Pool, Isa),
+) {
     let rows = inputs(x, width, acts);
-    let mut outs: [Vec<f32>; N] = matrices.map(|m| vec![0f32; rows.len() * m.rows]);
-    let mut slices: Vec<&mut [f32]> = outs.iter_mut().map(Vec::as_mut_slice).collect();
+    let mut slices: Vec<&mut [f32]> = Vec::with_capacity(N);
+    for (m, out) in matrices.iter().zip(outs) {
+        out.resize(rows.len() * m.rows, 0.0);
+        slices.push(out.as_mut_slice());
+    }
     QMatrix::matmul_group(&matrices, &mut slices, &rows, pool, isa);
-    outs
-}
-
-fn project(
-    m: &QMatrix,
-    x: &[f32],
-    width: usize,
-    acts: &[QuantizedActivation],
-    pool: &Pool,
-    isa: Isa,
-) -> Vec<f32> {
-    let rows = inputs(x, width, acts);
-    let mut out = vec![0f32; rows.len() * m.rows];
-    m.matmul(&rows, &mut out, pool, isa);
-    out
 }
 
 impl Model {
@@ -144,6 +193,8 @@ impl Model {
             layer_trace: None,
             row_trace: None,
             llama_attention: false,
+            super_form: weights.reads_super_activation(),
+            scratch: Scratch::default(),
             config,
             weights,
         }
@@ -323,74 +374,129 @@ impl Model {
             n_kv_heads: c.n_kv_heads,
             head_dim: c.head_dim,
         };
-        let mut acts = vec![QuantizedActivation::default(); t];
-        let mut normed = vec![0f32; t * h];
+        let mut scratch = std::mem::take(&mut self.scratch);
+        let Scratch {
+            acts,
+            normed,
+            q,
+            k,
+            v,
+            attn,
+            projected,
+            gate,
+            up,
+            hidden,
+            down,
+        } = &mut scratch;
+        acts.resize_with(t, QuantizedActivation::default);
+        normed.resize(t * h, 0.0);
+        let (pool, isa, super_form) = (&self.pool, self.isa, self.super_form);
 
         for (index, layer) in self.weights.layers.iter().enumerate() {
-            norm_rows(&self.pool, &x, &layer.attn_norm, c.rms_eps, &mut normed);
+            norm_quantize_rows(
+                pool,
+                &x,
+                &layer.attn_norm,
+                c.rms_eps,
+                normed,
+                acts,
+                super_form,
+            );
             if let Some(trace) = self.row_trace.as_mut() {
                 trace.push((format!("attn_norm-{index}"), normed.clone()));
             }
-            quantize_rows(&self.pool, &mut acts, &normed, h);
-            let (pool, isa) = (&self.pool, self.isa);
-            let [mut q, mut k, v] = project_group(
+            project_group(
                 [&layer.wq, &layer.wk, &layer.wv],
-                &normed,
+                normed,
                 h,
-                &acts,
-                pool,
-                isa,
+                acts,
+                [&mut *q, &mut *k, &mut *v],
+                (pool, isa),
             );
             if let Some(trace) = self.row_trace.as_mut() {
                 trace.push((format!("Qraw-{index}"), q.clone()));
             }
-            for (i, (cos, sin)) in rotations.iter().enumerate() {
-                let q_row = &mut q[i * c.q_width()..(i + 1) * c.q_width()];
-                let k_row = &mut k[i * c.kv_width()..(i + 1) * c.kv_width()];
-                rms_norm_heads(q_row, &layer.q_norm, c.rms_eps);
-                rms_norm_heads(k_row, &layer.k_norm, c.rms_eps);
-                self.rope.apply(q_row, cos, sin);
-                self.rope.apply(k_row, cos, sin);
-                self.cache.write(
-                    index,
-                    start + i,
-                    k_row,
-                    &v[i * c.kv_width()..(i + 1) * c.kv_width()],
-                )?;
-            }
+            let (q_width, kv_width) = (c.q_width(), c.kv_width());
+            let per = rows_per_chunk(pool, t);
+            pool.for_each_chunk_pair_mut(
+                q,
+                per * q_width,
+                k,
+                per * kv_width,
+                &|chunk, q_rows, k_rows| {
+                    let rows = q_rows
+                        .chunks_exact_mut(q_width)
+                        .zip(k_rows.chunks_exact_mut(kv_width));
+                    for (i, (q_row, k_row)) in rows.enumerate() {
+                        let (cos, sin) = &rotations[chunk * per + i];
+                        rms_norm_heads(q_row, &layer.q_norm, c.rms_eps);
+                        rms_norm_heads(k_row, &layer.k_norm, c.rms_eps);
+                        self.rope.apply(q_row, cos, sin);
+                        self.rope.apply(k_row, cos, sin);
+                    }
+                },
+            );
+            self.cache.write_rows(pool, index, start, k, v)?;
             if let Some(trace) = self.row_trace.as_mut() {
                 trace.push((format!("Vcur-{index}"), v.clone()));
                 trace.push((format!("Qcur-{index}"), q.clone()));
                 trace.push((format!("Kcur-{index}"), k.clone()));
             }
-            let mut attn = vec![0f32; t * c.q_width()];
+            attn.resize(t * q_width, 0.0);
             if self.llama_attention && t <= attention_half::MAX_BATCH {
-                attention_half::attend_half(pool, &self.cache, index, shape, &q, start, &mut attn);
+                attention_half::attend_half(pool, &self.cache, index, shape, q, start, attn);
             } else if self.llama_attention {
-                attention_half::attend_tiled(pool, &self.cache, index, shape, &q, start, &mut attn);
+                attention_half::attend_tiled(pool, &self.cache, index, shape, q, start, attn);
             } else {
-                attend(pool, isa, &self.cache, index, shape, &q, start, &mut attn);
+                attend(pool, isa, &self.cache, index, shape, q, start, attn);
             }
             if let Some(trace) = self.row_trace.as_mut() {
                 trace.push((format!("kqv_out-{index}"), attn.clone()));
             }
-            quantize_rows(pool, &mut acts, &attn, c.q_width());
-            let projected = project(&layer.wo, &attn, c.q_width(), &acts, pool, isa);
+            quantize_rows(pool, acts, attn, q_width, super_form);
+            project_group(
+                [&layer.wo],
+                attn,
+                q_width,
+                acts,
+                [&mut *projected],
+                (pool, isa),
+            );
             if let Some(trace) = self.row_trace.as_mut() {
                 trace.push((format!("attn_out-{index}"), projected.clone()));
             }
-            x.iter_mut().zip(&projected).for_each(|(a, b)| *a += b);
+            x.iter_mut().zip(&*projected).for_each(|(a, b)| *a += b);
             if let Some(trace) = self.row_trace.as_mut() {
                 trace.push((format!("ffn_inp-{index}"), x.clone()));
             }
 
-            norm_rows(&self.pool, &x, &layer.ffn_norm, c.rms_eps, &mut normed);
-            quantize_rows(pool, &mut acts, &normed, h);
-            let [gate, up] =
-                project_group([&layer.w_gate, &layer.w_up], &normed, h, &acts, pool, isa);
-            let hidden = gated(pool, &gate, &up);
-            quantize_rows(pool, &mut acts, &hidden, c.ffn);
-            let down = project(&layer.w_down, &hidden, c.ffn, &acts, pool, isa);
+            norm_quantize_rows(
+                pool,
+                &x,
+                &layer.ffn_norm,
+                c.rms_eps,
+                normed,
+                acts,
+                super_form,
+            );
+            project_group(
+                [&layer.w_gate, &layer.w_up],
+                normed,
+                h,
+                acts,
+                [&mut *gate, &mut *up],
+                (pool, isa),
+            );
+            hidden.resize(gate.len(), 0.0);
+            gate_quantize_rows(pool, (gate, up), hidden, acts, super_form);
+            project_group(
+                [&layer.w_down],
+                hidden,
+                c.ffn,
+                acts,
+                [&mut *down],
+                (pool, isa),
+            );
             if let Some(trace) = self.row_trace.as_mut() {
                 trace.push((format!("ffn_norm-{index}"), normed.clone()));
                 trace.push((format!("ffn_gate-{index}"), gate.clone()));
@@ -398,7 +504,7 @@ impl Model {
                 trace.push((format!("ffn_swiglu-{index}"), hidden.clone()));
                 trace.push((format!("ffn_out-{index}"), down.clone()));
             }
-            x.iter_mut().zip(&down).for_each(|(a, b)| *a += b);
+            x.iter_mut().zip(&*down).for_each(|(a, b)| *a += b);
             if let Some(trace) = self.row_trace.as_mut() {
                 trace.push((format!("l_out-{index}"), x.clone()));
             }
@@ -412,6 +518,7 @@ impl Model {
                 trace.push(x[(t - 1) * h..].to_vec());
             }
         }
+        self.scratch = scratch;
         self.cache.commit(start + t);
         self.next_position = next_position;
         if !want_logits {
@@ -422,7 +529,7 @@ impl Model {
         let mut final_norm = vec![0f32; h];
         rms_norm(last, &self.weights.output_norm, c.rms_eps, &mut final_norm);
         let mut act = QuantizedActivation::default();
-        act.quantize(&final_norm);
+        act.quantize_for(&final_norm, self.super_form);
         let input = Input {
             x: &final_norm,
             q: &act,

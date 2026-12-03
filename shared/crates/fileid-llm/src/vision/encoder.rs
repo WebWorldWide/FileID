@@ -283,10 +283,11 @@ impl VisionEncoder {
     fn apply(&self, lin: &Linear, x: &[f32], width: usize) -> Vec<f32> {
         let n = x.len() / width;
         let mut acts = vec![QuantizedActivation::default(); n];
+        let super_form = lin.w.reads_super_activation();
         self.pool
             .for_each_chunk_mut(&mut acts, 32, &|chunk, piece| {
                 for (i, act) in piece.iter_mut().enumerate() {
-                    act.quantize(&x[(chunk * 32 + i) * width..][..width]);
+                    act.quantize_for(&x[(chunk * 32 + i) * width..][..width], super_form);
                 }
             });
         let inputs: Vec<Input> = x

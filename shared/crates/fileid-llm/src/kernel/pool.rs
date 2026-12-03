@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
 type Task = &'static (dyn Fn(usize) + Sync);
+type PairTask<'a, A, B> = dyn Fn(usize, &mut [A], &mut [B]) + Sync + 'a;
 
 const SPINS_BEFORE_SLEEP: u32 = 20_000;
 
@@ -152,6 +153,44 @@ impl Pool {
             // chunk, and `run` hands out each index exactly once while `data` stays borrowed.
             let piece = unsafe { std::slice::from_raw_parts_mut(base.get().add(start), count) };
             f(index, piece);
+        });
+    }
+}
+
+impl Pool {
+    /// Like [`Self::for_each_chunk_mut`] over two buffers at once: chunk `index` gets pieces of
+    /// `a_len` and `b_len` elements, and both buffers must split into the same number of chunks.
+    pub fn for_each_chunk_pair_mut<A: Send, B: Send>(
+        &self,
+        a: &mut [A],
+        a_len: usize,
+        b: &mut [B],
+        b_len: usize,
+        f: &PairTask<'_, A, B>,
+    ) {
+        let (a_len, b_len) = (a_len.max(1), b_len.max(1));
+        let chunks = a.len().div_ceil(a_len);
+        assert_eq!(chunks, b.len().div_ceil(b_len), "buffers split differently");
+        let (a_total, b_total) = (a.len(), b.len());
+        let (a_base, b_base) = (SendPtr(a.as_mut_ptr()), SendPtr(b.as_mut_ptr()));
+        self.run(chunks, &|index| {
+            let (a_start, b_start) = (index * a_len, index * b_len);
+            // SAFETY: chunk `index` covers `a_start..` of `a` and `b_start..` of `b`, disjoint
+            // from every other chunk, and `run` hands out each index exactly once while both
+            // buffers stay borrowed.
+            let (a_piece, b_piece) = unsafe {
+                (
+                    std::slice::from_raw_parts_mut(
+                        a_base.get().add(a_start),
+                        a_len.min(a_total - a_start),
+                    ),
+                    std::slice::from_raw_parts_mut(
+                        b_base.get().add(b_start),
+                        b_len.min(b_total - b_start),
+                    ),
+                )
+            };
+            f(index, a_piece, b_piece);
         });
     }
 }
@@ -316,6 +355,19 @@ mod tests {
                 .enumerate()
                 .all(|(i, v)| *v == (i / 100) as u32 + 1)
         );
+    }
+
+    #[test]
+    fn paired_chunks_split_both_buffers_alike() {
+        let pool = Pool::new(3);
+        let mut a = vec![0u32; 10];
+        let mut b = vec![0u32; 25];
+        pool.for_each_chunk_pair_mut(&mut a, 2, &mut b, 5, &|index, x, y| {
+            x.fill(index as u32 + 1);
+            y.fill(index as u32 + 1);
+        });
+        assert!(a.iter().enumerate().all(|(i, v)| *v == (i / 2) as u32 + 1));
+        assert!(b.iter().enumerate().all(|(i, v)| *v == (i / 5) as u32 + 1));
     }
 
     #[test]

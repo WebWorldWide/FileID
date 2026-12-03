@@ -5,6 +5,9 @@ use super::ops::softmax_in_place;
 use crate::kernel::{Isa, Pool, axpy_f16, dot_f32_f16};
 use crate::kv_cache::KvCache;
 
+/// Below this many multiply-adds waking the pool costs more than the attention itself.
+const INLINE_BELOW: usize = 200_000;
+
 #[derive(Debug, Clone, Copy)]
 pub struct AttentionShape {
     pub n_heads: usize,
@@ -32,7 +35,7 @@ pub fn attend(
     } = shape;
     let group = n_heads / n_kv_heads;
     let scale = 1.0 / (head_dim as f32).sqrt();
-    pool.for_each_chunk_mut(out, head_dim, &|index, dst| {
+    let row = |index: usize, dst: &mut [f32]| {
         let (token, head) = (index / n_heads, index % n_heads);
         let kv_head = head / group;
         let context = first_pos + token + 1;
@@ -45,7 +48,16 @@ pub fn attend(
         for (pos, weight) in scores.iter().enumerate() {
             axpy_f16(isa, *weight, cache.value(layer, kv_head, pos), dst);
         }
-    });
+    };
+    let tokens = out.len() / (n_heads * head_dim);
+    let multiply_adds = 2 * tokens * n_heads * (first_pos + tokens) * head_dim;
+    if multiply_adds < INLINE_BELOW {
+        out.chunks_exact_mut(head_dim)
+            .enumerate()
+            .for_each(|(index, dst)| row(index, dst));
+    } else {
+        pool.for_each_chunk_mut(out, head_dim, &row);
+    }
 }
 
 #[cfg(test)]
