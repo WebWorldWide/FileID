@@ -119,6 +119,7 @@ fn exercise(label: &str, input: Vec<u8>) {
 fn synthetic(doc: DocType, with_groups: bool) -> Vec<u8> {
     let mut video = TrackSpec::video(1, "V_VP9", vec![1, 2, 3], 64, 48);
     video.default_duration_ns = 33_000_000;
+    video.roll_degrees = -90.0;
     let audio = TrackSpec::audio(2, "A_OPUS", vec![9; 19], 48000.0, 2);
     let mut subtitle = TrackSpec::video(3, "S_TEXT/UTF8", vec![], 1, 1);
     subtitle.kind = fileid_video::mux::matroska::Kind::Subtitle;
