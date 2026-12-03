@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::io::{Read, Seek};
 
-use super::attention::{AttentionShape, attend};
+use super::attention::{AttentionShape, attend, attend_sequences};
 use super::attention_half;
 use super::config::{Arch, Config, RopeMode};
 use super::ops::{Rope, rms_norm, rms_norm_heads, silu};

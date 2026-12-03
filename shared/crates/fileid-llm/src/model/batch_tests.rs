@@ -30,9 +30,20 @@ fn noise(rng: &mut Rng, n: usize, scale: f32, offset: f32) -> Vec<f32> {
 }
 
 fn model(dtype: GgmlType, variant: Variant, llama_attention: bool, isa: Isa) -> Model {
+    model_with_context(dtype, variant, llama_attention, isa, 256)
+}
+
+fn model_with_context(
+    dtype: GgmlType,
+    variant: Variant,
+    llama_attention: bool,
+    isa: Isa,
+    max_ctx: usize,
+) -> Model {
     let bytes = synthetic_gguf(dtype, 77).unwrap();
     let gguf = Gguf::read(Cursor::new(&bytes), bytes.len() as u64).unwrap();
     let mut config = Config::from_gguf(&gguf).unwrap();
+    config.max_ctx = max_ctx;
     let mut weights = Weights::load(&gguf, &config, &mut Cursor::new(&bytes)).unwrap();
     let mut rng = Rng::new(9);
     match variant {
@@ -74,7 +85,7 @@ fn model(dtype: GgmlType, variant: Variant, llama_attention: bool, isa: Isa) -> 
         weights,
         ModelOptions {
             threads: 3,
-            max_ctx: 256,
+            max_ctx,
             isa: Some(isa),
         },
     );
@@ -148,9 +159,10 @@ fn products_of_inputs_alone_match_products_of_each_input_by_itself() {
 /// each fed token: once one sequence at a time through `forward`, once through `decode_batch`.
 fn decode_both_ways(model: &mut Model, prompts: &[Vec<u32>], steps: &[usize]) {
     let token = |s: usize, step: usize| ((s * 31 + step * 7 + 3) % VOCAB) as u32;
+    let room = prompts.iter().map(Vec::len).max().unwrap() + steps.iter().max().unwrap() + 1;
     let mut alone: Vec<Vec<Vec<u32>>> = Vec::new();
     for (s, prompt) in prompts.iter().enumerate() {
-        model.resize_context(64);
+        model.resize_context(room);
         let mut rows = vec![bits(model.forward(prompt).unwrap())];
         for step in 0..steps[s] {
             rows.push(bits(model.forward(&[token(s, step)]).unwrap()));
@@ -159,7 +171,7 @@ fn decode_both_ways(model: &mut Model, prompts: &[Vec<u32>], steps: &[usize]) {
     }
     let mut sequences = Vec::new();
     for (s, prompt) in prompts.iter().enumerate() {
-        model.resize_context(64);
+        model.resize_context(room);
         assert_eq!(bits(model.forward(prompt).unwrap()), alone[s][0]);
         sequences.push(model.detach_sequence().unwrap());
     }
@@ -211,6 +223,27 @@ fn batched_decoding_gives_every_sequence_the_logits_it_gets_alone() {
                     decode_both_ways(&mut m, &prompts, &steps);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn long_contexts_split_attention_the_same_way_in_a_batch() {
+    let prompts: Vec<Vec<u32>> = [700, 480, 1]
+        .iter()
+        .enumerate()
+        .map(|(s, n)| prompt(*n, s))
+        .collect();
+    for variant in [Variant::Qwen3Vl, Variant::Gemma3] {
+        for llama_attention in [false, true] {
+            let mut m = model_with_context(
+                GgmlType::Q8_0,
+                variant,
+                llama_attention,
+                Isa::detect(),
+                1024,
+            );
+            decode_both_ways(&mut m, &prompts, &[3, 40, 2]);
         }
     }
 }

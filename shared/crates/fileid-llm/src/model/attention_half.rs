@@ -144,60 +144,109 @@ pub fn attend_half(
     out: &mut [f32],
 ) {
     let AttentionShape {
-        n_heads,
-        n_kv_heads,
-        head_dim,
-        ..
+        n_heads, head_dim, ..
     } = shape;
     assert!(
         head_dim.is_multiple_of(STEP),
         "head size must be a multiple of {STEP}"
     );
-    let group = n_heads / n_kv_heads;
-    let scale = 1.0 / (head_dim as f32).sqrt();
     let tokens = out.len() / (n_heads * head_dim);
-    let single = tokens == 1;
-    let chunks = pool.threads();
-    let native = native_half();
+    let (chunks, native) = (pool.threads(), native_half());
     pool.for_each_chunk_mut(out, head_dim, &|index, dst| {
         let (token, head) = (index / n_heads, index % n_heads);
-        let kv_head = head / group;
+        let query = &q[index * head_dim..(index + 1) * head_dim];
         let visible = shape.visible(first_pos, token, tokens);
-        let context = visible.end;
-        let query: Vec<u16> = q[index * head_dim..(index + 1) * head_dim]
-            .iter()
-            .map(|v| f32_to_f16(*v))
-            .collect();
-        let padded = context.div_ceil(CACHE_PADDING) * CACHE_PADDING;
-        if single && padded >= SPLIT_FROM {
-            let size = padded.div_ceil(chunks);
-            let partials: Vec<Partial> = (0..chunks)
-                .map(|c| {
-                    let (from, to) = ((c * size).max(visible.start), ((c + 1) * size).min(context));
-                    run_chunk(
-                        native,
-                        cache,
-                        layer,
-                        kv_head,
-                        &query,
-                        scale,
-                        from.min(to)..to,
-                    )
-                })
-                .collect();
-            merge(&partials, dst);
-        } else {
-            let whole = run_chunk(native, cache, layer, kv_head, &query, scale, visible);
-            let inverse = if whole.sum == 0.0 {
-                0.0
-            } else {
-                1.0 / whole.sum
-            };
-            for (d, h) in dst.iter_mut().zip(&whole.acc) {
-                *d = f16_to_f32(*h) * inverse;
-            }
-        }
+        attend_head(
+            (native, chunks),
+            cache,
+            (layer, head),
+            shape,
+            query,
+            (visible, tokens == 1),
+            dst,
+        );
     });
+}
+
+/// One query token for each of several sequences, `caches[s]` holding `starts[s]` earlier
+/// positions of sequence `s`: every row is what `attend_half` gives for that sequence alone, in
+/// one pass over the pool.
+pub fn attend_half_sequences(
+    pool: &Pool,
+    caches: &[&KvCache],
+    (layer, shape): (usize, AttentionShape),
+    q: &[f32],
+    starts: &[usize],
+    out: &mut [f32],
+) {
+    let AttentionShape {
+        n_heads, head_dim, ..
+    } = shape;
+    assert!(
+        head_dim.is_multiple_of(STEP),
+        "head size must be a multiple of {STEP}"
+    );
+    let (chunks, native) = (pool.threads(), native_half());
+    pool.for_each_chunk_mut(out, head_dim, &|index, dst| {
+        let (sequence, head) = (index / n_heads, index % n_heads);
+        let query = &q[index * head_dim..(index + 1) * head_dim];
+        let visible = shape.visible(starts[sequence], 0, 1);
+        attend_head(
+            (native, chunks),
+            caches[sequence],
+            (layer, head),
+            shape,
+            query,
+            (visible, true),
+            dst,
+        );
+    });
+}
+
+/// One head of one query token over the positions `visible`; a single-token step with enough
+/// padded positions splits them into `chunks` partial results and merges them.
+fn attend_head(
+    (native, chunks): (bool, usize),
+    cache: &KvCache,
+    (layer, head): (usize, usize),
+    shape: AttentionShape,
+    q: &[f32],
+    (visible, single): (std::ops::Range<usize>, bool),
+    dst: &mut [f32],
+) {
+    let kv_head = head / (shape.n_heads / shape.n_kv_heads);
+    let scale = 1.0 / (shape.head_dim as f32).sqrt();
+    let context = visible.end;
+    let query: Vec<u16> = q.iter().map(|v| f32_to_f16(*v)).collect();
+    let padded = context.div_ceil(CACHE_PADDING) * CACHE_PADDING;
+    if single && padded >= SPLIT_FROM {
+        let size = padded.div_ceil(chunks);
+        let partials: Vec<Partial> = (0..chunks)
+            .map(|c| {
+                let (from, to) = ((c * size).max(visible.start), ((c + 1) * size).min(context));
+                run_chunk(
+                    native,
+                    cache,
+                    layer,
+                    kv_head,
+                    &query,
+                    scale,
+                    from.min(to)..to,
+                )
+            })
+            .collect();
+        merge(&partials, dst);
+    } else {
+        let whole = run_chunk(native, cache, layer, kv_head, &query, scale, visible);
+        let inverse = if whole.sum == 0.0 {
+            0.0
+        } else {
+            1.0 / whole.sum
+        };
+        for (d, h) in dst.iter_mut().zip(&whole.acc) {
+            *d = f16_to_f32(*h) * inverse;
+        }
+    }
 }
 
 fn merge(partials: &[Partial], dst: &mut [f32]) {

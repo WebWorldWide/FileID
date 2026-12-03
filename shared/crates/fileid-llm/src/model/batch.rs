@@ -4,7 +4,7 @@
 //! for all of them. Each row's result is bit for bit what decoding its sequence alone gives.
 
 use super::{
-    Arch, AttentionShape, Gate, Model, RopeMode, Scratch, attend, attention_half,
+    Arch, AttentionShape, Gate, Model, RopeMode, Scratch, attend_sequences, attention_half,
     gate_quantize_rows, inputs, norm_quantize_rows, norm_rows, quantize_rows, rms_norm,
     rms_norm_heads, rows_per_chunk, text_position,
 };
@@ -207,18 +207,25 @@ impl Model {
                     }
                 },
             );
-            attn.resize(t * q_width, 0.0);
             for (i, sequence) in sequences.iter_mut().enumerate() {
                 let rows = i * kv_width..(i + 1) * kv_width;
-                let cache = &mut sequence.cache;
-                cache.write_rows(pool, index, starts[i], &k[rows.clone()], &v[rows])?;
-                let query = &q[i * q_width..(i + 1) * q_width];
-                let out = &mut attn[i * q_width..(i + 1) * q_width];
-                if self.llama_attention && c.arch == Arch::Qwen3 {
-                    attention_half::attend_half(pool, cache, index, shape, query, starts[i], out);
-                } else {
-                    attend(pool, isa, cache, index, shape, query, starts[i], out);
-                }
+                sequence
+                    .cache
+                    .write(index, starts[i], &k[rows.clone()], &v[rows])?;
+            }
+            attn.resize(t * q_width, 0.0);
+            let caches: Vec<&KvCache> = sequences.iter().map(|s| &s.cache).collect();
+            if self.llama_attention && c.arch == Arch::Qwen3 {
+                attention_half::attend_half_sequences(
+                    pool,
+                    &caches,
+                    (index, shape),
+                    q,
+                    &starts,
+                    attn,
+                );
+            } else {
+                attend_sequences(pool, isa, &caches, (index, shape), q, &starts, attn);
             }
             quantize_rows(pool, acts, attn, q_width, super_form);
             project_alone(

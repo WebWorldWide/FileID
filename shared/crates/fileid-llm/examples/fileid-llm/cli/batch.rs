@@ -9,7 +9,7 @@ use std::time::Instant;
 use super::args::Args;
 use super::describe::options;
 use super::json_out::{Object, escape};
-use super::session::load_average;
+use super::session::{cpu_seconds, load_average};
 use fileid_llm::batch::DescribeRequest;
 use fileid_llm::error::Result;
 use fileid_llm::runtime::Runtime;
@@ -42,6 +42,7 @@ pub fn describe_batch(args: &Args) -> Result<String> {
     runtime.set_prefix_cache(!args.flag("no-prefix-cache"));
     let limit = args.number("batch", 1usize)?;
     let load_before = load_average();
+    let cpu_before = cpu_seconds();
     let started = Instant::now();
     let results: Vec<Result<Description>> = if args.flag("sequential") {
         pictures
@@ -62,6 +63,7 @@ pub fn describe_batch(args: &Args) -> Result<String> {
         runtime.describe_batch(requests, limit)
     };
     let wall = started.elapsed().as_secs_f64();
+    let cpu = cpu_seconds() - cpu_before;
     let descriptions = results.into_iter().collect::<Result<Vec<_>>>()?;
     let sum = |f: fn(&Description) -> f64| descriptions.iter().map(f).sum::<f64>();
     let encode = sum(|d| d.timings.encode_seconds);
@@ -91,6 +93,7 @@ pub fn describe_batch(args: &Args) -> Result<String> {
         .number("load_s", load_seconds)
         .number("wall_s", wall)
         .number("files_per_s", descriptions.len() as f64 / wall)
+        .number("cpu_s", cpu)
         .number("encode_s", encode)
         .number("prefill_s", prefill)
         .number("decode_s", wall - encode - prefill)
