@@ -147,6 +147,31 @@ impl KvCache {
         Ok(())
     }
 
+    /// Copies positions `0..len` of every layer and head from `other`, which must have the same
+    /// layer, head and head-size counts.
+    pub fn copy_prefix_from(&mut self, other: &KvCache, len: usize) -> Result<()> {
+        if len > self.max_ctx || len > other.max_ctx {
+            return Err(LlmError::ContextFull {
+                capacity: self.max_ctx.min(other.max_ctx),
+            });
+        }
+        let planes = self.keys.len() / (self.max_ctx * self.head_dim);
+        assert!(
+            self.n_kv_heads == other.n_kv_heads
+                && self.head_dim == other.head_dim
+                && planes == other.keys.len() / (other.max_ctx * other.head_dim),
+            "caches of different shapes"
+        );
+        let n = len * self.head_dim;
+        for plane in 0..planes {
+            let to = plane * self.max_ctx * self.head_dim;
+            let from = plane * other.max_ctx * other.head_dim;
+            self.keys[to..to + n].copy_from_slice(&other.keys[from..from + n]);
+            self.values[to..to + n].copy_from_slice(&other.values[from..from + n]);
+        }
+        Ok(())
+    }
+
     pub fn commit(&mut self, new_len: usize) {
         self.len = new_len;
     }

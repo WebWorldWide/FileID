@@ -2,6 +2,7 @@
 //! Command-line front end shared by the `fileid-llm` binary and the gate driver.
 
 mod args;
+mod batch;
 mod commands;
 mod describe;
 mod json_out;
@@ -23,6 +24,8 @@ pub fn run(args: &[String]) -> Result<String> {
             "llama-attention",
             "fast-attention",
             "vulkan",
+            "sequential",
+            "no-prefix-cache",
         ],
     )?;
     match command.as_str() {
@@ -32,6 +35,7 @@ pub fn run(args: &[String]) -> Result<String> {
         "bench" => commands::bench(&parsed),
         "describe" => describe::describe(&parsed),
         "describe-many" => describe::describe_many(&parsed),
+        "describe-batch" => batch::describe_batch(&parsed),
         "embed-image" => describe::embed(&parsed),
         _ => Ok(commands::USAGE.to_string()),
     }

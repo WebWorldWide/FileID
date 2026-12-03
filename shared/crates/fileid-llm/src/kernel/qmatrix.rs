@@ -205,7 +205,13 @@ impl QMatrix {
     }
 
     /// Products of rows `first..first + count` with every input, written as `out[t * rows + r]`.
-    fn rows_block(&self, first: usize, count: usize, inputs: &[Input], out: &Output, isa: Isa) {
+    fn rows_block(
+        &self,
+        (first, count): (usize, usize),
+        inputs: &[Input],
+        out: &Output,
+        (isa, alone): (Isa, bool),
+    ) {
         match &self.store {
             Store::Rows(data) if self.dtype == GgmlType::F32 => {
                 // SAFETY: only reinterprets bytes as f32; misaligned or odd-sized data is rejected below.
@@ -239,7 +245,11 @@ impl QMatrix {
             }
             Store::Packed(packed) => {
                 debug_assert_eq!(first % packed::GROUP_ROWS, 0);
-                let single_from = inputs.len() - inputs.len() % 4;
+                let single_from = if alone {
+                    0
+                } else {
+                    inputs.len() - inputs.len() % 4
+                };
                 for (block, chunk) in inputs.chunks(TOKEN_BLOCK).enumerate() {
                     let token = block * TOKEN_BLOCK;
                     for local in (0..count).step_by(packed::GROUP_ROWS) {
@@ -305,6 +315,28 @@ impl QMatrix {
         pool: &Pool,
         isa: Isa,
     ) {
+        Self::matmul_group_with(matrices, outs, inputs, pool, (isa, false));
+    }
+
+    /// Like `matmul_group`, but every input's products are bit for bit what a call with that
+    /// input alone gives, so rows of independent sequences can share one pass over the weights.
+    pub fn matmul_group_alone(
+        matrices: &[&QMatrix],
+        outs: &mut [&mut [f32]],
+        inputs: &[Input],
+        pool: &Pool,
+        isa: Isa,
+    ) {
+        Self::matmul_group_with(matrices, outs, inputs, pool, (isa, true));
+    }
+
+    fn matmul_group_with(
+        matrices: &[&QMatrix],
+        outs: &mut [&mut [f32]],
+        inputs: &[Input],
+        pool: &Pool,
+        (isa, alone): (Isa, bool),
+    ) {
         assert_eq!(matrices.len(), outs.len());
         let tokens = inputs.len();
         let mut jobs = Vec::with_capacity(matrices.len());
@@ -335,7 +367,7 @@ impl QMatrix {
                 .expect("chunk index below the total");
             let first = (chunk - start) * per_chunk;
             let count = (*per_chunk).min(m.rows - first);
-            m.rows_block(first, count, inputs, out, isa);
+            m.rows_block((first, count), inputs, out, (isa, alone));
         });
     }
 }

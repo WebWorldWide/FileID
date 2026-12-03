@@ -15,6 +15,13 @@ use crate::quant::activation::QuantizedActivation;
 use crate::vision::math::{gelu_table, gelu_with};
 use crate::vulkan::{Context, GpuModel};
 
+#[path = "batch.rs"]
+mod batch;
+#[path = "prefix.rs"]
+mod prefix;
+
+pub use batch::Sequence;
+
 #[derive(Debug, Clone, Copy)]
 pub struct ModelOptions {
     pub threads: usize,
@@ -56,6 +63,7 @@ pub struct Model {
     super_form: bool,
     scratch: Scratch,
     gpu: Option<Gpu>,
+    prefix: prefix::PrefixCache,
 }
 
 /// The language model running on a Vulkan device instead of the CPU kernels. The token embedding
@@ -257,6 +265,7 @@ impl Model {
             super_form: weights.reads_super_activation(),
             scratch: Scratch::default(),
             gpu: None,
+            prefix: prefix::PrefixCache::default(),
             config,
             weights,
         }
@@ -360,6 +369,7 @@ impl Model {
         let max_ctx = max_ctx.min(self.config.max_ctx).max(1);
         self.cache = self.new_cache(max_ctx);
         self.next_position = 0;
+        self.prefix.cache_restarted(self.gpu.is_some());
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.failed = gpu.model.ensure_capacity(max_ctx).err();
         }
@@ -374,6 +384,7 @@ impl Model {
     /// `Model`; `Vlm` turns it on.
     pub fn set_llama_attention(&mut self, on: bool) {
         self.llama_attention = on && self.config.head_dim.is_multiple_of(32);
+        self.prefix.clear();
     }
 
     /// Records the last token's residual stream after every layer of each following `forward`.
@@ -407,6 +418,7 @@ impl Model {
     pub fn reset(&mut self) {
         self.cache.reset();
         self.next_position = 0;
+        self.prefix.cache_restarted(self.gpu.is_some());
     }
 
     /// Feeds `tokens` after everything already in the cache and returns the logits of the last one.

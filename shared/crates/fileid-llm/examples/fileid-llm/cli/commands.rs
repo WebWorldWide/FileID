@@ -11,11 +11,12 @@ use fileid_llm::model::Arch;
 use fileid_llm::sampler::{Sampler, SamplerConfig, argmax};
 use fileid_llm::tokenizer::{ChatMessage, Role, render_chatml, render_gemma};
 
-pub const USAGE: &str = "usage: fileid-llm <gen|tokenize|logits|bench|describe|embed-image> [--model FILE] [--threads N] [--ctx N] [--isa scalar|neon]
+pub const USAGE: &str = "usage: fileid-llm <gen|tokenize|logits|bench|describe|describe-batch|embed-image> [--model FILE] [--threads N] [--ctx N] [--isa scalar|neon]
   gen    --prompt TEXT [--chat] [--max-tokens N] [--temperature T] [--top-k K] [--top-p P] [--seed S]
   logits --prompts FILE --out DIR [--chat] [--fast-attention|--llama-attention]
   bench  [--prompt-tokens N] [--gen-tokens N] [--reps N]
   describe     --mmproj FILE --image FILE.ppm --prompt TEXT [--max-tokens N] [--image-last] [--fast-attention|--llama-attention] [--image-min-tokens N] [--image-max-tokens N]
+  describe-batch --mmproj FILE --images A.ppm,B.ppm,... (--prompt TEXT|--prompt-file FILE) [--batch N|--sequential] [--no-prefix-cache] [--max-tokens N] [--image-last]
   embed-image  (no --model) --mmproj FILE --image FILE.ppm --out FILE [--image-min-tokens N] [--image-max-tokens N]";
 
 fn prompt_ids(session: &Session, text: &str, chat: bool) -> Vec<u32> {

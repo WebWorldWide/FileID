@@ -16,7 +16,8 @@ Everything here is written from public format descriptions and published algorit
 | `src/convert` | `fileid-llm-convert`: MLX 4-bit safetensors to a text-only GGUF |
 | `src/vulkan` | Vulkan compute backend: own bindings to the system loader, SPIR-V kernels (Q8_0, Q4_K, Q6_K products, norm, RoPE, attention, SwiGLU), GPU-resident layers and f16 KV cache |
 | `src/vlm.rs`, `src/vision` | Qwen3-VL image description and text chat on a text GGUF plus its projector (the engine's `own-llm` feature calls this) |
-| `examples/fileid-llm` | Command line tool: `fileid-llm gen \| logits \| bench \| describe \| embed-image` |
+| `src/batch.rs`, `src/model/batch.rs`, `src/model/prefix.rs` | Continuous batching of single-image descriptions and reuse of the prompt's opening run across requests |
+| `examples/fileid-llm` | Command line tool: `fileid-llm gen \| logits \| bench \| describe \| describe-batch \| embed-image` |
 | `examples/fileid-llm-convert.rs` | MLX 4-bit safetensors to GGUF |
 | `examples/fileid-llm-gpubench` | Metal Q8_0 matvec prototype (`--features gpu-experimental`, macOS) |
 | `bench/` | 20-prompt set, gate driver, logit comparison, reference BPE |
@@ -46,6 +47,10 @@ Weights are regrouped four rows at a time at load. Q4_0 and Q5_0 become eight-bi
 ## Comparing with llama.cpp number for number
 
 On AArch64 with native half-precision arithmetic, `describe`, `embed-image`, `logits` and `Vlm` follow the arithmetic of llama.cpp's CPU kernels by default (rounding, accumulation order, half-precision flash attention for small batches, the tiled kernel for long ones, the portable Q8_0 order for projector weights). Against a b9254 ARM build without Accelerate, with the same 4 threads, this reproduces image embeddings byte for byte and 80-token greedy text on all ten test screenshots, and the 19-prompt Q8_0 logits with zero difference. The half-precision steps use native `fmla`/`fadd`/`fmul`, and the f32 tile kernel scores four queries per key load; both are tested bit for bit against the portable evaluations. `--fast-attention` selects the f32 attention path instead (Q8_0 logits then differ by up to about 1.0 and greedy text is identical on 2 of the 10 screenshots); `--llama-attention` forces the llama arithmetic on a CPU without native half arithmetic, where it is emulated in software. Other CPUs default to the fast path, since the half-precision steps are specific to llama.cpp's AArch64 kernels. Output still differs from a llama.cpp build that uses Accelerate or Metal, and from a different llama.cpp version. `bench/llama_lm_dump.cpp` and `bench/llama_clip_dump_hook.txt` are the dev-only harness pieces used to dump the reference's layer outputs; `fileid-llm describe --trace-dir DIR` writes ours in the same file naming.
+
+## Prefix cache and batched decoding
+
+Each description starts with the same run of tokens (chat template head and instruction text) when the image comes after the text. `Model::start_with_prefix` keeps that run's keys and values and, when the next request opens with exactly the same tokens, copies them instead of computing them; only an exact match of the whole run is reused, since splitting a run changes the attention kernel and the Q6_K accumulation of the later part. On a Vulkan device the reused run is the start of the device cache, dropped whenever the cache restarts. `Runtime::admit` encodes and prefills a request and adds it to a `Batch`; `Runtime::step` feeds one token to every sequence with each weight matrix read once (`QMatrix::matmul_group_alone`), and each row's logits are bit for bit those of decoding that sequence alone, so greedy text is unchanged by either feature (`src/model/batch_tests.rs`; `tests/batch_real.rs` on real weights with `FILEID_LLM_VLM_GGUF`, `FILEID_LLM_VLM_MMPROJ`, `FILEID_LLM_VLM_IMAGES`). On a Vulkan device `admit` completes each request by itself. `fileid-llm describe-batch --images a.ppm,b.ppm,... --batch N` (or `--sequential`, `--no-prefix-cache`) prints per-phase totals and files per second.
 
 ## Vulkan backend
 

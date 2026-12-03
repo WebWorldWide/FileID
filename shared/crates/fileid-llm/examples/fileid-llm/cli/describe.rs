@@ -15,7 +15,7 @@ use fileid_llm::runtime::Runtime;
 use fileid_llm::vision::{ImageEmbeddings, ImageLimits, RgbImage, VisionEncoder, preprocess};
 use fileid_llm::vlm::{ImagePlacement, Vlm, VlmOptions};
 
-fn options(args: &Args) -> Result<VlmOptions> {
+pub(super) fn options(args: &Args) -> Result<VlmOptions> {
     let isa = match args.optional("isa") {
         None => None,
         Some("scalar") => Some(Isa::Scalar),
