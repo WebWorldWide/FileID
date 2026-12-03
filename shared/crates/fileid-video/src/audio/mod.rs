@@ -2,7 +2,9 @@
 
 pub mod flac;
 pub mod opus;
+pub mod ogg;
 pub mod resample;
+pub mod vorbis;
 pub mod wav;
 
 pub use resample::to_mono_16k;

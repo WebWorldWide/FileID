@@ -1,6 +1,6 @@
 //! Video analysis without FFmpeg: probing, frames at a time, speech audio, signal frames and the proxy copy.
 //!
-//! Probing and the royalty-free decoders (FLAC, PCM, Opus, Motion-JPEG) run in this process. Everything else uses the
+//! Probing and the royalty-free decoders (FLAC, Vorbis, PCM, Opus, Motion-JPEG) run in this process. Everything else uses the
 //! decoders the operating system already has: Media Foundation on Windows and, when installed, GStreamer on Linux.
 //! Nothing here bundles a codec, and a machine without a needed decoder reports the plain reason instead of failing late.
 
@@ -10,7 +10,7 @@ use super::video_export::AnalysisProbe;
 use crate::pipeline::timeline_analysis::{MAX_DURATION_SECONDS, SIGNAL_HEIGHT, SIGNAL_WIDTH};
 use anyhow::{ensure, Context, Result};
 use fileid_video::audio::opus::{self, stream as opus_stream};
-use fileid_video::audio::{self, flac, wav};
+use fileid_video::audio::{self, flac, vorbis, wav};
 use fileid_video::demux::matroska::streams::{self, TrackKind};
 use fileid_video::Codec;
 use std::{
@@ -51,7 +51,7 @@ const MEDIA_FOUNDATION: &str = "Windows decodes the video with Media Foundation:
 fn gstreamer_decoders() -> Support {
     use crate::shell::gstreamer;
     match gstreamer::unavailable_reason() {
-        Some(reason) => Support::no(format!("{reason} Motion-JPEG video and WAV, FLAC and Opus audio still work without it.")),
+        Some(reason) => Support::no(format!("{reason} Motion-JPEG video and WAV, FLAC, Vorbis and Opus audio still work without it.")),
         None if gstreamer::has_elements(&["uridecodebin", "videoconvert", "audioconvert", "appsink"]) => {
             Support::yes("GStreamer on this computer decodes the video and audio; what it can open depends on the plugins installed (H.264, HEVC and AAC need gst-libav).")
         }
@@ -206,13 +206,14 @@ fn audio_in_matroska(source: &Path, start: f64, length: f64, cancelled: &AtomicB
     let Some(track) = file.tracks.iter().find(|t| t.kind == TrackKind::Audio) else { return Ok(None) };
     match track.codec_id.as_str() {
         "A_FLAC" => flac_track(source, &file, track, start, length, cancelled),
+        "A_VORBIS" => vorbis_track(source, &file, track, start, length, cancelled),
         "A_OPUS" => opus_track(source, &file, track, start, length, cancelled),
         _ => Ok(None),
     }
 }
 
 fn flac_track(source: &Path, file: &streams::MatroskaFile, track: &streams::TrackInfo, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
-    let decoder = flac::Decoder::from_matroska_private(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let mut decoder = flac::Decoder::from_matroska_private(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
     let mut data = File::open(source)?;
     let lead = 1_000_000_000;
     let (low, high) = (((start * 1e9) as i64).saturating_sub(lead), ((start + length) * 1e9) as i64);
@@ -223,6 +224,30 @@ fn flac_track(source: &Path, file: &streams::MatroskaFile, track: &streams::Trac
         flac::interleave(&frame, &mut samples).map_err(|error| anyhow::anyhow!("{error}"))?;
         (rate, channels) = (frame.sample_rate, frame.channels as u16);
         first.get_or_insert(packet.pts_ns as f64 / 1e9);
+    }
+    let Some(first) = first else { return Ok(None) };
+    Ok(speech_window(&audio::Pcm { sample_rate: rate, channels, samples }, first, start, length))
+}
+
+fn vorbis_track(source: &Path, file: &streams::MatroskaFile, track: &streams::TrackInfo, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
+    let mut decoder = vorbis::Decoder::from_matroska_private(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let mut data = File::open(source)?;
+    let lead = 1_000_000_000;
+    let (low, high) = (((start * 1e9) as i64).saturating_sub(lead), ((start + length) * 1e9) as i64);
+    let (mut samples, mut rate, mut channels, mut first) = (Vec::new(), 0, 1u16, None);
+    let mut planes = Vec::new();
+    for packet in file.packets.iter().filter(|p| p.track == track.number && p.pts_ns >= low && p.pts_ns <= high) {
+        ensure!(!cancelled.load(Ordering::Acquire), "Export cancelled before publication");
+        let bytes = read_at(&mut data, packet.offset, packet.size as usize)?;
+        let decoded_before = samples.len();
+        planes.resize(decoder.channels(), Vec::new());
+        planes.iter_mut().for_each(Vec::clear);
+        let Ok(count) = decoder.decode_packet(&bytes, &mut planes) else { continue };
+        vorbis::interleave_s16(&planes, 0, count, &mut samples).map_err(|error| anyhow::anyhow!("{error}"))?;
+        (rate, channels) = (decoder.sample_rate(), decoder.channels() as u16);
+        if samples.len() > decoded_before {
+            first.get_or_insert(packet.pts_ns as f64 / 1e9);
+        }
     }
     let Some(first) = first else { return Ok(None) };
     Ok(speech_window(&audio::Pcm { sample_rate: rate, channels, samples }, first, start, length))
@@ -302,10 +327,14 @@ fn in_process_audio(source: &Path, start: f64, length: f64, cancelled: &AtomicBo
     }
     too_large(source)?;
     let data = std::fs::read(source)?;
-    if is_ogg {
+    if is_ogg && !vorbis::is_ogg_vorbis(&data) {
         return opus_in_ogg(&data, start, length);
     }
-    let decode = |from: u64, count: u64| if is_wav { wav::decode(&data, from, count) } else { flac::decode(&data, from, count) };
+    let decode = |from: u64, count: u64| match (is_wav, is_ogg) {
+        (true, _) => wav::decode(&data, from, count),
+        (_, true) => vorbis::decode(&data, from, count),
+        _ => flac::decode(&data, from, count),
+    };
     let rate = decode(0, 0).map_err(|error| anyhow::anyhow!("{error}"))?.sample_rate;
     let pcm = decode((start * f64::from(rate)) as u64, (length * f64::from(rate)).ceil() as u64).map_err(|error| anyhow::anyhow!("{error}"))?;
     Ok(Some(window(&pcm, 0.0, length)))
@@ -411,7 +440,11 @@ mod tests {
         let Some(flac_file) = scratch.make("a.flac", false, &["-c:a", "flac"]) else { return };
         let wav_file = scratch.make("a.wav", false, &["-c:a", "pcm_s16le"]).unwrap();
         let mkv = scratch.make("a.mkv", true, &["-c:v", "h264", "-c:a", "flac", "-shortest"]).unwrap();
-        for path in [&flac_file, &wav_file, &mkv] {
+        let vorbis = ["-af", "pan=stereo|c0=c0|c1=c0", "-c:a", "vorbis", "-strict", "-2"];
+        let ogg = scratch.make("a.ogg", false, &vorbis).unwrap();
+        let vorbis_mkv = scratch.make("v.mkv", true, &[&["-c:v", "h264"], &vorbis[..], &["-shortest"]].concat()).unwrap();
+        let vorbis_webm = scratch.make("v.webm", true, &[&["-c:v", "libvpx"], &vorbis[..], &["-shortest"]].concat()).unwrap();
+        for path in [&flac_file, &wav_file, &mkv, &ogg, &vorbis_mkv, &vorbis_webm] {
             let wav_bytes = audio_wav(path, 1.0, 2.0, &never()).unwrap();
             assert_eq!(&wav_bytes[..4], b"RIFF");
             let samples = samples_of(&wav_bytes);

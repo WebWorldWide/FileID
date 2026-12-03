@@ -5,6 +5,7 @@ pub mod jpeg;
 pub mod mp4;
 pub mod mux;
 pub mod opus;
+pub mod vorbis_gen;
 
 use std::collections::HashMap;
 use std::fs::File;
