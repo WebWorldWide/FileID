@@ -7,10 +7,12 @@ use super::config::Config;
 use super::ops::{Rope, rms_norm, rms_norm_heads, silu};
 use super::weights::Weights;
 use crate::error::{LlmError, Result};
-use crate::gguf::Gguf;
+use crate::gguf::{GgmlType, Gguf};
 use crate::kernel::{Input, Isa, Pool, QMatrix};
 use crate::kv_cache::KvCache;
+use crate::quant;
 use crate::quant::activation::QuantizedActivation;
+use crate::vulkan::{Context, GpuModel};
 
 #[derive(Debug, Clone, Copy)]
 pub struct ModelOptions {
@@ -51,6 +53,21 @@ pub struct Model {
     llama_attention: bool,
     super_form: bool,
     scratch: Scratch,
+    gpu: Option<Gpu>,
+}
+
+/// The language model running on a Vulkan device instead of the CPU kernels. The token embedding
+/// table stays on the host: a lookup reads one row per token.
+struct Gpu {
+    model: GpuModel,
+    embedding: Embedding,
+    failed: Option<LlmError>,
+}
+
+struct Embedding {
+    dtype: GgmlType,
+    row_bytes: usize,
+    data: Vec<u8>,
 }
 
 /// Buffers reused by every layer and every call, so a long prompt does not fault in fresh pages
@@ -195,9 +212,71 @@ impl Model {
             llama_attention: false,
             super_form: weights.reads_super_activation(),
             scratch: Scratch::default(),
+            gpu: None,
             config,
             weights,
         }
+    }
+
+    /// Loads the model onto a Vulkan device (`FILEID_VULKAN_LIB` or the system loader). Only
+    /// the token embedding table and the small vectors stay in host memory; the CPU kernels are
+    /// not set up. `allow_software` accepts a CPU Vulkan implementation such as lavapipe.
+    pub fn load_vulkan<R: Read + Seek>(
+        gguf: &Gguf,
+        source: &mut R,
+        options: ModelOptions,
+        allow_software: bool,
+    ) -> Result<Self> {
+        let config = Config::from_gguf(gguf)?;
+        let max_ctx = options.max_ctx.min(config.max_ctx).max(1);
+        let context = Context::open(allow_software)?;
+        let gpu_model = GpuModel::load(context, gguf, &config, source, max_ctx)?;
+        let info = gguf
+            .tensor("token_embd.weight")
+            .ok_or_else(|| LlmError::Missing("token_embd.weight".into()))?;
+        let data = gguf.read_tensor(source, info)?;
+        let embedding = Embedding {
+            dtype: info.dtype,
+            row_bytes: info.dtype.row_bytes(config.hidden)?,
+            data,
+        };
+        let output_norm = {
+            let info = gguf
+                .tensor("output_norm.weight")
+                .ok_or_else(|| LlmError::Missing("output_norm.weight".into()))?;
+            let mut out = vec![0f32; config.hidden];
+            quant::dequantize_row(info.dtype, &gguf.read_tensor(source, info)?, &mut out)?;
+            out
+        };
+        let weights = Weights {
+            tok_embd: QMatrix::new(GgmlType::F32, 1, config.hidden, vec![0; config.hidden * 4])?,
+            output_norm,
+            output: None,
+            layers: Vec::new(),
+        };
+        let mut model = Self::new(config, weights, ModelOptions { max_ctx, ..options });
+        model.cache = model.new_cache(max_ctx);
+        model.gpu = Some(Gpu {
+            model: gpu_model,
+            embedding,
+            failed: None,
+        });
+        Ok(model)
+    }
+
+    /// The Vulkan device in use, if this model runs on one.
+    pub fn vulkan_device(&self) -> Option<&crate::vulkan::DeviceInfo> {
+        self.gpu.as_ref().map(|g| g.model.info())
+    }
+
+    pub fn vulkan_resident_bytes(&self) -> Option<usize> {
+        self.gpu.as_ref().map(|g| g.model.resident_bytes())
+    }
+
+    fn new_cache(&self, max_ctx: usize) -> KvCache {
+        let c = &self.config;
+        let layers = if self.gpu.is_some() { 0 } else { c.n_layers };
+        KvCache::new(layers, c.n_kv_heads, c.head_dim, max_ctx)
     }
 
     pub fn config(&self) -> &Config {
@@ -235,9 +314,11 @@ impl Model {
     /// Everything fed so far is forgotten.
     pub fn resize_context(&mut self, max_ctx: usize) {
         let max_ctx = max_ctx.min(self.config.max_ctx).max(1);
-        let c = &self.config;
-        self.cache = KvCache::new(c.n_layers, c.n_kv_heads, c.head_dim, max_ctx);
+        self.cache = self.new_cache(max_ctx);
         self.next_position = 0;
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.failed = gpu.model.ensure_capacity(max_ctx).err();
+        }
     }
 
     pub fn kv_bytes(&self) -> usize {
@@ -306,7 +387,14 @@ impl Model {
                     "token {token} is outside the vocabulary"
                 )));
             }
-            self.weights.tok_embd.dequantize_row(*token as usize, row)?;
+            match &self.gpu {
+                Some(gpu) => {
+                    let e = &gpu.embedding;
+                    let at = *token as usize * e.row_bytes;
+                    quant::dequantize_row(e.dtype, &e.data[at..at + e.row_bytes], row)?;
+                }
+                None => self.weights.tok_embd.dequantize_row(*token as usize, row)?,
+            }
         }
         Ok(x)
     }
@@ -370,6 +458,20 @@ impl Model {
                 }
             })
             .collect();
+        if let Some(gpu) = self.gpu.as_mut() {
+            if let Some(error) = gpu.failed.take() {
+                return Err(error);
+            }
+            let logits = gpu
+                .model
+                .run(&x, &rotations, deepstack, start, want_logits)?;
+            if let Some(logits) = logits {
+                self.logits.copy_from_slice(&logits);
+            }
+            self.cache.commit(start + t);
+            self.next_position = next_position;
+            return Ok(());
+        }
         let shape = AttentionShape {
             n_heads: c.n_heads,
             n_kv_heads: c.n_kv_heads,

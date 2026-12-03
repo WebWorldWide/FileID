@@ -29,6 +29,9 @@ pub struct VlmOptions {
     /// with it. On by default on AArch64 with half-precision arithmetic, off elsewhere; off selects the
     /// f32 attention path.
     pub llama_attention: bool,
+    /// Run the language model on a Vulkan device (the system loader, or `FILEID_VULKAN_LIB`); the
+    /// vision tower stays on the CPU.
+    pub vulkan: bool,
 }
 
 impl Default for VlmOptions {
@@ -38,6 +41,7 @@ impl Default for VlmOptions {
             isa: None,
             limits: ImageLimits::default(),
             llama_attention: llama_arithmetic_is_native(),
+            vulkan: false,
         }
     }
 }
@@ -114,7 +118,11 @@ impl Vlm {
             max_ctx: 1,
             isa: options.isa,
         };
-        let mut model = Model::load(&text_gguf, &mut text_source, model_options)?;
+        let mut model = if options.vulkan {
+            Model::load_vulkan(&text_gguf, &mut text_source, model_options, false)?
+        } else {
+            Model::load(&text_gguf, &mut text_source, model_options)?
+        };
         model.set_llama_attention(options.llama_attention);
         let vision = if options.llama_attention {
             VisionEncoder::load_llama_compatible(
