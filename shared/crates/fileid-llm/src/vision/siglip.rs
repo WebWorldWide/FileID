@@ -326,8 +326,12 @@ impl SiglipEncoder {
     }
 
     fn apply(&self, lin: &Linear, x: &[f32]) -> Vec<f32> {
+        self.apply_half(lin, &F16Matrix::half_activations(&self.pool, lin.w.cols, x))
+    }
+
+    fn apply_half(&self, lin: &Linear, half: &[u16]) -> Vec<f32> {
         let rows = lin.w.rows;
-        let mut out = lin.w.matmul(&self.pool, x);
+        let mut out = lin.w.matmul_half(&self.pool, half);
         if let Some(bias) = &lin.b {
             self.pool
                 .for_each_chunk_mut(&mut out, rows * 16, &|_, piece| {
@@ -385,10 +389,11 @@ impl SiglipEncoder {
         let scale = 1.0 / (c.head_dim as f32).sqrt();
         for block in &self.blocks {
             let normed = self.norm(&block.ln1, &x);
+            let normed = F16Matrix::half_activations(&self.pool, hidden, &normed);
             let (q, k, v) = (
-                self.apply(&block.q, &normed),
-                self.apply(&block.k, &normed),
-                self.apply(&block.v, &normed),
+                self.apply_half(&block.q, &normed),
+                self.apply_half(&block.k, &normed),
+                self.apply_half(&block.v, &normed),
             );
             drop(normed);
             let attended = attend_all_llama(&self.pool, c.n_heads, c.head_dim, &q, &k, &v, scale);

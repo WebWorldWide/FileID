@@ -48,6 +48,98 @@ pub fn f32_to_f16(value: f32) -> u16 {
     sign | round_shift(mantissa, shift) as u16
 }
 
+/// [`f32_to_f16`] over a slice; `dst` is as long as `src`.
+pub fn f32_to_f16_slice(src: &[f32], dst: &mut [u16]) {
+    assert_eq!(src.len(), dst.len());
+    #[cfg(target_arch = "aarch64")]
+    let done = {
+        let done = src.len() & !3;
+        // SAFETY: `neon` is baseline on aarch64 and both slices hold `done` values.
+        unsafe { neon::narrow(&src[..done], &mut dst[..done]) };
+        done
+    };
+    #[cfg(not(target_arch = "aarch64"))]
+    let done = 0;
+    for (d, s) in dst[done..].iter_mut().zip(&src[done..]) {
+        *d = f32_to_f16(*s);
+    }
+}
+
+/// Each value rounded to the nearest half-precision number: `f16_to_f32(f32_to_f16(x))`.
+pub fn round_to_f16_slice(src: &[f32], dst: &mut [f32]) {
+    assert_eq!(src.len(), dst.len());
+    #[cfg(target_arch = "aarch64")]
+    let done = {
+        let done = src.len() & !3;
+        // SAFETY: as for `f32_to_f16_slice`.
+        unsafe { neon::round(&src[..done], &mut dst[..done]) };
+        done
+    };
+    #[cfg(not(target_arch = "aarch64"))]
+    let done = 0;
+    for (d, s) in dst[done..].iter_mut().zip(&src[done..]) {
+        *d = f16_to_f32(f32_to_f16(*s));
+    }
+}
+
+/// The hardware conversions round to nearest-even and keep subnormals and NaN payloads exactly as
+/// the portable functions do (macOS and Linux leave flush-to-zero and default-NaN off). A
+/// signalling half NaN would widen differently, but `f32_to_f16` never produces one.
+#[cfg(target_arch = "aarch64")]
+mod neon {
+    use std::arch::aarch64::{float32x4_t, uint16x4_t, vld1q_f32, vst1_u16, vst1q_f32};
+
+    #[target_feature(enable = "neon")]
+    fn narrow4(x: float32x4_t) -> uint16x4_t {
+        let out: uint16x4_t;
+        // SAFETY: `fcvtn` reads and writes registers only.
+        unsafe {
+            std::arch::asm!(
+                "fcvtn {o:v}.4h, {i:v}.4s",
+                i = in(vreg) x,
+                o = lateout(vreg) out,
+                options(pure, nomem, nostack)
+            );
+        }
+        out
+    }
+
+    #[target_feature(enable = "neon")]
+    fn widen4(h: uint16x4_t) -> float32x4_t {
+        let out: float32x4_t;
+        // SAFETY: `fcvtl` reads and writes registers only.
+        unsafe {
+            std::arch::asm!(
+                "fcvtl {o:v}.4s, {i:v}.4h",
+                i = in(vreg) h,
+                o = lateout(vreg) out,
+                options(pure, nomem, nostack)
+            );
+        }
+        out
+    }
+
+    /// # Safety
+    /// Both slices have the same length, a multiple of four.
+    #[target_feature(enable = "neon")]
+    pub unsafe fn narrow(src: &[f32], dst: &mut [u16]) {
+        for (s, d) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+            // SAFETY: each chunk holds four values.
+            unsafe { vst1_u16(d.as_mut_ptr(), narrow4(vld1q_f32(s.as_ptr()))) };
+        }
+    }
+
+    /// # Safety
+    /// As for `narrow`.
+    #[target_feature(enable = "neon")]
+    pub unsafe fn round(src: &[f32], dst: &mut [f32]) {
+        for (s, d) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+            // SAFETY: each chunk holds four values.
+            unsafe { vst1q_f32(d.as_mut_ptr(), widen4(narrow4(vld1q_f32(s.as_ptr())))) };
+        }
+    }
+}
+
 /// Rounds a double to half precision, nearest-even; used to emulate half-precision arithmetic
 /// whose exact result fits in a double.
 pub fn f64_to_f16(value: f64) -> u16 {
@@ -131,6 +223,46 @@ mod tests {
             31 if frac == 0.0 => sign * f64::INFINITY,
             31 => f64::NAN,
             _ => sign * (1.0 + frac / 1024.0) * 2f64.powi(exp - 15),
+        }
+    }
+
+    #[test]
+    fn slice_conversions_equal_the_scalar_ones_for_every_kind_of_value() {
+        let mut bits: Vec<u32> = (0..1u64 << 32).step_by(4099).map(|b| b as u32).collect();
+        bits.extend([
+            0,
+            0x8000_0000,
+            0x7f80_0000,
+            0xff80_0000,
+            0x7f80_0001,
+            0x7fc0_0000,
+            0xffc0_1234,
+            0x7f80_2000,
+            0x3380_0000,
+            0x3380_0001,
+            0x337f_ffff,
+            0x477f_e000,
+            0x477f_f000,
+            0x477f_efff,
+            0x3880_0000,
+            0x387f_ffff,
+            0x0000_0001,
+        ]);
+        bits.push(0x3f80_0000);
+        let src: Vec<f32> = bits.iter().map(|b| f32::from_bits(*b)).collect();
+        let mut half = vec![0u16; src.len()];
+        f32_to_f16_slice(&src, &mut half);
+        let mut round = vec![0f32; src.len()];
+        round_to_f16_slice(&src, &mut round);
+        for ((s, h), r) in src.iter().zip(&half).zip(&round) {
+            let want = f32_to_f16(*s);
+            assert_eq!(*h, want, "{:#010x}", s.to_bits());
+            assert_eq!(
+                r.to_bits(),
+                f16_to_f32(want).to_bits(),
+                "{:#010x}",
+                s.to_bits()
+            );
         }
     }
 

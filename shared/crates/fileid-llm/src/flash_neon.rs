@@ -6,8 +6,8 @@
 
 use crate::flash::{TILE, TiledKv, approx_exp};
 use std::arch::aarch64::{
-    float32x4_t, vaddq_u32, vcaleq_f32, vdupq_n_f32, vdupq_n_u32, vfmaq_f32, vld1q_f32,
-    vmaxnmq_f32, vmaxnmvq_f32, vminvq_u32, vmulq_f32, vmulq_n_f32, vnegq_f32,
+    float32x4_t, vaddq_u32, vcaleq_f32, vdupq_n_f32, vdupq_n_u32, vfmaq_f32, vfmaq_laneq_f32,
+    vld1q_f32, vmaxnmq_f32, vmaxnmvq_f32, vminvq_u32, vmulq_f32, vmulq_n_f32, vnegq_f32,
     vreinterpretq_f32_u32, vreinterpretq_u32_f32, vshlq_n_u32, vst1q_f32, vsubq_f32,
 };
 
@@ -147,6 +147,249 @@ unsafe fn group(
         let inverse = if row.sum == 0.0 { 0.0 } else { 1.0 / row.sum };
         for (o, a) in out.iter_mut().zip(&row.acc) {
             *o = a * inverse;
+        }
+    }
+}
+
+/// Attention for many queries that all see the first `visible` keys. The keys and values of one
+/// tile serve every query before the next tile is read, so they stay in the first-level cache.
+pub fn attend_block(
+    kv: &TiledKv,
+    queries: &[&[f32]],
+    visible: usize,
+    scale: f32,
+    outs: &mut [&mut [f32]],
+) {
+    assert!(queries.len() == outs.len() && visible <= kv.n_kv && kv.dv.is_multiple_of(4));
+    assert!(queries.iter().all(|q| q.len() >= kv.dk));
+    assert!(outs.iter().all(|o| o.len() >= kv.dv));
+    // SAFETY: `neon` is baseline on aarch64 and the lengths were checked above.
+    unsafe { block(kv, queries, visible, scale, outs) }
+}
+
+#[target_feature(enable = "neon")]
+unsafe fn block(
+    kv: &TiledKv,
+    queries: &[&[f32]],
+    visible: usize,
+    scale: f32,
+    outs: &mut [&mut [f32]],
+) {
+    let mut rows: Vec<Row> = queries
+        .iter()
+        .map(|query| Row {
+            query,
+            visible,
+            max: f32::NEG_INFINITY,
+            sum: 0.0,
+            acc: vec![0f32; kv.dv],
+        })
+        .collect();
+    let mut scores = [[0f32; TILE]; GROUP];
+    for tile in 0..visible.div_ceil(TILE) {
+        let live = (visible - tile * TILE).min(TILE);
+        for group in rows.chunks_mut(GROUP) {
+            if group.len() == GROUP {
+                let queries: [&[f32]; GROUP] = std::array::from_fn(|i| group[i].query);
+                // SAFETY: the tile and every query were bounds-checked by `attend_block`.
+                unsafe { lane_scores(kv, tile, live, &queries, &mut scores) };
+                for (row, s) in group.iter_mut().zip(scores.iter_mut()) {
+                    soften(row, s, live, scale);
+                }
+                let mut accs: [&mut [f32]; GROUP] = {
+                    let mut it = group.iter_mut().map(|r| r.acc.as_mut_slice());
+                    std::array::from_fn(|_| it.next().expect("four rows"))
+                };
+                // SAFETY: as above.
+                unsafe { lane_values(kv, tile, live, &scores, &mut accs) };
+            } else {
+                for row in group.iter_mut() {
+                    // SAFETY: as above.
+                    unsafe {
+                        block_scores::<1, 16>(kv, tile, live, &[row.query], &mut scores[..1]);
+                    }
+                    soften(row, &mut scores[0], live, scale);
+                    // SAFETY: as above.
+                    unsafe {
+                        block_values::<1, 16>(
+                            kv,
+                            tile,
+                            live,
+                            &scores[..1],
+                            &mut [row.acc.as_mut_slice()],
+                        );
+                    }
+                }
+            }
+        }
+    }
+    for (row, out) in rows.iter().zip(outs.iter_mut()) {
+        let inverse = if row.sum == 0.0 { 0.0 } else { 1.0 / row.sum };
+        for (o, a) in out.iter_mut().zip(&row.acc) {
+            *o = a * inverse;
+        }
+    }
+}
+
+/// `acc[qi][i] += x[l][i] * by[qi][l]` for the four lanes `l` in order; a macro so the intrinsics
+/// expand inside the callers' `neon` context.
+macro_rules! fma_lanes {
+    ($acc:expr, $x:expr, $by:expr, $q:expr, $v:expr) => {
+        for qi in 0..$q {
+            for i in 0..$v {
+                $acc[qi][i] = vfmaq_laneq_f32::<0>($acc[qi][i], $x[0][i], $by[qi]);
+            }
+        }
+        for qi in 0..$q {
+            for i in 0..$v {
+                $acc[qi][i] = vfmaq_laneq_f32::<1>($acc[qi][i], $x[1][i], $by[qi]);
+            }
+        }
+        for qi in 0..$q {
+            for i in 0..$v {
+                $acc[qi][i] = vfmaq_laneq_f32::<2>($acc[qi][i], $x[2][i], $by[qi]);
+            }
+        }
+        for qi in 0..$q {
+            for i in 0..$v {
+                $acc[qi][i] = vfmaq_laneq_f32::<3>($acc[qi][i], $x[3][i], $by[qi]);
+            }
+        }
+    };
+}
+
+/// [`block_scores`] for four queries, taking four dimensions of each query per load. The sums
+/// advance over the dimensions in the same order, so the results are the same bits.
+#[target_feature(enable = "neon")]
+unsafe fn lane_scores(
+    kv: &TiledKv,
+    tile: usize,
+    live: usize,
+    queries: &[&[f32]; GROUP],
+    scores: &mut [[f32; TILE]; GROUP],
+) {
+    const V: usize = 4;
+    let dk = kv.dk;
+    let body = dk - dk % 4;
+    let keys = &kv.keys[tile * dk * TILE..][..dk * TILE];
+    for pass in (0..TILE).step_by(4 * V) {
+        if pass >= live {
+            break;
+        }
+        let mut s = [[vdupq_n_f32(0.0); V]; GROUP];
+        for d in (0..body).step_by(4) {
+            // SAFETY: `d + 4 <= dk` for every query and `(d + 3) * TILE + pass + 4 * V <= dk *
+            // TILE`.
+            let (q, k): ([float32x4_t; GROUP], [[float32x4_t; V]; 4]) = unsafe {
+                (
+                    std::array::from_fn(|qi| vld1q_f32(queries[qi].as_ptr().add(d))),
+                    std::array::from_fn(|l| {
+                        std::array::from_fn(|i| {
+                            vld1q_f32(keys.as_ptr().add((d + l) * TILE + pass + 4 * i))
+                        })
+                    }),
+                )
+            };
+            fma_lanes!(s, k, q, GROUP, V);
+        }
+        for d in body..dk {
+            // SAFETY: as above.
+            let k: [float32x4_t; V] = std::array::from_fn(|i| unsafe {
+                vld1q_f32(keys.as_ptr().add(d * TILE + pass + 4 * i))
+            });
+            for qi in 0..GROUP {
+                let q = vdupq_n_f32(queries[qi][d]);
+                for i in 0..V {
+                    s[qi][i] = vfmaq_f32(s[qi][i], k[i], q);
+                }
+            }
+        }
+        for qi in 0..GROUP {
+            for i in 0..V {
+                // SAFETY: `pass + 4 * i + 4 <= TILE`.
+                unsafe { vst1q_f32(scores[qi].as_mut_ptr().add(pass + 4 * i), s[qi][i]) };
+            }
+        }
+    }
+}
+
+/// [`block_values`] for four queries, taking the weights of four keys per load; keys are still
+/// added one after another.
+#[target_feature(enable = "neon")]
+unsafe fn lane_values(
+    kv: &TiledKv,
+    tile: usize,
+    live: usize,
+    scores: &[[f32; TILE]; GROUP],
+    accs: &mut [&mut [f32]; GROUP],
+) {
+    let vectors = kv.dv / 4;
+    let mut from = 0;
+    while from < vectors {
+        let left = vectors - from;
+        // SAFETY: the passes cover `from..from + V` with `from + V <= dv / 4`.
+        unsafe {
+            if left >= 4 {
+                lane_values_pass::<4>(kv, tile, live, scores, accs, 4 * from);
+                from += 4;
+            } else if left >= 2 {
+                lane_values_pass::<2>(kv, tile, live, scores, accs, 4 * from);
+                from += 2;
+            } else {
+                lane_values_pass::<1>(kv, tile, live, scores, accs, 4 * from);
+                from += 1;
+            }
+        }
+    }
+}
+
+#[target_feature(enable = "neon")]
+unsafe fn lane_values_pass<const V: usize>(
+    kv: &TiledKv,
+    tile: usize,
+    live: usize,
+    scores: &[[f32; TILE]; GROUP],
+    accs: &mut [&mut [f32]; GROUP],
+    from: usize,
+) {
+    let dv = kv.dv;
+    let values = &kv.values[tile * TILE * dv..];
+    let body = live - live % 4;
+    let mut a = [[vdupq_n_f32(0.0); V]; GROUP];
+    for qi in 0..GROUP {
+        for i in 0..V {
+            // SAFETY: `from + 4 * i + 4 <= dv`.
+            a[qi][i] = unsafe { vld1q_f32(accs[qi].as_ptr().add(from + 4 * i)) };
+        }
+    }
+    for key in (0..body).step_by(4) {
+        // SAFETY: `key + 4 <= live <= TILE` and rows `key..key + 4` of the tile hold `dv` values.
+        let (w, v): ([float32x4_t; GROUP], [[float32x4_t; V]; 4]) = unsafe {
+            (
+                std::array::from_fn(|qi| vld1q_f32(scores[qi].as_ptr().add(key))),
+                std::array::from_fn(|l| {
+                    std::array::from_fn(|i| {
+                        vld1q_f32(values.as_ptr().add((key + l) * dv + from + 4 * i))
+                    })
+                }),
+            )
+        };
+        fma_lanes!(a, v, w, GROUP, V);
+    }
+    for key in body..live {
+        let w: [float32x4_t; GROUP] = std::array::from_fn(|qi| vdupq_n_f32(scores[qi][key]));
+        for i in 0..V {
+            // SAFETY: row `key` of the tile holds `dv` values.
+            let v = unsafe { vld1q_f32(values.as_ptr().add(key * dv + from + 4 * i)) };
+            for qi in 0..GROUP {
+                a[qi][i] = vfmaq_f32(a[qi][i], v, w[qi]);
+            }
+        }
+    }
+    for qi in 0..GROUP {
+        for i in 0..V {
+            // SAFETY: as for the loads above.
+            unsafe { vst1q_f32(accs[qi].as_mut_ptr().add(from + 4 * i), a[qi][i]) };
         }
     }
 }

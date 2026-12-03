@@ -6,9 +6,8 @@
 //! targets use plain loops over small fixed arrays.
 
 use super::math::fast_exp;
-use crate::flash::{TiledKv, attend_row};
+use crate::flash::{TiledKv, attend_block};
 use crate::kernel::Pool;
-use crate::quant::f16::f32_to_f16;
 
 const QB: usize = 4;
 const KB: usize = 16;
@@ -97,6 +96,9 @@ pub fn attend_all(pool: &Pool, operands: &HeadMajor, scale: f32) -> Vec<f32> {
     result
 }
 
+/// Queries of one head handled by one task; the head's keys and values are read once per block.
+const QUERY_BLOCK: usize = 32;
+
 /// Bidirectional attention evaluated like llama.cpp's tiled flash-attention kernel: queries stay
 /// in single precision, keys and values are rounded to half precision. `q`, `k` and `v` hold `n`
 /// rows of `n_heads * head_dim`; the result has the same layout.
@@ -111,29 +113,38 @@ pub fn attend_all_llama(
 ) -> Vec<f32> {
     let width = n_heads * head_dim;
     let n = q.len() / width;
-    let half = |rows: &[f32], head: usize| -> Vec<u16> {
-        (0..n)
-            .flat_map(|t| rows[t * width + head * head_dim..][..head_dim].iter())
-            .map(|x| f32_to_f16(*x))
-            .collect()
-    };
-    let heads: Vec<TiledKv> = (0..n_heads)
-        .map(|h| {
-            let (keys, values) = (half(k, h), half(v, h));
-            TiledKv::new(
-                head_dim,
-                head_dim,
-                n,
-                |t| &keys[t * head_dim..][..head_dim],
-                |t| &values[t * head_dim..][..head_dim],
-            )
-        })
-        .collect();
+    let mut heads: Vec<Option<TiledKv>> = (0..n_heads).map(|_| None).collect();
+    pool.for_each_chunk_mut(&mut heads, 1, &|h, slot| {
+        slot[0] = Some(TiledKv::from_f32(
+            head_dim,
+            head_dim,
+            n,
+            |t| &k[t * width + h * head_dim..][..head_dim],
+            |t| &v[t * width + h * head_dim..][..head_dim],
+        ));
+    });
+    let heads: Vec<TiledKv> = heads.into_iter().flatten().collect();
+    let blocks = n.div_ceil(QUERY_BLOCK);
+    let mut head_major = vec![0f32; n_heads * blocks * QUERY_BLOCK * head_dim];
+    pool.for_each_chunk_mut(&mut head_major, QUERY_BLOCK * head_dim, &|task, dst| {
+        let (head, first) = (task / blocks, task % blocks * QUERY_BLOCK);
+        let count = QUERY_BLOCK.min(n - first);
+        let queries: Vec<&[f32]> = (first..first + count)
+            .map(|t| &q[t * width + head * head_dim..][..head_dim])
+            .collect();
+        let mut outs: Vec<&mut [f32]> = dst.chunks_exact_mut(head_dim).take(count).collect();
+        attend_block(&heads[head], &queries, n, scale, &mut outs);
+    });
     let mut out = vec![0f32; n * width];
-    pool.for_each_chunk_mut(&mut out, head_dim, &|index, dst| {
-        let (t, head) = (index / n_heads, index % n_heads);
-        let query = &q[t * width + head * head_dim..][..head_dim];
-        attend_row(&heads[head], query, n, scale, dst);
+    pool.for_each_chunk_mut(&mut out, width * 64, &|chunk, rows| {
+        for (i, row) in rows.chunks_exact_mut(width).enumerate() {
+            let t = chunk * 64 + i;
+            for (head, dst) in row.chunks_exact_mut(head_dim).enumerate() {
+                dst.copy_from_slice(
+                    &head_major[(head * blocks * QUERY_BLOCK + t) * head_dim..][..head_dim],
+                );
+            }
+        }
     });
     out
 }
@@ -335,6 +346,7 @@ mod neon {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quant::f16::f32_to_f16;
     use crate::rng::Rng;
 
     fn naive(q: &[f32], k: &[f32], v: &[f32], n: usize, heads: usize, d: usize) -> Vec<f32> {
@@ -379,6 +391,42 @@ mod tests {
         let want = naive(&q, &k, &v, n, heads, d);
         for (g, e) in got.iter().zip(&want) {
             assert!((g - e).abs() < 2e-5, "n={n}: {g} vs {e}");
+        }
+    }
+
+    #[test]
+    fn the_llama_evaluation_equals_one_row_at_a_time_to_the_last_bit() {
+        use crate::flash::attend_row_portable;
+        for (n, heads, d, threads) in [(70, 3, 72, 3), (33, 2, 16, 2), (5, 1, 8, 1), (129, 2, 6, 4)]
+        {
+            let mut rng = Rng::new(11);
+            let w = heads * d;
+            let mut random =
+                |len: usize| -> Vec<f32> { (0..len).map(|_| rng.next_normal() * 2.0).collect() };
+            let (q, k, v) = (random(n * w), random(n * w), random(n * w));
+            let scale = 1.0 / (d as f32).sqrt();
+            let got = attend_all_llama(&Pool::new(threads), heads, d, &q, &k, &v, scale);
+            for h in 0..heads {
+                let half = |rows: &[f32]| -> Vec<u16> {
+                    (0..n)
+                        .flat_map(|t| rows[t * w + h * d..][..d].iter())
+                        .map(|x| f32_to_f16(*x))
+                        .collect()
+                };
+                let (keys, values) = (half(&k), half(&v));
+                let kv = TiledKv::new(d, d, n, |t| &keys[t * d..][..d], |t| &values[t * d..][..d]);
+                for t in 0..n {
+                    let mut want = vec![0f32; d];
+                    attend_row_portable(&kv, &q[t * w + h * d..][..d], n, scale, &mut want);
+                    let got = &got[t * w + h * d..][..d];
+                    assert!(
+                        got.iter()
+                            .zip(&want)
+                            .all(|(a, b)| a.to_bits() == b.to_bits()),
+                        "n {n} head {h} token {t}"
+                    );
+                }
+            }
         }
     }
 

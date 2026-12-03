@@ -137,6 +137,7 @@ fn describe_gemma(args: &Args) -> Result<String> {
     let prompt = args.required("prompt")?;
     let max_tokens = args.number("max-tokens", 80)?;
     let load_before = load_average();
+    let encode_started = Instant::now();
     let embeddings = match args.optional("embeddings") {
         None => vlm.embed(&image(args)?)?,
         Some(path) => fs::read(path)?
@@ -144,6 +145,7 @@ fn describe_gemma(args: &Args) -> Result<String> {
             .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
             .collect(),
     };
+    let encode_seconds = encode_started.elapsed().as_secs_f64();
     if let Some(path) = args.optional("save-embeddings") {
         let bytes: Vec<u8> = embeddings.iter().flat_map(|v| v.to_le_bytes()).collect();
         fs::write(path, bytes)?;
@@ -162,6 +164,7 @@ fn describe_gemma(args: &Args) -> Result<String> {
         .ids("ids", &result.ids)
         .string("text", &result.text)
         .number("load_s", load_seconds)
+        .number("encode_s", encode_seconds)
         .number("prefill_s", t.prefill_seconds)
         .number("decode_s", t.decode_seconds)
         .number(
