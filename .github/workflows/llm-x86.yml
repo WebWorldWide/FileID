@@ -1,0 +1,56 @@
+name: In-house LLM runtime (x86-64)
+
+on:
+  push:
+    branches: ['agent/**']
+    paths:
+      - 'shared/crates/fileid-llm/**'
+      - '.github/workflows/llm-x86.yml'
+  pull_request:
+    paths:
+      - 'shared/crates/fileid-llm/**'
+      - '.github/workflows/llm-x86.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+
+jobs:
+  kernels:
+    name: AVX2 / VNNI kernels equal the scalar reference (runner ${{ matrix.runner }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Hosted runners land on different CPUs; several copies raise the odds that one has VNNI.
+        runner: [1, 2, 3, 4, 5, 6]
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: shared/crates/fileid-llm
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Install Rust
+        # Keep in sync with shared/crates/fileid-llm/rust-toolchain.toml.
+        run: rustup toolchain install 1.98 --profile minimal --no-self-update --component clippy && rustup default 1.98
+
+      - name: CPU features
+        run: grep -m1 -o 'avx2\|avx512_vnni\|avx_vnni' /proc/cpuinfo | sort -u; grep -m1 'model name' /proc/cpuinfo; grep -m1 flags /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx2|fma|f16c|avx512vl|avx512_vnni|avx_vnni)$' | tr '\n' ' '
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests (release, includes the fuzz suites)
+        run: cargo test --release --locked
+
+      - name: Kernel throughput by instruction set
+        run: cargo test --release --locked --lib kernel::tests::probe -- --ignored --nocapture --test-threads=1

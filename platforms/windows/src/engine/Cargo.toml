@@ -87,6 +87,8 @@ pdfium-render = { version = "0.9", optional = true }
 # In-house PDF reader (shared/crates/fileid-pdf): no dependencies, no unsafe. Reads page
 # text first; the `own-pdf` feature switches it off.
 fileid-pdf = { version = "0.1.0", path = "../../../../shared/crates/fileid-pdf", optional = true }
+# In-house Qwen3-VL runtime (shared/crates/fileid-llm), used in-process on CPU only with the `own-llm` feature.
+fileid-llm = { version = "0.1.0", path = "../../../../shared/crates/fileid-llm", optional = true }
 # Our own approximate-nearest-neighbour (HNSW) index for face clustering and
 # CLIP/BGE semantic search above ~5 k vectors; see shared/docs/DECISIONS.md.
 fileid-ann = { version = "0.1.0", path = "../../../../shared/crates/fileid-ann" }
@@ -184,6 +186,8 @@ test-trash-root = ["apple-adapters"]
 # On the Mac, videos AVFoundation cannot open (mkv, avi, webm) get a preview: the in-house demuxer cuts out a key frame
 # and VideoToolbox decodes H.264 and HEVC. Needs `apple-adapters`; any error falls back to the embedded cover.
 own-video = []
+# Serves describe and chat for Qwen3-VL GGUF models in-process with `fileid-llm` on the CPU. Other models, several images and audio still go to llama-server. Off by default (see DECISIONS.md).
+own-llm = ["dep:fileid-llm"]
 
 [dev-dependencies]
 fileid-http = { version = "0.1.0", path = "../../../../shared/crates/fileid-http", features = ["test-server"] }

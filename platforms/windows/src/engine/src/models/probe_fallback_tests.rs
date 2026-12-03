@@ -67,7 +67,8 @@ async fn fixture(
     (
         VlmServer {
             last_timings: parking_lot::Mutex::new(None),
-            process,
+            process: Some(process),
+            own: None,
             base_url: url,
             api_key: "generated-auth".into(),
             client: build_loopback_client().unwrap(),
@@ -114,7 +115,7 @@ async fn refused_probe(cancelled: bool) {
     assert!(refused.downcast_ref::<HostAdmissionError>().is_some());
     listener.set_nonblocking(true).unwrap();
     assert!(matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock));
-    assert!(server.process.poll_exit().unwrap().is_none());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     assert!(!tracker.allows_fallback());
     let snap = s.snapshot();
     assert_eq!(
@@ -177,7 +178,7 @@ async fn probe_fallback_actual_healthy_payload_keeps_server_instead_of_cli() {
     let result = crate::pipeline::deep_analyze::vlm_server_payload_ok(&server, &server.cancel).await;
     assert!(!probe_requests_fallback(result).unwrap());
     worker.join().unwrap();
-    assert!(server.process.poll_exit().unwrap().is_none());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     assert_eq!(s.snapshot().memory_mb, 64);
     finish(server, &tracker, &s).await;
 }
@@ -189,7 +190,7 @@ async fn probe_fallback_actual_payload_rejection_requires_confirmed_cleanup_befo
     let result = crate::pipeline::deep_analyze::vlm_server_payload_ok(&server, &server.cancel).await;
     assert!(probe_requests_fallback(result).unwrap());
     worker.join().unwrap();
-    assert!(server.process.poll_exit().unwrap().is_none());
+    assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     assert!(!tracker.allows_fallback());
     server.shutdown().await.unwrap();
     assert!(tracker.allows_fallback());

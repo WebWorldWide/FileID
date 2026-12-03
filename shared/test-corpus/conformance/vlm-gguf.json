@@ -1,0 +1,47 @@
+[
+  {
+    "name": "describe-gguf-model",
+    "description": "A GGUF vision model is staged in the case's scratch Models folder (FILEID_CONFORMANCE_GGUF/<catalog id> holding model.gguf and mmproj.gguf; the engine finds llama-server through FILEID_LLAMA_SERVER). Deep Analyze describes one photo: the run reports one processed file and no failure, and the catalog keeps a non-empty description, whichever runtime serves the model. The engine the Mac app hosts runs MLX models only, so this case is for the plain engine.",
+    "model": {
+      "gguf": "qwen3_vl_2b_instruct_gguf_q8_0"
+    },
+    "tree": [
+      {
+        "path": "Photo.jpg",
+        "copy": "shared/test-corpus/conformance-media/camera.jpg",
+        "row": {
+          "id": 1,
+          "kind": "image"
+        }
+      }
+    ],
+    "steps": [
+      {
+        "label": "describe the photo",
+        "command": {
+          "deepAnalyzeFile": {
+            "fileID": 1,
+            "modelKind": "qwen3_vl_2b_instruct_gguf_q8_0"
+          }
+        },
+        "await": "deepAnalyzeComplete",
+        "timeout": 600,
+        "expect": {
+          "processed": 1,
+          "failed": 0,
+          "cancelled": false
+        }
+      },
+      {
+        "label": "the description is kept",
+        "db": "SELECT count(*) FROM files WHERE id=1 AND length(trim(vlm_description)) > 0",
+        "expect": [
+          [
+            1
+          ]
+        ]
+      }
+    ],
+    "appHosted": false
+  }
+]

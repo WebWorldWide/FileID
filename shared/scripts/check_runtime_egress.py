@@ -129,7 +129,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/server.rs": "3c42b392cff82ea5c0ab4ac2fdbabb559f92bc81a9e9ef84115b652f8914cf26",
   "platforms/windows/src/engine/src/models/runtime.rs": "fbe9ba8ea0bf70a9853bb86adae1ca365d7e25481e2d8e9674d7ac49c0765dc9",
   "platforms/windows/src/engine/src/models/vlm.rs": "b54cceff68b1d31b3d5eb102ac7654f511c2a08e02d8faa8f94871aac46b706f",
-  "platforms/windows/src/engine/src/models/vlm_server.rs": "53bf6b31ac74438dccf93b6453e05f2185387e17b28476a07ffdac92dc75f11d",
+  "platforms/windows/src/engine/src/models/vlm_server.rs": "329f7ac4a42176fb74960fe3335bea1f60e1ea29bd4ae0c31ebe65ac17a34dfd",
   "platforms/windows/src/engine/src/pipeline/deep_analyze.rs": "bc69913847a795c5413f76b01ed7019d30abbeb6c7fdf7460a945f0c6b6c0ed7",
   "platforms/windows/src/engine/src/pipeline/doc_extract.rs": "12314b1eb0c127765af320035ae33ae879e41a104588e084c54785acdb0642cc",
   "platforms/windows/src/engine/src/pipeline/restructure_apply.rs": "2e9a435f8e56f6561a2ea12aaa1c7ca6f58eb9448ba248d9e2b459bc201e48ec",

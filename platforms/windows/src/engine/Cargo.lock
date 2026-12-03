@@ -564,6 +564,7 @@ dependencies = [
  "fileid-ann",
  "fileid-audio",
  "fileid-http",
+ "fileid-llm",
  "fileid-meta",
  "fileid-pdf",
  "fileid-video",
@@ -602,6 +603,10 @@ dependencies = [
  "tokio-rustls",
  "webpki-roots",
 ]
+
+[[package]]
+name = "fileid-llm"
+version = "0.1.0"
 
 [[package]]
 name = "fileid-meta"
