@@ -162,7 +162,7 @@ fn worker() -> &'static Worker {
 }
 
 fn now() -> f64 {
-    chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+    crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0
 }
 
 /// Scoped by the state root so an engine opening another catalog (the app's engine beside a CLI run, or two test

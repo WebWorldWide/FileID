@@ -224,7 +224,10 @@ pub async fn measure(server: &VlmServer, probes: &[Probe], cancel: &Arc<AtomicBo
 pub fn summarize(measurement: &Measurement, hardware: &str, tuned: Option<Vec<String>>) -> ModelBenchmark {
     let round = |v: f64, places: i32| (v * 10f64.powi(places)).round() / 10f64.powi(places);
     ModelBenchmark {
-        measured_at: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        measured_at: {
+            let now = crate::util::civil_time::Timestamp::now().utc();
+            format!("{}T{:02}:{:02}:{:02}Z", now.date(), now.hour(), now.minute(), now.second())
+        },
         hardware: hardware.chars().take(200).collect(),
         load_seconds: round(measurement.load_seconds, 2),
         prompt_tokens_per_second: median(&measurement.prompt_rates).map(|v| round(v, 1)),
@@ -422,7 +425,7 @@ pub async fn run(model_kind: &str, tuning: bool, cancel: Arc<AtomicBool>, mut pr
             if let (Some((arguments, rate)), Some((model, bytes))) = (winner, launch_tuning::model_key(&gguf)) {
                 launch_tuning::save(launch_tuning::Profile {
                     model, model_bytes: bytes, hardware: hardware.clone(), arguments: arguments.clone(),
-                    measured_at: chrono::Utc::now().to_rfc3339(), generated_tokens_per_second: rate, baseline_tokens_per_second: baseline.1,
+                    measured_at: crate::util::civil_time::Timestamp::now().to_rfc3339(), generated_tokens_per_second: rate, baseline_tokens_per_second: baseline.1,
                 })?;
                 tuned = Some(arguments);
             }

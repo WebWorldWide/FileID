@@ -498,7 +498,7 @@ mod tests {
     #[test]
     fn olympus_panasonic_and_canon_raws_report_camera_date_and_place() {
         use crate::pipeline::decode::{exif_datetime_to_unix, parse_exif_fields};
-        let now = chrono::Utc::now().timestamp() as f64;
+        let now = crate::util::civil_time::Timestamp::now().unix_seconds() as f64;
         let taken = exif_datetime_to_unix("2026:09:19 18:30:00", Some("-05:00"), now);
         assert!(taken.is_some());
         let date = || [(0x9003, ascii("2026:09:19 18:30:00")), (0x9011, ascii("-05:00"))];

@@ -150,7 +150,7 @@ pub async fn handle(sink: Sink, database: Option<Arc<Mutex<Connection>>>, reques
 
 pub(super) async fn emit(sink: &Sink, response: ChatResponse) {
     sink.send(IpcEvent {
-        t: chrono::Utc::now(),
+        t: crate::util::civil_time::Timestamp::now(),
         payload: EventPayload::ChatResponse(Wrap::new(response)),
     })
     .await;
@@ -1515,7 +1515,7 @@ pub(super) fn save_turn(conn: &mut Connection, conversation: &str, turns: &[(&st
                 conversation,
                 role,
                 content,
-                chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+                crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0
             ],
         )?;
     }

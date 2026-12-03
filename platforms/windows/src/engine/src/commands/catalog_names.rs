@@ -352,7 +352,7 @@ pub(crate) fn learn(conn: &mut Connection, request: &CatalogRequest) -> Result<V
     }
     let person_words = person_words(conn)?;
     let tx = conn.transaction()?;
-    let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+    let now = crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0;
     for edit in edits {
         let Some(mut file) = load(&tx, edit.file_id)? else { continue };
         file.evidence.original_stem.clear();
@@ -578,15 +578,11 @@ pub(crate) fn normalized(blob: &[u8]) -> bool {
 }
 
 fn capture_date(created: f64) -> Option<String> {
-    use chrono::{Datelike, Local, TimeZone};
     if !created.is_finite() || created <= 0.0 {
         return None;
     }
-    let date = match Local.timestamp_opt(created.floor() as i64, 0) {
-        chrono::LocalResult::Single(date) | chrono::LocalResult::Ambiguous(date, _) => date,
-        chrono::LocalResult::None => return None,
-    };
-    (1900..2100).contains(&date.year()).then(|| date.format("%Y-%m-%d").to_string())
+    let date = crate::util::civil_time::wall_time(&crate::util::civil_time::Local, created.floor() as i64)?.date();
+    (1900..2100).contains(&date.year()).then(|| date.to_string())
 }
 
 #[cfg(test)]

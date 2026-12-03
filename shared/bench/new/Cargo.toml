@@ -10,7 +10,7 @@ description = "Benchmark binaries for the in-house components. One feature per c
 http = ["dep:fileid-http", "dep:tokio"]
 ann = ["dep:fileid-ann", "dep:sha2", "dep:anyhow"]
 walk = []
-log = ["dep:chrono", "dep:serde_json", "dep:tracing", "dep:tracing-log", "dep:tracing-subscriber"]
+log = ["dep:libc", "dep:serde_json", "dep:tracing", "dep:tracing-log", "dep:tracing-subscriber"]
 mem = ["dep:libc"]
 hex = []
 hash = ["dep:ring"]
@@ -19,7 +19,8 @@ jpeg = ["dep:fileid-jpeg"]
 base64 = []
 dirlist = []
 mpmc = ["dep:tokio"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc"]
+civil_time = ["dep:libc"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc", "civil_time"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -28,7 +29,6 @@ fileid-ann = { path = "../../crates/fileid-ann", optional = true }
 fileid-zip = { path = "../../crates/fileid-zip", optional = true }
 fileid-jpeg = { path = "../../crates/fileid-jpeg", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"], optional = true }
-chrono = { version = "0.4.20", optional = true }
 serde_json = { version = "1", features = ["preserve_order"], optional = true }
 tracing = { version = "0.1", optional = true }
 tracing-log = { version = "0.2", default-features = false, features = ["log-tracer", "std"], optional = true }
@@ -97,3 +97,8 @@ required-features = ["dirlist"]
 name = "new_mpmc"
 path = "src/bin/new_mpmc.rs"
 required-features = ["mpmc"]
+
+[[bin]]
+name = "new_civil_time"
+path = "src/bin/new_civil_time.rs"
+required-features = ["civil_time"]

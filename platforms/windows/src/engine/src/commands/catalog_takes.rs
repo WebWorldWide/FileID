@@ -419,7 +419,7 @@ fn journal<T: Serialize>(
     after: Option<&T>,
 ) -> Result<()> {
     let id = crate::util::uuid::Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+    let now = crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0;
     let before_json = serde_json::to_string(&before)?;
     let after_json = serde_json::to_string(&after)?;
     let plan = serde_json::json!({"eventID":event_id,"fileID":file_id.map(|id|id.to_string()).unwrap_or_default()})

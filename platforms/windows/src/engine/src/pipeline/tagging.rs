@@ -2258,14 +2258,7 @@ fn enriched_extras(created_unix: Option<f64>, modified_unix: f64, camera_model: 
 
 /// Unix seconds → calendar year in the machine's local timezone, matching macOS's local gregorianCalendar so a New Year's-Eve photo lands in the same year on both platforms.
 fn local_unix_seconds_to_year(unix: f64) -> Option<i32> {
-    use chrono::{Datelike, Local, TimeZone};
-    let secs = unix as i64;
-    let nanos = ((unix - secs as f64) * 1_000_000_000.0) as u32;
-    match Local.timestamp_opt(secs, nanos) {
-        chrono::LocalResult::Single(dt) => Some(dt.year()),
-        chrono::LocalResult::Ambiguous(dt, _) => Some(dt.year()),
-        chrono::LocalResult::None => None,
-    }
+    crate::util::civil_time::wall_time(&crate::util::civil_time::Local, unix as i64).map(|time| time.date().year())
 }
 
 async fn run_ocr_blocking(rgb: Vec<u8>, w: u32, h: u32) -> anyhow::Result<Option<String>> {

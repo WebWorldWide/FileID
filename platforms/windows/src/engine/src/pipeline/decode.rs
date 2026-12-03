@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use fileid_meta::exif::{Context as ExifContext, Tag, Value};
 
 use crate::shell;
+use crate::util::civil_time;
 
 pub static STATS_MPF_PREVIEWS: AtomicU64 = AtomicU64::new(0);
 
@@ -548,7 +549,7 @@ pub(crate) fn exif_capture_unix(field: &impl Fn(Tag) -> Option<Value>, tag: Tag)
     } else {
         (Tag::OFFSET_TIME_DIGITIZED, Tag::SUB_SEC_TIME_DIGITIZED)
     };
-    let seconds = exif_datetime_to_unix(&text, ascii(offset_tag).as_deref(), chrono::Utc::now().timestamp() as f64)?;
+    let seconds = exif_datetime_to_unix(&text, ascii(offset_tag).as_deref(), civil_time::Timestamp::now().unix_seconds() as f64)?;
     Some(seconds + ascii(subsec_tag).as_deref().map_or(0.0, exif_subsec_fraction))
 }
 
@@ -563,25 +564,24 @@ pub(crate) fn exif_subsec_fraction(text: &str) -> f64 {
 }
 
 pub(crate) fn exif_datetime_to_unix(text: &str, offset: Option<&str>, now_unix: f64) -> Option<f64> {
-    exif_datetime_in(text, offset, now_unix, &chrono::Local)
+    exif_datetime_in(text, offset, now_unix, &civil_time::Local)
 }
 
 /// A wall time that occurs twice when
 /// clocks fall back reads as the later (standard-time) instant, and one that
 /// never occurs when they spring forward is rejected.
-pub(crate) fn exif_datetime_in<Tz: chrono::TimeZone>(text: &str, offset: Option<&str>, now_unix: f64, zone: &Tz) -> Option<f64> {
-    use chrono::TimeZone;
-    let naive = chrono::NaiveDateTime::parse_from_str(text.trim().trim_end_matches('\0'), "%Y:%m:%d %H:%M:%S").ok()?;
+pub(crate) fn exif_datetime_in(text: &str, offset: Option<&str>, now_unix: f64, zone: &impl civil_time::Zone) -> Option<f64> {
+    let wall = civil_time::DateTime::parse_exif(text.trim().trim_end_matches('\0'))?;
     let unix = match offset.and_then(exif_offset) {
-        Some(fixed) => fixed.from_local_datetime(&naive).single()?.timestamp(),
-        None => zone.from_local_datetime(&naive).latest()?.timestamp(),
+        Some(fixed) => civil_time::unix_from_wall(&fixed, wall).single()?,
+        None => civil_time::unix_from_wall(zone, wall).latest()?,
     } as f64;
     // Before 1990 is almost always a reset camera clock; the future is a wrong one.
     (unix >= 631_152_000.0 && unix <= now_unix + 86_400.0).then_some(unix)
 }
 
 /// `±HH:MM`, the only OffsetTime* form accepted.
-pub(crate) fn exif_offset(text: &str) -> Option<chrono::FixedOffset> {
+pub(crate) fn exif_offset(text: &str) -> Option<civil_time::FixedOffset> {
     let text = text.trim();
     let sign = match text.as_bytes() {
         [b'+', _, _, _, _, _] => 1,
@@ -590,7 +590,7 @@ pub(crate) fn exif_offset(text: &str) -> Option<chrono::FixedOffset> {
     };
     let hours: i32 = text.get(1..3)?.parse().ok()?;
     let minutes: i32 = text.get(4..6)?.parse().ok()?;
-    chrono::FixedOffset::east_opt(sign * (hours * 3_600 + minutes * 60))
+    civil_time::FixedOffset::east(sign * (hours * 3_600 + minutes * 60))
 }
 
 /// EXIF for an image too large to read fully: the APP1/TIFF IFD chain sits at the front, so a bounded 4 MB head read recovers camera/GPS. Returns `Some((None, None, None))` for a readable file with no parseable EXIF.
@@ -816,40 +816,11 @@ pub(crate) mod tests {
     #[derive(Clone, Copy)]
     struct Chicago2026;
 
-    impl Chicago2026 {
-        const SPRING: i64 = 1_772_956_800;
-        const FALL: i64 = 1_793_516_400;
-
-        fn at(utc: i64) -> chrono::FixedOffset {
-            let hours = if (Self::SPRING..Self::FALL).contains(&utc) { 5 } else { 6 };
-            chrono::FixedOffset::west_opt(hours * 3_600).unwrap()
-        }
-    }
-
-    impl chrono::TimeZone for Chicago2026 {
-        type Offset = chrono::FixedOffset;
-        fn from_offset(_: &chrono::FixedOffset) -> Self {
-            Chicago2026
-        }
-        fn offset_from_local_date(&self, local: &chrono::NaiveDate) -> chrono::MappedLocalTime<chrono::FixedOffset> {
-            self.offset_from_local_datetime(&local.and_hms_opt(12, 0, 0).unwrap())
-        }
-        fn offset_from_local_datetime(&self, local: &chrono::NaiveDateTime) -> chrono::MappedLocalTime<chrono::FixedOffset> {
-            let wall = local.and_utc().timestamp();
-            let [cdt, cst] = [5, 6].map(|hours| chrono::FixedOffset::west_opt(hours * 3_600).unwrap());
-            let fits = |offset: chrono::FixedOffset| Self::at(wall - i64::from(offset.local_minus_utc())) == offset;
-            match (fits(cdt), fits(cst)) {
-                (true, true) => chrono::MappedLocalTime::Ambiguous(cdt, cst),
-                (true, false) => chrono::MappedLocalTime::Single(cdt),
-                (false, true) => chrono::MappedLocalTime::Single(cst),
-                (false, false) => chrono::MappedLocalTime::None,
-            }
-        }
-        fn offset_from_utc_date(&self, utc: &chrono::NaiveDate) -> chrono::FixedOffset {
-            Self::at(utc.and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp())
-        }
-        fn offset_from_utc_datetime(&self, utc: &chrono::NaiveDateTime) -> chrono::FixedOffset {
-            Self::at(utc.and_utc().timestamp())
+    impl civil_time::Zone for Chicago2026 {
+        fn utc_offset(&self, utc: i64) -> Option<i32> {
+            const SPRING: i64 = 1_772_956_800;
+            const FALL: i64 = 1_793_516_400;
+            Some(if (SPRING..FALL).contains(&utc) { -5 * 3_600 } else { -6 * 3_600 })
         }
     }
 
@@ -1063,7 +1034,7 @@ pub(crate) mod tests {
         for malformed in ["+0200", "+02", "Z", "02:00", "+02:00:00"] {
             assert_eq!(exif_offset(malformed), None, "{malformed}");
         }
-        assert_eq!(exif_offset(" -05:30 "), chrono::FixedOffset::west_opt(5 * 3_600 + 30 * 60));
+        assert_eq!(exif_offset(" -05:30 "), civil_time::FixedOffset::west(5 * 3_600 + 30 * 60));
     }
 
     /// Values returned in America/Chicago: the

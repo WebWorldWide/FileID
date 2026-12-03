@@ -86,7 +86,7 @@ fn model() -> &'static str {
 }
 
 fn now() -> f64 {
-    chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+    crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0
 }
 
 pub fn recover(conn: &Connection) -> Result<()> {

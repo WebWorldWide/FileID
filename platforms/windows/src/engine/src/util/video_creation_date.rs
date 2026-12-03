@@ -3,6 +3,8 @@ use std::path::Path;
 
 use fileid_video::dates::{ContainerDate, WallClock};
 
+use crate::util::civil_time;
+
 const SECONDS_1904_TO_1970: u64 = 2_082_844_800;
 const MIN_PLAUSIBLE_UNIX: f64 = 631_152_000.0;
 const MAX_TOP_LEVEL_BOXES: usize = 4096;
@@ -23,22 +25,22 @@ pub(crate) fn container_creation_unix(path: &Path) -> Option<f64> {
     apple
         .filter(plausible)
         .or(header.filter(plausible))
-        .or_else(|| container_header_date(&mut file, length, &chrono::Local).filter(plausible))
+        .or_else(|| container_header_date(&mut file, length, &civil_time::Local).filter(plausible))
 }
 
 /// The date in an ASF, AVI or Matroska header. AVI names no zone, so its clock time is read in `zone`, as EXIF capture
 /// times without an offset are.
-fn container_header_date<R: Read + Seek, Tz: chrono::TimeZone>(reader: &mut R, length: u64, zone: &Tz) -> Option<f64> {
+fn container_header_date<R: Read + Seek>(reader: &mut R, length: u64, zone: &impl civil_time::Zone) -> Option<f64> {
     match fileid_video::dates::container_date(reader, length)? {
         ContainerDate::Unix(unix) => Some(unix),
         ContainerDate::WallClock(clock) => wall_clock_unix(clock, zone),
     }
 }
 
-fn wall_clock_unix<Tz: chrono::TimeZone>(clock: WallClock, zone: &Tz) -> Option<f64> {
-    let day = chrono::NaiveDate::from_ymd_opt(clock.year, clock.month, clock.day)?;
-    let wall_clock = day.and_hms_opt(clock.hour, clock.minute, clock.second)?;
-    Some(zone.from_local_datetime(&wall_clock).latest()?.timestamp() as f64)
+fn wall_clock_unix(clock: WallClock, zone: &impl civil_time::Zone) -> Option<f64> {
+    let day = civil_time::Date::new(clock.year, clock.month, clock.day)?;
+    let wall_clock = civil_time::DateTime::new(day, clock.hour, clock.minute, clock.second)?;
+    Some(civil_time::unix_from_wall(zone, wall_clock).latest()? as f64)
 }
 
 const APPLE_CREATION_KEY: &[u8] = b"com.apple.quicktime.creationdate";
@@ -167,10 +169,8 @@ fn item_text<R: Read + Seek>(reader: &mut R, start: u64, end: u64) -> Option<Str
 
 fn parse_apple_date(text: &str) -> Option<f64> {
     let text = text.trim();
-    let parsed = chrono::DateTime::parse_from_rfc3339(text)
-        .or_else(|_| chrono::DateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f%z"))
-        .ok()?;
-    Some(parsed.timestamp() as f64)
+    let parsed = civil_time::Timestamp::parse_rfc3339(text).or_else(|| civil_time::Timestamp::parse_iso8601_offset(text))?;
+    Some(parsed.unix_seconds() as f64)
 }
 
 /// The box starting at `at` inside a region ending at `limit`: its type, where its payload starts, where it ends.
@@ -199,7 +199,6 @@ fn box_at<R: Read + Seek>(reader: &mut R, at: u64, limit: u64) -> Option<([u8; 4
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use chrono::TimeZone;
     use std::io::Cursor;
 
     fn boxed(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
@@ -364,8 +363,8 @@ pub(crate) mod tests {
     #[test]
     fn an_avi_clock_time_is_read_in_the_given_zone_not_as_utc() {
         let clock = WallClock { year: 2008, month: 3, day: 10, hour: 15, minute: 4, second: 5 };
-        assert_eq!(wall_clock_unix(clock, &chrono::FixedOffset::east_opt(0).unwrap()), Some(1_205_161_445.0));
-        let central = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
+        assert_eq!(wall_clock_unix(clock, &civil_time::FixedOffset::UTC), Some(1_205_161_445.0));
+        let central = civil_time::FixedOffset::west(5 * 3600).unwrap();
         assert_eq!(wall_clock_unix(clock, &central), Some(1_205_161_445.0 + 5.0 * 3600.0));
         assert_eq!(wall_clock_unix(WallClock { month: 13, ..clock }, &central), None);
     }
@@ -380,8 +379,8 @@ pub(crate) mod tests {
             container_creation_unix(&path)
         };
         let avi = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media/dated.avi")).unwrap();
-        let wall_clock = chrono::NaiveDate::from_ymd_opt(2008, 3, 10).unwrap().and_hms_opt(0, 0, 0).unwrap();
-        let local = chrono::Local.from_local_datetime(&wall_clock).latest().unwrap().timestamp() as f64;
+        let wall_clock = civil_time::DateTime::new(civil_time::Date::new(2008, 3, 10).unwrap(), 0, 0, 0).unwrap();
+        let local = civil_time::unix_from_wall(&civil_time::Local, wall_clock).latest().unwrap() as f64;
         assert_eq!(date_of("holiday.avi", avi), Some(local));
         assert_eq!(date_of("holiday.mkv", matroska_with(630_000_000 * 1_000_000_000)), Some(1_608_307_200.0));
         assert_eq!(date_of("clock-reset.mkv", matroska_with(-900_000_000 * 1_000_000_000)), None);

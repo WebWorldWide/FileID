@@ -440,18 +440,11 @@ pub(crate) fn vetted_proposed_name(
         [file_id],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    if let Some(created_at) = created_at.filter(|value| value.is_finite()) {
-        use chrono::{Datelike, Local, TimeZone};
-        let seconds = created_at.floor() as i64;
-        let nanos = ((created_at - seconds as f64) * 1_000_000_000.0) as u32;
-        if let chrono::LocalResult::Single(date) | chrono::LocalResult::Ambiguous(date, _) =
-            Local.timestamp_opt(seconds, nanos)
-        {
-            let year = date.year();
-            if (1900..2100).contains(&year) {
-                trusted_years.insert(year);
-            }
-        }
+    let local = |created_at: f64| crate::util::civil_time::wall_time(&crate::util::civil_time::Local, created_at.floor() as i64);
+    if let Some(year) = created_at.filter(|value| value.is_finite()).and_then(local).map(|time| time.date().year())
+        && (1900..2100).contains(&year)
+    {
+        trusted_years.insert(year);
     }
     if let Some(ocr_text) = ocr_text {
         trusted_years.extend(trusted_years_in_text(&ocr_text));

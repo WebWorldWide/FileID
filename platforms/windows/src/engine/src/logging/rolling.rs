@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::thread::Thread;
 use std::time::Duration;
 
-use chrono::{NaiveDate, Utc};
+use crate::util::civil_time::{Date, Timestamp};
 use tracing_subscriber::fmt::MakeWriter;
 
 const SHARDS: usize = 8;
@@ -40,7 +40,7 @@ impl DailyLog {
     /// Opens today's `<prefix>.<YYYY-MM-DD>` file in `dir`, removes the oldest dated siblings beyond `keep` files, and
     /// starts the writer thread. Days are UTC.
     pub(crate) fn open(dir: &Path, prefix: &str, keep: usize) -> io::Result<Self> {
-        let today = Utc::now().date_naive();
+        let today = today();
         let file = open_day(dir, prefix, today)?;
         prune(dir, prefix, keep);
         let (shards, queues): (Vec<_>, Vec<_>) = (0..SHARDS).map(|_| mpsc::sync_channel(SHARD_LINES)).unzip();
@@ -104,7 +104,7 @@ struct Target {
     dir: PathBuf,
     prefix: String,
     keep: usize,
-    day: NaiveDate,
+    day: Date,
     file: File,
 }
 
@@ -168,7 +168,7 @@ fn write_records(queues: &[Receiver<Vec<u8>>], asleep: &AtomicBool, mut target: 
 
 impl Target {
     fn write_batch(&mut self, batch: &[u8]) {
-        let now = Utc::now().date_naive();
+        let now = today();
         if now != self.day
             && let Ok(next) = open_day(&self.dir, &self.prefix, now)
         {
@@ -180,23 +180,27 @@ impl Target {
     }
 }
 
-fn day_file(dir: &Path, prefix: &str, day: NaiveDate) -> PathBuf {
-    dir.join(format!("{prefix}.{}", day.format("%Y-%m-%d")))
+fn today() -> Date {
+    Timestamp::now().utc().date()
 }
 
-fn open_day(dir: &Path, prefix: &str, day: NaiveDate) -> io::Result<File> {
+fn day_file(dir: &Path, prefix: &str, day: Date) -> PathBuf {
+    dir.join(format!("{prefix}.{day}"))
+}
+
+fn open_day(dir: &Path, prefix: &str, day: Date) -> io::Result<File> {
     OpenOptions::new().create(true).append(true).open(day_file(dir, prefix, day))
 }
 
 /// Deletes the oldest `<prefix>.<date>` files so at most `keep` remain; other files in `dir` are never touched.
 fn prune(dir: &Path, prefix: &str, keep: usize) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let mut dated: Vec<(NaiveDate, PathBuf)> = entries
+    let mut dated: Vec<(Date, PathBuf)> = entries
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             let date = name.strip_prefix(prefix)?.strip_prefix('.')?;
-            Some((NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?, entry.path()))
+            Some((Date::parse_ymd(date)?, entry.path()))
         })
         .collect();
     dated.sort();
@@ -232,14 +236,14 @@ mod tests {
         let mut log = DailyLog::open(&dir, "engine.jsonl", 14).unwrap();
         log.write_all(b"one\n").unwrap();
         log.write_all(b"two\n").unwrap();
-        wait_for(&day_file(&dir, "engine.jsonl", Utc::now().date_naive()), "one\ntwo\n");
+        wait_for(&day_file(&dir, "engine.jsonl", today()), "one\ntwo\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn reopening_appends_to_the_same_day() {
         let dir = scratch("append");
-        let today = day_file(&dir, "engine.jsonl", Utc::now().date_naive());
+        let today = day_file(&dir, "engine.jsonl", today());
         DailyLog::open(&dir, "engine.jsonl", 14).unwrap().write_all(b"a\n").unwrap();
         wait_for(&today, "a\n");
         DailyLog::open(&dir, "engine.jsonl", 14).unwrap().write_all(b"b\n").unwrap();
@@ -273,7 +277,7 @@ mod tests {
             }
         });
         drop(log);
-        let path = day_file(&dir, "engine.jsonl", Utc::now().date_naive());
+        let path = day_file(&dir, "engine.jsonl", today());
         let mut last = [None::<u32>; 12];
         let mut lines = 0;
         for _ in 0..200 {
@@ -306,7 +310,7 @@ mod tests {
         }
         assert!(log.writer_asleep.load(Ordering::SeqCst));
         log.write_all(b"late\n").unwrap();
-        wait_for(&day_file(&dir, "engine.jsonl", Utc::now().date_naive()), "late\n");
+        wait_for(&day_file(&dir, "engine.jsonl", today()), "late\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -316,7 +320,7 @@ mod tests {
         let mut log = DailyLog::open(&dir, "engine.jsonl", 14).unwrap();
         log.write_all(b"last\n").unwrap();
         drop(log);
-        wait_for(&day_file(&dir, "engine.jsonl", Utc::now().date_naive()), "last\n");
+        wait_for(&day_file(&dir, "engine.jsonl", today()), "last\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -279,7 +279,7 @@ pub struct IpcCommand {
 #[serde(rename_all = "camelCase")]
 pub struct IpcEvent {
     /// ISO8601 timestamp the engine emitted the event.
-    pub t: chrono::DateTime<chrono::Utc>,
+    pub t: crate::util::civil_time::Timestamp,
     pub payload: EventPayload,
 }
 

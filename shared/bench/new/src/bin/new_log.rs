@@ -1,4 +1,10 @@
 #[allow(dead_code)]
+#[path = "../../../../../platforms/windows/src/engine/src/util/civil_time.rs"]
+mod civil_time;
+mod util {
+    pub(crate) use super::civil_time;
+}
+#[allow(dead_code)]
 #[path = "../../../../../platforms/windows/src/engine/src/logging/json_lines.rs"]
 mod json_lines;
 #[allow(dead_code)]
