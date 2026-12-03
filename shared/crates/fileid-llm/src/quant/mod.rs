@@ -4,6 +4,7 @@
 pub mod activation;
 pub mod f16;
 pub mod q4_k;
+pub mod q6_k;
 pub mod q8_0;
 
 use crate::error::{LlmError, Result};
@@ -24,6 +25,7 @@ pub fn dequantize_row(dtype: GgmlType, bytes: &[u8], out: &mut [f32]) -> Result<
         }
         GgmlType::Q8_0 => q8_0::dequantize_row(bytes, out),
         GgmlType::Q4K => q4_k::dequantize_row(bytes, out),
+        GgmlType::Q6K => q6_k::dequantize_row(bytes, out),
         GgmlType::Other(id) => return Err(LlmError::Unsupported(format!("tensor type {id}"))),
     }
     Ok(())
@@ -35,6 +37,7 @@ pub fn quantize_row(dtype: GgmlType, x: &[f32], out: &mut Vec<u8>) -> Result<()>
         GgmlType::F16 => out.extend(x.iter().flat_map(|v| f16::f32_to_f16(*v).to_le_bytes())),
         GgmlType::Q8_0 => q8_0::quantize_row(x, out),
         GgmlType::Q4K => q4_k::quantize_row(x, out),
+        GgmlType::Q6K => q6_k::quantize_row(x, out),
         GgmlType::Other(id) => return Err(LlmError::Unsupported(format!("tensor type {id}"))),
     }
     Ok(())
@@ -52,6 +55,7 @@ mod tests {
             (GgmlType::F16, 0.002),
             (GgmlType::Q8_0, 0.01),
             (GgmlType::Q4K, 0.12),
+            (GgmlType::Q6K, 0.02),
         ] {
             let mut bytes = Vec::new();
             quantize_row(dtype, &x, &mut bytes).unwrap();

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::packed::{self, Packed};
-use super::{Input, Isa, Pool, dot_scalar, tiny_q8};
+use super::{Input, Isa, Pool, dot_scalar, q6_k, tiny_q8};
 use crate::error::{LlmError, Result};
 use crate::gguf::GgmlType;
 use crate::quant;
@@ -160,7 +160,7 @@ impl QMatrix {
 
     /// Whether products read the activation's per-256 quantisation (`QuantizedActivation::k`).
     pub fn reads_super_activation(&self) -> bool {
-        self.dtype == GgmlType::Q4K
+        matches!(self.dtype, GgmlType::Q4K | GgmlType::Q6K)
     }
 
     /// Size of the weights in the file layout.
@@ -191,6 +191,7 @@ impl QMatrix {
                         let value = match self.dtype {
                             GgmlType::F16 => f16_row(row, input),
                             GgmlType::Q8_0 => tiny_q8::dot_row(row, input),
+                            GgmlType::Q6K => q6_k::dot_row(row, input),
                             _ => f32_row(row, input),
                         };
                         // SAFETY: `r` belongs to this chunk's range.

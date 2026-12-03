@@ -7,6 +7,7 @@ pub enum GgmlType {
     F16,
     Q8_0,
     Q4K,
+    Q6K,
     Other(u32),
 }
 
@@ -17,6 +18,7 @@ impl GgmlType {
             1 => Self::F16,
             8 => Self::Q8_0,
             12 => Self::Q4K,
+            14 => Self::Q6K,
             other => Self::Other(other),
         }
     }
@@ -27,6 +29,7 @@ impl GgmlType {
             Self::F16 => 1,
             Self::Q8_0 => 8,
             Self::Q4K => 12,
+            Self::Q6K => 14,
             Self::Other(id) => id,
         }
     }
@@ -38,6 +41,7 @@ impl GgmlType {
             Self::F16 => Some((1, 2)),
             Self::Q8_0 => Some((32, 34)),
             Self::Q4K => Some((256, 144)),
+            Self::Q6K => Some((256, 210)),
             Self::Other(_) => None,
         }
     }

@@ -4,6 +4,7 @@
 pub mod dot_scalar;
 mod packed;
 mod pool;
+mod q6_k;
 mod qmatrix;
 mod tiny_q8;
 
