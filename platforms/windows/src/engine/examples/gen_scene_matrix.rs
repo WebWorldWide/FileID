@@ -10,9 +10,8 @@ use fileid_engine::models::scene_vocab::{SceneLabeler, SCENE_LABELS};
 use fileid_engine::models::ClipTokenizer;
 
 fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::INFO)
-        .init();
+    use fileid_engine::logging::{self, Logger, Stdout};
+    logging::install(Logger::new(logging::log_filter(Some("info"))).text(Stdout, tracing::level_filters::LevelFilter::TRACE, true))?;
 
     let weights = clip_text::default_weights_path()?;
     let dir = weights.parent().expect("clip_text weights have a parent dir");

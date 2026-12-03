@@ -14,7 +14,8 @@ use std::thread::Thread;
 use std::time::Duration;
 
 use chrono::{NaiveDate, Utc};
-use tracing_subscriber::fmt::MakeWriter;
+
+use super::subscriber::LineWriter;
 
 const SHARDS: usize = 8;
 const SHARD_LINES: usize = 4_096;
@@ -91,12 +92,9 @@ impl Write for &DailyLog {
     }
 }
 
-/// Hands out a borrow of the one shared handle, so an event does not copy or count anything.
-impl<'a> MakeWriter<'a> for DailyLog {
-    type Writer = &'a DailyLog;
-
-    fn make_writer(&'a self) -> &'a DailyLog {
-        self
+impl LineWriter for DailyLog {
+    fn write_line(&self, line: &[u8]) {
+        let _ = (&*self).write(line);
     }
 }
 

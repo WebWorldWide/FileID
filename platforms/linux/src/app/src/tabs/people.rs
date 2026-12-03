@@ -3304,8 +3304,8 @@ fn preferred<'a>(a: &'a PersonRow, b: &'a PersonRow) -> (&'a PersonRow, &'a Pers
     }
 }
 
-fn read_snapshot_async() -> async_channel::Receiver<Snapshot> {
-    let (tx, rx) = async_channel::bounded::<Snapshot>(1);
+fn read_snapshot_async() -> crate::channel::Receiver<Snapshot> {
+    let (tx, rx) = crate::channel::bounded::<Snapshot>(1);
     std::thread::spawn(move || {
         let snap = read_snapshot().unwrap_or_else(|error| {
             // A read failure must be loud: swallowing it renders the tab as
@@ -3341,8 +3341,8 @@ fn face_grouping_status(result: &fileid_engine::ipc::FaceClusteringResult) -> St
     status
 }
 
-fn read_person_files_async(pid: i64) -> async_channel::Receiver<Vec<PersonFace>> {
-    let (tx, rx) = async_channel::bounded::<Vec<PersonFace>>(1);
+fn read_person_files_async(pid: i64) -> crate::channel::Receiver<Vec<PersonFace>> {
+    let (tx, rx) = crate::channel::bounded::<Vec<PersonFace>>(1);
     std::thread::spawn(move || {
         let files = read_person_files(pid).unwrap_or_default();
         let _ = tx.send_blocking(files);
@@ -3505,7 +3505,7 @@ pub(super) fn request_face_thumbnail(
     path: String,
     bbox: Option<String>,
     max_px: i32,
-) -> async_channel::Receiver<ThumbReply> {
+) -> crate::channel::Receiver<ThumbReply> {
     let cancel = CancelToken::default();
     let on_destroy = cancel.clone();
     pic.connect_destroy(move |_| on_destroy.store(true, std::sync::atomic::Ordering::Release));

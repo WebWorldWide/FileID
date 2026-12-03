@@ -159,18 +159,6 @@
    ]
   },
   {
-   "name": "async-channel",
-   "version": "2.5.0",
-   "license": "Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/smol-rs/async-channel",
-   "copyright": [
-    "Authors: Stjepan Glavina <stjepang@gmail.com>"
-   ]
-  },
-  {
    "name": "autocfg",
    "version": "1.5.0",
    "license": "Apache-2.0 OR MIT",
@@ -675,18 +663,6 @@
    ]
   },
   {
-   "name": "concurrent-queue",
-   "version": "2.5.0",
-   "license": "Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/smol-rs/concurrent-queue",
-   "copyright": [
-    "Authors: Stjepan Glavina <stjepang@gmail.com>, Taiki Endo <te316e89@gmail.com>, John Nunley <dev@notgull.net>"
-   ]
-  },
-  {
    "name": "console_error_panic_hook",
    "version": "0.1.7",
    "license": "Apache-2.0/MIT",
@@ -1129,30 +1105,6 @@
    "repository": "https://github.com/lambda-fairy/rust-errno",
    "copyright": [
     "Copyright (c) 2014 Chris Wong"
-   ]
-  },
-  {
-   "name": "event-listener",
-   "version": "5.4.2",
-   "license": "Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/smol-rs/event-listener",
-   "copyright": [
-    "Authors: Stjepan Glavina <stjepang@gmail.com>, John Nunley <dev@notgull.net>"
-   ]
-  },
-  {
-   "name": "event-listener-strategy",
-   "version": "0.5.4",
-   "license": "Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/smol-rs/event-listener-strategy",
-   "copyright": [
-    "Authors: John Nunley <dev@notgull.net>"
    ]
   },
   {
@@ -2570,18 +2522,6 @@
    ]
   },
   {
-   "name": "parking",
-   "version": "2.2.1",
-   "license": "Apache-2.0 OR MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/smol-rs/parking",
-   "copyright": [
-    "Copyright 2014-2020 The Rust Project Developers"
-   ]
-  },
-  {
    "name": "parking_lot",
    "version": "0.12.5",
    "license": "MIT OR Apache-2.0",
@@ -3475,18 +3415,6 @@
    ]
   },
   {
-   "name": "sharded-slab",
-   "version": "0.1.7",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/hawkw/sharded-slab",
-   "copyright": [
-    "Copyright (c) 2019 Eliza Weisman"
-   ]
-  },
-  {
    "name": "shlex",
    "version": "1.3.0",
    "license": "MIT OR Apache-2.0",
@@ -3865,30 +3793,6 @@
    ]
   },
   {
-   "name": "thread_local",
-   "version": "1.1.10",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/Amanieu/thread_local-rs",
-   "copyright": [
-    "Copyright (c) 2016 The Rust Project Developers"
-   ]
-  },
-  {
-   "name": "thread_local",
-   "version": "1.1.9",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/Amanieu/thread_local-rs",
-   "copyright": [
-    "Copyright (c) 2016 The Rust Project Developers"
-   ]
-  },
-  {
    "name": "tiff",
    "version": "0.11.3",
    "license": "MIT",
@@ -4099,44 +4003,8 @@
    ]
   },
   {
-   "name": "tracing-attributes",
-   "version": "0.1.31",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/tokio-rs/tracing",
-   "copyright": [
-    "Copyright (c) 2019 Tokio Contributors"
-   ]
-  },
-  {
    "name": "tracing-core",
    "version": "0.1.36",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/tokio-rs/tracing",
-   "copyright": [
-    "Copyright (c) 2019 Tokio Contributors"
-   ]
-  },
-  {
-   "name": "tracing-log",
-   "version": "0.2.0",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/tokio-rs/tracing",
-   "copyright": [
-    "Copyright (c) 2019 Tokio Contributors"
-   ]
-  },
-  {
-   "name": "tracing-subscriber",
-   "version": "0.3.23",
    "license": "MIT",
    "elected": [
     "MIT"
@@ -4377,16 +4245,6 @@
     "Copyright (c) 2020 Armin Ronacher",
     "Copyright (c) 2019 Manish Goregaokar"
    ]
-  },
-  {
-   "name": "valuable",
-   "version": "0.1.1",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/tokio-rs/valuable",
-   "copyright": []
   },
   {
    "name": "vcpkg",

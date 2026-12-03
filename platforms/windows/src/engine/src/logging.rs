@@ -1,50 +1,49 @@
 //! Tracing subscriber + panic hook; both must be installed before any log call site fires.
 
 use anyhow::{Context, Result};
+use tracing::level_filters::LevelFilter;
 
+mod filter;
+#[cfg(test)]
+mod golden_tests;
 mod json_lines;
+#[cfg(any(feature = "ml", feature = "pdf-analyze"))]
+mod log_bridge;
 mod rolling;
+mod subscriber;
+mod text;
+
+pub use filter::Filter;
+pub use subscriber::{LineWriter, Logger, Stderr, Stdout};
 
 use crate::paths;
 
-/// Daily rolling JSON file in `%LOCALAPPDATA%/FileID/logs/` plus a stderr layer. Local-only; PII redaction happens at
-/// call sites. A log that can't be written (full disk, read-only or missing folder) never stops the engine: it keeps
-/// running with the stderr layer alone.
+/// Daily rolling JSON file in `%LOCALAPPDATA%/FileID/logs/` plus a stderr output for warnings and errors. Local-only;
+/// PII redaction happens at call sites. A log that can't be written (full disk, read-only or missing folder) never
+/// stops the engine: it keeps running with the stderr output alone.
 pub(crate) fn init() -> Result<()> {
-    use tracing_subscriber::{filter::LevelFilter, fmt, prelude::*};
+    let mut logger = Logger::new(log_filter(std::env::var("FILEID_LOG").ok().as_deref()));
+    match open_log_writer() {
+        Ok(file_writer) => logger = logger.json_lines(file_writer),
+        Err(error) => note_stderr(format_args!("FileIDEngine: no log file ({error:#}); logging to stderr only")),
+    }
+    install(logger.text(Stderr, LevelFilter::WARN, true)).context("installing the logger")
+}
 
-    let file_layer = match open_log_writer() {
-        Ok(file_writer) => Some(
-            fmt::layer()
-                .event_format(json_lines::JsonLines)
-                .with_writer(file_writer),
-        ),
-        Err(error) => {
-            note_stderr(format_args!("FileIDEngine: no log file ({error:#}); logging to stderr only"));
-            None
-        }
-    };
-
-    let stderr_layer = fmt::layer()
-        .with_writer(std::io::stderr)
-        .with_ansi(false)
-        .with_target(true)
-        .with_filter(LevelFilter::WARN);
-
-    tracing_subscriber::registry()
-        .with(log_filter(std::env::var("FILEID_LOG").ok().as_deref()))
-        .with(file_layer)
-        .with(stderr_layer)
-        .init();
-
+/// Makes `logger` the process-wide subscriber and, when a dependency logs through the `log` crate, routes those records
+/// to it as well.
+pub fn install(logger: Logger) -> Result<(), tracing::subscriber::SetGlobalDefaultError> {
+    #[cfg(any(feature = "ml", feature = "pdf-analyze"))]
+    let max_level = logger.max_level();
+    tracing::subscriber::set_global_default(logger)?;
+    #[cfg(any(feature = "ml", feature = "pdf-analyze"))]
+    log_bridge::install(max_level);
     Ok(())
 }
 
 /// Parses a `target=level,...` list (a bare level sets the default); a missing or unparsable spec means `info`.
-pub fn log_filter(spec: Option<&str>) -> tracing_subscriber::filter::Targets {
-    use tracing_subscriber::filter::{LevelFilter, Targets};
-
-    spec.and_then(|spec| spec.parse().ok()).unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO))
+pub fn log_filter(spec: Option<&str>) -> Filter {
+    spec.and_then(Filter::parse).unwrap_or_else(|| Filter::with_default(LevelFilter::INFO))
 }
 
 const LOG_DAYS_KEPT: usize = 14;

@@ -155,7 +155,7 @@ impl ModelRow {
         self.revision.set(revision);
         *self.transfer.borrow_mut() = Transfer::Checking { after_download };
         self.render();
-        let (tx, rx) = async_channel::bounded(1);
+        let (tx, rx) = crate::channel::bounded(1);
         thread::spawn(move || {
             let _ = tx.send_blocking(registry::installation_complete(&model));
         });
