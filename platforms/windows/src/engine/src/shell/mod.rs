@@ -2122,6 +2122,11 @@ pub mod ocr {
         Ok(String::new())
     }
 
+    /// Always `None`: the Linux app is built on macOS only as a development check, and has no model gate to report here.
+    pub fn unavailable_reason() -> Option<&'static str> {
+        None
+    }
+
     #[cfg(test)]
     mod tests {
         #[test]

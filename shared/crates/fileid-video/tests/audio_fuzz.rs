@@ -111,7 +111,12 @@ fn exercise(label: &str, input: Vec<u8>) {
 }
 
 fn seeds() -> Vec<(String, Vec<u8>)> {
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("audio-decode");
+    let test = std::thread::current()
+        .name()
+        .unwrap_or("seeds")
+        .replace("::", "-");
+    let dir =
+        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("audio-fuzz-{test}"));
     std::fs::create_dir_all(&dir).unwrap();
     let mut seeds = Vec::new();
     for (name, codec) in [("seed.flac", "flac"), ("seed.wav", "pcm_s16le")] {
