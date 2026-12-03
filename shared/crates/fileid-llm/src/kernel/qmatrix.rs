@@ -31,13 +31,13 @@ fn f32_row(row: &[u8], input: &Input) -> f32 {
 /// The kernels of one x86 instruction set, picked by layout.
 #[cfg(target_arch = "x86_64")]
 macro_rules! x86_tile {
-    ($module:ident, $layout:expr, $bytes:expr, $inputs:expr) => {
+    ($module:ident, $layout:expr, $bytes:expr, $inputs:expr, $single:expr) => {
         match $layout {
             Layout::Int8 => super::gemm_x86::$module::tile_q8_0($bytes, $inputs),
             Layout::Offset => super::gemm_x86::$module::tile_offset($bytes, $inputs),
             Layout::Q4K => super::gemm_x86::$module::tile_q4_k($bytes, $inputs),
             Layout::Q5K => super::gemm_x86::$module::tile_q5_k($bytes, $inputs),
-            Layout::Q6K => super::gemm_x86::$module::tile_q6_k($bytes, $inputs),
+            Layout::Q6K => super::gemm_x86::$module::tile_q6_k($bytes, $inputs, $single),
         }
     };
 }
@@ -48,6 +48,7 @@ fn packed_tile<const T: usize>(
     group: usize,
     inputs: [&Input; T],
     isa: Isa,
+    single: bool,
 ) -> [[f32; 4]; T] {
     let bytes = packed.group(group);
     let layout = packed.layout;
@@ -58,17 +59,16 @@ fn packed_tile<const T: usize>(
             Layout::Offset => super::gemm_neon::tile_offset(bytes, inputs),
             Layout::Q4K => super::gemm_neon::tile_q4_k(bytes, inputs),
             Layout::Q5K => super::gemm_neon::tile_q5_k(bytes, inputs),
-            Layout::Q6K => super::gemm_neon::tile_q6_k(bytes, inputs),
+            Layout::Q6K => super::gemm_neon::tile_q6_k(bytes, inputs, single),
         },
         #[cfg(target_arch = "x86_64")]
-        Isa::Avx2 => x86_tile!(avx2, layout, bytes, inputs),
+        Isa::Avx2 => x86_tile!(avx2, layout, bytes, inputs, single),
         #[cfg(target_arch = "x86_64")]
-        Isa::Avx512Vnni => x86_tile!(avx512_vnni, layout, bytes, inputs),
+        Isa::Avx512Vnni => x86_tile!(avx512_vnni, layout, bytes, inputs, single),
         #[cfg(target_arch = "x86_64")]
-        Isa::AvxVnni => x86_tile!(avx_vnni, layout, bytes, inputs),
-        Isa::Scalar => {
-            inputs.map(|input| std::array::from_fn(|r| packed::dot(layout, bytes, r, input)))
-        }
+        Isa::AvxVnni => x86_tile!(avx_vnni, layout, bytes, inputs, single),
+        Isa::Scalar => inputs
+            .map(|input| std::array::from_fn(|r| packed::dot(layout, bytes, r, input, single))),
     }
 }
 
@@ -226,12 +226,13 @@ impl QMatrix {
             }
             Store::Packed(packed) => {
                 debug_assert_eq!(first % packed::GROUP_ROWS, 0);
+                let single_from = inputs.len() - inputs.len() % 4;
                 for (block, chunk) in inputs.chunks(TOKEN_BLOCK).enumerate() {
                     let token = block * TOKEN_BLOCK;
                     for local in (0..count).step_by(packed::GROUP_ROWS) {
                         let group = (first + local) / packed::GROUP_ROWS;
                         let live = (count - local).min(packed::GROUP_ROWS);
-                        let at = (token, (first + local, live));
+                        let at = (token, (first + local, live), single_from);
                         let mut t = 0;
                         // Eight-token tiles of the super-block layouts need more vector registers
                         // than exist and spill.
@@ -296,19 +297,21 @@ impl QMatrix {
 }
 
 /// Runs whole tiles of `T` tokens from `start` while they fit and returns the next token index.
+/// Tokens from `single_from` on (global index) are the trailing ones llama.cpp multiplies one at a
+/// time; no tile straddles that boundary.
 fn sweep<const T: usize>(
     packed: &Packed,
     group: usize,
     inputs: &[Input],
     start: usize,
-    (token, (first_row, live)): (usize, (usize, usize)),
+    (token, (first_row, live), single_from): (usize, (usize, usize), usize),
     out: &Output,
     isa: Isa,
 ) -> usize {
     let mut t = start;
     while t + T <= inputs.len() {
         let tile = std::array::from_fn(|i| &inputs[t + i]);
-        for (i, rows) in packed_tile::<T>(packed, group, tile, isa)
+        for (i, rows) in packed_tile::<T>(packed, group, tile, isa, token + t >= single_from)
             .iter()
             .enumerate()
         {

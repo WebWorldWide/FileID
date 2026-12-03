@@ -290,13 +290,14 @@ fn unpack_q6k_block(block: &[u8], r: usize, out: &mut Vec<u8>) {
 }
 
 /// Row `row` of a group against one input, in the accumulation order the vector kernels use.
-pub fn dot(layout: Layout, group: &[u8], row: usize, input: &Input) -> f32 {
+/// `single` selects the Q6_K arithmetic llama.cpp uses for the trailing tokens of a batch.
+pub fn dot(layout: Layout, group: &[u8], row: usize, input: &Input, single: bool) -> f32 {
     match layout {
         Layout::Int8 => dot_int8(group, row, input),
         Layout::Offset => dot_offset(group, row, input),
         Layout::Q4K => dot_q4_k(group, row, input),
         Layout::Q5K => dot_q5_k(group, row, input),
-        Layout::Q6K => dot_q6_k(group, row, input),
+        Layout::Q6K => dot_q6_k(group, row, input, single),
     }
 }
 
@@ -331,8 +332,9 @@ pub fn dot_offset(group: &[u8], row: usize, input: &Input) -> f32 {
     acc + minimum
 }
 
-/// Each super-block's weight scales and minimums multiply exact integer sums; one fused
-/// multiply-add per super-block then brings in the float scales.
+/// Each pair of sub-blocks (64 weights) multiplies its exact integer sum by the combined float
+/// scale with one fused multiply-add, and the minimums, also exact integers, are subtracted once
+/// per super-block: the order of llama.cpp's repacked Q4_K kernels.
 pub fn dot_q4_k(group: &[u8], row: usize, input: &Input) -> f32 {
     dot_k(group, row, input, Q4K_PACKED_BLOCK, |block, sub, i| {
         let byte = block[80 + 128 * (sub / 2) + 16 * (i / 4) + 4 * row + i % 4];
@@ -355,33 +357,36 @@ fn dot_k(
 ) -> f32 {
     let k = &input.q.k;
     let mut acc = 0f32;
-    let mut minimum = 0f32;
     for (b, block) in group.chunks_exact(packed_block).enumerate() {
-        let d = half(block, 2 * row);
-        let dmin = half(block, 8 + 2 * row);
-        let mut weighted = 0i32;
+        let scale = half(block, 2 * row) * k.scales[b];
+        let min_scale = half(block, 8 + 2 * row) * k.scales[b];
         let mut offsets = 0i32;
-        for sub in 0..8 {
-            let g = b * 8 + sub;
-            let act = &k.qs[g * 32..(g + 1) * 32];
-            let int: i32 = (0..32)
-                .map(|i| i32::from(weight(block, sub, i)) * i32::from(act[i]))
-                .sum();
-            weighted += i32::from(block[16 + sub * 4 + row]) * int;
-            offsets += i32::from(block[48 + sub * 4 + row]) * k.sums[g];
+        for pair in 0..4 {
+            let mut weighted = 0i32;
+            for sub in 2 * pair..2 * pair + 2 {
+                let g = b * 8 + sub;
+                let act = &k.qs[g * 32..(g + 1) * 32];
+                let int: i32 = (0..32)
+                    .map(|i| i32::from(weight(block, sub, i)) * i32::from(act[i]))
+                    .sum();
+                weighted += i32::from(block[16 + sub * 4 + row]) * int;
+                offsets += i32::from(block[48 + sub * 4 + row]) * k.sums[g];
+            }
+            acc = (weighted as f32).mul_add(scale, acc);
         }
-        acc = (weighted as f32).mul_add(d * k.scales[b], acc);
-        minimum = (offsets as f32).mul_add(dmin * k.scales[b], minimum);
+        acc = (-(offsets as f32)).mul_add(min_scale, acc);
     }
-    acc - minimum
+    acc
 }
 
 /// Signed eight-bit scales per sixteen weights multiply exact integer sums of centred weights.
-pub fn dot_q6_k(group: &[u8], row: usize, input: &Input) -> f32 {
+/// llama.cpp scales the block sum and adds it for its single-vector kernel (`single`) and fuses
+/// the two for the four-token kernel.
+pub fn dot_q6_k(group: &[u8], row: usize, input: &Input, single: bool) -> f32 {
     let k = &input.q.k;
     let mut acc = 0f32;
     for (b, block) in group.chunks_exact(Q6K_PACKED_BLOCK).enumerate() {
-        let d = half(block, 2 * row);
+        let scale = half(block, 2 * row) * k.scales[b];
         let mut weighted = 0i32;
         for sub in 0..8 {
             let g = b * 8 + sub;
@@ -395,7 +400,11 @@ pub fn dot_q6_k(group: &[u8], row: usize, input: &Input) -> f32 {
                 weighted += i32::from(block[8 + (2 * sub + part) * 4 + row] as i8) * int;
             }
         }
-        acc = (weighted as f32).mul_add(d * k.scales[b], acc);
+        acc = if single {
+            acc + weighted as f32 * scale
+        } else {
+            (weighted as f32).mul_add(scale, acc)
+        };
     }
     acc
 }
