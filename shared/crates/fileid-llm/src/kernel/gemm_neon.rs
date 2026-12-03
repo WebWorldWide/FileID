@@ -7,10 +7,10 @@
 //! [`super::packed`] exactly.
 
 use std::arch::aarch64::{
-    float32x4_t, int8x16_t, int32x4_t, uint16x4_t, vandq_u8, vcvtq_f32_s32,
-    vdotq_laneq_s32, vdupq_n_f32, vdupq_n_s32, vdupq_n_u8, vfmaq_f32, vget_low_u16, vld1_u8,
-    vld1_u16, vld1q_s8, vld1q_u8, vmlaq_n_s32, vmlaq_s32, vmovl_high_u16, vmovl_u8, vmovl_u16,
-    vmulq_n_f32, vreinterpretq_s8_u8, vreinterpretq_s32_u32, vshrq_n_u8, vsubq_f32,
+    float32x4_t, int8x16_t, int32x4_t, uint16x4_t, vandq_u8, vcvtq_f32_s32, vdotq_laneq_s32,
+    vdupq_n_f32, vdupq_n_s32, vdupq_n_u8, vfmaq_f32, vget_low_u16, vld1_u8, vld1_u16, vld1q_s8,
+    vld1q_u8, vmlaq_n_s32, vmlaq_s32, vmovl_high_u16, vmovl_u8, vmovl_u16, vmulq_n_f32,
+    vreinterpretq_s8_u8, vreinterpretq_s32_u32, vshrq_n_u8, vsubq_f32,
 };
 
 use super::Input;
