@@ -11,6 +11,7 @@ use fileid_llm::error::{LlmError, Result};
 use fileid_llm::gemma_vlm::GemmaVlm;
 use fileid_llm::gguf::Gguf;
 use fileid_llm::kernel::Isa;
+use fileid_llm::runtime::Runtime;
 use fileid_llm::vision::{ImageEmbeddings, ImageLimits, RgbImage, VisionEncoder, preprocess};
 use fileid_llm::vlm::{ImagePlacement, Vlm, VlmOptions};
 
@@ -264,4 +265,44 @@ fn read_embeddings(path: &str, args: &Args, width: usize) -> Result<ImageEmbeddi
         main: slice(0),
         deepstack: (1..parts).map(slice).collect(),
     })
+}
+
+/// `describe-many --images a.ppm,b.ppm`: several images in one user turn through `Runtime`.
+pub fn describe_many(args: &Args) -> Result<String> {
+    let started = Instant::now();
+    let mut runtime = Runtime::load(
+        Path::new(args.required("model")?),
+        Path::new(args.required("mmproj")?),
+        options(args)?,
+    )?;
+    let load_seconds = started.elapsed().as_secs_f64();
+    let pictures = args
+        .required("images")?
+        .split(',')
+        .map(|path| RgbImage::from_ppm(&fs::read(path)?))
+        .collect::<Result<Vec<_>>>()?;
+    let placement = if args.flag("image-last") {
+        ImagePlacement::AfterText
+    } else {
+        ImagePlacement::BeforeText
+    };
+    let result = runtime.describe_many(
+        &pictures,
+        args.required("prompt")?,
+        args.number("max-tokens", 80)?,
+        placement,
+    )?;
+    let t = &result.timings;
+    Ok(Object::default()
+        .raw("images", pictures.len())
+        .raw("image_tokens", result.image_tokens)
+        .raw("prompt_tokens", result.prompt_tokens)
+        .raw("generated_tokens", result.ids.len())
+        .ids("ids", &result.ids)
+        .string("text", &result.text)
+        .number("load_s", load_seconds)
+        .number("encode_s", t.encode_seconds)
+        .number("prefill_s", t.prefill_seconds)
+        .number("decode_s", t.decode_seconds)
+        .finish())
 }

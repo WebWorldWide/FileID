@@ -430,65 +430,140 @@ impl Vlm {
         placement: ImagePlacement,
         force: &[u32],
     ) -> Result<Description> {
+        self.describe_images_forced(
+            std::slice::from_ref(embeddings),
+            prompt,
+            max_tokens,
+            placement,
+            force,
+        )
+    }
+
+    /// Answers `prompt` about several images in one user turn, the images next to each other in
+    /// the order given, as llama-server lays out a request with several image parts.
+    pub fn describe_many(
+        &mut self,
+        images: &[RgbImage],
+        prompt: &str,
+        max_tokens: usize,
+        placement: ImagePlacement,
+    ) -> Result<Description> {
+        let started = Instant::now();
+        let mut embeddings = Vec::with_capacity(images.len());
+        for image in images {
+            self.check_cancel()?;
+            embeddings.push(self.embed(image)?);
+        }
+        let encode_seconds = started.elapsed().as_secs_f64();
+        let mut description =
+            self.describe_images_forced(&embeddings, prompt, max_tokens, placement, &[])?;
+        description.timings.encode_seconds = encode_seconds;
+        Ok(description)
+    }
+
+    /// Token runs around `images` images: the first before the first image, one between each
+    /// pair, and the last after the last image.
+    fn prompt_runs(&self, prompt: &str, placement: ImagePlacement, images: usize) -> Vec<Vec<u32>> {
         let (head, tail) = self.prompt_parts(prompt, placement);
+        let between = match self.family {
+            Family::Mistral => "[IMG_END]".to_string(),
+            _ => format!("{END}{START}"),
+        };
+        let between = self.tokenizer.encode(&between);
+        let mut runs = vec![head];
+        runs.extend(std::iter::repeat_n(between, images.saturating_sub(1)));
+        runs.push(tail);
+        runs
+    }
+
+    fn image_positions(
+        &self,
+        embeddings: &ImageEmbeddings,
+        origin: usize,
+    ) -> (Vec<[u32; 4]>, usize) {
         let image_tokens = embeddings.tokens();
-        let prompt_tokens = head.len() + image_tokens + tail.len();
-        self.model
-            .resize_context(prompt_tokens + max_tokens.saturating_add(1));
+        let (gw, gh) = (embeddings.grid_w, embeddings.grid_h);
+        if self.family == Family::Mistral {
+            return (
+                (0..image_tokens)
+                    .map(|i| text_position(origin + i))
+                    .collect(),
+                origin + image_tokens,
+            );
+        }
+        (
+            (0..image_tokens)
+                .map(|i| {
+                    let (y, x) = ((i / gw) as u32, (i % gw) as u32);
+                    let t = origin as u32;
+                    [t, t + y, t + x, 0]
+                })
+                .collect(),
+            origin + gw.max(gh),
+        )
+    }
+
+    fn describe_images_forced(
+        &mut self,
+        images: &[ImageEmbeddings],
+        prompt: &str,
+        max_tokens: usize,
+        placement: ImagePlacement,
+        force: &[u32],
+    ) -> Result<Description> {
+        if images.is_empty() {
+            return Err(LlmError::Shape("a description needs an image".into()));
+        }
         let hidden = self.model.config().hidden;
-        if embeddings.width != hidden
-            || embeddings.deepstack.len() != self.model.config().n_deepstack
+        let n_deepstack = self.model.config().n_deepstack;
+        if images
+            .iter()
+            .any(|e| e.width != hidden || e.deepstack.len() != n_deepstack)
         {
             return Err(LlmError::Shape(
                 "embeddings do not fit the language model".into(),
             ));
         }
+        let runs = self.prompt_runs(prompt, placement, images.len());
+        let image_tokens: usize = images.iter().map(ImageEmbeddings::tokens).sum();
+        let prompt_tokens = runs.iter().map(Vec::len).sum::<usize>() + image_tokens;
+        self.model
+            .resize_context(prompt_tokens + max_tokens.saturating_add(1));
 
         self.check_cancel()?;
         let started = Instant::now();
-        let first = self.model.embed_tokens(&head)?;
-        let head_positions: Vec<[u32; 4]> = (0..head.len()).map(text_position).collect();
-        self.model
-            .forward_embeddings(&first, &head_positions, &[], head.len(), false)?;
-        self.write_trace(0)?;
-
-        let origin = self.model.next_position();
-        let (gw, gh) = (embeddings.grid_w, embeddings.grid_h);
-        let (positions, after): (Vec<[u32; 4]>, usize) = if self.family == Family::Mistral {
-            (
-                (0..image_tokens)
-                    .map(|i| text_position(origin + i))
-                    .collect(),
-                origin + image_tokens,
-            )
-        } else {
-            (
-                (0..image_tokens)
-                    .map(|i| {
-                        let (y, x) = ((i / gw) as u32, (i % gw) as u32);
-                        let t = origin as u32;
-                        [t, t + y, t + x, 0]
-                    })
-                    .collect(),
-                origin + gw.max(gh),
-            )
-        };
-        let extra: Vec<&[f32]> = embeddings.deepstack.iter().map(Vec::as_slice).collect();
-        self.model
-            .forward_embeddings(&embeddings.main, &positions, &extra, after, false)?;
-        self.write_trace(1)?;
-
-        self.check_cancel()?;
-        let rows = self.model.embed_tokens(&tail)?;
-        let base = self.model.next_position();
-        let tail_positions: Vec<[u32; 4]> =
-            (0..tail.len()).map(|i| text_position(base + i)).collect();
-        let logits = self
-            .model
-            .forward_embeddings(&rows, &tail_positions, &[], base + tail.len(), true)?
-            .map(<[f32]>::to_vec)
-            .ok_or_else(|| LlmError::Shape("no logits produced".into()))?;
-        self.write_trace(2)?;
+        let mut call = 0;
+        let mut logits = None;
+        for (index, run) in runs.iter().enumerate() {
+            if index > 0 {
+                let embeddings = &images[index - 1];
+                let (positions, after) =
+                    self.image_positions(embeddings, self.model.next_position());
+                let extra: Vec<&[f32]> = embeddings.deepstack.iter().map(Vec::as_slice).collect();
+                self.model.forward_embeddings(
+                    &embeddings.main,
+                    &positions,
+                    &extra,
+                    after,
+                    false,
+                )?;
+                self.write_trace(call)?;
+                call += 1;
+                self.check_cancel()?;
+            }
+            let last = index + 1 == runs.len();
+            let rows = self.model.embed_tokens(run)?;
+            let base = self.model.next_position();
+            let positions: Vec<[u32; 4]> =
+                (0..run.len()).map(|i| text_position(base + i)).collect();
+            logits = self
+                .model
+                .forward_embeddings(&rows, &positions, &[], base + run.len(), last)?
+                .map(<[f32]>::to_vec);
+            self.write_trace(call)?;
+            call += 1;
+        }
+        let logits = logits.ok_or_else(|| LlmError::Shape("no logits produced".into()))?;
         if let Some(dir) = &self.trace_dir {
             let bytes: Vec<u8> = logits.iter().flat_map(|v| v.to_le_bytes()).collect();
             std::fs::write(dir.join("logits.f32"), bytes)?;

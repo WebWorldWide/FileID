@@ -220,13 +220,50 @@ impl GemmaVlm {
         placement: ImagePlacement,
         force: &[u32],
     ) -> Result<Description> {
+        self.describe_images(&[embeddings], prompt, max_tokens, placement, force)
+    }
+
+    /// Answers `prompt` about several images in one user turn, the images next to each other in
+    /// the order given, as llama-server lays out a request with several image parts.
+    pub fn describe_many(
+        &mut self,
+        images: &[RgbImage],
+        prompt: &str,
+        max_tokens: usize,
+        placement: ImagePlacement,
+    ) -> Result<Description> {
+        let started = Instant::now();
+        let mut embeddings = Vec::with_capacity(images.len());
+        for image in images {
+            self.check_cancel()?;
+            embeddings.push(self.embed(image)?);
+        }
+        let encode_seconds = started.elapsed().as_secs_f64();
+        let slices: Vec<&[f32]> = embeddings.iter().map(Vec::as_slice).collect();
+        let mut description = self.describe_images(&slices, prompt, max_tokens, placement, &[])?;
+        description.timings.encode_seconds = encode_seconds;
+        Ok(description)
+    }
+
+    fn describe_images(
+        &mut self,
+        images: &[&[f32]],
+        prompt: &str,
+        max_tokens: usize,
+        placement: ImagePlacement,
+        force: &[u32],
+    ) -> Result<Description> {
         let hidden = self.model.config().hidden;
-        if embeddings.is_empty() || !embeddings.len().is_multiple_of(hidden) {
+        if images.is_empty()
+            || images
+                .iter()
+                .any(|e| e.is_empty() || !e.len().is_multiple_of(hidden))
+        {
             return Err(LlmError::Shape(
                 "image tokens do not fit the language model".into(),
             ));
         }
-        let image_tokens = embeddings.len() / hidden;
+        let image_tokens: usize = images.iter().map(|e| e.len() / hidden).sum();
         let (head, tail) = match placement {
             ImagePlacement::BeforeText => (
                 format!("<bos><start_of_turn>user\n{IMAGE_START}"),
@@ -243,40 +280,44 @@ impl GemmaVlm {
                 format!("{IMAGE_END}<end_of_turn>\n{OPEN_MODEL_TURN}"),
             ),
         };
-        let head = self.tokenizer.encode(&head);
-        let tail = self.tokenizer.encode(&tail);
-        let prompt_tokens = head.len() + image_tokens + tail.len();
+        let between = self.tokenizer.encode(&format!("{IMAGE_END}{IMAGE_START}"));
+        let mut runs = vec![self.tokenizer.encode(&head)];
+        runs.extend(std::iter::repeat_n(between, images.len() - 1));
+        runs.push(self.tokenizer.encode(&tail));
+        let prompt_tokens = runs.iter().map(Vec::len).sum::<usize>() + image_tokens;
         self.model
             .resize_context(prompt_tokens + max_tokens.saturating_add(1));
 
         self.check_cancel()?;
         let started = Instant::now();
-        let rows = self.model.embed_tokens(&head)?;
-        let positions: Vec<[u32; 4]> = (0..head.len()).map(text_position).collect();
-        self.model
-            .forward_embeddings(&rows, &positions, &[], head.len(), false)?;
-
-        let origin = self.model.next_position();
-        let positions: Vec<[u32; 4]> = (0..image_tokens)
-            .map(|i| text_position(origin + i))
-            .collect();
-        self.model.forward_embeddings_with(
-            embeddings,
-            &positions,
-            &[],
-            origin + image_tokens,
-            (false, true),
-        )?;
-
-        self.check_cancel()?;
-        let rows = self.model.embed_tokens(&tail)?;
-        let base = self.model.next_position();
-        let positions: Vec<[u32; 4]> = (0..tail.len()).map(|i| text_position(base + i)).collect();
-        let logits = self
-            .model
-            .forward_embeddings(&rows, &positions, &[], base + tail.len(), true)?
-            .map(<[f32]>::to_vec)
-            .ok_or_else(|| LlmError::Shape("no logits produced".into()))?;
+        let mut logits = None;
+        for (index, run) in runs.iter().enumerate() {
+            if index > 0 {
+                let embeddings = images[index - 1];
+                let origin = self.model.next_position();
+                let count = embeddings.len() / hidden;
+                let positions: Vec<[u32; 4]> =
+                    (0..count).map(|i| text_position(origin + i)).collect();
+                self.model.forward_embeddings_with(
+                    embeddings,
+                    &positions,
+                    &[],
+                    origin + count,
+                    (false, true),
+                )?;
+                self.check_cancel()?;
+            }
+            let last = index + 1 == runs.len();
+            let rows = self.model.embed_tokens(run)?;
+            let base = self.model.next_position();
+            let positions: Vec<[u32; 4]> =
+                (0..run.len()).map(|i| text_position(base + i)).collect();
+            logits = self
+                .model
+                .forward_embeddings(&rows, &positions, &[], base + run.len(), last)?
+                .map(<[f32]>::to_vec);
+        }
+        let logits = logits.ok_or_else(|| LlmError::Shape("no logits produced".into()))?;
         let prefill_seconds = started.elapsed().as_secs_f64();
         let first_margin = {
             let best = argmax(&logits) as usize;

@@ -11,7 +11,7 @@ fn env(name: &str) -> Option<String> {
 }
 
 /// Dev comparison of the in-process runtime and llama-server on one folder of images, greedy, same prompt.
-/// FILEID_OWN_COMPARE_MODE is `own`, `llama` or `fallback` (own server given two images, which llama-server must answer).
+/// FILEID_OWN_COMPARE_MODE is `own`, `llama` or `fallback` (two images in one request; the in-process runtime answers them since it reads several images).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a staged model: FILEID_OWN_COMPARE_IMAGES, FILEID_OWN_COMPARE_OUT and FILEID_MODELS_DIR in scratch"]
 async fn compare_in_process_runtime_with_llama_server() {

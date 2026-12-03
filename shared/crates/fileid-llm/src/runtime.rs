@@ -53,6 +53,20 @@ impl Runtime {
         }
     }
 
+    /// Several images in one user turn, next to each other in the order given.
+    pub fn describe_many(
+        &mut self,
+        images: &[RgbImage],
+        prompt: &str,
+        max_tokens: usize,
+        placement: ImagePlacement,
+    ) -> Result<Description> {
+        match self {
+            Self::Qwen(vlm) => vlm.describe_many(images, prompt, max_tokens, placement),
+            Self::Gemma(vlm) => vlm.describe_many(images, prompt, max_tokens, placement),
+        }
+    }
+
     pub fn chat(&mut self, prompt: &str, max_tokens: usize) -> Result<Description> {
         match self {
             Self::Qwen(vlm) => vlm.chat(prompt, max_tokens),

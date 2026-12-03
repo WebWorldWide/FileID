@@ -31,6 +31,7 @@ pub fn run(args: &[String]) -> Result<String> {
         "logits" => commands::dump_logits(&parsed),
         "bench" => commands::bench(&parsed),
         "describe" => describe::describe(&parsed),
+        "describe-many" => describe::describe_many(&parsed),
         "embed-image" => describe::embed(&parsed),
         _ => Ok(commands::USAGE.to_string()),
     }

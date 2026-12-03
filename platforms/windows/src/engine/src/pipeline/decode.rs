@@ -988,7 +988,7 @@ pub(crate) mod tests {
         let bytes = encoded_jpeg(&image::DynamicImage::ImageLuma8(img));
         let (rgb, w, h) = decode_jpeg_rgb(&bytes, fileid_jpeg::Scale::Full).expect("native decode");
         assert_eq!((w, h), (70, 50));
-        assert!(rgb.chunks_exact(3).all(|px| px[0] == px[1] && px[1] == px[2]));
+        assert!(rgb.as_chunks::<3>().0.iter().all(|px| px[0] == px[1] && px[1] == px[2]));
     }
 
     #[test]

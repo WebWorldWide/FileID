@@ -1,4 +1,4 @@
-// In-process Qwen3-VL and Gemma 3 backend for `VlmServer`, built on the in-house `fileid-llm` runtime (CPU).
+// In-process Qwen3-VL, Qwen2.5-VL, Mistral (Pixtral) and Gemma 3 backend for `VlmServer`, built on the in-house `fileid-llm` runtime (CPU).
 // Without the `own-llm` feature this is an empty type and every request goes to llama-server.
 
 use super::vlm_server::Timings;
@@ -65,6 +65,11 @@ mod enabled {
         })
     }
 
+    /// Windows and Linux try the system Vulkan loader first; the Mac keeps MLX for its GPU. `FILEID_OWN_LLM_VULKAN=0` forces the CPU.
+    fn vulkan_wanted() -> bool {
+        !cfg!(target_os = "macos") && std::env::var_os("FILEID_OWN_LLM_VULKAN").is_none_or(|v| v != "0")
+    }
+
     impl OwnBackend {
         /// `None` when the model is not one `fileid-llm` can run, so the caller starts llama-server instead.
         pub(crate) async fn start(gguf: &Path, mmproj: &Path, cancel: &Arc<AtomicBool>) -> Result<Option<Self>> {
@@ -78,34 +83,37 @@ mod enabled {
                 let flag = |name: &str| std::env::var_os(name).is_some_and(|v| v == "1");
                 let defaults = VlmOptions::default();
                 let llama_attention = !flag("FILEID_OWN_LLM_FAST_ATTENTION") && (flag("FILEID_OWN_LLM_LLAMA_ATTENTION") || defaults.llama_attention);
-                let options = VlmOptions { threads: threads(), llama_attention, ..defaults };
-                let vlm = Runtime::load(&gguf, &mmproj, options).map_err(|error| anyhow!("load model in-process: {error}"))?;
+                let load = |vulkan: bool| Runtime::load(&gguf, &mmproj, VlmOptions { threads: threads(), llama_attention, vulkan, ..defaults });
+                let gpu = match vulkan_wanted().then(|| load(true)) {
+                    Some(Ok(vlm)) => Some(vlm),
+                    Some(Err(error)) => { tracing::info!(%error, "[OWN-LLM] Vulkan unavailable for this model, using the CPU"); None }
+                    None => None,
+                };
+                let vlm = match gpu { Some(vlm) => vlm, None => load(false).map_err(|error| anyhow!("load model in-process: {error}"))? };
                 Ok(Some(Self { vlm: Arc::new(Mutex::new(vlm)), gguf, mmproj, fallback: tokio::sync::OnceCell::new(), _memory: memory }))
             }).await.context("join in-process model load")?
         }
 
-        /// `None` when this request needs llama-server: several images, audio, or bytes this decoder cannot read.
+        /// `None` when this request needs llama-server: audio, or bytes this decoder cannot read.
         pub(crate) async fn serve(&self, images: &[&Path], prompt: &str, max_tokens: u32, cancelled: impl Fn() -> bool + Send + Sync + 'static, host: Arc<Lease>) -> Result<Option<Served>> {
-            if images.len() > 1 { return Ok(None); }
-            let image = images.first().map(|path| path.to_path_buf());
+            let images: Vec<PathBuf> = images.iter().map(|path| path.to_path_buf()).collect();
             let prompt = prompt.to_owned();
             let vlm = self.vlm.clone();
             tokio::task::spawn_blocking(move || {
                 let _host = host;
-                let picture = match &image {
-                    None => None,
-                    Some(path) => {
-                        let bytes = read_image_bounded_sync(path, MAX_IMAGE_BYTES)?;
-                        if bytes.is_empty() || is_wav(&bytes) { return Ok(None); }
-                        match decode_rgb(&bytes) { Some(picture) => Some(picture), None => return Ok(None) }
-                    }
-                };
+                let mut pictures = Vec::with_capacity(images.len());
+                for path in &images {
+                    let bytes = read_image_bounded_sync(path, MAX_IMAGE_BYTES)?;
+                    if bytes.is_empty() || is_wav(&bytes) { return Ok(None); }
+                    match decode_rgb(&bytes) { Some(picture) => pictures.push(picture), None => return Ok(None) }
+                }
                 let mut vlm = vlm.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 vlm.set_cancel(Some(Box::new(cancelled)));
                 let started = Instant::now();
-                let result = match &picture {
-                    Some(picture) => vlm.describe(picture, &prompt, max_tokens as usize, ImagePlacement::AfterText),
-                    None => vlm.chat(&prompt, max_tokens as usize),
+                let result = match pictures.as_slice() {
+                    [] => vlm.chat(&prompt, max_tokens as usize),
+                    [picture] => vlm.describe(picture, &prompt, max_tokens as usize, ImagePlacement::AfterText),
+                    many => vlm.describe_many(many, &prompt, max_tokens as usize, ImagePlacement::AfterText),
                 };
                 vlm.set_cancel(None);
                 let description = match result {
