@@ -13,6 +13,27 @@ pub struct AttentionShape {
     pub n_heads: usize,
     pub n_kv_heads: usize,
     pub head_dim: usize,
+    /// Keys a query can see, itself included; 0 for the whole context.
+    pub window: usize,
+    /// Every token of the batch also sees the later ones of the same batch.
+    pub bidirectional: bool,
+}
+
+impl AttentionShape {
+    /// The cached positions token `token` of a batch of `tokens` starting at `first_pos` attends to.
+    pub fn visible(&self, first_pos: usize, token: usize, tokens: usize) -> std::ops::Range<usize> {
+        let end = if self.bidirectional {
+            first_pos + tokens
+        } else {
+            first_pos + token + 1
+        };
+        let start = if self.window == 0 {
+            0
+        } else {
+            (first_pos + token + 1).saturating_sub(self.window)
+        };
+        start..end
+    }
 }
 
 /// `q` and `out` hold `tokens` rows of `n_heads * head_dim`; token `t` sits at position
@@ -32,24 +53,26 @@ pub fn attend(
         n_heads,
         n_kv_heads,
         head_dim,
+        ..
     } = shape;
     let group = n_heads / n_kv_heads;
     let scale = 1.0 / (head_dim as f32).sqrt();
+    let tokens = out.len() / (n_heads * head_dim);
     let row = |index: usize, dst: &mut [f32]| {
         let (token, head) = (index / n_heads, index % n_heads);
         let kv_head = head / group;
-        let context = first_pos + token + 1;
+        let visible = shape.visible(first_pos, token, tokens);
         let query = &q[index * head_dim..(index + 1) * head_dim];
-        let mut scores: Vec<f32> = (0..context)
+        let mut scores: Vec<f32> = visible
+            .clone()
             .map(|pos| dot_f32_f16(isa, query, cache.key(layer, kv_head, pos)) * scale)
             .collect();
         softmax_in_place(&mut scores);
         dst.fill(0.0);
-        for (pos, weight) in scores.iter().enumerate() {
+        for (pos, weight) in visible.zip(&scores) {
             axpy_f16(isa, *weight, cache.value(layer, kv_head, pos), dst);
         }
     };
-    let tokens = out.len() / (n_heads * head_dim);
     let multiply_adds = 2 * tokens * n_heads * (first_pos + tokens) * head_dim;
     if multiply_adds < INLINE_BELOW {
         out.chunks_exact_mut(head_dim)
@@ -118,6 +141,8 @@ mod tests {
             n_heads: 2,
             n_kv_heads: 1,
             head_dim,
+            window: 0,
+            bidirectional: false,
         };
         attend(
             &Pool::new(2),
@@ -154,6 +179,8 @@ mod tests {
             n_heads: 1,
             n_kv_heads: 1,
             head_dim,
+            window: 0,
+            bidirectional: false,
         };
         let q = vec![1.0f32; 3 * head_dim];
         let mut out = vec![0f32; 3 * head_dim];

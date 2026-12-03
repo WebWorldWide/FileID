@@ -4,6 +4,7 @@
 mod byte_map;
 mod chat;
 mod pretokenize;
+mod spm;
 mod unicode_tables;
 
 use std::collections::HashMap;
@@ -11,13 +12,14 @@ use std::collections::HashMap;
 use crate::error::{LlmError, Result};
 use crate::gguf::Gguf;
 pub use byte_map::ByteMap;
-pub use chat::{ChatMessage, Role, render_chatml};
+pub use chat::{ChatMessage, Role, render_chatml, render_gemma};
 pub use pretokenize::pretokenize;
 
 const TYPE_CONTROL: i64 = 3;
 const TYPE_USER_DEFINED: i64 = 4;
 
 pub struct Tokenizer {
+    spm: Option<spm::Spm>,
     tokens: Vec<String>,
     token_ids: HashMap<String, u32>,
     merges: HashMap<(u32, u32), (u32, u32)>,
@@ -29,6 +31,9 @@ pub struct Tokenizer {
 impl Tokenizer {
     pub fn from_gguf(gguf: &Gguf) -> Result<Self> {
         let tokens = string_array(gguf, "tokenizer.ggml.tokens")?;
+        if gguf.meta("tokenizer.ggml.model").and_then(|v| v.as_str()) == Some("llama") {
+            return Self::spm_from_gguf(gguf, tokens);
+        }
         let merges = string_array(gguf, "tokenizer.ggml.merges")?;
         let types: Vec<i64> = gguf
             .meta("tokenizer.ggml.token_type")
@@ -41,6 +46,45 @@ impl Tokenizer {
             })
             .unwrap_or_default();
         Self::new(tokens, &merges, &types)
+    }
+
+    fn spm_from_gguf(gguf: &Gguf, tokens: Vec<String>) -> Result<Self> {
+        let scores = gguf
+            .meta("tokenizer.ggml.scores")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| LlmError::Missing("tokenizer.ggml.scores".into()))?
+            .iter()
+            .map(|v| v.as_f32().unwrap_or(0.0))
+            .collect();
+        let types = gguf
+            .meta("tokenizer.ggml.token_type")
+            .and_then(|v| v.as_array())
+            .map(|items| items.iter().map(|v| v.as_u64().map_or(1, |x| x as i64)).collect())
+            .unwrap_or_default();
+        let add_space_prefix = gguf
+            .meta("tokenizer.ggml.add_space_prefix")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let add_bos = gguf
+            .meta("tokenizer.ggml.add_bos_token")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let bos = gguf
+            .meta("tokenizer.ggml.bos_token_id")
+            .and_then(|v| v.as_u64())
+            .and_then(|v| u32::try_from(v).ok())
+            .filter(|_| add_bos);
+        let mut spm = spm::Spm::new(tokens, scores, types, add_space_prefix)?;
+        spm.set_bos(bos);
+        Ok(Self {
+            spm: Some(spm),
+            tokens: Vec::new(),
+            token_ids: HashMap::new(),
+            merges: HashMap::new(),
+            byte_ids: [0; 256],
+            specials: Vec::new(),
+            byte_map: ByteMap::new(),
+        })
     }
 
     pub fn new(tokens: Vec<String>, merges: &[String], types: &[i64]) -> Result<Self> {
@@ -81,6 +125,7 @@ impl Tokenizer {
             .collect();
         specials.sort_by_key(|(text, _)| std::cmp::Reverse(text.len()));
         Ok(Self {
+            spm: None,
             tokens,
             token_ids,
             merges: ranked,
@@ -90,15 +135,36 @@ impl Tokenizer {
         })
     }
 
+    /// The beginning-of-sequence token a prompt must start with, if the model wants one.
+    pub fn bos(&self) -> Option<u32> {
+        self.spm.as_ref().and_then(|spm| spm.bos())
+    }
+
+    /// `encode` with the model's beginning-of-sequence token in front when it asks for one.
+    pub fn encode_prompt(&self, text: &str) -> Vec<u32> {
+        let mut ids: Vec<u32> = self.bos().into_iter().collect();
+        ids.extend(self.encode(text));
+        ids
+    }
+
     pub fn vocab_size(&self) -> usize {
+        if let Some(spm) = &self.spm {
+            return spm.vocab_size();
+        }
         self.tokens.len()
     }
 
     pub fn token_id(&self, text: &str) -> Option<u32> {
+        if let Some(spm) = &self.spm {
+            return spm.token_id(text);
+        }
         self.token_ids.get(text).copied()
     }
 
     pub fn encode(&self, text: &str) -> Vec<u32> {
+        if let Some(spm) = &self.spm {
+            return spm.encode(text);
+        }
         let mut ids = Vec::new();
         let mut plain_start = 0;
         let mut at = 0;
@@ -152,6 +218,9 @@ impl Tokenizer {
 
     /// Raw bytes of one token; control tokens decode to their literal text.
     pub fn token_bytes(&self, id: u32) -> Vec<u8> {
+        if let Some(spm) = &self.spm {
+            return spm.token_bytes(id);
+        }
         let Some(token) = self.tokens.get(id as usize) else {
             return Vec::new();
         };

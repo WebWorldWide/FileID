@@ -109,14 +109,14 @@ fn gelu_of_half(half: u16) -> f32 {
 }
 
 /// The result for every half-precision input, so a lookup replaces the `tanh`.
-fn gelu_table() -> &'static [f32] {
+pub(crate) fn gelu_table() -> &'static [f32] {
     static TABLE: OnceLock<Box<[f32]>> = OnceLock::new();
     TABLE.get_or_init(|| (0..=u16::MAX).map(gelu_of_half).collect())
 }
 
 /// The tanh form of GELU as llama.cpp's CPU backend evaluates it: the input is rounded to half
 /// precision, looked up, and the result rounded to half precision again.
-fn gelu_with(table: &[f32], x: f32) -> f32 {
+pub(crate) fn gelu_with(table: &[f32], x: f32) -> f32 {
     if x <= -10.0 {
         return 0.0;
     }

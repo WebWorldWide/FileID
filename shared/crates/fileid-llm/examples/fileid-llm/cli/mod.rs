@@ -26,6 +26,7 @@ pub fn run(args: &[String]) -> Result<String> {
     )?;
     match command.as_str() {
         "gen" => commands::generate(&parsed),
+        "tokenize" => commands::tokenize(&parsed),
         "logits" => commands::dump_logits(&parsed),
         "bench" => commands::bench(&parsed),
         "describe" => describe::describe(&parsed),

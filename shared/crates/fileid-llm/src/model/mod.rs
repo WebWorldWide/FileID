@@ -11,7 +11,7 @@ mod weights;
 pub mod synthetic;
 
 pub use attention::AttentionShape;
-pub use config::Config;
+pub use config::{Arch, Config};
 pub use decoder::{Model, ModelOptions, text_position};
 pub use weights::Weights;
 

@@ -2,8 +2,16 @@
 use crate::error::{LlmError, Result};
 use crate::gguf::Gguf;
 
+/// Which transformer layout the weights follow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arch {
+    Qwen3,
+    Gemma3,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
+    pub arch: Arch,
     pub n_layers: usize,
     pub hidden: usize,
     pub n_heads: usize,
@@ -18,17 +26,37 @@ pub struct Config {
     pub rope_sections: [usize; 4],
     /// Number of early layers that receive extra vision features (Qwen3-VL "deepstack").
     pub n_deepstack: usize,
+    /// Keys a sliding-window layer can see, counting the query's own position; 0 when no layer slides.
+    pub sliding_window: usize,
+    /// Every `sliding_pattern`-th layer attends to the whole context, the others slide.
+    pub sliding_pattern: usize,
+    /// Rotary base of the sliding-window layers.
+    pub rope_theta_local: f32,
+    /// Position multiplier of the layers that attend to the whole context (linear rope scaling).
+    pub rope_scale: f32,
+    /// Factor applied to token embeddings (not to image embeddings).
+    pub embed_scale: f32,
+    /// Logits become `cap * tanh(logit / cap)` when non-zero.
+    pub final_softcap: f32,
 }
 
 impl Config {
+    pub fn is_sliding(&self, layer: usize) -> bool {
+        self.sliding_window > 0
+            && self.sliding_pattern > 0
+            && layer % self.sliding_pattern < self.sliding_pattern - 1
+    }
+
     pub fn from_gguf(gguf: &Gguf) -> Result<Self> {
         let arch = gguf
             .meta("general.architecture")
             .and_then(|v| v.as_str())
             .ok_or_else(|| LlmError::Missing("general.architecture".into()))?;
-        if arch != "qwen3" && arch != "qwen3vl" {
-            return Err(LlmError::Unsupported(format!("architecture {arch}")));
-        }
+        let kind = match arch {
+            "qwen3" | "qwen3vl" => Arch::Qwen3,
+            "gemma3" => Arch::Gemma3,
+            _ => return Err(LlmError::Unsupported(format!("architecture {arch}"))),
+        };
         let uint = |key: &str| -> Result<usize> {
             gguf.meta(&format!("{arch}.{key}"))
                 .and_then(|v| v.as_u64())
@@ -53,7 +81,20 @@ impl Config {
         } else {
             [0; 4]
         };
+        let gemma = kind == Arch::Gemma3;
+        let sliding_window = if gemma { uint("attention.sliding_window").unwrap_or(0) } else { 0 };
+        let rope_scale = match gemma_scaling(gguf, arch) {
+            Some(factor) if gemma => 1.0 / factor,
+            _ => 1.0,
+        };
         let config = Self {
+            arch: kind,
+            sliding_window,
+            sliding_pattern: if gemma { uint("attention.sliding_window_pattern").unwrap_or(6) } else { 0 },
+            rope_theta_local: float("rope.freq_base_swa", 10_000.0),
+            rope_scale,
+            embed_scale: if gemma { (hidden as f32).sqrt() } else { 1.0 },
+            final_softcap: if gemma { float("final_logit_softcapping", 0.0) } else { 0.0 },
             n_layers: uint("block_count")?,
             hidden,
             n_heads,
@@ -80,6 +121,11 @@ impl Config {
                 "inconsistent model configuration {self:?}"
             )));
         }
+        if self.arch == Arch::Gemma3 && self.n_layers == 62 {
+            return Err(LlmError::Unsupported(
+                "gemma3 27B scales queries by hidden / heads, which this runtime does not".into(),
+            ));
+        }
         let positive = [
             self.n_layers,
             self.hidden,
@@ -100,6 +146,11 @@ impl Config {
         Ok(())
     }
 
+    /// Number of rotary angle sets a token needs: one, or two when sliding layers use another base.
+    pub fn has_local_rope(&self) -> bool {
+        self.sliding_window > 0
+    }
+
     pub fn q_width(&self) -> usize {
         self.n_heads * self.head_dim
     }
@@ -107,6 +158,16 @@ impl Config {
     pub fn kv_width(&self) -> usize {
         self.n_kv_heads * self.head_dim
     }
+}
+
+fn gemma_scaling(gguf: &Gguf, arch: &str) -> Option<f32> {
+    let kind = gguf.meta(&format!("{arch}.rope.scaling.type"))?.as_str()?;
+    if kind != "linear" {
+        return None;
+    }
+    gguf.meta(&format!("{arch}.rope.scaling.factor"))?
+        .as_f32()
+        .filter(|f| *f > 0.0)
 }
 
 fn rope_sections(gguf: &Gguf, arch: &str) -> Result<[usize; 4]> {

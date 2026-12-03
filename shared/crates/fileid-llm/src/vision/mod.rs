@@ -6,7 +6,7 @@ mod attention;
 mod config;
 mod encoder;
 mod image;
-mod math;
+pub(crate) mod math;
 mod patch;
 mod posembed;
 pub mod synthetic;

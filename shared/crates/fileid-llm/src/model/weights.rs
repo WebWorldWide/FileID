@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::io::{Read, Seek};
 
-use super::config::Config;
+use super::config::{Arch, Config};
 use crate::error::{LlmError, Result};
 use crate::gguf::{GgmlType, Gguf};
 use crate::kernel::QMatrix;
@@ -16,6 +16,9 @@ pub struct Layer {
     pub q_norm: Vec<f32>,
     pub k_norm: Vec<f32>,
     pub ffn_norm: Vec<f32>,
+    /// Gemma normalises each sub-layer's output before adding it back to the residual stream.
+    pub post_attn_norm: Option<Vec<f32>>,
+    pub post_ffn_norm: Option<Vec<f32>>,
     pub w_gate: QMatrix,
     pub w_up: QMatrix,
     pub w_down: QMatrix,
@@ -32,6 +35,7 @@ pub struct Weights {
 impl Weights {
     pub fn load<R: Read + Seek>(gguf: &Gguf, config: &Config, source: &mut R) -> Result<Self> {
         let mut loader = Loader { gguf, source };
+        let post_norm = config.arch == Arch::Gemma3;
         let layers = (0..config.n_layers)
             .map(|i| {
                 let name = |part: &str| format!("blk.{i}.{part}.weight");
@@ -44,6 +48,12 @@ impl Weights {
                     q_norm: loader.vector(&name("attn_q_norm"), config.head_dim)?,
                     k_norm: loader.vector(&name("attn_k_norm"), config.head_dim)?,
                     ffn_norm: loader.vector(&name("ffn_norm"), config.hidden)?,
+                    post_attn_norm: post_norm
+                        .then(|| loader.vector(&name("post_attention_norm"), config.hidden))
+                        .transpose()?,
+                    post_ffn_norm: post_norm
+                        .then(|| loader.vector(&name("post_ffw_norm"), config.hidden))
+                        .transpose()?,
                     w_gate: loader.matrix(&name("ffn_gate"), config.ffn, config.hidden)?,
                     w_up: loader.matrix(&name("ffn_up"), config.ffn, config.hidden)?,
                     w_down: loader.matrix(&name("ffn_down"), config.hidden, config.ffn)?,
