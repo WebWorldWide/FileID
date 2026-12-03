@@ -122,6 +122,16 @@ fn an_ogg_file_ffmpeg_encodes_decodes_like_ffmpeg() {
 }
 
 #[test]
+fn every_ffmpeg_quality_setting_decodes_like_ffmpeg() {
+    for q in ["-1", "2", "5", "10"] {
+        let name = format!("q{q}.ogg");
+        let path = encode(&name, 2.0, &["-q:a", q]);
+        let decoded = vorbis::decode_planar(&std::fs::read(&path).unwrap()).unwrap();
+        assert_close(&name, &compare(&decoded.planes, &ffmpeg_floats(&path)));
+    }
+}
+
+#[test]
 fn vorbis_in_matroska_and_webm_decodes_packet_by_packet() {
     for name in ["tracks.mkv", "tracks.webm"] {
         let path = encode(name, 3.0, &[]);
