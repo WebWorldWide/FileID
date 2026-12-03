@@ -1,4 +1,6 @@
 pub mod content_hash;
+pub(crate) mod base64;
+pub(crate) mod mpmc;
 pub(crate) mod face_crop_stamp;
 pub(crate) mod jpeg_complete;
 pub(crate) mod takeout_sidecar;

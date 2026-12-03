@@ -85,7 +85,6 @@ pub(crate) struct SnapshotRow {
 
 impl SnapshotValue {
     fn from_sql(value: rusqlite::types::ValueRef<'_>) -> Self {
-        use base64::Engine as _;
         use rusqlite::types::ValueRef;
         match value {
             ValueRef::Null => Self::default(),
@@ -96,14 +95,13 @@ impl SnapshotValue {
                 ..Self::default()
             },
             ValueRef::Blob(blob) => Self {
-                blob: Some(base64::engine::general_purpose::STANDARD.encode(blob)),
+                blob: Some(crate::util::base64::encode(blob)),
                 ..Self::default()
             },
         }
     }
 
     fn to_sql(&self) -> anyhow::Result<rusqlite::types::Value> {
-        use base64::Engine as _;
         use rusqlite::types::Value;
         Ok(if let Some(int) = self.int {
             Value::Integer(int)
@@ -112,7 +110,7 @@ impl SnapshotValue {
         } else if let Some(text) = &self.text {
             Value::Text(text.clone())
         } else if let Some(blob) = &self.blob {
-            Value::Blob(base64::engine::general_purpose::STANDARD.decode(blob)?)
+            Value::Blob(crate::util::base64::decode(blob)?)
         } else {
             Value::Null
         })

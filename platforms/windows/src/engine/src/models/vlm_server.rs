@@ -10,7 +10,6 @@ use super::native_admission::{reserve_host, HostAdmissionError, RequestWork};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
-use base64::Engine as _;
 use tokio::process::Command;
 use super::native_process::{OwnedProcess, ProcessTracker};
 use super::own_llm::OwnBackend;
@@ -429,9 +428,9 @@ async fn multimodal_body_admitted(image_paths: &[&Path], prompt: &str, max_token
         remaining -= bytes.len() as u64;
         // Speech models take audio through the same multimodal channel.
         if is_wav(&bytes) {
-            content.push(serde_json::json!({"type": "input_audio", "input_audio": {"data": base64::engine::general_purpose::STANDARD.encode(&bytes), "format": "wav"}}));
+            content.push(serde_json::json!({"type": "input_audio", "input_audio": {"data": crate::util::base64::encode(&bytes), "format": "wav"}}));
         } else {
-            content.push(serde_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), base64::engine::general_purpose::STANDARD.encode(&bytes))}}));
+            content.push(serde_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), crate::util::base64::encode(&bytes))}}));
         }
     }
     Ok(serde_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
@@ -454,7 +453,7 @@ async fn multimodal_body(image_paths: &[&Path], prompt: &str, max_tokens: u32) -
         let bytes = tokio::task::spawn_blocking(move || read_image_bounded_sync(&path, remaining)).await.context("join fixture image read")??;
         if bytes.is_empty() { bail!("A visual-model frame is empty"); }
         remaining -= bytes.len() as u64;
-        content.push(serde_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), base64::engine::general_purpose::STANDARD.encode(&bytes))}}));
+        content.push(serde_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), crate::util::base64::encode(&bytes))}}));
     }
     Ok(serde_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
 }
@@ -550,8 +549,8 @@ mod tests {
         let content = body["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content.len(), 3);
         assert_eq!(content[0]["text"], "Frame times: 1, 2");
-        assert_eq!(content[1]["image_url"]["url"], format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)));
-        assert_eq!(content[2]["image_url"]["url"], format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)));
+        assert_eq!(content[1]["image_url"]["url"], format!("data:image/png;base64,{}", crate::util::base64::encode(png)));
+        assert_eq!(content[2]["image_url"]["url"], format!("data:image/jpeg;base64,{}", crate::util::base64::encode(jpeg)));
         assert_eq!(body["max_tokens"], 512);
         assert_eq!(body["n_predict"], 512);
         assert_eq!(body["temperature"], 0.0);

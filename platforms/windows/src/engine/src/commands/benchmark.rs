@@ -78,7 +78,7 @@ mod tests {
         let (sink, mut events) = Sink::channel_for_test(64);
         let payload = BenchmarkModelPayload { request_id: "bench-1".into(), model_kind: "qwen2_5_vl_7b".into(), tune: false };
         tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(handle(sink, payload));
-        let written: Vec<_> = walkdir::WalkDir::new(&models).min_depth(1).into_iter().filter_map(Result::ok).map(|e| e.into_path()).collect();
+        let written: Vec<_> = crate::util::walk::entries(&models, usize::MAX, false).unwrap_or_default().into_iter().map(|(path, _)| path).collect();
         std::fs::remove_dir_all(&models).ok();
         match saved {
             Some(value) => unsafe { std::env::set_var("FILEID_MODELS_DIR", value) },

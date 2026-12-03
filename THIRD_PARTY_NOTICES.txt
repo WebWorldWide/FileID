@@ -354,7 +354,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (435)
+4. Rust crates (434)
 ==============================================================================
 
 adler2 2.0.1  [0BSD OR MIT OR Apache-2.0]
@@ -407,9 +407,6 @@ autocfg 1.5.0  [Apache-2.0 OR MIT]
 autocfg 1.5.1  [Apache-2.0 OR MIT]
   Copyright (c) 2018 Josh Stone
   https://github.com/cuviper/autocfg
-base64 0.23.1  [MIT OR Apache-2.0]
-  Copyright (c) 2025 Alice Maz, Marshall Pierce
-  https://github.com/marshallpierce/rust-base64
 bit-set 0.11.1  [Apache-2.0 OR MIT]
   Copyright (c) 2023 The Rust Project Developers
   https://github.com/contain-rs/bit-vec
