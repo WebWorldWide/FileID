@@ -190,12 +190,11 @@ fn seeds(heavy: bool) -> Vec<(Kind, Vec<u8>)> {
     let Some(corpus) = std::env::var_os("FILEID_FUZZ_CORPUS").map(PathBuf::from).filter(|_| heavy) else {
         return out;
     };
-    let mut files: Vec<PathBuf> = walkdir::WalkDir::new(&corpus)
-        .max_depth(6)
+    let mut files: Vec<PathBuf> = crate::util::walk::entries(&corpus, 6, false)
+        .unwrap_or_default()
         .into_iter()
-        .flatten()
-        .filter(|e| e.file_type().is_file())
-        .map(|e| e.into_path())
+        .filter(|(_, file_type)| file_type.is_file())
+        .map(|(path, _)| path)
         .collect();
     files.sort();
     let (mut jpgs, mut raws) = (0, 0);

@@ -195,18 +195,6 @@
    ]
   },
   {
-   "name": "base64",
-   "version": "0.23.1",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/marshallpierce/rust-base64",
-   "copyright": [
-    "Copyright (c) 2025 Alice Maz, Marshall Pierce"
-   ]
-  },
-  {
    "name": "bit-set",
    "version": "0.11.1",
    "license": "Apache-2.0 OR MIT",

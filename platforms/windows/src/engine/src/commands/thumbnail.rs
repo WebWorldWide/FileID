@@ -5,7 +5,6 @@
 use std::io::Cursor;
 use std::sync::OnceLock;
 
-use base64::Engine as _;
 
 use crate::ipc::{sink::Sink, EventPayload, GenerateVideoThumbnailPayload, IpcEvent, ThumbnailGenerated, Wrap};
 
@@ -62,7 +61,7 @@ async fn build_thumbnail_b64(path: &str, long_side: u32) -> anyhow::Result<Strin
     image::DynamicImage::ImageRgb8(resized)
         .write_to(&mut Cursor::new(&mut buf), image::ImageFormat::Jpeg)?;
 
-    Ok(base64::engine::general_purpose::STANDARD.encode(&buf))
+    Ok(crate::util::base64::encode(&buf))
 }
 
 /// Clamps each side to >=1.

@@ -670,7 +670,7 @@ impl Tagger {
 
         let (out_tx, out_rx) = mpsc::channel(TAGGING_CHANNEL_CAP);
 
-        let (raw_tx, raw_rx) = async_channel::bounded::<DiscoveredFile>(TAGGING_CHANNEL_CAP);
+        let (raw_tx, raw_rx) = crate::util::mpmc::bounded::<DiscoveredFile>(TAGGING_CHANNEL_CAP);
         let coordinator_pump = self.coordinator.clone();
         let models_for_pump = self.models.clone();
         tokio::spawn(async move {
@@ -735,7 +735,7 @@ impl Tagger {
             _ => budget_cap.max(self.worker_count),
         };
         let (predecoded_tx, predecoded_rx) =
-            async_channel::bounded::<PreDecoded>(predecoded_cap);
+            crate::util::mpmc::bounded::<PreDecoded>(predecoded_cap);
         let byte_budget = PredecodeBudget::new(predecode_budget_mb * 1024 * 1024);
         let mut decoder_handles = Vec::with_capacity(decoder_count);
         for decoder_idx in 0..decoder_count {
@@ -1181,8 +1181,8 @@ fn wait_unless_cancelled<T>(coord: &ScanCoordinator, future: impl std::future::F
 
 /// Decoder-pool worker: a sync OS thread so blocking decode doesn't tie up tokio's runtime threads.
 fn run_decoder_thread(
-    rx: async_channel::Receiver<DiscoveredFile>,
-    tx: async_channel::Sender<PreDecoded>,
+    rx: crate::util::mpmc::Receiver<DiscoveredFile>,
+    tx: crate::util::mpmc::Sender<PreDecoded>,
     coord: ScanCoordinator,
     budget: Arc<PredecodeBudget>,
     legacy: bool,
@@ -2614,8 +2614,8 @@ mod tests {
         assert_eq!(OWNED_TWIN.take(), owner.content_hash);
         let hash = owner.content_hash.unwrap();
 
-        let (raw_tx, raw_rx) = async_channel::bounded::<DiscoveredFile>(4);
-        let (predecoded_tx, predecoded_rx) = async_channel::bounded::<PreDecoded>(8);
+        let (raw_tx, raw_rx) = crate::util::mpmc::bounded::<DiscoveredFile>(4);
+        let (predecoded_tx, predecoded_rx) = crate::util::mpmc::bounded::<PreDecoded>(8);
         raw_tx.send_blocking(twin_image(&dir, "copy1.png", &png)).unwrap();
         raw_tx.send_blocking(twin_image(&dir, "copy2.png", &png)).unwrap();
         drop(raw_tx);
@@ -3005,8 +3005,8 @@ mod tests {
 
     #[test]
     fn decoder_blocked_on_full_output_exits_on_cancel() {
-        let (raw_tx, raw_rx) = async_channel::bounded(2);
-        let (predecoded_tx, _predecoded_rx) = async_channel::bounded(1);
+        let (raw_tx, raw_rx) = crate::util::mpmc::bounded(2);
+        let (predecoded_tx, _predecoded_rx) = crate::util::mpmc::bounded(1);
         let coord = ScanCoordinator::new();
         let worker_coord = coord.clone();
         let budget = PredecodeBudget::new(1024);
@@ -3046,8 +3046,8 @@ mod tests {
         for name in names {
             std::fs::write(dir.join(name), b"text").unwrap();
         }
-        let (raw_tx, raw_rx) = async_channel::bounded(names.len());
-        let (predecoded_tx, predecoded_rx) = async_channel::bounded(names.len());
+        let (raw_tx, raw_rx) = crate::util::mpmc::bounded(names.len());
+        let (predecoded_tx, predecoded_rx) = crate::util::mpmc::bounded(names.len());
         for name in names {
             raw_tx
                 .send_blocking(DiscoveredFile {
@@ -3081,8 +3081,8 @@ mod tests {
             std::fs::write(dir.join(name), name.repeat(5000)).unwrap();
         }
         for legacy in [true, false] {
-            let (raw_tx, raw_rx) = async_channel::bounded(files.len());
-            let (predecoded_tx, predecoded_rx) = async_channel::bounded(files.len());
+            let (raw_tx, raw_rx) = crate::util::mpmc::bounded(files.len());
+            let (predecoded_tx, predecoded_rx) = crate::util::mpmc::bounded(files.len());
             for (name, kind) in files {
                 raw_tx
                     .send_blocking(DiscoveredFile {
@@ -3112,8 +3112,8 @@ mod tests {
 
     #[test]
     fn idle_decoder_exits_on_cancel_while_discovery_sender_stays_open() {
-        let (_raw_tx, raw_rx) = async_channel::bounded(1);
-        let (predecoded_tx, _predecoded_rx) = async_channel::bounded(1);
+        let (_raw_tx, raw_rx) = crate::util::mpmc::bounded(1);
+        let (predecoded_tx, _predecoded_rx) = crate::util::mpmc::bounded(1);
         let coord = ScanCoordinator::new();
         let worker_coord = coord.clone();
         let budget = PredecodeBudget::new(1024);

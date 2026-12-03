@@ -1,7 +1,7 @@
 //! Model-free library indexer: writes `files` rows and plain-text `doc_text` so FTS works with no ML models. ML columns (tags, CLIP, faces, hashes) are never cleared, so a prior full engine scan's data survives.
 
 use std::io::{IsTerminal, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
@@ -11,7 +11,6 @@ use fileid_engine::db::zero_byte::{
 };
 use fileid_engine::pipeline::discovery::FileKind;
 use rusqlite::{OptionalExtension as _, params};
-use walkdir::WalkDir;
 
 use fileid_engine::pipeline::dbwriter::nfc_path_search;
 use fileid_engine::util::path_safety::{stable_path_hash, strip_extended_length};
@@ -86,21 +85,70 @@ fn prefix_upper_bound(prefix: &str) -> Option<String> {
     None
 }
 
-fn keep_walk_entry(entry: &walkdir::DirEntry) -> bool {
+/// The regular files under `root`, depth first, without following symbolic links below it. Directories
+/// `keep_walk_entry` rejects are not entered; a directory or entry that cannot be read comes back as an error
+/// with its path.
+struct Files {
+    pending: Vec<PathBuf>,
+    open: Option<(PathBuf, std::fs::ReadDir)>,
+}
+
+impl Files {
+    fn new(root: &Path) -> Self {
+        Self {
+            pending: vec![root.to_path_buf()],
+            open: None,
+        }
+    }
+}
+
+impl Iterator for Files {
+    type Item = Result<PathBuf, (PathBuf, std::io::Error)>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some((dir, entries)) = &mut self.open {
+                match entries.next() {
+                    Some(Ok(entry)) => {
+                        let path = entry.path();
+                        let file_type = match entry.file_type() {
+                            Ok(file_type) => file_type,
+                            Err(error) => return Some(Err((path, error))),
+                        };
+                        if !keep_walk_entry(&path, &entry.file_name().to_string_lossy(), file_type)
+                        {
+                            continue;
+                        }
+                        if file_type.is_dir() {
+                            self.pending.push(path);
+                        } else if file_type.is_file() {
+                            return Some(Ok(path));
+                        }
+                    }
+                    Some(Err(error)) => return Some(Err((dir.clone(), error))),
+                    None => self.open = None,
+                }
+                continue;
+            }
+            let dir = self.pending.pop()?;
+            match std::fs::read_dir(&dir) {
+                Ok(entries) => self.open = Some((dir, entries)),
+                Err(error) => return Some(Err((dir, error))),
+            }
+        }
+    }
+}
+
+fn keep_walk_entry(path: &Path, name: &str, file_type: std::fs::FileType) -> bool {
     use fileid_engine::pipeline::discovery::{
         is_ambiguous_build_directory, is_build_marker, is_noise_directory, is_noise_file,
     };
-    if entry.depth() == 0 {
-        return true;
-    }
-    let name = entry.file_name().to_string_lossy();
-    let file_type = entry.file_type();
     if file_type.is_dir() {
-        if is_noise_directory(&name) {
+        if is_noise_directory(name) {
             return false;
         }
-        if is_ambiguous_build_directory(&name) {
-            let has_marker = entry.path().parent().is_some_and(|parent| {
+        if is_ambiguous_build_directory(name) {
+            let has_marker = path.parent().is_some_and(|parent| {
                 std::fs::read_dir(parent).is_ok_and(|entries| {
                     entries.flatten().any(|sibling| {
                         sibling.file_type().is_ok_and(|t| t.is_file())
@@ -112,7 +160,7 @@ fn keep_walk_entry(entry: &walkdir::DirEntry) -> bool {
         }
         true
     } else if file_type.is_file() {
-        !is_noise_file(&name)
+        !is_noise_file(name)
     } else {
         true
     }
@@ -359,32 +407,23 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
         .context("prepare existing-row probe")?;
 
     let mut non_unicode_skipped: u64 = 0;
-    for entry in WalkDir::new(&root_abs)
-        .follow_links(false)
-        .into_iter()
-        .filter_entry(keep_walk_entry)
-    {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(error) => {
+    for entry in Files::new(&root_abs) {
+        let path = match entry {
+            Ok(path) => path,
+            Err((path, error)) => {
                 failed += 1;
-                if let Some(path) = error.path() {
-                    mark_existing_row_failed(
-                        &conn,
-                        path,
-                        "Model-free scan could not observe this file.",
-                    )?;
-                }
+                mark_existing_row_failed(
+                    &conn,
+                    &path,
+                    "Model-free scan could not observe this file.",
+                )?;
                 if warnings.len() < 5 {
-                    warnings.push(format!("walk: {error}"));
+                    warnings.push(format!("walk: {}: {error}", path.display()));
                 }
                 continue;
             }
         };
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let path = entry.path();
+        let path = path.as_path();
         if fileid_engine::pipeline::discovery::is_non_unicode_path(path) {
             non_unicode_skipped += 1;
             continue;

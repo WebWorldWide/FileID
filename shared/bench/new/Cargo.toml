@@ -16,7 +16,10 @@ hex = []
 hash = ["dep:ring"]
 zip = ["dep:fileid-zip"]
 jpeg = ["dep:fileid-jpeg"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg"]
+base64 = []
+dirlist = []
+mpmc = ["dep:tokio"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -79,3 +82,18 @@ required-features = ["zip"]
 name = "new_jpeg"
 path = "src/bin/new_jpeg.rs"
 required-features = ["jpeg"]
+
+[[bin]]
+name = "new_base64"
+path = "src/bin/new_base64.rs"
+required-features = ["base64"]
+
+[[bin]]
+name = "new_dirlist"
+path = "src/bin/new_dirlist.rs"
+required-features = ["dirlist"]
+
+[[bin]]
+name = "new_mpmc"
+path = "src/bin/new_mpmc.rs"
+required-features = ["mpmc"]

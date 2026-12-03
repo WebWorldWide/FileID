@@ -784,7 +784,6 @@ pub(crate) fn invoke_windows_restore_batch(
 fn invoke_windows_restore_chunk(
     wanted_paths: &[&str],
 ) -> std::collections::HashMap<String, std::path::PathBuf> {
-    use base64::Engine;
     use std::io::Read;
     use std::os::windows::ffi::OsStringExt;
 
@@ -865,7 +864,7 @@ fn invoke_windows_restore_chunk(
         return std::collections::HashMap::new();
     };
     let decode_path = |encoded: &str| -> Option<std::path::PathBuf> {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+        let bytes = crate::util::base64::decode(encoded).ok()?;
         if bytes.len() % 2 != 0 {
             return None;
         }

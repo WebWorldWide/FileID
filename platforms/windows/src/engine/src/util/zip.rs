@@ -165,12 +165,10 @@ where
     let backup = parent.join(format!(".fileid-backup-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir(&backup).context("creating zip promotion backup")?;
     let mut files = Vec::new();
-    for entry in walkdir::WalkDir::new(stage).follow_links(false) {
-        let entry = entry.context("walking zip staging tree")?;
-        if entry.file_type().is_file() {
+    for (path, file_type) in crate::util::walk::entries(stage, usize::MAX, true).context("walking zip staging tree")? {
+        if file_type.is_file() {
             files.push(
-                entry
-                    .path()
+                path
                     .strip_prefix(stage)
                     .context("staged file escaped extraction root")?
                     .to_path_buf(),
@@ -552,10 +550,10 @@ mod tests {
             let zip = make_zip_with_entries(&temp, &entries);
             let parent_canon = std::fs::canonicalize(&temp).unwrap_or(temp.clone());
             let _ = extract_into_parent(&zip);
-            for entry in walkdir::WalkDir::new(&temp).into_iter().flatten() {
-                if entry.file_type().is_file() {
-                    let real = std::fs::canonicalize(entry.path())
-                        .unwrap_or_else(|_| entry.path().to_path_buf());
+            for (path, file_type) in crate::util::walk::entries(&temp, usize::MAX, false).unwrap_or_default() {
+                if file_type.is_file() {
+                    let real = std::fs::canonicalize(&path)
+                        .unwrap_or_else(|_| path.clone());
                     proptest::prop_assert!(
                         real.starts_with(&parent_canon),
                         "file {} escaped parent {}",

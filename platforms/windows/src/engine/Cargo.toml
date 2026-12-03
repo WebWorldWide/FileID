@@ -26,13 +26,11 @@ required-features = ["audio", "ml"]
 fileid-video = { version = "0.1.0", path = "../../../../shared/crates/fileid-video" }
 # Async runtime + bounded channels.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "fs", "process"] }
-async-channel = "2"
 parking_lot = "0.13"
 
 # Serialization — IPC protocol, settings, structured logs.
 serde      = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-base64     = "0.23"
 # 0.4.20+ for RUSTSEC-2020-0071 / RUSTSEC-2020-0159 (panic-on-invalid-timestamp + localtime_r soundness).
 chrono     = { version = "0.4.20", features = ["serde"] }
 
@@ -50,7 +48,6 @@ tracing-log        = { version = "0.2", default-features = false, features = ["l
 anyhow    = "1"
 
 # Filesystem walk for the small tree walks (staging, model dirs); the scan's parallel walk is util::walk.
-walkdir   = "2"
 
 
 # HTTP — the only network surface: user-initiated model downloads (downloader.rs) and loopback calls to the local runtime (models/vlm_server.rs).

@@ -334,14 +334,11 @@ fn required_runtime_artifacts(file: &FileEntry) -> Option<Vec<PathBuf>> {
     let root = file.dest.parent()?;
     let name = file.dest.file_name()?.to_str()?;
     let required = runtime_required_names(name)?;
-    let mut entries = walkdir::WalkDir::new(root)
-        .follow_links(false)
-        .max_depth(8)
+    let mut entries = crate::util::walk::entries(root, 8, false)
+        .ok()?
         .into_iter()
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_file())
-        .filter(|entry| entry.metadata().is_ok_and(|metadata| metadata.len() > 0))
-        .map(|entry| entry.into_path())
+        .filter(|(path, file_type)| file_type.is_file() && std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.len() > 0))
+        .map(|(path, _)| path)
         .collect::<Vec<_>>();
     entries.sort();
     required

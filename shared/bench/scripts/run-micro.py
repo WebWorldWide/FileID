@@ -9,7 +9,7 @@ job raises the load average itself. Runs alternate which side goes first so neit
 cache or thermal state.
 
 usage: run-micro.py <scratch dir> <results prefix> <component> [component ...]
-components: hash zip hex mem walk walk-system walk-cold log ann ann-small http pdf video jpeg
+components: hash zip hex mem walk walk-system walk-cold log ann ann-small http pdf video jpeg base64 dirlist mpmc
 """
 import json, os, subprocess, sys, time
 
@@ -165,5 +165,15 @@ for component in components:
                         sides.reverse()
                     for side, command in sides:
                         run("jpeg", command, side=side, rep=rep, file_name=os.path.basename(photo), scale=eighths)
+    elif component == "base64":
+        pair("base64", [f"{target}/new_base64"], [f"{target}/old_base64"])
+    elif component == "dirlist":
+        for tag, root, depth in (("dirlist-200k", os.path.join(scratch, "tree200k"), "11"), ("dirlist-frameworks", "/System/Library/Frameworks", "4")):
+            pair(tag, [f"{target}/new_dirlist", root, depth, "5"], [f"{target}/old_dirlist", root, depth, "5"])
+    elif component == "mpmc":
+        # The tagging pipeline: one walker feeding decoders (256 slots), decoders feeding inference, and a balanced case.
+        for producers, consumers, capacity in ((1, 8, 256), (8, 2, 16), (4, 4, 64)):
+            arguments = [str(producers), str(consumers), "400000", str(capacity)]
+            pair(f"mpmc-{producers}x{consumers}-{capacity}", [f"{target}/new_mpmc", *arguments], [f"{target}/old_mpmc", *arguments])
     else:
         raise SystemExit(f"unknown component {component}")
