@@ -39,10 +39,11 @@ rusqlite = { version = "0.43", features = ["bundled", "blob", "limits", "fallibl
 # FTS5 ships in `bundled` since rusqlite 0.31; explicit feature flag isn't needed but documented here.
 
 # Logs — structured local-only tracing. NEVER goes off-device.
-tracing            = "0.1"
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "tracing-log"] }
-# Already in the graph through tracing-subscriber; named here to normalise `log` records' metadata.
-tracing-log        = { version = "0.2", default-features = false, features = ["log-tracer", "std"] }
+# The subscriber, its filter and formats are in-house (src/logging/).
+tracing            = { version = "0.1", default-features = false, features = ["std"] }
+# tract and pdfium-render log through `log`; src/logging/log_bridge.rs forwards their records. Already in the graph
+# through them, so it is only enabled with them.
+log                = { version = "0.4", optional = true }
 
 # Errors.
 anyhow    = "1"
@@ -159,12 +160,12 @@ windows = { version = "0.62", features = [
 default = ["ml", "audio", "pdf-analyze", "own-pdf", "own-video"]
 # The engine process: command handlers, IPC server, scan session, catalog index and the tract and ndarray
 # model wrappers. Without it the library is the database, IPC types, paths, shell adapters and model registry.
-ml = ["dep:tract-onnx", "dep:tract-linalg", "dep:ndarray"]
+ml = ["dep:tract-onnx", "dep:tract-linalg", "dep:ndarray", "dep:log"]
 # Audio tags and container checks via the in-house reader. Without it audio files are catalogued with no tags.
 audio = ["dep:fileid-audio"]
 # Engine-side PDF rasterization via pdfium-render, which bundles a pre-built pdfium (~15 MB). Without it
 # pipeline/deep_analyze.rs falls back to a stub.
-pdf-analyze = ["dep:pdfium-render"]
+pdf-analyze = ["dep:pdfium-render", "dep:log"]
 # Reads PDF text with the in-house `fileid-pdf` crate first. Any error, an encrypted or damaged
 # file, a file over 64 MiB, text with no Unicode mapping or a page with no text falls back to the
 # previous reader (PDFKit on the Mac, pdfium elsewhere).

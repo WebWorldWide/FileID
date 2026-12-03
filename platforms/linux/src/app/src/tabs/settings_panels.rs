@@ -487,7 +487,7 @@ pub fn advanced(engine: &Rc<RefCell<EngineClient>>) -> gtk::Widget {
         let (storage, scans) = (storage.clone(), scans.clone());
         Rc::new(move || {
             let overview = crate::engine_client::read_db(read_overview);
-            let (tx, sizes) = async_channel::bounded(1);
+            let (tx, sizes) = crate::channel::bounded(1);
             thread::spawn(move || {
                 let _ = tx.send_blocking(storage_sizes());
             });
@@ -608,7 +608,7 @@ fn run_reset(engine: &Rc<RefCell<EngineClient>>, status: &gtk::Label) {
     let child = engine.borrow_mut().take_engine_for_reset();
     status.set_label("Erasing…");
     status.set_visible(true);
-    let (tx, rx) = async_channel::bounded(1);
+    let (tx, rx) = crate::channel::bounded(1);
     thread::spawn(move || {
         if let Some(mut child) = child {
             let deadline = Instant::now() + Duration::from_secs(20);

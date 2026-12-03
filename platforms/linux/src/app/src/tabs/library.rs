@@ -1240,7 +1240,7 @@ async fn catalog_roundtrip(
 fn read_rows_in_order(
     ids: Vec<i64>,
     kind: Option<String>,
-) -> async_channel::Receiver<Vec<FileRow>> {
+) -> crate::channel::Receiver<Vec<FileRow>> {
     crate::engine_client::read_db(move |conn| {
         let mut found = HashMap::new();
         let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");

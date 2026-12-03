@@ -48,7 +48,7 @@ fn contains(root: &str, path: &str) -> bool {
 
 /// The same root listing Settings → Locations reads, off the main loop. An
 /// unreadable catalog reads as "nothing offline".
-pub(super) fn read() -> async_channel::Receiver<OfflineRoots> {
+pub(super) fn read() -> crate::channel::Receiver<OfflineRoots> {
     crate::engine_client::read_db(|conn| {
         fileid_engine::commands::roots::list(conn)
             .map(|roots| OfflineRoots::new(&roots))
