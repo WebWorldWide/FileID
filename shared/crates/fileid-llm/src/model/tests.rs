@@ -22,6 +22,20 @@ fn model(dtype: GgmlType, threads: usize, max_ctx: usize, isa: Option<Isa>) -> M
     .unwrap()
 }
 
+const ALL_TYPES: [GgmlType; 11] = [
+    GgmlType::Q8_0,
+    GgmlType::Q4_0,
+    GgmlType::Q4_1,
+    GgmlType::Q5_0,
+    GgmlType::Q5_1,
+    GgmlType::Q4K,
+    GgmlType::Q5K,
+    GgmlType::Q6K,
+    GgmlType::F16,
+    GgmlType::BF16,
+    GgmlType::F32,
+];
+
 fn prompt(n: usize) -> Vec<u32> {
     (0..n).map(|i| ((i * 37 + 11) % 250) as u32).collect()
 }
@@ -61,7 +75,7 @@ fn config_is_read_from_metadata() {
 
 #[test]
 fn prefill_equals_token_by_token_decode() {
-    for dtype in [GgmlType::Q8_0, GgmlType::Q4K, GgmlType::F16] {
+    for dtype in ALL_TYPES {
         let tokens = prompt(19);
         let mut batched = model(dtype, 2, 64, None);
         let from_prefill = batched.forward(&tokens).unwrap().to_vec();
@@ -94,7 +108,7 @@ fn splitting_a_prefill_across_calls_gives_the_same_logits() {
 
 #[test]
 fn thread_count_does_not_change_logits() {
-    for dtype in [GgmlType::Q8_0, GgmlType::Q4K] {
+    for dtype in ALL_TYPES {
         let tokens = prompt(12);
         let reference = model(dtype, 1, 64, None).forward(&tokens).unwrap().to_vec();
         for threads in [2, 5, 8] {
@@ -118,18 +132,21 @@ fn neon_and_scalar_paths_give_identical_logits() {
         return;
     }
     let tokens = prompt(10);
-    let neon = model(GgmlType::Q4K, 2, 64, Some(Isa::Neon))
-        .forward(&tokens)
-        .unwrap()
-        .to_vec();
-    let scalar = model(GgmlType::Q4K, 2, 64, Some(Isa::Scalar))
-        .forward(&tokens)
-        .unwrap()
-        .to_vec();
-    assert_eq!(
-        neon.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-        scalar.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
-    );
+    for dtype in ALL_TYPES {
+        let neon = model(dtype, 2, 64, Some(Isa::Neon))
+            .forward(&tokens)
+            .unwrap()
+            .to_vec();
+        let scalar = model(dtype, 2, 64, Some(Isa::Scalar))
+            .forward(&tokens)
+            .unwrap()
+            .to_vec();
+        assert_eq!(
+            neon.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            scalar.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            "{dtype:?}"
+        );
+    }
 }
 
 #[test]

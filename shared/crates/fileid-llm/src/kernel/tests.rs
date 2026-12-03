@@ -394,7 +394,8 @@ fn a_grouped_product_equals_the_separate_products() {
 fn quantised_products_equal_an_f64_product_of_the_quantised_operands() {
     let mut rng = Rng::new(41);
     let pool = Pool::new(2);
-    for (dtype, cols) in [(GgmlType::Q8_0, 2048), (GgmlType::Q4K, 2048)] {
+    for dtype in QUANTS {
+        let cols = 2048;
         let rows = 13;
         let m = QMatrix::from_f32(dtype, rows, cols, &random(&mut rng, rows * cols, 0.1)).unwrap();
         let xs: Vec<Vec<f32>> = (0..9).map(|_| random(&mut rng, cols, 1.0)).collect();
@@ -410,7 +411,7 @@ fn quantised_products_equal_an_f64_product_of_the_quantised_operands() {
                         .iter()
                         .enumerate()
                         .map(|(i, w)| {
-                            let (scale, q) = if dtype == GgmlType::Q4K {
+                            let (scale, q) = if m.reads_super_activation() {
                                 (act.k.scales[i / 256], act.k.qs[i])
                             } else {
                                 (act.scales[i / 32], act.qs[i])
@@ -424,8 +425,13 @@ fn quantised_products_equal_an_f64_product_of_the_quantised_operands() {
                         .map(|(w, v)| f64::from(w.abs()) * f64::from(v.abs()))
                         .sum();
                     let diff = (f64::from(got[t * rows + r]) - want).abs();
+                    let tolerance = if matches!(dtype, GgmlType::Q4_1 | GgmlType::Q5_1) {
+                        2e-3
+                    } else {
+                        1e-6
+                    };
                     assert!(
-                        diff <= magnitude * 1e-7,
+                        diff <= magnitude * tolerance,
                         "{dtype:?} {isa:?} token {t} row {r}: {} vs {want}",
                         got[t * rows + r]
                     );

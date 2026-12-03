@@ -16,7 +16,7 @@ use std::arch::x86_64::{
     __m128, __m128i, __m256i, _mm_add_epi32, _mm_add_ps, _mm_cvtepi8_epi32, _mm_cvtepi32_ps,
     _mm_cvtepu8_epi32, _mm_cvtph_ps, _mm_fmadd_ps, _mm_fnmadd_ps, _mm_loadl_epi64, _mm_mul_ps,
     _mm_mullo_epi32, _mm_set1_epi32, _mm_set1_ps, _mm_setzero_ps, _mm_setzero_si128,
-    _mm_srli_si128, _mm_storeu_ps, _mm_sub_ps, _mm256_abs_epi8, _mm256_add_epi32, _mm256_and_si256,
+    _mm_srli_si128, _mm_storeu_ps, _mm256_abs_epi8, _mm256_add_epi32, _mm256_and_si256,
     _mm256_castsi256_si128, _mm256_dpbusd_avx_epi32, _mm256_dpbusd_epi32, _mm256_extracti128_si256,
     _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16, _mm256_permutevar8x32_epi32,
     _mm256_set1_epi8, _mm256_set1_epi16, _mm256_setr_epi32, _mm256_setzero_si256, _mm256_sign_epi8,

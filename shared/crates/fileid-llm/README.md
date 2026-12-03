@@ -1,6 +1,6 @@
 # fileid-llm
 
-FileID's own transformer runtime in pure Rust with no third-party dependencies: GGUF reader and writer, Q8_0 / Q4_K / F16 kernels (portable and AArch64 `sdot`), a persistent thread pool, a byte-level BPE tokenizer, and a Qwen3 decoder with an f16 KV cache. It lives outside every workspace. The engine links it only with its off-by-default `own-llm` feature, to serve Qwen3-VL describe and text chat in-process on the CPU; llama-server serves everything else.
+FileID's own transformer runtime in pure Rust with no third-party dependencies: GGUF reader and writer, kernels for F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q4_K, Q5_K and Q6_K (portable, AArch64 `sdot`, x86-64 AVX2 and VNNI), a persistent thread pool, a byte-level BPE tokenizer, and a Qwen3 decoder with an f16 KV cache. It lives outside every workspace. The engine links it only with its off-by-default `own-llm` feature, to serve Qwen3-VL describe and text chat in-process on the CPU; llama-server serves everything else.
 
 Everything here is written from public format descriptions and published algorithms and is Apache-2.0. No llama.cpp or MLX source is used or translated; they are only intended as black-box binaries for measurement. This is an engineering note, not a legal opinion on patents.
 
@@ -9,7 +9,7 @@ Everything here is written from public format descriptions and published algorit
 | Path | Purpose |
 | --- | --- |
 | `src/gguf` | Bounds-checked GGUF v2/v3 reader, streaming writer |
-| `src/quant` | f16, Q8_0, Q4_K block formats, int8 activation quantiser |
+| `src/quant` | f16, bf16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q4_K, Q5_K, Q6_K block formats, int8 activation quantiser |
 | `src/kernel` | Scalar oracle, NEON four-row kernels, row-parallel matmul, thread pool |
 | `src/tokenizer` | Qwen pre-tokenizer, byte-level BPE, ChatML renderer |
 | `src/model` | Config, weights, RoPE, RMSNorm, attention, decoder, synthetic test model |
@@ -35,6 +35,12 @@ python3 -I bench/ref_bpe.py tokenizer.json tests/golden    # regenerate tokenize
 ```
 
 The q4_k conversion requantises already 4-bit weights, so it is valid for speed and kernel tests but not for quality comparison. The token embedding table stays Q8_0 in that file.
+
+## Quantisation formats
+
+Dequantisation of every format is bit-identical to ggml's reference. `bench/ggml_quant_dump.c` writes random blocks, ggml's dequantised floats and its row products from a llama.cpp build; `FILEID_LLM_GGML_DUMP=<dir> cargo test --release --test ggml_reference` compares them.
+
+Weights are regrouped four rows at a time at load. Q4_0 and Q5_0 become eight-bit centred weights in the Q8_0 layout (exact), Q4_1 and Q5_1 keep unsigned weights with a per-block minimum, and Q5_K and Q6_K store one byte per weight, so the four-bit and five-bit formats take 1.3 to 1.9 times their file size in memory. Q4_K, Q5_K and Q6_K products follow the accumulation order of llama.cpp's repacked AArch64 kernels, including the Q6_K difference between its four-token and single-token kernels (the last `n % 4` tokens of a batch use the single-token form). BF16 weights are multiplied with f32 activations; llama.cpp rounds the activations to bf16 first, so BF16 products can differ from it by up to about 1e-2 relative.
 
 ## Comparing with llama.cpp number for number
 
