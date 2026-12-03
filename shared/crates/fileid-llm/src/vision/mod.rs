@@ -6,15 +6,17 @@ mod attention;
 mod config;
 mod encoder;
 mod image;
-mod math;
+pub(crate) mod math;
 mod patch;
 mod posembed;
 mod resample;
+mod siglip;
 pub mod synthetic;
 
 pub use config::{Projector, VisionConfig};
 pub use encoder::{ImageEmbeddings, VisionEncoder};
 pub use image::{ImageLimits, Preprocessed, RgbImage, preprocess, target_size};
+pub use siglip::{SiglipConfig, SiglipEncoder};
 
 #[cfg(test)]
 mod tests;

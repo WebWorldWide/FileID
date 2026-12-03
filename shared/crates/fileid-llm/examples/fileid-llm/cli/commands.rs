@@ -7,10 +7,11 @@ use super::args::Args;
 use super::json_out::Object;
 use super::session::{Session, cpu_seconds, load_average};
 use fileid_llm::error::{LlmError, Result};
+use fileid_llm::model::Arch;
 use fileid_llm::sampler::{Sampler, SamplerConfig, argmax};
-use fileid_llm::tokenizer::{ChatMessage, Role, render_chatml};
+use fileid_llm::tokenizer::{ChatMessage, Role, render_chatml, render_gemma};
 
-pub const USAGE: &str = "usage: fileid-llm <gen|logits|bench|describe|embed-image> [--model FILE] [--threads N] [--ctx N] [--isa scalar|neon]
+pub const USAGE: &str = "usage: fileid-llm <gen|tokenize|logits|bench|describe|embed-image> [--model FILE] [--threads N] [--ctx N] [--isa scalar|neon]
   gen    --prompt TEXT [--chat] [--max-tokens N] [--temperature T] [--top-k K] [--top-p P] [--seed S]
   logits --prompts FILE --out DIR [--chat] [--fast-attention|--llama-attention]
   bench  [--prompt-tokens N] [--gen-tokens N] [--reps N]
@@ -23,9 +24,13 @@ fn prompt_ids(session: &Session, text: &str, chat: bool) -> Vec<u32> {
             role: Role::User,
             content: text.to_string(),
         };
-        session.tokenizer.encode(&render_chatml(&[message]))
+        let rendered = match session.model.config().arch {
+            Arch::Qwen3 => render_chatml(&[message]),
+            Arch::Gemma3 => render_gemma(&[message]),
+        };
+        session.tokenizer.encode(&rendered)
     } else {
-        session.tokenizer.encode(text)
+        session.tokenizer.encode_prompt(text)
     }
 }
 
@@ -38,6 +43,12 @@ fn top_ids(logits: &[f32], count: usize) -> Vec<u32> {
     });
     order.truncate(count);
     order
+}
+
+pub fn tokenize(args: &Args) -> Result<String> {
+    let session = Session::open(args)?;
+    let ids = prompt_ids(&session, args.required("prompt")?, args.flag("chat"));
+    Ok(Object::default().ids("ids", &ids).finish())
 }
 
 pub fn generate(args: &Args) -> Result<String> {

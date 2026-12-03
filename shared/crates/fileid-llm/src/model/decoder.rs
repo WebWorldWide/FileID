@@ -3,7 +3,7 @@ use std::io::{Read, Seek};
 
 use super::attention::{AttentionShape, attend};
 use super::attention_half;
-use super::config::{Config, RopeMode};
+use super::config::{Arch, Config, RopeMode};
 use super::ops::{Rope, rms_norm, rms_norm_heads, silu};
 use super::weights::Weights;
 use crate::error::{LlmError, Result};
@@ -12,6 +12,7 @@ use crate::kernel::{Input, Isa, Pool, QMatrix};
 use crate::kv_cache::KvCache;
 use crate::quant;
 use crate::quant::activation::QuantizedActivation;
+use crate::vision::math::{gelu_table, gelu_with};
 use crate::vulkan::{Context, GpuModel};
 
 #[derive(Debug, Clone, Copy)]
@@ -43,6 +44,7 @@ pub struct Model {
     config: Config,
     weights: Weights,
     rope: Rope,
+    rope_local: Rope,
     pool: Pool,
     isa: Isa,
     cache: KvCache,
@@ -129,14 +131,36 @@ fn norm_quantize_rows(
     });
 }
 
-/// `silu(gate) * up` into `hidden`, quantised for the next product. Fewer rows than chunks
+#[derive(Clone, Copy)]
+enum Gate {
+    Silu,
+    GeluTanh(&'static [f32]),
+}
+
+impl Gate {
+    fn of(arch: Arch) -> Self {
+        match arch {
+            Arch::Qwen3 => Self::Silu,
+            Arch::Gemma3 => Self::GeluTanh(gelu_table()),
+        }
+    }
+
+    fn apply(self, gate: f32, up: f32) -> f32 {
+        match self {
+            Self::Silu => silu(gate) * up,
+            Self::GeluTanh(table) => gelu_with(table, gate) * up,
+        }
+    }
+}
+
+/// `act(gate) * up` into `hidden`, quantised for the next product. Fewer rows than chunks
 /// cannot split by rows, so that case splits the elements and quantises afterwards.
 fn gate_quantize_rows(
     pool: &Pool,
     (gate, up): (&[f32], &[f32]),
     hidden: &mut [f32],
     acts: &mut [QuantizedActivation],
-    super_form: bool,
+    (kind, super_form): (Gate, bool),
 ) {
     let width = gate.len() / acts.len();
     if acts.len() < pool.threads() * 2 {
@@ -144,7 +168,7 @@ fn gate_quantize_rows(
         pool.for_each_chunk_mut(hidden, per, &|chunk, piece| {
             let first = chunk * per;
             for (i, o) in piece.iter_mut().enumerate() {
-                *o = silu(gate[first + i]) * up[first + i];
+                *o = kind.apply(gate[first + i], up[first + i]);
             }
         });
         quantize_rows(pool, acts, hidden, width, super_form);
@@ -156,7 +180,7 @@ fn gate_quantize_rows(
         for (i, (dst, act)) in out.chunks_exact_mut(width).zip(acts).enumerate() {
             let at = first + i * width;
             for (j, o) in dst.iter_mut().enumerate() {
-                *o = silu(gate[at + j]) * up[at + j];
+                *o = kind.apply(gate[at + j], up[at + j]);
             }
             act.quantize_for(dst, super_form);
         }
@@ -171,6 +195,15 @@ fn add_bias_rows(pool: &Pool, x: &mut [f32], bias: &[f32]) {
             row.iter_mut().zip(bias).for_each(|(v, b)| *v += b);
         }
     });
+}
+
+/// Normalises every `weight.len()`-wide row of `x` in place.
+fn norm_rows(x: &mut [f32], weight: &[f32], eps: f32) {
+    let mut row = vec![0f32; weight.len()];
+    for chunk in x.chunks_exact_mut(weight.len()) {
+        rms_norm(chunk, weight, eps, &mut row);
+        chunk.copy_from_slice(&row);
+    }
 }
 
 fn inputs<'a>(x: &'a [f32], width: usize, acts: &'a [QuantizedActivation]) -> Vec<Input<'a>> {
@@ -212,6 +245,7 @@ impl Model {
         let max_ctx = options.max_ctx.min(config.max_ctx).max(1);
         Self {
             rope: Rope::new(config.head_dim, config.rope_theta),
+            rope_local: Rope::new(config.head_dim, config.rope_theta_local),
             pool: Pool::new(options.threads),
             isa: options.isa.unwrap_or_else(Isa::detect),
             cache: KvCache::new(config.n_layers, config.n_kv_heads, config.head_dim, max_ctx),
@@ -386,7 +420,7 @@ impl Model {
             .map(|i| text_position(first + i))
             .collect();
         let next_position = first + tokens.len();
-        self.run(x, &positions, &[], next_position, true)?;
+        self.run(x, &positions, &[], next_position, (true, false))?;
         Ok(&self.logits)
     }
 
@@ -409,6 +443,9 @@ impl Model {
                 None => self.weights.tok_embd.dequantize_row(*token as usize, row)?,
             }
         }
+        if self.config.embed_scale != 1.0 {
+            x.iter_mut().for_each(|v| *v *= self.config.embed_scale);
+        }
         Ok(x)
     }
 
@@ -422,6 +459,25 @@ impl Model {
         deepstack: &[&[f32]],
         next_position: usize,
         want_logits: bool,
+    ) -> Result<Option<&[f32]>> {
+        self.forward_embeddings_with(
+            embeddings,
+            positions,
+            deepstack,
+            next_position,
+            (want_logits, false),
+        )
+    }
+
+    /// Like `forward_embeddings`; with `bidirectional` set every row also attends to the later rows
+    /// of this call, as the rows of one image do.
+    pub fn forward_embeddings_with(
+        &mut self,
+        embeddings: &[f32],
+        positions: &[[u32; 4]],
+        deepstack: &[&[f32]],
+        next_position: usize,
+        (want_logits, bidirectional): (bool, bool),
     ) -> Result<Option<&[f32]>> {
         let h = self.config.hidden;
         if embeddings.is_empty() || embeddings.len() != positions.len() * h {
@@ -439,7 +495,7 @@ impl Model {
             positions,
             deepstack,
             next_position,
-            want_logits,
+            (want_logits, bidirectional),
         )?;
         Ok(want_logits.then_some(&self.logits[..]))
     }
@@ -450,7 +506,7 @@ impl Model {
         positions: &[[u32; 4]],
         deepstack: &[&[f32]],
         next_position: usize,
-        want_logits: bool,
+        (want_logits, bidirectional): (bool, bool),
     ) -> Result<()> {
         let start = self.cache.len();
         let t = positions.len();
@@ -464,6 +520,9 @@ impl Model {
         let rotations: Vec<_> = positions
             .iter()
             .map(|p| match c.rope_mode {
+                RopeMode::Neox | RopeMode::Adjacent if c.arch == Arch::Gemma3 => {
+                    self.rope.angles_scaled(p[0] as usize, c.rope_scale)
+                }
                 RopeMode::Neox | RopeMode::Adjacent => self.rope.angles(p[0] as usize),
                 RopeMode::Interleaved => self.rope.angles_interleaved(*p, c.rope_sections),
                 RopeMode::Sectioned => self.rope.angles_sectioned(*p, c.rope_sections),
@@ -486,10 +545,13 @@ impl Model {
             self.next_position = next_position;
             return Ok(());
         }
-        let shape = AttentionShape {
-            n_heads: c.n_heads,
-            n_kv_heads: c.n_kv_heads,
-            head_dim: c.head_dim,
+        let local_rotations: Vec<_> = if c.has_local_rope() {
+            positions
+                .iter()
+                .map(|p| self.rope_local.angles(p[0] as usize))
+                .collect()
+        } else {
+            Vec::new()
         };
         let mut scratch = std::mem::take(&mut self.scratch);
         let Scratch {
@@ -510,6 +572,19 @@ impl Model {
         let (pool, isa, super_form) = (&self.pool, self.isa, self.super_form);
 
         for (index, layer) in self.weights.layers.iter().enumerate() {
+            let sliding = c.is_sliding(index);
+            let rotations = if sliding {
+                &local_rotations
+            } else {
+                &rotations
+            };
+            let shape = AttentionShape {
+                n_heads: c.n_heads,
+                n_kv_heads: c.n_kv_heads,
+                head_dim: c.head_dim,
+                window: if sliding { c.sliding_window } else { 0 },
+                bidirectional,
+            };
             norm_quantize_rows(
                 pool,
                 &x,
@@ -572,9 +647,9 @@ impl Model {
                 trace.push((format!("Kcur-{index}"), k.clone()));
             }
             attn.resize(t * q_width, 0.0);
-            if self.llama_attention && t <= attention_half::MAX_BATCH {
+            if self.llama_attention && c.arch == Arch::Qwen3 && t <= attention_half::MAX_BATCH {
                 attention_half::attend_half(pool, &self.cache, index, shape, q, start, attn);
-            } else if self.llama_attention {
+            } else if self.llama_attention && c.arch == Arch::Qwen3 {
                 attention_half::attend_tiled(pool, &self.cache, index, shape, q, start, attn);
             } else {
                 attend(pool, isa, &self.cache, index, shape, q, start, attn);
@@ -593,6 +668,9 @@ impl Model {
             );
             if let Some(trace) = self.row_trace.as_mut() {
                 trace.push((format!("attn_out-{index}"), projected.clone()));
+            }
+            if let Some(weight) = &layer.post_attn_norm {
+                norm_rows(projected, weight, c.rms_eps);
             }
             x.iter_mut().zip(&*projected).for_each(|(a, b)| *a += b);
             if let Some(trace) = self.row_trace.as_mut() {
@@ -617,7 +695,13 @@ impl Model {
                 (pool, isa),
             );
             hidden.resize(gate.len(), 0.0);
-            gate_quantize_rows(pool, (gate, up), hidden, acts, super_form);
+            gate_quantize_rows(
+                pool,
+                (gate, up),
+                hidden,
+                acts,
+                (Gate::of(c.arch), super_form),
+            );
             project_group(
                 [&layer.w_down],
                 hidden,
@@ -632,6 +716,9 @@ impl Model {
                 trace.push((format!("ffn_up-{index}"), up.clone()));
                 trace.push((format!("ffn_swiglu-{index}"), hidden.clone()));
                 trace.push((format!("ffn_out-{index}"), down.clone()));
+            }
+            if let Some(weight) = &layer.post_ffn_norm {
+                norm_rows(down, weight, c.rms_eps);
             }
             x.iter_mut().zip(&*down).for_each(|(a, b)| *a += b);
             if let Some(trace) = self.row_trace.as_mut() {
@@ -666,6 +753,11 @@ impl Model {
         self.weights
             .output_head()
             .matmul(&[input], &mut self.logits, &self.pool, self.isa);
+        if c.final_softcap != 0.0 {
+            for v in &mut self.logits {
+                *v = (*v * (1.0 / c.final_softcap)).tanh() * c.final_softcap;
+            }
+        }
         Ok(())
     }
 }

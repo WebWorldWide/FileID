@@ -120,7 +120,7 @@ impl QMatrix {
         data: Vec<u8>,
         plain: bool,
     ) -> Result<Self> {
-        if matches!(dtype, GgmlType::Other(_) | GgmlType::Q6K) {
+        if matches!(dtype, GgmlType::Other(_)) {
             return Err(LlmError::Unsupported(format!("tensor type {}", dtype.id())));
         }
         if rows == 0 || cols == 0 {

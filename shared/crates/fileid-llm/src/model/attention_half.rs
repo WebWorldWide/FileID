@@ -147,6 +147,7 @@ pub fn attend_half(
         n_heads,
         n_kv_heads,
         head_dim,
+        ..
     } = shape;
     assert!(
         head_dim.is_multiple_of(STEP),
@@ -154,13 +155,15 @@ pub fn attend_half(
     );
     let group = n_heads / n_kv_heads;
     let scale = 1.0 / (head_dim as f32).sqrt();
-    let single = out.len() == n_heads * head_dim;
+    let tokens = out.len() / (n_heads * head_dim);
+    let single = tokens == 1;
     let chunks = pool.threads();
     let native = native_half();
     pool.for_each_chunk_mut(out, head_dim, &|index, dst| {
         let (token, head) = (index / n_heads, index % n_heads);
         let kv_head = head / group;
-        let context = first_pos + token + 1;
+        let visible = shape.visible(first_pos, token, tokens);
+        let context = visible.end;
         let query: Vec<u16> = q[index * head_dim..(index + 1) * head_dim]
             .iter()
             .map(|v| f32_to_f16(*v))
@@ -170,7 +173,7 @@ pub fn attend_half(
             let size = padded.div_ceil(chunks);
             let partials: Vec<Partial> = (0..chunks)
                 .map(|c| {
-                    let (from, to) = (c * size, ((c + 1) * size).min(context));
+                    let (from, to) = ((c * size).max(visible.start), ((c + 1) * size).min(context));
                     run_chunk(
                         native,
                         cache,
@@ -184,7 +187,7 @@ pub fn attend_half(
                 .collect();
             merge(&partials, dst);
         } else {
-            let whole = run_chunk(native, cache, layer, kv_head, &query, scale, 0..context);
+            let whole = run_chunk(native, cache, layer, kv_head, &query, scale, visible);
             let inverse = if whole.sum == 0.0 {
                 0.0
             } else {
@@ -232,7 +235,12 @@ pub fn attend_tiled(
         n_heads,
         n_kv_heads,
         head_dim,
+        ..
     } = shape;
+    assert!(
+        shape.window == 0 && !shape.bidirectional,
+        "the tiled kernel here handles plain causal attention only"
+    );
     let group = n_heads / n_kv_heads;
     let scale = 1.0 / (head_dim as f32).sqrt();
     let tokens = out.len() / (n_heads * head_dim);
@@ -288,6 +296,8 @@ mod tests {
             n_heads: 1,
             n_kv_heads: 1,
             head_dim: 64,
+            window: 0,
+            bidirectional: false,
         };
         let mut out = vec![0f32; 64];
         attend_half(&Pool::new(1), &cache, 0, shape, &q, 0, &mut out);
@@ -303,6 +313,8 @@ mod tests {
             n_heads: 1,
             n_kv_heads: 1,
             head_dim: 128,
+            window: 0,
+            bidirectional: false,
         };
         let (mut half, mut full) = (vec![0f32; 128], vec![0f32; 128]);
         attend_half(&Pool::new(2), &cache, 0, shape, &q, 199, &mut half);

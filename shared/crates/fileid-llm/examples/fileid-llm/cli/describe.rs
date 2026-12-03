@@ -8,6 +8,7 @@ use super::args::Args;
 use super::json_out::Object;
 use super::session::load_average;
 use fileid_llm::error::{LlmError, Result};
+use fileid_llm::gemma_vlm::GemmaVlm;
 use fileid_llm::gguf::Gguf;
 use fileid_llm::kernel::Isa;
 use fileid_llm::vision::{ImageEmbeddings, ImageLimits, RgbImage, VisionEncoder, preprocess};
@@ -117,7 +118,64 @@ pub fn embed(args: &Args) -> Result<String> {
         .finish())
 }
 
+fn describe_gemma(args: &Args) -> Result<String> {
+    let started = Instant::now();
+    let options = options(args)?;
+    let mut vlm = GemmaVlm::load(
+        Path::new(args.required("model")?),
+        Path::new(args.required("mmproj")?),
+        options.threads,
+        options.isa,
+    )?;
+    let load_seconds = started.elapsed().as_secs_f64();
+    let placement = if args.flag("image-last") {
+        ImagePlacement::AfterText
+    } else {
+        ImagePlacement::BeforeText
+    };
+    let prompt = args.required("prompt")?;
+    let max_tokens = args.number("max-tokens", 80)?;
+    let load_before = load_average();
+    let embeddings = match args.optional("embeddings") {
+        None => vlm.embed(&image(args)?)?,
+        Some(path) => fs::read(path)?
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect(),
+    };
+    if let Some(path) = args.optional("save-embeddings") {
+        let bytes: Vec<u8> = embeddings.iter().flat_map(|v| v.to_le_bytes()).collect();
+        fs::write(path, bytes)?;
+    }
+    let forced = match args.optional("force-text") {
+        None => Vec::new(),
+        Some(text) => vlm.tokenizer().encode(text),
+    };
+    let result = vlm.describe_embeddings(&embeddings, prompt, max_tokens, placement, &forced)?;
+    let t = &result.timings;
+    Ok(Object::default()
+        .raw("image_tokens", result.image_tokens)
+        .raw("prompt_tokens", result.prompt_tokens)
+        .raw("generated_tokens", result.ids.len())
+        .number("first_margin", f64::from(result.first_margin))
+        .ids("ids", &result.ids)
+        .string("text", &result.text)
+        .number("load_s", load_seconds)
+        .number("prefill_s", t.prefill_seconds)
+        .number("decode_s", t.decode_seconds)
+        .number(
+            "decode_tok_s",
+            result.ids.len().saturating_sub(1) as f64 / t.decode_seconds,
+        )
+        .number("load_average_before", load_before)
+        .number("load_average_after", load_average())
+        .finish())
+}
+
 pub fn describe(args: &Args) -> Result<String> {
+    if GemmaVlm::supports(Path::new(args.required("model")?)) {
+        return describe_gemma(args);
+    }
     let (mut vlm, load_seconds) = load(args)?;
     if let Some(dir) = args.optional("trace-dir") {
         fs::create_dir_all(dir)?;

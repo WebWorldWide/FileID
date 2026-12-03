@@ -6,6 +6,7 @@ pub mod error;
 pub mod flash;
 #[cfg(target_arch = "aarch64")]
 mod flash_neon;
+pub mod gemma_vlm;
 pub mod gguf;
 pub mod json;
 pub mod kernel;
@@ -13,6 +14,7 @@ pub mod kv_cache;
 pub mod model;
 pub mod quant;
 pub mod rng;
+pub mod runtime;
 pub mod sampler;
 pub mod tokenizer;
 pub mod vision;

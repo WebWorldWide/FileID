@@ -219,7 +219,12 @@ fn resize_bilinear(src: &RgbImage, width: usize, height: usize) -> RgbImage {
 }
 
 /// Resizes to `(width, height)` keeping the aspect ratio and centring on black.
-fn fit_on_black(src: &RgbImage, width: usize, height: usize, filter: Option<Filter>) -> RgbImage {
+pub(crate) fn fit_on_black(
+    src: &RgbImage,
+    width: usize,
+    height: usize,
+    filter: Option<Filter>,
+) -> RgbImage {
     if src.width == width && src.height == height {
         return src.clone();
     }

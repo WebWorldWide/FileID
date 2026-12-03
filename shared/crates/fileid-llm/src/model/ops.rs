@@ -68,6 +68,20 @@ impl Rope {
             .unzip()
     }
 
+    /// Angles of position `pos` with every angle multiplied by `scale` after the recurrence, as
+    /// llama.cpp's linear rope scaling does.
+    pub fn angles_scaled(&self, pos: usize, scale: f32) -> (Vec<f32>, Vec<f32>) {
+        let mut angle = pos as f32;
+        (0..self.pairs)
+            .map(|_| {
+                let scaled = scale * angle;
+                let pair = (scaled.cos(), scaled.sin());
+                angle *= self.ratio;
+                pair
+            })
+            .unzip()
+    }
+
     /// Angles for a token whose four position axes (time, height, width, extra) differ.
     /// Pair `j` takes its axis from the interleaved pattern t, h, w, t, h, w, ... limited by each
     /// axis' section length, and the leftover pairs use the extra axis.

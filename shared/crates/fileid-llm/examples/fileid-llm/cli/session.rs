@@ -59,7 +59,7 @@ impl Session {
                 && (args.flag("llama-attention") || fileid_llm::vlm::llama_arithmetic_is_native()),
         );
         let tokenizer = Tokenizer::from_gguf(&gguf)?;
-        let stop_tokens = ["<|im_end|>", "<|endoftext|>"]
+        let stop_tokens = ["<|im_end|>", "<|endoftext|>", "<end_of_turn>", "<eos>"]
             .iter()
             .filter_map(|t| tokenizer.token_id(t))
             .collect();

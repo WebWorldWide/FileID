@@ -10,7 +10,7 @@ use super::kernels::Kernels;
 use super::matrix::{Act, Format, Matrix};
 use crate::error::{LlmError, Result};
 use crate::gguf::{GgmlType, Gguf};
-use crate::model::Config;
+use crate::model::{Arch, Config, RopeMode};
 use crate::quant;
 
 /// Tokens run through the layers in one command buffer.
@@ -145,6 +145,15 @@ impl GpuModel {
         capacity: usize,
     ) -> Result<Self> {
         let c = config;
+        if c.arch != Arch::Qwen3
+            || !c.qk_norm
+            || c.qkv_bias
+            || !matches!(c.rope_mode, RopeMode::Neox | RopeMode::Interleaved)
+        {
+            return Err(LlmError::Unsupported(
+                "vulkan: only the Qwen3 and Qwen3-VL layouts run on the GPU".into(),
+            ));
+        }
         if c.head_dim > 256
             || !c.head_dim.is_multiple_of(2)
             || !c.n_heads.is_multiple_of(c.n_kv_heads)

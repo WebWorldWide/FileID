@@ -3,6 +3,7 @@
 
 pub mod bf16;
 pub mod dot_scalar;
+mod f16_gemm;
 mod gemm_f32;
 mod packed;
 mod pool;
@@ -20,6 +21,7 @@ mod half_neon;
 #[cfg(target_arch = "x86_64")]
 mod half_x86;
 
+pub use f16_gemm::F16Matrix;
 pub use pool::Pool;
 pub use qmatrix::QMatrix;
 
