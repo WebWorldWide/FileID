@@ -568,11 +568,11 @@ dependencies = [
  "chrono",
  "fileid-ann",
  "fileid-http",
+ "fileid-jpeg",
  "fileid-meta",
  "fileid-video",
  "fileid-zip",
  "image",
- "jpeg-decoder",
  "libc",
  "ndarray",
  "parking_lot 0.13.0",
@@ -603,6 +603,10 @@ dependencies = [
  "tokio-rustls",
  "webpki-roots",
 ]
+
+[[package]]
+name = "fileid-jpeg"
+version = "0.1.0"
 
 [[package]]
 name = "fileid-meta"
@@ -893,12 +897,6 @@ name = "itoa"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
-
-[[package]]
-name = "jpeg-decoder"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
 
 [[package]]
 name = "js-sys"

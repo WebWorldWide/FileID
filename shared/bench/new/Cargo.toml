@@ -15,13 +15,15 @@ mem = ["dep:libc"]
 hex = []
 hash = ["dep:ring"]
 zip = ["dep:fileid-zip"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip"]
+jpeg = ["dep:fileid-jpeg"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
 fileid-http = { path = "../../crates/fileid-http", optional = true }
 fileid-ann = { path = "../../crates/fileid-ann", optional = true }
 fileid-zip = { path = "../../crates/fileid-zip", optional = true }
+fileid-jpeg = { path = "../../crates/fileid-jpeg", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"], optional = true }
 chrono = { version = "0.4.20", optional = true }
 serde_json = { version = "1", features = ["preserve_order"], optional = true }
@@ -72,3 +74,8 @@ required-features = ["hash"]
 name = "new_zip"
 path = "src/bin/new_zip.rs"
 required-features = ["zip"]
+
+[[bin]]
+name = "new_jpeg"
+path = "src/bin/new_jpeg.rs"
+required-features = ["jpeg"]

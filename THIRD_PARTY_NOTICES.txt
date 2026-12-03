@@ -354,7 +354,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (436)
+4. Rust crates (435)
 ==============================================================================
 
 adler2 2.0.1  [0BSD OR MIT OR Apache-2.0]
@@ -848,9 +848,6 @@ itertools 0.15.0  [MIT OR Apache-2.0]
 itoa 1.0.18  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/itoa
-jpeg-decoder 0.3.2  [MIT OR Apache-2.0]
-  Copyright (c) 2016 The jpeg-decoder Developers
-  https://github.com/image-rs/jpeg-decoder
 js-sys 0.3.104  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
