@@ -41,8 +41,8 @@ rusqlite = { version = "0.43", features = ["bundled", "blob", "limits", "fallibl
 # Logs — structured local-only tracing. NEVER goes off-device.
 # The subscriber, its filter and formats are in-house (src/logging/).
 tracing            = { version = "0.1", default-features = false, features = ["std"] }
-# tract and pdfium-render log through `log`; src/logging/log_bridge.rs forwards their records. Already in the graph
-# through them, so it is only enabled with them.
+# tract logs through `log`; src/logging/log_bridge.rs forwards its records. Already in the graph through tract, so
+# it is only enabled with the `ml` feature.
 log                = { version = "0.4", optional = true }
 
 # Errors.
