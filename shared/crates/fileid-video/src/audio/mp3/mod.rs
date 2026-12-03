@@ -4,6 +4,9 @@
 //! Free-format streams are refused. Every count read from a stream is bounded, frames that cannot be decoded
 //! become silence, and output is limited to [`MAX_SAMPLES`](super::MAX_SAMPLES).
 
+// The loops keep the standard's table indexing so each can be checked against it line by line.
+#![allow(clippy::needless_range_loop)]
+
 mod bitstream;
 mod file;
 mod header;

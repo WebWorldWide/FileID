@@ -1,10 +1,9 @@
 //! Writes valid Layer I and Layer II streams of random content: every allocation, scale factor selection, quantiser
 //! class (grouped and ungrouped) and joint-stereo bound.
 
-#![allow(dead_code)]
+#![allow(dead_code, clippy::needless_range_loop)]
 
-#[path = "../../src/audio/mp3/tables.rs"]
-mod tables;
+use super::mp3_gen::tables;
 
 use super::vorbis_gen::Rng;
 use tables::{L2_ALLOC, L2_BANDS, L2_CLASSES};
@@ -32,7 +31,7 @@ struct Writer {
 impl Writer {
     fn put(&mut self, value: u32, n: u32) {
         for i in (0..n).rev() {
-            if self.bits % 8 == 0 {
+            if self.bits.is_multiple_of(8) {
                 self.bytes.push(0);
             }
             if value >> i & 1 != 0 {

@@ -5437,3 +5437,11 @@ Royalty-free codecs may be ours; patent-pooled ones stay with the operating syst
 - **Stream copy.** MKV/WebM into MP4/MOV/M4A, rotation inside MKV and fragmented MP4 sources are done in process (the `mp4_copy` and `mux` paths); no codec is decoded or encoded.
 - **Dispatch.** In Matroska, `A_FLAC`, `A_VORBIS` and `A_OPUS` are decoded in process; in Ogg, a Vorbis stream goes to the Vorbis decoder and anything else to the Opus reader, and a failure of either falls back to the system decoder as before.
 - **Proof.** Every decoder is bounded and fuzzed (`FUZZ_ITERATIONS=100000` in release, plus a debug run with overflow checks) and compared with the local ffmpeg in tests only; ffmpeg is never a runtime dependency.
+
+## 2026-12-02 — MP3 decoder in process (`agent/media4-mp3`)
+
+- **Allowed because the patents ran out.** The MP3 patents expired worldwide (the last in 2017), so `fileid-video::audio::mp3` is ours. H.264, HEVC and AAC stay with the operating system's decoders.
+- **What it decodes.** MPEG-1, 2 and 2.5 Layer III, plus Layers I and II (`layer12.rs`). Every block type, mixed blocks, mid/side and intensity stereo, the bit reservoir, and MPEG-2 LSF scale factors. `.mp3` files (ID3v2 skipped, Xing, Info and VBRI header frames read, LAME gapless trimming applied, free-format refused), and MP3 inside Matroska (`A_MPEG/L1..L3`) and MP4/MOV (`.mp3` and `mp4a` with object type 0x69 or 0x6B).
+- **Where it runs.** `media_native.rs` tries it before Media Foundation or GStreamer, so MP3 speech audio decodes in process on Windows and Linux. A file it refuses falls back to the system decoder as before.
+- **Bounds.** Output is capped at the shared audio sample limit, frame counts and sizes come from the header and are checked against the data, the reservoir and every Huffman read are bounded, and a damaged frame becomes silence.
+- **Proof.** Output matches ffmpeg's float decode within 1e-4 (4e-7 of the peak when larger) on lame-encoded clips (CBR and VBR, 8 to 320 kbps, mono, stereo, joint, all sample rates) and on generated streams that exercise every path (`tests/mp3_generated.rs`, `tests/mpeg12_decode.rs`). `tests/mp3_fuzz.rs` runs 120,000 file mutants plus 60,000 packet mutants in release (`FUZZ_ITERATIONS` overrides it), and a debug run with overflow checks. ffmpeg is used in tests only.
