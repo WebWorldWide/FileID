@@ -155,7 +155,12 @@ pub fn target_size_with(
     let f = align as f32;
     let round_by = |x: f32| {
         let q = x / f;
-        (if half_even { q.round_ties_even() } else { q.round() }) as usize * align
+        (if half_even {
+            q.round_ties_even()
+        } else {
+            q.round()
+        }) as usize
+            * align
     };
     let ceil_by = |x: f32| (x / f).ceil() as usize * align;
     let floor_by = |x: f32| (x / f).floor() as usize * align;
@@ -214,12 +219,7 @@ fn resize_bilinear(src: &RgbImage, width: usize, height: usize) -> RgbImage {
 }
 
 /// Resizes to `(width, height)` keeping the aspect ratio and centring on black.
-fn fit_on_black(
-    src: &RgbImage,
-    width: usize,
-    height: usize,
-    filter: Option<Filter>,
-) -> RgbImage {
+fn fit_on_black(src: &RgbImage, width: usize, height: usize, filter: Option<Filter>) -> RgbImage {
     if src.width == width && src.height == height {
         return src.clone();
     }

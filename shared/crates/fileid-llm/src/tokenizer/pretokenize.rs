@@ -62,7 +62,7 @@ fn letters_len(chars: &[char]) -> usize {
 }
 
 fn punctuation_len(chars: &[char]) -> usize {
-    punctuation_len_with(chars, |c| is_newline(c))
+    punctuation_len_with(chars, is_newline)
 }
 
 fn punctuation_len_with(chars: &[char], tail_char: impl Fn(char) -> bool) -> usize {

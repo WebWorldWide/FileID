@@ -358,14 +358,24 @@ impl RmsTower {
             }
         }
         self.unit_permutation_check(&sources, units_w * units_h)?;
-        self.run(image, regrouped, windows, Some(sources), grid_w, grid_h, &mut tap)
+        self.run(
+            image,
+            regrouped,
+            windows,
+            Some(sources),
+            grid_w,
+            grid_h,
+            &mut tap,
+        )
     }
 
     fn unit_permutation_check(&self, sources: &[usize], count: usize) -> Result<()> {
         let mut seen = vec![false; count];
         for s in sources {
             if *s >= count || std::mem::replace(&mut seen[*s], true) {
-                return Err(LlmError::Shape("window grouping is not a permutation".into()));
+                return Err(LlmError::Shape(
+                    "window grouping is not a permutation".into(),
+                ));
             }
         }
         if sources.len() != count {
@@ -406,13 +416,8 @@ impl RmsTower {
                     }
                 }
             });
-        let mut x = super::super::patch::embed(
-            &self.pool,
-            &patches,
-            c.patch_pixels(),
-            &self.patch,
-            hidden,
-        );
+        let mut x =
+            super::super::patch::embed(&self.pool, &patches, c.patch_pixels(), &self.patch, hidden);
         drop(patches);
         tap("patch_embed".into(), &x);
         if !self.pre_norm.is_empty() {
@@ -420,10 +425,8 @@ impl RmsTower {
         }
         tap("pre_ln".into(), &x);
 
-        let tables: Vec<(Vec<f32>, Vec<f32>)> = order
-            .iter()
-            .map(|(y, xx)| self.rotary(*y, *xx))
-            .collect();
+        let tables: Vec<(Vec<f32>, Vec<f32>)> =
+            order.iter().map(|(y, xx)| self.rotary(*y, *xx)).collect();
         let scale = 1.0 / (c.head_dim as f32).sqrt();
         let width = hidden;
         for (index, block) in self.blocks.iter().enumerate() {

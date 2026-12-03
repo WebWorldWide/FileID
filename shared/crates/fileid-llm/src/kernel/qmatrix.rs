@@ -120,7 +120,7 @@ impl QMatrix {
         data: Vec<u8>,
         plain: bool,
     ) -> Result<Self> {
-        if matches!(dtype, GgmlType::Other(_)) {
+        if matches!(dtype, GgmlType::Other(_) | GgmlType::Q6K) {
             return Err(LlmError::Unsupported(format!("tensor type {}", dtype.id())));
         }
         if rows == 0 || cols == 0 {
@@ -260,7 +260,14 @@ impl QMatrix {
         }
     }
 
-    fn float_rows(&self, floats: &[f32], first: usize, count: usize, inputs: &[Input], out: &Output) {
+    fn float_rows(
+        &self,
+        floats: &[f32],
+        first: usize,
+        count: usize,
+        inputs: &[Input],
+        out: &Output,
+    ) {
         let cols = self.cols;
         for r in (first..first + count).step_by(4) {
             let live = (first + count - r).min(4);

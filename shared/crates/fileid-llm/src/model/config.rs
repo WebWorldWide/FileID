@@ -84,9 +84,7 @@ impl Config {
             "llama" => RopeMode::Adjacent,
             _ => RopeMode::Neox,
         };
-        if arch == "llama"
-            && uint("rope.dimension_count").is_ok_and(|n| n != head_dim)
-        {
+        if arch == "llama" && uint("rope.dimension_count").is_ok_and(|n| n != head_dim) {
             return Err(LlmError::Unsupported("partial rotary dimensions".into()));
         }
         let config = Self {

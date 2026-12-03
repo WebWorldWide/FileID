@@ -115,9 +115,7 @@ impl VisionConfig {
         let config = Self {
             projector,
             window_pattern,
-            window_tokens: window_pixels
-                .checked_div(patch_size * 2)
-                .unwrap_or(0),
+            window_tokens: window_pixels.checked_div(patch_size * 2).unwrap_or(0),
             n_layers,
             hidden,
             n_heads,
@@ -167,7 +165,8 @@ impl VisionConfig {
                 self.merge_size
             )));
         }
-        if self.window_pattern > 0 && (self.window_tokens == 0 || self.window_pattern > self.n_layers)
+        if self.window_pattern > 0
+            && (self.window_tokens == 0 || self.window_pattern > self.n_layers)
         {
             return bad("window attention parameters");
         }

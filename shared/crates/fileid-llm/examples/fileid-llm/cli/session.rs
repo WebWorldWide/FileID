@@ -44,7 +44,16 @@ impl Session {
             isa,
         };
         let mut source = BufReader::with_capacity(1 << 20, File::open(path)?);
-        let mut model = Model::load(&gguf, &mut source, options)?;
+        let mut model = if args.flag("vulkan") {
+            Model::load_vulkan(
+                &gguf,
+                &mut source,
+                options,
+                std::env::var_os("FILEID_VULKAN_SOFTWARE").is_some(),
+            )?
+        } else {
+            Model::load(&gguf, &mut source, options)?
+        };
         model.set_llama_attention(
             !args.flag("fast-attention")
                 && (args.flag("llama-attention") || fileid_llm::vlm::llama_arithmetic_is_native()),

@@ -71,7 +71,13 @@ fn taps(filter: Filter, input: usize, output: usize) -> Taps {
             total += *w;
         }
         for (x, w) in real.iter().enumerate().take(size) {
-            let value = if x < count && total != 0.0 { *w / total } else if x < count { *w } else { 0.0 };
+            let value = if x < count && total != 0.0 {
+                *w / total
+            } else if x < count {
+                *w
+            } else {
+                0.0
+            };
             let scaled = value * f64::from(1u32 << PRECISION_BITS);
             weights[xx * size + x] = (scaled + if scaled < 0.0 { -0.5 } else { 0.5 }) as i32;
         }
@@ -145,7 +151,12 @@ pub fn resize(src: &RgbImage, width: usize, height: usize, filter: Filter) -> Rg
         current_width = width;
     }
     if height != src.height {
-        data = vertical(&data, current_width, height, &taps(filter, src.height, height));
+        data = vertical(
+            &data,
+            current_width,
+            height,
+            &taps(filter, src.height, height),
+        );
     }
     RgbImage {
         width,
