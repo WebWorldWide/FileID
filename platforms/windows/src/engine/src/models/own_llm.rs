@@ -1,4 +1,4 @@
-// In-process Qwen3-VL backend for `VlmServer`, built on the in-house `fileid-llm` runtime (CPU).
+// In-process Qwen3-VL and Gemma 3 backend for `VlmServer`, built on the in-house `fileid-llm` runtime (CPU).
 // Without the `own-llm` feature this is an empty type and every request goes to llama-server.
 
 use super::vlm_server::Timings;
@@ -40,7 +40,8 @@ mod enabled {
 
     use anyhow::{anyhow, Context, Result};
     use fileid_llm::vision::RgbImage;
-    use fileid_llm::vlm::{ImagePlacement, Vlm, VlmOptions};
+    use fileid_llm::runtime::Runtime;
+    use fileid_llm::vlm::{ImagePlacement, VlmOptions};
     use fileid_llm::LlmError;
 
     use super::super::native_admission::{reserve_host, HostAdmissionError};
@@ -51,7 +52,7 @@ mod enabled {
     const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 
     pub(crate) struct OwnBackend {
-        vlm: Arc<Mutex<Vlm>>,
+        vlm: Arc<Mutex<Runtime>>,
         gguf: PathBuf,
         mmproj: PathBuf,
         fallback: tokio::sync::OnceCell<Box<VlmServer>>,
@@ -67,7 +68,7 @@ mod enabled {
     impl OwnBackend {
         /// `None` when the model is not one `fileid-llm` can run, so the caller starts llama-server instead.
         pub(crate) async fn start(gguf: &Path, mmproj: &Path, cancel: &Arc<AtomicBool>) -> Result<Option<Self>> {
-            if !Vlm::supports(gguf) { return Ok(None); }
+            if !Runtime::supports(gguf) { return Ok(None); }
             crate::pipeline::scan_models::release_for_other_models();
             let memory_mb = crate::util::model_memory::require_model_headroom(gguf, mmproj).await.map_err(HostAdmissionError)?;
             let memory = reserve_host(ResourceScheduler::shared(), Demand { memory_mb, cpu: 1, io: 1 }, cancel.clone()).await?;
@@ -78,7 +79,7 @@ mod enabled {
                 let defaults = VlmOptions::default();
                 let llama_attention = !flag("FILEID_OWN_LLM_FAST_ATTENTION") && (flag("FILEID_OWN_LLM_LLAMA_ATTENTION") || defaults.llama_attention);
                 let options = VlmOptions { threads: threads(), llama_attention, ..defaults };
-                let vlm = Vlm::load(&gguf, &mmproj, options).map_err(|error| anyhow!("load Qwen3-VL in-process: {error}"))?;
+                let vlm = Runtime::load(&gguf, &mmproj, options).map_err(|error| anyhow!("load model in-process: {error}"))?;
                 Ok(Some(Self { vlm: Arc::new(Mutex::new(vlm)), gguf, mmproj, fallback: tokio::sync::OnceCell::new(), _memory: memory }))
             }).await.context("join in-process model load")?
         }
@@ -110,7 +111,7 @@ mod enabled {
                 let description = match result {
                     Ok(description) => description,
                     Err(LlmError::Cancelled) => return Err(HostAdmissionError(anyhow!("Native request cancelled")).into()),
-                    Err(error) => return Err(anyhow!("in-process Qwen3-VL request: {error}")),
+                    Err(error) => return Err(anyhow!("in-process model request: {error}")),
                 };
                 let t = &description.timings;
                 let prompt_seconds = (t.encode_seconds + t.prefill_seconds).max(f64::EPSILON);

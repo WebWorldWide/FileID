@@ -6,7 +6,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
-// usage: dumplogits model prompts outdir threads ngl
+// usage: dumplogits model prompts outdir threads ngl [add_special]
 int main(int argc, char** argv) {
     if (argc < 6) return 2;
     llama_backend_init();
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
         size_t p;
         while ((p = line.find("\\n")) != std::string::npos) line.replace(p, 2, "\n");
         std::vector<llama_token> t(line.size() + 8);
-        int n = llama_tokenize(vocab, line.c_str(), line.size(), t.data(), t.size(), false, true);
+        int n = llama_tokenize(vocab, line.c_str(), line.size(), t.data(), t.size(), argc > 6 && atoi(argv[6]) != 0, true);
         if (n < 0) return 5;
         t.resize(n);
         llama_memory_clear(llama_get_memory(ctx), true);

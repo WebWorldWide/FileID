@@ -9,10 +9,12 @@ mod image;
 pub(crate) mod math;
 mod patch;
 mod posembed;
+mod siglip;
 pub mod synthetic;
 
 pub use config::VisionConfig;
 pub use encoder::{ImageEmbeddings, VisionEncoder};
+pub use siglip::{SiglipConfig, SiglipEncoder};
 pub use image::{ImageLimits, Preprocessed, RgbImage, preprocess, target_size};
 
 #[cfg(test)]

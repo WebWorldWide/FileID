@@ -10,7 +10,7 @@ pub fn available() -> bool {
 }
 
 #[target_feature(enable = "neon")]
-fn fma(acc: uint16x8_t, a: uint16x8_t, b: uint16x8_t) -> uint16x8_t {
+pub(super) fn fma(acc: uint16x8_t, a: uint16x8_t, b: uint16x8_t) -> uint16x8_t {
     let mut acc = acc;
     // SAFETY: a register-only instruction; callers reach it only after `available()`.
     unsafe {
@@ -27,7 +27,7 @@ fn fma(acc: uint16x8_t, a: uint16x8_t, b: uint16x8_t) -> uint16x8_t {
 }
 
 #[target_feature(enable = "neon")]
-fn add(a: uint16x8_t, b: uint16x8_t) -> uint16x8_t {
+pub(super) fn add(a: uint16x8_t, b: uint16x8_t) -> uint16x8_t {
     let out: uint16x8_t;
     // SAFETY: as for `fma`.
     unsafe {
@@ -62,7 +62,7 @@ fn mul(a: uint16x8_t, b: uint16x8_t) -> uint16x8_t {
 
 /// Widens eight half-precision lanes to two single-precision vectors, exactly.
 #[target_feature(enable = "neon")]
-fn widen(h: uint16x8_t) -> [[f32; 4]; 2] {
+pub(super) fn widen(h: uint16x8_t) -> [[f32; 4]; 2] {
     let (lo, hi): (
         std::arch::aarch64::float32x4_t,
         std::arch::aarch64::float32x4_t,

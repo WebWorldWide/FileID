@@ -255,4 +255,52 @@ mod tests {
     fn a_zero_key_length_is_an_error() {
         assert!(Config::from_gguf(&gguf(4, Some(0))).is_err());
     }
+
+    fn gemma(n_layers: u32) -> Gguf {
+        let mut file = gguf(8, Some(256));
+        let metadata = [
+            ("general.architecture", MetaValue::Str("gemma3".into())),
+            ("gemma3.block_count", MetaValue::U32(n_layers)),
+            ("gemma3.embedding_length", MetaValue::U32(256)),
+            ("gemma3.attention.head_count", MetaValue::U32(8)),
+            ("gemma3.attention.head_count_kv", MetaValue::U32(4)),
+            ("gemma3.attention.key_length", MetaValue::U32(32)),
+            ("gemma3.feed_forward_length", MetaValue::U32(512)),
+            ("gemma3.attention.sliding_window", MetaValue::U32(1024)),
+            ("gemma3.rope.freq_base", MetaValue::F32(1_000_000.0)),
+            ("gemma3.rope.scaling.type", MetaValue::Str("linear".into())),
+            ("gemma3.rope.scaling.factor", MetaValue::F32(8.0)),
+        ];
+        file.metadata = metadata
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+        file
+    }
+
+    #[test]
+    fn gemma_layers_slide_except_every_sixth_and_scale_their_positions_linearly() {
+        let config = Config::from_gguf(&gemma(12)).unwrap();
+        assert_eq!(config.arch, Arch::Gemma3);
+        let global: Vec<usize> = (0..12).filter(|l| !config.is_sliding(*l)).collect();
+        assert_eq!(global, [5, 11]);
+        assert_eq!(config.rope_scale, 0.125);
+        assert_eq!(config.rope_theta, 1_000_000.0);
+        assert_eq!(config.rope_theta_local, 10_000.0);
+        assert_eq!(config.embed_scale, 16.0);
+        assert_eq!(config.final_softcap, 0.0);
+    }
+
+    #[test]
+    fn qwen_layers_never_slide() {
+        let config = Config::from_gguf(&gguf(4, None)).unwrap();
+        assert_eq!(config.arch, Arch::Qwen3);
+        assert!((0..config.n_layers).all(|l| !config.is_sliding(l)));
+        assert_eq!((config.rope_scale, config.embed_scale), (1.0, 1.0));
+    }
+
+    #[test]
+    fn the_27b_query_scale_is_refused() {
+        assert!(Config::from_gguf(&gemma(62)).is_err());
+    }
 }
