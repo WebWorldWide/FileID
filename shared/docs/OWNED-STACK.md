@@ -83,6 +83,25 @@ Workload: thousands of images described one by one, each with the same instructi
 | 7 | Overlap the next image's encode with the current decode | hides encode on GPU | next |
 | 8 | Metal backend; the Mac keeps MLX until it beats MLX on this workload | n/a | later |
 | 9 | Greedy-exact speculative decoding (prompt lookup) | kept only if 10% or more | optional in `llm7-throughput` |
+| 10 | Vulkan: one command buffer per token, argmax on the GPU (no 600 KB logits readback per token) | 5-15% of decode (estimate) | next, after `llm7-vulkan-vision` |
+| 11 | Skip the last layer's attention output and MLP for prompt rows nothing reads | about 3% of prefill, bit-exact | next |
+
+Head-to-head on the M1 Pro, 2026-12-03 (`~/FileIDDev/briefs/i4/TENSORFOLD.md`). Indicative only: load 15-142, medians of 7, prefill/decode tok/s.
+
+| Side | Model | Prefill | Decode |
+|---|---|---|---|
+| TensorFold 1.3.8 (Metal) | Qwen3.5-2B MLX 4-bit | 588 | 44.7 |
+| MLX | same files | 866 | 99.1 |
+| llama.cpp b12774 Metal | Qwen3.5-2B Q4_K_M | 1,066 | 74.4 |
+| llama.cpp b12774 Metal | Qwen3-VL-2B Q4_K_M | 1,114 | 88.1 |
+| llama.cpp b12774 CPU, 4 threads | Qwen3-VL-2B Q4_K_M | 42 | 12.7 |
+| fileid-llm CPU, 4 threads | Qwen3-VL-2B Q4_K_M | 57 | 4.3 (spread 1.7-17.2) |
+
+What the table shows:
+- On an M1, TensorFold runs at about 0.5-0.7x of MLX and llama.cpp Metal; its speed claims rest on M5 tensor units.
+- It reads no GGUF and runs no Qwen3-VL, and its vision path needs M5, so there is no same-model image comparison.
+- On the Mac, the bar to beat is MLX and llama.cpp Metal, which only a Metal backend (item 8) can reach.
+- The CPU rows overlap under this load and must be re-run quiet: `bash ~/FileIDDev/scratch/tensorfold/bench.sh`.
 
 Gate for `own-llm` on by default (`~/FileIDDev/briefs/runtimes/LLM-SCOPE.md`), per in-scope model:
 - greedy agreement with llama.cpp b12774 on the 10 test images;
