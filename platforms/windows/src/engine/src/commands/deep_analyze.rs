@@ -379,8 +379,8 @@ pub(crate) async fn handle_deep_analyze_all(
     .await;
 }
 
-/// 'pdf' is included only when the pdf-analyze render path is compiled in (otherwise queuing PDFs only manufactures
-/// failures); `failed = 0` excludes rows a prior GPU death marked failed.
+/// 'pdf' is included only when the build can read a PDF (the OS page renderer on Windows, `fileid-pdf` elsewhere);
+/// otherwise queuing PDFs only manufactures failures. `failed = 0` excludes rows a prior GPU death marked failed.
 pub(crate) fn deep_analyze_target_filter() -> &'static str {
     // The Mac-hosted engine's MLX analysis also reads documents, audio and 3D models
     // (`DeepAnalyzeRunner.resolveTargets`).
@@ -388,11 +388,11 @@ pub(crate) fn deep_analyze_target_filter() -> &'static str {
     {
         "kind IN ('image','pdf','video','doc','audio','model') AND failed = 0"
     }
-    #[cfg(all(feature = "pdf-analyze", not(all(target_os = "macos", feature = "apple-adapters"))))]
+    #[cfg(all(any(windows, feature = "own-pdf"), not(all(target_os = "macos", feature = "apple-adapters"))))]
     {
         "kind IN ('image','video','pdf') AND failed = 0"
     }
-    #[cfg(all(not(feature = "pdf-analyze"), not(all(target_os = "macos", feature = "apple-adapters"))))]
+    #[cfg(not(any(windows, feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters"))))]
     {
         "kind IN ('image','video') AND failed = 0"
     }
@@ -1235,10 +1235,10 @@ mod tests {
 
         assert!(ids.contains(&img), "image must be a target");
         assert!(ids.contains(&vid), "video must be a target");
-        #[cfg(feature = "pdf-analyze")]
-        assert!(ids.contains(&pdf), "pdf must be a target when render ships");
-        #[cfg(not(feature = "pdf-analyze"))]
-        assert!(!ids.contains(&pdf), "pdf excluded without the render feature");
+        #[cfg(any(windows, feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters")))]
+        assert!(ids.contains(&pdf), "pdf must be a target when the build reads PDFs");
+        #[cfg(not(any(windows, feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters"))))]
+        assert!(!ids.contains(&pdf), "pdf excluded when the build cannot read PDFs");
         assert!(!ids.contains(&dead), "failed=1 row must be excluded");
     }
 

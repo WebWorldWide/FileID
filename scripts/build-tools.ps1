@@ -85,21 +85,6 @@ $Artifacts = @(
     @{ Source = Join-Path $TuiOut 'fileid-tui.exe'; Name = 'fileid-tui.exe' }
 )
 
-$RuntimeScript = Join-Path $RepoRoot 'platforms/windows/build/fetch-runtime-deps.ps1'
-$RuntimeOutput = & $RuntimeScript -Architecture $Arch
-foreach ($line in $RuntimeOutput) {
-    if ($line -match '^RUNTIME_DLL=(.+)$') {
-        $source = $Matches[1]
-        $Artifacts += @{ Source = $source; Name = [System.IO.Path]::GetFileName($source) }
-    }
-}
-$RuntimeNames = @($Artifacts | ForEach-Object Name)
-foreach ($required in @('pdfium.dll')) {
-    if ($RuntimeNames -notcontains $required) {
-        throw "runtime fetch did not resolve $required"
-    }
-}
-
 foreach ($artifact in $Artifacts) {
     if (-not (Test-Path -LiteralPath $artifact.Source -PathType Leaf)) {
         throw "required build artifact is missing: $($artifact.Source)"
@@ -120,4 +105,4 @@ if ($LASTEXITCODE -ne 0) { throw 'installed fileid.exe did not start' }
 & (Join-Path $InstallDir 'fileid-tui.exe') --version
 if ($LASTEXITCODE -ne 0) { throw 'installed fileid-tui.exe did not start' }
 
-Write-Host "Done. The CLI, TUI, engine, and required PDFium DLL are in $InstallDir"
+Write-Host "Done. The CLI, TUI and engine are in $InstallDir"

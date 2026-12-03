@@ -48,7 +48,7 @@ fn emit() {
     tracing::info!(empty = "", "");
     tracing::warn!("formatted {} {:?}", 42, "x\u{1b}");
     tracing::info!(late = 1_u64, "message then {}", "args");
-    #[cfg(any(feature = "ml", feature = "pdf-analyze"))]
+    #[cfg(feature = "ml")]
     {
         use super::log_bridge::forward;
         forward(
@@ -69,7 +69,7 @@ fn emit() {
 
 /// The last `log_lines` lines come from bridged `log` records, which only exist when the bridge is built.
 fn expected(lines: &[&str], log_lines: usize) -> Vec<String> {
-    let kept = if cfg!(any(feature = "ml", feature = "pdf-analyze")) { lines.len() } else { lines.len() - log_lines };
+    let kept = if cfg!(feature = "ml") { lines.len() } else { lines.len() - log_lines };
     lines[..kept].iter().map(|line| (*line).to_owned()).collect()
 }
 

@@ -4,7 +4,7 @@
 #
 # What it chains:
 #   1. Toolchain probes (cargo, dotnet, MSVC ARM64 cl.exe, WiX v4 SDK)
-#   2. Download + SHA256-verify the pinned Windows App Runtime and native ML/PDF prerequisites
+#   2. Download + SHA256-verify the pinned Windows App Runtime prerequisites
 #   3. Cross-compile engine for both x86_64-pc-windows-msvc and aarch64-pc-windows-msvc
 #   4. dotnet publish FileID.App for both win-x64 and win-arm64 (.NET self-contained, R2R)
 #   5. Stage FileIDEngine.exe alongside FileID.exe in each publish dir
@@ -70,7 +70,6 @@ $BundleProj  = Join-Path $PlatformDir "installer/FileID.Bundle/FileID.Bundle.wix
 $DistDir     = Join-Path $PlatformDir "dist/installer"
 $PrereqDir   = Join-Path $PlatformDir "dist/prereqs"
 $SymbolsDir  = Join-Path $DistDir "symbols"
-$FetchRuntimeScript = Join-Path $ScriptDir "fetch-runtime-deps.ps1"
 $FetchStoreRuntimesScript = Join-Path $ScriptDir "fetch-store-runtimes.ps1"
 $PrivacyScanner = Resolve-Path (Join-Path $PlatformDir "..\..\shared\scripts\check_binary_privacy.py")
 
@@ -349,46 +348,6 @@ if (-not $SkipArm64) {
     Ensure-PinnedDownload $WinAppRuntimeArm64Url (Join-Path $PrereqDir "WindowsAppRuntimeInstall-arm64.exe") $WinAppRuntimeArm64Sha256
 }
 
-if (-not (Test-Path -LiteralPath $FetchRuntimeScript -PathType Leaf)) {
-    throw "Native runtime fetcher is missing: $FetchRuntimeScript"
-}
-
-$RuntimeLicenseDirByArchitecture = @{}
-
-function Resolve-NativeRuntimeDlls($architecture) {
-    Write-Host "Staging pinned native runtime inputs ($architecture)..." -ForegroundColor Cyan
-    $resolved = @{}
-    $output = @(& $FetchRuntimeScript -Architecture $architecture)
-    foreach ($line in $output) {
-        if ($line -match '^RUNTIME_LICENSE_DIR=(.+)$') {
-            $RuntimeLicenseDirByArchitecture[$architecture] = $Matches[1]
-        }
-        if ($line -match '^RUNTIME_DLL=(.+)$') {
-            $path = $Matches[1]
-            $resolved[[System.IO.Path]::GetFileName($path)] = $path
-        }
-    }
-    if (-not $RuntimeLicenseDirByArchitecture.ContainsKey($architecture)) {
-        throw "fetch-runtime-deps.ps1 did not resolve the PDFium licence folder for $architecture."
-    }
-    foreach ($required in @("pdfium.dll")) {
-        if (-not $resolved.ContainsKey($required) -or -not (Test-Path -LiteralPath $resolved[$required] -PathType Leaf)) {
-            throw "fetch-runtime-deps.ps1 did not resolve required $architecture payload '$required'."
-        }
-    }
-    if ($resolved.Count -ne 1) {
-        throw "fetch-runtime-deps.ps1 returned $($resolved.Count) runtime payloads for $architecture; expected exactly one."
-    }
-    return $resolved
-}
-
-$RuntimeDllsByArchitecture = @{
-    x64 = Resolve-NativeRuntimeDlls "x64"
-}
-if (-not $SkipArm64) {
-    $RuntimeDllsByArchitecture.arm64 = Resolve-NativeRuntimeDlls "arm64"
-}
-
 function Build-Engine($triple) {
     Write-Host "Building engine ($triple, release-debuginfo)..." -ForegroundColor Cyan
     Push-Location $EngineDir
@@ -478,18 +437,13 @@ function Assert-PeMachine($path, $expectedMachine, $architecture) {
     }
 }
 
-function Stage-NativeRuntimeDlls($architecture, $rid, $platform, $expectedMachine) {
+function Assert-NoPdfium($rid, $platform) {
     $publishDir = Resolve-PublishDir $rid $platform
-    foreach ($entry in $RuntimeDllsByArchitecture[$architecture].GetEnumerator()) {
-        $destination = Join-Path $publishDir $entry.Key
-        Copy-Item -LiteralPath $entry.Value -Destination $destination -Force
-        Assert-PeMachine $destination $expectedMachine $architecture
+    foreach ($forbidden in @("pdfium.dll", "licenses\pdfium")) {
+        if (Test-Path -LiteralPath (Join-Path $publishDir $forbidden)) {
+            throw "$forbidden is in $publishDir. The engine draws PDF pages with Windows.Data.Pdf; pdfium must not ship."
+        }
     }
-    $pdfiumLicenses = Join-Path $publishDir 'licenses\pdfium'
-    New-Item -ItemType Directory -Force -Path $pdfiumLicenses | Out-Null
-    $licenseSource = $RuntimeLicenseDirByArchitecture[$architecture]
-    Copy-Item -LiteralPath (Join-Path $licenseSource 'LICENSE') -Destination $pdfiumLicenses -Force
-    Copy-Item -Path (Join-Path $licenseSource 'licenses\*') -Destination $pdfiumLicenses -Recurse -Force
 }
 
 function Stage-LlamaRuntime($rid, $platform, $expectedMachine) {
@@ -505,13 +459,13 @@ function Stage-LlamaRuntime($rid, $platform, $expectedMachine) {
 }
 
 Stage-Engine "x86_64-pc-windows-msvc" "win-x64" "x64"
-Stage-NativeRuntimeDlls "x64" "win-x64" "x64" 0x8664
+Assert-NoPdfium "win-x64" "x64"
 Stage-LlamaRuntime "win-x64" "x64" 0x8664
 Assert-PeMachine (Join-Path (Resolve-PublishDir "win-x64" "x64") "FileID.exe") 0x8664 "x64"
 Assert-PeMachine (Join-Path (Resolve-PublishDir "win-x64" "x64") "FileIDEngine.exe") 0x8664 "x64"
 if (-not $SkipArm64) {
     Stage-Engine "aarch64-pc-windows-msvc" "win-arm64" "arm64"
-    Stage-NativeRuntimeDlls "arm64" "win-arm64" "arm64" 0xAA64
+    Assert-NoPdfium "win-arm64" "arm64"
     Stage-LlamaRuntime "win-arm64" "arm64" 0xAA64
     Assert-PeMachine (Join-Path (Resolve-PublishDir "win-arm64" "arm64") "FileID.exe") 0xAA64 "ARM64"
     Assert-PeMachine (Join-Path (Resolve-PublishDir "win-arm64" "arm64") "FileIDEngine.exe") 0xAA64 "ARM64"

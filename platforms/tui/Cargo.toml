@@ -29,8 +29,8 @@ path = "src/main.rs"
 # Reuse the engine crate directly so the IPC/DB contract can never drift — same
 # schema + migrations, same FileKind classification, same restructure rule
 # cascade as the CLI and the desktop apps. `default-features = false` drops the
-# engine's `pdf-analyze` (pdfium) and `audio` (tag reader) features: the TUI
-# never rasterizes PDFs or reads audio tags in process.
+# engine's `own-pdf` (PDF text) and `audio` (tag reader) features: the TUI
+# never reads PDFs or audio tags in process.
 fileid-engine = { path = "../windows/src/engine", default-features = false }
 
 # Terminal UI: ratatui with its crossterm backend (raw mode, alt-screen, key

@@ -1,4 +1,4 @@
-//! Forwards `log` records from dependencies (tract, pdfium-render) to the current `Logger`, keeping the record's own
+//! Forwards `log` records from dependencies (tract) to the current `Logger`, keeping the record's own
 //! level and target and the `log.*` fields `tracing-log` used to add.
 
 use tracing::Level;

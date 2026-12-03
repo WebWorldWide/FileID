@@ -261,34 +261,6 @@ if (-not $SkipEngine) {
     Copy-Item $EngineBuildExe (Join-Path $StagingDir "FileIDEngine.exe") -Force
     $sz = [math]::Round((Get-Item (Join-Path $StagingDir "FileIDEngine.exe")).Length / 1MB, 1)
     Write-Host ("  FileIDEngine.exe staged ({0} MB)" -f $sz) -ForegroundColor Green
-
-    # Stage pdfium.dll alongside FileIDEngine.exe in every staging location.
-    $fetchScript = Join-Path $ScriptDir "fetch-runtime-deps.ps1"
-    if (Test-Path $fetchScript) {
-        Write-Host "Fetching runtime DLLs (PDFium)..." -ForegroundColor Cyan
-        $runtimeOutput = & $fetchScript -Architecture $(if ($Arm64) { 'arm64' } else { 'x64' })
-        $runtimeDlls = @{}
-        foreach ($line in $runtimeOutput) {
-            if ($line -match '^RUNTIME_DLL=(.+)$') {
-                $p = $Matches[1]
-                $runtimeDlls[[System.IO.Path]::GetFileName($p)] = $p
-            }
-        }
-        # Copied to the staging dir, the cargo target dir (for iterate.ps1 and standalone engine runs), and later the app publish dir.
-        $cargoOutDir = Split-Path -Parent $EngineBuildExe
-        foreach ($name in $runtimeDlls.Keys) {
-            $destStaging = Join-Path $StagingDir $name
-            Copy-Item -LiteralPath $runtimeDlls[$name] -Destination $destStaging -Force
-            $mb = [math]::Round((Get-Item $destStaging).Length / 1MB, 1)
-            Write-Host ("  $name staged ({0} MB)" -f $mb) -ForegroundColor Green
-            $destCargo = Join-Path $cargoOutDir $name
-            Copy-Item -LiteralPath $runtimeDlls[$name] -Destination $destCargo -Force -ErrorAction SilentlyContinue
-        }
-        $script:RuntimeDlls = $runtimeDlls
-    } else {
-        Write-Host "WARN: fetch-runtime-deps.ps1 not found; PDF analysis may fail at runtime." -ForegroundColor Yellow
-        $script:RuntimeDlls = @{}
-    }
 }
 
 if ($MediaDir) {
@@ -351,12 +323,6 @@ if (-not $SkipApp) {
         if (Test-Path $StagedEngine) {
             Copy-Item $StagedEngine (Join-Path $AppOutDir "FileIDEngine.exe") -Force
             Write-Host "  FileIDEngine.exe colocated with FileID.exe" -ForegroundColor Green
-        }
-        if ($script:RuntimeDlls) {
-            foreach ($name in $script:RuntimeDlls.Keys) {
-                Copy-Item -LiteralPath $script:RuntimeDlls[$name] -Destination (Join-Path $AppOutDir $name) -Force
-                Write-Host "  $name colocated with FileID.exe" -ForegroundColor Green
-            }
         }
         if ($MediaDir) {
             & $stageMedia -SourceDir $MediaDir -DestinationRoot $AppOutDir

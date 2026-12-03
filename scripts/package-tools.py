@@ -5,73 +5,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import platform
 import shutil
 import subprocess
 import sys
-import sysconfig
 import tarfile
 import tomllib
 import zipfile
 from pathlib import Path
-
-
-def windows_runtime_sources(root: Path) -> dict[str, Path]:
-    machine = "-".join(
-        filter(
-            None,
-            [
-                platform.machine().lower(),
-                sysconfig.get_platform().lower(),
-            ],
-        )
-    )
-    if "arm64" in machine or "aarch64" in machine:
-        architecture = "arm64"
-    elif "amd64" in machine or "x86_64" in machine:
-        architecture = "x64"
-    else:
-        raise SystemExit(f"unsupported Windows architecture: {platform.machine()}")
-
-    powershell = shutil.which("pwsh") or shutil.which("powershell")
-    if powershell is None:
-        raise SystemExit("pwsh or powershell is required to stage Windows runtime DLLs")
-    script = root / "platforms/windows/build/fetch-runtime-deps.ps1"
-    result = subprocess.run(
-        [
-            powershell,
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(script),
-            "-Architecture",
-            architecture,
-        ],
-        cwd=root,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        raise SystemExit(
-            "Windows runtime staging failed:\n"
-            + result.stdout
-            + ("\n" if result.stdout and result.stderr else "")
-            + result.stderr
-        )
-    resolved: dict[str, Path] = {}
-    for line in result.stdout.splitlines():
-        if line.startswith("RUNTIME_DLL="):
-            path = Path(line.removeprefix("RUNTIME_DLL="))
-            resolved[path.name] = path
-    required = {"pdfium.dll"}
-    missing = sorted(required - resolved.keys())
-    if missing:
-        raise SystemExit(
-            "runtime fetch did not resolve required DLL(s): " + ", ".join(missing)
-        )
-    return {name: resolved[name] for name in sorted(required)}
 
 
 def scan_staged_payloads(root: Path, payloads: list[Path]) -> None:
@@ -149,9 +89,6 @@ def main() -> int:
         / release
         / f"FileIDEngine{exe}",
     }
-    if windows:
-        sources.update(windows_runtime_sources(root))
-
     missing = [str(path) for path in sources.values() if not path.is_file()]
     if missing:
         raise SystemExit("missing release artifact(s):\n  " + "\n  ".join(missing))
@@ -168,16 +105,12 @@ def main() -> int:
     scan_staged_payloads(root, [stage / name for name in sources])
     shutil.copy2(root / "LICENSE", stage / "LICENSE")
 
-    runtime = (
-        "Keep pdfium.dll beside the three executables."
-        if windows
-        else "The engine runs its AI models on the CPU; nothing else needs installing."
-    )
     (stage / "README.txt").write_text(
         "FileID command-line tools\n\n"
         "Add this directory to PATH. Run `fileid --help` or `fileid-tui --help`.\n"
         "Install AI weights explicitly with `fileid models download --all`.\n"
-        f"{runtime}\n\nNo telemetry. Apache-2.0.\n",
+        "The engine runs its AI models on the CPU; nothing else needs installing.\n\n"
+        "No telemetry. Apache-2.0.\n",
         encoding="utf-8",
     )
 

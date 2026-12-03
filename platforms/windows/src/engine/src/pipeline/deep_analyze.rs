@@ -1,4 +1,4 @@
-// Deep Analyze: VLM-powered captioning, tagging and smart-rename. Resolves the selected registry model, loads it via llama.cpp (Vulkan / CUDA / CPU), renders each file (image, video keyframe, pdfium first page) down to the model context, persists to `deep_analyze_results`, and emits `deepAnalyzeProgress` events.
+// Deep Analyze: VLM-powered captioning, tagging and smart-rename. Resolves the selected registry model, loads it via llama.cpp (Vulkan / CUDA / CPU), renders each file (image, video keyframe, first PDF page) down to the model context, persists to `deep_analyze_results`, and emits `deepAnalyzeProgress` events.
 
 use anyhow::Context;
 
@@ -990,7 +990,6 @@ async fn rasterize_video_keyframe(path: &std::path::Path) -> anyhow::Result<std:
     Ok(dest)
 }
 
-#[cfg(any(feature = "pdf-analyze", feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters")))]
 const PDF_PAGE_EDGE: u32 = 1024;
 
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
@@ -1009,11 +1008,11 @@ async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path:
     .await?
 }
 
-#[cfg(all(any(feature = "pdf-analyze", feature = "own-pdf"), not(all(target_os = "macos", feature = "apple-adapters"))))]
+#[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
 async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
     let p = path.to_path_buf();
     tokio::task::spawn_blocking(move || -> anyhow::Result<std::path::PathBuf> {
-        let page = scanned_page_image(&p).map_or_else(|| render_pdf_page_with_pdfium(&p), Ok)?;
+        let page = scanned_page_image(&p).map_or_else(|| draw_pdf_page(&p), Ok)?;
         let dest = std::env::temp_dir().join(format!("fileid-pdf-{}.jpg", crate::util::uuid::Uuid::new_v4()));
         page.save(&dest)?;
         Ok(dest)
@@ -1026,51 +1025,19 @@ fn scanned_page_image(path: &std::path::Path) -> Option<image::RgbImage> {
     crate::pipeline::own_pdf::scan_page_image(path, PDF_PAGE_EDGE)
 }
 
-#[cfg(all(not(feature = "own-pdf"), any(feature = "pdf-analyze", feature = "own-pdf"), not(all(target_os = "macos", feature = "apple-adapters"))))]
+#[cfg(all(not(feature = "own-pdf"), not(all(target_os = "macos", feature = "apple-adapters"))))]
 fn scanned_page_image(_path: &std::path::Path) -> Option<image::RgbImage> {
     None
 }
 
-#[cfg(all(feature = "pdf-analyze", not(all(target_os = "macos", feature = "apple-adapters"))))]
-fn render_pdf_page_with_pdfium(p: &std::path::Path) -> anyhow::Result<image::RgbImage> {
-    use pdfium_render::prelude::*;
-    // Pdfium::default() panics on a missing pdfium library. Bind explicitly so
-    // the caller gets a per-file Err instead of an engine crash.
-    let bindings = Pdfium::bind_to_system_library().map_err(|e| {
-        anyhow::anyhow!("this PDF has no single page picture and no pdfium library is installed to draw it ({e})")
-    })?;
-    let pdfium = Pdfium::new(bindings);
-    let doc = pdfium
-        .load_pdf_from_file(p, None)
-        .map_err(|e| anyhow::anyhow!("pdfium load: {e}"))?;
-    let page = doc
-        .pages()
-        .get(0)
-        .map_err(|_| anyhow::anyhow!("PDF has no pages"))?;
-    let render_config = PdfRenderConfig::new()
-        .set_target_width(PDF_PAGE_EDGE as i32)
-        .set_maximum_height(PDF_PAGE_EDGE as i32);
-    let bitmap = page
-        .render_with_config(&render_config)
-        .map_err(|e| anyhow::anyhow!("pdfium render: {e}"))?;
-    Ok(bitmap
-        .as_image()
-        .map_err(|e| anyhow::anyhow!("pdfium image: {e}"))?
-        .to_rgb8())
+#[cfg(windows)]
+fn draw_pdf_page(p: &std::path::Path) -> anyhow::Result<image::RgbImage> {
+    crate::shell::pdf_page::render_first_page(p, PDF_PAGE_EDGE)
 }
 
-#[cfg(all(not(feature = "pdf-analyze"), feature = "own-pdf", not(all(target_os = "macos", feature = "apple-adapters"))))]
-fn render_pdf_page_with_pdfium(_p: &std::path::Path) -> anyhow::Result<image::RgbImage> {
-    anyhow::bail!("this PDF has no single page picture, and drawing its page needs pdf-analyze")
-}
-
-#[cfg(not(any(feature = "pdf-analyze", feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters"))))]
-#[allow(clippy::unused_async)]
-async fn rasterize_pdf_page(_path: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
-    anyhow::bail!(
-        "PDF analysis requires the pdf-analyze feature flag. \
-         Rebuild with: cargo build --features pdf-analyze"
-    )
+#[cfg(not(any(windows, all(target_os = "macos", feature = "apple-adapters"))))]
+fn draw_pdf_page(_p: &std::path::Path) -> anyhow::Result<image::RgbImage> {
+    anyhow::bail!("this PDF has no single page picture, and FileID draws PDF pages only on Windows and macOS")
 }
 
 /// Deterministically prefixes the named people onto the VLM proposed filename so they ALWAYS land (the model treats the prompt hint as optional). Each person's first-name token (lowercase ASCII-alphanumeric after folding Latin-1 and Latin Extended-A accents, ≥2 chars, deduped against the name and each other, capped at 3 sorted alphabetically) is prefixed, then the whole name is re-sanitized.
@@ -1546,7 +1513,6 @@ mod tests {
         );
     }
 
-    #[cfg(any(feature = "pdf-analyze", feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters")))]
     #[test]
     fn rasterize_pdf_page_rejects_missing_file() {
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -1556,19 +1522,9 @@ mod tests {
         assert!(result.is_err(), "expected Err for missing PDF, got {:?}", result);
     }
 
-    #[cfg(not(any(feature = "pdf-analyze", feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters"))))]
-    #[test]
-    fn rasterize_pdf_page_without_feature_errors() {
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let result = rt.block_on(rasterize_pdf_page(std::path::Path::new("any.pdf")));
-        assert!(result.is_err(), "expected feature-gate Err");
-        let err = format!("{:#}", result.unwrap_err());
-        assert!(err.contains("pdf-analyze"), "err should mention feature flag: {err}");
-    }
-
     #[cfg(all(feature = "own-pdf", not(all(target_os = "macos", feature = "apple-adapters"))))]
     #[test]
-    fn rasterize_pdf_page_takes_a_scanned_pages_picture_without_pdfium() {
+    fn rasterize_pdf_page_takes_a_scanned_pages_picture() {
         let mut jpeg = Vec::new();
         let img = image::RgbImage::from_pixel(300, 400, image::Rgb([20, 40, 200]));
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95).encode_image(&img).unwrap();
@@ -1593,9 +1549,9 @@ mod tests {
         assert!(px[2] > 150 && px[0] < 80, "{px:?}");
     }
 
-    #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
+    #[cfg(any(windows, all(target_os = "macos", feature = "apple-adapters")))]
     #[test]
-    fn rasterize_pdf_page_renders_a_generated_pdf_without_pdfium() {
+    fn rasterize_pdf_page_renders_a_generated_pdf() {
         let mut pdf = b"%PDF-1.4\n".to_vec();
         let stream = "0 0 0 rg 100 100 200 400 re f";
         let objects = [
@@ -1621,7 +1577,7 @@ mod tests {
         std::fs::write(&source, &pdf).unwrap();
 
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let jpeg = rt.block_on(rasterize_pdf_page(&source)).expect("PDFKit renders the page");
+        let jpeg = rt.block_on(rasterize_pdf_page(&source)).expect("the OS renders the page");
         let page = image::open(&jpeg).unwrap().to_rgb8();
         let _ = std::fs::remove_file(&jpeg);
         let _ = std::fs::remove_dir_all(&dir);

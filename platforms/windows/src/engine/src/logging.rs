@@ -7,7 +7,7 @@ mod filter;
 #[cfg(test)]
 mod golden_tests;
 mod json_lines;
-#[cfg(any(feature = "ml", feature = "pdf-analyze"))]
+#[cfg(feature = "ml")]
 mod log_bridge;
 mod rolling;
 mod subscriber;
@@ -33,10 +33,10 @@ pub(crate) fn init() -> Result<()> {
 /// Makes `logger` the process-wide subscriber and, when a dependency logs through the `log` crate, routes those records
 /// to it as well.
 pub fn install(logger: Logger) -> Result<(), tracing::subscriber::SetGlobalDefaultError> {
-    #[cfg(any(feature = "ml", feature = "pdf-analyze"))]
+    #[cfg(feature = "ml")]
     let max_level = logger.max_level();
     tracing::subscriber::set_global_default(logger)?;
-    #[cfg(any(feature = "ml", feature = "pdf-analyze"))]
+    #[cfg(feature = "ml")]
     log_bridge::install(max_level);
     Ok(())
 }

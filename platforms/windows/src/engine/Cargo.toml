@@ -75,13 +75,8 @@ fileid-meta      = { version = "0.1.0", path = "../../../../shared/crates/fileid
 # DECISIONS 2026-07-21.
 fileid-jpeg      = { version = "0.1.0", path = "../../../../shared/crates/fileid-jpeg" }
 
-# PDF rendering — PDF previews route through the C# side's Windows.Data.Pdf
-# (bundled in Windows 10+). pdfium-render is gated behind the `pdf-analyze`
-# feature for engine-side rasterization (Deep Analyze input).
-pdfium-render = { version = "0.9", optional = true }
-
-# In-house PDF reader (shared/crates/fileid-pdf): no dependencies, no unsafe. Reads page
-# text first; the `own-pdf` feature switches it off.
+# In-house PDF reader (shared/crates/fileid-pdf): no dependencies, no unsafe. Page text and scan
+# pictures, behind the `own-pdf` feature.
 fileid-pdf = { version = "0.1.0", path = "../../../../shared/crates/fileid-pdf", optional = true }
 # In-house Qwen3-VL runtime (shared/crates/fileid-llm), used in-process on CPU only with the `own-llm` feature.
 fileid-llm = { version = "0.1.0", path = "../../../../shared/crates/fileid-llm", optional = true }
@@ -115,7 +110,7 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 # Windows-rs — IFileOperation, IFileOpenDialog, Windows.Media.Ocr (WinRT), IThumbnailProvider,
 # SetThreadExecutionState, WinVerifyTrust, Media Foundation IMFSourceReader, IPropertyStore,
-# Authenticode, GlobalMemoryStatusEx.
+# Authenticode, GlobalMemoryStatusEx, Windows.Data.Pdf (Deep Analyze page images).
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_System_Com",
@@ -145,6 +140,7 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Data_Pdf",
     "Media_Ocr",
     "Storage",
     "Storage_Streams",
@@ -156,19 +152,17 @@ windows = { version = "0.62", features = [
 
 [features]
 # The engine binary builds with everything. The CLI, TUI and GTK app depend on the library with
-# `default-features = false` and get neither audio decoding, pdfium nor the model stack.
-default = ["ml", "audio", "pdf-analyze", "own-pdf", "own-video"]
+# `default-features = false` and get neither audio decoding, PDF text nor the model stack.
+default = ["ml", "audio", "own-pdf", "own-video"]
 # The engine process: command handlers, IPC server, scan session, catalog index and the tract and ndarray
 # model wrappers. Without it the library is the database, IPC types, paths, shell adapters and model registry.
 ml = ["dep:tract-onnx", "dep:tract-linalg", "dep:ndarray", "dep:log"]
 # Audio tags and container checks via the in-house reader. Without it audio files are catalogued with no tags.
 audio = ["dep:fileid-audio"]
-# Engine-side PDF rasterization via pdfium-render, which bundles a pre-built pdfium (~15 MB). Without it
-# pipeline/deep_analyze.rs falls back to a stub.
-pdf-analyze = ["dep:pdfium-render", "dep:log"]
-# Reads PDF text with the in-house `fileid-pdf` crate first. Any error, an encrypted or damaged
-# file, a file over 64 MiB, text with no Unicode mapping or a page with no text falls back to the
-# previous reader (PDFKit on the Mac, pdfium elsewhere).
+# PDF text and the page picture of a scan through the in-house `fileid-pdf` crate. Any error, an encrypted
+# or damaged file, a file over 64 MiB, text with no Unicode mapping or a page with no text falls back to
+# PDFKit on the Mac and gives no text elsewhere. Pages are drawn by the OS: PDFKit on the Mac,
+# Windows.Data.Pdf on Windows; Linux reads the text layer instead (DECISIONS 2026-12-02).
 own-pdf = ["dep:fileid-pdf"]
 # The engine the macOS app hosts (`Contents/MacOS/fileidd`): links the Swift
 # FileIDAppleKit dylib through `src/apple/ffi.rs`, keeps state in
