@@ -129,11 +129,12 @@ public sealed class InstallerContractTests
     }
 
     [Fact]
-    public void Msi_RefusesToPackageWithoutPdfRuntime()
+    public void Msi_RefusesToPackagePdfium()
     {
         var project = File.ReadAllText(PathInRepo("platforms", "windows", "installer", "FileID.Msi", "FileID.Msi.wixproj"));
 
-        Assert.Contains("$(PublishRoot)\\pdfium.dll", project, StringComparison.Ordinal);
+        Assert.Contains("Condition=\"Exists('$(PublishRoot)\\pdfium.dll')", project, StringComparison.Ordinal);
+        Assert.DoesNotContain("!Exists('$(PublishRoot)\\pdfium.dll')", project, StringComparison.Ordinal);
         Assert.DoesNotContain("onnxruntime.dll", project, StringComparison.Ordinal);
         Assert.DoesNotContain("DirectML.dll", project, StringComparison.Ordinal);
     }

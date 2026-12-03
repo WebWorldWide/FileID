@@ -1,4 +1,4 @@
-//! PDF text from the in-house `fileid-pdf` reader. It answers `None` instead of an error, so the caller reads the file with the reader it had before: PDFKit on the Mac, pdfium elsewhere.
+//! PDF text from the in-house `fileid-pdf` reader. It answers `None` instead of an error: the Mac then reads the file with PDFKit, other platforms store no text.
 
 use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -6,7 +6,7 @@ use std::path::Path;
 
 use fileid_pdf::Document;
 
-/// The reader holds the whole file in memory and this path has no size gate of its own, so larger files stay with the previous reader.
+/// The reader holds the whole file in memory and this path has no size gate of its own, so larger files are not read.
 const MAX_FILE_BYTES: u64 = 64 << 20;
 
 /// The text of a PDF with a usable text layer, at most about `limit` bytes. `None` when the file is damaged, encrypted, over the size limit, has no text, or has fonts without a Unicode mapping.

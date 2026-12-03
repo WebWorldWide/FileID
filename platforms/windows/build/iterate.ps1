@@ -57,21 +57,6 @@ if (-not (Test-Path $EnginePath)) {
     exit 2
 }
 
-$fetchScript = Join-Path $ScriptDir "fetch-runtime-deps.ps1"
-if (Test-Path $fetchScript) {
-    Step "Ensuring runtime DLLs are colocated with engine"
-    $runtimeOutput = & $fetchScript
-    $cargoOutDir = Split-Path -Parent $EnginePath
-    foreach ($line in $runtimeOutput) {
-        if ($line -match '^RUNTIME_DLL=(.+)$') {
-            $src = $Matches[1]
-            $name = [System.IO.Path]::GetFileName($src)
-            Copy-Item -LiteralPath $src -Destination (Join-Path $cargoOutDir $name) -Force -ErrorAction SilentlyContinue
-        }
-    }
-    OK "runtime DLLs colocated"
-}
-
 if ([string]::IsNullOrWhiteSpace($Corpus)) {
     $defaultCorpus = Join-Path $RepoRoot "shared\test-corpus"
     if (Test-Path $defaultCorpus) { $Corpus = $defaultCorpus }

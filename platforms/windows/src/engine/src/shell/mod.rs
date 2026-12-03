@@ -1,4 +1,4 @@
-// Windows shell + system integrations: each Win32 submodule is a thin RAII wrapper over a Win32 / WinRT API (trash, ocr, tags, video, heic). Sleep prevention lives in `crate::platform` because it is cross-cutting.
+// Windows shell + system integrations: each Win32 submodule is a thin RAII wrapper over a Win32 / WinRT API (trash, ocr, tags, video, heic, pdf_page). Sleep prevention lives in `crate::platform` because it is cross-cutting.
 // On other targets each module is replaced by a same-surface fallback.
 // Linux carries real, dependency-free backends built on std + libc + subprocess:
 // reveal → org.freedesktop.FileManager1.ShowItems (dbus-send/gdbus), falling back to `xdg-open` on the parent dir
@@ -20,6 +20,7 @@
 #[cfg(windows)] pub mod ocr;
 #[cfg(windows)] pub mod video;
 #[cfg(windows)] pub mod heic;
+#[cfg(windows)] pub mod pdf_page;
 #[cfg(windows)] pub(crate) mod mf_media;
 #[cfg(unix)] #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))] pub(crate) mod gstreamer;
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))] mod macos;

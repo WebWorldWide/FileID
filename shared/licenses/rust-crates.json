@@ -687,42 +687,6 @@
    ]
   },
   {
-   "name": "console_error_panic_hook",
-   "version": "0.1.7",
-   "license": "Apache-2.0/MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rustwasm/console_error_panic_hook",
-   "copyright": [
-    "Copyright (c) 2018 Nick Fitzgerald"
-   ]
-  },
-  {
-   "name": "console_log",
-   "version": "1.0.0",
-   "license": "MIT/Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/iamcodemaker/console_log",
-   "copyright": [
-    "Copyright (c) 2018 Matthew Nicholson"
-   ]
-  },
-  {
-   "name": "console_log",
-   "version": "1.1.0",
-   "license": "MIT/Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/iamcodemaker/console_log",
-   "copyright": [
-    "Copyright (c) 2018 Matthew Nicholson"
-   ]
-  },
-  {
    "name": "constant_time_eq",
    "version": "0.6.2",
    "license": "CC0-1.0 OR MIT-0 OR Apache-2.0",
@@ -2006,30 +1970,6 @@
    ]
   },
   {
-   "name": "libloading",
-   "version": "0.8.9",
-   "license": "ISC",
-   "elected": [
-    "ISC"
-   ],
-   "repository": "https://github.com/nagisa/rust_libloading/",
-   "copyright": [
-    "Copyright © 2015, Simonas Kazlauskas"
-   ]
-  },
-  {
-   "name": "libloading",
-   "version": "0.9.0",
-   "license": "ISC",
-   "elected": [
-    "ISC"
-   ],
-   "repository": "https://github.com/nagisa/rust_libloading/",
-   "copyright": [
-    "Copyright © 2015, Simonas Kazlauskas"
-   ]
-  },
-  {
    "name": "libm",
    "version": "0.2.16",
    "license": "MIT",
@@ -2200,19 +2140,6 @@
    "copyright": [
     "Copyright (c) 2016 - 2023 Ulrik Sverdrup \"bluss\"",
     "Copyright (c) 2021 DutchGhost [constparse.rs]"
-   ]
-  },
-  {
-   "name": "maybe-owned",
-   "version": "0.3.4",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/rustonaut/maybe-owned",
-   "copyright": [
-    "Copyright 2016 Philipp Korber",
-    "Copyright (c) 2016 Philipp Korber"
    ]
   },
   {
@@ -2642,18 +2569,6 @@
    ]
   },
   {
-   "name": "pdfium-render",
-   "version": "0.9.6",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/ajrcarey/pdfium-render",
-   "copyright": [
-    "Authors: Alastair Carey <alastair@alastaircarey.com>"
-   ]
-  },
-  {
    "name": "pin-project-lite",
    "version": "0.2.17",
    "license": "Apache-2.0 OR MIT",
@@ -2662,18 +2577,6 @@
    ],
    "repository": "https://github.com/taiki-e/pin-project-lite",
    "copyright": []
-  },
-  {
-   "name": "piston-float",
-   "version": "1.0.1",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/pistondevelopers/float.git",
-   "copyright": [
-    "Copyright (c) 2015 PistonDevelopers"
-   ]
   },
   {
    "name": "pkg-config",
@@ -4366,19 +4269,6 @@
    ]
   },
   {
-   "name": "utf16string",
-   "version": "0.2.0",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/getsentry/utf16string",
-   "copyright": [
-    "Copyright (c) 2020 Armin Ronacher",
-    "Copyright (c) 2019 Manish Goregaokar"
-   ]
-  },
-  {
    "name": "valuable",
    "version": "0.1.1",
    "license": "MIT",
@@ -4398,18 +4288,6 @@
    "repository": "https://github.com/mcgoo/vcpkg-rs",
    "copyright": [
     "Copyright (c) 2017 Jim McGrath"
-   ]
-  },
-  {
-   "name": "vecmath",
-   "version": "1.0.0",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/pistondevelopers/vecmath.git",
-   "copyright": [
-    "Copyright (c) 2014 PistonDevelopers"
    ]
   },
   {
@@ -4488,30 +4366,6 @@
     "MIT"
    ],
    "repository": "https://github.com/wasm-bindgen/wasm-bindgen",
-   "copyright": [
-    "Copyright (c) 2014 Alex Crichton"
-   ]
-  },
-  {
-   "name": "wasm-bindgen-futures",
-   "version": "0.4.70",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures",
-   "copyright": [
-    "Copyright (c) 2014 Alex Crichton"
-   ]
-  },
-  {
-   "name": "wasm-bindgen-futures",
-   "version": "0.4.77",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures",
    "copyright": [
     "Copyright (c) 2014 Alex Crichton"
    ]
@@ -4620,30 +4474,6 @@
    "repository": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser",
    "copyright": [
     "Authors: Yury Delendik <ydelendik@mozilla.com>"
-   ]
-  },
-  {
-   "name": "web-sys",
-   "version": "0.3.104",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys",
-   "copyright": [
-    "Copyright (c) 2014 Alex Crichton"
-   ]
-  },
-  {
-   "name": "web-sys",
-   "version": "0.3.97",
-   "license": "MIT OR Apache-2.0",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys",
-   "copyright": [
-    "Copyright (c) 2014 Alex Crichton"
    ]
   },
   {

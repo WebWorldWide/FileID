@@ -61,18 +61,6 @@ Invoke-Checked $msbuild @(
     '/p:FileIDStoreBuild=true', "/p:PublishDir=$stage/", '/m', '/nologo'
 )
 Copy-Item -LiteralPath $EnginePath -Destination (Join-Path $stage 'FileIDEngine.exe')
-$runtimeOutput = & (Join-Path $PSScriptRoot 'fetch-runtime-deps.ps1') -Architecture $Architecture
-$pdfiumLicenses = Join-Path $stage 'licenses\pdfium'
-New-Item -ItemType Directory -Force -Path $pdfiumLicenses | Out-Null
-foreach ($line in $runtimeOutput) {
-    if ([string]$line -match '^RUNTIME_DLL=(.+)$') {
-        Copy-Item -LiteralPath $Matches[1] -Destination $stage
-    }
-    elseif ([string]$line -match '^RUNTIME_LICENSE_DIR=(.+)$') {
-        Copy-Item -LiteralPath (Join-Path $Matches[1] 'LICENSE') -Destination $pdfiumLicenses
-        Copy-Item -Path (Join-Path $Matches[1] 'licenses\*') -Destination $pdfiumLicenses -Recurse
-    }
-}
 $runtimeBundleDir = Join-Path $stage 'RuntimeBundles'
 Invoke-Checked 'pwsh' @(
     '-NoProfile',
@@ -82,11 +70,10 @@ Invoke-Checked 'pwsh' @(
     '-CacheDir', (Join-Path $platformRoot 'dist/runtime-cache')
 )
 foreach ($required in @(
-    'FileID.exe', 'FileIDEngine.exe', 'FileID.pri', 'pdfium.dll',
+    'FileID.exe', 'FileIDEngine.exe', 'FileID.pri',
     'RuntimeBundles/llama.cpp/llama-server.exe',
     'RuntimeBundles/llama.cpp/llama-mtmd-cli.exe',
-    'RuntimeBundles/THIRD-PARTY-NOTICES.txt',
-    'licenses/pdfium/LICENSE'
+    'RuntimeBundles/THIRD-PARTY-NOTICES.txt'
 )) {
     if (-not (Test-Path (Join-Path $stage $required))) { throw "Missing package payload: $required" }
 }

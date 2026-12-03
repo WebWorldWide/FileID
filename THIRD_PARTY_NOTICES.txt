@@ -109,18 +109,6 @@ Opus reference decoder (fileid-video) xiph/opus 1.5.2, RFC 6716
   https://gitlab.xiph.org/xiph/opus
   distribution: the entropy-coding, SILK and CELT tables and the fixed-point and floating-point algorithms of the Opus reference decoder, transcribed by shared/crates/fileid-video/tools/make_opus_tables.py into shared/crates/fileid-video/src/audio/opus and compiled into the engine; Opus is subject to the royalty-free patent licences of Xiph.Org (IPR 1524), Microsoft (IPR 1914) and Broadcom (IPR 1526)
 
-PDFium (bblanchon/pdfium-binaries chromium/7857) chromium/7857
-  Runtime / asset; licence: Apache-2.0 AND BSD-3-Clause
-  Copyright 2014 The PDFium Authors
-  Portions of this software are copyright (c) The FreeType Project (www.freetype.org). All rights reserved.
-  https://github.com/bblanchon/pdfium-binaries
-  distribution: pdfium.dll staged unmodified (SHA-256 pinned). The archive's LICENSE and its whole licenses/ folder are staged next to it as licenses/pdfium in the MSI, the Store package and the tools archive, so every bundled third-party text travels with the DLL.
-  includes: FreeType (FreeType Licence, elected over GPL-2.0)
-  includes: libjpeg-turbo (BSD-3-Clause, IJG and Zlib)
-  includes: OpenJPEG (BSD-2-Clause)
-  includes: Little CMS lcms2 (MIT)
-  includes: zlib, Abseil and other code, each with its own text in licenses/pdfium
-
 llama.cpp (llama-server) b12774
   Runtime / asset; licence: MIT
   Copyright (c) The ggml authors
@@ -354,7 +342,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (434)
+4. Rust crates (420)
 ==============================================================================
 
 adler2 2.0.1  [0BSD OR MIT OR Apache-2.0]
@@ -530,15 +518,6 @@ compact_str 0.9.1  [MIT]
 concurrent-queue 2.5.0  [Apache-2.0 OR MIT]
   Authors: Stjepan Glavina <stjepang@gmail.com>, Taiki Endo <te316e89@gmail.com>, John Nunley <dev@notgull.net>
   https://github.com/smol-rs/concurrent-queue
-console_error_panic_hook 0.1.7  [Apache-2.0/MIT]
-  Copyright (c) 2018 Nick Fitzgerald
-  https://github.com/rustwasm/console_error_panic_hook
-console_log 1.0.0  [MIT/Apache-2.0]
-  Copyright (c) 2018 Matthew Nicholson
-  https://github.com/iamcodemaker/console_log
-console_log 1.1.0  [MIT/Apache-2.0]
-  Copyright (c) 2018 Matthew Nicholson
-  https://github.com/iamcodemaker/console_log
 constant_time_eq 0.6.2  [CC0-1.0 OR MIT-0 OR Apache-2.0]
   Authors: Cesar Eduardo Barros <cesarb@cesarb.eti.br>
   https://codeberg.org/cesarb/constant_time_eq
@@ -870,12 +849,6 @@ libadwaita-sys 0.7.2  [MIT]
 libc 0.2.191  [MIT OR Apache-2.0]
   Copyright (c) The Rust Project Developers
   https://github.com/rust-lang/libc
-libloading 0.8.9  [ISC]
-  Copyright © 2015, Simonas Kazlauskas
-  https://github.com/nagisa/rust_libloading/
-libloading 0.9.0  [ISC]
-  Copyright © 2015, Simonas Kazlauskas
-  https://github.com/nagisa/rust_libloading/
 libm 0.2.16  [MIT]
   Copyright (c) 2018 Jorge Aparicio
   copyright:
@@ -923,10 +896,6 @@ matrixmultiply 0.3.11  [MIT/Apache-2.0]
   Copyright (c) 2016 - 2023 Ulrik Sverdrup "bluss"
   Copyright (c) 2021 DutchGhost [constparse.rs]
   https://github.com/bluss/matrixmultiply/
-maybe-owned 0.3.4  [MIT OR Apache-2.0]
-  Copyright 2016 Philipp Korber
-  Copyright (c) 2016 Philipp Korber
-  https://github.com/rustonaut/maybe-owned
 memchr 2.8.0  [Unlicense OR MIT]
   Copyright (c) 2015 Andrew Gallant
   https://github.com/BurntSushi/memchr
@@ -1038,14 +1007,8 @@ parking_lot_core 0.9.12  [MIT OR Apache-2.0]
 pastey 0.2.3  [MIT OR Apache-2.0]
   Authors: Aditya Kumar <git@adityais.dev>, David Tolnay <dtolnay@gmail.com>
   https://github.com/as1100k/pastey
-pdfium-render 0.9.6  [MIT OR Apache-2.0]
-  Authors: Alastair Carey <alastair@alastaircarey.com>
-  https://github.com/ajrcarey/pdfium-render
 pin-project-lite 0.2.17  [Apache-2.0 OR MIT]
   https://github.com/taiki-e/pin-project-lite
-piston-float 1.0.1  [MIT]
-  Copyright (c) 2015 PistonDevelopers
-  https://github.com/pistondevelopers/float.git
 pkg-config 0.3.33  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/rust-lang/pkg-config-rs
@@ -1489,18 +1452,11 @@ unicode-xid 0.2.6  [MIT OR Apache-2.0]
 untrusted 0.9.0  [ISC]
   Authors: Brian Smith <brian@briansmith.org>
   https://github.com/briansmith/untrusted
-utf16string 0.2.0  [MIT OR Apache-2.0]
-  Copyright (c) 2020 Armin Ronacher
-  Copyright (c) 2019 Manish Goregaokar
-  https://github.com/getsentry/utf16string
 valuable 0.1.1  [MIT]
   https://github.com/tokio-rs/valuable
 vcpkg 0.2.15  [MIT/Apache-2.0]
   Copyright (c) 2017 Jim McGrath
   https://github.com/mcgoo/vcpkg-rs
-vecmath 1.0.0  [MIT]
-  Copyright (c) 2014 PistonDevelopers
-  https://github.com/pistondevelopers/vecmath.git
 version-compare 0.2.1  [MIT]
   Copyright (c) 2017 Tim Visée
   https://gitlab.com/timvisee/version-compare
@@ -1520,12 +1476,6 @@ wasm-bindgen 0.2.120  [MIT OR Apache-2.0]
 wasm-bindgen 0.2.127  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/wasm-bindgen/wasm-bindgen
-wasm-bindgen-futures 0.4.70  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures
-wasm-bindgen-futures 0.4.77  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures
 wasm-bindgen-macro 0.2.120  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
@@ -1552,12 +1502,6 @@ wasm-metadata 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
 wasmparser 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   Authors: Yury Delendik <ydelendik@mozilla.com>
   https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser
-web-sys 0.3.104  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys
-web-sys 0.3.97  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys
 webpki-roots 1.0.10  [CDLA-Permissive-2.0]
   https://github.com/rustls/webpki-roots
 weezl 0.1.12  [MIT OR Apache-2.0]
