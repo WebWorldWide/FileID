@@ -5540,3 +5540,19 @@ The owner asked for `fileid-llm` to be faster than vLLM and TensorFold and to ta
   7. Metal.
 
   Every gain claimed against llama.cpp, MLX or TensorFold must come from the same model file or the closest equivalent quant, the same prompt and image, the same threads, and load under 6.
+
+## 2026-12-03 — Logging is ours; pdfium leaves every build
+
+- **Logging.** tracing-subscriber, tracing-log and tracing-attributes (and their closure: sharded-slab, thread_local, nu-ansi-term, matchers, regex pieces) are replaced by `logging::Logger`.
+  - It formats records itself and filters them with the same `RUST_LOG`-style directives.
+  - It forwards `log` records from tract through `log_bridge.rs`, only when the `ml` feature is on.
+  - Golden tests captured from the old subscriber pin every line byte for byte.
+  - The `tracing` facade (macros and core) stays for now. Replacing it is item 4 in `OWNED-STACK.md`.
+  - Closures: engine 210 to 203, CLI 133 to 123, TUI 177 to 169, GTK 192 to 177.
+- **pdfium.**
+  - Text: `fileid-pdf` already reads the text layer in process.
+  - Page images: these come from the OS, PDFKit on the Mac and `Windows.Data.Pdf` (WinRT, `Data_Pdf` feature of the existing `windows` crate) on Windows.
+  - Removing pdfium-render drops the `pdf-analyze` feature and the 15 MB `pdfium.dll` per Windows architecture, along with the download and pin scripts that fetched it. Linux never shipped pdfium.
+  - Accepted cost: on Windows a PDF that `fileid-pdf` declines (over 64 MiB, encrypted, unmapped fonts) now gets no text. The fix is to extend `fileid-pdf`, not to bring pdfium back.
+  - The Windows renderer's tests run only on hosted Windows CI.
+

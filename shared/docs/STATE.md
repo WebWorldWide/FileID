@@ -1,5 +1,17 @@
 # FileID — State
 
+## 2026-12-03 — integrate-3, part 2: Gemma vision speed, own logger, pdfium removed, policy green, TensorFold head-to-head (`agent/integrate-3`, draft PR #390)
+
+- **Merged:** `llm7-gemma-speed`, `owned-logging` and `owned-pdf-render`.
+  - Gemma 3's vision tower uses tiled attention. It is about 4.5 times faster on the CPU, with bit-identical output.
+  - `logging::Logger` replaces tracing-subscriber, tracing-log and tracing-attributes in the engine, CLI, TUI and GTK app. Golden tests pin the old output byte for byte. The GTK app also drops async-channel for its own `channel.rs`.
+  - pdfium-render and the shipped `pdfium.dll` are gone. Windows draws PDF pages with `Windows.Data.Pdf`; the Mac keeps PDFKit. Regression: Windows has no PDF text fallback for files `fileid-pdf` declines (in `NEXT.md`).
+- **Policy.** All 32 policy steps and the script tests pass. Two real fixes:
+  - an audited refresh of the egress digests (`shell/mod.rs`, `shell/video.rs`, `commands/trash.rs`, `models/vlm_server.rs`, and the GTK `engine_client.rs` and `tabs/settings.rs`). No file gained network or process code.
+  - the `fileid-llm` Vulkan loader joined the reviewed inventory: it opens the OS Vulkan loader by name, with no sockets or processes.
+- **TensorFold head-to-head** on the M1 Pro (indicative; load 15 to 142). TensorFold 1.3.8 ran at about 0.5 to 0.7 times MLX and llama.cpp Metal. It cannot read GGUF or run Qwen3-VL. The table and the ideas taken are in `OWNED-STACK.md`.
+- **Plan.** `shared/docs/OWNED-STACK.md` holds the dependency plan, the next steps and the LLM speed plan. Lanes running: chrono (done, merge pending), llama.cpp agreement, batched decode with prefix reuse (done, merge pending), vision towers on Vulkan, `image`, `rayon` and `parking_lot`, and a Metal backend.
+
 ## 2026-12-03 — integrate-3: LLM families, media decoders, JPEG and small crates in one branch (`agent/integrate-3`)
 
 Lanes merged on top of `main` (PR #389): llm4-x86, llm4-speed, llm4-agree, media3-copy, media3-opus, media3-vorbis, llm6-quants, llm6-qwen25-pixtral, llm6-vulkan, llm6-gemma3, media4-mp3, media4-vp9, media4-vp8, p-jpeg, p-split and owned-small-2.
