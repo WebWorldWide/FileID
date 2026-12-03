@@ -14,6 +14,7 @@ Everything here is written from public format descriptions and published algorit
 | `src/tokenizer` | Qwen pre-tokenizer, byte-level BPE, ChatML renderer |
 | `src/model` | Config, weights, RoPE, RMSNorm, attention, decoder, synthetic test model |
 | `src/convert` | `fileid-llm-convert`: MLX 4-bit safetensors to a text-only GGUF |
+| `src/vulkan` | Vulkan compute backend: own bindings to the system loader, SPIR-V kernels (Q8_0, Q4_K, Q6_K products, norm, RoPE, attention, SwiGLU), GPU-resident layers and f16 KV cache |
 | `src/vlm.rs`, `src/vision` | Qwen3-VL image description and text chat on a text GGUF plus its projector (the engine's `own-llm` feature calls this) |
 | `examples/fileid-llm` | Command line tool: `fileid-llm gen \| logits \| bench \| describe \| embed-image` |
 | `examples/fileid-llm-convert.rs` | MLX 4-bit safetensors to GGUF |
@@ -39,3 +40,11 @@ The q4_k conversion requantises already 4-bit weights, so it is valid for speed 
 ## Comparing with llama.cpp number for number
 
 On AArch64 with native half-precision arithmetic, `describe`, `embed-image`, `logits` and `Vlm` follow the arithmetic of llama.cpp's CPU kernels by default (rounding, accumulation order, half-precision flash attention for small batches, the tiled kernel for long ones, the portable Q8_0 order for projector weights). Against a b9254 ARM build without Accelerate, with the same 4 threads, this reproduces image embeddings byte for byte and 80-token greedy text on all ten test screenshots, and the 19-prompt Q8_0 logits with zero difference. The half-precision steps use native `fmla`/`fadd`/`fmul`, and the f32 tile kernel scores four queries per key load; both are tested bit for bit against the portable evaluations. `--fast-attention` selects the f32 attention path instead (Q8_0 logits then differ by up to about 1.0 and greedy text is identical on 2 of the 10 screenshots); `--llama-attention` forces the llama arithmetic on a CPU without native half arithmetic, where it is emulated in software. Other CPUs default to the fast path, since the half-precision steps are specific to llama.cpp's AArch64 kernels. Output still differs from a llama.cpp build that uses Accelerate or Metal, and from a different llama.cpp version. `bench/llama_lm_dump.cpp` and `bench/llama_clip_dump_hook.txt` are the dev-only harness pieces used to dump the reference's layer outputs; `fileid-llm describe --trace-dir DIR` writes ours in the same file naming.
+
+## Vulkan backend
+
+`fileid-llm gen|logits|describe ... --vulkan` (or `Model::load_vulkan`, `VlmOptions { vulkan: true, .. }`) runs the language model on a Vulkan device. The library opens `libvulkan.so.1` / `vulkan-1.dll` at run time (`FILEID_VULKAN_LIB` names another library, for example MoltenVK on a Mac; `FILEID_VULKAN_SOFTWARE=1` lets the CLI accept a CPU implementation such as lavapipe) and links nothing. The vision tower stays on the CPU.
+
+Shaders live in `src/vulkan/shaders/*.comp`; the compiled SPIR-V is checked in under `shaders/spv` with its digest in `shaders/DIGESTS`. Rebuild with `GLSLANG=/path/to/glslangValidator python3 tools/build_shaders.py` (glslang 16.7.0 produced the checked-in files; `--check` reproduces them, `--digests` only verifies the digest file). Weights are repacked on upload into word-aligned arrays (Q8_0 into int8 words plus half scales, Q6_K into 208-byte blocks plus half `d`), large matrices are split into row ranges that fit one storage buffer, and activations are quantised on the GPU with the same arithmetic as the CPU path.
+
+Tests: `cargo test --release --lib vulkan::` needs a device (set `FILEID_REQUIRE_VULKAN=1` to make a missing one a failure; CI uses lavapipe). `FILEID_LLM_GGUF=model.gguf cargo test --release --test vulkan_real` compares against the CPU path on real weights.
