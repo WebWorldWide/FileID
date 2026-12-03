@@ -230,20 +230,20 @@ fn flac_track(source: &Path, file: &streams::MatroskaFile, track: &streams::Trac
 
 fn opus_track(source: &Path, file: &streams::MatroskaFile, track: &streams::TrackInfo, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
     let head = opus_stream::Head::parse(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
-    let delay = track.codec_delay_ns as i64;
+    let delay = i64::try_from(track.codec_delay_ns).unwrap_or(i64::MAX);
     let begin = ((start - OPUS_LEAD_SECONDS) * 1e9) as i64;
     let end = ((start + length) * 1e9) as i64;
     let packets: Vec<_> = file.packets.iter().filter(|p| p.track == track.number).collect();
-    let from = packets.iter().rposition(|p| p.pts_ns - delay <= begin).unwrap_or(0);
+    let from = packets.iter().rposition(|p| p.pts_ns.saturating_sub(delay) <= begin).unwrap_or(0);
     let mut data = File::open(source)?;
     let mut payloads = Vec::new();
-    for packet in packets[from..].iter().take_while(|p| p.pts_ns - delay <= end) {
+    for packet in packets[from..].iter().take_while(|p| p.pts_ns.saturating_sub(delay) <= end) {
         ensure!(!cancelled.load(Ordering::Acquire), "Export cancelled before publication");
         payloads.push(read_at(&mut data, packet.offset, packet.size as usize)?);
     }
     let Some(first) = packets.get(from) else { return Ok(None) };
     let pcm = opus_stream::decode_packets(&head, payloads.iter().map(Vec::as_slice)).map_err(|error| anyhow::anyhow!("{error}"))?;
-    Ok(speech_window(&pcm, (first.pts_ns - delay) as f64 / 1e9, start, length))
+    Ok(speech_window(&pcm, first.pts_ns.saturating_sub(delay) as f64 / 1e9, start, length))
 }
 
 fn opus_in_ogg(data: &[u8], start: f64, length: f64) -> Result<Option<Vec<i16>>> {
@@ -282,8 +282,9 @@ fn speech_window(pcm: &audio::Pcm, first: f64, start: f64, length: f64) -> Optio
 fn read_at(file: &mut File, offset: u64, length: usize) -> Result<Vec<u8>> {
     use std::io::{Seek, SeekFrom};
     file.seek(SeekFrom::Start(offset))?;
-    let mut bytes = vec![0u8; length];
-    file.read_exact(&mut bytes)?;
+    let mut bytes = Vec::new();
+    file.take(length as u64).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() == length, "The file ends inside a block");
     Ok(bytes)
 }
 
@@ -461,6 +462,37 @@ mod tests {
             }
             let wav_bytes = audio_wav(path, 1.0, 2.0, &never()).unwrap();
             assert!((samples_of(&wav_bytes).len() as i64 - 32_000).abs() <= 2);
+        }
+    }
+
+    #[test]
+    fn hostile_opus_files_fail_or_decode_without_panicking() {
+        let scratch = Scratch::new("opus-hostile");
+        let Some(ogg) = scratch.make("h.opus", false, &["-c:a", "libopus", "-b:a", "32k", "-t", "2"]) else { return };
+        let webm = scratch.make("h.webm", true, &["-c:v", "libvpx-vp9", "-c:a", "libopus", "-t", "2"]).unwrap();
+        for path in [ogg, webm] {
+            let original = std::fs::read(&path).unwrap();
+            let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+            let mut next = move || {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                seed
+            };
+            for round in 0..150 {
+                let mut bytes = original.clone();
+                if round % 5 == 0 {
+                    bytes.truncate((next() as usize) % bytes.len());
+                }
+                for _ in 0..=round % 8 {
+                    let at = (next() as usize) % bytes.len().min(if round % 2 == 0 { 400 } else { usize::MAX });
+                    bytes[at] = if round % 3 == 0 { 0xFF } else { next() as u8 };
+                }
+                let hostile = path.with_file_name(format!("m{round}.{}", path.extension().unwrap().to_str().unwrap()));
+                std::fs::write(&hostile, &bytes).unwrap();
+                let _ = in_process_audio(&hostile, 0.5, 1.0, &never());
+                let _ = in_process_audio(&hostile, 1e12, 1e9, &never());
+            }
         }
     }
 
