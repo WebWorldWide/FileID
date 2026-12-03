@@ -7,7 +7,7 @@
 //! [`super::packed`] exactly.
 
 use std::arch::aarch64::{
-    float32x4_t, int8x16_t, int32x4_t, uint16x4_t, vaddq_s32, vandq_u8, vcvtq_f32_s32,
+    float32x4_t, int8x16_t, int32x4_t, uint16x4_t, vandq_u8, vcvtq_f32_s32,
     vdotq_laneq_s32, vdupq_n_f32, vdupq_n_s32, vdupq_n_u8, vfmaq_f32, vget_low_u16, vld1_u8,
     vld1_u16, vld1q_s8, vld1q_u8, vmlaq_n_s32, vmlaq_s32, vmovl_high_u16, vmovl_u8, vmovl_u16,
     vmulq_n_f32, vreinterpretq_s8_u8, vreinterpretq_s32_u32, vshrq_n_u8, vsubq_f32,
@@ -49,16 +49,14 @@ fn half4_to_f32(h: uint16x4_t) -> float32x4_t {
 /// activation bytes: lane `r` of the result is row `r`'s exact integer sum.
 #[target_feature(enable = "neon,dotprod")]
 unsafe fn run_dots(w: [int8x16_t; 8], a0: int8x16_t, a1: int8x16_t) -> int32x4_t {
-    let zero = vdupq_n_s32(0);
-    let mut x = vdotq_laneq_s32::<0>(zero, w[0], a0);
-    let mut y = vdotq_laneq_s32::<1>(zero, w[1], a0);
+    let mut x = vdotq_laneq_s32::<0>(vdupq_n_s32(0), w[0], a0);
+    x = vdotq_laneq_s32::<1>(x, w[1], a0);
     x = vdotq_laneq_s32::<2>(x, w[2], a0);
-    y = vdotq_laneq_s32::<3>(y, w[3], a0);
+    x = vdotq_laneq_s32::<3>(x, w[3], a0);
     x = vdotq_laneq_s32::<0>(x, w[4], a1);
-    y = vdotq_laneq_s32::<1>(y, w[5], a1);
+    x = vdotq_laneq_s32::<1>(x, w[5], a1);
     x = vdotq_laneq_s32::<2>(x, w[6], a1);
-    y = vdotq_laneq_s32::<3>(y, w[7], a1);
-    vaddq_s32(x, y)
+    vdotq_laneq_s32::<3>(x, w[7], a1)
 }
 
 pub fn tile_q8_0<const T: usize>(group: &[u8], inputs: [&Input; T]) -> [[f32; 4]; T] {
