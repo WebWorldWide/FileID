@@ -87,6 +87,10 @@ pub fn vp9_mutant_dir() -> PathBuf {
     )
 }
 
+pub fn vp8_inter_dir() -> PathBuf {
+    generated_dir("FILEID_VP8_INTER", "vp8-inter", "make_vp8_inter.py")
+}
+
 pub fn vp8_random_dir() -> PathBuf {
     generated_dir("FILEID_VP8_RANDOM", "vp8-random", "make_vp8_random.py", &[])
 }
