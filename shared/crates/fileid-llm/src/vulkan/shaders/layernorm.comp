@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+// Layer normalisation of one row per workgroup: `(x - mean) / sqrt(var + eps) * w + b`, the
+// variance from a second pass over the centred values.
+#version 450
+
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) readonly buffer X { float x[]; };
+layout(std430, binding = 1) readonly buffer Weight { float w[]; };
+layout(std430, binding = 2) readonly buffer Bias { float b[]; };
+layout(std430, binding = 3) writeonly buffer Out { float y[]; };
+layout(push_constant) uniform Push {
+    uint n;
+    float eps;
+} pc;
+
+shared float red[256];
+
+float total(float v) {
+    uint tid = gl_LocalInvocationID.x;
+    red[tid] = v;
+    barrier();
+    for (uint s = 128u; s > 0u; s >>= 1) {
+        if (tid < s) {
+            red[tid] += red[tid + s];
+        }
+        barrier();
+    }
+    float sum = red[0];
+    barrier();
+    return sum;
+}
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint base = gl_WorkGroupID.x * pc.n;
+    float sum = 0.0;
+    for (uint i = tid; i < pc.n; i += 256u) {
+        sum += x[base + i];
+    }
+    float mean = total(sum) / float(pc.n);
+    float squares = 0.0;
+    for (uint i = tid; i < pc.n; i += 256u) {
+        float d = x[base + i] - mean;
+        squares += d * d;
+    }
+    float scale = 1.0 / sqrt(total(squares) / float(pc.n) + pc.eps);
+    for (uint i = tid; i < pc.n; i += 256u) {
+        y[base + i] = (x[base + i] - mean) * scale * w[i] + b[i];
+    }
+}

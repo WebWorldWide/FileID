@@ -153,7 +153,7 @@ impl Matrix {
 }
 
 /// Rearranges file-layout blocks into word-aligned arrays the shaders read directly.
-fn repack(format: Format, cols: usize, rows: usize, data: &[u8]) -> (Vec<u8>, Vec<u8>) {
+pub(super) fn repack(format: Format, cols: usize, rows: usize, data: &[u8]) -> (Vec<u8>, Vec<u8>) {
     match format {
         Format::Q8_0 => {
             let blocks = rows * cols / 32;

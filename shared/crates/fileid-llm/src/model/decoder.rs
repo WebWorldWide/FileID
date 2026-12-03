@@ -271,9 +271,18 @@ impl Model {
         options: ModelOptions,
         allow_software: bool,
     ) -> Result<Self> {
+        Self::load_vulkan_on(Context::open(allow_software)?, gguf, source, options)
+    }
+
+    /// Like `load_vulkan`, on a device another part (such as the vision tower) also uses.
+    pub fn load_vulkan_on<R: Read + Seek>(
+        context: std::sync::Arc<Context>,
+        gguf: &Gguf,
+        source: &mut R,
+        options: ModelOptions,
+    ) -> Result<Self> {
         let config = Config::from_gguf(gguf)?;
         let max_ctx = options.max_ctx.min(config.max_ctx).max(1);
-        let context = Context::open(allow_software)?;
         let gpu_model = GpuModel::load(context, gguf, &config, source, max_ctx)?;
         let info = gguf
             .tensor("token_embd.weight")

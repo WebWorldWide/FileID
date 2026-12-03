@@ -4,6 +4,7 @@
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
 use crate::error::{LlmError, Result};
@@ -13,6 +14,7 @@ use crate::model::{Model, ModelOptions, text_position};
 use crate::sampler::argmax;
 use crate::tokenizer::Tokenizer;
 use crate::vision::{ImageEmbeddings, ImageLimits, Projector, RgbImage, VisionEncoder, preprocess};
+use crate::vulkan::Context;
 
 const QWEN25_SYSTEM: &str = "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n";
 const START: &str = "<|vision_start|>";
@@ -30,8 +32,9 @@ pub struct VlmOptions {
     /// with it. On by default on AArch64 with half-precision arithmetic, off elsewhere; off selects the
     /// f32 attention path.
     pub llama_attention: bool,
-    /// Run the language model on a Vulkan device (the system loader, or `FILEID_VULKAN_LIB`); the
-    /// vision tower stays on the CPU.
+    /// Run the language model and the vision tower on a Vulkan device (the system loader, or
+    /// `FILEID_VULKAN_LIB`). Either stays on the CPU when the device cannot run it (a layout or
+    /// limit it lacks); loading fails only when neither can use the device.
     pub vulkan: bool,
 }
 
@@ -130,21 +133,38 @@ impl Vlm {
             max_ctx: 1,
             isa: options.isa,
         };
-        let mut model = if options.vulkan {
-            Model::load_vulkan(&text_gguf, &mut text_source, model_options, false)?
+        let context = if options.vulkan {
+            Some(Context::open(false)?)
         } else {
-            Model::load(&text_gguf, &mut text_source, model_options)?
+            None
+        };
+        let on_gpu = context.as_ref().map(|ctx| {
+            Model::load_vulkan_on(Arc::clone(ctx), &text_gguf, &mut text_source, model_options)
+        });
+        let (mut model, model_error) = match on_gpu {
+            Some(Ok(model)) => (model, None),
+            Some(Err(e)) => (
+                Model::load(&text_gguf, &mut text_source, model_options)?,
+                Some(e),
+            ),
+            None => (
+                Model::load(&text_gguf, &mut text_source, model_options)?,
+                None,
+            ),
         };
         model.set_llama_attention(options.llama_attention);
-        let vision = if options.llama_attention {
-            VisionEncoder::load_llama_compatible(
+        let gpu_vision = context
+            .map(|ctx| VisionEncoder::load_vulkan(&mm_gguf, &mut mm_source, ctx, options.threads));
+        let vision = match (gpu_vision, model_error) {
+            (Some(Ok(vision)), _) => vision,
+            (Some(Err(_)), Some(model_error)) => return Err(model_error),
+            _ if options.llama_attention => VisionEncoder::load_llama_compatible(
                 &mm_gguf,
                 &mut mm_source,
                 options.threads,
                 options.isa,
-            )?
-        } else {
-            VisionEncoder::load(&mm_gguf, &mut mm_source, options.threads, options.isa)?
+            )?,
+            _ => VisionEncoder::load(&mm_gguf, &mut mm_source, options.threads, options.isa)?,
         };
         let arch = text_gguf
             .meta("general.architecture")

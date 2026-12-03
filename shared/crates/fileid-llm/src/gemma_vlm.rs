@@ -14,6 +14,7 @@ use crate::sampler::argmax;
 use crate::tokenizer::{ChatMessage, Role, Tokenizer, render_gemma};
 use crate::vision::{RgbImage, SiglipEncoder};
 use crate::vlm::{Description, ImagePlacement, Timings};
+use crate::vulkan::Context;
 
 const IMAGE_START: &str = "<start_of_image>";
 const IMAGE_END: &str = "<end_of_image>";
@@ -37,6 +38,18 @@ impl GemmaVlm {
         threads: usize,
         isa: Option<Isa>,
     ) -> Result<Self> {
+        Self::load_with(text_model, projector, threads, isa, false)
+    }
+
+    /// With `vulkan`, the SigLIP tower runs on a Vulkan device (the language model stays on the
+    /// CPU); loading fails when the device cannot run it.
+    pub fn load_with(
+        text_model: &Path,
+        projector: &Path,
+        threads: usize,
+        isa: Option<Isa>,
+        vulkan: bool,
+    ) -> Result<Self> {
         let read = |path: &Path| -> Result<(Gguf, BufReader<File>)> {
             let file = File::open(path)?;
             let len = file.metadata()?.len();
@@ -54,7 +67,12 @@ impl GemmaVlm {
         if model.config().arch != Arch::Gemma3 {
             return Err(LlmError::Unsupported("not a Gemma 3 language model".into()));
         }
-        let vision = SiglipEncoder::load(&mm_gguf, &mut mm_source, threads, isa)?;
+        let vision = if vulkan {
+            let context = Context::open(false)?;
+            SiglipEncoder::load_vulkan(&mm_gguf, &mut mm_source, context, threads)?
+        } else {
+            SiglipEncoder::load(&mm_gguf, &mut mm_source, threads, isa)?
+        };
         if vision.config().projection_dim != model.config().hidden {
             return Err(LlmError::Shape(
                 "projector and language model do not belong together".into(),

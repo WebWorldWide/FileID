@@ -14,6 +14,7 @@ use fileid_llm::kernel::Isa;
 use fileid_llm::runtime::Runtime;
 use fileid_llm::vision::{ImageEmbeddings, ImageLimits, RgbImage, VisionEncoder, preprocess};
 use fileid_llm::vlm::{ImagePlacement, Vlm, VlmOptions};
+use fileid_llm::vulkan::{Context, DeviceInfo};
 
 fn options(args: &Args) -> Result<VlmOptions> {
     let isa = match args.optional("isa") {
@@ -64,7 +65,10 @@ pub fn embed(args: &Args) -> Result<String> {
     let file = fs::File::open(path)?;
     let gguf = Gguf::read(BufReader::new(&file), file.metadata()?.len())?;
     let mut source = BufReader::with_capacity(1 << 20, fs::File::open(path)?);
-    let encoder = if options.llama_attention {
+    let encoder = if options.vulkan {
+        let context = Context::open(std::env::var_os("FILEID_VULKAN_SOFTWARE").is_some())?;
+        VisionEncoder::load_vulkan(&gguf, &mut source, context, options.threads)?
+    } else if options.llama_attention {
         VisionEncoder::load_llama_compatible(&gguf, &mut source, options.threads, options.isa)?
     } else {
         VisionEncoder::load_with(
@@ -113,6 +117,7 @@ pub fn embed(args: &Args) -> Result<String> {
             embeddings.width * (1 + embeddings.deepstack.len()),
         )
         .raw("threads", encoder.threads())
+        .string("vision_device", &device_name(encoder.vulkan_device()))
         .number("load_s", load_seconds)
         .number("encode_s", seconds)
         .number("load_average", load_average())
@@ -122,11 +127,12 @@ pub fn embed(args: &Args) -> Result<String> {
 fn describe_gemma(args: &Args) -> Result<String> {
     let started = Instant::now();
     let options = options(args)?;
-    let mut vlm = GemmaVlm::load(
+    let mut vlm = GemmaVlm::load_with(
         Path::new(args.required("model")?),
         Path::new(args.required("mmproj")?),
         options.threads,
         options.isa,
+        options.vulkan,
     )?;
     let load_seconds = started.elapsed().as_secs_f64();
     let placement = if args.flag("image-last") {
@@ -163,6 +169,7 @@ fn describe_gemma(args: &Args) -> Result<String> {
         .number("first_margin", f64::from(result.first_margin))
         .ids("ids", &result.ids)
         .string("text", &result.text)
+        .string("vision_device", &device_name(vlm.vision().vulkan_device()))
         .number("load_s", load_seconds)
         .number("encode_s", encode_seconds)
         .number("prefill_s", t.prefill_seconds)
@@ -224,6 +231,8 @@ pub fn describe(args: &Args) -> Result<String> {
         )
         .ids("ids", &result.ids)
         .string("text", &result.text)
+        .string("vision_device", &device_name(vlm.vision().vulkan_device()))
+        .string("text_device", &device_name(vlm.model().vulkan_device()))
         .raw("threads", vlm.model().threads())
         .number("load_s", load_seconds)
         .number("encode_s", t.encode_seconds)
@@ -236,6 +245,10 @@ pub fn describe(args: &Args) -> Result<String> {
         .number("load_average_before", load_before)
         .number("load_average_after", load_average())
         .finish())
+}
+
+fn device_name(device: Option<&DeviceInfo>) -> String {
+    device.map_or_else(|| "cpu".to_string(), |d| d.name.clone())
 }
 
 /// Reads features written by `embed-image` (or by a reference runtime in the same layout).

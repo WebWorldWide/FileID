@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: Apache-2.0
+// Activations over a rows x cols matrix, in place on `a`. Mode 0: the tanh form of GELU with the
+// input and result rounded to half precision, as the CPU tower's lookup table does. Mode 1:
+// `silu(a) * b`.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) buffer A { float a[]; };
+layout(std430, binding = 1) readonly buffer Bm { float b[]; };
+layout(push_constant) uniform Push {
+    uint cols;
+    uint mode;
+} pc;
+
+float half_round(float v) {
+    return f16_to_f32(f32_to_f16(v));
+}
+
+float gelu(float x) {
+    if (x <= -10.0) {
+        return 0.0;
+    }
+    if (x >= 10.0) {
+        return x;
+    }
+    float h = half_round(x);
+    float inner = (0.7978846 * h) * fma(0.044715 * h, h, 1.0);
+    // 0.5 * (1 + tanh(inner)) as a logistic, which does not cancel for negative inputs.
+    return half_round(h / (1.0 + exp(-2.0 * inner)));
+}
+
+void main() {
+    uint col = gl_GlobalInvocationID.x;
+    if (col >= pc.cols) {
+        return;
+    }
+    uint i = gl_WorkGroupID.y * pc.cols + col;
+    if (pc.mode == 0u) {
+        a[i] = gelu(a[i]);
+    } else {
+        float g = a[i];
+        a[i] = g / (1.0 + exp(-g)) * b[i];
+    }
+}

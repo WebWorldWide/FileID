@@ -10,7 +10,7 @@ use super::super::attention::{HeadMajor, attend_all, attend_all_llama};
 use super::super::config::{Projector, VisionConfig};
 use super::super::image::Preprocessed;
 use super::super::math::{gelu_in_place, rms_norm_rows};
-use super::{ImageEmbeddings, Loader, rotate};
+use super::{ImageEmbeddings, Loader, check_image, gather_patches, rotate, token_order};
 use crate::error::{LlmError, Result};
 use crate::gguf::{GgmlType, Gguf};
 use crate::kernel::{Input, Isa, Pool, QMatrix};
@@ -264,31 +264,6 @@ impl RmsTower {
         self.apply(second, &hidden, first.w.rows)
     }
 
-    /// Two-axis rotary tables for one token, `pairs = head_dim / 2` entries. Pixtral gives the
-    /// first half to the row and the second to the column with the column on the odd steps of the
-    /// frequency ladder; Qwen2.5 gives both halves the same ladder.
-    fn rotary(&self, y: usize, x: usize) -> (Vec<f32>, Vec<f32>) {
-        let pairs = self.config.head_dim / 2;
-        let per_axis = pairs / 2;
-        let ratio = 10_000f32.powf(-2.0 / (self.config.head_dim / 2) as f32);
-        let odd = if self.config.projector == Projector::Pixtral {
-            10_000f32.powf(-2.0 / self.config.head_dim as f32)
-        } else {
-            1.0
-        };
-        let (mut cos, mut sin) = (vec![0f32; pairs], vec![0f32; pairs]);
-        for (axis, (position, scale)) in [(y, 1.0f32), (x, odd)].into_iter().enumerate() {
-            let mut theta = position as f32;
-            for j in 0..per_axis {
-                let angle = scale * theta;
-                cos[axis * per_axis + j] = angle.cos();
-                sin[axis * per_axis + j] = angle.sin();
-                theta *= ratio;
-            }
-        }
-        (cos, sin)
-    }
-
     pub(super) fn encode(
         &self,
         image: &Preprocessed,
@@ -301,87 +276,25 @@ impl RmsTower {
         };
         let c = &self.config;
         let ps = c.patch_size;
-        if !image.width.is_multiple_of(c.token_edge())
-            || !image.height.is_multiple_of(c.token_edge())
-            || image.width == 0
-            || image.height == 0
-            || image.planes.len() != 3 * image.width * image.height
-        {
-            return Err(LlmError::Shape(format!(
-                "image {}x{} is not a whole number of merged tokens",
-                image.width, image.height
-            )));
-        }
+        check_image(c, image)?;
         let (grid_w, grid_h) = (image.width / ps, image.height / ps);
-        let n = grid_w * grid_h;
-        let pixtral = c.projector == Projector::Pixtral;
-        // Patch coordinates in the order tokens are processed.
-        let mut order = Vec::with_capacity(n);
-        if pixtral {
-            for y in 0..grid_h {
-                for x in 0..grid_w {
-                    order.push((y, x));
-                }
-            }
+        let order = if c.projector == Projector::Pixtral {
+            (0..grid_h)
+                .flat_map(|y| (0..grid_w).map(move |x| (y, x)))
+                .collect()
         } else {
-            for by in 0..grid_h / 2 {
-                for bx in 0..grid_w / 2 {
-                    for dy in 0..2 {
-                        for dx in 0..2 {
-                            order.push((2 * by + dy, 2 * bx + dx));
-                        }
-                    }
-                }
-            }
-        }
-        // Qwen2.5 window attention regroups merged units so each window is contiguous.
-        let (units_w, units_h) = (grid_w / 2, grid_h / 2);
-        let mut windows: Vec<(usize, usize)> = Vec::new();
-        if c.window_pattern == 0 {
-            return self.run(image, order, windows, None, grid_w, grid_h, &mut tap);
-        }
-        let mut regrouped = Vec::with_capacity(n);
-        let mut sources = Vec::with_capacity(units_w * units_h);
-        let side = c.window_tokens;
-        for y in (0..units_h).step_by(side) {
-            for x in (0..units_w).step_by(side) {
-                let (wh, ww) = (side.min(units_h - y), side.min(units_w - x));
-                let start = regrouped.len();
-                for dy in 0..wh {
-                    for dx in 0..ww {
-                        let unit = (y + dy) * units_w + x + dx;
-                        sources.push(unit);
-                        regrouped.extend_from_slice(&order[unit * 4..unit * 4 + 4]);
-                    }
-                }
-                windows.push((start, regrouped.len()));
-            }
-        }
-        self.unit_permutation_check(&sources, units_w * units_h)?;
+            token_order(grid_w, grid_h)
+        };
+        let layout = window_layout(c, order, grid_w, grid_h)?;
         self.run(
             image,
-            regrouped,
-            windows,
-            Some(sources),
+            layout.order,
+            layout.windows,
+            layout.sources,
             grid_w,
             grid_h,
             &mut tap,
         )
-    }
-
-    fn unit_permutation_check(&self, sources: &[usize], count: usize) -> Result<()> {
-        let mut seen = vec![false; count];
-        for s in sources {
-            if *s >= count || std::mem::replace(&mut seen[*s], true) {
-                return Err(LlmError::Shape(
-                    "window grouping is not a permutation".into(),
-                ));
-            }
-        }
-        if sources.len() != count {
-            return Err(LlmError::Shape("window grouping misses units".into()));
-        }
-        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -400,22 +313,7 @@ impl RmsTower {
         let n = order.len();
         let pixtral = c.projector == Projector::Pixtral;
 
-        let mut patches = vec![0f32; n * c.patch_pixels()];
-        self.pool
-            .for_each_chunk_mut(&mut patches, c.patch_pixels() * 8, &|chunk, piece| {
-                for (i, dst) in piece.chunks_exact_mut(c.patch_pixels()).enumerate() {
-                    let (py, px) = order[chunk * 8 + i];
-                    for ch in 0..3 {
-                        for ky in 0..ps {
-                            let from = ch * image.width * image.height
-                                + (py * ps + ky) * image.width
-                                + px * ps;
-                            dst[(ch * ps + ky) * ps..][..ps]
-                                .copy_from_slice(&image.planes[from..from + ps]);
-                        }
-                    }
-                }
-            });
+        let patches = gather_patches(&self.pool, image, &order, ps);
         let mut x =
             super::super::patch::embed(&self.pool, &patches, c.patch_pixels(), &self.patch, hidden);
         drop(patches);
@@ -426,7 +324,7 @@ impl RmsTower {
         tap("pre_ln".into(), &x);
 
         let tables: Vec<(Vec<f32>, Vec<f32>)> =
-            order.iter().map(|(y, xx)| self.rotary(*y, *xx)).collect();
+            order.iter().map(|(y, xx)| rotary(c, *y, *xx)).collect();
         let scale = 1.0 / (c.head_dim as f32).sqrt();
         let width = hidden;
         for (index, block) in self.blocks.iter().enumerate() {
@@ -557,6 +455,92 @@ impl RmsTower {
             deepstack: Vec::new(),
         })
     }
+}
+
+/// Token order and attention windows: Qwen2.5 window attention regroups merged units so each
+/// window is contiguous; `sources[i]` is the raster unit at regrouped position `i`.
+pub(super) struct Layout {
+    pub order: Vec<(usize, usize)>,
+    pub windows: Vec<(usize, usize)>,
+    pub sources: Option<Vec<usize>>,
+}
+
+/// `order` lists the patch coordinates in processing order, each merged unit's four patches
+/// next to each other when windows are in use.
+pub(super) fn window_layout(
+    c: &VisionConfig,
+    order: Vec<(usize, usize)>,
+    grid_w: usize,
+    grid_h: usize,
+) -> Result<Layout> {
+    if c.window_pattern == 0 {
+        return Ok(Layout {
+            order,
+            windows: Vec::new(),
+            sources: None,
+        });
+    }
+    let (units_w, units_h) = (grid_w / 2, grid_h / 2);
+    let mut windows = Vec::new();
+    let mut regrouped = Vec::with_capacity(order.len());
+    let mut sources = Vec::with_capacity(units_w * units_h);
+    let side = c.window_tokens;
+    for y in (0..units_h).step_by(side) {
+        for x in (0..units_w).step_by(side) {
+            let (wh, ww) = (side.min(units_h - y), side.min(units_w - x));
+            let start = regrouped.len();
+            for dy in 0..wh {
+                for dx in 0..ww {
+                    let unit = (y + dy) * units_w + x + dx;
+                    sources.push(unit);
+                    regrouped.extend_from_slice(&order[unit * 4..unit * 4 + 4]);
+                }
+            }
+            windows.push((start, regrouped.len()));
+        }
+    }
+    let count = units_w * units_h;
+    let mut seen = vec![false; count];
+    for s in &sources {
+        if *s >= count || std::mem::replace(&mut seen[*s], true) {
+            return Err(LlmError::Shape(
+                "window grouping is not a permutation".into(),
+            ));
+        }
+    }
+    if sources.len() != count {
+        return Err(LlmError::Shape("window grouping misses units".into()));
+    }
+    Ok(Layout {
+        order: regrouped,
+        windows,
+        sources: Some(sources),
+    })
+}
+
+/// Two-axis rotary tables for one token, `pairs = head_dim / 2` entries. Pixtral gives the
+/// first half to the row and the second to the column with the column on the odd steps of the
+/// frequency ladder; Qwen2.5 gives both halves the same ladder.
+pub(super) fn rotary(c: &VisionConfig, y: usize, x: usize) -> (Vec<f32>, Vec<f32>) {
+    let pairs = c.head_dim / 2;
+    let per_axis = pairs / 2;
+    let ratio = 10_000f32.powf(-2.0 / (c.head_dim / 2) as f32);
+    let odd = if c.projector == Projector::Pixtral {
+        10_000f32.powf(-2.0 / c.head_dim as f32)
+    } else {
+        1.0
+    };
+    let (mut cos, mut sin) = (vec![0f32; pairs], vec![0f32; pairs]);
+    for (axis, (position, scale)) in [(y, 1.0f32), (x, odd)].into_iter().enumerate() {
+        let mut theta = position as f32;
+        for j in 0..per_axis {
+            let angle = scale * theta;
+            cos[axis * per_axis + j] = angle.cos();
+            sin[axis * per_axis + j] = angle.sin();
+            theta *= ratio;
+        }
+    }
+    (cos, sin)
 }
 
 /// Rotates every head in two halves: adjacent elements `2j`, `2j + 1` of the first half use

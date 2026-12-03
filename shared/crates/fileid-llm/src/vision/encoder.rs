@@ -4,6 +4,7 @@
 
 use std::io::{Read, Seek};
 
+mod gpu;
 mod rms;
 
 use super::attention::{HeadMajor, attend_all, attend_all_llama};
@@ -97,6 +98,7 @@ pub struct VisionEncoder(Tower);
 enum Tower {
     Qwen3(Box<Qwen3Tower>),
     Rms(Box<rms::RmsTower>),
+    Gpu(Box<gpu::GpuTower>),
 }
 
 impl VisionEncoder {
@@ -158,10 +160,25 @@ impl VisionEncoder {
         }))
     }
 
+    /// Loads the tower onto the Vulkan device behind `context`; every projector type runs there.
+    /// The host keeps only the position grid and does the patch layout.
+    pub fn load_vulkan<R: Read + Seek>(
+        gguf: &Gguf,
+        source: &mut R,
+        context: std::sync::Arc<crate::vulkan::Context>,
+        threads: usize,
+    ) -> Result<Self> {
+        let config = VisionConfig::from_gguf(gguf)?;
+        Ok(Self(Tower::Gpu(Box::new(gpu::GpuTower::load(
+            gguf, source, config, context, threads,
+        )?))))
+    }
+
     pub fn config(&self) -> &VisionConfig {
         match &self.0 {
             Tower::Qwen3(t) => t.config(),
             Tower::Rms(t) => t.config(),
+            Tower::Gpu(t) => t.config(),
         }
     }
 
@@ -169,6 +186,15 @@ impl VisionEncoder {
         match &self.0 {
             Tower::Qwen3(t) => t.threads(),
             Tower::Rms(t) => t.threads(),
+            Tower::Gpu(t) => t.threads(),
+        }
+    }
+
+    /// The Vulkan device the tower runs on, if it is not on the CPU.
+    pub fn vulkan_device(&self) -> Option<&crate::vulkan::DeviceInfo> {
+        match &self.0 {
+            Tower::Gpu(t) => Some(t.device()),
+            _ => None,
         }
     }
 
@@ -176,7 +202,8 @@ impl VisionEncoder {
         self.encode_traced(image, None)
     }
 
-    /// Like `encode`, and with a trace also records named intermediate tensors.
+    /// Like `encode`, and with a trace also records named intermediate tensors (on the CPU
+    /// towers only).
     pub fn encode_traced(
         &self,
         image: &Preprocessed,
@@ -185,6 +212,7 @@ impl VisionEncoder {
         match &self.0 {
             Tower::Qwen3(t) => t.encode_traced(image, trace),
             Tower::Rms(t) => t.encode(image, trace),
+            Tower::Gpu(t) => t.encode(image),
         }
     }
 }
@@ -388,43 +416,6 @@ impl Qwen3Tower {
         self.apply(down, &hidden, up.w.rows)
     }
 
-    /// Merge-order patch coordinates: 2x2 blocks in raster order, each block row by row.
-    fn token_order(grid_w: usize, grid_h: usize) -> Vec<(usize, usize)> {
-        let mut order = Vec::with_capacity(grid_w * grid_h);
-        for by in 0..grid_h / 2 {
-            for bx in 0..grid_w / 2 {
-                for dy in 0..2 {
-                    for dx in 0..2 {
-                        order.push((2 * by + dy, 2 * bx + dx));
-                    }
-                }
-            }
-        }
-        order
-    }
-
-    /// Cosine and sine per token and rotary pair. The first half of each head's pairs follow the
-    /// patch row, the second half the patch column; both use the same frequency ladder.
-    fn rotary_tables(&self, order: &[(usize, usize)]) -> (Vec<f32>, Vec<f32>) {
-        let pairs = self.config.head_dim / 2;
-        let per_axis = pairs / 2;
-        let step = 10_000f32.powf(-2.0 / (self.config.head_dim / 2) as f32);
-        let mut cos = vec![0f32; order.len() * pairs];
-        let mut sin = vec![0f32; order.len() * pairs];
-        for (t, (y, x)) in order.iter().enumerate() {
-            for (axis, position) in [*y, *x].into_iter().enumerate() {
-                let mut theta = position as f32;
-                for j in 0..per_axis {
-                    let at = t * pairs + axis * per_axis + j;
-                    cos[at] = theta.cos();
-                    sin[at] = theta.sin();
-                    theta *= step;
-                }
-            }
-        }
-        (cos, sin)
-    }
-
     /// Like `encode`, and with a trace also records the named intermediate tensors (llama.cpp's
     /// graph names: `patch_bias`, `inp_pos_emb`, then `ln1-N`, `Qcur_rope-N`, `Kcur_rope-N`,
     /// `attn_out-N`, `ffn_inp-N`, `ffn_out-N`, `layer_out-N`), each `tokens * width` floats in
@@ -442,37 +433,11 @@ impl Qwen3Tower {
         };
         let c = &self.config;
         let (ps, hidden) = (c.patch_size, c.hidden);
-        if !image.width.is_multiple_of(c.token_edge())
-            || !image.height.is_multiple_of(c.token_edge())
-            || image.width == 0
-            || image.height == 0
-            || image.planes.len() != 3 * image.width * image.height
-        {
-            return Err(LlmError::Shape(format!(
-                "image {}x{} is not a whole number of merged tokens",
-                image.width, image.height
-            )));
-        }
+        check_image(c, image)?;
         let (grid_w, grid_h) = (image.width / ps, image.height / ps);
         let n = grid_w * grid_h;
-        let order = Self::token_order(grid_w, grid_h);
-
-        let mut patches = vec![0f32; n * c.patch_pixels()];
-        self.pool
-            .for_each_chunk_mut(&mut patches, c.patch_pixels() * 8, &|chunk, piece| {
-                for (i, dst) in piece.chunks_exact_mut(c.patch_pixels()).enumerate() {
-                    let (py, px) = order[chunk * 8 + i];
-                    for ch in 0..3 {
-                        for ky in 0..ps {
-                            let from = ch * image.width * image.height
-                                + (py * ps + ky) * image.width
-                                + px * ps;
-                            dst[(ch * ps + ky) * ps..][..ps]
-                                .copy_from_slice(&image.planes[from..from + ps]);
-                        }
-                    }
-                }
-            });
+        let order = token_order(grid_w, grid_h);
+        let patches = gather_patches(&self.pool, image, &order, ps);
         let mut x = match self.llama_arithmetic {
             true => {
                 let mut x = super::patch::embed(
@@ -514,7 +479,7 @@ impl Qwen3Tower {
             x = self.norm(norm, &x, hidden);
         }
 
-        let (cos, sin) = self.rotary_tables(&order);
+        let (cos, sin) = rotary_tables(c, &order);
         let mut taps = Vec::new();
         let (mut qs, mut ks, mut raw_q) = (Vec::new(), Vec::new(), Vec::new());
         let merged = hidden * 4;
@@ -606,6 +571,85 @@ impl Qwen3Tower {
     }
 }
 
+/// Merge-order patch coordinates: 2x2 blocks in raster order, each block row by row.
+fn token_order(grid_w: usize, grid_h: usize) -> Vec<(usize, usize)> {
+    let mut order = Vec::with_capacity(grid_w * grid_h);
+    for by in 0..grid_h / 2 {
+        for bx in 0..grid_w / 2 {
+            for dy in 0..2 {
+                for dx in 0..2 {
+                    order.push((2 * by + dy, 2 * bx + dx));
+                }
+            }
+        }
+    }
+    order
+}
+
+/// Cosine and sine per token and rotary pair. The first half of each head's pairs follow the
+/// patch row, the second half the patch column; both use the same frequency ladder.
+fn rotary_tables(config: &VisionConfig, order: &[(usize, usize)]) -> (Vec<f32>, Vec<f32>) {
+    let pairs = config.head_dim / 2;
+    let per_axis = pairs / 2;
+    let step = 10_000f32.powf(-2.0 / (config.head_dim / 2) as f32);
+    let mut cos = vec![0f32; order.len() * pairs];
+    let mut sin = vec![0f32; order.len() * pairs];
+    for (t, (y, x)) in order.iter().enumerate() {
+        for (axis, position) in [*y, *x].into_iter().enumerate() {
+            let mut theta = position as f32;
+            for j in 0..per_axis {
+                let at = t * pairs + axis * per_axis + j;
+                cos[at] = theta.cos();
+                sin[at] = theta.sin();
+                theta *= step;
+            }
+        }
+    }
+    (cos, sin)
+}
+
+/// Whether `image` is a whole number of merged tokens of this tower.
+fn check_image(config: &VisionConfig, image: &Preprocessed) -> Result<()> {
+    if !image.width.is_multiple_of(config.token_edge())
+        || !image.height.is_multiple_of(config.token_edge())
+        || image.width == 0
+        || image.height == 0
+        || image.planes.len() != 3 * image.width * image.height
+    {
+        return Err(LlmError::Shape(format!(
+            "image {}x{} is not a whole number of merged tokens",
+            image.width, image.height
+        )));
+    }
+    Ok(())
+}
+
+/// Copies the patches at `order` (patch row, patch column) out of the image planes, one
+/// `3 * patch * patch` row each, channel by channel and line by line.
+fn gather_patches(
+    pool: &Pool,
+    image: &Preprocessed,
+    order: &[(usize, usize)],
+    ps: usize,
+) -> Vec<f32> {
+    let pixels = 3 * ps * ps;
+    let mut patches = vec![0f32; order.len() * pixels];
+    pool.for_each_chunk_mut(&mut patches, pixels * 8, &|chunk, piece| {
+        for (i, dst) in piece.chunks_exact_mut(pixels).enumerate() {
+            let (py, px) = order[chunk * 8 + i];
+            for ch in 0..3 {
+                for ky in 0..ps {
+                    let from =
+                        ch * image.width * image.height + (py * ps + ky) * image.width + px * ps;
+                    dst[(ch * ps + ky) * ps..][..ps]
+                        .copy_from_slice(&image.planes[from..from + ps]);
+                }
+            }
+        }
+    });
+    patches
+}
+
 /// Rotates every head of `x` in place: element `i` pairs with `i + head_dim / 2`.
 fn rotate(x: &mut [f32], cos: &[f32], sin: &[f32], head_dim: usize) {
     let half = head_dim / 2;
@@ -625,7 +669,7 @@ mod tests {
 
     #[test]
     fn tokens_follow_two_by_two_blocks_in_raster_order() {
-        let order = Qwen3Tower::token_order(4, 2);
+        let order = token_order(4, 2);
         assert_eq!(
             order,
             [

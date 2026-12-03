@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+// Q8_0 weights (int8 words plus a separate half-precision scale array), dequantised into the
+// tile, against single-precision activations. `k` is a multiple of 32.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "gemm_head.glsl"
+
+vec4 load_weights(uint row, uint k) {
+    if (k >= pc.k) {
+        return vec4(0.0);
+    }
+    uint blk = row * (pc.k / 32u) + k / 32u;
+    int word = int(W[blk * 8u + (k % 32u) / 4u]);
+    float d = unpackHalf2x16(AUX[blk >> 1u] >> (16u * (blk & 1u))).x;
+    return vec4(
+        float(bitfieldExtract(word, 0, 8)),
+        float(bitfieldExtract(word, 8, 8)),
+        float(bitfieldExtract(word, 16, 8)),
+        float(bitfieldExtract(word, 24, 8))
+    ) * d;
+}
+
+#include "gemm_main.glsl"

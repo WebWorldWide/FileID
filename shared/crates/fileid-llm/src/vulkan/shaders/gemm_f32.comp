@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: Apache-2.0
+// Single-precision weights against single-precision activations.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "gemm_head.glsl"
+
+vec4 load_weights(uint row, uint k) {
+    vec4 v = vec4(0.0);
+    uint base = row * pc.k;
+    for (uint j = 0u; j < 4u; j++) {
+        if (k + j < pc.k) {
+            v[j] = uintBitsToFloat(W[base + k + j]);
+        }
+    }
+    return v;
+}
+
+#include "gemm_main.glsl"

@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: Apache-2.0
+// Bidirectional attention over every patch token, tiled: a workgroup takes 32 queries of one
+// head and walks the keys in tiles of 16 with an online softmax in single precision. With
+// `windowed`, each query only sees the key range [start, end) its span entry gives.
+#version 450
+
+layout(local_size_x = 128) in;
+layout(std430, binding = 0) readonly buffer QKV { float qkv[]; };
+layout(std430, binding = 1) writeonly buffer Out { float o[]; };
+layout(std430, binding = 2) readonly buffer Spans { uint spans[]; };
+layout(push_constant) uniform Push {
+    uint tokens;
+    uint hd;
+    uint stride;
+    uint q_off;
+    uint k_off;
+    uint v_off;
+    uint out_stride;
+    float scale;
+    uint windowed;
+} pc;
+
+const uint BQ = 32u;
+const uint BKEY = 16u;
+const uint MAXV = 32u;
+const float NONE = -3.0e38;
+
+shared vec4 qs[BQ][MAXV];
+shared vec4 kv[BKEY][MAXV + 1u];
+shared float sp[BQ][BKEY + 1u];
+shared float run_max[BQ];
+shared float run_sum[BQ];
+shared float corr[BQ];
+shared uint lo[BQ];
+shared uint hi[BQ];
+shared uint range_lo;
+shared uint range_hi;
+
+void load_tile(uint first, uint off, uint nv) {
+    for (uint e = gl_LocalInvocationID.x; e < BKEY * nv; e += 128u) {
+        uint key = e / nv;
+        uint c = e % nv;
+        uint p = first + key;
+        vec4 v = vec4(0.0);
+        if (p < range_hi) {
+            uint at = p * pc.stride + off + gl_WorkGroupID.y * pc.hd + 4u * c;
+            v = vec4(qkv[at], qkv[at + 1u], qkv[at + 2u], qkv[at + 3u]);
+        }
+        kv[key][c] = v;
+    }
+}
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint q0 = gl_WorkGroupID.x * BQ;
+    uint head = gl_WorkGroupID.y;
+    uint nv = pc.hd / 4u;
+    for (uint e = tid; e < BQ * nv; e += 128u) {
+        uint qi = e / nv;
+        uint c = e % nv;
+        uint tok = q0 + qi;
+        vec4 v = vec4(0.0);
+        if (tok < pc.tokens) {
+            uint at = tok * pc.stride + pc.q_off + head * pc.hd + 4u * c;
+            v = vec4(qkv[at], qkv[at + 1u], qkv[at + 2u], qkv[at + 3u]);
+        }
+        qs[qi][c] = v;
+    }
+    if (tid < BQ) {
+        uint tok = q0 + tid;
+        uint a = 0u;
+        uint b = 0u;
+        if (tok < pc.tokens) {
+            a = pc.windowed != 0u ? spans[2u * tok] : 0u;
+            b = pc.windowed != 0u ? spans[2u * tok + 1u] : pc.tokens;
+        }
+        lo[tid] = a;
+        hi[tid] = b;
+        run_max[tid] = NONE;
+        run_sum[tid] = 0.0;
+    }
+    barrier();
+    if (tid == 0u) {
+        uint a = pc.tokens;
+        uint b = 0u;
+        for (uint i = 0u; i < BQ; i++) {
+            if (hi[i] > lo[i]) {
+                a = min(a, lo[i]);
+                b = max(b, hi[i]);
+            }
+        }
+        range_lo = a;
+        range_hi = b;
+    }
+    barrier();
+
+    uint sq = (tid / 8u) * 2u;
+    uint orow = tid / 4u;
+    vec4 acc[8];
+    for (uint m = 0u; m < 8u; m++) {
+        acc[m] = vec4(0.0);
+    }
+    for (uint first = range_lo; first < range_hi; first += BKEY) {
+        load_tile(first, pc.k_off, nv);
+        barrier();
+        for (uint r = 0u; r < 2u; r++) {
+            uint qi = sq + r;
+            for (uint m = 0u; m < 2u; m++) {
+                uint key = tid % 8u + 8u * m;
+                uint p = first + key;
+                float s = NONE;
+                if (p >= lo[qi] && p < hi[qi]) {
+                    float d = 0.0;
+                    for (uint c = 0u; c < nv; c++) {
+                        d += dot(qs[qi][c], kv[key][c]);
+                    }
+                    s = d * pc.scale;
+                }
+                sp[qi][key] = s;
+            }
+        }
+        barrier();
+        load_tile(first, pc.v_off, nv);
+        if (tid < BQ) {
+            float best = run_max[tid];
+            for (uint j = 0u; j < BKEY; j++) {
+                best = max(best, sp[tid][j]);
+            }
+            float c = exp(run_max[tid] - best);
+            float sum = 0.0;
+            for (uint j = 0u; j < BKEY; j++) {
+                float s = sp[tid][j];
+                float pe = s > NONE ? exp(s - best) : 0.0;
+                sp[tid][j] = pe;
+                sum += pe;
+            }
+            run_sum[tid] = run_sum[tid] * c + sum;
+            run_max[tid] = best;
+            corr[tid] = c;
+        }
+        barrier();
+        float c = corr[orow];
+        for (uint m = 0u; m < 8u; m++) {
+            uint col = tid % 4u + 4u * m;
+            if (col < nv) {
+                vec4 a = acc[m] * c;
+                for (uint j = 0u; j < BKEY; j++) {
+                    a = fma(vec4(sp[orow][j]), kv[j][col], a);
+                }
+                acc[m] = a;
+            }
+        }
+        barrier();
+    }
+    uint tok = q0 + orow;
+    if (tok < pc.tokens) {
+        float inv = run_sum[orow] > 0.0 ? 1.0 / run_sum[orow] : 0.0;
+        for (uint m = 0u; m < 8u; m++) {
+            uint col = tid % 4u + 4u * m;
+            if (col < nv) {
+                vec4 v = acc[m] * inv;
+                uint at = tok * pc.out_stride + head * pc.hd + 4u * col;
+                o[at] = v.x;
+                o[at + 1u] = v.y;
+                o[at + 2u] = v.z;
+                o[at + 3u] = v.w;
+            }
+        }
+    }
+}

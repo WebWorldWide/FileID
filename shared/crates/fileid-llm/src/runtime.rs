@@ -21,11 +21,12 @@ impl Runtime {
 
     pub fn load(text_model: &Path, projector: &Path, options: VlmOptions) -> Result<Self> {
         if GemmaVlm::supports(text_model) {
-            return Ok(Self::Gemma(Box::new(GemmaVlm::load(
+            return Ok(Self::Gemma(Box::new(GemmaVlm::load_with(
                 text_model,
                 projector,
                 options.threads,
                 options.isa,
+                options.vulkan,
             )?)));
         }
         Ok(Self::Qwen(Box::new(Vlm::load(

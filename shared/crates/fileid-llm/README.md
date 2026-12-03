@@ -14,7 +14,7 @@ Everything here is written from public format descriptions and published algorit
 | `src/tokenizer` | Qwen pre-tokenizer, byte-level BPE, ChatML renderer |
 | `src/model` | Config, weights, RoPE, RMSNorm, attention, decoder, synthetic test model |
 | `src/convert` | `fileid-llm-convert`: MLX 4-bit safetensors to a text-only GGUF |
-| `src/vulkan` | Vulkan compute backend: own bindings to the system loader, SPIR-V kernels (Q8_0, Q4_K, Q6_K products, norm, RoPE, attention, SwiGLU), GPU-resident layers and f16 KV cache |
+| `src/vulkan` | Vulkan compute backend: own bindings to the system loader, SPIR-V kernels (Q8_0, Q4_K, Q6_K products, norm, RoPE, attention, SwiGLU), GPU-resident layers and f16 KV cache; the vision towers (tiled F32/F16/Q8_0 products, layer and RMS norm, 2-D rotary, bidirectional attention, GELU/SiLU, pooling) |
 | `src/vlm.rs`, `src/vision` | Qwen3-VL image description and text chat on a text GGUF plus its projector (the engine's `own-llm` feature calls this) |
 | `examples/fileid-llm` | Command line tool: `fileid-llm gen \| logits \| bench \| describe \| embed-image` |
 | `examples/fileid-llm-convert.rs` | MLX 4-bit safetensors to GGUF |
@@ -49,7 +49,9 @@ On AArch64 with native half-precision arithmetic, `describe`, `embed-image`, `lo
 
 ## Vulkan backend
 
-`fileid-llm gen|logits|describe ... --vulkan` (or `Model::load_vulkan`, `VlmOptions { vulkan: true, .. }`) runs the language model on a Vulkan device. The library opens `libvulkan.so.1` / `vulkan-1.dll` at run time (`FILEID_VULKAN_LIB` names another library, for example MoltenVK on a Mac; `FILEID_VULKAN_SOFTWARE=1` lets the CLI accept a CPU implementation such as lavapipe) and links nothing. The vision tower stays on the CPU.
+`fileid-llm gen|logits|describe ... --vulkan` (or `Model::load_vulkan`, `VlmOptions { vulkan: true, .. }`) runs the language model on a Vulkan device. The library opens `libvulkan.so.1` / `vulkan-1.dll` at run time (`FILEID_VULKAN_LIB` names another library, for example MoltenVK on a Mac; `FILEID_VULKAN_SOFTWARE=1` lets the CLI accept a CPU implementation such as lavapipe) and links nothing.
+
+The same option runs the vision tower on the device: Qwen3-VL (with the deepstack taps), Qwen2.5-VL (windowed attention), Pixtral/Mistral 3 and Gemma 3's SigLIP. Weights are uploaded once at load (F32, F16 and Q8_0 as stored, other types widened to F32), activations stay on the device between layers, and each layer is one submission. The host still gathers patches and builds the rotary tables, position embeddings and attention windows. With `vulkan: true` a `Vlm` keeps whichever half the device cannot run (a missing limit or layout) on the CPU and fails only when neither half fits; Gemma's language model always stays on the CPU, so `GemmaVlm::load_with(.., vulkan: true)` fails when the SigLIP tower cannot run and the caller falls back. The GPU tower keeps activations in single precision: it matches the CPU's exact mode (`VisionEncoder::load_with(.., exact: true)`) to a cosine of 1 - 1e-6, and differs from the default CPU tower, which rounds activations to int8 before Q8_0 products as llama.cpp does, by that rounding.
 
 Shaders live in `src/vulkan/shaders/*.comp`; the compiled SPIR-V is checked in under `shaders/spv` with its digest in `shaders/DIGESTS`. Rebuild with `GLSLANG=/path/to/glslangValidator python3 tools/build_shaders.py` (glslang 16.7.0 produced the checked-in files; `--check` reproduces them, `--digests` only verifies the digest file). Weights are repacked on upload into word-aligned arrays (Q8_0 into int8 words plus half scales, Q6_K into 208-byte blocks plus half `d`), large matrices are split into row ranges that fit one storage buffer, and activations are quantised on the GPU with the same arithmetic as the CPU path.
 
