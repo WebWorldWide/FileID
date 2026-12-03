@@ -92,6 +92,7 @@ impl VlmServer {
 
     pub(crate) async fn start_llama_server(gguf: &Path, mmproj: &Path, cancel: &Arc<AtomicBool>, arguments: Option<&[String]>) -> Result<Self> {
         if cancel.load(Ordering::Relaxed) { bail!("VLM server startup cancelled"); }
+        #[cfg(feature = "ml")]
         crate::pipeline::scan_models::release_for_other_models();
         let memory_mb = crate::util::model_memory::require_model_headroom(gguf,mmproj)
             .await.map_err(super::native_admission::HostAdmissionError)?;

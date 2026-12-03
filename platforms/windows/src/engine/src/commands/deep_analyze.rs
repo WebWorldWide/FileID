@@ -278,7 +278,7 @@ fn folder_file_ids(db: &Arc<Mutex<rusqlite::Connection>>, folder: &str) -> rusql
     let trimmed = folder.trim_end_matches(['\\', '/']);
     let lo = if trimmed.is_empty() { folder.to_string() } else { format!("{trimmed}{}", std::path::MAIN_SEPARATOR) };
     // Sargable range seek on the path_text index, not a `LIKE 'prefix%'` full-table scan.
-    match crate::scan_session::prefix_upper_bound(&lo) {
+    match crate::scan_roots::prefix_upper_bound(&lo) {
         Some(hi) => collect_file_ids(
             db,
             &format!("WHERE (path_text = ?3 OR (path_text >= ?1 AND path_text < ?2)) AND {filter}"),

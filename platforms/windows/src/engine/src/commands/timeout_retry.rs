@@ -66,7 +66,7 @@ mod tests {
         crate::db::test_support::insert_file(&conn, 1, &format!("{sep}lib{sep}slow.png"), "image");
         conn.execute(
             "UPDATE files SET failed = 1, error_message = ?1, scanned_at = 100.0 WHERE id = 1",
-            [crate::pipeline::tagging::TIMED_OUT_MESSAGE],
+            [crate::pipeline::tagged::TIMED_OUT_MESSAGE],
         )
         .unwrap();
         assert!(owed(&conn, &root), "an earlier scan's timeout is still owed a retry");

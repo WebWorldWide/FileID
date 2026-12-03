@@ -48,5 +48,9 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 
 anyhow = "1"
 
+[dev-dependencies]
+# Tests drive the chat command in process, which needs the engine's model stack.
+fileid-engine = { path = "../../../windows/src/engine", features = ["ml"] }
+
 # NOTE: release profile lives at the workspace root (platforms/linux/Cargo.toml)
 # — a member crate's [profile] is ignored by Cargo.

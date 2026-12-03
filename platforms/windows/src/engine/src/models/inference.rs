@@ -12,7 +12,7 @@ use tract_onnx::prelude::{
 };
 use tract_onnx::tract_hir::infer::Factoid;
 
-pub const TRACT_CPU: &str = "tract-cpu";
+pub use super::runtime::TRACT_CPU;
 
 const MAX_DEFAULT_MATMUL_THREADS: usize = 16;
 

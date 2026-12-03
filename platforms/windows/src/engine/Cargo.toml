@@ -19,7 +19,7 @@ path = "src/lib.rs"
 [[bin]]
 name = "FileIDEngine"
 path = "src/main.rs"
-required-features = ["audio"]
+required-features = ["audio", "ml"]
 
 [dependencies]
 # In-house video demuxers, key-frame decoders and container date readers (shared/crates/fileid-video).
@@ -104,11 +104,11 @@ fileid-audio = { version = "0.1.0", path = "../../../../shared/crates/fileid-aud
 # every platform. Pinned EXACT: minor versions have broken the API (0.22 -> 0.23).
 # shared/docs/DECISIONS.md (2026-11-18) has the rationale and the rejected
 # alternatives.
-tract-onnx = "=0.23.11"
+tract-onnx = { version = "=0.23.11", optional = true }
 # tract's multithreaded matmul is a cargo feature of its own kernel crate that
 # tract-onnx does not expose; the same pinned version, already in the tree.
-tract-linalg = { version = "=0.23.11", features = ["multithread-mm"] }
-ndarray = "0.17"
+tract-linalg = { version = "=0.23.11", features = ["multithread-mm"], optional = true }
+ndarray = { version = "0.17", optional = true }
 
 # libc is for getppid() / parent-death + inode file_ref in platform.rs.
 [target.'cfg(not(windows))'.dependencies]
@@ -158,8 +158,11 @@ windows = { version = "0.62", features = [
 
 [features]
 # The engine binary builds with everything. The CLI, TUI and GTK app depend on the library with
-# `default-features = false` and get neither audio decoding nor pdfium.
-default = ["audio", "pdf-analyze", "own-pdf", "own-video"]
+# `default-features = false` and get neither audio decoding, pdfium nor the model stack.
+default = ["ml", "audio", "pdf-analyze", "own-pdf", "own-video"]
+# The engine process: command handlers, IPC server, scan session, catalog index and the tract and ndarray
+# model wrappers. Without it the library is the database, IPC types, paths, shell adapters and model registry.
+ml = ["dep:tract-onnx", "dep:tract-linalg", "dep:ndarray"]
 # Audio tags and container checks via the in-house reader. Without it audio files are catalogued with no tags.
 audio = ["dep:fileid-audio"]
 # Engine-side PDF rasterization via pdfium-render, which bundles a pre-built pdfium (~15 MB). Without it
@@ -174,7 +177,7 @@ own-pdf = ["dep:fileid-pdf"]
 # `~/Library/Application Support/FileID` and writes events on fd 2. Build with FileIDAppleKit on the linker path, e.g.
 # `LIBRARY_PATH=<swift build dir> cargo build --features apple-adapters`.
 # macOS only; CLI and TUI never enable it.
-apple-adapters = []
+apple-adapters = ["ml"]
 # Test builds only, never shipped (`assemble_app.sh` refuses the binary):
 # the app-hosted engine moves trashed files into `$FILEID_TEST_TRASH_ROOT`
 # instead of the user's Trash, and only with a scratch catalog. Lets the

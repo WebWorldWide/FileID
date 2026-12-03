@@ -312,7 +312,7 @@ pub fn run(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
         && let Ok(root_abs) = std::fs::canonicalize(root)
         && let Ok(conn) = fileid_engine::db::open_writer(&ctx.db)
     {
-        let _ = fileid_engine::scan_session::record_library_root_finished(
+        let _ = fileid_engine::scan_roots::record_library_root_finished(
             &conn,
             &root_abs,
             now_unix(),
@@ -333,7 +333,7 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
         .with_context(|| format!("opening library db at {}", ctx.db.display()))?;
     let now = now_unix();
     let started = Instant::now();
-    fileid_engine::scan_session::record_library_root_started(&conn, &root_abs, now, None)
+    fileid_engine::scan_roots::record_library_root_started(&conn, &root_abs, now, None)
         .context("recording the scanned folder")?;
 
     // Live carriage-return progress only when stderr is a TTY (and not
@@ -572,7 +572,7 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
         ));
     }
     if failed == 0 {
-        if fileid_engine::scan_session::scan_root_reachable(&root_abs) {
+        if fileid_engine::scan_roots::scan_root_reachable(&root_abs) {
             soft_hide_missing_rows(&conn, &root_abs, now)?;
         } else if warnings.len() < 5 {
             warnings.push(
@@ -582,7 +582,7 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
         }
     }
 
-    fileid_engine::scan_session::record_library_root_finished(
+    fileid_engine::scan_roots::record_library_root_finished(
         &conn,
         &root_abs,
         now_unix(),

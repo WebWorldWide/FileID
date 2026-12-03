@@ -1,8 +1,9 @@
 //! The scan's per-file work when the Mac app hosts the engine. //! Vision faces are stored without vectors (box, quality, clustering hold) and get their vectors in the Mac face space later; this path never writes `rust-align112-v1` faces. `FILEID_APPLE_SCAN=0` falls back to the portable pipeline.
 
+use crate::pipeline::decode::parse_exif_fields;
 use super::{
     composite_hashes, load_bge_text, load_pool, local_unix_seconds_to_year, maybe_emit_stats, open_image_file,
-    claim_twin, parse_exif_fields, record_stage, resize_rgb_quality, resolve_pool_size, sha256_bytes, twin_reuse_enabled, video_capture_fields, Arc,
+    claim_twin, record_stage, resize_rgb_quality, resolve_pool_size, sha256_bytes, twin_reuse_enabled, video_capture_fields, Arc,
     DiscoveredFile, Duration, ExifFields, FileKind, Instant, LegacyHashes, MobileClipImage, ModelStack, Ordering,
     PreDecoded, TaggedFile, TwinClaim, TwinRegistry, VisionFace, STATS_CLIP_US, STATS_DECODED_FILES, STATS_RAMPLUS_US,
     STATS_DECODE_US, STATS_OCR_RAN, STATS_OCR_US, STATS_TOTAL_US, STATS_TWIN_REUSED, STATS_VISION_US, TIMED_OUT_MESSAGE,

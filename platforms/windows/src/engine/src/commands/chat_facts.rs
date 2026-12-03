@@ -763,7 +763,7 @@ type UnreadableRow = (i64, String, String, String);
 
 fn unreadable_rows(conn: &Connection, root: Option<&RootScope>, kinds: &[String]) -> Result<Vec<UnreadableRow>> {
     let mut args = vec![
-        Value::Text(crate::scan_session::HIDDEN_ROW_MESSAGE.to_owned()),
+        Value::Text(crate::scan_roots::HIDDEN_ROW_MESSAGE.to_owned()),
         Value::Text(crate::db::zero_byte::ZERO_BYTE_REASON.to_owned()),
     ];
     let within = match root {
@@ -864,7 +864,7 @@ pub(crate) fn containing_folders_note(conn: &Connection, folder: &str, root: Opt
 /// Counts what the apps' Unreadable filter counts, inside the asked-about location.
 pub(crate) fn unreadable_files_note(conn: &Connection, root: Option<&RootScope>) -> Result<Option<String>> {
     let mut args = vec![
-        Value::Text(crate::scan_session::HIDDEN_ROW_MESSAGE.to_owned()),
+        Value::Text(crate::scan_roots::HIDDEN_ROW_MESSAGE.to_owned()),
         Value::Text(crate::db::zero_byte::ZERO_BYTE_REASON.to_owned()),
     ];
     let within = match root {

@@ -58,6 +58,8 @@ platforms/windows/
 
 Windows builds use the default features: every ONNX model runs on tract (CPU), the same as macOS and Linux; no ONNX Runtime or DirectML DLL ships. `fetch-runtime-deps.ps1` stages only `pdfium.dll`.
 
+The `ml` feature (on by default) is the engine process: the command handlers, the IPC server, the scan session, the catalog index, the tract and ndarray model wrappers (`bge_text`, `clip_text`, `mobileclip`, `ram_plus`, `face_mesh`, `sface`, `yunet`) and the tagging pipeline. `FileIDEngine` requires it. The CLI, the TUI and the GTK app depend on the library with `default-features = false`, so they link the database, IPC types, paths, shell adapters, model registry and downloader but not tract or ndarray. Code a front-end calls must not live in an `ml` module: image decoding and EXIF are in `pipeline/decode.rs`, the scan result types in `pipeline/tagged.rs`, library-root bookkeeping in `scan_roots.rs`, model weight paths in `models/weights.rs`.
+
 Self-verify headlessly (this is the dev-env loop): from `src/engine`, `cargo clippy --all-targets -- -D warnings` + `cargo test`; for the app, `dotnet build` / `dotnet test` / `dotnet format --verify-no-changes` on `FileID.sln`. Current dev hardware: AMD Ryzen 9 9900X (12 cores / 24 threads), 64 GB RAM, GeForce RTX 5080 (16 GB VRAM, driver 617.14), Windows 11 Pro build 26300. The former `G:\TrueNAS` corpus is not mounted; pass an available representative copy explicitly with `build\iterate.ps1 -Corpus <path>`. Earlier RTX 2060 / DirectML results are historical, not a baseline for this machine. CUDA and DirectML still need current-hardware verification.
 
 ## Current status
