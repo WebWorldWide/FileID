@@ -2,8 +2,9 @@
 //! The product of a half-precision row with a single-precision row as llama.cpp's AArch64 CPU
 //! kernel forms it when half-precision weights meet single-precision activations: the half row is
 //! widened, every run of 64 is summed in single precision (four accumulators of four lanes with
-//! fused multiply-adds, the accumulators added pairwise, then the lanes), and the runs are added
-//! in double precision.
+//! fused multiply-adds, the accumulators added pairwise, then the lanes, then the values past the
+//! last whole sixteen one product and one sum at a time), and the runs are added in double
+//! precision.
 
 const RUN: usize = 64;
 const STEP: usize = 16;
@@ -33,7 +34,7 @@ fn run(x: &[f32], y: &[f32]) -> f32 {
     let lane = |l: usize| (acc[0][l] + acc[2][l]) + (acc[1][l] + acc[3][l]);
     let mut sum = (lane(0) + lane(1)) + (lane(2) + lane(3));
     for (a, b) in x[whole..].iter().zip(&y[whole..]) {
-        sum = a.mul_add(*b, sum);
+        sum += a * b;
     }
     sum
 }
@@ -80,6 +81,20 @@ mod tests {
             assert_eq!(*got, dot_f16_f32(&row, &x));
             assert_ne!(*got, dot_f16_f32(&row, &rounded));
         }
+    }
+
+    #[test]
+    fn values_past_the_last_sixteen_are_multiplied_and_added_separately() {
+        let x: Vec<f32> = (0..20).map(|i| 1.0 + i as f32 / 2.0).collect();
+        let y: Vec<f32> = (0..20).map(|i| 0.7 - i as f32 / 4.0).collect();
+        let mut want = dot_f16_f32(&x[..16], &y[..16]);
+        let mut fused = want;
+        for i in 16..20 {
+            want += x[i] * y[i];
+            fused = x[i].mul_add(y[i], fused);
+        }
+        assert_eq!(dot_f16_f32(&x, &y), want);
+        assert_ne!(want, fused);
     }
 
     #[test]

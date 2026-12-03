@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The patch embedding evaluated like llama.cpp's convolution. Its im2col step writes the pixels
 //! in half precision unless the kernel is BF16. Half-precision kernels then go through its
-//! half-precision matrix kernel; single-precision kernels stay single precision and meet the
+//! half-precision matrix kernel when a patch is a whole number of eight-lane steps; otherwise,
+//! and for single-precision kernels, the kernel is read in single precision and meets the
 //! rounded pixels in [`crate::kernel::dot_f16_f32`]. BF16 kernels see unrounded pixels: fused
 //! multiply-adds in four lanes, the lanes added at the end. Either way each temporal kernel is
 //! evaluated separately and the two results are added last.
@@ -11,6 +12,9 @@ use crate::kernel::{F16Matrix, Pool, dot_f16_f32};
 use crate::quant::f16::{f16_to_f32, f32_to_f16};
 
 const LANES: usize = 4;
+/// The half-precision matrix kernel steps through a patch eight values at a time and declines
+/// patches of other widths.
+const HALF_STEP: usize = 8;
 
 pub enum Kernels {
     Single(Vec<f32>, Vec<f32>),
@@ -34,6 +38,11 @@ impl Kernels {
         hidden: usize,
         form: KernelForm,
     ) -> Result<Self> {
+        let pixels = first.len() / hidden.max(1);
+        let form = match form {
+            KernelForm::Half if !pixels.is_multiple_of(HALF_STEP) => KernelForm::HalfPixels,
+            other => other,
+        };
         match form {
             KernelForm::Single => {
                 let second = second.unwrap_or_else(|| vec![0f32; first.len()]);
@@ -42,7 +51,6 @@ impl Kernels {
             KernelForm::HalfPixels => return Ok(Self::HalfPixels(first, second)),
             KernelForm::Half => {}
         }
-        let pixels = first.len() / hidden.max(1);
         let matrix = |values: &[f32]| {
             F16Matrix::from_f32(hidden, pixels, values)
                 .ok_or_else(|| LlmError::Shape("patch kernel shape".into()))
@@ -134,6 +142,25 @@ mod tests {
             let kernels = Kernels::new(kernel.clone(), Some(kernel.clone()), 1, form).unwrap();
             assert_eq!(embed(&pool, &[1.0; 16], 16, &kernels, 1), [16.0]);
         }
+    }
+
+    #[test]
+    fn a_half_kernel_of_a_width_the_matrix_kernel_declines_is_read_in_single_precision() {
+        let pool = Pool::new(1);
+        let pixels = 588;
+        let patch: Vec<f32> = (0..pixels).map(|i| 0.1 + i as f32 * 1.0e-4).collect();
+        let kernel: Vec<f32> = (0..pixels)
+            .map(|i| f16_to_f32(f32_to_f16(0.3 - i as f32 * 3.0e-5)))
+            .collect();
+        let half = Kernels::new(kernel.clone(), None, 1, KernelForm::Half).unwrap();
+        assert!(matches!(half, Kernels::HalfPixels(..)));
+        let rounded: Vec<f32> = patch.iter().map(|x| f16_to_f32(f32_to_f16(*x))).collect();
+        assert_eq!(
+            embed(&pool, &patch, pixels, &half, 1)[0],
+            dot_f16_f32(&rounded, &kernel)
+        );
+        let whole = Kernels::new(vec![0.5; 768], None, 1, KernelForm::Half).unwrap();
+        assert!(matches!(whole, Kernels::Half(..)));
     }
 
     #[test]

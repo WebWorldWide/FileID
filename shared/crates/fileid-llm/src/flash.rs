@@ -96,6 +96,26 @@ pub fn attend_row(kv: &TiledKv, query: &[f32], visible: usize, scale: f32, out: 
     attend_rows(kv, &[query], &[visible], scale, &mut [out]);
 }
 
+/// Attention over keys `first..visible` only, with the tiles still counted from key 0 the way
+/// llama.cpp evaluates a window as a mask over the whole sequence: tiles before the window are
+/// skipped and the keys of a straddling tile that fall before it weigh nothing.
+pub fn attend_row_window(
+    kv: &TiledKv,
+    query: &[f32],
+    first: usize,
+    visible: usize,
+    scale: f32,
+    out: &mut [f32],
+) {
+    assert!(first < visible, "an empty window");
+    #[cfg(target_arch = "aarch64")]
+    if kv.dv.is_multiple_of(4) {
+        crate::flash_neon::attend_window(kv, query, first, visible, scale, out);
+        return;
+    }
+    attend_window_portable(kv, query, first, visible, scale, out);
+}
+
 /// Attention for several queries against the same keys; each result equals `attend_row` for that
 /// query alone. Queries that see the same number of keys share the key and value loads.
 pub fn attend_rows(
@@ -130,13 +150,26 @@ pub fn attend_row_portable(
     scale: f32,
     out: &mut [f32],
 ) {
+    attend_window_portable(kv, query, 0, visible, scale, out);
+}
+
+/// [`attend_row_window`] in portable code; with `first == 0` it is [`attend_row_portable`].
+pub fn attend_window_portable(
+    kv: &TiledKv,
+    query: &[f32],
+    first: usize,
+    visible: usize,
+    scale: f32,
+    out: &mut [f32],
+) {
     let (dk, dv) = (kv.dk, kv.dv);
     let mut sum = 0f32;
     let mut max = f32::NEG_INFINITY;
     let mut acc = vec![0f32; dv];
     let mut scores = [0f32; TILE];
-    for tile in 0..visible.div_ceil(TILE) {
+    for tile in first / TILE..visible.div_ceil(TILE) {
         let live = (visible - tile * TILE).min(TILE);
+        let before = first.saturating_sub(tile * TILE);
         scores.fill(0.0);
         for (d, q) in query.iter().enumerate().take(dk) {
             let keys = &kv.keys[(tile * dk + d) * TILE..][..TILE];
@@ -148,6 +181,7 @@ pub fn attend_row_portable(
         for s in &mut scores[..live] {
             *s *= scale;
         }
+        scores[..before].fill(f32::NEG_INFINITY);
         let tile_max = scores[..live]
             .iter()
             .fold(f32::NEG_INFINITY, |m, s| m.max(*s));
@@ -361,5 +395,59 @@ mod tests {
         assert_eq!(out, vec![0.0; dk]);
         attend_row(&kv, &[0.0; 8], 2, 1.0, &mut out);
         assert!((out[0] - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_window_sees_only_its_keys_and_keeps_tiles_counted_from_the_start() {
+        let mut rng = Rng::new(91);
+        let (dk, dv, n_kv) = (16, 16, 300);
+        let half = |rng: &mut Rng, len: usize| -> Vec<u16> {
+            (0..len).map(|_| f32_to_f16(rng.next_normal())).collect()
+        };
+        let keys: Vec<Vec<u16>> = (0..n_kv).map(|_| half(&mut rng, dk)).collect();
+        let values: Vec<Vec<u16>> = (0..n_kv).map(|_| half(&mut rng, dv)).collect();
+        let kv = TiledKv::new(dk, dv, n_kv, |p| &keys[p], |p| &values[p]);
+        let q: Vec<f32> = (0..dk).map(|_| rng.next_normal()).collect();
+        let wide = |rows: &[Vec<u16>]| -> Vec<Vec<f32>> {
+            rows.iter()
+                .map(|r| r.iter().map(|h| f16_to_f32(*h)).collect())
+                .collect()
+        };
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        for (first, visible) in [
+            (0, 64),
+            (0, 200),
+            (37, 101),
+            (64, 128),
+            (100, 300),
+            (250, 251),
+        ] {
+            let mut got = vec![0f32; dv];
+            attend_row_window(&kv, &q, first, visible, 0.3, &mut got);
+            let mut portable = vec![0f32; dv];
+            attend_window_portable(&kv, &q, first, visible, 0.3, &mut portable);
+            assert_eq!(bits(&got), bits(&portable), "{first}..{visible}");
+            let want = naive(
+                &q,
+                &wide(&keys[first..visible]),
+                &wide(&values[first..visible]),
+                visible - first,
+                0.3,
+            );
+            for (g, w) in got.iter().zip(&want) {
+                assert!((f64::from(*g) - w).abs() < 2e-5, "{first}..{visible}");
+            }
+        }
+        let mut from_zero = vec![0f32; dv];
+        attend_row_window(&kv, &q, 0, 200, 0.3, &mut from_zero);
+        let mut whole = vec![0f32; dv];
+        attend_row(&kv, &q, 200, 0.3, &mut whole);
+        assert_eq!(bits(&from_zero), bits(&whole));
+        let shifted = TiledKv::new(dk, dv, n_kv - 37, |p| &keys[p + 37], |p| &values[p + 37]);
+        let mut realigned = vec![0f32; dv];
+        attend_row(&shifted, &q, 101 - 37, 0.3, &mut realigned);
+        let mut window = vec![0f32; dv];
+        attend_row_window(&kv, &q, 37, 101, 0.3, &mut window);
+        assert_ne!(bits(&window), bits(&realigned));
     }
 }

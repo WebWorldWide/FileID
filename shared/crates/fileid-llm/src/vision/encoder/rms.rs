@@ -6,7 +6,7 @@
 
 use std::io::{Read, Seek};
 
-use super::super::attention::{HeadMajor, attend_all, attend_all_llama};
+use super::super::attention::{HeadMajor, attend_all, attend_windows_llama};
 use super::super::config::{Projector, VisionConfig};
 use super::super::image::Preprocessed;
 use super::super::math::{gelu_in_place, rms_norm_rows};
@@ -467,18 +467,18 @@ impl RmsTower {
             } else {
                 windows.clone()
             };
-            let mut attended = Vec::with_capacity(n * width);
-            for (start, end) in spans {
-                let (q, k, v) = (
-                    &all_q[start * width..end * width],
-                    &all_k[start * width..end * width],
-                    &all_v[start * width..end * width],
-                );
-                if self.llama_arithmetic {
-                    attended.extend(attend_all_llama(
-                        &self.pool, c.n_heads, c.head_dim, q, k, v, scale,
-                    ));
-                } else {
+            let attended = if self.llama_arithmetic {
+                attend_windows_llama(
+                    &self.pool, c.n_heads, c.head_dim, &all_q, &all_k, &all_v, scale, &spans,
+                )
+            } else {
+                let mut attended = Vec::with_capacity(n * width);
+                for (start, end) in spans {
+                    let (q, k, v) = (
+                        &all_q[start * width..end * width],
+                        &all_k[start * width..end * width],
+                        &all_v[start * width..end * width],
+                    );
                     let mut heads = HeadMajor::new(end - start, c.n_heads, c.head_dim);
                     for t in 0..end - start {
                         heads.set_token(
@@ -490,7 +490,8 @@ impl RmsTower {
                     }
                     attended.extend(attend_all(&self.pool, &heads, scale));
                 }
-            }
+                attended
+            };
             drop((all_q, all_k, all_v));
             let projected = self.apply(&block.out, &attended, hidden);
             tap(format!("attn_out-{index}"), &projected);

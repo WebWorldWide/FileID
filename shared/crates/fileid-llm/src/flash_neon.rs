@@ -59,6 +59,7 @@ fn exp4(x: float32x4_t) -> float32x4_t {
 
 struct Row<'a> {
     query: &'a [f32],
+    first: usize,
     visible: usize,
     max: f32,
     sum: f32,
@@ -77,23 +78,40 @@ pub fn attend_group(
         assert!(q.len() >= kv.dk && *v <= kv.n_kv);
     }
     assert!(outs.iter().all(|o| o.len() >= kv.dv));
+    let firsts = [0; GROUP];
     // SAFETY: `neon` is baseline on aarch64 and the lengths were checked above.
-    unsafe { group(kv, queries, visibles, scale, outs) }
+    unsafe { group(kv, queries, &firsts[..queries.len()], visibles, scale, outs) }
+}
+
+/// [`crate::flash::attend_window_portable`], bit for bit.
+pub fn attend_window(
+    kv: &TiledKv,
+    query: &[f32],
+    first: usize,
+    visible: usize,
+    scale: f32,
+    out: &mut [f32],
+) {
+    assert!(query.len() >= kv.dk && first < visible && visible <= kv.n_kv && out.len() >= kv.dv);
+    // SAFETY: `neon` is baseline on aarch64 and the lengths were checked above.
+    unsafe { group(kv, &[query], &[first], &[visible], scale, &mut [out]) }
 }
 
 #[target_feature(enable = "neon")]
 unsafe fn group(
     kv: &TiledKv,
     queries: &[&[f32]],
+    firsts: &[usize],
     visibles: &[usize],
     scale: f32,
     outs: &mut [&mut [f32]],
 ) {
     let mut rows: Vec<Row> = queries
         .iter()
-        .zip(visibles)
-        .map(|(query, visible)| Row {
+        .zip(firsts.iter().zip(visibles))
+        .map(|(query, (first, visible))| Row {
             query,
+            first: *first,
             visible: *visible,
             max: f32::NEG_INFINITY,
             sum: 0.0,
@@ -105,14 +123,27 @@ unsafe fn group(
     for tile in 0..tiles {
         let live: Vec<usize> = rows
             .iter()
-            .map(|r| r.visible.saturating_sub(tile * TILE).min(TILE))
+            .map(|r| {
+                if r.first >= (tile + 1) * TILE {
+                    0
+                } else {
+                    r.visible.saturating_sub(tile * TILE).min(TILE)
+                }
+            })
             .collect();
-        if rows.len() == GROUP && live.iter().all(|l| *l == live[0]) {
+        let before: Vec<usize> = rows
+            .iter()
+            .map(|r| r.first.saturating_sub(tile * TILE))
+            .collect();
+        if rows.len() == GROUP
+            && live.iter().all(|l| *l == live[0])
+            && before.iter().all(|b| *b == 0)
+        {
             let queries: [&[f32]; GROUP] = std::array::from_fn(|i| rows[i].query);
             // SAFETY: the tile and every query were bounds-checked by `attend_group`.
             unsafe { block_scores::<GROUP, 4>(kv, tile, live[0], &queries, &mut scores) };
             for (row, s) in rows.iter_mut().zip(scores.iter_mut()) {
-                soften(row, s, live[0], scale);
+                soften(row, s, 0, live[0], scale);
             }
             let mut accs: [&mut [f32]; GROUP] = {
                 let mut it = rows.iter_mut().map(|r| r.acc.as_mut_slice());
@@ -129,7 +160,7 @@ unsafe fn group(
                 unsafe {
                     block_scores::<1, 16>(kv, tile, live[i], &[row.query], &mut scores[i..=i]);
                 }
-                soften(row, &mut scores[i], live[i], scale);
+                soften(row, &mut scores[i], before[i], live[i], scale);
                 // SAFETY: as above.
                 unsafe {
                     block_values::<1, 16>(
@@ -190,19 +221,21 @@ unsafe fn block_scores<const Q: usize, const V: usize>(
 }
 
 /// Turns one tile of raw scores into softmax weights and folds the tile into the running
-/// maximum, sum and (rescaled) value accumulator.
+/// maximum, sum and (rescaled) value accumulator. The `before` keys ahead of a window weigh
+/// nothing.
 #[target_feature(enable = "neon")]
-fn soften(row: &mut Row, scores: &mut [f32; TILE], live: usize, scale: f32) {
-    let mut max = vdupq_n_f32(f32::NEG_INFINITY);
+fn soften(row: &mut Row, scores: &mut [f32; TILE], before: usize, live: usize, scale: f32) {
     for at in (0..TILE).step_by(4) {
         // SAFETY: four lanes inside the 64-lane array.
         let s = unsafe { vld1q_f32(scores.as_ptr().add(at)) };
-        let s = vmulq_n_f32(s, scale);
         // SAFETY: as above.
-        unsafe { vst1q_f32(scores.as_mut_ptr().add(at), s) };
-        if at + 4 <= live {
-            max = vmaxnmq_f32(max, s);
-        }
+        unsafe { vst1q_f32(scores.as_mut_ptr().add(at), vmulq_n_f32(s, scale)) };
+    }
+    scores[..before].fill(f32::NEG_INFINITY);
+    let mut max = vdupq_n_f32(f32::NEG_INFINITY);
+    for at in (0..live - live % 4).step_by(4) {
+        // SAFETY: four lanes inside the 64-lane array.
+        max = vmaxnmq_f32(max, unsafe { vld1q_f32(scores.as_ptr().add(at)) });
     }
     let mut tile_max = vmaxnmvq_f32(max);
     for s in &mut scores[live - live % 4..live] {

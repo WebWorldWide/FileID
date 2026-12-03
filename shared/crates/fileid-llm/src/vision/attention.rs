@@ -6,7 +6,7 @@
 //! targets use plain loops over small fixed arrays.
 
 use super::math::fast_exp;
-use crate::flash::{TiledKv, attend_row};
+use crate::flash::{TiledKv, attend_row, attend_row_window};
 use crate::kernel::Pool;
 use crate::quant::f16::f32_to_f16;
 
@@ -109,8 +109,34 @@ pub fn attend_all_llama(
     v: &[f32],
     scale: f32,
 ) -> Vec<f32> {
+    let n = q.len() / (n_heads * head_dim);
+    attend_windows_llama(pool, n_heads, head_dim, q, k, v, scale, &[(0, n)])
+}
+
+/// [`attend_all_llama`] with each token attending only within its window. `windows` are
+/// contiguous spans that cover every row; llama.cpp masks the other keys rather than cutting
+/// the sequence, so the key tiles stay aligned to the first row.
+#[allow(clippy::too_many_arguments)]
+pub fn attend_windows_llama(
+    pool: &Pool,
+    n_heads: usize,
+    head_dim: usize,
+    q: &[f32],
+    k: &[f32],
+    v: &[f32],
+    scale: f32,
+    windows: &[(usize, usize)],
+) -> Vec<f32> {
     let width = n_heads * head_dim;
     let n = q.len() / width;
+    let mut window_of = vec![(0, 0); n];
+    for &(start, end) in windows {
+        window_of[start..end].fill((start, end));
+    }
+    assert!(
+        window_of.iter().all(|(start, end)| start < end),
+        "the windows must cover every row"
+    );
     let half = |rows: &[f32], head: usize| -> Vec<u16> {
         (0..n)
             .flat_map(|t| rows[t * width + head * head_dim..][..head_dim].iter())
@@ -133,7 +159,10 @@ pub fn attend_all_llama(
     pool.for_each_chunk_mut(&mut out, head_dim, &|index, dst| {
         let (t, head) = (index / n_heads, index % n_heads);
         let query = &q[t * width + head * head_dim..][..head_dim];
-        attend_row(&heads[head], query, n, scale, dst);
+        match window_of[t] {
+            (0, end) if end == n => attend_row(&heads[head], query, n, scale, dst),
+            (start, end) => attend_row_window(&heads[head], query, start, end, scale, dst),
+        }
     });
     out
 }

@@ -1,30 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The learned position table, resampled to the image's patch grid.
+//!
+//! Qwen3-VL interpolates the table bilinearly with the corners aligned (the reference processor
+//! samples `linspace(0, side - 1, n)` on each axis), and llama.cpp's upscale kernel does the same.
+//! The weights and the sum follow that kernel: positions are `i / scale` with the scale
+//! `(n - 1) / (side - 1)` in single precision, and the four products are added in the order the
+//! compiler contracts its expression into fused multiply-adds.
 
-/// For output cell `i` of `out` cells over `src` source cells: the first source cell that
-/// contributes and the weight of each of the following ones, using a triangle filter that
-/// widens when shrinking (antialiasing).
-fn axis_weights(out: usize, src: usize) -> Vec<(usize, Vec<f32>)> {
-    let scale = out as f32 / src as f32;
-    let support = (1.0 / scale).max(1.0);
-    let inv_support = 1.0 / support;
+/// For output cell `i` of `out` cells over `src` source cells: the two source cells and the
+/// fraction of the second.
+fn axis(out: usize, src: usize) -> Vec<(usize, usize, f32)> {
+    let scale = if out > 1 && src > 1 {
+        (out - 1) as f32 / (src - 1) as f32
+    } else {
+        out as f32 / src as f32
+    };
     (0..out)
         .map(|i| {
-            let center = (i as f32 + 0.5) / scale;
-            let lo = ((center - support + 0.5) as i64).max(0) as usize;
-            let hi = (((center + support + 0.5) as i64).max(0) as usize).min(src);
-            let weights = (lo..hi)
-                .map(|s| (1.0 - ((s as f32 - center + 0.5) * inv_support).abs()).max(0.0))
-                .collect();
-            (lo, weights)
+            let at = i as f32 / scale;
+            let first = at.floor();
+            let lo = (first.max(0.0) as usize).min(src - 1);
+            let hi = ((first + 1.0).max(0.0) as usize).min(src - 1);
+            let fraction = (at - lo as f32).clamp(0.0, 1.0);
+            (lo, hi, fraction)
         })
         .collect()
 }
 
 /// Resamples a `side x side` grid of `width`-float vectors (row-major, `y * side + x`) to
-/// `grid_h x grid_w`, returned row-major. Each output value is one weighted sum over the source
-/// cells that contribute, taken row by row with fused multiply-adds and divided by the total
-/// weight, the order llama.cpp's bilinear antialiased resize uses.
+/// `grid_h x grid_w`, returned row-major.
 pub fn resample(
     table: &[f32],
     side: usize,
@@ -35,32 +39,17 @@ pub fn resample(
     if grid_w == side && grid_h == side {
         return table.to_vec();
     }
-    let wx = axis_weights(grid_w, side);
-    let wy = axis_weights(grid_h, side);
+    let (xs, ys) = (axis(grid_w, side), axis(grid_h, side));
     let mut out = vec![0f32; grid_h * grid_w * width];
-    for (oy, (y0, ys)) in wy.iter().enumerate() {
-        for (ox, (x0, xs)) in wx.iter().enumerate() {
-            let mut taps = Vec::new();
-            let mut total = 0f32;
-            for (dy, weight_y) in ys.iter().enumerate() {
-                for (dx, weight_x) in xs.iter().enumerate() {
-                    let weight = weight_x * weight_y;
-                    if weight > 0.0 {
-                        taps.push((((y0 + dy) * side + x0 + dx) * width, weight));
-                        total += weight;
-                    }
-                }
-            }
+    let cell = |y: usize, x: usize| &table[(y * side + x) * width..][..width];
+    for (oy, &(y0, y1, dy)) in ys.iter().enumerate() {
+        for (ox, &(x0, x1, dx)) in xs.iter().enumerate() {
+            let (a, b, c, d) = (cell(y0, x0), cell(y0, x1), cell(y1, x0), cell(y1, x1));
             let dst = &mut out[(oy * grid_w + ox) * width..][..width];
-            for (c, d) in dst.iter_mut().enumerate() {
-                let mut value = 0f32;
-                for (at, weight) in &taps {
-                    value = table[at + c].mul_add(*weight, value);
-                }
-                if total > 0.0 {
-                    value /= total;
-                }
-                *d = value;
+            for (k, v) in dst.iter_mut().enumerate() {
+                let first = (a[k] * (1.0 - dx)).mul_add(1.0 - dy, b[k] * dx * (1.0 - dy));
+                let third = (c[k] * (1.0 - dx)).mul_add(dy, first);
+                *v = (d[k] * dx).mul_add(dy, third);
             }
         }
     }
@@ -72,42 +61,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_output_is_one_fused_weighted_sum_over_the_contributing_cells() {
-        let (side, width, grid_w, grid_h) = (6usize, 3usize, 5usize, 4usize);
+    fn the_corners_are_copied_and_the_inside_is_a_fused_bilinear_blend() {
+        let (side, width, grid_w, grid_h) = (6usize, 3usize, 5usize, 9usize);
         let mut rng = crate::rng::Rng::new(77);
         let table: Vec<f32> = (0..side * side * width)
             .map(|_| rng.next_normal())
             .collect();
         let got = resample(&table, side, width, grid_w, grid_h);
-        let tri = |v: f32| (1.0 - v.abs()).max(0.0);
-        let (sx, sy) = (grid_w as f32 / side as f32, grid_h as f32 / side as f32);
-        let (supx, supy) = ((1.0 / sx).max(1.0), (1.0 / sy).max(1.0));
+        let at = |y: usize, x: usize, c: usize| table[(y * side + x) * width + c];
+        let out = |y: usize, x: usize, c: usize| got[(y * grid_w + x) * width + c];
+        for c in 0..width {
+            assert_eq!(out(0, 0, c), at(0, 0, c));
+            assert_eq!(out(grid_h - 1, grid_w - 1, c), at(side - 1, side - 1, c));
+            assert_eq!(out(0, grid_w - 1, c), at(0, side - 1, c));
+        }
+        let (sx, sy) = (4.0f32 / 5.0, 8.0f32 / 5.0);
         for oy in 0..grid_h {
-            let y = (oy as f32 + 0.5) / sy;
+            let y = oy as f32 / sy;
+            let (y0, dy) = (y.floor() as usize, y - y.floor());
+            let y1 = (y0 + 1).min(side - 1);
             for ox in 0..grid_w {
-                let x = (ox as f32 + 0.5) / sx;
+                let x = ox as f32 / sx;
+                let (x0, dx) = (x.floor() as usize, x - x.floor());
+                let x1 = (x0 + 1).min(side - 1);
                 for c in 0..width {
-                    let (mut value, mut total) = (0f32, 0f32);
-                    let y_min = ((y - supy + 0.5) as i64).max(0);
-                    let y_max = ((y + supy + 0.5) as i64).min(side as i64);
-                    let x_min = ((x - supx + 0.5) as i64).max(0);
-                    let x_max = ((x + supx + 0.5) as i64).min(side as i64);
-                    for py in y_min..y_max {
-                        let wy = tri((py as f32 - y + 0.5) * (1.0 / supy));
-                        for px in x_min..x_max {
-                            let w = tri((px as f32 - x + 0.5) * (1.0 / supx)) * wy;
-                            if w <= 0.0 {
-                                continue;
-                            }
-                            let cell = table[(py as usize * side + px as usize) * width + c];
-                            value = cell.mul_add(w, value);
-                            total += w;
-                        }
-                    }
-                    if total > 0.0 {
-                        value /= total;
-                    }
-                    assert_eq!(got[(oy * grid_w + ox) * width + c], value, "{oy},{ox},{c}");
+                    let s = (at(y0, x0, c) * (1.0 - dx))
+                        .mul_add(1.0 - dy, at(y0, x1, c) * dx * (1.0 - dy));
+                    let s = (at(y1, x0, c) * (1.0 - dx)).mul_add(dy, s);
+                    let want = (at(y1, x1, c) * dx).mul_add(dy, s);
+                    assert_eq!(out(oy, ox, c), want, "{oy},{ox},{c}");
                 }
             }
         }
