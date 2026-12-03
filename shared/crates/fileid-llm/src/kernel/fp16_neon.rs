@@ -221,4 +221,33 @@ mod tests {
             assert_eq!(y, want);
         }
     }
+
+    #[test]
+    fn every_supported_length_equals_the_portable_emulation() {
+        if !available() {
+            return;
+        }
+        let mut rng = Rng::new(22);
+        for len in [32usize, 64, 96, 160] {
+            let (key, query) = (halves(&mut rng, len, 2.0), halves(&mut rng, len, 2.0));
+            assert_eq!(
+                dot(&key, &query).to_bits(),
+                soft_dot(&key, &query).to_bits()
+            );
+        }
+        for len in [8usize, 16, 24, 40] {
+            let factor = f32_to_f16(0.75);
+            let mut y = halves(&mut rng, len, 2.0);
+            let x = halves(&mut rng, len, 2.0);
+            let mut want = y.clone();
+            scale(&mut y, factor);
+            want.iter_mut().for_each(|v| *v = f16_mul(*v, factor));
+            assert_eq!(y, want);
+            mad(&mut y, &x, factor);
+            want.iter_mut()
+                .zip(&x)
+                .for_each(|(v, x)| *v = f16_fma(*x, factor, *v));
+            assert_eq!(y, want);
+        }
+    }
 }
