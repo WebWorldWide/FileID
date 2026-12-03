@@ -41,6 +41,18 @@ fn packed_tile<const T: usize>(
         (GgmlType::Q8_0, Isa::Neon) => super::gemm_neon::tile_q8_0(bytes, inputs),
         #[cfg(target_arch = "aarch64")]
         (GgmlType::Q4K, Isa::Neon) => super::gemm_neon::tile_q4_k(bytes, inputs),
+        #[cfg(target_arch = "x86_64")]
+        (GgmlType::Q8_0, Isa::Avx2) => super::gemm_x86::avx2::tile_q8_0(bytes, inputs),
+        #[cfg(target_arch = "x86_64")]
+        (GgmlType::Q4K, Isa::Avx2) => super::gemm_x86::avx2::tile_q4_k(bytes, inputs),
+        #[cfg(target_arch = "x86_64")]
+        (GgmlType::Q8_0, Isa::Avx512Vnni) => super::gemm_x86::avx512_vnni::tile_q8_0(bytes, inputs),
+        #[cfg(target_arch = "x86_64")]
+        (GgmlType::Q4K, Isa::Avx512Vnni) => super::gemm_x86::avx512_vnni::tile_q4_k(bytes, inputs),
+        #[cfg(target_arch = "x86_64")]
+        (GgmlType::Q8_0, Isa::AvxVnni) => super::gemm_x86::avx_vnni::tile_q8_0(bytes, inputs),
+        #[cfg(target_arch = "x86_64")]
+        (GgmlType::Q4K, Isa::AvxVnni) => super::gemm_x86::avx_vnni::tile_q4_k(bytes, inputs),
         (GgmlType::Q8_0, _) => {
             inputs.map(|input| std::array::from_fn(|r| packed::dot_q8_0(bytes, r, input)))
         }

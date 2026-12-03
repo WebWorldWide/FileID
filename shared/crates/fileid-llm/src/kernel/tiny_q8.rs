@@ -5,6 +5,8 @@
 //! combined scale; the lanes are added pairwise at the end.
 
 use super::Input;
+#[cfg(target_arch = "x86_64")]
+use super::Isa;
 use crate::quant::f16::f16_to_f32;
 
 const BLOCK_BYTES: usize = 34;
@@ -20,7 +22,24 @@ pub fn dot_row(row: &[u8], input: &Input) -> f32 {
         // SAFETY: the CPU feature was just detected and the lengths were checked above.
         return unsafe { neon::dot_row(row, blocks, input) };
     }
+    #[cfg(target_arch = "x86_64")]
+    if let Some(isa) = x86_isa() {
+        return match isa {
+            Isa::Avx512Vnni => super::gemm_x86::avx512_vnni::dot_row(row, blocks, input),
+            Isa::AvxVnni => super::gemm_x86::avx_vnni::dot_row(row, blocks, input),
+            _ => super::gemm_x86::avx2::dot_row(row, blocks, input),
+        };
+    }
     scalar(row, blocks, input)
+}
+
+#[cfg(target_arch = "x86_64")]
+fn x86_isa() -> Option<Isa> {
+    static DETECTED: std::sync::OnceLock<Isa> = std::sync::OnceLock::new();
+    match *DETECTED.get_or_init(Isa::detect) {
+        Isa::Scalar => None,
+        isa => Some(isa),
+    }
 }
 
 fn scalar(row: &[u8], blocks: usize, input: &Input) -> f32 {
@@ -96,5 +115,24 @@ mod tests {
         q.quantize(&x);
         let input = Input { x: &x, q: &q };
         assert_eq!(dot_row(&row, &input), scalar(&row, blocks, &input));
+    }
+
+    #[test]
+    fn extreme_weights_and_activations_agree_with_the_portable_path() {
+        let blocks = 8;
+        for weight in [0x80u8, 0x7f, 0x81] {
+            for value in [127.0f32, -127.0] {
+                let mut row = Vec::new();
+                for _ in 0..blocks {
+                    row.extend_from_slice(&f32_to_f16(0.01).to_le_bytes());
+                    row.extend(std::iter::repeat_n(weight, 32));
+                }
+                let x = vec![value; blocks * 32];
+                let mut q = QuantizedActivation::default();
+                q.quantize(&x);
+                let input = Input { x: &x, q: &q };
+                assert_eq!(dot_row(&row, &input), scalar(&row, blocks, &input));
+            }
+        }
     }
 }
