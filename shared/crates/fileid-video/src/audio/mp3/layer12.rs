@@ -13,7 +13,11 @@ fn scale_factor(index: u32) -> f32 {
 
 /// Sub-bands that carry a separate sample per channel; above it the channels share one.
 fn bound(h: &Header) -> usize {
-    if h.mode == Mode::Joint { 4 + 4 * usize::from(h.mode_ext) } else { 32 }
+    if h.mode == Mode::Joint {
+        4 + 4 * usize::from(h.mode_ext)
+    } else {
+        32
+    }
 }
 
 /// Which of the five Layer II allocation tables a frame uses.
@@ -49,7 +53,11 @@ impl Layer12 {
         }
         let mut bits = Bits::new(&frame[start..end]);
         let channels = h.channels();
-        let (slots, samples) = if h.layer == 1 { layer1(h, &mut bits)? } else { layer2(h, &mut bits)? };
+        let (slots, samples) = if h.layer == 1 {
+            layer1(h, &mut bits)?
+        } else {
+            layer2(h, &mut bits)?
+        };
         let base = out.len();
         out.resize(base + slots * 32 * channels, 0.0);
         for ch in 0..channels {
@@ -179,7 +187,11 @@ fn layer2(h: &Header, bits: &mut Bits) -> Result<(usize, [Slots; 2])> {
                     continue;
                 }
                 let class = usize::from(classes[code]);
-                let triplet = if sb < bound { read_triplet(bits, class) } else { *shared.get_or_insert_with(|| read_triplet(bits, class)) };
+                let triplet = if sb < bound {
+                    read_triplet(bits, class)
+                } else {
+                    *shared.get_or_insert_with(|| read_triplet(bits, class))
+                };
                 let factor = factors[ch][group / 4][sb];
                 for (i, v) in triplet.iter().enumerate() {
                     slots[ch][3 * group + i][sb] = factor * v;
@@ -216,5 +228,9 @@ fn read_triplet(bits: &mut Bits, class: usize) -> [f32; 3] {
 /// The two's complement value of an `bits`-bit code once its most significant bit is flipped.
 fn msb_inverted(raw: u32, bits: u32) -> i32 {
     let flipped = raw ^ 1 << (bits - 1);
-    if flipped >= 1 << (bits - 1) { flipped as i32 - (1i32 << bits) } else { flipped as i32 }
+    if flipped >= 1 << (bits - 1) {
+        flipped as i32 - (1i32 << bits)
+    } else {
+        flipped as i32
+    }
 }

@@ -183,6 +183,7 @@ fn codec_name(kind: Kind, fourcc: &FourCc, entry: &[u8]) -> String {
             Some(0x69 | 0x6b) => "mp3".into(),
             _ => "mp4a".into(),
         },
+        (Kind::Audio, b".mp3" | b"mp3 ") => "mp3".into(),
         (Kind::Audio, b"ac-3") => "ac3".into(),
         (Kind::Audio, b"ec-3") => "eac3".into(),
         (Kind::Audio, b"Opus") => "opus".into(),
@@ -557,6 +558,12 @@ impl Movie {
 
     fn count(&self, kind: Kind) -> usize {
         self.tracks.iter().filter(|track| track.kind == kind).count()
+    }
+
+    /// The first audio track's MPEG audio frames as (presentation seconds, file offset, size); `None` for any other codec.
+    pub(super) fn mpeg_audio_packets(&self) -> Option<Vec<(f64, u64, u32)>> {
+        let audio = self.track(Kind::Audio).filter(|track| track.codec == "mp3")?;
+        Some(audio.samples.iter().map(|sample| (audio.presentation(sample, self.timescale), sample.offset, sample.size)).collect())
     }
 
     pub(super) fn probe(&self) -> Result<MediaProbe> {

@@ -70,13 +70,37 @@ impl Decoder {
         result.map(|()| format)
     }
 
+    /// Decodes the frames of one container packet (normally exactly one), appending interleaved samples to `out`.
+    /// Returns the format of the first frame, or `None` when the packet holds no frame.
+    pub fn decode_packet(
+        &mut self,
+        packet: &[u8],
+        out: &mut Vec<f32>,
+    ) -> Result<Option<FrameFormat>> {
+        let (mut at, mut first) = (0, None);
+        while at + 4 <= packet.len() {
+            let bytes: [u8; 4] = packet[at..at + 4]
+                .try_into()
+                .map_err(|_| Error::Truncated)?;
+            let Ok(header) = Header::parse(bytes) else {
+                break;
+            };
+            let end = (at + header.frame_len).min(packet.len());
+            let format = self.decode_frame(&packet[at..end], out)?;
+            first.get_or_insert(format);
+            at += header.frame_len;
+        }
+        Ok(first)
+    }
+
     pub fn reset(&mut self) {
         self.layer3.reset();
         self.layer12.reset();
     }
 }
 
-fn to_i16(samples: &[f32]) -> Vec<i16> {
+/// Samples scaled to 16 bits with rounding and clipping.
+pub fn to_i16(samples: &[f32]) -> Vec<i16> {
     samples
         .iter()
         .map(|&v| {
@@ -89,9 +113,13 @@ fn to_i16(samples: &[f32]) -> Vec<i16> {
         .collect()
 }
 
+/// Finds the frames of an MPEG audio file held in memory.
+pub fn layout(data: &[u8]) -> Result<Layout> {
+    file::layout(data)
+}
+
 /// Decoded floats for sample frames `[from, from + count)` of the stream after gapless trimming, interleaved.
-pub fn decode_f32(data: &[u8], from: u64, count: u64) -> Result<(Layout, Vec<f32>)> {
-    let layout = file::layout(data)?;
+pub fn decode_layout(layout: &Layout, data: &[u8], from: u64, count: u64) -> Result<Vec<f32>> {
     let channels = layout.channels;
     let spf = layout.samples_per_frame;
     let decoded_total = layout.frames.len() * spf;
@@ -100,7 +128,7 @@ pub fn decode_f32(data: &[u8], from: u64, count: u64) -> Result<(Layout, Vec<f32
     let last = (first as u64).saturating_add(count).min(stop as u64) as usize;
     let mut out = Vec::new();
     if first >= last {
-        return Ok((layout, out));
+        return Ok(out);
     }
     if (last - first).saturating_mul(channels) > MAX_SAMPLES {
         return Err(Error::LimitExceeded("audio length"));
@@ -119,7 +147,14 @@ pub fn decode_f32(data: &[u8], from: u64, count: u64) -> Result<(Layout, Vec<f32
     let end = (last - start_frame * spf) * channels;
     out.truncate(end);
     out.drain(..begin);
-    Ok((layout, out))
+    Ok(out)
+}
+
+/// Decoded floats like [`decode_layout`], with the layout it used.
+pub fn decode_f32(data: &[u8], from: u64, count: u64) -> Result<(Layout, Vec<f32>)> {
+    let layout = file::layout(data)?;
+    let samples = decode_layout(&layout, data, from, count)?;
+    Ok((layout, samples))
 }
 
 /// Decodes an `.mp3` file held in memory: at most `frames` sample frames from sample frame `from_frame`.
