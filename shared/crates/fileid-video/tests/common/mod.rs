@@ -64,6 +64,14 @@ pub fn vp8_fixture_dir() -> PathBuf {
     )
 }
 
+pub fn vp9_fixture_dir() -> PathBuf {
+    generated_dir(
+        "FILEID_VP9_FIXTURES",
+        "vp9-fixtures",
+        "make_vp9_fixtures.py",
+    )
+}
+
 pub fn vp8_random_dir() -> PathBuf {
     generated_dir("FILEID_VP8_RANDOM", "vp8-random", "make_vp8_random.py")
 }
