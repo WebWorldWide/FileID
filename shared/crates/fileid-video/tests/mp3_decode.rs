@@ -175,3 +175,53 @@ fn variable_bit_rate_and_average_bit_rate_decode_like_ffmpeg() {
         assert_matches_ffmpeg(&name, &path);
     }
 }
+
+#[test]
+fn tags_headers_and_leading_junk_do_not_change_the_samples() {
+    let tagged = encode("tagged.mp3", 2.0, 44100, &["-b:a", "96k", "-metadata", "title=A title", "-id3v2_version", "3"]);
+    assert_matches_ffmpeg("tagged", &tagged);
+    let plain = encode("plain.mp3", 2.0, 44100, &["-b:a", "96k", "-write_xing", "0", "-id3v2_version", "0"]);
+    assert_matches_ffmpeg("plain", &plain);
+    let (_, with_xing) = mp3::decode_f32(&std::fs::read(&tagged).unwrap(), 0, u64::MAX).unwrap();
+    let (_, without) = mp3::decode_f32(&std::fs::read(&plain).unwrap(), 0, u64::MAX).unwrap();
+    assert!(with_xing.len() < without.len(), "gapless trimming removes the encoder delay and padding");
+    let mut junk = vec![0x55u8; 3000];
+    junk.extend(std::fs::read(&plain).unwrap());
+    junk.extend(b"TAG".iter().chain(&[0u8; 125]));
+    let path = scratch().join("junk.mp3");
+    std::fs::write(&path, &junk).unwrap();
+    assert_matches_ffmpeg("junk", &path);
+}
+
+#[test]
+fn a_window_decodes_to_the_same_samples_as_the_whole_file() {
+    for (name, args) in [("win-cbr.mp3", vec!["-b:a", "128k"]), ("win-lsf.mp3", vec!["-ar", "22050", "-b:a", "48k"]), ("win-vbr.mp3", vec!["-q:a", "3"])] {
+        let path = encode(name, 3.0, 44100, &args);
+        let data = std::fs::read(&path).unwrap();
+        let (layout, whole) = mp3::decode_f32(&data, 0, u64::MAX).unwrap();
+        let channels = layout.channels;
+        for (from, count) in [(0u64, 1000u64), (5000, 3000), (20_000, 7000), (30_000, 1_000_000)] {
+            let (_, part) = mp3::decode_f32(&data, from, count).unwrap();
+            let begin = from as usize * channels;
+            let end = (begin + count as usize * channels).min(whole.len());
+            assert_eq!(part.len(), end.saturating_sub(begin), "{name} {from}+{count}");
+            let worst = part.iter().zip(&whole[begin..end]).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+            assert!(worst < 1e-6, "{name} {from}+{count}: windowed decoding drifts by {worst}");
+        }
+    }
+}
+
+#[test]
+fn free_format_streams_are_refused_and_truncation_is_survived() {
+    let path = encode("free.mp3", 1.0, 44100, &["-b:a", "128k", "-write_xing", "0"]);
+    let mut data = std::fs::read(&path).unwrap();
+    let start = mp3::id3v2_len(&data);
+    data[start + 2] &= 0x0F;
+    assert!(mp3::decode(&data, 0, u64::MAX).is_err());
+    let good = std::fs::read(&path).unwrap();
+    let cut = &good[..good.len() - 150];
+    let pcm = mp3::decode(cut, 0, u64::MAX).unwrap();
+    assert_eq!(pcm.channels, 2);
+    assert!(pcm.frames() > 40_000);
+    assert!(mp3::decode(&good[..start + 3], 0, u64::MAX).is_err());
+}

@@ -3,6 +3,7 @@
 pub mod avi;
 pub mod jpeg;
 pub mod mp3_gen;
+pub mod mpeg12_gen;
 pub mod mp4;
 pub mod mux;
 pub mod opus;

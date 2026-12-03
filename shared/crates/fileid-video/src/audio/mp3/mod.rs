@@ -8,6 +8,7 @@ mod bitstream;
 mod file;
 mod header;
 mod huffman;
+mod layer12;
 mod layer3;
 mod synth;
 mod tables;
@@ -15,7 +16,7 @@ mod tables;
 use super::{MAX_SAMPLES, Pcm};
 use crate::{Error, Result};
 
-pub use file::{Layout, is_mpeg_audio};
+pub use file::{Layout, id3v2_len, is_mpeg_audio};
 use header::Header;
 
 /// Frames decoded before a requested window so the bit reservoir, overlap and filter bank are warm.
@@ -25,6 +26,7 @@ const LEAD_FRAMES: usize = 12;
 #[derive(Default)]
 pub struct Decoder {
     layer3: layer3::Layer3,
+    layer12: layer12::Layer12,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,18 +60,19 @@ impl Decoder {
         let before = out.len();
         let result = match header.layer {
             3 => self.layer3.decode(&header, frame, out),
-            _ => Err(Error::Malformed("mpeg audio layer")),
+            _ => self.layer12.decode(&header, frame, out),
         };
         if result.is_err() {
             out.truncate(before);
             out.resize(before + format.samples * format.channels, 0.0);
-            self.layer3.reset();
+            self.reset();
         }
         result.map(|()| format)
     }
 
     pub fn reset(&mut self) {
         self.layer3.reset();
+        self.layer12.reset();
     }
 }
 
