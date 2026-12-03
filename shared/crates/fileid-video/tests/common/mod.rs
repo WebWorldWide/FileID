@@ -4,6 +4,7 @@ pub mod avi;
 pub mod jpeg;
 pub mod mp4;
 pub mod mux;
+pub mod opus;
 
 use std::collections::HashMap;
 use std::fs::File;
