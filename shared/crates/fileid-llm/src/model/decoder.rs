@@ -3,7 +3,7 @@ use std::io::{Read, Seek};
 
 use super::attention::{AttentionShape, attend};
 use super::attention_half;
-use super::config::Config;
+use super::config::{Config, RopeMode};
 use super::ops::{Rope, rms_norm, rms_norm_heads, silu};
 use super::weights::Weights;
 use crate::error::{LlmError, Result};
@@ -142,6 +142,16 @@ fn gate_quantize_rows(
                 *o = silu(gate[at + j]) * up[at + j];
             }
             act.quantize_for(dst, super_form);
+        }
+    });
+}
+
+fn add_bias_rows(pool: &Pool, x: &mut [f32], bias: &[f32]) {
+    let width = bias.len();
+    let per = x.len().div_ceil(width * pool.threads() * 2).max(1) * width;
+    pool.for_each_chunk_mut(x, per, &|_, piece| {
+        for row in piece.chunks_exact_mut(width) {
+            row.iter_mut().zip(bias).for_each(|(v, b)| *v += b);
         }
     });
 }
@@ -362,12 +372,10 @@ impl Model {
         let h = c.hidden;
         let rotations: Vec<_> = positions
             .iter()
-            .map(|p| {
-                if c.rope_sections == [0; 4] {
-                    self.rope.angles(p[0] as usize)
-                } else {
-                    self.rope.angles_interleaved(*p, c.rope_sections)
-                }
+            .map(|p| match c.rope_mode {
+                RopeMode::Neox | RopeMode::Adjacent => self.rope.angles(p[0] as usize),
+                RopeMode::Interleaved => self.rope.angles_interleaved(*p, c.rope_sections),
+                RopeMode::Sectioned => self.rope.angles_sectioned(*p, c.rope_sections),
             })
             .collect();
         let shape = AttentionShape {
@@ -414,6 +422,11 @@ impl Model {
                 [&mut *q, &mut *k, &mut *v],
                 (pool, isa),
             );
+            if c.qkv_bias {
+                add_bias_rows(pool, q, &layer.bq);
+                add_bias_rows(pool, k, &layer.bk);
+                add_bias_rows(pool, v, &layer.bv);
+            }
             if let Some(trace) = self.row_trace.as_mut() {
                 trace.push((format!("Qraw-{index}"), q.clone()));
             }
@@ -430,10 +443,17 @@ impl Model {
                         .zip(k_rows.chunks_exact_mut(kv_width));
                     for (i, (q_row, k_row)) in rows.enumerate() {
                         let (cos, sin) = &rotations[chunk * per + i];
-                        rms_norm_heads(q_row, &layer.q_norm, c.rms_eps);
-                        rms_norm_heads(k_row, &layer.k_norm, c.rms_eps);
-                        self.rope.apply(q_row, cos, sin);
-                        self.rope.apply(k_row, cos, sin);
+                        if c.qk_norm {
+                            rms_norm_heads(q_row, &layer.q_norm, c.rms_eps);
+                            rms_norm_heads(k_row, &layer.k_norm, c.rms_eps);
+                        }
+                        if c.rope_mode == RopeMode::Adjacent {
+                            self.rope.apply_adjacent(q_row, cos, sin);
+                            self.rope.apply_adjacent(k_row, cos, sin);
+                        } else {
+                            self.rope.apply(q_row, cos, sin);
+                            self.rope.apply(k_row, cos, sin);
+                        }
                     }
                 },
             );

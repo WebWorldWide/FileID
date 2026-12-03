@@ -10,6 +10,10 @@ pub fn dot_f16(row: &[u8], x: &[f32]) -> f32 {
             lanes[i] += f16_to_f32(u16::from_le_bytes([w[2 * i], w[2 * i + 1]])) * xs[i];
         }
     }
+    let done = x.len() / 8 * 8;
+    for (w, xs) in row[done * 2..].chunks_exact(2).zip(&x[done..]) {
+        lanes[0] += f16_to_f32(u16::from_le_bytes([w[0], w[1]])) * xs;
+    }
     lanes.iter().sum()
 }
 
@@ -20,6 +24,10 @@ pub fn dot_f32_row(row: &[u8], x: &[f32]) -> f32 {
             lanes[i] +=
                 f32::from_le_bytes([w[4 * i], w[4 * i + 1], w[4 * i + 2], w[4 * i + 3]]) * xs[i];
         }
+    }
+    let done = x.len() / 8 * 8;
+    for (w, xs) in row[done * 4..].chunks_exact(4).zip(&x[done..]) {
+        lanes[0] += f32::from_le_bytes([w[0], w[1], w[2], w[3]]) * xs;
     }
     lanes.iter().sum()
 }

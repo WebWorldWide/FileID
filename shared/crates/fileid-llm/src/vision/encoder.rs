@@ -4,8 +4,10 @@
 
 use std::io::{Read, Seek};
 
+mod rms;
+
 use super::attention::{HeadMajor, attend_all, attend_all_llama};
-use super::config::VisionConfig;
+use super::config::{Projector, VisionConfig};
 use super::image::Preprocessed;
 use super::math::{gelu_in_place, layer_norm_rows, layer_norm_rows_llama};
 use super::posembed::resample;
@@ -39,7 +41,7 @@ struct Branch {
     fc2: Linear,
 }
 
-pub struct VisionEncoder {
+struct Qwen3Tower {
     config: VisionConfig,
     patch: QMatrix,
     patch_pair: (Vec<f32>, Vec<f32>),
@@ -71,7 +73,7 @@ pub struct ImageEmbeddings {
 
 impl ImageEmbeddings {
     pub fn tokens(&self) -> usize {
-        self.grid_w * self.grid_h
+        self.main.len().checked_div(self.width).unwrap_or(0)
     }
 
     /// The layout llama.cpp hands to the language model: per token, the main vector then each
@@ -86,6 +88,104 @@ impl ImageEmbeddings {
             }
         }
         out
+    }
+}
+
+/// A vision tower of any supported projector type.
+pub struct VisionEncoder(Tower);
+
+enum Tower {
+    Qwen3(Box<Qwen3Tower>),
+    Rms(Box<rms::RmsTower>),
+}
+
+impl VisionEncoder {
+    pub fn load<R: Read + Seek>(
+        gguf: &Gguf,
+        source: &mut R,
+        threads: usize,
+        isa: Option<Isa>,
+    ) -> Result<Self> {
+        Self::load_with(gguf, source, threads, isa, false)
+    }
+
+    /// `exact` expands every weight to f32 so activations are not rounded to int8; slow and large,
+    /// meant for measuring how much of a difference to another runtime is quantisation noise.
+    /// Only the Qwen3-VL tower supports it.
+    pub fn load_with<R: Read + Seek>(
+        gguf: &Gguf,
+        source: &mut R,
+        threads: usize,
+        isa: Option<Isa>,
+        exact: bool,
+    ) -> Result<Self> {
+        Self::load_any(gguf, source, threads, isa, exact, false)
+    }
+
+    /// Loads for number-for-number comparison with llama.cpp's CPU kernels: Q8_0 products
+    /// accumulate in its portable order and normalisation, attention, the patch embedding and
+    /// the position resize follow its rounding. Much slower and larger than `load`.
+    pub fn load_llama_compatible<R: Read + Seek>(
+        gguf: &Gguf,
+        source: &mut R,
+        threads: usize,
+        isa: Option<Isa>,
+    ) -> Result<Self> {
+        Self::load_any(gguf, source, threads, isa, false, true)
+    }
+
+    fn load_any<R: Read + Seek>(
+        gguf: &Gguf,
+        source: &mut R,
+        threads: usize,
+        isa: Option<Isa>,
+        exact: bool,
+        llama: bool,
+    ) -> Result<Self> {
+        let config = VisionConfig::from_gguf(gguf)?;
+        Ok(Self(match config.projector {
+            Projector::Qwen3 => Tower::Qwen3(Box::new(Qwen3Tower::load_inner(
+                gguf, source, threads, isa, exact, llama,
+            )?)),
+            _ if exact => {
+                return Err(LlmError::Unsupported(
+                    "exact mode for this projector".into(),
+                ));
+            }
+            _ => Tower::Rms(Box::new(rms::RmsTower::load(
+                gguf, source, config, threads, isa, llama,
+            )?)),
+        }))
+    }
+
+    pub fn config(&self) -> &VisionConfig {
+        match &self.0 {
+            Tower::Qwen3(t) => t.config(),
+            Tower::Rms(t) => t.config(),
+        }
+    }
+
+    pub fn threads(&self) -> usize {
+        match &self.0 {
+            Tower::Qwen3(t) => t.threads(),
+            Tower::Rms(t) => t.threads(),
+        }
+    }
+
+    pub fn encode(&self, image: &Preprocessed) -> Result<ImageEmbeddings> {
+        self.encode_traced(image, None)
+    }
+
+    /// Like `encode`, and with a trace also records named intermediate tensors.
+    pub fn encode_traced(
+        &self,
+        image: &Preprocessed,
+        trace: Option<&mut Vec<(String, Vec<f32>)>>,
+    ) -> Result<ImageEmbeddings> {
+        match &self.0 {
+            Tower::Qwen3(t) => t.encode_traced(image, trace),
+            Tower::Rms(t) => t.encode(image, trace),
+        }
     }
 }
 
@@ -120,10 +220,10 @@ impl<R: Read + Seek> Loader<'_, R> {
     }
 
     fn matrix(&mut self, name: &str, rows: usize, cols: usize) -> Result<QMatrix> {
-        if !cols.is_multiple_of(32) {
+        let (dtype, data) = self.raw(name, &[cols as u64, rows as u64])?;
+        if !cols.is_multiple_of(32) && !matches!(dtype, GgmlType::F16 | GgmlType::F32) {
             return Err(LlmError::Shape(format!("{name} has {cols} columns")));
         }
-        let (dtype, data) = self.raw(name, &[cols as u64, rows as u64])?;
         if self.plain && dtype == GgmlType::Q8_0 {
             return QMatrix::new_plain_q8_0(rows, cols, data);
         }
@@ -153,40 +253,7 @@ impl<R: Read + Seek> Loader<'_, R> {
     }
 }
 
-impl VisionEncoder {
-    pub fn load<R: Read + Seek>(
-        gguf: &Gguf,
-        source: &mut R,
-        threads: usize,
-        isa: Option<Isa>,
-    ) -> Result<Self> {
-        Self::load_with(gguf, source, threads, isa, false)
-    }
-
-    /// `exact` expands every weight to f32 so activations are not rounded to int8; slow and large,
-    /// meant for measuring how much of a difference to another runtime is quantisation noise.
-    pub fn load_with<R: Read + Seek>(
-        gguf: &Gguf,
-        source: &mut R,
-        threads: usize,
-        isa: Option<Isa>,
-        exact: bool,
-    ) -> Result<Self> {
-        Self::load_inner(gguf, source, threads, isa, exact, false)
-    }
-
-    /// Loads for number-for-number comparison with llama.cpp's CPU kernels: Q8_0 products
-    /// accumulate in its portable order and normalisation, attention, the patch embedding and
-    /// the position resize follow its rounding. Much slower and larger than `load`.
-    pub fn load_llama_compatible<R: Read + Seek>(
-        gguf: &Gguf,
-        source: &mut R,
-        threads: usize,
-        isa: Option<Isa>,
-    ) -> Result<Self> {
-        Self::load_inner(gguf, source, threads, isa, false, true)
-    }
-
+impl Qwen3Tower {
     fn load_inner<R: Read + Seek>(
         gguf: &Gguf,
         source: &mut R,
@@ -356,10 +423,6 @@ impl VisionEncoder {
             }
         }
         (cos, sin)
-    }
-
-    pub fn encode(&self, image: &Preprocessed) -> Result<ImageEmbeddings> {
-        self.encode_traced(image, None)
     }
 
     /// Like `encode`, and with a trace also records the named intermediate tensors (llama.cpp's
@@ -562,7 +625,7 @@ mod tests {
 
     #[test]
     fn tokens_follow_two_by_two_blocks_in_raster_order() {
-        let order = VisionEncoder::token_order(4, 2);
+        let order = Qwen3Tower::token_order(4, 2);
         assert_eq!(
             order,
             [

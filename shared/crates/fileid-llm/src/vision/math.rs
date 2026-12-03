@@ -98,6 +98,27 @@ pub fn layer_norm_rows_llama(
     out
 }
 
+/// RMS normalisation of every row followed by the weight, in the order and rounding of llama.cpp's
+/// generic CPU kernels: the sum of squares is accumulated in double precision, the scale is
+/// computed in single precision, and the weight is a separate multiplication.
+pub fn rms_norm_rows(pool: &Pool, x: &[f32], weight: &[f32], eps: f32) -> Vec<f32> {
+    let width = weight.len();
+    let mut out = vec![0f32; x.len()];
+    pool.for_each_chunk_mut(&mut out, width * 16, &|chunk, piece| {
+        let base = chunk * width * 16;
+        for (row, dst) in piece.chunks_exact_mut(width).enumerate() {
+            let src = &x[base + row * width..base + (row + 1) * width];
+            let sum: f64 = src.iter().map(|v| f64::from(*v * *v)).sum();
+            let mean = (sum / width as f64) as f32;
+            let scale = 1.0f32 / (mean + eps).sqrt();
+            for ((d, v), w) in dst.iter_mut().zip(src).zip(weight) {
+                *d = (v * scale) * w;
+            }
+        }
+    });
+    out
+}
+
 const GELU_COEF: f32 = 0.044_715;
 const SQRT_2_OVER_PI: f32 = 0.797_884_6;
 

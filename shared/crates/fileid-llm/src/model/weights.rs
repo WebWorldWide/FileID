@@ -15,6 +15,9 @@ pub struct Layer {
     pub wo: QMatrix,
     pub q_norm: Vec<f32>,
     pub k_norm: Vec<f32>,
+    pub bq: Vec<f32>,
+    pub bk: Vec<f32>,
+    pub bv: Vec<f32>,
     pub ffn_norm: Vec<f32>,
     pub w_gate: QMatrix,
     pub w_up: QMatrix,
@@ -41,8 +44,31 @@ impl Weights {
                     wk: loader.matrix(&name("attn_k"), config.kv_width(), config.hidden)?,
                     wv: loader.matrix(&name("attn_v"), config.kv_width(), config.hidden)?,
                     wo: loader.matrix(&name("attn_output"), config.hidden, config.q_width())?,
-                    q_norm: loader.vector(&name("attn_q_norm"), config.head_dim)?,
-                    k_norm: loader.vector(&name("attn_k_norm"), config.head_dim)?,
+                    q_norm: if config.qk_norm {
+                        loader.vector(&name("attn_q_norm"), config.head_dim)?
+                    } else {
+                        Vec::new()
+                    },
+                    k_norm: if config.qk_norm {
+                        loader.vector(&name("attn_k_norm"), config.head_dim)?
+                    } else {
+                        Vec::new()
+                    },
+                    bq: if config.qkv_bias {
+                        loader.vector(&format!("blk.{i}.attn_q.bias"), config.q_width())?
+                    } else {
+                        Vec::new()
+                    },
+                    bk: if config.qkv_bias {
+                        loader.vector(&format!("blk.{i}.attn_k.bias"), config.kv_width())?
+                    } else {
+                        Vec::new()
+                    },
+                    bv: if config.qkv_bias {
+                        loader.vector(&format!("blk.{i}.attn_v.bias"), config.kv_width())?
+                    } else {
+                        Vec::new()
+                    },
                     ffn_norm: loader.vector(&name("ffn_norm"), config.hidden)?,
                     w_gate: loader.matrix(&name("ffn_gate"), config.ffn, config.hidden)?,
                     w_up: loader.matrix(&name("ffn_up"), config.ffn, config.hidden)?,

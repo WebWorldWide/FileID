@@ -88,6 +88,42 @@ impl Rope {
             .unzip()
     }
 
+    /// Angles for a token with separate time, height and width positions where pair `j` takes the
+    /// axis whose contiguous section contains it (Qwen2-VL); pairs past the sections use the
+    /// extra axis.
+    pub fn angles_sectioned(&self, pos: [u32; 4], sections: [usize; 4]) -> (Vec<f32>, Vec<f32>) {
+        let total: usize = sections.iter().sum();
+        let mut angles = pos.map(|p| p as f32);
+        (0..self.pairs)
+            .map(|j| {
+                let sector = j % total.max(1);
+                let axis = if sector < sections[0] {
+                    0
+                } else if sector < sections[0] + sections[1] {
+                    1
+                } else if sector < sections[0] + sections[1] + sections[2] {
+                    2
+                } else {
+                    3
+                };
+                let pair = (angles[axis].cos(), angles[axis].sin());
+                angles.iter_mut().for_each(|a| *a *= self.ratio);
+                pair
+            })
+            .unzip()
+    }
+
+    /// Rotates adjacent elements: `2i` pairs with `2i + 1`.
+    pub fn apply_adjacent(&self, x: &mut [f32], cos: &[f32], sin: &[f32]) {
+        for head in x.chunks_exact_mut(self.pairs * 2) {
+            for (i, pair) in head.chunks_exact_mut(2).enumerate() {
+                let (x0, x1) = (pair[0], pair[1]);
+                pair[0] = x0.mul_add(cos[i], -(x1 * sin[i]));
+                pair[1] = x0.mul_add(sin[i], x1 * cos[i]);
+            }
+        }
+    }
+
     pub fn apply(&self, x: &mut [f32], cos: &[f32], sin: &[f32]) {
         let half = self.pairs;
         for head in x.chunks_exact_mut(half * 2) {

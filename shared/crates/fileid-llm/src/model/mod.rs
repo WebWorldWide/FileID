@@ -11,7 +11,8 @@ mod weights;
 pub mod synthetic;
 
 pub use attention::AttentionShape;
-pub use config::Config;
+pub use config::{Config, RopeMode};
+pub(crate) use ops::silu;
 pub use decoder::{Model, ModelOptions, text_position};
 pub use weights::Weights;
 

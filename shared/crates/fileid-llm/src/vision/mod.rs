@@ -9,6 +9,7 @@ mod image;
 mod math;
 mod patch;
 mod posembed;
+mod resample;
 pub mod synthetic;
 
 pub use config::VisionConfig;

@@ -6,6 +6,7 @@
 //! border that keeps the aspect ratio mirror llama.cpp's mtmd so embeddings can be compared with it.
 
 use super::config::VisionConfig;
+use super::resample::{self, Filter};
 use crate::error::{LlmError, Result};
 
 const MAX_EDGE: usize = 32_768;
@@ -184,14 +185,22 @@ fn resize_bilinear(src: &RgbImage, width: usize, height: usize) -> RgbImage {
 }
 
 /// Resizes to `(width, height)` keeping the aspect ratio and centring on black.
-fn fit_on_black(src: &RgbImage, width: usize, height: usize) -> RgbImage {
+fn fit_on_black(
+    src: &RgbImage,
+    width: usize,
+    height: usize,
+    filter: Option<Filter>,
+) -> RgbImage {
     if src.width == width && src.height == height {
         return src.clone();
     }
     let scale = (width as f32 / src.width as f32).min(height as f32 / src.height as f32);
     let new_w = ((src.width as f32 * scale).ceil() as usize).min(width);
     let new_h = ((src.height as f32 * scale).ceil() as usize).min(height);
-    let resized = resize_bilinear(src, new_w, new_h);
+    let resized = match filter {
+        Some(filter) => resample::resize(src, new_w, new_h, filter),
+        None => resize_bilinear(src, new_w, new_h),
+    };
     let mut data = vec![0u8; width * height * 3];
     let (off_x, off_y) = ((width - resized.width) / 2, (height - resized.height) / 2);
     for y in 0..resized.height {
@@ -229,7 +238,7 @@ pub fn preprocess(
     if width == 0 || height == 0 || width > MAX_EDGE || height > MAX_EDGE {
         return Err(LlmError::Shape(format!("target size {width}x{height}")));
     }
-    let fitted = fit_on_black(image, width, height);
+    let fitted = fit_on_black(image, width, height, config.resize_filter());
     let plane = width * height;
     let mut planes = vec![0f32; 3 * plane];
     for (i, px) in fitted.data.chunks_exact(3).enumerate() {
@@ -283,8 +292,8 @@ mod tests {
     #[test]
     fn resizing_to_the_same_size_copies_and_other_sizes_centre_on_black() {
         let image = RgbImage::new(2, 2, vec![200; 12]).unwrap();
-        assert_eq!(fit_on_black(&image, 2, 2), image);
-        let wide = fit_on_black(&image, 4, 2);
+        assert_eq!(fit_on_black(&image, 2, 2, None), image);
+        let wide = fit_on_black(&image, 4, 2, None);
         assert_eq!(wide.data.len(), 24);
         assert_eq!(&wide.data[0..3], &[0, 0, 0]);
         assert_eq!(&wide.data[3..6], &[200, 200, 200]);

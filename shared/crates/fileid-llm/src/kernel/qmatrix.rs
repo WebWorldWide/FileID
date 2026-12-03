@@ -118,11 +118,6 @@ impl QMatrix {
         if rows.checked_mul(row_bytes).is_none() {
             return Err(LlmError::Shape(format!("{rows}x{cols} overflows")));
         }
-        if matches!(dtype, GgmlType::F32 | GgmlType::F16) && !cols.is_multiple_of(8) {
-            return Err(LlmError::Shape(format!(
-                "{cols} columns is not a supported width"
-            )));
-        }
         if data.len() != rows * row_bytes {
             return Err(LlmError::Shape(format!(
                 "{} bytes for a {rows}x{cols} {dtype:?} matrix",
@@ -184,6 +179,21 @@ impl QMatrix {
     /// Products of rows `first..first + count` with every input, written as `out[t * rows + r]`.
     fn rows_block(&self, first: usize, count: usize, inputs: &[Input], out: &Output, isa: Isa) {
         match &self.store {
+            Store::Rows(data) if self.dtype == GgmlType::F32 => {
+                // SAFETY: only reinterprets bytes as f32; misaligned or odd-sized data is rejected below.
+                let (head, floats, tail) = unsafe { data.align_to::<f32>() };
+                if head.is_empty() && tail.is_empty() {
+                    self.float_rows(floats, first, count, inputs, out);
+                    return;
+                }
+                for r in first..first + count {
+                    let row = &data[r * self.row_bytes..][..self.row_bytes];
+                    for (t, input) in inputs.iter().enumerate() {
+                        // SAFETY: `r` belongs to this chunk's range.
+                        unsafe { out.write(t, r, &[f32_row(row, input)]) };
+                    }
+                }
+            }
             Store::Rows(data) => {
                 for r in first..first + count {
                     let row = &data[r * self.row_bytes..][..self.row_bytes];
@@ -215,6 +225,30 @@ impl QMatrix {
                         sweep::<1>(packed, group, chunk, t, at, out, isa);
                     }
                 }
+            }
+        }
+    }
+
+    fn float_rows(&self, floats: &[f32], first: usize, count: usize, inputs: &[Input], out: &Output) {
+        let cols = self.cols;
+        for r in (first..first + count).step_by(4) {
+            let live = (first + count - r).min(4);
+            let w: [&[f32]; 4] =
+                std::array::from_fn(|i| &floats[(r + i.min(live - 1)) * cols..][..cols]);
+            let mut t = 0;
+            while t + 4 <= inputs.len() {
+                let tile = super::gemm_f32::tile::<4>(w, std::array::from_fn(|i| inputs[t + i].x));
+                for (i, rows) in tile.iter().enumerate() {
+                    // SAFETY: rows `r..r + live` belong to the calling chunk.
+                    unsafe { out.write(t + i, r, &rows[..live]) };
+                }
+                t += 4;
+            }
+            while t < inputs.len() {
+                let tile = super::gemm_f32::tile::<1>(w, [inputs[t].x]);
+                // SAFETY: as above.
+                unsafe { out.write(t, r, &tile[0][..live]) };
+                t += 1;
             }
         }
     }

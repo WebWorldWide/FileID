@@ -18,6 +18,24 @@ pub struct Config {
     pub rope_sections: [usize; 4],
     /// Number of early layers that receive extra vision features (Qwen3-VL "deepstack").
     pub n_deepstack: usize,
+    pub rope_mode: RopeMode,
+    /// Per-head RMS normalisation of queries and keys (Qwen3).
+    pub qk_norm: bool,
+    /// Bias vectors on the query, key and value projections (Qwen2).
+    pub qkv_bias: bool,
+}
+
+/// How rotary angles are chosen and which elements rotate together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RopeMode {
+    /// One position, element `i` pairs with `i + head_dim / 2`.
+    Neox,
+    /// One position, element `2i` pairs with `2i + 1`.
+    Adjacent,
+    /// Qwen3-VL: axes interleaved t, h, w, t, h, w, ...
+    Interleaved,
+    /// Qwen2-VL: contiguous sections of pairs per axis.
+    Sectioned,
 }
 
 impl Config {
@@ -26,8 +44,15 @@ impl Config {
             .meta("general.architecture")
             .and_then(|v| v.as_str())
             .ok_or_else(|| LlmError::Missing("general.architecture".into()))?;
-        if arch != "qwen3" && arch != "qwen3vl" {
+        if !matches!(arch, "qwen3" | "qwen3vl" | "qwen2vl" | "llama") {
             return Err(LlmError::Unsupported(format!("architecture {arch}")));
+        }
+        if gguf
+            .meta(&format!("{arch}.rope.scaling.type"))
+            .and_then(|v| v.as_str())
+            .is_some_and(|t| t != "none")
+        {
+            return Err(LlmError::Unsupported("rope scaling".into()));
         }
         let uint = |key: &str| -> Result<usize> {
             gguf.meta(&format!("{arch}.{key}"))
@@ -48,11 +73,22 @@ impl Config {
             gguf.tensor("token_embd.weight")
                 .and_then(|t| t.dims.get(1).copied())
                 .ok_or_else(|| LlmError::Missing("token_embd.weight".into()))? as usize;
-        let rope_sections = if arch == "qwen3vl" {
+        let rope_sections = if matches!(arch, "qwen3vl" | "qwen2vl") {
             rope_sections(gguf, arch)?
         } else {
             [0; 4]
         };
+        let rope_mode = match arch {
+            "qwen3vl" => RopeMode::Interleaved,
+            "qwen2vl" => RopeMode::Sectioned,
+            "llama" => RopeMode::Adjacent,
+            _ => RopeMode::Neox,
+        };
+        if arch == "llama"
+            && uint("rope.dimension_count").is_ok_and(|n| n != head_dim)
+        {
+            return Err(LlmError::Unsupported("partial rotary dimensions".into()));
+        }
         let config = Self {
             n_layers: uint("block_count")?,
             hidden,
@@ -66,6 +102,9 @@ impl Config {
             max_ctx: uint("context_length").unwrap_or(4096),
             rope_sections,
             n_deepstack: uint("n_deepstack_layers").unwrap_or(0),
+            rope_mode,
+            qk_norm: matches!(arch, "qwen3" | "qwen3vl"),
+            qkv_bias: arch == "qwen2vl",
         };
         config.validate()?;
         Ok(config)
@@ -74,7 +113,9 @@ impl Config {
     fn validate(&self) -> Result<()> {
         let pairs = self.head_dim / 2;
         let sections_fit = self.rope_sections.iter().all(|s| *s <= pairs)
-            && self.rope_sections.iter().sum::<usize>() <= pairs;
+            && self.rope_sections.iter().sum::<usize>() <= pairs
+            && (self.rope_sections != [0; 4]
+                || !matches!(self.rope_mode, RopeMode::Interleaved | RopeMode::Sectioned));
         if !sections_fit || self.n_deepstack > self.n_layers {
             return Err(LlmError::Shape(format!(
                 "inconsistent model configuration {self:?}"

@@ -5,9 +5,25 @@ use crate::gguf::{Gguf, MetaValue};
 const MAX_LAYERS: usize = 256;
 const MAX_WIDTH: usize = 16_384;
 
-/// Hyper-parameters of a Qwen3-VL vision tower read from an mmproj GGUF (`general.architecture = clip`).
+/// Which vision tower and projector a projector file holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Projector {
+    /// Qwen3-VL: learned positions, layer norms, fused qkv, deepstack taps.
+    Qwen3,
+    /// Qwen2.5-VL: RMS norms, window attention, gated feed-forward, no learned positions.
+    Qwen25,
+    /// Pixtral and Mistral-Small 3: RMS norms, 2-D rotary on adjacent pairs, 2x2 merger.
+    Pixtral,
+}
+
+/// Hyper-parameters of a vision tower read from an mmproj GGUF (`general.architecture = clip`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct VisionConfig {
+    pub projector: Projector,
+    /// Window attention: every layer except each `window_pattern`-th (1-based) attends only within
+    /// its window of `window_tokens` merged tokens per side. Zero means global attention.
+    pub window_pattern: usize,
+    pub window_tokens: usize,
     pub n_layers: usize,
     pub hidden: usize,
     pub n_heads: usize,
@@ -33,13 +49,15 @@ impl VisionConfig {
                 "not a projector file (general.architecture is not clip)".into(),
             ));
         }
-        match text("clip.projector_type") {
-            Some("qwen3vl_merger") => {}
+        let projector = match text("clip.projector_type") {
+            Some("qwen3vl_merger") => Projector::Qwen3,
+            Some("qwen2.5vl_merger") => Projector::Qwen25,
+            Some("pixtral") => Projector::Pixtral,
             Some(other) => {
                 return Err(LlmError::Unsupported(format!("projector type {other}")));
             }
             None => return Err(LlmError::Missing("clip.projector_type".into())),
-        }
+        };
         let uint = |key: &str| -> Result<usize> {
             gguf.meta(key)
                 .and_then(MetaValue::as_u64)
@@ -87,13 +105,25 @@ impl VisionConfig {
         };
         let hidden = uint("clip.vision.embedding_length")?;
         let n_heads = uint("clip.vision.attention.head_count")?;
+        let window_pattern = if projector == Projector::Qwen25 {
+            uint("clip.vision.n_wa_pattern")?
+        } else {
+            0
+        };
+        let patch_size = uint("clip.vision.patch_size")?;
+        let window_pixels = uint("clip.vision.window_size").unwrap_or(112);
         let config = Self {
+            projector,
+            window_pattern,
+            window_tokens: window_pixels
+                .checked_div(patch_size * 2)
+                .unwrap_or(0),
             n_layers,
             hidden,
             n_heads,
             head_dim: hidden.checked_div(n_heads).unwrap_or(0),
             ffn: uint("clip.vision.feed_forward_length")?,
-            patch_size: uint("clip.vision.patch_size")?,
+            patch_size,
             merge_size: uint("clip.vision.spatial_merge_size").unwrap_or(2),
             image_size: uint("clip.vision.image_size")?,
             projection_dim: uint("clip.vision.projection_dim")?,
@@ -137,8 +167,12 @@ impl VisionConfig {
                 self.merge_size
             )));
         }
+        if self.window_pattern > 0 && (self.window_tokens == 0 || self.window_pattern > self.n_layers)
+        {
+            return bad("window attention parameters");
+        }
         if !self.hidden.is_multiple_of(32)
-            || !self.ffn.is_multiple_of(32)
+            || (self.projector == Projector::Qwen3 && !self.ffn.is_multiple_of(32))
             || !(self.hidden * 4).is_multiple_of(32)
         {
             return bad("widths must be multiples of 32");
@@ -150,6 +184,16 @@ impl VisionConfig {
             return bad("deepstack layer out of range");
         }
         Ok(())
+    }
+
+    /// The resampling filter that mirrors the multimodal loader's resize for this projector;
+    /// `None` keeps the single-precision bilinear resize Qwen3-VL has always used here.
+    pub fn resize_filter(&self) -> Option<super::resample::Filter> {
+        match self.projector {
+            Projector::Qwen3 => None,
+            Projector::Qwen25 => Some(super::resample::Filter::Bilinear),
+            Projector::Pixtral => Some(super::resample::Filter::Bicubic),
+        }
     }
 
     pub fn patch_pixels(&self) -> usize {

@@ -2,6 +2,7 @@
 //! Quantised matrix-vector and matrix-matrix kernels.
 
 pub mod dot_scalar;
+mod gemm_f32;
 mod packed;
 mod pool;
 mod qmatrix;
