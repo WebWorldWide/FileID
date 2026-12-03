@@ -1,5 +1,5 @@
 #!/usr/bin/env python3 -I
-"""Writes src/tokenizer/unicode_tables.rs: the code-point ranges of Unicode categories L* and N*."""
+"""Writes src/tokenizer/unicode_tables.rs: the code-point ranges of Unicode categories L*, N* and M*."""
 import sys
 import unicodedata
 
@@ -30,3 +30,5 @@ with open(path, "w") as f:
     f.write(emit("LETTERS", ranges("L")))
     f.write("\n")
     f.write(emit("NUMBERS", ranges("N")))
+    f.write("\n")
+    f.write(emit("MARKS", ranges("M")))

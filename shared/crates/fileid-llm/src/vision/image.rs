@@ -126,8 +126,23 @@ pub fn target_size(
     min_pixels: usize,
     max_pixels: usize,
 ) -> (usize, usize) {
+    target_size_with(width, height, align, min_pixels, max_pixels, false)
+}
+
+/// Like [`target_size`]; `half_even` rounds halves to even, as Python's `round` does.
+pub fn target_size_with(
+    width: usize,
+    height: usize,
+    align: usize,
+    min_pixels: usize,
+    max_pixels: usize,
+    half_even: bool,
+) -> (usize, usize) {
     let f = align as f32;
-    let round_by = |x: f32| (x / f).round() as usize * align;
+    let round_by = |x: f32| {
+        let q = x / f;
+        (if half_even { q.round_ties_even() } else { q.round() }) as usize * align
+    };
     let ceil_by = |x: f32| (x / f).ceil() as usize * align;
     let floor_by = |x: f32| (x / f).floor() as usize * align;
     let mut h_bar = align.max(round_by(height as f32));
@@ -228,17 +243,21 @@ pub fn preprocess(
     }
     let edge = config.token_edge();
     let token_area = edge * edge;
-    let (width, height) = target_size(
+    let (width, height) = target_size_with(
         image.width,
         image.height,
         edge,
         limits.min_tokens * token_area,
         limits.max_tokens * token_area,
+        config.stretch_to_grid(),
     );
     if width == 0 || height == 0 || width > MAX_EDGE || height > MAX_EDGE {
         return Err(LlmError::Shape(format!("target size {width}x{height}")));
     }
-    let fitted = fit_on_black(image, width, height, config.resize_filter());
+    let fitted = match config.resize_filter() {
+        Some(filter) if config.stretch_to_grid() => resample::resize(image, width, height, filter),
+        filter => fit_on_black(image, width, height, filter),
+    };
     let plane = width * height;
     let mut planes = vec![0f32; 3 * plane];
     for (i, px) in fitted.data.chunks_exact(3).enumerate() {

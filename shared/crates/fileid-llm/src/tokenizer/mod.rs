@@ -12,12 +12,23 @@ use crate::error::{LlmError, Result};
 use crate::gguf::Gguf;
 pub use byte_map::ByteMap;
 pub use chat::{ChatMessage, Role, render_chatml};
-pub use pretokenize::pretokenize;
+pub use pretokenize::{pretokenize, pretokenize_tekken};
 
 const TYPE_CONTROL: i64 = 3;
 const TYPE_USER_DEFINED: i64 = 4;
 
+/// How text is split into words before byte-pair merging.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreTokenizer {
+    /// Qwen2 / Qwen3.
+    Qwen,
+    /// Mistral Tekken; a word that is a whole vocabulary entry is taken without merging.
+    Tekken,
+}
+
 pub struct Tokenizer {
+    pre: PreTokenizer,
+    special_starts: [bool; 256],
     tokens: Vec<String>,
     token_ids: HashMap<String, u32>,
     merges: HashMap<(u32, u32), (u32, u32)>,
@@ -40,10 +51,23 @@ impl Tokenizer {
                     .collect()
             })
             .unwrap_or_default();
-        Self::new(tokens, &merges, &types)
+        let pre = match gguf.meta("tokenizer.ggml.pre").and_then(|v| v.as_str()) {
+            Some("tekken") => PreTokenizer::Tekken,
+            _ => PreTokenizer::Qwen,
+        };
+        Self::with_pre(tokens, &merges, &types, pre)
     }
 
     pub fn new(tokens: Vec<String>, merges: &[String], types: &[i64]) -> Result<Self> {
+        Self::with_pre(tokens, merges, types, PreTokenizer::Qwen)
+    }
+
+    pub fn with_pre(
+        tokens: Vec<String>,
+        merges: &[String],
+        types: &[i64],
+        pre: PreTokenizer,
+    ) -> Result<Self> {
         let token_ids: HashMap<String, u32> = tokens
             .iter()
             .enumerate()
@@ -80,7 +104,13 @@ impl Tokenizer {
             .map(|(i, t)| (t.clone(), i as u32))
             .collect();
         specials.sort_by_key(|(text, _)| std::cmp::Reverse(text.len()));
+        let mut special_starts = [false; 256];
+        for (text, _) in &specials {
+            special_starts[usize::from(text.as_bytes()[0])] = true;
+        }
         Ok(Self {
+            pre,
+            special_starts,
             tokens,
             token_ids,
             merges: ranked,
@@ -117,7 +147,7 @@ impl Tokenizer {
     }
 
     fn special_at(&self, rest: &str) -> Option<(&str, u32)> {
-        if !rest.starts_with('<') {
+        if !self.special_starts[usize::from(*rest.as_bytes().first()?)] {
             return None;
         }
         self.specials
@@ -127,7 +157,18 @@ impl Tokenizer {
     }
 
     fn encode_plain(&self, text: &str, out: &mut Vec<u32>) {
-        for piece in pretokenize(text) {
+        let pieces = match self.pre {
+            PreTokenizer::Qwen => pretokenize(text),
+            PreTokenizer::Tekken => pretokenize_tekken(text),
+        };
+        for piece in pieces {
+            if self.pre == PreTokenizer::Tekken {
+                let mapped: String = piece.bytes().map(|b| self.byte_map.char_of(b)).collect();
+                if let Some(id) = self.token_ids.get(&mapped) {
+                    out.push(*id);
+                    continue;
+                }
+            }
             let mut symbols: Vec<u32> = piece
                 .bytes()
                 .map(|b| self.byte_ids[usize::from(b)])

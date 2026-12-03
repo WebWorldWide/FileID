@@ -191,9 +191,14 @@ impl VisionConfig {
     pub fn resize_filter(&self) -> Option<super::resample::Filter> {
         match self.projector {
             Projector::Qwen3 => None,
-            Projector::Qwen25 => Some(super::resample::Filter::Bilinear),
-            Projector::Pixtral => Some(super::resample::Filter::Bicubic),
+            Projector::Qwen25 | Projector::Pixtral => Some(super::resample::Filter::Bicubic),
         }
+    }
+
+    /// Qwen2.5-VL resizes straight to the aligned size, with Python's rounding and no border;
+    /// the others keep the aspect ratio on a black border.
+    pub fn stretch_to_grid(&self) -> bool {
+        self.projector == Projector::Qwen25
     }
 
     pub fn patch_pixels(&self) -> usize {

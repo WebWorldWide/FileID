@@ -6,7 +6,7 @@
 //!   | ?[^\s\p{L}\p{N}]+[\r\n]* | \s*[\r\n]+ | \s+(?!\S) | \s+
 //! ```
 
-use super::unicode_tables::{LETTERS, NUMBERS};
+use super::unicode_tables::{LETTERS, MARKS, NUMBERS};
 
 fn in_ranges(table: &[(u32, u32)], c: char) -> bool {
     let cp = c as u32;
@@ -29,6 +29,10 @@ fn is_letter(c: char) -> bool {
 
 fn is_number(c: char) -> bool {
     in_ranges(NUMBERS, c)
+}
+
+fn is_mark(c: char) -> bool {
+    in_ranges(MARKS, c)
 }
 
 fn is_newline(c: char) -> bool {
@@ -58,6 +62,10 @@ fn letters_len(chars: &[char]) -> usize {
 }
 
 fn punctuation_len(chars: &[char]) -> usize {
+    punctuation_len_with(chars, |c| is_newline(c))
+}
+
+fn punctuation_len_with(chars: &[char], tail_char: impl Fn(char) -> bool) -> usize {
     let skip = usize::from(chars.first() == Some(&' '));
     let body = |c: &char| !c.is_whitespace() && !is_letter(*c) && !is_number(*c);
     let run = chars[skip..].iter().take_while(|c| body(c)).count();
@@ -66,7 +74,7 @@ fn punctuation_len(chars: &[char]) -> usize {
     }
     let tail = chars[skip + run..]
         .iter()
-        .take_while(|c| is_newline(**c))
+        .take_while(|c| tail_char(**c))
         .count();
     skip + run + tail
 }
@@ -108,12 +116,95 @@ fn piece_len(chars: &[char]) -> usize {
 }
 
 pub fn pretokenize(text: &str) -> Vec<&str> {
+    split_with(text, piece_len)
+}
+
+/// A letter or mark that is not a lower-case ASCII letter.
+fn not_lower(c: char) -> bool {
+    (is_letter(c) || is_mark(c)) && !c.is_ascii_lowercase()
+}
+
+/// A letter or mark that is not an upper-case ASCII letter.
+fn not_upper(c: char) -> bool {
+    (is_letter(c) || is_mark(c)) && !c.is_ascii_uppercase()
+}
+
+fn run(chars: &[char], test: fn(char) -> bool) -> usize {
+    chars.iter().take_while(|c| test(**c)).count()
+}
+
+/// `[^\r\n\p{L}\p{N}]?` followed by `body`, trying the optional prefix first and backing off.
+fn with_prefix(chars: &[char], body: fn(&[char]) -> usize) -> usize {
+    let prefix = chars
+        .first()
+        .is_some_and(|c| !is_newline(*c) && !is_letter(*c) && !is_number(*c));
+    if prefix {
+        let len = body(&chars[1..]);
+        if len > 0 {
+            return 1 + len;
+        }
+    }
+    body(chars)
+}
+
+/// `((?=[\p{L}\p{M}])([^a-z]))*((?=[\p{L}\p{M}])([^A-Z]))+`
+fn capitalised_word(chars: &[char]) -> usize {
+    let upper = run(chars, not_lower);
+    for take in (0..=upper).rev() {
+        let lower = run(&chars[take..], not_upper);
+        if lower > 0 {
+            return take + lower;
+        }
+    }
+    0
+}
+
+/// `((?=[\p{L}\p{M}])([^a-z]))+((?=[\p{L}\p{M}])([^A-Z]))*`
+fn shouting_word(chars: &[char]) -> usize {
+    let upper = run(chars, not_lower);
+    if upper == 0 {
+        return 0;
+    }
+    upper + run(&chars[upper..], not_upper)
+}
+
+fn tekken_piece_len(chars: &[char]) -> usize {
+    let word = with_prefix(chars, capitalised_word);
+    if word > 0 {
+        return word;
+    }
+    let word = with_prefix(chars, shouting_word);
+    if word > 0 {
+        return word;
+    }
+    if is_number(chars[0]) {
+        return 1;
+    }
+    let punctuation = punctuation_len_with(chars, |c| is_newline(c) || c == '/');
+    if punctuation > 0 {
+        return punctuation;
+    }
+    whitespace_len(chars).max(1)
+}
+
+/// Mistral "Tekken" pre-tokenisation, the pattern llama.cpp uses:
+///
+/// ```text
+/// [^\r\n\p{L}\p{N}]?[upper-or-other letters]*[lower-or-other letters]+
+///   | [^\r\n\p{L}\p{N}]?[upper-or-other letters]+[lower-or-other letters]* | \p{N}
+///   | ?[^\s\p{L}\p{N}]+[\r\n/]* | \s*[\r\n]+ | \s+(?!\S) | \s+
+/// ```
+pub fn pretokenize_tekken(text: &str) -> Vec<&str> {
+    split_with(text, tekken_piece_len)
+}
+
+fn split_with(text: &str, piece: fn(&[char]) -> usize) -> Vec<&str> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let only_chars: Vec<char> = chars.iter().map(|(_, c)| *c).collect();
     let mut pieces = Vec::new();
     let mut at = 0;
     while at < only_chars.len() {
-        let len = piece_len(&only_chars[at..]);
+        let len = piece(&only_chars[at..]);
         let start = chars[at].0;
         let end = chars
             .get(at + len)
