@@ -335,6 +335,9 @@ impl Model {
     /// Records the last token's residual stream after every layer of each following `forward`.
     pub fn trace_layers(&mut self, on: bool) {
         self.layer_trace = on.then(Vec::new);
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.model.trace_layers(on);
+        }
     }
 
     /// Records the residual stream of every row after each layer (`l_out-N`, before the deepstack
@@ -465,6 +468,9 @@ impl Model {
             let logits = gpu
                 .model
                 .run(&x, &rotations, deepstack, start, want_logits)?;
+            if let Some(trace) = self.layer_trace.as_mut() {
+                trace.extend(gpu.model.take_layer_trace());
+            }
             if let Some(logits) = logits {
                 self.logits.copy_from_slice(&logits);
             }

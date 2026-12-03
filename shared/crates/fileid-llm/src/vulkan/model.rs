@@ -67,6 +67,8 @@ struct Work {
     act_h: Act,
     upload: Buffer,
     readback: Buffer,
+    trace: Buffer,
+    trace_readback: Buffer,
 }
 
 pub struct GpuModel {
@@ -81,6 +83,8 @@ pub struct GpuModel {
     capacity: usize,
     uses_a: bool,
     uses_b: bool,
+    tracing: bool,
+    trace: Vec<Vec<f32>>,
 }
 
 fn floats(values: &[f32]) -> Vec<u8> {
@@ -280,9 +284,20 @@ impl GpuModel {
             capacity: 0,
             uses_a: uses.0,
             uses_b: uses.1,
+            tracing: false,
+            trace: Vec::new(),
         };
         model.ensure_capacity(capacity.max(1))?;
         Ok(model)
+    }
+
+    /// Records the last row's residual stream after every layer of each following `run`.
+    pub fn trace_layers(&mut self, on: bool) {
+        self.tracing = on;
+    }
+
+    pub fn take_layer_trace(&mut self) -> Vec<Vec<f32>> {
+        std::mem::take(&mut self.trace)
     }
 
     pub fn info(&self) -> &DeviceInfo {
@@ -396,8 +411,21 @@ impl GpuModel {
                 if with_logits {
                     r.copy(&w.logits, 0, &w.readback, 0, this.config.vocab * 4);
                 }
+                if this.tracing && last {
+                    let bytes = this.config.n_layers * hidden * 4;
+                    r.copy(&w.trace, 0, &w.trace_readback, 0, bytes);
+                }
                 Ok(())
             })?;
+            if self.tracing && last {
+                let mut bytes = vec![0u8; self.config.n_layers * hidden * 4];
+                self.work.trace_readback.read(0, &mut bytes);
+                let all: Vec<f32> = bytes
+                    .chunks_exact(4)
+                    .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                    .collect();
+                self.trace = all.chunks_exact(hidden).map(<[f32]>::to_vec).collect();
+            }
             if with_logits {
                 let mut bytes = vec![0u8; self.config.vocab * 4];
                 self.work.readback.read(0, &mut bytes);
@@ -552,6 +580,16 @@ impl GpuModel {
                 );
                 r.barrier();
             }
+            if self.tracing {
+                let w = &self.work;
+                r.copy(
+                    &w.x,
+                    (t - 1) * c.hidden * 4,
+                    &w.trace,
+                    index * c.hidden * 4,
+                    c.hidden * 4,
+                );
+            }
         }
         if logits {
             self.norm(r, self.sets.final_norm, 1, (t - 1, 0));
@@ -584,6 +622,8 @@ impl Work {
             act_h: Act::new(ctx, CHUNK, c.ffn)?,
             upload: Buffer::new(ctx, upload_bytes, Kind::Upload)?,
             readback: Buffer::new(ctx, c.vocab * 4, Kind::Readback)?,
+            trace: device(c.n_layers * c.hidden)?,
+            trace_readback: Buffer::new(ctx, c.n_layers * c.hidden * 4, Kind::Readback)?,
         })
     }
 }

@@ -463,3 +463,290 @@ fn sha256_matches_a_known_vector() {
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
 }
+
+#[test]
+fn rms_norm_matches_the_cpu_to_float_precision() {
+    let Some(ctx) = device() else { return };
+    let kernels = Kernels::new(&ctx).unwrap();
+    let mut rng = Rng::new(5);
+    let (rows, n) = (4, 2048);
+    let x: Vec<f32> = (0..rows * n).map(|_| rng.next_normal() * 3.0).collect();
+    let w: Vec<f32> = (0..n).map(|_| 1.0 + rng.next_normal() * 0.1).collect();
+    let xb = Buffer::new(&ctx, x.len() * 4, Kind::Device).unwrap();
+    let wb = Buffer::new(&ctx, n * 4, Kind::Device).unwrap();
+    let yb = Buffer::new(&ctx, x.len() * 4, Kind::Device).unwrap();
+    ctx.upload(&xb, 0, &f32_bytes(&x)).unwrap();
+    ctx.upload(&wb, 0, &f32_bytes(&w)).unwrap();
+    let set = ctx.bindings(&[&xb, &wb, &yb]).unwrap();
+    ctx.run(|r| {
+        r.dispatch(
+            &kernels.rmsnorm,
+            set,
+            &[n as u32, 1e-6f32.to_bits(), 0, 0],
+            [rows as u32, 1, 1],
+        );
+        Ok(())
+    })
+    .unwrap();
+    let got = read_f32(&ctx, &yb, x.len());
+    let mut worst = 0f32;
+    for (row, out) in x.chunks_exact(n).zip(got.chunks_exact(n)) {
+        let mut want = vec![0f32; n];
+        crate::model::rms_norm_for_tests(row, &w, 1e-6, &mut want);
+        for (a, b) in want.iter().zip(out) {
+            worst = worst.max((a - b).abs() / a.abs().max(1e-3));
+        }
+    }
+    eprintln!("rms norm worst relative difference {worst:.2e}");
+    assert!(worst < 5e-6, "{worst}");
+}
+
+fn half_bits(values: &[f32]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|v| f32_to_f16(*v).to_le_bytes())
+        .collect()
+}
+
+fn half_value(bits: &[u8], index: usize) -> f64 {
+    f64::from(crate::quant::f16::f16_to_f32(u16::from_le_bytes([
+        bits[2 * index],
+        bits[2 * index + 1],
+    ])))
+}
+
+fn push_u32(values: &[u32]) -> Vec<u32> {
+    values.to_vec()
+}
+
+#[test]
+fn attention_matches_a_float64_reference_across_cache_tiles_and_grouped_heads() {
+    let Some(ctx) = device() else { return };
+    let kernels = Kernels::new(&ctx).unwrap();
+    let mut rng = Rng::new(31);
+    let (n_heads, n_kv, hd, max_ctx) = (6usize, 2usize, 128usize, 512usize);
+    for (start, tokens) in [(0usize, 1usize), (0, 7), (200, 5), (300, 1), (128, 3)] {
+        let total = start + tokens;
+        let keys: Vec<f32> = (0..n_kv * max_ctx * hd)
+            .map(|_| rng.next_normal())
+            .collect();
+        let values: Vec<f32> = (0..n_kv * max_ctx * hd)
+            .map(|_| rng.next_normal())
+            .collect();
+        let q: Vec<f32> = (0..tokens * n_heads * hd)
+            .map(|_| rng.next_normal())
+            .collect();
+        let (kb, vb) = (half_bits(&keys), half_bits(&values));
+        let kbuf = Buffer::new(&ctx, kb.len(), Kind::Device).unwrap();
+        let vbuf = Buffer::new(&ctx, vb.len(), Kind::Device).unwrap();
+        ctx.upload(&kbuf, 0, &kb).unwrap();
+        ctx.upload(&vbuf, 0, &vb).unwrap();
+        let qbuf = Buffer::new(&ctx, q.len() * 4, Kind::Device).unwrap();
+        ctx.upload(&qbuf, 0, &f32_bytes(&q)).unwrap();
+        let obuf = Buffer::new(&ctx, q.len() * 4, Kind::Device).unwrap();
+        let set = ctx.bindings(&[&qbuf, &kbuf, &vbuf, &obuf]).unwrap();
+        let scale = 1.0f32 / (hd as f32).sqrt();
+        ctx.run(|r| {
+            r.dispatch(
+                &kernels.attention,
+                set,
+                &push_u32(&[
+                    n_heads as u32,
+                    n_kv as u32,
+                    hd as u32,
+                    start as u32,
+                    max_ctx as u32,
+                    scale.to_bits(),
+                ]),
+                [n_heads as u32, tokens as u32, 1],
+            );
+            Ok(())
+        })
+        .unwrap();
+        let got = read_f32(&ctx, &obuf, q.len());
+        let mut worst = 0f64;
+        for t in 0..tokens {
+            for h in 0..n_heads {
+                let kvh = h / (n_heads / n_kv);
+                let ctx_len = start + t + 1;
+                let qv = &q[(t * n_heads + h) * hd..][..hd];
+                let scores: Vec<f64> = (0..ctx_len)
+                    .map(|p| {
+                        (0..hd)
+                            .map(|d| {
+                                f64::from(qv[d]) * half_value(&kb, (kvh * max_ctx + p) * hd + d)
+                            })
+                            .sum::<f64>()
+                            * f64::from(scale)
+                    })
+                    .collect();
+                let m = scores.iter().fold(f64::MIN, |a, b| a.max(*b));
+                let exps: Vec<f64> = scores.iter().map(|s| (s - m).exp()).collect();
+                let sum: f64 = exps.iter().sum();
+                for d in 0..hd {
+                    let want: f64 = (0..ctx_len)
+                        .map(|p| exps[p] / sum * half_value(&vb, (kvh * max_ctx + p) * hd + d))
+                        .sum();
+                    let have = f64::from(got[(t * n_heads + h) * hd + d]);
+                    worst = worst.max((want - have).abs());
+                }
+            }
+        }
+        eprintln!(
+            "attention start {start} tokens {tokens} total {total}: worst abs error {worst:.2e}"
+        );
+        assert!(worst < 2e-5, "start {start} tokens {tokens}: {worst}");
+    }
+}
+
+#[test]
+fn norm_rope_and_cache_write_match_a_float64_reference() {
+    let Some(ctx) = device() else { return };
+    let kernels = Kernels::new(&ctx).unwrap();
+    let mut rng = Rng::new(77);
+    let (n_heads, n_kv, hd, max_ctx, start, tokens) =
+        (4usize, 2usize, 128usize, 64usize, 5usize, 3usize);
+    let q: Vec<f32> = (0..tokens * n_heads * hd)
+        .map(|_| rng.next_normal() * 2.0)
+        .collect();
+    let k: Vec<f32> = (0..tokens * n_kv * hd)
+        .map(|_| rng.next_normal() * 2.0)
+        .collect();
+    let v: Vec<f32> = (0..tokens * n_kv * hd).map(|_| rng.next_normal()).collect();
+    let norms: Vec<f32> = (0..2 * hd).map(|_| 1.0 + rng.next_normal() * 0.2).collect();
+    let pairs = hd / 2;
+    let mut rot = Vec::new();
+    let mut angles = Vec::new();
+    for t in 0..tokens {
+        let row: Vec<f32> = (0..pairs)
+            .map(|j| (t as f32 + 1.0) * 0.37 * (j as f32 + 1.0).recip())
+            .collect();
+        rot.extend(row.iter().map(|a| a.cos()));
+        rot.extend(row.iter().map(|a| a.sin()));
+        angles.push(row);
+    }
+    let make = |data: &[f32]| {
+        let b = Buffer::new(&ctx, data.len() * 4, Kind::Device).unwrap();
+        ctx.upload(&b, 0, &f32_bytes(data)).unwrap();
+        b
+    };
+    let (qb, kb, vb, nb, rb) = (make(&q), make(&k), make(&v), make(&norms), make(&rot));
+    let cache_bytes = n_kv * max_ctx * hd * 2;
+    let kc = Buffer::new(&ctx, cache_bytes, Kind::Device).unwrap();
+    let vc = Buffer::new(&ctx, cache_bytes, Kind::Device).unwrap();
+    let set = ctx.bindings(&[&qb, &kb, &vb, &nb, &rb, &kc, &vc]).unwrap();
+    ctx.run(|r| {
+        r.dispatch(
+            &kernels.qk_norm_rope,
+            set,
+            &[
+                n_heads as u32,
+                n_kv as u32,
+                hd as u32,
+                start as u32,
+                max_ctx as u32,
+                1e-6f32.to_bits(),
+            ],
+            [(n_heads + 2 * n_kv) as u32, tokens as u32, 1],
+        );
+        Ok(())
+    })
+    .unwrap();
+    let got_q = read_f32(&ctx, &qb, q.len());
+    let mut got_k = vec![0u8; cache_bytes];
+    ctx.download(&kc, 0, &mut got_k).unwrap();
+    let mut got_v = vec![0u8; cache_bytes];
+    ctx.download(&vc, 0, &mut got_v).unwrap();
+    let process = |row: &[f32], weights: &[f32], t: usize| -> Vec<f64> {
+        let mean = row.iter().map(|x| f64::from(*x).powi(2)).sum::<f64>() / hd as f64;
+        let scale = 1.0 / (mean + 1e-6).sqrt();
+        let y: Vec<f64> = row
+            .iter()
+            .zip(weights)
+            .map(|(x, w)| f64::from(*x) * scale * f64::from(*w))
+            .collect();
+        let mut out = y.clone();
+        for j in 0..pairs {
+            let (c, s) = (f64::from(angles[t][j]).cos(), f64::from(angles[t][j]).sin());
+            out[j] = y[j] * c - y[j + pairs] * s;
+            out[j + pairs] = y[j] * s + y[j + pairs] * c;
+        }
+        out
+    };
+    let mut worst_q = 0f64;
+    let mut worst_k = 0f64;
+    let mut worst_v = 0f64;
+    for t in 0..tokens {
+        for h in 0..n_heads {
+            let want = process(&q[(t * n_heads + h) * hd..][..hd], &norms[..hd], t);
+            for d in 0..hd {
+                worst_q =
+                    worst_q.max((want[d] - f64::from(got_q[(t * n_heads + h) * hd + d])).abs());
+            }
+        }
+        for h in 0..n_kv {
+            let want = process(&k[(t * n_kv + h) * hd..][..hd], &norms[hd..], t);
+            for d in 0..hd {
+                let have = half_value(&got_k, (h * max_ctx + start + t) * hd + d);
+                worst_k = worst_k.max((want[d] - have).abs() / want[d].abs().max(1.0));
+                let want_v = f64::from(v[(t * n_kv + h) * hd + d]);
+                let have_v = half_value(&got_v, (h * max_ctx + start + t) * hd + d);
+                worst_v = worst_v.max((want_v - have_v).abs() / want_v.abs().max(1.0));
+            }
+        }
+    }
+    eprintln!("norm+rope worst: q {worst_q:.2e} k(f16) {worst_k:.2e} v(f16) {worst_v:.2e}");
+    assert!(worst_q < 5e-5, "{worst_q}");
+    assert!(worst_k < 1e-3 && worst_v < 1e-3, "{worst_k} {worst_v}");
+}
+
+#[test]
+fn swiglu_and_add_match_the_formulas() {
+    let Some(ctx) = device() else { return };
+    let kernels = Kernels::new(&ctx).unwrap();
+    let mut rng = Rng::new(3);
+    let n = 1000;
+    let gate: Vec<f32> = (0..n).map(|_| rng.next_normal() * 3.0).collect();
+    let up: Vec<f32> = (0..n).map(|_| rng.next_normal()).collect();
+    let extra: Vec<f32> = (0..n + 10).map(|_| rng.next_normal()).collect();
+    let (gb, ub) = (
+        Buffer::new(&ctx, n * 4, Kind::Device).unwrap(),
+        Buffer::new(&ctx, n * 4, Kind::Device).unwrap(),
+    );
+    ctx.upload(&gb, 0, &f32_bytes(&gate)).unwrap();
+    ctx.upload(&ub, 0, &f32_bytes(&up)).unwrap();
+    let out = Buffer::new(&ctx, n * 4, Kind::Device).unwrap();
+    let eb = Buffer::new(&ctx, (n + 10) * 4, Kind::Device).unwrap();
+    ctx.upload(&eb, 0, &f32_bytes(&extra)).unwrap();
+    let xb = Buffer::new(&ctx, n * 4, Kind::Device).unwrap();
+    ctx.upload(&xb, 0, &f32_bytes(&gate)).unwrap();
+    let s1 = ctx.bindings(&[&gb, &ub, &out]).unwrap();
+    let s2 = ctx.bindings(&[&xb, &eb]).unwrap();
+    ctx.run(|r| {
+        r.dispatch(
+            &kernels.swiglu,
+            s1,
+            &[n as u32],
+            [n.div_ceil(256) as u32, 1, 1],
+        );
+        r.dispatch(
+            &kernels.add,
+            s2,
+            &[n as u32, 10],
+            [n.div_ceil(256) as u32, 1, 1],
+        );
+        Ok(())
+    })
+    .unwrap();
+    for (i, v) in read_f32(&ctx, &out, n).iter().enumerate() {
+        let g = f64::from(gate[i]);
+        let want = g / (1.0 + (-g).exp()) * f64::from(up[i]);
+        assert!(
+            (f64::from(*v) - want).abs() <= want.abs() * 2e-6 + 1e-7,
+            "swiglu {i}"
+        );
+    }
+    for (i, v) in read_f32(&ctx, &xb, n).iter().enumerate() {
+        assert_eq!(*v, gate[i] + extra[10 + i]);
+    }
+}

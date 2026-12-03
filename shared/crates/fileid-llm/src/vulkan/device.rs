@@ -78,6 +78,9 @@ impl Context {
     /// Opens the system loader (or `FILEID_VULKAN_LIB`) and picks the best compute device, a
     /// discrete GPU first. `want_cpu` allows a software device such as lavapipe.
     pub fn open(allow_cpu: bool) -> Result<Arc<Self>> {
+        // Some loaders (MoltenVK) do not survive two instances being created at the same moment.
+        static OPENING: Mutex<()> = Mutex::new(());
+        let _opening = OPENING.lock().unwrap_or_else(|e| e.into_inner());
         let library = open_system_loader()?;
         let get = library.get_instance_proc_addr()?;
         let create_instance = library.create_instance_fn(get)?;
