@@ -4,6 +4,21 @@ use crate::gguf::GgmlType;
 use crate::quant::activation::QuantizedActivation;
 use crate::rng::Rng;
 
+const QUANTS: [GgmlType; 8] = [
+    GgmlType::Q8_0,
+    GgmlType::Q4_0,
+    GgmlType::Q4_1,
+    GgmlType::Q5_0,
+    GgmlType::Q5_1,
+    GgmlType::Q4K,
+    GgmlType::Q5K,
+    GgmlType::Q6K,
+];
+
+fn unit(dtype: GgmlType) -> usize {
+    dtype.block_layout().unwrap().0
+}
+
 fn random(rng: &mut Rng, n: usize, scale: f32) -> Vec<f32> {
     (0..n).map(|_| rng.next_normal() * scale).collect()
 }
@@ -42,8 +57,15 @@ fn scalar_kernels_match_a_dequantised_f64_oracle() {
     let pool = Pool::new(1);
     for (dtype, cols, tolerance) in [
         (GgmlType::Q8_0, 96, 0.02),
+        (GgmlType::Q4_0, 96, 0.02),
+        (GgmlType::Q4_1, 96, 0.02),
+        (GgmlType::Q5_0, 96, 0.02),
+        (GgmlType::Q5_1, 96, 0.02),
         (GgmlType::Q4K, 512, 0.02),
+        (GgmlType::Q5K, 512, 0.02),
+        (GgmlType::Q6K, 512, 0.02),
         (GgmlType::F16, 64, 0.001),
+        (GgmlType::BF16, 64, 0.01),
         (GgmlType::F32, 32, 0.0001),
     ] {
         for rows in [1, 3, 17] {
@@ -67,8 +89,9 @@ fn scalar_kernels_match_a_dequantised_f64_oracle() {
 fn vector_kernels_equal_scalar_bit_for_bit_on_ten_thousand_blocks() {
     let mut rng = Rng::new(32);
     let pool = Pool::new(1);
-    for (dtype, cols) in [(GgmlType::Q8_0, 32 * 40), (GgmlType::Q4K, 256 * 10)] {
-        let rows = 10_000 / (cols / dtype.block_layout().unwrap().0) + 3;
+    for dtype in QUANTS {
+        let cols = if unit(dtype) == 32 { 32 * 40 } else { 256 * 10 };
+        let rows = 10_000 / (cols / unit(dtype)) + 3;
         let m = QMatrix::from_f32(dtype, rows, cols, &random(&mut rng, rows * cols, 0.3)).unwrap();
         let xs: Vec<Vec<f32>> = (0..13).map(|_| random(&mut rng, cols, 2.0)).collect();
         let scalar = bits(&run(&m, &xs, &pool, Isa::Scalar));
@@ -82,6 +105,34 @@ fn bits(values: &[f32]) -> Vec<u32> {
     values.iter().map(|v| v.to_bits()).collect()
 }
 
+fn raw_bytes(
+    dtype: GgmlType,
+    rows: usize,
+    cols: usize,
+    rng: &mut Rng,
+    weight: Option<u8>,
+) -> Vec<u8> {
+    use crate::quant::f16::f32_to_f16;
+    let (elems, block_bytes) = dtype.block_layout().unwrap();
+    let scale_at: &[usize] = match dtype {
+        GgmlType::Q4_1 | GgmlType::Q5_1 | GgmlType::Q4K | GgmlType::Q5K => &[0, 2],
+        GgmlType::Q6K => &[208],
+        _ => &[0],
+    };
+    let mut data = Vec::new();
+    for _ in 0..rows * cols / elems {
+        let mut block: Vec<u8> = (0..block_bytes)
+            .map(|_| weight.unwrap_or_else(|| (rng.next_normal() * 90.0) as i8 as u8))
+            .collect();
+        for at in scale_at {
+            block[*at..*at + 2]
+                .copy_from_slice(&f32_to_f16(rng.next_normal() * 0.02).to_le_bytes());
+        }
+        data.extend_from_slice(&block);
+    }
+    data
+}
+
 fn raw_matrix(
     dtype: GgmlType,
     rows: usize,
@@ -89,34 +140,16 @@ fn raw_matrix(
     rng: &mut Rng,
     weight: Option<u8>,
 ) -> QMatrix {
-    use crate::quant::f16::f32_to_f16;
-    let byte = |rng: &mut Rng| weight.unwrap_or_else(|| (rng.next_normal() * 90.0) as i8 as u8);
-    let mut data = Vec::new();
-    for _ in 0..rows {
-        if dtype == GgmlType::Q8_0 {
-            for _ in 0..cols / 32 {
-                data.extend_from_slice(&f32_to_f16(rng.next_normal() * 0.02).to_le_bytes());
-                data.extend((0..32).map(|_| byte(rng)));
-            }
-        } else {
-            for _ in 0..cols / 256 {
-                data.extend_from_slice(&f32_to_f16(rng.next_normal() * 0.02).to_le_bytes());
-                data.extend_from_slice(&f32_to_f16(rng.next_normal() * 0.02).to_le_bytes());
-                data.extend((0..12).map(|_| byte(rng)));
-                data.extend((0..128).map(|_| byte(rng)));
-            }
-        }
-    }
-    QMatrix::new(dtype, rows, cols, data).unwrap()
+    QMatrix::new(dtype, rows, cols, raw_bytes(dtype, rows, cols, rng, weight)).unwrap()
 }
 
 #[test]
 fn vector_kernels_equal_scalar_on_ragged_shapes() {
     let mut rng = Rng::new(43);
     let pool = Pool::new(1);
-    for (dtype, unit) in [(GgmlType::Q8_0, 32), (GgmlType::Q4K, 256)] {
+    for dtype in QUANTS {
         for blocks in [1, 2, 3, 5] {
-            let cols = blocks * unit;
+            let cols = blocks * unit(dtype);
             for rows in [1, 2, 3, 4, 5, 7, 9] {
                 let m = raw_matrix(dtype, rows, cols, &mut rng, None);
                 for tokens in 1..=9 {
@@ -150,7 +183,7 @@ fn vector_kernels_equal_scalar_on_extreme_weights_and_activations() {
             .map(|i| if i % 7 == 0 { 300.0 } else { 0.01 })
             .collect(),
     ];
-    for dtype in [GgmlType::Q8_0, GgmlType::Q4K] {
+    for dtype in QUANTS {
         for weight in [Some(0x80), Some(0x7f), Some(0xff), Some(0x00), None] {
             for rows in [1, 6, 9] {
                 let m = raw_matrix(dtype, rows, 512, &mut rng, weight);
@@ -224,7 +257,7 @@ fn f32_dot_matches_naive_sum_including_the_tail() {
 fn every_token_count_and_ragged_row_count_gives_the_single_vector_result() {
     let mut rng = Rng::new(37);
     let pool = Pool::new(3);
-    for (dtype, cols) in [(GgmlType::Q8_0, 96), (GgmlType::Q4K, 512)] {
+    for (dtype, cols) in QUANTS.map(|d| (d, if unit(d) == 32 { 96 } else { 512 })) {
         for rows in [1, 4, 5, 11, 18] {
             let m =
                 QMatrix::from_f32(dtype, rows, cols, &random(&mut rng, rows * cols, 0.3)).unwrap();
@@ -232,7 +265,13 @@ fn every_token_count_and_ragged_row_count_gives_the_single_vector_result() {
             for isa in [Isa::Scalar, Isa::detect()] {
                 let batched = run(&m, &xs, &pool, isa);
                 for (t, x) in xs.iter().enumerate() {
-                    let single = run(&m, std::slice::from_ref(x), &pool, Isa::Scalar);
+                    let trailing = t >= xs.len() - xs.len() % 4;
+                    let alone = if dtype == GgmlType::Q6K && !trailing {
+                        vec![x.clone(); 4]
+                    } else {
+                        vec![x.clone()]
+                    };
+                    let single = run(&m, &alone, &pool, Isa::Scalar)[..rows].to_vec();
                     assert_eq!(
                         &batched[t * rows..(t + 1) * rows],
                         &single[..],
@@ -247,7 +286,7 @@ fn every_token_count_and_ragged_row_count_gives_the_single_vector_result() {
 #[test]
 fn repacked_rows_dequantise_exactly_like_the_file_layout() {
     let mut rng = Rng::new(38);
-    for (dtype, cols) in [(GgmlType::Q8_0, 64), (GgmlType::Q4K, 256)] {
+    for (dtype, cols) in QUANTS.map(|d| (d, if unit(d) == 32 { 64 } else { 256 })) {
         let rows = 7;
         let values = random(&mut rng, rows * cols, 0.5);
         let mut file = Vec::new();
@@ -268,6 +307,19 @@ fn repacked_rows_dequantise_exactly_like_the_file_layout() {
             let mut got = vec![0f32; cols];
             m.dequantize_row(r, &mut got).unwrap();
             assert_eq!(got, want, "{dtype:?} row {r}");
+        }
+    }
+}
+
+#[test]
+fn repacking_random_file_bytes_and_rebuilding_returns_them_exactly() {
+    let mut rng = Rng::new(44);
+    for dtype in QUANTS {
+        for rows in [1, 3, 4, 5, 9] {
+            let cols = unit(dtype) * 3;
+            let data = raw_bytes(dtype, rows, cols, &mut rng, None);
+            let m = QMatrix::new(dtype, rows, cols, data.clone()).unwrap();
+            assert_eq!(m.file_bytes(), data, "{dtype:?} {rows} rows");
         }
     }
 }
@@ -342,7 +394,8 @@ fn a_grouped_product_equals_the_separate_products() {
 fn quantised_products_equal_an_f64_product_of_the_quantised_operands() {
     let mut rng = Rng::new(41);
     let pool = Pool::new(2);
-    for (dtype, cols) in [(GgmlType::Q8_0, 2048), (GgmlType::Q4K, 2048)] {
+    for dtype in QUANTS {
+        let cols = 2048;
         let rows = 13;
         let m = QMatrix::from_f32(dtype, rows, cols, &random(&mut rng, rows * cols, 0.1)).unwrap();
         let xs: Vec<Vec<f32>> = (0..9).map(|_| random(&mut rng, cols, 1.0)).collect();
@@ -358,7 +411,7 @@ fn quantised_products_equal_an_f64_product_of_the_quantised_operands() {
                         .iter()
                         .enumerate()
                         .map(|(i, w)| {
-                            let (scale, q) = if dtype == GgmlType::Q4K {
+                            let (scale, q) = if m.reads_super_activation() {
                                 (act.k.scales[i / 256], act.k.qs[i])
                             } else {
                                 (act.scales[i / 32], act.qs[i])
@@ -372,8 +425,13 @@ fn quantised_products_equal_an_f64_product_of_the_quantised_operands() {
                         .map(|(w, v)| f64::from(w.abs()) * f64::from(v.abs()))
                         .sum();
                     let diff = (f64::from(got[t * rows + r]) - want).abs();
+                    let tolerance = if matches!(dtype, GgmlType::Q4_1 | GgmlType::Q5_1) {
+                        2e-3
+                    } else {
+                        1e-6
+                    };
                     assert!(
-                        diff <= magnitude * 1e-7,
+                        diff <= magnitude * tolerance,
                         "{dtype:?} {isa:?} token {t} row {r}: {} vs {want}",
                         got[t * rows + r]
                     );

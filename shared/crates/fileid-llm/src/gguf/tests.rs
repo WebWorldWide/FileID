@@ -304,10 +304,10 @@ fn quantised_tensors_must_fill_whole_blocks() {
 
 #[test]
 fn unknown_tensor_types_parse_but_cannot_be_read() {
-    let bytes = one_tensor_file("x", &[4], 30, 0, &[]);
+    let bytes = one_tensor_file("x", &[4], 99, 0, &[]);
     let gguf = read(&bytes).unwrap();
     let info = gguf.tensor("x").unwrap();
-    assert_eq!(info.dtype, GgmlType::Other(30));
+    assert_eq!(info.dtype, GgmlType::Other(99));
     assert!(gguf.read_tensor(&mut Cursor::new(&bytes), info).is_err());
 }
 
@@ -330,4 +330,26 @@ fn byte_lengths_that_overflow_u64_are_errors() {
     assert!(info.byte_len().is_err());
     let bytes = one_tensor_file("x", &[1 << 62], 0, 0, &[]);
     assert!(read(&bytes).is_err());
+}
+
+#[test]
+fn every_supported_tensor_type_has_the_ggml_id_and_block_size() {
+    for (id, dtype, elems, bytes) in [
+        (0, GgmlType::F32, 1, 4),
+        (1, GgmlType::F16, 1, 2),
+        (2, GgmlType::Q4_0, 32, 18),
+        (3, GgmlType::Q4_1, 32, 20),
+        (6, GgmlType::Q5_0, 32, 22),
+        (7, GgmlType::Q5_1, 32, 24),
+        (8, GgmlType::Q8_0, 32, 34),
+        (12, GgmlType::Q4K, 256, 144),
+        (13, GgmlType::Q5K, 256, 176),
+        (14, GgmlType::Q6K, 256, 210),
+        (30, GgmlType::BF16, 1, 2),
+    ] {
+        assert_eq!(GgmlType::from_id(id), dtype);
+        assert_eq!(dtype.id(), id);
+        assert_eq!(dtype.block_layout(), Some((elems, bytes)));
+    }
+    assert_eq!(GgmlType::from_id(4), GgmlType::Other(4));
 }

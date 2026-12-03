@@ -5,8 +5,15 @@ use crate::error::{LlmError, Result};
 pub enum GgmlType {
     F32,
     F16,
+    Q4_0,
+    Q4_1,
+    Q5_0,
+    Q5_1,
     Q8_0,
     Q4K,
+    Q5K,
+    Q6K,
+    BF16,
     Other(u32),
 }
 
@@ -15,8 +22,15 @@ impl GgmlType {
         match id {
             0 => Self::F32,
             1 => Self::F16,
+            2 => Self::Q4_0,
+            3 => Self::Q4_1,
+            6 => Self::Q5_0,
+            7 => Self::Q5_1,
             8 => Self::Q8_0,
             12 => Self::Q4K,
+            13 => Self::Q5K,
+            14 => Self::Q6K,
+            30 => Self::BF16,
             other => Self::Other(other),
         }
     }
@@ -25,8 +39,15 @@ impl GgmlType {
         match self {
             Self::F32 => 0,
             Self::F16 => 1,
+            Self::Q4_0 => 2,
+            Self::Q4_1 => 3,
+            Self::Q5_0 => 6,
+            Self::Q5_1 => 7,
             Self::Q8_0 => 8,
             Self::Q4K => 12,
+            Self::Q5K => 13,
+            Self::Q6K => 14,
+            Self::BF16 => 30,
             Self::Other(id) => id,
         }
     }
@@ -35,9 +56,15 @@ impl GgmlType {
     pub fn block_layout(self) -> Option<(usize, usize)> {
         match self {
             Self::F32 => Some((1, 4)),
-            Self::F16 => Some((1, 2)),
+            Self::F16 | Self::BF16 => Some((1, 2)),
+            Self::Q4_0 => Some((32, 18)),
+            Self::Q4_1 => Some((32, 20)),
+            Self::Q5_0 => Some((32, 22)),
+            Self::Q5_1 => Some((32, 24)),
             Self::Q8_0 => Some((32, 34)),
             Self::Q4K => Some((256, 144)),
+            Self::Q5K => Some((256, 176)),
+            Self::Q6K => Some((256, 210)),
             Self::Other(_) => None,
         }
     }
