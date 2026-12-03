@@ -1,5 +1,37 @@
 # FileID — State
 
+## 2026-12-03 — integrate-3: LLM families, media decoders, JPEG and small crates in one branch (`agent/integrate-3`)
+
+Lanes merged on top of `main` (PR #389): llm4-x86, llm4-speed, llm4-agree, media3-copy, media3-opus, media3-vorbis, llm6-quants, llm6-qwen25-pixtral, llm6-vulkan, llm6-gemma3, media4-mp3, media4-vp9, media4-vp8, p-jpeg, p-split and owned-small-2.
+
+- **fileid-llm** loads Qwen3-VL, Qwen2.5-VL, Mistral with the Pixtral projector, and Gemma 3. It covers every quant type in scope (Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q4_K, Q5_K, Q6_K, BF16, F16) and has an optional Vulkan backend that loads the OS loader at run time.
+  - New: several images in one request (`describe_many`, `Runtime::describe_many`). On a two-image request the prompt token counts match llama-server b12774 exactly: Qwen3-VL 2B 982, Qwen2.5-VL 7B 1167, Mistral 1196, Gemma 3 4B 535. The text is the same in substance.
+  - The engine's `own-llm` path serves every image of a request in process, and off the Mac tries Vulkan first (`FILEID_OWN_LLM_VULKAN=0` turns that off). `own-llm` stays off by default (gate in `~/FileIDDev/briefs/runtimes/LLM-SCOPE.md`).
+- **Fixes made while merging.** The details are in `DECISIONS.md` 2026-12-03.
+  - The Gemma projector loads the published mmproj.
+  - VP9 key frames are wired into the engine.
+  - MP3 in Matroska honours CodecDelay.
+  - Speech windows are cut on ffmpeg's sample grid.
+  - The merged `fileid-video` lanes build, lint and test together.
+  - A stale Q6_K refusal is gone from the Vulkan path.
+- **Media.** These now decode in process:
+  - MP3 (files, Matroska, MP4);
+  - Opus and Vorbis;
+  - VP8 inter frames;
+  - VP9 key frames;
+  - Motion-JPEG.
+  
+  The p-jpeg lane brings `fileid-jpeg`. The p-split lane puts tract and ndarray behind the engine's `ml` feature, so the CLI, TUI and GTK app build without them.
+- **Small crates.** walkdir, base64 and async-channel are replaced in the engine, CLI and `fileid-http`, each faster than the crate it replaced.
+- **Gates (Mac).** Run with an isolated HOME, catalog and models:
+  - Swift debug and release builds and `swift test`;
+  - every shared crate: fmt, clippy with all features, release tests;
+  - engine: fmt, clippy (plain, test-trash-root, apple-adapters, own-llm, no-ml), tests (plain, apple-adapters, own-llm), release and hosted builds, conformance (plain and hosted);
+  - CLI, TUI, GTK: clippy and tests;
+  - the policy scripts.
+  
+  Hosted CI is the proof for Windows and Linux.
+
 ## 2026-12-02 — Models-only, lane "ocr": no system tesseract (`agent/models-only-ocr`)
 
 - **Removed** the Linux `tesseract` shell-out, the AUR optdepend and the docs that told users to install it.

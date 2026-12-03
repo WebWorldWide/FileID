@@ -5498,3 +5498,45 @@ Royalty-free codecs may be ours; patent-pooled ones stay with the operating syst
 - **Where it runs.** `media_native.rs` tries it before Media Foundation or GStreamer, so MP3 speech audio decodes in process on Windows and Linux. A file it refuses falls back to the system decoder as before.
 - **Bounds.** Output is capped at the shared audio sample limit, frame counts and sizes come from the header and are checked against the data, the reservoir and every Huffman read are bounded, and a damaged frame becomes silence.
 - **Proof.** Output matches ffmpeg's float decode within 1e-4 (4e-7 of the peak when larger) on lame-encoded clips (CBR and VBR, 8 to 320 kbps, mono, stereo, joint, all sample rates) and on generated streams that exercise every path (`tests/mp3_generated.rs`, `tests/mpeg12_decode.rs`). `tests/mp3_fuzz.rs` runs 120,000 file mutants plus 60,000 packet mutants in release (`FUZZ_ITERATIONS` overrides it), and a debug run with overflow checks. ffmpeg is used in tests only.
+
+## 2026-12-03 — integrate-3: merged lanes needed fixes their own runs never showed
+
+Several lanes reached `agent/integrate-3` with work that only existed uncommitted in their worktrees, or with tests that had never run to completion. Recorded so later lanes check for both.
+
+- **Gemma 3 vision could not load the published projector.** `mmproj-model-f16.gguf` stores the SigLIP patch kernel as `[14, 14, 3, 1152]`; the committed loader wanted `[588, 1152]`. The fix (read it under its stored dimensions, same element order) and the Pillow-style bilinear fit llama.cpp uses were uncommitted in the Gemma worktree. Both are on integrate-3; a two-image request now gives 535 prompt tokens on both sides and the same descriptions in substance as llama-server b12774. **Open:** the Gemma SigLIP encoder took 147 s for two 896x896 images on 4 threads, far behind llama.cpp. That blocks Gemma under the `own-llm` gate until the half-precision encoder path is measured and fixed.
+- **VP9 engine wiring was uncommitted** in the VP9 lane. It is now committed: preview frames decode the VP9 key frame in process; timeline frames try the system decoder first and fall back to the key frame at or before the requested time.
+- **MP3 in Matroska and MP4 was never compared with ffmpeg.** The lane's test indexed below zero before reaching its assertion. With that fixed it found two real faults. Matroska `CodecDelay` was ignored (speech 25 ms late). Windows were cut after resampling, so they sat up to half a 16 kHz sample off ffmpeg's grid (this affected FLAC, Vorbis and Opus windows too). Both are fixed; the test passes at its original tolerance.
+- **The VP9 Walsh-Hadamard test** expected a DC sum of 16; libvpx's `vpx_iwht4x4_16_add` gives +4 on all 16 pixels, which is what the code does. The test was wrong.
+- **Rule for lanes:** commit before handing off, and a lane's gate log must show `test result` lines; a log with none means the tests did not run.
+
+## 2026-12-03 — walkdir, base64 and async-channel replaced in the engine and CLI (`agent/owned-small-2`)
+
+- **walkdir (2 crates)** gives way to `util::walk::entries`, a sequential walk that does not follow links. It is used for model folders, zip trees, the benchmark command and the decoder fuzz corpus. The CLI's model-free scan gets its own small pruning iterator (`scan.rs` `Files`). Against walkdir 2.5.1 (`shared/bench` `dirlist`): 1.02x on a 200,000-file tree, 1.52x on `/System/Library/Frameworks`. walkdir stays in the engine lock under tract.
+- **base64 (1 crate)** gives way to `util::base64`: canonical input only (length a multiple of four, padding only at the end, zero unused bits), covered by the RFC 4648 vectors, round trips at every length up to 1027 bytes, and 200,000 mutations. Encoding uses a 4096-entry pair table and decoding uses four pre-shifted tables with one invalid bit. Against base64 0.23.1: encode 1.27x (32 bytes) to 1.59x (64 KiB), decode 1.03x to 1.11x. The encoder skips UTF-8 validation with one documented `unsafe` (every byte comes from the alphabet); without it, the 32-byte encode was 0.92x. A first version that worked six bytes at a time measured 0.79x to 0.98x and was replaced. `fileid-http` gets its own ten-line encoder for the proxy credential header, so base64 leaves every lockfile.
+- **async-channel (8 crates with concurrent-queue, event-listener, event-listener-strategy, parking, crossbeam-utils, pin-project-lite)** gives way to `util::mpmc`: one std mutex over a ring buffer and two waker queues. Each send wakes at most one receiver and each receive at most one sender, and a future dropped after its wake passes it on, so cancellation loses nothing (tested directly, and stressed 100 runs without a failure). A first version that wrapped tokio's mpsc receiver in an async mutex ran at 0.29x to 0.55x of async-channel and was replaced before merging. Against async-channel 2.5.0 on the tagging pipeline's shapes (1 walker to 8 decoders at 256 slots, 8 to 2 at 16, 4 to 4 at 64): 1.55x, 2.04x and 1.43x. The GTK app still uses async-channel directly (lane `owned-logging`).
+
+All numbers: medians of 7, sides alternating, every run started at load under 6. Unique normal-closure crates: engine 218 to 210, CLI 143 to 133, TUI 186 to 177, GTK app 196 to 192.
+
+## 2026-12-03 — Speed work on fileid-llm takes inspiration from vLLM and TensorFold; batched output must equal solo output; a Metal backend may replace MLX only by beating it
+
+The owner asked for `fileid-llm` to be faster than vLLM and TensorFold and to take ideas from both. Research: `~/FileIDDev/briefs/i4/FASTER.md`. The head-to-head on the M1 Pro is in `~/FileIDDev/briefs/i4/TENSORFOLD.md`.
+
+- **What fits our workload.** We describe thousands of images, one by one, with the same instruction text before each image.
+  - From vLLM:
+    - batched decode across files, the large lever on a GPU;
+    - reuse of the instruction's KV cache, 2 to 8% per image (estimated);
+    - exact speculative decoding, kept only if it gains 10% or more.
+  - Not adopted from vLLM: paging, a multi-GPU scheduler or CUDA graphs. They fit a datacenter server, not one desktop. vLLM's CPU backend measured about 7 times slower than llama.cpp on a single stream, and it has no native Windows.
+  - TensorFold reads no GGUF and has no CUDA build below sm_80, so it cannot run on the RTX 2060. Its useful idea is batch-invariant simdgroup reductions, which is how its parallel streams match a solo run exactly.
+- **Exactness.** A batched sequence must produce the same tokens and logits as the same build run alone (batch-invariant reduction order). Prefix-KV reuse must be bit-identical to no reuse. The solo path keeps llama.cpp's arithmetic for the `own-llm` gate. A batch-invariant kernel with a different order is a separate mode, used at every batch size whenever batching is on, and must pass the same llama.cpp agreement and logit tolerance.
+- **Metal.** The 2026-12-01 policy keeps OS frameworks and builds our own runtimes where benchmarks prove them better. MLX is not an OS framework. So a Metal backend in `fileid-llm` may be built; the Mac keeps MLX until that backend beats MLX on the describe workload (same model and quant, quiet machine, medians of 7).
+- **Order of work:**
+  1. a per-stage benchmark harness;
+  2. the vision tower on Vulkan (on Windows it runs on the CPU today, likely the largest cost there);
+  3. a Vulkan cooperative-matrix matmul for the tower and prefill;
+  4. batched decode;
+  5. instruction KV reuse;
+  6. overlapping the next image's encode with decode;
+  7. Metal.
+
+  Every gain claimed against llama.cpp, MLX or TensorFold must come from the same model file or the closest equivalent quant, the same prompt and image, the same threads, and load under 6.
