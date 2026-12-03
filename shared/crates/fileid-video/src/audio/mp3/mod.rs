@@ -41,12 +41,20 @@ impl Decoder {
 
     /// Decodes one frame (starting at its header), appending interleaved samples to `out`.
     pub fn decode_frame(&mut self, frame: &[u8], out: &mut Vec<f32>) -> Result<FrameFormat> {
-        let bytes: [u8; 4] = frame.get(..4).ok_or(Error::Truncated)?.try_into().map_err(|_| Error::Truncated)?;
+        let bytes: [u8; 4] = frame
+            .get(..4)
+            .ok_or(Error::Truncated)?
+            .try_into()
+            .map_err(|_| Error::Truncated)?;
         let header = Header::parse(bytes).map_err(|_| Error::Malformed("mpeg audio header"))?;
         if out.len() >= MAX_SAMPLES {
             return Err(Error::LimitExceeded("audio length"));
         }
-        let format = FrameFormat { sample_rate: header.sample_rate, channels: header.channels(), samples: header.samples_per_frame() };
+        let format = FrameFormat {
+            sample_rate: header.sample_rate,
+            channels: header.channels(),
+            samples: header.samples_per_frame(),
+        };
         let before = out.len();
         let result = match header.layer {
             3 => self.layer3.decode(&header, frame, out),
@@ -68,7 +76,13 @@ impl Decoder {
 fn to_i16(samples: &[f32]) -> Vec<i16> {
     samples
         .iter()
-        .map(|&v| if v.is_nan() { 0 } else { (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16 })
+        .map(|&v| {
+            if v.is_nan() {
+                0
+            } else {
+                (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16
+            }
+        })
         .collect()
 }
 
@@ -108,5 +122,9 @@ pub fn decode_f32(data: &[u8], from: u64, count: u64) -> Result<(Layout, Vec<f32
 /// Decodes an `.mp3` file held in memory: at most `frames` sample frames from sample frame `from_frame`.
 pub fn decode(data: &[u8], from_frame: u64, frames: u64) -> Result<Pcm> {
     let (layout, samples) = decode_f32(data, from_frame, frames)?;
-    Ok(Pcm { sample_rate: layout.sample_rate, channels: layout.channels as u16, samples: to_i16(&samples) })
+    Ok(Pcm {
+        sample_rate: layout.sample_rate,
+        channels: layout.channels as u16,
+        samples: to_i16(&samples),
+    })
 }

@@ -7,6 +7,7 @@ Only numbers are read (Huffman code and length arrays, band edges, synthesis win
 allocation classes); no code is copied. The standard's tables are facts of the format.
 """
 import re
+import subprocess
 import sys
 
 src, crate = sys.argv[1], sys.argv[2]
@@ -111,4 +112,6 @@ for lim, bands in sbs:
     out.append(f"    ({lim}, [{', '.join(vals)}]),")
 out.append("];")
 
-open(f"{crate}/src/audio/mp3/tables.rs", "w").write("\n".join(out) + "\n")
+path = f"{crate}/src/audio/mp3/tables.rs"
+open(path, "w").write("\n".join(out) + "\n")
+subprocess.run(["rustfmt", "--edition", "2024", path], check=True)

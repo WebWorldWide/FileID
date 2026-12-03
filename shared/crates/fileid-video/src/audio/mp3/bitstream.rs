@@ -18,10 +18,6 @@ impl<'a> Bits<'a> {
         self.pos = pos;
     }
 
-    pub fn len_bits(&self) -> usize {
-        self.data.len() * 8
-    }
-
     pub fn peek(&self, n: u32) -> u32 {
         debug_assert!(n <= 32);
         if n == 0 {

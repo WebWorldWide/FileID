@@ -7,8 +7,24 @@ use super::synth::{Synth, constants};
 use super::tables::{SFB_LONG_WIDTHS, SFB_SHORT_WIDTHS};
 use crate::{Error, Result};
 
-const SLEN: [(u32, u32); 16] =
-    [(0, 0), (0, 1), (0, 2), (0, 3), (3, 0), (1, 1), (1, 2), (1, 3), (2, 1), (2, 2), (2, 3), (3, 1), (3, 2), (3, 3), (4, 2), (4, 3)];
+const SLEN: [(u32, u32); 16] = [
+    (0, 0),
+    (0, 1),
+    (0, 2),
+    (0, 3),
+    (3, 0),
+    (1, 1),
+    (1, 2),
+    (1, 3),
+    (2, 1),
+    (2, 2),
+    (2, 3),
+    (3, 1),
+    (3, 2),
+    (3, 3),
+    (4, 2),
+    (4, 3),
+];
 
 /// Scale factors per partition for MPEG-2: three normal sets, then three for the intensity-stereo right channel.
 /// Indexed by set, then long, short or mixed blocks.
@@ -21,7 +37,9 @@ const LSF_PARTITIONS: [[[usize; 4]; 3]; 6] = [
     [[8, 8, 5, 0], [15, 12, 9, 0], [6, 18, 9, 0]],
 ];
 
-const PRETAB: [u8; 22] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 0];
+const PRETAB: [u8; 22] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 0,
+];
 
 #[derive(Clone, Copy, Default)]
 struct Granule {
@@ -51,17 +69,18 @@ impl Default for Sf {
     }
 }
 
-
 impl Granule {
     fn is_short(&self) -> bool {
         self.block_type == 2
     }
 
-    /// Long bands and first short band of a block: all long, all short, or mixed (long up to line 36).
+    /// Long bands and first short band of a block: all long, all short, or mixed (long up to line 36; 8 kHz keeps
+    /// the six long bands that other decoders use there, which the standard leaves open).
     fn band_split(&self, rate: usize) -> (usize, usize) {
         match (self.is_short(), self.mixed) {
             (false, _) => (22, 13),
             (true, false) => (0, 0),
+            (true, true) if rate == 8 => (6, 3),
             (true, true) => {
                 let widths = &SFB_LONG_WIDTHS[rate * 22..rate * 22 + 22];
                 let (mut lines, mut bands) = (0, 0);
@@ -85,7 +104,11 @@ fn parse_side_info(h: &Header, data: &[u8]) -> Result<SideInfo> {
     let mut bits = Bits::new(data);
     let channels = h.channels();
     let lsf = h.is_lsf();
-    let mut info = SideInfo { main_data_begin: 0, scfsi: [[false; 4]; 2], granules: [[Granule::default(); 2]; 2] };
+    let mut info = SideInfo {
+        main_data_begin: 0,
+        scfsi: [[false; 4]; 2],
+        granules: [[Granule::default(); 2]; 2],
+    };
     info.main_data_begin = bits.get(if lsf { 8 } else { 9 }) as usize;
     bits.skip(match (lsf, channels) {
         (false, 1) => 5,
@@ -143,7 +166,15 @@ fn parse_side_info(h: &Header, data: &[u8]) -> Result<SideInfo> {
     Ok(info)
 }
 
-fn read_scale_factors(h: &Header, bits: &mut Bits, g: &mut Granule, first: &Granule, scfsi: [bool; 4], granule: usize, ch: usize) {
+fn read_scale_factors(
+    h: &Header,
+    bits: &mut Bits,
+    g: &mut Granule,
+    first: &Granule,
+    scfsi: [bool; 4],
+    granule: usize,
+    ch: usize,
+) {
     let mut sf = [0u8; 40];
     if !h.is_lsf() {
         let (len1, len2) = SLEN[g.scalefac_compress as usize];
@@ -153,7 +184,10 @@ fn read_scale_factors(h: &Header, bits: &mut Bits, g: &mut Granule, first: &Gran
                 *s = bits.get(if i < n1 { len1 } else { len2 }) as u8;
             }
         } else {
-            for (band, (start, end)) in [(0, 6), (6, 11), (11, 16), (16, 21)].into_iter().enumerate() {
+            for (band, (start, end)) in [(0, 6), (6, 11), (11, 16), (16, 21)]
+                .into_iter()
+                .enumerate()
+            {
                 let len = if band < 2 { len1 } else { len2 };
                 if granule == 1 && scfsi[band] {
                     sf[start..end].copy_from_slice(&first.sf.0[start..end]);
@@ -169,7 +203,15 @@ fn read_scale_factors(h: &Header, bits: &mut Bits, g: &mut Granule, first: &Gran
         let compress = g.scalefac_compress;
         let (set, len) = if !intensity_right {
             if compress < 400 {
-                (0, [(compress >> 4) / 5, (compress >> 4) % 5, (compress & 15) >> 2, compress & 3])
+                (
+                    0,
+                    [
+                        (compress >> 4) / 5,
+                        (compress >> 4) % 5,
+                        (compress & 15) >> 2,
+                        compress & 3,
+                    ],
+                )
             } else if compress < 500 {
                 let c = compress - 400;
                 (1, [(c >> 2) / 5, (c >> 2) % 5, c & 3, 0])
@@ -199,7 +241,11 @@ fn read_scale_factors(h: &Header, bits: &mut Bits, g: &mut Granule, first: &Gran
         for (count, bits_per) in LSF_PARTITIONS[set][class].into_iter().zip(len) {
             for _ in 0..count {
                 if at < sf.len() {
-                    sf[at] = if bits_per > 0 { bits.get(bits_per) as u8 } else { 0 };
+                    sf[at] = if bits_per > 0 {
+                        bits.get(bits_per) as u8
+                    } else {
+                        0
+                    };
                     at += 1;
                 }
             }
@@ -210,7 +256,12 @@ fn read_scale_factors(h: &Header, bits: &mut Bits, g: &mut Granule, first: &Gran
 
 fn region_ends(h: &Header, g: &Granule) -> [usize; 3] {
     let long = &SFB_LONG_WIDTHS[h.rate_index * 22..h.rate_index * 22 + 22];
-    let edge = |bands: usize| long[..bands.min(22)].iter().map(|&w| usize::from(w)).sum::<usize>();
+    let edge = |bands: usize| {
+        long[..bands.min(22)]
+            .iter()
+            .map(|&w| usize::from(w))
+            .sum::<usize>()
+    };
     if g.switching {
         let first = if g.is_short() {
             let short = &SFB_SHORT_WIDTHS[h.rate_index * 13..h.rate_index * 13 + 3];
@@ -220,11 +271,21 @@ fn region_ends(h: &Header, g: &Granule) -> [usize; 3] {
         };
         [first, 576, 576]
     } else {
-        [edge(g.region0_count + 1), edge(g.region0_count + g.region1_count + 2), 576]
+        [
+            edge(g.region0_count + 1),
+            edge(g.region0_count + g.region1_count + 2),
+            576,
+        ]
     }
 }
 
-fn read_spectrum(h: &Header, bits: &mut Bits, g: &Granule, end_bit: usize, lines: &mut [i32; 576]) -> Result<()> {
+fn read_spectrum(
+    h: &Header,
+    bits: &mut Bits,
+    g: &Granule,
+    end_bit: usize,
+    lines: &mut [i32; 576],
+) -> Result<()> {
     let tables = huffman::tables();
     let big_end = (g.big_values * 2).min(576);
     let ends = region_ends(h, g);
@@ -236,13 +297,19 @@ fn read_spectrum(h: &Header, bits: &mut Bits, g: &Granule, end_bit: usize, lines
             None => at = stop,
             Some(tree) => {
                 while at < stop {
-                    let index = tree.decode(bits).ok_or(Error::Malformed("mp3 huffman code"))?;
+                    let index = tree
+                        .decode(bits)
+                        .ok_or(Error::Malformed("mp3 huffman code"))?;
                     let (mut x, mut y) = (index / tree.dim, index % tree.dim);
                     let value = |v: &mut u32, bits: &mut Bits| -> i32 {
                         if tree.linbits > 0 && *v == 15 {
                             *v += bits.get(tree.linbits);
                         }
-                        if *v != 0 && bits.bit() { -(*v as i32) } else { *v as i32 }
+                        if *v != 0 && bits.bit() {
+                            -(*v as i32)
+                        } else {
+                            *v as i32
+                        }
                     };
                     lines[at] = value(&mut x, bits);
                     lines[at + 1] = value(&mut y, bits);
@@ -251,7 +318,11 @@ fn read_spectrum(h: &Header, bits: &mut Bits, g: &Granule, end_bit: usize, lines
             }
         }
     }
-    let quad = if g.count1_table == 0 { &tables.quad_a } else { &tables.quad_b };
+    let quad = if g.count1_table == 0 {
+        &tables.quad_a
+    } else {
+        &tables.quad_b
+    };
     while at + 4 <= 576 && bits.position() < end_bit {
         let Some(code) = quad.decode(bits) else { break };
         let mut quad_values = [0i32; 4];
@@ -283,14 +354,20 @@ fn band_scales(h: &Header, g: &Granule, scale: &mut [f32; 576]) {
         *at = end;
     };
     for band in 0..long_end {
-        let pre = if g.preflag { i32::from(PRETAB[band]) } else { 0 };
+        let pre = if g.preflag {
+            i32::from(PRETAB[band])
+        } else {
+            0
+        };
         let e = gain - ((i32::from(g.sf.0[band]) + pre) << g.scale_shift);
         fill(usize::from(long[band]), e, &mut at);
     }
     let mut k = long_end;
     for band in short_start..13 {
         for w in 0..3 {
-            let e = gain - (i32::from(g.subblock_gain[w]) << 3) - (i32::from(g.sf.0[k]) << g.scale_shift);
+            let e = gain
+                - (i32::from(g.subblock_gain[w]) << 3)
+                - (i32::from(g.sf.0[k]) << g.scale_shift);
             k += 1;
             fill(usize::from(short[band]), e, &mut at);
         }
@@ -304,7 +381,11 @@ fn is_ratios(h: &Header, right: &Granule) -> (Vec<(f32, f32)>, u8) {
         let table = (0..16)
             .map(|j| {
                 let p = |n: i32| step.powi(n) as f32;
-                if j % 2 == 1 { (p((j + 1) / 2), 1.0) } else { (1.0, p(j / 2)) }
+                if j % 2 == 1 {
+                    (p((j + 1) / 2), 1.0)
+                } else {
+                    (1.0, p(j / 2))
+                }
             })
             .collect();
         (table, 16)
@@ -371,7 +452,12 @@ fn joint_stereo(h: &Header, right: &Granule, left_xr: &mut [f32; 576], right_xr:
                 let at = long_lines + starts[b] + w * len;
                 let sf_band = b.min(11);
                 let sf = right.sf.0[long_end + 3 * (sf_band - short_start) + w];
-                band(&mut left_xr[at..at + len], &mut right_xr[at..at + len], &mut found[w], sf);
+                band(
+                    &mut left_xr[at..at + len],
+                    &mut right_xr[at..at + len],
+                    &mut found[w],
+                    sf,
+                );
             }
         }
     }
@@ -381,7 +467,12 @@ fn joint_stereo(h: &Header, right: &Granule, left_xr: &mut [f32; 576], right_xr:
         let len = usize::from(long[b]);
         end -= len;
         let sf = right.sf.0[b.min(20)];
-        band(&mut left_xr[end..end + len], &mut right_xr[end..end + len], &mut any, sf);
+        band(
+            &mut left_xr[end..end + len],
+            &mut right_xr[end..end + len],
+            &mut any,
+            sf,
+        );
     }
 }
 
@@ -424,7 +515,12 @@ fn antialias(g: &Granule, xr: &mut [f32; 576]) {
     }
 }
 
-fn hybrid(g: &Granule, xr: &[f32; 576], overlap: &mut [[f32; 18]; 32], slots: &mut [[f32; 32]; 18]) {
+fn hybrid(
+    g: &Granule,
+    xr: &[f32; 576],
+    overlap: &mut [[f32; 18]; 32],
+    slots: &mut [[f32; 32]; 18],
+) {
     let c = constants();
     for sb in 0..32 {
         let input = &xr[sb * 18..sb * 18 + 18];
@@ -442,7 +538,11 @@ fn hybrid(g: &Granule, xr: &[f32; 576], overlap: &mut [[f32; 18]; 32], slots: &m
                 }
             }
         } else {
-            let window = &c.window36[if g.is_short() { 0 } else { usize::from(g.block_type) }];
+            let window = &c.window36[if g.is_short() {
+                0
+            } else {
+                usize::from(g.block_type)
+            }];
             for (i, out) in z.iter_mut().enumerate() {
                 let mut sum = 0f32;
                 for k in 0..18 {

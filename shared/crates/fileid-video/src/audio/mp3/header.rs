@@ -35,11 +35,23 @@ pub struct Header {
     pub frame_len: usize,
 }
 
-const RATES: [[u32; 3]; 3] = [[44_100, 48_000, 32_000], [22_050, 24_000, 16_000], [11_025, 12_000, 8_000]];
-const L1_V1: [u32; 14] = [32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448];
-const L2_V1: [u32; 14] = [32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384];
-const L3_V1: [u32; 14] = [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
-const L1_V2: [u32; 14] = [32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256];
+const RATES: [[u32; 3]; 3] = [
+    [44_100, 48_000, 32_000],
+    [22_050, 24_000, 16_000],
+    [11_025, 12_000, 8_000],
+];
+const L1_V1: [u32; 14] = [
+    32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448,
+];
+const L2_V1: [u32; 14] = [
+    32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384,
+];
+const L3_V1: [u32; 14] = [
+    32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+];
+const L1_V2: [u32; 14] = [
+    32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256,
+];
 const L23_V2: [u32; 14] = [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
 
 impl Header {
@@ -90,13 +102,27 @@ impl Header {
             2 => Mode::Dual,
             _ => Mode::Mono,
         };
-        let mode_ext = if mode == Mode::Joint { ((word >> 4) & 3) as u8 } else { 0 };
+        let mode_ext = if mode == Mode::Joint {
+            ((word >> 4) & 3) as u8
+        } else {
+            0
+        };
         let frame_len = match (layer, version) {
             (1, _) => (12 * bitrate / sample_rate) as usize * 4 + padding * 4,
             (2, _) | (3, Version::V1) => (144 * bitrate / sample_rate) as usize + padding,
             _ => (72 * bitrate / sample_rate) as usize + padding,
         };
-        Ok(Self { version, layer, has_crc, bitrate, sample_rate, rate_index: family * 3 + rate_slot, mode, mode_ext, frame_len })
+        Ok(Self {
+            version,
+            layer,
+            has_crc,
+            bitrate,
+            sample_rate,
+            rate_index: family * 3 + rate_slot,
+            mode,
+            mode_ext,
+            frame_len,
+        })
     }
 
     pub fn channels(&self) -> usize {
@@ -132,14 +158,26 @@ mod tests {
     #[test]
     fn a_standard_header_gives_the_known_frame_length() {
         let header = Header::parse([0xFF, 0xFB, 0x90, 0x64]).unwrap();
-        assert_eq!((header.sample_rate, header.bitrate, header.frame_len), (44_100, 128_000, 417));
+        assert_eq!(
+            (header.sample_rate, header.bitrate, header.frame_len),
+            (44_100, 128_000, 417)
+        );
         assert_eq!(header.channels(), 2);
     }
 
     #[test]
     fn free_format_and_reserved_values_are_told_apart() {
-        assert_eq!(Header::parse([0xFF, 0xFB, 0x00, 0x64]), Err(HeaderError::FreeFormat));
-        assert_eq!(Header::parse([0xFF, 0xFB, 0xF0, 0x64]), Err(HeaderError::Invalid));
-        assert_eq!(Header::parse([0xFF, 0xEB, 0x90, 0x64]), Err(HeaderError::Invalid));
+        assert_eq!(
+            Header::parse([0xFF, 0xFB, 0x00, 0x64]),
+            Err(HeaderError::FreeFormat)
+        );
+        assert_eq!(
+            Header::parse([0xFF, 0xFB, 0xF0, 0x64]),
+            Err(HeaderError::Invalid)
+        );
+        assert_eq!(
+            Header::parse([0xFF, 0xEB, 0x90, 0x64]),
+            Err(HeaderError::Invalid)
+        );
     }
 }

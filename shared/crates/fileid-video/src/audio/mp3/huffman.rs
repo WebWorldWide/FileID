@@ -33,7 +33,11 @@ impl Tree {
                 }
             }
         }
-        Self { nodes, dim, linbits }
+        Self {
+            nodes,
+            dim,
+            linbits,
+        }
     }
 
     /// The table entry index, or `None` for a bit pattern the table does not contain.
@@ -97,8 +101,13 @@ pub fn tables() -> &'static Tables {
         for n in 24..32 {
             pairs[n] = Some(Tree::build(&CODES_24, &LENS_24, 16, linbits(n)));
         }
-        let quad = |codes: &[u8; 16], lens: &[u8; 16]| Tree::build(&codes.map(u32::from), lens, 1, 0);
-        Tables { pairs, quad_a: quad(&QUAD_CODES_A, &QUAD_LENS_A), quad_b: quad(&QUAD_CODES_B, &QUAD_LENS_B) }
+        let quad =
+            |codes: &[u8; 16], lens: &[u8; 16]| Tree::build(&codes.map(u32::from), lens, 1, 0);
+        Tables {
+            pairs,
+            quad_a: quad(&QUAD_CODES_A, &QUAD_LENS_A),
+            quad_b: quad(&QUAD_CODES_B, &QUAD_LENS_B),
+        }
     })
 }
 
@@ -121,7 +130,11 @@ mod tests {
             for (value, (&code, &len)) in codes.iter().zip(lens).enumerate() {
                 let bytes = (code << (32 - u32::from(len))).to_be_bytes();
                 let mut bits = Bits::new(&bytes);
-                assert_eq!(tree.decode(&mut bits), Some(value as u32), "table {select} entry {value}");
+                assert_eq!(
+                    tree.decode(&mut bits),
+                    Some(value as u32),
+                    "table {select} entry {value}"
+                );
                 assert_eq!(bits.position(), usize::from(len));
             }
         }

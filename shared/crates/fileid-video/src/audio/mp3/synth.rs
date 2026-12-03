@@ -27,7 +27,9 @@ pub fn constants() -> &'static Constants {
             }
         }
         let window = SYNTHESIS_WINDOW_Q16.map(|v| v as f32 / 65536.0);
-        let pow43 = (0..8207).map(|i| (i as f64).powf(4.0 / 3.0) as f32).collect();
+        let pow43 = (0..8207)
+            .map(|i| (i as f64).powf(4.0 / 3.0) as f32)
+            .collect();
         let mut imdct36 = [[0f32; 18]; 36];
         for (i, row) in imdct36.iter_mut().enumerate() {
             for (k, cell) in row.iter_mut().enumerate() {
@@ -62,10 +64,22 @@ pub fn constants() -> &'static Constants {
         for (i, w) in window12.iter_mut().enumerate() {
             *w = short(i);
         }
-        let c = [-0.6, -0.535, -0.33, -0.185, -0.095, -0.041, -0.0142, -0.0037f64];
+        let c = [
+            -0.6, -0.535, -0.33, -0.185, -0.095, -0.041, -0.0142, -0.0037f64,
+        ];
         let alias_cs = c.map(|c| (1.0 / (1.0 + c * c).sqrt()) as f32);
         let alias_ca = c.map(|c| (c / (1.0 + c * c).sqrt()) as f32);
-        Constants { matrix, window, pow43, imdct36, imdct12, window36, window12, alias_cs, alias_ca }
+        Constants {
+            matrix,
+            window,
+            pow43,
+            imdct36,
+            imdct12,
+            window36,
+            window12,
+            alias_cs,
+            alias_ca,
+        }
     })
 }
 
@@ -76,7 +90,10 @@ pub struct Synth {
 
 impl Default for Synth {
     fn default() -> Self {
-        Self { v: [0.0; 1024], offset: 0 }
+        Self {
+            v: [0.0; 1024],
+            offset: 0,
+        }
     }
 }
 
@@ -93,7 +110,8 @@ impl Synth {
         for (j, sample) in out.iter_mut().enumerate().take(32) {
             let mut acc = 0f32;
             for p in 0..8 {
-                acc += c.window[j + 64 * p] * at(128 * p + j) + c.window[j + 64 * p + 32] * at(128 * p + 96 + j);
+                acc += c.window[j + 64 * p] * at(128 * p + j)
+                    + c.window[j + 64 * p + 32] * at(128 * p + 96 + j);
             }
             *sample = acc;
         }

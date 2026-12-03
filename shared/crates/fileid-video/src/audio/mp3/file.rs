@@ -24,12 +24,18 @@ pub struct Layout {
 /// Bytes taken by ID3v2 tags at the start (several may be stacked).
 pub fn id3v2_len(data: &[u8]) -> usize {
     let mut at = 0;
-    while data.len() >= at + 10 && &data[at..at + 3] == b"ID3" && data[at + 3] != 0xFF && data[at + 4] != 0xFF {
+    while data.len() >= at + 10
+        && &data[at..at + 3] == b"ID3"
+        && data[at + 3] != 0xFF
+        && data[at + 4] != 0xFF
+    {
         let size = &data[at + 6..at + 10];
         if size.iter().any(|b| b & 0x80 != 0) {
             break;
         }
-        let body = size.iter().fold(0usize, |acc, &b| acc << 7 | usize::from(b));
+        let body = size
+            .iter()
+            .fold(0usize, |acc, &b| acc << 7 | usize::from(b));
         let footer = if data[at + 5] & 0x10 != 0 { 10 } else { 0 };
         at += 10 + body + footer;
     }
@@ -63,7 +69,9 @@ fn first_frame(data: &[u8], from: usize) -> Result<Option<usize>> {
         if data[at] == 0xFF {
             match Header::parse([data[at], data[at + 1], data[at + 2], data[at + 3]]) {
                 Ok(h) if confirmed(data, at, &h, false) => return Ok(Some(at)),
-                Err(HeaderError::FreeFormat) if at == from => return Err(Error::Refused("free-format MPEG audio")),
+                Err(HeaderError::FreeFormat) if at == from => {
+                    return Err(Error::Refused("free-format MPEG audio"));
+                }
                 _ => {}
             }
         }
@@ -91,9 +99,15 @@ fn info_tag(frame: &[u8], header: &Header) -> Option<InfoTag> {
     }
     let at = 4 + header.side_info_len();
     if frame.get(at..at + 4).is_some_and(|t| t == b"VBRI") {
-        return Some(InfoTag { frames: be32(frame, at + 14), delay_padding: None });
+        return Some(InfoTag {
+            frames: be32(frame, at + 14),
+            delay_padding: None,
+        });
     }
-    if !frame.get(at..at + 4).is_some_and(|t| t == b"Xing" || t == b"Info") {
+    if !frame
+        .get(at..at + 4)
+        .is_some_and(|t| t == b"Xing" || t == b"Info")
+    {
         return None;
     }
     let flags = be32(frame, at + 4)?;
@@ -112,16 +126,27 @@ fn info_tag(frame: &[u8], header: &Header) -> Option<InfoTag> {
     if flags & 8 != 0 {
         cursor += 4;
     }
-    let delay_padding = frame.get(cursor..cursor + 4).filter(|t| matches!(*t, b"LAME" | b"Lavf" | b"Lavc")).and_then(|_| {
-        let b = frame.get(cursor + 21..cursor + 24)?;
-        Some((usize::from(b[0]) << 4 | usize::from(b[1] >> 4), usize::from(b[1] & 15) << 8 | usize::from(b[2])))
-    });
-    Some(InfoTag { frames, delay_padding })
+    let delay_padding = frame
+        .get(cursor..cursor + 4)
+        .filter(|t| matches!(*t, b"LAME" | b"Lavf" | b"Lavc"))
+        .and_then(|_| {
+            let b = frame.get(cursor + 21..cursor + 24)?;
+            Some((
+                usize::from(b[0]) << 4 | usize::from(b[1] >> 4),
+                usize::from(b[1] & 15) << 8 | usize::from(b[2]),
+            ))
+        });
+    Some(InfoTag {
+        frames,
+        delay_padding,
+    })
 }
 
 pub fn layout(data: &[u8]) -> Result<Layout> {
     let start = id3v2_len(data);
-    let Some(mut at) = first_frame(data, start)? else { return Err(Error::Malformed("no MPEG audio frames")) };
+    let Some(mut at) = first_frame(data, start)? else {
+        return Err(Error::Malformed("no MPEG audio frames"));
+    };
     let first = header_at(data, at).ok_or(Error::Truncated)?;
     let mut frames = Vec::new();
     let mut tag = None;
@@ -135,7 +160,10 @@ pub fn layout(data: &[u8]) -> Result<Layout> {
                 None => break,
             }
         };
-        if !same_stream(&header, &first) || header.channels() != first.channels() || at + header.frame_len > data.len() {
+        if !same_stream(&header, &first)
+            || header.channels() != first.channels()
+            || at + header.frame_len > data.len()
+        {
             match first_frame(data, at + 1)? {
                 Some(next) => {
                     at = next;
@@ -164,9 +192,23 @@ pub fn layout(data: &[u8]) -> Result<Layout> {
     let trim = tag.and_then(|t| {
         let (delay, padding) = t.delay_padding?;
         let decoded = frames.len() * samples_per_frame;
-        let counted = t.frames.map_or(decoded, |n| (n as usize).saturating_mul(samples_per_frame).min(decoded));
+        let counted = t.frames.map_or(decoded, |n| {
+            (n as usize).saturating_mul(samples_per_frame).min(decoded)
+        });
         let skip = delay + 529;
-        Some((skip, (counted + 529).saturating_sub(padding).min(decoded).max(skip)))
+        Some((
+            skip,
+            (counted + 529)
+                .saturating_sub(padding)
+                .min(decoded)
+                .max(skip),
+        ))
     });
-    Ok(Layout { sample_rate: first.sample_rate, channels: first.channels(), samples_per_frame, frames, trim })
+    Ok(Layout {
+        sample_rate: first.sample_rate,
+        channels: first.channels(),
+        samples_per_frame,
+        frames,
+        trim,
+    })
 }
