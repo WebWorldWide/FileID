@@ -17,5 +17,6 @@ pub mod sampler;
 pub mod tokenizer;
 pub mod vision;
 pub mod vlm;
+pub mod vulkan;
 
 pub use error::LlmError;
