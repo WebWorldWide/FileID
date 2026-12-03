@@ -5,7 +5,7 @@
 //! exponential approximation, and values accumulate in 64-key blocks. It exists so that long
 //! batches can be compared with llama.cpp number for number.
 
-use crate::quant::f16::f16_to_f32;
+use crate::quant::f16::{f16_to_f32, round_to_f16_slice};
 
 pub const TILE: usize = 64;
 
@@ -37,6 +37,35 @@ impl TiledKv {
             for (slot, v) in values[pos * dv..(pos + 1) * dv].iter_mut().zip(value(pos)) {
                 *slot = f16_to_f32(*v);
             }
+        }
+        Self {
+            dk,
+            dv,
+            n_kv,
+            keys,
+            values,
+        }
+    }
+
+    /// As `new` from single-precision rows, each value rounded to half precision.
+    pub fn from_f32<'a>(
+        dk: usize,
+        dv: usize,
+        n_kv: usize,
+        key: impl Fn(usize) -> &'a [f32],
+        value: impl Fn(usize) -> &'a [f32],
+    ) -> Self {
+        let tiles = n_kv.div_ceil(TILE);
+        let mut keys = vec![0f32; tiles * dk * TILE];
+        let mut values = vec![0f32; n_kv * dv];
+        let mut rounded = vec![0f32; dk];
+        for pos in 0..n_kv {
+            let (tile, lane) = (pos / TILE, pos % TILE);
+            round_to_f16_slice(&key(pos)[..dk], &mut rounded);
+            for (d, k) in rounded.iter().enumerate() {
+                keys[(tile * dk + d) * TILE + lane] = *k;
+            }
+            round_to_f16_slice(&value(pos)[..dv], &mut values[pos * dv..(pos + 1) * dv]);
         }
         Self {
             dk,
@@ -119,6 +148,26 @@ pub fn attend_rows(
     }
     for ((q, v), o) in queries.iter().zip(visibles).zip(outs.iter_mut()) {
         attend_row_portable(kv, q, *v, scale, o);
+    }
+}
+
+/// Attention for many queries that all see the first `visible` keys; each result equals
+/// `attend_row` for that query alone.
+pub fn attend_block(
+    kv: &TiledKv,
+    queries: &[&[f32]],
+    visible: usize,
+    scale: f32,
+    outs: &mut [&mut [f32]],
+) {
+    assert!(queries.len() == outs.len());
+    #[cfg(target_arch = "aarch64")]
+    if kv.dv.is_multiple_of(4) {
+        crate::flash_neon::attend_block(kv, queries, visible, scale, outs);
+        return;
+    }
+    for (q, o) in queries.iter().zip(outs.iter_mut()) {
+        attend_row_portable(kv, q, visible, scale, o);
     }
 }
 
@@ -310,6 +359,48 @@ mod tests {
                         bits(&want),
                         "dk {dk} dv {dv} query {i} sees {}",
                         visibles[i]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn blocks_of_queries_equal_the_portable_row_to_the_last_bit() {
+        let mut rng = Rng::new(31);
+        for (dk, dv, n_kv, queries, spread) in [
+            (72, 72, 300, 13usize, 1.0f32),
+            (64, 64, 129, 4, 3.0),
+            (80, 80, 64, 9, 1.0),
+            (7, 12, 70, 6, 1.0),
+            (33, 20, 5, 5, 25.0),
+            (5, 4, 131, 1, 400.0),
+        ] {
+            let half = |rng: &mut Rng, len: usize| -> Vec<u16> {
+                (0..len)
+                    .map(|_| f32_to_f16(rng.next_normal() * spread))
+                    .collect()
+            };
+            let keys: Vec<Vec<u16>> = (0..n_kv).map(|_| half(&mut rng, dk)).collect();
+            let values: Vec<Vec<u16>> = (0..n_kv).map(|_| half(&mut rng, dv)).collect();
+            let kv = TiledKv::new(dk, dv, n_kv, |p| &keys[p], |p| &values[p]);
+            let rows: Vec<Vec<f32>> = (0..queries)
+                .map(|_| (0..dk).map(|_| rng.next_normal() * spread).collect())
+                .collect();
+            let refs: Vec<&[f32]> = rows.iter().map(|q| q.as_slice()).collect();
+            let scale = 1.0 / (dk as f32).sqrt();
+            for visible in [n_kv, n_kv.min(64), n_kv / 2 + 1, 1] {
+                let mut fast = vec![vec![0f32; dv]; queries];
+                let mut outs: Vec<&mut [f32]> = fast.iter_mut().map(|o| o.as_mut_slice()).collect();
+                attend_block(&kv, &refs, visible, scale, &mut outs);
+                for (i, got) in fast.iter().enumerate() {
+                    let mut want = vec![0f32; dv];
+                    attend_row_portable(&kv, &rows[i], visible, scale, &mut want);
+                    let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                    assert_eq!(
+                        bits(got),
+                        bits(&want),
+                        "dk {dk} dv {dv} query {i} sees {visible}"
                     );
                 }
             }

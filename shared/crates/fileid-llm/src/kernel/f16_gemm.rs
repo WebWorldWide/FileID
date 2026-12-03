@@ -9,7 +9,7 @@
 //! Without native half-precision arithmetic the same layout is accumulated in single precision.
 
 use super::Pool;
-use crate::quant::f16::{f16_to_f32, f32_to_f16};
+use crate::quant::f16::{f16_to_f32, f32_to_f16, f32_to_f16_slice};
 
 /// Output rows handled together; the accumulation order of one output does not depend on it.
 const ROWS: usize = 4;
@@ -17,6 +17,8 @@ const ROWS: usize = 4;
 const TILE: usize = 4;
 /// Tokens whose activations stay cache-resident while a weight row group streams by.
 const TOKEN_BLOCK: usize = 128;
+/// Output rows of one job: a multiple of `ROWS` whose weights fit the first-level cache.
+const JOB_ROWS: usize = 16;
 
 #[derive(Debug, Clone)]
 pub struct F16Matrix {
@@ -67,27 +69,40 @@ impl F16Matrix {
 
     /// `out[t * rows + r]` for every `cols`-wide activation row `t` of `acts`.
     pub fn matmul(&self, pool: &Pool, acts: &[f32]) -> Vec<f32> {
-        let k = self.cols;
+        self.matmul_half(pool, &Self::half_activations(pool, self.cols, acts))
+    }
+
+    /// Activations rounded to half precision, the form [`Self::matmul_half`] takes; one rounding
+    /// can serve several matrices with the same width.
+    pub fn half_activations(pool: &Pool, cols: usize, acts: &[f32]) -> Vec<u16> {
         assert!(
-            acts.len().is_multiple_of(k),
+            acts.len().is_multiple_of(cols),
             "activations are not whole rows"
         );
-        let n = acts.len() / k;
         let mut half = vec![0u16; acts.len()];
-        pool.for_each_chunk_mut(&mut half, k * 16, &|chunk, piece| {
-            let base = chunk * k * 16;
-            for (h, a) in piece.iter_mut().zip(&acts[base..]) {
-                *h = f32_to_f16(*a);
-            }
+        pool.for_each_chunk_mut(&mut half, cols * 16, &|chunk, piece| {
+            let base = chunk * cols * 16;
+            f32_to_f16_slice(&acts[base..base + piece.len()], piece);
         });
+        half
+    }
+
+    /// [`Self::matmul`] for activations already rounded by [`Self::half_activations`].
+    pub fn matmul_half(&self, pool: &Pool, half: &[u16]) -> Vec<f32> {
+        let k = self.cols;
+        assert!(
+            half.len().is_multiple_of(k),
+            "activations are not whole rows"
+        );
+        let n = half.len() / k;
         let mut out = vec![0f32; n * self.rows];
         let sink = Sink(out.as_mut_ptr());
-        let (groups, blocks) = (self.rows.div_ceil(ROWS), n.div_ceil(TOKEN_BLOCK));
+        let (groups, blocks) = (self.rows.div_ceil(JOB_ROWS), n.div_ceil(TOKEN_BLOCK));
         let tiled = k.is_multiple_of(8) && self.rows.is_multiple_of(ROWS);
         let native = native();
         pool.run(groups * blocks, &|job| {
             let (block, group) = (job / groups, job % groups);
-            let rows = group * ROWS..((group + 1) * ROWS).min(self.rows);
+            let rows = group * JOB_ROWS..((group + 1) * JOB_ROWS).min(self.rows);
             let tokens = block * TOKEN_BLOCK..((block + 1) * TOKEN_BLOCK).min(n);
             let sink = &sink;
             let mut put = |t: usize, r: usize, value: f32| {
@@ -96,7 +111,7 @@ impl F16Matrix {
                 unsafe { *sink.0.add(t * self.rows + r) = value };
             };
             if tiled {
-                self.tiled(&half, rows, tokens, native, &mut put);
+                self.tiled(half, rows, tokens, native, &mut put);
             } else {
                 for r in rows {
                     let w = &self.bits[r * k..(r + 1) * k];
@@ -109,6 +124,8 @@ impl F16Matrix {
         out
     }
 
+    /// Token tiles outermost, so one tile of activations serves every row group of the job
+    /// while those weight rows stay in the first-level cache.
     fn tiled(
         &self,
         half: &[u16],
@@ -118,8 +135,6 @@ impl F16Matrix {
         put: &mut dyn FnMut(usize, usize, f32),
     ) {
         let k = self.cols;
-        let a: [&[u16]; ROWS] =
-            std::array::from_fn(|i| &self.bits[(rows.start + i) * k..(rows.start + i + 1) * k]);
         let mut t = tokens.start;
         while t < tokens.end {
             let live = (tokens.end - t).min(TILE);
@@ -127,10 +142,14 @@ impl F16Matrix {
                 let at = (t + j.min(live - 1)) * k;
                 &half[at..at + k]
             });
-            let sums = tile(native, a, b);
-            for (j, column) in sums.iter().enumerate().take(live) {
-                for (i, value) in column.iter().enumerate() {
-                    put(t + j, rows.start + i, *value);
+            for first in rows.clone().step_by(ROWS) {
+                let a: [&[u16]; ROWS] =
+                    std::array::from_fn(|i| &self.bits[(first + i) * k..(first + i + 1) * k]);
+                let sums = tile(native, a, b);
+                for (j, column) in sums.iter().enumerate().take(live) {
+                    for (i, value) in column.iter().enumerate() {
+                        put(t + j, first + i, *value);
+                    }
                 }
             }
             t += live;
@@ -170,9 +189,9 @@ fn portable_tile(a: [&[u16]; ROWS], b: [&[u16]; TILE]) -> [[f32; ROWS]; TILE] {
 
 /// One product of a weight row and an activation row of any length.
 fn dot(native: bool, w: &[u16], x: &[u16]) -> f32 {
-    let body = w.len() & !31;
     #[cfg(target_arch = "aarch64")]
     if native {
+        let body = w.len() & !31;
         let mut sum = if body == 0 {
             0.0
         } else {
