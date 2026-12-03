@@ -10,6 +10,7 @@ use super::super::attention::{HeadMajor, attend_all, attend_all_llama};
 use super::super::config::{Projector, VisionConfig};
 use super::super::image::Preprocessed;
 use super::super::math::{gelu_in_place, rms_norm_rows};
+use super::super::patch::Kernels;
 use super::{ImageEmbeddings, Loader, rotate};
 use crate::error::{LlmError, Result};
 use crate::gguf::{GgmlType, Gguf};
@@ -33,7 +34,7 @@ struct Block {
 
 pub(super) struct RmsTower {
     config: VisionConfig,
-    patch: (Vec<f32>, Vec<f32>),
+    patch: Kernels,
     pre_norm: Vec<f32>,
     post_norm: Vec<f32>,
     blocks: Vec<Block>,
@@ -59,10 +60,10 @@ impl<R: Read + Seek> Loader<'_, R> {
     }
 
     /// Half-precision weights are widened to single precision, which the tiled float product
-    /// reads without a conversion per element.
+    /// reads without a conversion per element, unless products follow llama.cpp's order.
     fn float_matrix(&mut self, name: &str, rows: usize, cols: usize) -> Result<QMatrix> {
         let matrix = self.matrix(name, rows, cols)?;
-        if matrix.dtype != GgmlType::F16 {
+        if matrix.dtype != GgmlType::F16 || self.plain {
             return Ok(matrix);
         }
         let mut values = vec![0f32; rows * cols];
@@ -96,6 +97,8 @@ impl<R: Read + Seek> Loader<'_, R> {
         let dtype = dtype.unwrap_or(GgmlType::F16);
         let w = if self.plain && dtype == GgmlType::Q8_0 {
             QMatrix::new_plain_q8_0(3 * hidden, hidden, data)?
+        } else if self.plain && dtype == GgmlType::F16 {
+            QMatrix::new_plain_f16(3 * hidden, hidden, data)?
         } else {
             let stacked = QMatrix::new(dtype, 3 * hidden, hidden, data)?;
             if dtype == GgmlType::F16 {
@@ -132,10 +135,11 @@ impl RmsTower {
         let kernel = [ps as u64, ps as u64, 3, hidden as u64];
         let first = l.floats("v.patch_embd.weight", &kernel)?;
         let second = if gguf.tensor("v.patch_embd.weight.1").is_some() {
-            l.floats("v.patch_embd.weight.1", &kernel)?
+            Some(l.floats("v.patch_embd.weight.1", &kernel)?)
         } else {
-            vec![0f32; first.len()]
+            None
         };
+        let patch = Kernels::new(first, second, hidden, super::kernel_form(gguf, llama))?;
         let norm = |l: &mut Loader<'_, R>, name: &str| -> Result<Vec<f32>> {
             if gguf.tensor(name).is_some() {
                 l.floats(name, &[hidden as u64])
@@ -183,7 +187,7 @@ impl RmsTower {
             }
         };
         Ok(Self {
-            patch: (first, second),
+            patch,
             pre_norm,
             post_norm,
             blocks,
