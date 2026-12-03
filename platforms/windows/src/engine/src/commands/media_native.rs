@@ -229,7 +229,7 @@ fn audio_in_matroska(source: &Path, start: f64, length: f64, cancelled: &AtomicB
             MatroskaAudio::Vorbis(decoder) => {
                 planes.resize(decoder.channels(), Vec::new());
                 planes.iter_mut().for_each(Vec::clear);
-                let count = decoder.decode_packet(&bytes, &mut planes).map_err(|error| anyhow::anyhow!("{error}"))?;
+                let Ok(count) = decoder.decode_packet(&bytes, &mut planes) else { continue };
                 vorbis::interleave_s16(&planes, 0, count, &mut samples).map_err(|error| anyhow::anyhow!("{error}"))?;
                 (rate, channels) = (decoder.sample_rate(), decoder.channels() as u16);
             }

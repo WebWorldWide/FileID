@@ -90,7 +90,7 @@ impl Floor0 {
             }
             used.push(index);
         }
-        if order == 0 || bark_map_size == 0 || rate == 0.0 {
+        if order == 0 || bark_map_size == 0 || rate == 0.0 || amplitude_bits > 32 {
             return Err(Error::Malformed("vorbis floor 0 parameters"));
         }
         let maps = block_sizes.map(|size| {
@@ -323,7 +323,7 @@ impl Floor1 {
             } else {
                 predicted + v / 2
             };
-            value[i] = adjusted;
+            value[i] = adjusted.clamp(0, range - 1);
         }
 
         let half = out.len() as i32;
@@ -373,4 +373,72 @@ fn inverse_db() -> &'static [f32; 256] {
     TABLE.get_or_init(|| {
         std::array::from_fn(|i| 10f64.powf((i as f64 - 255.0) * 0.546_875 / 20.0) as f32)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::codebook::Budget;
+    use super::*;
+
+    struct Bits(Vec<bool>);
+
+    impl Bits {
+        fn put(&mut self, value: u64, count: u32) {
+            self.0.extend((0..count).map(|i| value >> i & 1 != 0));
+        }
+
+        fn bytes(&self) -> Vec<u8> {
+            let mut bytes = vec![0u8; self.0.len().div_ceil(8) + 8];
+            for (i, _) in self.0.iter().enumerate().filter(|(_, b)| **b) {
+                bytes[i / 8] |= 1 << (i % 8);
+            }
+            bytes
+        }
+    }
+
+    /// A book with one used entry whose number is in the millions, as a damaged file can declare.
+    fn huge_entry_book() -> Codebook {
+        let entries = 3_000_000u64;
+        let mut bits = Bits(Vec::new());
+        bits.put(0x56_4342, 24);
+        bits.put(1, 16);
+        bits.put(entries, 24);
+        bits.put(0, 1);
+        bits.put(1, 1);
+        for entry in 0..entries {
+            bits.put(u64::from(entry == entries - 1), 1);
+            if entry == entries - 1 {
+                bits.put(0, 5);
+            }
+        }
+        bits.put(0, 4);
+        Codebook::parse(&mut BitReader::new(&bits.bytes()), &mut Budget::new()).unwrap()
+    }
+
+    #[test]
+    fn floor_one_values_far_outside_the_range_do_not_overflow() {
+        let books = [huge_entry_book()];
+        let mut setup = Bits(Vec::new());
+        setup.put(1, 5);
+        setup.put(0, 4);
+        setup.put(1, 3);
+        setup.put(0, 2);
+        setup.put(1, 8);
+        setup.put(0, 2);
+        setup.put(15, 4);
+        setup.put(1 << 14, 15);
+        setup.put(1 << 13, 15);
+        let floor = Floor1::parse(&mut BitReader::new(&setup.bytes()), &books).unwrap();
+        let mut packet = Bits(Vec::new());
+        packet.put(1, 1);
+        packet.put(0, 8);
+        packet.put(0, 8);
+        packet.put(0, 2);
+        let bytes = packet.bytes();
+        let mut out = vec![0f32; 1024];
+        for _ in 0..2 {
+            floor.decode(&books, &mut BitReader::new(&bytes), &mut out);
+        }
+        assert!(out.iter().all(|v| v.is_finite()));
+    }
 }
