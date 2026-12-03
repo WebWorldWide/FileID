@@ -1,6 +1,6 @@
 //! Video analysis without FFmpeg: probing, frames at a time, speech audio, signal frames and the proxy copy.
 //!
-//! Probing and the royalty-free decoders (FLAC, PCM, Motion-JPEG) run in this process. Everything else uses the
+//! Probing and the royalty-free decoders (FLAC, Vorbis, PCM, Opus, MP3, Motion-JPEG) run in this process. Everything else uses the
 //! decoders the operating system already has: Media Foundation on Windows and, when installed, GStreamer on Linux.
 //! Nothing here bundles a codec, and a machine without a needed decoder reports the plain reason instead of failing late.
 
@@ -9,7 +9,8 @@ use super::mp4_copy::Movie;
 use super::video_export::AnalysisProbe;
 use crate::pipeline::timeline_analysis::{MAX_DURATION_SECONDS, SIGNAL_HEIGHT, SIGNAL_WIDTH};
 use anyhow::{ensure, Context, Result};
-use fileid_video::audio::{self, flac, wav};
+use fileid_video::audio::opus::{self, stream as opus_stream};
+use fileid_video::audio::{self, flac, mp3, vorbis, wav};
 use fileid_video::demux::matroska::streams::{self, TrackKind};
 use fileid_video::Codec;
 use std::{
@@ -21,6 +22,11 @@ use std::{
 
 const MAX_AUDIO_FILE_BYTES: u64 = 1 << 30;
 const SIGNAL_OVERSAMPLE: usize = 4;
+/// Opus predicts each frame's band energies from the last one, so a decoder started cold is within a 16-bit step of
+/// a continuous one only after about 400 ms; decoding starts this far ahead of a window.
+const OPUS_LEAD_SECONDS: f64 = 0.4;
+/// MP3 frames lean on the bit reservoir of the ones before them, so decoding starts this far ahead of a window.
+const MPEG_LEAD_SECONDS: f64 = 1.0;
 const MAX_FRAME_SIDE: u32 = 4_096;
 
 /// Whether a capability works on this computer and, in plain words, why or why not.
@@ -48,7 +54,7 @@ const MEDIA_FOUNDATION: &str = "Windows decodes the video with Media Foundation:
 fn gstreamer_decoders() -> Support {
     use crate::shell::gstreamer;
     match gstreamer::unavailable_reason() {
-        Some(reason) => Support::no(format!("{reason} Motion-JPEG video, WAV and FLAC audio still work without it.")),
+        Some(reason) => Support::no(format!("{reason} Motion-JPEG video and WAV, FLAC, Vorbis, Opus and MP3 audio still work without it.")),
         None if gstreamer::has_elements(&["uridecodebin", "videoconvert", "audioconvert", "appsink"]) => {
             Support::yes("GStreamer on this computer decodes the video and audio; what it can open depends on the plugins installed (H.264, HEVC and AAC need gst-libav).")
         }
@@ -198,12 +204,22 @@ fn window(pcm: &audio::Pcm, start: f64, length: f64) -> Vec<i16> {
     mono[from..to].to_vec()
 }
 
-fn flac_in_matroska(source: &Path, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
+fn audio_in_matroska(source: &Path, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
     let file = streams::scan(File::open(source)?, cancelled).map_err(|error| anyhow::anyhow!("{error}"))?;
     let Some(track) = file.tracks.iter().find(|t| t.kind == TrackKind::Audio) else { return Ok(None) };
-    if track.codec_id != "A_FLAC" {
-        return Ok(None);
+    match track.codec_id.as_str() {
+        "A_FLAC" => flac_track(source, &file, track, start, length, cancelled),
+        "A_VORBIS" => vorbis_track(source, &file, track, start, length, cancelled),
+        "A_OPUS" => opus_track(source, &file, track, start, length, cancelled),
+        "A_MPEG/L3" | "A_MPEG/L2" | "A_MPEG/L1" => {
+            let packets: Vec<_> = file.packets.iter().filter(|p| p.track == track.number).map(|p| (p.pts_ns as f64 / 1e9, p.offset, p.size)).collect();
+            mpeg_audio_packets(source, &packets, start, length, cancelled)
+        }
+        _ => Ok(None),
     }
+}
+
+fn flac_track(source: &Path, file: &streams::MatroskaFile, track: &streams::TrackInfo, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
     let decoder = flac::Decoder::from_matroska_private(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
     let mut data = File::open(source)?;
     let lead = 1_000_000_000;
@@ -217,34 +233,153 @@ fn flac_in_matroska(source: &Path, start: f64, length: f64, cancelled: &AtomicBo
         first.get_or_insert(packet.pts_ns as f64 / 1e9);
     }
     let Some(first) = first else { return Ok(None) };
-    let mono = audio::to_mono_16k(&audio::Pcm { sample_rate: rate, channels, samples });
-    let begin = (((start - first) * 16_000.0).max(0.0)) as usize;
-    let end = (begin + (length * 16_000.0) as usize).min(mono.len());
-    Ok((begin < end).then(|| mono[begin..end].to_vec()))
+    Ok(speech_window(&audio::Pcm { sample_rate: rate, channels, samples }, first, start, length))
+}
+
+fn vorbis_track(source: &Path, file: &streams::MatroskaFile, track: &streams::TrackInfo, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
+    let mut decoder = vorbis::Decoder::from_matroska_private(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let mut data = File::open(source)?;
+    let lead = 1_000_000_000;
+    let (low, high) = (((start * 1e9) as i64).saturating_sub(lead), ((start + length) * 1e9) as i64);
+    let (mut samples, mut rate, mut channels, mut first) = (Vec::new(), 0, 1u16, None);
+    let mut planes = Vec::new();
+    for packet in file.packets.iter().filter(|p| p.track == track.number && p.pts_ns >= low && p.pts_ns <= high) {
+        ensure!(!cancelled.load(Ordering::Acquire), "Export cancelled before publication");
+        let bytes = read_at(&mut data, packet.offset, packet.size as usize)?;
+        let decoded_before = samples.len();
+        planes.resize(decoder.channels(), Vec::new());
+        planes.iter_mut().for_each(Vec::clear);
+        let Ok(count) = decoder.decode_packet(&bytes, &mut planes) else { continue };
+        vorbis::interleave_s16(&planes, 0, count, &mut samples).map_err(|error| anyhow::anyhow!("{error}"))?;
+        (rate, channels) = (decoder.sample_rate(), decoder.channels() as u16);
+        if samples.len() > decoded_before {
+            first.get_or_insert(packet.pts_ns as f64 / 1e9);
+        }
+    }
+    let Some(first) = first else { return Ok(None) };
+    Ok(speech_window(&audio::Pcm { sample_rate: rate, channels, samples }, first, start, length))
+}
+
+fn opus_track(source: &Path, file: &streams::MatroskaFile, track: &streams::TrackInfo, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
+    let head = opus_stream::Head::parse(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let delay = i64::try_from(track.codec_delay_ns).unwrap_or(i64::MAX);
+    let begin = ((start - OPUS_LEAD_SECONDS) * 1e9) as i64;
+    let end = ((start + length) * 1e9) as i64;
+    let packets: Vec<_> = file.packets.iter().filter(|p| p.track == track.number).collect();
+    let from = packets.iter().rposition(|p| p.pts_ns.saturating_sub(delay) <= begin).unwrap_or(0);
+    let mut data = File::open(source)?;
+    let mut payloads = Vec::new();
+    for packet in packets[from..].iter().take_while(|p| p.pts_ns.saturating_sub(delay) <= end) {
+        ensure!(!cancelled.load(Ordering::Acquire), "Export cancelled before publication");
+        payloads.push(read_at(&mut data, packet.offset, packet.size as usize)?);
+    }
+    let Some(first) = packets.get(from) else { return Ok(None) };
+    let pcm = opus_stream::decode_packets(&head, payloads.iter().map(Vec::as_slice)).map_err(|error| anyhow::anyhow!("{error}"))?;
+    Ok(speech_window(&pcm, first.pts_ns.saturating_sub(delay) as f64 / 1e9, start, length))
+}
+
+/// Decodes the MPEG audio frames of a container track around `[start, start + length)` seconds; `packets` are
+/// (presentation seconds, file offset, size) in presentation order.
+fn mpeg_audio_packets(source: &Path, packets: &[(f64, u64, u32)], start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
+    let from = packets.iter().rposition(|p| p.0 <= start - MPEG_LEAD_SECONDS).unwrap_or(0);
+    let Some(first) = packets.get(from) else { return Ok(None) };
+    let mut data = File::open(source)?;
+    let mut decoder = mp3::Decoder::new();
+    let (mut floats, mut format) = (Vec::new(), None);
+    for packet in packets[from..].iter().take_while(|p| p.0 <= start + length) {
+        ensure!(!cancelled.load(Ordering::Acquire), "Export cancelled before publication");
+        let bytes = read_at(&mut data, packet.1, packet.2 as usize)?;
+        format = format.or(decoder.decode_packet(&bytes, &mut floats).map_err(|error| anyhow::anyhow!("{error}"))?);
+    }
+    let Some(format) = format else { return Ok(None) };
+    let pcm = audio::Pcm { sample_rate: format.sample_rate, channels: format.channels as u16, samples: mp3::to_i16(&floats) };
+    Ok(speech_window(&pcm, first.0, start, length))
+}
+
+fn audio_in_mp4(source: &Path, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
+    let Some(packets) = Movie::open(source)?.mpeg_audio_packets() else { return Ok(None) };
+    mpeg_audio_packets(source, &packets, start, length, cancelled)
+}
+
+fn opus_in_ogg(data: &[u8], start: f64, length: f64) -> Result<Option<Vec<i16>>> {
+    let ogg = opus_stream::read_ogg(data).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let rate = f64::from(opus::SAMPLE_RATE);
+    let mut starts = Vec::with_capacity(ogg.packets.len());
+    let mut at = -i64::from(ogg.head.pre_skip);
+    for packet in &ogg.packets {
+        starts.push(at);
+        at += opus_stream::packet_samples(packet).context("Invalid Opus packet")? as i64;
+    }
+    let stream_end = ogg.total_samples.map_or(at, |total| total as i64);
+    let begin = ((start - OPUS_LEAD_SECONDS) * rate) as i64;
+    let end = (((start + length) * rate) as i64).min(stream_end);
+    let from = starts.iter().rposition(|&s| s <= begin).unwrap_or(0);
+    let to = starts.iter().position(|&s| s >= end).unwrap_or(starts.len());
+    if from >= to {
+        return Ok(None);
+    }
+    let pcm = opus_stream::decode_packets(&ogg.head, ogg.packets[from..to].iter().map(Vec::as_slice)).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let mut window = speech_window(&pcm, starts[from] as f64 / rate, start, length);
+    if let Some(window) = window.as_mut() {
+        window.truncate(((stream_end as f64 / rate - start) * 16_000.0).max(0.0) as usize);
+    }
+    Ok(window.filter(|w| !w.is_empty()))
+}
+
+/// The 16 kHz mono samples of `[start, start + length)` seconds from decoded `pcm` whose first sample is at `first` seconds.
+fn speech_window(pcm: &audio::Pcm, first: f64, start: f64, length: f64) -> Option<Vec<i16>> {
+    let mono = audio::to_mono_16k(pcm);
+    let begin = ((start - first) * 16_000.0).round().max(0.0) as usize;
+    let end = (begin + (length * 16_000.0).round() as usize).min(mono.len());
+    (begin < end).then(|| mono[begin..end].to_vec())
 }
 
 fn read_at(file: &mut File, offset: u64, length: usize) -> Result<Vec<u8>> {
     use std::io::{Seek, SeekFrom};
     file.seek(SeekFrom::Start(offset))?;
-    let mut bytes = vec![0u8; length];
-    file.read_exact(&mut bytes)?;
+    let mut bytes = Vec::new();
+    file.take(length as u64).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() == length, "The file ends inside a block");
     Ok(bytes)
 }
 
 /// Samples decoded in this process, for the royalty-free formats only.
 fn in_process_audio(source: &Path, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
     let head = read_head(source)?;
-    let is_flac = head.starts_with(b"fLaC") || head.starts_with(b"ID3");
     let is_wav = head.starts_with(b"RIFF") && &head[8..12] == b"WAVE";
-    if !is_flac && !is_wav && !mkv_copy::is_matroska(source) {
-        return Ok(None);
-    }
+    let is_ogg = opus_stream::is_ogg(&head);
+    let is_mp4 = &head[4..8] == b"ftyp";
+    let may_be_mpeg_audio = head.starts_with(b"ID3") || (head[0] == 0xFF && head[1] & 0xE0 == 0xE0);
     if mkv_copy::is_matroska(source) {
-        return flac_in_matroska(source, start, length, cancelled);
+        return audio_in_matroska(source, start, length, cancelled);
+    }
+    if is_mp4 {
+        return audio_in_mp4(source, start, length, cancelled);
+    }
+    if !head.starts_with(b"fLaC") && !is_wav && !is_ogg && !may_be_mpeg_audio {
+        return Ok(None);
     }
     too_large(source)?;
     let data = std::fs::read(source)?;
-    let decode = |from: u64, count: u64| if is_wav { wav::decode(&data, from, count) } else { flac::decode(&data, from, count) };
+    let is_flac = data[mp3::id3v2_len(&data)..].starts_with(b"fLaC");
+    if may_be_mpeg_audio && !is_flac {
+        if !mp3::is_mpeg_audio(&data) {
+            return Ok(None);
+        }
+        let layout = mp3::layout(&data).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let rate = f64::from(layout.sample_rate);
+        let floats = mp3::decode_layout(&layout, &data, (start * rate) as u64, (length * rate).ceil() as u64).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let pcm = audio::Pcm { sample_rate: layout.sample_rate, channels: layout.channels as u16, samples: mp3::to_i16(&floats) };
+        return Ok(Some(window(&pcm, 0.0, length)));
+    }
+    if is_ogg && !vorbis::is_ogg_vorbis(&data) {
+        return opus_in_ogg(&data, start, length);
+    }
+    let decode = |from: u64, count: u64| match (is_wav, is_ogg) {
+        (true, _) => wav::decode(&data, from, count),
+        (_, true) => vorbis::decode(&data, from, count),
+        _ => flac::decode(&data, from, count),
+    };
     let rate = decode(0, 0).map_err(|error| anyhow::anyhow!("{error}"))?.sample_rate;
     let pcm = decode((start * f64::from(rate)) as u64, (length * f64::from(rate)).ceil() as u64).map_err(|error| anyhow::anyhow!("{error}"))?;
     Ok(Some(window(&pcm, 0.0, length)))
@@ -350,7 +485,11 @@ mod tests {
         let Some(flac_file) = scratch.make("a.flac", false, &["-c:a", "flac"]) else { return };
         let wav_file = scratch.make("a.wav", false, &["-c:a", "pcm_s16le"]).unwrap();
         let mkv = scratch.make("a.mkv", true, &["-c:v", "h264", "-c:a", "flac", "-shortest"]).unwrap();
-        for path in [&flac_file, &wav_file, &mkv] {
+        let vorbis = ["-af", "pan=stereo|c0=c0|c1=c0", "-c:a", "vorbis", "-strict", "-2"];
+        let ogg = scratch.make("a.ogg", false, &vorbis).unwrap();
+        let vorbis_mkv = scratch.make("v.mkv", true, &[&["-c:v", "h264"], &vorbis[..], &["-shortest"]].concat()).unwrap();
+        let vorbis_webm = scratch.make("v.webm", true, &[&["-c:v", "libvpx"], &vorbis[..], &["-shortest"]].concat()).unwrap();
+        for path in [&flac_file, &wav_file, &mkv, &ogg, &vorbis_mkv, &vorbis_webm] {
             let wav_bytes = audio_wav(path, 1.0, 2.0, &never()).unwrap();
             assert_eq!(&wav_bytes[..4], b"RIFF");
             let samples = samples_of(&wav_bytes);
@@ -359,6 +498,117 @@ mod tests {
             assert!(level > 2_600.0 && level < 3_200.0, "{}: {level}", path.display());
         }
         assert!(audio_wav(&flac_file, 0.0, 700.0, &never()).is_err());
+    }
+
+    fn ffmpeg_speech(path: &Path, channels: u16, rate: u32) -> Vec<i16> {
+        let out = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(path).args(["-f", "s16le", "-acodec", "pcm_s16le", "-"]).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let samples = out.stdout.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+        audio::to_mono_16k(&audio::Pcm { sample_rate: rate, channels, samples })
+    }
+
+    #[test]
+    fn mp3_in_files_matroska_and_mp4_decodes_in_process_to_what_ffmpeg_gives() {
+        let scratch = Scratch::new("mp3");
+        let Some(mp3_file) = scratch.make("a.mp3", false, &["-c:a", "libmp3lame", "-b:a", "96k"]) else { return };
+        let tagged = scratch.make("t.mp3", false, &["-c:a", "libmp3lame", "-b:a", "64k", "-ar", "22050", "-id3v2_version", "3", "-metadata", "title=Speech"]).unwrap();
+        let mkv = scratch.make("a.mkv", true, &["-c:v", "h264", "-c:a", "libmp3lame", "-b:a", "128k", "-shortest"]).unwrap();
+        let mp4 = scratch.make("a.mp4", true, &["-c:v", "h264", "-c:a", "libmp3lame", "-b:a", "128k", "-shortest"]).unwrap();
+        for (path, rate) in [(&mp3_file, 44_100), (&tagged, 22_050), (&mkv, 44_100), (&mp4, 44_100)] {
+            let reference = ffmpeg_speech(path, 1, rate);
+            for (start, length) in [(0.0, 3.5), (1.0, 2.0), (2.7, 1.0)] {
+                let ours = in_process_audio(path, start, length, &never()).unwrap().unwrap_or_else(|| panic!("{} was not decoded in process", path.display()));
+                let from = (start * 16_000.0) as usize;
+                let want = &reference[from.min(reference.len())..((from + (length * 16_000.0) as usize).min(reference.len()))];
+                assert!((ours.len() as i64 - want.len() as i64).abs() <= 400, "{}: {start}+{length}: {} vs {}", path.display(), ours.len(), want.len());
+                let n = ours.len().min(want.len());
+                let closest = (-400i64..=400)
+                    .step_by(1)
+                    .filter(|shift| shift.unsigned_abs() as usize + 64 < n)
+                    .map(|shift| {
+                        (64..n - 64).map(|i| (i32::from(ours[i]) - i32::from(want[(i as i64 + shift) as usize])).abs()).max().unwrap()
+                    })
+                    .min()
+                    .unwrap();
+                assert!(closest <= 8, "{}: {start}+{length}: largest difference {closest}", path.display());
+            }
+            let wav_bytes = audio_wav(path, 1.0, 2.0, &never()).unwrap();
+            assert!((samples_of(&wav_bytes).len() as i64 - 32_000).abs() <= 400);
+        }
+    }
+
+    fn libopus_speech(path: &Path) -> Vec<i16> {
+        let out = Command::new("ffmpeg")
+            .args(["-v", "error", "-c:a", "libopus", "-i"])
+            .arg(path)
+            .args(["-ac", "1", "-ar", "48000", "-f", "s16le", "-"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let samples = out.stdout.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+        audio::to_mono_16k(&audio::Pcm { sample_rate: 48_000, channels: 1, samples })
+    }
+
+    #[test]
+    fn opus_in_ogg_webm_and_matroska_decodes_in_process_to_what_libopus_gives() {
+        let scratch = Scratch::new("opus");
+        let Some(ogg) = scratch.make("a.opus", false, &["-c:a", "libopus", "-b:a", "48k"]) else { return };
+        let webm = scratch.make("a.webm", true, &["-c:v", "libvpx-vp9", "-c:a", "libopus", "-shortest"]).unwrap();
+        let mkv = scratch.make("a.mkv", true, &["-c:v", "h264", "-c:a", "libopus", "-b:a", "24k", "-shortest"]).unwrap();
+        for path in [&ogg, &webm, &mkv] {
+            let reference = libopus_speech(path);
+            for (start, length) in [(0.0, 4.0), (1.0, 2.0), (2.7, 1.0), (3.5, 5.0)] {
+                let ours = in_process_audio(path, start, length, &never()).unwrap().unwrap();
+                let from = (start * 16_000.0) as usize;
+                let want = &reference[from.min(reference.len())..((from + (length * 16_000.0) as usize).min(reference.len()))];
+                let exact = path.extension().is_some_and(|e| e == "opus");
+                let length_slack = if exact { 2 } else { 400 };
+                assert!((ours.len() as i64 - want.len() as i64).abs() <= length_slack, "{}: {start}+{length}: {} vs {}", path.display(), ours.len(), want.len());
+                let edge = 24;
+                let n = ours.len().min(want.len()) - 2 * edge - 16;
+                let slack = if exact { 0 } else { 16 };
+                let closest = (-slack..=slack)
+                    .map(|shift: i64| {
+                        (0..n).map(|i| (i32::from(ours[edge + 16 + i]) - i32::from(want[(edge as i64 + 16 + i as i64 + shift) as usize])).abs()).max().unwrap()
+                    })
+                    .min()
+                    .unwrap();
+                assert!(closest <= 3, "{}: {start}+{length}: largest difference {closest}", path.display());
+            }
+            let wav_bytes = audio_wav(path, 1.0, 2.0, &never()).unwrap();
+            assert!((samples_of(&wav_bytes).len() as i64 - 32_000).abs() <= 2);
+        }
+    }
+
+    #[test]
+    fn hostile_opus_files_fail_or_decode_without_panicking() {
+        let scratch = Scratch::new("opus-hostile");
+        let Some(ogg) = scratch.make("h.opus", false, &["-c:a", "libopus", "-b:a", "32k", "-t", "2"]) else { return };
+        let webm = scratch.make("h.webm", true, &["-c:v", "libvpx-vp9", "-c:a", "libopus", "-t", "2"]).unwrap();
+        for path in [ogg, webm] {
+            let original = std::fs::read(&path).unwrap();
+            let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+            let mut next = move || {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                seed
+            };
+            for round in 0..150 {
+                let mut bytes = original.clone();
+                if round % 5 == 0 {
+                    bytes.truncate((next() as usize) % bytes.len());
+                }
+                for _ in 0..=round % 8 {
+                    let at = (next() as usize) % bytes.len().min(if round % 2 == 0 { 400 } else { usize::MAX });
+                    bytes[at] = if round % 3 == 0 { 0xFF } else { next() as u8 };
+                }
+                let hostile = path.with_file_name(format!("m{round}.{}", path.extension().unwrap().to_str().unwrap()));
+                std::fs::write(&hostile, &bytes).unwrap();
+                let _ = in_process_audio(&hostile, 0.5, 1.0, &never());
+                let _ = in_process_audio(&hostile, 1e12, 1e9, &never());
+            }
+        }
     }
 
     #[test]

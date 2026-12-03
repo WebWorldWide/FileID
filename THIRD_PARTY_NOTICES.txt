@@ -103,6 +103,12 @@ VP8 tables from RFC 6386 (fileid-video) RFC 6386
   https://www.rfc-editor.org/rfc/rfc6386
   distribution: the normative probability and quantizer tables of the VP8 specification, generated into shared/crates/fileid-video/src/codec/vp8/tables.rs and compiled into the engine; the RFC licenses its code components under the Simplified BSD licence of its section 20.26
 
+Opus reference decoder (fileid-video) xiph/opus 1.5.2, RFC 6716
+  Runtime / asset; licence: BSD-3-Clause
+  Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon
+  https://gitlab.xiph.org/xiph/opus
+  distribution: the entropy-coding, SILK and CELT tables and the fixed-point and floating-point algorithms of the Opus reference decoder, transcribed by shared/crates/fileid-video/tools/make_opus_tables.py into shared/crates/fileid-video/src/audio/opus and compiled into the engine; Opus is subject to the royalty-free patent licences of Xiph.Org (IPR 1524), Microsoft (IPR 1914) and Broadcom (IPR 1526)
+
 PDFium (bblanchon/pdfium-binaries chromium/7857) chromium/7857
   Runtime / asset; licence: Apache-2.0 AND BSD-3-Clause
   Copyright 2014 The PDFium Authors

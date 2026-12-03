@@ -4,6 +4,7 @@ mod common;
 
 use std::fs::File;
 use std::io::Cursor;
+use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
 use common::mux::{clip_names, decode_errors, ffprobe_packets, mux_fixture_dir, probe_field};
@@ -36,6 +37,7 @@ fn specs_of(file: &MatroskaFile) -> Vec<TrackSpec> {
             codec_delay_ns: t.codec_delay_ns,
             seek_preroll_ns: t.seek_preroll_ns,
             language: t.language.clone(),
+            roll_degrees: t.roll_degrees,
         })
         .collect()
 }
@@ -349,4 +351,93 @@ fn subtitle_packets_keep_their_duration_in_block_groups() {
         (500_000_000, Some(1_500_000_000), true)
     );
     assert_eq!(file.duration_ns, Some(2_000_000_000));
+}
+
+fn copy_with_roll(path: &std::path::Path, roll: f64) -> Vec<u8> {
+    let file = scan(File::open(path).unwrap(), &NEVER).unwrap();
+    let mut specs = specs_of(&file);
+    for spec in specs.iter_mut().filter(|s| s.kind == Kind::Video) {
+        spec.roll_degrees = roll;
+    }
+    let writer = MatroskaWriter::new(
+        Cursor::new(Vec::new()),
+        DocType::Matroska,
+        specs,
+        "fileid-test",
+    )
+    .unwrap();
+    copy_packets(
+        writer,
+        &file.packets,
+        File::open(path).unwrap(),
+        0,
+        file.duration_ns,
+        &NEVER,
+    )
+    .unwrap()
+    .into_inner()
+}
+
+#[test]
+fn a_picture_roll_is_written_read_back_and_honoured_by_ffmpeg() {
+    let source = mux_fixture_dir().join("av_h264_aac.mkv");
+    let scratch = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("roll-tests");
+    std::fs::create_dir_all(&scratch).unwrap();
+    for roll in [90.0, -90.0, 180.0, 0.0] {
+        let bytes = copy_with_roll(&source, roll);
+        let path = scratch.join(format!("roll_{}.mkv", roll as i32));
+        std::fs::write(&path, &bytes).unwrap();
+        let read = scan(Cursor::new(bytes), &NEVER).unwrap();
+        let video = read
+            .tracks
+            .iter()
+            .find(|t| t.kind == TrackKind::Video)
+            .unwrap();
+        assert_eq!(video.roll_degrees, roll);
+        assert_eq!(decode_errors(&path), "", "roll {roll}");
+        let probed = probe_field(&path, "stream_side_data=rotation");
+        let expected = if roll == 0.0 {
+            String::new()
+        } else {
+            format!("{}", if roll == 180.0 { -180 } else { roll as i32 })
+        };
+        assert_eq!(
+            probed
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(".000000"),
+            expected,
+            "ffprobe rotation for roll {roll}"
+        );
+        let frame = Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&path)
+            .args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-"])
+            .output()
+            .unwrap();
+        let (width, height) = jpeg_size(&frame.stdout);
+        let turned = roll.abs() == 90.0;
+        assert_eq!(
+            (width, height),
+            if turned { (96, 160) } else { (160, 96) },
+            "autorotated size for roll {roll}"
+        );
+    }
+}
+
+fn jpeg_size(data: &[u8]) -> (u32, u32) {
+    let mut at = 2;
+    while at + 9 < data.len() {
+        assert_eq!(data[at], 0xFF);
+        let marker = data[at + 1];
+        let length = usize::from(u16::from_be_bytes([data[at + 2], data[at + 3]]));
+        if (0xC0..=0xC3).contains(&marker) {
+            let height = u32::from(u16::from_be_bytes([data[at + 5], data[at + 6]]));
+            let width = u32::from(u16::from_be_bytes([data[at + 7], data[at + 8]]));
+            return (width, height);
+        }
+        at += 2 + length;
+    }
+    panic!("no frame header in the JPEG");
 }
