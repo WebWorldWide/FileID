@@ -40,7 +40,7 @@ public sealed class FaceGroupingOptInTests
         var match = Regex.Match(rust, "pub const TERMS_TEXT: &str = \"(.*?)\";", RegexOptions.Singleline);
         Assert.True(match.Success);
         var engineNote = Regex.Replace(match.Groups[1].Value, "\\\\\r?\n\\s*", "");
-        Assert.Equal(engineNote, FaceGroupingCard.Note);
+        Assert.Equal(FaceGroupingCard.Note, engineNote);
         Assert.Contains("public research datasets whose terms do not clearly allow commercial use", FaceGroupingCard.Note, StringComparison.Ordinal);
         Assert.Contains("only on this device", FaceGroupingCard.Note, StringComparison.Ordinal);
         Assert.Contains("remove face grouping at any time", FaceGroupingCard.Note, StringComparison.Ordinal);
