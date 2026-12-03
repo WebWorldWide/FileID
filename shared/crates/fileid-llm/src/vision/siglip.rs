@@ -7,6 +7,7 @@ use std::io::{Read, Seek};
 use super::attention::attend_all_llama;
 use super::image::{Preprocessed, RgbImage, fit_on_black};
 use super::math::{gelu_in_place, layer_norm_rows, layer_norm_rows_llama};
+use super::resample::Filter;
 use crate::error::{LlmError, Result};
 use crate::gguf::{GgmlType, Gguf, MetaValue};
 use crate::kernel::{F16Matrix, Isa, Pool};
@@ -192,7 +193,19 @@ impl<R: Read + Seek> Loader<'_, R> {
     }
 
     fn matrix(&mut self, name: &str, rows: usize, cols: usize) -> Result<F16Matrix> {
-        let (dtype, data) = self.raw(name, &[cols as u64, rows as u64])?;
+        self.matrix_of(name, &[cols as u64, rows as u64], rows, cols)
+    }
+
+    /// A `rows x cols` matrix stored under other dimensions with the same element order, such as
+    /// the patch convolution's `[patch, patch, 3, hidden]` kernel.
+    fn matrix_of(
+        &mut self,
+        name: &str,
+        dims: &[u64],
+        rows: usize,
+        cols: usize,
+    ) -> Result<F16Matrix> {
+        let (dtype, data) = self.raw(name, dims)?;
         let matrix = if dtype == GgmlType::F16 {
             F16Matrix::from_bytes(rows, cols, &data)
         } else {
@@ -231,7 +244,12 @@ impl SiglipEncoder {
         let hidden = c.hidden;
 
         let patch = Linear {
-            w: l.matrix("v.patch_embd.weight", hidden, c.patch_pixels())?,
+            w: l.matrix_of(
+                "v.patch_embd.weight",
+                &[c.patch_size as u64, c.patch_size as u64, 3, hidden as u64],
+                hidden,
+                c.patch_pixels(),
+            )?,
             b: Some(l.floats("v.patch_embd.bias", &[hidden as u64])?),
         };
         let positions = l.floats(
@@ -292,7 +310,7 @@ impl SiglipEncoder {
     /// normalises; there is no tiling of large images.
     pub fn preprocess(&self, image: &RgbImage) -> Preprocessed {
         let c = &self.config;
-        let fitted = fit_on_black(image, c.image_size, c.image_size, None);
+        let fitted = fit_on_black(image, c.image_size, c.image_size, Some(Filter::Bilinear));
         let plane = c.image_size * c.image_size;
         let mut planes = vec![0f32; 3 * plane];
         for (i, pixel) in fitted.data.chunks_exact(3).enumerate() {
