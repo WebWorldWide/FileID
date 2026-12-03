@@ -1,6 +1,6 @@
 //! Video analysis without FFmpeg: probing, frames at a time, speech audio, signal frames and the proxy copy.
 //!
-//! Probing and the royalty-free decoders (FLAC, Vorbis, PCM, Opus, MP3, Motion-JPEG) run in this process. Everything else uses the
+//! Probing and the royalty-free decoders (FLAC, Vorbis, PCM, Opus, MP3, Motion-JPEG, VP9 key frames) run in this process. Everything else uses the
 //! decoders the operating system already has: Media Foundation on Windows and, when installed, GStreamer on Linux.
 //! Nothing here bundles a codec, and a machine without a needed decoder reports the plain reason instead of failing late.
 
@@ -48,15 +48,15 @@ impl Support {
 }
 
 #[cfg(windows)]
-const MEDIA_FOUNDATION: &str = "Windows decodes the video with Media Foundation: H.264 and MPEG-4 always, HEVC, VP9 and AV1 when the Microsoft codec extensions are installed.";
+const MEDIA_FOUNDATION: &str = "Windows decodes the video with Media Foundation: H.264 and MPEG-4 always, HEVC, VP9 and AV1 when the Microsoft codec extensions are installed. Without the VP9 extension, VP9 videos in WebM or MKV show the key frame at or before the requested time, decoded by FileID.";
 
 #[cfg(unix)]
 fn gstreamer_decoders() -> Support {
     use crate::shell::gstreamer;
     match gstreamer::unavailable_reason() {
-        Some(reason) => Support::no(format!("{reason} Motion-JPEG video and WAV, FLAC, Vorbis, Opus and MP3 audio still work without it.")),
+        Some(reason) => Support::no(format!("{reason} Motion-JPEG video, VP9 video in WebM or MKV (the key frame at or before the requested time, decoded by FileID) and WAV, FLAC, Vorbis, Opus and MP3 audio still work without it.")),
         None if gstreamer::has_elements(&["uridecodebin", "videoconvert", "audioconvert", "appsink"]) => {
-            Support::yes("GStreamer on this computer decodes the video and audio; what it can open depends on the plugins installed (H.264, HEVC and AAC need gst-libav).")
+            Support::yes("GStreamer on this computer decodes the video and audio; what it can open depends on the plugins installed (H.264, HEVC and AAC need gst-libav). VP9 videos in WebM or MKV fall back to the key frame at or before the requested time, decoded by FileID.")
         }
         None => Support::no("GStreamer is installed but lacks its base plugins (uridecodebin, videoconvert, audioconvert); install gst-plugins-base."),
     }
@@ -145,9 +145,11 @@ fn resize_rgb(rgb: Vec<u8>, from: (u32, u32), to: (u32, u32)) -> Result<Vec<u8>>
     Ok(image::imageops::resize(&image, to.0, to.1, image::imageops::FilterType::Triangle).into_raw())
 }
 
-fn motion_jpeg_frame(source: &Path, seconds: f64, size: (u32, u32)) -> Result<Vec<u8>> {
+/// Motion-JPEG pictures are all key frames; a VP9 picture is the key frame at or before `seconds`, which can be
+/// earlier than the time asked for.
+fn own_frame(source: &Path, seconds: f64, size: (u32, u32)) -> Result<Vec<u8>> {
     let info = fileid_video::probe(File::open(source)?).map_err(|error| anyhow::anyhow!("{error}"))?;
-    ensure!(info.track.codec == Codec::Mjpeg, "not Motion-JPEG");
+    ensure!(matches!(info.track.codec, Codec::Mjpeg | Codec::Vp9), "no in-process decoder for this video");
     let duration = info.track.duration_ns.map_or(0.0, |ns| ns as f64 / 1e9);
     let fraction = if duration > 0.0 { (seconds / duration).clamp(0.0, 1.0) } else { 0.0 };
     let sample = fileid_video::keyframe_near(File::open(source)?, fraction).map_err(|error| anyhow::anyhow!("{error}"))?;
@@ -155,19 +157,30 @@ fn motion_jpeg_frame(source: &Path, seconds: f64, size: (u32, u32)) -> Result<Ve
     resize_rgb(frame.rgb, (frame.width, frame.height), size)
 }
 
-/// The picture at `seconds`, scaled to exactly `width` by `height`, as RGB bytes.
-pub(crate) fn frame_rgb(source: &Path, seconds: f64, width: u32, height: u32, cancelled: &AtomicBool) -> Result<Vec<u8>> {
-    ensure!(width > 0 && height > 0 && width <= MAX_FRAME_SIDE && height <= MAX_FRAME_SIDE && seconds.is_finite() && seconds >= 0.0, "Invalid frame request");
-    ensure!(!cancelled.load(Ordering::Acquire), "Export cancelled before publication");
-    if let Ok(frame) = motion_jpeg_frame(source, seconds, (width, height)) {
-        return Ok(frame);
-    }
+fn system_frame(source: &Path, seconds: f64, width: u32, height: u32, cancelled: &AtomicBool) -> Result<Vec<u8>> {
     let support = frame_support();
     ensure!(support.available, "{}", support.reason);
     #[cfg(windows)]
     return crate::shell::video::frame_at(source, seconds, width, height);
     #[cfg(unix)]
     return crate::shell::gstreamer::frame(source, seconds, width, height, cancelled);
+}
+
+/// The picture at `seconds`, scaled to exactly `width` by `height`, as RGB bytes. Motion-JPEG is decoded in process;
+/// VP9 goes to the system decoder for the exact frame and falls back to the in-process key frame when there is none.
+pub(crate) fn frame_rgb(source: &Path, seconds: f64, width: u32, height: u32, cancelled: &AtomicBool) -> Result<Vec<u8>> {
+    ensure!(width > 0 && height > 0 && width <= MAX_FRAME_SIDE && height <= MAX_FRAME_SIDE && seconds.is_finite() && seconds >= 0.0, "Invalid frame request");
+    ensure!(!cancelled.load(Ordering::Acquire), "Export cancelled before publication");
+    let codec = File::open(source).ok().and_then(|file| fileid_video::probe(file).ok()).map(|info| info.track.codec);
+    if codec == Some(Codec::Mjpeg)
+        && let Ok(frame) = own_frame(source, seconds, (width, height))
+    {
+        return Ok(frame);
+    }
+    match system_frame(source, seconds, width, height, cancelled) {
+        Err(error) if codec == Some(Codec::Vp9) => own_frame(source, seconds, (width, height)).map_err(|_| error),
+        result => result,
+    }
 }
 
 /// 1 fps grayscale signatures for `[start, end)`, keyed by media time.
@@ -212,7 +225,8 @@ fn audio_in_matroska(source: &Path, start: f64, length: f64, cancelled: &AtomicB
         "A_VORBIS" => vorbis_track(source, &file, track, start, length, cancelled),
         "A_OPUS" => opus_track(source, &file, track, start, length, cancelled),
         "A_MPEG/L3" | "A_MPEG/L2" | "A_MPEG/L1" => {
-            let packets: Vec<_> = file.packets.iter().filter(|p| p.track == track.number).map(|p| (p.pts_ns as f64 / 1e9, p.offset, p.size)).collect();
+            let delay = i64::try_from(track.codec_delay_ns).unwrap_or(i64::MAX);
+            let packets: Vec<_> = file.packets.iter().filter(|p| p.track == track.number).map(|p| (p.pts_ns.saturating_sub(delay) as f64 / 1e9, p.offset, p.size)).collect();
             mpeg_audio_packets(source, &packets, start, length, cancelled)
         }
         _ => Ok(None),
@@ -327,9 +341,22 @@ fn opus_in_ogg(data: &[u8], start: f64, length: f64) -> Result<Option<Vec<i16>>>
 }
 
 /// The 16 kHz mono samples of `[start, start + length)` seconds from decoded `pcm` whose first sample is at `first` seconds.
+///
+/// The cut is made in the source samples, so the 16 kHz grid starts at `start` as it does when the whole file is
+/// resampled; a few milliseconds of grid-aligned history before it keep the resampling filter warm.
 fn speech_window(pcm: &audio::Pcm, first: f64, start: f64, length: f64) -> Option<Vec<i16>> {
-    let mono = audio::to_mono_16k(pcm);
-    let begin = ((start - first) * 16_000.0).round().max(0.0) as usize;
+    let (rate, channels) = (u64::from(pcm.sample_rate.max(1)), usize::from(pcm.channels.max(1)));
+    let skip = (((start - first) * rate as f64).round().max(0.0) as usize).min(pcm.samples.len() / channels);
+    let (mut a, mut b) = (rate, 16_000u64);
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    let (in_step, out_step) = ((rate / a) as usize, (16_000 / a) as usize);
+    let steps = (skip / in_step).min((rate as usize / 100).div_ceil(in_step));
+    let history = steps * in_step;
+    let trimmed = audio::Pcm { sample_rate: pcm.sample_rate, channels: pcm.channels, samples: pcm.samples[(skip - history) * channels..].to_vec() };
+    let mono = audio::to_mono_16k(&trimmed);
+    let begin = (steps * out_step).min(mono.len());
     let end = (begin + (length * 16_000.0).round() as usize).min(mono.len());
     (begin < end).then(|| mono[begin..end].to_vec())
 }
@@ -526,7 +553,10 @@ mod tests {
                     .step_by(1)
                     .filter(|shift| shift.unsigned_abs() as usize + 64 < n)
                     .map(|shift| {
-                        (64..n - 64).map(|i| (i32::from(ours[i]) - i32::from(want[(i as i64 + shift) as usize])).abs()).max().unwrap()
+                        (64..n - 64)
+                            .filter_map(|i| usize::try_from(i as i64 + shift).ok().filter(|j| *j < want.len()).map(|j| (i32::from(ours[i]) - i32::from(want[j])).abs()))
+                            .max()
+                            .unwrap_or(i32::MAX)
                     })
                     .min()
                     .unwrap();
@@ -631,6 +661,18 @@ mod tests {
         assert!(signals.iter().all(|(_, pixels)| pixels.len() == SIGNAL_WIDTH * SIGNAL_HEIGHT));
         assert_ne!(signals[0].1, signals[2].1);
         assert!(frame_rgb(&avi, 2.0, 80, 48, &AtomicBool::new(true)).is_err());
+    }
+
+    #[test]
+    fn a_vp9_frame_is_the_key_frame_at_or_before_the_time_asked_for() {
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media/vp9.webm");
+        let at = |seconds: f64| own_frame(&clip, seconds, (80, 48)).unwrap();
+        assert_eq!(at(1.05).len(), 80 * 48 * 3);
+        assert_eq!(at(1.05), at(1.45));
+        assert_ne!(at(1.45), at(1.55));
+        assert_ne!(at(0.0), at(1.05));
+        let frame = frame_rgb(&clip, 1.2, 80, 48, &never()).unwrap();
+        assert!(frame.iter().any(|b| *b != frame[0]));
     }
 
     #[test]

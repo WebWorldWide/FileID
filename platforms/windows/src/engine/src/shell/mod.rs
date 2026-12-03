@@ -2390,7 +2390,7 @@ pub mod video {
         #[test]
         fn videos_avfoundation_cannot_open_get_a_frame_from_the_in_house_demuxer() {
             let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media");
-            for name in ["h264.mkv", "hevc.mkv", "h264.avi", "mjpeg.avi", "vp8.webm"] {
+            for name in ["h264.mkv", "hevc.mkv", "h264.avi", "mjpeg.avi", "vp8.webm", "vp9.webm"] {
                 let frame = super::keyframe_25pct(&media.join(name)).unwrap_or_else(|error| panic!("{name}: {error:#}"));
                 assert_eq!((frame.width, frame.height), (320, 180), "{name}");
                 assert!(frame.rgb.iter().any(|byte| *byte != frame.rgb[0]), "{name}: flat frame");
@@ -2401,7 +2401,7 @@ pub mod video {
         #[test]
         fn a_video_the_in_house_path_cannot_decode_falls_back_to_its_embedded_cover() {
             let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media");
-            let frame = super::keyframe_25pct(&media.join("vp9-cover.mkv")).expect("the attached cover");
+            let frame = super::keyframe_25pct(&media.join("mpeg4-cover.mkv")).expect("the attached cover");
             assert_eq!((frame.width, frame.height), (48, 32));
             assert!(frame.rgb[2] > frame.rgb[0], "not the blue cover: {:?}", &frame.rgb[..3]);
         }
