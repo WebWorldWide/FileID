@@ -114,6 +114,10 @@ impl KvCache {
             });
         }
         let dim = self.head_dim;
+        assert!(
+            (layer + 1) * self.n_kv_heads * self.max_ctx * dim <= self.keys.len(),
+            "layer {layer} is outside the cache"
+        );
         let keys = SendPtr(self.keys.as_mut_ptr());
         let values = SendPtr(self.values.as_mut_ptr());
         let (n_kv_heads, max_ctx) = (self.n_kv_heads, self.max_ctx);
