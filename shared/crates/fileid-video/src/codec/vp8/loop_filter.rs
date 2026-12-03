@@ -118,7 +118,7 @@ struct Limits {
     hev: i32,
 }
 
-fn limits(level: u8, sharpness: u8) -> Limits {
+fn limits(level: u8, sharpness: u8, key_frame: bool) -> Limits {
     let level = i32::from(level);
     let mut interior = level;
     if sharpness > 0 {
@@ -126,9 +126,12 @@ fn limits(level: u8, sharpness: u8) -> Limits {
         interior = interior.min(9 - i32::from(sharpness));
     }
     let interior = interior.max(1);
-    let hev = match level {
-        40.. => 2,
-        15..=39 => 1,
+    let hev = match (key_frame, level) {
+        (true, 40..) => 2,
+        (true, 15..=39) => 1,
+        (false, 40..) => 3,
+        (false, 20..=39) => 2,
+        (false, 15..=19) => 1,
         _ => 0,
     };
     Limits {
@@ -175,6 +178,7 @@ pub fn filter_frame(
     info: &[MbFilter],
     simple: bool,
     sharpness: u8,
+    key_frame: bool,
 ) {
     for mby in 0..mb_rows {
         for mbx in 0..mb_cols {
@@ -182,7 +186,7 @@ pub fn filter_frame(
             if mb.level == 0 {
                 continue;
             }
-            let l = limits(mb.level, sharpness);
+            let l = limits(mb.level, sharpness, key_frame);
             let count = if simple { 1 } else { 3 };
             for vertical in [true, false] {
                 let on_frame_edge = if vertical { mbx == 0 } else { mby == 0 };
