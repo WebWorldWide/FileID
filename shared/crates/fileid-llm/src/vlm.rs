@@ -24,7 +24,10 @@ pub struct VlmOptions {
     pub threads: usize,
     pub isa: Option<Isa>,
     pub limits: ImageLimits,
-    /// Evaluate small-batch attention in half precision like llama.cpp, for comparison runs.
+    /// Follow llama.cpp's CPU arithmetic in the vision tower and the language model (half-precision
+    /// attention for small batches, its Q8_0 accumulation order and rounding) so greedy text agrees
+    /// with it. On by default on AArch64 with half-precision arithmetic, off elsewhere; off selects the
+    /// f32 attention path.
     pub llama_attention: bool,
 }
 
@@ -34,8 +37,22 @@ impl Default for VlmOptions {
             threads: 4,
             isa: None,
             limits: ImageLimits::default(),
-            llama_attention: false,
+            llama_attention: llama_arithmetic_is_native(),
         }
+    }
+}
+
+/// llama.cpp's half-precision attention is what its AArch64 kernels do; without native half
+/// arithmetic (or off AArch64) following it costs software emulation for no agreement benefit, so
+/// the default there is the fast path.
+pub fn llama_arithmetic_is_native() -> bool {
+    #[cfg(target_arch = "aarch64")]
+    {
+        crate::kernel::fp16_neon::available()
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        false
     }
 }
 

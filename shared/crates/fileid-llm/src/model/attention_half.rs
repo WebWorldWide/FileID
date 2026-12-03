@@ -18,7 +18,29 @@ const ACCUMULATORS: usize = STEP / LANES;
 /// single-precision kernel.
 pub const MAX_BATCH: usize = 63;
 
-fn dot(key: &[u16], query: &[u16]) -> f32 {
+/// Whether the CPU does half-precision arithmetic natively; otherwise the same results come from
+/// the portable emulation.
+fn native_half() -> bool {
+    #[cfg(target_arch = "aarch64")]
+    {
+        crate::kernel::fp16_neon::available()
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        false
+    }
+}
+
+fn dot(native: bool, key: &[u16], query: &[u16]) -> f32 {
+    #[cfg(target_arch = "aarch64")]
+    if native {
+        return crate::kernel::fp16_neon::dot(key, query);
+    }
+    let _ = native;
+    dot_portable(key, query)
+}
+
+fn dot_portable(key: &[u16], query: &[u16]) -> f32 {
     let mut sums = [[0u16; LANES]; ACCUMULATORS];
     for start in (0..key.len()).step_by(STEP) {
         for (j, sum) in sums.iter_mut().enumerate() {
@@ -39,13 +61,23 @@ fn dot(key: &[u16], query: &[u16]) -> f32 {
     (folded[0] + folded[1]) + (folded[2] + folded[3])
 }
 
-fn scale_half(y: &mut [u16], factor: f32) {
+fn scale_half(native: bool, y: &mut [u16], factor: f32) {
     let factor = f32_to_f16(factor);
+    #[cfg(target_arch = "aarch64")]
+    if native {
+        return crate::kernel::fp16_neon::scale(y, factor);
+    }
+    let _ = native;
     y.iter_mut().for_each(|v| *v = f16_mul(*v, factor));
 }
 
-fn mad_half(y: &mut [u16], x: &[u16], factor: f32) {
+fn mad_half(native: bool, y: &mut [u16], x: &[u16], factor: f32) {
     let factor = f32_to_f16(factor);
+    #[cfg(target_arch = "aarch64")]
+    if native {
+        return crate::kernel::fp16_neon::mad(y, x, factor);
+    }
+    let _ = native;
     y.iter_mut()
         .zip(x)
         .for_each(|(v, x)| *v = f16_fma(*x, factor, *v));
@@ -60,6 +92,7 @@ struct Partial {
 }
 
 fn run_chunk(
+    native: bool,
     cache: &KvCache,
     layer: usize,
     kv_head: usize,
@@ -73,16 +106,21 @@ fn run_chunk(
         acc: vec![0u16; query.len()],
     };
     for pos in positions {
-        let score = dot(cache.key(layer, kv_head, pos), query) * scale;
+        let score = dot(native, cache.key(layer, kv_head, pos), query) * scale;
         let (shrink, weight) = if score > partial.max {
             let shrink = (partial.max - score).exp();
             partial.max = score;
-            scale_half(&mut partial.acc, shrink);
+            scale_half(native, &mut partial.acc, shrink);
             (shrink, 1.0)
         } else {
             (1.0, (score - partial.max).exp())
         };
-        mad_half(&mut partial.acc, cache.value(layer, kv_head, pos), weight);
+        mad_half(
+            native,
+            &mut partial.acc,
+            cache.value(layer, kv_head, pos),
+            weight,
+        );
         partial.sum = partial.sum.mul_add(shrink, weight);
     }
     partial
@@ -118,6 +156,7 @@ pub fn attend_half(
     let scale = 1.0 / (head_dim as f32).sqrt();
     let single = out.len() == n_heads * head_dim;
     let chunks = pool.threads();
+    let native = native_half();
     pool.for_each_chunk_mut(out, head_dim, &|index, dst| {
         let (token, head) = (index / n_heads, index % n_heads);
         let kv_head = head / group;
@@ -132,12 +171,20 @@ pub fn attend_half(
             let partials: Vec<Partial> = (0..chunks)
                 .map(|c| {
                     let (from, to) = (c * size, ((c + 1) * size).min(context));
-                    run_chunk(cache, layer, kv_head, &query, scale, from.min(to)..to)
+                    run_chunk(
+                        native,
+                        cache,
+                        layer,
+                        kv_head,
+                        &query,
+                        scale,
+                        from.min(to)..to,
+                    )
                 })
                 .collect();
             merge(&partials, dst);
         } else {
-            let whole = run_chunk(cache, layer, kv_head, &query, scale, 0..context);
+            let whole = run_chunk(native, cache, layer, kv_head, &query, scale, 0..context);
             let inverse = if whole.sum == 0.0 {
                 0.0
             } else {

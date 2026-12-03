@@ -45,7 +45,10 @@ impl Session {
         };
         let mut source = BufReader::with_capacity(1 << 20, File::open(path)?);
         let mut model = Model::load(&gguf, &mut source, options)?;
-        model.set_llama_attention(args.flag("llama-attention"));
+        model.set_llama_attention(
+            !args.flag("fast-attention")
+                && (args.flag("llama-attention") || fileid_llm::vlm::llama_arithmetic_is_native()),
+        );
         let tokenizer = Tokenizer::from_gguf(&gguf)?;
         let stop_tokens = ["<|im_end|>", "<|endoftext|>"]
             .iter()

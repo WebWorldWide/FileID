@@ -11,11 +11,11 @@ pub const TILE: usize = 64;
 
 /// Keys transposed per tile and values widened to single precision, built once per head.
 pub struct TiledKv {
-    dk: usize,
-    dv: usize,
-    n_kv: usize,
-    keys: Vec<f32>,
-    values: Vec<f32>,
+    pub(crate) dk: usize,
+    pub(crate) dv: usize,
+    pub(crate) n_kv: usize,
+    pub(crate) keys: Vec<f32>,
+    pub(crate) values: Vec<f32>,
 }
 
 impl TiledKv {
@@ -93,6 +93,43 @@ pub fn approx_exp(x: f32) -> f32 {
 
 /// Attention output (`dv` floats) for `query` over the first `visible` keys.
 pub fn attend_row(kv: &TiledKv, query: &[f32], visible: usize, scale: f32, out: &mut [f32]) {
+    attend_rows(kv, &[query], &[visible], scale, &mut [out]);
+}
+
+/// Attention for several queries against the same keys; each result equals `attend_row` for that
+/// query alone. Queries that see the same number of keys share the key and value loads.
+pub fn attend_rows(
+    kv: &TiledKv,
+    queries: &[&[f32]],
+    visibles: &[usize],
+    scale: f32,
+    outs: &mut [&mut [f32]],
+) {
+    assert!(queries.len() == visibles.len() && queries.len() == outs.len());
+    #[cfg(target_arch = "aarch64")]
+    if kv.dv.is_multiple_of(4) {
+        for ((qs, vs), os) in queries
+            .chunks(crate::flash_neon::GROUP)
+            .zip(visibles.chunks(crate::flash_neon::GROUP))
+            .zip(outs.chunks_mut(crate::flash_neon::GROUP))
+        {
+            crate::flash_neon::attend_group(kv, qs, vs, scale, os);
+        }
+        return;
+    }
+    for ((q, v), o) in queries.iter().zip(visibles).zip(outs.iter_mut()) {
+        attend_row_portable(kv, q, *v, scale, o);
+    }
+}
+
+/// The reference evaluation; the vector versions must equal it bit for bit.
+pub fn attend_row_portable(
+    kv: &TiledKv,
+    query: &[f32],
+    visible: usize,
+    scale: f32,
+    out: &mut [f32],
+) {
     let (dk, dv) = (kv.dk, kv.dv);
     let mut sum = 0f32;
     let mut max = f32::NEG_INFINITY;
@@ -222,6 +259,92 @@ mod tests {
                     "visible {visible}: {g} vs {w}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn grouped_queries_equal_the_portable_row_to_the_last_bit() {
+        let mut rng = Rng::new(77);
+        for (dk, dv, n_kv, spread) in [
+            (64, 64, 900, 1.0f32),
+            (128, 128, 300, 1.0),
+            (128, 128, 130, 25.0),
+            (32, 8, 70, 400.0),
+            (64, 64, 5, 1.0),
+            (5, 12, 64, 1.0),
+            (33, 20, 65, 1.0),
+            (7, 4, 63, 3.0),
+            (9, 6, 129, 1.0),
+            (96, 68, 128, 1.0),
+            (3, 76, 127, 1.0),
+        ] {
+            let half = |rng: &mut Rng, len: usize| -> Vec<u16> {
+                (0..len)
+                    .map(|_| f32_to_f16(rng.next_normal() * spread))
+                    .collect()
+            };
+            let keys: Vec<Vec<u16>> = (0..n_kv).map(|_| half(&mut rng, dk)).collect();
+            let values: Vec<Vec<u16>> = (0..n_kv).map(|_| half(&mut rng, dv)).collect();
+            let kv = TiledKv::new(dk, dv, n_kv, |p| &keys[p], |p| &values[p]);
+            let queries: Vec<Vec<f32>> = (0..6)
+                .map(|_| (0..dk).map(|_| rng.next_normal() * spread).collect())
+                .collect();
+            let refs: Vec<&[f32]> = queries.iter().map(|q| q.as_slice()).collect();
+            let scale = 1.0 / (dk as f32).sqrt();
+            let counts: [[usize; 6]; 3] = [
+                [n_kv; 6],
+                [1, 2, 3, 4, 5, 6],
+                [n_kv, n_kv / 2 + 1, n_kv, n_kv.min(64), n_kv.min(65), 1],
+            ];
+            for visibles in counts {
+                let visibles = visibles.map(|v| v.min(n_kv));
+                let mut fast = vec![vec![0f32; dv]; 6];
+                let mut outs: Vec<&mut [f32]> = fast.iter_mut().map(|o| o.as_mut_slice()).collect();
+                attend_rows(&kv, &refs, &visibles, scale, &mut outs);
+                for (i, got) in fast.iter().enumerate() {
+                    let mut want = vec![0f32; dv];
+                    attend_row_portable(&kv, &queries[i], visibles[i], scale, &mut want);
+                    let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                    assert_eq!(
+                        bits(got),
+                        bits(&want),
+                        "dk {dk} dv {dv} query {i} sees {}",
+                        visibles[i]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_rows() {
+        let (dk, n_kv) = (64, 912);
+        let mut rng = Rng::new(5);
+        let half = |rng: &mut Rng, len: usize| -> Vec<u16> {
+            (0..len).map(|_| f32_to_f16(rng.next_normal())).collect()
+        };
+        let keys: Vec<Vec<u16>> = (0..n_kv).map(|_| half(&mut rng, dk)).collect();
+        let values: Vec<Vec<u16>> = (0..n_kv).map(|_| half(&mut rng, dk)).collect();
+        let kv = TiledKv::new(dk, dk, n_kv, |p| &keys[p], |p| &values[p]);
+        let q: Vec<f32> = (0..dk).map(|_| rng.next_normal()).collect();
+        let mut out = vec![0f32; dk];
+        for (name, f) in [
+            (
+                "fast",
+                attend_row as fn(&TiledKv, &[f32], usize, f32, &mut [f32]),
+            ),
+            ("portable", attend_row_portable),
+        ] {
+            let mut times: Vec<std::time::Duration> = (0..300)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    f(&kv, &q, n_kv, 0.125, &mut out);
+                    t.elapsed()
+                })
+                .collect();
+            times.sort();
+            println!("{name}: min {:?} median {:?} per row", times[0], times[150]);
         }
     }
 
