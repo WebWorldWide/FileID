@@ -653,8 +653,8 @@ mod tests {
         let answer = lease.generate("What colour is the large circle in this image? Answer with one word.", Image::TestCard, 8, 448, &cancel).await.unwrap();
         assert!(answer.to_lowercase().contains("red"), "{answer}");
         let mut chunks = Vec::new();
-        let first = lease.chat("Request: dogs\nMatches found: 0\n<evidence>\n</evidence>", &cancel, |chunk| chunks.push(chunk.to_owned())).await.unwrap();
-        let again = lease.chat("Request: dogs\nMatches found: 0\n<evidence>\n</evidence>", &cancel, |_| {}).await.unwrap();
+        let first = lease.chat("Matches found: 0\n<evidence>\n</evidence>\nQuestion: dogs", &cancel, |chunk| chunks.push(chunk.to_owned())).await.unwrap();
+        let again = lease.chat("Matches found: 0\n<evidence>\n</evidence>\nQuestion: dogs", &cancel, |_| {}).await.unwrap();
         assert_eq!(first, again, "the prompt cache must not change a greedy answer");
         assert!(!chunks.is_empty());
         let stop = Arc::new(AtomicBool::new(false));

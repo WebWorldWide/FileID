@@ -65,7 +65,7 @@ pub(super) fn validate(recipe: &ToolRecipe) -> Result<()> {
     let format = recipe.format.as_str();
     match recipe.kind.as_str() {
         "trim" => {
-            ensure!(["mp4", "mov"].contains(&format), message::TRIM_FORMAT);
+            ensure!(["mp4", "mov", "mkv", "webm"].contains(&format), message::TRIM_FORMAT);
             let mode = recipe.trim_mode.as_deref().filter(|mode| ["keyframe", "exact"].contains(mode));
             let mode = mode.context(message::TRIM_MODE)?;
             ensure!(mode == "keyframe" || format == "mp4", message::EXACT_TRIM_FORMAT);
@@ -76,9 +76,9 @@ pub(super) fn validate(recipe: &ToolRecipe) -> Result<()> {
             ensure!(start >= 0.0, message::TRIM_NEGATIVE);
             ensure!(end - start >= 0.1, message::TRIM_RANGE);
         }
-        "remux" => ensure!(["mp4", "mov"].contains(&format), message::REMUX_FORMAT),
+        "remux" => ensure!(["mp4", "mov", "mkv", "webm"].contains(&format), message::REMUX_FORMAT),
         "audio" => ensure!(format == "m4a", message::AUDIO_FORMAT),
-        "proxy" => ensure!(format == "mp4" && [640, 960].contains(&recipe.max_dimension), message::PROXY_FORMAT),
+        "proxy" => ensure!(["mp4", "webm"].contains(&format) && [640, 960].contains(&recipe.max_dimension), message::PROXY_FORMAT),
         _ => {
             ensure!(matches!(recipe.rotation_degrees, Some(90 | 180 | 270)), message::ROTATION);
             ensure!(["mp4", "mov"].contains(&format), message::ROTATE_FORMAT);
@@ -113,6 +113,8 @@ fn source_container(source: &Path) -> Option<&'static str> {
     match source.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "mp4" | "m4v" => Some("mp4"),
         "mov" => Some("mov"),
+        "mkv" => Some("mkv"),
+        "webm" => Some("webm"),
         _ => None,
     }
 }
@@ -194,11 +196,15 @@ pub(super) fn check_source(recipe: &ToolRecipe, source: &Path, probe: &MediaProb
     }
     ensure!(probe.video_count == 1, message::NO_VIDEO);
     if copies_streams(recipe) {
-        ensure!(
-            matches!(probe.video_codec.as_deref(), Some("h264" | "hevc"))
-                && (probe.audio_count == 0 || probe.audio_codec.as_deref() == Some("aac")),
-            message::COPY_CODECS
-        );
+        if matches!(container, "mkv" | "webm") || super::mkv_copy::is_matroska_format(&recipe.format) {
+            super::mkv_copy::check_codecs(recipe, probe)?;
+        } else {
+            ensure!(
+                matches!(probe.video_codec.as_deref(), Some("h264" | "hevc"))
+                    && (probe.audio_count == 0 || probe.audio_codec.as_deref() == Some("aac")),
+                message::COPY_CODECS
+            );
+        }
     } else {
         ensure!(!probe.hdr, message::HDR);
     }
@@ -288,7 +294,8 @@ pub(super) fn verify(recipe: &ToolRecipe, source: &MediaProbe, output: &MediaPro
         ensure!(output.video_codec == source.video_codec && output.audio_codec == source.audio_codec,
             "Output validation rejected re-encoded streams.");
     } else {
-        ensure!(output.video_codec.as_deref() == Some("h264") && (source.audio_count == 0 || output.audio_codec.as_deref() == Some("aac")),
+        let (video, audio) = if recipe.format == "webm" { ("vp9", "opus") } else { ("h264", "aac") };
+        ensure!(output.video_codec.as_deref() == Some(video) && (source.audio_count == 0 || output.audio_codec.as_deref() == Some(audio)),
             "Output validation rejected the codec.");
     }
     let length = end - start;
@@ -331,6 +338,7 @@ pub(super) fn summary(recipe: &ToolRecipe) -> &'static str {
         ("trim", _) => "Streams copied without re-encoding; the output may start at the keyframe before the requested time.",
         ("remux", _) => "Streams copied into a new container without re-encoding.",
         ("audio", _) => "Audio converted to AAC.",
+        ("proxy", _) if recipe.format == "webm" => "Small VP9 and Opus preview copy linked to its source.",
         ("proxy", _) => "Small H.264 preview copy linked to its source.",
         _ => "Orientation changed; streams copied without re-encoding.",
     }
@@ -343,14 +351,34 @@ pub(super) trait MediaRuntime: Send + Sync {
     fn export(&self, recipe: &ToolRecipe, source: &Path, probe: &MediaProbe, _stage: &Path, stage_file: &File, cancelled: &AtomicBool) -> Result<()> {
         self.run(&ffmpeg_args(recipe, source, probe)?, stage_file, cancelled)
     }
+    /// Refuses recipes this runtime cannot perform; `probe` is the source when it has been read.
+    fn can_run(&self, recipe: &ToolRecipe, _probe: Option<&MediaProbe>) -> Result<()> {
+        ensure!(self.matroska() || !super::mkv_copy::is_matroska_format(&recipe.format), message::REMUX_FORMAT);
+        Ok(())
+    }
+    /// Whether MKV and WebM files are accepted as sources and written as outputs.
+    fn matroska(&self) -> bool {
+        false
+    }
+    /// Refuses a recipe the source file's container cannot take, before any output exists.
+    fn can_run_source(&self, _recipe: &ToolRecipe, _source: &Path) -> Result<()> {
+        Ok(())
+    }
+    fn kind_available(&self, _kind: &str) -> bool {
+        true
+    }
+    /// The container a proxy copy is written in.
+    fn proxy_format(&self) -> &'static str {
+        "mp4"
+    }
     fn probe_stage(&self, path: &Path, _recipe: &ToolRecipe) -> Result<MediaProbe> {
         self.probe(path)
     }
     fn summary(&self, recipe: &ToolRecipe) -> &'static str {
         summary(recipe)
     }
-    fn detail(&self, kind: &str) -> &'static str {
-        detail(kind)
+    fn detail(&self, kind: &str) -> String {
+        detail(kind).into()
     }
 }
 
@@ -415,12 +443,12 @@ impl MediaRuntime for AppleRuntime {
         }
     }
 
-    fn detail(&self, kind: &str) -> &'static str {
+    fn detail(&self, kind: &str) -> String {
         match kind {
-            "trim" => "Keep a start-to-end interval. Keyframe mode copies H.264/HEVC video and AAC audio without re-encoding; exact mode re-encodes to H.264/AAC MP4 for a frame-accurate cut and refuses HDR. Outputs are reopened to check streams, duration and audio/video sync. Originals are preserved.",
-            "remux" => "Move H.264/HEVC video and AAC audio between MP4 and MOV without re-encoding. Other codecs are refused rather than converted. Camera/location metadata is stripped; timed metadata and timecode tracks are not carried over.",
-            "rotate" => "Turn the displayed picture 90, 180 or 270 degrees clockwise by changing its orientation matrix. H.264/HEVC video and AAC audio are copied without re-encoding.",
-            other => detail(other),
+            "trim" => "Keep a start-to-end interval. Keyframe mode copies H.264/HEVC video and AAC audio without re-encoding; exact mode re-encodes to H.264/AAC MP4 for a frame-accurate cut and refuses HDR. Outputs are reopened to check streams, duration and audio/video sync. Originals are preserved.".into(),
+            "remux" => "Move H.264/HEVC video and AAC audio between MP4 and MOV without re-encoding. Other codecs are refused rather than converted. Camera/location metadata is stripped; timed metadata and timecode tracks are not carried over.".into(),
+            "rotate" => "Turn the displayed picture 90, 180 or 270 degrees clockwise by changing its orientation matrix. H.264/HEVC video and AAC audio are copied without re-encoding.".into(),
+            other => detail(other).into(),
         }
     }
 }
@@ -436,11 +464,36 @@ struct VettedRuntime;
 
 impl MediaRuntime for VettedRuntime {
     fn probe(&self, path: &Path) -> Result<MediaProbe> {
+        if super::mkv_copy::is_matroska(path) {
+            return super::mkv_copy::probe(path);
+        }
         parse_probe(&super::video_export::probe_json(path)?)
     }
 
     fn run(&self, args: &[String], stage: &File, cancelled: &AtomicBool) -> Result<()> {
         super::video_export::run_to_stage(args, stage, cancelled)
+    }
+
+    fn export(&self, recipe: &ToolRecipe, source: &Path, probe: &MediaProbe, stage: &Path, stage_file: &File, cancelled: &AtomicBool) -> Result<()> {
+        if super::mkv_copy::is_matroska_format(&recipe.format) || super::mkv_copy::is_matroska(source) {
+            return super::mp4_copy::CopyRuntime.export(recipe, source, probe, stage, stage_file, cancelled);
+        }
+        self.run(&ffmpeg_args(recipe, source, probe)?, stage_file, cancelled)
+    }
+
+    fn can_run(&self, recipe: &ToolRecipe, probe: Option<&MediaProbe>) -> Result<()> {
+        if super::mkv_copy::is_matroska_format(&recipe.format) {
+            return super::mp4_copy::CopyRuntime.can_run(recipe, probe);
+        }
+        Ok(())
+    }
+
+    fn matroska(&self) -> bool {
+        true
+    }
+
+    fn can_run_source(&self, recipe: &ToolRecipe, source: &Path) -> Result<()> {
+        super::mp4_copy::CopyRuntime.can_run_source(recipe, source)
     }
 }
 
@@ -452,20 +505,35 @@ pub(super) fn runtime() -> Option<Arc<dyn MediaRuntime>> {
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
     return Some(Arc::new(AppleRuntime));
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
-    super::video_export::available().then(|| Arc::new(VettedRuntime) as Arc<dyn MediaRuntime>)
+    if super::video_export::available() {
+        return Some(Arc::new(VettedRuntime) as Arc<dyn MediaRuntime>);
+    }
+    #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
+    Some(Arc::new(super::mp4_copy::CopyRuntime) as Arc<dyn MediaRuntime>)
+}
+
+fn check_input(runtime: &dyn MediaRuntime, recipe: &ToolRecipe, source: &Path) -> Result<()> {
+    let container = source_container(source).context(message::INPUT)?;
+    ensure!(runtime.matroska() || !matches!(container, "mkv" | "webm"), message::INPUT);
+    runtime.can_run_source(recipe, source)
 }
 
 pub(super) fn preview(runtime: &dyn MediaRuntime, recipe: &ToolRecipe, source: &Path) -> Result<&'static str> {
     validate(recipe)?;
-    source_container(source).context(message::INPUT)?;
-    check_source(recipe, source, &runtime.probe(source)?)?;
+    check_input(runtime, recipe, source)?;
+    runtime.can_run(recipe, None)?;
+    let probe = runtime.probe(source)?;
+    check_source(recipe, source, &probe)?;
+    runtime.can_run(recipe, Some(&probe))?;
     Ok(runtime.summary(recipe))
 }
 
 pub(super) fn export(runtime: &dyn MediaRuntime, recipe: &ToolRecipe, source: &Path, stage: (&Path, &File), cancelled: &AtomicBool) -> Result<MediaProbe> {
     validate(recipe)?;
+    check_input(runtime, recipe, source)?;
     let before = runtime.probe(source)?;
     check_source(recipe, source, &before)?;
+    runtime.can_run(recipe, Some(&before))?;
     runtime.export(recipe, source, &before, stage.0, stage.1, cancelled)?;
     stage.1.sync_all()?;
     Ok(before)
@@ -555,7 +623,7 @@ pub(super) mod tests {
         let check = |recipe: &ToolRecipe, path: &str, probe: &MediaProbe| check_source(recipe, Path::new(path), probe).err().map(|error| error.to_string());
         assert_eq!(check(&recipe("remux", "mov"), "/clip.mov", &source), Some(message::already_container("mov")));
         assert_eq!(check(&recipe("remux", "mp4"), "/clip.m4v", &source), Some(message::already_container("mp4")));
-        assert_eq!(check(&recipe("remux", "mp4"), "/clip.mkv", &source).as_deref(), Some(message::INPUT));
+        assert_eq!(check(&recipe("remux", "mp4"), "/clip.avi", &source).as_deref(), Some(message::INPUT));
         let pcm = MediaProbe { audio_codec: Some("pcm_s16le".into()), ..source.clone() };
         assert_eq!(check(&recipe("remux", "mp4"), "/clip.mov", &pcm).as_deref(), Some(message::COPY_CODECS));
         assert_eq!(check(&recipe("proxy", "mp4"), "/clip.mov", &pcm), None);

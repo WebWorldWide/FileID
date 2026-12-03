@@ -1208,6 +1208,17 @@ async fn handle_line(d: &Dispatcher, line: &str) {
             let database = db.cloned();
             spawn_guarded(&sink.clone(), commands::tools::handle(sink, database, payload.request));
         }
+        CommandPayload::CatalogRequest(payload) if payload.request.action == commands::face_grouping::REMOVE_ACTION => {
+            let rejection = commands::face_grouping::rejection(&payload.request.request_id);
+            spawn_mutation_with_rejection(
+                mutation_gate,
+                sink,
+                scan_state,
+                rejection,
+                commands::face_grouping::handle_remove(sink.clone(), db.cloned(), payload.request),
+            )
+            .await;
+        }
         CommandPayload::CatalogRequest(payload) => {
             let sink = sink.clone();
             let database = db.cloned();

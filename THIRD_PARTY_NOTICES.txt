@@ -119,7 +119,7 @@ llama.cpp (llama-server) b12774
   Runtime / asset; licence: MIT
   Copyright (c) The ggml authors
   https://github.com/ggml-org/llama.cpp
-  distribution: Linux: built from the pinned source with the outbound-HTTP patch; Windows: SHA-256-pinned Vulkan build staged by fetch-store-runtimes.ps1 in the Store package, the MSI and the setup bundle (ggml is part of the same release). Its THIRD-PARTY-NOTICES.txt (cpp-httplib, nlohmann/json, stb_image, miniaudio, subprocess.h) is staged with it
+  distribution: Linux: built from the pinned source with the outbound-HTTP patch; Windows: SHA-256-pinned Vulkan build (x64 and ARM64 archives) staged by fetch-store-runtimes.ps1 in the Store package, the MSI and the setup bundle (ggml is part of the same release). Its THIRD-PARTY-NOTICES.txt (cpp-httplib, nlohmann/json, stb_image, miniaudio, subprocess.h) is staged with it
 
 SQLite (bundled by rusqlite / libsqlite3-sys) bundled
   Runtime / asset; licence: LicenseRef-Public-Domain
@@ -189,7 +189,7 @@ Microsoft.Graphics.Win2D 1.3.0
   Copyright (c) Microsoft Corporation
   distribution: Microsoft.Graphics.Win2D.dll shipped with the Windows app
 
-Microsoft.Data.Sqlite 9.0.0
+Microsoft.Data.Sqlite 9.0.23
   NuGet package; licence: MIT
   Copyright (c) .NET Foundation and Contributors
   distribution: shipped with the Windows app
@@ -199,7 +199,7 @@ SQLitePCLRaw.lib.e_sqlite3 3.53.3
   Copyright 2014-2025 SourceGear, LLC
   distribution: native e_sqlite3 shipped with the Windows app; SQLite itself is public domain
 
-Microsoft.Data.Sqlite.Core 9.0.0
+Microsoft.Data.Sqlite.Core 9.0.23
   NuGet package; licence: MIT
   Copyright (c) .NET Foundation and Contributors
   distribution: dependency of Microsoft.Data.Sqlite / Microsoft.Extensions.Caching.Memory, shipped with the Windows app
@@ -259,7 +259,7 @@ Microsoft.Web.WebView2 1.0.2903.40
   distribution: transitive dependency of Microsoft.WindowsAppSDK; its managed wrapper may ship with the Windows app
   note: Redistributed under the licence file inside the package, a short BSD-style grant that requires the copyright notice and licence text to travel with binaries. The package's own LICENSE.txt is not vendored in this repository; compare it with the restored nupkg on a Windows build host before release.
 
-Build-time and test-only packages (not redistributed): Microsoft.Windows.SDK.BuildTools 10.0.26100.4654 (LicenseRef-Microsoft-SDK), Microsoft.NET.Test.Sdk 17.11.1 (MIT), Microsoft.CodeCoverage $(MicrosoftCodeCoverageVersion) (MIT), xunit 2.9.3 (Apache-2.0), xunit.runner.visualstudio 2.8.2 (MIT), WixToolset.UI.wixext 4.0.5 (MS-RL), WixToolset.Bal.wixext 4.0.5 (MS-RL)
+Build-time and test-only packages (not redistributed): Microsoft.Windows.SDK.BuildTools 10.0.26100.4654 (LicenseRef-Microsoft-SDK), Microsoft.NET.Test.Sdk 17.14.2 (MIT), Microsoft.CodeCoverage $(MicrosoftCodeCoverageVersion) (MIT), xunit 2.9.3 (Apache-2.0), xunit.runner.visualstudio 2.8.2 (MIT), WixToolset.UI.wixext 4.0.5 (MS-RL), WixToolset.Bal.wixext 4.0.5 (MS-RL)
 
 
 ==============================================================================
@@ -348,7 +348,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (457)
+4. Rust crates (436)
 ==============================================================================
 
 adler2 2.0.1  [0BSD OR MIT OR Apache-2.0]
@@ -357,6 +357,9 @@ adler2 2.0.1  [0BSD OR MIT OR Apache-2.0]
 aho-corasick 1.1.4  [Unlicense OR MIT]
   Copyright (c) 2015 Andrew Gallant
   https://github.com/BurntSushi/aho-corasick
+alloca 0.4.0  [MIT]
+  Copyright (c) 2021 Adel Prokurov
+  https://github.com/playXE/alloca-rs
 allocator-api2 0.2.21  [MIT OR Apache-2.0]
   Authors: Zakarum <zaq.dev@icloud.com>
   https://github.com/zakarumych/allocator-api2
@@ -383,9 +386,6 @@ anymap3 1.1.0  [BlueOak-1.0.0 OR MIT OR Apache-2.0]
 approx 0.5.1  [Apache-2.0]
   Authors: Brendan Zabarauskas <bjzaba@yahoo.com.au>
   https://github.com/brendanzab/approx
-arrayref 0.3.9  [BSD-2-Clause]
-  Copyright (c) 2015 David Roundy <roundyd@physics.oregonstate.edu>
-  https://github.com/droundy/arrayref
 arrayvec 0.7.6  [MIT OR Apache-2.0]
   Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
   https://github.com/bluss/arrayvec
@@ -416,18 +416,9 @@ bitflags 2.11.1  [MIT OR Apache-2.0]
 bitflags 2.13.1  [MIT OR Apache-2.0]
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/bitflags/bitflags
-blake3 1.8.5  [CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception]
+blake3 1.8.8  [CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception]
   Copyright 2019 Jack O'Connor and Samuel Neves
   https://github.com/BLAKE3-team/BLAKE3
-blake3 1.8.6  [CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception]
-  Copyright 2019 Jack O'Connor and Samuel Neves
-  https://github.com/BLAKE3-team/BLAKE3
-blake3 1.8.7  [CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception]
-  Copyright 2019 Jack O'Connor and Samuel Neves
-  https://github.com/BLAKE3-team/BLAKE3
-block-buffer 0.12.1  [MIT OR Apache-2.0]
-  Copyright (c) 2018-2025 The RustCrypto Project Developers
-  https://github.com/RustCrypto/utils
 borsh 1.8.1  [MIT OR Apache-2.0]
   Copyright 2019 Near
   https://github.com/near/borsh-rs
@@ -497,9 +488,6 @@ chacha20 0.10.1  [MIT OR Apache-2.0]
 chacha20 0.10.2  [MIT OR Apache-2.0]
   Copyright (c) 2019-2026 The RustCrypto Project Developers
   https://github.com/RustCrypto/stream-ciphers
-chrono 0.4.44  [MIT OR Apache-2.0]
-  Copyright (c) 2014, Kang Seonghoon.
-  https://github.com/chronotope/chrono
 chrono 0.4.45  [MIT OR Apache-2.0]
   Copyright (c) 2014, Kang Seonghoon.
   https://github.com/chronotope/chrono
@@ -548,12 +536,9 @@ console_log 1.0.0  [MIT/Apache-2.0]
 console_log 1.1.0  [MIT/Apache-2.0]
   Copyright (c) 2018 Matthew Nicholson
   https://github.com/iamcodemaker/console_log
-const-oid 0.10.2  [Apache-2.0 OR MIT]
-  Copyright (c) 2020-2026 The RustCrypto Project Developers
-  https://github.com/RustCrypto/formats
-constant_time_eq 0.4.2  [CC0-1.0 OR MIT-0 OR Apache-2.0]
+constant_time_eq 0.6.2  [CC0-1.0 OR MIT-0 OR Apache-2.0]
   Authors: Cesar Eduardo Barros <cesarb@cesarb.eti.br>
-  https://github.com/cesarb/constant_time_eq
+  https://codeberg.org/cesarb/constant_time_eq
 convert_case 0.10.0  [MIT]
   Copyright (c) 2025 rutrum
   https://github.com/rutrum/convert-case
@@ -572,12 +557,12 @@ cpufeatures 0.3.0  [MIT OR Apache-2.0]
 crc32fast 1.5.0  [MIT OR Apache-2.0]
   Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
   https://github.com/srijs/rust-crc32fast
-criterion 0.5.1  [Apache-2.0 OR MIT]
+criterion 0.8.2  [Apache-2.0 OR MIT]
   Copyright (c) 2014 Jorge Aparicio
-  https://github.com/bheisler/criterion.rs
-criterion-plot 0.5.0  [MIT/Apache-2.0]
+  https://github.com/criterion-rs/criterion.rs
+criterion-plot 0.8.2  [Apache-2.0 OR MIT]
   Copyright (c) 2014 Jorge Aparicio
-  https://github.com/bheisler/criterion.rs
+  https://github.com/criterion-rs/criterion.rs
 critical-section 1.2.0  [MIT OR Apache-2.0]
   Copyright (c) 2022 The critical-section authors
   https://github.com/rust-embedded/critical-section
@@ -605,9 +590,6 @@ crossterm_winapi 0.9.1  [MIT]
 crunchy 0.2.4  [MIT]
   Copyright 2017-2023 Eira Fransham.
   https://github.com/eira-fransham/crunchy
-crypto-common 0.2.2  [MIT OR Apache-2.0]
-  Copyright (c) 2021-2026 RustCrypto Developers
-  https://github.com/RustCrypto/traits
 darling 0.24.0  [MIT]
   Copyright (c) 2017 Ted Driggs
   https://github.com/TedDriggs/darling
@@ -630,10 +612,6 @@ derive_more 2.1.1  [MIT]
 derive_more-impl 2.1.1  [MIT]
   Copyright (c) 2016 Jelte Fennema
   https://github.com/JelteF/derive_more
-digest 0.11.3  [MIT OR Apache-2.0]
-  Copyright (c) 2017-2025 RustCrypto Developers
-  Copyright (c) 2017 Artyom Pavlov
-  https://github.com/RustCrypto/traits
 document-features 0.2.12  [MIT OR Apache-2.0]
   Copyright (c) 2020 Olivier Goffart <ogoffart@sixtyfps.io>
   https://github.com/slint-ui/document-features
@@ -820,12 +798,6 @@ hashlink 0.12.2  [MIT OR Apache-2.0]
 heck 0.5.0  [MIT OR Apache-2.0]
   Copyright (c) 2015 The Rust Project Developers
   https://github.com/withoutboats/heck
-hermit-abi 0.5.2  [MIT OR Apache-2.0]
-  Authors: Stefan Lankes
-  https://github.com/hermit-os/hermit-rs
-hybrid-array 0.4.15  [MIT OR Apache-2.0]
-  Copyright (c) 2022-2026 The RustCrypto Project Developers
-  https://github.com/RustCrypto/hybrid-array
 iana-time-zone 0.1.65  [MIT OR Apache-2.0]
   Copyright 2020 Andrew Straw
   Copyright (c) 2020 Andrew D. Straw
@@ -858,10 +830,7 @@ instability 0.3.13  [MIT]
 inventory 0.3.25  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/inventory
-is-terminal 0.4.17  [MIT]
-  Copyright (c) 2015-2019 Doug Tangren
-  https://github.com/sunfishcode/is-terminal
-itertools 0.10.5  [MIT/Apache-2.0]
+itertools 0.13.0  [MIT OR Apache-2.0]
   Copyright (c) 2015
   https://github.com/rust-itertools/itertools
 itertools 0.14.0  [MIT OR Apache-2.0]
@@ -993,15 +962,9 @@ moxcms 0.8.1  [BSD-3-Clause OR Apache-2.0]
   Copyright 2024 Radzivon Bartoshyk
   Copyright (c) Radzivon Bartoshyk. All rights reserved.
   https://github.com/awxkee/moxcms.git
-ndarray 0.16.1  [MIT OR Apache-2.0]
-  Copyright (c) 2015 - 2021 Ulrik Sverdrup "bluss",
-  https://github.com/rust-ndarray/ndarray
 ndarray 0.17.2  [MIT OR Apache-2.0]
   Copyright (c) 2015 - 2021 Ulrik Sverdrup "bluss",
   https://github.com/rust-ndarray/ndarray
-nix 0.31.3  [MIT]
-  Copyright (c) 2015 Carl Lerche + nix-rust Authors
-  https://github.com/nix-rust/nix
 nom 8.0.0  [MIT]
   Copyright (c) 2014-2019 Geoffroy Couprie
   https://github.com/rust-bakery/nom
@@ -1039,6 +1002,9 @@ oorandom 11.1.5  [MIT]
 openssl-probe 0.2.1  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/rustls/openssl-probe
+page_size 0.6.0  [MIT/Apache-2.0]
+  Copyright (c) 2014 The Rust Project Developers
+  https://github.com/Elzair/page_size_rs
 palette 0.7.7  [MIT OR Apache-2.0]
   Copyright (c) 2015 Erik Hedvall
   https://github.com/Ogeon/palette
@@ -1276,19 +1242,10 @@ security-framework-sys 2.17.0  [MIT OR Apache-2.0]
 semver 1.0.28  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/semver
-serde 1.0.228  [MIT OR Apache-2.0]
-  Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
-  https://github.com/serde-rs/serde
 serde 1.0.229  [MIT OR Apache-2.0]
   Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
   https://github.com/serde-rs/serde
-serde_core 1.0.228  [MIT OR Apache-2.0]
-  Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
-  https://github.com/serde-rs/serde
 serde_core 1.0.229  [MIT OR Apache-2.0]
-  Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
-  https://github.com/serde-rs/serde
-serde_derive 1.0.228  [MIT OR Apache-2.0]
   Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
   https://github.com/serde-rs/serde
 serde_derive 1.0.229  [MIT OR Apache-2.0]
@@ -1299,11 +1256,6 @@ serde_json 1.0.154  [MIT OR Apache-2.0]
 serde_spanned 1.1.1  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/toml-rs/toml
-sha2 0.11.1  [MIT OR Apache-2.0]
-  Copyright (c) 2016-2026 The RustCrypto Project Developers
-  Copyright (c) 2016 Artyom Pavlov
-  Copyright (c) 2009-2013 Mozilla Foundation
-  https://github.com/RustCrypto/hashes
 sharded-slab 0.1.7  [MIT]
   Copyright (c) 2019 Eliza Weisman
   https://github.com/hawkw/sharded-slab
@@ -1512,20 +1464,9 @@ transpose 0.2.3  [MIT OR Apache-2.0]
   Copyright 2022 The transpose developers
   Copyright (c) 2022 The transpose Developers
   https://github.com/ejmahler/transpose
-typed-path 0.12.4  [MIT OR Apache-2.0]
-  Authors: Chip Senkbeil <chip@senkbeil.org>
-  https://github.com/chipsenkbeil/typed-path
 typeid 1.0.3  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/typeid
-typenum 1.20.0  [MIT OR Apache-2.0]
-  Copyright 2014 Paho Lurie-Gregg
-  Copyright (c) 2014 Paho Lurie-Gregg
-  https://github.com/paholg/typenum
-typenum 1.20.1  [MIT OR Apache-2.0]
-  Copyright 2014 Paho Lurie-Gregg
-  Copyright (c) 2014 Paho Lurie-Gregg
-  https://github.com/paholg/typenum
 unarray 0.1.4  [MIT OR Apache-2.0]
   Copyright (c) [year] [fullname]
   https://github.com/cameron1024/unarray
@@ -1753,21 +1694,12 @@ zeroize 1.8.2  [Apache-2.0 OR MIT]
 zeroize 1.9.0  [Apache-2.0 OR MIT]
   Copyright (c) 2018-2026 The RustCrypto Project Developers
   https://github.com/RustCrypto/utils
-zip 9.0.5  [MIT]
-  Copyright (c) 2014 Mathijs van de Nes
-  https://github.com/zip-rs/zip2
-zlib-rs 0.6.8  [Zlib]
-  (C) 2024 Trifecta Tech Foundation
-  https://github.com/trifectatechfoundation/zlib-rs
 zmij 1.0.21  [MIT]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/zmij
 zmij 1.0.23  [MIT]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/zmij
-zopfli 0.8.3  [Apache-2.0]
-  Copyright 2011 Google Inc.
-  https://github.com/zopfli-rs/zopfli
 zune-core 0.5.1  [MIT OR Apache-2.0 OR Zlib]
   Copyright (c) zune-image developers
   https://github.com/etemesi254/zune-image

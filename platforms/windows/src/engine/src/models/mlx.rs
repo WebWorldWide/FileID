@@ -323,6 +323,8 @@ pub(crate) fn catalog_items<S: std::hash::BuildHasher>(
                 quantization: repo.quantization(),
                 license: repo.license.into(),
                 terms_required: repo.license == "Gemma",
+                terms_text: None,
+                terms_accepted: None,
                 parameters_billion: None,
                 download_bytes: repo.approx_bytes,
                 estimated_resident_gb: repo.ram_budget_gb,
@@ -467,7 +469,7 @@ fn read_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
 }
 
 pub fn sha256_file(path: &Path) -> Option<String> {
-    use sha2::{Digest as _, Sha256};
+    use crate::util::sha256::Sha256;
     let mut file = std::fs::File::open(path).ok()?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];
@@ -482,7 +484,7 @@ pub fn sha256_file(path: &Path) -> Option<String> {
 }
 
 fn sha256_bytes(bytes: &[u8]) -> String {
-    use sha2::{Digest as _, Sha256};
+    use crate::util::sha256::Sha256;
     hex::encode(Sha256::digest(bytes))
 }
 

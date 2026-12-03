@@ -57,14 +57,14 @@ jobs:
         working-directory: platforms/windows/src/engine
 
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust
         # Keep in sync with rust-toolchain.toml.
         run: rustup toolchain install 1.100 --profile minimal --no-self-update --component rustfmt --component clippy && rustup default 1.100
 
       - name: Cache cargo registry + target
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -132,14 +132,14 @@ jobs:
         working-directory: platforms/cli
 
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust
         # Matches platforms/cli/rust-toolchain.toml.
         run: rustup toolchain install 1.100 --profile minimal --no-self-update --component rustfmt --component clippy && rustup default 1.100
 
       - name: Cache cargo registry + target
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -169,14 +169,14 @@ jobs:
         working-directory: platforms/tui
 
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust
         # Matches platforms/tui/rust-toolchain.toml.
         run: rustup toolchain install 1.100 --profile minimal --no-self-update --component rustfmt --component clippy && rustup default 1.100
 
       - name: Cache cargo registry + target
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -206,7 +206,7 @@ jobs:
         working-directory: platforms/linux
 
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install GTK4 + libadwaita system deps
         # build-essential compiles the engine's bundled SQLite and the gtk-rs -sys crates.
@@ -224,7 +224,7 @@ jobs:
         run: rustup toolchain install 1.100 --profile minimal --no-self-update --component rustfmt --component clippy && rustup default 1.100
 
       - name: Cache cargo registry + target
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -254,7 +254,7 @@ jobs:
           export XDG_DATA_HOME="$RUNNER_TEMP/xdg-data" XDG_CONFIG_HOME="$RUNNER_TEMP/xdg-config"
           mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
           # GTK belongs to the first thread that initializes it, so each widget test runs in its own process.
-          for test in tabs::model_catalog::tests::locations_move_to_the_top_of_settings tabs::locations::tests::the_card_fills_in_when_refresh_is_pressed shell::page_header::tests::the_breadcrumb_is_never_shortened window::shortcut_tests::the_stack_is_only_as_wide_as_the_page_being_shown tabs::model_catalog::tests::settings_wraps_its_rows_to_fit_beside_the_sidebar_in_an_800_wide_window; do
+          for test in tabs::model_catalog::tests::locations_move_to_the_top_of_settings tabs::locations::tests::the_card_fills_in_when_refresh_is_pressed shell::page_header::tests::the_breadcrumb_is_never_shortened window::shortcut_tests::the_stack_is_only_as_wide_as_the_page_being_shown tabs::model_catalog::tests::settings_wraps_its_rows_to_fit_beside_the_sidebar_in_an_800_wide_window face_grouping::tests::each_state_shows_its_own_controls; do
             xvfb-run -a cargo test --locked -- --ignored --exact "$test"
           done
 

@@ -1,6 +1,7 @@
 //! SQLite database: one single-threaded writer connection (WAL allows only one writer); reads use ephemeral read-only
 //! connections (`open_read`).
 
+pub mod face_data;
 pub mod migrations;
 pub mod name_sort;
 pub mod person_counts;

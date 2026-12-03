@@ -25,7 +25,7 @@ class WorkflowActionPinTests(unittest.TestCase):
             f"  reusable:\n    uses: owner/repo/.github/workflows/reuse.yml@{COMMIT}\n"
             "  local-reusable:\n    uses: ./.github/workflows/local.yaml\n"
             "  test:\n    steps:\n"
-            f"      - uses: actions/checkout@{COMMIT} # v4\n"
+            f"      - uses: actions/checkout@{COMMIT} # v7.0.1\n"
             f"      - uses: actions/cache/restore@{COMMIT}\n"
             "      - uses: ./.github/actions/local\n"
             f"      - uses: docker://registry.example:5000/team/image:3.22@sha256:{DIGEST}\n"

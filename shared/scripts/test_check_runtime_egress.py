@@ -358,6 +358,8 @@ class RuntimeEgressTests(unittest.TestCase):
             "platforms/windows/src/engine/src/models/vlm.rs",
             "platforms/windows/src/engine/src/platform.rs",
             "platforms/windows/src/engine/src/shell/mod.rs",
+            "platforms/windows/src/engine/src/shell/gstreamer.rs",
+            "platforms/windows/src/engine/src/shell/mf_media.rs",
             "platforms/windows/src/FileID.App/Program.cs",
             "platforms/windows/src/FileID.App/Services/SafeOpen.cs",
             "platforms/windows/src/FileID.App/ViewModels/EngineClient.cs",

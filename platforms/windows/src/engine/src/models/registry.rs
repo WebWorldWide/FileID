@@ -402,7 +402,7 @@ fn file_sha256_matches(path: &Path, expected: &str) -> bool {
 }
 
 fn file_sha256(path: &Path) -> Option<String> {
-    use sha2::{Digest, Sha256};
+    use crate::util::sha256::Sha256;
     let mut file = std::fs::File::open(path).ok()?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
@@ -419,7 +419,6 @@ fn file_sha256(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::Digest as _;
 
     /// Every artifact URL must be on huggingface.co, the engine's only egress; the llama runtimes are intentionally not
     /// listed (GitHub, CI-allowlisted).
@@ -502,7 +501,7 @@ mod tests {
         let file = FileEntry {
             url: "https://huggingface.co/test".into(),
             dest: path.clone(),
-            sha256: Some(hex::encode(sha2::Sha256::digest([0u8; 100]))),
+            sha256: Some(hex::encode(crate::util::sha256::Sha256::digest([0u8; 100]))),
             approx_bytes: 400,
         };
         assert!(!installed_artifact_is_plausible(&file));
@@ -524,7 +523,7 @@ mod tests {
         let entry = |name: &str, bytes: &[u8]| FileEntry {
             url: format!("https://huggingface.co/test/{name}"),
             dest: root.join(name),
-            sha256: Some(hex::encode(sha2::Sha256::digest(bytes))),
+            sha256: Some(hex::encode(crate::util::sha256::Sha256::digest(bytes))),
             approx_bytes: bytes.len() as u64,
         };
         let model = Model {
@@ -735,7 +734,7 @@ mod tests {
 
         let bytes = b"sface weights";
         std::fs::write(dir.join("face_recognition_sface_2021dec.onnx"), bytes).unwrap();
-        let pin = hex::encode(sha2::Sha256::digest(bytes));
+        let pin = hex::encode(crate::util::sha256::Sha256::digest(bytes));
         let model = |sha256: String| Model {
             id: "arcface",
             display_name: "Faces",

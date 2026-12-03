@@ -14,6 +14,12 @@ pub(crate) fn installed(kind: &str) -> bool {
     }
 }
 
+/// Whether any vision model the engine can run is installed.
+#[cfg(target_os = "linux")]
+pub(crate) fn any_installed() -> bool {
+    !installed_requests().is_empty()
+}
+
 /// The memory a load of each installed model asks of admission.
 fn installed_requests() -> Vec<(String, u64)> {
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]

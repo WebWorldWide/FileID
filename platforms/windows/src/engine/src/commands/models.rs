@@ -1,6 +1,6 @@
 use crate::ipc::sink::Sink;
 use crate::ipc::{EngineError, EventPayload, IpcEvent, ListModelsPayload, ModelCatalog, ModelCatalogItem, Wrap};
-use crate::models::{catalog, registry};
+use crate::models::{catalog, face_grouping, registry};
 use crate::util::model_memory;
 
 struct Curated {
@@ -89,12 +89,48 @@ fn platform() -> &'static str {
     if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" }
 }
 
+/// Face grouping is a download of its own: the face models, behind a note the user confirms first.
+fn face_grouping_item() -> ModelCatalogItem {
+    let accepted = crate::paths::root().is_ok_and(|root| face_grouping::accepted(&root));
+    ModelCatalogItem {
+        id: face_grouping::ITEM_ID.into(),
+        name: "Face grouping".into(),
+        family: "Face grouping".into(),
+        upstream: "opencv/face_recognition_sface".into(),
+        role: "faces".into(),
+        format: "onnx".into(),
+        quantization: "fp32".into(),
+        license: "Apache-2.0".into(),
+        terms_required: true,
+        terms_text: Some(face_grouping::TERMS_TEXT.into()),
+        terms_accepted: Some(accepted),
+        parameters_billion: None,
+        download_bytes: face_grouping::download_bytes(),
+        estimated_resident_gb: 0.1,
+        tier: "tiny".into(),
+        status: "curated".into(),
+        runnable: true,
+        installed: face_grouping::installed(),
+        fits: true,
+        fits_now: true,
+        benchmark: None,
+    }
+}
+
 pub(crate) fn build(role: Option<&str>, memory: Memory) -> Vec<ModelCatalogItem> {
     let mut items = Vec::new();
     let measured = crate::models::benchmark::local_results();
+    let faces = role.is_none_or(|r| r == "faces");
     // The Mac-hosted engine serves the app's MLX models; GGUF models never run there.
     if crate::paths::APP_HOSTED {
-        return crate::models::mlx::catalog_items(role, memory, &measured);
+        let mut items = crate::models::mlx::catalog_items(role, memory, &measured);
+        if faces {
+            items.push(face_grouping_item());
+        }
+        return items;
+    }
+    if faces {
+        items.push(face_grouping_item());
     }
     if role.is_none_or(|r| r == "vision") {
         for model in &CURATED_VISION {
@@ -112,6 +148,8 @@ pub(crate) fn build(role: Option<&str>, memory: Memory) -> Vec<ModelCatalogItem>
                 quantization: "Q4_K_M".into(),
                 license: model.license.into(),
                 terms_required: model.license == "Gemma",
+                terms_text: None,
+                terms_accepted: None,
                 parameters_billion: Some(model.parameters),
                 download_bytes: download,
                 estimated_resident_gb: resident,
@@ -141,6 +179,8 @@ pub(crate) fn build(role: Option<&str>, memory: Memory) -> Vec<ModelCatalogItem>
             quantization: entry.quantization.chars().take(40).collect(),
             license: entry.license.clone(),
             terms_required: entry.terms_required,
+            terms_text: None,
+            terms_accepted: None,
             parameters_billion: entry.parameters_billion,
             download_bytes: entry.download_bytes,
             estimated_resident_gb: entry.estimated_resident_gb,
@@ -207,7 +247,7 @@ mod tests {
     fn vision(id: &str, format: &str, resident_gb: f64) -> ModelCatalogItem {
         ModelCatalogItem {
             id: id.into(), name: id.into(), family: String::new(), upstream: String::new(), role: "vision".into(), format: format.into(),
-            quantization: String::new(), license: "Apache-2.0".into(), terms_required: false, parameters_billion: None, download_bytes: 0,
+            quantization: String::new(), license: "Apache-2.0".into(), terms_required: false, terms_text: None, terms_accepted: None, parameters_billion: None, download_bytes: 0,
             estimated_resident_gb: resident_gb, tier: "small".into(), status: "curated".into(), runnable: true, installed: false, fits: true, fits_now: true, benchmark: None,
         }
     }

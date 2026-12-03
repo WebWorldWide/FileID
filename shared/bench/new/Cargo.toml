@@ -13,12 +13,15 @@ walk = []
 log = ["dep:chrono", "dep:serde_json", "dep:tracing", "dep:tracing-log", "dep:tracing-subscriber"]
 mem = ["dep:libc"]
 hex = []
-all = ["http", "ann", "walk", "log", "mem", "hex"]
+hash = ["dep:ring"]
+zip = ["dep:fileid-zip"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
 fileid-http = { path = "../../crates/fileid-http", optional = true }
 fileid-ann = { path = "../../crates/fileid-ann", optional = true }
+fileid-zip = { path = "../../crates/fileid-zip", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"], optional = true }
 chrono = { version = "0.4.20", optional = true }
 serde_json = { version = "1", features = ["preserve_order"], optional = true }
@@ -27,6 +30,7 @@ tracing-log = { version = "0.2", default-features = false, features = ["log-trac
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "tracing-log"], optional = true }
 libc = { version = "0.2", optional = true }
 sha2 = { version = "0.11", optional = true }
+ring = { version = "0.17", default-features = false, optional = true }
 anyhow = { version = "1", optional = true }
 
 [[bin]]
@@ -58,3 +62,13 @@ required-features = ["mem"]
 name = "new_hex"
 path = "src/bin/new_hex.rs"
 required-features = ["hex"]
+
+[[bin]]
+name = "new_hash"
+path = "src/bin/new_hash.rs"
+required-features = ["hash"]
+
+[[bin]]
+name = "new_zip"
+path = "src/bin/new_zip.rs"
+required-features = ["zip"]

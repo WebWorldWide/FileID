@@ -7,11 +7,10 @@ use std::time::{Duration, Instant};
 
 use fileid_meta::exif::{Context as ExifContext, Tag, Value};
 use parking_lot::Mutex;
-use sha2::Digest;
 use tokio::sync::{mpsc, Semaphore};
 
 fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
-    let digest = sha2::Sha256::digest(bytes);
+    let digest = crate::util::sha256::Sha256::digest(bytes);
     let mut out = [0u8; 32];
     out.copy_from_slice(&digest);
     out
@@ -322,6 +321,8 @@ pub struct ModelStack {
     /// The Mac adapters run this scan: unloaded face and RAM++ pools are expected, not load failures.
     pub apple_scan: bool,
     pub apple_clip: bool,
+    /// The Mac adapters store the faces Vision finds only while face grouping is installed.
+    pub faces_enabled: bool,
     /// Keeps the Mac adapter's CLIP and RAM++ loaded; the last drop frees them.
     pub adapter_hold: Option<crate::pipeline::scan_models::AdapterHold>,
 }
@@ -502,6 +503,7 @@ impl ModelStack {
             pool_size,
             apple_scan: false,
             apple_clip: false,
+            faces_enabled: false,
             adapter_hold: None,
         }
     }
@@ -527,6 +529,7 @@ impl ModelStack {
             pool_size: 1,
             apple_scan: false,
             apple_clip: false,
+            faces_enabled: false,
             adapter_hold: None,
         }
     }
@@ -2051,7 +2054,7 @@ fn decode_image_sync_imagecrate(
 /// macOS gets video frames only from AVFoundation in the Mac app's engine or FileID's optional FFmpeg runtime; Windows (Media Foundation) always has a decoder.
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub(crate) fn video_frames_available() -> bool {
-    cfg!(all(target_os = "macos", feature = "apple-adapters")) || crate::commands::ffmpeg_runtime_available()
+    cfg!(all(target_os = "macos", feature = "apple-adapters")) || crate::commands::ffmpeg_runtime_available() || crate::commands::media_frames_available()
 }
 #[cfg(windows)]
 pub(crate) fn video_frames_available() -> bool {
@@ -2060,7 +2063,7 @@ pub(crate) fn video_frames_available() -> bool {
 /// Linux decodes through the bundled FFmpeg runtime or a system `ffmpeg`; with neither, videos are catalogued without a frame instead of stored as failed rows.
 #[cfg(target_os = "linux")]
 pub(crate) fn video_frames_available() -> bool {
-    crate::commands::ffmpeg_runtime_available() || executable_on_path("ffmpeg")
+    crate::commands::ffmpeg_runtime_available() || executable_on_path("ffmpeg") || crate::commands::media_frames_available()
 }
 #[cfg(target_os = "linux")]
 fn executable_on_path(name: &str) -> bool {
@@ -2768,26 +2771,7 @@ fn ocr_gate(path: &std::path::Path, tag_names: &[&str], width: u32, height: u32,
     if has_camera {
         return false;
     }
-    let lower = path
-        .file_name()
-        .and_then(|f| f.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
-    if lower.contains("screenshot")
-        || lower.contains("screen shot")
-        || lower.contains("scan")
-        || lower.contains("receipt")
-        || lower.contains("invoice")
-        || lower.contains("document")
-    {
-        return true;
-    }
-    // PNG without a camera model is often a screenshot or document — run OCR.
-    if let Some(ext) = path.extension().and_then(|e| e.to_str())
-        && ext.eq_ignore_ascii_case("png") {
-            return true;
-        }
-    false
+    super::text_reading::path_suggests_text(path, false)
 }
 
 /// Year + camera-family chips from signals already on hand (no inference, no I/O).

@@ -1,14 +1,14 @@
 # Mac production checklist — Rust-only app, Adlon read-only
 
 Every tick names its evidence. "Not exercised" is never a tick. Owner-only items are marked **[owner]**.
-Evidence lived on the dev Mac, outside the repo: wave and round reports in `~/FileIDDev/briefs/rustfinal/` (wave2 to wave8, xplat, xplat2, cleanup, round5, round6) and acceptance captures, logs and catalogs in `~/FileIDDev/scratch/rf-accept4` to `rf-accept7`. The session summary is in `STATE.md` (2026-11-24 to 2026-11-26); open work is in `NEXT.md`.
+Evidence lived on the dev Mac, outside the repo: wave and round reports in `~/FileIDDev/briefs/rustfinal/` (wave2 to wave8, xplat, xplat2, cleanup, round5, round6) and acceptance captures, logs and catalogs in `~/FileIDDev/scratch/rf-accept4` to `rf-accept7`. The session summary is in `STATE.md` (2026-11-24 to 2026-11-26); open work is in `NEXT.md`. Re-checked against the code on `agent/integrate` on 2026-12-02: rows whose evidence is a measurement on the Adlon drive were not re-run, and say so.
 
 Legend: [x] done with evidence · [ ] open · [~] partly (see note)
 
 ## 1. One engine
 - [x] Swift engine sources, tests and the ONNX Runtime Swift package deleted (`fa8460e6`); tract replaces ONNX Runtime everywhere.
-- [x] No Swift engine binary in any bundle; only `fileidd` opens model files and runs inference (round 4 and round 5 lane F: lsof/vmmap during scan, search, faces, chat, describe; `nm` of the FileID binary shows no inference symbols).
-- [x] CI builds and tests no Swift engine; conformance runs plain Rust (109) and app-hosted Rust (137) only.
+- [x] No Swift engine binary in any bundle (`assemble_app.sh` now also fails when `mlx.metallib` is missing); only `fileidd` opens model files and runs inference (round 4 and round 5 lane F: lsof/vmmap during scan, search, faces, chat, describe; `nm` of the FileID binary shows no inference symbols).
+- [x] CI builds and tests no Swift engine; conformance runs plain Rust and app-hosted Rust only (126 pass, 37 skip plain and 161 pass, 2 skip app-hosted on `agent/lean`, 2026-12-01; the counts grew with the suite).
 - [x] Docs (CLAUDE.md files, STATE, NEXT, SHIP) describe one engine (final docs pass, 2026-11-26).
 
 ## 2. Adlon read-only safety
@@ -33,7 +33,7 @@ Legend: [x] done with evidence · [ ] open · [~] partly (see note)
 - [x] Chat: 138 questions answered with counts matching SQL (round 5); folder scope, follow-ups, failed-file kinds and counts, folder names without the word "folder" fixed and re-checked against SQL (waves 7–9, rounds 6–7).
 - [x] Capture dates: photos correct on the round-5 sample; video QuickTime creation dates; epoch and FAT 1980 dates treated as no date; AVI dates in local time; WMV/MKV container dates; Google Takeout sidecar dates for new scans (waves 5–9, rounds 6–7).
 - [x] Duplicates: 1,608 exact groups / 45.1 GB on the whole drive, totals match SQL, every group reachable, background byte check, RAW+JPEG and edited copies never grouped (waves 5–6, round 5 D).
-- [~] Faces: mega-persons split (largest 8,389 → ~3,040 faces), large real people rejoinable through merge suggestions, grouping resumes after a quit; look-alike children still share persons. Every signal tried in waves 7–8 failed to separate them, so the SFace embedder is the limit — owner decision on a stronger licensed model (NEXT.md).
+- [~] Faces: mega-persons split (largest 8,389 → ~3,040 faces), large real people rejoinable through merge suggestions, grouping resumes after a quit; look-alike children still share persons. Every signal tried in waves 7–8 failed to separate them, so the SFace embedder is the limit — owner decision on a stronger licensed model (NEXT.md). The face models' training data is not commercially clean, so face grouping is becoming an opt-in download (`agent/face-optin`, not on `agent/integrate` yet).
 - [x] Search: keyword p50 50–56 ms, p95 137–354 ms at 130k rows; visual search p95 ~430–550 ms.
 
 ## 5. Every page (1000×700 and default size, Larger text; dark-only by design)
@@ -42,12 +42,12 @@ Legend: [x] done with evidence · [ ] open · [~] partly (see note)
 - [ ] **[owner]** Click-through of sheets, hover, drag and drop, menus and shortcuts: agents cannot click without Accessibility and Screen Recording permission for the terminal.
 
 ## 6. Gates
-- [x] Engine fmt, clippy (plain, test-trash-root, apple-adapters), cargo test (1,921 plain, 1,952 apple-adapters).
-- [x] Conformance: plain 109/0, app-hosted 137/0.
-- [x] Swift: FileID + FileIDAppleKit debug and release builds; 690 tests.
-- [x] GTK 342, CLI 63, TUI 100, WinUI contract 218, C# IpcSchema 71.
+- [x] Engine fmt, clippy (plain, test-trash-root, apple-adapters), cargo test (2,072 plain with 24 ignored, 2,103 apple-adapters on `agent/lean`, 2026-12-01).
+- [x] Conformance: plain 126 pass / 37 skip / 0 fail, app-hosted 161 pass / 2 skip / 0 fail (`agent/lean`, 2026-12-01). The two app-hosted skips need a staged Qwen3-VL 2B and pass with it.
+- [x] Swift: FileID + FileIDAppleKit debug and release builds and `swift test` pass (`agent/lean`, 2026-12-01).
+- [x] GTK 344, CLI 79, TUI 106, C# IpcSchema 71 (`agent/lean`, 2026-12-01). WinUI contract tests were last run at 218 on 2026-11-26.
 - [x] Every policy script, including runtime egress with audited digest refreshes.
-- [x] Hosted CI green on all 8 workflows (`e19a3b92` and `0ed53d2b`, 2026-11-26) — re-confirm on the final head before merging.
+- [~] Hosted CI was green on all 8 workflows at `e19a3b92` and `0ed53d2b` (2026-11-26) and PR #345 is merged. Not re-confirmed on `agent/integrate` (PR #388); the WinUI, WiX, Windows, GTK and Flatpak changes of 2026-12-01 are proven only by hosted CI.
 
 ## 7. Windows and Linux
 - [x] Line-by-line drill of GTK, WinUI, CLI, TUI, the engine's Windows/Linux code and packaging: 80 + 5 confirmed defects fixed, each verified by a skeptic and reviewed (`~/FileIDDev/briefs/rustfinal/xplat` and `xplat2`).
@@ -59,10 +59,11 @@ Legend: [x] done with evidence · [ ] open · [~] partly (see note)
 
 ## 9. Acceptance on the real drive
 - [x] Round 4: 40 defects; round 5: 50 (0 blockers, 3 major); round 6: 30 (0 blockers, 2 major); round 7: 13 (0 blockers, 0 major, 5 minor, 8 polish). Every round-7 item fixed in wave 9 and re-verified on real data by an independent verifier (`~/FileIDDev/briefs/rustfinal/round4…round7`, `wave9`).
-- [x] Known limits, not defects: look-alike faces (embedder), videos AVFoundation cannot decode have no preview without the optional FFmpeg runtime, RAM++ speed (GPU).
+- [x] Known limits, not defects: look-alike faces (embedder), videos AVFoundation cannot decode (mpg, wmv, VP9, AV1) have no preview (mkv, avi and webm with H.264, HEVC, Motion-JPEG or VP8 now get one from `fileid-video`), RAM++ speed (GPU).
 
 ## 10. Release **[owner]**
-- [ ] `xcrun notarytool store-credentials fileid-notary` (missing)
+- [x] `xcrun notarytool store-credentials fileid-notary`: the profile exists (stored by the owner on 2026-11-30)
 - [ ] `bash scripts/release.sh v<next>-rc1`, stapler validate, spctl
 - [ ] App Store Connect API key + `FILEID_MAC_APP_STORE_PROFILE`, then `scripts/testflight.sh`
-- [ ] Merge PR #345 to `main` and confirm main CI green
+- [x] PR #345 is merged to `main` (`4a864c96`). Main CI on the merge was not re-read here.
+- [ ] **[owner]** Merge `agent/integrate` (PR #388) after hosted CI is green on it.

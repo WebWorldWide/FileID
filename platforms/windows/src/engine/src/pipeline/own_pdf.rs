@@ -15,6 +15,38 @@ pub fn text(path: &Path, limit: usize) -> Option<String> {
     catch_unwind(AssertUnwindSafe(|| usable_text(bytes, limit))).ok()?
 }
 
+/// The page-1 picture of a scanned PDF, scaled to fit `edge` and decoded to RGB. `None` unless one image covers at least half the page, so a logo on a text page is not mistaken for the page.
+pub fn scan_page_image(path: &Path, edge: u32) -> Option<image::RgbImage> {
+    let bytes = read_file(path, MAX_FILE_BYTES)?;
+    catch_unwind(AssertUnwindSafe(|| decode_scan(bytes, edge))).ok()?
+}
+
+fn decode_scan(bytes: Vec<u8>, edge: u32) -> Option<image::RgbImage> {
+    use fileid_pdf::image::ImagePixels;
+    let page = Document::open(bytes).ok()?.page_image(0).ok()??;
+    if page.page_coverage < 0.5 {
+        return None;
+    }
+    let rgb = match page.pixels {
+        ImagePixels::Jpeg(jpeg) => image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg).ok()?.to_rgb8(),
+        ImagePixels::Rgb8(pixels) => image::RgbImage::from_raw(u32::try_from(page.width).ok()?, u32::try_from(page.height).ok()?, pixels)?,
+    };
+    if rgb.width().max(rgb.height()) <= edge {
+        return Some(rgb);
+    }
+    Some(image::imageops::resize(
+        &rgb,
+        scaled(rgb.width(), rgb.height(), edge),
+        scaled(rgb.height(), rgb.width(), edge),
+        image::imageops::FilterType::Triangle,
+    ))
+}
+
+fn scaled(side: u32, other: u32, edge: u32) -> u32 {
+    let long = side.max(other);
+    u32::try_from(u64::from(side) * u64::from(edge) / u64::from(long)).unwrap_or(edge).max(1)
+}
+
 fn read_file(path: &Path, limit: u64) -> Option<Vec<u8>> {
     let file = std::fs::File::open(crate::util::path_safety::to_extended_length(path)).ok()?;
     let mut bytes = Vec::new();
@@ -99,5 +131,55 @@ mod tests {
     fn files_that_are_not_readable_pdfs_answer_none() {
         assert_eq!(text(&scratch("junk", b"not a pdf"), 4096), None);
         assert_eq!(text(Path::new("/nonexistent/f.pdf"), 4096), None);
+    }
+
+    fn image_pdf(placement: &str, entries: &str, data: &[u8]) -> Vec<u8> {
+        use fileid_pdf::testkit::PdfBuilder;
+        let mut b = PdfBuilder::default();
+        let cat = b.add("<< /Type /Catalog /Pages 2 0 R >>");
+        b.add("<< /Type /Pages /Kids [5 0 R] /Count 1 >>");
+        let image = b.add_stream(&format!("/Type /XObject /Subtype /Image {entries}"), data);
+        let content = b.add_stream("", format!("q {placement} cm /Im Do Q").as_bytes());
+        b.add(format!(
+            "<< /Type /Page /MediaBox [0 0 100 100] /Resources << /XObject << /Im {image} 0 R >> >> /Contents {content} 0 R >>"
+        ));
+        b.classic(cat)
+    }
+
+    fn jpeg_of(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
+        let img = image::RgbImage::from_pixel(width, height, image::Rgb(rgb));
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 95).encode_image(&img).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_scanned_page_gives_its_jpeg_scaled_to_the_edge() {
+        let jpeg = jpeg_of(400, 200, [200, 30, 30]);
+        let pdf = image_pdf("100 0 0 100 0 0", "/Width 400 /Height 200 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", &jpeg);
+        let page = scan_page_image(&scratch("scan-jpeg", &pdf), 100).expect("page image");
+        assert_eq!((page.width(), page.height()), (100, 50));
+        let px = page.get_pixel(50, 25).0;
+        assert!(px[0] > 170 && px[1] < 70 && px[2] < 70, "colour survives: {px:?}");
+    }
+
+    #[test]
+    fn a_raw_rgb_scan_is_kept_when_it_already_fits() {
+        let pdf = image_pdf("100 0 0 100 0 0", "/Width 2 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8", &[10, 20, 30, 40, 50, 60]);
+        let page = scan_page_image(&scratch("scan-raw", &pdf), 1024).expect("page image");
+        assert_eq!((page.width(), page.height()), (2, 1));
+        assert_eq!(page.get_pixel(1, 0).0, [40, 50, 60]);
+    }
+
+    #[test]
+    fn a_small_picture_on_a_page_is_not_the_page() {
+        let pdf = image_pdf("20 0 0 20 10 10", "/Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8", &[1, 2, 3]);
+        assert!(scan_page_image(&scratch("logo", &pdf), 1024).is_none());
+    }
+
+    #[test]
+    fn a_text_only_page_and_junk_have_no_scan_image() {
+        assert!(scan_page_image(&scratch("textonly", &text_page("Quarterly invoice")), 1024).is_none());
+        assert!(scan_page_image(&scratch("junk-scan", b"not a pdf"), 1024).is_none());
     }
 }

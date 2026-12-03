@@ -40,6 +40,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             Svc.FaceMesh.PropertyChanged -= OnSlotChanged;
             Svc.DeepVlm.PropertyChanged -= OnSlotChanged;
         };
+        FaceGroupingHost.Content = new FileID.Views.FaceGrouping.FaceGroupingCardControl();
         Loaded += (_, _) =>
         {
             HydrateToggles();
@@ -553,10 +554,8 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             return;
         var slot = modelKind switch
         {
-            "arcface_buffalo" => Svc.Arcface,
             "mobileclip_s2" => Svc.Clip,
             "ram_plus" => Svc.RamPlus,
-            "face_mesh" => Svc.FaceMesh,
             _ => null,
         };
         if (slot is null) return;

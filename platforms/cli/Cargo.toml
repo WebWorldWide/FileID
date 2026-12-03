@@ -54,10 +54,6 @@ walkdir    = "2"
 # apply path in-process (zero drift). Justified in shared/docs/DECISIONS.md.
 parking_lot = "0.13"
 
-[dev-dependencies]
-# The smoke tests re-hash duplicates.
-sha2 = "0.11"
-
 [profile.release]
 opt-level     = 3
 lto           = "thin"

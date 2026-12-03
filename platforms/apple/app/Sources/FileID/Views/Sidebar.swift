@@ -139,7 +139,6 @@ struct Sidebar: View {
         case .people:
             if engine.faceClusteringInFlight { return ("…", Theme.ai) }
             if let r = engine.lastFaceClustering, r.personCount > 0 { return (compact(r.personCount), Theme.text3) }
-            if store.totalFiles > 0, !isFaceModelInstalled { return ("Setup", Theme.warning) }
             return nil
         case .deep:
             if engine.deepAnalyzeInFlight, let d = engine.deepAnalyzeProgress, d.total > 0 {
@@ -157,10 +156,6 @@ struct Sidebar: View {
         default:
             return nil
         }
-    }
-
-    private var isFaceModelInstalled: Bool {
-        ModelInstaller.face.status.isInstalled
     }
 
     private func compact(_ n: Int) -> String {

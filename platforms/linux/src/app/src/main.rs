@@ -7,6 +7,7 @@ mod display_test;
 mod engine_client;
 mod engine_errors;
 mod event_queue;
+mod face_grouping;
 mod fonts;
 mod job_replay;
 mod lavalamp;

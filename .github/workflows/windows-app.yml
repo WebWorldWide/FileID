@@ -67,7 +67,7 @@ jobs:
         working-directory: platforms/windows
 
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Prepare Adlon command paths
         if: runner.name == 'adlon-fileid-windows'
@@ -110,7 +110,7 @@ jobs:
           "NUGET_PACKAGES=$nugetPackages" >> $env:GITHUB_ENV
 
       - name: Cache NuGet
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: nuget-v2-${{ matrix.arch }}-${{ hashFiles('platforms/windows/Directory.Packages.props', 'platforms/windows/**/*.csproj') }}
@@ -186,10 +186,10 @@ jobs:
           [xml]$packageProps = Get-Content ../Directory.Packages.props
           $coverageVersion = $packageProps.Project.PropertyGroup.MicrosoftCodeCoverageVersion
           $xunitRunnerVersion = $packageProps.Project.ItemGroup.PackageVersion | Where-Object { $_.Include -eq 'xunit.runner.visualstudio' } | Select-Object -First 1 -ExpandProperty Version
-          $relativeShim = "microsoft.codecoverage/$coverageVersion/lib/netcoreapp3.1/Microsoft.VisualStudio.CodeCoverage.Shim.dll"
+          $relativeShim = "microsoft.codecoverage/$coverageVersion/lib/net8.0/Microsoft.VisualStudio.CodeCoverage.Shim.dll"
           $depsFile = 'FileID.App.Tests/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/FileID.App.Tests.deps.json'
           $deps = Get-Content $depsFile -Raw | ConvertFrom-Json
-          $stagedShim = Join-Path (Split-Path -Parent $depsFile) "Microsoft.CodeCoverage/$coverageVersion/lib/netcoreapp3.1/Microsoft.VisualStudio.CodeCoverage.Shim.dll"
+          $stagedShim = Join-Path (Split-Path -Parent $depsFile) "Microsoft.CodeCoverage/$coverageVersion/lib/net8.0/Microsoft.VisualStudio.CodeCoverage.Shim.dll"
           $shimSource = Join-Path $env:NUGET_PACKAGES $relativeShim
           if (-not (Test-Path $shimSource -PathType Leaf)) { $shimSource = $stagedShim }
           if (-not (Test-Path $shimSource -PathType Leaf)) { throw "CodeCoverage shim missing from NuGet and test output: $relativeShim" }

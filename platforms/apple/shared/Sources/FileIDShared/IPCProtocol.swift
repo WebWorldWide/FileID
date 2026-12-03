@@ -290,11 +290,14 @@ public struct ModelCatalogItem: Codable, Sendable, Equatable {
     public let fits: Bool
     public let fitsNow: Bool
     public let benchmark: ModelBenchmark?
+    public let termsText: String?
+    public let termsAccepted: Bool?
 
     public init(id: String, name: String, family: String, upstream: String, role: String, format: String,
                 quantization: String, license: String, termsRequired: Bool, parametersBillion: Double?,
                 downloadBytes: Int64, estimatedResidentGB: Double, tier: String, status: String,
-                runnable: Bool, installed: Bool, fits: Bool, fitsNow: Bool, benchmark: ModelBenchmark? = nil) {
+                runnable: Bool, installed: Bool, fits: Bool, fitsNow: Bool, benchmark: ModelBenchmark? = nil,
+                termsText: String? = nil, termsAccepted: Bool? = nil) {
         self.id = id
         self.name = name
         self.family = family
@@ -314,6 +317,8 @@ public struct ModelCatalogItem: Codable, Sendable, Equatable {
         self.fits = fits
         self.fitsNow = fitsNow
         self.benchmark = benchmark
+        self.termsText = termsText
+        self.termsAccepted = termsAccepted
     }
 
     /// Mirrors the Rust engine's tier bands so both engines label alike.

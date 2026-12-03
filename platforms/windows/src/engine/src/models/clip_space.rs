@@ -1,6 +1,6 @@
 use crate::util::hex;
 use anyhow::{bail, Result};
-use sha2::{Digest, Sha256};
+use crate::util::sha256::Sha256;
 use std::{io::Read, path::Path, sync::OnceLock};
 
 pub const DIMENSION: usize = 512;

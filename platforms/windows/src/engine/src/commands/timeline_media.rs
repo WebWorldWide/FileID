@@ -7,7 +7,7 @@ pub(crate) fn available() -> bool {
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
     return true;
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
-    super::video_export::available()
+    (super::video_export::available() || super::media_native::frames_available())
 }
 
 pub(crate) fn probe(source: &Path, cancel: &AtomicBool) -> Result<AnalysisProbe> {

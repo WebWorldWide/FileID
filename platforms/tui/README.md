@@ -111,12 +111,13 @@ phase, rate, failure, and completion messages without blocking input. After a
 scan completes it runs the engine's face-clustering command before reloading,
 so People is immediately current.
 
-The engine requires `mobileclip_s2` and `arcface`. Press `D` on any tab to
-install the curated non-VLM scan/search set, or install only the required pair:
+The engine requires `mobileclip_s2`. Press `D` on any tab to install the
+curated non-VLM scan/search set (face grouping is opt-in and not included; see
+`fileid models download arcface`), or install only the required model:
 
 ```bash
-fileid models download mobileclip_s2 arcface --dry-run
-fileid models download mobileclip_s2 arcface
+fileid models download mobileclip_s2 --dry-run
+fileid models download mobileclip_s2
 ```
 
 On macOS these are the Rust engine's ONNX weights under its writable model

@@ -227,6 +227,11 @@ pub(crate) async fn handle_prewarm_model(
     http_client: fileid_http::Client,
 ) {
     crate::pipeline::catch_up::forget_careful_reader_failures();
+    if face_grouping_refused(&model_kind) {
+        let message = "Read and accept the face grouping note in FileID before downloading the face models.";
+        sink.send(EngineError::new("model_license_not_accepted", message).with_model(model_kind.clone()).into_event()).await;
+        return;
+    }
     // The Mac app's engine prewarms an MLX model by verifying or downloading the repo, writing its install records, then loading it through FileIDAppleKit.
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
     if crate::apple::vlm::model_spec(&model_kind).is_ok() {
@@ -241,6 +246,12 @@ pub(crate) async fn handle_prewarm_model(
         return super::mlx_models::prewarm(sink, model_kind, cancel).await;
     }
     install_model(sink, model_kind, http_client).await;
+}
+
+/// A face model downloads only after the face grouping note was accepted on this device.
+pub(crate) fn face_grouping_refused(model_kind: &str) -> bool {
+    crate::models::face_grouping::is_face_kind(model_kind)
+        && !crate::paths::root().is_ok_and(|root| crate::models::face_grouping::accepted(&root))
 }
 
 async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http::Client) {
@@ -741,7 +752,6 @@ mod tests {
     }
     #[tokio::test]
     async fn prewarm_sentinel_accepts_extracted_runtime_and_pinned_weight() {
-        use sha2::Digest as _;
 
         let root = std::env::temp_dir().join(format!(
             "fileid-prewarm-sentinel-{}-{}",
@@ -789,7 +799,7 @@ mod tests {
             files: vec![ModelFile {
                 url: "https://huggingface.co/test/model.onnx".into(),
                 dest: weight.clone(),
-                sha256: Some(hex::encode(sha2::Sha256::digest(b"weight-a"))),
+                sha256: Some(hex::encode(crate::util::sha256::Sha256::digest(b"weight-a"))),
                 approx_bytes: 8,
             }],
         };

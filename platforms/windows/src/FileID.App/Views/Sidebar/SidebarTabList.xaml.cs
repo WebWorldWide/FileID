@@ -25,7 +25,6 @@ public sealed partial class SidebarTabList : UserControl
     // Cached at ctor (UI thread): selection and badge syncs fire on every tab switch and on the ~10 Hz scan progress stream.
     private readonly Brush _gold;
     private readonly Brush _ai;
-    private readonly Brush _warning;
     private readonly Brush _onGold;
     private readonly Brush _text1;
     private readonly Brush _text2;
@@ -39,7 +38,6 @@ public sealed partial class SidebarTabList : UserControl
         InitializeComponent();
         _gold = ThemeHelper.GetBrushSafe("GoldBrush");
         _ai = ThemeHelper.GetBrushSafe("AiBrush");
-        _warning = ThemeHelper.GetBrushSafe("WarningBrush");
         _onGold = ThemeHelper.GetBrushSafe("OnGoldBrush");
         _text1 = ThemeHelper.GetBrushSafe("Text1Brush");
         _text2 = ThemeHelper.GetBrushSafe("Text2Brush");
@@ -310,10 +308,6 @@ public sealed partial class SidebarTabList : UserControl
         else if (engine.LastFaceClustering is { PersonCount: > 0u } faces)
         {
             SetBadge("people", Compact(faces.PersonCount), _text3);
-        }
-        else if (engine.LastScanProcessedFiles > 0 && ModelInstallerService.Instance.Arcface.Status != ModelInstallStatus.Installed)
-        {
-            SetBadge("people", "Setup", _warning);
         }
         else
         {

@@ -11,7 +11,7 @@ use crate::util::smart_name_style as style;
 use anyhow::Result;
 use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
-use sha2::{Digest, Sha256};
+use crate::util::sha256::Sha256;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

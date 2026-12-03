@@ -14,6 +14,11 @@ pub async fn handle(
     request: CatalogRequest,
 ) {
     let request_id = request.request_id.clone();
+    if request.action == "acceptFaceGrouping" {
+        let reply = super::face_grouping::accept(&request).unwrap_or_else(|error| response(&request_id, "error", Some(error.to_string())));
+        sink.send(IpcEvent { t: chrono::Utc::now(), payload: EventPayload::CatalogResponse(Wrap::new(reply)) }).await;
+        return;
+    }
     if request.action == "rankTakesWithGoal"
         && let Some(database) = database.clone()
     {
@@ -369,6 +374,8 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest) -> Result<Catalo
         }
         "scoreTakes" => bail!("Scoring runs outside the catalog lock"),
         "similarGroups" => return super::catalog_similar::page(conn, request),
+        "acceptFaceGrouping" => return super::face_grouping::accept(request),
+        "removeFaceGrouping" => bail!("Face grouping is removed outside the catalog lock"),
         "listEvents" | "suggestTakeGroups" | "saveEvent" | "deleteEvent" | "undoEventEdit" | "takeGroup"
         | "setTakeFeedback" | "undoTakeFeedback" => {
             crate::commands::catalog_takes::execute(conn, request, &mut result)?;

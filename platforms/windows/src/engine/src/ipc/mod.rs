@@ -309,7 +309,7 @@ impl ListRootsPayload {
 impl ListModelsPayload {
     pub fn is_valid(&self) -> bool {
         HealthCheckPayload { request_id: self.request_id.clone() }.is_valid()
-            && self.role.as_deref().is_none_or(|role| ["vision", "text", "embedding", "reranker", "speech"].contains(&role))
+            && self.role.as_deref().is_none_or(|role| ["vision", "text", "embedding", "reranker", "speech", "faces"].contains(&role))
     }
 }
 

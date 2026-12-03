@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use sha2::{Digest, Sha256};
+use crate::util::sha256::Sha256;
 
 pub const PARALLEL_PARTS: usize = 12;
 const PROGRESS_REPORT_INTERVAL_BYTES: u64 = 1024 * 1024; // 1 MB
@@ -1359,7 +1359,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_file_already_on_disk_with_the_pinned_hash_is_not_fetched_again() {
-        use sha2::{Digest, Sha256};
+        use crate::util::sha256::Sha256;
         let dir = std::env::temp_dir().join(format!("fileid-pin-skip-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let dest = dir.join("weights.bin");
@@ -1384,7 +1384,7 @@ mod tests {
     }
 
     fn pinned_request(dir: &std::path::Path, bytes: &[u8], expected_bytes: Option<u64>) -> super::DownloadRequest {
-        use sha2::{Digest, Sha256};
+        use crate::util::sha256::Sha256;
         let dest = dir.join("weights.bin");
         std::fs::write(&dest, bytes).unwrap();
         super::DownloadRequest {

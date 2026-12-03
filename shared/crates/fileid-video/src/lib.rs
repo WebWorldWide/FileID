@@ -1,5 +1,6 @@
 //! In-process video probing and key-frame extraction with no dependencies.
 
+pub mod audio;
 pub mod bits;
 pub mod bytes;
 pub mod codec;
@@ -10,6 +11,7 @@ mod error;
 pub mod frame;
 pub mod io;
 pub mod limits;
+pub mod mux;
 pub mod nal;
 pub mod seek;
 pub mod types;

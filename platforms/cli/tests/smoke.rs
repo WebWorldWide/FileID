@@ -6,7 +6,6 @@
 //! scan → search → info entirely with FTS (no ML models). Must run green on
 //! any host with the engine's bundled SQLite (FTS5).
 
-use sha2::Digest;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -334,8 +333,8 @@ fn models_list_and_dry_run_need_no_network() {
         .expect("arcface entry");
     assert_eq!(
         arcface["required"].as_bool(),
-        Some(true),
-        "arcface is a scan-gate model"
+        Some(false),
+        "face grouping is opt-in, not a scan-gate model"
     );
     assert!(
         arcface["sizeBytes"].as_u64().unwrap_or(0) > 0,
@@ -664,8 +663,8 @@ fn apply_dryrun_models_and_similar_model_free() {
         "report mobileclip_s2 missing"
     );
     assert!(
-        missing.iter().any(|k| k == "arcface"),
-        "report arcface missing"
+        missing.iter().all(|k| k != "arcface"),
+        "face grouping is opt-in, so it is never reported as a missing scan model"
     );
     assert_eq!(
         file_count(&db),
@@ -868,7 +867,9 @@ fn seed_content_hash(db: &Path, a: &str, b: &str) {
             |row| row.get(0),
         )
         .expect("find first duplicate path");
-    let blob = sha2::Sha256::digest(std::fs::read(path).expect("read duplicate")).to_vec();
+    let blob =
+        fileid_engine::util::sha256::Sha256::digest(std::fs::read(path).expect("read duplicate"))
+            .to_vec();
     for name in [a, b] {
         conn.execute(
             "UPDATE files SET content_hash = ?1 WHERE path_text LIKE ?2",
@@ -1076,8 +1077,8 @@ fn no_subcommand_prints_friendly_intro() {
     );
     // The two scan-gate models are named, and the model-free fallback is explained.
     assert!(
-        s.contains("mobileclip_s2") && s.contains("arcface"),
-        "intro should name the gate models: {s}"
+        s.contains("mobileclip_s2") && s.contains("arcface") && s.contains("opt-in"),
+        "intro should name the gate model and say faces are opt-in: {s}"
     );
     assert!(
         s.contains("fileid restructure --plan"),

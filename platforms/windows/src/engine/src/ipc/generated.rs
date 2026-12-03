@@ -313,13 +313,17 @@ pub struct ToolRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ToolRecipe {
     /// trim, remux, audio, proxy and rotate are the common-media recipes (schema 1.20.0). trim
-    /// keeps trimStartSeconds..trimEndSeconds as MP4 or MOV. remux moves H.264/HEVC video and AAC
-    /// audio between MP4 and MOV without re-encoding. audio writes the single audio track as AAC in
-    /// M4A. proxy writes a small H.264/AAC MP4 linked to its source with the catalog role proxy.
-    /// rotate changes the display orientation by rotationDegrees without re-encoding. Every output
-    /// is reopened and checked for streams, duration, audio/video sync and orientation before
-    /// publication. An engine that cannot perform a recipe faithfully must refuse it before
-    /// creating any output, never substitute a different operation.
+    /// keeps trimStartSeconds..trimEndSeconds as MP4 or MOV (schema 1.32.0: or MKV or WebM on
+    /// engines that advertise them). remux moves H.264/HEVC video and AAC audio between MP4 and MOV
+    /// without re-encoding (schema 1.32.0: MKV and WebM sources and outputs for VP8, VP9, AV1,
+    /// H.264, HEVC with AAC, Opus, Vorbis, FLAC, MP3 or AC-3, where the container allows; WebM
+    /// takes only VP8, VP9, AV1, Opus and Vorbis). audio writes the single audio track as AAC in
+    /// M4A. proxy writes a small H.264/AAC MP4 linked to its source with the catalog role proxy
+    /// (schema 1.32.0: engines without an H.264 encoder write VP9/Opus WebM instead, and advertise
+    /// that as the proxy output format). rotate changes the display orientation by rotationDegrees
+    /// without re-encoding. Every output is reopened and checked for streams, duration, audio/video
+    /// sync and orientation before publication. An engine that cannot perform a recipe faithfully
+    /// must refuse it before creating any output, never substitute a different operation.
     pub kind: String,
     pub format: String,
     /// Longest output side in pixels. proxy accepts 640 or 960. trim, remux, audio and rotate do
@@ -779,7 +783,17 @@ pub struct CatalogRequest {
     /// bits (0 to 16, default 8), chained, with groups that are all byte-identical and a RAW beside
     /// its own rendered twin left out. Groups come largest first (ties by smallest file id); offset
     /// (default 0) and limit (1 to 200, default 50) select a page. It replies with similarGroups
-    /// for the page and similarGroupTotal for all of them.
+    /// for the page and similarGroupTotal for all of them. acceptFaceGrouping (schema 1.32.0)
+    /// records on this device that the user read and accepted the face grouping note (the termsText
+    /// of the face_grouping model catalog item); it changes nothing else, so it serves both the
+    /// confirm before an install and the Keep choice for a user who already had the face models,
+    /// and replies with status ok. The engine refuses to download a face model until it is recorded
+    /// (error model_license_not_accepted). removeFaceGrouping (schema 1.32.0) deletes the face
+    /// models (YuNet, SFace, Face Mesh) and every stored face vector, person, face review, merge
+    /// suggestion and face refresh job, and clears the face boxes of every file, after the client
+    /// has asked the user to confirm; it waits for other library work to finish, never touches
+    /// files on disk, and replies with status ok, or status error with a message when nothing was
+    /// removed. Scans skip face extraction whenever the face models are not installed.
     pub action: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
@@ -1268,6 +1282,16 @@ pub struct ModelCatalogItem {
     pub quantization: String,
     pub license: String,
     pub terms_required: bool,
+    /// Schema 1.32.0. The plain-language note shown, with a confirm button, before the install when
+    /// termsRequired is true and the terms are not a linked licence. Omitted for models whose terms
+    /// are a linked licence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms_text: Option<String>,
+    /// Schema 1.32.0. Whether the note has been accepted on this device; present only when
+    /// termsRequired is true. An installed model whose note is not accepted belongs to a user who
+    /// had it before it became opt-in: ask once to keep or remove it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms_accepted: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters_billion: Option<f64>,
     pub download_bytes: u64,

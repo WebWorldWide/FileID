@@ -158,6 +158,8 @@ public final class EngineClient {
     public private(set) var benchmarkResults: [String: ModelBenchmark] = [:]
     /// The engine's own verdict on each vision model for this Mac and the memory free now, from the last `listModels` for the vision role.
     public private(set) var vlmAdvice: VLMAdvice?
+    /// The engine's view of the opt-in face grouping (its note, whether it is installed and whether the note was accepted), from the last `listModels` for the faces role.
+    private(set) var faceGrouping: FaceGroupingStatus?
     public private(set) var benchmarkMessage: (modelKind: String, text: String)?
     public private(set) var benchmarkModelKind: String?
     private var benchmarkRequestID: String?
@@ -761,6 +763,7 @@ public final class EngineClient {
         case .modelCatalog(let catalog):
             for model in catalog.models { if let result = model.benchmark { benchmarkResults[model.id] = result } }
             if catalog.requestID.hasPrefix(Self.vlmAdviceRequestPrefix) { vlmAdvice = VLMAdvice(catalog) }
+            if catalog.requestID.hasPrefix(Self.faceGroupingRequestPrefix) { faceGrouping = FaceGroupingStatus(catalog) }
         case .benchmarkProgress(let progress):
             guard progress.requestID == benchmarkRequestID else { break }
             benchmarkProgress = progress
@@ -1312,6 +1315,27 @@ public final class EngineClient {
     }
 
     static let vlmAdviceRequestPrefix = "advice-"
+    static let faceGroupingRequestPrefix = "faces-"
+
+    func refreshFaceGrouping() {
+        send(.listModels(requestID: Self.faceGroupingRequestPrefix + UUID().uuidString.prefix(8).lowercased(), role: "faces"))
+    }
+
+    /// Records that the user read the face grouping note; the engine refuses to download the face models until then.
+    func acceptFaceGrouping() async -> Bool {
+        let request = CatalogRequest(requestID: UUID().uuidString, action: "acceptFaceGrouping")
+        let reply = await catalogReply(to: request, timeout: .seconds(15))
+        refreshFaceGrouping()
+        return reply?.status == "ok"
+    }
+
+    /// Deletes the face models, every stored face vector and the people made from them. The reply's message says what went or why not.
+    func removeFaceGrouping() async -> CatalogResponse? {
+        let request = CatalogRequest(requestID: UUID().uuidString, action: "removeFaceGrouping")
+        let reply = await catalogReply(to: request, timeout: .seconds(120))
+        refreshFaceGrouping()
+        return reply
+    }
 
     /// Asks the engine which vision models this Mac can run, and which loads with the memory free right now.
     public func refreshVLMAdvice() {

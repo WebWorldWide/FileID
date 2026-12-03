@@ -69,13 +69,9 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
                 await PrewarmAsync("clip_text").ConfigureAwait(false);
             }, uiDispatcher: _ui);
         Arcface = new ModelSlot(
-            displayLabel: "Face models (YuNet + SFace)",
+            displayLabel: "Face grouping (YuNet + SFace)",
             approxBytes: 39UL * 1024 * 1024,
-            installAction: () =>
-            {
-                ClearCancelMarks("arcface_default");
-                return PrewarmAsync("arcface_default");
-            }, uiDispatcher: _ui);
+            installAction: InstallFaceGroupingAsync, uiDispatcher: _ui);
         RamPlus = new ModelSlot(
             displayLabel: "RAM++ image tagger",
             approxBytes: 925_600_000UL,
@@ -171,7 +167,7 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
         {
             // Pre-stamp every slot to Downloading before awaiting so all rows flip together regardless of which IPC write wins the _writeLock race; LastProgressAt resets so the watchdog doesn't fire while a row waits its turn.
             var now = DateTime.UtcNow;
-            var slotsToInstall = new List<ModelSlot> { Clip, Arcface, RamPlus, DeepVlm };
+            var slotsToInstall = new List<ModelSlot> { Clip, RamPlus, DeepVlm };
             // The Accelerator is only a candidate on NVIDIA when NotInstalled/Failed.
             if (IncludeAcceleratorInInstallAll())
             {
@@ -226,6 +222,15 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
     }
 
     public Task CancelAllAsync() => EngineClient.Instance.CancelPrewarmAsync();
+
+    // The note is confirmed once for both models; a declined note resets the slot, so the eye model is not offered again.
+    private async Task InstallFaceGroupingAsync()
+    {
+        ClearCancelMarks("arcface_default", "face_mesh");
+        await PrewarmAsync("arcface_default").ConfigureAwait(false);
+        if (Arcface.Status == ModelInstallStatus.NotInstalled) return;
+        await PrewarmAsync("face_mesh").ConfigureAwait(false);
+    }
 
     /// <summary>The explicit Install/Retry click is the only place a kind's cancel mark is erased; otherwise a Cancel during engine cold start would be erased by the prewarm it should stop.</summary>
     private static void ClearCancelMarks(params string[] kinds)
@@ -338,7 +343,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
     {
         CoreModelsInstalled =
             Clip.Status == ModelInstallStatus.Installed
-            && Arcface.Status == ModelInstallStatus.Installed
             && RamPlus.Status == ModelInstallStatus.Installed;
         AllInstalled =
             CoreModelsInstalled

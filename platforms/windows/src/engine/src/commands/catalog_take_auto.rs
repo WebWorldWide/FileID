@@ -12,7 +12,7 @@ use crate::util::content_hash::FULL_HASH_MAX_BYTES;
 use crate::pipeline::take_scoring::{self, Box2, Face, Luma, Shot, Signals};
 use anyhow::{ensure, Result};
 use rusqlite::{params, Connection, OptionalExtension};
-use sha2::{Digest, Sha256};
+use crate::util::sha256::Sha256;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 

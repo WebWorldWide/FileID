@@ -48,7 +48,7 @@ pub(crate) fn unload_adapters() {
 /// The models this path runs: CLIP and RAM++ on MLX through the adapter (both
 /// fall back to the shared ONNX engine when MLX cannot load, RAM++ only when the
 /// installed memory allows it), BGE through the shared ONNX engine.
-/// Face models stay unloaded: faces come from Vision.
+/// Face models stay unloaded: faces come from Vision, and are stored only when face grouping is installed.
 pub(super) fn model_stack(worker_count: usize) -> ModelStack {
     let pool_size = resolve_pool_size(worker_count);
     let (adapters, adapter_hold) = crate::pipeline::scan_models::ADAPTER_MODELS.hold(
@@ -88,6 +88,7 @@ pub(super) fn model_stack(worker_count: usize) -> ModelStack {
         pool_size,
         apple_scan: true,
         apple_clip: clip,
+        faces_enabled: crate::models::face_grouping::installed(),
         adapter_hold,
         ..ModelStack::empty()
     }
@@ -499,14 +500,16 @@ async fn image_row(
     row.camera_model.clone_from(&info.camera_model);
     row.location_lat = info.lat;
     row.location_lon = info.lon;
-    row.has_faces = pass.face_count > 0;
-    row.vision_faces = Some(
-        pass.faces
-            .into_iter()
-            .map(|face| VisionFace { bbox: face.bbox, quality: face.quality, excluded: face.excluded })
-            .collect(),
-    );
-    row.faces_evaluated = true;
+    if models.faces_enabled {
+        row.has_faces = pass.face_count > 0;
+        row.vision_faces = Some(
+            pass.faces
+                .into_iter()
+                .map(|face| VisionFace { bbox: face.bbox, quality: face.quality, excluded: face.excluded })
+                .collect(),
+        );
+        row.faces_evaluated = true;
+    }
     row.ocr_stage_ran = read.ran;
     row.ocr_handwritten = read.handwritten && read.text.is_some();
     row.has_text = read.text.is_some();

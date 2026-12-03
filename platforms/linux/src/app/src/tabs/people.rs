@@ -434,6 +434,8 @@ struct Ui {
     review_counts: Cell<[i64; 3]>,
     refresh_bar: Rc<face_queues::RefreshBar>,
     anchor: gtk::Box,
+    face_card: gtk::Box,
+    face_grouping_hides: Cell<bool>,
 }
 
 pub fn build(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
@@ -576,6 +578,23 @@ pub fn build(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
         .margin_end(16)
         .css_classes(["fileid-tab"])
         .build();
+    let ui_slot: Rc<RefCell<std::rc::Weak<Ui>>> = Rc::default();
+    let face_card = {
+        let ui_slot = ui_slot.clone();
+        let card = crate::face_grouping::FaceCard::new(
+            &engine,
+            Rc::new(move |state| {
+                if let Some(ui) = ui_slot.borrow().upgrade() {
+                    ui.face_grouping_hides
+                        .set(crate::face_grouping::groups_hidden(state));
+                    refresh_view(&ui);
+                }
+            }),
+        );
+        card.root.clone()
+    };
+    face_card.set_visible(false);
+    root.append(&face_card);
     root.append(&header);
     root.append(&grid_scroller);
     root.append(&empty_page);
@@ -626,7 +645,10 @@ pub fn build(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
         review_counts: Cell::new([0; 3]),
         refresh_bar,
         anchor: root.clone(),
+        face_card: face_card.clone(),
+        face_grouping_hides: Cell::new(false),
     });
+    *ui_slot.borrow_mut() = Rc::downgrade(&ui);
     {
         let ui = ui.clone();
         review_button.connect_clicked(move |_| open_face_review(&ui));
@@ -875,6 +897,35 @@ fn refresh_view(ui: &Rc<Ui>) {
     if has_persons {
         rebuild_grid(ui);
     }
+    apply_face_grouping(ui);
+}
+
+/// Without face grouping the People tab is the opt-in card alone.
+fn apply_face_grouping(ui: &Rc<Ui>) {
+    let hidden = ui.face_grouping_hides.get();
+    ui.face_card.set_visible(hidden);
+    if hidden {
+        for widget in [
+            ui.grid_scroller.upcast_ref::<gtk::Widget>(),
+            ui.empty_page.upcast_ref(),
+            ui.no_clusters_page.upcast_ref(),
+            ui.footer.upcast_ref(),
+            ui.review_button.upcast_ref(),
+            ui.undo_merge_button.upcast_ref(),
+            ui.bulk_strip.upcast_ref(),
+            ui.status_label.upcast_ref(),
+            ui.count_label.upcast_ref(),
+        ] {
+            widget.set_visible(false);
+        }
+        return;
+    }
+    ui.count_label.set_visible(true);
+    ui.status_label
+        .set_visible(!ui.status_label.text().is_empty());
+    ui.review_button
+        .set_visible(ui.review_counts.get().iter().sum::<i64>() > 0);
+    refresh_undo_merge(ui);
 }
 
 /// Same wording as macOS PeopleView: once photos are scanned, an empty page

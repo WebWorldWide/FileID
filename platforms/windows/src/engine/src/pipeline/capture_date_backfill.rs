@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use parking_lot::Mutex;
 use rusqlite::{params, Connection};
-use sha2::Digest;
 
 use crate::scan_session::{prefix_upper_bound, root_descendant_prefix};
 
@@ -15,7 +14,7 @@ const READ_CHUNK: usize = 200;
 
 pub(crate) fn marker(state_dir: &Path, root: &Path) -> PathBuf {
     let root = root.to_string_lossy();
-    let digest = sha2::Sha256::digest(root.trim_end_matches(['/', '\\']).as_bytes());
+    let digest = crate::util::sha256::Sha256::digest(root.trim_end_matches(['/', '\\']).as_bytes());
     state_dir.join(format!("capture-dates-{VERSION}")).join(hex::encode(&digest[..16]))
 }
 

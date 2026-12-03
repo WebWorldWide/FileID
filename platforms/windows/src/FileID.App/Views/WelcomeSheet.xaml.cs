@@ -148,7 +148,6 @@ public sealed partial class WelcomeSheet : UserControl
         bool isBusy,
         ModelInstallStatus clip,
         ModelInstallStatus ramPlus,
-        ModelInstallStatus faces,
         ModelInstallStatus vlm,
         ulong vlmBytes)
     {
@@ -157,7 +156,6 @@ public sealed partial class WelcomeSheet : UserControl
         ulong bytes = 0;
         if (clip != ModelInstallStatus.Installed) bytes += Svc.Clip.ApproxBytes;
         if (ramPlus != ModelInstallStatus.Installed) bytes += Svc.RamPlus.ApproxBytes;
-        if (faces != ModelInstallStatus.Installed) bytes += Svc.Arcface.ApproxBytes;
         if (vlm != ModelInstallStatus.Installed) bytes += vlmBytes;
         return bytes > 0 ? $"Download all · ~{Services.ByteFormat.File(bytes)}" : "Download all";
     }
@@ -234,12 +232,6 @@ public sealed partial class WelcomeSheet : UserControl
     {
         DebugLog.Info("[INSTALL] CLIP per-row button clicked.");
         HandleAction(Svc.Clip);
-    }
-
-    private void OnArcfaceActionClicked(object sender, RoutedEventArgs e)
-    {
-        DebugLog.Info("[INSTALL] ArcFace per-row button clicked.");
-        HandleAction(Svc.Arcface);
     }
 
     private void OnRamPlusActionClicked(object sender, RoutedEventArgs e)

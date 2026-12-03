@@ -17,7 +17,7 @@ try {
         throw 'Package identity does not match the reserved Partner Center listing.'
     }
     $version = (Get-Content (Join-Path $PSScriptRoot '../VERSION') -Raw).Trim() + '.0'
-    if ($identity.Version -ne $version -or $identity.ProcessorArchitecture -ne 'x64') {
+    if ($identity.Version -ne $version -or $identity.ProcessorArchitecture -notin @('x64', 'arm64')) {
         throw 'Package version or architecture does not match the supported release.'
     }
     foreach ($required in @('FileID.exe', 'FileIDEngine.exe', 'FileID.pri',
@@ -26,6 +26,24 @@ try {
     'Assets/Square150x150Logo.png', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt',
     'licenses/pdfium/LICENSE')) {
         if (-not $archive.GetEntry($required)) { throw "Package payload missing: $required" }
+    }
+    $expectedMachine = @{ 'x64' = 0x8664; 'arm64' = 0xAA64 }[[string]$identity.ProcessorArchitecture]
+    foreach ($binary in @('FileIDEngine.exe', 'RuntimeBundles/llama.cpp/llama-server.exe')) {
+        $stream = $archive.GetEntry($binary).Open()
+        try {
+            $header = [byte[]]::new(4096)
+            $read = 0
+            while ($read -lt $header.Length) {
+                $count = $stream.Read($header, $read, $header.Length - $read)
+                if ($count -le 0) { break }
+                $read += $count
+            }
+        } finally { $stream.Dispose() }
+        $peOffset = if ($read -ge 0x40) { [BitConverter]::ToInt32($header, 0x3c) } else { -1 }
+        if ($peOffset -lt 0 -or $peOffset + 6 -gt $read -or
+            [BitConverter]::ToUInt16($header, $peOffset + 4) -ne $expectedMachine) {
+            throw "$binary is not built for the package architecture ($($identity.ProcessorArchitecture))."
+        }
     }
     foreach ($name in @('Microsoft.WindowsAppRuntime.1.7', 'Microsoft.VCLibs.140.00.UWPDesktop')) {
         if ($name -notin @($manifest.Package.Dependencies.PackageDependency.Name)) {

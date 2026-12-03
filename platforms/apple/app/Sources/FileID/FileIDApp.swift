@@ -67,6 +67,7 @@ struct FileIDApp: App {
                     WelcomeSheet(engine: engine)
                         .onDisappear { welcomeSheetSeen = true }
                 }
+                .faceGroupingExistingUserPrompt(engine: engine)
                 #if DEBUG
                 .onReceive(NotificationCenter.default.publisher(for: .selfShotAction)) { note in
                     guard let action = note.object as? String else { return }
