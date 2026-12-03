@@ -35,6 +35,7 @@ impl Support {
         Self { available: true, reason: reason.into() }
     }
 
+    #[cfg(unix)]
     fn no(reason: impl Into<String>) -> Self {
         Self { available: false, reason: reason.into() }
     }

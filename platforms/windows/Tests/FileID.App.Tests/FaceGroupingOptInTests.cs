@@ -76,7 +76,8 @@ public sealed class FaceGroupingOptInTests
     public void ADeclinedNoteDoesNotAskAgainForTheEyeModel()
     {
         var installer = ReadSource("Services", "ModelInstallerService.cs");
-        var slot = Between(installer, "Arcface = new ModelSlot(", "RamPlus = new ModelSlot(");
+        Assert.Contains("installAction: InstallFaceGroupingAsync", Between(installer, "Arcface = new ModelSlot(", "RamPlus = new ModelSlot("), StringComparison.Ordinal);
+        var slot = Between(installer, "private async Task InstallFaceGroupingAsync()", "private static void ClearCancelMarks(");
         Assert.Contains("await PrewarmAsync(\"arcface_default\")", slot, StringComparison.Ordinal);
         Assert.Contains("if (Arcface.Status == ModelInstallStatus.NotInstalled) return;", slot, StringComparison.Ordinal);
         Assert.True(
