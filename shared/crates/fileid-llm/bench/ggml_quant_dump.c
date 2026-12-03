@@ -27,6 +27,12 @@ static uint16_t random_half(float scale) {
 }
 
 static void fill_block(enum ggml_type type, uint8_t *block, size_t bytes) {
+    if (type == GGML_TYPE_BF16) {
+        float u = (float)(next() >> 40) / (float)(1 << 24) * 2.0f - 1.0f;
+        ggml_bf16_t v = ggml_fp32_to_bf16(u);
+        memcpy(block, &v, 2);
+        return;
+    }
     for (size_t i = 0; i < bytes; i++) block[i] = (uint8_t)next();
     uint16_t d = random_half(0.05f), m = random_half(0.05f);
     switch (type) {
@@ -53,7 +59,7 @@ int main(int argc, char **argv) {
     if (argc < 2) return 2;
     const enum ggml_type types[] = {GGML_TYPE_Q4_0, GGML_TYPE_Q4_1, GGML_TYPE_Q5_0, GGML_TYPE_Q5_1,
                                     GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_BF16};
-    const int blocks = 64;
+    const int blocks = 64; /* a bf16 'block' is one value */
     const int rows = 8;
     for (size_t t = 0; t < sizeof types / sizeof *types; t++) {
         enum ggml_type type = types[t];
@@ -66,11 +72,7 @@ int main(int argc, char **argv) {
         FILE *f = fopen(path, "wb");
         uint8_t *data = malloc(bs * blocks);
         for (int b = 0; b < blocks; b++) {
-            if (type == GGML_TYPE_BF16) {
-                for (size_t i = 0; i < bs; i++) data[b * bs + i] = (uint8_t)next();
-            } else {
-                fill_block(type, data + b * bs, bs);
-            }
+            fill_block(type, data + b * bs, bs);
         }
         fwrite(data, bs, blocks, f);
         fclose(f);
@@ -106,11 +108,7 @@ int main(int argc, char **argv) {
         uint8_t *rdata = malloc(rbytes * rows);
         for (int r = 0; r < rows; r++)
             for (int b = 0; b < blocks; b++) {
-                if (type == GGML_TYPE_BF16) {
-                    for (size_t i = 0; i < bs; i++) rdata[r * rbytes + b * bs + i] = (uint8_t)next();
-                } else {
-                    fill_block(type, rdata + r * rbytes + b * bs, bs);
-                }
+                fill_block(type, rdata + r * rbytes + b * bs, bs);
             }
         snprintf(path, sizeof path, "%s/%s.rows", argv[1], tr->type_name);
         f = fopen(path, "wb");

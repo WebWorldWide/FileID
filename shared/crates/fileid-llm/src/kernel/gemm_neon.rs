@@ -7,14 +7,17 @@
 //! [`super::packed`] exactly.
 
 use std::arch::aarch64::{
-    float32x4_t, int8x16_t, int32x4_t, uint16x4_t, vandq_u8, vcvtq_f32_s32, vdotq_laneq_s32,
-    vdupq_n_f32, vdupq_n_s32, vdupq_n_u8, vfmaq_f32, vget_low_u16, vld1_u8, vld1_u16, vld1q_s8,
-    vld1q_u8, vmlaq_n_s32, vmlaq_s32, vmovl_high_u16, vmovl_u8, vmovl_u16, vmulq_n_f32,
-    vreinterpretq_s8_u8, vreinterpretq_s32_u32, vshrq_n_u8, vsubq_f32,
+    float32x4_t, int8x16_t, int32x4_t, uint16x4_t, vaddq_f32, vandq_u8, vcvtq_f32_s32,
+    vdotq_laneq_s32, vdupq_n_f32, vdupq_n_s32, vdupq_n_u8, vfmaq_f32, vget_low_s16, vget_low_u16,
+    vld1_s8, vld1_u8, vld1_u16, vld1q_s8, vld1q_u8, vmlaq_n_s32, vmlaq_s32, vmovl_high_s16,
+    vmovl_high_u16, vmovl_s8, vmovl_s16, vmovl_u8, vmovl_u16, vmulq_n_f32, vreinterpretq_s8_u8,
+    vreinterpretq_s32_u32, vshrq_n_u8, vsubq_f32,
 };
 
 use super::Input;
-use super::packed::{Q4K_PACKED_BLOCK, Q8_PACKED_BLOCK};
+use super::packed::{
+    OFFSET_PACKED_BLOCK, Q4K_PACKED_BLOCK, Q5K_PACKED_BLOCK, Q6K_PACKED_BLOCK, Q8_PACKED_BLOCK,
+};
 
 fn check(group: &[u8], packed_block: usize, block_elems: usize, inputs: &[&Input]) -> usize {
     let blocks = group.len() / packed_block;
@@ -59,6 +62,20 @@ unsafe fn run_dots(w: [int8x16_t; 8], a0: int8x16_t, a1: int8x16_t) -> int32x4_t
     vdotq_laneq_s32::<3>(x, w[7], a1)
 }
 
+/// Like [`run_dots`] but keeps the first four runs (columns 0..16) and the last four apart.
+#[target_feature(enable = "neon,dotprod")]
+unsafe fn run_dots_halves(w: [int8x16_t; 8], a0: int8x16_t, a1: int8x16_t) -> [int32x4_t; 2] {
+    let mut x = vdotq_laneq_s32::<0>(vdupq_n_s32(0), w[0], a0);
+    x = vdotq_laneq_s32::<1>(x, w[1], a0);
+    x = vdotq_laneq_s32::<2>(x, w[2], a0);
+    x = vdotq_laneq_s32::<3>(x, w[3], a0);
+    let mut y = vdotq_laneq_s32::<0>(vdupq_n_s32(0), w[4], a1);
+    y = vdotq_laneq_s32::<1>(y, w[5], a1);
+    y = vdotq_laneq_s32::<2>(y, w[6], a1);
+    y = vdotq_laneq_s32::<3>(y, w[7], a1);
+    [x, y]
+}
+
 pub fn tile_q8_0<const T: usize>(group: &[u8], inputs: [&Input; T]) -> [[f32; 4]; T] {
     let blocks = check(group, Q8_PACKED_BLOCK, 32, &inputs);
     // SAFETY: reachable only through `Isa::Neon`, chosen after `dotprod` was detected. `check`
@@ -91,6 +108,46 @@ unsafe fn tile_q8_0_impl<const T: usize>(
     std::array::from_fn(|t| lanes_to_array(acc[t]))
 }
 
+pub fn tile_offset<const T: usize>(group: &[u8], inputs: [&Input; T]) -> [[f32; 4]; T] {
+    let blocks = check(group, OFFSET_PACKED_BLOCK, 32, &inputs);
+    for input in inputs {
+        assert!(blocks <= input.q.sums.len(), "activation sums too short");
+    }
+    // SAFETY: as for `tile_q8_0`; each 144-byte block holds its 128 weight bytes at offset 16.
+    unsafe { tile_offset_impl(group, blocks, inputs) }
+}
+
+#[target_feature(enable = "neon,dotprod")]
+unsafe fn tile_offset_impl<const T: usize>(
+    group: &[u8],
+    blocks: usize,
+    inputs: [&Input; T],
+) -> [[f32; 4]; T] {
+    let mut acc = [vdupq_n_f32(0.0); T];
+    let mut minimum = [vdupq_n_f32(0.0); T];
+    for b in 0..blocks {
+        // SAFETY: block `b` is 144 bytes inside `group`; activations were bounds-checked.
+        unsafe {
+            let p = group.as_ptr().add(b * OFFSET_PACKED_BLOCK);
+            let scales = half4_to_f32(vld1_u16(p.cast()));
+            let minimums = half4_to_f32(vld1_u16(p.add(8).cast()));
+            let w: [int8x16_t; 8] = std::array::from_fn(|g| vld1q_s8(p.add(16 + 16 * g).cast()));
+            for t in 0..T {
+                let q = inputs[t].q.qs.as_ptr().add(b * 32);
+                let int = run_dots(w, vld1q_s8(q), vld1q_s8(q.add(16)));
+                let d = vmulq_n_f32(scales, *inputs[t].q.scales.as_ptr().add(b));
+                acc[t] = vfmaq_f32(acc[t], vcvtq_f32_s32(int), d);
+                minimum[t] = vfmaq_f32(
+                    minimum[t],
+                    minimums,
+                    vdupq_n_f32(*inputs[t].q.sums.as_ptr().add(b)),
+                );
+            }
+        }
+    }
+    std::array::from_fn(|t| lanes_to_array(vaddq_f32(acc[t], minimum[t])))
+}
+
 #[target_feature(enable = "neon")]
 fn lanes_to_array(v: float32x4_t) -> [f32; 4] {
     // SAFETY: `float32x4_t` is four packed f32 values.
@@ -98,8 +155,24 @@ fn lanes_to_array(v: float32x4_t) -> [f32; 4] {
 }
 
 pub fn tile_q4_k<const T: usize>(group: &[u8], inputs: [&Input; T]) -> [[f32; 4]; T] {
-    let blocks = group.len() / Q4K_PACKED_BLOCK;
-    assert_eq!(blocks * Q4K_PACKED_BLOCK, group.len(), "partial block");
+    tile_q4_q5_k::<T, false>(group, inputs)
+}
+
+pub fn tile_q5_k<const T: usize>(group: &[u8], inputs: [&Input; T]) -> [[f32; 4]; T] {
+    tile_q4_q5_k::<T, true>(group, inputs)
+}
+
+fn tile_q4_q5_k<const T: usize, const FIVE: bool>(
+    group: &[u8],
+    inputs: [&Input; T],
+) -> [[f32; 4]; T] {
+    let packed_block = if FIVE {
+        Q5K_PACKED_BLOCK
+    } else {
+        Q4K_PACKED_BLOCK
+    };
+    let blocks = group.len() / packed_block;
+    assert_eq!(blocks * packed_block, group.len(), "partial block");
     for input in inputs {
         let k = &input.q.k;
         assert!(
@@ -107,9 +180,10 @@ pub fn tile_q4_k<const T: usize>(group: &[u8], inputs: [&Input; T]) -> [[f32; 4]
             "activation shorter than the weight rows"
         );
     }
-    // SAFETY: as for `tile_q8_0`; each 592-byte super-block holds 512 nibble bytes at offset 80
-    // and covers 256 activation bytes, all within the checked bounds.
-    unsafe { tile_q4_k_impl(group, blocks, inputs) }
+    // SAFETY: as for `tile_q8_0`; each super-block holds its 512 nibble bytes (Q4_K) or 1024
+    // weight bytes (Q5_K) at offset 80 and covers 256 activation bytes, all within the checked
+    // bounds.
+    unsafe { tile_q4_q5_k_impl::<T, FIVE>(group, blocks, inputs) }
 }
 
 /// Eight bytes at `p` widened to two int32 vectors of four lanes each.
@@ -124,7 +198,7 @@ unsafe fn bytes8_to_i32(p: *const u8) -> [int32x4_t; 2] {
 }
 
 #[target_feature(enable = "neon,dotprod")]
-unsafe fn tile_q4_k_impl<const T: usize>(
+unsafe fn tile_q4_q5_k_impl<const T: usize, const FIVE: bool>(
     group: &[u8],
     blocks: usize,
     inputs: [&Input; T],
@@ -133,18 +207,34 @@ unsafe fn tile_q4_k_impl<const T: usize>(
     let mut minimum = [vdupq_n_f32(0.0); T];
     let low_mask = vdupq_n_u8(0x0f);
     for b in 0..blocks {
-        // SAFETY: block `b` is 592 bytes inside `group`; activations were bounds-checked.
+        // SAFETY: block `b` lies inside `group`; activations were bounds-checked.
         unsafe {
-            let p = group.as_ptr().add(b * Q4K_PACKED_BLOCK);
+            let p = group.as_ptr().add(
+                b * if FIVE {
+                    Q5K_PACKED_BLOCK
+                } else {
+                    Q4K_PACKED_BLOCK
+                },
+            );
             let d4 = half4_to_f32(vld1_u16(p.cast()));
             let dmin4 = half4_to_f32(vld1_u16(p.add(8).cast()));
             let mut weighted = [vdupq_n_s32(0); T];
             let mut offsets = [vdupq_n_s32(0); T];
             for pair in 0..4 {
-                let w = p.add(80 + 128 * pair);
-                let raw: [_; 8] = std::array::from_fn(|g| vld1q_u8(w.add(16 * g)));
-                let low: [int8x16_t; 8] = raw.map(|v| vreinterpretq_s8_u8(vandq_u8(v, low_mask)));
-                let high: [int8x16_t; 8] = raw.map(|v| vreinterpretq_s8_u8(vshrq_n_u8::<4>(v)));
+                let (low, high): ([int8x16_t; 8], [int8x16_t; 8]) = if FIVE {
+                    let w = p.add(80 + 256 * pair);
+                    (
+                        std::array::from_fn(|g| vld1q_s8(w.add(16 * g).cast())),
+                        std::array::from_fn(|g| vld1q_s8(w.add(128 + 16 * g).cast())),
+                    )
+                } else {
+                    let w = p.add(80 + 128 * pair);
+                    let raw: [_; 8] = std::array::from_fn(|g| vld1q_u8(w.add(16 * g)));
+                    (
+                        raw.map(|v| vreinterpretq_s8_u8(vandq_u8(v, low_mask))),
+                        raw.map(|v| vreinterpretq_s8_u8(vshrq_n_u8::<4>(v))),
+                    )
+                };
                 let [sc_low, sc_high] = bytes8_to_i32(p.add(16 + pair * 8));
                 let [min_low, min_high] = bytes8_to_i32(p.add(48 + pair * 8));
                 for t in 0..T {
@@ -172,4 +262,60 @@ unsafe fn tile_q4_k_impl<const T: usize>(
         }
     }
     std::array::from_fn(|t| lanes_to_array(vsubq_f32(acc[t], minimum[t])))
+}
+
+pub fn tile_q6_k<const T: usize>(group: &[u8], inputs: [&Input; T]) -> [[f32; 4]; T] {
+    let blocks = group.len() / Q6K_PACKED_BLOCK;
+    assert_eq!(blocks * Q6K_PACKED_BLOCK, group.len(), "partial block");
+    for input in inputs {
+        let k = &input.q.k;
+        assert!(
+            blocks <= k.scales.len() && blocks * 256 <= k.qs.len(),
+            "activation shorter than the weight rows"
+        );
+    }
+    // SAFETY: as for `tile_q8_0`; each 1096-byte super-block holds 1024 weight bytes at offset 72
+    // and covers 256 activation bytes, all within the checked bounds.
+    unsafe { tile_q6_k_impl(group, blocks, inputs) }
+}
+
+/// Eight signed bytes at `p` widened to two int32 vectors of four lanes each.
+#[target_feature(enable = "neon")]
+unsafe fn signed_bytes8_to_i32(p: *const u8) -> [int32x4_t; 2] {
+    // SAFETY: the caller guarantees eight readable bytes.
+    let wide = unsafe { vmovl_s8(vld1_s8(p.cast())) };
+    [vmovl_s16(vget_low_s16(wide)), vmovl_high_s16(wide)]
+}
+
+#[target_feature(enable = "neon,dotprod")]
+unsafe fn tile_q6_k_impl<const T: usize>(
+    group: &[u8],
+    blocks: usize,
+    inputs: [&Input; T],
+) -> [[f32; 4]; T] {
+    let mut acc = [vdupq_n_f32(0.0); T];
+    for b in 0..blocks {
+        // SAFETY: block `b` is 1096 bytes inside `group`; activations were bounds-checked.
+        unsafe {
+            let p = group.as_ptr().add(b * Q6K_PACKED_BLOCK);
+            let d4 = half4_to_f32(vld1_u16(p.cast()));
+            let mut weighted = [vdupq_n_s32(0); T];
+            for sub in 0..8 {
+                let w: [int8x16_t; 8] =
+                    std::array::from_fn(|g| vld1q_s8(p.add(72 + 128 * sub + 16 * g).cast()));
+                let [sc_first, sc_second] = signed_bytes8_to_i32(p.add(8 + 8 * sub));
+                for t in 0..T {
+                    let a = inputs[t].q.k.qs.as_ptr().add((b * 8 + sub) * 32);
+                    let [first, second] = run_dots_halves(w, vld1q_s8(a), vld1q_s8(a.add(16)));
+                    weighted[t] = vmlaq_s32(weighted[t], first, sc_first);
+                    weighted[t] = vmlaq_s32(weighted[t], second, sc_second);
+                }
+            }
+            for t in 0..T {
+                let scale = *inputs[t].q.k.scales.as_ptr().add(b);
+                acc[t] = vfmaq_f32(acc[t], vcvtq_f32_s32(weighted[t]), vmulq_n_f32(d4, scale));
+            }
+        }
+    }
+    std::array::from_fn(|t| lanes_to_array(acc[t]))
 }

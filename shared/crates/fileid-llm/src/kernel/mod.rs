@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Quantised matrix-vector and matrix-matrix kernels.
 
+pub mod bf16;
 pub mod dot_scalar;
 mod packed;
 mod pool;

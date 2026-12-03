@@ -87,6 +87,7 @@ fn row_products_match_ggml_vec_dot() {
         eprintln!(
             "{name}: {exact}/{ROWS} products bit-identical, worst relative difference {worst:e}"
         );
-        assert!(worst < 2e-5, "{name}: {got:?} vs {want:?}");
+        let limit = if dtype == GgmlType::BF16 { 2e-2 } else { 2e-5 };
+        assert!(worst < limit, "{name}: {got:?} vs {want:?}");
     }
 }

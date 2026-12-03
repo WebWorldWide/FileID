@@ -13,17 +13,20 @@
 //! through the matching [`super::Isa`] variant, which is selected after runtime detection.
 
 use std::arch::x86_64::{
-    __m128, __m128i, __m256i, _mm_add_epi32, _mm_cvtepi32_ps, _mm_cvtepu8_epi32, _mm_cvtph_ps,
-    _mm_fmadd_ps, _mm_loadl_epi64, _mm_mul_ps, _mm_mullo_epi32, _mm_set1_epi32, _mm_set1_ps,
-    _mm_setzero_ps, _mm_setzero_si128, _mm_srli_si128, _mm_storeu_ps, _mm_sub_ps, _mm256_abs_epi8,
-    _mm256_add_epi32, _mm256_and_si256, _mm256_castsi256_si128, _mm256_dpbusd_avx_epi32,
-    _mm256_dpbusd_epi32, _mm256_extracti128_si256, _mm256_loadu_si256, _mm256_madd_epi16,
-    _mm256_maddubs_epi16, _mm256_permutevar8x32_epi32, _mm256_set1_epi8, _mm256_set1_epi16,
-    _mm256_setr_epi32, _mm256_setzero_si256, _mm256_sign_epi8, _mm256_srli_epi16,
+    __m128, __m128i, __m256i, _mm_add_epi32, _mm_add_ps, _mm_cvtepi8_epi32, _mm_cvtepi32_ps,
+    _mm_cvtepu8_epi32, _mm_cvtph_ps, _mm_fmadd_ps, _mm_loadl_epi64, _mm_mul_ps, _mm_mullo_epi32,
+    _mm_set1_epi32, _mm_set1_ps, _mm_setzero_ps, _mm_setzero_si128, _mm_srli_si128, _mm_storeu_ps,
+    _mm_sub_ps, _mm256_abs_epi8, _mm256_add_epi32, _mm256_and_si256, _mm256_castsi256_si128,
+    _mm256_dpbusd_avx_epi32, _mm256_dpbusd_epi32, _mm256_extracti128_si256, _mm256_loadu_si256,
+    _mm256_madd_epi16, _mm256_maddubs_epi16, _mm256_permutevar8x32_epi32, _mm256_set1_epi8,
+    _mm256_set1_epi16, _mm256_setr_epi32, _mm256_setzero_si256, _mm256_sign_epi8,
+    _mm256_srli_epi16,
 };
 
 use super::Input;
-use super::packed::{Q4K_PACKED_BLOCK, Q8_PACKED_BLOCK};
+use super::packed::{
+    OFFSET_PACKED_BLOCK, Q4K_PACKED_BLOCK, Q5K_PACKED_BLOCK, Q6K_PACKED_BLOCK, Q8_PACKED_BLOCK,
+};
 use crate::quant::f16::f16_to_f32;
 
 const TINY_BLOCK: usize = 34;
@@ -58,15 +61,36 @@ fn check(group: &[u8], packed_block: usize, block_elems: usize, inputs: &[&Input
     blocks
 }
 
-fn check_q4_k(group: &[u8], inputs: &[&Input]) -> usize {
-    let blocks = group.len() / Q4K_PACKED_BLOCK;
-    assert_eq!(blocks * Q4K_PACKED_BLOCK, group.len(), "partial block");
+fn check_k(group: &[u8], packed_block: usize, inputs: &[&Input]) -> usize {
+    let blocks = group.len() / packed_block;
+    assert_eq!(blocks * packed_block, group.len(), "partial block");
     for input in inputs {
         let k = &input.q.k;
         assert!(
             blocks <= k.scales.len() && blocks * 256 <= k.qs.len() && blocks * 8 <= k.sums.len(),
             "activation shorter than the weight rows"
         );
+    }
+    blocks
+}
+
+fn check_q6_k(group: &[u8], inputs: &[&Input]) -> usize {
+    let blocks = group.len() / Q6K_PACKED_BLOCK;
+    assert_eq!(blocks * Q6K_PACKED_BLOCK, group.len(), "partial block");
+    for input in inputs {
+        let k = &input.q.k;
+        assert!(
+            blocks <= k.scales.len() && blocks * 256 <= k.qs.len(),
+            "activation shorter than the weight rows"
+        );
+    }
+    blocks
+}
+
+fn check_offset(group: &[u8], inputs: &[&Input]) -> usize {
+    let blocks = check(group, OFFSET_PACKED_BLOCK, 32, inputs);
+    for input in inputs {
+        assert!(blocks <= input.q.sums.len(), "activation sums too short");
     }
     blocks
 }
@@ -139,15 +163,82 @@ macro_rules! kernels {
                 std::array::from_fn(|t| lanes(acc[t]))
             }
 
-            pub fn tile_q4_k<const T: usize>(group: &[u8], inputs: [&Input; T]) -> [[f32; 4]; T] {
-                let blocks = check_q4_k(group, &inputs);
-                // SAFETY: as for `tile_q8_0`; each 592-byte super-block holds 512 nibble bytes at
-                // offset 80 and covers 256 activation bytes, all within the checked bounds.
-                unsafe { tile_q4_k_impl(group, blocks, inputs) }
+            pub fn tile_offset<const T: usize>(group: &[u8], inputs: [&Input; T]) -> [[f32; 4]; T] {
+                let blocks = check_offset(group, &inputs);
+                // SAFETY: as for `tile_q8_0`; each 144-byte block holds its 128 weight bytes at
+                // offset 16.
+                unsafe { tile_offset_impl(group, blocks, inputs) }
             }
 
             #[target_feature(enable = $features)]
-            unsafe fn tile_q4_k_impl<const T: usize>(
+            unsafe fn tile_offset_impl<const T: usize>(
+                group: &[u8],
+                blocks: usize,
+                inputs: [&Input; T],
+            ) -> [[f32; 4]; T] {
+                let selectors: [__m256i; 4] = std::array::from_fn(|i| run_pair_selector(i as i32));
+                let mut acc = [_mm_setzero_ps(); T];
+                let mut minimum = [_mm_setzero_ps(); T];
+                for b in 0..blocks {
+                    // SAFETY: block `b` is 144 bytes inside `group`; activations were checked.
+                    unsafe {
+                        let p = group.as_ptr().add(b * OFFSET_PACKED_BLOCK);
+                        let scales = _mm_cvtph_ps(_mm_loadl_epi64(p.cast()));
+                        let minimums = _mm_cvtph_ps(_mm_loadl_epi64(p.add(8).cast()));
+                        let w: [__m256i; 4] =
+                            std::array::from_fn(|i| _mm256_loadu_si256(p.add(16 + 32 * i).cast()));
+                        for t in 0..T {
+                            let q = _mm256_loadu_si256(inputs[t].q.qs.as_ptr().add(b * 32).cast());
+                            let mut sum = _mm256_setzero_si256();
+                            for i in 0..4 {
+                                let a = _mm256_permutevar8x32_epi32(q, selectors[i]);
+                                sum = $dot(sum, w[i], a);
+                            }
+                            let d = _mm_mul_ps(
+                                scales,
+                                _mm_set1_ps(*inputs[t].q.scales.as_ptr().add(b)),
+                            );
+                            acc[t] = _mm_fmadd_ps(_mm_cvtepi32_ps(fold_halves(sum)), d, acc[t]);
+                            minimum[t] = _mm_fmadd_ps(
+                                minimums,
+                                _mm_set1_ps(*inputs[t].q.sums.as_ptr().add(b)),
+                                minimum[t],
+                            );
+                        }
+                    }
+                }
+                std::array::from_fn(|t| lanes(_mm_add_ps(acc[t], minimum[t])))
+            }
+
+            pub fn tile_q4_k<const T: usize>(group: &[u8], inputs: [&Input; T]) -> [[f32; 4]; T] {
+                tile_q4_q5_k::<T, false>(group, inputs)
+            }
+
+            pub fn tile_q5_k<const T: usize>(group: &[u8], inputs: [&Input; T]) -> [[f32; 4]; T] {
+                tile_q4_q5_k::<T, true>(group, inputs)
+            }
+
+            fn tile_q4_q5_k<const T: usize, const FIVE: bool>(
+                group: &[u8],
+                inputs: [&Input; T],
+            ) -> [[f32; 4]; T] {
+                let blocks = check_k(
+                    group,
+                    if FIVE {
+                        Q5K_PACKED_BLOCK
+                    } else {
+                        Q4K_PACKED_BLOCK
+                    },
+                    &inputs,
+                );
+                // SAFETY: as for `tile_q8_0`; each super-block holds its 512 nibble bytes (Q4_K)
+                // or 1024 weight bytes (Q5_K) at offset 80 and covers 256 activation bytes, all
+                // within the checked bounds.
+                unsafe { tile_q4_q5_k_impl::<T, FIVE>(group, blocks, inputs) }
+            }
+
+            #[target_feature(enable = $features)]
+            unsafe fn tile_q4_q5_k_impl<const T: usize, const FIVE: bool>(
                 group: &[u8],
                 blocks: usize,
                 inputs: [&Input; T],
@@ -157,20 +248,42 @@ macro_rules! kernels {
                 let mut acc = [_mm_setzero_ps(); T];
                 let mut minimum = [_mm_setzero_ps(); T];
                 for b in 0..blocks {
-                    // SAFETY: block `b` is 592 bytes inside `group`; activations were checked.
+                    // SAFETY: block `b` lies inside `group`; activations were checked.
                     unsafe {
-                        let p = group.as_ptr().add(b * Q4K_PACKED_BLOCK);
+                        let p = group.as_ptr().add(
+                            b * if FIVE {
+                                Q5K_PACKED_BLOCK
+                            } else {
+                                Q4K_PACKED_BLOCK
+                            },
+                        );
                         let d4 = _mm_cvtph_ps(_mm_loadl_epi64(p.cast()));
                         let dmin4 = _mm_cvtph_ps(_mm_loadl_epi64(p.add(8).cast()));
                         let mut weighted = [_mm_setzero_si128(); T];
                         let mut offsets = [_mm_setzero_si128(); T];
                         for pair in 0..4 {
-                            let w = p.add(80 + 128 * pair);
-                            let raw: [__m256i; 4] =
-                                std::array::from_fn(|i| _mm256_loadu_si256(w.add(32 * i).cast()));
-                            let low = raw.map(|v| _mm256_and_si256(v, low_mask));
-                            let high =
-                                raw.map(|v| _mm256_and_si256(_mm256_srli_epi16::<4>(v), low_mask));
+                            let (low, high): ([__m256i; 4], [__m256i; 4]) = if FIVE {
+                                let w = p.add(80 + 256 * pair);
+                                (
+                                    std::array::from_fn(|i| {
+                                        _mm256_loadu_si256(w.add(32 * i).cast())
+                                    }),
+                                    std::array::from_fn(|i| {
+                                        _mm256_loadu_si256(w.add(128 + 32 * i).cast())
+                                    }),
+                                )
+                            } else {
+                                let w = p.add(80 + 128 * pair);
+                                let raw: [__m256i; 4] = std::array::from_fn(|i| {
+                                    _mm256_loadu_si256(w.add(32 * i).cast())
+                                });
+                                (
+                                    raw.map(|v| _mm256_and_si256(v, low_mask)),
+                                    raw.map(|v| {
+                                        _mm256_and_si256(_mm256_srli_epi16::<4>(v), low_mask)
+                                    }),
+                                )
+                            };
                             let scale_bytes = _mm_loadl_epi64(p.add(16 + pair * 8).cast());
                             let sc_low = _mm_cvtepu8_epi32(scale_bytes);
                             let sc_high = _mm_cvtepu8_epi32(_mm_srli_si128::<4>(scale_bytes));
@@ -226,6 +339,74 @@ macro_rules! kernels {
                     }
                 }
                 std::array::from_fn(|t| lanes(_mm_sub_ps(acc[t], minimum[t])))
+            }
+
+            pub fn tile_q6_k<const T: usize>(group: &[u8], inputs: [&Input; T]) -> [[f32; 4]; T] {
+                let blocks = check_q6_k(group, &inputs);
+                // SAFETY: as for `tile_q8_0`; each 1096-byte super-block holds 1024 weight bytes
+                // at offset 72 and covers 256 activation bytes, all within the checked bounds.
+                unsafe { tile_q6_k_impl(group, blocks, inputs) }
+            }
+
+            #[target_feature(enable = $features)]
+            unsafe fn tile_q6_k_impl<const T: usize>(
+                group: &[u8],
+                blocks: usize,
+                inputs: [&Input; T],
+            ) -> [[f32; 4]; T] {
+                let selectors: [__m256i; 4] = std::array::from_fn(|i| run_pair_selector(i as i32));
+                let mut acc = [_mm_setzero_ps(); T];
+                for b in 0..blocks {
+                    // SAFETY: block `b` is 1096 bytes inside `group`; activations were checked.
+                    unsafe {
+                        let p = group.as_ptr().add(b * Q6K_PACKED_BLOCK);
+                        let d4 = _mm_cvtph_ps(_mm_loadl_epi64(p.cast()));
+                        let mut weighted = [_mm_setzero_si128(); T];
+                        for sub in 0..8 {
+                            let w: [__m256i; 4] = std::array::from_fn(|i| {
+                                _mm256_loadu_si256(p.add(72 + 128 * sub + 32 * i).cast())
+                            });
+                            let magnitude = w.map(|v| _mm256_abs_epi8(v));
+                            let scale_bytes = _mm_loadl_epi64(p.add(8 + 8 * sub).cast());
+                            let sc_first = _mm_cvtepi8_epi32(scale_bytes);
+                            let sc_second = _mm_cvtepi8_epi32(_mm_srli_si128::<4>(scale_bytes));
+                            for t in 0..T {
+                                let q = _mm256_loadu_si256(
+                                    inputs[t].q.k.qs.as_ptr().add((b * 8 + sub) * 32).cast(),
+                                );
+                                let mut first = _mm256_setzero_si256();
+                                let mut second = _mm256_setzero_si256();
+                                for i in 0..2 {
+                                    let a = _mm256_permutevar8x32_epi32(q, selectors[i]);
+                                    first = $dot(first, magnitude[i], _mm256_sign_epi8(a, w[i]));
+                                    let a = _mm256_permutevar8x32_epi32(q, selectors[i + 2]);
+                                    second = $dot(
+                                        second,
+                                        magnitude[i + 2],
+                                        _mm256_sign_epi8(a, w[i + 2]),
+                                    );
+                                }
+                                weighted[t] = _mm_add_epi32(
+                                    weighted[t],
+                                    _mm_mullo_epi32(fold_halves(first), sc_first),
+                                );
+                                weighted[t] = _mm_add_epi32(
+                                    weighted[t],
+                                    _mm_mullo_epi32(fold_halves(second), sc_second),
+                                );
+                            }
+                        }
+                        for t in 0..T {
+                            let scale = _mm_set1_ps(*inputs[t].q.k.scales.as_ptr().add(b));
+                            acc[t] = _mm_fmadd_ps(
+                                _mm_cvtepi32_ps(weighted[t]),
+                                _mm_mul_ps(d4, scale),
+                                acc[t],
+                            );
+                        }
+                    }
+                }
+                std::array::from_fn(|t| lanes(acc[t]))
             }
 
             /// Product of one unpacked Q8_0 row (34-byte blocks) with an activation, accumulated

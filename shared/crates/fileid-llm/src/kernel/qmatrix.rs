@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::packed::{self, Packed};
+use super::packed::{self, Layout, Packed};
 use super::{Input, Isa, Pool, dot_scalar, tiny_q8};
 use crate::error::{LlmError, Result};
 use crate::gguf::GgmlType;
@@ -28,6 +28,20 @@ fn f32_row(row: &[u8], input: &Input) -> f32 {
     dot_scalar::dot_f32_row(row, input.x)
 }
 
+/// The kernels of one x86 instruction set, picked by layout.
+#[cfg(target_arch = "x86_64")]
+macro_rules! x86_tile {
+    ($module:ident, $layout:expr, $bytes:expr, $inputs:expr) => {
+        match $layout {
+            Layout::Int8 => super::gemm_x86::$module::tile_q8_0($bytes, $inputs),
+            Layout::Offset => super::gemm_x86::$module::tile_offset($bytes, $inputs),
+            Layout::Q4K => super::gemm_x86::$module::tile_q4_k($bytes, $inputs),
+            Layout::Q5K => super::gemm_x86::$module::tile_q5_k($bytes, $inputs),
+            Layout::Q6K => super::gemm_x86::$module::tile_q6_k($bytes, $inputs),
+        }
+    };
+}
+
 /// Four rows of one weight group against `T` inputs: `[token][row]`.
 fn packed_tile<const T: usize>(
     packed: &Packed,
@@ -36,27 +50,25 @@ fn packed_tile<const T: usize>(
     isa: Isa,
 ) -> [[f32; 4]; T] {
     let bytes = packed.group(group);
-    match (packed.kind, isa) {
+    let layout = packed.layout;
+    match isa {
         #[cfg(target_arch = "aarch64")]
-        (GgmlType::Q8_0, Isa::Neon) => super::gemm_neon::tile_q8_0(bytes, inputs),
-        #[cfg(target_arch = "aarch64")]
-        (GgmlType::Q4K, Isa::Neon) => super::gemm_neon::tile_q4_k(bytes, inputs),
+        Isa::Neon => match layout {
+            Layout::Int8 => super::gemm_neon::tile_q8_0(bytes, inputs),
+            Layout::Offset => super::gemm_neon::tile_offset(bytes, inputs),
+            Layout::Q4K => super::gemm_neon::tile_q4_k(bytes, inputs),
+            Layout::Q5K => super::gemm_neon::tile_q5_k(bytes, inputs),
+            Layout::Q6K => super::gemm_neon::tile_q6_k(bytes, inputs),
+        },
         #[cfg(target_arch = "x86_64")]
-        (GgmlType::Q8_0, Isa::Avx2) => super::gemm_x86::avx2::tile_q8_0(bytes, inputs),
+        Isa::Avx2 => x86_tile!(avx2, layout, bytes, inputs),
         #[cfg(target_arch = "x86_64")]
-        (GgmlType::Q4K, Isa::Avx2) => super::gemm_x86::avx2::tile_q4_k(bytes, inputs),
+        Isa::Avx512Vnni => x86_tile!(avx512_vnni, layout, bytes, inputs),
         #[cfg(target_arch = "x86_64")]
-        (GgmlType::Q8_0, Isa::Avx512Vnni) => super::gemm_x86::avx512_vnni::tile_q8_0(bytes, inputs),
-        #[cfg(target_arch = "x86_64")]
-        (GgmlType::Q4K, Isa::Avx512Vnni) => super::gemm_x86::avx512_vnni::tile_q4_k(bytes, inputs),
-        #[cfg(target_arch = "x86_64")]
-        (GgmlType::Q8_0, Isa::AvxVnni) => super::gemm_x86::avx_vnni::tile_q8_0(bytes, inputs),
-        #[cfg(target_arch = "x86_64")]
-        (GgmlType::Q4K, Isa::AvxVnni) => super::gemm_x86::avx_vnni::tile_q4_k(bytes, inputs),
-        (GgmlType::Q8_0, _) => {
-            inputs.map(|input| std::array::from_fn(|r| packed::dot_q8_0(bytes, r, input)))
+        Isa::AvxVnni => x86_tile!(avx_vnni, layout, bytes, inputs),
+        Isa::Scalar => {
+            inputs.map(|input| std::array::from_fn(|r| packed::dot(layout, bytes, r, input)))
         }
-        _ => inputs.map(|input| std::array::from_fn(|r| packed::dot_q4_k(bytes, r, input))),
     }
 }
 
@@ -118,7 +130,9 @@ impl QMatrix {
         if rows.checked_mul(row_bytes).is_none() {
             return Err(LlmError::Shape(format!("{rows}x{cols} overflows")));
         }
-        if matches!(dtype, GgmlType::F32 | GgmlType::F16) && !cols.is_multiple_of(8) {
+        if matches!(dtype, GgmlType::F32 | GgmlType::F16 | GgmlType::BF16)
+            && !cols.is_multiple_of(8)
+        {
             return Err(LlmError::Shape(format!(
                 "{cols} columns is not a supported width"
             )));
@@ -160,12 +174,23 @@ impl QMatrix {
 
     /// Whether products read the activation's per-256 quantisation (`QuantizedActivation::k`).
     pub fn reads_super_activation(&self) -> bool {
-        self.dtype == GgmlType::Q4K
+        Layout::of(self.dtype).is_some_and(Layout::reads_super_activation)
     }
 
     /// Size of the weights in the file layout.
     pub fn byte_len(&self) -> usize {
         self.rows * self.row_bytes
+    }
+
+    /// Every row in the file layout.
+    #[cfg(test)]
+    pub fn file_bytes(&self) -> Vec<u8> {
+        (0..self.rows)
+            .flat_map(|r| match &self.store {
+                Store::Rows(data) => data[r * self.row_bytes..(r + 1) * self.row_bytes].to_vec(),
+                Store::Packed(packed) => packed.row_bytes(r),
+            })
+            .collect()
     }
 
     pub fn dequantize_row(&self, index: usize, out: &mut [f32]) -> Result<()> {
@@ -191,6 +216,7 @@ impl QMatrix {
                         let value = match self.dtype {
                             GgmlType::F16 => f16_row(row, input),
                             GgmlType::Q8_0 => tiny_q8::dot_row(row, input),
+                            GgmlType::BF16 => super::bf16::dot(isa, row, input.x),
                             _ => f32_row(row, input),
                         };
                         // SAFETY: `r` belongs to this chunk's range.
@@ -207,8 +233,9 @@ impl QMatrix {
                         let live = (count - local).min(packed::GROUP_ROWS);
                         let at = (token, (first + local, live));
                         let mut t = 0;
-                        // Eight-token Q4_K tiles need more vector registers than exist and spill.
-                        if packed.kind != GgmlType::Q4K {
+                        // Eight-token tiles of the super-block layouts need more vector registers
+                        // than exist and spill.
+                        if matches!(packed.layout, Layout::Int8 | Layout::Offset) {
                             t = sweep::<8>(packed, group, chunk, t, at, out, isa);
                         }
                         t = sweep::<4>(packed, group, chunk, t, at, out, isa);

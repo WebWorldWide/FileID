@@ -9,6 +9,9 @@ pub const GROUP: usize = 32;
 pub struct QuantizedActivation {
     pub scales: Vec<f32>,
     pub qs: Vec<i8>,
+    /// Per group, the sum of its integers times the exact scale rounded to half precision: the
+    /// `s` field of llama.cpp's Q8_1, which the `_1` weight formats multiply by their minimum.
+    pub sums: Vec<f32>,
     /// The same values with one scale per 256; empty unless the length is a multiple of 256.
     pub k: SuperActivation,
 }
@@ -75,6 +78,7 @@ impl QuantizedActivation {
         debug_assert!(x.len().is_multiple_of(GROUP));
         self.scales.clear();
         self.qs.clear();
+        self.sums.clear();
         if super_form && x.len().is_multiple_of(SUPER_GROUP) {
             self.k.quantize(x);
         } else {
@@ -84,9 +88,12 @@ impl QuantizedActivation {
             let amax = group.iter().fold(0f32, |m, v| m.max(v.abs()));
             let scale = amax / 127.0;
             let inv = if scale == 0.0 { 0.0 } else { 1.0 / scale };
+            let start = self.qs.len();
             self.qs
                 .extend(group.iter().map(|v| (v * inv).round_ties_even() as i8));
+            let total: i32 = self.qs[start..].iter().map(|q| i32::from(*q)).sum();
             self.scales.push(f16_to_f32(f32_to_f16(scale)));
+            self.sums.push(f16_to_f32(f32_to_f16(scale * total as f32)));
         }
     }
 }
@@ -158,11 +165,31 @@ mod tests {
     }
 
     #[test]
+    fn group_sums_are_the_integer_total_times_the_exact_scale_in_half_precision() {
+        let mut rng = Rng::new(14);
+        let x: Vec<f32> = (0..GROUP * 16).map(|_| rng.next_normal() + 0.3).collect();
+        let mut act = QuantizedActivation::default();
+        act.quantize(&x);
+        for (g, group) in x.chunks_exact(GROUP).enumerate() {
+            let exact = group.iter().fold(0f32, |m, v| m.max(v.abs())) / 127.0;
+            let total: i32 = act.qs[g * GROUP..(g + 1) * GROUP]
+                .iter()
+                .map(|q| i32::from(*q))
+                .sum();
+            assert_eq!(
+                act.sums[g],
+                f16_to_f32(f32_to_f16(exact * total as f32)),
+                "group {g}"
+            );
+        }
+    }
+
+    #[test]
     fn reuse_overwrites_previous_contents() {
         let mut act = QuantizedActivation::default();
         act.quantize(&[1.0; 64]);
         act.quantize(&[0.0; 32]);
-        assert_eq!((act.scales.len(), act.qs.len()), (1, 32));
+        assert_eq!((act.scales.len(), act.qs.len(), act.sums.len()), (1, 32, 1));
     }
 }
 
