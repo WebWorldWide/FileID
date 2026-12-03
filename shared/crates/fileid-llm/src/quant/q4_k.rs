@@ -9,7 +9,7 @@ use super::f16::{f16_to_f32, f32_to_f16};
 
 pub const BLOCK_ELEMS: usize = 256;
 pub const BLOCK_BYTES: usize = 144;
-const SUB: usize = 32;
+pub(super) const SUB: usize = 32;
 
 pub fn pack_scales(sc: &[u8; 8], mins: &[u8; 8]) -> [u8; 12] {
     let mut q = [0u8; 12];
@@ -33,53 +33,62 @@ pub fn unpack_scales(q: &[u8]) -> ([u8; 8], [u8; 8]) {
     (sc, mins)
 }
 
+/// The 16-byte block header (`d`, `dmin`, packed scales) and the weights `0..=levels` of one
+/// 256-weight block.
+pub(super) fn quantize_block(block: &[f32], levels: f32) -> ([u8; 16], [u8; BLOCK_ELEMS]) {
+    let mut scales = [0f32; 8];
+    let mut offsets = [0f32; 8];
+    for (j, sub) in block.chunks_exact(SUB).enumerate() {
+        let lo = sub.iter().fold(f32::MAX, |m, v| m.min(*v)).min(0.0);
+        let hi = sub.iter().fold(f32::MIN, |m, v| m.max(*v));
+        scales[j] = (hi - lo) / levels;
+        offsets[j] = -lo;
+    }
+    let d = f16_to_f32(f32_to_f16(
+        scales.iter().fold(0f32, |m, v| m.max(*v)) / 63.0,
+    ));
+    let dmin = f16_to_f32(f32_to_f16(
+        offsets.iter().fold(0f32, |m, v| m.max(*v)) / 63.0,
+    ));
+    let mut sc = [0u8; 8];
+    let mut mins = [0u8; 8];
+    for j in 0..8 {
+        sc[j] = if d == 0.0 {
+            0
+        } else {
+            (scales[j] / d).round().min(63.0) as u8
+        };
+        mins[j] = if dmin == 0.0 {
+            0
+        } else {
+            (offsets[j] / dmin).round().min(63.0) as u8
+        };
+    }
+    let mut header = [0u8; 16];
+    header[..2].copy_from_slice(&f32_to_f16(d).to_le_bytes());
+    header[2..4].copy_from_slice(&f32_to_f16(dmin).to_le_bytes());
+    header[4..].copy_from_slice(&pack_scales(&sc, &mins));
+
+    let mut q = [0u8; BLOCK_ELEMS];
+    for (j, sub) in block.chunks_exact(SUB).enumerate() {
+        let step = d * f32::from(sc[j]);
+        let shift = dmin * f32::from(mins[j]);
+        for (dst, v) in q[j * SUB..(j + 1) * SUB].iter_mut().zip(sub) {
+            *dst = if step == 0.0 {
+                0
+            } else {
+                ((v + shift) / step).round().clamp(0.0, levels) as u8
+            };
+        }
+    }
+    (header, q)
+}
+
 pub fn quantize_row(x: &[f32], out: &mut Vec<u8>) {
     debug_assert!(x.len().is_multiple_of(BLOCK_ELEMS));
     for block in x.chunks_exact(BLOCK_ELEMS) {
-        let mut scales = [0f32; 8];
-        let mut offsets = [0f32; 8];
-        for (j, sub) in block.chunks_exact(SUB).enumerate() {
-            let lo = sub.iter().fold(f32::MAX, |m, v| m.min(*v)).min(0.0);
-            let hi = sub.iter().fold(f32::MIN, |m, v| m.max(*v));
-            scales[j] = (hi - lo) / 15.0;
-            offsets[j] = -lo;
-        }
-        let d = f16_to_f32(f32_to_f16(
-            scales.iter().fold(0f32, |m, v| m.max(*v)) / 63.0,
-        ));
-        let dmin = f16_to_f32(f32_to_f16(
-            offsets.iter().fold(0f32, |m, v| m.max(*v)) / 63.0,
-        ));
-        let mut sc = [0u8; 8];
-        let mut mins = [0u8; 8];
-        for j in 0..8 {
-            sc[j] = if d == 0.0 {
-                0
-            } else {
-                (scales[j] / d).round().min(63.0) as u8
-            };
-            mins[j] = if dmin == 0.0 {
-                0
-            } else {
-                (offsets[j] / dmin).round().min(63.0) as u8
-            };
-        }
-        out.extend_from_slice(&f32_to_f16(d).to_le_bytes());
-        out.extend_from_slice(&f32_to_f16(dmin).to_le_bytes());
-        out.extend_from_slice(&pack_scales(&sc, &mins));
-
-        let mut q = [0u8; BLOCK_ELEMS];
-        for (j, sub) in block.chunks_exact(SUB).enumerate() {
-            let step = d * f32::from(sc[j]);
-            let shift = dmin * f32::from(mins[j]);
-            for (dst, v) in q[j * SUB..(j + 1) * SUB].iter_mut().zip(sub) {
-                *dst = if step == 0.0 {
-                    0
-                } else {
-                    ((v + shift) / step).round().clamp(0.0, 15.0) as u8
-                };
-            }
-        }
+        let (header, q) = quantize_block(block, 15.0);
+        out.extend_from_slice(&header);
         for pair in q.chunks_exact(2 * SUB) {
             out.extend((0..SUB).map(|l| pair[l] | (pair[l + SUB] << 4)));
         }

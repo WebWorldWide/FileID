@@ -304,10 +304,10 @@ fn quantised_tensors_must_fill_whole_blocks() {
 
 #[test]
 fn unknown_tensor_types_parse_but_cannot_be_read() {
-    let bytes = one_tensor_file("x", &[4], 30, 0, &[]);
+    let bytes = one_tensor_file("x", &[4], 99, 0, &[]);
     let gguf = read(&bytes).unwrap();
     let info = gguf.tensor("x").unwrap();
-    assert_eq!(info.dtype, GgmlType::Other(30));
+    assert_eq!(info.dtype, GgmlType::Other(99));
     assert!(gguf.read_tensor(&mut Cursor::new(&bytes), info).is_err());
 }
 
