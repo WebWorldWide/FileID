@@ -33,7 +33,11 @@ fn compare(name: &str, cov: &mut Coverage) -> usize {
     let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
     let bytes_per_sample = if name.starts_with("p10") { 2 } else { 1 };
     let frame_len = (w * h + 2 * cw * ch) * bytes_per_sample;
-    assert_eq!(reference.len(), frame_len * index.samples.len(), "{name}: frame count");
+    assert_eq!(
+        reference.len(),
+        frame_len * index.samples.len(),
+        "{name}: frame count"
+    );
 
     let mut order: Vec<usize> = (0..index.samples.len()).collect();
     order.sort_by_key(|&i| index.samples[i].pts_ns);
@@ -152,7 +156,12 @@ fn rewritten_headers_and_intra_only_frames_match_ffmpeg_and_libvpx_bit_for_bit()
         segmented += usize::from(hdr.segmentation.enabled);
         deltas += usize::from(hdr.loop_filter.delta_enabled);
     }
-    assert!(failures.is_empty(), "pixels differ from the reference: {failures:?}");
-    eprintln!("{compared} rewritten streams bit-exact: {intra_only} intra-only, {segmented} segmented, {deltas} with filter deltas");
+    assert!(
+        failures.is_empty(),
+        "pixels differ from the reference: {failures:?}"
+    );
+    eprintln!(
+        "{compared} rewritten streams bit-exact: {intra_only} intra-only, {segmented} segmented, {deltas} with filter deltas"
+    );
     assert!(compared >= 100 && intra_only >= 5 && segmented >= 10 && deltas >= 5);
 }

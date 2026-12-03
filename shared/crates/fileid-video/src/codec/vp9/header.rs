@@ -1,5 +1,7 @@
 //! VP9 frame headers: the uncompressed header, the compressed header's probability updates and tile layout.
 
+#![allow(clippy::needless_range_loop)]
+
 use super::bool_decoder::BoolDecoder;
 use super::tables::{DEFAULT_COEF_PROBS, INV_MAP_TABLE};
 use crate::bits::BitReader;
@@ -170,7 +172,11 @@ fn read_segmentation(bits: &mut BitReader) -> Result<Segmentation> {
     seg.update_map = bits.bit()? == 1;
     if seg.update_map {
         for prob in &mut seg.tree_probs {
-            *prob = if bits.bit()? == 1 { bits.bits(8)? as u8 } else { 255 };
+            *prob = if bits.bit()? == 1 {
+                bits.bits(8)? as u8
+            } else {
+                255
+            };
         }
         if bits.bit()? == 1 {
             for _ in 0..3 {
@@ -407,7 +413,11 @@ fn diff_update(r: &mut BoolDecoder, prob: &mut u8) -> Result<()> {
         return Ok(());
     }
     let delta = decode_term_subexp(r) as usize;
-    let v = i32::from(*INV_MAP_TABLE.get(delta).ok_or(Error::Malformed("VP9 probability delta"))?);
+    let v = i32::from(
+        *INV_MAP_TABLE
+            .get(delta)
+            .ok_or(Error::Malformed("VP9 probability delta"))?,
+    );
     let m = i32::from(*prob) - 1;
     let updated = if (m << 1) <= 255 {
         1 + inv_recenter_nonneg(v, m)

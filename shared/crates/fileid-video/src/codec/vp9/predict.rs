@@ -1,5 +1,7 @@
 //! Intra prediction of one transform block from its already reconstructed neighbours.
 
+#![allow(clippy::needless_range_loop)]
+
 pub const DC_PRED: u8 = 0;
 pub const V_PRED: u8 = 1;
 pub const H_PRED: u8 = 2;
@@ -82,11 +84,19 @@ pub fn predict(
         D117_PRED => {
             let mut p = [[0u16; 32]; 32];
             for c in 0..n {
-                p[0][c] = if c == 0 { avg2(corner, a(0)) } else { avg2(a(c - 1), a(c)) };
+                p[0][c] = if c == 0 {
+                    avg2(corner, a(0))
+                } else {
+                    avg2(a(c - 1), a(c))
+                };
             }
             p[1][0] = avg3(l(0), corner, a(0));
             for c in 1..n {
-                p[1][c] = if c == 1 { avg3(corner, a(0), a(1)) } else { avg3(a(c - 2), a(c - 1), a(c)) };
+                p[1][c] = if c == 1 {
+                    avg3(corner, a(0), a(1))
+                } else {
+                    avg3(a(c - 2), a(c - 1), a(c))
+                };
             }
             p[2][0] = avg3(corner, l(0), l(1));
             for r in 3..n {
@@ -103,7 +113,11 @@ pub fn predict(
             let mut p = [[0u16; 32]; 32];
             p[0][0] = avg3(l(0), corner, a(0));
             for c in 1..n {
-                p[0][c] = if c == 1 { avg3(corner, a(0), a(1)) } else { avg3(a(c - 2), a(c - 1), a(c)) };
+                p[0][c] = if c == 1 {
+                    avg3(corner, a(0), a(1))
+                } else {
+                    avg3(a(c - 2), a(c - 1), a(c))
+                };
             }
             p[1][0] = avg3(corner, l(0), l(1));
             for r in 2..n {
@@ -128,7 +142,11 @@ pub fn predict(
                 p[r][1] = avg3(l(r - 2), l(r - 1), l(r));
             }
             for c in 2..n {
-                p[0][c] = if c == 2 { avg3(corner, a(0), a(1)) } else { avg3(a(c - 3), a(c - 2), a(c - 1)) };
+                p[0][c] = if c == 2 {
+                    avg3(corner, a(0), a(1))
+                } else {
+                    avg3(a(c - 3), a(c - 2), a(c - 1))
+                };
             }
             for r in 1..n {
                 for c in 2..n {
@@ -196,7 +214,12 @@ mod tests {
         for (i, v) in left.iter_mut().enumerate() {
             *v = 200 - i as u16;
         }
-        Edges { above, left, have_left: true, have_above: true }
+        Edges {
+            above,
+            left,
+            have_left: true,
+            have_above: true,
+        }
     }
 
     #[test]

@@ -8,6 +8,7 @@ pub mod header;
 mod loop_filter;
 mod predict;
 #[rustfmt::skip]
+#[allow(clippy::type_complexity)]
 pub mod tables;
 mod transform;
 #[rustfmt::skip]
@@ -38,7 +39,10 @@ pub fn split_superframe(packet: &[u8]) -> Result<Vec<&[u8]>> {
     let mut offset = 0usize;
     let payload = packet.len() - index_size;
     for entry in index.chunks_exact(width) {
-        let size = entry.iter().rev().fold(0usize, |acc, b| acc << 8 | usize::from(*b));
+        let size = entry
+            .iter()
+            .rev()
+            .fold(0usize, |acc, b| acc << 8 | usize::from(*b));
         let end = offset.checked_add(size).filter(|end| *end <= payload);
         let end = end.ok_or(Error::Malformed("VP9 superframe index"))?;
         if size > 0 {
@@ -76,7 +80,11 @@ pub fn decode_planes(packet: &[u8]) -> Result<Planes> {
         .iter()
         .enumerate()
         .map(|(index, samples)| {
-            let (w, h) = if index == 0 { (width, height) } else { (chroma_w, chroma_h) };
+            let (w, h) = if index == 0 {
+                (width, height)
+            } else {
+                (chroma_w, chroma_h)
+            };
             Plane {
                 width: w,
                 height: h,
@@ -85,5 +93,9 @@ pub fn decode_planes(packet: &[u8]) -> Result<Planes> {
             }
         })
         .collect();
-    Ok(Planes { width: picture.width, height: picture.height, planes })
+    Ok(Planes {
+        width: picture.width,
+        height: picture.height,
+        planes,
+    })
 }

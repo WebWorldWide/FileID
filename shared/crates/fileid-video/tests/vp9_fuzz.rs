@@ -129,7 +129,8 @@ fn seeds() -> Vec<Seed> {
         .collect();
     names.sort();
     for name in names {
-        let mut reader = BoundedReader::new(std::fs::File::open(fixtures.join(&name)).unwrap()).unwrap();
+        let mut reader =
+            BoundedReader::new(std::fs::File::open(fixtures.join(&name)).unwrap()).unwrap();
         let index = demux::index(&mut reader, Stop::Never).unwrap();
         let data = demux::read_sample(&mut reader, &index, &index.samples[0]).unwrap();
         let frames = fileid_video::codec::vp9::split_superframe(&data).unwrap();
@@ -154,21 +155,33 @@ fn seeds() -> Vec<Seed> {
 
 fn seed(name: String, frame: &[u8]) -> Seed {
     let header_len = header::parse(frame).map_or(32, |h| h.uncompressed_size + 8);
-    Seed { name, frame: frame.to_vec(), header_len }
+    Seed {
+        name,
+        frame: frame.to_vec(),
+        header_len,
+    }
 }
 
 fn mutants() -> usize {
     std::env::var("FUZZ_ITERATIONS")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(if cfg!(debug_assertions) { 3_000 } else { 120_000 })
+        .unwrap_or(if cfg!(debug_assertions) {
+            3_000
+        } else {
+            120_000
+        })
 }
 
 fn decode_checked(label: &str, data: &[u8]) {
     let started = Instant::now();
     let _ = decode_frame(data);
     let _ = decode_planes(data);
-    assert!(started.elapsed() < MAX_CALL_TIME, "{label}: took {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < MAX_CALL_TIME,
+        "{label}: took {:?}",
+        started.elapsed()
+    );
 }
 
 #[test]
@@ -190,7 +203,10 @@ fn corrupted_frames_never_panic_hang_or_over_allocate() {
     }
     let largest = LARGEST_ALLOCATION.load(Ordering::Relaxed);
     eprintln!("{total} mutants, largest allocation {largest} bytes");
-    assert!(largest <= MAX_ALLOCATION, "largest single allocation was {largest} bytes");
+    assert!(
+        largest <= MAX_ALLOCATION,
+        "largest single allocation was {largest} bytes"
+    );
 }
 
 #[test]

@@ -1,5 +1,7 @@
 //! VP8 frame decoding to YUV 4:2:0 planes (RFC 6386): key frames and inter frames.
 
+#![allow(clippy::needless_range_loop)]
+
 use std::sync::Arc;
 
 use super::bool_decoder::BoolDecoder;

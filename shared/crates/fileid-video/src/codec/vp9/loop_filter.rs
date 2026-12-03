@@ -47,7 +47,11 @@ impl Filter {
     }
 
     fn line(&self, buf: &mut [u16], pos: usize, step: usize, kind: Kind, t: &Thresholds) {
-        let (reach, taps) = if kind == Kind::Sixteen { (8, 16) } else { (4, 8) };
+        let (reach, taps) = if kind == Kind::Sixteen {
+            (8, 16)
+        } else {
+            (4, 8)
+        };
         let start = pos - reach * step;
         let mut v = [0i32; 16];
         for (i, slot) in v.iter_mut().enumerate().take(taps) {
@@ -78,7 +82,9 @@ impl Filter {
         if flat2 {
             let mut out = v;
             for i in 1..15 {
-                let window: i32 = (-7i32..=7).map(|tap| v[(i as i32 + tap).clamp(0, 15) as usize]).sum();
+                let window: i32 = (-7i32..=7)
+                    .map(|tap| v[(i as i32 + tap).clamp(0, 15) as usize])
+                    .sum();
                 out[i] = (window + v[i] + 8) >> 4;
             }
             for (i, value) in out.iter().enumerate().take(15).skip(1) {
@@ -108,7 +114,15 @@ impl Filter {
         }
     }
 
-    fn lines(&self, buf: &mut [u16], pos: usize, (step, along): (usize, usize), count: usize, kind: Kind, t: &Thresholds) {
+    fn lines(
+        &self,
+        buf: &mut [u16],
+        pos: usize,
+        (step, along): (usize, usize),
+        count: usize,
+        kind: Kind,
+        t: &Thresholds,
+    ) {
         for i in 0..count {
             self.line(buf, pos + i * along, step, kind, t);
         }
@@ -212,13 +226,23 @@ pub fn filter_frame(
     sharpness: i32,
     bit_depth: u32,
 ) {
-    let f = Filter { shift: bit_depth - 8 };
+    let f = Filter {
+        shift: bit_depth - 8,
+    };
     let table = thresholds(sharpness, f.shift);
     let mut planes = planes;
     for mi_row in (0..mi_rows).step_by(SB_MI) {
         for mi_col in (0..mi_cols).step_by(SB_MI) {
             for (data, stride, ss) in planes.iter_mut() {
-                let sb = Superblock { mi, mi_rows, mi_cols, mi_row, mi_col, ss: *ss, segment_levels };
+                let sb = Superblock {
+                    mi,
+                    mi_rows,
+                    mi_cols,
+                    mi_row,
+                    mi_col,
+                    ss: *ss,
+                    segment_levels,
+                };
                 sb.filter_plane(&f, data, *stride, &table);
             }
         }
@@ -245,11 +269,16 @@ impl Superblock<'_> {
         let mut m4int = [0u32; SB_MI];
         let mut levels = [0u8; SB_MI * SB_MI];
         let origin = ((self.mi_row * 8) >> ss) * stride + ((self.mi_col * 8) >> ss);
-        let rows = (0..SB_MI).step_by(step).take_while(|r| self.mi_row + r < self.mi_rows);
+        let rows = (0..SB_MI)
+            .step_by(step)
+            .take_while(|r| self.mi_row + r < self.mi_rows);
 
         for r in rows.clone() {
             let (mut m16c, mut m8c, mut m4c) = (0u32, 0u32, 0u32);
-            for c in (0..SB_MI).step_by(step).take_while(|c| self.mi_col + c < self.mi_cols) {
+            for c in (0..SB_MI)
+                .step_by(step)
+                .take_while(|c| self.mi_col + c < self.mi_cols)
+            {
                 let m = &self.mi[(self.mi_row + r) * self.mi_cols + self.mi_col + c];
                 let level = self.segment_levels[usize::from(m.segment)];
                 levels[(r << 3) + (c >> ss)] = level;
@@ -274,12 +303,24 @@ impl Superblock<'_> {
                             if border_c { m8c |= bit } else { m16c |= bit }
                         }
                         if row_cell & mask == 0 {
-                            if border_r { m8[r] |= bit } else { m16[r] |= bit }
+                            if border_r {
+                                m8[r] |= bit
+                            } else {
+                                m16[r] |= bit
+                            }
                         }
                     }
                     _ => {
-                        if tx == 1 || col_cell & 3 == 0 { m8c |= bit } else { m4c |= bit }
-                        if tx == 1 || row_cell & 3 == 0 { m8[r] |= bit } else { m4[r] |= bit }
+                        if tx == 1 || col_cell & 3 == 0 {
+                            m8c |= bit
+                        } else {
+                            m4c |= bit
+                        }
+                        if tx == 1 || row_cell & 3 == 0 {
+                            m8[r] |= bit
+                        } else {
+                            m4[r] |= bit
+                        }
                         if tx == 0 && !border_c {
                             m4int[r] |= bit;
                         }

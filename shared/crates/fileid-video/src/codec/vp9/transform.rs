@@ -56,7 +56,11 @@ pub fn inverse_add(
     let rows = transform(size_log2, tx_type & ADST_HORIZONTAL != 0);
     let columns = transform(size_log2, tx_type & ADST_VERTICAL != 0);
     let shift = ROUND_SHIFT[size_log2];
-    let limit = if bit_depth > 8 { MAX_MAGNITUDE_HIGH } else { MAX_MAGNITUDE_8 };
+    let limit = if bit_depth > 8 {
+        MAX_MAGNITUDE_HIGH
+    } else {
+        MAX_MAGNITUDE_8
+    };
 
     let mut intermediate = [0i64; 32 * 32];
     let mut row_in = [0i64; 32];
@@ -96,8 +100,10 @@ pub fn inverse_wht_add(coefficients: &[i32], dst: &mut [u16], stride: usize, bit
     let max = (1i64 << bit_depth) - 1;
     let mut intermediate = [0i64; 16];
     for (row, out) in coefficients[..16]
-        .chunks_exact(4)
-        .zip(intermediate.chunks_exact_mut(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(intermediate.as_chunks_mut::<4>().0)
     {
         let mut a = i64::from(row[0]) >> 2;
         let mut c = i64::from(row[1]) >> 2;
@@ -157,6 +163,6 @@ mod tests {
         coefficients[0] = 16 << 2;
         let mut block = [50u16; 16];
         inverse_wht_add(&coefficients, &mut block, 4, 8);
-        assert_eq!(block.iter().map(|p| i32::from(*p) - 50).sum::<i32>(), 16);
+        assert!(block.iter().all(|p| *p == 54), "{block:?}");
     }
 }

@@ -16,9 +16,17 @@ pub const PARTITION_SPLIT: usize = 3;
 
 pub const SUBSIZE: [[u8; 13]; 4] = [
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-    [INVALID, INVALID, INVALID, 2, INVALID, INVALID, 5, INVALID, INVALID, 8, INVALID, INVALID, 11],
-    [INVALID, INVALID, INVALID, 1, INVALID, INVALID, 4, INVALID, INVALID, 7, INVALID, INVALID, 10],
-    [INVALID, INVALID, INVALID, 0, INVALID, INVALID, 3, INVALID, INVALID, 6, INVALID, INVALID, 9],
+    [
+        INVALID, INVALID, INVALID, 2, INVALID, INVALID, 5, INVALID, INVALID, 8, INVALID, INVALID,
+        11,
+    ],
+    [
+        INVALID, INVALID, INVALID, 1, INVALID, INVALID, 4, INVALID, INVALID, 7, INVALID, INVALID,
+        10,
+    ],
+    [
+        INVALID, INVALID, INVALID, 0, INVALID, INVALID, 3, INVALID, INVALID, 6, INVALID, INVALID, 9,
+    ],
 ];
 
 /// The (above, left) partition-context bits a block of each size leaves behind.
@@ -39,5 +47,7 @@ pub const PARTITION_CONTEXT: [(u8, u8); 13] = [
 ];
 
 pub const PARTITION_TREE: [i8; 6] = [0, 2, -1, 4, -2, -3];
-pub const INTRA_MODE_TREE: [i8; 18] = [0, 2, -9, 4, -1, 6, 8, 12, -2, 10, -4, -5, -3, 14, -8, 16, -6, -7];
+pub const INTRA_MODE_TREE: [i8; 18] = [
+    0, 2, -9, 4, -1, 6, 8, 12, -2, 10, -4, -5, -3, 14, -8, 16, -6, -7,
+];
 pub const INTRA_MODE_TO_TX_TYPE: [u8; 10] = [0, 1, 2, 0, 3, 1, 2, 2, 1, 3];

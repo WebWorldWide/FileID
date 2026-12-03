@@ -100,7 +100,9 @@ const CAT_PROBS: [&[u8]; 5] = [
     &[180, 157, 141, 134, 130],
 ];
 const CAT_BASE: [i64; 6] = [5, 7, 11, 19, 35, 67];
-const CAT6_PROBS_8: [u8; 14] = [254, 254, 254, 252, 249, 243, 230, 196, 177, 153, 140, 133, 130, 129];
+const CAT6_PROBS_8: [u8; 14] = [
+    254, 254, 254, 252, 249, 243, 230, 196, 177, 153, 140, 133, 130, 129,
+];
 
 impl<'a> Decoder<'a> {
     fn new(hdr: &'a FrameHeader, probs: Probs, tx_mode: u8) -> Self {
@@ -109,8 +111,8 @@ impl<'a> Decoder<'a> {
         let aligned_cols = mi_cols.div_ceil(SB_MI) * SB_MI;
         let aligned_rows = mi_rows.div_ceil(SB_MI) * SB_MI;
         let plane = |ss: usize| PlaneBuf {
-            data: vec![0; (aligned_cols * 8 >> ss) * (aligned_rows * 8 >> ss)],
-            stride: aligned_cols * 8 >> ss,
+            data: vec![0; ((aligned_cols * 8) >> ss) * ((aligned_rows * 8) >> ss)],
+            stride: (aligned_cols * 8) >> ss,
             ss_x: ss,
             ss_y: ss,
         };
@@ -122,7 +124,10 @@ impl<'a> Decoder<'a> {
                 i32::from(table[depth_index][(q + delta).clamp(0, 255) as usize])
             };
             entry[0] = [lookup(&DC_QLOOKUP, hdr.y_dc_delta), lookup(&AC_QLOOKUP, 0)];
-            entry[1] = [lookup(&DC_QLOOKUP, hdr.uv_dc_delta), lookup(&AC_QLOOKUP, hdr.uv_ac_delta)];
+            entry[1] = [
+                lookup(&DC_QLOOKUP, hdr.uv_dc_delta),
+                lookup(&AC_QLOOKUP, hdr.uv_ac_delta),
+            ];
         }
         let cat6: &'static [u8] = if hdr.bit_depth == 10 {
             &CAT6_PROB_HIGH12[2..]
@@ -161,7 +166,8 @@ impl<'a> Decoder<'a> {
                     data.len()
                 } else {
                     let prefix = data.get(..4).ok_or(Error::Truncated)?;
-                    let size = u32::from_be_bytes([prefix[0], prefix[1], prefix[2], prefix[3]]) as usize;
+                    let size =
+                        u32::from_be_bytes([prefix[0], prefix[1], prefix[2], prefix[3]]) as usize;
                     data = &data[4..];
                     size
                 };
@@ -170,8 +176,10 @@ impl<'a> Decoder<'a> {
                 }
                 let (tile_data, rest) = data.split_at(size);
                 data = rest;
-                let col_start = header::tile_offset(tile_col, self.mi_cols, self.hdr.log2_tile_cols);
-                let col_end = header::tile_offset(tile_col + 1, self.mi_cols, self.hdr.log2_tile_cols);
+                let col_start =
+                    header::tile_offset(tile_col, self.mi_cols, self.hdr.log2_tile_cols);
+                let col_end =
+                    header::tile_offset(tile_col + 1, self.mi_cols, self.hdr.log2_tile_cols);
                 let mut tile = Tile {
                     reader: BoolDecoder::new(tile_data)?,
                     mi_col_start: col_start,
@@ -215,9 +223,17 @@ impl<'a> Decoder<'a> {
         let partition = if has_rows && has_cols {
             tile.reader.tree(&PARTITION_TREE, probs)
         } else if has_cols {
-            if tile.reader.read(probs[1]) { PARTITION_SPLIT } else { PARTITION_HORZ }
+            if tile.reader.read(probs[1]) {
+                PARTITION_SPLIT
+            } else {
+                PARTITION_HORZ
+            }
         } else if has_rows {
-            if tile.reader.read(probs[2]) { PARTITION_SPLIT } else { PARTITION_VERT }
+            if tile.reader.read(probs[2]) {
+                PARTITION_SPLIT
+            } else {
+                PARTITION_VERT
+            }
         } else {
             PARTITION_SPLIT
         };
@@ -271,7 +287,13 @@ impl<'a> Decoder<'a> {
         (b0 * 4 + b1 * 2 + b2) as u8
     }
 
-    fn read_tx_size(&self, reader: &mut BoolDecoder, bsize: u8, above: &Option<Mi>, left: &Option<Mi>) -> u8 {
+    fn read_tx_size(
+        &self,
+        reader: &mut BoolDecoder,
+        bsize: u8,
+        above: &Option<Mi>,
+        left: &Option<Mi>,
+    ) -> u8 {
         let max_tx = MAX_TX[usize::from(bsize)];
         if self.tx_mode == TX_MODE_SELECT && bsize >= BLOCK_8X8 {
             let from = |neighbour: &Option<Mi>| match neighbour {
@@ -325,27 +347,41 @@ impl<'a> Decoder<'a> {
         let skip = if seg.skip(usize::from(segment)) {
             true
         } else {
-            let ctx = usize::from(above.is_some_and(|m| m.skip)) + usize::from(left.is_some_and(|m| m.skip));
+            let ctx = usize::from(above.is_some_and(|m| m.skip))
+                + usize::from(left.is_some_and(|m| m.skip));
             tile.reader.read(self.probs.skip[ctx])
         };
         let tx = self.read_tx_size(&mut tile.reader, bsize, &above, &left);
 
-        let mode_probs = |above_mode: u8, left_mode: u8| &KF_Y_MODE_PROB[usize::from(above_mode)][usize::from(left_mode)];
+        let mode_probs = |above_mode: u8, left_mode: u8| {
+            &KF_Y_MODE_PROB[usize::from(above_mode)][usize::from(left_mode)]
+        };
         let above_mode = |i: usize| above.map_or(predict::DC_PRED, |m| m.sub_modes[i]);
         let left_mode = |i: usize| left.map_or(predict::DC_PRED, |m| m.sub_modes[i]);
         let mut sub_modes = [0u8; 4];
         match bsize {
             0 => {
                 for i in 0..4 {
-                    let a = if i < 2 { above_mode(i + 2) } else { sub_modes[i - 2] };
-                    let l = if i & 1 == 0 { left_mode(i + 1) } else { sub_modes[i - 1] };
+                    let a = if i < 2 {
+                        above_mode(i + 2)
+                    } else {
+                        sub_modes[i - 2]
+                    };
+                    let l = if i & 1 == 0 {
+                        left_mode(i + 1)
+                    } else {
+                        sub_modes[i - 1]
+                    };
                     sub_modes[i] = tile.reader.tree(&INTRA_MODE_TREE, mode_probs(a, l)) as u8;
                 }
             }
             1 => {
                 for i in 0..2 {
                     let l = if i == 0 { left_mode(1) } else { sub_modes[0] };
-                    let m = tile.reader.tree(&INTRA_MODE_TREE, mode_probs(above_mode(i + 2), l)) as u8;
+                    let m = tile
+                        .reader
+                        .tree(&INTRA_MODE_TREE, mode_probs(above_mode(i + 2), l))
+                        as u8;
                     sub_modes[i] = m;
                     sub_modes[i + 2] = m;
                 }
@@ -353,20 +389,34 @@ impl<'a> Decoder<'a> {
             2 => {
                 for i in 0..2 {
                     let a = if i == 0 { above_mode(2) } else { sub_modes[0] };
-                    let m = tile.reader.tree(&INTRA_MODE_TREE, mode_probs(a, left_mode(i * 2 + 1))) as u8;
+                    let m = tile
+                        .reader
+                        .tree(&INTRA_MODE_TREE, mode_probs(a, left_mode(i * 2 + 1)))
+                        as u8;
                     sub_modes[i * 2] = m;
                     sub_modes[i * 2 + 1] = m;
                 }
             }
             _ => {
-                let m = tile.reader.tree(&INTRA_MODE_TREE, mode_probs(above_mode(2), left_mode(1))) as u8;
+                let m = tile
+                    .reader
+                    .tree(&INTRA_MODE_TREE, mode_probs(above_mode(2), left_mode(1)))
+                    as u8;
                 sub_modes = [m; 4];
             }
         }
         let mode = sub_modes[3];
-        let uv_mode = tile.reader.tree(&INTRA_MODE_TREE, &KF_UV_MODE_PROB[usize::from(mode)]) as u8;
+        let uv_mode =
+            tile.reader
+                .tree(&INTRA_MODE_TREE, &KF_UV_MODE_PROB[usize::from(mode)]) as u8;
 
-        let info = Mi { sb_type: bsize, tx, skip, segment, sub_modes };
+        let info = Mi {
+            sb_type: bsize,
+            tx,
+            skip,
+            segment,
+            sub_modes,
+        };
         let rows = bh8.min(self.mi_rows - mi_row);
         let cols = bw8.min(self.mi_cols - mi_col);
         for r in 0..rows {
@@ -408,7 +458,16 @@ impl<'a> Decoder<'a> {
                     let have_left = col > 0 || left.is_some();
                     let have_above = row > 0 || above.is_some();
                     let have_right = col + step < n4_w;
-                    self.predict(plane, plane_mode, usize::from(tx_size), x, y, have_left, have_above, have_right);
+                    self.predict(
+                        plane,
+                        plane_mode,
+                        usize::from(tx_size),
+                        x,
+                        y,
+                        have_left,
+                        have_above,
+                        have_right,
+                    );
                     if skip {
                         continue;
                     }
@@ -418,7 +477,10 @@ impl<'a> Decoder<'a> {
                     } else {
                         INTRA_MODE_TO_TX_TYPE[usize::from(plane_mode)]
                     };
-                    let (scan, neighbors) = scan_tables(usize::from(tx_size), if plane > 0 || lossless { 0 } else { tx_type });
+                    let (scan, neighbors) = scan_tables(
+                        usize::from(tx_size),
+                        if plane > 0 || lossless { 0 } else { tx_type },
+                    );
                     let above_pos = above_start + col;
                     let left_pos = left_start + row;
                     let eob = self.tokens(
@@ -458,15 +520,28 @@ impl<'a> Decoder<'a> {
         let frame_w = (self.mi_cols * 8) >> buf.ss_x;
         let frame_h = (self.mi_rows * 8) >> buf.ss_y;
         let stride = buf.stride;
-        let mut edges = Edges { above: [0; 65], left: [0; 32], have_left, have_above };
+        let mut edges = Edges {
+            above: [0; 65],
+            left: [0; 32],
+            have_left,
+            have_above,
+        };
         if have_above {
             let row = (y - 1) * stride;
             let real_right = n == 4 && have_right;
             for i in 0..2 * n {
-                let source = if i < n || real_right { x + i } else { x + n - 1 };
+                let source = if i < n || real_right {
+                    x + i
+                } else {
+                    x + n - 1
+                };
                 edges.above[1 + i] = buf.data[row + source.min(frame_w - 1)];
             }
-            edges.above[0] = if have_left { buf.data[row + x - 1] } else { base + 1 };
+            edges.above[0] = if have_left {
+                buf.data[row + x - 1]
+            } else {
+                base + 1
+            };
         } else {
             edges.above[..=2 * n].fill(base - 1);
         }
@@ -477,7 +552,14 @@ impl<'a> Decoder<'a> {
         } else {
             edges.left[..n].fill(base + 1);
         }
-        predict::predict(mode, tx, &edges, &mut buf.data[y * stride + x..], stride, bd);
+        predict::predict(
+            mode,
+            tx,
+            &edges,
+            &mut buf.data[y * stride + x..],
+            stride,
+            bd,
+        );
     }
 
     fn reconstruct(&mut self, plane: usize, tx: usize, tx_type: u8, x: usize, y: usize) {
@@ -507,7 +589,8 @@ impl<'a> Decoder<'a> {
         let span = 1usize << tx;
         let above_nz = &mut self.above_nz[plane][above_pos..above_pos + span];
         let left_nz = &mut tile.left_nz[plane][left_pos..left_pos + span];
-        let ctx = usize::from(above_nz.iter().any(|v| *v != 0)) + usize::from(left_nz.iter().any(|v| *v != 0));
+        let ctx = usize::from(above_nz.iter().any(|v| *v != 0))
+            + usize::from(left_nz.iter().any(|v| *v != 0));
         let dq = self.dequant[segment][usize::from(plane > 0)];
         let eob = read_coefficients(
             &mut tile.reader,
@@ -595,7 +678,13 @@ fn read_coefficients(
     let shift = u32::from(tx == 3);
     // Both reference decoders keep 8-bit coefficients in 16 bits, so an out-of-range value wraps.
     let wrap_16_bit = cat6.len() == CAT6_PROBS_8.len();
-    let band_of = |c: usize| usize::from(if tx == 0 { COEFBAND_TRANS_4X4[c] } else { COEFBAND_TRANS_8X8_PLUS[c] });
+    let band_of = |c: usize| {
+        usize::from(if tx == 0 {
+            COEFBAND_TRANS_4X4[c]
+        } else {
+            COEFBAND_TRANS_8X8_PLUS[c]
+        })
+    };
     let mut cache = [0u8; 1024];
     let mut dqv = i64::from(dq[0]);
     let mut c = 0usize;
@@ -611,7 +700,10 @@ fn read_coefficients(
             if c >= max_eob {
                 return c;
             }
-            ctx = (1 + usize::from(cache[usize::from(neighbors[2 * c])]) + usize::from(cache[usize::from(neighbors[2 * c + 1])])) >> 1;
+            ctx = (1
+                + usize::from(cache[usize::from(neighbors[2 * c])])
+                + usize::from(cache[usize::from(neighbors[2 * c + 1])]))
+                >> 1;
             p = &probs[band_of(c)][ctx];
         }
         let position = usize::from(scan[c]);
@@ -653,9 +745,16 @@ fn read_coefficients(
         };
         let negative = reader.flag();
         let value = if negative { -magnitude } else { magnitude };
-        coefs[position] = if wrap_16_bit { i32::from(value as i16) } else { value as i32 };
+        coefs[position] = if wrap_16_bit {
+            i32::from(value as i16)
+        } else {
+            value as i32
+        };
         c += 1;
-        ctx = (1 + usize::from(cache[usize::from(neighbors[2 * c])]) + usize::from(cache[usize::from(neighbors[2 * c + 1])])) >> 1;
+        ctx = (1
+            + usize::from(cache[usize::from(neighbors[2 * c])])
+            + usize::from(cache[usize::from(neighbors[2 * c + 1])]))
+            >> 1;
         dqv = i64::from(dq[1]);
     }
     c
