@@ -2,6 +2,7 @@
 //! Quantised matrix-vector and matrix-matrix kernels.
 
 pub mod bf16;
+mod dot_f16_f32;
 pub mod dot_scalar;
 mod f16_gemm;
 mod gemm_f32;
@@ -21,6 +22,7 @@ mod half_neon;
 #[cfg(target_arch = "x86_64")]
 mod half_x86;
 
+pub use dot_f16_f32::dot_f16_f32;
 pub use f16_gemm::F16Matrix;
 pub use pool::Pool;
 pub use qmatrix::QMatrix;

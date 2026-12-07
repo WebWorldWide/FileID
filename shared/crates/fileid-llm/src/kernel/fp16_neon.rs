@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Native half-precision vector arithmetic (`fmla`, `fadd`, `fmul` on eight lanes) for the
-//! half-precision flash-attention path. Each operation rounds once, to half precision, exactly
-//! like the portable versions in [`crate::quant::f16`]. Callers check [`available`] first.
+//! Native half-precision vector arithmetic (`fmla`, `fadd` on eight lanes) for the
+//! half-precision matrix kernel. Each operation rounds once, to half precision, exactly like the
+//! portable versions in [`crate::quant::f16`]. Callers check [`available`] first.
 
-use std::arch::aarch64::{uint16x8_t, vdupq_n_u16, vld1q_u16, vst1q_u16};
+use std::arch::aarch64::{uint16x8_t, vdupq_n_u16, vld1q_u16};
 
 pub fn available() -> bool {
     std::arch::is_aarch64_feature_detected!("fp16")
@@ -34,23 +34,6 @@ pub(super) fn add(a: uint16x8_t, b: uint16x8_t) -> uint16x8_t {
         std::arch::asm!(
             ".arch_extension fp16",
             "fadd {o:v}.8h, {a:v}.8h, {b:v}.8h",
-            o = lateout(vreg) out,
-            a = in(vreg) a,
-            b = in(vreg) b,
-            options(pure, nomem, nostack)
-        );
-    }
-    out
-}
-
-#[target_feature(enable = "neon")]
-fn mul(a: uint16x8_t, b: uint16x8_t) -> uint16x8_t {
-    let out: uint16x8_t;
-    // SAFETY: as for `fma`.
-    unsafe {
-        std::arch::asm!(
-            ".arch_extension fp16",
-            "fmul {o:v}.8h, {a:v}.8h, {b:v}.8h",
             o = lateout(vreg) out,
             a = in(vreg) a,
             b = in(vreg) b,
@@ -124,47 +107,10 @@ unsafe fn dot_impl(key: *const u16, query: *const u16, len: usize) -> f32 {
     (f[0] + f[1]) + (f[2] + f[3])
 }
 
-/// `y[i] = y[i] * factor` in half precision.
-pub fn scale(y: &mut [u16], factor: u16) {
-    assert!(y.len().is_multiple_of(8));
-    // SAFETY: each access covers eight lanes inside `y`.
-    unsafe { scale_impl(y.as_mut_ptr(), y.len(), factor) }
-}
-
-#[target_feature(enable = "neon")]
-unsafe fn scale_impl(y: *mut u16, len: usize, factor: u16) {
-    let f = vdupq_n_u16(factor);
-    for at in (0..len).step_by(8) {
-        // SAFETY: `at + 8 <= len`.
-        unsafe { vst1q_u16(y.add(at), mul(vld1q_u16(y.add(at)), f)) };
-    }
-}
-
-/// `y[i] = x[i] * factor + y[i]` with a single half-precision rounding.
-pub fn mad(y: &mut [u16], x: &[u16], factor: u16) {
-    assert!(y.len() == x.len() && y.len().is_multiple_of(8));
-    // SAFETY: each access covers eight lanes inside both slices.
-    unsafe { mad_impl(y.as_mut_ptr(), x.as_ptr(), y.len(), factor) }
-}
-
-#[target_feature(enable = "neon")]
-unsafe fn mad_impl(y: *mut u16, x: *const u16, len: usize, factor: u16) {
-    let f = vdupq_n_u16(factor);
-    for at in (0..len).step_by(8) {
-        // SAFETY: `at + 8 <= len`.
-        unsafe {
-            vst1q_u16(
-                y.add(at),
-                fma(vld1q_u16(y.add(at)), vld1q_u16(x.add(at)), f),
-            )
-        };
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::quant::f16::{f16_add, f16_fma, f16_mul, f16_to_f32, f32_to_f16};
+    use crate::quant::f16::{f16_add, f16_fma, f16_to_f32, f32_to_f16};
     use crate::rng::Rng;
 
     fn halves(rng: &mut Rng, len: usize, spread: f32) -> Vec<u16> {
@@ -207,18 +153,6 @@ mod tests {
                 dot(&key, &query).to_bits(),
                 soft_dot(&key, &query).to_bits()
             );
-            let factor = f32_to_f16(rng.next_normal());
-            let mut y = halves(&mut rng, 128, spread);
-            let mut want = y.clone();
-            scale(&mut y, factor);
-            want.iter_mut().for_each(|v| *v = f16_mul(*v, factor));
-            assert_eq!(y, want);
-            let x = halves(&mut rng, 128, spread);
-            mad(&mut y, &x, factor);
-            want.iter_mut()
-                .zip(&x)
-                .for_each(|(v, x)| *v = f16_fma(*x, factor, *v));
-            assert_eq!(y, want);
         }
     }
 
@@ -234,20 +168,6 @@ mod tests {
                 dot(&key, &query).to_bits(),
                 soft_dot(&key, &query).to_bits()
             );
-        }
-        for len in [8usize, 16, 24, 40] {
-            let factor = f32_to_f16(0.75);
-            let mut y = halves(&mut rng, len, 2.0);
-            let x = halves(&mut rng, len, 2.0);
-            let mut want = y.clone();
-            scale(&mut y, factor);
-            want.iter_mut().for_each(|v| *v = f16_mul(*v, factor));
-            assert_eq!(y, want);
-            mad(&mut y, &x, factor);
-            want.iter_mut()
-                .zip(&x)
-                .for_each(|(v, x)| *v = f16_fma(*x, factor, *v));
-            assert_eq!(y, want);
         }
     }
 }

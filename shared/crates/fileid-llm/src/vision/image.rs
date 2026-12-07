@@ -2,8 +2,9 @@
 //! Image input and the Qwen-VL resize / normalise step.
 //!
 //! The size rule follows the model's published "smart resize" (aligned to one merged token,
-//! pixel count clamped between a token minimum and maximum). The bilinear resize and the black
-//! border that keeps the aspect ratio mirror llama.cpp's mtmd so embeddings can be compared with it.
+//! pixel count clamped between a token minimum and maximum). The resampling filter and whether the
+//! picture is stretched to the grid or kept in proportion on a black border follow llama.cpp's
+//! mtmd for each projector, so embeddings can be compared with it.
 
 use super::config::VisionConfig;
 use super::resample::{self, Filter};
@@ -273,9 +274,10 @@ pub fn preprocess(
     if width == 0 || height == 0 || width > MAX_EDGE || height > MAX_EDGE {
         return Err(LlmError::Shape(format!("target size {width}x{height}")));
     }
-    let fitted = match config.resize_filter() {
-        Some(filter) if config.stretch_to_grid() => resample::resize(image, width, height, filter),
-        filter => fit_on_black(image, width, height, filter),
+    let fitted = if config.stretch_to_grid() {
+        resample::resize(image, width, height, config.resize_filter())
+    } else {
+        fit_on_black(image, width, height, Some(config.resize_filter()))
     };
     let plane = width * height;
     let mut planes = vec![0f32; 3 * plane];

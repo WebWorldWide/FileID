@@ -1,126 +1,65 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Attention evaluated step for step like llama.cpp's CPU flash-attention kernel for small
-//! batches: the query is rounded to half precision, scores and the running value sum use
-//! half-precision fused multiply-adds, and the softmax is online. Slow; it exists so the runtime
-//! can be compared with llama.cpp token for token.
+//! batches: each score is the half-precision key against the single-precision query
+//! ([`crate::kernel::dot_f16_f32`]), the softmax is online with the library exponential, and the
+//! running value sum stays in single precision, advanced by one fused multiply-add per value.
+//! Slow; it exists so the runtime can be compared with llama.cpp token for token.
 
 use super::attention::AttentionShape;
 use crate::flash::{TiledKv, attend_row};
-use crate::kernel::Pool;
+use crate::kernel::{Pool, dot_f16_f32};
 use crate::kv_cache::KvCache;
-use crate::quant::f16::{f16_add, f16_fma, f16_mul, f16_to_f32, f32_to_f16};
-
-const STEP: usize = 32;
-const LANES: usize = 8;
-const ACCUMULATORS: usize = STEP / LANES;
+use crate::quant::f16::f16_to_f32;
 
 /// Largest batch llama.cpp still sends through this kernel; bigger batches use a tiled
 /// single-precision kernel.
 pub const MAX_BATCH: usize = 63;
 
-/// Whether the CPU does half-precision arithmetic natively; otherwise the same results come from
-/// the portable emulation.
-fn native_half() -> bool {
-    #[cfg(target_arch = "aarch64")]
-    {
-        crate::kernel::fp16_neon::available()
+fn widen(half: &[u16], out: &mut [f32]) {
+    for (o, h) in out.iter_mut().zip(half) {
+        *o = f16_to_f32(*h);
     }
-    #[cfg(not(target_arch = "aarch64"))]
-    {
-        false
-    }
-}
-
-fn dot(native: bool, key: &[u16], query: &[u16]) -> f32 {
-    #[cfg(target_arch = "aarch64")]
-    if native {
-        return crate::kernel::fp16_neon::dot(key, query);
-    }
-    let _ = native;
-    dot_portable(key, query)
-}
-
-fn dot_portable(key: &[u16], query: &[u16]) -> f32 {
-    let mut sums = [[0u16; LANES]; ACCUMULATORS];
-    for start in (0..key.len()).step_by(STEP) {
-        for (j, sum) in sums.iter_mut().enumerate() {
-            for (lane, acc) in sum.iter_mut().enumerate() {
-                let at = start + j * LANES + lane;
-                *acc = f16_fma(key[at], query[at], *acc);
-            }
-        }
-    }
-    let [first, second, third, fourth] = &mut sums;
-    for lane in 0..LANES {
-        first[lane] = f16_add(first[lane], third[lane]);
-        second[lane] = f16_add(second[lane], fourth[lane]);
-        first[lane] = f16_add(first[lane], second[lane]);
-    }
-    let wide: Vec<f32> = sums[0].iter().map(|h| f16_to_f32(*h)).collect();
-    let folded: Vec<f32> = (0..4).map(|i| wide[i] + wide[i + 4]).collect();
-    (folded[0] + folded[1]) + (folded[2] + folded[3])
-}
-
-fn scale_half(native: bool, y: &mut [u16], factor: f32) {
-    let factor = f32_to_f16(factor);
-    #[cfg(target_arch = "aarch64")]
-    if native {
-        return crate::kernel::fp16_neon::scale(y, factor);
-    }
-    let _ = native;
-    y.iter_mut().for_each(|v| *v = f16_mul(*v, factor));
-}
-
-fn mad_half(native: bool, y: &mut [u16], x: &[u16], factor: f32) {
-    let factor = f32_to_f16(factor);
-    #[cfg(target_arch = "aarch64")]
-    if native {
-        return crate::kernel::fp16_neon::mad(y, x, factor);
-    }
-    let _ = native;
-    y.iter_mut()
-        .zip(x)
-        .for_each(|(v, x)| *v = f16_fma(*x, factor, *v));
 }
 
 /// Online softmax over `positions` of one head: the running maximum, the sum of weights and the
-/// half-precision weighted sum of values.
+/// weighted sum of values.
 struct Partial {
     max: f32,
     sum: f32,
-    acc: Vec<u16>,
+    acc: Vec<f32>,
 }
 
 fn run_chunk(
-    native: bool,
     cache: &KvCache,
     layer: usize,
     kv_head: usize,
-    query: &[u16],
+    query: &[f32],
     scale: f32,
     positions: std::ops::Range<usize>,
 ) -> Partial {
     let mut partial = Partial {
         max: f32::NEG_INFINITY,
         sum: 0.0,
-        acc: vec![0u16; query.len()],
+        acc: vec![0f32; query.len()],
     };
+    let mut row = vec![0f32; query.len()];
     for pos in positions {
-        let score = dot(native, cache.key(layer, kv_head, pos), query) * scale;
+        widen(cache.key(layer, kv_head, pos), &mut row);
+        let score = dot_f16_f32(&row, query) * scale;
         let (shrink, weight) = if score > partial.max {
             let shrink = (partial.max - score).exp();
             partial.max = score;
-            scale_half(native, &mut partial.acc, shrink);
+            partial.acc.iter_mut().for_each(|a| *a *= shrink);
             (shrink, 1.0)
         } else {
             (1.0, (score - partial.max).exp())
         };
-        mad_half(
-            native,
-            &mut partial.acc,
-            cache.value(layer, kv_head, pos),
-            weight,
-        );
+        widen(cache.value(layer, kv_head, pos), &mut row);
+        partial
+            .acc
+            .iter_mut()
+            .zip(&row)
+            .for_each(|(a, v)| *a = v.mul_add(weight, *a));
         partial.sum = partial.sum.mul_add(shrink, weight);
     }
     partial
@@ -149,52 +88,36 @@ pub fn attend_half(
         head_dim,
         ..
     } = shape;
-    assert!(
-        head_dim.is_multiple_of(STEP),
-        "head size must be a multiple of {STEP}"
-    );
     let group = n_heads / n_kv_heads;
     let scale = 1.0 / (head_dim as f32).sqrt();
     let tokens = out.len() / (n_heads * head_dim);
     let single = tokens == 1;
     let chunks = pool.threads();
-    let native = native_half();
     pool.for_each_chunk_mut(out, head_dim, &|index, dst| {
         let (token, head) = (index / n_heads, index % n_heads);
         let kv_head = head / group;
         let visible = shape.visible(first_pos, token, tokens);
         let context = visible.end;
-        let query: Vec<u16> = q[index * head_dim..(index + 1) * head_dim]
-            .iter()
-            .map(|v| f32_to_f16(*v))
-            .collect();
+        let query = &q[index * head_dim..(index + 1) * head_dim];
         let padded = context.div_ceil(CACHE_PADDING) * CACHE_PADDING;
         if single && padded >= SPLIT_FROM {
             let size = padded.div_ceil(chunks);
             let partials: Vec<Partial> = (0..chunks)
                 .map(|c| {
                     let (from, to) = ((c * size).max(visible.start), ((c + 1) * size).min(context));
-                    run_chunk(
-                        native,
-                        cache,
-                        layer,
-                        kv_head,
-                        &query,
-                        scale,
-                        from.min(to)..to,
-                    )
+                    run_chunk(cache, layer, kv_head, query, scale, from.min(to)..to)
                 })
                 .collect();
             merge(&partials, dst);
         } else {
-            let whole = run_chunk(native, cache, layer, kv_head, &query, scale, visible);
+            let whole = run_chunk(cache, layer, kv_head, query, scale, visible);
             let inverse = if whole.sum == 0.0 {
                 0.0
             } else {
                 1.0 / whole.sum
             };
-            for (d, h) in dst.iter_mut().zip(&whole.acc) {
-                *d = f16_to_f32(*h) * inverse;
+            for (d, a) in dst.iter_mut().zip(&whole.acc) {
+                *d = a * inverse;
             }
         }
     });
@@ -208,8 +131,8 @@ fn merge(partials: &[Partial], dst: &mut [f32]) {
         let new_max = max.max(partial.max);
         let old_scale = (max - new_max).exp();
         let new_scale = (partial.max - new_max).exp();
-        for (a, h) in acc.iter_mut().zip(&partial.acc) {
-            *a = a.mul_add(old_scale, f16_to_f32(*h) * new_scale);
+        for (a, p) in acc.iter_mut().zip(&partial.acc) {
+            *a = a.mul_add(old_scale, p * new_scale);
         }
         sum = sum.mul_add(old_scale, partial.sum * new_scale);
         max = new_max;
@@ -306,8 +229,56 @@ mod tests {
         }
     }
 
+    /// The order this module claims, written out without its helpers.
+    fn transcribed(cache: &KvCache, q: &[f32], positions: usize) -> Vec<f32> {
+        let d = q.len();
+        let scale = 1.0 / (d as f32).sqrt();
+        let (mut max, mut sum, mut acc) = (f32::NEG_INFINITY, 0f32, vec![0f32; d]);
+        for pos in 0..positions {
+            let key: Vec<f32> = cache
+                .key(0, 0, pos)
+                .iter()
+                .map(|h| f16_to_f32(*h))
+                .collect();
+            let score = dot_f16_f32(&key, q) * scale;
+            let (shrink, weight) = if score > max {
+                let shrink = (max - score).exp();
+                max = score;
+                acc.iter_mut().for_each(|a| *a *= shrink);
+                (shrink, 1.0)
+            } else {
+                (1.0, (score - max).exp())
+            };
+            for (a, v) in acc.iter_mut().zip(cache.value(0, 0, pos)) {
+                *a = f16_to_f32(*v).mul_add(weight, *a);
+            }
+            sum = sum.mul_add(shrink, weight);
+        }
+        acc.iter().map(|a| a * (1.0 / sum)).collect()
+    }
+
     #[test]
-    fn half_precision_attention_stays_close_to_single_precision_but_is_not_identical() {
+    fn small_batches_keep_the_query_and_the_running_sum_in_single_precision() {
+        let (cache, q) = filled(40, 128);
+        let shape = AttentionShape {
+            n_heads: 1,
+            n_kv_heads: 1,
+            head_dim: 128,
+            window: 0,
+            bidirectional: false,
+        };
+        let mut out = vec![0f32; 128];
+        attend_half(&Pool::new(3), &cache, 0, shape, &q, 39, &mut out);
+        assert_eq!(out, transcribed(&cache, &q, 40));
+        let rounded: Vec<f32> = q
+            .iter()
+            .map(|v| f16_to_f32(crate::quant::f16::f32_to_f16(*v)))
+            .collect();
+        assert_ne!(out, transcribed(&cache, &rounded, 40));
+    }
+
+    #[test]
+    fn llama_ordered_attention_stays_close_to_the_fast_path_but_is_not_identical() {
         let (cache, q) = filled(200, 128);
         let shape = AttentionShape {
             n_heads: 1,

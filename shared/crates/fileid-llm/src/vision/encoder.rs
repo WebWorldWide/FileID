@@ -44,7 +44,7 @@ struct Branch {
 struct Qwen3Tower {
     config: VisionConfig,
     patch: QMatrix,
-    patch_pair: (Vec<f32>, Vec<f32>),
+    patch_pair: super::patch::Kernels,
     patch_bias: Vec<f32>,
     positions: Vec<f32>,
     position_side: usize,
@@ -189,6 +189,17 @@ impl VisionEncoder {
     }
 }
 
+/// How llama.cpp's convolution reads this file's patch kernel; `Single` when not following it.
+fn kernel_form(gguf: &Gguf, llama: bool) -> super::patch::KernelForm {
+    use super::patch::KernelForm;
+    match gguf.tensor("v.patch_embd.weight").map(|t| t.dtype) {
+        _ if !llama => KernelForm::Single,
+        Some(GgmlType::F16) => KernelForm::Half,
+        Some(GgmlType::BF16) => KernelForm::Single,
+        _ => KernelForm::HalfPixels,
+    }
+}
+
 struct Loader<'a, R> {
     gguf: &'a Gguf,
     source: &'a mut R,
@@ -226,6 +237,9 @@ impl<R: Read + Seek> Loader<'_, R> {
         }
         if self.plain && dtype == GgmlType::Q8_0 {
             return QMatrix::new_plain_q8_0(rows, cols, data);
+        }
+        if self.plain && dtype == GgmlType::F16 {
+            return QMatrix::new_plain_f16(rows, cols, data);
         }
         let matrix = QMatrix::new(dtype, rows, cols, data)?;
         if !self.exact {
@@ -277,6 +291,8 @@ impl Qwen3Tower {
         let second = l.floats("v.patch_embd.weight.1", &kernel)?;
         let summed: Vec<f32> = first.iter().zip(&second).map(|(a, b)| a + b).collect();
         let patch = QMatrix::from_f32(GgmlType::F32, hidden, c.patch_pixels(), &summed)?;
+        let patch_pair =
+            super::patch::Kernels::new(first, Some(second), hidden, kernel_form(gguf, llama))?;
         let patch_bias = l.floats("v.patch_embd.bias", &[hidden as u64])?;
 
         let side = c.image_size / ps;
@@ -323,7 +339,7 @@ impl Qwen3Tower {
             .collect::<Result<Vec<_>>>()?;
         Ok(Self {
             patch,
-            patch_pair: (first, second),
+            patch_pair,
             patch_bias,
             positions,
             position_side: side,

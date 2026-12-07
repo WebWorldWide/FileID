@@ -185,19 +185,15 @@ impl VisionConfig {
         Ok(())
     }
 
-    /// The resampling filter that mirrors the multimodal loader's resize for this projector;
-    /// `None` keeps the single-precision bilinear resize Qwen3-VL has always used here.
-    pub fn resize_filter(&self) -> Option<super::resample::Filter> {
-        match self.projector {
-            Projector::Qwen3 => None,
-            Projector::Qwen25 | Projector::Pixtral => Some(super::resample::Filter::Bicubic),
-        }
+    /// The resampling filter that mirrors the multimodal loader's resize for this projector.
+    pub fn resize_filter(&self) -> super::resample::Filter {
+        super::resample::Filter::Bicubic
     }
 
-    /// Qwen2.5-VL resizes straight to the aligned size, with Python's rounding and no border;
-    /// the others keep the aspect ratio on a black border.
+    /// Qwen2.5-VL and Qwen3-VL resize straight to the aligned size, with Python's rounding and no
+    /// border; Pixtral keeps the aspect ratio on a black border.
     pub fn stretch_to_grid(&self) -> bool {
-        self.projector == Projector::Qwen25
+        matches!(self.projector, Projector::Qwen25 | Projector::Qwen3)
     }
 
     pub fn patch_pixels(&self) -> usize {

@@ -12,6 +12,7 @@ pub struct QMatrix {
     pub cols: usize,
     row_bytes: usize,
     store: Store,
+    llama_order: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -152,6 +153,7 @@ impl QMatrix {
             cols,
             row_bytes,
             store,
+            llama_order: plain,
         })
     }
 
@@ -160,6 +162,13 @@ impl QMatrix {
     /// bit with that runtime.
     pub fn new_plain_q8_0(rows: usize, cols: usize, data: Vec<u8>) -> Result<Self> {
         Self::build(GgmlType::Q8_0, rows, cols, data, true)
+    }
+
+    /// An F16 matrix whose products widen each weight row and follow llama.cpp's
+    /// half-by-single-precision dot product ([`super::dot_f16_f32`]); its activations are not
+    /// rounded to half precision.
+    pub fn new_plain_f16(rows: usize, cols: usize, data: Vec<u8>) -> Result<Self> {
+        Self::build(GgmlType::F16, rows, cols, data, true)
     }
 
     pub fn from_f32(dtype: GgmlType, rows: usize, cols: usize, values: &[f32]) -> Result<Self> {
@@ -219,6 +228,20 @@ impl QMatrix {
                     for (t, input) in inputs.iter().enumerate() {
                         // SAFETY: `r` belongs to this chunk's range.
                         unsafe { out.write(t, r, &[f32_row(row, input)]) };
+                    }
+                }
+            }
+            Store::Rows(data) if self.dtype == GgmlType::F16 && self.llama_order => {
+                let mut widened = vec![0f32; self.cols];
+                for r in first..first + count {
+                    let row = &data[r * self.row_bytes..][..self.row_bytes];
+                    for (w, b) in widened.iter_mut().zip(row.chunks_exact(2)) {
+                        *w = quant::f16::f16_to_f32(u16::from_le_bytes([b[0], b[1]]));
+                    }
+                    for (t, input) in inputs.iter().enumerate() {
+                        let value = super::dot_f16_f32(&widened, input.x);
+                        // SAFETY: `r` belongs to this chunk's range.
+                        unsafe { out.write(t, r, &[value]) };
                     }
                 }
             }

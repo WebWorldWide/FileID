@@ -32,6 +32,24 @@ fn the_miniature_projector_reads_back_its_configuration() {
 }
 
 #[test]
+fn qwen3_vl_stretches_to_the_grid_without_a_border() {
+    let enc = encoder(1);
+    let config = enc.config();
+    let white = RgbImage::new(37, 21, vec![255; 37 * 21 * 3]).unwrap();
+    let prepared = preprocess(&white, config, ImageLimits::default()).unwrap();
+    assert_ne!(
+        prepared.width * 21,
+        prepared.height * 37,
+        "the test needs a size that changes the aspect ratio"
+    );
+    let plane = prepared.width * prepared.height;
+    for (c, values) in prepared.planes.chunks_exact(plane).enumerate() {
+        let want = (1.0 - config.mean[c]) / config.std[c];
+        assert!(values.iter().all(|v| *v == want), "channel {c}");
+    }
+}
+
+#[test]
 fn an_image_becomes_one_finite_vector_per_merged_token() {
     let enc = encoder(2);
     let prepared = preprocess(&picture(30, 20, 1), enc.config(), ImageLimits::default()).unwrap();
