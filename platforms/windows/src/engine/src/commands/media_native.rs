@@ -157,7 +157,7 @@ fn own_frame(source: &Path, seconds: f64, size: (u32, u32)) -> Result<Vec<u8>> {
     resize_rgb(frame.rgb, (frame.width, frame.height), size)
 }
 
-fn system_frame(source: &Path, seconds: f64, width: u32, height: u32, cancelled: &AtomicBool) -> Result<Vec<u8>> {
+fn system_frame(source: &Path, seconds: f64, width: u32, height: u32, #[cfg_attr(windows, allow(unused_variables))] cancelled: &AtomicBool) -> Result<Vec<u8>> {
     let support = frame_support();
     ensure!(support.available, "{}", support.reason);
     #[cfg(windows)]
