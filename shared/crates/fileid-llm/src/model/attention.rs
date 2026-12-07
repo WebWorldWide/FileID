@@ -50,28 +50,14 @@ pub fn attend(
     out: &mut [f32],
 ) {
     let AttentionShape {
-        n_heads,
-        n_kv_heads,
-        head_dim,
-        ..
+        n_heads, head_dim, ..
     } = shape;
-    let group = n_heads / n_kv_heads;
-    let scale = 1.0 / (head_dim as f32).sqrt();
     let tokens = out.len() / (n_heads * head_dim);
     let row = |index: usize, dst: &mut [f32]| {
         let (token, head) = (index / n_heads, index % n_heads);
-        let kv_head = head / group;
-        let visible = shape.visible(first_pos, token, tokens);
         let query = &q[index * head_dim..(index + 1) * head_dim];
-        let mut scores: Vec<f32> = visible
-            .clone()
-            .map(|pos| dot_f32_f16(isa, query, cache.key(layer, kv_head, pos)) * scale)
-            .collect();
-        softmax_in_place(&mut scores);
-        dst.fill(0.0);
-        for (pos, weight) in visible.zip(&scores) {
-            axpy_f16(isa, *weight, cache.value(layer, kv_head, pos), dst);
-        }
+        let visible = shape.visible(first_pos, token, tokens);
+        attend_head(isa, cache, (layer, head), shape, query, visible, dst);
     };
     let multiply_adds = 2 * tokens * n_heads * (first_pos + tokens) * head_dim;
     if multiply_adds < INLINE_BELOW {
@@ -80,6 +66,57 @@ pub fn attend(
             .for_each(|(index, dst)| row(index, dst));
     } else {
         pool.for_each_chunk_mut(out, head_dim, &row);
+    }
+}
+
+/// One query token for each of several sequences, `caches[s]` holding `starts[s]` earlier
+/// positions of sequence `s`: every row is what `attend` gives for that sequence alone, in one
+/// pass over the pool.
+pub fn attend_sequences(
+    pool: &Pool,
+    isa: Isa,
+    caches: &[&KvCache],
+    (layer, shape): (usize, AttentionShape),
+    q: &[f32],
+    starts: &[usize],
+    out: &mut [f32],
+) {
+    let head_dim = shape.head_dim;
+    pool.for_each_chunk_mut(out, head_dim, &|index, dst| {
+        let (sequence, head) = (index / shape.n_heads, index % shape.n_heads);
+        let query = &q[index * head_dim..(index + 1) * head_dim];
+        let visible = shape.visible(starts[sequence], 0, 1);
+        attend_head(
+            isa,
+            caches[sequence],
+            (layer, head),
+            shape,
+            query,
+            visible,
+            dst,
+        );
+    });
+}
+
+fn attend_head(
+    isa: Isa,
+    cache: &KvCache,
+    (layer, head): (usize, usize),
+    shape: AttentionShape,
+    query: &[f32],
+    visible: std::ops::Range<usize>,
+    dst: &mut [f32],
+) {
+    let kv_head = head / (shape.n_heads / shape.n_kv_heads);
+    let scale = 1.0 / (shape.head_dim as f32).sqrt();
+    let mut scores: Vec<f32> = visible
+        .clone()
+        .map(|pos| dot_f32_f16(isa, query, cache.key(layer, kv_head, pos)) * scale)
+        .collect();
+    softmax_in_place(&mut scores);
+    dst.fill(0.0);
+    for (pos, weight) in visible.zip(&scores) {
+        axpy_f16(isa, *weight, cache.value(layer, kv_head, pos), dst);
     }
 }
 

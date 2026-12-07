@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! FileID's own transformer runtime: GGUF reader, quantised CPU kernels and a Qwen3 decoder.
 
+pub mod batch;
 pub mod convert;
 pub mod error;
 pub mod flash;

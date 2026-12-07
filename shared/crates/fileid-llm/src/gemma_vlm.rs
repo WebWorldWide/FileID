@@ -13,7 +13,7 @@ use crate::model::{Arch, Model, ModelOptions, text_position};
 use crate::sampler::argmax;
 use crate::tokenizer::{ChatMessage, Role, Tokenizer, render_gemma};
 use crate::vision::{RgbImage, SiglipEncoder};
-use crate::vlm::{Description, ImagePlacement, Timings};
+use crate::vlm::{Description, ImagePlacement, Prefilled, Timings, margin};
 
 const IMAGE_START: &str = "<start_of_image>";
 const IMAGE_END: &str = "<end_of_image>";
@@ -145,7 +145,7 @@ impl GemmaVlm {
         &self,
         ids: Vec<u32>,
         forced_agreement: Vec<Agreement>,
-        sizes: (usize, usize),
+        (image_tokens, prompt_tokens, cached_tokens): (usize, usize, usize),
         first_margin: f32,
         timings: Timings,
     ) -> Description {
@@ -157,8 +157,9 @@ impl GemmaVlm {
         Description {
             text: self.tokenizer.decode(&shown),
             ids,
-            image_tokens: sizes.0,
-            prompt_tokens: sizes.1,
+            image_tokens,
+            prompt_tokens,
+            cached_tokens,
             forced_agreement,
             first_margin,
             timings,
@@ -182,7 +183,7 @@ impl GemmaVlm {
         Ok(self.describe_generated(
             ids,
             forced,
-            (0, tokens.len()),
+            (0, tokens.len(), 0),
             0.0,
             Timings {
                 encode_seconds: 0.0,
@@ -253,6 +254,70 @@ impl GemmaVlm {
         placement: ImagePlacement,
         force: &[u32],
     ) -> Result<Description> {
+        let mut prefilled = self.prefill_images(images, prompt, max_tokens, placement)?;
+        let decode_started = Instant::now();
+        let logits = std::mem::take(&mut prefilled.logits);
+        let (ids, forced) = self.decode(logits, max_tokens, force)?;
+        let mut description = self.finish(ids, prefilled, decode_started.elapsed().as_secs_f64());
+        description.forced_agreement = forced;
+        Ok(description)
+    }
+
+    pub(crate) fn model_mut(&mut self) -> &mut Model {
+        &mut self.model
+    }
+
+    pub(crate) fn stop_tokens(&self) -> &[u32] {
+        &self.stop_tokens
+    }
+
+    /// The description of generated `ids` after `prefilled`, decoded in `decode_seconds`.
+    pub(crate) fn finish(
+        &self,
+        ids: Vec<u32>,
+        prefilled: Prefilled,
+        decode_seconds: f64,
+    ) -> Description {
+        self.describe_generated(
+            ids,
+            Vec::new(),
+            (
+                prefilled.image_tokens,
+                prefilled.prompt_tokens,
+                prefilled.cached_tokens,
+            ),
+            prefilled.first_margin,
+            Timings {
+                decode_seconds,
+                ..prefilled.timings
+            },
+        )
+    }
+
+    /// Encodes `image` and feeds the prompt around it, up to the logits of the first new token.
+    pub(crate) fn prefill_image(
+        &mut self,
+        image: &RgbImage,
+        prompt: &str,
+        max_tokens: usize,
+        placement: ImagePlacement,
+    ) -> Result<Prefilled> {
+        self.check_cancel()?;
+        let started = Instant::now();
+        let embeddings = self.embed(image)?;
+        let encode_seconds = started.elapsed().as_secs_f64();
+        let mut prefilled = self.prefill_images(&[&embeddings], prompt, max_tokens, placement)?;
+        prefilled.timings.encode_seconds = encode_seconds;
+        Ok(prefilled)
+    }
+
+    fn prefill_images(
+        &mut self,
+        images: &[&[f32]],
+        prompt: &str,
+        max_tokens: usize,
+        placement: ImagePlacement,
+    ) -> Result<Prefilled> {
         let hidden = self.model.config().hidden;
         if images.is_empty()
             || images
@@ -285,28 +350,26 @@ impl GemmaVlm {
         runs.extend(std::iter::repeat_n(between, images.len() - 1));
         runs.push(self.tokenizer.encode(&tail));
         let prompt_tokens = runs.iter().map(Vec::len).sum::<usize>() + image_tokens;
-        self.model
-            .resize_context(prompt_tokens + max_tokens.saturating_add(1));
 
         self.check_cancel()?;
         let started = Instant::now();
+        let cached_tokens = self
+            .model
+            .start_with_prefix(&runs[0], prompt_tokens + max_tokens.saturating_add(1))?;
         let mut logits = None;
-        for (index, run) in runs.iter().enumerate() {
-            if index > 0 {
-                let embeddings = images[index - 1];
-                let origin = self.model.next_position();
-                let count = embeddings.len() / hidden;
-                let positions: Vec<[u32; 4]> =
-                    (0..count).map(|i| text_position(origin + i)).collect();
-                self.model.forward_embeddings_with(
-                    embeddings,
-                    &positions,
-                    &[],
-                    origin + count,
-                    (false, true),
-                )?;
-                self.check_cancel()?;
-            }
+        for (index, run) in runs.iter().enumerate().skip(1) {
+            let embeddings = images[index - 1];
+            let origin = self.model.next_position();
+            let count = embeddings.len() / hidden;
+            let positions: Vec<[u32; 4]> = (0..count).map(|i| text_position(origin + i)).collect();
+            self.model.forward_embeddings_with(
+                embeddings,
+                &positions,
+                &[],
+                origin + count,
+                (false, true),
+            )?;
+            self.check_cancel()?;
             let last = index + 1 == runs.len();
             let rows = self.model.embed_tokens(run)?;
             let base = self.model.next_position();
@@ -318,28 +381,17 @@ impl GemmaVlm {
                 .map(<[f32]>::to_vec);
         }
         let logits = logits.ok_or_else(|| LlmError::Shape("no logits produced".into()))?;
-        let prefill_seconds = started.elapsed().as_secs_f64();
-        let first_margin = {
-            let best = argmax(&logits) as usize;
-            let second = logits
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| *i != best)
-                .fold(f32::NEG_INFINITY, |m, (_, v)| m.max(*v));
-            logits[best] - second
-        };
-        let decode_started = Instant::now();
-        let (ids, forced) = self.decode(logits, max_tokens, force)?;
-        Ok(self.describe_generated(
-            ids,
-            forced,
-            (image_tokens, prompt_tokens),
-            first_margin,
-            Timings {
+        Ok(Prefilled {
+            first_margin: margin(&logits),
+            logits,
+            image_tokens,
+            prompt_tokens,
+            cached_tokens,
+            timings: Timings {
                 encode_seconds: 0.0,
-                prefill_seconds,
-                decode_seconds: decode_started.elapsed().as_secs_f64(),
+                prefill_seconds: started.elapsed().as_secs_f64(),
+                decode_seconds: 0.0,
             },
-        ))
+        })
     }
 }

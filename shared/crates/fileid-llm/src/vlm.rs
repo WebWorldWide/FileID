@@ -83,6 +83,8 @@ pub struct Description {
     pub ids: Vec<u32>,
     pub image_tokens: usize,
     pub prompt_tokens: usize,
+    /// Prompt tokens whose keys and values came from the previous request instead of a prefill.
+    pub cached_tokens: usize,
     /// With `force`: for each forced token, whether greedy decoding would have chosen it, and the
     /// logit gap between the greedy choice and the forced token.
     pub forced_agreement: Vec<(bool, f32)>,
@@ -93,6 +95,27 @@ pub struct Description {
 
 /// Generated token ids and, per forced token, whether greedy decoding agreed and by what logit gap.
 type Decoded = (Vec<u32>, Vec<(bool, f32)>);
+
+/// A prompt fed up to its last token: the logits that choose the first generated token.
+pub(crate) struct Prefilled {
+    pub(crate) logits: Vec<f32>,
+    pub(crate) image_tokens: usize,
+    pub(crate) prompt_tokens: usize,
+    pub(crate) cached_tokens: usize,
+    pub(crate) first_margin: f32,
+    pub(crate) timings: Timings,
+}
+
+/// Gap between the best and second-best logits.
+pub(crate) fn margin(logits: &[f32]) -> f32 {
+    let best = argmax(logits) as usize;
+    let second = logits
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != best)
+        .fold(f32::NEG_INFINITY, |m, (_, v)| m.max(*v));
+    logits[best] - second
+}
 
 /// The model family a text model and projector pair belong to; it decides the prompt layout and
 /// how image tokens take rotary positions.
@@ -410,6 +433,7 @@ impl Vlm {
             ids,
             image_tokens: 0,
             prompt_tokens: tokens.len(),
+            cached_tokens: 0,
             forced_agreement,
             first_margin: 0.0,
             timings: Timings {
@@ -511,6 +535,79 @@ impl Vlm {
         placement: ImagePlacement,
         force: &[u32],
     ) -> Result<Description> {
+        let mut prefilled = self.prefill_images(images, prompt, max_tokens, placement)?;
+        let decode_started = Instant::now();
+        let logits = std::mem::take(&mut prefilled.logits);
+        let (ids, forced_agreement) = self.decode(logits, max_tokens, force)?;
+        let mut description = self.finish(ids, prefilled, decode_started.elapsed().as_secs_f64());
+        description.forced_agreement = forced_agreement;
+        Ok(description)
+    }
+
+    pub(crate) fn model_mut(&mut self) -> &mut Model {
+        &mut self.model
+    }
+
+    pub(crate) fn stop_tokens(&self) -> &[u32] {
+        &self.stop_tokens
+    }
+
+    /// The description of generated `ids` after `prefilled`, decoded in `decode_seconds`.
+    pub(crate) fn finish(
+        &self,
+        ids: Vec<u32>,
+        prefilled: Prefilled,
+        decode_seconds: f64,
+    ) -> Description {
+        let shown: Vec<u32> = ids
+            .iter()
+            .copied()
+            .filter(|id| !self.stop_tokens.contains(id))
+            .collect();
+        Description {
+            text: self.tokenizer.decode(&shown),
+            ids,
+            image_tokens: prefilled.image_tokens,
+            prompt_tokens: prefilled.prompt_tokens,
+            cached_tokens: prefilled.cached_tokens,
+            forced_agreement: Vec::new(),
+            first_margin: prefilled.first_margin,
+            timings: Timings {
+                decode_seconds,
+                ..prefilled.timings
+            },
+        }
+    }
+
+    /// Encodes `image` and feeds the prompt around it, up to the logits of the first new token.
+    pub(crate) fn prefill_image(
+        &mut self,
+        image: &RgbImage,
+        prompt: &str,
+        max_tokens: usize,
+        placement: ImagePlacement,
+    ) -> Result<Prefilled> {
+        self.check_cancel()?;
+        let started = Instant::now();
+        let embeddings = self.embed(image)?;
+        let encode_seconds = started.elapsed().as_secs_f64();
+        let mut prefilled = self.prefill_images(
+            std::slice::from_ref(&embeddings),
+            prompt,
+            max_tokens,
+            placement,
+        )?;
+        prefilled.timings.encode_seconds = encode_seconds;
+        Ok(prefilled)
+    }
+
+    fn prefill_images(
+        &mut self,
+        images: &[ImageEmbeddings],
+        prompt: &str,
+        max_tokens: usize,
+        placement: ImagePlacement,
+    ) -> Result<Prefilled> {
         if images.is_empty() {
             return Err(LlmError::Shape("a description needs an image".into()));
         }
@@ -527,30 +624,24 @@ impl Vlm {
         let runs = self.prompt_runs(prompt, placement, images.len());
         let image_tokens: usize = images.iter().map(ImageEmbeddings::tokens).sum();
         let prompt_tokens = runs.iter().map(Vec::len).sum::<usize>() + image_tokens;
-        self.model
-            .resize_context(prompt_tokens + max_tokens.saturating_add(1));
 
         self.check_cancel()?;
         let started = Instant::now();
-        let mut call = 0;
+        let cached_tokens = self
+            .model
+            .start_with_prefix(&runs[0], prompt_tokens + max_tokens.saturating_add(1))?;
+        self.write_trace(0)?;
+        let mut call = 1;
         let mut logits = None;
-        for (index, run) in runs.iter().enumerate() {
-            if index > 0 {
-                let embeddings = &images[index - 1];
-                let (positions, after) =
-                    self.image_positions(embeddings, self.model.next_position());
-                let extra: Vec<&[f32]> = embeddings.deepstack.iter().map(Vec::as_slice).collect();
-                self.model.forward_embeddings(
-                    &embeddings.main,
-                    &positions,
-                    &extra,
-                    after,
-                    false,
-                )?;
-                self.write_trace(call)?;
-                call += 1;
-                self.check_cancel()?;
-            }
+        for (index, run) in runs.iter().enumerate().skip(1) {
+            let embeddings = &images[index - 1];
+            let (positions, after) = self.image_positions(embeddings, self.model.next_position());
+            let extra: Vec<&[f32]> = embeddings.deepstack.iter().map(Vec::as_slice).collect();
+            self.model
+                .forward_embeddings(&embeddings.main, &positions, &extra, after, false)?;
+            self.write_trace(call)?;
+            call += 1;
+            self.check_cancel()?;
             let last = index + 1 == runs.len();
             let rows = self.model.embed_tokens(run)?;
             let base = self.model.next_position();
@@ -568,36 +659,16 @@ impl Vlm {
             let bytes: Vec<u8> = logits.iter().flat_map(|v| v.to_le_bytes()).collect();
             std::fs::write(dir.join("logits.f32"), bytes)?;
         }
-        let prefill_seconds = started.elapsed().as_secs_f64();
-        let first_margin = {
-            let best = argmax(&logits) as usize;
-            let second = logits
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| *i != best)
-                .fold(f32::NEG_INFINITY, |m, (_, v)| m.max(*v));
-            logits[best] - second
-        };
-
-        let decode_started = Instant::now();
-        let (ids, forced_agreement) = self.decode(logits, max_tokens, force)?;
-        let decode_seconds = decode_started.elapsed().as_secs_f64();
-        let shown: Vec<u32> = ids
-            .iter()
-            .copied()
-            .filter(|id| !self.stop_tokens.contains(id))
-            .collect();
-        Ok(Description {
-            text: self.tokenizer.decode(&shown),
-            ids,
+        Ok(Prefilled {
+            first_margin: margin(&logits),
+            logits,
             image_tokens,
             prompt_tokens,
-            forced_agreement,
-            first_margin,
+            cached_tokens,
             timings: Timings {
                 encode_seconds: 0.0,
-                prefill_seconds,
-                decode_seconds,
+                prefill_seconds: started.elapsed().as_secs_f64(),
+                decode_seconds: 0.0,
             },
         })
     }

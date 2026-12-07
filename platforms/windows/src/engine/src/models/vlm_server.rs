@@ -282,13 +282,14 @@ impl VlmServer {
     async fn dispatch_own(&self, own: &OwnBackend, turn: tokio::sync::MutexGuard<'_, ()>, image_paths: &[&Path], prompt: &str, max_tokens: u32, cancel: Arc<AtomicBool>) -> Result<String> {
         let (stop, request) = (self.cancel.clone(), cancel.clone());
         let cancelled = move || stop.load(Ordering::Relaxed) || request.load(Ordering::Relaxed);
+        // The in-process model batches concurrent descriptions itself, so they need not wait for each other's turn.
+        drop(turn);
         let resources = super::native_admission::reserve_host_when(self.scheduler.clone(), Demand { memory_mb: 512, cpu: 1, io: 1 }, cancelled.clone()).await?;
         if cancelled() { return Err(HostAdmissionError(anyhow!("Native request cancelled before dispatch")).into()); }
         if let Some(served) = own.serve(image_paths, prompt, max_tokens, cancelled, resources).await? {
             *self.last_timings.lock() = served.timings;
             return Ok(served.text);
         }
-        drop(turn);
         let fallback = own.fallback(&self.cancel).await?;
         let text = Box::pin(fallback.dispatch(image_paths, prompt, max_tokens, cancel)).await?;
         *self.last_timings.lock() = fallback.last_timings();

@@ -58,3 +58,15 @@ async fn compare_in_process_runtime_with_llama_server() {
     std::fs::write(&out, serde_json::to_vec_pretty(&serde_json::json!({"mode": mode, "threads": threads, "load_seconds": load_seconds, "server_rss_kb": rss_kb, "load_average": load_average.trim(), "rows": rows})).unwrap()).unwrap();
     server.shutdown().await.unwrap();
 }
+
+#[test]
+fn batch_size_follows_free_memory_and_the_override() {
+    use super::enabled::batch_limit;
+    let qwen3_vl_2b = 28 * 8 * 128 * 4;
+    assert_eq!(batch_limit(qwen3_vl_2b, 16_384, None), 4);
+    assert_eq!(batch_limit(qwen3_vl_2b, 2_600, None), 2);
+    assert_eq!(batch_limit(qwen3_vl_2b, 1_000, None), 1);
+    assert_eq!(batch_limit(qwen3_vl_2b, 1_000, Some("3")), 3);
+    assert_eq!(batch_limit(qwen3_vl_2b, 16_384, Some("0")), 4);
+    assert_eq!(batch_limit(qwen3_vl_2b, 16_384, Some("many")), 4);
+}
