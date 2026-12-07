@@ -21,7 +21,8 @@ jpeg = ["jpeg-jd", "jpeg-zune"]
 base64 = ["dep:base64"]
 dirlist = ["dep:walkdir"]
 mpmc = ["dep:async-channel", "dep:tokio"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc"]
+civil_time = ["dep:chrono"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc", "civil_time"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -44,6 +45,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 base64 = { version = "=0.23.1", optional = true }
 walkdir = { version = "=2.5.1", optional = true }
 async-channel = { version = "=2.5.0", optional = true }
+chrono = { version = "=0.4.45", optional = true }
 
 [[bin]]
 name = "old_http"
@@ -114,3 +116,8 @@ required-features = ["dirlist"]
 name = "old_mpmc"
 path = "src/bin/old_mpmc.rs"
 required-features = ["mpmc"]
+
+[[bin]]
+name = "old_civil_time"
+path = "src/bin/old_civil_time.rs"
+required-features = ["civil_time"]

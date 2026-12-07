@@ -287,7 +287,7 @@ pub fn goal_unavailable(goal: &str, order: &[i64]) -> CatalogTakeGoalRanking {
 }
 
 fn now() -> f64 {
-    chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+    crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0
 }
 
 pub struct ScoreJob {

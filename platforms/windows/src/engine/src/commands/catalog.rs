@@ -16,7 +16,7 @@ pub async fn handle(
     let request_id = request.request_id.clone();
     if request.action == "acceptFaceGrouping" {
         let reply = super::face_grouping::accept(&request).unwrap_or_else(|error| response(&request_id, "error", Some(error.to_string())));
-        sink.send(IpcEvent { t: chrono::Utc::now(), payload: EventPayload::CatalogResponse(Wrap::new(reply)) }).await;
+        sink.send(IpcEvent { t: crate::util::civil_time::Timestamp::now(), payload: EventPayload::CatalogResponse(Wrap::new(reply)) }).await;
         return;
     }
     if request.action == "rankTakesWithGoal"
@@ -36,7 +36,7 @@ pub async fn handle(
                 Err(error) => response(&request_id, "error", Some(error.to_string())),
             }
         };
-        sink.send(IpcEvent { t: chrono::Utc::now(), payload: EventPayload::CatalogResponse(Wrap::new(reply)) }).await;
+        sink.send(IpcEvent { t: crate::util::civil_time::Timestamp::now(), payload: EventPayload::CatalogResponse(Wrap::new(reply)) }).await;
         return;
     }
     let action = request.action.clone();
@@ -93,7 +93,7 @@ pub async fn handle(
         Err(error) => response(&request_id, "error", Some(error.to_string())),
     };
     sink.send(IpcEvent {
-        t: chrono::Utc::now(),
+        t: crate::util::civil_time::Timestamp::now(),
         payload: EventPayload::CatalogResponse(Wrap::new(response)),
     })
     .await;
@@ -335,7 +335,7 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest) -> Result<Catalo
             };
             tx.execute(
                 "UPDATE catalog_jobs SET state=?1,updated_at=?2 WHERE id=?3",
-                params![target, chrono::Utc::now().timestamp_millis() as f64 / 1000.0, id],
+                params![target, crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0, id],
             )?;
             tx.commit()?;
             result.jobs = jobs(conn)?;
@@ -393,7 +393,7 @@ fn journal_chapter(
     after: Option<&CatalogChapter>,
 ) -> Result<()> {
     let id = crate::util::uuid::Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+    let now = crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0;
     let before_json = serde_json::to_string(&before)?;
     let after_json = serde_json::to_string(&after)?;
     let plan = serde_json::json!({"kind":"chapter","chapterID":chapter_id}).to_string();

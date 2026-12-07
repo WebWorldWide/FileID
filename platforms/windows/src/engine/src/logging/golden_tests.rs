@@ -101,7 +101,7 @@ fn json_lines_match_the_captured_tracing_subscriber_output() {
     let text = capture(|sink| Logger::new(Filter::with_default(LevelFilter::TRACE)).json_lines(sink));
     for line in text.lines() {
         let stamp = &line[14..14 + 27];
-        assert!(stamp.ends_with('Z') && chrono::DateTime::parse_from_rfc3339(stamp).is_ok(), "{line}");
+        assert!(stamp.ends_with('Z') && crate::util::civil_time::Timestamp::parse_rfc3339(stamp).is_some(), "{line}");
     }
     assert_eq!(without_timestamps(&text, true), expected(JSON, 4));
 }

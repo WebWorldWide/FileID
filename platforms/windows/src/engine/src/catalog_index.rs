@@ -972,7 +972,7 @@ impl CatalogIndex {
 }
 const BUILD_BYTES_PER_POINT: u64 = 8192;
 fn now() -> f64 {
-    chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+    crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0
 }
 fn check(cancel: &AtomicBool) -> Result<()> {
     ensure!(!cancel.load(Ordering::Relaxed), "Visual index preparation cancelled");

@@ -94,7 +94,7 @@
       "IpcEvent": {
         "fields": {
           "t": {
-            "type": "chrono::DateTime<chrono::Utc>"
+            "type": "crate::util::civil_time::Timestamp"
           }
         }
       },

@@ -1,3 +1,5 @@
+use crate::util::civil_time;
+
 /// Finder's decimal units (`ByteCountFormatter` `.file`): 1000-based, KB whole, MB one decimal, GB and up two.
 pub fn file_size(bytes: u64) -> String {
     const UNITS: [(&str, f64, usize); 4] = [("TB", 1e12, 2), ("GB", 1e9, 2), ("MB", 1e6, 1), ("KB", 1e3, 0)];
@@ -79,19 +81,15 @@ pub fn fmt_date(secs: f64) -> String {
     if !secs.is_finite() || secs <= 0.0 {
         return "—".to_string();
     }
-    chrono::DateTime::from_timestamp(secs as i64, 0)
-        .map_or_else(|| "—".to_string(), |time| time.format("%Y-%m-%d %H:%M UTC").to_string())
+    civil_time::DateTime::from_unix(secs as i64)
+        .map_or_else(|| "—".to_string(), |time| format!("{} {:02}:{:02} UTC", time.date(), time.hour(), time.minute()))
 }
 
 pub fn fmt_local_day(secs: f64) -> Option<String> {
-    use chrono::TimeZone as _;
     if !secs.is_finite() {
         return None;
     }
-    chrono::Local
-        .timestamp_opt(secs as i64, 0)
-        .single()
-        .map(|time| time.format("%Y-%m-%d").to_string())
+    civil_time::wall_time(&civil_time::Local, secs as i64).map(|time| time.date().to_string())
 }
 
 #[cfg(test)]

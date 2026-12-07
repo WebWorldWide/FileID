@@ -7,6 +7,8 @@ pub use generated::*;
 pub mod catalog;
 use serde::{Deserialize, Serialize};
 
+use crate::util::civil_time::Timestamp;
+
 pub mod sink;
 pub(crate) mod bounded_read;
 #[cfg(test)]
@@ -14,7 +16,30 @@ pub(crate) mod conformance;
 
 impl IpcEvent {
     pub fn now(payload: EventPayload) -> Self {
-        Self { t: chrono::Utc::now(), payload }
+        Self { t: Timestamp::now(), payload }
+    }
+}
+
+/// RFC 3339 in UTC with a `Z`, the form `IpcEvent.t` has always had on the wire.
+impl Serialize for Timestamp {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Timestamp {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Rfc3339;
+        impl serde::de::Visitor<'_> for Rfc3339 {
+            type Value = Timestamp;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("an RFC 3339 formatted date and time string")
+            }
+            fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Timestamp, E> {
+                Timestamp::parse_rfc3339_relaxed(text).ok_or_else(|| E::invalid_value(serde::de::Unexpected::Str(text), &self))
+            }
+        }
+        deserializer.deserialize_str(Rfc3339)
     }
 }
 
@@ -419,9 +444,7 @@ mod tests {
     #[test]
     fn ready_event_wire_shape() {
         let evt = IpcEvent {
-            t: chrono::DateTime::parse_from_rfc3339("2026-05-02T12:00:00Z")
-                .unwrap()
-                .with_timezone(&chrono::Utc),
+            t: Timestamp::parse_rfc3339("2026-05-02T12:00:00Z").unwrap(),
             payload: EventPayload::Ready(Wrap::new(EngineInfo {
                 version: "0.1.0".into(),
                 pid: 12345,
@@ -439,6 +462,24 @@ mod tests {
         assert_eq!(inner.get("pid").unwrap(), 12345);
         assert_eq!(inner.get("workerCap").unwrap(), 14);
         assert_eq!(inner.get("physicalMemoryGB").unwrap(), 16.0);
+        assert_eq!(j["t"], "2026-05-02T12:00:00Z");
+    }
+
+    #[test]
+    fn the_event_time_keeps_its_wire_form_and_reads_back() {
+        for (text, wire) in [
+            ("2026-05-02T12:00:00.123456789Z", "2026-05-02T12:00:00.123456789Z"),
+            ("2026-05-02T12:00:00.120Z", "2026-05-02T12:00:00.120Z"),
+            ("2026-05-02T14:00:00.5+02:00", "2026-05-02T12:00:00.500Z"),
+            ("2026-05-02 12:00:00 UTC", "2026-05-02T12:00:00Z"),
+        ] {
+            let time: Timestamp = serde_json::from_value(serde_json::Value::from(text)).unwrap();
+            assert_eq!(serde_json::to_value(time).unwrap(), wire, "{text}");
+        }
+        assert!(serde_json::from_str::<Timestamp>("\"2026-05-02\"").is_err());
+        let now = EngineError::event("unknown", "m");
+        let echoed: IpcEvent = serde_json::from_str(&serde_json::to_string(&now).unwrap()).unwrap();
+        assert_eq!(echoed.t, now.t);
     }
 
     #[test]

@@ -41,7 +41,7 @@ clap = { version = "4", default-features = false, features = ["derive", "std", "
 # All of the following are already engine dependencies; declaring them here at
 # the same versions means Cargo unifies them (no new crates in the lock graph).
 # rusqlite for the read/write SQL the CLI runs against the engine's DB; the
-# engine's wider feature set (blob/chrono/limits/modern_sqlite) is unified in.
+# engine's wider feature set (blob/limits/fallible_uint) is unified in.
 rusqlite   = { version = "0.43", features = ["bundled"] }
 serde      = { version = "1", features = ["derive"] }
 serde_json = "1"

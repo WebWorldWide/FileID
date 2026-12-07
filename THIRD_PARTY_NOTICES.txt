@@ -342,7 +342,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (408)
+4. Rust crates (391)
 ==============================================================================
 
 adler2 2.0.1  [0BSD OR MIT OR Apache-2.0]
@@ -357,14 +357,6 @@ alloca 0.4.0  [MIT]
 allocator-api2 0.2.21  [MIT OR Apache-2.0]
   Authors: Zakarum <zaq.dev@icloud.com>
   https://github.com/zakarumych/allocator-api2
-android_system_properties 0.1.5  [MIT/Apache-2.0]
-  Copyright 2016 Nicolas Silva
-  Copyright (c) 2013 Nicolas Silva
-  https://github.com/nical/android_system_properties
-android_system_properties 0.1.6  [MIT OR Apache-2.0]
-  Copyright 2016 Nicolas Silva
-  Copyright (c) 2013 Nicolas Silva
-  https://github.com/nical/android_system_properties
 anes 0.1.6  [MIT OR Apache-2.0]
   Authors: Robert Vojta <rvojta@me.com>
   https://github.com/zrzka/anes-rs
@@ -413,12 +405,6 @@ borsh 1.8.1  [MIT OR Apache-2.0]
 borsh-derive 1.8.1  [Apache-2.0]
   Copyright 2019 Near
   https://github.com/near/borsh-rs
-bumpalo 3.20.2  [MIT OR Apache-2.0]
-  Copyright (c) 2019 Nick Fitzgerald
-  https://github.com/fitzgen/bumpalo
-bumpalo 3.20.3  [MIT OR Apache-2.0]
-  Copyright (c) 2019 Nick Fitzgerald
-  https://github.com/fitzgen/bumpalo
 by_address 1.2.1  [MIT OR Apache-2.0]
   Copyright (c) 2017 Matt Brubeck
   https://github.com/mbrubeck/by_address
@@ -476,9 +462,6 @@ chacha20 0.10.1  [MIT OR Apache-2.0]
 chacha20 0.10.2  [MIT OR Apache-2.0]
   Copyright (c) 2019-2026 The RustCrypto Project Developers
   https://github.com/RustCrypto/stream-ciphers
-chrono 0.4.45  [MIT OR Apache-2.0]
-  Copyright (c) 2014, Kang Seonghoon.
-  https://github.com/chronotope/chrono
 ciborium 0.2.2  [Apache-2.0]
   Authors: Nathaniel McCallum <npmccallum@profian.com>
   https://github.com/enarx/ciborium
@@ -768,14 +751,6 @@ hashlink 0.12.2  [MIT OR Apache-2.0]
 heck 0.5.0  [MIT OR Apache-2.0]
   Copyright (c) 2015 The Rust Project Developers
   https://github.com/withoutboats/heck
-iana-time-zone 0.1.65  [MIT OR Apache-2.0]
-  Copyright 2020 Andrew Straw
-  Copyright (c) 2020 Andrew D. Straw
-  https://github.com/strawlab/iana-time-zone
-iana-time-zone-haiku 0.1.2  [MIT OR Apache-2.0]
-  Copyright 2020 Andrew Straw
-  Copyright (c) 2020 Andrew D. Straw
-  https://github.com/strawlab/iana-time-zone
 id-arena 2.3.0  [MIT/Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/fitzgen/id-arena
@@ -812,12 +787,6 @@ itertools 0.15.0  [MIT OR Apache-2.0]
 itoa 1.0.18  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/itoa
-js-sys 0.3.104  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
-js-sys 0.3.97  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
 kasuari 0.4.12  [MIT OR Apache-2.0]
   Copyright (c) 2016 Dylan Ede
   Copyright (c) 2024 Josh McKinney
@@ -1435,30 +1404,6 @@ wasip2 1.0.3+wasi-0.2.9  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   https://github.com/bytecodealliance/wasi-rs
 wasip3 0.4.0+wasi-0.3.0-rc-2026-01-06  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   https://github.com/bytecodealliance/wasi-rs
-wasm-bindgen 0.2.120  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen
-wasm-bindgen 0.2.127  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen
-wasm-bindgen-macro 0.2.120  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
-wasm-bindgen-macro 0.2.127  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
-wasm-bindgen-macro-support 0.2.120  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro-support
-wasm-bindgen-macro-support 0.2.127  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro-support
-wasm-bindgen-shared 0.2.120  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
-wasm-bindgen-shared 0.2.127  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
 wasm-encoder 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   Authors: Nick Fitzgerald <fitzgen@gmail.com>
   https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-encoder

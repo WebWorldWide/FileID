@@ -632,7 +632,7 @@ fn run_action(
             };
             let id = crate::util::uuid::Uuid::new_v4().to_string();
             let plan_json = serde_json::to_string(&plan)?;
-            db.with(|conn| Ok(conn.execute("INSERT INTO catalog_operations(id,plan_json,inverse_json,state,created_at) VALUES(?1,?2,'[]','preview',?3)",params![id,plan_json,chrono::Utc::now().timestamp_millis() as f64 / 1000.0])?))?;
+            db.with(|conn| Ok(conn.execute("INSERT INTO catalog_operations(id,plan_json,inverse_json,state,created_at) VALUES(?1,?2,'[]','preview',?3)",params![id,plan_json,crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0])?))?;
             result.outputs = plan.items.into_iter().map(|i| i.output).collect();
             result.operation_id = Some(id);
             result.message = preview_message(&recipe.kind, result.outputs.len());
