@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+// Half-precision weights, two per word in file order, against single-precision activations.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "gemm_head.glsl"
+
+vec4 load_weights(uint row, uint k) {
+    vec4 v = vec4(0.0);
+    uint base = row * pc.k;
+    for (uint j = 0u; j < 4u; j++) {
+        if (k + j < pc.k) {
+            uint h = base + k + j;
+            v[j] = unpackHalf2x16(W[h >> 1u] >> (16u * (h & 1u))).x;
+        }
+    }
+    return v;
+}
+
+#include "gemm_main.glsl"

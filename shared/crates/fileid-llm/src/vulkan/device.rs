@@ -498,6 +498,46 @@ impl Context {
         Ok(())
     }
 
+    /// Uploads several `(buffer, bytes)` pairs, packing them into the staging buffer so a whole
+    /// batch costs one submission rather than one each.
+    pub fn upload_all(self: &Arc<Self>, items: &[(&Buffer, &[u8])]) -> Result<()> {
+        let (large, small): (Vec<_>, Vec<_>) = items
+            .iter()
+            .partition(|(_, data)| data.len() > STAGING_BYTES);
+        for (dst, data) in large {
+            self.upload(dst, 0, data)?;
+        }
+        let mut guard = self.staging.lock().expect("staging lock");
+        if guard.is_none() {
+            *guard = Some(Buffer::new(self, STAGING_BYTES, Kind::Upload)?);
+        }
+        let staging = guard.as_ref().expect("staging buffer");
+        let flush = |batch: &[(&Buffer, usize, usize)]| {
+            self.run(|r| {
+                for (dst, at, len) in batch {
+                    r.copy(staging, *at, dst, 0, *len);
+                }
+                Ok(())
+            })
+        };
+        let mut batch = Vec::new();
+        let mut used = 0;
+        for (dst, data) in small {
+            if used + data.len() > STAGING_BYTES {
+                flush(&batch)?;
+                batch.clear();
+                used = 0;
+            }
+            staging.write(used, data);
+            batch.push((dst, used, data.len()));
+            used = (used + data.len()).next_multiple_of(16);
+        }
+        if batch.is_empty() {
+            return Ok(());
+        }
+        flush(&batch)
+    }
+
     /// Reads `len` bytes of a device buffer back through a staging buffer.
     pub fn download(self: &Arc<Self>, src: &Buffer, offset: usize, out: &mut [u8]) -> Result<()> {
         let mut guard = self.staging.lock().expect("staging lock");
@@ -794,15 +834,67 @@ impl Drop for Pipeline {
 #[derive(Clone, Copy)]
 pub struct Bindings(Handle);
 
+/// A descriptor pool of its own, for a user whose sets are rebuilt as a whole: dropping the pool
+/// frees every set allocated from it.
+pub struct DescriptorPool {
+    context: Arc<Context>,
+    handle: Handle,
+}
+
+impl DescriptorPool {
+    pub fn new(context: &Arc<Context>, sets: u32) -> Result<Self> {
+        let size = DescriptorPoolSize {
+            descriptorType: DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            descriptorCount: sets * BINDINGS as u32,
+        };
+        let info = DescriptorPoolCreateInfo {
+            sType: STYPE_DESCRIPTOR_POOL_CREATE_INFO,
+            pNext: null(),
+            flags: 0,
+            maxSets: sets,
+            poolSizeCount: 1,
+            pPoolSizes: &size,
+        };
+        let mut handle = 0;
+        // SAFETY: `info` and `size` outlive the call and the out pointer is valid.
+        check("vkCreateDescriptorPool", unsafe {
+            (context.fns.create_descriptor_pool)(context.device, &info, null(), &mut handle)
+        })?;
+        Ok(Self {
+            context: Arc::clone(context),
+            handle,
+        })
+    }
+
+    /// Like [`Context::bindings`], allocated from this pool.
+    pub fn bindings(&self, buffers: &[&Buffer]) -> Result<Bindings> {
+        self.context.allocate_set(self.handle, buffers)
+    }
+}
+
+impl Drop for DescriptorPool {
+    fn drop(&mut self) {
+        // SAFETY: the pool belongs to this context and no submission using its sets is in flight
+        // (every run waits for its fence).
+        unsafe {
+            (self.context.fns.destroy_descriptor_pool)(self.context.device, self.handle, null());
+        }
+    }
+}
+
 impl Context {
     /// Binds `buffers[i]` to slot `i`; unused slots repeat the first buffer.
     pub fn bindings(&self, buffers: &[&Buffer]) -> Result<Bindings> {
+        self.allocate_set(self.pool, buffers)
+    }
+
+    fn allocate_set(&self, pool: Handle, buffers: &[&Buffer]) -> Result<Bindings> {
         assert!(!buffers.is_empty() && buffers.len() <= BINDINGS);
         let f = &self.fns;
         let allocate = DescriptorSetAllocateInfo {
             sType: STYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
             pNext: null(),
-            descriptorPool: self.pool,
+            descriptorPool: pool,
             descriptorSetCount: 1,
             pSetLayouts: &self.set_layout,
         };

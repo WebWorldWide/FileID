@@ -78,3 +78,33 @@ impl Kernels {
         }
     }
 }
+
+/// The vision tower's pipelines: tiled products over many tokens, norms, rotary positions,
+/// bidirectional attention, activations and pooling.
+pub struct VisionKernels {
+    pub gemm_f32: Pipeline,
+    pub gemm_f16: Pipeline,
+    pub gemm_q8_0: Pipeline,
+    pub layernorm: Pipeline,
+    pub rmsnorm: Pipeline,
+    pub rope: Pipeline,
+    pub attention: Pipeline,
+    pub act: Pipeline,
+    pub pool: Pipeline,
+}
+
+impl VisionKernels {
+    pub fn new(ctx: &Arc<Context>) -> Result<Self> {
+        Ok(Self {
+            gemm_f32: Pipeline::new(ctx, spirv!("gemm_f32"), &[])?,
+            gemm_f16: Pipeline::new(ctx, spirv!("gemm_f16"), &[])?,
+            gemm_q8_0: Pipeline::new(ctx, spirv!("gemm_q8_0"), &[])?,
+            layernorm: Pipeline::new(ctx, spirv!("layernorm"), &[])?,
+            rmsnorm: Pipeline::new(ctx, spirv!("rmsnorm"), &[])?,
+            rope: Pipeline::new(ctx, spirv!("rope2d"), &[])?,
+            attention: Pipeline::new(ctx, spirv!("attention_full"), &[])?,
+            act: Pipeline::new(ctx, spirv!("act"), &[])?,
+            pool: Pipeline::new(ctx, spirv!("pool2d"), &[])?,
+        })
+    }
+}

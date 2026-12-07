@@ -3,6 +3,7 @@
 //! patch grid, an RMS norm and a linear projection into the language model's width.
 
 use std::io::{Read, Seek};
+use std::sync::Arc;
 
 use super::attention::attend_all_llama;
 use super::image::{Preprocessed, RgbImage, fit_on_black};
@@ -13,6 +14,7 @@ use crate::gguf::{GgmlType, Gguf, MetaValue};
 use crate::kernel::{F16Matrix, Isa, Pool};
 use crate::model::rms_norm;
 use crate::quant;
+use crate::vulkan::{Context, DeviceInfo, TowerInput, VisionTower};
 
 const MAX_LAYERS: usize = 256;
 const MAX_WIDTH: usize = 16_384;
@@ -156,13 +158,22 @@ struct Block {
 
 pub struct SiglipEncoder {
     config: SiglipConfig,
+    tower: Tower,
+    pool: Pool,
+}
+
+enum Tower {
+    Cpu(Box<CpuWeights>),
+    Gpu(Box<VisionTower>),
+}
+
+struct CpuWeights {
     patch: Linear,
     positions: Vec<f32>,
     blocks: Vec<Block>,
     post_norm: Norm,
     soft_norm: Vec<f32>,
     projection: Linear,
-    pool: Pool,
 }
 
 struct Loader<'a, R> {
@@ -291,12 +302,30 @@ impl SiglipEncoder {
             b: None,
         };
         Ok(Self {
-            patch,
-            positions,
-            blocks,
-            post_norm,
-            soft_norm,
-            projection,
+            tower: Tower::Cpu(Box::new(CpuWeights {
+                patch,
+                positions,
+                blocks,
+                post_norm,
+                soft_norm,
+                projection,
+            })),
+            pool: Pool::new(threads),
+            config,
+        })
+    }
+
+    /// Loads the tower onto the Vulkan device behind `context`.
+    pub fn load_vulkan<R: Read + Seek>(
+        gguf: &Gguf,
+        source: &mut R,
+        context: Arc<Context>,
+        threads: usize,
+    ) -> Result<Self> {
+        let config = SiglipConfig::from_gguf(gguf)?;
+        let tower = VisionTower::load_siglip(context, gguf, source, &config)?;
+        Ok(Self {
+            tower: Tower::Gpu(Box::new(tower)),
             pool: Pool::new(threads),
             config,
         })
@@ -304,6 +333,14 @@ impl SiglipEncoder {
 
     pub fn config(&self) -> &SiglipConfig {
         &self.config
+    }
+
+    /// The Vulkan device the tower runs on, if it is not on the CPU.
+    pub fn vulkan_device(&self) -> Option<&DeviceInfo> {
+        match &self.tower {
+            Tower::Gpu(t) => Some(t.info()),
+            Tower::Cpu(_) => None,
+        }
     }
 
     /// Resizes to the model's square, keeping the aspect ratio and padding with black, and
@@ -382,12 +419,26 @@ impl SiglipEncoder {
                     }
                 }
             });
-        let mut x = self.apply(&self.patch, &patches);
+        let w = match &self.tower {
+            Tower::Cpu(w) => w,
+            Tower::Gpu(tower) => {
+                return Ok(tower
+                    .encode(&TowerInput {
+                        tokens: n,
+                        patches,
+                        positions: None,
+                        rotary: None,
+                        spans: None,
+                    })?
+                    .main);
+            }
+        };
+        let mut x = self.apply(&w.patch, &patches);
         drop(patches);
-        x.iter_mut().zip(&self.positions).for_each(|(a, b)| *a += b);
+        x.iter_mut().zip(&w.positions).for_each(|(a, b)| *a += b);
 
         let scale = 1.0 / (c.head_dim as f32).sqrt();
-        for block in &self.blocks {
+        for block in &w.blocks {
             let normed = self.norm(&block.ln1, &x);
             let normed = F16Matrix::half_activations(&self.pool, hidden, &normed);
             let (q, k, v) = (
@@ -405,7 +456,7 @@ impl SiglipEncoder {
             let down = self.apply(&block.down, &act);
             x.iter_mut().zip(&down).for_each(|(a, b)| *a += b);
         }
-        let x = self.norm(&self.post_norm, &x);
+        let x = self.norm(&w.post_norm, &x);
 
         let side = grid / c.pool;
         let mut pooled = vec![0f32; side * side * hidden];
@@ -424,11 +475,11 @@ impl SiglipEncoder {
                     *slot = sum / area;
                 }
                 let mut normed = vec![0f32; hidden];
-                rms_norm(dst, &self.soft_norm, c.eps, &mut normed);
+                rms_norm(dst, &w.soft_norm, c.eps, &mut normed);
                 dst.copy_from_slice(&normed);
             }
         }
-        Ok(self.apply(&self.projection, &pooled))
+        Ok(self.apply(&w.projection, &pooled))
     }
 }
 

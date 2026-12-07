@@ -8,10 +8,14 @@ mod kernels;
 mod loader;
 mod matrix;
 mod model;
+mod vision;
 
 pub use device::{Context, DeviceInfo};
 pub use loader::LIBRARY_ENV;
 pub use model::GpuModel;
+pub(crate) use vision::{TowerInput, VisionTower};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vision_tests;
