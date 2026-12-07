@@ -961,7 +961,7 @@ parking_lot_core 0.9.12  [MIT OR Apache-2.0]
 pastey 0.2.3  [MIT OR Apache-2.0]
   Authors: Aditya Kumar <git@adityais.dev>, David Tolnay <dtolnay@gmail.com>
   https://github.com/as1100k/pastey
-pin-project-lite 0.2.17  [Apache-2.0 OR MIT]
+pin-project-lite 0.2.19  [Apache-2.0 OR MIT]
   https://github.com/taiki-e/pin-project-lite
 pkg-config 0.3.33  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
@@ -1168,7 +1168,7 @@ serde_core 1.0.229  [MIT OR Apache-2.0]
 serde_derive 1.0.229  [MIT OR Apache-2.0]
   Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
   https://github.com/serde-rs/serde
-serde_json 1.0.154  [MIT OR Apache-2.0]
+serde_json 1.0.157  [MIT OR Apache-2.0]
   https://github.com/serde-rs/json
 serde_spanned 1.1.1  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors

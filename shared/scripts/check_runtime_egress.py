@@ -94,6 +94,7 @@ RAW_NETWORK_FILES = {
     "platforms/windows/src/engine/src/models/native_process.rs",
     "platforms/windows/src/FileID.App/ViewModels/EngineClient.Commands.cs",
     "platforms/windows/src/engine/src/apple/ffi.rs",
+    "platforms/windows/src/engine/src/util/civil_time.rs",
 }
 REVIEWED_NETWORK_SOURCE_SHA256 = {
   "shared/crates/fileid-http/src/conn.rs": "dc13e01e9fa60b3edc849cba48b6d1c1e79baeba5aff87f553c6e029e3f51442",
@@ -129,7 +130,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/server.rs": "3c42b392cff82ea5c0ab4ac2fdbabb559f92bc81a9e9ef84115b652f8914cf26",
   "platforms/windows/src/engine/src/models/runtime.rs": "2433dff5458aa6219c1d2c72316734cabc5f1cba1dd5f61d130854e248e6c1ad",
   "platforms/windows/src/engine/src/models/vlm.rs": "0f973b36dc32fcba99565181083c6d9457f57b2624d950c55c4dc1cdc20aa328",
-  "platforms/windows/src/engine/src/models/vlm_server.rs": "985ae32aae6fa85922f51ea67d4babb4bccc8241da53b4e1f349124d0e576cbd",
+  "platforms/windows/src/engine/src/models/vlm_server.rs": "c54faae57c669abafed42e3cd852caad094c5dc739fb9491c3f4e8ccde9a8c46",
   "platforms/windows/src/engine/src/pipeline/restructure_apply.rs": "681141c064afe54e4cf15c8ad564d1ed5d003f7aaaa43f0ddab8e5800a92f1c7",
   "platforms/windows/src/engine/src/platform.rs": "8931caf7c40adcf16b6263452e898a220e116438c32403ccfc23ccb9c93abf59",
   "platforms/windows/src/engine/src/shell/heic.rs": "94be6ed6cdc8bbaf07e82c178d027d6872118833e648f866bb0c376d80fe1603",
@@ -145,6 +146,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/util/content_hash.rs": "f8683bbe8eae3a585ae128e919cb4f629f4986dcaae1147a90aed3785ee41f7b",
   "platforms/windows/src/engine/src/util/path_safety.rs": "70c97cffc833f04b03b9031d8f085967963153c13bcb0e4997267bed321f4b23",
   "platforms/windows/src/engine/src/apple/ffi.rs": "a50476fef9f79ca0485dfcde614eb6f4c7ed52834c0d8f209e6fd490d6f1095e",
+  "platforms/windows/src/engine/src/util/civil_time.rs": "442c150aa83a42c6d6ef851594f841efd459dd882965f86df9185504b1e3fe40",
 }
 SAFE_NETWORK_CALLER_FILES = {
     "platforms/windows/src/engine/src/downloader.rs",
