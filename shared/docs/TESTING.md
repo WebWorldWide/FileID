@@ -30,7 +30,7 @@ All three workflows run on push to `main` and on PRs touching the relevant paths
 - `cargo audit` (x64) — **soft-warn** (`continue-on-error`). See the `DECISIONS.md` 2026-05-16 entry for why; `cargo deny` is the real gate.
 - Source URL allowlist scan (x64) — greps all `.rs/.cs/.xaml` source for `https?://` hosts; every host must be on the allowlist (`huggingface.co`, `github.com`, `developer.download.nvidia.com`, `developer.nvidia.com`, plus XAML namespace URNs). Loopback is exempt (the local llama-server is IPC, not egress).
 - `cargo build --release` then `cargo test --target <t> --all-targets` (tests skipped on `arm64-cross`).
-- Smokes: engine startup emits a `ready` event carrying `HardwareInfo.executionProvider`; `verifyCudaPack` emits a `hardwareReprobed` event. CI hosts have no GPU, so the smoke asserts CPU fallback works on each arch.
+- Smoke: engine startup emits a `ready` event carrying `HardwareInfo.executionProvider`, then exits on stdin EOF.
 - **Telemetry-string scan** of `FileIDEngine.exe` (ASCII + UTF-16). Failing is a release blocker, no exception.
 
 ### `windows-app.yml` (.NET) — x64, arm64

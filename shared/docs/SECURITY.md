@@ -80,7 +80,7 @@ both platforms.
 
 Three workflows enforce the security/privacy posture on every PR and push; a failure is a release blocker.
 
-- **`windows-engine.yml`** (x64 + arm64-native + arm64-cross): `cargo fmt --check`, `clippy --all-targets -D warnings`, `cargo deny` (license + advisory + duplicate-version + source ban gate), a **source-URL allowlist** scan (every `https?://` in Rust/C#/XAML must hit an allowlisted host; loopback exempt), build, test, engine-startup + `verifyCudaPack` smokes, and a **telemetry-string scan** of the shipped `FileIDEngine.exe` (ASCII + UTF-16, ~22 forbidden SDK/endpoint strings).
+- **`windows-engine.yml`** (x64 + arm64-native + arm64-cross): `cargo fmt --check`, `clippy --all-targets -D warnings`, `cargo deny` (license + advisory + duplicate-version + source ban gate), a **source-URL allowlist** scan (every `https?://` in Rust/C#/XAML must hit an allowlisted host; loopback exempt), build, test, engine-startup smoke, and a **telemetry-string scan** of the shipped `FileIDEngine.exe` (ASCII + UTF-16, ~22 forbidden SDK/endpoint strings).
 - **`windows-app.yml`** (x64 + arm64): msbuild Debug/Release, self-contained publish, xUnit tests, `dotnet format --verify-no-changes`, a **vulnerable-package** scan (`dotnet list package --vulnerable --include-transitive`), the same **telemetry-string scan** over every shipped EXE + DLL, and an app-startup smoke.
 - **`macos.yml`**: `swift build`/`swift test`, engine-startup smoke, the same **source-URL allowlist** and **telemetry-string scans**.
 

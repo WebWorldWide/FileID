@@ -192,14 +192,6 @@ public sealed record HardwareInfo(
     byte? BatteryPercent = null,
     string ActiveProfile = "");
 
-/// <summary>Payload of the `hardwareReprobed` event. Engine re-runs the
-/// probe in response to `verifyCudaPack` (Settings → Performance "Verify
-/// install") and emits this with the fresh hardware snapshot + a
-/// diagnostics string explaining why the CUDA pack is absent.</summary>
-public sealed record HardwareReprobed(
-    HardwareInfo Hardware,
-    string? Diagnostics);
-
 public sealed record ScanProgress(
     [property: JsonPropertyName("sessionID")] string SessionId,
     ScanPhase Phase,

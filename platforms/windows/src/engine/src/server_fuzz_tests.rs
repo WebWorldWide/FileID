@@ -37,7 +37,6 @@ const DECODE_ONLY: &[&str] = &[
     "prewarmModel",
     "benchmarkModel",
     "generateVideoThumbnail",
-    "verifyCudaPack",
     "requestStatus",
     "deepAnalyzeFile",
     "deepAnalyzeFolder",

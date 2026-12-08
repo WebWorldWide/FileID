@@ -246,24 +246,6 @@ public class HardwareInfoTests
         Assert.True(hw.CudaPackPresent);
         Assert.Equal(8u, hw.PhysicalCpuCores);
     }
-
-    [Fact]
-    public void HardwareReprobed_WrapsHardwareInfoAndOptionalDiagnostics()
-    {
-        var hw = new HardwareInfo("amd", "AMD Radeon", "directml", 12, false, false, false, "");
-        var evt = new HardwareReprobed(hw, Diagnostics: "no cuDNN installed");
-        Assert.Equal("amd", evt.Hardware.GpuVendor);
-        Assert.Equal("no cuDNN installed", evt.Diagnostics);
-    }
-
-    [Fact]
-    public void VerifyCudaPackCommand_HasNoPayloadFields()
-    {
-        var cmd = new VerifyCudaPackCommand();
-        Assert.NotNull(cmd);
-        Assert.IsType<VerifyCudaPackCommand>(cmd);
-        Assert.IsAssignableFrom<CommandPayload>(cmd);
-    }
 }
 
 public class LibrarySemanticSearchDebounceTests

@@ -1253,9 +1253,6 @@ async fn handle_line(d: &Dispatcher, line: &str) {
         CommandPayload::RequestStatus(_) => {
             commands::hardware::emit_ready(sink).await;
         }
-        CommandPayload::VerifyCudaPack(_) => {
-            commands::hardware::handle_verify_cuda_pack(sink).await;
-        }
         CommandPayload::Shutdown(_) => {
             fileid_log::info!("shutdown command received");
             command_shutdown_requested.store(true, std::sync::atomic::Ordering::Release);

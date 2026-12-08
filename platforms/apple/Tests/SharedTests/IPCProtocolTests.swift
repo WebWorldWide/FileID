@@ -227,7 +227,6 @@ struct IPCProtocolTests {
             .generateVideoThumbnail(path: "/Users/x/Movies/clip.mp4", modifiedAt: nil, maxPixelSize: 1024),
             .restoreFromTrash(batchID: "batch-uuid"),
             .revertMerge(sourcePersonID: 4, destinationPersonID: 7, faceIDsToRevert: [11, 12]),
-            .verifyCudaPack,
             .markPersonsDifferent(sourcePersonID: 4, destinationPersonID: 7,
                                   sourceAnchorFaceID: 11, destinationAnchorFaceID: 22),
             .wipeLibrary,

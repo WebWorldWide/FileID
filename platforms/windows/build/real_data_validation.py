@@ -116,7 +116,6 @@ KNOWN_EVENT_KINDS = {
     "error",
     "faceClusteringComplete",
     "fileDone",
-    "hardwareReprobed",
     "healthCheckResult",
     "libraryWiped",
     "log",

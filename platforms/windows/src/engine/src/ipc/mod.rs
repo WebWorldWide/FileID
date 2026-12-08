@@ -361,7 +361,7 @@ impl<T> Wrap<T> {
     }
 }
 
-/// `EngineInfo.hardware` / `hardwareReprobed.hardware`; open in the schema, so hand-written.
+/// `EngineInfo.hardware`; open in the schema, so hand-written.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HardwareInfo {
@@ -890,7 +890,6 @@ mod tests {
             CommandPayload::RestoreFromTrash(RestoreFromTrashPayload {
                 batch_id: "00000000-0000-0000-0000-000000000000".into(),
             }),
-            CommandPayload::VerifyCudaPack(Empty {}),
             CommandPayload::RevertMerge(RevertMergePayload {
                 source_person_id: 1,
                 destination_person_id: 2,

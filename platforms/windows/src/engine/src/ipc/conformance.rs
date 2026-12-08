@@ -16,7 +16,7 @@ use super::{
     FaceMergeSuggestion, FaceRefreshStatus, FaceReviewItem, FaceReviewPage, FaceSplitSuggestion, ListFaceReviewPayload,
     ResolveFaceReviewPayload, UndoFaceReviewPayload,
     FileDoneEvent, FolderClassificationCounts, GenerateVideoThumbnailPayload, GrantFolderAccessPayload, HardwareInfo,
-    HardwareReprobed, HealthCheckPayload, HealthCheckResult, IpcCommand, IpcEvent, JobCategory, LibraryWiped,
+    HealthCheckPayload, HealthCheckResult, IpcCommand, IpcEvent, JobCategory, LibraryWiped,
     ListModelsPayload, ListRootsPayload, LibraryRoot, RootsList, LogLevel, LogLine, MarkPersonsAsUnknownPayload, MarkPersonsDifferentPayload,
     MergeClustersPayload, MergeSuggestion, MergeSuggestions, ModelBenchmark, ModelCatalog, ModelCatalogItem,
     ModelDownloadProgress, PlanRestructurePayload, PrewarmModelPayload, PurgeExcludedPayload, QueueState, QueuedJob,
@@ -220,7 +220,6 @@ fn command_tag(payload: &CommandPayload) -> &'static str {
         CommandPayload::MarkPersonsDifferent(_) => "markPersonsDifferent",
         CommandPayload::EmbedImageQuery(_) => "embedImageQuery",
         CommandPayload::RestoreFromTrash(_) => "restoreFromTrash",
-        CommandPayload::VerifyCudaPack(_) => "verifyCudaPack",
         CommandPayload::RevertMerge(_) => "revertMerge",
         CommandPayload::WipeLibrary(_) => "wipeLibrary",
         CommandPayload::GenerateVideoThumbnail(_) => "generateVideoThumbnail",
@@ -263,7 +262,6 @@ fn event_tag(payload: &EventPayload) -> &'static str {
         EventPayload::BulkActionResult(_) => "bulkActionResult",
         EventPayload::ClipTextEmbedding(_) => "clipTextEmbedding",
         EventPayload::MergeSuggestions(_) => "mergeSuggestions",
-        EventPayload::HardwareReprobed(_) => "hardwareReprobed",
         EventPayload::LibraryWiped(_) => "libraryWiped",
         EventPayload::ThumbnailGenerated(_) => "thumbnailGenerated",
         EventPayload::FaceReview(_) => "faceReview",
@@ -433,7 +431,6 @@ pub(crate) fn command_exemplars() -> Vec<CommandPayload> {
         CommandPayload::RestoreFromTrash(RestoreFromTrashPayload {
             batch_id: "00000000-0000-0000-0000-000000000000".into(),
         }),
-        CommandPayload::VerifyCudaPack(Empty {}),
         CommandPayload::RevertMerge(RevertMergePayload {
             source_person_id: 1,
             destination_person_id: 2,
@@ -694,10 +691,6 @@ fn event_exemplars() -> Vec<EventPayload> {
                 source_member_count: 5,
                 destination_member_count: 7,
             }],
-        })),
-        EventPayload::HardwareReprobed(Wrap::new(HardwareReprobed {
-            hardware: hardware_info(),
-            diagnostics: Some("cuDNN not found in PATH".into()),
         })),
         EventPayload::LibraryWiped(Wrap::new(LibraryWiped {
             ok: false,

@@ -51,10 +51,6 @@ pub enum CommandPayload {
     /// remaining work. Failed participant-snapshot validation must not publish assignments.
     #[serde(rename = "runFaceClustering")]
     RunFaceClustering(Empty),
-    /// Re-probe CUDA Toolkit + cuDNN availability without restarting the engine. Engine replies
-    /// with a `hardwareReprobed` event.
-    #[serde(rename = "verifyCudaPack")]
-    VerifyCudaPack(Empty),
     #[serde(rename = "deepAnalyzeFile")]
     DeepAnalyzeFile(DeepAnalyzeFilePayload),
     #[serde(rename = "deepAnalyzeFolder")]
@@ -245,8 +241,6 @@ pub enum EventPayload {
     /// same identity, with a similarity score and the anchor face IDs the user can preview.
     #[serde(rename = "mergeSuggestions")]
     MergeSuggestions(Wrap<MergeSuggestions>),
-    #[serde(rename = "hardwareReprobed")]
-    HardwareReprobed(Wrap<HardwareReprobed>),
     /// Reply to wipeLibrary. ok=true when every table was truncated; message carries the error on
     /// failure so the app can fall back to its own wipe path.
     #[serde(rename = "libraryWiped")]
@@ -1329,11 +1323,10 @@ pub struct EngineInfo {
     /// consumers fall back to their own detection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
-    /// HardwareInfo snapshot — same shape as the hardwareReprobed event's hardware field. Current
-    /// engines also populate: pCores, eCores, logicalCpuCores, workerCap, ramTotalMB,
-    /// ramAvailableMB, memoryTier (low|balanced|high), vramMB, npuPresent, powerSource
-    /// (ac|battery|unknown), batteryPercent, activeProfile (eco|auto|performance). Older engines
-    /// omit those fields; consumers must default them.
+    /// HardwareInfo snapshot. Current engines also populate: pCores, eCores, logicalCpuCores,
+    /// workerCap, ramTotalMB, ramAvailableMB, memoryTier (low|balanced|high), vramMB, npuPresent,
+    /// powerSource (ac|battery|unknown), batteryPercent, activeProfile (eco|auto|performance).
+    /// Older engines omit those fields; consumers must default them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hardware: Option<HardwareInfo>,
 }
@@ -1448,8 +1441,8 @@ pub struct EngineError {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// For errors pertaining to a specific model/pack install (e.g. mobileclip_s2, cuda_pack_x64),
-    /// the model id. Lets the app route errors to the right install slot without path-string
+    /// For errors pertaining to a specific model/pack install (e.g. mobileclip_s2, sface), the
+    /// model id. Lets the app route errors to the right install slot without path-string
     /// heuristics.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_kind: Option<String>,
@@ -1700,16 +1693,6 @@ pub struct MergeSuggestion {
     pub destination_anchor_face_id: i64,
     pub source_member_count: i64,
     pub destination_member_count: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HardwareReprobed {
-    /// Fresh HardwareInfo snapshot; same shape as EngineInfo.hardware.
-    pub hardware: HardwareInfo,
-    /// Human-readable explanation when hardware.cudaPackPresent is false.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub diagnostics: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -12,7 +12,7 @@
 
 | Workflow | Test gate | Notes |
 |---|---|---|
-| `windows-engine.yml` | `cargo test --all-targets` (x64 + arm64-native) | Plus `cargo fmt`, `clippy --all-targets -D warnings`, `cargo-deny`, source-URL allowlist, startup + `verifyCudaPack` smokes, telemetry-string scan. arm64-cross skips tests. |
+| `windows-engine.yml` | `cargo test --all-targets` (x64 + arm64-native) | Plus `cargo fmt`, `clippy --all-targets -D warnings`, `cargo-deny`, source-URL allowlist, startup smoke, telemetry-string scan. arm64-cross skips tests. |
 | `windows-app.yml` | `dotnet test` on both test projects (x64) | Plus `dotnet format --verify-no-changes`, vuln scan, telemetry scan, app-startup smoke. |
 | `macos.yml` | `swift test` | Plus engine-startup smoke, source-URL allowlist, telemetry scan. |
 

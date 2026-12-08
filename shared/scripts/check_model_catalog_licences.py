@@ -29,7 +29,7 @@ MAC_CATALOG = ROOT / "platforms/apple/shared/Sources/FileIDModelInfo/Resources/m
 ALLOWED = re.compile(r"apache-2\.0|mit|bsd-[0-9a-z.-]+")
 DATA_ONLY_ALLOWED = re.compile(r"cc-by-4\.0")
 DATA_ONLY_ROLES = {"data", "dataset"}
-TERMS_LICENCES = {"gemma", "nvidia-cuda", "nvidia-cudnn"}
+TERMS_LICENCES = {"gemma"}
 
 # Cards whose own licence field is missing or wrong although the recorded licence is right; --online
 # accepts these repositories without a match. The reason names where the recorded licence comes from.

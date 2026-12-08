@@ -83,8 +83,6 @@ public struct IPCCommand: Codable, Sendable {
         case markPersonsDifferent(sourcePersonID: Int64, destinationPersonID: Int64, sourceAnchorFaceID: Int64, destinationAnchorFaceID: Int64)
         /// Truncates all learned library state in-process on the writer connection, with no file deletion. Replies with `libraryWiped`.
         case wipeLibrary
-        /// Windows-only: always returns `not_applicable_on_platform` on mac.
-        case verifyCudaPack
     }
 }
 
@@ -212,7 +210,6 @@ public struct IPCEvent: Codable, Sendable {
         case bulkActionResult(BulkActionResult)
         case clipTextEmbedding(ClipTextEmbedding)
         case mergeSuggestions(MergeSuggestions)
-        case hardwareReprobed(HardwareReprobed)
         case libraryWiped(LibraryWiped)
         case thumbnailGenerated(ThumbnailGenerated)
         case faceReview(FaceReviewPage)
@@ -1161,17 +1158,6 @@ public struct MergeSuggestions: Codable, Sendable {
 
     public init(pairs: [MergeSuggestionPair]) {
         self.pairs = pairs
-    }
-}
-
-/// Reply to `verifyCudaPack`: a fresh HardwareInfo snapshot plus an optional `diagnostics` string explaining a negative probe.
-public struct HardwareReprobed: Codable, Sendable {
-    public let hardware: HardwareInfo
-    public let diagnostics: String?
-
-    public init(hardware: HardwareInfo, diagnostics: String? = nil) {
-        self.hardware = hardware
-        self.diagnostics = diagnostics
     }
 }
 

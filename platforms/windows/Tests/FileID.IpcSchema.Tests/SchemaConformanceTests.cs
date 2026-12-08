@@ -204,7 +204,6 @@ public class SchemaConformanceTests
         new CancelBenchmarkCommand(),
         new ShutdownCommand(),
         new RunFaceClusteringCommand(),
-        new VerifyCudaPackCommand(),
         new DeepAnalyzeFileCommand(42, "qwen2_5_vl_7b"),
         new DeepAnalyzeFolderCommand(@"C:\Users\adam\Pictures\2024", "qwen2_5_vl_7b"),
         new DeepAnalyzeAllCommand("qwen2_5_vl_7b", SkipExisting: true, TagsOnly: true, ProposeRenames: true, FileIDs: _exampleFileIds, ExcludedFolders: _exampleExcludedFolders),
@@ -283,7 +282,6 @@ public class SchemaConformanceTests
             new[] { new BulkActionItem(1, true, null), new BulkActionItem(2, false, "file locked") }, "linux-7")),
         new ClipTextEmbeddingEvent(new ClipTextEmbedding("q-1", "sunset at the beach", _embedding512)),
         new MergeSuggestionsEvent(new MergeSuggestions(new[] { new MergeSuggestion(1, 2, 0.93f, 10, 20, 4, 7) })),
-        new HardwareReprobedEvent(new HardwareReprobed(ExampleHardware(), "cuDNN missing from PATH")),
         new LibraryWipedEvent(new LibraryWiped(true, "ok")),
         new ThumbnailGeneratedEvent(new ThumbnailGenerated(@"C:\Users\adam\Videos\clip.mp4", 1_700_000_000.0, "AAECAw==")),
         new FaceReviewEvent(new FaceReviewPage("review-1", "list", "ok", null, null, null, null, 1, 0, new[]
