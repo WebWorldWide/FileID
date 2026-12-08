@@ -139,7 +139,8 @@ fn check_gemm(
         }
     }
     eprintln!("gemm {dtype:?} {rows}x{cols}: worst scaled error {worst:.2e}");
-    assert!(worst < 2e-6, "{dtype:?}: {worst}");
+    // f32 accumulation; the summation order depends on the driver's workgroup split, so leave room for rounding.
+    assert!(worst < 4e-6, "{dtype:?}: {worst}");
 }
 
 #[test]
