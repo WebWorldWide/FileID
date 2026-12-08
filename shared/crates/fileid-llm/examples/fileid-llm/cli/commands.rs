@@ -8,10 +8,10 @@ use super::json_out::Object;
 use super::session::{Session, cpu_seconds, load_average};
 use fileid_llm::error::{LlmError, Result};
 use fileid_llm::model::Arch;
-use fileid_llm::sampler::{Sampler, SamplerConfig, argmax};
+use fileid_llm::sampler::{Sampler, SamplerConfig};
 use fileid_llm::tokenizer::{ChatMessage, Role, render_chatml, render_gemma};
 
-pub const USAGE: &str = "usage: fileid-llm <gen|tokenize|logits|bench|describe|describe-batch|embed-image> [--model FILE] [--threads N] [--ctx N] [--isa scalar|neon]
+pub const USAGE: &str = "usage: fileid-llm <gen|tokenize|logits|bench|describe|describe-batch|embed-image> [--model FILE] [--threads N] [--ctx N] [--isa scalar|neon] [--vulkan|--metal]
   gen    --prompt TEXT [--chat] [--max-tokens N] [--temperature T] [--top-k K] [--top-p P] [--seed S]
   logits --prompts FILE --out DIR [--chat] [--fast-attention|--llama-attention]
   bench  [--prompt-tokens N] [--gen-tokens N] [--reps N]
@@ -137,13 +137,12 @@ pub fn bench(args: &Args) -> Result<String> {
         session.model.reset();
         let cpu_start = cpu_seconds();
         let started = Instant::now();
-        let mut logits = session.model.forward(&prompt)?.to_vec();
+        let mut next = session.model.forward_greedy(&prompt)?;
         let prefill = started.elapsed().as_secs_f64();
         let cpu_prefill = cpu_seconds() - cpu_start;
         let decode_started = Instant::now();
         for _ in 0..gen_len {
-            let next = argmax(&logits);
-            logits = session.model.forward(&[next])?.to_vec();
+            next = session.model.forward_greedy(&[next])?;
         }
         let decode = decode_started.elapsed().as_secs_f64();
         let cpu_decode = cpu_seconds() - cpu_start - cpu_prefill;

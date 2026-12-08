@@ -44,7 +44,9 @@ impl Session {
             isa,
         };
         let mut source = BufReader::with_capacity(1 << 20, File::open(path)?);
-        let mut model = if args.flag("vulkan") {
+        let mut model = if args.flag("metal") {
+            load_metal(&gguf, &mut source, options)?
+        } else if args.flag("vulkan") {
             Model::load_vulkan(
                 &gguf,
                 &mut source,
@@ -70,6 +72,18 @@ impl Session {
             load_seconds: started.elapsed().as_secs_f64(),
         })
     }
+}
+
+#[cfg(all(feature = "metal", target_os = "macos"))]
+fn load_metal(gguf: &Gguf, source: &mut BufReader<File>, options: ModelOptions) -> Result<Model> {
+    Model::load_metal(gguf, source, options)
+}
+
+#[cfg(not(all(feature = "metal", target_os = "macos")))]
+fn load_metal(_: &Gguf, _: &mut BufReader<File>, _: ModelOptions) -> Result<Model> {
+    Err(LlmError::Unsupported(
+        "--metal needs a macOS build with --features metal".into(),
+    ))
 }
 
 /// One-minute load average, or `NaN` when the platform will not say.

@@ -41,6 +41,7 @@ pub(super) fn options(args: &Args) -> Result<VlmOptions> {
         llama_attention: !args.flag("fast-attention")
             && (args.flag("llama-attention") || fileid_llm::vlm::llama_arithmetic_is_native()),
         vulkan: args.flag("vulkan"),
+        metal: args.flag("metal"),
     })
 }
 

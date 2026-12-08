@@ -380,6 +380,8 @@ class RuntimeEgressTests(unittest.TestCase):
             # The Vulkan backend opens the OS's Vulkan loader (or FILEID_VULKAN_LIB) by name; no sockets or processes.
             "shared/crates/fileid-llm/src/vulkan/loader.rs",
             "shared/crates/fileid-llm/src/vulkan/ffi.rs",
+            # The Metal backend binds macOS Objective-C/Metal frameworks; no sockets or processes.
+            "shared/crates/fileid-llm/src/metal/ffi.rs",
             "platforms/windows/src/engine/src/util/content_hash.rs",
             "platforms/windows/src/engine/src/util/path_safety.rs",
             "platforms/windows/src/engine/src/util/civil_time.rs",

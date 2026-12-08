@@ -4,6 +4,7 @@ use std::io::{Read, Seek};
 use super::attention::{AttentionShape, attend, attend_sequences};
 use super::attention_half;
 use super::config::{Arch, Config, RopeMode};
+use super::gpu::Backend;
 use super::ops::{Rope, rms_norm, rms_norm_heads, silu};
 use super::weights::Weights;
 use crate::error::{LlmError, Result};
@@ -66,11 +67,11 @@ pub struct Model {
     prefix: prefix::PrefixCache,
 }
 
-/// The language model running on a Vulkan device instead of the CPU kernels. The token embedding
-/// table stays on the host: a lookup reads one row per token.
+/// The language model running on a GPU instead of the CPU kernels. Token embeddings are looked
+/// up on the host: from `embedding`, or from the device's own copy when it shares memory.
 struct Gpu {
-    model: GpuModel,
-    embedding: Embedding,
+    model: Backend,
+    embedding: Option<Embedding>,
     failed: Option<LlmError>,
 }
 
@@ -310,25 +311,72 @@ impl Model {
             quant::dequantize_row(info.dtype, &gguf.read_tensor(source, info)?, &mut out)?;
             out
         };
+        Self::on_gpu(
+            config,
+            output_norm,
+            ModelOptions { max_ctx, ..options },
+            Backend::Vulkan(Box::new(gpu_model)),
+            Some(embedding),
+        )
+    }
+
+    fn on_gpu(
+        config: Config,
+        output_norm: Vec<f32>,
+        options: ModelOptions,
+        backend: Backend,
+        embedding: Option<Embedding>,
+    ) -> Result<Self> {
         let weights = Weights {
             tok_embd: QMatrix::new(GgmlType::F32, 1, config.hidden, vec![0; config.hidden * 4])?,
             output_norm,
             output: None,
             layers: Vec::new(),
         };
-        let mut model = Self::new(config, weights, ModelOptions { max_ctx, ..options });
-        model.cache = model.new_cache(max_ctx);
+        let max_ctx = options.max_ctx;
+        let mut model = Self::new(config, weights, options);
         model.gpu = Some(Gpu {
-            model: gpu_model,
+            model: backend,
             embedding,
             failed: None,
         });
+        model.cache = model.new_cache(max_ctx);
         Ok(model)
+    }
+
+    /// Loads the model onto the Metal GPU (Apple7 family or later). The weights live once, in
+    /// memory the CPU and GPU share; the token embedding rows are read from that copy.
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub fn load_metal<R: Read + Seek>(
+        gguf: &Gguf,
+        source: &mut R,
+        options: ModelOptions,
+    ) -> Result<Self> {
+        let config = Config::from_gguf(gguf)?;
+        let max_ctx = options.max_ctx.min(config.max_ctx).max(1);
+        let metal = crate::metal::MetalModel::load(gguf, &config, source, max_ctx)?;
+        Self::on_gpu(
+            config,
+            Vec::new(),
+            ModelOptions { max_ctx, ..options },
+            Backend::Metal(Box::new(metal)),
+            None,
+        )
+    }
+
+    /// Feeds `tokens` and returns the greedy pick after the last one, computed on the device
+    /// when it can.
+    pub fn forward_greedy(&mut self, tokens: &[u32]) -> Result<u32> {
+        self.forward(tokens)?;
+        Ok(match self.gpu.as_ref().and_then(|g| g.model.argmax()) {
+            Some(pick) => pick,
+            None => crate::sampler::argmax(&self.logits),
+        })
     }
 
     /// The Vulkan device in use, if this model runs on one.
     pub fn vulkan_device(&self) -> Option<&crate::vulkan::DeviceInfo> {
-        self.gpu.as_ref().map(|g| g.model.info())
+        self.gpu.as_ref().and_then(|g| g.model.vulkan_info())
     }
 
     pub fn vulkan_resident_bytes(&self) -> Option<usize> {
@@ -456,11 +504,16 @@ impl Model {
                 )));
             }
             match &self.gpu {
-                Some(gpu) => {
-                    let e = &gpu.embedding;
+                Some(Gpu {
+                    embedding: Some(e), ..
+                }) => {
                     let at = *token as usize * e.row_bytes;
                     quant::dequantize_row(e.dtype, &e.data[at..at + e.row_bytes], row)?;
                 }
+                Some(gpu) => gpu
+                    .model
+                    .embed_row(*token, row)
+                    .unwrap_or_else(|| Err(LlmError::Missing("token embeddings".into())))?,
                 None => self.weights.tok_embd.dequantize_row(*token as usize, row)?,
             }
         }
@@ -553,14 +606,18 @@ impl Model {
             if let Some(error) = gpu.failed.take() {
                 return Err(error);
             }
-            let logits = gpu
-                .model
-                .run(&x, &rotations, deepstack, start, want_logits)?;
-            if let Some(trace) = self.layer_trace.as_mut() {
-                trace.extend(gpu.model.take_layer_trace());
-            }
+            let logits = gpu.model.run(
+                &x,
+                &rotations,
+                deepstack,
+                start,
+                (want_logits, bidirectional),
+            )?;
             if let Some(logits) = logits {
                 self.logits.copy_from_slice(&logits);
+            }
+            if let Some(trace) = self.layer_trace.as_mut() {
+                trace.extend(gpu.model.take_layer_trace());
             }
             self.cache.commit(start + t);
             self.next_position = next_position;

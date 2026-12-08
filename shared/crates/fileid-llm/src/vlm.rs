@@ -36,6 +36,9 @@ pub struct VlmOptions {
     /// `FILEID_VULKAN_LIB`). Either stays on the CPU when the device cannot run it (a layout or
     /// limit it lacks); loading fails only when neither can use the device.
     pub vulkan: bool,
+    /// Run the language model on the Metal GPU (macOS with the `metal` feature); the vision
+    /// tower stays on the CPU. Takes precedence over `vulkan`.
+    pub metal: bool,
 }
 
 impl Default for VlmOptions {
@@ -46,8 +49,21 @@ impl Default for VlmOptions {
             limits: ImageLimits::default(),
             llama_attention: llama_arithmetic_is_native(),
             vulkan: false,
+            metal: false,
         }
     }
+}
+
+#[cfg(all(feature = "metal", target_os = "macos"))]
+fn load_metal(gguf: &Gguf, source: &mut BufReader<File>, options: ModelOptions) -> Result<Model> {
+    Model::load_metal(gguf, source, options)
+}
+
+#[cfg(not(all(feature = "metal", target_os = "macos")))]
+fn load_metal(_: &Gguf, _: &mut BufReader<File>, _: ModelOptions) -> Result<Model> {
+    Err(LlmError::Unsupported(
+        "metal: built without the metal feature on macOS".into(),
+    ))
 }
 
 /// llama.cpp's half-precision attention is what its AArch64 kernels do; without native half
@@ -156,24 +172,33 @@ impl Vlm {
             max_ctx: 1,
             isa: options.isa,
         };
-        let context = if options.vulkan {
-            Some(Context::open(false)?)
+        let (mut model, model_error, context) = if options.metal {
+            (
+                load_metal(&text_gguf, &mut text_source, model_options)?,
+                None,
+                None,
+            )
+        } else if options.vulkan {
+            let ctx = Context::open(false)?;
+            match Model::load_vulkan_on(
+                Arc::clone(&ctx),
+                &text_gguf,
+                &mut text_source,
+                model_options,
+            ) {
+                Ok(model) => (model, None, Some(ctx)),
+                Err(e) => (
+                    Model::load(&text_gguf, &mut text_source, model_options)?,
+                    Some(e),
+                    Some(ctx),
+                ),
+            }
         } else {
-            None
-        };
-        let on_gpu = context.as_ref().map(|ctx| {
-            Model::load_vulkan_on(Arc::clone(ctx), &text_gguf, &mut text_source, model_options)
-        });
-        let (mut model, model_error) = match on_gpu {
-            Some(Ok(model)) => (model, None),
-            Some(Err(e)) => (
-                Model::load(&text_gguf, &mut text_source, model_options)?,
-                Some(e),
-            ),
-            None => (
+            (
                 Model::load(&text_gguf, &mut text_source, model_options)?,
                 None,
-            ),
+                None,
+            )
         };
         model.set_llama_attention(options.llama_attention);
         let gpu_vision = context
@@ -364,9 +389,10 @@ impl Vlm {
     ) -> Result<Decoded> {
         let mut ids = Vec::new();
         let mut forced_agreement = Vec::new();
+        let mut pick = None;
         while ids.len() < max_tokens {
             self.check_cancel()?;
-            let mut next = argmax(&logits);
+            let mut next = pick.take().unwrap_or_else(|| argmax(&logits));
             if let Some(want) = force.get(ids.len()) {
                 forced_agreement.push((
                     next == *want,
@@ -378,7 +404,11 @@ impl Vlm {
             if self.stop_tokens.contains(&next) || ids.len() >= max_tokens {
                 break;
             }
-            logits = self.model.forward(&[next])?.to_vec();
+            if force.len() > ids.len() {
+                logits = self.model.forward(&[next])?.to_vec();
+            } else {
+                pick = Some(self.model.forward_greedy(&[next])?);
+            }
             self.write_trace(1000 + ids.len() - 1)?;
         }
         Ok((ids, forced_agreement))

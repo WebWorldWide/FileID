@@ -24,6 +24,7 @@ pub fn run(args: &[String]) -> Result<String> {
             "llama-attention",
             "fast-attention",
             "vulkan",
+            "metal",
             "sequential",
             "no-prefix-cache",
         ],
