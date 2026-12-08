@@ -1,5 +1,19 @@
 # FileID — State
 
+## 2026-12-07 — integrate-3, part 3: owned crates, GRDB & clap removed, fat LTO, prefill speedup, Adlon read-only acceptance (`agent/integrate-3`, PR #390)
+
+- **Owned replacements & dependency cuts:**
+  - Merged `owned-chrono`, `owned-sync` (`parking_lot` + `rayon` removed from `parallel.rs`), `fileid-image` (`image` removed across 32 engine files; PNG unfilter/compaction speedup + paired bench), `llm7-metal`, `llm7-agree`, `llm7-throughput`, `llm7-vulkan-vision`.
+  - Replaced `tracing` / `tracing-core` across 88 Rust files with zero-dependency `#![forbid(unsafe_code)]` `shared/crates/fileid-log` (8-thread 400k burst benchmark: `9.35M vs 3.52M` producer events/s, `4.78M vs 0.34M` end-to-end events/s, `500 ns vs 1834 ns` p50).
+  - Replaced `GRDB.swift` in `platforms/apple` with native `SQLite3` (`SQLiteReadDB.swift` + `SQLiteTestWriter.swift`; WAL 6-reader pool, `localizedStandardCompare` collation, `sqlite3_interrupt` cancellation). Resolved to `12` Swift packages (down from `13`), with all 3 Swift test suites passing (`SharedTests`: 131, `FileIDAppTests`: 455, `AppleKitTests`: 124) plus debug, release, and `-DFILEID_APP_STORE` builds.
+  - Replaced `clap` in `platforms/cli` with a zero-dependency parser (`args.rs`) and enabled `lto = "fat"` + `codegen-units = 1` in `platforms/cli` and `platforms/tui`. Removed unused `0BSD` / `Unicode-DFS-2016` allowances in `deny.toml` and `preserve_order` on `serde_json` in the engine.
+  - **Unique normal-closure crate counts:** `engine`: **133** (from 195), `cli`: **60** (from 123), `tui`: **106** (from 169), `linux`: **101** (from 177); `rust-crates.json`: **363** crates.
+- **Stripped release binary sizes (`strip-release.sh` + `check_binary_privacy.py` clean):** `FileIDEngine` `38,540,144` bytes, `FileID` Mac binary `9,663,000` bytes, `fileid` CLI `6,439,872` bytes (down from `7,965,304` via fat LTO + removing `clap`, -19.2%), `fileid-tui` `5,894,208` bytes (down from `6,949,880` via fat LTO, -15.2%).
+- **`fileid-llm` speed & Metal:** Skips last-layer Q/attention/`wo`/FFN work for non-final prompt rows (and all rows when logits/traces are not requested) in `decoder.rs`, tested against incremental single-token decode across `Q8_0` and `F16` (`--features metal` and default suites passing).
+- **Adlon external drive read-only acceptance (`/Volumes/Adlon`, pre/post `stat` manifests verified `diff == 0`):**
+  - Model-free `fileid` CLI release scan of `/Volumes/Adlon/Camera`: `4,832` files (`201 GB`) indexed in `467 ms` (`0.68 s` wall time, `11.8 MiB` peak footprint, `5.8 MiB` DB); `search` (`0.00 s`), `dedupe --exact` (`217` groups), `restructure --plan` (`4,832` moves).
+  - Real `FileIDEngine` IPC acceptance across `/Volumes/Adlon/File Cabinet/Audio` (`323` files in `0.91 s`), `/Volumes/Adlon/File Cabinet/Shared Documents & Resources` (`5,156` files in `4.09 s`, `1,260` files/s), and `/Volumes/Adlon/Camera` (`4,832` files in `252.95 s` over USB RAW/video): **`10,311` files indexed, `0` failures**, `30,748` tags, `3,253` `doc_text` rows, `29.1 MiB` catalog DB, clean shutdown (`0.07 s`) + reopen, `rootsList` accurately flagging all 3 roots `readOnly = true`, and `conformance.py` (`127 pass, 0 fail, 38 skip` for host-adapter/trash-root/model-gated cases).
+
 ## 2026-12-03 — integrate-3, part 2: Gemma vision speed, own logger, pdfium removed, policy green, TensorFold head-to-head (`agent/integrate-3`, draft PR #390)
 
 - **Merged:** `llm7-gemma-speed`, `owned-logging` and `owned-pdf-render`.

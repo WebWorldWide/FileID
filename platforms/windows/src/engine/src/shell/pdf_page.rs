@@ -140,10 +140,10 @@ mod tests {
 
         assert_eq!(page.height(), 1024, "the long edge is the page height");
         assert!((page.width() as i32 - 791).abs() <= 2, "aspect ratio kept: {}", page.width());
-        assert!(page.get_pixel(5, 5).0.iter().all(|c| *c > 240), "page margin is white: {:?}", page.get_pixel(5, 5));
+        assert!(page.pixel(5, 5).iter().all(|c| *c > 240), "page margin is white: {:?}", page.pixel(5, 5));
         let (x, y) = (page.width() * 200 / 612, page.height() * (792 - 300) / 792);
-        assert!(page.get_pixel(x, y).0.iter().all(|c| *c < 40), "the filled rectangle is black: {:?}", page.get_pixel(x, y));
-        let dark = page.pixels().filter(|p| p.0.iter().all(|c| *c < 40)).count();
+        assert!(page.pixel(x, y).iter().all(|c| *c < 40), "the filled rectangle is black: {:?}", page.pixel(x, y));
+        let dark = page.data().chunks_exact(3).filter(|p| p.iter().all(|c| *c < 40)).count();
         let share = dark as f64 / f64::from(page.width() * page.height());
         assert!((0.10..0.25).contains(&share), "about 16% of the page is the rectangle: {share}");
     }
@@ -154,8 +154,8 @@ mod tests {
         let page = render_first_page(&path, 1024).expect("Windows.Data.Pdf renders the page");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
         assert_eq!(page.width(), 1024);
-        let left = page.get_pixel(100, 400).0;
-        let right = page.get_pixel(900, 400).0;
+        let left = page.pixel(100, 400);
+        let right = page.pixel(900, 400);
         assert!(left[2] > 200 && left[0] < 60, "left half is blue: {left:?}");
         assert!(right.iter().all(|c| *c > 240), "right half is white: {right:?}");
     }
