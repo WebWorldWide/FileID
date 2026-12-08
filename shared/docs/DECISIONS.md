@@ -5597,3 +5597,48 @@ The owner asked for `fileid-llm` to be faster than vLLM and TensorFold and to ta
   - Token ids match on all 5.0 M corpus tokens.
   - `libFileIDAppleKit.dylib` shrinks from 59.3 MB to 51.9 MB (`strip -x`: 31.5 MB to 27.9 MB).
   - A clean release build of FileIDAppleKit uses about 17% less CPU time. Its wall time is too noisy on the shared machine to claim.
+
+## 2026-12-08 — tokio leaves; the engine runs on `fileid-rt`, and fileid-http does blocking I/O (`agent/owned-rt`)
+
+- **What the engine needed from tokio.** A survey of every use (before the change):
+  - 285 `#[tokio::test]`, 108 `spawn_blocking`, 94 `time::timeout`, 72 `spawn`, 59 `sleep`, 42 `yield_now`, 21 `select!`;
+  - the sync primitives (Mutex, oneshot, mpsc, watch, Notify, Semaphore, OnceCell), `interval`, `block_in_place`, `Handle::block_on` from std threads;
+  - `fs` and `io` helpers over files and stdin, and `process::Command` for llama-server and the probe children.
+  - The only sockets were inside fileid-http. Every file, stdin and pipe operation already ran on tokio's blocking pool, because tokio has no async file I/O. So the reactor (mio, socket2) served one crate.
+- **Design.**
+  - `shared/crates/fileid-rt` keeps tokio's call shapes (`fileid_rt::spawn`, `fileid_rt::time::timeout`, `fileid_rt::select!`, `#[fileid_rt::test]`), so the port was a rename.
+  - Executor: one shared queue; workers start on demand up to the CPU count; each worker has a wake slot for the task it just woke. Runtimes come in multi-thread and current-thread flavours.
+  - One timer thread, an elastic blocking pool (512 threads, 10 s keep-alive), and safe-code sync primitives. `select!`, `join!` and `try_join!` are `macro_rules`. `#[fileid_rt::test]` and `#[fileid_rt::main]` come from a dependency-free proc-macro crate.
+  - There is no reactor. Stdin, files and child pipes go through a blocking adapter, as they did under tokio.
+  - Child exit is watched by a thread per child: `waitid(WNOWAIT)` on Unix, `WaitForSingleObject` on Windows. These and `pre_exec` are the only `unsafe`.
+- **fileid-http.**
+  - Sockets are `std::net::TcpStream`, with `rustls::StreamOwned` for TLS.
+  - Timeouts become per-operation socket timeouts. Name lookup runs on a helper thread bounded by the connect timeout.
+  - `send()` and `chunk()` stay async and run on the blocking pool. Dropping either future shuts the socket down, so the blocked thread returns at once; cancellation behaves as before.
+  - The downloader's range loop streams each part on one blocking thread through `chunk_blocking()`.
+- **Measured so far** (M1 Pro, shared machine, load 14–127 during these builds):
+  - Stripped release binaries (`strip-release.sh`):
+
+    | Binary | tokio | fileid-rt |
+    |---|---|---|
+    | engine | 38.37 MB | 37.33 MB (−2.7%) |
+    | CLI | 6.40 MB | 6.25 MB |
+    | TUI | 5.89 MB | 5.77 MB |
+    | GTK | 7.804 MB | 7.804 MB (+16 B) |
+
+  - Normal-edge crate counts:
+
+    | Crate | tokio | fileid-rt |
+    |---|---|---|
+    | engine | 133 | 128 |
+    | CLI | 59 | 52 |
+    | TUI | 105 | 101 |
+    | GTK | 100 | 94 |
+    | fileid-http | 25 | 21 |
+
+  - Future sizes are smaller than tokio's: `sleep` 24 B vs 112 B, `timeout` 48 B plus the boxed future vs the future plus 112 B, `Mutex::lock` 56 B vs 120 B.
+  - Shutdown on stdin EOF, on a `shutdown` command and on parent death matches the old engine: 60–70 ms, and parent death at the next 1 s watchdog tick.
+  - The IPC, idle, startup, RSS, scan-event and TLS download medians were not taken in this session: load never fell below 6. They are a follow-up, and the lane report holds whatever runs land.
+- **Kept on purpose.**
+  - The TUI's `mio` and `signal-hook-registry` come from crossterm, not tokio.
+  - `shared/bench` keeps tokio as the comparison runtime.
