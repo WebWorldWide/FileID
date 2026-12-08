@@ -5560,3 +5560,19 @@ The owner asked for `fileid-llm` to be faster than vLLM and TensorFold and to ta
   - Accepted cost: on Windows a PDF that `fileid-pdf` declines (over 64 MiB, encrypted, unmapped fonts) now gets no text. The fix is to extend `fileid-pdf`, not to bring pdfium back.
   - The Windows renderer's tests run only on hosted Windows CI.
 
+
+## 2026-12-08 — Mac scan speed: four BGE sessions; three other ideas measured and dropped (`agent/scan-speed`)
+
+Measured on an M1 Pro (16 GB) with the app-hosted engine (`apple-adapters`) on read-only folders of a USB SSD, page cache evicted before each run, medians of alternating runs. The machine was shared with other work (1-minute load 8 to 30 for most runs), so single runs vary by 20% or more.
+
+- **Where the time goes.**
+  - Photo folders: the main pass is decode-bound (983 JPEGs in 12 to 15 s; the decoder threads spend about 90% of their time in ImageIO). The RAM++ pass after it is 85 to 90% of the scan and GPU-bound: its time equals the sum of the MLX batch times, about 60% of the GPU's fp16 peak.
+  - Document folders: BGE. A 5,156-file folder took 110 s with BGE installed and 12 s without it, on one BGE session.
+- **Adopted: four BGE sessions in the Mac scan.** One on the Low memory tier, and one in the portable scan, whose CPU also runs CLIP and RAM++. The folder above went from 110 s to 76 s (medians of 7 and 12 runs). Embeddings are bit-identical and tags identical. Costs:
+  - peak RSS on that folder rose from 2.2–3.4 GB to 3.6–5.5 GB;
+  - the time varies more with outside load, but one session suffers more: two pairs taken at load 19 to 47 with other builds running gave 170 and 225 s against 492 and 319 s.
+- **Measured and dropped.**
+  - 8, 10 or 12 decoder threads on a USB SSD photo folder: medians 63.0, 62.0 and 62.9 s. The 8-thread clamp for removable solid-state volumes stays.
+  - Tagging owed RAM++ rows while the main pass runs: scan totals 192.6 s against 193.6 s (medians of 3). The main pass became three times slower because CLIP and RAM++ share the GPU, so the photo count climbs slower for no gain.
+  - 4, 8 or 16 catch-up workers, and an MLX cache of 256 or 2048 MB: no difference beyond noise.
+- **Left for the owned runtime.** BGE runs on tract's shared matmul pool, which spins between small matmuls. Each concurrent run holds a few hundred MB of scratch. A runtime that runs each BGE session on one thread with reused buffers should keep the speed-up without the memory. Not measured.
