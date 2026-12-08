@@ -649,13 +649,7 @@ public sealed partial class FilePreviewSheet : UserControl
                 try
                 {
                     if (!System.IO.File.Exists(Services.AppPaths.DbPath)) return ((string?)null, false);
-                    using var conn = new Microsoft.Data.Sqlite.SqliteConnection(
-                        new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-                        {
-                            DataSource = Services.AppPaths.DbPath,
-                            Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly,
-                        }.ToString());
-                    conn.Open();
+                    using var conn = FileID.Sqlite.SqliteConnection.OpenReadOnly(Services.AppPaths.DbPath);
                     using var cmd = conn.CreateCommand();
                     cmd.CommandText = "SELECT vlm_proposed_name, vlm_description FROM files WHERE id = $id";
                     cmd.Parameters.AddWithValue("$id", fileId);
@@ -777,13 +771,7 @@ public sealed partial class FilePreviewSheet : UserControl
                 try
                 {
                     if (!System.IO.File.Exists(Services.AppPaths.DbPath)) return list;
-                    using var conn = new Microsoft.Data.Sqlite.SqliteConnection(
-                        new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-                        {
-                            DataSource = Services.AppPaths.DbPath,
-                            Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly,
-                        }.ToString());
-                    conn.Open();
+                    using var conn = FileID.Sqlite.SqliteConnection.OpenReadOnly(Services.AppPaths.DbPath);
                     using var cmd = conn.CreateCommand();
                     cmd.CommandText = """
                         SELECT tag FROM tags

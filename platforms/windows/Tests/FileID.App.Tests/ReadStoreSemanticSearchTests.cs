@@ -9,7 +9,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FileID.Services;
-using Microsoft.Data.Sqlite;
+using FileID.Sqlite;
 using Xunit;
 
 namespace FileID.App.Tests;
@@ -42,8 +42,7 @@ public sealed class ReadStoreSemanticSearchTests : IDisposable
 
     private void BuildDb(IReadOnlyList<Row> rows)
     {
-        var cs = new SqliteConnectionStringBuilder { DataSource = _dbPath }.ToString();
-        using var conn = new SqliteConnection(cs);
+        using var conn = new SqliteConnection(_dbPath, SqliteOpenMode.ReadWriteCreate);
         conn.Open();
         using (var cmd = conn.CreateCommand())
         {

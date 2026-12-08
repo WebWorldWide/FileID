@@ -25,6 +25,7 @@ mpmc = ["dep:async-channel", "dep:tokio"]
 civil_time = ["dep:chrono"]
 locks = ["dep:parking_lot"]
 parallel = ["dep:rayon"]
+tui = ["dep:ratatui", "dep:unicode-width", "dep:unicode-segmentation"]
 nn = ["dep:tract-onnx", "dep:tract-linalg"]
 all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn"]
 
@@ -51,6 +52,9 @@ walkdir = { version = "=2.5.1", optional = true }
 async-channel = { version = "=2.5.0", optional = true }
 chrono = { version = "=0.4.45", optional = true }
 parking_lot = { version = "=0.13.0", optional = true }
+ratatui = { version = "=0.30.2", default-features = false, features = ["std", "layout-cache"], optional = true }
+unicode-width = { version = "=0.2.2", optional = true }
+unicode-segmentation = { version = "=1.13.3", optional = true }
 tract-onnx = { version = "=0.23.11", optional = true }
 tract-linalg = { version = "=0.23.11", features = ["multithread-mm"], optional = true }
 
@@ -143,6 +147,16 @@ required-features = ["locks"]
 name = "old_parallel"
 path = "src/bin/old_parallel.rs"
 required-features = ["parallel"]
+
+[[bin]]
+name = "tui_unicode_gen"
+path = "src/bin/tui_unicode_gen.rs"
+required-features = ["tui"]
+
+[[bin]]
+name = "tui_parity"
+path = "src/bin/tui_parity.rs"
+required-features = ["tui"]
 
 [[bin]]
 name = "old_nn"

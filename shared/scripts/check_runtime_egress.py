@@ -96,6 +96,8 @@ RAW_NETWORK_FILES = {
     "platforms/windows/src/FileID.App/ViewModels/EngineClient.Commands.cs",
     "platforms/windows/src/engine/src/apple/ffi.rs",
     "platforms/windows/src/engine/src/util/civil_time.rs",
+    "platforms/tui/src/term/sys_unix.rs",
+    "platforms/tui/src/term/sys_windows.rs",
     "shared/crates/fileid-rt/src/process.rs",
 }
 REVIEWED_NETWORK_SOURCE_SHA256 = {
@@ -122,8 +124,9 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/FileID.App/Services/WinVerifyTrustChecker.cs": "ecb3083d052fb488d86704c78ff758a0e9be18ca29d3406fce6ee63f1a58427e",
   "platforms/windows/src/FileID.App/ViewModels/EngineClient.Commands.cs": "3fe12b26ad42ba73a1d26c10e61e6eb321e8d1e1b0e911bff4ef449de14079a9",
   "platforms/windows/src/FileID.App/ViewModels/EngineClient.cs": "7033ad6fd8644a89902b0ddf309d3db7aa01e9bb02ba386fcfd46482a5187f8d",
-  "platforms/windows/src/FileID.App/Views/Settings/SettingsView.xaml.cs": "59c248d2951c3d8467251da5a3506e44a69a8d700c31b3a6ede798f511b6205f",
+  "platforms/windows/src/FileID.App/Views/Settings/SettingsView.xaml.cs": "29ca327c44c51cfdcf2329222cf0f23e01e16669d4fb2d34a316bfdad3c78c0f",
   "platforms/windows/src/FileID.App/Views/Sidebar/SidebarProcessingControl.xaml.cs": "eb910cee373a4534810df93499618711981699664cc47ef86ad4597a05b1be80",
+  "platforms/windows/src/FileID.Sqlite/NativeMethods.cs": "8e0daa63f680ceab3e00b3bf8c27c8a5c870400d032f931b3be5b5e61da76011",
   "platforms/windows/src/engine/src/commands/bulk.rs": "5d122dacd44e53631c55723870a5f8b280c07f407b54803b14a5b46494ab6aa7",
   "platforms/windows/src/engine/src/commands/prewarm.rs": "282c8791abf179a37625e56532cbe954d1d4b04c44d7e7dc575db83cb2eef002",
   "platforms/windows/src/engine/src/commands/restructure.rs": "85ee3d58dd4a0c2478021b244ddf3a9355e3f415e941f1976cdfa067ac1e694a",
@@ -150,6 +153,8 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/util/path_safety.rs": "6e925fb5eca661ade913c90c4b0722ab3b0a87382e179340bc9029f48327c816",
   "platforms/windows/src/engine/src/apple/ffi.rs": "a50476fef9f79ca0485dfcde614eb6f4c7ed52834c0d8f209e6fd490d6f1095e",
   "platforms/windows/src/engine/src/util/civil_time.rs": "442c150aa83a42c6d6ef851594f841efd459dd882965f86df9185504b1e3fe40",
+  "platforms/tui/src/term/sys_unix.rs": "f93a38c5bc50a61299dfea32758916f04f0783b6ecc16da5c75d152dc89037bc",
+  "platforms/tui/src/term/sys_windows.rs": "f1571c418fe278483ebe5666ddfc0b951fafc84dba6e3281018d99dd776ca00c",
   "shared/crates/fileid-rt/src/process.rs": "d3d0cd8f855765694ea64190abe20595efc15be6a8ad5fd61450074a57a4bf5c",
 }
 SAFE_NETWORK_CALLER_FILES = {

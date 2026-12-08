@@ -1,0 +1,69 @@
+|FileID   1 Lib   2 Ppl   3 Clean   4 Analyze   5 Tidy   6 Set                   |
+|────────────────────────────────────────────────────────────────────────────────|
+| ⟳   Installing AI models…                                                      |
+|██████████████████████████████████████62% ████████                              |
+|  arcface · 182/271 MB · 3.4 MB/s · model 2/9 · 東 京                             |
+|┌ Settings ────────────────────────────────────────────────────────────────────┐|
+|│LIBRARY                                                                       │|
+|│Mode            explicit --db / env                                           │|
+|│Saved at        /home/user/.local/share/fileid/library.sqlite                 │|
+|│Exists          no                                                            │|
+|│Files indexed   0                                                             │|
+|│Tags            0                                                             │|
+|│People          0                                                             │|
+|│Deep Analyze    0                                                             │|
+|│Duplicate sets  0                                                             │|
+|│                                                                              │|
+|│PRIVACY                                                                       │|
+|│● Everything runs on this computer.                                           │|
+|│● No cloud, no telemetry — ever.                                              │|
+|│● Only network use: downloading AI models from huggingface.co.                │|
+|│                                                                              │|
+|└──────────────────────────────────────────────────────────────────────────────┘|
+|✓ Ready · 12 files                                                              |
+| Tab  switch  s  scan  D  get AI models  q  quit          press  ?  for all keys|
+--
+AAAAAABBBCCCCCBBBCCCCCBBBCCCCCCCBBBCCCCCCCCCBBBCCCCCCBBBAAAAABBBBBBBBBBBBBBBBBBB
+DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDAAAAADDDDDDDDDDDDDDDDDDD
+EEEFFFFFFFFFFFFFFFFFFFFFFFGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHIIIJHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH
+KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKLKLGGGGGGGGGGGGGGGGGGGGGGGGGGGG
+MNNNNNNNNNNMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM
+MOOOOOOOBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MPPPPPPPPPPPPPPPPBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MPPPPPPPPPPPPPPPPBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MPPPPPPPPPPPPPPPPBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MPPPPPPPPPPPPPPPPBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MPPPPPPPPPPPPPPPPBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MPPPPPPPPPPPPPPPPBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MPPPPPPPPPPPPPPPPBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MPPPPPPPPPPPPPPPPBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MOOOOOOOBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MQQBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MQQBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MQQBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBM
+MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM
+QQPPPPPPPPPPPPPPPPBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+RRRRRPPPPPPPBRRRPPPPPBRRRPPPPPPPPPPPPPPBRRRPPPPPBBBBBBBBBBSSSSSSRRRSSSSSSSSSSSSS
+--
+A #ffcc00 #141417 b
+B #e6e6ea #141417
+C #91919a #141417
+D #25252c #141417
+E black #ffcc00 b
+F #ffcc00 #352e14 b
+G #e6e6ea #352e14
+H #ffcc00 #302a1c
+I #e6e6ea #ffcc00 b
+J #302a1c #ffcc00
+K #9a9aa4 #352e14
+L - -
+M #2a2a32 #141417
+N #a0e2ea #141417 b
+O #84848e #141417 b
+P #9a9aa4 #141417
+Q #86d9a4 #141417
+R #ffcc00 #23232b b
+S #84848e #141417

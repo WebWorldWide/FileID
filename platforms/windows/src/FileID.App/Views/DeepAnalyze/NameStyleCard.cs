@@ -326,7 +326,7 @@ internal sealed class NameStyleCard : UserControl
     {
         var selection = SelectionRegistry.Instance.LibrarySelection;
         if (selection.Count > 0) return NameStylePolicy.FileIds(selection, Array.Empty<long>());
-        // Microsoft.Data.Sqlite's async calls run synchronously, so the read has to leave the UI thread explicitly.
+        // FileID.Sqlite's async calls run synchronously, so the read has to leave the UI thread explicitly.
         var pendingIds = await Task.Run(async () =>
         {
             using var store = new ReadStore(AppPaths.DbPath);
