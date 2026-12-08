@@ -210,14 +210,16 @@ mod linux_util {
                     }
                 }
             }
-            if let (Some(output), Some(status)) = (output.take(), status) {
+            if let (Some(_), Some(status)) = (&output, status) {
                 let _ = reader.join();
                 if !status.success() {
                     return Err(std::io::Error::other(format!(
                         "child exited with status {status}"
                     )));
                 }
-                return output;
+                return output.unwrap_or_else(|| {
+                    Err(std::io::Error::other("child output result disappeared"))
+                });
             }
             if std::time::Instant::now() >= deadline {
                 terminate_process_group(&mut child);
@@ -282,6 +284,13 @@ mod linux_util {
             )
             .expect("bounded child output");
             assert_eq!(output, b"1234");
+            let closed_early = run_output_bounded(
+                Command::new("sh").args(["-c", "printf 1234; exec 1>&-; sleep 0.3"]),
+                4,
+                Duration::from_secs(2),
+            )
+            .expect("output read before the child exits");
+            assert_eq!(closed_early, b"1234");
             assert!(run_output_bounded(
                 Command::new("sh").args(["-c", "printf 12345"]),
                 4,
