@@ -14,7 +14,7 @@ package final class RamPlusMLX: @unchecked Sendable {
     private static let swinEps: Float = 1e-5
     private static let headEps: Float = 1e-12
     // The export folds these constants to fp16.
-    private static let swinScale: Float = 0.1767578125
+    static let swinScale: Float = 0.1767578125
     private static let geluDivisor: Float = 1.4140625
     private static let headScoreDivisor: Float = 13.859375
     private static let headHeads = 4
@@ -226,7 +226,7 @@ package final class RamPlusMLX: @unchecked Sendable {
             """)
 
     /// `x` is half, `w` and `b` float32.
-    private static func norm(_ x: MLXArray, _ w: MLXArray, _ b: MLXArray, _ eps: Float) -> MLXArray {
+    static func norm(_ x: MLXArray, _ w: MLXArray, _ b: MLXArray, _ eps: Float) -> MLXArray {
         let d = x.dim(-1), rows = x.size / d
         let group = 32 * (((d + 7) / 8 + 31) / 32)
         return layerNormKernel([x, w, b, MLXArray([eps])], template: [("D", d)], grid: (rows * group, 1, 1),
@@ -347,12 +347,14 @@ package final class RamPlusMLX: @unchecked Sendable {
             }
             """)
 
-    /// `qkv` is the projection before its bias, [count, nW, 144, 3 * c]; returns [count, nW, 144, c].
-    private static func windowAttention(_ qkv: MLXArray, _ b: Block, count: Int, nW: Int) -> MLXArray {
-        let t = window * window, groups = count * nW * b.heads * t / (8 * attentionSimdgroups)
+    /// `qkv` is the projection before its bias, [count, nW, 144, 3 * c]; `bias`
+    /// is [heads, 144, 144] and `mask` [nW, 144, 144]. Returns [count, nW, 144, c].
+    static func windowAttention(_ qkv: MLXArray, qkvBias: MLXArray, bias: MLXArray, mask: MLXArray?,
+                                heads: Int, count: Int, nW: Int) -> MLXArray {
+        let t = window * window, groups = count * nW * heads * t / (8 * attentionSimdgroups)
         return attentionKernel(
-            [qkv, b.qkvB, b.bias, b.mask ?? MLXArray.zeros([1], dtype: .float16), MLXArray(Float16(swinScale))],
-            template: [("HEADS", b.heads), ("NW", nW), ("HAS_MASK", b.mask != nil)],
+            [qkv, qkvBias, bias, mask ?? MLXArray.zeros([1], dtype: .float16), MLXArray(Float16(swinScale))],
+            template: [("HEADS", heads), ("NW", nW), ("HAS_MASK", mask != nil)],
             grid: (groups * 32 * attentionSimdgroups, 1, 1), threadGroup: (32 * attentionSimdgroups, 1, 1),
             outputShapes: [[count, nW, t, qkv.dim(-1) / 3]], outputDTypes: [.float16])[0]
     }
@@ -375,7 +377,8 @@ package final class RamPlusMLX: @unchecked Sendable {
         var h = Self.norm(x, b.n1w, b.n1b, Self.swinEps).reshaped([count, side, side, c])
         if b.mask != nil { h = Self.rolled(Self.rolled(h, shift: -w / 2, axis: 1), shift: -w / 2, axis: 2) }
         h = h.reshaped([count, grid, w, grid, w, c]).transposed(axes: [0, 1, 3, 2, 4, 5]).reshaped([count, nW, w * w, c])
-        h = matmul(Self.windowAttention(matmul(h, b.qkvW), b, count: count, nW: nW), b.projW) + b.projB
+        h = Self.windowAttention(matmul(h, b.qkvW), qkvBias: b.qkvB, bias: b.bias, mask: b.mask, heads: b.heads, count: count, nW: nW)
+        h = matmul(h, b.projW) + b.projB
         h = h.reshaped([count, grid, grid, w, w, c]).transposed(axes: [0, 1, 3, 2, 4, 5]).reshaped([count, side, side, c])
         if b.mask != nil { h = Self.rolled(Self.rolled(h, shift: w / 2, axis: 1), shift: w / 2, axis: 2) }
         let y = x + h.reshaped([count, side * side, c])
