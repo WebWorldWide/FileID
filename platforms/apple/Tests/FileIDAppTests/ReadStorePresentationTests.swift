@@ -1,17 +1,16 @@
 import Foundation
-import GRDB
 import FileIDShared
 import Testing
 @testable import FileID
 
 @Suite("Read store presentation data", .serialized)
 struct ReadStorePresentationTests {
-    private func makeStore(seed: (Database) throws -> Void) throws -> (store: ReadStore, root: URL) {
+    private func makeStore(seed: (SQLiteConnection) throws -> Void) throws -> (store: ReadStore, root: URL) {
         let root = FileManager.default.temporaryDirectory
             .appending(component: "fileid-read-store-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         let databaseURL = root.appending(component: "fileid.sqlite")
-        let queue = try DatabaseQueue(path: databaseURL.path)
+        let queue = try SQLiteTestWriter(path: databaseURL.path)
         try queue.write { db in
             try db.execute(sql: """
                 CREATE TABLE files (
@@ -99,9 +98,7 @@ struct ReadStorePresentationTests {
             try? FileManager.default.removeItem(at: fixture.root)
         }
         // The store's background counter read can hold the file for a moment; wait as the engine's writer does.
-        var writerConfiguration = Configuration()
-        writerConfiguration.busyMode = .timeout(5)
-        let writer = try DatabaseQueue(path: fixture.root.appending(component: "fileid.sqlite").path, configuration: writerConfiguration)
+        let writer = try SQLiteTestWriter(path: fixture.root.appending(component: "fileid.sqlite").path, busyTimeoutMs: 5_000)
         var previous = try #require(fixture.store.persons().first)
         for sql in [
             "UPDATE face_prints SET processing_version='v3' WHERE id=1",

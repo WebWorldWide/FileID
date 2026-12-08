@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import Testing
 import FileIDShared
 @testable import FileID
@@ -19,8 +18,8 @@ struct LibrarySortTests {
         let directory = FileManager.default.temporaryDirectory.appending(component: "fileid-sort-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         let url = directory.appending(component: "fileid.sqlite")
-        let queue = try DatabaseQueue(path: url.path)
-        try await queue.write { db in
+        let queue = try SQLiteTestWriter(path: url.path)
+        try queue.write { db in
             try db.execute(sql: """
                 CREATE TABLE files (
                     id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 1,
@@ -167,7 +166,7 @@ struct LibrarySortTests {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "shared/catalog/v37.sql")
-        let queue = try DatabaseQueue()
+        let queue = try SQLiteTestWriter()
         try queue.write { db in
             try db.execute(sql: """
                 CREATE TABLE files (id INTEGER PRIMARY KEY, size_bytes INTEGER NOT NULL DEFAULT 0, created_at REAL, modified_at REAL,
@@ -180,7 +179,7 @@ struct LibrarySortTests {
             for ascending in [true, false] {
                 let sort = LibrarySort(key: key, ascending: ascending)
                 let plan = try queue.read { db in
-                    try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN SELECT id FROM files WHERE failed = 0 ORDER BY \(sort.orderSQL) LIMIT 200")
+                    try SQLiteRow.fetchAll(db, sql: "EXPLAIN QUERY PLAN SELECT id FROM files WHERE failed = 0 ORDER BY \(sort.orderSQL) LIMIT 200")
                         .map { ($0["detail"] as String) }.joined(separator: " | ")
                 }
                 #expect(!plan.contains("TEMP B-TREE"), "\(sort.summary): \(plan)")

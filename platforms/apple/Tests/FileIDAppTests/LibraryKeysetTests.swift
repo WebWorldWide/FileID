@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import Testing
 import FileIDShared
 @testable import FileID
@@ -42,14 +41,13 @@ struct LibraryKeysetTests {
         CREATE TABLE face_prints (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, person_id INTEGER);
         """
 
-    private func makeCatalog(rows: Int = rowCount, applyIndexes: Bool = true) async throws -> (directory: URL, store: ReadStore, queue: DatabaseQueue) {
+    private func makeCatalog(rows: Int = rowCount, applyIndexes: Bool = true) async throws -> (directory: URL, store: ReadStore, queue: SQLiteTestWriter) {
         let directory = FileManager.default.temporaryDirectory.appending(component: "fileid-keyset-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         let url = directory.appending(component: "fileid.sqlite")
-        let queue = try DatabaseQueue(path: url.path)
+        let queue = try SQLiteTestWriter(path: url.path, wal: true)
         // WAL like the engine's catalog, so the store's reads and these writes never lock each other out.
-        try await queue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA journal_mode = WAL") }
-        try await queue.write { db in
+        try queue.write { db in
             try db.execute(sql: Self.schema)
             if applyIndexes {
                 for version in [37, 38] {
@@ -148,9 +146,9 @@ struct LibraryKeysetTests {
                 let cursor = LibraryCursor(id: 1_500, number: 4_000, integer: 400, text: "image", name: "img")
                 for segment in sort.segments(after: cursor, keyed: true) {
                     let sql = "EXPLAIN QUERY PLAN SELECT id FROM files WHERE failed = 0 AND \(segment.condition) ORDER BY \(segment.order) LIMIT 200"
-                    let arguments: StatementArguments = StatementArguments(segment.arguments)
-                    let plan = try await fixture.queue.read { db in
-                        try Row.fetchAll(db, sql: sql, arguments: arguments).map { $0["detail"] as String }.joined(separator: " | ")
+                    let arguments = SQLiteArguments(segment.arguments)
+                    let plan = try fixture.queue.read { db in
+                        try SQLiteRow.fetchAll(db, sql: sql, arguments: arguments).map { $0["detail"] as String }.joined(separator: " | ")
                     }
                     #expect(!plan.contains("TEMP B-TREE"), "\(sort.summary): \(plan)")
                 }
@@ -164,8 +162,8 @@ struct LibraryKeysetTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appending(component: "fileid.sqlite")
-        let queue = try DatabaseQueue(path: url.path)
-        try await queue.write { db in
+        let queue = try SQLiteTestWriter(path: url.path)
+        try queue.write { db in
             try db.execute(sql: Self.schema.replacingOccurrences(of: ",\n    name_sort TEXT NOT NULL DEFAULT ''", with: ""))
             for i in 1...400 {
                 try db.execute(sql: "INSERT INTO files(id, path_text, path_search, kind) VALUES (?, ?, ?, 'image')", arguments: [Int64(i), "/m/file \(i).jpg", "/m/file \(i).jpg"])

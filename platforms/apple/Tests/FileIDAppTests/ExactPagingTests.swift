@@ -1,6 +1,5 @@
 import Foundation
 import FileIDShared
-import GRDB
 import Testing
 @testable import FileID
 
@@ -11,7 +10,7 @@ struct ExactPagingTests {
             .appending(component: "fileid-paging-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         let url = root.appending(component: "fileid.sqlite")
-        try DatabaseQueue(path: url.path).write { db in
+        try SQLiteTestWriter(path: url.path).write { db in
             try db.execute(sql: """
                 CREATE TABLE files (
                     id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 1,

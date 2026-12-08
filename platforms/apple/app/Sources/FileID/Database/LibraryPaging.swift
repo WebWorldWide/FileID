@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import FileIDShared
 
 /// Where the next Library page starts: the sort values of the last row shown. Paging from a key never re-sorts the rows before it, unlike OFFSET.
@@ -18,7 +17,7 @@ public struct LibraryPage: Sendable {
 
 struct LibrarySegment {
     var condition: String
-    var arguments: [any DatabaseValueConvertible]
+    var arguments: [any SQLiteBindable]
     var order: String
 }
 
@@ -46,15 +45,15 @@ extension LibrarySort {
         }
     }
 
-    func cursor(id: Int64, values: [DatabaseValue]) -> LibraryCursor {
+    func cursor(id: Int64, values: [SQLiteValue]) -> LibraryCursor {
         var cursor = LibraryCursor(id: id)
         switch key {
-        case .dateAdded, .dateTaken: cursor.number = Double.fromDatabaseValue(values[0])
-        case .size: cursor.integer = Int64.fromDatabaseValue(values[0])
-        case .name: cursor.name = String.fromDatabaseValue(values[0])
+        case .dateAdded, .dateTaken: cursor.number = Double.fromSQLiteValue(values[0])
+        case .size: cursor.integer = Int64.fromSQLiteValue(values[0])
+        case .name: cursor.name = String.fromSQLiteValue(values[0])
         case .kind:
-            cursor.text = String.fromDatabaseValue(values[0])
-            cursor.name = String.fromDatabaseValue(values[1])
+            cursor.text = String.fromSQLiteValue(values[0])
+            cursor.name = String.fromSQLiteValue(values[1])
         }
         return cursor
     }

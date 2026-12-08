@@ -7,7 +7,6 @@ import CoreSpotlight
 import CryptoKit
 import UniformTypeIdentifiers
 import FileIDShared
-import GRDB
 
 struct SpotlightRow: Sendable {
     let id: Int64
@@ -155,11 +154,9 @@ public enum SpotlightIndexer {
     /// was last sent, and removes the ones that are gone.
     fileprivate static func indexPass(dbPath: String) async -> Bool {
         let fingerprintURL = SpotlightFingerprints.defaultURL
-        let queue: DatabaseQueue
+        let queue: SQLiteReadPool
         do {
-            var configuration = Configuration()
-            configuration.readonly = true
-            queue = try DatabaseQueue(path: dbPath, configuration: configuration)
+            queue = try SQLiteReadPool(path: dbPath, maxReaders: 1)
         } catch {
             let ns = error as NSError
             NSLog("FileID Spotlight: open failed — \(ns.domain) \(ns.code)")
@@ -299,10 +296,10 @@ public enum SpotlightIndexer {
     // MARK: - Internals
 
     private static func readRows(
-        _ q: DatabaseQueue, afterID: Int64, limit: Int
+        _ q: SQLiteReadPool, afterID: Int64, limit: Int
     ) throws -> [SpotlightRow] {
         return try q.read { db -> [SpotlightRow] in
-            let raw = try Row.fetchAll(db, sql: """
+            let raw = try SQLiteRow.fetchAll(db, sql: """
                 SELECT files.id, files.path_text, files.kind,
                        files.vlm_proposed_name, files.vlm_description,
                        (SELECT GROUP_CONCAT(tag, '|')

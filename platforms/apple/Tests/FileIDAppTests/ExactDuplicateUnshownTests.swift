@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import Testing
 @testable import FileID
 
@@ -14,7 +13,7 @@ struct ExactDuplicateUnshownTests {
         let url = root.appending(component: "fileid.sqlite")
         let extra = 10
         let classes = ExactDuplicateVerifier.groupCap + extra
-        try await DatabaseQueue(path: url.path).write { db in
+        try SQLiteTestWriter(path: url.path).write { db in
             try db.execute(sql: """
                 CREATE TABLE files (
                     id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 1,

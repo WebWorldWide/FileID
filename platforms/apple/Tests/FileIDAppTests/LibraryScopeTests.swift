@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import Testing
 import FileIDShared
 @testable import FileID
@@ -45,7 +44,7 @@ struct LibraryScopeTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appending(component: "fileid.sqlite")
-        try await DatabaseQueue(path: url.path).write { db in
+        try SQLiteTestWriter(path: url.path).write { db in
             try db.execute(sql: """
                 CREATE TABLE files (
                     id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 1,

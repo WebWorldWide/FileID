@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import GRDB
 import ImageIO
 import Testing
 @testable import FileID

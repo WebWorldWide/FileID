@@ -55,12 +55,6 @@ eventsource 1.5.1
   https://github.com/mattt/EventSource
   distribution: statically linked into libFileIDAppleKit.dylib
 
-grdb.swift 7.12.1
-  macOS Swift package; licence: MIT
-  Copyright (C) 2015-2025 Gwendal Roué
-  https://github.com/groue/GRDB.swift
-  distribution: statically linked into the Mac app helpers; uses the operating system's SQLite (public domain)
-
 swift-collections 1.4.1
   macOS Swift package; licence: Apache-2.0
   Copyright Apple Inc. and the Swift project authors
