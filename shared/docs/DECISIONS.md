@@ -5585,6 +5585,6 @@ The owner asked for `fileid-llm` to be faster than vLLM and TensorFold and to ta
   - Decode is 7–20× faster.
   - Loading the tokenizer from the model folder is 2.1–3.6× faster.
   - Peak footprint after load is 3–4× lower; Gemma 3 drops from 311 MB to 78 MB.
-  - Token ids match on all 4.8 M corpus tokens.
+  - Token ids match on all 5.0 M corpus tokens.
   - `libFileIDAppleKit.dylib` shrinks from 59.3 MB to 51.9 MB (`strip -x`: 31.5 MB to 27.9 MB).
   - A clean release build of FileIDAppleKit uses about 17% less CPU time. Its wall time is too noisy on the shared machine to claim.
