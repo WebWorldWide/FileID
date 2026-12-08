@@ -112,31 +112,88 @@ pub fn write_f32(out: &mut Vec<u8>, value: f32) {
 
 /// Lays out `mantissa * 10^exponent` as serde_json does: plain decimals while the decimal point falls within
 /// `(min_exp, max_digits]` digits of the start, scientific (`1.2345e-7`, `1e+30`) outside.
+///
+/// The text is built in a stack buffer pre-filled with `'0'` (so zero padding costs nothing) and appended with one
+/// fixed-size copy; small variable-length copies were a sixth of the time spent formatting a float.
 fn layout(out: &mut Vec<u8>, mantissa: u64, exponent: i32, max_digits: isize, min_exp: isize) {
-    let mut buf = [0u8; 20];
-    let digits = u64_digits(&mut buf, mantissa);
-    let length = digits.len() as isize;
+    let mut text = [b'0'; 48];
+    let length = decimal_length(mantissa) as isize;
     let kk = length + exponent as isize;
-    if 0 <= exponent && kk <= max_digits {
-        out.extend_from_slice(digits);
-        out.extend(std::iter::repeat_n(b'0', exponent as usize));
-        out.extend_from_slice(b".0");
+    let used = if 0 <= exponent && kk <= max_digits {
+        digits_ending_at(&mut text, length as usize, mantissa);
+        let point = kk as usize;
+        text[point] = b'.';
+        point + 2
     } else if 0 < kk && kk <= max_digits {
-        out.extend_from_slice(&digits[..kk as usize]);
-        out.push(b'.');
-        out.extend_from_slice(&digits[kk as usize..]);
+        let fraction = (-exponent) as usize;
+        let scale = POW10[fraction];
+        digits_ending_at(&mut text, kk as usize, mantissa / scale);
+        text[kk as usize] = b'.';
+        digits_ending_at(&mut text, kk as usize + 1 + fraction, mantissa % scale);
+        kk as usize + 1 + fraction
     } else if min_exp < kk && kk <= 0 {
-        out.extend_from_slice(b"0.");
-        out.extend(std::iter::repeat_n(b'0', (-kk) as usize));
-        out.extend_from_slice(digits);
+        text[1] = b'.';
+        let end = 2 + (-kk) as usize + length as usize;
+        digits_ending_at(&mut text, end, mantissa);
+        end
     } else {
-        out.push(digits[0]);
+        let scale = POW10[length as usize - 1];
+        text[0] = b'0' + (mantissa / scale) as u8;
+        let mut end = 1;
         if length > 1 {
-            out.push(b'.');
-            out.extend_from_slice(&digits[1..]);
+            text[1] = b'.';
+            end = 1 + length as usize;
+            digits_ending_at(&mut text, end, mantissa % scale);
         }
-        out.extend_from_slice(if kk > 0 { b"e+" } else { b"e" });
-        write_i64(out, (kk - 1) as i64);
+        text[end] = b'e';
+        end += 1;
+        let power = kk - 1;
+        if power > 0 {
+            text[end] = b'+';
+            end += 1;
+        } else if power < 0 {
+            text[end] = b'-';
+            end += 1;
+        }
+        let power = power.unsigned_abs() as u64;
+        let width = decimal_length(power) as usize;
+        digits_ending_at(&mut text, end + width, power);
+        end + width
+    };
+    let at = out.len();
+    out.extend_from_slice(&text);
+    out.truncate(at + used);
+}
+
+const POW10: [u64; 20] = {
+    let mut table = [1u64; 20];
+    let mut i = 1;
+    while i < 20 {
+        table[i] = table[i - 1] * 10;
+        i += 1;
+    }
+    table
+};
+
+#[inline]
+fn decimal_length(n: u64) -> u32 {
+    if n == 0 { 1 } else { n.ilog10() + 1 }
+}
+
+/// Writes the significant digits of `n` so they end just before `end`; the leading positions keep what they held.
+#[inline]
+fn digits_ending_at(text: &mut [u8; 48], mut end: usize, mut n: u64) {
+    while n >= 100 {
+        let pair = (n % 100) as usize * 2;
+        n /= 100;
+        end -= 2;
+        text[end..end + 2].copy_from_slice(&PAIRS[pair..pair + 2]);
+    }
+    if n >= 10 {
+        let pair = n as usize * 2;
+        text[end - 2..end].copy_from_slice(&PAIRS[pair..pair + 2]);
+    } else if n > 0 {
+        text[end - 1] = b'0' + n as u8;
     }
 }
 
