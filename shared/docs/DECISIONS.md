@@ -5560,3 +5560,31 @@ The owner asked for `fileid-llm` to be faster than vLLM and TensorFold and to ta
   - Accepted cost: on Windows a PDF that `fileid-pdf` declines (over 64 MiB, encrypted, unmapped fonts) now gets no text. The fix is to extend `fileid-pdf`, not to bring pdfium back.
   - The Windows renderer's tests run only on hosted Windows CI.
 
+
+## 2026-12-08 — The Mac's tokenizer is ours; swift-transformers leaves (`agent/owned-tokenizer`)
+
+- **What changed.**
+  - `FileIDTokenizer` (Foundation + CryptoKit) replaces swift-transformers 1.4.0, which FileID used only for `AutoTokenizer.from(modelFolder:)`.
+  - FileIDVLMCore's `ModelFolderTokenizerLoader` adapts it to `MLXLMCommon.Tokenizer`.
+  - Pins go from 12 to 4: swift-transformers, swift-huggingface, swift-jinja, EventSource, swift-collections, swift-crypto, swift-asn1 and yyjson are gone.
+- **Exactness is the gate.**
+  - Goldens were recorded from swift-transformers and swift-jinja over all 220 MLX catalog repos: 26 distinct `tokenizer.json` files and 41 chat templates.
+  - The in-house tokenizer matches all of them byte for byte. That includes quirks:
+    - a split regex ignores its `behavior` and `invert`;
+    - Metaspace always splits;
+    - a leading U+FEFF survives;
+    - unknown ids are dropped on decode.
+- **Chat templates are Swift, not Jinja.**
+  - A template is recognised by the SHA-256 of its text and rendered by one of 13 family renderers.
+  - These cover the conversations FileID sends: an optional system message, then one user message (text, or text with image parts), with `enable_thinking` false.
+  - Anything else throws a clear error rather than a guess: an unknown template, another role, tools, other context keys, or `enable_thinking` true where the template would change.
+  - A model added to the catalog with a new template needs its hash and renderer added, plus a golden. That is the price of not shipping a template engine.
+- **Known upstream bug kept.** The Mistral Small 3.x template (`d99c…`) concatenates list content into a string. swift-jinja prints that list as Python-style text, so image prompts reach the model as `[{'type': image}, …]` text, not `[IMG]`. FileID's renderer reproduces this, so outputs stay identical. Fixing it is a separate, measured change.
+- **Speed and size had to win, not tie.** Measured against swift-transformers on six tokenizer families: a 3 MB corpus of repo docs and code in 4 KB chunks, medians of 7 alternating runs.
+  - Encode is 7–13× faster.
+  - Decode is 7–20× faster.
+  - Loading the tokenizer from the model folder is 2.1–3.6× faster.
+  - Peak footprint after load is 3–4× lower; Gemma 3 drops from 311 MB to 78 MB.
+  - Token ids match on all 4.8 M corpus tokens.
+  - `libFileIDAppleKit.dylib` shrinks from 59.3 MB to 51.9 MB (`strip -x`: 31.5 MB to 27.9 MB).
+  - A clean release build of FileIDAppleKit uses about 17% less CPU time. Its wall time is too noisy on the shared machine to claim.
