@@ -385,6 +385,8 @@ class RuntimeEgressTests(unittest.TestCase):
             "platforms/windows/src/engine/src/util/content_hash.rs",
             "platforms/windows/src/engine/src/util/path_safety.rs",
             "platforms/windows/src/engine/src/util/civil_time.rs",
+            # fileid-rt's child processes: std::process::Command plus the waitid / WaitForSingleObject exit watchers; no sockets.
+            "shared/crates/fileid-rt/src/process.rs",
         })
         self.assertEqual(set(REVIEWED_NETWORK_SOURCE_SHA256), RAW_NETWORK_FILES)
         self.assertTrue(all(len(digest) == 64 for digest in REVIEWED_NETWORK_SOURCE_SHA256.values()))
