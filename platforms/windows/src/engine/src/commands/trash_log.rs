@@ -813,7 +813,7 @@ mod tests {
     }
 
     #[test]
-    fn entry_serde_round_trip() {
+    fn entry_json_round_trip() {
         let mut entry = make_entry("batch-1");
         entry.items[0].recycle_physical_path = Some(r"C:\$Recycle.Bin\$Rcat.jpg".into());
         entry.items[0].source_identity = Some(crate::platform::FileIdentity {
