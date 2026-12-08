@@ -111,7 +111,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/apple/app/Sources/FileID/Database/ThumbnailService.swift": "1fca94724da8fc35e268e7d35b9df13c2ac57c85c608f8bcaf034da0c742394d",
   "platforms/apple/app/Sources/FileID/EngineClient.swift": "2e4a2aeb51f219281112befeb4c4b4fe6a3d9919a102bab76b7c0e527aad5f95",
   "platforms/apple/app/Sources/FileID/Services/CLIPModelInstaller.swift": "9151ff97915cc4b9e6bf6422b084ed111c007babf03626ac31f83f3ff1822774",
-  "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift": "f70b32f6c78923f9f15d793fe750ab8218cd55f998f32fc5439e3e24a6d85b8e",
+  "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift": "2f215917fa9b8ac093e599c621ebc0401b269eb176c7969d9d0920b5897d8dc4",
   "platforms/apple/shared/Sources/FileIDShared/CLIPTokenizer.swift": "cd8639c15375f192d89756dc509dcc8308c30e70e55926baa4c237c29e4d6d50",
   "platforms/apple/shared/Sources/FileIDModelInfo/ModelLicenseAcceptance.swift": "371c99d32a06dee16f7f80a1f3841fdf3307b8bce2f9112313a225448335329a",
   "platforms/linux/src/app/src/engine_client.rs": "bcf7550b3efa41d4834243b08aa2e0f1ce4329dc6e4dd0e7b183afa813715e4c",

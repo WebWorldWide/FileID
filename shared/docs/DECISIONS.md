@@ -5749,3 +5749,16 @@ The Mac's RAM++ forward pass (`RamPlusMLX`) was 85–90% of a photo folder's sca
 Rejected: approximations that are faster but move numbers. A plain fp16 LayerNorm changed 25 of 786 tag lists (max probability change 0.03), `addmm` bias fusion 21 (0.08), and MLX's fused SDPA with the 32-wide heads padded to 64 changed 16 (0.08) for no speed gain once the per-window mask had to be materialised — all beyond the batch-composition noise floor (batch 4 vs batch 8 of the same graph: 7 of 786, 0.0028). A window-order token permutation (no rolls or partitions) was exact but gave nothing; a kernel for the tagging head's class-query attention came out slower than MLX's GEMMs and not bit-identical, so it was dropped. Core ML / the Neural Engine is a separate, larger decision (different numerics, so it needs a tag-quality evaluation).
 
 Caveat: the bit-identity rests on MLX internals at mlx-swift 0.33.0 (steel GEMM's k order, the softmax and LayerNorm kernels' lane layout). An MLX upgrade that changes them leaves these kernels correct but no longer bit-identical to the MLX-op graph; `RamPlusKernelTests` checks both kernels against the MLX ops bit for bit when `mlx.metallib` sits beside the test binary (CI has none, so it skips there); run it locally when upgrading MLX.
+
+## 2026-12-08 — Mistral3 image prompts: FileID renders `[IMG]` and builds the prompt token IDs itself (`agent/vlm-verify`)
+
+Two faults put an image prompt for a Mistral3-architecture model in the wrong shape. Both predate the in-house tokenizer: the swift-transformers build produced the same tokens.
+
+- **Template.** The pinned Mistral Small 3.x template (d99c…) is text-only. Image parts came out as Python-style text (`[{'type': image}, …]`), so mlx-swift-lm's `Mistral3VLMProcessor` found no `[IMG]` and put the image tokens straight after BOS, ahead of the system prompt. `ChatTemplate` now renders parts as Mistral's own template does: text as written, each image as `[IMG]`, in message order. `Mistral3MessageGenerator` puts images first. The output equals what the Devstral Small 2 template (4045…) renders for the same messages, and the golden tests check that.
+- **Processor.** With `[IMG]` present, the processor decodes the prompt and re-encodes the text on each side of it with special tokens. That gives `<s><s>[SYSTEM_PROMPT]…[INST][IMG]×n<s>text[/INST]`: two BOS at the start and a third after the image. This hits Devstral Small 2 too, whose template already rendered `[IMG]`. `Mistral3PromptProcessor` is registered for `Mistral3Processor` before each vision load. It keeps the upstream image preprocessing and builds the tokens from the chat template's own IDs, with the single `[IMG]` repeated once per patch.
+
+Rejected:
+- Patching mlx-swift-lm. FileID pins it exactly and does not fork it.
+- Making `encode(text:)` skip BOS when the text already starts with one. Every other caller relies on `encode` matching Hugging Face tokenizers, and the encode goldens check that.
+
+Not changed: mlx-swift-lm's Mistral3 path never inserts `[IMG_BREAK]`/`[IMG_END]` between rows, unlike Hugging Face's Pixtral processor. Changing that is a model-side decision and needs a Mistral3 vision model that fits the test Mac.
