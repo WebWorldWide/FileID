@@ -23,7 +23,7 @@ pub struct Timings {
 }
 
 pub struct VlmServer {
-    last_timings: parking_lot::Mutex<Option<Timings>>,
+    last_timings: crate::util::sync::Mutex<Option<Timings>>,
     process: Option<OwnedProcess>,
     own: Option<OwnBackend>,
     base_url: String,
@@ -75,7 +75,7 @@ impl VlmServer {
         if arguments.is_none() && let Some(own) = OwnBackend::start(gguf, mmproj, cancel).await? {
             tracing::info!(model = %crate::platform::redact_path_for_log(gguf), "[VLM-SERVER] ready (in-process)");
             return Ok(Self {
-                last_timings: parking_lot::Mutex::new(None),
+                last_timings: crate::util::sync::Mutex::new(None),
                 process: None,
                 own: Some(own),
                 base_url: String::new(),
@@ -223,7 +223,7 @@ impl VlmServer {
         );
         resources.retain_memory();
         Ok(Self {
-            last_timings: parking_lot::Mutex::new(None),
+            last_timings: crate::util::sync::Mutex::new(None),
             process: Some(child),
             own: None,
             base_url,

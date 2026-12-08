@@ -590,7 +590,7 @@ where
 
     let bytes_done = Arc::new(AtomicU64::new(resume_seed));
     let started = Instant::now();
-    let last_emit_ms = Arc::new(parking_lot::Mutex::new(0u128));
+    let last_emit_ms = Arc::new(crate::util::sync::Mutex::new(0u128));
 
     // Progress channel: chunk tasks post `PartProgress`; one drainer, the SOLE writer of `bytes_done`, folds them in and emits at ≤10 Hz. Bounded, with backpressure (never dropped), so a part's `Rewound` is never lost and lands after that part's own `Advanced` deltas. `bytes_done` is therefore NOT monotonic.
     let (tx, mut rx) = tokio::sync::mpsc::channel::<PartProgress>(512);
@@ -1400,7 +1400,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fileid-pin-total-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let request = pinned_request(&dir, b"already here", Some(12));
-        let seen = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let seen = std::sync::Arc::new(crate::util::sync::Mutex::new(Vec::new()));
         let sink = seen.clone();
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         super::download_parallel(offline_client(), request, cancel, move |p| sink.lock().push((p.bytes_done, p.bytes_total)))

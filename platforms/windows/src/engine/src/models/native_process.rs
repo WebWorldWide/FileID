@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Result};
 #[cfg(windows)]
 use anyhow::Context;
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 use tokio::process::{Child, Command};
 use crate::resource_scheduler::Lease;

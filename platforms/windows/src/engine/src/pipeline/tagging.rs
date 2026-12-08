@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use tokio::sync::{mpsc, Semaphore};
 
 fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
@@ -1068,7 +1068,7 @@ impl PreDecoded {
 struct PredecodeBudget {
     capacity: usize,
     used: Mutex<usize>,
-    freed: parking_lot::Condvar,
+    freed: crate::util::sync::Condvar,
 }
 
 impl PredecodeBudget {
@@ -1076,7 +1076,7 @@ impl PredecodeBudget {
         Arc::new(Self {
             capacity,
             used: Mutex::new(0),
-            freed: parking_lot::Condvar::new(),
+            freed: crate::util::sync::Condvar::new(),
         })
     }
 
@@ -1098,8 +1098,7 @@ impl PredecodeBudget {
             {
                 break;
             }
-            self.freed
-                .wait_for(&mut used, std::time::Duration::from_millis(100));
+            used = self.freed.wait_timeout(used, std::time::Duration::from_millis(100)).0;
         }
         if coord.is_cancelled() {
             return None;

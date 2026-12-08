@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::OptionalExtension;
 use super::deep_scope::{DeepScope, ScopeError};
 
@@ -1134,7 +1134,7 @@ mod scope_admission_tests;
 #[cfg(test)]
 mod tests {
     use super::append_caption_chunk;
-    use parking_lot::Mutex;
+    use crate::util::sync::Mutex;
     use std::sync::Arc;
 
     fn run_caption_chunks(chunks: &[&str]) -> String {

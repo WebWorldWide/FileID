@@ -1,5 +1,5 @@
 use anyhow::Result;
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 

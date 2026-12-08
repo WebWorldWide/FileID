@@ -3,7 +3,7 @@ use crate::ipc::{
     CatalogChapter, CatalogHit, CatalogJob, CatalogRequest, CatalogResponse, EventPayload, IpcEvent, Wrap,
 };
 use anyhow::{bail, Result};
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::sync::Arc;
 

@@ -6,7 +6,7 @@ use crate::{
     util::hnsw_index::{self, Graph, Searcher},
 };
 use anyhow::{bail, ensure, Result};
-use parking_lot::{Condvar, Mutex};
+use crate::util::sync::{Condvar, Mutex};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -222,7 +222,7 @@ impl CatalogIndex {
             cancel.store(true, Ordering::Relaxed);
         }
         while state.worker.is_some() {
-            self.changed.wait(&mut state);
+            state = self.changed.wait(state);
         }
     }
     pub fn control(self: &Arc<Self>, request: &CatalogRequest) -> Result<()> {

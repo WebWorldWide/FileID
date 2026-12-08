@@ -62,7 +62,7 @@ pub use clip_tokenizer::ClipTokenizer;
 
 /// The first idle session starting at `preferred`; the caller waits on its preferred one only when all are busy
 /// (indexing by worker number alone queued two workers on one session while another sat idle).
-pub fn checkout<T>(pool: &[parking_lot::Mutex<T>], preferred: usize) -> parking_lot::MutexGuard<'_, T> {
+pub fn checkout<T>(pool: &[crate::util::sync::Mutex<T>], preferred: usize) -> crate::util::sync::MutexGuard<'_, T> {
     let start = preferred % pool.len();
     (0..pool.len())
         .find_map(|offset| pool[(start + offset) % pool.len()].try_lock())
@@ -72,7 +72,7 @@ pub fn checkout<T>(pool: &[parking_lot::Mutex<T>], preferred: usize) -> parking_
 #[cfg(test)]
 mod pool_tests {
     use super::checkout;
-    use parking_lot::Mutex;
+    use crate::util::sync::Mutex;
 
     #[test]
     fn checkout_takes_an_idle_session_before_waiting_on_a_busy_one() {

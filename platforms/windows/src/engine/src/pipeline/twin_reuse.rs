@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use tokio::sync::Notify;
 
 pub type ContentHash = [u8; 32];

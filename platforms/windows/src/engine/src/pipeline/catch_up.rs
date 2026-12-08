@@ -1,6 +1,6 @@
 //! What a scan still owes a file after its main pass, and what it remembers about files it could not read. Both live in `scan_catchup` (catalog v34), also read by older Swift-engine catalogs, so work left owed by either is finished.
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 
 pub const TAGS_OWED: i64 = 1;
 pub const CAREFUL_TEXT_OWED: i64 = 2;

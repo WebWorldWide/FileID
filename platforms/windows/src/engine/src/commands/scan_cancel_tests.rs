@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 
 use super::scan::handle_start_scan;
 use crate::ipc::{self, sink::Sink, EventPayload};

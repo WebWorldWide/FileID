@@ -109,8 +109,8 @@ pub struct InferenceSession {
 
 type CacheKey = (PathBuf, u64, Option<std::time::SystemTime>, String);
 
-static COMPILED: parking_lot::Mutex<Option<HashMap<CacheKey, Arc<parking_lot::Mutex<Weak<CompiledModel>>>>>> =
-    parking_lot::Mutex::new(None);
+static COMPILED: crate::util::sync::Mutex<Option<HashMap<CacheKey, Arc<crate::util::sync::Mutex<Weak<CompiledModel>>>>>> =
+    crate::util::sync::Mutex::new(None);
 
 impl InferenceSession {
     pub fn load(label: &str, path: &Path, specs: &[InputSpec]) -> Result<Self> {

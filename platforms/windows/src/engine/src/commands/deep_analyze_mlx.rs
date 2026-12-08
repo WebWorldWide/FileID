@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 
 use super::deep_analyze::{append_caption_chunk, batch_eta_seconds, emit_scope_failure, fetch_naming, same_people, SOURCE_CHANGED, scoped_catalog_path, ScopeFailure};
 use super::deep_scope::{DeepScope, ScopeError};

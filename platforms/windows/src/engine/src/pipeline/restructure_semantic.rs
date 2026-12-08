@@ -700,7 +700,6 @@ const POSTING_BUDGET: usize = 3_000;
 
 /// The `k` nearest files for multi-hot vectors at library scale, from an inverted index of the token dimensions instead of all n^2 pairs. Files with no token in common score only on the time features, so they are left out of the candidates; the similarity of every candidate is the same dense dot product the all-pairs search uses.
 fn sparse_neighbours(fused: &[Vec<f32>], k: usize) -> Vec<Vec<Neighbor>> {
-    use rayon::prelude::*;
     let n = fused.len();
     let tokens = fused.first().map_or(0, |v| v.len().saturating_sub(TIME_DIMS));
     let mut postings: Vec<Vec<u32>> = vec![Vec::new(); tokens];
@@ -711,46 +710,46 @@ fn sparse_neighbours(fused: &[Vec<f32>], k: usize) -> Vec<Vec<Neighbor>> {
             }
         }
     }
-    (0..n)
-        .into_par_iter()
-        .map_init(
-            || (vec![u32::MAX; n], Vec::<usize>::new()),
-            |(stamp, candidates), i| {
-                candidates.clear();
-                let mut own: Vec<&[u32]> =
-                    fused[i][..tokens].iter().enumerate().filter(|(_, v)| **v != 0.0).map(|(dim, _)| postings[dim].as_slice()).collect();
-                own.sort_by_key(|list| list.len());
-                let mut walked = 0usize;
-                for list in own {
-                    // A token most files carry would put every file in the candidates; take the files scanned next to this one, which are the ones in its folder.
-                    let list = if list.len() > POSTING_BUDGET {
-                        let at = list.partition_point(|&j| (j as usize) < i);
-                        let from = at.saturating_sub(POSTING_BUDGET / 2).min(list.len() - POSTING_BUDGET);
-                        &list[from..from + POSTING_BUDGET]
-                    } else {
-                        list
-                    };
-                    walked += list.len();
-                    if walked > POSTING_BUDGET && !candidates.is_empty() {
-                        break;
-                    }
-                    for &j in list {
-                        let j = j as usize;
-                        if j != i && stamp[j] != i as u32 {
-                            stamp[j] = i as u32;
-                            candidates.push(j);
-                        }
+    crate::util::parallel::map_init(
+        "fileid-neighbours",
+        n,
+        crate::util::parallel::available_threads(),
+        || (vec![u32::MAX; n], Vec::<usize>::new()),
+        |(stamp, candidates), i| {
+            candidates.clear();
+            let mut own: Vec<&[u32]> =
+                fused[i][..tokens].iter().enumerate().filter(|(_, v)| **v != 0.0).map(|(dim, _)| postings[dim].as_slice()).collect();
+            own.sort_by_key(|list| list.len());
+            let mut walked = 0usize;
+            for list in own {
+                // A token most files carry would put every file in the candidates; take the files scanned next to this one, which are the ones in its folder.
+                let list = if list.len() > POSTING_BUDGET {
+                    let at = list.partition_point(|&j| (j as usize) < i);
+                    let from = at.saturating_sub(POSTING_BUDGET / 2).min(list.len() - POSTING_BUDGET);
+                    &list[from..from + POSTING_BUDGET]
+                } else {
+                    list
+                };
+                walked += list.len();
+                if walked > POSTING_BUDGET && !candidates.is_empty() {
+                    break;
+                }
+                for &j in list {
+                    let j = j as usize;
+                    if j != i && stamp[j] != i as u32 {
+                        stamp[j] = i as u32;
+                        candidates.push(j);
                     }
                 }
-                #[cfg(test)]
-                SCORED.fetch_add(candidates.len(), std::sync::atomic::Ordering::Relaxed);
-                top_k_neighbours(
-                    candidates.iter().map(|&j| Neighbor { idx: j, similarity: dot_lanes(&fused[i], &fused[j]) }).collect(),
-                    k,
-                )
-            },
-        )
-        .collect()
+            }
+            #[cfg(test)]
+            SCORED.fetch_add(candidates.len(), std::sync::atomic::Ordering::Relaxed);
+            top_k_neighbours(
+                candidates.iter().map(|&j| Neighbor { idx: j, similarity: dot_lanes(&fused[i], &fused[j]) }).collect(),
+                k,
+            )
+        },
+    )
 }
 
 /// Clusters fused vectors with the density algorithm: brute-force cosine kNN below `HNSW_MIN`, HNSW above.
@@ -766,23 +765,19 @@ fn cluster(fused: &[Vec<f32>], params: Hyperparameters, exact_only: bool) -> Vec
     let top_k = |hits: Vec<Neighbor>| top_k_neighbours(hits, k);
     // Below HNSW_MIN every list is computed once, in parallel, before clustering: the clusterer asks for each file's neighbours up to three times, and a per-query scan was most of a plan's time (1.1 s of 1.9 s on 3,400 photos).
     let exact: Option<Vec<Vec<Neighbor>>> = hnsw.is_none().then(|| {
-        use rayon::prelude::*;
         if exact_only && n > EXACT_ALL_PAIRS_MAX {
             #[cfg(test)]
             BLOCKED_SEARCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             return sparse_neighbours(fused, k);
         }
-        (0..n)
-            .into_par_iter()
-            .map(|i| {
-                top_k(
-                    (0..n)
-                        .filter(|&j| j != i)
-                        .map(|j| Neighbor { idx: j, similarity: dot_lanes(&fused[i], &fused[j]) })
-                        .collect(),
-                )
-            })
-            .collect()
+        crate::util::parallel::map("fileid-neighbours", n, crate::util::parallel::available_threads(), |i| {
+            top_k(
+                (0..n)
+                    .filter(|&j| j != i)
+                    .map(|j| Neighbor { idx: j, similarity: dot_lanes(&fused[i], &fused[j]) })
+                    .collect(),
+            )
+        })
     });
 
     let mut knn_search = crate::util::hnsw_index::Searcher::default();

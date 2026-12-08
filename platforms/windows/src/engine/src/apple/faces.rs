@@ -7,7 +7,7 @@ use std::ffi::c_char;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use serde::Deserialize;
 
 use super::{c_path, ffi, take_string};

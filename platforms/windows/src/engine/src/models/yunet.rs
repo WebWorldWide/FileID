@@ -81,7 +81,7 @@ impl YuNet {
 
     /// Holds the session lock only for the forward pass; letterbox, tensor fill, decode and NMS run on the caller's
     /// thread.
-    pub fn detect_shared(pool: &[parking_lot::Mutex<Self>], preferred: usize, rgb: &[u8], width: u32, height: u32) -> Result<Vec<Detection>> {
+    pub fn detect_shared(pool: &[crate::util::sync::Mutex<Self>], preferred: usize, rgb: &[u8], width: u32, height: u32) -> Result<Vec<Detection>> {
         let Some(input) = Self::prepare(rgb, width, height)? else {
             return Ok(Vec::new());
         };

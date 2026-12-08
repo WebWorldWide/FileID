@@ -391,7 +391,7 @@ pub(crate) fn recover_stranded_claims() -> usize {
 /// done, imports the Swift Trash journal when the Mac app hosts this engine, and (macOS) repairs catalog rows of files
 /// a kill left in the Trash. Returns how many claims were put back.
 pub(crate) fn recover_at_startup(
-    db: Option<&std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>>,
+    db: Option<&std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>>,
 ) -> usize {
     let reclaimed = recover_stranded_claims();
     if let Some(db) = db {
@@ -430,7 +430,7 @@ pub(crate) fn recover_at_startup(
 pub(crate) fn put_back_interrupted_batch(
     path: &std::path::Path,
     key: &[u8],
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     restore: impl Fn(&str) -> anyhow::Result<crate::ipc::BulkActionResult>,
 ) -> usize {
     let Ok(raw) = std::fs::read(path) else {
@@ -481,7 +481,7 @@ const RECONCILE_BATCHES: usize = 50;
 /// journals a found location the write-ahead entry lacked.
 #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
 pub(crate) fn reconcile_trashed_rows(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     locate: impl Fn(&TrashLogItem) -> Option<std::path::PathBuf>,
 ) -> usize {
     let (Ok(path), Ok(key)) = (paths::trash_log_path(), hmac::log_hmac_key()) else {
@@ -494,7 +494,7 @@ pub(crate) fn reconcile_trashed_rows(
 fn reconcile_trashed_rows_in(
     path: &std::path::Path,
     key: &[u8],
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     locate: impl Fn(&TrashLogItem) -> Option<std::path::PathBuf>,
 ) -> usize {
     let Ok(raw) = std::fs::read(path) else {
@@ -657,7 +657,7 @@ mod tests {
         entry.items[0].original_path = gone_path.clone();
         let log = own_log();
         append_at(&log, &log_hmac_key().unwrap(), &entry).unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
 
         let dropped = reconcile_trashed_rows_in(&log, &log_hmac_key().unwrap(), &db, |item| (item.original_path == gone_path).then(|| std::path::PathBuf::from("/Trash/face.jpg")));
 
@@ -683,7 +683,7 @@ mod tests {
         for n in 0..=RECONCILE_BATCHES {
             append(&make_entry(&format!("noise-{n}-{}", crate::util::uuid::Uuid::new_v4()))).unwrap();
         }
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
 
         let dropped = reconcile_trashed_rows_in(&log, &log_hmac_key().unwrap(), &db, |_| Some(std::path::PathBuf::from("/Trash/a.jpg")));
 
@@ -693,7 +693,7 @@ mod tests {
     fn interrupted_batch_fixture(
         items: usize,
         in_trash: usize,
-    ) -> (std::path::PathBuf, std::path::PathBuf, Vec<std::path::PathBuf>, TrashLogEntry, std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>) {
+    ) -> (std::path::PathBuf, std::path::PathBuf, Vec<std::path::PathBuf>, TrashLogEntry, std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>) {
         let dir = std::env::temp_dir().join(format!("fileid-interrupted-trash-{}", crate::util::uuid::Uuid::new_v4()));
         let trash = dir.join("Trash");
         std::fs::create_dir_all(&trash).unwrap();
@@ -715,7 +715,7 @@ mod tests {
             }
             originals.push(original);
         }
-        (dir, trash, originals, entry, std::sync::Arc::new(parking_lot::Mutex::new(conn)))
+        (dir, trash, originals, entry, std::sync::Arc::new(crate::util::sync::Mutex::new(conn)))
     }
 
     fn put_everything_back_from(trash: &std::path::Path, originals: &[std::path::PathBuf]) -> impl Fn(&str) -> anyhow::Result<crate::ipc::BulkActionResult> {
@@ -1063,7 +1063,7 @@ mod reconcile_tests {
         file.write_all(line.as_bytes()).unwrap();
     }
 
-    fn rows(db: &Arc<parking_lot::Mutex<rusqlite::Connection>>) -> Vec<i64> {
+    fn rows(db: &Arc<crate::util::sync::Mutex<rusqlite::Connection>>) -> Vec<i64> {
         let conn = db.lock();
         let mut stmt = conn.prepare("SELECT id FROM files ORDER BY id").unwrap();
         stmt.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
@@ -1086,7 +1086,7 @@ mod reconcile_tests {
         }
         conn.execute("INSERT INTO persons (id, name, file_count, created_at) VALUES (9, 'Kim', 1, 0)", []).unwrap();
         conn.execute("INSERT INTO face_prints (file_id, person_id, print_data, bbox) VALUES (1, 9, X'00', '{}')", []).unwrap();
-        let db = Arc::new(parking_lot::Mutex::new(conn));
+        let db = Arc::new(crate::util::sync::Mutex::new(conn));
 
         let key = log_hmac_key().unwrap();
         let batch = crate::util::uuid::Uuid::new_v4().to_string();

@@ -96,7 +96,7 @@ pub(super) fn model_stack(worker_count: usize) -> ModelStack {
 }
 
 /// RAM++ on tract, one session: the MLX load failed (no Metal, `FILEID_RAMPLUS_BACKEND=onnx`), and the installed memory holds the f32 graph.
-fn tract_ram_plus_pool() -> Option<Vec<parking_lot::Mutex<crate::models::ram_plus::RamPlusTagger>>> {
+fn tract_ram_plus_pool() -> Option<Vec<crate::util::sync::Mutex<crate::models::ram_plus::RamPlusTagger>>> {
     let tags = crate::models::ram_plus::default_tags_path().ok().filter(|tags| tags.is_file())?;
     let installed_gb = crate::platform::physical_memory_gb();
     if !crate::platform::ram_plus_fits_in_memory(installed_gb) {

@@ -604,7 +604,7 @@ fn sweep_stale_planning_scratch(dir: &Path) {
 }
 
 fn plan_large_library(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     library_root: &str,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> anyhow::Result<RestructurePlan> {
@@ -614,7 +614,7 @@ fn plan_large_library(
 
 #[cfg(test)]
 fn plan_large_library_in(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     library_root: &str,
     dir: &Path,
 ) -> anyhow::Result<RestructurePlan> {
@@ -623,7 +623,7 @@ fn plan_large_library_in(
 }
 
 fn plan_large_library_in_with_cancel(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     library_root: &str,
     dir: &Path,
     cancel: &std::sync::atomic::AtomicBool,
@@ -957,7 +957,7 @@ async fn stop_cancelled_plan(
 /// Walks the `files` table for the picked library root, classifies each file, and emits a `restructurePlan` event with the proposed moves and per-category counts for the Restructure tab's Sankey + tree-diff.
 pub(crate) async fn handle_plan_restructure(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::PlanRestructurePayload,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
@@ -1472,7 +1472,7 @@ pub(crate) async fn handle_plan_restructure(
 /// Applies a previously-planned set of moves on disk and updates DB rows. Path-traversal safe (every destination must canonicalize inside the library root); supports symlink mode for non-destructive preview.
 pub(crate) async fn handle_undo_restructure(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::UndoRestructurePayload,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
@@ -1566,7 +1566,7 @@ async fn send_read_only_apply_refusal(sink: &Sink, error: &anyhow::Error, reques
 
 pub(crate) async fn handle_apply_restructure(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::ApplyRestructurePayload,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
@@ -2010,7 +2010,7 @@ mod tests {
         let root_text = root.to_string_lossy().into_owned();
         let (plan_id, _preview) =
             write_stored_plan_in(&spool_dir, &root_text, moves.into_iter().map(Ok), 3).unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let apply =
             crate::pipeline::restructure_apply::RestructureApply::new(db, root.clone(), false);
         let (stream, tiers, stored_total) =
@@ -2088,7 +2088,7 @@ mod tests {
 
         let (stream, stored_total) =
             open_stored_plan_in(&spool_dir, &plan_id, &root_text).unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let apply = crate::pipeline::restructure_apply::RestructureApply::new(
             db,
             root.clone(),
@@ -2144,7 +2144,7 @@ mod tests {
             )
             .unwrap();
         }
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let dir = std::env::temp_dir().join(format!(
             "fileid-million-plan-{}-{}",
             std::process::id(),
@@ -2170,7 +2170,7 @@ mod tests {
     #[test]
     fn large_plan_sweeps_stale_planning_scratch() {
         let conn = crate::db::test_support::memory_db();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let dir = std::env::temp_dir().join(format!(
             "fileid-stale-scratch-{}-{}",
             std::process::id(),
@@ -2206,7 +2206,7 @@ mod tests {
             [],
         )
         .unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let dir = std::env::temp_dir().join(format!("fileid-large-identity-{}", crate::util::uuid::Uuid::new_v4()));
         let plan = plan_large_library_in(&db, "/library", &dir).unwrap();
         let moved = plan.moves.iter().find(|m| m.file_id == 7).expect("the file is planned");
@@ -2222,7 +2222,7 @@ mod tests {
         use std::sync::atomic::AtomicBool;
 
         let conn = Connection::open_in_memory().unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let dir = std::env::temp_dir().join(format!(
             "fileid-cancelled-plan-{}-{}",
             std::process::id(),
@@ -2269,7 +2269,7 @@ mod tests {
             rusqlite::params![src.to_string_lossy()],
         )
         .unwrap();
-        let db = Arc::new(parking_lot::Mutex::new(conn));
+        let db = Arc::new(crate::util::sync::Mutex::new(conn));
 
         let dest = root.join("Sorted").join("a.jpg").to_string_lossy().into_owned();
         let payload = ipc::ApplyRestructurePayload {
@@ -2338,7 +2338,7 @@ mod tests {
         }
         let payload = ipc::ApplyRestructurePayload { library_root: library.to_string_lossy().into_owned(), plan_id: None, moves, use_symlinks: false };
         let (sink, mut rx) = Sink::channel_for_test(8);
-        handle_apply_restructure(sink, Arc::new(parking_lot::Mutex::new(conn)), payload, Arc::new(AtomicBool::new(false))).await;
+        handle_apply_restructure(sink, Arc::new(crate::util::sync::Mutex::new(conn)), payload, Arc::new(AtomicBool::new(false))).await;
 
         let (mut counts, mut refusal) = (None, None);
         while let Ok(event) = rx.try_recv() {
@@ -2399,7 +2399,7 @@ mod tests {
             use_symlinks: false,
         };
         let (sink, mut rx) = Sink::channel_for_test(8);
-        handle_apply_restructure(sink, Arc::new(parking_lot::Mutex::new(conn)), payload, Arc::new(AtomicBool::new(false))).await;
+        handle_apply_restructure(sink, Arc::new(crate::util::sync::Mutex::new(conn)), payload, Arc::new(AtomicBool::new(false))).await;
 
         let mut counts = None;
         let mut notice = None;
@@ -2492,7 +2492,7 @@ mod tests {
         )
         .unwrap();
         let apply = RestructureApply::new(
-            std::sync::Arc::new(parking_lot::Mutex::new(conn)),
+            std::sync::Arc::new(crate::util::sync::Mutex::new(conn)),
             root.clone(),
             false,
         )
@@ -2568,7 +2568,7 @@ mod tests {
         std::fs::remove_file(&vanished_source).unwrap();
 
         let apply = RestructureApply::new(
-            std::sync::Arc::new(parking_lot::Mutex::new(conn)),
+            std::sync::Arc::new(crate::util::sync::Mutex::new(conn)),
             root.clone(),
             false,
         )
@@ -2630,7 +2630,7 @@ mod tests {
         let conn = crate::db::test_support::memory_db();
         let cancel = Arc::new(AtomicBool::new(true));
         let apply = RestructureApply::new(
-            Arc::new(parking_lot::Mutex::new(conn)),
+            Arc::new(crate::util::sync::Mutex::new(conn)),
             root.clone(),
             false,
         )
@@ -2780,7 +2780,7 @@ mod tests {
             )
             .unwrap();
         }
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let plan_dir = root.join("plans");
 
         let plan =
@@ -2933,7 +2933,7 @@ mod tests {
         };
 
         let journal_path = root.join("undo.json");
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let apply = RestructureApply::new(db, root.clone(), false)
             .with_strict_destinations()
             .with_undo_journal_path(journal_path.clone());
@@ -3195,7 +3195,7 @@ mod tests {
             )
             .unwrap();
         }
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let (sink, mut events) = Sink::channel_for_test(8);
         let payload = ipc::PlanRestructurePayload {
             library_root: root.to_string_lossy().into_owned(),
@@ -3245,7 +3245,7 @@ mod tests {
             rusqlite::params![source.to_string_lossy()],
         )
         .unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let root_text = root.to_string_lossy().into_owned();
 
         let large = plan_large_library_in(&db, &root_text, &root.join("plans")).unwrap();

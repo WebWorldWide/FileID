@@ -27,7 +27,7 @@ async fn the_plan_publishes_confidence_counts_that_match_its_moves_and_sum_to_th
         )
         .unwrap();
     }
-    let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+    let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
     let (sink, mut events) = Sink::channel_for_test(8);
     let payload = ipc::PlanRestructurePayload { library_root: root.to_string_lossy().into_owned(), supports_paged_plans: false };
     handle_plan_restructure(sink, db, payload, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))).await;

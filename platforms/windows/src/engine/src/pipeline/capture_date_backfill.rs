@@ -4,7 +4,7 @@ use crate::util::hex;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::{params, Connection};
 
 use crate::scan_roots::{prefix_upper_bound, root_descendant_prefix};
@@ -115,7 +115,6 @@ fn run_chunked(
     read_chunk: usize,
 ) -> usize {
     use super::catch_up::Progress;
-    use rayon::prelude::*;
     if is_done(&database.lock(), state_dir, root) {
         return 0;
     }
@@ -133,7 +132,6 @@ fn run_chunked(
     if skipped > 0 {
         progress(Progress::Advance(skipped as u64));
     }
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(READ_THREADS).thread_name(|index| format!("capture-dates-{index}")).build();
     let mut fixed = 0;
     for chunk in photos[skipped..].chunks(read_chunk) {
         if cancelled() {
@@ -153,10 +151,8 @@ fn run_chunked(
                 .flatten()?;
             stored.is_none_or(|stored| (stored - captured).abs() > 1.0).then_some((*id, captured))
         };
-        let fixes: Vec<(i64, f64)> = match &pool {
-            Ok(pool) => pool.install(|| chunk.par_iter().filter_map(check).collect()),
-            Err(_) => chunk.iter().filter_map(check).collect(),
-        };
+        let fixes: Vec<(i64, f64)> =
+            crate::util::parallel::map("capture-dates", chunk.len(), READ_THREADS, |i| check(&chunk[i])).into_iter().flatten().collect();
         if let Err(error) = write_chunk(&mut database.lock(), &fixes) {
             tracing::warn!(%error, "capture-date backfill could not update the catalog; retrying next scan");
             return fixed;

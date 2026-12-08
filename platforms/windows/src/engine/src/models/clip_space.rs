@@ -38,7 +38,7 @@ fn artifacts(kind: &str) -> Vec<super::registry::FileEntry> {
 type VerifiedKey = (std::path::PathBuf, String, usize);
 
 /// Files that passed the checksum with the (size, mtime) they had then; the same pair is not hashed again.
-static VERIFIED: parking_lot::Mutex<Vec<(VerifiedKey, u64, std::time::SystemTime)>> = parking_lot::Mutex::new(Vec::new());
+static VERIFIED: crate::util::sync::Mutex<Vec<(VerifiedKey, u64, std::time::SystemTime)>> = crate::util::sync::Mutex::new(Vec::new());
 
 pub fn verify(path: &Path, kind: &str, index: usize) -> Result<()> {
     verify_with(path, kind, index, hash_matches)

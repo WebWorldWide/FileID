@@ -19,7 +19,9 @@ jpeg = ["dep:fileid-jpeg"]
 base64 = []
 dirlist = []
 mpmc = ["dep:tokio"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc"]
+locks = []
+parallel = []
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc", "locks", "parallel"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -94,3 +96,13 @@ required-features = ["dirlist"]
 name = "new_mpmc"
 path = "src/bin/new_mpmc.rs"
 required-features = ["mpmc"]
+
+[[bin]]
+name = "new_locks"
+path = "src/bin/new_locks.rs"
+required-features = ["locks"]
+
+[[bin]]
+name = "new_parallel"
+path = "src/bin/new_parallel.rs"
+required-features = ["parallel"]

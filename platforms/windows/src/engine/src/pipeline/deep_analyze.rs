@@ -57,7 +57,7 @@ impl Drop for TempFileGuard {
 }
 
 pub(crate) async fn analyze_file(
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     runner: &crate::models::vlm::VlmRunner,
     file_id: i64,
     model_kind: &str,
@@ -70,7 +70,7 @@ pub(crate) async fn analyze_file(
 }
 
 pub(crate) async fn analyze_file_scoped(
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     runner: &crate::models::vlm::VlmRunner,
     file_id: i64,
     model_kind: &str,
@@ -210,7 +210,7 @@ fn ensure_available_offline(path: &std::path::Path, online_only: bool) -> anyhow
 
 /// Resolves a file's on-disk path and rasterizes it for the VLM: images pass through, video → 25%-duration keyframe, PDF → page-1 render. Returns the image path plus an optional temp path the caller must clean up. Shared by the per-file CLI and the persistent-server path.
 pub(crate) async fn rasterize_for_vlm(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     file_id: i64,
     scope: Option<&crate::commands::deep_scope::DeepScope>,
 ) -> anyhow::Result<(std::path::PathBuf, Option<std::path::PathBuf>)> {
@@ -378,7 +378,7 @@ fn persist_vlm_results(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0);
-    // Single transaction so the caption/name UPDATE and the vlm-tag DELETE+INSERT commit atomically: a crash between them must not drop a file's VLM tags. `unchecked_` because callers hold `conn` behind a parking_lot::Mutex.
+    // Single transaction so the caption/name UPDATE and the vlm-tag DELETE+INSERT commit atomically: a crash between them must not drop a file's VLM tags. `unchecked_` because callers hold `conn` behind a `util::sync::Mutex`.
     let tx = conn.unchecked_transaction()?;
     context.validate(&tx)?;
     let reviewed_name = (mode.requests_rename() && context.label.is_some()).then(|| context.proposed_name());
@@ -490,13 +490,13 @@ const TRANSCRIPTION_MAX_TOKENS: u32 = 320;
 
 /// Text-bearing image (or image-only PDF) whose OCR is missing or mangled — see
 /// `text_reading::needs_transcription`.
-fn transcription_wanted(db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>, file_id: i64) -> bool {
+fn transcription_wanted(db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>, file_id: i64) -> bool {
     text_reading::transcription_candidate(&db.lock(), file_id).unwrap_or(false)
 }
 
 /// The caption already persisted, so a failed transcription only logs; the next
 /// Deep Analyze run retries it.
-fn store_transcription_output(db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>, file_id: i64, raw: &str) {
+fn store_transcription_output(db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>, file_id: i64, raw: &str) {
     if let Some((text, handwritten)) = text_reading::parse_transcription(raw)
         && let Err(error) = text_reading::store_transcription(&db.lock(), file_id, &text, handwritten) {
             tracing::warn!(?error, "[DEEP] transcription persist failed");
@@ -574,7 +574,7 @@ async fn visual_answers<A: VisualAsker>(
 
 /// Analyze one file through the PERSISTENT llama-server (model already loaded, no per-call reload). Documents are named from their text, audio from tags or a speech transcript, 3D models from a render (or embedded names when it fails); everything else takes the visual path. `Both` and `CaptionAndTags` ask for caption, tags and filename in ONE request, with separate prompts only as fallbacks. Results go to `on_token` in one shot (non-streaming).
 pub(crate) async fn analyze_file_via_server(
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     server: &crate::models::vlm_server::VlmServer,
     file_id: i64,
     model_kind: &str,
@@ -668,7 +668,7 @@ pub(crate) async fn analyze_file_via_server(
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn analyze_file_via_mlx(
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     lease: &mut crate::apple::vlm::MlxLease,
     file_id: i64,
     model_kind: &str,
@@ -760,7 +760,7 @@ async fn complete_text_cancellable(
 }
 
 fn analysis_source(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     file_id: i64,
     scope: Option<&crate::commands::deep_scope::DeepScope>,
 ) -> anyhow::Result<(std::path::PathBuf, String)> {
@@ -784,7 +784,7 @@ fn analysis_source(
 
 #[allow(clippy::too_many_arguments)]
 async fn analyze_document_via_server(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     server: &crate::models::vlm_server::VlmServer,
     file_id: i64,
     model_kind: &str,
@@ -863,7 +863,7 @@ async fn analyze_document_via_server(
 /// material names. 3D models prefer the visual path when `model_to_vlm`.
 /// Returns None for every other kind.
 async fn analyze_metadata_named_file(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     file_id: i64,
     model_kind: &str,
     mode: AnalyzeMode,
@@ -1391,7 +1391,7 @@ mod tests {
     }
 
     struct Recorder<'a> {
-        sent: &'a parking_lot::Mutex<Vec<(String, u32)>>,
+        sent: &'a crate::util::sync::Mutex<Vec<(String, u32)>>,
         reply: &'a str,
     }
 
@@ -1403,7 +1403,7 @@ mod tests {
     }
 
     async fn requests_for(mode: AnalyzeMode, context: &NamingContext, reply: &str) -> (Vec<(String, u32)>, Option<String>) {
-        let sent = parking_lot::Mutex::new(Vec::new());
+        let sent = crate::util::sync::Mutex::new(Vec::new());
         let (_, _, name) =
             visual_answers(mode.asked_of_model(context), &context.subjects, &Recorder { sent: &sent, reply }).await.unwrap();
         (sent.into_inner(), name)

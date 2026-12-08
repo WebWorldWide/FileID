@@ -103,9 +103,9 @@ async fn async_main() -> Result<()> {
 
     // Open the DB up front so migrations apply and any failure surfaces before the app is told the engine is ready. Handlers share it as Arc<Mutex<..>>; it is checkpointed and closed on shutdown.
     let db_path = paths::db_path()?;
-    let (db_conn, db_open_error): (Option<std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>>, _) =
+    let (db_conn, db_open_error): (Option<std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>>, _) =
         match db::open_writer(&db_path) {
-            Ok(c) => (Some(std::sync::Arc::new(parking_lot::Mutex::new(c))), None),
+            Ok(c) => (Some(std::sync::Arc::new(crate::util::sync::Mutex::new(c))), None),
             Err(err) => {
                 tracing::error!(?err, path = %platform::redact_path_for_log(&db_path), "failed to open database");
                 (None, Some(err))
@@ -198,8 +198,8 @@ async fn async_main() -> Result<()> {
         }
 
     // Active scan coordinator: None when idle; set by StartScan, consulted by PauseScan / ResumeScan / CancelScan.
-    let scan_state: Arc<parking_lot::Mutex<Option<coordinator::ScanCoordinator>>> =
-        Arc::new(parking_lot::Mutex::new(None));
+    let scan_state: Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>> =
+        Arc::new(crate::util::sync::Mutex::new(None));
     // Reserves scan admission before the task waits on the mutation gate (the coordinator is installed right after the gate is acquired), so duplicate queued scans are rejected.
     let scan_active: Arc<std::sync::atomic::AtomicBool> =
         Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -296,7 +296,7 @@ async fn async_main() -> Result<()> {
                             continue;
                         }
                         Ok(BoundedRead::Line(text)) => {
-                            // Panic firewall: handle_line and the serde decode run inside this spawned loop, whose JoinHandle is only aborted, never awaited, so an uncaught panic would silently kill the loop and leave a zombie engine holding the DB writer. Catch it, emit a structured error and keep serving; parking_lot locks do not poison.
+                            // Panic firewall: handle_line and the serde decode run inside this spawned loop, whose JoinHandle is only aborted, never awaited, so an uncaught panic would silently kill the loop and leave a zombie engine holding the DB writer. Catch it, emit a structured error and keep serving; the engine's locks (util::sync) recover from poisoning.
                             let handled = crate::util::panic_guard::catch_panic(handle_line(&d, &text)).await;
                             if handled.is_err() {
                                 emit_handler_panic(&d.sink).await;
@@ -559,7 +559,7 @@ fn request_scan_cancel(cancel: &std::sync::atomic::AtomicBool) {
 
 #[derive(Clone, Default)]
 struct RestructureCancelRegistry {
-    tokens: Arc<parking_lot::Mutex<Vec<Arc<std::sync::atomic::AtomicBool>>>>,
+    tokens: Arc<crate::util::sync::Mutex<Vec<Arc<std::sync::atomic::AtomicBool>>>>,
 }
 
 impl RestructureCancelRegistry {
@@ -707,7 +707,7 @@ struct AfterScan {
     db: Writer,
     jobs: job_queue::JobQueue,
     gate: Arc<tokio::sync::Mutex<()>>,
-    scan_state: Arc<parking_lot::Mutex<Option<coordinator::ScanCoordinator>>>,
+    scan_state: Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
     active: Flag,
     cancel: Flag,
 }
@@ -778,7 +778,7 @@ async fn emit_deep_analyze_gpu_blocked(sink: &Sink, model_kind: String) {
 async fn spawn_mutation<F>(
     gate: &Arc<tokio::sync::Mutex<()>>,
     sink: &Sink,
-    scan_state: &Arc<parking_lot::Mutex<Option<coordinator::ScanCoordinator>>>,
+    scan_state: &Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
     operation: F,
 ) where
     F: std::future::Future<Output = ()> + Send + 'static,
@@ -797,7 +797,7 @@ async fn spawn_mutation<F>(
 async fn spawn_mutation_with_rejection<F>(
     gate: &Arc<tokio::sync::Mutex<()>>,
     sink: &Sink,
-    scan_state: &Arc<parking_lot::Mutex<Option<coordinator::ScanCoordinator>>>,
+    scan_state: &Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
     rejection_event: IpcEvent,
     operation: F,
 ) where
@@ -817,7 +817,7 @@ async fn spawn_mutation_with_rejection<F>(
 async fn spawn_mutation_with_interval<F>(
     gate: &Arc<tokio::sync::Mutex<()>>,
     sink: &Sink,
-    scan_state: &Arc<parking_lot::Mutex<Option<coordinator::ScanCoordinator>>>,
+    scan_state: &Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
     rejection_event: Option<IpcEvent>,
     operation: F,
     status_interval: std::time::Duration,
@@ -967,7 +967,7 @@ fn idle_deep_analyze_rejection_event(
         .then(|| deep_analyze_rejection_event(model_kind))
 }
 
-type Writer = Arc<parking_lot::Mutex<rusqlite::Connection>>;
+type Writer = Arc<crate::util::sync::Mutex<rusqlite::Connection>>;
 type Flag = Arc<std::sync::atomic::AtomicBool>;
 
 #[derive(Clone)]
@@ -978,7 +978,7 @@ struct Dispatcher {
     db: Option<Writer>,
     catalog_index: Option<Arc<catalog_index::CatalogIndex>>,
     db_path: std::path::PathBuf,
-    scan_state: Arc<parking_lot::Mutex<Option<coordinator::ScanCoordinator>>>,
+    scan_state: Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
     scan_active: Flag,
     scan_cancel_requested: Flag,
     deep_analyze_cancel: Flag,
@@ -1687,7 +1687,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
-        let d = test_dispatcher(Some(Arc::new(parking_lot::Mutex::new(writer))), sink);
+        let d = test_dispatcher(Some(Arc::new(crate::util::sync::Mutex::new(writer))), sink);
         let (finish, finished) = tokio::sync::oneshot::channel::<()>();
 
         d.deep_analyze_arm("deepAnalyzeAll", "m".into(), "first", (), move |sink: Sink, _db, _payload: (), _cancel| async move {
@@ -1717,7 +1717,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
-        let d = test_dispatcher(Some(Arc::new(parking_lot::Mutex::new(writer))), sink);
+        let d = test_dispatcher(Some(Arc::new(crate::util::sync::Mutex::new(writer))), sink);
         let (finish, finished) = tokio::sync::oneshot::channel::<()>();
         let result = || {
             IpcEvent::now(EventPayload::RestructureApplyResult(ipc::Wrap::new(ipc::RestructureApplyResult {
@@ -1757,7 +1757,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
-        let d = test_dispatcher(Some(Arc::new(parking_lot::Mutex::new(writer))), sink);
+        let d = test_dispatcher(Some(Arc::new(crate::util::sync::Mutex::new(writer))), sink);
         let (finish, finished) = tokio::sync::oneshot::channel::<()>();
 
         d.deep_analyze_arm("deepAnalyzeAll", "m".into(), "first", (), move |sink: Sink, _db, _payload: (), _cancel| async move {
@@ -1811,7 +1811,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
-        let d = test_dispatcher(Some(Arc::new(parking_lot::Mutex::new(writer))), sink);
+        let d = test_dispatcher(Some(Arc::new(crate::util::sync::Mutex::new(writer))), sink);
         handle_line(&d, &merge_line("cmd-first")).await;
         handle_line(&d, &merge_line("cmd-second")).await;
         let mut results = bulk_results(&mut events, 2).await;
@@ -2063,8 +2063,8 @@ mod tests {
     async fn panicking_mutation_emits_its_terminal_and_releases_the_gate() {
         let gate = Arc::new(tokio::sync::Mutex::new(()));
         let (sink, mut events) = Sink::channel_for_test(8);
-        let scan_state: Arc<parking_lot::Mutex<Option<coordinator::ScanCoordinator>>> =
-            Arc::new(parking_lot::Mutex::new(None));
+        let scan_state: Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>> =
+            Arc::new(crate::util::sync::Mutex::new(None));
         spawn_mutation_with_rejection(
             &gate,
             &sink,
@@ -2103,8 +2103,8 @@ mod tests {
         let gate = Arc::new(tokio::sync::Mutex::new(()));
         let held = gate.lock().await;
         let (sink, _rx) = Sink::channel_for_test(4);
-        let scan_state: Arc<parking_lot::Mutex<Option<coordinator::ScanCoordinator>>> =
-            Arc::new(parking_lot::Mutex::new(None));
+        let scan_state: Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>> =
+            Arc::new(crate::util::sync::Mutex::new(None));
         let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let ran_operation = ran.clone();
 
@@ -2133,8 +2133,8 @@ mod tests {
         let gate = Arc::new(tokio::sync::Mutex::new(()));
         let held = gate.clone().lock_owned().await;
         let (sink, _rx) = Sink::channel_for_test(4);
-        let scan_state: Arc<parking_lot::Mutex<Option<coordinator::ScanCoordinator>>> =
-            Arc::new(parking_lot::Mutex::new(None));
+        let scan_state: Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>> =
+            Arc::new(crate::util::sync::Mutex::new(None));
         let order = Arc::new(tokio::sync::Mutex::new(Vec::new()));
         let operation_order = order.clone();
         let (operation_done_tx, operation_done_rx) = tokio::sync::oneshot::channel();
@@ -2194,8 +2194,8 @@ mod tests {
         let gate = Arc::new(tokio::sync::Mutex::new(()));
         let held = gate.lock().await;
         let (sink, _rx) = Sink::channel_for_test(4);
-        let scan_state: Arc<parking_lot::Mutex<Option<coordinator::ScanCoordinator>>> =
-            Arc::new(parking_lot::Mutex::new(None));
+        let scan_state: Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>> =
+            Arc::new(crate::util::sync::Mutex::new(None));
         let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let observed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let operation_cancelled = cancelled.clone();

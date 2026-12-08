@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use tokio::sync::mpsc;
 
 use crate::coordinator::ScanCoordinator;
@@ -565,7 +565,7 @@ impl Discovery {
                             false
                         }
                     });
-                    // Parallel stage: per-file stat + file_ref open on the rayon pool, stored in client_state. Fingerprints merge once per directory to avoid a global lock per file in million-file incremental walks.
+                    // Parallel stage: per-file stat + file_ref open on the walker's threads, stored in client_state. Fingerprints merge once per directory to avoid a global lock per file in million-file incremental walks.
                     let mut seen_in_directory = Vec::new();
                     for child in children.iter_mut() {
                         if !child.file_type.is_file() {

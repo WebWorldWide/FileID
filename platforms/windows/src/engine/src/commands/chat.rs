@@ -5,7 +5,7 @@ use super::chat_search::SearchPlan;
 use crate::ipc::sink::Sink;
 use crate::ipc::{CatalogHit, ChatAction, ChatMessage, ChatRequest, ChatResponse, EventPayload, IpcEvent, Wrap};
 use anyhow::{anyhow, bail, Result};
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use crate::catalog_index::Revision;
 use crate::models::idle::{IdleSlot, PARK_AFTER};
 use rusqlite::{params, Connection, OptionalExtension};

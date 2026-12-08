@@ -482,7 +482,7 @@ fn restore_roots(library_roots: &[std::path::PathBuf], item: &trash_log::TrashLo
 
 pub(crate) async fn handle_restore_from_trash(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::RestoreFromTrashPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || restore_batch(&db, &payload.batch_id)).await;
@@ -492,7 +492,7 @@ pub(crate) async fn handle_restore_from_trash(
 
 /// Puts back every item of one journalled Trash batch. Items the journal never saw trashed and that are still in place count as fine, so a batch cut short by a crash restores without reporting its untouched files as failures.
 pub(crate) fn restore_batch(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     batch_id: &str,
 ) -> anyhow::Result<BulkActionResult> {
     {
@@ -1157,7 +1157,7 @@ fn apply_revert_merge(
 
 pub(crate) async fn handle_revert_merge(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::RevertMergePayload,
 ) {
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {

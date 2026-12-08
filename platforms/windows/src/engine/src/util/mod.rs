@@ -23,6 +23,8 @@ pub mod read_only;
 pub use path_safety::rename_no_replace;
 pub mod uuid;
 pub(crate) mod walk;
+pub(crate) mod parallel;
+pub mod sync;
 pub(crate) mod work_queue;
 pub(crate) mod zip;
 pub mod sha256;

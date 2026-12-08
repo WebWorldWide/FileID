@@ -539,7 +539,7 @@ mod tests {
 
     #[tokio::test]
     async fn failed_take_group_edits_reply_with_a_message() {
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(fixture()));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(fixture()));
         for value in [
             serde_json::json!({"requestID":"a","action":"deleteEvent"}),
             serde_json::json!({"requestID":"b","action":"deleteEvent","eventID":"missing"}),

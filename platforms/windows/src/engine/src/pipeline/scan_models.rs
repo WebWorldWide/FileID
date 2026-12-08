@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 
 use crate::models::idle::IdleSlot;
 use crate::pipeline::tagging::ModelStack;

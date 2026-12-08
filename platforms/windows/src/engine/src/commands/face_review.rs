@@ -7,7 +7,7 @@ use crate::ipc::{
     ResolveFaceReviewPayload, UndoFaceReviewPayload, Wrap,
 };
 
-type Writer = std::sync::Arc<parking_lot::Mutex<Connection>>;
+type Writer = std::sync::Arc<crate::util::sync::Mutex<Connection>>;
 
 const PENDING: &str = "'suggested','uncertain','ambiguous','rejected'";
 pub(crate) const STALE: &str = "This suggestion changed. Refresh the review list.";
