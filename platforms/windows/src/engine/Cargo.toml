@@ -29,7 +29,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io
 
 # Serialization — IPC protocol, settings, structured logs.
 serde      = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = "1"
 
 # SQLite. Bundled libsqlite3 + FTS5 for byte-faithful schema parity.
 rusqlite = { version = "0.43", features = ["bundled", "blob", "limits", "fallible_uint"] }
@@ -116,7 +116,6 @@ windows = { version = "0.62", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
-    "Win32_System_JobObjects",
     "Win32_System_Power",
     "Win32_System_SystemInformation",
     "Win32_System_Time",
