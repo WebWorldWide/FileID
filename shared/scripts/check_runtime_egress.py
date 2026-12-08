@@ -98,10 +98,11 @@ RAW_NETWORK_FILES = {
     "platforms/windows/src/engine/src/util/civil_time.rs",
     "platforms/tui/src/term/sys_unix.rs",
     "platforms/tui/src/term/sys_windows.rs",
+    "platforms/windows/src/FileID.Sqlite/NativeMethods.cs",
     "shared/crates/fileid-rt/src/process.rs",
 }
 REVIEWED_NETWORK_SOURCE_SHA256 = {
-  "shared/crates/fileid-http/src/conn.rs": "11c9803eaacb46801ce90966c850525d447512d1528a28aa88030039fcafecbf",
+  "shared/crates/fileid-http/src/conn.rs": "35ad2e82cf0b03f1df87e316d633335d10264d234bebdeca8042387cd499cdc2",
   "shared/crates/fileid-http/src/testing.rs": "d62e8b012e0c23713c82af1c91b73b19cbd59a90b5ca1dace5d88516f64374f5",
   "platforms/windows/src/engine/src/client.rs": "e62fa0ed4edfbdf3a28c6364270405044cd3b8075c4eb9bf0e33dd7fb8323910",
   "platforms/windows/src/engine/src/shell/thumbnail.rs": "4274d7d909ea5e8077c7e6004cc1399aea220380f94411eccc09f0f04480640b",

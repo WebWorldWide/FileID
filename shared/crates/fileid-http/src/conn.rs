@@ -288,15 +288,36 @@ fn read_appending(io: &mut Io, out: &mut Vec<u8>, at_most: usize) -> io::Result<
     result
 }
 
-/// Opens a connection to `url`, through `proxy` if given, with `timeout` bounding the name lookup, TCP connect, proxy tunnel and TLS handshake together. An `abort` that fires shuts the socket down and ends the attempt.
+/// Opens a connection to `url`, through `proxy` if given, with `timeout` bounding the name lookup, TCP connect, proxy tunnel and TLS handshake together, and the request's own `request_deadline` bounding them too. An `abort` that fires shuts the socket down and ends the attempt.
 pub(crate) fn connect(
     url: &Url,
     proxy: Option<&ProxyTarget>,
     tls: &Arc<ClientConfig>,
     timeout: Duration,
+    request_deadline: Option<Instant>,
     abort: Option<&Abort>,
 ) -> Result<Conn> {
-    let deadline = Instant::now().checked_add(timeout);
+    let deadline = match (Instant::now().checked_add(timeout), request_deadline) {
+        (Some(own), Some(request)) => Some(own.min(request)),
+        (own, request) => own.or(request),
+    };
+    match open(url, proxy, tls, deadline, abort) {
+        Err(Error::Timeout(Phase::Connect))
+            if request_deadline.is_some_and(|d| Instant::now() >= d) =>
+        {
+            Err(Error::Timeout(Phase::Total))
+        }
+        other => other,
+    }
+}
+
+fn open(
+    url: &Url,
+    proxy: Option<&ProxyTarget>,
+    tls: &Arc<ClientConfig>,
+    deadline: Option<Instant>,
+    abort: Option<&Abort>,
+) -> Result<Conn> {
     let (host, port) = proxy.map_or((url.host(), url.port()), |p| (p.host.as_str(), p.port));
     let addresses = resolve(host, port, deadline)?;
     let tcp = tcp_connect(&addresses, deadline)?;

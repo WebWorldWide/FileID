@@ -410,6 +410,32 @@ async fn the_read_timeout_restarts_with_every_chunk_so_slow_but_steady_bodies_fi
 }
 
 #[fileid_rt::test]
+async fn the_total_timeout_also_bounds_a_handshake_that_never_finishes() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let held = std::thread::spawn(move || listener.accept().map(|(socket, _)| socket));
+    let client = Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_millis(150))
+        .build()
+        .unwrap();
+    let started = std::time::Instant::now();
+    let error = client
+        .get(&format!("https://127.0.0.1:{port}/"))
+        .send()
+        .await
+        .expect_err("must time out");
+    assert!(error.is_timeout(), "{error}");
+    assert_eq!(error.to_string(), "request exceeded its time limit");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    drop(held.join());
+}
+
+#[fileid_rt::test]
 async fn the_total_timeout_caps_the_whole_request() {
     let server = TestServer::http(|_| Reply::stall()).await;
     let client = Client::builder()
