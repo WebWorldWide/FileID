@@ -714,8 +714,9 @@ fn set_progress(conn: &Connection, id: &str, progress: f64) -> Result<()> {
 
 #[cfg(test)]
 fn write_jpeg(path: &Path, rgb: Vec<u8>, width: u32, height: u32) -> Result<()> {
-    let image = image::RgbImage::from_raw(width, height, rgb).context("Invalid decoded frame")?;
-    image.save_with_format(path, image::ImageFormat::Jpeg)?;
+    let image = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
+        .context("Invalid decoded frame")?;
+    image.save_with_format(path, fileid_image::Format::Jpeg)?;
     Ok(())
 }
 
@@ -774,16 +775,17 @@ const BLANK_MEAN: f64 = 16.0;
 const BLANK_SPREAD: f64 = 6.0;
 
 fn frame_is_blank(frame: &Path) -> bool {
-    let Ok(image) = image::open(frame) else {
+    let Ok(image) = fileid_image::open(frame, &fileid_image::Limits::default()) else {
         return false;
     };
-    let luma = image.to_luma8();
+    let luma = image.into_layout(fileid_image::Layout::Gray);
     let count = f64::from(luma.width()) * f64::from(luma.height());
     if count == 0.0 {
         return false;
     }
-    let mean = luma.pixels().map(|p| f64::from(p.0[0])).sum::<f64>() / count;
-    let variance = luma.pixels().map(|p| (f64::from(p.0[0]) - mean).powi(2)).sum::<f64>() / count;
+    let data = luma.data();
+    let mean = data.iter().map(|&p| f64::from(p)).sum::<f64>() / count;
+    let variance = data.iter().map(|&p| (f64::from(p) - mean).powi(2)).sum::<f64>() / count;
     mean <= BLANK_MEAN || variance.sqrt() < BLANK_SPREAD
 }
 

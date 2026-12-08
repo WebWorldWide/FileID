@@ -257,10 +257,10 @@ fn frame_worker(args: &[OsString]) -> i32 {
     let rgb = unsafe { std::slice::from_raw_parts(pixels, length) }.to_vec();
     // SAFETY: released exactly once, with the adapter's allocator.
     unsafe { ffi::fileid_apple_free(pixels.cast()) };
-    let Some(image) = image::RgbImage::from_raw(width, height, rgb) else { return EXIT_FAILED };
+    let Some(image) = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb) else { return EXIT_FAILED };
     let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&output).map_err(anyhow::Error::from).and_then(|file| {
         let mut writer = std::io::BufWriter::new(file);
-        image.write_to(&mut writer, image::ImageFormat::Jpeg)?;
+        image.write_to(&mut writer, fileid_image::Format::Jpeg)?;
         Ok(())
     });
     if written.is_err() {

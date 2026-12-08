@@ -96,6 +96,7 @@ pub struct Decoder {
     segment_map: Vec<u8>,
     refs: References,
     shown: Option<Arc<Picture>>,
+    max_pixels: Option<u64>,
 }
 
 fn mb_filter_level(h: &FrameHeader, segment: usize, info: &MbInfo) -> u8 {
@@ -247,6 +248,14 @@ impl Decoder {
         Self::default()
     }
 
+    /// A decoder that accepts frames up to `max_pixels` instead of the default 16 Mpx.
+    pub fn with_max_pixels(max_pixels: u64) -> Self {
+        Self {
+            max_pixels: Some(max_pixels),
+            ..Self::default()
+        }
+    }
+
     /// Decodes one compressed frame. Returns whether the frame is meant to be shown; the picture is
     /// then available from `output`.
     pub fn decode_frame(&mut self, data: &[u8]) -> Result<bool> {
@@ -313,7 +322,7 @@ impl Decoder {
     }
 
     fn start_key_frame(&mut self, width: usize, height: usize) -> Result<()> {
-        if (width as u64) * (height as u64) > MAX_DECODE_PIXELS {
+        if (width as u64) * (height as u64) > self.max_pixels.unwrap_or(MAX_DECODE_PIXELS) {
             return Err(Error::LimitExceeded("VP8 decode size"));
         }
         let (mb_cols, mb_rows) = (width.div_ceil(16), height.div_ceil(16));

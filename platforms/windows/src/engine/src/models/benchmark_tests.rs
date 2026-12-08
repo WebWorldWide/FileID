@@ -25,15 +25,17 @@ fn probes_render_deterministically_with_expected_answers() {
     let probes = write_probes(&directory).unwrap();
     assert_eq!(probes.iter().map(|p| p.expected).collect::<Vec<_>>(), ["3", "blue", "5", "green", "12345"]);
     for probe in &probes {
-        let image = image::open(&probe.image).unwrap();
+        let image = fileid_image::open(&probe.image, &fileid_image::Limits::default()).unwrap();
         assert!(image.width() >= 400 && image.height() >= 100, "{}", probe.name);
     }
     let first = std::fs::read(&probes[0].image).unwrap();
     let again = write_probes(&directory).unwrap();
     assert_eq!(first, std::fs::read(&again[0].image).unwrap());
-    let square = image::open(&probes[1].image).unwrap().to_rgb8();
-    assert_eq!(square.get_pixel(224, 224).0, BLUE);
-    assert_eq!(square.get_pixel(10, 10).0, WHITE);
+    let square = fileid_image::open(&probes[1].image, &fileid_image::Limits::default())
+        .unwrap()
+        .into_layout(fileid_image::Layout::Rgb);
+    assert_eq!(square.pixel(224, 224), &BLUE);
+    assert_eq!(square.pixel(10, 10), &WHITE);
     std::fs::remove_dir_all(directory).unwrap();
 }
 

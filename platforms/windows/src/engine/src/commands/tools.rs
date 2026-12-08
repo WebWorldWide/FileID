@@ -6,7 +6,7 @@ use crate::ipc::{
 use super::media_recipes;
 use crate::util::{path_safety::stable_path_hash, read_only};
 use anyhow::{bail, Context, Result};
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
+use fileid_image::{Filter, Format, Image, Layout, Limits};
 use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -747,11 +747,10 @@ fn run_action(
                         file.sync_all()?;
                         drop(file);
                         if plan.recipe.kind == "photo" {
-                            let decoder = ImageReader::open(&stage)?.with_guessed_format()?.into_decoder()?;
-                            let decoded = DynamicImage::from_decoder(decoder)?;
-                            if decoded.width() == 0
-                                || decoded.height() == 0
-                                || decoded.width().max(decoded.height()) > plan.recipe.max_dimension
+                            let (w, h) = fileid_image::dimensions(&stage)?;
+                            if w == 0
+                                || h == 0
+                                || w.max(h) > plan.recipe.max_dimension
                             {
                                 bail!("Output validation failed.")
                             }
@@ -961,24 +960,17 @@ fn run_action(
 /// copy inside the decoder's 512 MiB allocation limit.
 const PHOTO_MAX_PIXELS: u64 = 100_000_000;
 
-fn validate_image(path: &Path) -> Result<()> {
-    let format = ImageReader::open(path)?
-        .with_guessed_format()?
-        .format()
-        .context("Unknown image format")?;
-    if ![ImageFormat::Png, ImageFormat::Jpeg].contains(&format) {
+fn validate_image_bytes(bytes: &[u8]) -> Result<()> {
+    let info = fileid_image::info(bytes).context("Unknown image format")?;
+    if ![Format::Png, Format::Jpeg].contains(&info.format) {
         bail!("Only JPEG and PNG photos can be exported here. For a RAW photo, choose the JPEG.")
     }
-    if format == ImageFormat::Png {
-        let mut file = File::open(path)?;
-        let size = file.metadata()?.len();
-        let mut offset = 8u64;
+    if info.format == Format::Png {
+        let size = bytes.len();
+        let mut offset = 8usize;
         while offset + 12 <= size {
-            file.seek(SeekFrom::Start(offset))?;
-            let mut header = [0u8; 8];
-            file.read_exact(&mut header)?;
-            let length = u64::from(u32::from_be_bytes(header[..4].try_into()?));
-            if &header[4..] == b"acTL" {
+            let length = u32::from_be_bytes(bytes[offset..offset + 4].try_into()?) as usize;
+            if &bytes[offset + 4..offset + 8] == b"acTL" {
                 bail!("Animated PNG cannot be flattened by this tool")
             }
             let next = offset
@@ -991,70 +983,80 @@ fn validate_image(path: &Path) -> Result<()> {
             offset = next;
         }
     }
-    let mut decoder = ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
-    let (width, height) = decoder.dimensions();
-    if u64::from(width) * u64::from(height) > PHOTO_MAX_PIXELS {
+    if u64::from(info.width) * u64::from(info.height) > PHOTO_MAX_PIXELS {
         bail!("This adapter currently limits input images to 100 megapixels")
     }
-    if let Some(bytes) = decoder.icc_profile()?
-        && crate::util::icc::Profile::parse(&bytes).is_none()
+    if let Some(icc) = fileid_image::icc_profile(bytes)
+        && crate::util::icc::Profile::parse(&icc).is_none()
     {
         bail!(UNSUPPORTED_COLOUR_PROFILE)
     }
     Ok(())
+}
+
+fn validate_image(path: &Path) -> Result<()> {
+    let bytes = fs::read(path)?;
+    validate_image_bytes(&bytes)
 }
 const UNSUPPORTED_COLOUR_PROFILE: &str = "This photo uses a colour profile FileID can’t convert yet. Export a copy as sRGB from the app that made it, then try again.";
 fn export_photo(source: &Path, file: &mut File, recipe: &ToolRecipe) -> Result<()> {
     if recipe.kind != "photo" || !supports(recipe) {
         bail!("Unsupported photo recipe.")
     }
-    validate_image(source)?;
-    let mut reader = ImageReader::open(source)?.with_guessed_format()?;
-    let mut limits = Limits::default();
-    limits.max_alloc = Some(512 * 1024 * 1024);
-    limits.max_image_width = Some(65536);
-    limits.max_image_height = Some(65536);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder()?;
-    let orientation = decoder.orientation()?;
-    let profile = decoder.icc_profile()?.and_then(|bytes| crate::util::icc::Profile::parse(&bytes));
-    let mut image = DynamicImage::from_decoder(decoder)?;
-    image.apply_orientation(orientation);
+    let bytes = fs::read(source)?;
+    validate_image_bytes(&bytes)?;
+    let limits = Limits {
+        max_width: 65536,
+        max_height: 65536,
+        max_pixels: PHOTO_MAX_PIXELS,
+        max_alloc: 512 * 1024 * 1024,
+    };
+    let orientation = crate::pipeline::decode::exif_orientation(&bytes);
+    let profile = fileid_image::icc_profile(&bytes).and_then(|icc| crate::util::icc::Profile::parse(&icc));
+    let mut image = fileid_image::decode(&bytes, &limits)?;
+    if let Some(orientation) = orientation {
+        image = image.oriented(orientation);
+    }
     if recipe.allow_upscale == Some(true) || image.width().max(image.height()) > recipe.max_dimension {
-        image = image.resize(
+        image = image.resize_to_fit(
             recipe.max_dimension,
             recipe.max_dimension,
-            image::imageops::FilterType::Lanczos3,
+            Filter::Lanczos3,
         );
     }
-    let mut rgba = image.to_rgba8();
+    let mut rgba = image.into_layout(Layout::Rgba);
     if let Some(profile) = profile {
         let converter = profile.converter();
         if !converter.is_identity() {
-            for pixel in rgba.pixels_mut() {
+            for pixel in rgba.data_mut().as_chunks_mut::<4>().0 {
                 let [r, g, b] = converter.pixel([pixel[0], pixel[1], pixel[2]]);
-                *pixel = image::Rgba([r, g, b, pixel[3]]);
+                pixel[0] = r;
+                pixel[1] = g;
+                pixel[2] = b;
             }
         }
     }
-    image = if recipe.format == "jpeg" {
-        let mut rgb = image::RgbImage::new(rgba.width(), rgba.height());
-        for (x, y, pixel) in rgba.enumerate_pixels() {
+    let output_image = if recipe.format == "jpeg" {
+        let mut rgb_bytes = Vec::with_capacity((rgba.width() as usize) * (rgba.height() as usize) * 3);
+        for pixel in rgba.data().as_chunks::<4>().0 {
             let a = u16::from(pixel[3]);
             let blend = |c: u8| -> u8 { ((u16::from(c) * a + 255 * (255 - a) + 127) / 255) as u8 };
-            rgb.put_pixel(x, y, image::Rgb([blend(pixel[0]), blend(pixel[1]), blend(pixel[2])]));
+            rgb_bytes.push(blend(pixel[0]));
+            rgb_bytes.push(blend(pixel[1]));
+            rgb_bytes.push(blend(pixel[2]));
         }
-        DynamicImage::ImageRgb8(rgb)
+        Image::from_raw(rgba.width(), rgba.height(), Layout::Rgb, rgb_bytes)
+            .context("Failed to build exported RGB frame")?
     } else {
-        DynamicImage::ImageRgba8(rgba)
+        rgba
     };
     let format = match recipe.format.as_str() {
-        "png" => ImageFormat::Png,
-        "jpeg" => ImageFormat::Jpeg,
-        "tiff" => ImageFormat::Tiff,
+        "png" => Format::Png,
+        "jpeg" => Format::Jpeg,
+        "tiff" => Format::Tiff,
         _ => bail!("Unsupported output"),
     };
-    image.write_to(file, format)?;
+    output_image.write_to(file, format)?;
     Ok(())
 }
 fn export_chapters(chapters: &[CatalogChapter], format: &str) -> Result<Vec<u8>> {
@@ -1175,7 +1177,7 @@ mod tests {
             let root = std::env::temp_dir().join(format!("FileIDToolsTest-{}", crate::util::uuid::Uuid::new_v4()));
             fs::create_dir_all(&root).unwrap();
             let source = root.join("Portrait.png");
-            image::RgbaImage::from_pixel(32, 16, image::Rgba([255, 0, 0, 0]))
+            Image::from_pixel(32, 16, Layout::Rgba, &[255, 0, 0, 0])
                 .save(&source)
                 .unwrap();
             let conn = crate::db::open_writer(&root.join("catalog.sqlite")).unwrap();
@@ -1267,11 +1269,53 @@ mod tests {
     }
 
     fn write_gray_jpeg(path: &Path, width: u32, height: u32) {
-        let mut encoded = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new(&mut encoded)
-            .encode(&vec![128u8; width as usize * height as usize], width, height, image::ExtendedColorType::L8)
-            .unwrap();
+        let image = Image::from_pixel(width, height, Layout::Gray, &[128]);
+        let encoded = fileid_image::encode_jpeg(&image, 80).unwrap();
         fs::write(path, encoded).unwrap();
+    }
+
+    fn png_with_icc_profile(width: u32, height: u32, rgb: &[u8; 3], profile: &[u8]) -> Vec<u8> {
+        let base = fileid_image::encode_png(&Image::from_pixel(width, height, Layout::Rgb, rgb));
+        let mut zlib = Vec::with_capacity(profile.len() + 16);
+        zlib.extend_from_slice(&[0x78, 0x01]);
+        let mut chunks = profile.chunks(65_535).peekable();
+        if chunks.peek().is_none() {
+            zlib.extend_from_slice(&[0x01, 0, 0, 0xFF, 0xFF]);
+        }
+        while let Some(block) = chunks.next() {
+            let last = chunks.peek().is_none();
+            let len = block.len() as u16;
+            zlib.push(u8::from(last));
+            zlib.extend_from_slice(&len.to_le_bytes());
+            zlib.extend_from_slice(&(!len).to_le_bytes());
+            zlib.extend_from_slice(block);
+        }
+        let (mut s1, mut s2) = (1u32, 0u32);
+        for &b in profile {
+            s1 = (s1 + u32::from(b)) % 65_521;
+            s2 = (s2 + s1) % 65_521;
+        }
+        zlib.extend_from_slice(&((s2 << 16) | s1).to_be_bytes());
+        let mut payload = Vec::with_capacity(5 + zlib.len());
+        payload.extend_from_slice(b"icc\0\0");
+        payload.extend_from_slice(&zlib);
+        let mut crc = 0xFFFF_FFFFu32;
+        for &byte in b"iCCP".iter().chain(payload.iter()) {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            }
+        }
+        crc ^= 0xFFFF_FFFF;
+        let ihdr_end = 8 + 4 + 4 + 13 + 4;
+        let mut out = Vec::with_capacity(base.len() + 12 + payload.len());
+        out.extend_from_slice(&base[..ihdr_end]);
+        out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        out.extend_from_slice(b"iCCP");
+        out.extend_from_slice(&payload);
+        out.extend_from_slice(&crc.to_be_bytes());
+        out.extend_from_slice(&base[ihdr_end..]);
+        out
     }
 
     #[test]
@@ -1283,8 +1327,7 @@ mod tests {
         assert_eq!(preview.status, "ok", "{}", preview.message);
         let done = execute(&mut fixture.conn, &action(preview.operation_id.clone(), "execute")).unwrap();
         assert_eq!(done.status, "ok", "{}", done.message);
-        let output = image::ImageReader::open(&done.outputs[0].output_path).unwrap().with_guessed_format().unwrap();
-        assert_eq!(output.into_dimensions().unwrap(), (16, 11));
+        assert_eq!(fileid_image::dimensions(&done.outputs[0].output_path).unwrap(), (16, 11));
     }
 
     #[test]
@@ -1299,11 +1342,20 @@ mod tests {
     #[test]
     fn a_photo_in_another_format_is_refused_in_plain_words() {
         let mut fixture = Fixture::new();
-        let mut gif = Vec::new();
-        image::codecs::gif::GifEncoder::new(&mut gif)
-            .encode(&[200u8; 4 * 4 * 4], 4, 4, image::ExtendedColorType::Rgba8)
-            .unwrap();
-        fs::write(&fixture.source, gif).unwrap();
+        let mut bmp = Vec::new();
+        bmp.extend_from_slice(b"BM");
+        let file_size = (14 + 40 + 4 * 4 * 3) as u32;
+        bmp.extend_from_slice(&file_size.to_le_bytes());
+        bmp.extend_from_slice(&0u32.to_le_bytes());
+        bmp.extend_from_slice(&54u32.to_le_bytes());
+        bmp.extend_from_slice(&40u32.to_le_bytes());
+        bmp.extend_from_slice(&4i32.to_le_bytes());
+        bmp.extend_from_slice(&4i32.to_le_bytes());
+        bmp.extend_from_slice(&1u16.to_le_bytes());
+        bmp.extend_from_slice(&24u16.to_le_bytes());
+        bmp.extend_from_slice(&[0u8; 24]);
+        bmp.extend_from_slice(&[200u8; 4 * 4 * 3]);
+        fs::write(&fixture.source, bmp).unwrap();
         let request = fixture.request("jpeg");
         let message = execute(&mut fixture.conn, &request).err().map(|e| e.to_string()).unwrap_or_default();
         assert_eq!(message, "Only JPEG and PNG photos can be exported here. For a RAW photo, choose the JPEG.");
@@ -1311,12 +1363,8 @@ mod tests {
 
     #[test]
     fn preview_refuses_a_photo_that_execute_would_refuse() {
-        use image::ImageEncoder;
         let mut fixture = Fixture::new();
-        let mut png = Vec::new();
-        let mut encoder = image::codecs::png::PngEncoder::new(&mut png);
-        encoder.set_icc_profile(vec![0u8; 128]).unwrap();
-        encoder.write_image(&[200u8; 32 * 16 * 3], 32, 16, image::ExtendedColorType::Rgb8).unwrap();
+        let png = png_with_icc_profile(32, 16, &[200, 200, 200], &[0u8; 128]);
         fs::write(&fixture.source, png).unwrap();
         let request = fixture.request("jpeg");
         let refused = execute(&mut fixture.conn, &request);
@@ -1329,19 +1377,18 @@ mod tests {
 
     #[test]
     fn a_display_p3_photo_is_exported_converted_to_srgb() {
-        use image::ImageEncoder;
         let mut fixture = Fixture::new();
-        let mut png = Vec::new();
-        let mut encoder = image::codecs::png::PngEncoder::new(&mut png);
-        encoder.set_icc_profile(crate::util::icc::tests::profile(crate::util::icc::tests::DISPLAY_P3)).unwrap();
-        encoder.write_image(&[200u8, 100, 100].repeat(32 * 16), 32, 16, image::ExtendedColorType::Rgb8).unwrap();
+        let profile = crate::util::icc::tests::profile(crate::util::icc::tests::DISPLAY_P3);
+        let png = png_with_icc_profile(32, 16, &[200, 100, 100], &profile);
         fs::write(&fixture.source, png).unwrap();
         let request = fixture.request("png");
         let preview = execute(&mut fixture.conn, &request).unwrap();
         let done = execute(&mut fixture.conn, &action(preview.operation_id.clone(), "execute")).unwrap();
         assert_eq!(done.status, "ok", "{}", done.message);
-        let output = image::open(&done.outputs[0].output_path).unwrap().to_rgba8();
-        let pixel = output.get_pixel(0, 0);
+        let output = fileid_image::open(&done.outputs[0].output_path, &Limits::default())
+            .unwrap()
+            .into_layout(Layout::Rgba);
+        let pixel = output.pixel(0, 0);
         assert!(pixel[0] > 205 && pixel[1] < 95, "the P3 red must be re-expressed in sRGB: {pixel:?}");
     }
 
@@ -1458,9 +1505,9 @@ mod tests {
                 let exported = execute(&mut fixture.conn, &action(preview.operation_id.clone(), "execute")).unwrap();
                 assert_eq!(exported.status, "ok", "{}", exported.message);
                 let output = std::path::PathBuf::from(&exported.outputs[0].output_path);
-                let image = image::open(&output).unwrap();
+                let (width, height) = fileid_image::dimensions(&output).unwrap();
                 assert_eq!(
-                    (image.width(), image.height()),
+                    (width, height),
                     if flag == Some(true) { (64, 32) } else { (32, 16) }
                 );
                 assert_eq!(hash(&fixture.source).unwrap(), original);
@@ -1579,9 +1626,11 @@ mod tests {
         let exported = execute(&mut fixture.conn, &action(preview.operation_id.clone(), "execute")).unwrap();
         assert_eq!(exported.status, "ok");
         let output = std::path::PathBuf::from(&exported.outputs[0].output_path);
-        let image = image::open(&output).unwrap().to_rgb8();
-        assert_eq!(image.dimensions(), (16, 8));
-        assert_eq!(*image.get_pixel(0, 0), image::Rgb([255, 255, 255]));
+        let image = fileid_image::open(&output, &Limits::default())
+            .unwrap()
+            .into_layout(Layout::Rgb);
+        assert_eq!((image.width(), image.height()), (16, 8));
+        assert_eq!(image.pixel(0, 0), &[255, 255, 255]);
         assert_eq!(hash(&fixture.source).unwrap(), original);
         assert_eq!(
             fixture
@@ -2345,10 +2394,10 @@ mod tests {
 
     /// A JPEG whose EXIF says "rotate 90 degrees clockwise to display" and carries a GPS latitude.
     fn rotated_jpeg_with_location(path: &Path) {
-        let mut jpeg = Vec::new();
-        image::RgbImage::from_fn(32, 16, |x, _| if x < 8 { image::Rgb([255, 255, 255]) } else { image::Rgb([0, 0, 0]) })
-            .write_to(&mut std::io::Cursor::new(&mut jpeg), ImageFormat::Jpeg)
-            .unwrap();
+        let img = Image::from_fn(32, 16, Layout::Rgb, |x, _| {
+            if x < 8 { [255, 255, 255, 255] } else { [0, 0, 0, 255] }
+        });
+        let jpeg = fileid_image::encode_jpeg(&img, 90).unwrap();
         let mut tiff: Vec<u8> = b"II*\0".to_vec();
         tiff.extend(8u32.to_le_bytes());
         tiff.extend(2u16.to_le_bytes());
@@ -2374,8 +2423,11 @@ mod tests {
         let mut fixture = Fixture::new();
         let source = fixture.root.join("Rotated.jpg");
         rotated_jpeg_with_location(&source);
-        let mut decoder = ImageReader::open(&source).unwrap().with_guessed_format().unwrap().into_decoder().unwrap();
-        assert_eq!(decoder.orientation().unwrap(), image::metadata::Orientation::Rotate90, "the fixture carries its EXIF");
+        assert_eq!(
+            crate::pipeline::decode::exif_orientation(&fs::read(&source).unwrap()),
+            Some(fileid_image::Orientation::Rotate90),
+            "the fixture carries its EXIF"
+        );
         fixture.conn.execute("UPDATE files SET path_text=?1 WHERE id=1", [source.to_str().unwrap()]).unwrap();
         let original = fs::read(&source).unwrap();
         for format in ["jpeg", "png"] {
@@ -2384,10 +2436,11 @@ mod tests {
             let exported = execute(&mut fixture.conn, &action(preview.operation_id, "execute")).unwrap();
             assert_eq!(exported.status, "ok", "{}", exported.message);
             let output = fs::read(&exported.outputs[0].output_path).unwrap();
-            let image = image::load_from_memory(&output).unwrap();
+            let image = fileid_image::decode(&output, &Limits::default())
+                .unwrap()
+                .into_layout(Layout::Rgb);
             assert_eq!((image.width(), image.height()), (8, 16), "{format}: turned upright, then fitted in 16 pixels");
-            let pixels = image.to_rgb8();
-            assert!(pixels.get_pixel(4, 1)[0] > 200 && pixels.get_pixel(4, 14)[0] < 60, "{format}: the white band is turned to the top");
+            assert!(image.pixel(4, 1)[0] > 200 && image.pixel(4, 14)[0] < 60, "{format}: the white band is turned to the top");
             assert!(!output.windows(4).any(|window| window == b"Exif"), "{format}: no EXIF block, so no location");
         }
         assert_eq!(fs::read(&source).unwrap(), original, "the source keeps its bytes");

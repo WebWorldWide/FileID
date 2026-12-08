@@ -16,7 +16,7 @@ use windows::Storage::Streams::InMemoryRandomAccessStream;
 use super::video::ComScope;
 
 /// Renders page 1 of `path` on a white background with its long edge `edge` pixels, keeping the page's aspect ratio.
-pub fn render_first_page(path: &Path, edge: u32) -> Result<image::RgbImage> {
+pub fn render_first_page(path: &Path, edge: u32) -> Result<fileid_image::Image> {
     let _com = ComScope::enter();
     let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
     if wide.is_empty() {
@@ -75,7 +75,7 @@ pub fn render_first_page(path: &Path, edge: u32) -> Result<image::RgbImage> {
     for px in bgra.as_chunks::<4>().0.iter().take(pixels) {
         rgb.extend_from_slice(&[px[2], px[1], px[0]]);
     }
-    image::RgbImage::from_raw(pw, ph, rgb).context("pdf render: pixel buffer mismatch")
+    fileid_image::Image::from_raw(pw, ph, fileid_image::Layout::Rgb, rgb).context("pdf render: pixel buffer mismatch")
 }
 
 fn fit(width: f32, height: f32, edge: u32) -> Option<(u32, u32)> {

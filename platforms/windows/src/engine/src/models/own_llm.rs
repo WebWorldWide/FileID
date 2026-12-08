@@ -32,7 +32,6 @@ pub(crate) use enabled::OwnBackend;
 
 #[cfg(feature = "own-llm")]
 mod enabled {
-    use std::io::Cursor;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
@@ -145,9 +144,9 @@ mod enabled {
     }
 
     fn decode_rgb(bytes: &[u8]) -> Option<RgbImage> {
-        let decoded = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.decode().ok()?.to_rgb8();
+        let decoded = fileid_image::decode(bytes, &fileid_image::Limits::default()).ok()?;
         let (width, height) = decoded.dimensions();
-        RgbImage::new(width as usize, height as usize, decoded.into_raw()).ok()
+        RgbImage::new(width as usize, height as usize, decoded.into_rgb()).ok()
     }
 }
 

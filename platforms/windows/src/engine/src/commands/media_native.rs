@@ -141,8 +141,8 @@ fn resize_rgb(rgb: Vec<u8>, from: (u32, u32), to: (u32, u32)) -> Result<Vec<u8>>
     if from == to {
         return Ok(rgb);
     }
-    let image = image::RgbImage::from_raw(from.0, from.1, rgb).context("Invalid decoded frame")?;
-    Ok(image::imageops::resize(&image, to.0, to.1, image::imageops::FilterType::Triangle).into_raw())
+    let image = fileid_image::Image::from_raw(from.0, from.1, fileid_image::Layout::Rgb, rgb).context("Invalid decoded frame")?;
+    Ok(image.resize(to.0, to.1, fileid_image::Filter::Triangle).into_data())
 }
 
 /// Motion-JPEG pictures are all key frames; a VP9 picture is the key frame at or before `seconds`, which can be

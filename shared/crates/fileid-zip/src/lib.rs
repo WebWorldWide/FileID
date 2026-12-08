@@ -71,3 +71,20 @@ impl From<Error> for io::Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// Inflates a raw deflate stream into at most `limit` bytes. Returns the output and whether the stream's final block
+/// ended within it; a stream whose input runs out first is an error.
+pub fn inflate(input: &[u8], limit: usize) -> Result<(Vec<u8>, bool)> {
+    let room = limit.checked_add(inflate::MIN_ROOM).ok_or(Error::TooLarge("inflate limit"))?;
+    let mut out = vec![0u8; room];
+    let mut pos = 0;
+    let mut inflater = inflate::Inflater::new();
+    let (_, status) = inflater.run(input, true, &mut out, &mut pos)?;
+    let finished = match status {
+        inflate::Status::Done => true,
+        inflate::Status::NeedOutput => false,
+        inflate::Status::NeedInput => return Err(Error::Invalid("deflate stream ends early")),
+    };
+    out.truncate(pos.min(limit));
+    Ok((out, finished && pos <= limit))
+}

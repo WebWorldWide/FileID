@@ -16,10 +16,11 @@ hex = []
 hash = ["dep:ring"]
 zip = ["dep:fileid-zip"]
 jpeg = ["dep:fileid-jpeg"]
+image = ["dep:fileid-image"]
 base64 = []
 dirlist = []
 mpmc = ["dep:tokio"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -27,6 +28,7 @@ fileid-http = { path = "../../crates/fileid-http", optional = true }
 fileid-ann = { path = "../../crates/fileid-ann", optional = true }
 fileid-zip = { path = "../../crates/fileid-zip", optional = true }
 fileid-jpeg = { path = "../../crates/fileid-jpeg", optional = true }
+fileid-image = { path = "../../crates/fileid-image", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"], optional = true }
 chrono = { version = "0.4.20", optional = true }
 tracing = { version = "0.1", default-features = false, features = ["std"], optional = true }
@@ -79,6 +81,11 @@ required-features = ["zip"]
 name = "new_jpeg"
 path = "src/bin/new_jpeg.rs"
 required-features = ["jpeg"]
+
+[[bin]]
+name = "new_image"
+path = "src/bin/new_image.rs"
+required-features = ["image"]
 
 [[bin]]
 name = "new_base64"

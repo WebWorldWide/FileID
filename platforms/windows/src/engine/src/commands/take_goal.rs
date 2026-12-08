@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use anyhow::{bail, Result};
-use image::{Rgb, RgbImage};
+use fileid_image::{Filter, Image, Layout};
 use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension};
 
@@ -14,7 +14,7 @@ use crate::ipc::CatalogTakeGoalRanking;
 
 pub(crate) const GOAL_TILES: usize = 6;
 const TILE: u32 = 448;
-const GOLD: Rgb<u8> = Rgb([255, 204, 0]);
+const GOLD: [u8; 3] = [255, 204, 0];
 
 /// Five-by-seven digits for tile numbers 1–6; each row is five bits, high bit left.
 const DIGITS: [[u8; 7]; 6] = [
@@ -27,7 +27,7 @@ const DIGITS: [[u8; 7]; 6] = [
 ];
 
 /// Each shot has its number in a gold box top-left; unreadable shots stay black so the numbers still line up.
-pub(crate) fn contact_sheet(shots: &[Option<(Vec<u8>, u32, u32)>]) -> Option<RgbImage> {
+pub(crate) fn contact_sheet(shots: &[Option<(Vec<u8>, u32, u32)>]) -> Option<Image> {
     let count = shots.len().min(GOAL_TILES);
     if count < 2 {
         return None;
@@ -35,28 +35,32 @@ pub(crate) fn contact_sheet(shots: &[Option<(Vec<u8>, u32, u32)>]) -> Option<Rgb
     let columns: u32 = if count <= 2 { 2 } else { 3 };
     let rows = (count as u32).div_ceil(columns);
     let (cell_w, cell_h) = (TILE, TILE * 2 / 3);
-    let mut sheet = RgbImage::new(columns * cell_w, rows * cell_h);
+    let mut sheet = Image::new(columns * cell_w, rows * cell_h, Layout::Rgb);
     for (index, shot) in shots.iter().take(count).enumerate() {
         let (column, row) = (index as u32 % columns, index as u32 / columns);
         let (x0, y0) = (column * cell_w + 2, row * cell_h + 2);
         let (inner_w, inner_h) = (cell_w - 4, cell_h - 4);
         if let Some((pixels, width, height)) = shot
-            && let Some(image) = RgbImage::from_raw(*width, *height, pixels.clone())
+            && let Some(image) = Image::from_raw(*width, *height, Layout::Rgb, pixels.clone())
         {
             let scale = (inner_w as f32 / *width as f32).min(inner_h as f32 / *height as f32);
             let (w, h) = (((*width as f32 * scale) as u32).max(1), ((*height as f32 * scale) as u32).max(1));
-            let fitted = image::imageops::resize(&image, w, h, image::imageops::FilterType::Triangle);
-            image::imageops::overlay(&mut sheet, &fitted, (x0 + (inner_w - w) / 2) as i64, (y0 + (inner_h - h) / 2) as i64);
+            let fitted = image.resize(w, h, Filter::Triangle);
+            sheet.overlay(
+                &fitted,
+                (x0 + (inner_w - w) / 2).into(),
+                (y0 + (inner_h - h) / 2).into(),
+            );
         }
         draw_label(&mut sheet, x0, y0, index);
     }
     Some(sheet)
 }
 
-fn draw_label(sheet: &mut RgbImage, x0: u32, y0: u32, index: usize) {
+fn draw_label(sheet: &mut Image, x0: u32, y0: u32, index: usize) {
     for y in y0..y0 + 40 {
         for x in x0..x0 + 40 {
-            sheet.put_pixel(x, y, GOLD);
+            sheet.set_pixel(x, y, &GOLD);
         }
     }
     let scale = 4;
@@ -68,7 +72,7 @@ fn draw_label(sheet: &mut RgbImage, x0: u32, y0: u32, index: usize) {
             }
             for dy in 0..scale {
                 for dx in 0..scale {
-                    sheet.put_pixel(left + column * scale + dx, top + row as u32 * scale + dy, Rgb([0, 0, 0]));
+                    sheet.set_pixel(left + column * scale + dx, top + row as u32 * scale + dy, &[0, 0, 0]);
                 }
             }
         }
@@ -255,9 +259,9 @@ mod tests {
         let red = Some((vec![200u8; 30 * 20 * 3], 30, 20));
         let sheet = contact_sheet(&[red.clone(), None, red.clone(), red]).unwrap();
         assert_eq!((sheet.width(), sheet.height()), (3 * 448, 2 * 298));
-        assert_eq!(*sheet.get_pixel(3, 3), GOLD, "number box at the top-left of tile 1");
-        assert_eq!(*sheet.get_pixel(448 + 3, 3), GOLD, "an unreadable shot still gets its number");
-        assert_eq!(*sheet.get_pixel(448 + 200, 150), Rgb([0, 0, 0]));
+        assert_eq!(sheet.pixel(3, 3), &GOLD, "number box at the top-left of tile 1");
+        assert_eq!(sheet.pixel(448 + 3, 3), &GOLD, "an unreadable shot still gets its number");
+        assert_eq!(sheet.pixel(448 + 200, 150), &[0, 0, 0]);
         assert!(contact_sheet(&[None]).is_none());
         assert!(goal_prompt("hit \"the\" ball", 4).contains("\"hit \\\"the\\\" ball\""));
     }

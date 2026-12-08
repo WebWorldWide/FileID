@@ -730,10 +730,10 @@ fn take_frame(path: &Path, seconds: f64, size: (u32, u32), cancelled: &std::sync
     let output = std::env::temp_dir().join(format!("fileid-take-frame-{}.jpg", crate::util::uuid::Uuid::new_v4()));
     let decoded = super::timeline_media::frame_jpeg(path, seconds, size, &output, cancelled)
         .ok()
-        .and_then(|()| image::open(&output).ok());
+        .and_then(|()| fileid_image::open(&output, &fileid_image::Limits::default()).ok());
     let _ = std::fs::remove_file(&output);
-    let rgb = decoded?.to_rgb8();
-    (rgb.dimensions() == size).then(|| rgb.into_raw())
+    let img = decoded?;
+    (img.dimensions() == size).then(|| img.into_rgb())
 }
 
 #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
@@ -813,7 +813,11 @@ mod tests {
         let directory = std::env::temp_dir().join(format!("fileid-take-tiles-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let path = directory.join("wide.png");
-        image::RgbImage::from_fn(4096, 2048, |x, y| image::Rgb([(x % 251) as u8, (y % 241) as u8, 128])).save(&path).unwrap();
+        fileid_image::Image::from_fn(4096, 2048, fileid_image::Layout::Rgb, |x, y| {
+            [(x % 251) as u8, (y % 241) as u8, 128, 255]
+        })
+        .save(&path)
+        .unwrap();
         let mut faces = Scripted { calls: vec![], detects: true, detail: vec![] };
         let (signals, complete) = image_signals(&path, &mut faces).unwrap();
         assert!(complete);
@@ -1009,11 +1013,35 @@ mod tests {
         let conn = crate::db::test_support::memory_db();
         for (id, blur) in [(1i64, 0usize), (2, 3)] {
             let (w, h) = (96u32, 64u32);
-            let mut image = image::GrayImage::new(w, h);
-            for (x, y, p) in image.enumerate_pixels_mut() {
-                p.0 = [if ((x / 4) + (y / 4)) % 2 == 0 { 40 } else { 200 }];
+            let mut pixels = vec![0u8; (w * h) as usize];
+            for y in 0..h {
+                for x in 0..w {
+                    pixels[(y * w + x) as usize] = if ((x / 4) + (y / 4)) % 2 == 0 { 40 } else { 200 };
+                }
             }
-            let image = if blur > 0 { image::imageops::blur(&image, blur as f32) } else { image };
+            if blur > 0 {
+                let r = blur as isize;
+                let mut blurred = vec![0u8; pixels.len()];
+                for _ in 0..2 {
+                    for y in 0..h as isize {
+                        for x in 0..w as isize {
+                            let mut sum = 0u32;
+                            let mut count = 0u32;
+                            for dy in -r..=r {
+                                for dx in -r..=r {
+                                    let xx = (x + dx).clamp(0, w as isize - 1) as usize;
+                                    let yy = (y + dy).clamp(0, h as isize - 1) as usize;
+                                    sum += u32::from(pixels[yy * w as usize + xx]);
+                                    count += 1;
+                                }
+                            }
+                            blurred[(y as usize) * w as usize + (x as usize)] = (sum / count) as u8;
+                        }
+                    }
+                    pixels.copy_from_slice(&blurred);
+                }
+            }
+            let image = fileid_image::Image::from_raw(w, h, fileid_image::Layout::Gray, pixels).unwrap();
             let path = dir.join(format!("try{id}.png"));
             image.save(&path).unwrap();
             conn.execute(
@@ -1084,7 +1112,11 @@ mod tests {
         let conn = crate::db::test_support::memory_db();
         for id in 1i64..=4 {
             let path = dir.join(format!("shot{id}.png"));
-            image::GrayImage::from_fn(64, 48, |x, y| image::Luma([((x * 7 + y * 3 + id as u32 * 40) % 255) as u8])).save(&path).unwrap();
+            fileid_image::Image::from_fn(64, 48, fileid_image::Layout::Gray, |x, y| {
+                [((x * 7 + y * 3 + id as u32 * 40) % 255) as u8, 0, 0, 255]
+            })
+            .save(&path)
+            .unwrap();
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,created_at,modified_at,scanned_at,kind,extension) VALUES(?1,?2,?1,100,?3,?3,0,'image','png')",
                 params![id, path.to_string_lossy(), id * 1000],

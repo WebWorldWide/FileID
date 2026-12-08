@@ -8,7 +8,7 @@ use super::launch_tuning;
 use super::vlm_server::{Timings, VlmServer};
 use crate::ipc::ModelBenchmark;
 use anyhow::{bail, Context, Result};
-use image::{Rgb, RgbImage};
+use fileid_image::{Image, Layout};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -30,20 +30,20 @@ pub struct Probe {
     pub expected: &'static str,
 }
 
-fn fill_circle(image: &mut RgbImage, cx: i32, cy: i32, radius: i32, color: [u8; 3]) {
+fn fill_circle(image: &mut Image, cx: i32, cy: i32, radius: i32, color: [u8; 3]) {
     for y in (cy - radius).max(0)..(cy + radius).min(image.height() as i32) {
         for x in (cx - radius).max(0)..(cx + radius).min(image.width() as i32) {
             if (x - cx).pow(2) + (y - cy).pow(2) <= radius * radius {
-                image.put_pixel(x as u32, y as u32, Rgb(color));
+                image.set_pixel(x as u32, y as u32, &color);
             }
         }
     }
 }
 
-fn fill_rect(image: &mut RgbImage, x0: u32, y0: u32, x1: u32, y1: u32, color: [u8; 3]) {
+fn fill_rect(image: &mut Image, x0: u32, y0: u32, x1: u32, y1: u32, color: [u8; 3]) {
     for y in y0..y1.min(image.height()) {
         for x in x0..x1.min(image.width()) {
-            image.put_pixel(x, y, Rgb(color));
+            image.set_pixel(x, y, &color);
         }
     }
 }
@@ -57,8 +57,8 @@ const GRAY: [u8; 3] = [200, 200, 200];
 
 pub fn write_probes(directory: &Path) -> Result<Vec<Probe>> {
     std::fs::create_dir_all(directory)?;
-    let canvas = |background: [u8; 3]| RgbImage::from_pixel(448, 448, Rgb(background));
-    let mut renders: Vec<(&'static str, RgbImage, &'static str, &'static str)> = Vec::new();
+    let canvas = |background: [u8; 3]| Image::from_pixel(448, 448, Layout::Rgb, &background);
+    let mut renders: Vec<(&'static str, Image, &'static str, &'static str)> = Vec::new();
 
     let mut three_red = canvas(WHITE);
     for (x, y) in [(110, 120), (330, 140), (220, 330)] {

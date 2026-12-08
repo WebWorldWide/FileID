@@ -1251,14 +1251,9 @@ fn save_face_crop(face_id: i64, crop_rgb_112: Vec<u8>) -> anyhow::Result<()> {
     let dir = crate::paths::faces_dir().context("resolving faces dir")?;
     std::fs::create_dir_all(&dir).ok();
     let dest = dir.join(format!("{face_id}.jpg"));
-    let img: image::ImageBuffer<image::Rgb<u8>, _> =
-        image::ImageBuffer::from_raw(112, 112, crop_rgb_112)
-            .context("face crop bytes don't match 112x112")?;
-    let dyn_img = image::DynamicImage::ImageRgb8(img);
-    let mut bytes = Vec::with_capacity(8 * 1024);
-    dyn_img
-        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
-        .context("encode face crop JPEG")?;
+    let img = fileid_image::Image::from_raw(112, 112, fileid_image::Layout::Rgb, crop_rgb_112)
+        .context("face crop bytes don't match 112x112")?;
+    let bytes = fileid_image::encode_jpeg(&img, 75).context("encode face crop JPEG")?;
     std::fs::write(&dest, &bytes).with_context(|| format!("write {}", dest.display()))?;
     Ok(())
 }
