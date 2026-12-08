@@ -38,7 +38,7 @@ pub(crate) async fn reserve_host_when(
 ) -> Result<Arc<Lease>> {
     let abandoned = Arc::new(AtomicBool::new(false));
     let _guard = PendingAdmission(abandoned.clone());
-    tokio::task::spawn_blocking(move || {
+    fileid_rt::task::spawn_blocking(move || {
         scheduler.reserve_queued(demand, AcceleratorDemand::default(), Priority::Interactive,
             || cancelled() || abandoned.load(Ordering::Relaxed)).map(Arc::new)
     }).await?.map_err(|error| HostAdmissionError(error).into())

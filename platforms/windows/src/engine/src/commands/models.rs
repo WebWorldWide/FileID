@@ -205,7 +205,7 @@ pub async fn handle(sink: Sink, payload: ListModelsPayload) {
         .await;
         return;
     }
-    let catalog = tokio::task::spawn_blocking(move || {
+    let catalog = fileid_rt::task::spawn_blocking(move || {
         let memory = Memory::live();
         let vram_mb = if crate::paths::APP_HOSTED { 0 } else { crate::platform::dedicated_vram_mb().unwrap_or(0) };
         let models = build(payload.role.as_deref(), memory);

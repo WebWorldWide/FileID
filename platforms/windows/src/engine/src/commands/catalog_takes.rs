@@ -537,7 +537,7 @@ mod tests {
         assert!(restored.takes.unwrap().iter().all(|take| !take.stale));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn failed_take_group_edits_reply_with_a_message() {
         let db = std::sync::Arc::new(crate::util::sync::Mutex::new(fixture()));
         for value in [

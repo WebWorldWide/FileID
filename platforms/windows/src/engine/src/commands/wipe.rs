@@ -19,7 +19,7 @@ pub(crate) async fn handle_wipe_library(
     deep_analyze_cancel: Arc<std::sync::atomic::AtomicBool>,
     deep_analyze_active: Arc<std::sync::atomic::AtomicBool>,
     restructure_active: Arc<std::sync::atomic::AtomicBool>,
-    mutation_gate: Arc<tokio::sync::Mutex<()>>,
+    mutation_gate: Arc<fileid_rt::sync::Mutex<()>>,
 ) {
     scan_cancel_requested.store(true, std::sync::atomic::Ordering::Release);
     if let Some(coord) = scan_state.lock().clone() {
@@ -27,7 +27,7 @@ pub(crate) async fn handle_wipe_library(
     }
     deep_analyze_cancel.store(true, std::sync::atomic::Ordering::Relaxed);
 
-    let _exclusive = match tokio::time::timeout(
+    let _exclusive = match fileid_rt::time::timeout(
         std::time::Duration::from_secs(10),
         mutation_gate.lock_owned(),
     )
@@ -52,7 +52,7 @@ pub(crate) async fn handle_wipe_library(
         }
     };
 
-    let wiped = tokio::task::spawn_blocking(move || -> crate::util::error::Result<()> {
+    let wiped = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<()> {
         let conn = db.lock();
         db::wipe_all(&conn)
     })
@@ -100,18 +100,18 @@ fn clear_dir_contents(dir: Option<std::path::PathBuf>) {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn exclusive_gate_times_out_while_a_mutation_is_active() {
-        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let gate = Arc::new(fileid_rt::sync::Mutex::new(()));
         let read = gate.clone().lock_owned().await;
-        let result = tokio::time::timeout(
+        let result = fileid_rt::time::timeout(
             std::time::Duration::from_millis(10),
             gate.clone().lock_owned(),
         )
         .await;
         assert!(result.is_err());
         drop(read);
-        assert!(tokio::time::timeout(
+        assert!(fileid_rt::time::timeout(
             std::time::Duration::from_secs(1),
             gate.lock_owned(),
         )

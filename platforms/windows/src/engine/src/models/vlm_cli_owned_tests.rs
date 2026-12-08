@@ -48,9 +48,9 @@ fn lease(s: &Arc<ResourceScheduler>) -> Arc<Lease> {
     )
 }
 async fn ready(root: &std::path::Path) {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while !root.join("ready.json").is_file() {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -113,23 +113,23 @@ async fn terminal(mode: &str, expected: Option<&str>) {
     tracker.shutdown().await.unwrap();
     std::fs::write(root.join("receipt.json"), serde_json::to_vec(&serde_json::json!({"mode":mode,"notInference":true,"confirmedCleanupBeforeReturn":true,"resourcesAtReturn":[0,0,0],"streamCallbackInvoked":!tokens.is_empty()})).unwrap()).unwrap();
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn cli_owned_success_streams_and_holds_host_lease_through_callback_then_reaps() {
     terminal("normal", None).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn cli_owned_nonzero_exit_fails_after_confirmed_cleanup() {
     terminal("exit", Some("VLM exited")).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn cli_owned_stdout_cap_fails_after_confirmed_cleanup() {
     terminal("stdout", Some("stdout exceeds bound")).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn cli_owned_stderr_cap_fails_after_confirmed_cleanup() {
     terminal("stderr", Some("stderr exceeds bound")).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn cli_owned_cancel_pending_pipe_awaits_reap_and_releases_one_charge() {
     let root = root();
     let s = scheduler();
@@ -141,11 +141,11 @@ async fn cli_owned_cancel_pending_pipe_awaits_reap_and_releases_one_charge() {
     let image = root.join("fixture-image");
     let resources = lease(&s);
     let task =
-        tokio::spawn(async move { run_caption_command(cmd, resources, flag, &image, |_| {}, &child_tracker).await });
+        fileid_rt::spawn(async move { run_caption_command(cmd, resources, flag, &image, |_| {}, &child_tracker).await });
     ready(&root).await;
     assert_eq!(s.snapshot().memory_mb, 64);
     cancel.store(true, Ordering::Relaxed);
-    assert!(tokio::time::timeout(Duration::from_secs(8), task)
+    assert!(fileid_rt::time::timeout(Duration::from_secs(8), task)
         .await
         .unwrap()
         .unwrap()
@@ -160,7 +160,7 @@ async fn cli_owned_cancel_pending_pipe_awaits_reap_and_releases_one_charge() {
     )
     .unwrap();
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn cli_owned_abandoned_future_has_shared_shutdown_owner_and_no_pipe_task_leak() {
     let root = root();
     let s = scheduler();
@@ -169,7 +169,7 @@ async fn cli_owned_abandoned_future_has_shared_shutdown_owner_and_no_pipe_task_l
     let cmd = command(&root, "hold");
     let image = root.join("fixture-image");
     let resources = lease(&s);
-    let task = tokio::spawn(async move {
+    let task = fileid_rt::spawn(async move {
         run_caption_command(
             cmd,
             resources,
@@ -185,9 +185,9 @@ async fn cli_owned_abandoned_future_has_shared_shutdown_owner_and_no_pipe_task_l
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
     tracker.shutdown().await.unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while s.snapshot().memory_mb != 0 {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -199,7 +199,7 @@ async fn cli_owned_abandoned_future_has_shared_shutdown_owner_and_no_pipe_task_l
     )
     .unwrap();
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn cli_owned_closed_tracker_refuses_before_spawn() {
     let root = root();
     let s = scheduler();
@@ -219,7 +219,7 @@ async fn cli_owned_closed_tracker_refuses_before_spawn() {
     assert_eq!(s.snapshot().memory_mb, 0);
     std::fs::write(root.join("receipt.json"), b"{\"spawned\":false,\"closedTracker\":true}").unwrap();
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn cli_owned_predispatch_cancel_refuses_before_spawn() {
     let root = root();
     let s = scheduler();
@@ -243,7 +243,7 @@ async fn cli_owned_predispatch_cancel_refuses_before_spawn() {
     )
     .unwrap();
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn cli_owned_actual_caption_missing_model_is_typed_before_probe_or_child() {
     let root = root();
     let runner = super::super::VlmRunner::new(std::env::current_exe().unwrap());

@@ -36,7 +36,7 @@ async fn trash(db: &Arc<Mutex<Connection>>, file_ids: Vec<i64>) -> BulkActionRes
 // The tests that append to the per-process journal take turns: a trim rewrites
 // the file by rename and would swallow a concurrent append.
 #[cfg(target_os = "macos")]
-static JOURNAL_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static JOURNAL_TURN: fileid_rt::sync::Mutex<()> = fileid_rt::sync::Mutex::const_new(());
 
 #[cfg(target_os = "macos")]
 fn journaled(batch_id: &str) -> Option<trash_log::TrashLogEntry> {
@@ -45,7 +45,7 @@ fn journaled(batch_id: &str) -> Option<trash_log::TrashLogEntry> {
 
 // A request that names a file twice trashes it once, answers in first-seen
 // order, and gives every refusal a reason the app can group by.
-#[tokio::test]
+#[fileid_rt::test]
 async fn trash_ids_are_unique_in_first_seen_order_and_refusals_carry_a_reason() {
     let db = catalog_with(&[]);
     let result = trash(&db, vec![3, 1, 3, 2, 1]).await;
@@ -58,7 +58,7 @@ async fn trash_ids_are_unique_in_first_seen_order_and_refusals_carry_a_reason() 
 // macOS only: the unit-test Trash backends refuse (no test Trash root is set),
 // so a file is never really moved and the real Trash is never reached.
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[fileid_rt::test]
 async fn the_recovery_journal_names_every_file_of_a_batch_even_when_its_move_fails() {
     let _turn = JOURNAL_TURN.lock().await;
     let dir = std::env::temp_dir().join(format!("fileid-trash-batch-{}", crate::util::uuid::Uuid::new_v4()));
@@ -91,7 +91,7 @@ async fn the_recovery_journal_names_every_file_of_a_batch_even_when_its_move_fai
 // every item of the batch, before the first file is handed to the Trash
 // backend, and the catalog still lists every file at that moment.
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[fileid_rt::test]
 async fn the_journal_names_the_whole_batch_before_the_first_file_moves() {
     let _turn = JOURNAL_TURN.lock().await;
     let dir = std::env::temp_dir().join(format!("fileid-trash-order-{}", crate::util::uuid::Uuid::new_v4()));
@@ -140,7 +140,7 @@ async fn the_journal_names_the_whole_batch_before_the_first_file_moves() {
 // macOS build: its restore backend refuses every file that is not already home,
 // so no real Trash is involved.
 #[cfg(all(target_os = "macos", not(feature = "apple-adapters")))]
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_partial_restore_keeps_the_whole_batch_journaled_for_a_retry() {
     let _turn = JOURNAL_TURN.lock().await;
     let dir = std::env::temp_dir().join(format!("fileid-restore-keep-{}", crate::util::uuid::Uuid::new_v4()));
@@ -204,7 +204,7 @@ fn read_only_dir(tag: &str) -> std::path::PathBuf {
 }
 
 // One target on a read-only drive refuses the whole batch before any hashing, journal entry or move.
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_batch_with_one_read_only_file_is_refused_whole_before_any_side_effect() {
     let ro = read_only_dir("whole");
     let writable = std::env::temp_dir().join(format!("fileid-rw-trash-{}", std::process::id()));
@@ -225,7 +225,7 @@ async fn a_batch_with_one_read_only_file_is_refused_whole_before_any_side_effect
 // A batch that moved nothing is closed in the journal, so the next launch's
 // recovery never reads its write-ahead line as an interrupted delete.
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_batch_that_moved_nothing_is_closed_in_the_journal() {
     let _turn = JOURNAL_TURN.lock().await;
     let dir = std::env::temp_dir().join(format!("fileid-trash-closed-{}", crate::util::uuid::Uuid::new_v4()));

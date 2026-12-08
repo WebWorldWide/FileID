@@ -337,7 +337,7 @@ pub(crate) async fn run_batch(
         // A queued Chat answer gets the model between files; weights stay loaded.
         if Resident::shared().has_waiters() {
             drop(lease);
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
             match Resident::shared().acquire(model_kind, &cancel, load_progress(&sink, model_kind)).await {
                 Ok(again) => lease = again,
                 Err(error) => {
@@ -440,7 +440,7 @@ mod tests {
         db
     }
 
-    fn drain(mut rx: tokio::sync::mpsc::Receiver<IpcEvent>) -> Vec<EventPayload> {
+    fn drain(mut rx: fileid_rt::sync::mpsc::Receiver<IpcEvent>) -> Vec<EventPayload> {
         let mut out = Vec::new();
         while let Ok(event) = rx.try_recv() {
             out.push(event.payload);
@@ -448,7 +448,7 @@ mod tests {
         out
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_fully_described_library_finishes_without_loading_the_model() {
         let db = library_with(&[("/lib/a.jpg", "image", 0, Some("qwen3_vl_2b")), ("/lib/b.jpg", "image", 0, Some("qwen3_vl_2b"))]);
         let (sink, rx) = Sink::channel_for_test(64);
@@ -473,7 +473,7 @@ mod tests {
         assert_eq!(load_failure_message("Qwen3-VL 2B", &shortfall.context("admission")), "Not enough memory is free.");
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn describing_a_file_that_cannot_be_described_says_so() {
         let db = library_with(&[("/lib/gone.jpg", "image", 1, None)]);
         let (sink, rx) = Sink::channel_for_test(64);

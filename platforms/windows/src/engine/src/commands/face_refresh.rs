@@ -580,7 +580,7 @@ pub(crate) fn schedule(sink: Sink, database: Arc<Mutex<Connection>>) {
     if ACTIVE.swap(true, Ordering::AcqRel) {
         return;
     }
-    tokio::spawn(async move {
+    fileid_rt::spawn(async move {
         run(&sink, &database).await;
         ACTIVE.store(false, Ordering::Release);
         let queued = super::timeline::with_db(&database, |conn| {
@@ -616,7 +616,7 @@ async fn run(sink: &Sink, database: &Arc<Mutex<Connection>>) {
     publish(sink, database).await;
     let outcome = async {
         let mut backend: Box<dyn Backend> =
-            tokio::task::spawn_blocking(load_backend)
+            fileid_rt::task::spawn_blocking(load_backend)
                 .await
                 .map_err(|error| format_err!(error))??;
         let mut published = Instant::now();
@@ -633,7 +633,7 @@ async fn run(sink: &Sink, database: &Arc<Mutex<Connection>>) {
             if batch.is_empty() {
                 return Ok(());
             }
-            let (outcomes, crops, returned, batch) = tokio::task::spawn_blocking(move || {
+            let (outcomes, crops, returned, batch) = fileid_rt::task::spawn_blocking(move || {
                 let (outcomes, crops) = embed_batch_with_crops(&batch, &roots, backend.as_mut());
                 (outcomes, crops, backend, batch)
             })

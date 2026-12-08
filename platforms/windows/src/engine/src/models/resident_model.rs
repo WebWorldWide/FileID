@@ -159,7 +159,7 @@ mod tests {
         HostAdmissionError(MemoryShortfall("Available memory is too low".into()).into()).into()
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_load_refused_for_memory_walks_down_to_the_model_that_loads() {
         let tried = std::sync::Mutex::new(Vec::new());
         let said = std::sync::Mutex::new(Vec::new());
@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(*said.lock().unwrap(), ["qwen3_vl_4b->qwen3_vl_2b_instruct_gguf_q8_0"]);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn the_smallest_model_refused_for_memory_reports_that_refusal() {
         let (index, result) = load_until_one_fits(&kinds(&["a", "b"]), |_| async { Err::<(), _>(short_of_memory()) }, |_, _| async {}).await;
         assert_eq!(index, 1);
@@ -190,7 +190,7 @@ mod tests {
         assert!(format!("{error:#}").contains("Available memory is too low"));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn only_a_memory_refusal_moves_on_to_a_smaller_model() {
         let tried = std::sync::Mutex::new(0);
         let (index, result) = load_until_one_fits(

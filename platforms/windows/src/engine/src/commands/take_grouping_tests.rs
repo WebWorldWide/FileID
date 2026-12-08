@@ -224,7 +224,7 @@ fn another_catalog_job_that_is_running_or_queued_counts_as_busy() {
     assert!(!other_catalog_job_active(&conn).unwrap());
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[fileid_rt::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_job_starts_by_itself_once_everything_else_is_idle() {
     let database = Arc::new(Mutex::new(crate::db::test_support::memory_db()));
     let (sink, _events) = Sink::channel_for_test(64);
@@ -247,13 +247,13 @@ async fn the_job_starts_by_itself_once_everything_else_is_idle() {
         if state == "completed" {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        fileid_rt::time::sleep(Duration::from_millis(25)).await;
     }
     assert_eq!(state, "completed");
 
     database.lock().execute("UPDATE catalog_jobs SET state='paused'", []).unwrap();
     start_after_scan_with(sink, database.clone(), probe, Duration::from_millis(10), 5).unwrap().await.unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    fileid_rt::time::sleep(Duration::from_millis(100)).await;
     let state: String = database.lock().query_row("SELECT state FROM catalog_jobs", [], |r| r.get(0)).unwrap();
     assert_eq!(state, "paused");
 }

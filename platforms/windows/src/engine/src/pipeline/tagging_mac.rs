@@ -287,7 +287,7 @@ fn extra_tags(created: Option<f64>, camera: Option<&str>) -> Vec<String> {
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    tokio::task::spawn_blocking(work).await.ok()
+    fileid_rt::task::spawn_blocking(work).await.ok()
 }
 
 fn clip_embedding(image: &scan::Image, models: &ModelStack) -> Option<Vec<f32>> {
@@ -456,7 +456,7 @@ async fn image_row(
     };
     let clip_task = {
         let (image, models) = (image.clone(), models.clone());
-        tokio::task::spawn_blocking(move || {
+        fileid_rt::task::spawn_blocking(move || {
             let started = Instant::now();
             (clip_embedding(&image, &models), started.elapsed())
         })
@@ -644,7 +644,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_video_row_takes_the_container_creation_time_not_the_file_system_time() {
         let dir = std::env::temp_dir().join(format!("fileid-video-capture-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();

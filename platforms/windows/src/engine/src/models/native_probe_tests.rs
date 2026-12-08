@@ -58,9 +58,9 @@ fn generated_owned_probe_child() {
     }
 }
 async fn ready(root: &Path) {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while !root.join("ready.json").exists() {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -101,11 +101,11 @@ async fn successful(mode: &str, success: bool) {
         serde_json::json!({"mode":mode,"confirmedReap":true,"oneHostChargeHeldThroughReturnedBuffers":true,"notProviderOrInference":true}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn owned_probe_success_keeps_returned_host_buffers_charged_after_native_reap() {
     successful("normal", true).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn owned_probe_clean_nonzero_status_is_available_to_optional_probe_policy() {
     successful("nonzero", false).await;
 }
@@ -135,19 +135,19 @@ async fn failure(mode: &str, deadline: Duration, reason: &str) {
         serde_json::json!({"mode":mode,"typedControlRefusal":true,"cleanedBeforeErrorReturn":true,"fallbackAllowedFromError":false}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn owned_probe_stdout_cap_refuses_only_after_confirmed_cleanup() {
     failure("stdout", Duration::from_secs(5), "exceeds bound").await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn owned_probe_stderr_cap_refuses_only_after_confirmed_cleanup() {
     failure("stderr", Duration::from_secs(5), "exceeds bound").await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn owned_probe_timeout_is_typed_and_awaits_cleanup_not_early_question_mark_return() {
     failure("hold", Duration::from_millis(250), "timed out").await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn owned_probe_active_cancel_is_typed_and_confirmed_before_return() {
     let root = root();
     let s = scheduler();
@@ -158,7 +158,7 @@ async fn owned_probe_active_cancel_is_typed_and_confirmed_before_return() {
     let cmd = command(&root, "hold");
     let scheduler = s.clone();
     let task =
-        tokio::spawn(async move { run_probe(cmd, scheduler, flag, &worker_tracker, Duration::from_secs(5)).await });
+        fileid_rt::spawn(async move { run_probe(cmd, scheduler, flag, &worker_tracker, Duration::from_secs(5)).await });
     ready(&root).await;
     assert_eq!(s.snapshot().memory_mb, 128);
     cancel.store(true, Ordering::Relaxed);
@@ -171,7 +171,7 @@ async fn owned_probe_active_cancel_is_typed_and_confirmed_before_return() {
         serde_json::json!({"cancelled":true,"confirmedBeforeReturn":true}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn owned_probe_queued_cancel_has_no_spawn_or_nested_admission() {
     let root = root();
     let s = scheduler();
@@ -193,10 +193,10 @@ async fn owned_probe_queued_cancel_has_no_spawn_or_nested_admission() {
     let cmd = command(&root, "normal");
     let scheduler = s.clone();
     let task =
-        tokio::spawn(async move { run_probe(cmd, scheduler, flag, &worker_tracker, Duration::from_secs(5)).await });
-    tokio::time::timeout(Duration::from_secs(5), async {
+        fileid_rt::spawn(async move { run_probe(cmd, scheduler, flag, &worker_tracker, Duration::from_secs(5)).await });
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while s.snapshot().waiting == 0 {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -211,7 +211,7 @@ async fn owned_probe_queued_cancel_has_no_spawn_or_nested_admission() {
     tracker.shutdown().await.unwrap();
     receipt(&root, serde_json::json!({"queuedRefusal":true,"spawned":false}));
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn owned_probe_closed_tracker_refuses_before_spawn_and_releases_host_admission() {
     let root = root();
     let s = scheduler();
@@ -231,7 +231,7 @@ async fn owned_probe_closed_tracker_refuses_before_spawn_and_releases_host_admis
     assert_eq!(s.snapshot().memory_mb, 0);
     receipt(&root, serde_json::json!({"closedTracker":true,"spawned":false}));
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn owned_probe_predispatch_cancel_does_not_touch_native_runtime() {
     let root = root();
     let s = scheduler();

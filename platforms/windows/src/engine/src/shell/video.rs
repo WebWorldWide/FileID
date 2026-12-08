@@ -42,7 +42,7 @@ fn video_frame_fits_reservation(width: u32, height: u32) -> bool {
 }
 
 /// Balances a successful `CoInitializeEx` with `CoUninitialize` on drop, scoping the COM apartment to one `keyframe_25pct` call.
-/// Keyframe extraction runs on recycled tokio blocking-pool and decoder-pool threads. Leaving such a thread MTA let a later shell op (trash / tags / thumbnail) hit RPC_E_CHANGED_MODE on its own STA init and run in the wrong apartment; per-call init with uninit on every exit path leaves the thread as it was.
+/// Keyframe extraction runs on recycled blocking-pool and decoder-pool threads. Leaving such a thread MTA let a later shell op (trash / tags / thumbnail) hit RPC_E_CHANGED_MODE on its own STA init and run in the wrong apartment; per-call init with uninit on every exit path leaves the thread as it was.
 /// `did_init` is true only when we performed the init (S_OK / S_FALSE); on RPC_E_CHANGED_MODE an outer caller owns the apartment and ref count, so we must not uninitialize.
 pub(super) struct ComScope {
     did_init: bool,

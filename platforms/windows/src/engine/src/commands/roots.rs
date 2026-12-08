@@ -152,7 +152,7 @@ pub async fn handle(sink: Sink, database: Option<Arc<Mutex<Connection>>>, payloa
         return;
     }
     let request_id = payload.request_id;
-    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<Vec<LibraryRoot>> {
+    let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<Vec<LibraryRoot>> {
         crate::util::read_only::refresh();
         let Some(database) = database else { return Ok(vec![]) };
         match crate::db::reader_for(&database)? {

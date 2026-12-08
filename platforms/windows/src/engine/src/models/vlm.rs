@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::util::error::{bail, format_err, Result};
-use tokio::process::Command;
+use fileid_rt::process::Command;
 
 #[path = "vlm_cli_output.rs"]
 mod cli_output;
@@ -173,7 +173,7 @@ pub async fn caption(
 pub(crate) async fn discrete_gpu_device(binary: &std::path::Path, cancel: &Arc<std::sync::atomic::AtomicBool>) -> Result<Option<String>> {
     use std::collections::HashMap;
     use std::sync::OnceLock;
-    use tokio::sync::Mutex;
+    use fileid_rt::sync::Mutex;
     static CACHE: OnceLock<Mutex<HashMap<PathBuf, Option<String>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if cancel.load(std::sync::atomic::Ordering::Relaxed) { return Err(super::native_admission::HostAdmissionError(format_err!("Native device probe cancelled")).into()); }

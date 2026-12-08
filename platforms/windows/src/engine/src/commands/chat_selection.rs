@@ -679,14 +679,14 @@ where
         let copy = if ranked.kind == "video" {
             if *runtime.get_or_insert_with(|| frames.available()) {
                 let (frames, cancel) = (frames.clone(), cancel.clone());
-                tokio::task::spawn_blocking(move || middle_frame(frames.as_ref(), &path, &cancel)).await.unwrap_or_else(|_| Err(format_err!("The video decoder failed")))
+                fileid_rt::task::spawn_blocking(move || middle_frame(frames.as_ref(), &path, &cancel)).await.unwrap_or_else(|_| Err(format_err!("The video decoder failed")))
             } else {
                 results.push((ranked.clone(), Verdict::Unsure, NO_VIDEO_RUNTIME.to_owned()));
                 progress(results.clone(), results.len()).await;
                 continue;
             }
         } else {
-            tokio::task::spawn_blocking(move || bounded_copy(&path)).await.unwrap_or_else(|_| Err(format_err!("The photo decoder failed")))
+            fileid_rt::task::spawn_blocking(move || bounded_copy(&path)).await.unwrap_or_else(|_| Err(format_err!("The photo decoder failed")))
         };
         let (verdict, reason) = match copy {
             Ok(copy) => match ask(copy.0.clone(), prompt.to_owned()).await {
@@ -1186,7 +1186,7 @@ mod tests {
                 Ok("{\"answer\": \"yes\", \"reason\": \"a dog\"}".to_owned())
             }
         };
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let runtime = fileid_rt::runtime::Builder::new_current_thread().build().unwrap();
         let (results, _) = runtime.block_on(run_checks(&prepared, &cancel, |_, _| async {}, &source, "check", &[], ask));
         let results = results.into_iter().map(|(ranked, verdict, reason)| (ranked.id, verdict, reason)).collect();
         let seen = seen.lock().clone();

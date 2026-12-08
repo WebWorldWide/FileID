@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::util::sync::Mutex;
-use tokio::sync::mpsc;
+use fileid_rt::sync::mpsc;
 
 use crate::coordinator::ScanCoordinator;
 use crate::db::zero_byte::ZeroByteObservation;
@@ -378,7 +378,7 @@ pub struct DiscoveryHandle {
     pub cloud_only_count: Arc<AtomicU64>,
     pub skipped: Arc<SkippedCounts>,
     /// Retained by the scan orchestrator so a panic in the blocking walker becomes a failed scan, not an apparently successful empty one.
-    pub join: tokio::task::JoinHandle<()>,
+    pub join: fileid_rt::task::JoinHandle<()>,
 }
 
 struct ClassifiedEntry {
@@ -443,7 +443,7 @@ impl Discovery {
         self
     }
 
-    /// Spawns a tokio blocking task (the walk iterator is sync); closes the channel when traversal completes OR cancellation is requested.
+    /// Spawns a blocking-pool task (the walk iterator is sync); closes the channel when traversal completes OR cancellation is requested.
     pub fn spawn(self) -> DiscoveryHandle {
         let channel_cap = discovery_channel_cap(crate::platform::memory_tier());
         let (tx, rx) = mpsc::channel(channel_cap);
@@ -502,7 +502,7 @@ impl Discovery {
             "[DISCOVERY] adaptive parallel walk"
         );
 
-        let join = tokio::task::spawn_blocking(move || {
+        let join = fileid_rt::task::spawn_blocking(move || {
             // The walk runs the per-directory hook on its worker threads: directory pruning and the per-file stat/file_ref open happen in parallel, and the consumer loop only sends the precomputed payload in traversal order.
             let coord_for_dir = coordinator.clone();
             let context_for_dir = context.clone();
@@ -1290,8 +1290,7 @@ mod tests {
     }
 
     fn walk(root: &std::path::Path) -> (Vec<DiscoveredFile>, u64) {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
+        let rt = fileid_rt::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
         rt.block_on(async {
@@ -1457,7 +1456,7 @@ mod tests {
         fs::write(root.join(".album").join("c.jpg"), b"jpeg").unwrap();
         fs::create_dir_all(root.join("node_modules")).unwrap();
         fs::write(root.join("node_modules").join("d.jpg"), b"jpeg").unwrap();
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let rt = fileid_rt::runtime::Builder::new_current_thread().build().unwrap();
         let (kept, summary) = rt.block_on(async {
             let disc = Discovery::new_with_skip_and_exclusions(root, ScanCoordinator::new(), Arc::new(HashMap::new()), Arc::new(Vec::new()));
             let mut handle = disc.spawn();
@@ -1505,8 +1504,7 @@ mod tests {
         fs::create_dir_all(root.join("node_modules").join("react")).unwrap();
         fs::write(root.join("node_modules").join("react").join("readme.md"), b"# nope").unwrap();
 
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
+        let rt = fileid_rt::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
         let (got, count) = rt.block_on(async {
@@ -1561,8 +1559,7 @@ mod tests {
         assert_eq!(resolved.len(), 2);
         let normalized: Vec<String> = resolved.iter().map(|e| e.normalized.clone()).collect();
 
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
+        let rt = fileid_rt::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
         let got = rt.block_on(async {
@@ -1601,8 +1598,7 @@ mod tests {
             fs::write(root.join(format!("f_{i:03}.jpg")), b"x").unwrap();
         }
 
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
+        let rt = fileid_rt::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
         rt.block_on(async {
@@ -1620,7 +1616,7 @@ mod tests {
                     if done.load(Ordering::Acquire) {
                         break;
                     }
-                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    fileid_rt::time::sleep(std::time::Duration::from_millis(20)).await;
                 }
                 assert!(done.load(Ordering::Acquire), "discovery walk did not finish within budget");
                 // Assert count == 100 without draining the receiver: the 32k channel buffers all 100, proving the counter tracks the walk independent of drain.
@@ -1751,8 +1747,7 @@ mod tests {
             fs::write(root.join(format!("img_{i:03}.jpg")), b"jpeg").unwrap();
         }
 
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
+        let rt = fileid_rt::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
         rt.block_on(async {
@@ -1766,7 +1761,7 @@ mod tests {
                 if done.load(Ordering::Acquire) {
                     break;
                 }
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                fileid_rt::time::sleep(std::time::Duration::from_millis(20)).await;
             }
             assert!(done.load(Ordering::Acquire), "walk completed before any recv");
 

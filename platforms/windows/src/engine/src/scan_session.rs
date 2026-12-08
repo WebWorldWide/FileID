@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use crate::util::error::{format_err, Context, Result};
 use crate::util::sync::Mutex;
 use rusqlite::Connection;
-use tokio::sync::mpsc;
+use fileid_rt::sync::mpsc;
 use crate::util::uuid::Uuid;
 
 use crate::coordinator::ScanCoordinator;
@@ -417,7 +417,7 @@ impl ScanSession {
         let discovered_rx = handle.rx;
         let mut zero_byte_rx = handle.zero_byte_rx;
         let zero_byte_conn = self.db_conn.clone();
-        let zero_byte_worker = tokio::task::spawn_blocking(move || -> Result<(u64, u64)> {
+        let zero_byte_worker = fileid_rt::task::spawn_blocking(move || -> Result<(u64, u64)> {
             const ZERO_BYTE_BATCH_SIZE: usize = 64;
             let mut observations = Vec::with_capacity(ZERO_BYTE_BATCH_SIZE);
             let mut applied = 0_u64;
@@ -477,9 +477,9 @@ impl ScanSession {
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let discovery_complete_emitted_for_tick = discovery_complete_emitted.clone();
         let discovered_done_post = discovered_done.clone();
-        let tick = tokio::spawn(async move {
+        let tick = fileid_rt::spawn(async move {
             loop {
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                fileid_rt::time::sleep(std::time::Duration::from_millis(250)).await;
                 if coord_for_tick.is_cancelled() {
                     return;
                 }
@@ -552,7 +552,7 @@ impl ScanSession {
             .with_known_twins(known_twins);
         let (tagged_rx, mut decoder_join): (
             mpsc::Receiver<TaggedFile>,
-            tokio::task::JoinHandle<()>,
+            fileid_rt::task::JoinHandle<()>,
         ) = tagger.spawn(discovered_rx);
 
         // Throttle progress emission to at most one event per 100 ms or every 1000 files, whichever comes first, so a fast scan cannot flood the IPC channel.
@@ -608,7 +608,7 @@ impl ScanSession {
         } else {
             std::time::Duration::from_secs(60)
         };
-        let decoder_outcome = match tokio::time::timeout(decoder_wait, &mut decoder_join).await {
+        let decoder_outcome = match fileid_rt::time::timeout(decoder_wait, &mut decoder_join).await {
             Ok(result) => result.context("joining decoder pool"),
             Err(_) if self.coordinator.is_cancelled() => {
                 fileid_log::warn!(
@@ -819,7 +819,7 @@ impl ScanSession {
                         let heartbeat = report.clone().spawn_heartbeat(CATCH_UP_HEARTBEAT);
                         let (database, coordinator, root, report_pass) =
                             (self.db_conn.clone(), self.coordinator.clone(), root.to_path_buf(), report.clone());
-                        let backfill = tokio::task::spawn_blocking(move || {
+                        let backfill = fileid_rt::task::spawn_blocking(move || {
                             crate::pipeline::capture_date_backfill::run_reporting(
                                 &database,
                                 &state_dir,
@@ -888,7 +888,7 @@ impl ScanSession {
                         let report_pass = report.clone();
                         let late_root = root.to_path_buf();
                         let (conn, coordinator, root) = (self.db_conn.clone(), self.coordinator.clone(), root.to_path_buf());
-                        let pass = tokio::task::spawn_blocking(move || {
+                        let pass = fileid_rt::task::spawn_blocking(move || {
                             let summary = crate::pipeline::catch_up::run(
                                 &conn,
                                 Some(&root),
@@ -1100,7 +1100,7 @@ fn spawn_late_careful_reads(
         return;
     }
     let generation = LATE_CAREFUL_GENERATION.load(std::sync::atomic::Ordering::Acquire);
-    tokio::task::spawn_blocking(move || {
+    fileid_rt::task::spawn_blocking(move || {
         let _running = Running;
         let stopped = || {
             LATE_CAREFUL_GENERATION.load(std::sync::atomic::Ordering::Acquire) != generation || coordinator.is_cancelled()
@@ -1140,10 +1140,10 @@ impl CatchUpProgress {
         self.send_snapshot(&state);
     }
 
-    fn spawn_heartbeat(self: Arc<Self>, every: Duration) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
-            let mut ticks = tokio::time::interval(every);
-            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    fn spawn_heartbeat(self: Arc<Self>, every: Duration) -> fileid_rt::task::JoinHandle<()> {
+        fileid_rt::spawn(async move {
+            let mut ticks = fileid_rt::time::interval(every);
+            ticks.set_missed_tick_behavior(fileid_rt::time::MissedTickBehavior::Delay);
             ticks.tick().await;
             let mut last = Instant::now();
             loop {
@@ -1981,7 +1981,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_cancel_or_a_new_scan_ends_the_background_careful_reads_of_an_earlier_scan() {
         let conn = Arc::new(Mutex::new(crate::db::test_support::memory_db()));
         spawn_late_careful_reads(conn, std::env::temp_dir(), Box::new(NeverWarm), ScanCoordinator::new());
@@ -1990,7 +1990,7 @@ mod tests {
         let started = Instant::now();
         while LATE_CAREFUL_READS_RUNNING.load(std::sync::atomic::Ordering::Acquire) {
             assert!(started.elapsed() < Duration::from_secs(5), "the late reads kept waiting after the stop");
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            fileid_rt::time::sleep(Duration::from_millis(20)).await;
         }
     }
 
@@ -2147,7 +2147,7 @@ mod tests {
         assert_eq!((snapshot.total, snapshot.discovered, snapshot.processed, snapshot.failed), (4, 4, 3, 1));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_timed_out_retry_round_continues_the_scans_counts_instead_of_restarting_them() {
         let first = SessionResult {
             processed: 4,
@@ -2199,7 +2199,7 @@ mod tests {
         assert!(waits.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn the_follow_up_replaces_the_timed_out_files_counts_and_uses_fewer_workers() {
         let first = SessionResult {
             processed: 40,
@@ -2907,7 +2907,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn the_catch_up_repeats_its_progress_while_a_read_is_slow() {
         let (sink, mut events) = Sink::channel_for_test(256);
         let report = Arc::new(CatchUpProgress {
@@ -2923,10 +2923,10 @@ mod tests {
         });
         let heartbeat = report.clone().spawn_heartbeat(Duration::from_millis(20));
         report.report(crate::pipeline::catch_up::Progress::Total(30));
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        fileid_rt::time::sleep(Duration::from_millis(300)).await;
         report.report(crate::pipeline::catch_up::Progress::Advance(10));
         report.report(crate::pipeline::catch_up::Progress::Total(25));
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        fileid_rt::time::sleep(Duration::from_millis(100)).await;
         heartbeat.abort();
         let _ = heartbeat.await;
 
@@ -2945,7 +2945,7 @@ mod tests {
         assert!(seen.iter().all(|p| (p.total, p.processed) == (100, 100)));
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
     async fn catch_up_snapshots_from_the_pass_and_the_heartbeat_never_go_backwards() {
         let (sink, mut events) = Sink::channel_for_test(1 << 16);
         let report = Arc::new(CatchUpProgress {
@@ -2964,7 +2964,7 @@ mod tests {
         let passes: Vec<_> = (0..4)
             .map(|_| {
                 let report = report.clone();
-                tokio::task::spawn_blocking(move || {
+                fileid_rt::task::spawn_blocking(move || {
                     for _ in 0..400 {
                         report.report(crate::pipeline::catch_up::Progress::Advance(1));
                     }
@@ -2989,7 +2989,7 @@ mod tests {
         assert_eq!(seen.last().unwrap().post_scan_done, Some(1600));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn the_post_scan_keeps_the_scans_totals_and_reports_its_own_work_as_owed_and_done() {
         let (sink, mut events) = Sink::channel_for_test(256);
         let report = CatchUpProgress {
@@ -3023,7 +3023,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn the_time_spent_paused_does_not_slow_the_post_scan_rate() {
         let (sink, _events) = Sink::channel_for_test(1 << 12);
         let paused = Arc::new(std::sync::atomic::AtomicBool::new(true));
@@ -3040,14 +3040,14 @@ mod tests {
             paused: Arc::new(move || flag.load(std::sync::atomic::Ordering::Relaxed)),
         });
         let heartbeat = report.clone().spawn_heartbeat(Duration::from_millis(5));
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        fileid_rt::time::sleep(Duration::from_millis(200)).await;
         heartbeat.abort();
         let _ = heartbeat.await;
         let ran_for = report.state.lock().2.elapsed();
         assert!(ran_for < Duration::from_millis(80), "200 ms of pause counted as {ran_for:?} of work");
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn every_post_scan_snapshot_carries_the_work_owed_and_done_so_a_late_client_needs_no_baseline() {
         let (sink, mut events) = Sink::channel_for_test(1 << 8);
         let report = CatchUpProgress {
@@ -3070,7 +3070,7 @@ mod tests {
         assert_eq!((second.total, second.processed), (500, 480));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn no_catch_up_progress_follows_an_awaited_heartbeat_abort() {
         let (sink, mut events) = Sink::channel_for_test(1 << 12);
         let report = Arc::new(CatchUpProgress {
@@ -3085,11 +3085,11 @@ mod tests {
             paused: Arc::new(|| false),
         });
         let heartbeat = report.clone().spawn_heartbeat(Duration::from_millis(1));
-        tokio::time::sleep(Duration::from_millis(30)).await;
+        fileid_rt::time::sleep(Duration::from_millis(30)).await;
         heartbeat.abort();
         let _ = heartbeat.await;
         while events.try_recv().is_ok() {}
-        tokio::time::sleep(Duration::from_millis(30)).await;
+        fileid_rt::time::sleep(Duration::from_millis(30)).await;
         assert!(events.try_recv().is_err(), "the heartbeat stopped before the terminal event");
     }
 

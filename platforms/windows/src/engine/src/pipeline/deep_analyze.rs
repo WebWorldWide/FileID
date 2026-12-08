@@ -240,7 +240,7 @@ pub(crate) async fn rasterize_for_vlm(
                 .to_ascii_lowercase();
             if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
                 let checked = source_path.clone();
-                let (width, height) = tokio::task::spawn_blocking(move || {
+                let (width, height) = fileid_rt::task::spawn_blocking(move || {
                     naming::validate_vlm_image_dimensions(&checked)
                 })
                 .await??;
@@ -260,7 +260,7 @@ pub(crate) async fn rasterize_for_vlm(
             let src = source_path.clone();
             let dest = std::env::temp_dir().join(format!("fileid-obj-{}.png", crate::util::uuid::Uuid::new_v4()));
             let rendered = dest.clone();
-            tokio::task::spawn_blocking(move || crate::pipeline::obj_render::render_obj_to_png(&src, &rendered))
+            fileid_rt::task::spawn_blocking(move || crate::pipeline::obj_render::render_obj_to_png(&src, &rendered))
                 .await??;
             Ok((dest.clone(), Some(dest)))
         }
@@ -281,7 +281,7 @@ async fn transcode_image_to_jpeg(
     path: &std::path::Path,
 ) -> crate::util::error::Result<std::path::PathBuf> {
     let p = path.to_path_buf();
-    tokio::task::spawn_blocking(move || -> crate::util::error::Result<std::path::PathBuf> {
+    fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<std::path::PathBuf> {
         let decode_limits = fileid_image::Limits {
             max_pixels: crate::pipeline::decode::MAX_DECODED_PIXELS,
             ..fileid_image::Limits::default()
@@ -698,7 +698,7 @@ pub(crate) async fn analyze_file_via_mlx(
             Some(text) => Some(text),
             None => {
                 let source = path.clone();
-                tokio::task::spawn_blocking(move || crate::pipeline::doc_extract::extract(&source, None))
+                fileid_rt::task::spawn_blocking(move || crate::pipeline::doc_extract::extract(&source, None))
                     .await
                     .context("document extraction task failed")?
                     .ok()
@@ -811,7 +811,7 @@ async fn analyze_document_via_server(
         Some(text) => text,
         None => {
             let source = path.clone();
-            tokio::task::spawn_blocking(move || crate::pipeline::doc_extract::extract(&source, None))
+            fileid_rt::task::spawn_blocking(move || crate::pipeline::doc_extract::extract(&source, None))
                 .await
                 .context("document extraction task failed")??
                 .unwrap_or_default()
@@ -888,7 +888,7 @@ async fn analyze_metadata_named_file(
     }
     let (source, task_kind) = (path.clone(), kind.clone());
     let (mut description, mut proposed_name, tags) =
-        tokio::task::spawn_blocking(move || metadata_naming_blocking(&source, &task_kind))
+        fileid_rt::task::spawn_blocking(move || metadata_naming_blocking(&source, &task_kind))
             .await
             .context("metadata naming task failed")??;
     if may_transcribe && kind == "audio" && proposed_name.is_none() && mode.asked_of_model(context).requests_rename()
@@ -943,7 +943,7 @@ async fn transcribe_audio_name(
 ) -> Option<(String, String)> {
     let speech = crate::commands::timeline::installed_speech_model()?;
     let (source, flag) = (path.to_path_buf(), cancel.clone());
-    let audio = tokio::task::spawn_blocking(move || crate::commands::video_export::audio_wav(&source, 0.0, 30.0, &flag))
+    let audio = fileid_rt::task::spawn_blocking(move || crate::commands::video_export::audio_wav(&source, 0.0, 30.0, &flag))
         .await
         .ok()?
         .ok()?;
@@ -967,7 +967,7 @@ async fn transcribe_audio_name(
 async fn rasterize_video_keyframe(path: &std::path::Path) -> crate::util::error::Result<std::path::PathBuf> {
     let p = path.to_path_buf();
     // If Media Foundation can read the container but seeking fails (some VFR/fragmented MP4s have unreliable duration), the helper falls back to offset 0. We retry once on top-level errors to rescue transient I/O on USB drives and network shares.
-    let frame = match tokio::task::spawn_blocking({
+    let frame = match fileid_rt::task::spawn_blocking({
         let p = p.clone();
         move || crate::shell::video::keyframe_25pct(&p)
     })
@@ -976,7 +976,7 @@ async fn rasterize_video_keyframe(path: &std::path::Path) -> crate::util::error:
         Ok(f) => f,
         Err(first) => {
             fileid_log::warn!(?first, file = %crate::platform::redact_path_for_log(path), "keyframe_25pct failed; retrying once");
-            tokio::task::spawn_blocking(move || crate::shell::video::keyframe_25pct(&p))
+            fileid_rt::task::spawn_blocking(move || crate::shell::video::keyframe_25pct(&p))
                 .await??
         }
     };
@@ -995,7 +995,7 @@ const PDF_PAGE_EDGE: u32 = 1024;
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
 async fn rasterize_pdf_page(path: &std::path::Path) -> crate::util::error::Result<std::path::PathBuf> {
     let p = path.to_path_buf();
-    tokio::task::spawn_blocking(move || -> crate::util::error::Result<std::path::PathBuf> {
+    fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<std::path::PathBuf> {
         let page = crate::apple::scan::pdf_page_image(&p, PDF_PAGE_EDGE)
             .ok_or_else(|| format_err!("PDFKit could not render the first page"))?;
         let (rgb, width, height) = page.rgb().ok_or_else(|| format_err!("PDFKit page pixels unavailable"))?;
@@ -1011,7 +1011,7 @@ async fn rasterize_pdf_page(path: &std::path::Path) -> crate::util::error::Resul
 #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
 async fn rasterize_pdf_page(path: &std::path::Path) -> crate::util::error::Result<std::path::PathBuf> {
     let p = path.to_path_buf();
-    tokio::task::spawn_blocking(move || -> crate::util::error::Result<std::path::PathBuf> {
+    fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<std::path::PathBuf> {
         let page = scanned_page_image(&p).map_or_else(|| draw_pdf_page(&p), Ok)?;
         let dest = std::env::temp_dir().join(format!("fileid-pdf-{}.jpg", crate::util::uuid::Uuid::new_v4()));
         page.save(&dest)?;
@@ -1411,7 +1411,7 @@ mod tests {
 
     const MODEL_REPLY: &str = "DESCRIPTION: A boy swings a bat.\nTAGS: boy, bat\nFILENAME: boy-swinging-bat";
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_reviewed_label_skips_the_model_name_request() {
         let source = source("skip");
         reviewed_chapter(&source, "Maya hits a home run");
@@ -1425,7 +1425,7 @@ mod tests {
         assert_eq!(AnalyzeMode::TagsOnly.asked_of_model(&with_label), AnalyzeMode::TagsOnly);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_reviewed_label_sends_no_fallback_name_prompt_after_a_reply_without_a_name() {
         let source = source("skip-fallback");
         reviewed_chapter(&source, "Maya hits a home run");
@@ -1434,7 +1434,7 @@ mod tests {
         assert_eq!(name, None);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn without_a_reviewed_label_the_model_is_asked_for_a_name() {
         let source = source("ask");
         let none = context(&source);
@@ -1515,7 +1515,7 @@ mod tests {
 
     #[test]
     fn rasterize_pdf_page_rejects_missing_file() {
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        let rt = fileid_rt::runtime::Runtime::new().unwrap();
         let result = rt.block_on(rasterize_pdf_page(std::path::Path::new(
             "C:\\does-not-exist-fileid-test.pdf",
         )));
@@ -1538,7 +1538,7 @@ mod tests {
         let source = dir.join("scan.pdf");
         std::fs::write(&source, b.classic(cat)).unwrap();
 
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        let rt = fileid_rt::runtime::Runtime::new().unwrap();
         let jpg = rt.block_on(rasterize_pdf_page(&source)).expect("the scan's picture is used");
         let page = fileid_image::open(&jpg, &fileid_image::Limits::default())
             .unwrap()
@@ -1577,7 +1577,7 @@ mod tests {
         let source = dir.join("page.pdf");
         std::fs::write(&source, &pdf).unwrap();
 
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        let rt = fileid_rt::runtime::Runtime::new().unwrap();
         let jpeg = rt.block_on(rasterize_pdf_page(&source)).expect("the OS renders the page");
         let page = fileid_image::open(&jpeg, &fileid_image::Limits::default())
             .unwrap()

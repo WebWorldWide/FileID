@@ -19,7 +19,7 @@ impl VerifiedModel {
         let resources = reserve_host(ResourceScheduler::shared(), Demand { memory_mb: 16, cpu: 1, io: 1 }, cancel.clone()).await?;
         let model = self.clone();
         let abandoned = Arc::new(AtomicBool::new(false)); let _guard = AbandonedVerification(abandoned.clone());
-        tokio::task::spawn_blocking(move || {
+        fileid_rt::task::spawn_blocking(move || {
             let _resources = resources;
             for artifact in &model.artifacts {
                 if cancel.load(Ordering::Relaxed) || abandoned.load(Ordering::Relaxed) { bail!("Model identity check cancelled"); }
@@ -52,7 +52,7 @@ async fn run_verification(
 ) -> Result<VerifiedModel> {
     let resources = reserve_host(scheduler, Demand { memory_mb: 16, cpu: 1, io: 1 }, cancel.clone()).await?;
     let abandoned = Arc::new(AtomicBool::new(false)); let _guard = AbandonedVerification(abandoned.clone());
-    tokio::task::spawn_blocking(move || {
+    fileid_rt::task::spawn_blocking(move || {
         let _resources = resources;
         let cancelled = || cancel.load(Ordering::Relaxed) || abandoned.load(Ordering::Relaxed);
         if cancelled() { bail!("Model verification cancelled"); }

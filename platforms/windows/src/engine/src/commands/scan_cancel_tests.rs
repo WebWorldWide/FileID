@@ -8,7 +8,7 @@ use crate::ipc::{self, sink::Sink, EventPayload};
 // A cancel that arrives while files are being read ends the scan with a
 // Cancelled phase and a scanComplete, and frees the scan slot, so the app never
 // waits for a result that will not come and can start the next scan.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[fileid_rt::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_scan_cancelled_part_way_ends_with_cancelled_and_scan_complete_and_frees_its_slot() {
     let root = std::env::temp_dir().join(format!("fileid-scan-cancel-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
@@ -25,7 +25,7 @@ async fn a_scan_cancelled_part_way_ends_with_cancelled_and_scan_complete_and_fre
         rescan: false,
         excluded_paths: None,
     };
-    let task = tokio::spawn(handle_start_scan(
+    let task = fileid_rt::spawn(handle_start_scan(
         sink,
         db,
         scan_state.clone(),
@@ -40,7 +40,7 @@ async fn a_scan_cancelled_part_way_ends_with_cancelled_and_scan_complete_and_fre
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
-        let event = tokio::time::timeout(left, events.recv()).await.expect("the scan ends within a minute");
+        let event = fileid_rt::time::timeout(left, events.recv()).await.expect("the scan ends within a minute");
         let Some(event) = event else { break };
         let label = match &event.payload {
             EventPayload::PhaseChanged(phase) => format!("phase:{:?}", phase.inner),

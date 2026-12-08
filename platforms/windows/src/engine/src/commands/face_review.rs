@@ -1065,7 +1065,7 @@ where
         return;
     };
     let id = request_id.clone();
-    let result = tokio::task::spawn_blocking(move || work(&db.lock())).await;
+    let result = fileid_rt::task::spawn_blocking(move || work(&db.lock())).await;
     let page = match result {
         Ok(Ok(page)) => page,
         Ok(Err(err)) => {
@@ -1090,7 +1090,7 @@ pub(crate) async fn handle_list(sink: Sink, db: Option<Writer>, payload: ListFac
         sink.send(reply_event(failed(&request_id, "list", "FileID couldn't open its library. Quit and reopen FileID."))).await;
         return;
     };
-    let result = tokio::task::spawn_blocking(move || -> rusqlite::Result<FaceReviewPage> {
+    let result = fileid_rt::task::spawn_blocking(move || -> rusqlite::Result<FaceReviewPage> {
         match crate::db::reader_for(&db) {
             Ok(Some(reader)) => list(&reader, &payload),
             _ => list(&db.lock(), &payload),
