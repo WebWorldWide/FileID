@@ -7,7 +7,7 @@ use super::media_recipes;
 use crate::util::{path_safety::stable_path_hash, read_only};
 use anyhow::{bail, Context, Result};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use crate::util::sha256::Sha256;

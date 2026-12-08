@@ -556,8 +556,8 @@ pub fn compute(job: ScoreJob, faces: &mut dyn TakeFaceAnalyzer) -> Scored {
 
 /// One analyzer per worker, a photo each at a time.
 pub fn compute_with<A: TakeFaceAnalyzer + Send>(job: ScoreJob, analyzers: &mut [A]) -> Scored {
-    let queue = parking_lot::Mutex::new(missing(&job));
-    let measured = parking_lot::Mutex::new(Vec::new());
+    let queue = crate::util::sync::Mutex::new(missing(&job));
+    let measured = crate::util::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for faces in analyzers.iter_mut() {
             let (queue, measured) = (&queue, &measured);

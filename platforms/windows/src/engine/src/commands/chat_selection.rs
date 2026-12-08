@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use anyhow::{bail, Result};
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::Connection;
 
 use super::catalog_retrieval::KnownPeople;

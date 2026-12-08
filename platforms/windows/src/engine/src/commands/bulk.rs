@@ -205,7 +205,7 @@ fn apply_tags_row(
 }
 
 /// Paths of the cataloged files for these ids; ids with no row are left to each handler's own "not found" report.
-fn cataloged_paths(db: &parking_lot::Mutex<rusqlite::Connection>, ids: &[i64]) -> Vec<PathBuf> {
+fn cataloged_paths(db: &crate::util::sync::Mutex<rusqlite::Connection>, ids: &[i64]) -> Vec<PathBuf> {
     let conn = db.lock();
     let Ok(mut statement) = conn.prepare_cached("SELECT path_text FROM files WHERE id = ?1") else { return Vec::new() };
     ids.iter()
@@ -241,7 +241,7 @@ fn read_only_refusal(
 }
 
 fn check_batch_writable(
-    db: &parking_lot::Mutex<rusqlite::Connection>,
+    db: &crate::util::sync::Mutex<rusqlite::Connection>,
     action: &str,
     ids: &[i64],
     protected_reason: bool,
@@ -255,7 +255,7 @@ fn check_batch_writable(
 /// Bulk-applies tags: updates the DB `tags` table and writes the sidecar JSON so Explorer and future scans see the same set.
 pub(crate) async fn handle_apply_tags(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::ApplyTagsPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
@@ -566,7 +566,7 @@ fn plan_rename(
 }
 
 /// Uncatalogued `.xmp`/`.aae` sidecars that follow each planned rename (see `smart_name_companions::following_sidecars`); each folder is read once. The folder reads and stats run without the writer lock; it is taken once, briefly, to drop sidecars the catalog already knows.
-fn plan_following_sidecars(db: &parking_lot::Mutex<rusqlite::Connection>, planned: &mut [PlannedRename]) {
+fn plan_following_sidecars(db: &crate::util::sync::Mutex<rusqlite::Connection>, planned: &mut [PlannedRename]) {
     use crate::util::smart_name_companions::{self as companions, Role};
     let mut folders: Vec<(PathBuf, Vec<usize>)> = Vec::new();
     let mut folder_index: HashMap<PathBuf, usize> = HashMap::new();
@@ -635,7 +635,7 @@ fn move_following_sidecars(p: &PlannedRename) -> Vec<String> {
 
 /// Records a landed move: follows the tags sidecar (and, unless a group rollback left this file behind, the planned `.xmp`/`.aae` sidecars), then writes the row in its own autocommit statement holding the writer lock only for that UPDATE, so a kill mid-batch leaves at most the in-flight group out of step.
 fn commit_rename(
-    db: &parking_lot::Mutex<rusqlite::Connection>,
+    db: &crate::util::sync::Mutex<rusqlite::Connection>,
     p: &PlannedRename,
     mut notes: Vec<String>,
     follow_sidecars: bool,
@@ -707,7 +707,7 @@ fn failed_item(file_id: i64, message: String) -> Option<BulkActionItem> {
 }
 
 fn rename_files_blocking(
-    db: &parking_lot::Mutex<rusqlite::Connection>,
+    db: &crate::util::sync::Mutex<rusqlite::Connection>,
     payload: &ipc::RenameFilesPayload,
     rename: RenameMove<'_>,
 ) -> BulkActionResult {
@@ -848,7 +848,7 @@ fn rename_files_blocking(
 
 pub(crate) async fn handle_rename_files(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::RenameFilesPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
@@ -1131,8 +1131,8 @@ fn checked_trash_one(candidate: &TrashCandidate) -> CheckedTrashOutcome {
 /// Test seam: closures called with a file's path just before the engine asks the
 /// Trash backend to move it, so a test can look at the journal at that moment.
 #[cfg(test)]
-pub(crate) static BEFORE_TRASH_MOVE: parking_lot::Mutex<Vec<std::sync::Arc<dyn Fn(&std::path::Path) + Send + Sync>>> =
-    parking_lot::Mutex::new(Vec::new());
+pub(crate) static BEFORE_TRASH_MOVE: crate::util::sync::Mutex<Vec<std::sync::Arc<dyn Fn(&std::path::Path) + Send + Sync>>> =
+    crate::util::sync::Mutex::new(Vec::new());
 
 #[cfg(test)]
 fn before_trash_move(path: &std::path::Path) {
@@ -1325,7 +1325,7 @@ fn trash_commit_failure_result(
 
 pub(crate) async fn handle_trash_files(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::TrashFilesPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
@@ -1804,7 +1804,7 @@ fn persist_manual_merge_constraint(
 
 pub(crate) async fn handle_merge_clusters(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::MergeClustersPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || {
@@ -2040,7 +2040,7 @@ fn save_person_name(
 
 pub(crate) async fn handle_rename_person(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::RenamePersonPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || save_person_name(&db.lock(), &payload)).await;
@@ -2100,7 +2100,7 @@ fn restore_tags_if_unchanged(
 /// Reassigns one face through the engine-owned writer, so the People sheet doesn't race the scan writer with a second SQLite connection and remove/split/move are equally transactional.
 pub(crate) async fn handle_reassign_face(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::ReassignFacePayload,
 ) {
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
@@ -2283,7 +2283,7 @@ pub(crate) async fn handle_reassign_face(
 /// Bulk "Mark as unknown" for multi-select People: sets persons.is_unknown = 1 and clears the display name so a previously-named cluster becomes anonymous.
 pub(crate) async fn handle_mark_persons_as_unknown(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::MarkPersonsAsUnknownPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || mark_persons_unknown(&db.lock(), &payload)).await;
@@ -2349,7 +2349,7 @@ fn mark_persons_unknown(
 /// Records a user "different people" verdict for a suggested pair into face_verifications, keyed on BOTH the person pair (PK, for compat + the VLM path) and the stable (min,max) anchor face_print pair (v13), so findMergeSuggestions keeps suppressing it across re-clustering. Goes through the engine's single-writer connection, not a second app-side writer.
 pub(crate) async fn handle_mark_persons_different(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::MarkPersonsDifferentPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
@@ -3771,7 +3771,7 @@ mod tests {
             rusqlite::params![source.to_string_lossy(), file_ref],
         )
         .unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let (sink, mut events) = Sink::channel_for_test(1);
         handle_rename_files(
             sink,
@@ -3810,7 +3810,7 @@ mod tests {
             rusqlite::params![source.to_string_lossy(), file_ref],
         )
         .unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let rename = |name: &str| ipc::RenameFilesPayload { renames: vec![ipc::RenameEntry { file_id: 1, new_name: name.into() }] };
 
         let (sink, mut events) = Sink::channel_for_test(1);
@@ -3872,7 +3872,7 @@ mod tests {
             )
             .unwrap();
         }
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let (sink, mut events) = Sink::channel_for_test(1);
         handle_rename_files(
             sink,
@@ -3935,7 +3935,7 @@ mod tests {
             .unwrap();
         }
         std::fs::write(directory.join("taken.txt"), b"x").unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let (sink, mut events) = Sink::channel_for_test(1);
         handle_rename_files(
             sink,
@@ -3965,7 +3965,7 @@ mod tests {
         std::fs::remove_dir_all(&directory).unwrap();
     }
 
-    fn rename_fixture(tag: &str, files: &[(i64, &str)]) -> (PathBuf, parking_lot::Mutex<rusqlite::Connection>) {
+    fn rename_fixture(tag: &str, files: &[(i64, &str)]) -> (PathBuf, crate::util::sync::Mutex<rusqlite::Connection>) {
         let directory = std::env::temp_dir().join(format!(
             "fileid-rename-{tag}-{}-{}",
             std::process::id(),
@@ -3985,7 +3985,7 @@ mod tests {
             )
             .unwrap();
         }
-        (directory, parking_lot::Mutex::new(conn))
+        (directory, crate::util::sync::Mutex::new(conn))
     }
 
     fn renames(entries: &[(i64, &str)]) -> ipc::RenameFilesPayload {
@@ -4144,7 +4144,7 @@ mod tests {
 
     #[tokio::test]
     async fn mark_persons_different_failure_emits_awaited_bulk_result() {
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         let (sink, mut events) = Sink::channel_for_test(1);
@@ -4187,7 +4187,7 @@ mod tests {
                 VALUES (1, 2, 0.8, 'ns', 1.0), (3, 1, 0.7, 'ns', 1.0);",
         )
         .unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let (sink, mut events) = Sink::channel_for_test(1);
         handle_mark_persons_different(
             sink,
@@ -4214,8 +4214,8 @@ mod tests {
         assert_eq!(pairs, vec![(3, 1)]);
     }
 
-    fn reassign_face_db() -> std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>> {
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(
+    fn reassign_face_db() -> std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>> {
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         db.lock()
@@ -4255,7 +4255,7 @@ mod tests {
     }
 
     async fn run_reassign(
-        db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+        db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
         payload: ipc::ReassignFacePayload,
     ) -> BulkActionResult {
         let (sink, mut events) = Sink::channel_for_test(1);
@@ -4327,7 +4327,7 @@ mod tests {
         )
         .await;
         assert_eq!(away.succeeded, 1);
-        let representative = |db: &parking_lot::Mutex<rusqlite::Connection>| -> Option<i64> {
+        let representative = |db: &crate::util::sync::Mutex<rusqlite::Connection>| -> Option<i64> {
             db.lock().query_row("SELECT representative_face_id FROM persons WHERE id=1", [], |row| row.get(0)).unwrap()
         };
         assert_eq!(representative(&db), Some(1), "a higher quality face that was already there does not replace it");

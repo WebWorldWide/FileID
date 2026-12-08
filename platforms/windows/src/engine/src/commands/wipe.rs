@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::Connection;
 
 use crate::ipc::{sink::Sink, EventPayload, IpcEvent, LibraryWiped, Wrap};

@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::params;
 
 use super::restructure_apply::RestructureApply;

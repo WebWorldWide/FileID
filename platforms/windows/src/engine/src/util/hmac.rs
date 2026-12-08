@@ -51,7 +51,7 @@ pub(crate) fn constant_time_eq_str(a: &str, b: &str) -> bool {
 }
 
 pub(crate) fn log_hmac_key() -> anyhow::Result<Vec<u8>> {
-    static KEY: parking_lot::Mutex<Option<Vec<u8>>> = parking_lot::Mutex::new(None);
+    static KEY: crate::util::sync::Mutex<Option<Vec<u8>>> = crate::util::sync::Mutex::new(None);
     let mut guard = KEY.lock();
     if let Some(k) = guard.as_ref() {
         return Ok(k.clone());

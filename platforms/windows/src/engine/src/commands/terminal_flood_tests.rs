@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::params;
 
 use crate::ipc::{self, sink::Sink, EventPayload, IpcEvent};

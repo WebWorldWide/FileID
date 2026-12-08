@@ -105,7 +105,7 @@ async fn fixture(
     .unwrap();
     lease.retain_memory();
     let server = Arc::new(VlmServer {
-        last_timings: parking_lot::Mutex::new(None),
+        last_timings: crate::util::sync::Mutex::new(None),
         process: Some(process),
         own: None,
         base_url: url,

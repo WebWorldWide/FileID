@@ -22,7 +22,9 @@ base64 = ["dep:base64"]
 dirlist = ["dep:walkdir"]
 mpmc = ["dep:async-channel", "dep:tokio"]
 civil_time = ["dep:chrono"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc", "civil_time"]
+locks = ["dep:parking_lot"]
+parallel = ["dep:rayon"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -46,6 +48,7 @@ base64 = { version = "=0.23.1", optional = true }
 walkdir = { version = "=2.5.1", optional = true }
 async-channel = { version = "=2.5.0", optional = true }
 chrono = { version = "=0.4.45", optional = true }
+parking_lot = { version = "=0.13.0", optional = true }
 
 [[bin]]
 name = "old_http"
@@ -121,3 +124,13 @@ required-features = ["mpmc"]
 name = "old_civil_time"
 path = "src/bin/old_civil_time.rs"
 required-features = ["civil_time"]
+
+[[bin]]
+name = "old_locks"
+path = "src/bin/old_locks.rs"
+required-features = ["locks"]
+
+[[bin]]
+name = "old_parallel"
+path = "src/bin/old_parallel.rs"
+required-features = ["parallel"]

@@ -2,7 +2,7 @@
 // Each push/pop emits a `queueState` IPC event so the app's sidebar stays in sync. Runners push before they start and
 // pop when done (main.rs dispatcher); the queue itself runs nothing.
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use std::sync::Arc;
 use crate::util::uuid::Uuid;
 

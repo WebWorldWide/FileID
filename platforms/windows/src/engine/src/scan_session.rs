@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::Connection;
 use tokio::sync::mpsc;
 use crate::util::uuid::Uuid;

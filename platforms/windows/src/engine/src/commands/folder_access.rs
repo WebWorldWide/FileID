@@ -15,7 +15,7 @@ pub(crate) const SCAN_DENIED: &str = "FileID couldn't access that folder. Choose
 mod mac {
     use std::path::{Component, Path, PathBuf};
 
-    use parking_lot::Mutex;
+    use crate::util::sync::Mutex;
 
     use crate::apple::BookmarkLease;
 

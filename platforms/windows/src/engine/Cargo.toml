@@ -26,7 +26,6 @@ required-features = ["audio", "ml"]
 fileid-video = { version = "0.1.0", path = "../../../../shared/crates/fileid-video" }
 # Async runtime + bounded channels.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "fs", "process"] }
-parking_lot = "0.13"
 
 # Serialization — IPC protocol, settings, structured logs.
 serde      = { version = "1", features = ["derive"] }
@@ -81,9 +80,6 @@ fileid-llm = { version = "0.1.0", path = "../../../../shared/crates/fileid-llm",
 # Our own approximate-nearest-neighbour (HNSW) index for face clustering and
 # CLIP/BGE semantic search above ~5 k vectors; see shared/docs/DECISIONS.md.
 fileid-ann = { version = "0.1.0", path = "../../../../shared/crates/fileid-ann" }
-
-# Parallel iterators and the sized worker pools for capture dates and hashing.
-rayon = "1.12"
 
 # Zip reading for the llama.cpp runtime and Performance Pack downloads and for OOXML, ODF and EPUB text extraction.
 fileid-zip = { version = "0.1.0", path = "../../../../shared/crates/fileid-zip" }

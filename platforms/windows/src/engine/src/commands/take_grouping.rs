@@ -9,7 +9,7 @@ use crate::pipeline::near_duplicate_grouping::Item;
 use crate::pipeline::take_scoring::round4;
 use crate::util::smart_name_style as style;
 use anyhow::Result;
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use crate::util::sha256::Sha256;
 use std::collections::{BTreeSet, HashMap, HashSet};

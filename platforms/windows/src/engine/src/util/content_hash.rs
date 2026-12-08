@@ -168,17 +168,6 @@ pub fn group_exact_duplicates(
 /// Hashing is IO-bound; a few readers saturate an SSD without seek-thrashing a spinning disk.
 const EXACT_HASH_WORKERS: usize = 4;
 
-fn exact_hash_pool() -> &'static rayon::ThreadPool {
-    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
-    POOL.get_or_init(|| {
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(crate::platform::cpu_count().clamp(1, EXACT_HASH_WORKERS))
-            .thread_name(|i| format!("fileid-exact-hash-{i}"))
-            .build()
-            .expect("exact-duplicate hashing pool")
-    })
-}
-
 /// Files above this size are first compared by a head and tail sample; only
 /// files whose samples agree are read in full.
 const SAMPLE_MIN_BYTES: u64 = 1024 * 1024;
@@ -212,24 +201,25 @@ fn hash_in_pool<T: Sync>(
     hash: impl Fn(&T, &std::sync::atomic::AtomicBool) -> Option<[u8; 32]> + Sync,
 ) -> Vec<Option<[u8; 32]>> {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    let hashes = parking_lot::Mutex::new(vec![None; work.len()]);
+    let hashes = crate::util::sync::Mutex::new(vec![None; work.len()]);
     let next = AtomicUsize::new(0);
-    let done = AtomicUsize::new(0);
     let cancelled = AtomicBool::new(should_cancel());
-    let pool = exact_hash_pool();
-    pool.in_place_scope(|scope| {
-        for _ in 0..pool.current_num_threads().min(work.len()) {
-            scope.spawn(|_| loop {
-                let index = next.fetch_add(1, Ordering::Relaxed);
-                let Some(item) = work.get(index) else { break };
-                if !cancelled.load(Ordering::Relaxed) {
-                    let hash = hash(item, &cancelled);
-                    hashes.lock()[index] = hash;
-                }
-                done.fetch_add(1, Ordering::Release);
-            });
+    let worker = || loop {
+        let index = next.fetch_add(1, Ordering::Relaxed);
+        let Some(item) = work.get(index) else { break };
+        if !cancelled.load(Ordering::Relaxed) {
+            let hash = hash(item, &cancelled);
+            hashes.lock()[index] = hash;
         }
-        while done.load(Ordering::Acquire) < work.len() {
+    };
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..crate::platform::cpu_count().clamp(1, EXACT_HASH_WORKERS).min(work.len()))
+            .filter_map(|i| std::thread::Builder::new().name(format!("fileid-exact-hash-{i}")).spawn_scoped(scope, worker).ok())
+            .collect();
+        if workers.is_empty() {
+            worker();
+        }
+        while !workers.iter().all(std::thread::ScopedJoinHandle::is_finished) {
             if !cancelled.load(Ordering::Relaxed) && should_cancel() {
                 cancelled.store(true, Ordering::Relaxed);
             }

@@ -154,4 +154,4 @@ pub(crate) static PRETEND_INSTALLED: std::sync::atomic::AtomicBool = std::sync::
 
 /// Tests that read or change the recorded acceptance share one state folder; they take this lock.
 #[cfg(test)]
-pub(crate) static ACCEPTANCE_TESTS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+pub(crate) static ACCEPTANCE_TESTS: crate::util::sync::Mutex<()> = crate::util::sync::Mutex::new(());

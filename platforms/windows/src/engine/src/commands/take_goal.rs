@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use anyhow::{bail, Result};
 use image::{Rgb, RgbImage};
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::ipc::CatalogTakeGoalRanking;

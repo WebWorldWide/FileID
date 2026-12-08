@@ -7,7 +7,7 @@ use crate::ipc::{
 
 pub(crate) async fn handle_embed_image_query(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::EmbedImageQueryPayload,
 ) {
     let query_id = payload.query_id.clone();
@@ -179,7 +179,7 @@ impl TextVectors {
     }
 }
 
-static TEXT_VECTORS: parking_lot::Mutex<TextVectors> = parking_lot::Mutex::new(TextVectors::new());
+static TEXT_VECTORS: crate::util::sync::Mutex<TextVectors> = crate::util::sync::Mutex::new(TextVectors::new());
 
 pub(crate) fn embed_text_blocking(query: &str) -> anyhow::Result<Vec<f32>> {
     if crate::coordinator::process_gpu_device_removed() {
@@ -205,7 +205,7 @@ fn clip_text_prewarm_wanted(conn: &rusqlite::Connection, installed: bool, tier: 
 
 /// Loads the CLIP text model so the first search after launch or a scan does not wait for it (479 ms quiet, over a second
 /// on a busy Mac); it parks again after `PARK_AFTER` of no searches. Returns whether the model is loaded.
-pub(crate) fn prewarm_clip_text(db: &parking_lot::Mutex<rusqlite::Connection>) -> bool {
+pub(crate) fn prewarm_clip_text(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> bool {
     let installed = crate::models::clip_text::default_weights_path().is_ok_and(|path| path.is_file());
     if !clip_text_prewarm_wanted(&db.lock(), installed, crate::platform::memory_tier()) {
         return false;
@@ -293,7 +293,7 @@ mod tests {
 
     #[test]
     fn prewarm_without_weights_loads_nothing() {
-        let conn = parking_lot::Mutex::new(crate::db::test_support::memory_db());
+        let conn = crate::util::sync::Mutex::new(crate::db::test_support::memory_db());
         assert!(!prewarm_clip_text(&conn));
     }
 

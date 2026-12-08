@@ -1,6 +1,6 @@
 use crate::ipc::sink::Sink;
 use crate::ipc::{BenchmarkModelPayload, BenchmarkProgress, BenchmarkResult, EventPayload, IpcEvent, Wrap};
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 

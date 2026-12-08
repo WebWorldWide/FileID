@@ -102,7 +102,7 @@ fn fingerprint_under(conn: &Connection, rules: &str) -> rusqlite::Result<String>
 }
 
 /// A read-only connection keeps hashing from holding the writer; an in-memory catalog only has its writer.
-pub(super) fn with_reader<R>(writer: &parking_lot::Mutex<Connection>, work: impl FnOnce(&Connection) -> R) -> R {
+pub(super) fn with_reader<R>(writer: &crate::util::sync::Mutex<Connection>, work: impl FnOnce(&Connection) -> R) -> R {
     match crate::db::reader_for(writer) {
         Ok(Some(reader)) => work(&reader),
         _ => work(&writer.lock()),

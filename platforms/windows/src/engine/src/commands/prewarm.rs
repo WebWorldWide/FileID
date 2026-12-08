@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 
 use crate::downloader::{
     download_parallel, required_install_free_bytes, DownloadProgress, DownloadRequest,
@@ -270,7 +270,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
     tracing::info!(model_kind = %model_kind, "[PREWARM] entered handler");
 
     let in_flight = in_flight_downloads();
-    // Check + insert under a short-lived guard. parking_lot's MutexGuard is
+    // Check + insert under a short-lived guard. The MutexGuard is
     // !Send, so we MUST drop it before the first .await below.
     let already_in_flight = {
         let mut guard = in_flight.lock();

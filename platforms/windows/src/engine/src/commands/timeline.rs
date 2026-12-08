@@ -9,7 +9,7 @@ use crate::models::resident_service::{ResidentLease, ResidentService};
 use crate::pipeline::timeline_analysis as analysis;
 use crate::pipeline::video_scene_selection as scene_selection;
 use anyhow::{anyhow, bail, Context, Result};
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;

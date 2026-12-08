@@ -20,7 +20,9 @@ base64 = []
 dirlist = []
 mpmc = ["dep:tokio"]
 civil_time = ["dep:libc"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc", "civil_time"]
+locks = []
+parallel = []
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -99,3 +101,13 @@ required-features = ["mpmc"]
 name = "new_civil_time"
 path = "src/bin/new_civil_time.rs"
 required-features = ["civil_time"]
+
+[[bin]]
+name = "new_locks"
+path = "src/bin/new_locks.rs"
+required-features = ["locks"]
+
+[[bin]]
+name = "new_parallel"
+path = "src/bin/new_parallel.rs"
+required-features = ["parallel"]

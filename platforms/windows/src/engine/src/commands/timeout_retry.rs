@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 
 pub(crate) const IDLE_POLL: Duration = Duration::from_secs(5);
 pub(crate) const IDLE_ATTEMPTS: usize = 120;

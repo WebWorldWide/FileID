@@ -31,7 +31,7 @@ struct Line {
     done: Option<String>,
 }
 
-static LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+static LOCK: crate::util::sync::Mutex<()> = crate::util::sync::Mutex::new(());
 
 pub(crate) fn journal_path() -> Option<PathBuf> {
     crate::paths::root().ok().map(|root| root.join(FILE_NAME))
