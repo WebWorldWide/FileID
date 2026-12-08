@@ -1,0 +1,16 @@
+[package]
+name = "fileid-rt-macros"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "The #[fileid_rt::test] and #[fileid_rt::main] attributes."
+license = "Apache-2.0"
+publish = false
+
+[lib]
+proc-macro = true
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -24,8 +24,8 @@ required-features = ["audio", "ml"]
 [dependencies]
 # In-house video demuxers, key-frame decoders and container date readers (shared/crates/fileid-video).
 fileid-video = { version = "0.1.0", path = "../../../../shared/crates/fileid-video" }
-# Async runtime + bounded channels.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "fs", "process"] }
+# In-house async runtime: executor, timers, blocking pool, channels, child processes (shared/crates/fileid-rt).
+fileid-rt = { version = "0.1.0", path = "../../../../shared/crates/fileid-rt" }
 
 # Serialization — IPC protocol, settings, structured logs.
 serde      = { version = "1", features = ["derive"] }
@@ -200,9 +200,9 @@ lto           = "fat"
 codegen-units = 1
 strip         = "symbols"
 # panic = "unwind" (the default) on purpose, NOT "abort". The stdio loop
-# dispatches every IPC command handler on a bare `tokio::spawn` /
+# dispatches every IPC command handler on a bare `fileid_rt::spawn` /
 # `spawn_blocking` (main.rs). Under unwind, a panic in one handler unwinds
-# just that task — tokio surfaces it as a JoinError and the engine keeps
+# just that task — fileid-rt surfaces it as a JoinError and the engine keeps
 # serving other commands. Under "abort" the panic killed the whole process,
 # turning any reachable handler panic into a full-engine crash (B7). Do not
 # re-add panic = "abort".
@@ -272,7 +272,7 @@ cast_lossless           = "allow"  # u32→u64 conversions are deliberate wideni
 unnecessary_wraps       = "allow"  # `Option<T>` returns at IPC boundaries even when current code can't None
 struct_excessive_bools  = "allow"  # IPC payloads sometimes carry several bool flags
 unreadable_literal      = "allow"  # `1024 * 1024 * 1024` is more readable than `1_073_741_824`
-needless_pass_by_value  = "allow"  # tokio::spawn captures often want owned values
+needless_pass_by_value  = "allow"  # fileid_rt::spawn captures often want owned values
 doc_markdown            = "allow"  # doc-comment "missing backticks" style lint — non-correctness
 redundant_closure_for_method_calls = "allow"  # `|x| x.foo()` is sometimes clearer than `Foo::foo`
 needless_raw_string_hashes = "allow"  # `r#"..."#` vs `r"..."` — style preference
@@ -297,7 +297,7 @@ ptr_eq                  = "allow"  # explicit raw-ptr equality in unsafe windows
 needless_borrow         = "allow"  # explicit & at call sites can aid review
 match_same_arms         = "allow"  # multiple-arm matches are sometimes a deliberate exhaustiveness check
 manual_range_contains   = "allow"  # `x >= lo && x < hi` is at least as clear as `(lo..hi).contains(&x)`
-type_complexity         = "allow"  # tokio + windows-rs types are necessarily complex
+type_complexity         = "allow"  # runtime + windows-rs types are necessarily complex
 items_after_test_module = "allow"  # we sometimes put helpers below `#[cfg(test)]` mod
 result_large_err        = "allow"  # a few calls hand back the unsent IPC event or page as the error
 trivially_copy_pass_by_ref = "allow"  # explicit references at FFI boundaries can aid clarity

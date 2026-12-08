@@ -257,7 +257,7 @@ mod tests {
         statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn chunks_resume_after_pause_and_retry_only_unreadable_ones() {
         let (directory, database, id) = fixture();
         let job = start(&database.lock(), &id).unwrap().unwrap();
@@ -302,7 +302,7 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn unavailable_recognition_leaves_the_file_incomplete_without_chunks() {
         let (directory, database, id) = fixture();
         let job = start(&database.lock(), &id).unwrap().unwrap();

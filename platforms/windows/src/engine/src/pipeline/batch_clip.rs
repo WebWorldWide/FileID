@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::util::error::{format_err, Result};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
-use tokio::sync::oneshot;
+use fileid_rt::sync::oneshot;
 
 use crate::models::mobileclip::MobileClipImage;
 
@@ -72,7 +72,7 @@ impl ClipBatchCoordinator {
             Err(TrySendError::Disconnected(_)) => return Err(format_err!("clip coordinator channel closed")),
             Err(TrySendError::Full(req)) => {
                 let sender = self.sender.clone();
-                tokio::task::spawn_blocking(move || sender.send(req))
+                fileid_rt::task::spawn_blocking(move || sender.send(req))
                     .await
                     .map_err(|e| format_err!("clip coordinator join: {e}"))?
                     .map_err(|_| format_err!("clip coordinator channel closed"))?;

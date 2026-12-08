@@ -8,7 +8,7 @@ use std::os::windows::process::ExitStatusExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct ControlledExit {
-    gate: tokio::sync::watch::Receiver<bool>,
+    gate: fileid_rt::sync::watch::Receiver<bool>,
     killed: Arc<AtomicUsize>,
 }
 impl NativeChild for ControlledExit {
@@ -47,10 +47,10 @@ fn process(
 ) -> (
     OwnedProcess,
     ProcessTracker,
-    tokio::sync::watch::Sender<bool>,
+    fileid_rt::sync::watch::Sender<bool>,
     Arc<AtomicUsize>,
 ) {
-    let (gate, receive) = tokio::sync::watch::channel(false);
+    let (gate, receive) = fileid_rt::sync::watch::channel(false);
     let killed = Arc::new(AtomicUsize::new(0));
     let tracker = ProcessTracker::default();
     let mut registry = tracker.0.lock();
@@ -69,16 +69,16 @@ fn process(
     drop(registry);
     (child, tracker, gate, killed)
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn host_request_charge_abandonment_stays_until_confirmed_mock_reap() {
     let s = ResourceScheduler::new(|| (16384, 12000), 1, 1);
     let (child, tracker, gate, killed) = process(&s);
     let mut work = RequestWork::new(&child, lease(&s, 512, 1)).unwrap();
     work.begin_dispatch();
     drop(work);
-    tokio::time::timeout(Duration::from_secs(3), async {
+    fileid_rt::time::timeout(Duration::from_secs(3), async {
         while killed.load(Ordering::Relaxed) == 0 {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -92,7 +92,7 @@ async fn host_request_charge_abandonment_stays_until_confirmed_mock_reap() {
     tracker.shutdown().await.unwrap();
     assert_eq!(s.snapshot().memory_mb, 0);
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn host_request_duplicate_or_stopping_owner_never_replaces_work_charge() {
     let s = ResourceScheduler::new(|| (16384, 12000), 1, 1);
     let (child, tracker, gate, _) = process(&s);

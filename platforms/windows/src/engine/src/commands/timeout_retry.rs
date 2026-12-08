@@ -38,7 +38,7 @@ pub(crate) async fn wait_until_idle(poll: Duration, attempts: usize, idle: impl 
         if idle() {
             return true;
         }
-        tokio::time::sleep(poll).await;
+        fileid_rt::time::sleep(poll).await;
     }
     false
 }
@@ -79,7 +79,7 @@ mod tests {
         assert!(!owed(&conn, &root), "three attempts end the automatic retries");
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn waiting_ends_when_the_machine_goes_idle_or_the_attempts_run_out() {
         let checks = AtomicUsize::new(0);
         assert!(wait_until_idle(Duration::from_millis(1), 10, || checks.fetch_add(1, Ordering::SeqCst) == 3).await);

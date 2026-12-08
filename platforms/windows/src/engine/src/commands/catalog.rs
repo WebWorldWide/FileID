@@ -42,7 +42,7 @@ pub async fn handle(
     let action = request.action.clone();
     let job_id = request.job_id.clone();
     let scheduler = database.clone();
-    let result = tokio::task::spawn_blocking(move || crate::util::qos::interactive(|| {
+    let result = fileid_rt::task::spawn_blocking(move || crate::util::qos::interactive(|| {
         if request.action == "scoreTakes" {
             let Some(database) = database else {
                 bail!("FileID couldn't open its library. Quit and reopen FileID.")

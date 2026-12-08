@@ -5,13 +5,13 @@ use super::{model_provenance::{self, VerifiedModel}, native_admission::HostAdmis
 #[derive(Debug, Default)]
 enum State { #[default] Empty, Ready(Arc<VerifiedModel>), Refused }
 #[derive(Debug, Default)]
-pub(crate) struct ModelJob { state: tokio::sync::Mutex<State> }
+pub(crate) struct ModelJob { state: fileid_rt::sync::Mutex<State> }
 impl ModelJob {
     pub(crate) async fn resolve(&self, kind: &str, cancel: Arc<AtomicBool>) -> Result<Arc<VerifiedModel>> {
         self.resolve_with(kind, cancel.clone(), || model_provenance::verify_installed(kind, cancel)).await
     }
-    async fn lock(&self, cancel: &AtomicBool) -> Result<tokio::sync::MutexGuard<'_, State>> {
-        tokio::select! { biased;
+    async fn lock(&self, cancel: &AtomicBool) -> Result<fileid_rt::sync::MutexGuard<'_, State>> {
+        fileid_rt::select! { biased;
             _ = wait_cancelled(cancel) => Err(HostAdmissionError(format_err!("Model job cancelled")).into()),
             guard = self.state.lock() => Ok(guard),
         }
@@ -48,7 +48,7 @@ impl ModelJob {
     }
 }
 async fn wait_cancelled(cancel: &AtomicBool) {
-    while !cancel.load(Ordering::Relaxed) { tokio::time::sleep(std::time::Duration::from_millis(25)).await; }
+    while !cancel.load(Ordering::Relaxed) { fileid_rt::time::sleep(std::time::Duration::from_millis(25)).await; }
 }
 
 #[cfg(test)]

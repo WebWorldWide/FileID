@@ -485,7 +485,7 @@ pub(crate) async fn handle_restore_from_trash(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::RestoreFromTrashPayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || restore_batch(&db, &payload.batch_id)).await;
+    let result = fileid_rt::task::spawn_blocking(move || restore_batch(&db, &payload.batch_id)).await;
 
     emit_bulk_result(&sink, "restoreFromTrash", result).await;
 }
@@ -1160,7 +1160,7 @@ pub(crate) async fn handle_revert_merge(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::RevertMergePayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
+    let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
         let conn = db.lock();
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

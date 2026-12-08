@@ -27,11 +27,11 @@ where
 {
     let (sink, mut rx) = Sink::channel_for_test(1);
     sink.try_send(filler()).unwrap();
-    let handler = tokio::spawn(run(sink.clone()));
+    let handler = fileid_rt::spawn(run(sink.clone()));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     let mut seen = Vec::new();
     loop {
-        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        fileid_rt::time::sleep(std::time::Duration::from_millis(1)).await;
         if handler.is_finished() {
             break;
         }
@@ -69,7 +69,7 @@ fn catalog_with(path: &Path) -> Arc<Mutex<rusqlite::Connection>> {
     Arc::new(Mutex::new(conn))
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn an_organize_folders_move_result_reaches_the_app_under_a_progress_flood() {
     let root = temp_root("apply");
     let source = root.join("Inbox").join("a.bin");
@@ -105,7 +105,7 @@ async fn an_organize_folders_move_result_reaches_the_app_under_a_progress_flood(
     assert_eq!(results, vec![1], "the move result is on the wire: {events:?}");
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn an_organize_folders_plan_reaches_the_app_under_a_progress_flood() {
     let root = temp_root("plan");
     let source = root.join("Inbox").join("a.bin");
@@ -131,7 +131,7 @@ async fn an_organize_folders_plan_reaches_the_app_under_a_progress_flood() {
 }
 
 #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_describe_files_completion_reaches_the_app_under_a_progress_flood() {
     let db = Arc::new(Mutex::new(crate::db::test_support::memory_db()));
     let payload = ipc::DeepAnalyzeAllPayload {

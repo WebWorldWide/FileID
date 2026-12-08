@@ -7,7 +7,7 @@ license.workspace = true
 description = "Benchmark binaries for the in-house components. One feature per component keeps each binary's dependency closure, and so its compile time, separate."
 
 [features]
-http = ["dep:fileid-http", "dep:tokio"]
+http = ["dep:fileid-http", "dep:fileid-rt"]
 ann = ["dep:fileid-ann", "dep:sha2", "dep:ring"]
 walk = []
 log = ["dep:libc", "dep:fileid-log"]
@@ -28,6 +28,7 @@ all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image
 [dependencies]
 bench-util = { path = "../bench-util" }
 fileid-http = { path = "../../crates/fileid-http", optional = true }
+fileid-rt = { path = "../../crates/fileid-rt", optional = true }
 fileid-ann = { path = "../../crates/fileid-ann", optional = true }
 fileid-zip = { path = "../../crates/fileid-zip", optional = true }
 fileid-jpeg = { path = "../../crates/fileid-jpeg", optional = true }

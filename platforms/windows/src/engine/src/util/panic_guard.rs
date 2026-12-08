@@ -29,27 +29,27 @@ impl<F: Future> Future for CatchPanic<F> {
 mod tests {
     use super::catch_panic;
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn returns_the_output_of_a_future_that_completes() {
         let value = catch_panic(async {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
             7
         })
         .await;
         assert_eq!(value.unwrap(), 7);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn turns_a_panic_before_the_first_await_into_an_error() {
         let outcome = catch_panic(async { panic!("boom") }).await;
         let payload = outcome.unwrap_err();
         assert_eq!(payload.downcast_ref::<&str>(), Some(&"boom"));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn turns_a_panic_after_an_await_into_an_error() {
         let outcome = catch_panic(async {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
             panic!("late")
         })
         .await;

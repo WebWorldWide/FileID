@@ -1211,19 +1211,6 @@
   {
     "type": "archive",
     "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/mio/mio-1.2.2.crate",
-    "sha256": "30d65c71f1ce40ab09135ce117d742b9f8a19ff91a41a8b57ed50bc2de59c427",
-    "dest": "cargo/vendor/mio-1.2.2"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"30d65c71f1ce40ab09135ce117d742b9f8a19ff91a41a8b57ed50bc2de59c427\",\"files\":{}}",
-    "dest": "cargo/vendor/mio-1.2.2",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
     "url": "https://static.crates.io/crates/ndarray/ndarray-0.17.2.crate",
     "sha256": "520080814a7a6b4a6e9070823bb24b4531daac8c4627e08ba5de8c5ef2f2752d",
     "dest": "cargo/vendor/ndarray-0.17.2"
@@ -1965,19 +1952,6 @@
   {
     "type": "archive",
     "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/signal-hook-registry/signal-hook-registry-1.4.8.crate",
-    "sha256": "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b",
-    "dest": "cargo/vendor/signal-hook-registry-1.4.8"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b\",\"files\":{}}",
-    "dest": "cargo/vendor/signal-hook-registry-1.4.8",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
     "url": "https://static.crates.io/crates/simd-adler32/simd-adler32-0.3.10.crate",
     "sha256": "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea",
     "dest": "cargo/vendor/simd-adler32-0.3.10"
@@ -2012,19 +1986,6 @@
     "type": "inline",
     "contents": "{\"package\":\"8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90\",\"files\":{}}",
     "dest": "cargo/vendor/smallvec-1.15.2",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/socket2/socket2-0.6.5.crate",
-    "sha256": "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4",
-    "dest": "cargo/vendor/socket2-0.6.5"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4\",\"files\":{}}",
-    "dest": "cargo/vendor/socket2-0.6.5",
     "dest-filename": ".cargo-checksum.json"
   },
   {
@@ -2168,45 +2129,6 @@
     "type": "inline",
     "contents": "{\"package\":\"bc04cd3e1236dd4a98afca4569f2deb3f120e5422a4023be2cb683f8486292af\",\"files\":{}}",
     "dest": "cargo/vendor/thiserror-impl-2.0.20",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/tokio/tokio-1.54.1.crate",
-    "sha256": "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3",
-    "dest": "cargo/vendor/tokio-1.54.1"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3\",\"files\":{}}",
-    "dest": "cargo/vendor/tokio-1.54.1",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/tokio-macros/tokio-macros-2.7.2.crate",
-    "sha256": "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e",
-    "dest": "cargo/vendor/tokio-macros-2.7.2"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e\",\"files\":{}}",
-    "dest": "cargo/vendor/tokio-macros-2.7.2",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/tokio-rustls/tokio-rustls-0.26.4.crate",
-    "sha256": "1729aa945f29d91ba541258c8df89027d5792d85a8841fb65e8bf0f4ede4ef61",
-    "dest": "cargo/vendor/tokio-rustls-0.26.4"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"1729aa945f29d91ba541258c8df89027d5792d85a8841fb65e8bf0f4ede4ef61\",\"files\":{}}",
-    "dest": "cargo/vendor/tokio-rustls-0.26.4",
     "dest-filename": ".cargo-checksum.json"
   },
   {

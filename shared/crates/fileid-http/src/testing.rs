@@ -3,14 +3,12 @@
 use rustls::crypto::ring;
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
-use std::net::SocketAddr;
+use std::io::{Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::ops::Range;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::TcpListener;
-use tokio::task::JoinHandle;
-use tokio_rustls::TlsAcceptor;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 /// The test certificate authority that signed the server certificate, valid for `localhost`, `huggingface.co`, `127.0.0.1` and `::1`.
 pub const TEST_CA_PEM: &[u8] = include_bytes!("../testdata/ca.pem");
@@ -163,16 +161,16 @@ pub struct TestServer {
     address: SocketAddr,
     https: bool,
     pub stats: Arc<Stats>,
-    task: JoinHandle<()>,
+    stopped: Arc<AtomicBool>,
 }
 
 impl TestServer {
     pub async fn https(handler: impl Fn(&Request) -> Reply + Send + Sync + 'static) -> Self {
-        Self::start(true, Arc::new(handler)).await
+        Self::start(true, Arc::new(handler))
     }
 
     pub async fn http(handler: impl Fn(&Request) -> Reply + Send + Sync + 'static) -> Self {
-        Self::start(false, Arc::new(handler)).await
+        Self::start(false, Arc::new(handler))
     }
 
     /// A URL for `path` on this server using the host name `localhost`.
@@ -188,31 +186,44 @@ impl TestServer {
         self.address.port()
     }
 
-    async fn start(https: bool, handler: Arc<dyn Fn(&Request) -> Reply + Send + Sync>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind test server");
+    /// Serves each connection on its own thread.
+    pub fn start(https: bool, handler: Arc<dyn Fn(&Request) -> Reply + Send + Sync>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
         let address = listener.local_addr().expect("test server address");
-        let acceptor = https.then(acceptor);
+        let config = https.then(server_config);
         let stats = Arc::new(Stats::default());
-        let counted = stats.clone();
-        let task = tokio::spawn(async move {
-            loop {
-                let Ok((tcp, _)) = listener.accept().await else {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let (counted, stop) = (stats.clone(), stopped.clone());
+        std::thread::spawn(move || {
+            for tcp in listener.incoming() {
+                if stop.load(Ordering::SeqCst) {
                     return;
-                };
+                }
+                let Ok(tcp) = tcp else { continue };
                 counted.connections.fetch_add(1, Ordering::SeqCst);
-                let (handler, acceptor, stats) =
-                    (handler.clone(), acceptor.clone(), counted.clone());
-                tokio::spawn(async move {
+                let (handler, config, stats, stop) = (
+                    handler.clone(),
+                    config.clone(),
+                    counted.clone(),
+                    stop.clone(),
+                );
+                std::thread::spawn(move || {
                     let _ = tcp.set_nodelay(true);
-                    match acceptor {
-                        Some(acceptor) => {
-                            if let Ok(tls) = acceptor.accept(tcp).await {
-                                serve(tls, handler, stats).await;
+                    match config {
+                        Some(config) => {
+                            let Ok(session) = rustls::ServerConnection::new(config) else {
+                                return;
+                            };
+                            let mut tls = rustls::StreamOwned::new(session, tcp);
+                            while tls.conn.is_handshaking() {
+                                match tls.conn.complete_io(&mut tls.sock) {
+                                    Ok((0, 0)) | Err(_) => return,
+                                    Ok(_) => {}
+                                }
                             }
+                            serve(tls, handler, stats, &stop);
                         }
-                        None => serve(tcp, handler, stats).await,
+                        None => serve(tcp, handler, stats, &stop),
                     }
                 });
             }
@@ -221,18 +232,19 @@ impl TestServer {
             address,
             https,
             stats,
-            task,
+            stopped,
         }
     }
 }
 
 impl Drop for TestServer {
     fn drop(&mut self) {
-        self.task.abort();
+        self.stopped.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect(self.address);
     }
 }
 
-fn acceptor() -> TlsAcceptor {
+fn server_config() -> Arc<rustls::ServerConfig> {
     let certs = CertificateDer::pem_slice_iter(SERVER_CERT_PEM)
         .collect::<Result<Vec<_>, _>>()
         .expect("test certificate");
@@ -243,49 +255,68 @@ fn acceptor() -> TlsAcceptor {
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .expect("test certificate and key match");
-    TlsAcceptor::from(Arc::new(config))
+    Arc::new(config)
 }
 
-async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
+/// Ends the sending side the way a server closing the connection does: a TLS close_notify, then a TCP FIN.
+trait Close: Read + Write {
+    fn close(&mut self);
+}
+
+impl Close for TcpStream {
+    fn close(&mut self) {
+        let _ = self.flush();
+        let _ = self.shutdown(Shutdown::Write);
+    }
+}
+
+impl Close for rustls::StreamOwned<rustls::ServerConnection, TcpStream> {
+    fn close(&mut self) {
+        self.conn.send_close_notify();
+        let _ = self.flush();
+        let _ = self.sock.shutdown(Shutdown::Write);
+    }
+}
+
+fn serve<S: Close>(
     mut stream: S,
     handler: Arc<dyn Fn(&Request) -> Reply + Send + Sync>,
     stats: Arc<Stats>,
+    stopped: &AtomicBool,
 ) {
     let mut buffer: Vec<u8> = Vec::new();
     loop {
-        let Some(request) = read_request(&mut stream, &mut buffer).await else {
+        let Some(request) = read_request(&mut stream, &mut buffer) else {
             return;
         };
         stats.requests.fetch_add(1, Ordering::SeqCst);
         let reply = handler(&request);
         if reply.stall {
-            std::future::pending::<()>().await;
-        }
-        if let Some(raw) = &reply.raw {
-            let _ = stream.write_all(raw).await;
-            let _ = stream.shutdown().await;
+            while !stopped.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             return;
         }
-        if write_reply(&mut stream, &request, &reply).await.is_err()
-            || reply.close
-            || reply.silent_close
+        if let Some(raw_reply) = &reply.raw {
+            let _ = stream.write_all(raw_reply);
+            stream.close();
+            return;
+        }
+        if write_reply(&mut stream, &request, &reply).is_err() || reply.close || reply.silent_close
         {
-            let _ = stream.shutdown().await;
+            stream.close();
             return;
         }
     }
 }
 
-async fn read_request<S: AsyncRead + Unpin>(
-    stream: &mut S,
-    buffer: &mut Vec<u8>,
-) -> Option<Request> {
+fn read_request<S: Read>(stream: &mut S, buffer: &mut Vec<u8>) -> Option<Request> {
     let end = loop {
         if let Some(i) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
             break i;
         }
         let mut chunk = [0u8; 8192];
-        let n = stream.read(&mut chunk).await.ok()?;
+        let n = stream.read(&mut chunk).ok()?;
         if n == 0 {
             return None;
         }
@@ -307,7 +338,7 @@ async fn read_request<S: AsyncRead + Unpin>(
     buffer.drain(..end + 4);
     while buffer.len() < length {
         let mut chunk = [0u8; 65536];
-        let n = stream.read(&mut chunk).await.ok()?;
+        let n = stream.read(&mut chunk).ok()?;
         if n == 0 {
             return None;
         }
@@ -322,11 +353,7 @@ async fn read_request<S: AsyncRead + Unpin>(
     })
 }
 
-async fn write_reply<S: AsyncWrite + Unpin>(
-    stream: &mut S,
-    request: &Request,
-    reply: &Reply,
-) -> std::io::Result<()> {
+fn write_reply<S: Write>(stream: &mut S, request: &Request, reply: &Reply) -> std::io::Result<()> {
     let body = reply.body.bytes();
     let mut head = format!("HTTP/1.1 {} Test\r\n", reply.status);
     for (name, value) in &reply.headers {
@@ -345,22 +372,20 @@ async fn write_reply<S: AsyncWrite + Unpin>(
         head.push_str("Connection: close\r\n");
     }
     head.push_str("\r\n");
-    stream.write_all(head.as_bytes()).await?;
+    stream.write_all(head.as_bytes())?;
     if request.method == "HEAD" {
-        return stream.flush().await;
+        return stream.flush();
     }
     match reply.chunk_size {
         Some(size) => {
             for piece in body.chunks(size.max(1)) {
-                stream
-                    .write_all(format!("{:x}\r\n", piece.len()).as_bytes())
-                    .await?;
-                stream.write_all(piece).await?;
-                stream.write_all(b"\r\n").await?;
+                stream.write_all(format!("{:x}\r\n", piece.len()).as_bytes())?;
+                stream.write_all(piece)?;
+                stream.write_all(b"\r\n")?;
             }
-            stream.write_all(b"0\r\n\r\n").await?;
+            stream.write_all(b"0\r\n\r\n")?;
         }
-        None => stream.write_all(body).await?,
+        None => stream.write_all(body)?,
     }
-    stream.flush().await
+    stream.flush()
 }

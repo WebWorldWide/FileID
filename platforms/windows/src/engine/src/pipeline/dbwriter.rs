@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use crate::util::error::{ensure, Context, Result};
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
-use tokio::sync::mpsc;
+use fileid_rt::sync::mpsc;
 
 use crate::coordinator::ScanCoordinator;
 use crate::pipeline::tagged::TaggedFile;
@@ -128,7 +128,7 @@ impl DbWriter {
                 .map(|d| d.saturating_duration_since(Instant::now()))
                 .unwrap_or(FLUSH_INTERVAL);
 
-            let recv = tokio::time::timeout(timeout, input.recv()).await;
+            let recv = fileid_rt::time::timeout(timeout, input.recv()).await;
             match recv {
                 Ok(Some(file)) => {
                     if buffer.is_empty() {
@@ -184,8 +184,8 @@ impl DbWriter {
         batch_index: u32,
     ) -> Result<BatchStats> {
         let mut flush = || self.flush(buffer, total, heavy, failed, batch_index);
-        match tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
-            Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(flush),
+        match fileid_rt::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
+            Ok(fileid_rt::runtime::RuntimeFlavor::MultiThread) => fileid_rt::task::block_in_place(flush),
             _ => flush(),
         }
     }
@@ -2485,7 +2485,7 @@ mod tests {
         assert_eq!(rows, 200);
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 2)]
     async fn the_writer_commits_every_row_across_more_than_two_batches_and_the_tail() {
         let conn = Arc::new(Mutex::new(crate::db::test_support::memory_db()));
         let writer = DbWriter::new(conn.clone(), ScanCoordinator::new());

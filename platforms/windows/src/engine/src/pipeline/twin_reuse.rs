@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::util::sync::Mutex;
-use tokio::sync::Notify;
+use fileid_rt::sync::Notify;
 
 pub type ContentHash = [u8; 32];
 
@@ -123,7 +123,7 @@ impl<T> TwinRegistry<T> {
     pub async fn wait(&self, hash: &ContentHash, notify: &Notify) -> bool {
         loop {
             let notified = notify.notified();
-            tokio::pin!(notified);
+            fileid_rt::pin!(notified);
             notified.as_mut().enable();
             if let Some(ok) = self.settled(hash, notify) {
                 return ok;
@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(registry.owner_queued(&hash), vec!["copy 4"]);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_waiter_of_a_failed_owner_is_released_when_another_copy_takes_over() {
         let registry = TwinRegistry::new();
         let hash = [8u8; 32];
@@ -187,7 +187,7 @@ mod tests {
         let TwinClaim::Pending(first_owner) = registry.claim(hash) else { panic!("second claim must wait") };
         registry.publish(hash, false);
         assert!(matches!(registry.claim(hash), TwinClaim::Owner));
-        let waited = tokio::time::timeout(std::time::Duration::from_secs(2), registry.wait(&hash, &first_owner)).await;
+        let waited = fileid_rt::time::timeout(std::time::Duration::from_secs(2), registry.wait(&hash, &first_owner)).await;
         assert_eq!(waited, Ok(false), "the old owner's handle is never notified again");
         let TwinClaim::Pending(second_owner) = registry.claim(hash) else { panic!("the new owner is in flight") };
         registry.publish(hash, true);
@@ -217,7 +217,7 @@ mod tests {
         assert!(matches!(registry.claim([5u8; 32]), TwinClaim::Owner));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn waiters_wake_on_publish_even_when_it_lands_first() {
         let registry = TwinRegistry::new();
         let hash = [6u8; 32];
@@ -227,9 +227,9 @@ mod tests {
         let waiter = {
             let registry = registry.clone();
             let notify = notify.clone();
-            tokio::spawn(async move { registry.wait(&hash, &notify).await })
+            fileid_rt::spawn(async move { registry.wait(&hash, &notify).await })
         };
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        fileid_rt::time::sleep(std::time::Duration::from_millis(20)).await;
         registry.publish(hash, true);
         assert!(waiter.await.unwrap());
 

@@ -1,4 +1,4 @@
-use crate::conn::{Conn, Limits};
+use crate::conn::{Abort, Conn, Limits};
 use crate::error::{Error, Phase, Result};
 use crate::head::{BodyFraming, ChunkDecoder, Head, Headers};
 use crate::pool::{Key, Pool};
@@ -50,15 +50,21 @@ pub(crate) struct Reuse {
     pub key: Key,
 }
 
-/// A response whose body is read incrementally with [`Response::chunk`]. Dropping it before the body ends closes the connection.
-pub struct Response {
-    status: StatusCode,
-    headers: Headers,
-    content_length: Option<u64>,
+/// The unread rest of a body and the connection it arrives on.
+struct Body {
     conn: Option<Conn>,
     state: BodyState,
     limits: Limits,
     reuse: Option<Reuse>,
+}
+
+/// A response whose body is read incrementally with [`Response::chunk`] or [`Response::chunk_blocking`]. Dropping it before the body ends closes the connection.
+pub struct Response {
+    status: StatusCode,
+    headers: Headers,
+    content_length: Option<u64>,
+    /// `None` after a [`Response::chunk`] future was dropped mid-read, which closes the connection.
+    body: Option<Body>,
 }
 
 impl Response {
@@ -77,17 +83,19 @@ impl Response {
             BodyFraming::Chunked => BodyState::Chunked(ChunkDecoder::new()),
             BodyFraming::UntilClose => BodyState::UntilClose,
         };
-        let mut response = Self {
-            status: StatusCode(head.status),
-            content_length: head.content_length()?,
-            headers: head.headers,
+        let mut body = Body {
             conn: Some(conn),
             state,
             limits,
             reuse: reuse.filter(|_| keep_alive),
         };
-        response.release_if_finished();
-        Ok(response)
+        body.release_if_finished();
+        Ok(Self {
+            status: StatusCode(head.status),
+            content_length: head.content_length()?,
+            headers: head.headers,
+            body: Some(body),
+        })
     }
 
     pub fn status(&self) -> StatusCode {
@@ -103,25 +111,80 @@ impl Response {
         self.content_length
     }
 
-    /// The next piece of the body, or `None` once it has been read completely.
+    /// The next piece of the body, or `None` once it has been read completely. Reads run on the blocking pool; dropping the future closes the connection and fails later reads.
     pub async fn chunk(&mut self) -> Result<Option<Vec<u8>>> {
+        let mut body = self.body.take().ok_or_else(lost)?;
+        if let Some(piece) = body.next_piece(false)? {
+            self.body = Some(body);
+            return Ok(piece);
+        }
+        let abort = Abort::default();
+        if let Some(conn) = &body.conn {
+            abort.arm(conn)?;
+        }
+        let on_drop = abort.on_drop();
+        let read = fileid_rt::task::spawn_blocking(move || {
+            let piece = body.next_piece(true);
+            (body, piece)
+        })
+        .await;
+        on_drop.disarm();
+        let (body, piece) = read.map_err(|e| Error::Io(e.into()))?;
+        self.body = Some(body);
+        Ok(piece?.flatten())
+    }
+
+    /// The next piece of the body, read on this thread.
+    pub fn chunk_blocking(&mut self) -> Result<Option<Vec<u8>>> {
+        let body = self.body.as_mut().ok_or_else(lost)?;
+        Ok(body.next_piece(true)?.flatten())
+    }
+
+    /// Reads and discards the body when it is no longer than `limit`, so the connection can be reused; otherwise drops it.
+    pub(crate) fn discard(mut self, limit: u64) {
+        let mut seen = 0u64;
+        while let Ok(Some(piece)) = self.chunk_blocking() {
+            seen += piece.len() as u64;
+            if seen > limit {
+                return;
+            }
+        }
+    }
+}
+
+fn lost() -> Error {
+    Error::Io(io::Error::new(
+        io::ErrorKind::ConnectionAborted,
+        "an earlier body read was cancelled",
+    ))
+}
+
+impl Body {
+    /// The next piece, or `Ok(None)` when it needs socket I/O and `io` is false.
+    fn next_piece(&mut self, io: bool) -> Result<Option<Option<Vec<u8>>>> {
         let Some(conn) = self.conn.as_mut() else {
-            return Ok(None);
+            return Ok(Some(None));
         };
         let mut finished = false;
         let piece = match &mut self.state {
             BodyState::Finished => None,
             BodyState::Length(remaining) => {
-                let piece = read_exact_part(conn, *remaining, &self.limits).await?;
+                if !io && conn.buffered().is_empty() {
+                    return Ok(None);
+                }
+                let piece = read_exact_part(conn, *remaining, &self.limits)?;
                 *remaining -= piece.len() as u64;
                 finished = *remaining == 0;
                 Some(piece)
             }
             BodyState::Chunked(decoder) => loop {
-                if conn.buffered().is_empty()
-                    && self.limits.run(Phase::Read, conn.fill()).await? == 0
-                {
-                    return Err(Error::Io(io::ErrorKind::UnexpectedEof.into()));
+                if conn.buffered().is_empty() {
+                    if !io {
+                        return Ok(None);
+                    }
+                    if self.limits.run(conn, Phase::Read, Conn::fill)? == 0 {
+                        return Err(Error::Io(io::ErrorKind::UnexpectedEof.into()));
+                    }
                 }
                 let mut out = Vec::new();
                 let used = decoder.decode(conn.buffered(), &mut out)?;
@@ -132,8 +195,10 @@ impl Response {
                 }
             },
             BodyState::UntilClose => {
-                let piece = read_exact_part(conn, MAX_READ, &self.limits).await;
-                match piece {
+                if !io && conn.buffered().is_empty() {
+                    return Ok(None);
+                }
+                match read_exact_part(conn, MAX_READ, &self.limits) {
                     Ok(piece) => Some(piece),
                     Err(Error::Io(e)) if e.kind() == io::ErrorKind::UnexpectedEof => {
                         finished = true;
@@ -147,18 +212,7 @@ impl Response {
             self.state = BodyState::Finished;
         }
         self.release_if_finished();
-        Ok(piece)
-    }
-
-    /// Reads and discards the body when it is no longer than `limit`, so the connection can be reused; otherwise drops it.
-    pub(crate) async fn discard(mut self, limit: u64) {
-        let mut seen = 0u64;
-        while let Ok(Some(piece)) = self.chunk().await {
-            seen += piece.len() as u64;
-            if seen > limit {
-                return;
-            }
-        }
+        Ok(Some(piece))
     }
 
     fn release_if_finished(&mut self) {
@@ -173,7 +227,7 @@ impl Response {
     }
 }
 
-async fn read_exact_part(conn: &mut Conn, remaining: u64, limits: &Limits) -> Result<Vec<u8>> {
+fn read_exact_part(conn: &mut Conn, remaining: u64, limits: &Limits) -> Result<Vec<u8>> {
     if !conn.buffered().is_empty() {
         let take = conn
             .buffered()
@@ -185,11 +239,7 @@ async fn read_exact_part(conn: &mut Conn, remaining: u64, limits: &Limits) -> Re
     }
     let capacity = usize::try_from(remaining.min(MAX_READ)).unwrap_or(0);
     let mut piece = Vec::with_capacity(capacity);
-    if limits
-        .run(Phase::Read, conn.read_into(&mut piece, capacity))
-        .await?
-        == 0
-    {
+    if limits.run(conn, Phase::Read, |c| c.read_into(&mut piece, capacity))? == 0 {
         return Err(Error::Io(io::ErrorKind::UnexpectedEof.into()));
     }
     Ok(piece)

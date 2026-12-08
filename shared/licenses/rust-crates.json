@@ -81,7 +81,7 @@
       ],
       "repository": "https://github.com/reivilibre/anymap3",
       "copyright": [
-        "Copyright \u00a9 2014\u20132022 Chris Morgan"
+        "Copyright © 2014–2022 Chris Morgan"
       ]
     },
     {
@@ -1642,7 +1642,7 @@
       "copyright": [
         "Copyright (c) 2018 Jorge Aparicio",
         "copyright:",
-        "Copyright \u00a9 2005-2020 Rich Felker, et al."
+        "Copyright © 2005-2020 Rich Felker, et al."
       ]
     },
     {
@@ -1876,18 +1876,6 @@
       "repository": "https://github.com/mitsuhiko/minijinja",
       "copyright": [
         "Authors: Armin Ronacher <armin.ronacher@active-4.com>"
-      ]
-    },
-    {
-      "name": "mio",
-      "version": "1.2.0",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/tokio-rs/mio",
-      "copyright": [
-        "Copyright (c) 2014 Carl Lerche and other MIO contributors"
       ]
     },
     {
@@ -2301,7 +2289,7 @@
       ],
       "repository": "https://github.com/bkchr/proc-macro-crate",
       "copyright": [
-        "Authors: Bastian K\u00f6cher <git@kchr.de>"
+        "Authors: Bastian Köcher <git@kchr.de>"
       ]
     },
     {
@@ -3073,30 +3061,6 @@
       ]
     },
     {
-      "name": "socket2",
-      "version": "0.6.3",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-lang/socket2",
-      "copyright": [
-        "Copyright (c) 2014 Alex Crichton"
-      ]
-    },
-    {
-      "name": "socket2",
-      "version": "0.6.5",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-lang/socket2",
-      "copyright": [
-        "Copyright (c) 2014 Alex Crichton"
-      ]
-    },
-    {
       "name": "sqlite-wasm-rs",
       "version": "0.6.3",
       "license": "MIT",
@@ -3365,57 +3329,6 @@
       ]
     },
     {
-      "name": "tokio",
-      "version": "1.54.1",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/tokio-rs/tokio",
-      "copyright": [
-        "Copyright (c) Tokio Contributors"
-      ]
-    },
-    {
-      "name": "tokio-macros",
-      "version": "2.7.0",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/tokio-rs/tokio",
-      "copyright": [
-        "Copyright (c) 2019 Yoshua Wuyts",
-        "Copyright (c) Tokio Contributors"
-      ]
-    },
-    {
-      "name": "tokio-macros",
-      "version": "2.7.2",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/tokio-rs/tokio",
-      "copyright": [
-        "Copyright (c) 2019 Yoshua Wuyts",
-        "Copyright (c) Tokio Contributors"
-      ]
-    },
-    {
-      "name": "tokio-rustls",
-      "version": "0.26.4",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rustls/tokio-rustls",
-      "copyright": [
-        "Copyright 2017 quininer kel",
-        "Copyright (c) 2017 quininer kel"
-      ]
-    },
-    {
       "name": "toml",
       "version": "1.1.4+spec-1.1.0",
       "license": "MIT OR Apache-2.0",
@@ -3670,7 +3583,7 @@
       "repository": "https://github.com/dtolnay/unicode-ident",
       "copyright": [
         "COPYRIGHT AND PERMISSION NOTICE",
-        "Copyright \u00a9 1991-2023 Unicode, Inc."
+        "Copyright © 1991-2023 Unicode, Inc."
       ]
     },
     {
@@ -3754,7 +3667,7 @@
       ],
       "repository": "https://gitlab.com/timvisee/version-compare",
       "copyright": [
-        "Copyright (c) 2017 Tim Vis\u00e9e"
+        "Copyright (c) 2017 Tim Visée"
       ]
     },
     {

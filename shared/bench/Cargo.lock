@@ -78,6 +78,7 @@ dependencies = [
  "fileid-image",
  "fileid-jpeg",
  "fileid-log",
+ "fileid-rt",
  "fileid-zip",
  "libc",
  "ring",
@@ -434,11 +435,10 @@ version = "0.1.0"
 name = "fileid-http"
 version = "0.1.0"
 dependencies = [
+ "fileid-rt",
  "rustls",
  "rustls-native-certs",
  "rustls-pki-types",
- "tokio",
- "tokio-rustls",
  "webpki-roots",
 ]
 
@@ -457,6 +457,18 @@ version = "0.1.0"
 
 [[package]]
 name = "fileid-log"
+version = "0.1.0"
+
+[[package]]
+name = "fileid-rt"
+version = "0.1.0"
+dependencies = [
+ "fileid-rt-macros",
+ "libc",
+]
+
+[[package]]
+name = "fileid-rt-macros"
 version = "0.1.0"
 
 [[package]]

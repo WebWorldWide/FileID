@@ -1,0 +1,6 @@
+[toolchain]
+# Pinned to 1.100 (current stable, 2026-11). Floor is 1.95 (sysinfo 0.40). Bump in a single commit when the floor moves again.
+channel = "1.100"
+targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+profile = "minimal"
+components = ["rustfmt", "clippy"]
