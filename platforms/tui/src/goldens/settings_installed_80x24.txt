@@ -1,0 +1,62 @@
+|FileID   1 Lib   2 Ppl   3 Clean   4 Analyze   5 Tidy   6 Set                   |
+|────────────────────────────────────────────────────────────────────────────────|
+|┌ Settings ────────────────────────────────────────────────────────────────────┐|
+|│LIBRARY                                                                       │|
+|│Mode            explicit --db / env                                           │|
+|│Saved at        /home/user/.local/share/fileid/library.sqlite                 │|
+|│Exists          yes                                                           │|
+|│Files indexed   15                                                            │|
+|│Tags            5                                                             │|
+|│People          0                                                             │|
+|│Deep Analyze    0                                                             │|
+|│Duplicate sets  0                                                             │|
+|│                                                                              │|
+|│PRIVACY                                                                       │|
+|│● Everything runs on this computer.                                           │|
+|│● No cloud, no telemetry — ever.                                              │|
+|│● Only network use: downloading AI models from huggingface.co.                │|
+|│                                                                              │|
+|│AI MODELS                                                                     │|
+|│● Status: all required models installed.                                      │|
+|│D   Download scan/search AI models                                            │|
+|└──────────────────────────────────────────────────────────────────────────────┘|
+|✓ Ready · 12 files                                                              |
+| Tab  switch  s  scan  D  get AI models  q  quit          press  ?  for all keys|
+--
+AAAAAABBBCCCCCBBBCCCCCBBBCCCCCCCBBBCCCCCCCCCBBBCCCCCCBBBAAAAABBBBBBBBBBBBBBBBBBB
+DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDAAAAADDDDDDDDDDDDDDDDDDD
+EFFFFFFFFFFEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
+EGGGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EHHHHHHHHHHHHHHHHBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EHHHHHHHHHHHHHHHHBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EHHHHHHHHHHHHHHHHBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EHHHHHHHHHHHHHHHHBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EHHHHHHHHHHHHHHHHBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EHHHHHHHHHHHHHHHHBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EHHHHHHHHHHHHHHHHBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EHHHHHHHHHHHHHHHHBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EGGGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EIIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EIIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EIIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EGGGGGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EIIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EJJBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE
+EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
+IIHHHHHHHHHHHHHHHHBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+KKKKKHHHHHHHBKKKHHHHHBKKKHHHHHHHHHHHHHHBKKKHHHHHBBBBBBBBBBLLLLLLKKKLLLLLLLLLLLLL
+--
+A #ffcc00 #141417 b
+B #e6e6ea #141417
+C #91919a #141417
+D #25252c #141417
+E #2a2a32 #141417
+F #a0e2ea #141417 b
+G #84848e #141417 b
+H #9a9aa4 #141417
+I #86d9a4 #141417
+J black #ffcc00 b
+K #ffcc00 #23232b b
+L #84848e #141417

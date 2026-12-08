@@ -719,6 +719,29 @@ pub struct Browser {
     counts: RefCell<HashMap<PathBuf, Option<DirCounts>>>,
 }
 
+#[cfg(test)]
+impl Browser {
+    /// A browser over a fixed listing with preset per-row counts, for render goldens that must not depend on the disk.
+    pub fn fixture(
+        cwd: PathBuf,
+        rows: Vec<BrowseRow>,
+        counts: Vec<(PathBuf, Option<DirCounts>)>,
+    ) -> Browser {
+        Browser {
+            cwd,
+            rows,
+            selected: 0,
+            notice: None,
+            here: DirCounts::default(),
+            files: Vec::new(),
+            files_total: 0,
+            show_hidden: false,
+            virtual_drives: false,
+            counts: RefCell::new(counts.into_iter().collect()),
+        }
+    }
+}
+
 impl Browser {
     /// Open a browser rooted at `start`. Never panics — an unreadable root just
     /// shows an empty list with a notice.

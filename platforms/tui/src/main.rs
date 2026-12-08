@@ -3,6 +3,8 @@
 mod app;
 mod context;
 mod data;
+#[cfg(test)]
+mod golden;
 mod models;
 mod scan;
 mod ui;
