@@ -164,8 +164,67 @@ package final class RamPlusMLX: @unchecked Sendable {
         eval(all)
     }
 
+    /// The float32 LayerNorm the export casts to, in one pass over half input
+    /// and output: MLX's `layer_norm_single_row` for float, with the same
+    /// reads, reductions and arithmetic in the same order, so the result is
+    /// bit-identical to casting to float32, normalizing and casting back.
+    private static let layerNormKernel = MLXFast.metalKernel(
+        name: "fileid_ramplus_layer_norm",
+        inputNames: ["x", "w", "b", "eps"],
+        outputNames: ["out"],
+        source: """
+            constexpr int SIMD_SIZE = 32;
+            constexpr int N_READS = 8;
+            uint gid = threadgroup_position_in_grid.x;
+            uint lid = thread_position_in_threadgroup.x;
+            uint simd_lane_id = thread_index_in_simdgroup;
+            uint simd_group_id = simdgroup_index_in_threadgroup;
+            threadgroup float local_buffer[SIMD_SIZE];
+            float thread_x[N_READS] = {0};
+            if (simd_group_id == 0) { local_buffer[simd_lane_id] = 0; }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            const device half* xr = x + gid * size_t(D) + lid * N_READS;
+            const device float* wr = w + lid * N_READS;
+            const device float* br = b + lid * N_READS;
+            device half* outr = out + gid * size_t(D) + lid * N_READS;
+            const bool safe = lid * N_READS + N_READS <= uint(D);
+            const int n = D - int(lid * N_READS);
+            const int count = safe ? N_READS : n;
+            for (int i = 0; i < count; i++) { thread_x[i] = xr[i]; }
+            float mean = 0;
+            for (int i = 0; i < N_READS; i++) { mean += thread_x[i]; }
+            mean = simd_sum(mean);
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            if (simd_lane_id == 0) { local_buffer[simd_group_id] = mean; }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            mean = simd_sum(local_buffer[simd_lane_id]);
+            mean /= uint(D);
+            float normalizer = 0;
+            if (!safe) {
+                for (int i = max(n, 0); i < N_READS; i++) { thread_x[i] = mean; }
+            }
+            for (int i = 0; i < N_READS; i++) {
+                thread_x[i] -= mean;
+                normalizer += thread_x[i] * thread_x[i];
+            }
+            normalizer = simd_sum(normalizer);
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            if (simd_lane_id == 0) { local_buffer[simd_group_id] = normalizer; }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            normalizer = simd_sum(local_buffer[simd_lane_id]);
+            normalizer = metal::precise::rsqrt(normalizer / uint(D) + eps[0]);
+            for (int i = 0; i < count; i++) {
+                thread_x[i] *= normalizer;
+                outr[i] = static_cast<half>(wr[i] * thread_x[i] + br[i]);
+            }
+            """)
+
+    /// `x` is half, `w` and `b` float32.
     private static func norm(_ x: MLXArray, _ w: MLXArray, _ b: MLXArray, _ eps: Float) -> MLXArray {
-        MLXFast.layerNorm(x.asType(.float32), weight: w, bias: b, eps: eps).asType(.float16)
+        let d = x.dim(-1), rows = x.size / d
+        let group = 32 * (((d + 7) / 8 + 31) / 32)
+        return layerNormKernel([x, w, b, MLXArray([eps])], template: [("D", d)], grid: (rows * group, 1, 1),
+                               threadGroup: (group, 1, 1), outputShapes: [x.shape], outputDTypes: [.float16])[0]
     }
 
     private static func gelu(_ x: MLXArray) -> MLXArray {
