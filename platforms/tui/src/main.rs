@@ -7,21 +7,18 @@ mod data;
 mod golden;
 mod models;
 mod scan;
+mod term;
 mod ui;
 
-use std::io::{self, Stdout};
+use std::io::Stdout;
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, SyncSender as Sender};
 use std::time::Duration;
 
 use fileid_engine::util::error::{Context as _, Result};
-use ratatui::Terminal;
-use ratatui::backend::CrosstermBackend;
-use ratatui::crossterm::event::{self, Event, KeyEventKind};
-use ratatui::crossterm::execute;
-use ratatui::crossterm::terminal::{
-    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
-};
+use term::Events;
+use term::input::Event;
+use term::terminal::Terminal;
 
 use app::App;
 use context::{Ctx, Invocation, terminal_text};
@@ -73,13 +70,15 @@ fn run(db_flag: Option<std::path::PathBuf>) -> Result<()> {
     let generation = app.advance_load_generation();
     data::spawn_load(ctx.db.clone(), String::new(), tx.clone(), generation);
 
-    // RAII: Drop restores cooked mode and the main screen on return and on panic, so the shell is never left in raw or alternate-screen state.
-    let mut guard = setup_terminal().context("entering terminal raw/alt-screen mode")?;
-    event_loop(&mut guard.terminal, &mut app, &ctx, &tx, &rx)
+    // RAII: dropping the session restores cooked mode and the main screen on return and on panic, so the shell is never left in raw or alternate-screen state.
+    let mut session = term::enter().context("entering terminal raw/alt-screen mode")?;
+    let mut events = Events::default();
+    event_loop(&mut session.terminal, &mut events, &mut app, &ctx, &tx, &rx)
 }
 
 fn event_loop(
-    terminal: &mut Terminal<CrosstermBackend<Stdout>>,
+    terminal: &mut Terminal<Stdout>,
+    events: &mut Events,
     app: &mut App,
     ctx: &Ctx,
     tx: &Sender<LoadMsg>,
@@ -110,15 +109,13 @@ fn event_loop(
             dirty = true;
         }
 
-        if event::poll(Duration::from_millis(100))? {
-            match event::read()? {
-                // Accept Press and Repeat; some terminals report other key kinds, which silently dropped keys.
-                Event::Key(key) if key.kind != KeyEventKind::Release => {
+        if events.poll(Duration::from_millis(100))? {
+            match events.read()? {
+                Event::Key(key) => {
                     app.on_key(key.code, key.modifiers);
                     dirty = true;
                 }
-                Event::Resize(_, _) => dirty = true,
-                _ => {}
+                Event::Resize => dirty = true,
             }
         }
 
@@ -164,44 +161,4 @@ fn event_loop(
             return Ok(());
         }
     }
-}
-
-/// Owns raw mode and the alternate screen; `Drop` restores them on return and on panic unwind.
-struct TerminalGuard {
-    terminal: Terminal<CrosstermBackend<Stdout>>,
-}
-
-impl Drop for TerminalGuard {
-    fn drop(&mut self) {
-        // Best-effort and idempotent: we may be unwinding, so swallow errors.
-        let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen);
-        let _ = self.terminal.show_cursor();
-    }
-}
-
-fn setup_terminal() -> Result<TerminalGuard> {
-    enable_raw_mode()?;
-    let mut stdout = io::stdout();
-    if let Err(error) = execute!(stdout, EnterAlternateScreen) {
-        let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen);
-        return Err(error.into());
-    }
-    let terminal = match Terminal::new(CrosstermBackend::new(stdout)) {
-        Ok(terminal) => terminal,
-        Err(error) => {
-            let _ = disable_raw_mode();
-            let _ = execute!(io::stdout(), LeaveAlternateScreen);
-            return Err(error.into());
-        }
-    };
-    // Restore the terminal before the default hook prints, so the panic message lands on the main screen, not the alt screen.
-    let prev_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen);
-        prev_hook(info);
-    }));
-    Ok(TerminalGuard { terminal })
 }

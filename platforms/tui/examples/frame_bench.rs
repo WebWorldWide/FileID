@@ -6,7 +6,7 @@
 //!   full    every frame switches between two different screens (a full repaint)
 //!   line    only the status line changes (scan progress)
 //!   cursor  the selection moves one row (list band + preview pane change)
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 #[path = "../src/app.rs"]
 mod app;
@@ -18,6 +18,8 @@ mod data;
 mod models;
 #[path = "../src/scan.rs"]
 mod scan;
+#[path = "../src/term/mod.rs"]
+mod term;
 #[path = "../src/ui.rs"]
 mod ui;
 
@@ -29,9 +31,8 @@ use std::time::Instant;
 
 use app::{App, Tab};
 use data::{DupGroup, FileRow, LoadMsg, Snapshot};
-use ratatui::backend::CrosstermBackend;
-use ratatui::layout::Rect;
-use ratatui::{Terminal, TerminalOptions, Viewport};
+use term::layout::Rect;
+use term::terminal::Terminal;
 
 struct Counter(Rc<Cell<u64>>);
 
@@ -119,10 +120,7 @@ fn busy_app() -> App {
 }
 
 fn run<W: Write>(writer: W, mode: &str, frames: usize, w: u16, h: u16) -> f64 {
-    let options = TerminalOptions {
-        viewport: Viewport::Fixed(Rect::new(0, 0, w, h)),
-    };
-    let mut terminal = Terminal::with_options(CrosstermBackend::new(writer), options).unwrap();
+    let mut terminal = Terminal::fixed(writer, Rect::new(0, 0, w, h));
     let mut app = busy_app();
     terminal.draw(|f| ui::render(f, &app)).unwrap();
     let start = Instant::now();

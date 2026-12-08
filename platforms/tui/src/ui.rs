@@ -1,14 +1,13 @@
-//! Pure `&App` to ratatui rendering. The UI paints its own near-black surface,
+//! Pure `&App` to terminal-cell rendering. The UI paints its own near-black surface,
 //! uses FileID's gold/lavender/cyan/pink palette, and pairs every color cue with
 //! text or a symbol so status remains readable without color perception.
 
-use std::rc::Rc;
-
-use ratatui::Frame;
-use ratatui::layout::{Alignment, Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Borders, Clear, Gauge, List, ListItem, ListState, Paragraph, Wrap};
+use crate::term::layout::{Alignment, Constraint, Layout, Rect, Rects};
+use crate::term::style::{Color, Modifier, Style};
+use crate::term::text::{Line, Span, Text};
+use crate::term::widgets::{
+    Block, Borders, Clear, Frame, Gauge, List, ListItem, ListState, Paragraph, Wrap,
+};
 
 use crate::app::{App, BrowseRow, Browser, DirCounts, DownloadState, Tab, dir_label};
 use crate::context::terminal_text;
@@ -52,7 +51,7 @@ const GREEN: Color = Color::Rgb(134, 217, 164);
 const GAUGE_TRACK: Color = Color::Rgb(48, 42, 28);
 
 /// Top-level vertical split: header (2) · body · status line (1) · key bar (1). The body stays at index 1, which callers depend on.
-pub fn frame_chunks(area: Rect) -> Rc<[Rect]> {
+pub fn frame_chunks(area: Rect) -> Rects {
     Layout::vertical([
         Constraint::Length(2),
         Constraint::Min(0),
@@ -1926,14 +1925,12 @@ mod tests {
         assert_eq!(kind_code("whatever").0, "FILE");
     }
 
-    /// Headless full-frame render via ratatui's TestBackend (no real terminal):
+    /// Headless full-frame render (no real terminal):
     /// proves the brand/tabs, Library pane, and live file data all paint.
     #[test]
     fn renders_library_frame_with_live_data() {
         use crate::app::App;
         use crate::data::{FileRow, LoadMsg, Snapshot};
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
 
         let mut app = App::new("/tmp/x.sqlite".into());
         let snap = Snapshot {
@@ -1952,10 +1949,7 @@ mod tests {
         };
         app.apply_load(LoadMsg::Done(Box::new(snap)));
 
-        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-        terminal.draw(|f| render(f, &app)).unwrap();
-
-        let buf = terminal.backend().buffer();
+        let buf = &crate::term::render_headless(100, 30, |f| render(f, &app));
         let mut text = String::new();
         for y in 0..buf.area().height {
             for x in 0..buf.area().width {
@@ -1971,8 +1965,6 @@ mod tests {
     fn restructure_partial_preview_is_visibly_labeled() {
         use crate::app::{App, Tab};
         use crate::data::{LoadMsg, PlanRow, Snapshot};
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
 
         let mut app = App::new("/tmp/x.sqlite".into());
         app.tab = Tab::Restructure;
@@ -1988,9 +1980,7 @@ mod tests {
             plan_candidate_count: 3_005,
             ..Snapshot::default()
         })));
-        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-        terminal.draw(|frame| render(frame, &app)).unwrap();
-        let buffer = terminal.backend().buffer();
+        let buffer = &crate::term::render_headless(100, 30, |frame| render(frame, &app));
         let mut text = String::new();
         for y in 0..buffer.area().height {
             for x in 0..buffer.area().width {
@@ -2003,8 +1993,6 @@ mod tests {
     fn restructure_screen(plan: Vec<crate::data::PlanRow>, total_files: i64) -> String {
         use crate::app::{App, Tab};
         use crate::data::{LoadMsg, Snapshot};
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
 
         let mut app = App::new("/tmp/x.sqlite".into());
         app.tab = Tab::Restructure;
@@ -2014,9 +2002,7 @@ mod tests {
             total_files,
             ..Snapshot::default()
         })));
-        let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
-        terminal.draw(|frame| render(frame, &app)).unwrap();
-        let buffer = terminal.backend().buffer();
+        let buffer = &crate::term::render_headless(110, 30, |frame| render(frame, &app));
         let mut text = String::new();
         for y in 0..buffer.area().height {
             for x in 0..buffer.area().width {
@@ -2054,8 +2040,6 @@ mod tests {
     fn cleanup_partial_preview_is_visibly_labeled() {
         use crate::app::{App, Tab};
         use crate::data::{DupGroup, LoadMsg, Snapshot};
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
 
         let mut app = App::new("/tmp/x.sqlite".into());
         app.tab = Tab::Cleanup;
@@ -2070,9 +2054,7 @@ mod tests {
             dupe_candidate_count: 6_000,
             ..Snapshot::default()
         })));
-        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-        terminal.draw(|frame| render(frame, &app)).unwrap();
-        let buffer = terminal.backend().buffer();
+        let buffer = &crate::term::render_headless(100, 30, |frame| render(frame, &app));
         let mut text = String::new();
         for y in 0..buffer.area().height {
             for x in 0..buffer.area().width {
@@ -2104,8 +2086,6 @@ mod tests {
     fn paints_dark_background_and_gold_accent() {
         use crate::app::App;
         use crate::data::{LoadMsg, Snapshot};
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
 
         let (w, h) = (80u16, 24u16);
         let mut app = App::new("/tmp/x.sqlite".into());
@@ -2113,9 +2093,7 @@ mod tests {
             db_exists: false,
             ..Snapshot::default()
         })));
-        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
-        terminal.draw(|f| render(f, &app)).unwrap();
-        let buf = terminal.backend().buffer();
+        let buf = &crate::term::render_headless(w, h, |f| render(f, &app));
 
         let body = frame_chunks(Rect {
             x: 0,
@@ -2167,13 +2145,9 @@ mod tests {
     #[test]
     fn active_tab_gets_a_gold_underline() {
         use crate::app::App;
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
 
         let app = App::new("/tmp/x.sqlite".into());
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        terminal.draw(|f| render(f, &app)).unwrap();
-        let buf = terminal.backend().buffer();
+        let buf = &crate::term::render_headless(80, 24, |f| render(f, &app));
 
         let gold_rule = (0..80).any(|x| buf[(x, 1)].fg == GOLD && buf[(x, 1)].symbol() == "─");
         assert!(gold_rule, "no gold underline on the active tab");
@@ -2196,13 +2170,9 @@ mod tests {
         assert_eq!(standard_header.chars().count(), 80);
     }
 
-    /// Sweep a whole `TestBackend` buffer into one string (row-major).
+    /// Sweep a whole headless frame buffer into one string (row-major).
     fn frame_text(w: u16, h: u16, app: &crate::app::App) -> String {
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
-        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
-        terminal.draw(|f| render(f, app)).unwrap();
-        let buf = terminal.backend().buffer();
+        let buf = &crate::term::render_headless(w, h, |f| render(f, app));
         let mut s = String::new();
         for y in 0..buf.area().height {
             for x in 0..buf.area().width {
@@ -2318,7 +2288,7 @@ mod tests {
     #[test]
     fn browser_dotfile_toggle_reflects_state_in_hint() {
         use crate::app::{App, Browser};
-        use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+        use crate::term::input::{KeyCode, KeyModifiers};
 
         let base = std::env::temp_dir().join(format!("fileid-ui-dot-{}", std::process::id()));
         std::fs::create_dir_all(base.join("Shown")).unwrap();
@@ -2463,8 +2433,6 @@ mod tests {
     fn models_banner_shows_download_gauge() {
         use crate::app::{App, DownloadState};
         use crate::data::{LoadMsg, Snapshot};
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
 
         let mut app = App::new("/tmp/x.sqlite".into());
         app.apply_load(LoadMsg::Done(Box::new(Snapshot {
@@ -2482,9 +2450,7 @@ mod tests {
         assert!(text.contains("62%"), "gauge percent label missing");
         assert!(text.contains("arcface"), "gauge live label missing");
 
-        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-        terminal.draw(|f| render(f, &app)).unwrap();
-        let buf = terminal.backend().buffer();
+        let buf = &crate::term::render_headless(100, 30, |f| render(f, &app));
         let gold_fill = (0..30)
             .any(|y| (0..100).any(|x| buf[(x, y)].fg == GOLD && buf[(x, y)].symbol() == "█"));
         assert!(gold_fill, "gauge must paint a gold-filled bar");

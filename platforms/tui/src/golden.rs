@@ -8,12 +8,10 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use ratatui::Terminal;
-use ratatui::backend::TestBackend;
-use ratatui::buffer::CellWidth as _;
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Span;
+use crate::term::layout::{Constraint, Layout, Rect};
+use crate::term::style::{Color, Modifier};
+use crate::term::text::Span;
+use crate::term::unicode::{cluster_width, graphemes};
 
 use crate::app::{App, BrowseRow, Browser, DirCounts, DownloadState, FileEntry, Tab};
 use crate::data::{AnalyzeRow, DupGroup, FileRow, LoadMsg, Person, PlanRow, Snapshot};
@@ -24,9 +22,7 @@ const FULL: [(u16, u16); 1] = [(80, 24)];
 const DIGEST: [(u16, u16); 5] = [(48, 16), (60, 20), (100, 30), (120, 40), (200, 60)];
 
 fn render_dump(w: u16, h: u16, app: &App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
-    terminal.draw(|f| crate::ui::render(f, app)).unwrap();
-    let buf = terminal.backend().buffer();
+    let buf = crate::term::render_headless(w, h, |f| crate::ui::render(f, app));
     canonical(w, h, |x, y| {
         let c = &buf[(x, y)];
         (
@@ -43,7 +39,6 @@ fn color(c: Color) -> String {
         Color::Reset => "-".into(),
         Color::Black => "black".into(),
         Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
-        other => format!("{other:?}"),
     }
 }
 
@@ -54,11 +49,7 @@ fn modifiers(m: Modifier) -> String {
         (Modifier::DIM, 'd'),
         (Modifier::ITALIC, 'i'),
         (Modifier::UNDERLINED, 'u'),
-        (Modifier::SLOW_BLINK, 'k'),
-        (Modifier::RAPID_BLINK, 'K'),
         (Modifier::REVERSED, 'r'),
-        (Modifier::HIDDEN, 'h'),
-        (Modifier::CROSSED_OUT, 'x'),
     ] {
         if m.contains(bit) {
             s.push(ch);
@@ -758,11 +749,11 @@ fn unicode_dump() -> String {
     let mut out = String::new();
     for s in unicode_corpus() {
         let span = Span::raw(s.as_str());
-        let graphemes: Vec<String> = span
-            .styled_graphemes(Style::default())
-            .map(|g| format!("{}:{}", g.symbol.len(), g.symbol.cell_width()))
+        let clusters: Vec<String> = graphemes(&s)
+            .filter(|g| !g.contains(char::is_control))
+            .map(|g| format!("{}:{}", g.len(), cluster_width(g)))
             .collect();
-        let _ = writeln!(out, "{:?}\t{}\t{}", s, span.width(), graphemes.join(","));
+        let _ = writeln!(out, "{:?}\t{}\t{}", s, span.width(), clusters.join(","));
     }
     out
 }

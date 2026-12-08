@@ -96,6 +96,8 @@ RAW_NETWORK_FILES = {
     "platforms/windows/src/FileID.App/ViewModels/EngineClient.Commands.cs",
     "platforms/windows/src/engine/src/apple/ffi.rs",
     "platforms/windows/src/engine/src/util/civil_time.rs",
+    "platforms/tui/src/term/sys_unix.rs",
+    "platforms/tui/src/term/sys_windows.rs",
 }
 REVIEWED_NETWORK_SOURCE_SHA256 = {
   "shared/crates/fileid-http/src/conn.rs": "dc13e01e9fa60b3edc849cba48b6d1c1e79baeba5aff87f553c6e029e3f51442",
@@ -149,6 +151,8 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/util/path_safety.rs": "6e925fb5eca661ade913c90c4b0722ab3b0a87382e179340bc9029f48327c816",
   "platforms/windows/src/engine/src/apple/ffi.rs": "a50476fef9f79ca0485dfcde614eb6f4c7ed52834c0d8f209e6fd490d6f1095e",
   "platforms/windows/src/engine/src/util/civil_time.rs": "442c150aa83a42c6d6ef851594f841efd459dd882965f86df9185504b1e3fe40",
+  "platforms/tui/src/term/sys_unix.rs": "f93a38c5bc50a61299dfea32758916f04f0783b6ecc16da5c75d152dc89037bc",
+  "platforms/tui/src/term/sys_windows.rs": "f1571c418fe278483ebe5666ddfc0b951fafc84dba6e3281018d99dd776ca00c",
 }
 SAFE_NETWORK_CALLER_FILES = {
     "platforms/windows/src/engine/src/downloader.rs",
