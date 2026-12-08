@@ -821,11 +821,29 @@ pub fn softmax(ctx: &mut Ctx, x: super::Arg<'_>, axis_attr: i64, legacy: bool) -
 }
 
 pub fn softmax_row(row: &mut [f32]) {
-    let max = row.iter().fold(f32::NEG_INFINITY, |m, v| m.max(*v));
-    for v in row.iter_mut() {
-        *v = math::exp(*v - max);
+    let mut highs = [f32::NEG_INFINITY; 8];
+    let (chunks, tail) = row.as_chunks::<8>();
+    for c in chunks {
+        for i in 0..8 {
+            highs[i] = highs[i].max(c[i]);
+        }
     }
-    let sum = lane_sum(row, |v| v);
+    let max = tail
+        .iter()
+        .fold(highs.iter().fold(f32::NEG_INFINITY, |m, v| m.max(*v)), |m, v| m.max(*v));
+    let mut lanes = [0f32; 8];
+    let (chunks, tail) = row.as_chunks_mut::<8>();
+    for c in chunks {
+        for i in 0..8 {
+            c[i] = math::exp(c[i] - max);
+            lanes[i] += c[i];
+        }
+    }
+    let mut sum = ((lanes[0] + lanes[4]) + (lanes[1] + lanes[5])) + ((lanes[2] + lanes[6]) + (lanes[3] + lanes[7]));
+    for v in tail {
+        *v = math::exp(*v - max);
+        sum += *v;
+    }
     for v in row.iter_mut() {
         *v /= sum;
     }

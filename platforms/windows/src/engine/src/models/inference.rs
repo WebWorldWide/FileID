@@ -191,6 +191,17 @@ impl InferenceSession {
         Ok(Self { model, session })
     }
 
+    /// Whether both sessions run one loaded copy of the weights.
+    #[cfg(test)]
+    pub fn shares_weights_with(&self, other: &InferenceSession) -> bool {
+        Arc::ptr_eq(&self.model, &other.model)
+    }
+
+    /// Live sessions running this session's loaded model, itself included.
+    pub fn sessions_of_model(&self) -> usize {
+        Arc::strong_count(&self.model)
+    }
+
     pub fn input_names(&self) -> &[String] {
         &self.model.input_names
     }

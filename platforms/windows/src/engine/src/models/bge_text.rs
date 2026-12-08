@@ -68,9 +68,11 @@ impl BgeText {
             })
             .collect();
 
-        let output = self
-            .session
-            .run(inputs)
+        // Several sessions of one model are a pool already spreading documents over the cores; each keeps its run on its
+        // own thread (4 single-threaded sessions: 62 docs/s, 4 sharing the worker pool: 43-48, DECISIONS 2026-12-08).
+        let pooled = self.session.sessions_of_model() > 1;
+        let session = &mut self.session;
+        let output = if pooled { super::inference::single_threaded(|| session.run(inputs)) } else { session.run(inputs) }
             .context("BGE session.run")?
             .into_iter()
             .next()
@@ -145,5 +147,37 @@ mod golden_tests {
                 Probe { name: "long", shape: vec![384], values: &long },
             ],
         );
+    }
+
+    #[test]
+    fn concurrent_sessions_share_one_model_and_embed_like_one_session() {
+        let (Some(path), Some(vocab)) = (model_file(PATH), model_file("bge_text/vocab.txt")) else { return };
+        let texts: Vec<String> = (0..24).map(|i| "invoice for the office printer ".repeat(1 + i * 3)).collect();
+        let mut serial = BgeText::load(&path, &vocab).unwrap();
+        let expected: Vec<Vec<f32>> = texts.iter().map(|text| serial.embed(text).unwrap()).collect();
+        let pool: Vec<_> = (0..4).map(|_| crate::util::sync::Mutex::new(BgeText::load(&path, &vocab).unwrap())).collect();
+        assert!(pool.iter().all(|session| session.lock().session.shares_weights_with(&serial.session)));
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let results: Vec<(usize, Vec<f32>)> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..4)
+                .map(|worker| {
+                    let (pool, texts, next) = (&pool, &texts, &next);
+                    scope.spawn(move || {
+                        let mut done = Vec::new();
+                        loop {
+                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let Some(text) = texts.get(i) else { break };
+                            done.push((i, crate::models::checkout(pool, worker).embed(text).unwrap()));
+                        }
+                        done
+                    })
+                })
+                .collect();
+            workers.into_iter().flat_map(|worker| worker.join().unwrap()).collect()
+        });
+        assert_eq!(results.len(), texts.len());
+        for (i, embedding) in results {
+            assert_eq!(embedding, expected[i], "text {i}");
+        }
     }
 }

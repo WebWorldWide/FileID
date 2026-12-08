@@ -291,7 +291,16 @@ pub fn pack_into<T: Copy + Default + Send + Sync>(
         let i0 = index * panel;
         let rows = panel.min(len - i0);
         if src.cs == 1 {
-            for r in 0..rows {
+            let mut r = 0;
+            while r + 4 <= rows {
+                let line = |q: usize| &src.data[(i0 + r + q) * src.rs..][..depth];
+                let (a, b, c, d) = (line(0), line(1), line(2), line(3));
+                for ((((dst, a), b), c), d) in chunk[r..].chunks_mut(panel).zip(a).zip(b).zip(c).zip(d) {
+                    dst[..4].copy_from_slice(&[*a, *b, *c, *d]);
+                }
+                r += 4;
+            }
+            for r in r..rows {
                 let row = &src.data[(i0 + r) * src.rs..(i0 + r) * src.rs + depth];
                 for (p, v) in row.iter().enumerate() {
                     chunk[p * panel + r] = *v;

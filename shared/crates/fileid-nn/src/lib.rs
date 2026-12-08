@@ -64,18 +64,30 @@ impl Model {
     }
 
     fn plan(&self, key: Vec<(DType, Vec<usize>)>) -> Result<Arc<Plan>> {
-        let mut plans = self.plans.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(i) = plans.iter().position(|p| p.key == key) {
+        let cached = |plans: &mut Vec<Arc<Plan>>| {
+            let i = plans.iter().position(|p| p.key == key)?;
             let plan = plans.remove(i);
             plans.push(plan.clone());
+            Some(plan)
+        };
+        if let Some(plan) = cached(&mut self.plans()) {
             return Ok(plan);
         }
-        let plan = Arc::new(Plan::build(&self.graph, &key)?);
+        // Built unlocked so sessions planning other shapes, or running cached ones, do not wait on it.
+        let built = Arc::new(Plan::build(&self.graph, &key)?);
+        let mut plans = self.plans();
+        if let Some(plan) = cached(&mut plans) {
+            return Ok(plan);
+        }
         if plans.len() >= PLAN_CACHE {
             plans.remove(0);
         }
-        plans.push(plan.clone());
-        Ok(plan)
+        plans.push(built.clone());
+        Ok(built)
+    }
+
+    fn plans(&self) -> std::sync::MutexGuard<'_, Vec<Arc<Plan>>> {
+        self.plans.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

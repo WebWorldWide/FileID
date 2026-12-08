@@ -11,7 +11,7 @@ pub enum Input {
 }
 
 /// Engine-relative model path for each benchmarked graph.
-pub const MODELS: [(&str, &str); 7] = [
+pub const MODELS: [(&str, &str); 8] = [
     ("yunet", "yunet/face_detection_yunet_2023mar.onnx"),
     ("sface", "sface/face_recognition_sface_2021dec.onnx"),
     ("face_mesh", "face_mesh/face_landmarks.onnx"),
@@ -19,6 +19,7 @@ pub const MODELS: [(&str, &str); 7] = [
     ("clip_text", "clip_text/clip_text.onnx"),
     ("bge", "bge_text/bge_small.onnx"),
     ("ram_plus", "ram_plus/ram_plus.onnx"),
+    ("bge_doc", "bge_text/bge_small.onnx"),
 ];
 
 fn pattern(width: usize, height: usize, seed: usize) -> Vec<u8> {
@@ -74,8 +75,15 @@ pub fn inputs(model: &str, seed: usize) -> Vec<Input> {
             ids[words + 1] = 49407;
             vec![Input::I64(vec![1, 77], ids)]
         }
-        "bge" => {
-            let len = 12 + seed % 20;
+        "bge" | "bge_doc" => {
+            // Documents: the scan embeds the first 4,000 characters, which the 256-token cap truncates for most.
+            let len = if model == "bge" {
+                12 + seed % 20
+            } else if seed % 2 == 0 {
+                256
+            } else {
+                8 + (seed * 97) % 248
+            };
             let ids: Vec<i64> = (0..len)
                 .map(|i| {
                     if i == 0 {
@@ -106,9 +114,61 @@ pub trait Runtime: Sync {
     fn run(&self, session: &mut Self::Session, inputs: &[Input]) -> Vec<Vec<f32>>;
 }
 
+/// With `NN_SESSIONS=n`: `n` sessions of one loaded model embed `runs` inputs between them, each on its own thread
+/// taking the next input as it finishes, the way the scan's session pool serves documents.
+fn sessions_main<R: Runtime>(name: &str, runtime: &R, sessions: usize) {
+    let args = crate::args();
+    let model = args[0].as_str();
+    let path = format!(
+        "{}/{}",
+        args[1],
+        MODELS.iter().find(|(m, _)| *m == model).expect("model").1
+    );
+    let runs: usize = args[2].parse().unwrap();
+    let threads: usize = args[3].parse().unwrap();
+    let load_start = load_average();
+    let inputs: Vec<Vec<Input>> = (0..runs).map(|seed| inputs(model, seed)).collect();
+    let started = Instant::now();
+    let compiled = runtime.load(&path, &inputs[0]);
+    let load_ms = started.elapsed().as_secs_f64() * 1e3;
+    let rss_loaded = peak_rss_bytes();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let started = Instant::now();
+    std::thread::scope(|scope| {
+        for _ in 0..sessions {
+            let (compiled, inputs, next) = (&compiled, &inputs, &next);
+            scope.spawn(move || {
+                let mut session = runtime.session(compiled);
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(input) = inputs.get(i) else { break };
+                    runtime.run(&mut session, input);
+                }
+            });
+        }
+    });
+    let elapsed = started.elapsed().as_secs_f64();
+    crate::record!(
+        "impl" => name,
+        "model" => model,
+        "sessions" => sessions,
+        "threads" => threads,
+        "load_ms" => load_ms,
+        "docs" => runs,
+        "docs_per_s" => runs as f64 / elapsed,
+        "rss_after_load_mb" => rss_loaded as f64 / 1048576.0,
+        "peak_rss_mb" => peak_rss_bytes() as f64 / 1048576.0,
+        "load_start" => load_start,
+        "load_end" => load_average(),
+    );
+}
+
 /// `<model> <models dir> <runs> <threads> [dump file]`: load time, latency over `runs` inputs, throughput of four
 /// concurrent sessions, peak RSS; the outputs of every input go to the dump file for an accuracy comparison.
 pub fn main<R: Runtime>(name: &str, runtime: &R) {
+    if let Some(sessions) = std::env::var("NN_SESSIONS").ok().and_then(|n| n.parse().ok()) {
+        return sessions_main(name, runtime, sessions);
+    }
     let args = crate::args();
     let model = args[0].as_str();
     let path = format!(
