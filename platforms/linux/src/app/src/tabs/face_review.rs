@@ -840,7 +840,7 @@ mod tests {
             (None, 9, None)
         );
         assert_eq!(payload.resolution, "acceptAll");
-        let json = serde_json::to_value(&payload).unwrap();
+        let json = fileid_json::to_value(&payload).unwrap();
         assert!(json.get("faceID").is_none());
     }
 

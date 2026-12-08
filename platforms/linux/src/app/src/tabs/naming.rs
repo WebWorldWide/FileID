@@ -1353,8 +1353,8 @@ mod tests {
         }
         let corpus = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../../shared/test-corpus/naming/style-cases.json");
-        let cases: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(corpus).unwrap()).unwrap();
+        let cases: fileid_json::Value =
+            fileid_json::from_slice(&std::fs::read(corpus).unwrap()).unwrap();
         for case in cases.as_array().unwrap() {
             let reason = case["reason"].as_str().unwrap();
             assert!(
@@ -1392,7 +1392,7 @@ mod tests {
         assert_eq!(request.file_ids, Some(vec![3, 4]));
         assert_eq!(request.limit, None);
         assert_eq!(request.naming.as_ref().map(|n| n.max_length), Some(40));
-        let wire = serde_json::to_value(&request).unwrap();
+        let wire = fileid_json::to_value(&request).unwrap();
         assert_eq!(wire["naming"]["style"], "short");
         assert_eq!(PREVIEW_DELAY, Duration::from_millis(300));
     }
@@ -1702,7 +1702,7 @@ mod tests {
         assert_eq!(learn.name_edits.as_ref().map(Vec::len), Some(2));
         assert_eq!(preferences_request(true).action, "resetNamePreferences");
         let wire =
-            serde_json::to_value(request(vec![1], naming(&NamingSettings::default()))).unwrap();
+            fileid_json::to_value(request(vec![1], naming(&NamingSettings::default()))).unwrap();
         assert_eq!(wire["naming"]["learn"], true);
     }
 

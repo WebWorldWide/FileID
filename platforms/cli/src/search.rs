@@ -85,10 +85,10 @@ pub fn run(ctx: &Ctx, terms: &[String], similar: Option<&str>, limit: usize) -> 
     rows.truncate(limit);
 
     if ctx.json {
-        let arr: Vec<serde_json::Value> = rows
+        let arr: Vec<fileid_json::Value> = rows
             .iter()
             .map(|h| {
-                serde_json::json!({
+                fileid_json::json!({
                     "id": h.id,
                     "path": h.path,
                     "kind": h.kind,
@@ -98,7 +98,7 @@ pub fn run(ctx: &Ctx, terms: &[String], similar: Option<&str>, limit: usize) -> 
                 })
             })
             .collect();
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "search",
             "query": raw,
             "count": arr.len(),
@@ -316,10 +316,10 @@ fn run_similar(ctx: &Ctx, seed: &str, limit: usize) -> Result<()> {
     scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
 
     if ctx.json {
-        let arr: Vec<serde_json::Value> = scored
+        let arr: Vec<fileid_json::Value> = scored
             .iter()
             .map(|(cos, h)| {
-                serde_json::json!({
+                fileid_json::json!({
                     "id": h.id,
                     "path": h.path,
                     "kind": h.kind,
@@ -328,7 +328,7 @@ fn run_similar(ctx: &Ctx, seed: &str, limit: usize) -> Result<()> {
                 })
             })
             .collect();
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "search",
             "mode": "similar",
             "seedId": seed_id,
@@ -383,7 +383,7 @@ fn norm(v: &[f32]) -> f32 {
 
 fn absent(ctx: &Ctx, kind: &str, msg: &str, seed_id: Option<i64>) -> Result<()> {
     if ctx.json {
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "search",
             "mode": "similar",
             "error": kind,

@@ -36,7 +36,7 @@ pub fn run(ctx: &Ctx, target: &str) -> Result<()> {
     let row = lookup(&conn, target)?;
     let Some(row) = row else {
         if ctx.json {
-            print_json(&serde_json::json!({
+            print_json(&fileid_json::json!({
                 "command": "info",
                 "error": "not_found",
                 "target": target,
@@ -58,7 +58,7 @@ pub fn run(ctx: &Ctx, target: &str) -> Result<()> {
         .flatten();
 
     if ctx.json {
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "info",
             "id": row.id,
             "path": row.path,
@@ -71,13 +71,13 @@ pub fn run(ctx: &Ctx, target: &str) -> Result<()> {
             "hasFaces": row.has_faces,
             "hasText": row.has_text,
             "cameraModel": row.camera,
-            "location": row.lat.zip(row.lon).map(|(la, lo)| serde_json::json!([la, lo])),
+            "location": row.lat.zip(row.lon).map(|(la, lo)| fileid_json::json!([la, lo])),
             "failed": row.failed,
             "error": row.error,
             "vlmDescription": row.vlm_desc,
             "vlmProposedName": row.vlm_name,
-            "tags": tags.iter().map(|(t, s, sc)| serde_json::json!({"tag": t, "source": s, "score": sc})).collect::<Vec<_>>(),
-            "people": people.iter().map(|(id, n)| serde_json::json!({"id": id, "name": n})).collect::<Vec<_>>(),
+            "tags": tags.iter().map(|(t, s, sc)| fileid_json::json!({"tag": t, "source": s, "score": sc})).collect::<Vec<_>>(),
+            "people": people.iter().map(|(id, n)| fileid_json::json!({"id": id, "name": n})).collect::<Vec<_>>(),
             "snippet": snippet,
         }));
         return Ok(());

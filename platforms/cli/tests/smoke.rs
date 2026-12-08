@@ -65,8 +65,8 @@ fn stdout(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-fn json(out: &Output) -> serde_json::Value {
-    serde_json::from_str(&stdout(out)).expect("parse json stdout")
+fn json(out: &Output) -> fileid_json::Value {
+    fileid_json::from_str(&stdout(out)).expect("parse json stdout")
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn models_download_without_a_selection_is_a_failure() {
         out.stdout.is_empty(),
         "failure must not emit a success payload"
     );
-    let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    let error: fileid_json::Value = fileid_json::from_slice(&out.stderr).unwrap();
     assert_eq!(error["level"], "error");
     assert!(
         error["message"]
@@ -160,7 +160,7 @@ fn scan_then_search_then_info_model_free() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(db.exists(), "scan did not create the library db");
-    let v: serde_json::Value = serde_json::from_str(&stdout(&out)).expect("scan json");
+    let v: fileid_json::Value = fileid_json::from_str(&stdout(&out)).expect("scan json");
     assert_eq!(
         v["discovered"].as_u64(),
         Some(3),
@@ -179,7 +179,7 @@ fn scan_then_search_then_info_model_free() {
 
     let out = run(&["--db", db_s, "--json", "scan", corpus.to_str().unwrap()]);
     assert!(out.status.success());
-    let v: serde_json::Value = serde_json::from_str(&stdout(&out)).expect("rescan json");
+    let v: fileid_json::Value = fileid_json::from_str(&stdout(&out)).expect("rescan json");
     assert_eq!(v["discovered"].as_u64(), Some(3));
     assert_eq!(
         v["skipped"].as_u64(),
@@ -194,7 +194,7 @@ fn scan_then_search_then_info_model_free() {
 
     let out = run(&["--db", db_s, "--json", "search", "aardvark"]);
     assert!(out.status.success());
-    let v: serde_json::Value = serde_json::from_str(&stdout(&out)).expect("search json");
+    let v: fileid_json::Value = fileid_json::from_str(&stdout(&out)).expect("search json");
     assert!(
         v["count"].as_u64().unwrap_or(0) >= 1,
         "search returned no results"
@@ -207,7 +207,7 @@ fn scan_then_search_then_info_model_free() {
     assert!(hit_alpha, "search for 'aardvark' did not return alpha.txt");
 
     let out = run(&["--db", db_s, "--json", "search", "revenue"]);
-    let v: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    let v: fileid_json::Value = fileid_json::from_str(&stdout(&out)).unwrap();
     assert!(
         v["results"]
             .as_array()
@@ -219,13 +219,13 @@ fn scan_then_search_then_info_model_free() {
 
     let out = run(&["--db", db_s, "--json", "search", "zzzznotpresent"]);
     assert!(out.status.success());
-    let v: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    let v: fileid_json::Value = fileid_json::from_str(&stdout(&out)).unwrap();
     assert_eq!(v["count"].as_u64(), Some(0), "miss should return 0 results");
 
     let alpha = corpus.join("alpha.txt");
     let out = run(&["--db", db_s, "--json", "info", alpha.to_str().unwrap()]);
     assert!(out.status.success());
-    let v: serde_json::Value = serde_json::from_str(&stdout(&out)).expect("info json");
+    let v: fileid_json::Value = fileid_json::from_str(&stdout(&out)).expect("info json");
     assert!(ends_with(v["path"].as_str().unwrap_or(""), "alpha.txt"));
     assert_eq!(v["hasText"].as_bool(), Some(true));
     assert!(v["sizeBytes"].as_i64().unwrap_or(0) > 0);
@@ -233,7 +233,7 @@ fn scan_then_search_then_info_model_free() {
 
     let out = run(&["--db", db_s, "--json", "info", &id.to_string()]);
     assert!(out.status.success());
-    let v: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    let v: fileid_json::Value = fileid_json::from_str(&stdout(&out)).unwrap();
     assert!(ends_with(v["path"].as_str().unwrap_or(""), "alpha.txt"));
 
     {
@@ -271,7 +271,7 @@ fn scan_then_search_then_info_model_free() {
 
     let out = run(&["--db", db_s, "--json", "restructure", "--plan"]);
     assert!(out.status.success(), "restructure --plan failed");
-    let v: serde_json::Value = serde_json::from_str(&stdout(&out)).expect("plan json");
+    let v: fileid_json::Value = fileid_json::from_str(&stdout(&out)).expect("plan json");
     assert_eq!(v["fileCount"].as_u64(), Some(3));
     assert!(v["moveCount"].as_u64().unwrap_or(0) >= 1);
 

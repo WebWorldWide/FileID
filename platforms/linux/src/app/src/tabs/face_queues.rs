@@ -1189,7 +1189,7 @@ mod tests {
             (dismiss.person_id, dismiss.other_person_id, dismiss.face_id),
             (5, None, None)
         );
-        let json = serde_json::to_value(&dismiss).unwrap();
+        let json = fileid_json::to_value(&dismiss).unwrap();
         assert!(json.get("otherPersonID").is_none() && json.get("faceID").is_none());
         let refresh = refresh_list_payload("r4");
         assert_eq!(refresh.queue.as_deref(), Some("refresh"));

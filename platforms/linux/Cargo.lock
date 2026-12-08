@@ -334,6 +334,7 @@ dependencies = [
  "fileid-http",
  "fileid-image",
  "fileid-jpeg",
+ "fileid-json",
  "fileid-log",
  "fileid-meta",
  "fileid-pdf",
@@ -344,8 +345,6 @@ dependencies = [
  "ndarray",
  "ring",
  "rusqlite",
- "serde",
- "serde_json",
  "tokio",
  "tract-linalg",
  "tract-onnx",
@@ -378,17 +377,21 @@ name = "fileid-jpeg"
 version = "0.1.0"
 
 [[package]]
+name = "fileid-json"
+version = "0.1.0"
+
+[[package]]
 name = "fileid-linux"
 version = "0.1.0"
 dependencies = [
  "fileid-engine",
+ "fileid-json",
  "fileid-log",
  "gio",
  "glib",
  "gtk4",
  "libadwaita",
  "rusqlite",
- "serde_json",
 ]
 
 [[package]]

@@ -111,7 +111,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift": "f895a89002c98a72948f2cf93643676b802af67d0ca3bcecfd808dd1de937e0f",
   "platforms/apple/shared/Sources/FileIDShared/CLIPTokenizer.swift": "cd8639c15375f192d89756dc509dcc8308c30e70e55926baa4c237c29e4d6d50",
   "platforms/apple/shared/Sources/FileIDModelInfo/ModelLicenseAcceptance.swift": "371c99d32a06dee16f7f80a1f3841fdf3307b8bce2f9112313a225448335329a",
-  "platforms/linux/src/app/src/engine_client.rs": "bcf7550b3efa41d4834243b08aa2e0f1ce4329dc6e4dd0e7b183afa813715e4c",
+  "platforms/linux/src/app/src/engine_client.rs": "6534873a33752f5f6de0cb8320daa996053c725782b78d0415088d3326ae1e86",
   "platforms/linux/src/app/src/tabs/settings.rs": "2718b7b1d1a23f1f6880629113559a5e4f7f02ab094fd7b30ec8a1a7dfae01ae",
   "platforms/windows/src/FileID.App/App.xaml.cs": "80786776f5b7b495afac053554baf6a606e8b8cd7bec22f8d64417e9ca2b0720",
   "platforms/windows/src/FileID.App/MainWindow.xaml.cs": "27f06a72872aadb136fe15a6bb31330e4761135d7a1ce2d4f4bfa5dbcc855131",
