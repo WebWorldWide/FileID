@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: Apache-2.0
+// Average of each `k x k` block of a square raster grid of `width`-wide patch rows.
+#version 450
+
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) readonly buffer X { float x[]; };
+layout(std430, binding = 1) writeonly buffer Out { float y[]; };
+layout(push_constant) uniform Push {
+    uint width;
+    uint grid;
+    uint k;
+} pc;
+
+void main() {
+    uint d = gl_GlobalInvocationID.x;
+    if (d >= pc.width) {
+        return;
+    }
+    uint side = pc.grid / pc.k;
+    uint oy = gl_WorkGroupID.y / side;
+    uint ox = gl_WorkGroupID.y % side;
+    float sum = 0.0;
+    for (uint ky = 0u; ky < pc.k; ky++) {
+        for (uint kx = 0u; kx < pc.k; kx++) {
+            uint src = (oy * pc.k + ky) * pc.grid + ox * pc.k + kx;
+            sum += x[src * pc.width + d];
+        }
+    }
+    y[gl_WorkGroupID.y * pc.width + d] = sum / float(pc.k * pc.k);
+}

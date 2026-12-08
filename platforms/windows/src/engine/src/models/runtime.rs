@@ -3,7 +3,7 @@
 // probe the Hardware card shows, the device-removed marker the llama.cpp path
 // and the pipeline consult, and the user's "force CPU" setting.
 
-use super::inference::TRACT_CPU;
+pub const TRACT_CPU: &str = "tract-cpu";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -79,7 +79,7 @@ fn probe_gpu_vendor() -> (GpuVendor, Option<String>) {
     let factory: IDXGIFactory1 = match unsafe { CreateDXGIFactory1() } {
         Ok(f) => f,
         Err(err) => {
-            tracing::warn!(?err, "CreateDXGIFactory1 failed; skipping GPU probe");
+            fileid_log::warn!(?err, "CreateDXGIFactory1 failed; skipping GPU probe");
             return (GpuVendor::None, None);
         }
     };

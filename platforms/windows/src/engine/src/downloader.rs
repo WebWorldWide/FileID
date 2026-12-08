@@ -69,7 +69,7 @@ const PINNED_ROOT_CERTS: [(&str, &[u8]); 11] = [
 /// TLS trust is pinned to `PINNED_ROOT_CERTS`, per shared/security/tls-pins.json. `FILEID_DISABLE_TLS_PINNING=1` reverts to the OS root store: validation only ever changes, never the egress surface, and it is logged loudly as a diagnostic escape hatch for networks that intercept HTTPS.
 pub fn build_shared_client() -> Result<Client> {
     let roots = if matches!(std::env::var("FILEID_DISABLE_TLS_PINNING").as_deref(), Ok("1")) {
-        tracing::warn!(
+        fileid_log::warn!(
             "FILEID_DISABLE_TLS_PINNING=1 — CA-allowlist TLS pinning is DISABLED; model \
              downloads will trust the OS root store, including any locally installed \
              interception/proxy CA. Diagnostic escape hatch only; unset the variable to \
@@ -249,7 +249,7 @@ where
 
         if last_err.is_some() {
             let Some(backoff) = budget.next_backoff() else { break 'attempts };
-            tracing::warn!(
+            fileid_log::warn!(
                 attempt = budget.total_failures,
                 url = %request.url,
                 err = ?last_err,
@@ -289,7 +289,7 @@ where
         }
         // HTTP 416 on a resume means the existing `.part` is at/past the server's file length (stale or already complete): discard it and restart from 0 rather than bailing permanently.
         if status.as_u16() == 416 && existing_len > 0 {
-            tracing::warn!(url = %request.url, existing_len,
+            fileid_log::warn!(url = %request.url, existing_len,
                 "HTTP 416 on resume; discarding stale part and restarting from 0");
             let _ = tokio::fs::remove_file(&tmp).await;
             bytes_done.store(0, Ordering::Relaxed);
@@ -307,7 +307,7 @@ where
         // 206 = resumed; 200 = the server ignored Range and re-sends from byte 0, so truncate our part file.
         let resumed = existing_len > 0 && status.as_u16() == 206;
         if !resumed && existing_len > 0 {
-            tracing::warn!(
+            fileid_log::warn!(
                 url = %request.url,
                 "server ignored Range header (HTTP {status}); restarting download from 0"
             );
@@ -590,7 +590,7 @@ where
 
     let bytes_done = Arc::new(AtomicU64::new(resume_seed));
     let started = Instant::now();
-    let last_emit_ms = Arc::new(parking_lot::Mutex::new(0u128));
+    let last_emit_ms = Arc::new(crate::util::sync::Mutex::new(0u128));
 
     // Progress channel: chunk tasks post `PartProgress`; one drainer, the SOLE writer of `bytes_done`, folds them in and emits at ≤10 Hz. Bounded, with backpressure (never dropped), so a part's `Rewound` is never lost and lands after that part's own `Advanced` deltas. `bytes_done` is therefore NOT monotonic.
     let (tx, mut rx) = tokio::sync::mpsc::channel::<PartProgress>(512);
@@ -838,7 +838,7 @@ async fn download_range_with_retry(
             .map(|m| m.len()).unwrap_or(0);
         // A part larger than its planned range is stale (from a different-sized remote file) and would corrupt the concat, so discard and re-fetch rather than treating it as "already done".
         if existing_len > range_len {
-            tracing::warn!(
+            fileid_log::warn!(
                 part = %crate::platform::redact_path_for_log(part_path), existing_len, range_len,
                 "discarding oversized stale part before resume"
             );
@@ -878,7 +878,7 @@ async fn download_range_with_retry(
         {
             Ok(r) => r,
             Err(e) => {
-                tracing::warn!(?e, "range GET failed; retrying");
+                fileid_log::warn!(?e, "range GET failed; retrying");
                 last_err = Some(anyhow::Error::new(e).context("issuing range GET"));
                 continue;
             }
@@ -896,7 +896,7 @@ async fn download_range_with_retry(
         match classify_range_status(status.as_u16(), existing_len) {
             RangeResumeAction::Proceed => {}
             RangeResumeAction::DiscardAndRetry => {
-                tracing::warn!(
+                fileid_log::warn!(
                     part = %crate::platform::redact_path_for_log(part_path), %status, existing_len, range_len,
                     "range resume not honored (416/non-206); discarding stale part and re-fetching"
                 );
@@ -921,7 +921,7 @@ async fn download_range_with_retry(
                 Ok(None) => break,
                 Err(e) => {
                     // Retry by continuing the OUTER loop, not recursing while holding `_permit`: recursion acquired a second permit, and under throttling all 8 holders could recurse and block on a 9th, a permanent deadlock. `continue` drops `_permit`; the loop re-stats the .part and resumes via Range on the progress-aware backoff.
-                    tracing::warn!(?e, "stream error; retrying range");
+                    fileid_log::warn!(?e, "stream error; retrying range");
                     last_err = Some(anyhow::Error::new(e).context("reading range chunk"));
                     continue 'retry;
                 }
@@ -1400,7 +1400,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fileid-pin-total-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let request = pinned_request(&dir, b"already here", Some(12));
-        let seen = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let seen = std::sync::Arc::new(crate::util::sync::Mutex::new(Vec::new()));
         let sink = seen.clone();
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         super::download_parallel(offline_client(), request, cancel, move |p| sink.lock().push((p.bytes_done, p.bytes_total)))

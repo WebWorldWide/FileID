@@ -123,9 +123,7 @@ fn session(path: &Path) -> Result<(InferenceSession, String)> {
 }
 
 pub fn default_weights_path() -> Result<PathBuf> {
-    Ok(crate::paths::models_dir()?
-        .join("clip_text")
-        .join("clip_text.onnx"))
+    super::weights::clip_text()
 }
 
 #[cfg(test)]

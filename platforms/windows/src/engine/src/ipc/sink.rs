@@ -147,9 +147,9 @@ impl Sink {
 /// A client that has read the event it was waiting for and closed its end is not an engine error.
 fn log_wire_failure(err: &std::io::Error, what: &str) {
     if err.kind() == std::io::ErrorKind::BrokenPipe {
-        tracing::debug!(?err, "{what}: the reader closed the pipe");
+        fileid_log::debug!(?err, "{what}: the reader closed the pipe");
     } else {
-        tracing::error!(?err, "{what}");
+        fileid_log::error!(?err, "{what}");
     }
 }
 
@@ -198,11 +198,11 @@ fn write_line<W: Write>(w: &mut W, buf: &mut Vec<u8>, event: &IpcEvent) -> bool 
     // allocates no Vec per event.
     buf.clear();
     if let Err(err) = serde_json::to_writer(&mut *buf, event) {
-        tracing::error!(?err, "ipc sink encode failed");
+        fileid_log::error!(?err, "ipc sink encode failed");
         return true;
     }
     if buf.len() > MAX_FRAME_BYTES {
-        tracing::warn!(
+        fileid_log::warn!(
             frame_bytes = buf.len(),
             cap = MAX_FRAME_BYTES,
             "ipc frame exceeds outbound cap; substituting ipc_frame_too_large"
@@ -225,7 +225,7 @@ fn write_frame_too_large<W: Write>(w: &mut W, frame_bytes: usize) -> bool {
     match serde_json::to_vec(&event) {
         Ok(bytes) => write_raw_line(w, &bytes),
         Err(err) => {
-            tracing::error!(?err, "ipc_frame_too_large encode failed");
+            fileid_log::error!(?err, "ipc_frame_too_large encode failed");
             true
         }
     }
@@ -281,23 +281,8 @@ mod tests {
 
     #[test]
     fn a_reader_that_closed_the_pipe_is_not_logged_as_an_error() {
-        #[derive(Clone, Default)]
-        struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
-        impl Write for Captured {
-            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().extend_from_slice(buf);
-                Ok(buf.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-        impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
-            type Writer = Captured;
-            fn make_writer(&'a self) -> Captured {
-                self.clone()
-            }
-        }
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+        let sink = captured.clone();
         struct ClosedPipe;
         impl Write for ClosedPipe {
             fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
@@ -308,16 +293,13 @@ mod tests {
             }
         }
 
-        let captured = Captured::default();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(captured.clone())
-            .with_max_level(tracing::Level::INFO)
-            .finish();
+        let logger = crate::logging::Logger::new(crate::logging::log_filter(Some("info")));
+        let logger = logger.text(move |line: &[u8]| sink.lock().unwrap().extend_from_slice(line), fileid_log::level_filters::LevelFilter::TRACE, true);
         let (tx, mut rx) = mpsc::channel::<IpcEvent>(4);
         tx.try_send(log_event("last".into())).unwrap();
         drop(tx);
-        tracing::subscriber::with_default(subscriber, || drain_to(&mut ClosedPipe, &mut rx));
-        let logged = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        fileid_log::subscriber::with_default(logger, || drain_to(&mut ClosedPipe, &mut rx));
+        let logged = String::from_utf8(captured.lock().unwrap().clone()).unwrap();
         assert!(!logged.contains("ERROR"), "{logged}");
     }
 

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Differential-test streams for the VP8 key-frame decoder.
+"""Differential-test streams for the VP8 decoder.
 
-Usage: python3 -I make_vp8_random.py OUTDIR [FILES]
+Usage: python3 -I make_vp8_random.py OUTDIR [KEY_STREAMS [INTER_STREAMS]]
 
-Writes IVF files whose key frames have a controlled header (loop filter type, sharpness, segmentation,
+Writes rand*.ivf (independent key frames) and inter*.ivf (a key frame followed by inter frames, some hidden,
+some key) whose frames have a controlled header (loop filter type, sharpness, segmentation,
 partition count, quantizer deltas, probability updates) followed by random bytes. Every byte string decodes
 to some valid symbol sequence in a VP8 bool decoder, so the random tail exercises every mode, token and
 context path. ffmpeg's native decoder and libvpx then write reference YUV for each file; frames on which the
-two disagree are listed in OUTDIR/disagree.txt and skipped by the Rust test.
+two disagree are skipped by the Rust tests; an inter stream is compared up to its first such frame.
 """
 import os
 import random
@@ -82,23 +83,38 @@ class BoolEncoder:
         return bytes(self.out)
 
 
-def first_partition(rng, mb_count):
+previous_frame_segmented = False
+
+
+def first_partition(rng, mb_count, key=True, safe=False):
+    global previous_frame_segmented
     e = BoolEncoder()
-    e.flag(0)
-    e.flag(rng.randrange(2))
+    if key:
+        e.flag(0)
+        e.flag(rng.randrange(2))
     seg = rng.random() < 0.5
     e.flag(seg)
+    map_available = previous_frame_segmented
+    previous_frame_segmented = seg
     if seg:
-        update_map = rng.randrange(2)
+        # A map that is not sent is carried over from the previous frame; the decoders only agree on
+        # that when the previous frame had one, so a key frame or a first segmented frame sends it.
+        update_map = 1 if key or not map_available else rng.randrange(2)
         update_data = rng.randrange(2)
         e.flag(update_map)
         e.flag(update_data)
         if update_data:
-            e.flag(rng.randrange(2))
-            for _ in range(4):
-                e.optional_signed(rng, 7, 0.8)
-            for _ in range(4):
-                e.optional_signed(rng, 6, 0.8)
+            absolute = rng.randrange(2)
+            e.flag(absolute)
+            for bits, abs_range, delta_range in ((7, (20, 110), (-20, 20)), (6, (10, 50), (-10, 10))):
+                for _ in range(4):
+                    if safe:
+                        value = rng.randint(*(abs_range if absolute else delta_range))
+                        e.flag(1)
+                        e.literal(abs(value), bits)
+                        e.flag(value < 0)
+                    else:
+                        e.optional_signed(rng, bits, 0.8)
         if update_map:
             for _ in range(3):
                 if rng.random() < 0.7:
@@ -107,7 +123,7 @@ def first_partition(rng, mb_count):
                 else:
                     e.flag(0)
     e.flag(rng.randrange(2))
-    e.literal(rng.choice([0, 1, 5, 12, 20, 32, 45, 63, rng.randrange(64)]), 6)
+    e.literal(rng.randint(20, 40) if safe else rng.choice([0, 1, 5, 12, 20, 32, 45, 63, rng.randrange(64)]), 6)
     e.literal(rng.randrange(8), 3)
     adj = rng.random() < 0.5
     e.flag(adj)
@@ -119,10 +135,24 @@ def first_partition(rng, mb_count):
                 e.optional_signed(rng, 6, 0.6)
     partitions_log2 = rng.randrange(4)
     e.literal(partitions_log2, 2)
-    e.literal(rng.choice([rng.randrange(128), rng.randrange(40), rng.randrange(100, 128)]), 7)
+    e.literal(rng.randint(40, 90) if safe else rng.choice([rng.randrange(128), rng.randrange(40), rng.randrange(100, 128)]), 7)
     for _ in range(5):
         e.optional_signed(rng, 4, 0.3)
-    e.flag(rng.randrange(2))
+    if key:
+        e.flag(rng.randrange(2))
+    else:
+        refresh_golden = rng.random() < 0.15
+        refresh_alt = rng.random() < 0.15
+        e.flag(refresh_golden)
+        e.flag(refresh_alt)
+        if not refresh_golden:
+            e.literal(rng.choice([0, 0, 0, 1, 2]), 2)
+        if not refresh_alt:
+            e.literal(rng.choice([0, 0, 0, 1, 2]), 2)
+        e.flag(rng.random() < 0.3)
+        e.flag(rng.random() < 0.3)
+        e.flag(rng.random() < 0.7)
+        e.flag(rng.random() < 0.85)
     update_rate = rng.choice([0.0, 0.02, 0.3])
     for p in UPDATE:
         if rng.random() < update_rate:
@@ -134,24 +164,54 @@ def first_partition(rng, mb_count):
     e.flag(skip)
     if skip:
         e.literal(rng.randrange(256), 8)
+    if not key:
+        e.literal(rng.choice([0, 10, 40, 128, rng.randrange(256)]), 8)
+        e.literal(rng.randrange(256), 8)
+        e.literal(rng.randrange(256), 8)
+        for count in (4, 3):
+            update = rng.random() < 0.3
+            e.flag(update)
+            if update:
+                for _ in range(count):
+                    e.literal(rng.randrange(256), 8)
+        mv_rate = rng.choice([0.0, 0.1, 0.5])
+        short_only = rng.random() < 0.7
+        for row in MV_UPDATE:
+            for i, p in enumerate(row):
+                if short_only and i == 0:
+                    e.put(1, p)
+                    e.literal(rng.randrange(100, 128), 7)
+                elif rng.random() < mv_rate:
+                    e.put(1, p)
+                    e.literal(rng.randrange(128), 7)
+                else:
+                    e.put(0, p)
     head = e.finish()
-    tail = bytes(rng.randrange(256) for _ in range(mb_count * 24))
+    tail = bytes(rng.randrange(256) for _ in range(mb_count * (24 if key else 200)))
     return head + tail, 1 << partitions_log2
 
 
-def frame(rng, w, h):
+MV_UPDATE = [
+    [237, 246, 253, 253, 254, 254, 254, 254, 254, 254, 254, 254, 254, 254, 250, 250, 252, 254, 254],
+    [231, 243, 245, 253, 254, 254, 254, 254, 254, 254, 254, 254, 254, 254, 251, 251, 254, 254, 254],
+]
+
+
+def frame(rng, w, h, key=True, version=0, show=True, safe=False):
     mbs = ((w + 15) // 16) * ((h + 15) // 16)
-    first, parts = first_partition(rng, mbs)
+    first, parts = first_partition(rng, mbs, key, safe)
     sizes = []
     data = b""
     for i in range(parts):
-        n = mbs * 400 // parts + 64
+        n = mbs * (400 if key else 2000) // parts + 64
         chunk = bytes(rng.randrange(256) for _ in range(n))
         sizes.append(len(chunk))
         data += chunk
     table = b"".join(struct.pack("<I", s)[:3] for s in sizes[:-1])
-    tag = 0 | (0 << 1) | (1 << 4) | (len(first) << 5)
-    head = struct.pack("<I", tag)[:3] + b"\x9d\x01\x2a" + struct.pack("<HH", w, h)
+    tag = (0 if key else 1) | (version << 1) | (int(show) << 4) | (len(first) << 5)
+    head = struct.pack("<I", tag)[:3]
+    if key:
+        head += b"\x9d\x01\x2a" + struct.pack("<HH", w, h)
     return head + first + table + data
 
 
@@ -170,7 +230,36 @@ for n in range(count):
     open(os.path.join(out, name + ".ivf"), "wb").write(ivf(frames, w, h))
     for dec, suffix in (("vp8", "yuv"), ("libvpx", "libvpx.yuv")):
         r = subprocess.run(
-            ["ffmpeg", "-v", "error", "-y", "-c:v", dec, "-i", os.path.join(out, name + ".ivf"), "-an",
+            ["ffmpeg", "-v", "error", "-y", "-threads", "1", "-cpuflags", "0", "-c:v", dec, "-i", os.path.join(out, name + ".ivf"), "-an",
+             "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p", os.path.join(out, f"{name}.{suffix}")],
+            capture_output=True, text=True)
+        if r.returncode != 0:
+            print(name, dec, "ffmpeg failed:", r.stderr.strip()[:200])
+    open(os.path.join(out, name + ".size"), "w").write(f"{w},{h}\n")
+
+
+def inter_stream(rng, w, h, length, safe):
+    global previous_frame_segmented
+    previous_frame_segmented = False
+    version = rng.choice([0, 0, 0, 1, 2, 3])
+    frames = [frame(rng, w, h, True, version, True, safe)]
+    for _ in range(length - 1):
+        if rng.random() < 0.08:
+            frames.append(frame(rng, w, h, True, version, True, safe))
+        else:
+            frames.append(frame(rng, w, h, False, version, rng.random() > 0.1, safe))
+    return frames
+
+
+INTER_COUNT = int(sys.argv[3]) if len(sys.argv) > 3 else 60
+for n in range(INTER_COUNT):
+    rng = random.Random(5000 + n)
+    w, h = SIZES[n % len(SIZES)]
+    name = f"inter{n:03d}"
+    open(os.path.join(out, name + ".ivf"), "wb").write(ivf(inter_stream(rng, w, h, 8, n % 2 == 1), w, h))
+    for dec, suffix in (("vp8", "yuv"), ("libvpx", "libvpx.yuv")):
+        r = subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-threads", "1", "-cpuflags", "0", "-c:v", dec, "-i", os.path.join(out, name + ".ivf"), "-an",
              "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p", os.path.join(out, f"{name}.{suffix}")],
             capture_output=True, text=True)
         if r.returncode != 0:

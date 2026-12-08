@@ -357,7 +357,7 @@ pub fn category_counts(moves: &[ProposedMove]) -> Vec<CategorySummary> {
     out
 }
 
-/// Unix seconds → (year, month) for the Photos/{Year}/{Month}/ tree; chrono so daylight saving can't shift a January-1 photo into December.
+/// Unix seconds → (year, month) for the Photos/{Year}/{Month}/ tree, in UTC so daylight saving can't shift a January-1 photo into December.
 pub(crate) fn year_month(unix: f64) -> (i32, u32) {
     valid_year_month(unix).unwrap_or((1970, 1))
 }
@@ -366,14 +366,11 @@ pub(crate) fn year_month(unix: f64) -> (i32, u32) {
 pub(crate) const MIN_PLAUSIBLE_UNIX: f64 = 631_152_000.0;
 
 fn valid_year_month(unix: f64) -> Option<(i32, u32)> {
-    use chrono::{DateTime, Datelike, Utc};
     if !unix.is_finite() || unix < MIN_PLAUSIBLE_UNIX {
         return None;
     }
-    let secs = unix as i64;
-    let nanos = ((unix - secs as f64) * 1_000_000_000.0)
-        .clamp(0.0, 999_999_999.0) as u32;
-    DateTime::<Utc>::from_timestamp(secs, nanos).map(|dt| (dt.year(), dt.month()))
+    let date = crate::util::civil_time::DateTime::from_unix(unix as i64)?.date();
+    Some((date.year(), date.month()))
 }
 
 #[cfg(test)]

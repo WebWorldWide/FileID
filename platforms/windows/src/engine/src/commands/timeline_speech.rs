@@ -9,7 +9,7 @@ use super::{
 use crate::ipc::sink::Sink;
 use crate::pipeline::speech_passages::{self, Chunk, Passage, Segment};
 use anyhow::Result;
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::{params, Connection};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};

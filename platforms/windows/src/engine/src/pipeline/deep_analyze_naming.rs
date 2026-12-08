@@ -176,11 +176,7 @@ pub(crate) fn name_from_transcript(transcript: &str) -> Option<(String, String)>
 
 pub(crate) fn validate_vlm_image_dimensions(path: &std::path::Path) -> anyhow::Result<(u32, u32)> {
     let redacted = crate::platform::redact_path_for_log(path);
-    let (width, height) = image::ImageReader::open(path)
-        .map_err(|e| anyhow::anyhow!("open {redacted}: {e}"))?
-        .with_guessed_format()
-        .map_err(|e| anyhow::anyhow!("guess format {redacted}: {e}"))?
-        .into_dimensions()
+    let (width, height) = fileid_image::dimensions(path)
         .map_err(|e| anyhow::anyhow!("dimensions {redacted}: {e}"))?;
     validate_vlm_pixel_count(width, height)?;
     Ok((width, height))
@@ -440,18 +436,11 @@ pub(crate) fn vetted_proposed_name(
         [file_id],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    if let Some(created_at) = created_at.filter(|value| value.is_finite()) {
-        use chrono::{Datelike, Local, TimeZone};
-        let seconds = created_at.floor() as i64;
-        let nanos = ((created_at - seconds as f64) * 1_000_000_000.0) as u32;
-        if let chrono::LocalResult::Single(date) | chrono::LocalResult::Ambiguous(date, _) =
-            Local.timestamp_opt(seconds, nanos)
-        {
-            let year = date.year();
-            if (1900..2100).contains(&year) {
-                trusted_years.insert(year);
-            }
-        }
+    let local = |created_at: f64| crate::util::civil_time::wall_time(&crate::util::civil_time::Local, created_at.floor() as i64);
+    if let Some(year) = created_at.filter(|value| value.is_finite()).and_then(local).map(|time| time.date().year())
+        && (1900..2100).contains(&year)
+    {
+        trusted_years.insert(year);
     }
     if let Some(ocr_text) = ocr_text {
         trusted_years.extend(trusted_years_in_text(&ocr_text));

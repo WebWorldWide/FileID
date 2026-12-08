@@ -55,12 +55,6 @@ eventsource 1.5.1
   https://github.com/mattt/EventSource
   distribution: statically linked into libFileIDAppleKit.dylib
 
-grdb.swift 7.12.1
-  macOS Swift package; licence: MIT
-  Copyright (C) 2015-2025 Gwendal Roué
-  https://github.com/groue/GRDB.swift
-  distribution: statically linked into the Mac app helpers; uses the operating system's SQLite (public domain)
-
 swift-collections 1.4.1
   macOS Swift package; licence: Apache-2.0
   Copyright Apple Inc. and the Swift project authors
@@ -103,17 +97,11 @@ VP8 tables from RFC 6386 (fileid-video) RFC 6386
   https://www.rfc-editor.org/rfc/rfc6386
   distribution: the normative probability and quantizer tables of the VP8 specification, generated into shared/crates/fileid-video/src/codec/vp8/tables.rs and compiled into the engine; the RFC licenses its code components under the Simplified BSD licence of its section 20.26
 
-PDFium (bblanchon/pdfium-binaries chromium/7857) chromium/7857
-  Runtime / asset; licence: Apache-2.0 AND BSD-3-Clause
-  Copyright 2014 The PDFium Authors
-  Portions of this software are copyright (c) The FreeType Project (www.freetype.org). All rights reserved.
-  https://github.com/bblanchon/pdfium-binaries
-  distribution: pdfium.dll staged unmodified (SHA-256 pinned). The archive's LICENSE and its whole licenses/ folder are staged next to it as licenses/pdfium in the MSI, the Store package and the tools archive, so every bundled third-party text travels with the DLL.
-  includes: FreeType (FreeType Licence, elected over GPL-2.0)
-  includes: libjpeg-turbo (BSD-3-Clause, IJG and Zlib)
-  includes: OpenJPEG (BSD-2-Clause)
-  includes: Little CMS lcms2 (MIT)
-  includes: zlib, Abseil and other code, each with its own text in licenses/pdfium
+Opus reference decoder (fileid-video) xiph/opus 1.5.2, RFC 6716
+  Runtime / asset; licence: BSD-3-Clause
+  Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon
+  https://gitlab.xiph.org/xiph/opus
+  distribution: the entropy-coding, SILK and CELT tables and the fixed-point and floating-point algorithms of the Opus reference decoder, transcribed by shared/crates/fileid-video/tools/make_opus_tables.py into shared/crates/fileid-video/src/audio/opus and compiled into the engine; Opus is subject to the royalty-free patent licences of Xiph.Org (IPR 1524), Microsoft (IPR 1914) and Broadcom (IPR 1526)
 
 llama.cpp (llama-server) b12774
   Runtime / asset; licence: MIT
@@ -348,12 +336,9 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (436)
+4. Rust crates (363)
 ==============================================================================
 
-adler2 2.0.1  [0BSD OR MIT OR Apache-2.0]
-  Copyright (C) Jonas Schievink <jonasschievink@gmail.com>
-  https://github.com/oyvindln/adler2
 aho-corasick 1.1.4  [Unlicense OR MIT]
   Copyright (c) 2015 Andrew Gallant
   https://github.com/BurntSushi/aho-corasick
@@ -363,14 +348,6 @@ alloca 0.4.0  [MIT]
 allocator-api2 0.2.21  [MIT OR Apache-2.0]
   Authors: Zakarum <zaq.dev@icloud.com>
   https://github.com/zakarumych/allocator-api2
-android_system_properties 0.1.5  [MIT/Apache-2.0]
-  Copyright 2016 Nicolas Silva
-  Copyright (c) 2013 Nicolas Silva
-  https://github.com/nical/android_system_properties
-android_system_properties 0.1.6  [MIT OR Apache-2.0]
-  Copyright 2016 Nicolas Silva
-  Copyright (c) 2013 Nicolas Silva
-  https://github.com/nical/android_system_properties
 anes 0.1.6  [MIT OR Apache-2.0]
   Authors: Robert Vojta <rvojta@me.com>
   https://github.com/zrzka/anes-rs
@@ -392,18 +369,12 @@ arrayvec 0.7.6  [MIT OR Apache-2.0]
 arrayvec 0.7.8  [MIT OR Apache-2.0]
   Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
   https://github.com/bluss/arrayvec
-async-channel 2.5.0  [Apache-2.0 OR MIT]
-  Authors: Stjepan Glavina <stjepang@gmail.com>
-  https://github.com/smol-rs/async-channel
 autocfg 1.5.0  [Apache-2.0 OR MIT]
   Copyright (c) 2018 Josh Stone
   https://github.com/cuviper/autocfg
 autocfg 1.5.1  [Apache-2.0 OR MIT]
   Copyright (c) 2018 Josh Stone
   https://github.com/cuviper/autocfg
-base64 0.23.1  [MIT OR Apache-2.0]
-  Copyright (c) 2025 Alice Maz, Marshall Pierce
-  https://github.com/marshallpierce/rust-base64
 bit-set 0.11.1  [Apache-2.0 OR MIT]
   Copyright (c) 2023 The Rust Project Developers
   https://github.com/contain-rs/bit-vec
@@ -425,27 +396,12 @@ borsh 1.8.1  [MIT OR Apache-2.0]
 borsh-derive 1.8.1  [Apache-2.0]
   Copyright 2019 Near
   https://github.com/near/borsh-rs
-bumpalo 3.20.2  [MIT OR Apache-2.0]
-  Copyright (c) 2019 Nick Fitzgerald
-  https://github.com/fitzgen/bumpalo
-bumpalo 3.20.3  [MIT OR Apache-2.0]
-  Copyright (c) 2019 Nick Fitzgerald
-  https://github.com/fitzgen/bumpalo
 by_address 1.2.1  [MIT OR Apache-2.0]
   Copyright (c) 2017 Matt Brubeck
   https://github.com/mbrubeck/by_address
-bytemuck 1.25.0  [Zlib OR Apache-2.0 OR MIT]
-  Copyright (c) 2019 Daniel "Lokathor" Gee.
-  https://github.com/Lokathor/bytemuck
-bytemuck 1.25.2  [Zlib OR Apache-2.0 OR MIT]
-  Copyright (c) 2019 Daniel "Lokathor" Gee.
-  https://github.com/Lokathor/bytemuck
 byteorder 1.5.0  [Unlicense OR MIT]
   Copyright (c) 2015 Andrew Gallant
   https://github.com/BurntSushi/byteorder
-byteorder-lite 0.1.0  [Unlicense OR MIT]
-  Copyright (c) 2015 Andrew Gallant
-  https://github.com/image-rs/byteorder-lite
 bytes 1.11.1  [MIT]
   Copyright (c) 2018 Carl Lerche
   https://github.com/tokio-rs/bytes
@@ -488,9 +444,6 @@ chacha20 0.10.1  [MIT OR Apache-2.0]
 chacha20 0.10.2  [MIT OR Apache-2.0]
   Copyright (c) 2019-2026 The RustCrypto Project Developers
   https://github.com/RustCrypto/stream-ciphers
-chrono 0.4.45  [MIT OR Apache-2.0]
-  Copyright (c) 2014, Kang Seonghoon.
-  https://github.com/chronotope/chrono
 ciborium 0.2.2  [Apache-2.0]
   Authors: Nathaniel McCallum <npmccallum@profian.com>
   https://github.com/enarx/ciborium
@@ -503,39 +456,15 @@ ciborium-ll 0.2.2  [Apache-2.0]
 clap 4.6.1  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/clap-rs/clap
-clap 4.6.6  [MIT OR Apache-2.0]
-  Copyright (c) Individual contributors
-  https://github.com/clap-rs/clap
 clap_builder 4.6.0  [MIT OR Apache-2.0]
-  Copyright (c) Individual contributors
-  https://github.com/clap-rs/clap
-clap_builder 4.6.6  [MIT OR Apache-2.0]
-  Copyright (c) Individual contributors
-  https://github.com/clap-rs/clap
-clap_derive 4.6.4  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/clap-rs/clap
 clap_lex 1.1.0  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/clap-rs/clap
-color_quant 1.1.0  [MIT]
-  Copyright (c) 2016 PistonDevelopers
-  https://github.com/image-rs/color_quant.git
 compact_str 0.9.1  [MIT]
   Copyright (c) 2021 Parker Timmerman
   https://github.com/ParkMyCar/compact_str
-concurrent-queue 2.5.0  [Apache-2.0 OR MIT]
-  Authors: Stjepan Glavina <stjepang@gmail.com>, Taiki Endo <te316e89@gmail.com>, John Nunley <dev@notgull.net>
-  https://github.com/smol-rs/concurrent-queue
-console_error_panic_hook 0.1.7  [Apache-2.0/MIT]
-  Copyright (c) 2018 Nick Fitzgerald
-  https://github.com/rustwasm/console_error_panic_hook
-console_log 1.0.0  [MIT/Apache-2.0]
-  Copyright (c) 2018 Matthew Nicholson
-  https://github.com/iamcodemaker/console_log
-console_log 1.1.0  [MIT/Apache-2.0]
-  Copyright (c) 2018 Matthew Nicholson
-  https://github.com/iamcodemaker/console_log
 constant_time_eq 0.6.2  [CC0-1.0 OR MIT-0 OR Apache-2.0]
   Authors: Cesar Eduardo Barros <cesarb@cesarb.eti.br>
   https://codeberg.org/cesarb/constant_time_eq
@@ -554,9 +483,6 @@ core_detect 1.0.0  [MIT/Apache-2.0]
 cpufeatures 0.3.0  [MIT OR Apache-2.0]
   Copyright (c) 2020-2025 The RustCrypto Project Developers
   https://github.com/RustCrypto/utils
-crc32fast 1.5.0  [MIT OR Apache-2.0]
-  Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
-  https://github.com/srijs/rust-crc32fast
 criterion 0.8.2  [Apache-2.0 OR MIT]
   Copyright (c) 2014 Jorge Aparicio
   https://github.com/criterion-rs/criterion.rs
@@ -639,24 +565,12 @@ erased-serde 0.4.11  [MIT OR Apache-2.0]
 errno 0.3.14  [MIT OR Apache-2.0]
   Copyright (c) 2014 Chris Wong
   https://github.com/lambda-fairy/rust-errno
-event-listener 5.4.2  [Apache-2.0 OR MIT]
-  Authors: Stjepan Glavina <stjepang@gmail.com>, John Nunley <dev@notgull.net>
-  https://github.com/smol-rs/event-listener
-event-listener-strategy 0.5.4  [Apache-2.0 OR MIT]
-  Authors: John Nunley <dev@notgull.net>
-  https://github.com/smol-rs/event-listener-strategy
 fallible-iterator 0.3.0  [MIT/Apache-2.0]
   Copyright (c) 2015 The rust-openssl-verify Developers
   https://github.com/sfackler/rust-fallible-iterator
 fallible-streaming-iterator 0.1.9  [MIT/Apache-2.0]
   Copyright (c) 2016 The fallible-streaming-iterator Developers
   https://github.com/sfackler/fallible-streaming-iterator
-fax 0.2.7  [MIT]
-  Copyright © 2021 The pdf-rs contributers.
-  https://github.com/pdf-rs/fax
-fdeflate 0.3.7  [MIT OR Apache-2.0]
-  Authors: The image-rs Developers
-  https://github.com/image-rs/fdeflate
 field-offset 0.3.6  [MIT OR Apache-2.0]
   Copyright (c) 2016-2021 Diggory Blake, and other contributors.
   https://github.com/Diggsey/rust-field-offset
@@ -672,9 +586,6 @@ find-msvc-tools 0.1.10  [MIT OR Apache-2.0]
 find-msvc-tools 0.1.9  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/rust-lang/cc-rs
-flate2 1.1.9  [MIT OR Apache-2.0]
-  Copyright (c) 2014-2026 Alex Crichton
-  https://github.com/rust-lang/flate2-rs
 float-ord 0.3.2  [MIT / Apache-2.0]
   Copyright (c) 2015 The rust-float-ord Developers
   https://github.com/notriddle/rust-float-ord
@@ -736,9 +647,6 @@ getrandom 0.4.3  [MIT OR Apache-2.0]
   Copyright (c) 2018-2026 The rust-random Project Developers
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/rust-random/getrandom
-gif 0.14.2  [MIT OR Apache-2.0]
-  Copyright (c) 2015 nwin
-  https://github.com/image-rs/image-gif
 gio 0.20.12  [MIT]
   Authors: The gtk-rs Project Developers
   https://github.com/gtk-rs/gtk-rs-core
@@ -798,25 +706,12 @@ hashlink 0.12.2  [MIT OR Apache-2.0]
 heck 0.5.0  [MIT OR Apache-2.0]
   Copyright (c) 2015 The Rust Project Developers
   https://github.com/withoutboats/heck
-iana-time-zone 0.1.65  [MIT OR Apache-2.0]
-  Copyright 2020 Andrew Straw
-  Copyright (c) 2020 Andrew D. Straw
-  https://github.com/strawlab/iana-time-zone
-iana-time-zone-haiku 0.1.2  [MIT OR Apache-2.0]
-  Copyright 2020 Andrew Straw
-  Copyright (c) 2020 Andrew D. Straw
-  https://github.com/strawlab/iana-time-zone
 id-arena 2.3.0  [MIT/Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/fitzgen/id-arena
 ident_case 1.0.1  [MIT/Apache-2.0]
   Authors: Ted Driggs <ted.driggs@outlook.com>
   https://github.com/TedDriggs/ident_case
-image 0.25.10  [MIT OR Apache-2.0]
-  Authors: The image-rs Developers
-  https://github.com/image-rs/image
-image-webp 0.2.4  [MIT OR Apache-2.0]
-  https://github.com/image-rs/image-webp
 indexmap 2.14.0  [Apache-2.0 OR MIT]
   Copyright (c) 2016--2017
   https://github.com/indexmap-rs/indexmap
@@ -842,15 +737,6 @@ itertools 0.15.0  [MIT OR Apache-2.0]
 itoa 1.0.18  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/itoa
-jpeg-decoder 0.3.2  [MIT OR Apache-2.0]
-  Copyright (c) 2016 The jpeg-decoder Developers
-  https://github.com/image-rs/jpeg-decoder
-js-sys 0.3.104  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
-js-sys 0.3.97  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
 kasuari 0.4.12  [MIT OR Apache-2.0]
   Copyright (c) 2016 Dylan Ede
   Copyright (c) 2024 Josh McKinney
@@ -870,12 +756,6 @@ libadwaita-sys 0.7.2  [MIT]
 libc 0.2.191  [MIT OR Apache-2.0]
   Copyright (c) The Rust Project Developers
   https://github.com/rust-lang/libc
-libloading 0.8.9  [ISC]
-  Copyright © 2015, Simonas Kazlauskas
-  https://github.com/nagisa/rust_libloading/
-libloading 0.9.0  [ISC]
-  Copyright © 2015, Simonas Kazlauskas
-  https://github.com/nagisa/rust_libloading/
 libm 0.2.16  [MIT]
   Copyright (c) 2018 Jorge Aparicio
   copyright:
@@ -923,10 +803,6 @@ matrixmultiply 0.3.11  [MIT/Apache-2.0]
   Copyright (c) 2016 - 2023 Ulrik Sverdrup "bluss"
   Copyright (c) 2021 DutchGhost [constparse.rs]
   https://github.com/bluss/matrixmultiply/
-maybe-owned 0.3.4  [MIT OR Apache-2.0]
-  Copyright 2016 Philipp Korber
-  Copyright (c) 2016 Philipp Korber
-  https://github.com/rustonaut/maybe-owned
 memchr 2.8.0  [Unlicense OR MIT]
   Copyright (c) 2015 Andrew Gallant
   https://github.com/BurntSushi/memchr
@@ -947,21 +823,12 @@ metrics 0.24.6  [MIT]
 minijinja 3.1.0  [Apache-2.0]
   Authors: Armin Ronacher <armin.ronacher@active-4.com>
   https://github.com/mitsuhiko/minijinja
-miniz_oxide 0.8.9  [MIT OR Zlib OR Apache-2.0]
-  Copyright 2013-2014 RAD Game Tools and Valve Software
-  Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
-  Copyright (c) 2017 Frommi
-  https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
 mio 1.2.0  [MIT]
   Copyright (c) 2014 Carl Lerche and other MIO contributors
   https://github.com/tokio-rs/mio
 mio 1.2.2  [MIT]
   Copyright (c) 2014 Carl Lerche and other MIO contributors
   https://github.com/tokio-rs/mio
-moxcms 0.8.1  [BSD-3-Clause OR Apache-2.0]
-  Copyright 2024 Radzivon Bartoshyk
-  Copyright (c) Radzivon Bartoshyk. All rights reserved.
-  https://github.com/awxkee/moxcms.git
 ndarray 0.17.2  [MIT OR Apache-2.0]
   Copyright (c) 2015 - 2021 Ulrik Sverdrup "bluss",
   https://github.com/rust-ndarray/ndarray
@@ -1020,9 +887,6 @@ pango 0.20.12  [MIT]
 pango-sys 0.20.10  [MIT]
   Authors: The gtk-rs Project Developers
   https://github.com/gtk-rs/gtk-rs-core
-parking 2.2.1  [Apache-2.0 OR MIT]
-  Copyright 2014-2020 The Rust Project Developers
-  https://github.com/smol-rs/parking
 parking_lot 0.12.5  [MIT OR Apache-2.0]
   Copyright (c) 2016 The Rust Project Developers
   https://github.com/Amanieu/parking_lot
@@ -1038,23 +902,14 @@ parking_lot_core 0.9.12  [MIT OR Apache-2.0]
 pastey 0.2.3  [MIT OR Apache-2.0]
   Authors: Aditya Kumar <git@adityais.dev>, David Tolnay <dtolnay@gmail.com>
   https://github.com/as1100k/pastey
-pdfium-render 0.9.6  [MIT OR Apache-2.0]
-  Authors: Alastair Carey <alastair@alastaircarey.com>
-  https://github.com/ajrcarey/pdfium-render
-pin-project-lite 0.2.17  [Apache-2.0 OR MIT]
+pin-project-lite 0.2.19  [Apache-2.0 OR MIT]
   https://github.com/taiki-e/pin-project-lite
-piston-float 1.0.1  [MIT]
-  Copyright (c) 2015 PistonDevelopers
-  https://github.com/pistondevelopers/float.git
 pkg-config 0.3.33  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/rust-lang/pkg-config-rs
 plain 0.2.3  [MIT/Apache-2.0]
   Copyright (c) 2017 Plain contributors
   https://github.com/randomites/plain
-png 0.18.1  [MIT OR Apache-2.0]
-  Copyright (c) 2015 nwin
-  https://github.com/image-rs/image-png
 portable-atomic 1.13.1  [Apache-2.0 OR MIT]
   https://github.com/taiki-e/portable-atomic
 portable-atomic 1.15.0  [Apache-2.0 OR MIT]
@@ -1089,17 +944,6 @@ prost 0.14.6  [Apache-2.0]
 prost-derive 0.14.6  [Apache-2.0]
   Authors: Dan Burkert <dan@danburkert.com>, Lucio Franco <luciofranco14@gmail.com>, Casper Meijn <casper@meijn.net>, Tokio Contributors <team@tokio.rs>
   https://github.com/tokio-rs/prost
-pxfm 0.1.29  [BSD-3-Clause OR Apache-2.0]
-  Copyright 2024 Radzivon Bartoshyk
-  Copyright (c) Radzivon Bartoshyk. All rights reserved.
-  https://github.com/awxkee/pxfm
-pxfm 0.1.30  [BSD-3-Clause OR Apache-2.0]
-  Copyright 2024 Radzivon Bartoshyk
-  Copyright (c) Radzivon Bartoshyk. All rights reserved.
-  https://github.com/awxkee/pxfm
-quick-error 2.0.1  [MIT/Apache-2.0]
-  Copyright (c) 2015 The quick-error Developers
-  http://github.com/tailhook/quick-error
 quote 1.0.45  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/quote
@@ -1251,14 +1095,11 @@ serde_core 1.0.229  [MIT OR Apache-2.0]
 serde_derive 1.0.229  [MIT OR Apache-2.0]
   Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
   https://github.com/serde-rs/serde
-serde_json 1.0.154  [MIT OR Apache-2.0]
+serde_json 1.0.157  [MIT OR Apache-2.0]
   https://github.com/serde-rs/json
 serde_spanned 1.1.1  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/toml-rs/toml
-sharded-slab 0.1.7  [MIT]
-  Copyright (c) 2019 Eliza Weisman
-  https://github.com/hawkw/sharded-slab
 shlex 1.3.0  [MIT OR Apache-2.0]
   Copyright 2015 Nicholas Allegra (comex).
   Copyright (c) 2015 Nicholas Allegra (comex).
@@ -1358,15 +1199,6 @@ thiserror-impl 2.0.20  [MIT OR Apache-2.0]
 thiserror-impl 2.0.21  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/thiserror
-thread_local 1.1.10  [MIT OR Apache-2.0]
-  Copyright (c) 2016 The Rust Project Developers
-  https://github.com/Amanieu/thread_local-rs
-thread_local 1.1.9  [MIT OR Apache-2.0]
-  Copyright (c) 2016 The Rust Project Developers
-  https://github.com/Amanieu/thread_local-rs
-tiff 0.11.3  [MIT]
-  Copyright (c) 2018 PistonDevelopers
-  https://github.com/image-rs/image-tiff
 time 0.3.55  [MIT OR Apache-2.0]
   Copyright (c) Jacob Pratt et al.
   https://github.com/time-rs/time
@@ -1418,21 +1250,6 @@ toml_parser 1.1.5+spec-1.1.0  [MIT OR Apache-2.0]
 toml_writer 1.1.2+spec-1.1.0  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/toml-rs/toml
-tracing 0.1.44  [MIT]
-  Copyright (c) 2019 Tokio Contributors
-  https://github.com/tokio-rs/tracing
-tracing-attributes 0.1.31  [MIT]
-  Copyright (c) 2019 Tokio Contributors
-  https://github.com/tokio-rs/tracing
-tracing-core 0.1.36  [MIT]
-  Copyright (c) 2019 Tokio Contributors
-  https://github.com/tokio-rs/tracing
-tracing-log 0.2.0  [MIT]
-  Copyright (c) 2019 Tokio Contributors
-  https://github.com/tokio-rs/tracing
-tracing-subscriber 0.3.23  [MIT]
-  Copyright (c) 2019 Tokio Contributors
-  https://github.com/tokio-rs/tracing
 tract-core 0.23.11  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract
@@ -1489,18 +1306,9 @@ unicode-xid 0.2.6  [MIT OR Apache-2.0]
 untrusted 0.9.0  [ISC]
   Authors: Brian Smith <brian@briansmith.org>
   https://github.com/briansmith/untrusted
-utf16string 0.2.0  [MIT OR Apache-2.0]
-  Copyright (c) 2020 Armin Ronacher
-  Copyright (c) 2019 Manish Goregaokar
-  https://github.com/getsentry/utf16string
-valuable 0.1.1  [MIT]
-  https://github.com/tokio-rs/valuable
 vcpkg 0.2.15  [MIT/Apache-2.0]
   Copyright (c) 2017 Jim McGrath
   https://github.com/mcgoo/vcpkg-rs
-vecmath 1.0.0  [MIT]
-  Copyright (c) 2014 PistonDevelopers
-  https://github.com/pistondevelopers/vecmath.git
 version-compare 0.2.1  [MIT]
   Copyright (c) 2017 Tim Visée
   https://gitlab.com/timvisee/version-compare
@@ -1514,36 +1322,6 @@ wasip2 1.0.3+wasi-0.2.9  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   https://github.com/bytecodealliance/wasi-rs
 wasip3 0.4.0+wasi-0.3.0-rc-2026-01-06  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   https://github.com/bytecodealliance/wasi-rs
-wasm-bindgen 0.2.120  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen
-wasm-bindgen 0.2.127  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen
-wasm-bindgen-futures 0.4.70  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures
-wasm-bindgen-futures 0.4.77  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures
-wasm-bindgen-macro 0.2.120  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
-wasm-bindgen-macro 0.2.127  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
-wasm-bindgen-macro-support 0.2.120  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro-support
-wasm-bindgen-macro-support 0.2.127  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro-support
-wasm-bindgen-shared 0.2.120  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
-wasm-bindgen-shared 0.2.127  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
 wasm-encoder 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   Authors: Nick Fitzgerald <fitzgen@gmail.com>
   https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-encoder
@@ -1552,17 +1330,8 @@ wasm-metadata 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
 wasmparser 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   Authors: Yury Delendik <ydelendik@mozilla.com>
   https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser
-web-sys 0.3.104  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys
-web-sys 0.3.97  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys
 webpki-roots 1.0.10  [CDLA-Permissive-2.0]
   https://github.com/rustls/webpki-roots
-weezl 0.1.12  [MIT OR Apache-2.0]
-  Copyright (c) HeroicKatora 2020
-  https://github.com/image-rs/weezl
 winapi 0.3.9  [MIT/Apache-2.0]
   Copyright (c) 2015-2018 The winapi-rs Developers
   https://github.com/retep998/winapi-rs
@@ -1700,15 +1469,6 @@ zmij 1.0.21  [MIT]
 zmij 1.0.23  [MIT]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/zmij
-zune-core 0.5.1  [MIT OR Apache-2.0 OR Zlib]
-  Copyright (c) zune-image developers
-  https://github.com/etemesi254/zune-image
-zune-core 0.5.3  [MIT OR Apache-2.0 OR Zlib]
-  Copyright (c) zune-image developers
-  https://github.com/etemesi254/zune-image
-zune-jpeg 0.5.15  [MIT OR Apache-2.0 OR Zlib]
-  Copyright (c) zune-image developers
-  https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
 
 ==============================================================================
 5. Licence and notice texts

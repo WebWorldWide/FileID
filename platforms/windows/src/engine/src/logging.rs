@@ -1,50 +1,49 @@
 //! Tracing subscriber + panic hook; both must be installed before any log call site fires.
 
 use anyhow::{Context, Result};
+use fileid_log::level_filters::LevelFilter;
 
+mod filter;
+#[cfg(test)]
+mod golden_tests;
 mod json_lines;
+#[cfg(feature = "ml")]
+mod log_bridge;
 mod rolling;
+mod subscriber;
+mod text;
+
+pub use filter::Filter;
+pub use subscriber::{LineWriter, Logger, Stderr, Stdout};
 
 use crate::paths;
 
-/// Daily rolling JSON file in `%LOCALAPPDATA%/FileID/logs/` plus a stderr layer. Local-only; PII redaction happens at
-/// call sites. A log that can't be written (full disk, read-only or missing folder) never stops the engine: it keeps
-/// running with the stderr layer alone.
+/// Daily rolling JSON file in `%LOCALAPPDATA%/FileID/logs/` plus a stderr output for warnings and errors. Local-only;
+/// PII redaction happens at call sites. A log that can't be written (full disk, read-only or missing folder) never
+/// stops the engine: it keeps running with the stderr output alone.
 pub(crate) fn init() -> Result<()> {
-    use tracing_subscriber::{filter::LevelFilter, fmt, prelude::*};
+    let mut logger = Logger::new(log_filter(std::env::var("FILEID_LOG").ok().as_deref()));
+    match open_log_writer() {
+        Ok(file_writer) => logger = logger.json_lines(file_writer),
+        Err(error) => note_stderr(format_args!("FileIDEngine: no log file ({error:#}); logging to stderr only")),
+    }
+    install(logger.text(Stderr, LevelFilter::WARN, true)).context("installing the logger")
+}
 
-    let file_layer = match open_log_writer() {
-        Ok(file_writer) => Some(
-            fmt::layer()
-                .event_format(json_lines::JsonLines)
-                .with_writer(file_writer),
-        ),
-        Err(error) => {
-            note_stderr(format_args!("FileIDEngine: no log file ({error:#}); logging to stderr only"));
-            None
-        }
-    };
-
-    let stderr_layer = fmt::layer()
-        .with_writer(std::io::stderr)
-        .with_ansi(false)
-        .with_target(true)
-        .with_filter(LevelFilter::WARN);
-
-    tracing_subscriber::registry()
-        .with(log_filter(std::env::var("FILEID_LOG").ok().as_deref()))
-        .with(file_layer)
-        .with(stderr_layer)
-        .init();
-
+/// Makes `logger` the process-wide subscriber and, when a dependency logs through the `log` crate, routes those records
+/// to it as well.
+pub fn install(logger: Logger) -> Result<(), fileid_log::subscriber::SetGlobalDefaultError> {
+    #[cfg(feature = "ml")]
+    let max_level = logger.max_level();
+    fileid_log::subscriber::set_global_default(logger)?;
+    #[cfg(feature = "ml")]
+    log_bridge::install(max_level);
     Ok(())
 }
 
 /// Parses a `target=level,...` list (a bare level sets the default); a missing or unparsable spec means `info`.
-pub fn log_filter(spec: Option<&str>) -> tracing_subscriber::filter::Targets {
-    use tracing_subscriber::filter::{LevelFilter, Targets};
-
-    spec.and_then(|spec| spec.parse().ok()).unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO))
+pub fn log_filter(spec: Option<&str>) -> Filter {
+    spec.and_then(Filter::parse).unwrap_or_else(|| Filter::with_default(LevelFilter::INFO))
 }
 
 const LOG_DAYS_KEPT: usize = 14;
@@ -81,7 +80,7 @@ pub(crate) fn install_panic_hook() {
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "(no message)".to_string());
         let backtrace = std::backtrace::Backtrace::force_capture();
-        tracing::error!(
+        fileid_log::error!(
             location = %location,
             message = %message,
             backtrace = %backtrace,
@@ -96,7 +95,7 @@ mod tests {
 
     #[test]
     fn the_log_filter_reads_a_default_level_and_per_target_levels() {
-        use tracing::Level;
+        use fileid_log::Level;
         let filter = log_filter(Some("warn,fileid_engine::scan=debug"));
         assert!(filter.would_enable("other", &Level::WARN));
         assert!(!filter.would_enable("other", &Level::INFO));
@@ -106,7 +105,7 @@ mod tests {
 
     #[test]
     fn a_missing_or_malformed_log_filter_means_info() {
-        use tracing::Level;
+        use fileid_log::Level;
         for spec in [None, Some("fileid=verbose"), Some("a=b=c")] {
             let filter = log_filter(spec);
             assert!(filter.would_enable("any", &Level::INFO), "{spec:?}");

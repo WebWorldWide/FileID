@@ -33,9 +33,7 @@ let package = Package(
         // VLM inference for Deep Analyze + AI face clustering.
         .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.33.0"),
         .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.33.0"),
-        .package(url: "https://github.com/huggingface/swift-transformers", exact: "1.4.0"),
-        // SQLite (WAL-mode), read-only in the app (ReadStore).
-        .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.1")
+        .package(url: "https://github.com/huggingface/swift-transformers", exact: "1.4.0")
     ],
     targets: [
         // Model kinds, the MLX model catalog, model paths and file kinds:
@@ -87,18 +85,17 @@ let package = Package(
         ),
 
         // SwiftUI app. Spawns fileidd via the Process API.
-        // GRDB is read-only here — the app opens a DatabaseQueue (not
-        // Pool) for snapshot-style reads. The engine is the only writer.
+        // SQLite3 is read-only here via SQLiteReadPool; the engine is the only writer.
 
         .executableTarget(
             name: "FileID",
             dependencies: [
-                "FileIDShared",
-                .product(name: "GRDB", package: "GRDB.swift")
+                "FileIDShared"
             ],
             path: "app/Sources/FileID",
             resources: [.copy("Resources/Fonts")],
-            swiftSettings: [.swiftLanguageMode(.v6)]
+            swiftSettings: [.swiftLanguageMode(.v6)],
+            linkerSettings: [.linkedLibrary("sqlite3")]
         ),
 
         // MLX sessions for the Rust engine: FileIDVLMCore behind the request
@@ -146,11 +143,11 @@ let package = Package(
         .testTarget(
             name: "FileIDAppTests",
             dependencies: [
-                "FileID",
-                .product(name: "GRDB", package: "GRDB.swift")
+                "FileID"
             ],
             path: "Tests/FileIDAppTests",
-            swiftSettings: [.swiftLanguageMode(.v6)]
+            swiftSettings: [.swiftLanguageMode(.v6)],
+            linkerSettings: [.linkedLibrary("sqlite3")]
         )
     ]
 )

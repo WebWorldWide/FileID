@@ -32,7 +32,7 @@ def gen(name, *arguments):
             os.remove(stale)
     run("ffmpeg", "-v", "error", "-y", *arguments, name)
     for decoder, suffix in (("vp8", ".yuv"), ("libvpx", ".libvpx.yuv")):
-        run("ffmpeg", "-v", "error", "-y", "-c:v", decoder, "-i", name, "-an", "-fps_mode", "passthrough",
+        run("ffmpeg", "-v", "error", "-y", "-threads", "1", "-cpuflags", "0", "-c:v", decoder, "-i", name, "-an", "-fps_mode", "passthrough",
             "-f", "rawvideo", "-pix_fmt", "yuv420p", name + suffix)
     with open(name + ".size", "w") as f:
         run("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",

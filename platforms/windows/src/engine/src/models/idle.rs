@@ -1,5 +1,5 @@
 use anyhow::Result;
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -31,7 +31,7 @@ impl<T: Send> IdleSlot<T> {
         let mut state = self.state.lock();
         if state.is_none() {
             *state = Some((load()?, Instant::now()));
-            tracing::debug!(model = self.name, "model loaded");
+            fileid_log::debug!(model = self.name, "model loaded");
         }
         let (value, _) = state.as_mut().expect("loaded above");
         let result = work(value);
@@ -76,7 +76,7 @@ impl<T: Send> IdleSlot<T> {
             });
             if let Err(error) = started {
                 SWEEPER.store(false, Ordering::Release);
-                tracing::warn!(?error, "model park sweeper did not start; idle models stay loaded");
+                fileid_log::warn!(?error, "model park sweeper did not start; idle models stay loaded");
             }
         }
     }
@@ -92,7 +92,7 @@ impl<T: Send> Park for IdleSlot<T> {
         let freed = parked.is_some();
         drop(parked);
         if freed {
-            tracing::info!(model = self.name, "idle model parked");
+            fileid_log::info!(model = self.name, "idle model parked");
         }
         freed
     }

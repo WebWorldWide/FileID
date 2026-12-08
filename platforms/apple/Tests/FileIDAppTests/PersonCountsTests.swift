@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import FileIDShared
 import Testing
 @testable import FileID
@@ -13,7 +12,7 @@ struct PersonCountsTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appending(component: "fileid.sqlite")
-        try DatabaseQueue(path: url.path).write { db in
+        try SQLiteTestWriter(path: url.path).write { db in
             try db.execute(sql: """
                 CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, size_bytes INTEGER, modified_at REAL);
                 CREATE TABLE persons (id INTEGER PRIMARY KEY, name TEXT, title TEXT, first_name TEXT, middle_name TEXT, last_name TEXT,

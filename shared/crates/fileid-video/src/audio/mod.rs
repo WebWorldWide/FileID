@@ -1,7 +1,11 @@
 //! Royalty-free audio decoding: FLAC and PCM, plus the downmix and resample that speech models expect.
 
 pub mod flac;
+pub mod mp3;
+pub mod ogg;
+pub mod opus;
 pub mod resample;
+pub mod vorbis;
 pub mod wav;
 
 pub use resample::to_mono_16k;

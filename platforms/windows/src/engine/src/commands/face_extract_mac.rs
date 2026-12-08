@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 
 pub const MAX_PER_BATCH: usize = 5000;
@@ -337,7 +337,7 @@ pub fn extract_pending<S: std::hash::BuildHasher + Sync>(
                 save_crop(dir, id, &jpeg);
             }
         }
-        tracing::info!(pending = batch.len(), extracted, failed, files, seconds = started.elapsed().as_secs_f64(), "face_print_extract_done");
+        fileid_log::info!(pending = batch.len(), extracted, failed, files, seconds = started.elapsed().as_secs_f64(), "face_print_extract_done");
         total.pending += batch.len();
         total.extracted += extracted;
         total.failed += failed;

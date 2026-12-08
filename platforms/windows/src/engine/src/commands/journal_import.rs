@@ -40,10 +40,10 @@ pub(crate) fn import_swift_journals() {
     match (paths::trash_log_path(), hmac::log_hmac_key()) {
         (Ok(log), Ok(key)) => match import_swift_trash_journal(&root, &log, &key) {
             Ok(0) => {}
-            Ok(imported) => tracing::info!(imported, "imported Trash batches from the Swift engine's journal"),
-            Err(error) => tracing::warn!(?error, "could not import the Swift engine's Trash journal"),
+            Ok(imported) => fileid_log::info!(imported, "imported Trash batches from the Swift engine's journal"),
+            Err(error) => fileid_log::warn!(?error, "could not import the Swift engine's Trash journal"),
         },
-        _ => tracing::warn!("no Trash log or key; the Swift engine's Trash journal was not imported"),
+        _ => fileid_log::warn!("no Trash log or key; the Swift engine's Trash journal was not imported"),
     }
 }
 

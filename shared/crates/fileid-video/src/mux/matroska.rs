@@ -43,6 +43,8 @@ const SEEK_PRE_ROLL: u32 = 0x56BB;
 const VIDEO: u32 = 0xE0;
 const PIXEL_WIDTH: u32 = 0xB0;
 const PIXEL_HEIGHT: u32 = 0xBA;
+const PROJECTION: u32 = 0x7670;
+const PROJECTION_POSE_ROLL: u32 = 0x7675;
 const AUDIO: u32 = 0xE1;
 const SAMPLING_FREQUENCY: u32 = 0xB5;
 const CHANNELS: u32 = 0x9F;
@@ -98,6 +100,9 @@ pub struct TrackSpec {
     pub codec_delay_ns: u64,
     pub seek_preroll_ns: u64,
     pub language: String,
+    /// Picture roll in degrees, written as a rectangular projection pose; positive turns the displayed picture
+    /// counter-clockwise (ffmpeg's convention). Video only.
+    pub roll_degrees: f64,
 }
 
 impl TrackSpec {
@@ -116,6 +121,7 @@ impl TrackSpec {
             codec_delay_ns: 0,
             seek_preroll_ns: 0,
             language: "und".to_owned(),
+            roll_degrees: 0.0,
         }
     }
 
@@ -246,6 +252,12 @@ fn track_entry(track: &TrackSpec) -> Vec<u8> {
         Kind::Video => {
             let mut video = uint_element(PIXEL_WIDTH, u64::from(track.width));
             video.extend(uint_element(PIXEL_HEIGHT, u64::from(track.height)));
+            if track.roll_degrees != 0.0 {
+                video.extend(element(
+                    PROJECTION,
+                    &float_element(PROJECTION_POSE_ROLL, track.roll_degrees),
+                ));
+            }
             body.extend(element(VIDEO, &video));
         }
         Kind::Audio => {
@@ -274,6 +286,9 @@ fn validate(doc: DocType, tracks: &[TrackSpec]) -> Result<()> {
         }
         if track.kind == Kind::Video && (track.width == 0 || track.height == 0) {
             return Err(Error::Refused("video dimensions"));
+        }
+        if !track.roll_degrees.is_finite() || track.roll_degrees.abs() > 360.0 {
+            return Err(Error::Refused("picture roll"));
         }
         if track.kind == Kind::Audio && !(track.sample_rate.is_finite() && track.sample_rate > 0.0)
         {

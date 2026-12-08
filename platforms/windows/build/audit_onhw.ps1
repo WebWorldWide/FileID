@@ -51,17 +51,6 @@ $appSettings = Join-Path $RealRoot "app-settings.json"
 if (Test-Path $appSettings) { Copy-Item $appSettings (Join-Path $State "app-settings.json") -Force }
 OK "isolated state dir: $State  (Models junctioned; real library untouched)"
 
-$fetch = Join-Path $BuildDir "fetch-runtime-deps.ps1"
-$outDir = Split-Path -Parent $EnginePath
-if (Test-Path $fetch) {
-    & $fetch | ForEach-Object {
-        if ($_ -match '^RUNTIME_DLL=(.+)$') {
-            $src = $Matches[1]
-            Copy-Item -LiteralPath $src -Destination (Join-Path $outDir ([IO.Path]::GetFileName($src))) -Force -ErrorAction SilentlyContinue
-        }
-    }
-}
-
 $corpusCount = (Get-ChildItem -Recurse -File -LiteralPath $Corpus -ErrorAction SilentlyContinue | Measure-Object).Count
 Info "corpus: $Corpus  ($corpusCount files)"
 

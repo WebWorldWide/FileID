@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+// Q8_0 weights (int8 words plus a separate half-precision scale array) against Q8_0-form
+// activations.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "mm_head.glsl"
+
+uint wq[8];
+float wd;
+
+void load_weights(uint row, uint g) {
+    uint blk = row * (pc.k / 32u) + g;
+    for (uint i = 0u; i < 8u; i++) {
+        wq[i] = W[blk * 8u + i];
+    }
+    wd = unpackHalf2x16(AUX[blk >> 1] >> (16u * (blk & 1u)) & 0xffffu).x;
+}
+
+float group_dot(uint tok, uint g) {
+    uint nb = pc.k / 32u;
+    uint base = (tok * nb + g) * 8u;
+    int s = 0;
+    for (uint i = 0u; i < 8u; i++) {
+        s += dot4s(wq[i], AQ[base + i]);
+    }
+    return float(s) * (wd * AS[tok * nb + g]);
+}
+
+#include "mm_main.glsl"

@@ -30,7 +30,7 @@ impl VerifiedModel {
         }).await.map_err(|error| HostAdmissionError(anyhow!(error)))?.map_err(|error| HostAdmissionError(error).into())
     }
     pub(crate) fn trace_verified_bytes(&self) {
-        tracing::info!(model = %self.model_kind, registry = %self.registry_id,
+        fileid_log::info!(model = %self.model_kind, registry = %self.registry_id,
             weights_sha256 = %self.artifacts[0].sha256, projector_sha256 = %self.artifacts[1].sha256,
             "Installed model bytes verified; no loader/provider acceptance implied");
     }

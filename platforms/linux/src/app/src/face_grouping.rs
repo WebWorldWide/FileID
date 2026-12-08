@@ -218,7 +218,7 @@ impl FaceCard {
     pub(crate) fn refresh(self: &Rc<Self>) {
         let revision = self.revision.get().wrapping_add(1);
         self.revision.set(revision);
-        let (tx, rx) = async_channel::bounded(1);
+        let (tx, rx) = crate::channel::bounded(1);
         thread::spawn(move || {
             let _ = tx.send_blocking(engine::installed());
         });
@@ -380,7 +380,7 @@ pub(crate) fn ask_existing_users(
 ) {
     let weak_window = window.downgrade();
     let engine = engine.clone();
-    let (tx, rx) = async_channel::bounded(1);
+    let (tx, rx) = crate::channel::bounded(1);
     thread::spawn(move || {
         let _ = tx.send_blocking(engine::installed() && !accepted());
     });

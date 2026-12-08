@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+// Q4_K super-blocks (144 bytes, read in place) against per-256 activations.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "mm_head.glsl"
+
+uint wq[8];
+float wd;
+float wdmin;
+int wsc;
+int wmn;
+uint wshift;
+
+uint scale_byte(uint base, uint j) {
+    return (W[base + 1u + (j >> 2)] >> (8u * (j & 3u))) & 0xffu;
+}
+
+void load_weights(uint row, uint g) {
+    uint blk = row * (pc.k / 256u) + g / 8u;
+    uint sub = g % 8u;
+    uint base = blk * 36u;
+    vec2 d = unpackHalf2x16(W[base]);
+    wd = d.x;
+    wdmin = d.y;
+    if (sub < 4u) {
+        wsc = int(scale_byte(base, sub) & 63u);
+        wmn = int(scale_byte(base, sub + 4u) & 63u);
+    } else {
+        wsc = int((scale_byte(base, sub + 4u) & 15u) | ((scale_byte(base, sub - 4u) >> 6) << 4));
+        wmn = int((scale_byte(base, sub + 4u) >> 4) | ((scale_byte(base, sub) >> 6) << 4));
+    }
+    wshift = 4u * (sub & 1u);
+    uint at = base + 4u + 8u * (sub >> 1);
+    for (uint i = 0u; i < 8u; i++) {
+        wq[i] = (W[at + i] >> wshift) & 0x0f0f0f0fu;
+    }
+}
+
+float group_dot(uint tok, uint g) {
+    uint base = (tok * (pc.k / 32u) + g) * 8u;
+    int s = 0;
+    for (uint i = 0u; i < 8u; i++) {
+        s += dot4us(wq[i], AQ[base + i]);
+    }
+    int asum = ASUM[tok * (pc.k / 32u) + g];
+    float ascale = AS[tok * (pc.k / 256u) + g / 8u];
+    return ascale * (wd * float(wsc * s) - wdmin * float(wmn * asum));
+}
+
+#include "mm_main.glsl"

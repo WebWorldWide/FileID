@@ -9,7 +9,7 @@ use crate::pipeline::near_duplicate_grouping::Item;
 use crate::pipeline::take_scoring::round4;
 use crate::util::smart_name_style as style;
 use anyhow::Result;
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use crate::util::sha256::Sha256;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -86,7 +86,7 @@ fn model() -> &'static str {
 }
 
 fn now() -> f64 {
-    chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+    crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0
 }
 
 pub fn recover(conn: &Connection) -> Result<()> {
@@ -194,7 +194,7 @@ fn start_after_scan_with(
         })
         .await;
         if matches!(queued, Ok(true)) {
-            tracing::info!("[TAKES] library-wide grouping queued after a scan");
+            fileid_log::info!("[TAKES] library-wide grouping queued after a scan");
             schedule(sink, database);
         }
     }))

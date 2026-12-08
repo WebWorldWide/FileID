@@ -64,10 +64,10 @@ fn no_clobber_rename_bound(
     }
 
     let destination_parent = dst.parent().context("rename destination has no parent")?;
-    let parent_handle = super::trash::open_windows_directory_lock(destination_parent)?;
-    let held_source = super::trash::windows_handle_path(&source_file)?;
+    let parent_handle = crate::util::path_safety::open_windows_directory_lock(destination_parent)?;
+    let held_source = crate::util::path_safety::windows_handle_path(&source_file)?;
     let held_source_parent = held_source.parent().context("rename source has no parent")?;
-    let held_parent = super::trash::windows_handle_path(&parent_handle)?;
+    let held_parent = crate::util::path_safety::windows_handle_path(&parent_handle)?;
     if crate::util::path_safety::normalize_for_exclusion(&held_parent)
         != crate::util::path_safety::normalize_for_exclusion(held_source_parent)
     {
@@ -91,7 +91,7 @@ fn no_clobber_rename_bound(
             std::ptr::addr_of_mut!((*rename).FileName).cast::<u16>(),
             destination_wide.len(),
         );
-        super::trash::nt_rename_relative(
+        crate::util::path_safety::nt_rename_relative(
             HANDLE(source_file.as_raw_handle()),
             rename.cast(),
             u32::try_from(byte_len)?,
@@ -205,7 +205,7 @@ fn apply_tags_row(
 }
 
 /// Paths of the cataloged files for these ids; ids with no row are left to each handler's own "not found" report.
-fn cataloged_paths(db: &parking_lot::Mutex<rusqlite::Connection>, ids: &[i64]) -> Vec<PathBuf> {
+fn cataloged_paths(db: &crate::util::sync::Mutex<rusqlite::Connection>, ids: &[i64]) -> Vec<PathBuf> {
     let conn = db.lock();
     let Ok(mut statement) = conn.prepare_cached("SELECT path_text FROM files WHERE id = ?1") else { return Vec::new() };
     ids.iter()
@@ -241,7 +241,7 @@ fn read_only_refusal(
 }
 
 fn check_batch_writable(
-    db: &parking_lot::Mutex<rusqlite::Connection>,
+    db: &crate::util::sync::Mutex<rusqlite::Connection>,
     action: &str,
     ids: &[i64],
     protected_reason: bool,
@@ -255,7 +255,7 @@ fn check_batch_writable(
 /// Bulk-applies tags: updates the DB `tags` table and writes the sidecar JSON so Explorer and future scans see the same set.
 pub(crate) async fn handle_apply_tags(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::ApplyTagsPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
@@ -325,7 +325,7 @@ pub(crate) async fn handle_apply_tags(
                 }
                 Err(err) => {
                     failed += 1;
-                    tracing::warn!(%err, "tag write to the catalog failed");
+                    fileid_log::warn!(%err, "tag write to the catalog failed");
                     let err = anyhow::Error::from(err);
                     messages.push(BulkActionItem {
                         file_id: Some(*fid),
@@ -346,7 +346,7 @@ pub(crate) async fn handle_apply_tags(
         let mut sidecar_failures = Vec::new();
         for (message_index, file_id, path, previous, current) in &sidecar_writes {
             if let Err(err) = crate::shell::tags::write_tags(std::path::Path::new(path), current) {
-                tracing::warn!(?err, path = %crate::platform::redact_path_for_log(path), "sidecar tag write failed");
+                fileid_log::warn!(?err, path = %crate::platform::redact_path_for_log(path), "sidecar tag write failed");
                 mark_tag_sidecar_failure(
                     &mut succeeded,
                     &mut failed,
@@ -566,7 +566,7 @@ fn plan_rename(
 }
 
 /// Uncatalogued `.xmp`/`.aae` sidecars that follow each planned rename (see `smart_name_companions::following_sidecars`); each folder is read once. The folder reads and stats run without the writer lock; it is taken once, briefly, to drop sidecars the catalog already knows.
-fn plan_following_sidecars(db: &parking_lot::Mutex<rusqlite::Connection>, planned: &mut [PlannedRename]) {
+fn plan_following_sidecars(db: &crate::util::sync::Mutex<rusqlite::Connection>, planned: &mut [PlannedRename]) {
     use crate::util::smart_name_companions::{self as companions, Role};
     let mut folders: Vec<(PathBuf, Vec<usize>)> = Vec::new();
     let mut folder_index: HashMap<PathBuf, usize> = HashMap::new();
@@ -635,7 +635,7 @@ fn move_following_sidecars(p: &PlannedRename) -> Vec<String> {
 
 /// Records a landed move: follows the tags sidecar (and, unless a group rollback left this file behind, the planned `.xmp`/`.aae` sidecars), then writes the row in its own autocommit statement holding the writer lock only for that UPDATE, so a kill mid-batch leaves at most the in-flight group out of step.
 fn commit_rename(
-    db: &parking_lot::Mutex<rusqlite::Connection>,
+    db: &crate::util::sync::Mutex<rusqlite::Connection>,
     p: &PlannedRename,
     mut notes: Vec<String>,
     follow_sidecars: bool,
@@ -707,7 +707,7 @@ fn failed_item(file_id: i64, message: String) -> Option<BulkActionItem> {
 }
 
 fn rename_files_blocking(
-    db: &parking_lot::Mutex<rusqlite::Connection>,
+    db: &crate::util::sync::Mutex<rusqlite::Connection>,
     payload: &ipc::RenameFilesPayload,
     rename: RenameMove<'_>,
 ) -> BulkActionResult {
@@ -808,7 +808,7 @@ fn rename_files_blocking(
         let p = &planned[bad];
         let grouped = if unit.len() > 1 { " Its group keeps its names." } else { "" };
         let reason = rename_failure_text(&err, &p.dest);
-        tracing::warn!(?err, "rename failed");
+        fileid_log::warn!(?err, "rename failed");
         results[p.slot] = failed_item(p.file_id, format!("{reason}{grouped}"));
         let why = format!("{} couldn’t be renamed, so its group keeps its names. {reason}", file_name_of(&p.src));
         for &index in moved.iter().rev() {
@@ -819,7 +819,7 @@ fn rename_files_blocking(
                     db,
                     p,
                     vec![{
-                        tracing::warn!(error = ?back, "rename could not be reversed");
+                        fileid_log::warn!(error = ?back, "rename could not be reversed");
                         format!("Couldn’t be put back after {} failed. It keeps its new name.", file_name_of(&planned[bad].src))
                     }],
                     false,
@@ -848,7 +848,7 @@ fn rename_files_blocking(
 
 pub(crate) async fn handle_rename_files(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::RenameFilesPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
@@ -1131,8 +1131,8 @@ fn checked_trash_one(candidate: &TrashCandidate) -> CheckedTrashOutcome {
 /// Test seam: closures called with a file's path just before the engine asks the
 /// Trash backend to move it, so a test can look at the journal at that moment.
 #[cfg(test)]
-pub(crate) static BEFORE_TRASH_MOVE: parking_lot::Mutex<Vec<std::sync::Arc<dyn Fn(&std::path::Path) + Send + Sync>>> =
-    parking_lot::Mutex::new(Vec::new());
+pub(crate) static BEFORE_TRASH_MOVE: crate::util::sync::Mutex<Vec<std::sync::Arc<dyn Fn(&std::path::Path) + Send + Sync>>> =
+    crate::util::sync::Mutex::new(Vec::new());
 
 #[cfg(test)]
 fn before_trash_move(path: &std::path::Path) {
@@ -1164,7 +1164,7 @@ fn checked_trash_one(candidate: &TrashCandidate) -> CheckedTrashOutcome {
 #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "apple-adapters")))]
 fn bind_landed_trash_receipts(outcomes: &mut [CheckedTrashOutcome], entry: &mut TrashLogEntry) {
     if record_landings(outcomes, entry) && let Err(error) = trash_log::append(entry) {
-        tracing::warn!(?error, "could not journal Trash locations; restore will find items by inode");
+        fileid_log::warn!(?error, "could not journal Trash locations; restore will find items by inode");
     }
 }
 
@@ -1325,7 +1325,7 @@ fn trash_commit_failure_result(
 
 pub(crate) async fn handle_trash_files(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::TrashFilesPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
@@ -1379,7 +1379,7 @@ pub(crate) async fn handle_trash_files(
                                             Ok(rows) => {
                                                 snapshots.insert(*fid, rows);
                                             }
-                                            Err(error) => tracing::warn!(?error, file_id = fid, "Trash snapshot failed; restore will re-catalog the file without its tags"),
+                                            Err(error) => fileid_log::warn!(?error, file_id = fid, "Trash snapshot failed; restore will re-catalog the file without its tags"),
                                         }
                                         candidates.push(TrashCandidate {
                                         file_id: *fid,
@@ -1473,7 +1473,7 @@ pub(crate) async fn handle_trash_files(
             let mut closing = entry.clone();
             closing.items.iter_mut().for_each(|item| item.settled = true);
             if let Err(error) = trash_log::append(&closing) {
-                tracing::warn!(?error, "could not close a Trash batch that moved nothing");
+                fileid_log::warn!(?error, "could not close a Trash batch that moved nothing");
             }
         }
         let conn = db.lock();
@@ -1545,7 +1545,7 @@ pub(crate) async fn handle_trash_files(
                     });
                 }
                 CheckedTrashOutcome::Rejected(reason) => {
-                    tracing::warn!(
+                    fileid_log::warn!(
                         file_id = candidate.file_id,
                         path = %crate::platform::redact_path_for_log(&candidate.path),
                         reason,
@@ -1576,7 +1576,7 @@ pub(crate) async fn handle_trash_files(
         trashed_persons.dedup();
         crate::db::person_counts::reconcile(&tx, &trashed_persons)?;
         if let Err(error) = tx.commit() {
-            tracing::error!(
+            fileid_log::error!(
                 error = %error,
                 batch_id = %batch_id,
                 "trash catalog commit failed after journal append; surfacing recoverable batch"
@@ -1804,7 +1804,7 @@ fn persist_manual_merge_constraint(
 
 pub(crate) async fn handle_merge_clusters(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::MergeClustersPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || {
@@ -1937,7 +1937,7 @@ pub(crate) async fn emit_bulk_result(
                 .await;
         }
         Ok(Err(err)) => {
-            tracing::warn!(?err, action, "bulk action failed");
+            fileid_log::warn!(?err, action, "bulk action failed");
             sink.send(IpcEvent::now(EventPayload::BulkActionResult(Wrap::new(
                 BulkActionResult {
                     command_id: None,
@@ -1956,7 +1956,7 @@ pub(crate) async fn emit_bulk_result(
             .await;
         }
         Err(err) => {
-            tracing::warn!(?err, action, "bulk action spawn_blocking failed");
+            fileid_log::warn!(?err, action, "bulk action spawn_blocking failed");
             sink.send(IpcEvent::now(EventPayload::BulkActionResult(Wrap::new(
                 BulkActionResult {
                     command_id: None,
@@ -2040,7 +2040,7 @@ fn save_person_name(
 
 pub(crate) async fn handle_rename_person(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::RenamePersonPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || save_person_name(&db.lock(), &payload)).await;
@@ -2100,7 +2100,7 @@ fn restore_tags_if_unchanged(
 /// Reassigns one face through the engine-owned writer, so the People sheet doesn't race the scan writer with a second SQLite connection and remove/split/move are equally transactional.
 pub(crate) async fn handle_reassign_face(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::ReassignFacePayload,
 ) {
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
@@ -2283,7 +2283,7 @@ pub(crate) async fn handle_reassign_face(
 /// Bulk "Mark as unknown" for multi-select People: sets persons.is_unknown = 1 and clears the display name so a previously-named cluster becomes anonymous.
 pub(crate) async fn handle_mark_persons_as_unknown(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::MarkPersonsAsUnknownPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || mark_persons_unknown(&db.lock(), &payload)).await;
@@ -2349,7 +2349,7 @@ fn mark_persons_unknown(
 /// Records a user "different people" verdict for a suggested pair into face_verifications, keyed on BOTH the person pair (PK, for compat + the VLM path) and the stable (min,max) anchor face_print pair (v13), so findMergeSuggestions keeps suppressing it across re-clustering. Goes through the engine's single-writer connection, not a second app-side writer.
 pub(crate) async fn handle_mark_persons_different(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::MarkPersonsDifferentPayload,
 ) {
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
@@ -2905,7 +2905,7 @@ pub(crate) async fn handle_find_merge_suggestions(
                 .await;
         }
         Ok(Err(err)) => {
-            tracing::warn!(?err, "find_merge_suggestions failed");
+            fileid_log::warn!(?err, "find_merge_suggestions failed");
             sink.send(EngineError::event(
                 "find_merge_suggestions_failed",
                 "FileID couldn't look for people to merge. Try again.",
@@ -2913,7 +2913,7 @@ pub(crate) async fn handle_find_merge_suggestions(
             .await;
         }
         Err(err) => {
-            tracing::warn!(?err, "find_merge_suggestions spawn failed");
+            fileid_log::warn!(?err, "find_merge_suggestions spawn failed");
             sink.send(EngineError::event(
                 "find_merge_suggestions_failed",
                 "FileID couldn't look for people to merge. Try again.",
@@ -3771,7 +3771,7 @@ mod tests {
             rusqlite::params![source.to_string_lossy(), file_ref],
         )
         .unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let (sink, mut events) = Sink::channel_for_test(1);
         handle_rename_files(
             sink,
@@ -3810,7 +3810,7 @@ mod tests {
             rusqlite::params![source.to_string_lossy(), file_ref],
         )
         .unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let rename = |name: &str| ipc::RenameFilesPayload { renames: vec![ipc::RenameEntry { file_id: 1, new_name: name.into() }] };
 
         let (sink, mut events) = Sink::channel_for_test(1);
@@ -3872,7 +3872,7 @@ mod tests {
             )
             .unwrap();
         }
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let (sink, mut events) = Sink::channel_for_test(1);
         handle_rename_files(
             sink,
@@ -3935,7 +3935,7 @@ mod tests {
             .unwrap();
         }
         std::fs::write(directory.join("taken.txt"), b"x").unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let (sink, mut events) = Sink::channel_for_test(1);
         handle_rename_files(
             sink,
@@ -3965,7 +3965,7 @@ mod tests {
         std::fs::remove_dir_all(&directory).unwrap();
     }
 
-    fn rename_fixture(tag: &str, files: &[(i64, &str)]) -> (PathBuf, parking_lot::Mutex<rusqlite::Connection>) {
+    fn rename_fixture(tag: &str, files: &[(i64, &str)]) -> (PathBuf, crate::util::sync::Mutex<rusqlite::Connection>) {
         let directory = std::env::temp_dir().join(format!(
             "fileid-rename-{tag}-{}-{}",
             std::process::id(),
@@ -3985,7 +3985,7 @@ mod tests {
             )
             .unwrap();
         }
-        (directory, parking_lot::Mutex::new(conn))
+        (directory, crate::util::sync::Mutex::new(conn))
     }
 
     fn renames(entries: &[(i64, &str)]) -> ipc::RenameFilesPayload {
@@ -4144,7 +4144,7 @@ mod tests {
 
     #[tokio::test]
     async fn mark_persons_different_failure_emits_awaited_bulk_result() {
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         let (sink, mut events) = Sink::channel_for_test(1);
@@ -4187,7 +4187,7 @@ mod tests {
                 VALUES (1, 2, 0.8, 'ns', 1.0), (3, 1, 0.7, 'ns', 1.0);",
         )
         .unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(conn));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
         let (sink, mut events) = Sink::channel_for_test(1);
         handle_mark_persons_different(
             sink,
@@ -4214,8 +4214,8 @@ mod tests {
         assert_eq!(pairs, vec![(3, 1)]);
     }
 
-    fn reassign_face_db() -> std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>> {
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(
+    fn reassign_face_db() -> std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>> {
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(
             rusqlite::Connection::open_in_memory().unwrap(),
         ));
         db.lock()
@@ -4255,7 +4255,7 @@ mod tests {
     }
 
     async fn run_reassign(
-        db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+        db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
         payload: ipc::ReassignFacePayload,
     ) -> BulkActionResult {
         let (sink, mut events) = Sink::channel_for_test(1);
@@ -4327,7 +4327,7 @@ mod tests {
         )
         .await;
         assert_eq!(away.succeeded, 1);
-        let representative = |db: &parking_lot::Mutex<rusqlite::Connection>| -> Option<i64> {
+        let representative = |db: &crate::util::sync::Mutex<rusqlite::Connection>| -> Option<i64> {
             db.lock().query_row("SELECT representative_face_id FROM persons WHERE id=1", [], |row| row.get(0)).unwrap()
         };
         assert_eq!(representative(&db), Some(1), "a higher quality face that was already there does not replace it");

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use anyhow::{bail, Result};
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::Connection;
 
 use super::catalog::response;
@@ -29,7 +29,7 @@ pub async fn handle_remove(sink: Sink, database: Option<Arc<Mutex<Connection>>>,
     let reply_body = match tokio::task::spawn_blocking(move || remove(database.as_deref())).await {
         Ok(Ok(summary)) => response(&request_id, "ok", Some(summary)),
         Ok(Err(error)) => {
-            tracing::warn!(?error, "removing face grouping failed");
+            fileid_log::warn!(?error, "removing face grouping failed");
             response(&request_id, "error", Some(format!("Face grouping wasn't fully removed: {error}")))
         }
         Err(error) => response(&request_id, "error", Some(format!("Face grouping wasn't removed: {error}"))),

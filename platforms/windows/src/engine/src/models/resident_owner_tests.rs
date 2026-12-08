@@ -107,8 +107,9 @@ async fn load(f: &Fixture) -> Result<VlmServer> {
     .unwrap();
     lease.retain_memory();
     Ok(VlmServer {
-        last_timings: parking_lot::Mutex::new(None),
-        process,
+        last_timings: crate::util::sync::Mutex::new(None),
+        process: Some(process),
+        own: None,
         base_url: format!("http://{}", f.listener.local_addr().unwrap()),
         api_key: "generated-auth".into(),
         client: build_loopback_client().unwrap(),

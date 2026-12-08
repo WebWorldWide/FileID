@@ -201,7 +201,7 @@ Release binaries after stripping (Mac): engine 55.3 MB to 40.9 MB, CLI 46.0 MB t
 
 - The face model (SFace) cannot always tell look-alike relatives apart, so a large group can mix siblings. A face model with commercially clean training data does not exist yet, which is why face grouping is opt-in.
 - On the Mac, videos that macOS cannot decode get a preview only if they are mkv, avi or webm with H.264, HEVC, Motion-JPEG or VP8. MPG, WMV, VP9 and AV1 files get no preview or visual search.
-- On Linux, PDF text is read, but the packages carry no pdfium, so Deep Analyze cannot render a PDF page there yet.
+- On Linux, Deep Analyze sees a PDF's page only when page 1 is a scan; other PDFs are described from their text. Windows draws pages with Windows.Data.Pdf and the Mac with PDFKit, and no FileID package ships pdfium.
 - The Windows and Linux apps are tested in CI but have not been checked by hand on real hardware since the latest round of changes.
 - No signed, notarized build has been published yet.
 

@@ -1,5 +1,63 @@
 # FileID — State
 
+## 2026-12-07 — integrate-3, part 3: owned crates, GRDB & clap removed, fat LTO, prefill speedup, Adlon read-only acceptance (`agent/integrate-3`, PR #390)
+
+- **Owned replacements & dependency cuts:**
+  - Merged `owned-chrono`, `owned-sync` (`parking_lot` + `rayon` removed from `parallel.rs`), `fileid-image` (`image` removed across 32 engine files; PNG unfilter/compaction speedup + paired bench), `llm7-metal`, `llm7-agree`, `llm7-throughput`, `llm7-vulkan-vision`.
+  - Replaced `tracing` / `tracing-core` across 88 Rust files with zero-dependency `#![forbid(unsafe_code)]` `shared/crates/fileid-log` (8-thread 400k burst benchmark: `9.35M vs 3.52M` producer events/s, `4.78M vs 0.34M` end-to-end events/s, `500 ns vs 1834 ns` p50).
+  - Replaced `GRDB.swift` in `platforms/apple` with native `SQLite3` (`SQLiteReadDB.swift` + `SQLiteTestWriter.swift`; WAL 6-reader pool, `localizedStandardCompare` collation, `sqlite3_interrupt` cancellation). Resolved to `12` Swift packages (down from `13`), with all 3 Swift test suites passing (`SharedTests`: 131, `FileIDAppTests`: 455, `AppleKitTests`: 124) plus debug, release, and `-DFILEID_APP_STORE` builds.
+  - Replaced `clap` in `platforms/cli` with a zero-dependency parser (`args.rs`) and enabled `lto = "fat"` + `codegen-units = 1` in `platforms/cli` and `platforms/tui`. Removed unused `0BSD` / `Unicode-DFS-2016` allowances in `deny.toml` and `preserve_order` on `serde_json` in the engine.
+  - **Unique normal-closure crate counts:** `engine`: **133** (from 195), `cli`: **60** (from 123), `tui`: **106** (from 169), `linux`: **101** (from 177); `rust-crates.json`: **363** crates.
+- **Stripped release binary sizes (`strip-release.sh` + `check_binary_privacy.py` clean):** `FileIDEngine` `38,540,144` bytes, `FileID` Mac binary `9,663,000` bytes, `fileid` CLI `6,439,872` bytes (down from `7,965,304` via fat LTO + removing `clap`, -19.2%), `fileid-tui` `5,894,208` bytes (down from `6,949,880` via fat LTO, -15.2%).
+- **`fileid-llm` speed & Metal:** Skips last-layer Q/attention/`wo`/FFN work for non-final prompt rows (and all rows when logits/traces are not requested) in `decoder.rs`, tested against incremental single-token decode across `Q8_0` and `F16` (`--features metal` and default suites passing).
+- **Adlon external drive read-only acceptance (`/Volumes/Adlon`, pre/post `stat` manifests verified `diff == 0`):**
+  - Model-free `fileid` CLI release scan of `/Volumes/Adlon/Camera`: `4,832` files (`201 GB`) indexed in `467 ms` (`0.68 s` wall time, `11.8 MiB` peak footprint, `5.8 MiB` DB); `search` (`0.00 s`), `dedupe --exact` (`217` groups), `restructure --plan` (`4,832` moves).
+  - Real `FileIDEngine` IPC acceptance across `/Volumes/Adlon/File Cabinet/Audio` (`323` files in `0.91 s`), `/Volumes/Adlon/File Cabinet/Shared Documents & Resources` (`5,156` files in `4.09 s`, `1,260` files/s), and `/Volumes/Adlon/Camera` (`4,832` files in `252.95 s` over USB RAW/video): **`10,311` files indexed, `0` failures**, `30,748` tags, `3,253` `doc_text` rows, `29.1 MiB` catalog DB, clean shutdown (`0.07 s`) + reopen, `rootsList` accurately flagging all 3 roots `readOnly = true`, and `conformance.py` (`127 pass, 0 fail, 38 skip` for host-adapter/trash-root/model-gated cases).
+
+## 2026-12-03 — integrate-3, part 2: Gemma vision speed, own logger, pdfium removed, policy green, TensorFold head-to-head (`agent/integrate-3`, draft PR #390)
+
+- **Merged:** `llm7-gemma-speed`, `owned-logging` and `owned-pdf-render`.
+  - Gemma 3's vision tower uses tiled attention. It is about 4.5 times faster on the CPU, with bit-identical output.
+  - `logging::Logger` replaces tracing-subscriber, tracing-log and tracing-attributes in the engine, CLI, TUI and GTK app. Golden tests pin the old output byte for byte. The GTK app also drops async-channel for its own `channel.rs`.
+  - pdfium-render and the shipped `pdfium.dll` are gone. Windows draws PDF pages with `Windows.Data.Pdf`; the Mac keeps PDFKit. Regression: Windows has no PDF text fallback for files `fileid-pdf` declines (in `NEXT.md`).
+- **Policy.** All 32 policy steps and the script tests pass. Two real fixes:
+  - an audited refresh of the egress digests (`shell/mod.rs`, `shell/video.rs`, `commands/trash.rs`, `models/vlm_server.rs`, and the GTK `engine_client.rs` and `tabs/settings.rs`). No file gained network or process code.
+  - the `fileid-llm` Vulkan loader joined the reviewed inventory: it opens the OS Vulkan loader by name, with no sockets or processes.
+- **TensorFold head-to-head** on the M1 Pro (indicative; load 15 to 142). TensorFold 1.3.8 ran at about 0.5 to 0.7 times MLX and llama.cpp Metal. It cannot read GGUF or run Qwen3-VL. The table and the ideas taken are in `OWNED-STACK.md`.
+- **Plan.** `shared/docs/OWNED-STACK.md` holds the dependency plan, the next steps and the LLM speed plan. Lanes running: chrono (done, merge pending), llama.cpp agreement, batched decode with prefix reuse (done, merge pending), vision towers on Vulkan, `image`, `rayon` and `parking_lot`, and a Metal backend.
+
+## 2026-12-03 — integrate-3: LLM families, media decoders, JPEG and small crates in one branch (`agent/integrate-3`)
+
+Lanes merged on top of `main` (PR #389): llm4-x86, llm4-speed, llm4-agree, media3-copy, media3-opus, media3-vorbis, llm6-quants, llm6-qwen25-pixtral, llm6-vulkan, llm6-gemma3, media4-mp3, media4-vp9, media4-vp8, p-jpeg, p-split and owned-small-2.
+
+- **fileid-llm** loads Qwen3-VL, Qwen2.5-VL, Mistral with the Pixtral projector, and Gemma 3. It covers every quant type in scope (Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q4_K, Q5_K, Q6_K, BF16, F16) and has an optional Vulkan backend that loads the OS loader at run time.
+  - New: several images in one request (`describe_many`, `Runtime::describe_many`). On a two-image request the prompt token counts match llama-server b12774 exactly: Qwen3-VL 2B 982, Qwen2.5-VL 7B 1167, Mistral 1196, Gemma 3 4B 535. The text is the same in substance.
+  - The engine's `own-llm` path serves every image of a request in process, and off the Mac tries Vulkan first (`FILEID_OWN_LLM_VULKAN=0` turns that off). `own-llm` stays off by default (gate in `~/FileIDDev/briefs/runtimes/LLM-SCOPE.md`).
+- **Fixes made while merging.** The details are in `DECISIONS.md` 2026-12-03.
+  - The Gemma projector loads the published mmproj.
+  - VP9 key frames are wired into the engine.
+  - MP3 in Matroska honours CodecDelay.
+  - Speech windows are cut on ffmpeg's sample grid.
+  - The merged `fileid-video` lanes build, lint and test together.
+  - A stale Q6_K refusal is gone from the Vulkan path.
+- **Media.** These now decode in process:
+  - MP3 (files, Matroska, MP4);
+  - Opus and Vorbis;
+  - VP8 inter frames;
+  - VP9 key frames;
+  - Motion-JPEG.
+  
+  The p-jpeg lane brings `fileid-jpeg`. The p-split lane puts tract and ndarray behind the engine's `ml` feature, so the CLI, TUI and GTK app build without them.
+- **Small crates.** walkdir, base64 and async-channel are replaced in the engine, CLI and `fileid-http`, each faster than the crate it replaced.
+- **Gates (Mac).** Run with an isolated HOME, catalog and models:
+  - Swift debug and release builds and `swift test`;
+  - every shared crate: fmt, clippy with all features, release tests;
+  - engine: fmt, clippy (plain, test-trash-root, apple-adapters, own-llm, no-ml), tests (plain, apple-adapters, own-llm), release and hosted builds, conformance (plain and hosted);
+  - CLI, TUI, GTK: clippy and tests;
+  - the policy scripts.
+  
+  Hosted CI is the proof for Windows and Linux.
+
 ## 2026-12-02 — Models-only, lane "ocr": no system tesseract (`agent/models-only-ocr`)
 
 - **Removed** the Linux `tesseract` shell-out, the AUR optdepend and the docs that told users to install it.

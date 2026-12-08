@@ -65,10 +65,10 @@ impl RamPlusBatchCoordinator {
             .name("fileid-ramplus-batch".to_string())
             .spawn(move || run_coordinator(&mut tagger, receiver, batch_size, batch_timeout_ms))
         {
-            tracing::warn!(%err, "[RAMPLUS-BATCH] coordinator spawn failed; falling back to single-image tagging");
+            fileid_log::warn!(%err, "[RAMPLUS-BATCH] coordinator spawn failed; falling back to single-image tagging");
             return None;
         }
-        tracing::info!(batch_size, batch_timeout_ms, "[RAMPLUS-BATCH] coordinator spawned");
+        fileid_log::info!(batch_size, batch_timeout_ms, "[RAMPLUS-BATCH] coordinator spawned");
         Some(Arc::new(Self { sender }))
     }
 
@@ -104,7 +104,7 @@ fn run_coordinator(
         let first = match receiver.recv() {
             Ok(r) => r,
             Err(_) => {
-                tracing::info!("[RAMPLUS-BATCH] coordinator exiting (channel closed)");
+                fileid_log::info!("[RAMPLUS-BATCH] coordinator exiting (channel closed)");
                 return;
             }
         };
@@ -164,7 +164,7 @@ fn run_coordinator(
             }
             Err(err) => {
                 let err_str = format!("{err:#}");
-                tracing::warn!(?err, "[RAMPLUS-BATCH] tag_batch failed; failing whole batch");
+                fileid_log::warn!(?err, "[RAMPLUS-BATCH] tag_batch failed; failing whole batch");
                 for req in batch {
                     let _ = req.response.send(Err(anyhow!(err_str.clone())));
                 }

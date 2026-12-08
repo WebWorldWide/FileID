@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::OptionalExtension;
 use super::deep_scope::{DeepScope, ScopeError};
 
@@ -141,7 +141,7 @@ pub(crate) async fn handle_deep_analyze_file(
     let backend = match single_file_backend(&payload.model_kind, &cancel).await {
         Ok(backend) => backend,
         Err(err) => {
-            tracing::warn!(?err, "[VLM] no usable runtime for a single-file pass");
+            fileid_log::warn!(?err, "[VLM] no usable runtime for a single-file pass");
             sink.send(EngineError::event("llama_cpp_missing", "Describe Files can't run because its AI runtime isn't installed or isn't working. Install it again in Settings, under Performance."))
             .await;
             // Always send a terminal Complete so the UI clears the 'Loading model…' card.
@@ -209,7 +209,7 @@ pub(crate) async fn handle_deep_analyze_file(
     };
     let outcome = match (&backend, &context) {
         (_, Err(error)) => {
-            tracing::warn!(%error, file_id, "naming evidence unavailable");
+            fileid_log::warn!(%error, file_id, "naming evidence unavailable");
             Err(anyhow::anyhow!(SOURCE_CHANGED))
         }
         (SingleFileBackend::Cli(runner), Ok(context)) => {
@@ -221,7 +221,7 @@ pub(crate) async fn handle_deep_analyze_file(
     };
     if let SingleFileBackend::Server(server) = backend
         && let Err(error) = server.finish(outcome.is_ok() && !cancel.load(Ordering::Relaxed)).await {
-            tracing::warn!(?error, "[VLM-SERVER] single-file lease cleanup failed");
+            fileid_log::warn!(?error, "[VLM-SERVER] single-file lease cleanup failed");
         }
 
     match outcome {
@@ -248,7 +248,7 @@ pub(crate) async fn handle_deep_analyze_file(
             .await;
         }
         Err(err) => {
-            tracing::warn!(?err, "[VLM] single-file pass failed");
+            fileid_log::warn!(?err, "[VLM] single-file pass failed");
             sink.send(EngineError::event("deep_analyze_failed", "FileID couldn't describe this file. Try again."))
             .await;
             // Terminal Complete on failure too so the card clears and Analyze-All re-enables; a genuine failure must
@@ -278,7 +278,7 @@ fn folder_file_ids(db: &Arc<Mutex<rusqlite::Connection>>, folder: &str) -> rusql
     let trimmed = folder.trim_end_matches(['\\', '/']);
     let lo = if trimmed.is_empty() { folder.to_string() } else { format!("{trimmed}{}", std::path::MAIN_SEPARATOR) };
     // Sargable range seek on the path_text index, not a `LIKE 'prefix%'` full-table scan.
-    match crate::scan_session::prefix_upper_bound(&lo) {
+    match crate::scan_roots::prefix_upper_bound(&lo) {
         Some(hi) => collect_file_ids(
             db,
             &format!("WHERE (path_text = ?3 OR (path_text >= ?1 AND path_text < ?2)) AND {filter}"),
@@ -306,7 +306,7 @@ pub(crate) async fn handle_deep_analyze_folder(
     let ids = match ids_result {
         Ok(v) => v,
         Err(err) => {
-            tracing::warn!(?err, "deep_analyze_folder query");
+            fileid_log::warn!(?err, "deep_analyze_folder query");
             // Terminal Complete so the UI clears the 'Preparing…' card.
             sink.send(IpcEvent::now(EventPayload::DeepAnalyzeComplete(Wrap::new(
                 DeepAnalyzeComplete {
@@ -379,8 +379,8 @@ pub(crate) async fn handle_deep_analyze_all(
     .await;
 }
 
-/// 'pdf' is included only when the pdf-analyze render path is compiled in (otherwise queuing PDFs only manufactures
-/// failures); `failed = 0` excludes rows a prior GPU death marked failed.
+/// 'pdf' is included only when the build can read a PDF (the OS page renderer on Windows, `fileid-pdf` elsewhere);
+/// otherwise queuing PDFs only manufactures failures. `failed = 0` excludes rows a prior GPU death marked failed.
 pub(crate) fn deep_analyze_target_filter() -> &'static str {
     // The Mac-hosted engine's MLX analysis also reads documents, audio and 3D models
     // (`DeepAnalyzeRunner.resolveTargets`).
@@ -388,11 +388,11 @@ pub(crate) fn deep_analyze_target_filter() -> &'static str {
     {
         "kind IN ('image','pdf','video','doc','audio','model') AND failed = 0"
     }
-    #[cfg(all(feature = "pdf-analyze", not(all(target_os = "macos", feature = "apple-adapters"))))]
+    #[cfg(all(any(windows, feature = "own-pdf"), not(all(target_os = "macos", feature = "apple-adapters"))))]
     {
         "kind IN ('image','video','pdf') AND failed = 0"
     }
-    #[cfg(all(not(feature = "pdf-analyze"), not(all(target_os = "macos", feature = "apple-adapters"))))]
+    #[cfg(not(any(windows, feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters"))))]
     {
         "kind IN ('image','video') AND failed = 0"
     }
@@ -538,7 +538,7 @@ impl ScopeFailure {
 }
 
 pub(super) async fn emit_scope_failure(sink: &Sink, complete: DeepAnalyzeComplete, failure: &ScopeFailure) {
-    tracing::warn!(detail = %failure.detail, model = %complete.model_kind, "[DEEP-ANALYZE] run stopped");
+    fileid_log::warn!(detail = %failure.detail, model = %complete.model_kind, "[DEEP-ANALYZE] run stopped");
     sink.send(EngineError::new(
         "deep_analyze_failed",
         failure.message.clone(),
@@ -660,7 +660,7 @@ async fn run_deep_analyze_batch(
         Err(_) => None,
     };
     if runner.is_none() {
-        tracing::warn!("[VLM] llama-mtmd-cli unavailable; will rely on the persistent server");
+        fileid_log::warn!("[VLM] llama-mtmd-cli unavailable; will rely on the persistent server");
     }
 
     sink.send(IpcEvent::now(EventPayload::DeepAnalyzeStarting(Wrap::new(
@@ -706,7 +706,7 @@ async fn run_deep_analyze_batch(
                     // BEFORE committing the batch; otherwise fall back to the per-file CLI.
                     match crate::pipeline::deep_analyze::vlm_server_payload_ok(&s, &cancel).await {
                         Ok(()) => {
-                            tracing::info!(model_kind, "[VLM-SERVER] persistent server up; payload self-test OK; using it for the batch");
+                            fileid_log::info!(model_kind, "[VLM-SERVER] persistent server up; payload self-test OK; using it for the batch");
                             Some(s)
                         }
                         Err(probe_err) => {
@@ -720,7 +720,7 @@ async fn run_deep_analyze_batch(
                                 }, &ScopeFailure::internal(message)).await;
                                 return;
                             }
-                            tracing::warn!(?probe_err, "[VLM-SERVER] payload self-test failed; falling back to per-file CLI");
+                            fileid_log::warn!(?probe_err, "[VLM-SERVER] payload self-test failed; falling back to per-file CLI");
                             sink.send(EngineError::event(
                                 "vlm_server_payload_rejected",
                                 "Describe Files is using a slower method for this run because the fast one didn't start.",
@@ -740,7 +740,7 @@ async fn run_deep_analyze_batch(
                         }, &ScopeFailure::from_error(&err)).await;
                         return;
                     }
-                    tracing::warn!(?err, "[VLM-SERVER] unavailable; falling back to per-file CLI");
+                    fileid_log::warn!(?err, "[VLM-SERVER] unavailable; falling back to per-file CLI");
                     None
                 }
             }
@@ -876,7 +876,7 @@ async fn run_deep_analyze_batch(
                     .await;
                     continue;
                 }
-                Some(Err(error)) => tracing::warn!(?error, file_id, "inherit near-duplicate caption failed"),
+                Some(Err(error)) => fileid_log::warn!(?error, file_id, "inherit near-duplicate caption failed"),
                 None => {}
             }
         }
@@ -948,7 +948,7 @@ async fn run_deep_analyze_batch(
             match crate::models::resident_service::ResidentService::shared().acquire(model_kind, cancel.clone()).await {
                 Ok(lease) => server = Some(lease),
                 Err(error) if runner.is_some() && !cancel.load(Ordering::Relaxed) => {
-                    tracing::warn!(?error, "[VLM-SERVER] could not take the model back after a hand-over; using the per-file CLI");
+                    fileid_log::warn!(?error, "[VLM-SERVER] could not take the model back after a hand-over; using the per-file CLI");
                     use_server = false;
                 }
                 Err(error) => {
@@ -970,7 +970,7 @@ async fn run_deep_analyze_batch(
             Ok(context) => context,
             Err(error) => {
                 failed += 1;
-                tracing::warn!(%error, file_id, "naming evidence unavailable");
+                fileid_log::warn!(%error, file_id, "naming evidence unavailable");
                 sink.send(EngineError::event("deep_source_changed", SOURCE_CHANGED)).await;
                 continue;
             }
@@ -1060,7 +1060,7 @@ async fn run_deep_analyze_batch(
                     }, Some(ScopeFailure::from_error(&err))).await;
                     return;
                 }
-                tracing::warn!(?err, file_id, "deep analyze file failed");
+                fileid_log::warn!(?err, file_id, "deep analyze file failed");
                 // A per-file error (unreadable image, one rejected request) must NOT tear down a HEALTHY server and
                 // drop the batch to the far slower CLI. Re-probe with the startup self-test payload and abandon the
                 // server ONLY if that also fails.
@@ -1102,12 +1102,12 @@ async fn run_deep_analyze_batch(
                             }, &ScopeFailure::internal("Native fallback blocked by failed, unconfirmed or closed cleanup")).await;
                             return;
                         }
-                        tracing::warn!(
+                        fileid_log::warn!(
                             "[DEEP-ANALYZE] persistent server is unresponsive; falling back to per-file CLI for the rest of the batch"
                         );
                         use_server = false;
                     } else {
-                        tracing::debug!(
+                        fileid_log::debug!(
                             file_id,
                             "[DEEP-ANALYZE] per-file error but server still healthy; keeping the persistent server"
                         );
@@ -1134,7 +1134,7 @@ mod scope_admission_tests;
 #[cfg(test)]
 mod tests {
     use super::append_caption_chunk;
-    use parking_lot::Mutex;
+    use crate::util::sync::Mutex;
     use std::sync::Arc;
 
     fn run_caption_chunks(chunks: &[&str]) -> String {
@@ -1235,10 +1235,10 @@ mod tests {
 
         assert!(ids.contains(&img), "image must be a target");
         assert!(ids.contains(&vid), "video must be a target");
-        #[cfg(feature = "pdf-analyze")]
-        assert!(ids.contains(&pdf), "pdf must be a target when render ships");
-        #[cfg(not(feature = "pdf-analyze"))]
-        assert!(!ids.contains(&pdf), "pdf excluded without the render feature");
+        #[cfg(any(windows, feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters")))]
+        assert!(ids.contains(&pdf), "pdf must be a target when the build reads PDFs");
+        #[cfg(not(any(windows, feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters"))))]
+        assert!(!ids.contains(&pdf), "pdf excluded when the build cannot read PDFs");
         assert!(!ids.contains(&dead), "failed=1 row must be excluded");
     }
 

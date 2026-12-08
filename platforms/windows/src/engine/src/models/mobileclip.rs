@@ -44,7 +44,7 @@ impl MobileClipImage {
         let mut model = Self { session, input_name, input_size: 224 };
         let warmup_started = std::time::Instant::now();
         let _ = model.embed(&[0u8; 3 * 224 * 224])?;
-        tracing::info!(
+        fileid_log::info!(
             model = "MobileCLIP image",
             warmup_ms = warmup_started.elapsed().as_millis() as u64,
             "warmup complete"
@@ -171,9 +171,7 @@ fn fill_clip_chw(chw: &mut Array4<f32>, image_index: usize, rgb: &[u8], n: usize
 }
 
 pub fn default_weights_path() -> Result<PathBuf> {
-    Ok(crate::paths::installed_model_file(
-        &crate::paths::models_dir()?.join("mobileclip").join("mobileclip_s2_image.onnx"),
-    ))
+    super::weights::mobileclip()
 }
 
 #[cfg(test)]

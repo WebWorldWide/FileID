@@ -7,7 +7,7 @@ use std::ffi::c_char;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use serde::Deserialize;
 
 use super::{c_path, ffi, take_string};
@@ -267,7 +267,7 @@ impl MacSFace {
             .unwrap_or_else(|| self.sessions[start % count].lock());
         // The extraction workers already fill the cores; a 112 px face split over the shared matmul pool only spins its threads.
         tract_linalg::multithread::multithread_tract_scope(tract_linalg::multithread::Executor::SingleThread, || session.embed_rgba(rgba_112))
-            .map_err(|error| tracing::warn!(?error, "SFace embed failed"))
+            .map_err(|error| fileid_log::warn!(?error, "SFace embed failed"))
             .ok()
     }
 }
@@ -303,7 +303,7 @@ impl crate::commands::face_extract_mac::Extractor for MacSFace {
 
     fn extract(&self, path: &Path, boxes: &[String]) -> Vec<Option<crate::commands::face_extract_mac::Embedded>> {
         let (faces, aligned) = extract_file(path, boxes, self);
-        tracing::debug!(faces = boxes.len(), aligned, bbox_fallback = boxes.len() - aligned, "face_align_applied");
+        fileid_log::debug!(faces = boxes.len(), aligned, bbox_fallback = boxes.len() - aligned, "face_align_applied");
         faces
             .into_iter()
             .map(|face| face.map(|face| crate::commands::face_extract_mac::Embedded { embedding: face.embedding, jpeg: face.jpeg }))
@@ -323,7 +323,7 @@ pub fn shared_sface() -> Option<Result<std::sync::Arc<MacSFace>>> {
     }
     let started = std::time::Instant::now();
     Some(MacSFace::load().map(|model| {
-        tracing::info!(ep = crate::models::inference::TRACT_CPU, ms = started.elapsed().as_millis() as u64, "arcface_model_loaded");
+        fileid_log::info!(ep = crate::models::inference::TRACT_CPU, ms = started.elapsed().as_millis() as u64, "arcface_model_loaded");
         let model = std::sync::Arc::new(model);
         *shared = Some(model.clone());
         model
@@ -344,7 +344,7 @@ pub fn extract_before_clustering(
     let sface = match shared_sface() {
         None => return,
         Some(Err(error)) => {
-            tracing::warn!(?error, "face_cluster_embedder_load_failed");
+            fileid_log::warn!(?error, "face_cluster_embedder_load_failed");
             return;
         }
         Some(Ok(sface)) => sface,
@@ -357,15 +357,15 @@ pub fn extract_before_clustering(
         match found {
             Ok(found) => found,
             Err(error) => {
-                tracing::warn!(?error, "face_print_pending_query_failed");
+                fileid_log::warn!(?error, "face_print_pending_query_failed");
                 return;
             }
         }
     };
     let crops = crate::paths::faces_dir().ok();
     match crate::commands::face_extract_mac::extract_pending(database, sface.as_ref(), processing, &unknown, crops.as_deref(), cancelled, progress) {
-        Ok(summary) => tracing::info!(?summary, "face_print_extract_finished"),
-        Err(error) => tracing::error!(?error, "face_print_persist_failed"),
+        Ok(summary) => fileid_log::info!(?summary, "face_print_extract_finished"),
+        Err(error) => fileid_log::error!(?error, "face_print_persist_failed"),
     }
 }
 
@@ -522,7 +522,7 @@ impl VisionFaces {
         let mesh = crate::models::face_mesh::default_weights_path()
             .ok()
             .filter(|path| path.is_file())
-            .and_then(|path| load(path).map_err(|error| tracing::warn!(?error, "face_mesh_model_load_failed")).ok());
+            .and_then(|path| load(path).map_err(|error| fileid_log::warn!(?error, "face_mesh_model_load_failed")).ok());
         Self { mesh }
     }
 
@@ -569,7 +569,7 @@ impl VisionFaces {
                     match mesh.eyes_open(pixels, pw, ph, &detection) {
                         Ok(open) => eyes[index] = open,
                         Err(error) => {
-                            tracing::warn!(?error, "face_mesh_failed");
+                            fileid_log::warn!(?error, "face_mesh_failed");
                             return None;
                         }
                     }

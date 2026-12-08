@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import Testing
 @testable import FileID
 
@@ -8,7 +7,7 @@ import Testing
 struct ReadStoreEngineHiddenRowsTests {
     private func seed(_ root: URL) throws -> URL {
         let url = root.appending(component: "fileid.sqlite")
-        try DatabaseQueue(path: url.path).write { db in
+        try SQLiteTestWriter(path: url.path).write { db in
             try db.execute(sql: """
                 CREATE TABLE files (
                     id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 1,
@@ -62,7 +61,7 @@ struct ReadStoreEngineHiddenRowsTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         let url = try seed(root)
-        try DatabaseQueue(path: url.path).write { db in
+        try SQLiteTestWriter(path: url.path).write { db in
             try db.execute(sql: """
                 INSERT INTO files(id,path_text,kind) VALUES
                     (10,'/lib/2021/a.pdf','pdf'), (11,'/lib/2021/x/b.pdf','pdf'), (12,'/lib/2021-old/c.pdf','pdf'),
@@ -120,7 +119,7 @@ struct ReadStoreEngineHiddenRowsTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         let url = try seed(root)
-        try DatabaseQueue(path: url.path).write { db in
+        try SQLiteTestWriter(path: url.path).write { db in
             var state: UInt64 = 0x9E37_79B9_7F4A_7C15
             for id in 100..<30_100 {
                 state = state &* 6364136223846793005 &+ 1442695040888963407
@@ -148,7 +147,7 @@ struct ReadStoreEngineHiddenRowsTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         let url = try seed(root)
-        try await DatabaseQueue(path: url.path).write { db in
+        try SQLiteTestWriter(path: url.path).write { db in
             for id in 10...13 {
                 try db.execute(sql: "INSERT INTO files(id,path_text,kind,size_bytes) VALUES (?,?,'image',?)",
                                arguments: [id, "/lib/s\(id).jpg", id])
@@ -172,7 +171,7 @@ struct ReadStoreEngineHiddenRowsTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         let url = try seed(root)
-        try await DatabaseQueue(path: url.path).write { db in
+        try SQLiteTestWriter(path: url.path).write { db in
             for (id, hash) in [(20, 0b1), (21, 0b11)] {
                 try db.execute(sql: "INSERT INTO files(id,path_text,kind,phash,content_hash) VALUES (?,?,'image',?,?)",
                                arguments: [id, "/lib/l\(id).jpg", hash, "h\(id)"])
@@ -220,7 +219,7 @@ struct ReadStoreEngineHiddenRowsTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         let url = try seed(root)
-        try await DatabaseQueue(path: url.path).write { db in
+        try SQLiteTestWriter(path: url.path).write { db in
             for id in 30...33 {
                 try db.execute(sql: "INSERT INTO files(id,path_text,kind,size_bytes) VALUES (?,?,'image',?)",
                                arguments: [id, "/lib/t\(id).jpg", 10])

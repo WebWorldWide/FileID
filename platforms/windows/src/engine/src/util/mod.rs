@@ -1,4 +1,7 @@
+pub mod civil_time;
 pub mod content_hash;
+pub(crate) mod base64;
+pub(crate) mod mpmc;
 pub(crate) mod face_crop_stamp;
 pub(crate) mod jpeg_complete;
 pub(crate) mod takeout_sidecar;
@@ -21,6 +24,8 @@ pub mod read_only;
 pub use path_safety::rename_no_replace;
 pub mod uuid;
 pub(crate) mod walk;
+pub(crate) mod parallel;
+pub mod sync;
 pub(crate) mod work_queue;
 pub(crate) mod zip;
 pub mod sha256;

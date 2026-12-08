@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import Testing
 @testable import FileID
 
@@ -13,8 +12,8 @@ struct ReadStoreCountersRefreshTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appending(component: "fileid.sqlite")
-        let writer = try DatabaseQueue(path: url.path)
-        try await writer.write { db in
+        let writer = try SQLiteTestWriter(path: url.path)
+        try writer.write { db in
             try db.execute(sql: """
                 CREATE TABLE files (
                     id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 1,
@@ -36,7 +35,7 @@ struct ReadStoreCountersRefreshTests {
         store.openIfPossible()
         defer { store.close() }
         try await waitFor { store.totalFiles == 1 }
-        try await writer.write { db in
+        try writer.write { db in
             try db.execute(sql: "INSERT INTO files(id,path_text,kind) VALUES (2,'/lib/b.jpg','image'),(3,'/lib/c.pdf','pdf')")
         }
         store.notifyChanged()
@@ -56,8 +55,8 @@ struct ReadStoreCountersRefreshTests {
         store.openIfPossible()
         defer { store.close() }
         #expect(store.totalFiles == 0)
-        let writer = try DatabaseQueue(path: url.path)
-        try await writer.write { db in
+        let writer = try SQLiteTestWriter(path: url.path)
+        try writer.write { db in
             try db.execute(sql: "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 1, kind TEXT NOT NULL, failed INTEGER NOT NULL DEFAULT 0, error_message TEXT, content_hash TEXT, vlm_proposed_name TEXT)")
             try db.execute(sql: "CREATE TABLE face_prints (id INTEGER PRIMARY KEY, file_id INTEGER, person_id INTEGER)")
             try db.execute(sql: "CREATE TABLE persons (id INTEGER PRIMARY KEY, is_unknown INTEGER, name TEXT, title TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, suffix TEXT)")
@@ -77,14 +76,14 @@ struct ReadStoreCountersRefreshTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appending(component: "fileid.sqlite")
-        let writer = try DatabaseQueue(path: url.path)
-        try await writer.write { db in try db.execute(sql: "CREATE TABLE placeholder (id INTEGER PRIMARY KEY)") }
+        let writer = try SQLiteTestWriter(path: url.path)
+        try writer.write { db in try db.execute(sql: "CREATE TABLE placeholder (id INTEGER PRIMARY KEY)") }
         let store = ReadStore(dbURL: url)
         store.openIfPossible()
         defer { store.close() }
         try await waitFor { store.lastError != nil }
         #expect(store.countersAvailable == false)
-        try await writer.write { db in
+        try writer.write { db in
             try db.execute(sql: "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 1, kind TEXT NOT NULL, failed INTEGER NOT NULL DEFAULT 0, error_message TEXT, content_hash TEXT, vlm_proposed_name TEXT)")
             try db.execute(sql: "CREATE TABLE face_prints (id INTEGER PRIMARY KEY, file_id INTEGER, person_id INTEGER)")
             try db.execute(sql: "CREATE TABLE persons (id INTEGER PRIMARY KEY, is_unknown INTEGER, name TEXT, title TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, suffix TEXT)")
@@ -104,8 +103,8 @@ struct ReadStoreCountersRefreshTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appending(component: "fileid.sqlite")
         do {
-            let seed = try DatabasePool(path: url.path)
-            try await seed.write { db in
+            let seed = try SQLiteTestWriter(path: url.path, wal: true)
+            try seed.write { db in
                 try db.execute(sql: "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 1, kind TEXT NOT NULL, failed INTEGER NOT NULL DEFAULT 0, error_message TEXT, content_hash TEXT, vlm_proposed_name TEXT)")
                 try db.execute(sql: "CREATE TABLE face_prints (id INTEGER PRIMARY KEY, file_id INTEGER, person_id INTEGER)")
                 try db.execute(sql: "CREATE TABLE persons (id INTEGER PRIMARY KEY, is_unknown INTEGER, name TEXT, title TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, suffix TEXT)")
@@ -119,7 +118,7 @@ struct ReadStoreCountersRefreshTests {
         defer { store.close() }
         try await waitFor { store.lastError != nil }
         #expect(store.countersAvailable == false, "a read-only connection cannot create the WAL index the engine has not made yet")
-        let engine = try DatabasePool(path: url.path)
+        let engine = try SQLiteTestWriter(path: url.path, wal: true)
         defer { try? engine.close() }
         try await waitFor { store.totalFiles == 3 }
         #expect(store.totalFiles == 3)
@@ -134,8 +133,8 @@ struct ReadStoreCountersRefreshTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appending(component: "fileid.sqlite")
         do {
-            let seed = try DatabasePool(path: url.path)
-            try await seed.write { db in
+            let seed = try SQLiteTestWriter(path: url.path, wal: true)
+            try seed.write { db in
                 try db.execute(sql: """
                     CREATE TABLE files (
                         id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 1,
@@ -158,7 +157,7 @@ struct ReadStoreCountersRefreshTests {
         defer { store.close() }
         try await waitFor { store.lastError != nil }
         #expect(store.countersAvailable == false, "a read-only connection cannot create the WAL index the engine has not made yet")
-        let engine = try DatabasePool(path: url.path)
+        let engine = try SQLiteTestWriter(path: url.path, wal: true)
         defer { try? engine.close() }
         #expect(store.readerEpoch == 0)
         #expect(await store.filesAsync(limit: 300).isEmpty)

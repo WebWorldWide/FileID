@@ -23,6 +23,8 @@ const CONTENT_ENCODINGS: u32 = 0x6D80;
 const VIDEO: u32 = 0xE0;
 const PIXEL_WIDTH: u32 = 0xB0;
 const PIXEL_HEIGHT: u32 = 0xBA;
+const PROJECTION: u32 = 0x7670;
+const PROJECTION_POSE_ROLL: u32 = 0x7675;
 const COLOUR: u32 = 0x55B0;
 const TRANSFER: u32 = 0x55BA;
 const PRIMARIES: u32 = 0x55BB;
@@ -71,6 +73,9 @@ pub struct TrackInfo {
     pub seek_preroll_ns: u64,
     pub language: String,
     pub hdr: bool,
+    /// Roll of a rectangular picture in degrees, as ffmpeg and the Matroska projection element define it: positive
+    /// turns the displayed picture counter-clockwise.
+    pub roll_degrees: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,6 +191,7 @@ fn parse_track(payload: &[u8]) -> Result<Option<TrackInfo>> {
         seek_preroll_ns: find(&fields, SEEK_PRE_ROLL).map_or(0, uint),
         language: String::from_utf8_lossy(find(&fields, LANGUAGE).unwrap_or(b"eng")).into_owned(),
         hdr: false,
+        roll_degrees: 0.0,
     };
     if track.number == 0 {
         return Err(Error::Malformed("track number zero"));
@@ -200,6 +206,12 @@ fn parse_track(payload: &[u8]) -> Result<Option<TrackInfo>> {
             track.width = dim(PIXEL_WIDTH);
             track.height = dim(PIXEL_HEIGHT);
             check_dimensions(track.width, track.height)?;
+            if let Some(projection) = find(&video, PROJECTION) {
+                track.roll_degrees = find(&elements(projection)?, PROJECTION_POSE_ROLL)
+                    .and_then(float)
+                    .filter(|roll| roll.is_finite() && roll.abs() <= 360.0)
+                    .unwrap_or(0.0);
+            }
             if let Some(colour) = find(&video, COLOUR) {
                 let colour = elements(colour)?;
                 let transfer = find(&colour, TRANSFER).map_or(0, uint);

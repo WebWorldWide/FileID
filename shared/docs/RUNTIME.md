@@ -11,7 +11,7 @@ CLI, the TUI, the GTK app or any Windows package.
 |---------|--------------------------------------------------|-----------------|
 | macOS | tract, CPU (the app's own MLX adapters handle scan CLIP and RAM++) | none |
 | Linux | tract, CPU | none |
-| Windows | tract, CPU | none (`pdfium.dll` is for PDF previews, not inference) |
+| Windows | tract, CPU | none |
 
 The **AI model weights** are separate (`fileid models download`, Settings → Local AI).
 tract loads and runs those `.onnx` files directly.

@@ -29,7 +29,7 @@ fn take_json<T: for<'de> Deserialize<'de>>(pointer: *mut c_char) -> Option<T> {
     match serde_json::from_str(&text) {
         Ok(value) => Some(value),
         Err(error) => {
-            tracing::warn!(%error, "unreadable FileIDAppleKit reply");
+            fileid_log::warn!(%error, "unreadable FileIDAppleKit reply");
             None
         }
     }
@@ -267,7 +267,7 @@ pub fn start_ocr_warmup_when_idle() {
         unsafe { ffi::fileid_apple_ocr_warmup() };
     });
     if let Err(error) = spawned {
-        tracing::warn!(%error, "text-read warmup thread did not start");
+        fileid_log::warn!(%error, "text-read warmup thread did not start");
     }
 }
 
@@ -299,7 +299,7 @@ mod tests {
 
     fn png(dir: &Path, name: &str, width: u32, height: u32) -> std::path::PathBuf {
         let path = dir.join(name);
-        let image = image::RgbImage::from_fn(width, height, |x, y| image::Rgb([(255 - x * 255 / width) as u8, (y * 255 / height) as u8, 90]));
+        let image = fileid_image::Image::from_fn(width, height, fileid_image::Layout::Rgb, |x, y| [(255 - x * 255 / width) as u8, (y * 255 / height) as u8, 90, 255]);
         image.save(&path).expect("write png");
         path
     }

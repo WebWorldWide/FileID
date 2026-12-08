@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+// Dev-only: paste this callback into llama.cpp's tools/mtmd/clip.cpp before `struct clip_ctx`, and call
+//   if (getenv("VIS_DUMP")) ggml_backend_sched_set_eval_callback(ctx->sched.get(), vis_dump_cb, nullptr);
+// right before `ggml_backend_sched_graph_compute(ctx->sched.get(), gf)` in clip_image_batch_encode.
+// It writes the vision tower's intermediate tensors to $VIS_DUMP as raw f32.
+#include <cstdlib>
+#include <cstdio>
+#include <cstring>
+static bool vis_dump_cb(struct ggml_tensor * t, bool ask, void *) {
+    const char * n = t->name;
+    bool want = !strncmp(n,"inp_pos_emb",11) || !strncmp(n,"patch_bias",10) || !strncmp(n,"ln1-",4) || !strncmp(n,"attn_out-",9) || !strncmp(n,"ffn_inp-",8) || !strncmp(n,"ffn_out-",8) || !strncmp(n,"layer_out-",10) || !strncmp(n,"Qcur_rope-",10) || !strncmp(n,"Kcur_rope-",10) || !strncmp(n,"Vcur-",5) || !strncmp(n,"ffn_inp_normed-",15) || !strncmp(n,"ffn_up_b-",9) || !strncmp(n,"ffn_gelu-",9);
+    bool qkv = (t->op == GGML_OP_ADD && t->ne[0] == 3072 && t->type == GGML_TYPE_F32);
+    if (ask) return want || qkv;
+    if ((!want && !qkv) || t->type != GGML_TYPE_F32) return true;
+    static int qkv_count = 0;
+    char qname[64]; if (qkv) { snprintf(qname, sizeof(qname), "qkvadd-%d", qkv_count++); n = qname; }
+    size_t cnt = ggml_nelements(t);
+    std::vector<float> buf(cnt);
+    ggml_backend_tensor_get(t, buf.data(), 0, cnt*4);
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/v_%s_%lldx%lld.f32", getenv("VIS_DUMP"), n, (long long)t->ne[0], (long long)(t->ne[1]*t->ne[2]));
+    FILE * f = fopen(path, "wb"); fwrite(buf.data(),4,cnt,f); fclose(f);
+    return true;
+}

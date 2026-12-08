@@ -2,8 +2,12 @@
 
 pub mod avi;
 pub mod jpeg;
+pub mod mp3_gen;
 pub mod mp4;
+pub mod mpeg12_gen;
 pub mod mux;
+pub mod opus;
+pub mod vorbis_gen;
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -14,7 +18,7 @@ use fileid_video::{Codec, Index};
 
 /// A fixture directory named by `var`, or one generated once by `script` (which needs ffmpeg) under the
 /// target directory and reused by later runs.
-fn generated_dir(var: &str, name: &str, script: &str) -> PathBuf {
+fn generated_dir(var: &str, name: &str, script: &str, extra: &[PathBuf]) -> PathBuf {
     static GENERATING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     if let Some(dir) = std::env::var_os(var) {
         return PathBuf::from(dir);
@@ -31,6 +35,7 @@ fn generated_dir(var: &str, name: &str, script: &str) -> PathBuf {
         .current_dir(&tests)
         .args(["-I", script])
         .arg(&partial)
+        .args(extra)
         .status()
         .unwrap_or_else(|e| {
             panic!("cannot run python3 for fixtures (set {var} to a prepared directory): {e}")
@@ -51,6 +56,7 @@ pub fn fixture_dir() -> PathBuf {
         "FILEID_VIDEO_FIXTURES",
         "video-fixtures",
         "make_fixtures.py",
+        &[],
     )
 }
 
@@ -59,11 +65,34 @@ pub fn vp8_fixture_dir() -> PathBuf {
         "FILEID_VP8_FIXTURES",
         "vp8-fixtures",
         "make_vp8_fixtures.py",
+        &[],
     )
 }
 
+pub fn vp9_fixture_dir() -> PathBuf {
+    generated_dir(
+        "FILEID_VP9_FIXTURES",
+        "vp9-fixtures",
+        "make_vp9_fixtures.py",
+        &[],
+    )
+}
+
+pub fn vp9_mutant_dir() -> PathBuf {
+    generated_dir(
+        "FILEID_VP9_MUTANTS",
+        "vp9-mutants",
+        "make_vp9_mutants.py",
+        &[vp9_fixture_dir()],
+    )
+}
+
+pub fn vp8_inter_dir() -> PathBuf {
+    generated_dir("FILEID_VP8_INTER", "vp8-inter", "make_vp8_inter.py", &[])
+}
+
 pub fn vp8_random_dir() -> PathBuf {
-    generated_dir("FILEID_VP8_RANDOM", "vp8-random", "make_vp8_random.py")
+    generated_dir("FILEID_VP8_RANDOM", "vp8-random", "make_vp8_random.py", &[])
 }
 
 pub fn fixtures_with_extension(exts: &[&str]) -> Vec<String> {

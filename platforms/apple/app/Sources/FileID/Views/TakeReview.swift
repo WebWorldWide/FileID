@@ -651,7 +651,11 @@ private struct FilmstripTile: View {
     let onToggleKeep: () -> Void
 
     var body: some View {
-        Button(action: onFocus) {
+        let filename = URL(fileURLWithPath: quality.path).lastPathComponent
+        let helpText = quality.reasons.isEmpty ? filename : "\(filename) · \(quality.reasons.joined(separator: ", "))"
+        let scoreDesc = TakeReview.scoreWord(quality.score).lowercased()
+        let a11yLabel = "\(noun.capitalized) \(index) of \(count), \(filename)\(best ? ", recommended" : "")\(kept ? ", keep" : ""), looks \(scoreDesc)"
+        return Button(action: onFocus) {
             ZStack(alignment: .topLeading) {
                 AsyncThumbnail(url: URL(fileURLWithPath: quality.path), size: 192) { Color.white.opacity(0.04) }
                     .frame(width: 112, height: 76)
@@ -679,8 +683,8 @@ private struct FilmstripTile: View {
         .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
         .focusable(false)
         .simultaneousGesture(TapGesture(count: 2).onEnded { onToggleKeep() })
-        .help(URL(fileURLWithPath: quality.path).lastPathComponent + (quality.reasons.isEmpty ? "" : " · " + quality.reasons.joined(separator: ", ")))
-        .accessibilityLabel("\(noun.capitalized) \(index) of \(count), \(URL(fileURLWithPath: quality.path).lastPathComponent)\(best ? ", recommended" : "")\(kept ? ", keep" : ""), looks \(TakeReview.scoreWord(quality.score).lowercased())")
+        .help(helpText)
+        .accessibilityLabel(a11yLabel)
         .accessibilityHint(quality.reasons.joined(separator: ", "))
         .accessibilityAddTraits(focused ? .isSelected : [])
         .accessibilityAction(named: kept ? "Don’t keep" : "Keep", onToggleKeep)

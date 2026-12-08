@@ -7,8 +7,8 @@
 // SQLite WAL database on one latest-request-wins worker. Thumbnails are decoded by a bounded worker pool and only
 // pixel buffers cross back to the main thread, where textures are built.
 
+use crate::channel::{Receiver, Sender};
 use anyhow::{Context, Result};
-use async_channel::{Receiver, Sender};
 use fileid_engine::client::{self, BoundedLine, Frame};
 use fileid_engine::commands::roots::clause;
 use fileid_engine::ipc::{
@@ -354,7 +354,7 @@ fn prune_closed_subscribers(subscribers: &mut Vec<EventSender>) {
 
 impl EngineClient {
     pub fn new() -> Self {
-        let (raw_tx, raw_rx) = async_channel::bounded(RAW_EVENT_CAP);
+        let (raw_tx, raw_rx) = crate::channel::bounded(RAW_EVENT_CAP);
         Self {
             child: None,
             stdin: None,
@@ -431,12 +431,12 @@ impl EngineClient {
             .as_ref()
             .is_some_and(|(id, generation)| id == request_id && *generation == self.generation);
         if !matches {
-            tracing::debug!(target: "engine", "discarded health answer {request_id} from pid {pid}");
+            fileid_log::debug!(target: "engine", "discarded health answer {request_id} from pid {pid}");
             return false;
         }
         self.pending_health = None;
         self.ready = true;
-        tracing::debug!(target: "engine", "engine generation {} ready (pid {pid})", self.generation);
+        fileid_log::debug!(target: "engine", "engine generation {} ready (pid {pid})", self.generation);
         true
     }
 
@@ -669,7 +669,7 @@ impl EngineClient {
     }
 
     pub fn query_files(&self, spec: QuerySpec) -> Receiver<Result<(Vec<FileRow>, i64)>> {
-        let (reply, rx) = async_channel::bounded(1);
+        let (reply, rx) = crate::channel::bounded(1);
         self.query_worker.submit(QueryJob { spec, reply });
         rx
     }
@@ -691,7 +691,7 @@ impl EngineClient {
     }
 
     fn background_plain(&self, work: ThumbWork) -> Receiver<Option<DecodedImage>> {
-        let (reply, rx) = async_channel::bounded(1);
+        let (reply, rx) = crate::channel::bounded(1);
         self.thumbs.push_background(ThumbJob {
             work,
             reply: ReplyTo::Plain(reply),
@@ -714,7 +714,7 @@ impl EngineClient {
         } else {
             ThumbWork::Image { path, dim }
         };
-        let (reply, rx) = async_channel::bounded(1);
+        let (reply, rx) = crate::channel::bounded(1);
         self.thumbs.push_tile(ThumbJob {
             work,
             reply: ReplyTo::Full(reply),
@@ -737,7 +737,7 @@ impl EngineClient {
         } else {
             ThumbWork::Image { path, dim }
         };
-        let (reply, rx) = async_channel::bounded(1);
+        let (reply, rx) = crate::channel::bounded(1);
         self.thumbs.push_background(ThumbJob {
             work,
             reply: ReplyTo::Full(reply),
@@ -751,7 +751,7 @@ impl EngineClient {
         decode: impl FnOnce() -> Option<DecodedImage> + Send + 'static,
         cancel: CancelToken,
     ) -> Receiver<ThumbReply> {
-        let (reply, rx) = async_channel::bounded(1);
+        let (reply, rx) = crate::channel::bounded(1);
         self.thumbs.push_background(ThumbJob {
             work: ThumbWork::Custom(Box::new(decode)),
             reply: ReplyTo::Full(reply),
@@ -768,7 +768,7 @@ impl EngineClient {
         } else {
             ThumbWork::Image { path, dim }
         };
-        let (reply, rx) = async_channel::bounded(1);
+        let (reply, rx) = crate::channel::bounded(1);
         self.preview.submit(ThumbJob {
             work,
             reply: ReplyTo::Full(reply),
@@ -788,8 +788,8 @@ impl Drop for EngineClient {
 /// never park on a full one: retry from the idle loop instead.
 fn emit_from_main(raw_tx: &Sender<RawEvent>, event: RawEvent) {
     match raw_tx.try_send(event) {
-        Ok(()) | Err(async_channel::TrySendError::Closed(_)) => {}
-        Err(async_channel::TrySendError::Full(event)) => {
+        Ok(()) | Err(crate::channel::TrySendError::Closed(_)) => {}
+        Err(crate::channel::TrySendError::Full(event)) => {
             let raw_tx = raw_tx.clone();
             glib::idle_add_local_once(move || emit_from_main(&raw_tx, event));
         }
@@ -808,7 +808,7 @@ fn spawn_command_writer(mut stdin: impl Write + Send + 'static) -> std::sync::mp
                 .and_then(|()| stdin.flush())
                 .is_err()
             {
-                tracing::debug!(target: "engine", "engine stopped reading commands");
+                fileid_log::debug!(target: "engine", "engine stopped reading commands");
                 break;
             }
         }
@@ -997,10 +997,10 @@ fn drain_stderr(stderr: std::process::ChildStderr) {
         match client::read_bounded_line(&mut reader, &mut frame, MAX_ENGINE_LOG_BYTES) {
             Ok(BoundedLine::Eof) | Err(_) => break,
             Ok(BoundedLine::Oversize) => {
-                tracing::warn!(target: "engine_stderr", "oversized engine log line discarded");
+                fileid_log::warn!(target: "engine_stderr", "oversized engine log line discarded");
             }
             Ok(BoundedLine::Line) => {
-                tracing::debug!(target: "engine_stderr", "{}", String::from_utf8_lossy(&frame));
+                fileid_log::debug!(target: "engine_stderr", "{}", String::from_utf8_lossy(&frame));
             }
         }
     }
@@ -1068,7 +1068,7 @@ where
     T: Default + Send + 'static,
     F: FnOnce(&rusqlite::Connection) -> T + Send + 'static,
 {
-    let (tx, rx) = async_channel::bounded(1);
+    let (tx, rx) = crate::channel::bounded(1);
     thread::spawn(move || {
         let value = fileid_engine::paths::db_path()
             .ok()
@@ -1433,7 +1433,7 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     fn drain(stream: String) -> Vec<RawEvent> {
-        let (tx, rx) = async_channel::unbounded();
+        let (tx, rx) = crate::channel::unbounded();
         drain_engine_stdout(Cursor::new(stream), tx);
         std::iter::from_fn(|| rx.try_recv().ok()).collect()
     }
@@ -1782,7 +1782,7 @@ mod tests {
     #[test]
     fn query_queue_is_bounded_and_latest_request_wins() {
         let state = QueryWorkerState::new();
-        let (first_reply, first_rx) = async_channel::bounded(1);
+        let (first_reply, first_rx) = crate::channel::bounded(1);
         state.submit(QueryJob {
             spec: QuerySpec {
                 search: "first".into(),
@@ -1790,7 +1790,7 @@ mod tests {
             },
             reply: first_reply,
         });
-        let (second_reply, _second_rx) = async_channel::bounded(1);
+        let (second_reply, _second_rx) = crate::channel::bounded(1);
         state.submit(QueryJob {
             spec: QuerySpec {
                 search: "second".into(),
@@ -1800,7 +1800,7 @@ mod tests {
         });
         assert!(matches!(
             first_rx.try_recv(),
-            Err(async_channel::TryRecvError::Closed)
+            Err(crate::channel::TryRecvError::Closed)
         ));
         assert_eq!(
             state.latest.lock().unwrap().pending[0]
@@ -1816,7 +1816,7 @@ mod tests {
     fn query_channels_do_not_cancel_each_other_and_take_turns() {
         let state = QueryWorkerState::new();
         let submit = |search: &str, channel| {
-            let (reply, rx) = async_channel::bounded(1);
+            let (reply, rx) = crate::channel::bounded(1);
             state.submit(QueryJob {
                 spec: QuerySpec {
                     search: search.into(),
@@ -1892,7 +1892,7 @@ mod tests {
     fn probe_job(
         run: impl FnOnce() -> Option<DecodedImage> + Send + 'static,
     ) -> (ThumbJob, Receiver<ThumbReply>, CancelToken) {
-        let (reply, rx) = async_channel::bounded(1);
+        let (reply, rx) = crate::channel::bounded(1);
         let cancel = CancelToken::default();
         (
             ThumbJob {

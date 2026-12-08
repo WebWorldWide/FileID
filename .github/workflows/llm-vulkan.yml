@@ -1,0 +1,70 @@
+name: LLM Vulkan (lavapipe)
+
+on:
+  push:
+    branches: ['agent/**']
+    paths:
+      - 'shared/crates/fileid-llm/**'
+      - '.github/workflows/llm-vulkan.yml'
+  pull_request:
+    paths:
+      - 'shared/crates/fileid-llm/**'
+      - '.github/workflows/llm-vulkan.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+
+jobs:
+  lavapipe:
+    name: Vulkan kernels on Mesa's CPU implementation
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: shared/crates/fileid-llm
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Install Rust
+        # Keep in sync with shared/crates/fileid-llm/rust-toolchain.toml.
+        run: rustup toolchain install 1.98 --profile minimal --no-self-update --component clippy && rustup default 1.98
+
+      - name: Install the Vulkan loader, lavapipe and glslang
+        # The loader and the software driver are test fixtures here; nothing is shipped from this job.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers glslang-tools
+
+      - name: Vulkan devices
+        run: |
+          ls /usr/share/vulkan/icd.d/
+          sudo apt-get install -y --no-install-recommends vulkan-tools
+          vulkaninfo --summary | head -40
+
+      - name: Shader digests match the checked-in SPIR-V
+        run: python3 tools/build_shaders.py --digests
+
+      - name: Shaders compile and validate with the runner's glslang
+        # The checked-in SPIR-V comes from glslang 16.7.0 (tools/build_shaders.py --check reproduces
+        # it byte for byte); the runner's older glslang only has to accept the sources.
+        run: |
+          for f in src/vulkan/shaders/*.comp; do
+            glslangValidator -V --target-env vulkan1.0 -Isrc/vulkan/shaders -o /dev/null "$f" >/dev/null
+          done
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Vulkan tests on lavapipe
+        env:
+          FILEID_REQUIRE_VULKAN: '1'
+        run: cargo test --release --locked --lib vulkan:: -- --test-threads=1

@@ -7,7 +7,7 @@ use crate::ipc::{
     ResolveFaceReviewPayload, UndoFaceReviewPayload, Wrap,
 };
 
-type Writer = std::sync::Arc<parking_lot::Mutex<Connection>>;
+type Writer = std::sync::Arc<crate::util::sync::Mutex<Connection>>;
 
 const PENDING: &str = "'suggested','uncertain','ambiguous','rejected'";
 pub(crate) const STALE: &str = "This suggestion changed. Refresh the review list.";
@@ -1069,11 +1069,11 @@ where
     let page = match result {
         Ok(Ok(page)) => page,
         Ok(Err(err)) => {
-            tracing::warn!(?err, action, "face review failed");
+            fileid_log::warn!(?err, action, "face review failed");
             failed(&id, action, failure)
         }
         Err(err) => {
-            tracing::warn!(?err, action, "face review task failed");
+            fileid_log::warn!(?err, action, "face review task failed");
             failed(&id, action, failure)
         }
     };
@@ -1100,7 +1100,7 @@ pub(crate) async fn handle_list(sink: Sink, db: Option<Writer>, payload: ListFac
     let page = match result {
         Ok(Ok(page)) => page,
         other => {
-            tracing::warn!(failed = ?other.map(|inner| inner.err()), "face review list failed");
+            fileid_log::warn!(failed = ?other.map(|inner| inner.err()), "face review list failed");
             failed(&request_id, "list", "The review list could not be read.")
         }
     };

@@ -58,7 +58,7 @@ fn load_suppress_sidecar(tag_list: &Path) -> HashSet<String> {
                 .map(|l| l.to_ascii_lowercase())
                 .collect();
             if !set.is_empty() {
-                tracing::info!(model = "RAM++", count = set.len(), "suppress sidecar loaded");
+                fileid_log::info!(model = "RAM++", count = set.len(), "suppress sidecar loaded");
             }
             set
         }
@@ -99,7 +99,7 @@ impl RamPlusTagger {
             anyhow::bail!("RAM++ tag list {} is empty", tag_list.display());
         }
 
-        tracing::info!(model = "RAM++", tags = tags.len(), "tag list loaded");
+        fileid_log::info!(model = "RAM++", tags = tags.len(), "tag list loaded");
         let n = INPUT_SIZE as usize;
         let (session, input_name) =
             load_session("RAM++", onnx, &[InputSpec::f32(&[Dim::Batch, Dim::Fixed(3), Dim::Fixed(n), Dim::Fixed(n)])])?;
@@ -122,10 +122,10 @@ impl RamPlusTagger {
                         .filter_map(|l| l.trim().parse::<f32>().ok())
                         .collect();
                     if v.len() == tags.len() {
-                        tracing::info!(model = "RAM++", count = v.len(), "per-class thresholds loaded");
+                        fileid_log::info!(model = "RAM++", count = v.len(), "per-class thresholds loaded");
                         Some(v)
                     } else {
-                        tracing::warn!(
+                        fileid_log::warn!(
                             model = "RAM++",
                             got = v.len(),
                             want = tags.len(),
@@ -149,7 +149,7 @@ impl RamPlusTagger {
 // no-op; warn once.
         if let Some(t) = env_threshold
             && t < precision_floor {
-                tracing::warn!(
+                fileid_log::warn!(
                     model = "RAM++",
                     env_threshold = t,
                     precision_floor,
@@ -182,7 +182,7 @@ impl RamPlusTagger {
         let warmup_started = std::time::Instant::now();
         let zero = vec![0u8; (INPUT_SIZE * INPUT_SIZE * 3) as usize];
         let _ = model.tag(&zero, INPUT_SIZE, INPUT_SIZE)?;
-        tracing::info!(
+        fileid_log::info!(
             model = "RAM++",
             warmup_ms = warmup_started.elapsed().as_millis() as u64,
             "warmup complete"
@@ -307,10 +307,9 @@ impl RamPlusTagger {
     /// `resize` is a plain copy at equal dimensions, so feeding the result back through `preprocess` yields the same
     /// tensor.
     pub fn resize_to_input(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
-        let src = image::ImageBuffer::<image::Rgb<u8>, &[u8]>::from_raw(width, height, rgb)
+        let src = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb.to_vec())
             .ok_or_else(|| anyhow::anyhow!("RAM++ preprocess: bad RGB buffer"))?;
-        Ok(image::imageops::resize(&src, INPUT_SIZE, INPUT_SIZE, image::imageops::FilterType::Triangle)
-            .into_raw())
+        Ok(src.resize(INPUT_SIZE, INPUT_SIZE, fileid_image::Filter::Triangle).into_data())
     }
 }
 

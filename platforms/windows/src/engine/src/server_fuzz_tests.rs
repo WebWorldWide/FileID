@@ -349,7 +349,7 @@ impl Drop for EnvGuard {
     }
 }
 
-type PanicLog = Arc<parking_lot::Mutex<BTreeMap<String, usize>>>;
+type PanicLog = Arc<crate::util::sync::Mutex<BTreeMap<String, usize>>>;
 
 pub(crate) fn record_panics(prefix: &'static str) -> (PanicLog, impl FnOnce()) {
     let log: PanicLog = Arc::default();
@@ -423,7 +423,7 @@ fn ipc_fuzzer_never_panics_hangs_or_drops_an_error() {
             sink,
             shutdown: Arc::new(Notify::new()),
             command_shutdown_requested: Arc::default(),
-            db: Some(Arc::new(parking_lot::Mutex::new(writer))),
+            db: Some(Arc::new(crate::util::sync::Mutex::new(writer))),
             catalog_index: None,
             db_path: db_path.clone(),
             scan_state: Arc::default(),
@@ -475,7 +475,7 @@ fn ipc_fuzzer_never_panics_hangs_or_drops_an_error() {
             let started = std::time::Instant::now();
             let handled = tokio::time::timeout(
                 std::time::Duration::from_secs(15) + parse_cost,
-                crate::util::panic_guard::catch_panic(handle_line(&d, &line)),
+                crate::util::panic_guard::catch_panic(Box::pin(handle_line(&d, &line))),
             )
             .await;
             let sample: String = line.chars().take(400).collect();
@@ -597,7 +597,7 @@ async fn a_second_organize_folders_move_is_refused_while_the_first_runs_and_the_
     std::fs::create_dir_all(&dir).unwrap();
     let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
     let (sink, mut events) = Sink::channel_for_test(64);
-    let d = gap_dispatcher(Some(Arc::new(parking_lot::Mutex::new(writer))), sink);
+    let d = gap_dispatcher(Some(Arc::new(crate::util::sync::Mutex::new(writer))), sink);
     let (finish, finished) = tokio::sync::oneshot::channel::<()>();
     let result = || {
         IpcEvent::now(EventPayload::RestructureApplyResult(ipc::Wrap::new(ipc::RestructureApplyResult {

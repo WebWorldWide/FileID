@@ -21,17 +21,17 @@ enum Kind {
 }
 
 fn jpeg(width: u32, height: u32) -> Vec<u8> {
-    let img = image::RgbImage::from_fn(width, height, |x, y| image::Rgb([(x * 7) as u8, (y * 5) as u8, ((x ^ y) * 3) as u8]));
-    let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80).encode_image(&img).unwrap();
-    out
+    let img = fileid_image::Image::from_fn(width, height, fileid_image::Layout::Rgb, |x, y| [(x * 7) as u8, (y * 5) as u8, ((x ^ y) * 3) as u8, 255]);
+    fileid_image::encode_jpeg(&img, 80).unwrap()
 }
 
-fn encoded(format: image::ImageFormat) -> Vec<u8> {
-    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(40, 30, |x, y| image::Rgb([x as u8, y as u8, 99])));
-    let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, format).unwrap();
-    out.into_inner()
+fn encoded(format: fileid_image::Format) -> Vec<u8> {
+    let img = fileid_image::Image::from_fn(40, 30, fileid_image::Layout::Rgb, |x, y| [x as u8, y as u8, 99, 255]);
+    match format {
+        fileid_image::Format::Bmp => fileid_image::encode_bmp(&img),
+        fileid_image::Format::Gif => b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;".to_vec(),
+        other => fileid_image::encode(&img, other).unwrap(),
+    }
 }
 
 fn tiff_raw(preview: &[u8]) -> Vec<u8> {
@@ -165,10 +165,10 @@ fn seeds(heavy: bool) -> Vec<(Kind, Vec<u8>)> {
         (Kind::Image("jpg"), big.clone()),
         (Kind::Image("jpg"), progressive_bomb),
         (Kind::Image("jpg"), tiff_raw(&small)[..200].to_vec().into_iter().chain(small.clone()).collect()),
-        (Kind::Image("png"), encoded(image::ImageFormat::Png)),
-        (Kind::Image("gif"), encoded(image::ImageFormat::Gif)),
-        (Kind::Image("bmp"), encoded(image::ImageFormat::Bmp)),
-        (Kind::Image("tif"), encoded(image::ImageFormat::Tiff)),
+        (Kind::Image("png"), encoded(fileid_image::Format::Png)),
+        (Kind::Image("gif"), encoded(fileid_image::Format::Gif)),
+        (Kind::Image("bmp"), encoded(fileid_image::Format::Bmp)),
+        (Kind::Image("tif"), encoded(fileid_image::Format::Tiff)),
         (Kind::Raw("dng"), tiff_raw(&big)),
         (Kind::Raw("nef"), tiff_raw(&small)),
         (Kind::Raw("raf"), raf(&big)),
@@ -190,12 +190,11 @@ fn seeds(heavy: bool) -> Vec<(Kind, Vec<u8>)> {
     let Some(corpus) = std::env::var_os("FILEID_FUZZ_CORPUS").map(PathBuf::from).filter(|_| heavy) else {
         return out;
     };
-    let mut files: Vec<PathBuf> = walkdir::WalkDir::new(&corpus)
-        .max_depth(6)
+    let mut files: Vec<PathBuf> = crate::util::walk::entries(&corpus, 6, false)
+        .unwrap_or_default()
         .into_iter()
-        .flatten()
-        .filter(|e| e.file_type().is_file())
-        .map(|e| e.into_path())
+        .filter(|(_, file_type)| file_type.is_file())
+        .map(|(path, _)| path)
         .collect();
     files.sort();
     let (mut jpgs, mut raws) = (0, 0);
@@ -265,7 +264,7 @@ fn mutate(mut bytes: Vec<u8>, rng: &mut Rng) -> Vec<u8> {
 fn check_frame(frame: Option<&(Vec<u8>, u32, u32)>) -> Option<String> {
     let (rgb, w, h) = frame?;
     let pixels = u64::from(*w) * u64::from(*h);
-    if pixels > super::tagging::MAX_DECODED_PIXELS {
+    if pixels > super::decode::MAX_DECODED_PIXELS {
         return Some(format!("decoded {w}x{h} over the pixel cap"));
     }
     if rgb.len() as u64 != pixels * 3 {
@@ -275,7 +274,7 @@ fn check_frame(frame: Option<&(Vec<u8>, u32, u32)>) -> Option<String> {
 }
 
 fn run_one(kind: Kind, bytes: &[u8], scratch: &Path, problems: &mut Vec<String>) {
-    use super::tagging as t;
+    use super::decode as t;
     let text = String::from_utf8_lossy(&bytes[..bytes.len().min(256 * 1024)]);
     match kind {
         Kind::Image(ext) => {

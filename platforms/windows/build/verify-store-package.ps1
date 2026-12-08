@@ -21,11 +21,14 @@ try {
         throw 'Package version or architecture does not match the supported release.'
     }
     foreach ($required in @('FileID.exe', 'FileIDEngine.exe', 'FileID.pri',
-'pdfium.dll', 'RuntimeBundles/llama.cpp/llama-server.exe',
+    'RuntimeBundles/llama.cpp/llama-server.exe',
     'RuntimeBundles/llama.cpp/llama-mtmd-cli.exe', 'RuntimeBundles/llama.cpp/LICENSE', 'Assets/StoreLogo.png', 'Assets/Square44x44Logo.png',
-    'Assets/Square150x150Logo.png', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt',
-    'licenses/pdfium/LICENSE')) {
+    'Assets/Square150x150Logo.png', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt')) {
         if (-not $archive.GetEntry($required)) { throw "Package payload missing: $required" }
+    }
+    $pdfium = @($archive.Entries | Where-Object { $_.FullName -match '(^|/)pdfium\.dll$|^licenses/pdfium/' })
+    if ($pdfium.Count -gt 0) {
+        throw "The package carries pdfium ($($pdfium[0].FullName)); the engine draws PDF pages with Windows.Data.Pdf."
     }
     $expectedMachine = @{ 'x64' = 0x8664; 'arm64' = 0xAA64 }[[string]$identity.ProcessorArchitecture]
     foreach ($binary in @('FileIDEngine.exe', 'RuntimeBundles/llama.cpp/llama-server.exe')) {

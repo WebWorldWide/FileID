@@ -8,7 +8,7 @@ use super::launch_tuning;
 use super::vlm_server::{Timings, VlmServer};
 use crate::ipc::ModelBenchmark;
 use anyhow::{bail, Context, Result};
-use image::{Rgb, RgbImage};
+use fileid_image::{Image, Layout};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -30,20 +30,20 @@ pub struct Probe {
     pub expected: &'static str,
 }
 
-fn fill_circle(image: &mut RgbImage, cx: i32, cy: i32, radius: i32, color: [u8; 3]) {
+fn fill_circle(image: &mut Image, cx: i32, cy: i32, radius: i32, color: [u8; 3]) {
     for y in (cy - radius).max(0)..(cy + radius).min(image.height() as i32) {
         for x in (cx - radius).max(0)..(cx + radius).min(image.width() as i32) {
             if (x - cx).pow(2) + (y - cy).pow(2) <= radius * radius {
-                image.put_pixel(x as u32, y as u32, Rgb(color));
+                image.set_pixel(x as u32, y as u32, &color);
             }
         }
     }
 }
 
-fn fill_rect(image: &mut RgbImage, x0: u32, y0: u32, x1: u32, y1: u32, color: [u8; 3]) {
+fn fill_rect(image: &mut Image, x0: u32, y0: u32, x1: u32, y1: u32, color: [u8; 3]) {
     for y in y0..y1.min(image.height()) {
         for x in x0..x1.min(image.width()) {
-            image.put_pixel(x, y, Rgb(color));
+            image.set_pixel(x, y, &color);
         }
     }
 }
@@ -57,8 +57,8 @@ const GRAY: [u8; 3] = [200, 200, 200];
 
 pub fn write_probes(directory: &Path) -> Result<Vec<Probe>> {
     std::fs::create_dir_all(directory)?;
-    let canvas = |background: [u8; 3]| RgbImage::from_pixel(448, 448, Rgb(background));
-    let mut renders: Vec<(&'static str, RgbImage, &'static str, &'static str)> = Vec::new();
+    let canvas = |background: [u8; 3]| Image::from_pixel(448, 448, Layout::Rgb, &background);
+    let mut renders: Vec<(&'static str, Image, &'static str, &'static str)> = Vec::new();
 
     let mut three_red = canvas(WHITE);
     for (x, y) in [(110, 120), (330, 140), (220, 330)] {
@@ -224,7 +224,10 @@ pub async fn measure(server: &VlmServer, probes: &[Probe], cancel: &Arc<AtomicBo
 pub fn summarize(measurement: &Measurement, hardware: &str, tuned: Option<Vec<String>>) -> ModelBenchmark {
     let round = |v: f64, places: i32| (v * 10f64.powi(places)).round() / 10f64.powi(places);
     ModelBenchmark {
-        measured_at: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        measured_at: {
+            let now = crate::util::civil_time::Timestamp::now().utc();
+            format!("{}T{:02}:{:02}:{:02}Z", now.date(), now.hour(), now.minute(), now.second())
+        },
         hardware: hardware.chars().take(200).collect(),
         load_seconds: round(measurement.load_seconds, 2),
         prompt_tokens_per_second: median(&measurement.prompt_rates).map(|v| round(v, 1)),
@@ -258,7 +261,7 @@ where
         match launch(candidate.clone()).await {
             Ok((output, rate)) if output == baseline.0 && best.as_ref().is_none_or(|(_, b)| rate > *b) => best = Some((candidate, rate)),
             Ok(_) => {}
-            Err(error) => tracing::info!(?error, ?candidate, "[BENCH] tuning candidate failed"),
+            Err(error) => fileid_log::info!(?error, ?candidate, "[BENCH] tuning candidate failed"),
         }
     }
     best.filter(|(_, rate)| *rate > baseline.1 * 1.05)
@@ -354,7 +357,7 @@ fn import_legacy(path: &Path, bytes: &[u8], hardware: &str) -> Option<Store> {
         let _ = std::fs::copy(path, &backup);
     }
     if let Err(error) = write_store(path, &store) {
-        tracing::warn!(?error, "could not rewrite the benchmark store in the shared format");
+        fileid_log::warn!(?error, "could not rewrite the benchmark store in the shared format");
     }
     Some(store)
 }
@@ -391,7 +394,7 @@ pub async fn run(model_kind: &str, tuning: bool, cancel: Arc<AtomicBool>, mut pr
     let outcome = async {
         progress("loading", 0, 1);
         let started = Instant::now();
-        let server = VlmServer::start(&gguf, &mmproj, &cancel).await?;
+        let server = VlmServer::start_llama_server(&gguf, &mmproj, &cancel, None).await?;
         let load_seconds = started.elapsed().as_secs_f64();
         let measured = measure(&server, &probes, &cancel, |done, total| progress("measuring", done, total)).await;
         let baseline = if tuning && measured.is_ok() { Some(tuning_sample(&server, &probes[0], &cancel).await) } else { None };
@@ -422,7 +425,7 @@ pub async fn run(model_kind: &str, tuning: bool, cancel: Arc<AtomicBool>, mut pr
             if let (Some((arguments, rate)), Some((model, bytes))) = (winner, launch_tuning::model_key(&gguf)) {
                 launch_tuning::save(launch_tuning::Profile {
                     model, model_bytes: bytes, hardware: hardware.clone(), arguments: arguments.clone(),
-                    measured_at: chrono::Utc::now().to_rfc3339(), generated_tokens_per_second: rate, baseline_tokens_per_second: baseline.1,
+                    measured_at: crate::util::civil_time::Timestamp::now().to_rfc3339(), generated_tokens_per_second: rate, baseline_tokens_per_second: baseline.1,
                 })?;
                 tuned = Some(arguments);
             }

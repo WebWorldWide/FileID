@@ -660,7 +660,7 @@ fn persist_clusters(tx: &rusqlite::Connection, plan: &PersistPlan<'_>, now: f64)
             update.execute(rusqlite::params![person_id, face_id])?;
         }
     }
-    tracing::info!(changed = changes.len(), assigned = target_by_face.len(), "[CLUSTER] updated faces whose person changed");
+    fileid_log::info!(changed = changes.len(), assigned = target_by_face.len(), "[CLUSTER] updated faces whose person changed");
     tx.execute("DELETE FROM persons WHERE id NOT IN (SELECT id FROM face_cluster_keep)", [])?;
     tx.execute_batch("DROP TABLE face_cluster_preserve; DROP TABLE face_cluster_keep;")?;
     Ok(cid_to_person)
@@ -764,7 +764,7 @@ pub(crate) fn ensure_compatible_face_space(conn: &rusqlite::Connection) -> anyho
     Ok(check.space)
 }
 
-fn run_portable(db: &parking_lot::Mutex<rusqlite::Connection>) -> anyhow::Result<FaceClusteringResult> {
+fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::Result<FaceClusteringResult> {
         let started = Instant::now();
         let count: u64 = db.lock().query_row("SELECT COUNT(*) FROM face_prints WHERE arcface_embedding IS NOT NULL AND COALESCE(excluded,0)=0", [], |row| row.get(0))?;
         let _lease = crate::resource_scheduler::ResourceScheduler::shared().reserve(
@@ -1080,7 +1080,7 @@ fn run_portable(db: &parking_lot::Mutex<rusqlite::Connection>) -> anyhow::Result
                 &protected_clusters,
             );
         if anchors.len() != before_bimodal_split {
-            tracing::info!(
+            fileid_log::info!(
                 before = before_bimodal_split,
                 after = anchors.len(),
                 split = anchors.len() - before_bimodal_split,
@@ -1132,7 +1132,7 @@ fn run_portable(db: &parking_lot::Mutex<rusqlite::Connection>) -> anyhow::Result
                     threshold,
                 );
             if an.len() != before {
-                tracing::info!(
+                fileid_log::info!(
                     before,
                     after = an.len(),
                     merged = before - an.len(),
@@ -1183,7 +1183,7 @@ fn run_portable(db: &parking_lot::Mutex<rusqlite::Connection>) -> anyhow::Result
                 &recovery_blocked_targets,
             );
             if an.len() != before_recovery {
-                tracing::info!(
+                fileid_log::info!(
                     before = before_recovery,
                     after = an.len(),
                     recovered = before_recovery - an.len(),
@@ -1212,7 +1212,7 @@ fn run_portable(db: &parking_lot::Mutex<rusqlite::Connection>) -> anyhow::Result
                     &always_keep,
                 );
             if a.len() != before_outlier_suppression {
-                tracing::info!(
+                fileid_log::info!(
                     before = before_outlier_suppression,
                     after = a.len(),
                     suppressed = before_outlier_suppression - a.len(),
@@ -1233,7 +1233,7 @@ fn run_portable(db: &parking_lot::Mutex<rusqlite::Connection>) -> anyhow::Result
                     &always_keep,
                 );
             if an.len() != before_supp {
-                tracing::info!(
+                fileid_log::info!(
                     before = before_supp,
                     after = an.len(),
                     suppressed = before_supp - an.len(),
@@ -1313,10 +1313,10 @@ fn run_portable(db: &parking_lot::Mutex<rusqlite::Connection>) -> anyhow::Result
         if let Some((model, processing)) = &space {
             let stats = face_review::assess(&tx, &held, model, processing, &face_review::Settings::from_env(), now)?;
             if stats != face_review::AssessStats::default() {
-                tracing::info!(queued = stats.queued, assigned = stats.assigned, unmatched = stats.unmatched, "[CLUSTER] assessed new faces for review");
+                fileid_log::info!(queued = stats.queued, assigned = stats.assigned, unmatched = stats.unmatched, "[CLUSTER] assessed new faces for review");
             }
             let (merges, splits) = super::face_queues::refresh(&tx, model, processing, &super::face_queues::QueueSettings::from_env(), now)?;
-            tracing::info!(merges, splits, "[CLUSTER] stored merge and split suggestions");
+            fileid_log::info!(merges, splits, "[CLUSTER] stored merge and split suggestions");
         }
         let review_queued = face_review::pending_count(&tx)?;
         let person_count = crate::read::people::active_person_count(&tx)?;
@@ -1342,7 +1342,7 @@ fn run_portable(db: &parking_lot::Mutex<rusqlite::Connection>) -> anyhow::Result
 /// Faces wait for a person and the catalog is not exactly as the last
 /// finished pass left it, so a rescan that found nothing new starts nothing.
 #[cfg(any(test, all(target_os = "macos", feature = "apple-adapters")))]
-pub(crate) fn needed_after_scan(db: &parking_lot::Mutex<rusqlite::Connection>) -> bool {
+pub(crate) fn needed_after_scan(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> bool {
     skip::with_reader(db, |conn| {
         let waiting: bool = conn
             .query_row("SELECT EXISTS(SELECT 1 FROM face_prints WHERE person_id IS NULL)", [], |row| row.get(0))
@@ -1354,7 +1354,7 @@ pub(crate) fn needed_after_scan(db: &parking_lot::Mutex<rusqlite::Connection>) -
 /// Marks a pass accepted, before it waits behind a scan, so a quit while it waits still resumes it. If the pass is
 /// dropped without ever starting (a paused scan refused it), the marker is cleared.
 pub(crate) struct PendingPass {
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     waiting: bool,
 }
 
@@ -1372,7 +1372,7 @@ impl Drop for PendingPass {
     }
 }
 
-pub(crate) fn mark_pending(db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>) -> PendingPass {
+pub(crate) fn mark_pending(db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>) -> PendingPass {
     skip::with_reader(db, skip::mark_running);
     PendingPass { db: db.clone(), waiting: true }
 }
@@ -1380,7 +1380,7 @@ pub(crate) fn mark_pending(db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Conn
 /// A pass the app or engine cut off (quit mid-grouping) left its marker: faces still wait and nothing changed them
 /// since, so grouping resumes at launch, finishing only what is left. A marker with nothing waiting is cleared.
 #[cfg(any(test, all(target_os = "macos", feature = "apple-adapters")))]
-pub(crate) fn interrupted_pass_to_resume(db: &parking_lot::Mutex<rusqlite::Connection>) -> bool {
+pub(crate) fn interrupted_pass_to_resume(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> bool {
     skip::with_reader(db, |conn| {
         if !skip::was_interrupted(conn) {
             return false;
@@ -1399,7 +1399,7 @@ pub(crate) fn interrupted_pass_to_resume(db: &parking_lot::Mutex<rusqlite::Conne
 /// The answer to a pass that cannot embed faces: the model is not installed or does not start. Only said
 /// while some face still has no vector (a fully embedded catalog clusters without the model).
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
-fn embedder_problem(db: &parking_lot::Mutex<rusqlite::Connection>) -> Option<(&'static str, String)> {
+fn embedder_problem(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> Option<(&'static str, String)> {
     let unembedded: bool = db
         .lock()
         .query_row("SELECT EXISTS(SELECT 1 FROM face_prints WHERE arcface_embedding IS NULL AND COALESCE(excluded,0)=0)", [], |row| row.get(0))
@@ -1410,7 +1410,7 @@ fn embedder_problem(db: &parking_lot::Mutex<rusqlite::Connection>) -> Option<(&'
     match crate::apple::faces::shared_sface() {
         Some(Ok(_)) => None,
         Some(Err(error)) => {
-            tracing::warn!(?error, "face_cluster_embedder_load_failed");
+            fileid_log::warn!(?error, "face_cluster_embedder_load_failed");
             Some((
                 "face_cluster_embedder_load_failed",
                 "The face recognition model couldn't start. Quit and reopen FileID. If it keeps happening, download the model again in Settings.".to_string(),
@@ -1429,10 +1429,10 @@ fn embedder_problem(db: &parking_lot::Mutex<rusqlite::Connection>) -> Option<(&'
 /// A pass the runtime cancelled (another scan took over) is not a failure: the scan that follows groups the faces again.
 fn task_did_not_complete(error: &tokio::task::JoinError) -> IpcEvent {
     if error.is_cancelled() {
-        tracing::info!("face clustering was cancelled; it runs again after the next scan");
+        fileid_log::info!("face clustering was cancelled; it runs again after the next scan");
         return EngineError::event("face_clustering_cancelled", "FileID will finish grouping faces after the scan.");
     }
-    tracing::warn!(?error, "face clustering task did not complete");
+    fileid_log::warn!(?error, "face clustering task did not complete");
     EngineError::event("face_clustering_failed", "FileID couldn't finish grouping faces. Try again.")
 }
 
@@ -1443,7 +1443,7 @@ pub(crate) type FindingFaces = Arc<dyn Fn(Option<(usize, usize)>) + Send + Sync>
 fn stopped_for_shutdown(cancel: &AtomicBool, active: &AtomicBool) -> bool {
     let stopped = cancel.load(Ordering::Acquire);
     if stopped {
-        tracing::info!("[CLUSTER] grouping stopped for shutdown; it resumes at the next launch");
+        fileid_log::info!("[CLUSTER] grouping stopped for shutdown; it resumes at the next launch");
         release_active_before_terminal(active);
     }
     stopped
@@ -1451,7 +1451,7 @@ fn stopped_for_shutdown(cancel: &AtomicBool, active: &AtomicBool) -> bool {
 
 pub(crate) async fn handle_run_face_clustering(
     sink: Sink,
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     active: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
     #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(unused_variables))] finding: FindingFaces,
@@ -1482,7 +1482,7 @@ pub(crate) async fn handle_run_face_clustering(
     let started = Instant::now();
     let skip_db = db.clone();
     if let Ok(Some(mut remembered)) = tokio::task::spawn_blocking(move || skip::with_reader(&skip_db, skip::unchanged)).await {
-        tracing::info!("[CLUSTER] nothing changed since the last pass; skipped");
+        fileid_log::info!("[CLUSTER] nothing changed since the last pass; skipped");
         remembered.duration_seconds = started.elapsed().as_secs_f64();
         skip::with_reader(&db, skip::mark_finished);
         release_active_before_terminal(&active);
@@ -1550,7 +1550,7 @@ pub(crate) async fn handle_run_face_clustering(
             .await;
         }
         Ok(Err(err)) => {
-            tracing::warn!(?err, "face clustering failed");
+            fileid_log::warn!(?err, "face clustering failed");
             sink.send(EngineError::event(
                 "face_clustering_failed",
                 "FileID couldn't finish grouping faces. Try again.",
@@ -1573,7 +1573,7 @@ mod tests {
     fn a_pass_starts_after_a_scan_only_while_faces_wait_for_a_person_and_the_catalog_moved() {
         let directory = std::env::temp_dir().join(format!("fileid-after-scan-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
-        let db = parking_lot::Mutex::new(crate::db::open_writer(&directory.join("catalog.sqlite")).unwrap());
+        let db = crate::util::sync::Mutex::new(crate::db::open_writer(&directory.join("catalog.sqlite")).unwrap());
         assert!(!needed_after_scan(&db), "no faces");
         db.lock()
             .execute_batch(
@@ -1597,10 +1597,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
     }
 
-    fn catalog_with_waiting_face() -> (std::path::PathBuf, std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>) {
+    fn catalog_with_waiting_face() -> (std::path::PathBuf, std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>) {
         let directory = std::env::temp_dir().join(format!("fileid-resume-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(crate::db::open_writer(&directory.join("catalog.sqlite")).unwrap()));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(crate::db::open_writer(&directory.join("catalog.sqlite")).unwrap()));
         db.lock()
             .execute_batch(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,modified_at,scanned_at,kind,extension) VALUES (1,'/a.jpg',1,100,10,0,'image','jpg');
@@ -2497,13 +2497,13 @@ mod tests {
              CREATE TEMP TRIGGER count_face_writes AFTER UPDATE OF person_id ON face_prints BEGIN INSERT INTO face_writes VALUES(new.id); END;",
         )
         .unwrap();
-        let db = parking_lot::Mutex::new(conn);
-        let owners = |db: &parking_lot::Mutex<rusqlite::Connection>| -> Vec<(i64, Option<i64>)> {
+        let db = crate::util::sync::Mutex::new(conn);
+        let owners = |db: &crate::util::sync::Mutex<rusqlite::Connection>| -> Vec<(i64, Option<i64>)> {
             let conn = db.lock();
             let mut statement = conn.prepare("SELECT id, person_id FROM face_prints ORDER BY id").unwrap();
             statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().flatten().collect()
         };
-        let writes = |db: &parking_lot::Mutex<rusqlite::Connection>| -> i64 {
+        let writes = |db: &crate::util::sync::Mutex<rusqlite::Connection>| -> i64 {
             let conn = db.lock();
             let count = conn.query_row("SELECT COUNT(*) FROM face_writes", [], |row| row.get(0)).unwrap();
             conn.execute("DELETE FROM face_writes", []).unwrap();
@@ -2554,7 +2554,7 @@ mod tests {
         for id in 7..=12 {
             add_face(&conn, id, 1, 0.05);
         }
-        let db = parking_lot::Mutex::new(conn);
+        let db = crate::util::sync::Mutex::new(conn);
         let first = run_portable(&db).unwrap();
         assert_eq!(first.person_count, 2);
         db.lock().execute("UPDATE files SET failed=1 WHERE id<=6", []).unwrap();

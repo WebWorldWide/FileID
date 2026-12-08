@@ -60,6 +60,8 @@ before the engine's first start. --verify-fixture <name> seeds such a folder in 
 again, which must give the same folder; it needs no engine. Fixture text expands {root}, {state}, {std_root},
 {std_state} (the folders as Foundation standardizes them), {device} (the library's volume), {inode:rel},
 {state_inode:rel}, {path_hash:rel} and {std_path_hash:rel}.
+A case with "model": {"gguf": "<catalog id>"} needs model.gguf and mmproj.gguf under
+$FILEID_CONFORMANCE_GGUF/<catalog id> and is staged into the case's own Models folder.
 A case with "model": {"repo": "<org>/<name>"} needs that MLX model installed
 ($FILEID_CONFORMANCE_MODELS, else ~/Documents/huggingface, read only) and is skipped
 without it: a real model is too large to ship in the repo and no engine may download
@@ -828,20 +830,32 @@ def divergence_for(case, flavor, os_name):
 
 
 def model_source(case):
-    """The installed copy of the case's "model" (a Hugging Face repo such as
-    mlx-community/Qwen3-VL-2B-Instruct-4bit), or None. Looks under
-    $FILEID_CONFORMANCE_MODELS, else ~/Documents/huggingface; read only."""
+    """The installed copy of the case's "model", or None. {"repo": "<org>/<name>"} is an MLX
+    model under $FILEID_CONFORMANCE_MODELS, else ~/Documents/huggingface; {"gguf": "<catalog id>"}
+    is a folder holding model.gguf and mmproj.gguf under $FILEID_CONFORMANCE_GGUF/<catalog id>.
+    Both are read only."""
     wanted = case.get("model")
     if not wanted:
         return None
+    if "gguf" in wanted:
+        root = os.environ.get("FILEID_CONFORMANCE_GGUF")
+        folder = Path(root) / wanted["gguf"] if root else None
+        return folder if folder and (folder / "model.gguf").is_file() and (folder / "mmproj.gguf").is_file() else None
     root = Path(os.environ.get("FILEID_CONFORMANCE_MODELS") or Path.home() / "Documents/huggingface")
     folder = root / "models" / wanted["repo"]
     return folder if (folder / "config.json").is_file() and (folder / ".fileid-installed").is_file() else None
 
 
 def stage_model(ctx, source):
-    """Clone the installed model into this case's Hugging Face root and point both
-    engines at it, so no engine touches (or writes install records into) the original."""
+    """Clone the installed model into this case's scratch state and point both engines at it,
+    so no engine touches (or writes install records into) the original."""
+    if "gguf" in ctx.case["model"]:
+        target = ctx.state / "Models/vlm" / f"catalog-{ctx.case['model']['gguf']}"
+        target.mkdir(parents=True)
+        for name in ("model.gguf", "mmproj.gguf"):
+            if subprocess.run(["cp", "-c", str(source / name), str(target / name)], capture_output=True, check=False).returncode != 0:
+                shutil.copyfile(source / name, target / name)
+        return
     target = ctx.state.parent / "hf/models" / ctx.case["model"]["repo"]
     target.parent.mkdir(parents=True)
     if subprocess.run(["cp", "-cR", str(source), str(target)], capture_output=True, check=False).returncode != 0:
@@ -1383,12 +1397,14 @@ def main():
         needs_symlinks = bool(case.get("requiresSymlinks")) and not symlinks_ok
         no_model = case.get("model") and model_source(case) is None
         unhosted = case.get("appHosted") and not hosted_engine
-        if needs_trash_root or unhosted or needs_symlinks or no_model or args.os not in case.get("os", [args.os]):
+        plain_only = case.get("appHosted") is False and hosted_engine
+        if needs_trash_root or unhosted or plain_only or needs_symlinks or no_model or args.os not in case.get("os", [args.os]):
             counts["skip"] += 1
             reason = ("needs a test-trash-root engine build (--test-trash-root)" if needs_trash_root
                       else "needs a runner account that may create symlinks" if needs_symlinks
                       else "needs the engine the Mac app hosts" if unhosted
-                      else f"model {case['model']['repo']} is not installed" if no_model
+                      else "needs the plain engine, not the one the Mac app hosts" if plain_only
+                      else f"model {case['model'].get('repo') or case['model'].get('gguf')} is not installed" if no_model
                       else "not applicable here")
             print(f"SKIP   {name} ({reason})")
             continue

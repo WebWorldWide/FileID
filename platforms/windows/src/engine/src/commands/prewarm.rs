@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 
 use crate::downloader::{
     download_parallel, required_install_free_bytes, DownloadProgress, DownloadRequest,
@@ -84,13 +84,13 @@ pub fn cancel_prewarm(model_kind: Option<&str>) {
                 .entry(kind.to_string())
                 .or_insert_with(|| Arc::new(AtomicBool::new(false)))
                 .store(true, Ordering::Relaxed);
-            tracing::info!(model_kind = kind, "CancelPrewarm received (per-model)");
+            fileid_log::info!(model_kind = kind, "CancelPrewarm received (per-model)");
         }
         None => {
             for flag in guard.values() {
                 flag.store(true, Ordering::Relaxed);
             }
-            tracing::info!("CancelPrewarm received (all in-flight)");
+            fileid_log::info!("CancelPrewarm received (all in-flight)");
         }
     }
 }
@@ -147,7 +147,7 @@ async fn prepare_repo_install(
             total_bytes: None,
         }))))
         .await;
-        tracing::info!(model_kind, outcome = "already_installed", "[PREWARM] exiting");
+        fileid_log::info!(model_kind, outcome = "already_installed", "[PREWARM] exiting");
         return None;
     }
     let failed = |message: String| EngineError::new("prewarm_failed", format!("Prewarm {} failed: {message}", repo.display_name)).with_model(model_kind.to_string()).into_event();
@@ -167,7 +167,7 @@ async fn prepare_repo_install(
                 sink.send(EngineError::new("prewarm_cancelled", format!("Download of {model_kind} cancelled.")).with_model(model_kind.to_string()).into_event()).await;
                 return None;
             }
-            tracing::warn!(model_kind, "model file listing failed; details suppressed");
+            fileid_log::warn!(model_kind, "model file listing failed; details suppressed");
             let (kind, hint) = download_failure_kind_and_hint(crate::downloader::chain_has_pin_failure(&err), crate::downloader::chain_has_disk_full(&err));
             sink.send(EngineError::new(kind, format!("Couldn't list the files of {}.\n\n{hint}", repo.display_name)).with_model(model_kind.to_string()).into_event()).await;
             return None;
@@ -200,7 +200,7 @@ async fn finish_repo_install(sink: &Sink, model_kind: &str, plan: mlx::Plan, tot
                 total_bytes: Some(total_bytes),
             }))))
             .await;
-            tracing::info!(model_kind, outcome = "installed", "[PREWARM] exiting");
+            fileid_log::info!(model_kind, outcome = "installed", "[PREWARM] exiting");
         }
         outcome => {
             let reason = match outcome {
@@ -209,7 +209,7 @@ async fn finish_repo_install(sink: &Sink, model_kind: &str, plan: mlx::Plan, tot
             };
             let message = format!("Couldn't verify {display_name}: {reason}. The model was not marked installed; try again.");
             sink.send(EngineError::new("model_integrity_failed", message).with_model(model_kind.to_string()).into_event()).await;
-            tracing::warn!(model_kind, outcome = "verification_failed", "[PREWARM] exiting");
+            fileid_log::warn!(model_kind, outcome = "verification_failed", "[PREWARM] exiting");
         }
     }
 }
@@ -267,10 +267,10 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
     ))))
     .await;
 
-    tracing::info!(model_kind = %model_kind, "[PREWARM] entered handler");
+    fileid_log::info!(model_kind = %model_kind, "[PREWARM] entered handler");
 
     let in_flight = in_flight_downloads();
-    // Check + insert under a short-lived guard. parking_lot's MutexGuard is
+    // Check + insert under a short-lived guard. The MutexGuard is
     // !Send, so we MUST drop it before the first .await below.
     let already_in_flight = {
         let mut guard = in_flight.lock();
@@ -282,7 +282,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
         }
     };
     if already_in_flight {
-        tracing::info!(model = %model_kind, "prewarm already in flight; ignoring duplicate request");
+        fileid_log::info!(model = %model_kind, "prewarm already in flight; ignoring duplicate request");
         sink.send(IpcEvent::now(EventPayload::ModelDownloadProgress(Wrap::new(
             ModelDownloadProgress {
                 model_kind: model_kind.clone(),
@@ -293,7 +293,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
             },
         ))))
         .await;
-        tracing::info!(model_kind = %model_kind, outcome = "duplicate_in_flight", "[PREWARM] exiting");
+        fileid_log::info!(model_kind = %model_kind, outcome = "duplicate_in_flight", "[PREWARM] exiting");
         return;
     }
     let _release = ReleaseOnDrop {
@@ -317,7 +317,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
         .with_model(model_kind.clone())
         .into_event())
         .await;
-        tracing::warn!(model_kind = %model_kind, error = %err, outcome = "models_dir_unavailable", "[PREWARM] exiting");
+        fileid_log::warn!(model_kind = %model_kind, error = %err, outcome = "models_dir_unavailable", "[PREWARM] exiting");
         return;
     }
 
@@ -340,12 +340,12 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
             .with_model(model_kind.clone())
             .into_event())
             .await;
-            tracing::warn!(model_kind = %model_kind, outcome = "unknown_model", "[PREWARM] exiting");
+            fileid_log::warn!(model_kind = %model_kind, outcome = "unknown_model", "[PREWARM] exiting");
             return;
         }
     };
 
-    tracing::info!(model = %model.id, files = model.files.len(), "starting prewarm");
+    fileid_log::info!(model = %model.id, files = model.files.len(), "starting prewarm");
 
     if registry::installation_complete(&model) {
         sink.send(IpcEvent::now(EventPayload::ModelDownloadProgress(Wrap::new(
@@ -358,7 +358,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
             },
         ))))
         .await;
-        tracing::info!(model_kind = %model_kind, outcome = "already_installed", "[PREWARM] exiting");
+        fileid_log::info!(model_kind = %model_kind, outcome = "already_installed", "[PREWARM] exiting");
         return;
     }
 
@@ -379,7 +379,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
                 .with_model(model_kind.clone())
                 .into_event())
                 .await;
-                tracing::warn!(model_kind = %model_kind, required_free, available, outcome = "insufficient_disk", "[PREWARM] exiting");
+                fileid_log::warn!(model_kind = %model_kind, required_free, available, outcome = "insufficient_disk", "[PREWARM] exiting");
                 return;
             }
     let total_estimate = total_bytes_estimate.max(1);
@@ -458,7 +458,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
             .unwrap_or("file")
             .to_string();
         let file_bytes_mb = file.approx_bytes / (1024 * 1024);
-        tracing::info!(
+        fileid_log::info!(
             model_kind = %model_kind,
             file_idx = idx,
             file_total = file_count,
@@ -501,7 +501,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
         errs.retain(|(label, dest, _)| {
             let keep = !crate::models::registry::is_optional_artifact(dest);
             if !keep {
-                tracing::warn!(file = %label, "optional model file could not be downloaded; the model works without it");
+                fileid_log::warn!(file = %label, "optional model file could not be downloaded; the model works without it");
             }
             keep
         });
@@ -519,11 +519,11 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
             .with_model(model_kind.clone())
             .into_event())
             .await;
-            tracing::info!(model_kind = %model_kind, outcome = "cancelled", "[PREWARM] exiting");
+            fileid_log::info!(model_kind = %model_kind, outcome = "cancelled", "[PREWARM] exiting");
             return;
         }
         for (label, _, _) in &errs {
-            tracing::warn!(file = %label, "model download failed; path-bearing details suppressed");
+            fileid_log::warn!(file = %label, "model download failed; path-bearing details suppressed");
         }
         let (first_label, first_dest, _) = &errs[0];
         let summary = if errs.len() == 1 {
@@ -546,7 +546,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
         .with_model(model_kind.clone())
         .into_event())
         .await;
-        tracing::warn!(model_kind = %model_kind, outcome = "download_failed", error_kind = kind, failed = errs.len(), "[PREWARM] exiting");
+        fileid_log::warn!(model_kind = %model_kind, outcome = "download_failed", error_kind = kind, failed = errs.len(), "[PREWARM] exiting");
         return;
     }
     for idx in regular_indices.iter().copied() {
@@ -562,7 +562,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
             .unwrap_or("file")
             .to_string();
         let file_bytes_mb = file.approx_bytes / (1024 * 1024);
-        tracing::info!(
+        fileid_log::info!(
             model_kind = %model_kind,
             file_idx = idx,
             file_total = file_count,
@@ -588,10 +588,10 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
                 .with_model(model_kind.clone())
                 .into_event())
                 .await;
-                tracing::info!(model_kind = %model_kind, outcome = "cancelled", "[PREWARM] exiting");
+                fileid_log::info!(model_kind = %model_kind, outcome = "cancelled", "[PREWARM] exiting");
                 return;
             }
-            tracing::warn!(file = %label, "model download failed; path-bearing details suppressed");
+            fileid_log::warn!(file = %label, "model download failed; path-bearing details suppressed");
             let (kind, hint) = download_failure_kind_and_hint(
                 crate::downloader::chain_has_pin_failure(&err),
                 crate::downloader::chain_has_disk_full(&err),
@@ -604,14 +604,14 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
             .with_model(model_kind.clone())
             .into_event())
             .await;
-            tracing::warn!(model_kind = %model_kind, outcome = "download_failed", error_kind = kind, file = %label, "[PREWARM] exiting");
+            fileid_log::warn!(model_kind = %model_kind, outcome = "download_failed", error_kind = kind, file = %label, "[PREWARM] exiting");
             return;
         }
         let dest = file.dest.clone();
         let extract =
             tokio::task::spawn_blocking(move || util::zip::extract_into_parent(&dest)).await;
         if extract.unwrap_or(Err(anyhow::anyhow!("zip extract panicked"))).is_err() {
-            tracing::warn!(file = %label, "zip extract failed; path-bearing details suppressed");
+            fileid_log::warn!(file = %label, "zip extract failed; path-bearing details suppressed");
             sink.send(EngineError::new(
                 "zip_extract_failed",
                 format!(
@@ -622,7 +622,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
             .with_model(model_kind.clone())
             .into_event())
             .await;
-            tracing::warn!(model_kind = %model_kind, outcome = "zip_extract_failed", file = %label, "[PREWARM] exiting");
+            fileid_log::warn!(model_kind = %model_kind, outcome = "zip_extract_failed", file = %label, "[PREWARM] exiting");
             return;
         }
         let _ = std::fs::remove_file(&file.dest);
@@ -630,7 +630,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
             // Log path-redacted failures so a pack whose GPU DLLs won't be on the search path is diagnosable; an empty Vec is full success.
             let failed = platform::register_dll_dirs_under(parent);
             for dir in &failed {
-                tracing::warn!(
+                fileid_log::warn!(
                     dir = %platform::redact_path_for_log(dir),
                     "[PREWARM] AddDllDirectory failed for pack dir; its DLLs may not load"
                 );
@@ -649,7 +649,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
     if let Some(sentinel) = registry::sentinel_path(&model) {
         if let Some(parent) = sentinel.parent()
             && let Err(err) = tokio::fs::create_dir_all(parent).await {
-                tracing::error!(?err, dir = %crate::platform::redact_path_for_log(parent), "could not create .sentinels dir");
+                fileid_log::error!(?err, dir = %crate::platform::redact_path_for_log(parent), "could not create .sentinels dir");
                 sink.send(EngineError::new(
                     "sentinel_dir_create_failed",
                     format!("FileID downloaded {} but couldn't finish installing it. Try again.", model.display_name),
@@ -661,7 +661,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
                 return;
             }
         let Some(attestation) = registry::installation_attestation(&model) else {
-            tracing::error!(model_kind = %model_kind, "installed model files could not be attested");
+            fileid_log::error!(model_kind = %model_kind, "installed model files could not be attested");
             sink.send(EngineError::new(
                 "sentinel_attestation_failed",
                 format!("FileID downloaded {} but couldn't finish installing it. Try again.", model.display_name),
@@ -673,7 +673,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
         };
         let tmp = sentinel.with_extension("installed.tmp");
         if let Err(err) = tokio::fs::write(&tmp, attestation.as_bytes()).await {
-            tracing::error!(?err, tmp = %crate::platform::redact_path_for_log(&tmp), "sentinel tmp write failed");
+            fileid_log::error!(?err, tmp = %crate::platform::redact_path_for_log(&tmp), "sentinel tmp write failed");
             // A failed write can leave a partial .tmp behind; remove it (mirroring
             // the rename path below) so a half-written marker isn't left on disk.
             let _ = tokio::fs::remove_file(&tmp).await;
@@ -688,7 +688,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
             return;
         }
         if let Err(err) = tokio::fs::rename(&tmp, &sentinel).await {
-            tracing::error!(
+            fileid_log::error!(
                 ?err,
                 from = %crate::platform::redact_path_for_log(&tmp),
                 to = %crate::platform::redact_path_for_log(&sentinel),
@@ -717,7 +717,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
         },
     ))))
     .await;
-    tracing::info!(model_kind = %model_kind, outcome = "installed", "[PREWARM] exiting");
+    fileid_log::info!(model_kind = %model_kind, outcome = "installed", "[PREWARM] exiting");
 }
 
 #[cfg(test)]

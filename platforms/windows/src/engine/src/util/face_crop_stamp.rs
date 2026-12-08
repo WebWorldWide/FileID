@@ -54,11 +54,14 @@ mod tests {
 
     #[test]
     fn a_stamped_crop_still_decodes() {
-        let mut encoded = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new(&mut encoded)
-            .encode(&[200u8; 8 * 8 * 3], 8, 8, image::ExtendedColorType::Rgb8)
-            .unwrap();
-        let decoded = image::load_from_memory_with_format(&stamp(&encoded), image::ImageFormat::Jpeg).unwrap();
+        let img = fileid_image::Image::from_pixel(8, 8, fileid_image::Layout::Rgb, &[200, 200, 200]);
+        let encoded = fileid_image::encode_jpeg(&img, 85).unwrap();
+        let decoded = fileid_image::decode_as(
+            &stamp(&encoded),
+            fileid_image::Format::Jpeg,
+            &fileid_image::Limits::default(),
+        )
+        .unwrap();
         assert_eq!((decoded.width(), decoded.height()), (8, 8));
     }
 }

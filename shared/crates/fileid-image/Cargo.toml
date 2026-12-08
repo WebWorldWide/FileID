@@ -1,0 +1,24 @@
+[package]
+name = "fileid-image"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Bounded still-image codecs for FileID: PNG, GIF, BMP, WebP and TIFF decoding, PNG, JPEG and TIFF encoding, resizing and EXIF orientation."
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+fileid-jpeg = { version = "0.1.0", path = "../fileid-jpeg" }
+fileid-zip = { version = "0.1.0", path = "../fileid-zip" }
+fileid-video = { version = "0.1.0", path = "../fileid-video" }
+
+[dev-dependencies]
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp", "tiff", "gif"] }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[profile.release]
+debug = 0

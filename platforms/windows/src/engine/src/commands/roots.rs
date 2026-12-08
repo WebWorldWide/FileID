@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::Connection;
 
 use crate::ipc::sink::Sink;
@@ -130,7 +130,7 @@ pub fn list(conn: &Connection) -> rusqlite::Result<Vec<LibraryRoot>> {
         let scope = RootScope::new(&path, &others);
         let (file_count, total_bytes): (i64, i64) = conn.query_row(
             &totals,
-            rusqlite::params![exact, low, high, scope.param(), crate::scan_session::HIDDEN_ROW_MESSAGE, crate::db::zero_byte::ZERO_BYTE_REASON],
+            rusqlite::params![exact, low, high, scope.param(), crate::scan_roots::HIDDEN_ROW_MESSAGE, crate::db::zero_byte::ZERO_BYTE_REASON],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         let online = is_online(&path);
@@ -163,11 +163,11 @@ pub async fn handle(sink: Sink, database: Option<Arc<Mutex<Connection>>>, payloa
     match result {
         Ok(Ok(roots)) => sink.send(IpcEvent::now(EventPayload::RootsList(Wrap::new(RootsList { request_id, roots })))).await,
         Ok(Err(error)) => {
-            tracing::warn!(?error, "listRoots failed");
+            fileid_log::warn!(?error, "listRoots failed");
             sink.send(EngineError::event("list_roots_failed", "FileID couldn't read your list of folders. Try again.")).await;
         }
         Err(error) => {
-            tracing::warn!(?error, "listRoots task did not complete");
+            fileid_log::warn!(?error, "listRoots task did not complete");
             sink.send(EngineError::event("list_roots_failed", "FileID couldn't read your list of folders. Try again.")).await;
         }
     }
@@ -198,7 +198,7 @@ mod tests {
               (5,'/Volumes/__fileid_test_absent__/Cameras/e.jpg',5,1600,0,'image','jpg',0);",
         )
         .unwrap();
-        conn.execute("UPDATE files SET error_message = ?1 WHERE id = 6", [crate::scan_session::HIDDEN_ROW_MESSAGE]).unwrap();
+        conn.execute("UPDATE files SET error_message = ?1 WHERE id = 6", [crate::scan_roots::HIDDEN_ROW_MESSAGE]).unwrap();
         conn.execute("UPDATE files SET error_message = ?1 WHERE id = 7", [crate::db::zero_byte::ZERO_BYTE_REASON]).unwrap();
         conn.execute("UPDATE files SET error_message = 'Could not decode image' WHERE id = 3", []).unwrap();
         let roots = list(&conn).unwrap();

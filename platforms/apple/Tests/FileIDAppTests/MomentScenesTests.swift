@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 import Testing
 @testable import FileID
 
@@ -8,7 +7,7 @@ import Testing
 struct MomentScenesTests {
     private func seed(_ root: URL) throws -> URL {
         let url = root.appending(component: "fileid.sqlite")
-        try DatabaseQueue(path: url.path).write { db in
+        try SQLiteTestWriter(path: url.path).write { db in
             try db.execute(sql: """
                 CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, kind TEXT NOT NULL)
                 """)

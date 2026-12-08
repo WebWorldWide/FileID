@@ -586,7 +586,7 @@ impl Cleanup {
         let cancel = Arc::new(AtomicBool::new(false));
         self.load_cancel.replace(Some(cancel.clone()));
 
-        let (tx, rx) = async_channel::bounded::<LoadOutcome>(1);
+        let (tx, rx) = crate::channel::bounded::<LoadOutcome>(1);
         std::thread::spawn(move || {
             let _ = tx.send_blocking(load_until(mode_similar, || {
                 cancel.load(AtomicOrdering::Acquire)
@@ -1441,7 +1441,7 @@ impl Cleanup {
             .len()
             .saturating_sub(represented.len())
             .saturating_add(rejected_without_keeper);
-        let (tx, rx) = async_channel::bounded(1);
+        let (tx, rx) = crate::channel::bounded(1);
         std::thread::spawn(move || {
             let (valid, rejected) = revalidate_exact_trash(checks);
             let _ = tx.send_blocking((valid, rejected + unrepresented));

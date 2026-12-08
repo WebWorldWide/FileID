@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 
 use super::deep_analyze::{append_caption_chunk, batch_eta_seconds, emit_scope_failure, fetch_naming, same_people, SOURCE_CHANGED, scoped_catalog_path, ScopeFailure};
 use super::deep_scope::{DeepScope, ScopeError};
@@ -118,7 +118,7 @@ async fn start(sink: &Sink, model_kind: &str, cancel: &Arc<AtomicBool>, started:
             }
             Err(error) if index + 1 < candidates.len() && error.downcast_ref::<crate::util::model_memory::MemoryShortfall>().is_some() => {}
             Err(error) => {
-                tracing::warn!(error = %format!("{error:#}"), model = %kind, "the description model could not be loaded");
+                fileid_log::warn!(error = %format!("{error:#}"), model = %kind, "the description model could not be loaded");
                 sink.send(EngineError::new("deep_load_failed", load_failure_message(&display, &error)).into_event()).await;
                 send_complete(sink, complete(model_kind, 0, 0, started, false)).await;
                 return None;
@@ -211,7 +211,7 @@ fn reserve_name(
     if unique != name
         && let Err(error) = conn.execute("UPDATE files SET vlm_proposed_name=?1 WHERE id=?2", rusqlite::params![unique, file_id])
     {
-        tracing::warn!(?error, file_id, "storing the reserved proposed name failed");
+        fileid_log::warn!(?error, file_id, "storing the reserved proposed name failed");
         return name;
     }
     unique
@@ -316,7 +316,7 @@ pub(crate) async fn run_batch(
                     .await;
                     continue;
                 }
-                Some(Err(error)) => tracing::warn!(?error, file_id, "inherit near-duplicate caption failed"),
+                Some(Err(error)) => fileid_log::warn!(?error, file_id, "inherit near-duplicate caption failed"),
                 None => {}
             }
         }
@@ -365,7 +365,7 @@ pub(crate) async fn run_batch(
             Ok(context) => context,
             Err(error) => {
                 failed += 1;
-                tracing::warn!(%error, file_id, "naming evidence unavailable");
+                fileid_log::warn!(%error, file_id, "naming evidence unavailable");
                 sink.send(EngineError::new("deep_source_changed", SOURCE_CHANGED).into_event()).await;
                 continue;
             }
@@ -414,11 +414,11 @@ pub(crate) async fn run_batch(
             }
             Err(error) => {
                 failed += 1;
-                tracing::warn!(?error, file_id, "deep analyze file failed");
+                fileid_log::warn!(?error, file_id, "deep analyze file failed");
             }
         }
     }
-    tracing::info!(processed, failed, seconds = batch_started.elapsed().as_secs_f64(), "[DEEP] MLX batch done");
+    fileid_log::info!(processed, failed, seconds = batch_started.elapsed().as_secs_f64(), "[DEEP] MLX batch done");
     send_complete(&sink, complete(model_kind, processed, failed, started, false)).await;
 }
 

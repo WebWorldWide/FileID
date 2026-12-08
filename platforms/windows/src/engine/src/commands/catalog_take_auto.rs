@@ -287,7 +287,7 @@ pub fn goal_unavailable(goal: &str, order: &[i64]) -> CatalogTakeGoalRanking {
 }
 
 fn now() -> f64 {
-    chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+    crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0
 }
 
 pub struct ScoreJob {
@@ -377,7 +377,7 @@ impl<'a> Detail<'a> {
         let pixels = if (rw as usize, rh as usize) == (tile.width, tile.height) {
             region
         } else {
-            crate::pipeline::tagging::resize_rgb_quality(&region, tile.width, tile.height, rw as usize, rh as usize)
+            crate::pipeline::decode::resize_rgb_quality(&region, tile.width, tile.height, rw as usize, rh as usize)
         };
         let local = Detection {
             bbox: [(x1 - left as f32) * scale, (y1 - top as f32) * scale, (x2 - left as f32) * scale, (y2 - top as f32) * scale],
@@ -556,8 +556,8 @@ pub fn compute(job: ScoreJob, faces: &mut dyn TakeFaceAnalyzer) -> Scored {
 
 /// One analyzer per worker, a photo each at a time.
 pub fn compute_with<A: TakeFaceAnalyzer + Send>(job: ScoreJob, analyzers: &mut [A]) -> Scored {
-    let queue = parking_lot::Mutex::new(missing(&job));
-    let measured = parking_lot::Mutex::new(Vec::new());
+    let queue = crate::util::sync::Mutex::new(missing(&job));
+    let measured = crate::util::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for faces in analyzers.iter_mut() {
             let (queue, measured) = (&queue, &measured);
@@ -671,7 +671,7 @@ pub(crate) fn tiled_faces(faces: &mut dyn TakeFaceAnalyzer, wide: &[u8], ww: u32
 
 #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))]
 fn image_signals(path: &Path, faces: &mut dyn TakeFaceAnalyzer) -> Option<(Signals, bool)> {
-    let (source, sw, sh) = crate::pipeline::tagging::decode_image_sync(path, None).ok()?;
+    let (source, sw, sh) = crate::pipeline::decode::decode_image_sync(path, None).ok()?;
     let (rgb, w, h) = fit_from(&source, sw, sh, take_scoring::ANALYSIS_LONG_SIDE);
     let luma = Luma::from_rgb(&rgb, w as usize, h as usize);
     let mut detail = (sw.max(sh) > take_scoring::ANALYSIS_LONG_SIDE).then(|| Detail::new(&source, sw, sh));
@@ -697,7 +697,7 @@ fn fit_from(rgb: &[u8], w: u32, h: u32, long_side: u32) -> (Vec<u8>, u32, u32) {
     }
     let scale = long_side as f64 / w.max(h) as f64;
     let (nw, nh) = (((w as f64 * scale).round() as u32).max(1), ((h as f64 * scale).round() as u32).max(1));
-    (crate::pipeline::tagging::resize_rgb_quality(rgb, w as usize, h as usize, nw as usize, nh as usize), nw, nh)
+    (crate::pipeline::decode::resize_rgb_quality(rgb, w as usize, h as usize, nw as usize, nh as usize), nw, nh)
 }
 
 pub(crate) fn crop_rgb(rgb: &[u8], width: usize, tile: &take_scoring::Tile) -> Vec<u8> {
@@ -730,10 +730,10 @@ fn take_frame(path: &Path, seconds: f64, size: (u32, u32), cancelled: &std::sync
     let output = std::env::temp_dir().join(format!("fileid-take-frame-{}.jpg", crate::util::uuid::Uuid::new_v4()));
     let decoded = super::timeline_media::frame_jpeg(path, seconds, size, &output, cancelled)
         .ok()
-        .and_then(|()| image::open(&output).ok());
+        .and_then(|()| fileid_image::open(&output, &fileid_image::Limits::default()).ok());
     let _ = std::fs::remove_file(&output);
-    let rgb = decoded?.to_rgb8();
-    (rgb.dimensions() == size).then(|| rgb.into_raw())
+    let img = decoded?;
+    (img.dimensions() == size).then(|| img.into_rgb())
 }
 
 #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
@@ -813,7 +813,11 @@ mod tests {
         let directory = std::env::temp_dir().join(format!("fileid-take-tiles-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let path = directory.join("wide.png");
-        image::RgbImage::from_fn(4096, 2048, |x, y| image::Rgb([(x % 251) as u8, (y % 241) as u8, 128])).save(&path).unwrap();
+        fileid_image::Image::from_fn(4096, 2048, fileid_image::Layout::Rgb, |x, y| {
+            [(x % 251) as u8, (y % 241) as u8, 128, 255]
+        })
+        .save(&path)
+        .unwrap();
         let mut faces = Scripted { calls: vec![], detects: true, detail: vec![] };
         let (signals, complete) = image_signals(&path, &mut faces).unwrap();
         assert!(complete);
@@ -1009,11 +1013,35 @@ mod tests {
         let conn = crate::db::test_support::memory_db();
         for (id, blur) in [(1i64, 0usize), (2, 3)] {
             let (w, h) = (96u32, 64u32);
-            let mut image = image::GrayImage::new(w, h);
-            for (x, y, p) in image.enumerate_pixels_mut() {
-                p.0 = [if ((x / 4) + (y / 4)) % 2 == 0 { 40 } else { 200 }];
+            let mut pixels = vec![0u8; (w * h) as usize];
+            for y in 0..h {
+                for x in 0..w {
+                    pixels[(y * w + x) as usize] = if ((x / 4) + (y / 4)) % 2 == 0 { 40 } else { 200 };
+                }
             }
-            let image = if blur > 0 { image::imageops::blur(&image, blur as f32) } else { image };
+            if blur > 0 {
+                let r = blur as isize;
+                let mut blurred = vec![0u8; pixels.len()];
+                for _ in 0..2 {
+                    for y in 0..h as isize {
+                        for x in 0..w as isize {
+                            let mut sum = 0u32;
+                            let mut count = 0u32;
+                            for dy in -r..=r {
+                                for dx in -r..=r {
+                                    let xx = (x + dx).clamp(0, w as isize - 1) as usize;
+                                    let yy = (y + dy).clamp(0, h as isize - 1) as usize;
+                                    sum += u32::from(pixels[yy * w as usize + xx]);
+                                    count += 1;
+                                }
+                            }
+                            blurred[(y as usize) * w as usize + (x as usize)] = (sum / count) as u8;
+                        }
+                    }
+                    pixels.copy_from_slice(&blurred);
+                }
+            }
+            let image = fileid_image::Image::from_raw(w, h, fileid_image::Layout::Gray, pixels).unwrap();
             let path = dir.join(format!("try{id}.png"));
             image.save(&path).unwrap();
             conn.execute(
@@ -1084,7 +1112,11 @@ mod tests {
         let conn = crate::db::test_support::memory_db();
         for id in 1i64..=4 {
             let path = dir.join(format!("shot{id}.png"));
-            image::GrayImage::from_fn(64, 48, |x, y| image::Luma([((x * 7 + y * 3 + id as u32 * 40) % 255) as u8])).save(&path).unwrap();
+            fileid_image::Image::from_fn(64, 48, fileid_image::Layout::Gray, |x, y| {
+                [((x * 7 + y * 3 + id as u32 * 40) % 255) as u8, 0, 0, 255]
+            })
+            .save(&path)
+            .unwrap();
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,created_at,modified_at,scanned_at,kind,extension) VALUES(?1,?2,?1,100,?3,?3,0,'image','png')",
                 params![id, path.to_string_lossy(), id * 1000],

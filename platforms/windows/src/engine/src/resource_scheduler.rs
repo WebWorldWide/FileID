@@ -1,5 +1,5 @@
 use anyhow::{bail, Result};
-use parking_lot::{Condvar, Mutex};
+use crate::util::sync::{Condvar, Mutex};
 use std::{
     collections::BTreeMap,
     sync::{Arc, OnceLock},
@@ -292,7 +292,7 @@ impl ResourceScheduler {
                     bail!("{reason}")
                 }
             }
-            self.changed.wait_for(&mut state, Duration::from_millis(50));
+            state = self.changed.wait_timeout(state, Duration::from_millis(50)).0;
         }
     }
 }

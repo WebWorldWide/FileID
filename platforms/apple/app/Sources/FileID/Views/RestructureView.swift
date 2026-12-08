@@ -2,7 +2,6 @@
 // Plans and applies go through the engine butler (`planRestructure` / `applyRestructure`).
 import SwiftUI
 import AppKit
-import GRDB
 import FileIDShared
 
 struct RestructureView: View {

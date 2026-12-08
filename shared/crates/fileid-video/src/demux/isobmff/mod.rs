@@ -2,6 +2,7 @@
 
 mod boxes;
 mod fragment;
+pub mod fragments;
 mod moov;
 mod tables;
 

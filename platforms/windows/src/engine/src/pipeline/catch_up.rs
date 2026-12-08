@@ -1,6 +1,6 @@
 //! What a scan still owes a file after its main pass, and what it remembers about files it could not read. Both live in `scan_catchup` (catalog v34), also read by older Swift-engine catalogs, so work left owed by either is finished.
 
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 
 pub const TAGS_OWED: i64 = 1;
 pub const CAREFUL_TEXT_OWED: i64 = 2;
@@ -26,7 +26,7 @@ pub const FAILURE_RETRY_LIMIT: i64 = 3;
 pub fn failure_context() -> &'static str {
     static CONTEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     CONTEXT.get_or_init(|| {
-        let decoders = if crate::pipeline::tagging::apple_scan_enabled() { "apple" } else { "portable" };
+        let decoders = if crate::pipeline::tagged::apple_scan_enabled() { "apple" } else { "portable" };
         format!("fileid-engine {} {decoders}", env!("CARGO_PKG_VERSION"))
     })
 }
@@ -354,8 +354,8 @@ pub struct Summary {
 }
 
 fn scope(root: Option<&std::path::Path>) -> Option<(String, String)> {
-    let lo = crate::scan_session::root_descendant_prefix(root?);
-    let hi = crate::scan_session::prefix_upper_bound(&lo)?;
+    let lo = crate::scan_roots::root_descendant_prefix(root?);
+    let hi = crate::scan_roots::prefix_upper_bound(&lo)?;
     Some((lo, hi))
 }
 
@@ -612,7 +612,7 @@ fn finish_careful_with_health(
         return summary;
     }
     if !analyzer.ready(Phase::CarefulText) {
-        tracing::info!("[CATCH-UP] careful text stays owed: the careful reader did not warm up in time");
+        fileid_log::info!("[CATCH-UP] careful text stays owed: the careful reader did not warm up in time");
         return summary;
     }
     let careful = owed(&conn.lock(), root).1;
@@ -622,7 +622,7 @@ fn finish_careful_with_health(
     summary.owed_careful = careful;
     let careful_pass = pass(conn, root, Phase::CarefulText, analyzer, is_cancelled, &|| false, &|_| {}, &mut summary);
     note_careful_pass(reader, careful_pass);
-    tracing::info!(text_read = summary.text_read, left = summary.left, failed = summary.failed, "[CATCH-UP] late careful text finished");
+    fileid_log::info!(text_read = summary.text_read, left = summary.left, failed = summary.failed, "[CATCH-UP] late careful text finished");
     summary
 }
 
@@ -686,7 +686,7 @@ pub fn run_with_health(
     summary.owed_tags = owed_tags;
     summary.owed_careful = owed_careful;
     let started = std::time::Instant::now();
-    tracing::info!(tags = owed_tags, careful_text = owed_careful, "[CATCH-UP] started");
+    fileid_log::info!(tags = owed_tags, careful_text = owed_careful, "[CATCH-UP] started");
     let reader_backed_off = reader.lock().deferred_for(std::time::Instant::now()).is_some();
     let careful_now = !reader_backed_off && analyzer.ready(Phase::CarefulText);
     progress(Progress::Total(owed_tags + if careful_now { owed_careful } else { 0 }));
@@ -695,26 +695,26 @@ pub fn run_with_health(
         if analyzer.ready(Phase::Tags) {
             pass(conn, root, Phase::Tags, analyzer, is_cancelled, is_paused, progress, &mut summary);
         } else {
-            tracing::info!("[CATCH-UP] tags skipped: the tagger is not available");
+            fileid_log::info!("[CATCH-UP] tags skipped: the tagger is not available");
         }
     }
     let careful = owed(&conn.lock(), root).1;
     if careful > 0 && !summary.cancelled && !is_cancelled() {
         let deferred = reader.lock().deferred_for(std::time::Instant::now());
         if let Some(left) = deferred {
-            tracing::info!(owed = careful, retry_in_seconds = left.as_secs(), "[CATCH-UP] careful text skipped: the careful reader stopped answering recently");
+            fileid_log::info!(owed = careful, retry_in_seconds = left.as_secs(), "[CATCH-UP] careful text skipped: the careful reader stopped answering recently");
         } else if analyzer.ready(Phase::CarefulText) {
             note_careful_pass(reader, pass(conn, root, Phase::CarefulText, analyzer, is_cancelled, is_paused, progress, &mut summary));
         } else {
             summary.careful_waiting = true;
-            tracing::info!(owed = careful, "[CATCH-UP] careful text left owed: the careful reader is still warming up");
+            fileid_log::info!(owed = careful, "[CATCH-UP] careful text left owed: the careful reader is still warming up");
         }
     }
     if is_cancelled() {
         summary.cancelled = true;
     }
     let (still_tags, still_careful) = owed(&conn.lock(), root);
-    tracing::info!(
+    fileid_log::info!(
         tagged = summary.tagged,
         text_read = summary.text_read,
         left = summary.left,
@@ -757,7 +757,7 @@ fn pass(
         let chunk = match next_chunk(&conn.lock(), root, phase, cursor, chunk_size) {
             Ok(chunk) => chunk,
             Err(error) => {
-                tracing::warn!(%error, "[CATCH-UP] could not read what is owed");
+                fileid_log::warn!(%error, "[CATCH-UP] could not read what is owed");
                 stopped_early = true;
                 break;
             }
@@ -835,7 +835,7 @@ fn pass(
                     summary.reused += counts.reused;
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "[CATCH-UP] could not store results; the rest stays owed");
+                    fileid_log::warn!(%error, "[CATCH-UP] could not store results; the rest stays owed");
                     summary.disk_full = crate::util::user_message::io_cause(&anyhow::Error::from(error))
                         == Some(crate::util::user_message::IoCause::DiskFull);
                     store_failed = true;
@@ -849,7 +849,7 @@ fn pass(
             break;
         }
         if outcomes.iter().any(|outcome| matches!(outcome, Outcome::Blocked)) {
-            tracing::info!("[CATCH-UP] paused: the reader stopped answering");
+            fileid_log::info!("[CATCH-UP] paused: the reader stopped answering");
             blocked = true;
             break;
         }
@@ -874,7 +874,7 @@ mod tests {
     use crate::coordinator::ScanCoordinator;
     use crate::pipeline::dbwriter::DbWriter;
     use crate::pipeline::discovery::{DiscoveredFile, FileKind};
-    use crate::pipeline::tagging::TaggedFile;
+    use crate::pipeline::tagged::TaggedFile;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;

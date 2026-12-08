@@ -127,6 +127,7 @@ pub async fn caption(
     on_token: impl FnMut(&str),
 ) -> Result<CaptionResult> {
     if cancel.load(std::sync::atomic::Ordering::Relaxed) { bail!("VLM startup cancelled"); }
+    #[cfg(feature = "ml")]
     crate::pipeline::scan_models::release_for_other_models();
     if req.prompt.len() > 32 * 1024 || !(1..=4096).contains(&req.max_tokens) { bail!("VLM generation exceeds prompt/token bounds"); }
     let model_mb = crate::util::model_memory::require_model_headroom(&req.gguf_path,&req.mmproj_path)
@@ -180,7 +181,7 @@ pub(crate) async fn discrete_gpu_device(binary: &std::path::Path, cancel: &Arc<s
     let resolved = probe_discrete_gpu_device(binary, cancel).await?;
     cache.lock().await.insert(binary.to_path_buf(), resolved.clone());
     if let Some(device) = &resolved {
-        tracing::info!(%device, binary = %crate::platform::redact_path_for_log(binary), "[VLM] pinning llama.cpp to discrete GPU");
+        fileid_log::info!(%device, binary = %crate::platform::redact_path_for_log(binary), "[VLM] pinning llama.cpp to discrete GPU");
     }
     Ok(resolved)
 }

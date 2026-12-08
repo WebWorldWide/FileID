@@ -1,6 +1,6 @@
 # fileid-pdf
 
-A dependency-free PDF reader for FileID. It reports the page count, document metadata, page text and the main image of a page. It does not render pages; rendering and thumbnails stay on PDFKit and pdfium.
+A dependency-free PDF reader for FileID. It reports the page count, document metadata, page text and the main image of a page. It does not render pages; rendering and thumbnails stay on the OS (PDFKit, Windows.Data.Pdf).
 
 The reader forbids unsafe code and carries no runtime dependencies. The only dev-dependency is `miniz_oxide`, used to cross-check the in-house inflate in tests.
 

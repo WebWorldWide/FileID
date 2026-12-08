@@ -1,4 +1,4 @@
-// Deep Analyze: VLM-powered captioning, tagging and smart-rename. Resolves the selected registry model, loads it via llama.cpp (Vulkan / CUDA / CPU), renders each file (image, video keyframe, pdfium first page) down to the model context, persists to `deep_analyze_results`, and emits `deepAnalyzeProgress` events.
+// Deep Analyze: VLM-powered captioning, tagging and smart-rename. Resolves the selected registry model, loads it via llama.cpp (Vulkan / CUDA / CPU), renders each file (image, video keyframe, first PDF page) down to the model context, persists to `deep_analyze_results`, and emits `deepAnalyzeProgress` events.
 
 use anyhow::Context;
 
@@ -57,7 +57,7 @@ impl Drop for TempFileGuard {
 }
 
 pub(crate) async fn analyze_file(
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     runner: &crate::models::vlm::VlmRunner,
     file_id: i64,
     model_kind: &str,
@@ -70,7 +70,7 @@ pub(crate) async fn analyze_file(
 }
 
 pub(crate) async fn analyze_file_scoped(
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     runner: &crate::models::vlm::VlmRunner,
     file_id: i64,
     model_kind: &str,
@@ -189,7 +189,7 @@ pub(crate) async fn analyze_file_scoped(
         };
         match vlm::caption(runner, &req, cancel.clone(), |_| {}).await {
             Ok(result) => store_transcription_output(&db, file_id, &result.text),
-            Err(error) => tracing::warn!(?error, "[DEEP] transcription failed"),
+            Err(error) => fileid_log::warn!(?error, "[DEEP] transcription failed"),
         }
     }
 
@@ -210,7 +210,7 @@ fn ensure_available_offline(path: &std::path::Path, online_only: bool) -> anyhow
 
 /// Resolves a file's on-disk path and rasterizes it for the VLM: images pass through, video → 25%-duration keyframe, PDF → page-1 render. Returns the image path plus an optional temp path the caller must clean up. Shared by the per-file CLI and the persistent-server path.
 pub(crate) async fn rasterize_for_vlm(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     file_id: i64,
     scope: Option<&crate::commands::deep_scope::DeepScope>,
 ) -> anyhow::Result<(std::path::PathBuf, Option<std::path::PathBuf>)> {
@@ -282,9 +282,14 @@ async fn transcode_image_to_jpeg(
 ) -> anyhow::Result<std::path::PathBuf> {
     let p = path.to_path_buf();
     tokio::task::spawn_blocking(move || -> anyhow::Result<std::path::PathBuf> {
-        let image_rs_decode = || -> anyhow::Result<image::DynamicImage> {
+        let decode_limits = fileid_image::Limits {
+            max_pixels: crate::pipeline::decode::MAX_DECODED_PIXELS,
+            ..fileid_image::Limits::default()
+        };
+        let image_rs_decode = || -> anyhow::Result<fileid_image::Image> {
             naming::validate_vlm_image_dimensions(&p)?;
-            image::open(&p).map_err(|e| anyhow::anyhow!("decode {}: {e}", p.display()))
+            fileid_image::open(&p, &decode_limits)
+                .map_err(|e| anyhow::anyhow!("decode {}: {e}", p.display()))
         };
         let img = match image_rs_decode() {
             Ok(img) => img,
@@ -293,10 +298,10 @@ async fn transcode_image_to_jpeg(
                 let image = match crate::shell::heic::decode(&p) {
                     Ok((rgb, width, height)) => {
                         naming::validate_vlm_pixel_count(width, height)?;
-                        let image = image::RgbImage::from_raw(width, height, rgb).ok_or_else(|| {
-                            anyhow::anyhow!("Windows bitmap decoder returned an invalid RGB buffer")
-                        })?;
-                        image::DynamicImage::ImageRgb8(image)
+                        fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
+                            .ok_or_else(|| {
+                                anyhow::anyhow!("Windows bitmap decoder returned an invalid RGB buffer")
+                            })?
                     }
                     Err(wic_error) => {
                         let thumbnail = crate::shell::thumbnail::render_thumbnail_only_at(
@@ -309,15 +314,15 @@ async fn transcode_image_to_jpeg(
                             )
                         })?;
                         naming::validate_vlm_pixel_count(thumbnail.width, thumbnail.height)?;
-                        let image = image::RgbaImage::from_raw(
+                        fileid_image::Image::from_raw(
                             thumbnail.width,
                             thumbnail.height,
+                            fileid_image::Layout::Rgba,
                             thumbnail.rgba,
                         )
                         .ok_or_else(|| {
                             anyhow::anyhow!("Windows thumbnail provider returned an invalid RGBA buffer")
-                        })?;
-                        image::DynamicImage::ImageRgba8(image)
+                        })?
                     }
                 };
                 #[cfg(not(windows))]
@@ -337,26 +342,26 @@ async fn transcode_image_to_jpeg(
                 let image = {
                     let (rgb, width, height) = image;
                     naming::validate_vlm_pixel_count(width, height)?;
-                    let image = image::RgbImage::from_raw(width, height, rgb).ok_or_else(|| {
-                        anyhow::anyhow!("HEIC decoder returned an invalid RGB buffer")
-                    })?;
-                    image::DynamicImage::ImageRgb8(image)
+                    fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("HEIC decoder returned an invalid RGB buffer")
+                        })?
                 };
                 image
             }
         };
         let img = if img.width().max(img.height()) > naming::MAX_VLM_INPUT_EDGE {
-            img.resize(
+            img.resize_to_fit(
                 naming::MAX_VLM_INPUT_EDGE,
                 naming::MAX_VLM_INPUT_EDGE,
-                image::imageops::FilterType::Triangle,
+                fileid_image::Filter::Triangle,
             )
         } else {
             img
         };
         let dest = std::env::temp_dir().join(format!("fileid-vlm-{}.jpg", crate::util::uuid::Uuid::new_v4()));
-        image::DynamicImage::ImageRgb8(img.to_rgb8())
-            .save_with_format(&dest, image::ImageFormat::Jpeg)
+        img.into_layout(fileid_image::Layout::Rgb)
+            .save_with_format(&dest, fileid_image::Format::Jpeg)
             .map_err(|e| anyhow::anyhow!("encode jpeg {}: {e}", dest.display()))?;
         Ok(dest)
     })
@@ -378,7 +383,7 @@ fn persist_vlm_results(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0);
-    // Single transaction so the caption/name UPDATE and the vlm-tag DELETE+INSERT commit atomically: a crash between them must not drop a file's VLM tags. `unchecked_` because callers hold `conn` behind a parking_lot::Mutex.
+    // Single transaction so the caption/name UPDATE and the vlm-tag DELETE+INSERT commit atomically: a crash between them must not drop a file's VLM tags. `unchecked_` because callers hold `conn` behind a `util::sync::Mutex`.
     let tx = conn.unchecked_transaction()?;
     context.validate(&tx)?;
     let reviewed_name = (mode.requests_rename() && context.label.is_some()).then(|| context.proposed_name());
@@ -474,13 +479,9 @@ pub(crate) async fn vlm_server_payload_ok(
         "fileid-vlm-selftest-{}.jpg",
         crate::util::uuid::Uuid::new_v4()
     ));
-    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
-        32,
-        32,
-        image::Rgb([128u8, 128, 128]),
-    ))
-    .save_with_format(&test_img, image::ImageFormat::Jpeg)
-    .map_err(|e| anyhow::anyhow!("write VLM self-test image: {e}"))?;
+    fileid_image::Image::from_pixel(32, 32, fileid_image::Layout::Rgb, &[128u8, 128, 128])
+        .save_with_format(&test_img, fileid_image::Format::Jpeg)
+        .map_err(|e| anyhow::anyhow!("write VLM self-test image: {e}"))?;
     let result = server.complete_with_cancel(&test_img, "Reply with: ok", 1, cancel.clone()).await;
     let _ = std::fs::remove_file(&test_img);
     result.map(|_| ())
@@ -490,16 +491,16 @@ const TRANSCRIPTION_MAX_TOKENS: u32 = 320;
 
 /// Text-bearing image (or image-only PDF) whose OCR is missing or mangled — see
 /// `text_reading::needs_transcription`.
-fn transcription_wanted(db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>, file_id: i64) -> bool {
+fn transcription_wanted(db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>, file_id: i64) -> bool {
     text_reading::transcription_candidate(&db.lock(), file_id).unwrap_or(false)
 }
 
 /// The caption already persisted, so a failed transcription only logs; the next
 /// Deep Analyze run retries it.
-fn store_transcription_output(db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>, file_id: i64, raw: &str) {
+fn store_transcription_output(db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>, file_id: i64, raw: &str) {
     if let Some((text, handwritten)) = text_reading::parse_transcription(raw)
         && let Err(error) = text_reading::store_transcription(&db.lock(), file_id, &text, handwritten) {
-            tracing::warn!(?error, "[DEEP] transcription persist failed");
+            fileid_log::warn!(?error, "[DEEP] transcription persist failed");
         }
 }
 
@@ -574,7 +575,7 @@ async fn visual_answers<A: VisualAsker>(
 
 /// Analyze one file through the PERSISTENT llama-server (model already loaded, no per-call reload). Documents are named from their text, audio from tags or a speech transcript, 3D models from a render (or embedded names when it fails); everything else takes the visual path. `Both` and `CaptionAndTags` ask for caption, tags and filename in ONE request, with separate prompts only as fallbacks. Results go to `on_token` in one shot (non-streaming).
 pub(crate) async fn analyze_file_via_server(
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     server: &crate::models::vlm_server::VlmServer,
     file_id: i64,
     model_kind: &str,
@@ -650,7 +651,7 @@ pub(crate) async fn analyze_file_via_server(
             .await
         {
             Ok(raw) => store_transcription_output(&db, file_id, &raw),
-            Err(error) => tracing::warn!(?error, "[DEEP] transcription failed"),
+            Err(error) => fileid_log::warn!(?error, "[DEEP] transcription failed"),
         }
     }
 
@@ -668,7 +669,7 @@ pub(crate) async fn analyze_file_via_server(
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn analyze_file_via_mlx(
-    db: std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     lease: &mut crate::apple::vlm::MlxLease,
     file_id: i64,
     model_kind: &str,
@@ -744,7 +745,7 @@ pub(crate) async fn analyze_file_via_mlx(
     if mode.requests_caption() && (kind == "image" || kind == "pdf") && transcription_wanted(&db, file_id) && !cancel.load(Ordering::Relaxed) {
         match lease.transcribe(&path, kind == "pdf", &cancel).await {
             Ok(raw) => store_transcription_output(&db, file_id, &raw),
-            Err(error) => tracing::warn!(?error, "[DEEP] transcription failed"),
+            Err(error) => fileid_log::warn!(?error, "[DEEP] transcription failed"),
         }
     }
     Ok(AnalyzeOutcome { file_id, description, proposed_name })
@@ -760,7 +761,7 @@ async fn complete_text_cancellable(
 }
 
 fn analysis_source(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     file_id: i64,
     scope: Option<&crate::commands::deep_scope::DeepScope>,
 ) -> anyhow::Result<(std::path::PathBuf, String)> {
@@ -784,7 +785,7 @@ fn analysis_source(
 
 #[allow(clippy::too_many_arguments)]
 async fn analyze_document_via_server(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     server: &crate::models::vlm_server::VlmServer,
     file_id: i64,
     model_kind: &str,
@@ -863,7 +864,7 @@ async fn analyze_document_via_server(
 /// material names. 3D models prefer the visual path when `model_to_vlm`.
 /// Returns None for every other kind.
 async fn analyze_metadata_named_file(
-    db: &std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     file_id: i64,
     model_kind: &str,
     mode: AnalyzeMode,
@@ -954,7 +955,7 @@ async fn transcribe_audio_name(
             .await
             .ok(),
         Err(error) => {
-            tracing::debug!(?error, "speech model unavailable for audio naming");
+            fileid_log::debug!(?error, "speech model unavailable for audio naming");
             None
         }
     };
@@ -974,7 +975,7 @@ async fn rasterize_video_keyframe(path: &std::path::Path) -> anyhow::Result<std:
     {
         Ok(f) => f,
         Err(first) => {
-            tracing::warn!(?first, file = %crate::platform::redact_path_for_log(path), "keyframe_25pct failed; retrying once");
+            fileid_log::warn!(?first, file = %crate::platform::redact_path_for_log(path), "keyframe_25pct failed; retrying once");
             tokio::task::spawn_blocking(move || crate::shell::video::keyframe_25pct(&p))
                 .await??
         }
@@ -983,14 +984,12 @@ async fn rasterize_video_keyframe(path: &std::path::Path) -> anyhow::Result<std:
         "fileid-vlm-{}.jpg",
         crate::util::uuid::Uuid::new_v4()
     ));
-    let img: image::ImageBuffer<image::Rgb<u8>, _> =
-        image::ImageBuffer::from_raw(frame.width, frame.height, frame.rgb)
-            .ok_or_else(|| anyhow::anyhow!("video frame buffer mismatch"))?;
-    image::DynamicImage::ImageRgb8(img).save(&dest)?;
+    let img = fileid_image::Image::from_raw(frame.width, frame.height, fileid_image::Layout::Rgb, frame.rgb)
+        .ok_or_else(|| anyhow::anyhow!("video frame buffer mismatch"))?;
+    img.save(&dest)?;
     Ok(dest)
 }
 
-#[cfg(any(feature = "pdf-analyze", feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters")))]
 const PDF_PAGE_EDGE: u32 = 1024;
 
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
@@ -1000,7 +999,7 @@ async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path:
         let page = crate::apple::scan::pdf_page_image(&p, PDF_PAGE_EDGE)
             .ok_or_else(|| anyhow::anyhow!("PDFKit could not render the first page"))?;
         let (rgb, width, height) = page.rgb().ok_or_else(|| anyhow::anyhow!("PDFKit page pixels unavailable"))?;
-        let img = image::RgbImage::from_raw(width, height, rgb)
+        let img = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
             .ok_or_else(|| anyhow::anyhow!("PDFKit page buffer mismatch"))?;
         let dest = std::env::temp_dir().join(format!("fileid-pdf-{}.jpg", crate::util::uuid::Uuid::new_v4()));
         img.save(&dest)?;
@@ -1009,11 +1008,11 @@ async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path:
     .await?
 }
 
-#[cfg(all(any(feature = "pdf-analyze", feature = "own-pdf"), not(all(target_os = "macos", feature = "apple-adapters"))))]
+#[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
 async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
     let p = path.to_path_buf();
     tokio::task::spawn_blocking(move || -> anyhow::Result<std::path::PathBuf> {
-        let page = scanned_page_image(&p).map_or_else(|| render_pdf_page_with_pdfium(&p), Ok)?;
+        let page = scanned_page_image(&p).map_or_else(|| draw_pdf_page(&p), Ok)?;
         let dest = std::env::temp_dir().join(format!("fileid-pdf-{}.jpg", crate::util::uuid::Uuid::new_v4()));
         page.save(&dest)?;
         Ok(dest)
@@ -1022,55 +1021,23 @@ async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path:
 }
 
 #[cfg(all(feature = "own-pdf", not(all(target_os = "macos", feature = "apple-adapters"))))]
-fn scanned_page_image(path: &std::path::Path) -> Option<image::RgbImage> {
+fn scanned_page_image(path: &std::path::Path) -> Option<fileid_image::Image> {
     crate::pipeline::own_pdf::scan_page_image(path, PDF_PAGE_EDGE)
 }
 
-#[cfg(all(not(feature = "own-pdf"), any(feature = "pdf-analyze", feature = "own-pdf"), not(all(target_os = "macos", feature = "apple-adapters"))))]
-fn scanned_page_image(_path: &std::path::Path) -> Option<image::RgbImage> {
+#[cfg(all(not(feature = "own-pdf"), not(all(target_os = "macos", feature = "apple-adapters"))))]
+fn scanned_page_image(_path: &std::path::Path) -> Option<fileid_image::Image> {
     None
 }
 
-#[cfg(all(feature = "pdf-analyze", not(all(target_os = "macos", feature = "apple-adapters"))))]
-fn render_pdf_page_with_pdfium(p: &std::path::Path) -> anyhow::Result<image::RgbImage> {
-    use pdfium_render::prelude::*;
-    // Pdfium::default() panics on a missing pdfium library. Bind explicitly so
-    // the caller gets a per-file Err instead of an engine crash.
-    let bindings = Pdfium::bind_to_system_library().map_err(|e| {
-        anyhow::anyhow!("this PDF has no single page picture and no pdfium library is installed to draw it ({e})")
-    })?;
-    let pdfium = Pdfium::new(bindings);
-    let doc = pdfium
-        .load_pdf_from_file(p, None)
-        .map_err(|e| anyhow::anyhow!("pdfium load: {e}"))?;
-    let page = doc
-        .pages()
-        .get(0)
-        .map_err(|_| anyhow::anyhow!("PDF has no pages"))?;
-    let render_config = PdfRenderConfig::new()
-        .set_target_width(PDF_PAGE_EDGE as i32)
-        .set_maximum_height(PDF_PAGE_EDGE as i32);
-    let bitmap = page
-        .render_with_config(&render_config)
-        .map_err(|e| anyhow::anyhow!("pdfium render: {e}"))?;
-    Ok(bitmap
-        .as_image()
-        .map_err(|e| anyhow::anyhow!("pdfium image: {e}"))?
-        .to_rgb8())
+#[cfg(windows)]
+fn draw_pdf_page(p: &std::path::Path) -> anyhow::Result<fileid_image::Image> {
+    crate::shell::pdf_page::render_first_page(p, PDF_PAGE_EDGE)
 }
 
-#[cfg(all(not(feature = "pdf-analyze"), feature = "own-pdf", not(all(target_os = "macos", feature = "apple-adapters"))))]
-fn render_pdf_page_with_pdfium(_p: &std::path::Path) -> anyhow::Result<image::RgbImage> {
-    anyhow::bail!("this PDF has no single page picture, and drawing its page needs pdf-analyze")
-}
-
-#[cfg(not(any(feature = "pdf-analyze", feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters"))))]
-#[allow(clippy::unused_async)]
-async fn rasterize_pdf_page(_path: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
-    anyhow::bail!(
-        "PDF analysis requires the pdf-analyze feature flag. \
-         Rebuild with: cargo build --features pdf-analyze"
-    )
+#[cfg(not(any(windows, all(target_os = "macos", feature = "apple-adapters"))))]
+fn draw_pdf_page(_p: &std::path::Path) -> anyhow::Result<fileid_image::Image> {
+    anyhow::bail!("this PDF has no single page picture, and FileID draws PDF pages only on Windows and macOS")
 }
 
 /// Deterministically prefixes the named people onto the VLM proposed filename so they ALWAYS land (the model treats the prompt hint as optional). Each person's first-name token (lowercase ASCII-alphanumeric after folding Latin-1 and Latin Extended-A accents, ≥2 chars, deduped against the name and each other, capped at 3 sorted alphabetically) is prefixed, then the whole name is re-sanitized.
@@ -1424,7 +1391,7 @@ mod tests {
     }
 
     struct Recorder<'a> {
-        sent: &'a parking_lot::Mutex<Vec<(String, u32)>>,
+        sent: &'a crate::util::sync::Mutex<Vec<(String, u32)>>,
         reply: &'a str,
     }
 
@@ -1436,7 +1403,7 @@ mod tests {
     }
 
     async fn requests_for(mode: AnalyzeMode, context: &NamingContext, reply: &str) -> (Vec<(String, u32)>, Option<String>) {
-        let sent = parking_lot::Mutex::new(Vec::new());
+        let sent = crate::util::sync::Mutex::new(Vec::new());
         let (_, _, name) =
             visual_answers(mode.asked_of_model(context), &context.subjects, &Recorder { sent: &sent, reply }).await.unwrap();
         (sent.into_inner(), name)
@@ -1546,7 +1513,6 @@ mod tests {
         );
     }
 
-    #[cfg(any(feature = "pdf-analyze", feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters")))]
     #[test]
     fn rasterize_pdf_page_rejects_missing_file() {
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -1556,22 +1522,11 @@ mod tests {
         assert!(result.is_err(), "expected Err for missing PDF, got {:?}", result);
     }
 
-    #[cfg(not(any(feature = "pdf-analyze", feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters"))))]
-    #[test]
-    fn rasterize_pdf_page_without_feature_errors() {
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let result = rt.block_on(rasterize_pdf_page(std::path::Path::new("any.pdf")));
-        assert!(result.is_err(), "expected feature-gate Err");
-        let err = format!("{:#}", result.unwrap_err());
-        assert!(err.contains("pdf-analyze"), "err should mention feature flag: {err}");
-    }
-
     #[cfg(all(feature = "own-pdf", not(all(target_os = "macos", feature = "apple-adapters"))))]
     #[test]
-    fn rasterize_pdf_page_takes_a_scanned_pages_picture_without_pdfium() {
-        let mut jpeg = Vec::new();
-        let img = image::RgbImage::from_pixel(300, 400, image::Rgb([20, 40, 200]));
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95).encode_image(&img).unwrap();
+    fn rasterize_pdf_page_takes_a_scanned_pages_picture() {
+        let img = fileid_image::Image::from_pixel(300, 400, fileid_image::Layout::Rgb, &[20, 40, 200]);
+        let jpeg = fileid_image::encode_jpeg(&img, 95).unwrap();
         let mut b = fileid_pdf::testkit::PdfBuilder::default();
         let cat = b.add("<< /Type /Catalog /Pages 2 0 R >>");
         b.add("<< /Type /Pages /Kids [5 0 R] /Count 1 >>");
@@ -1585,17 +1540,19 @@ mod tests {
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         let jpg = rt.block_on(rasterize_pdf_page(&source)).expect("the scan's picture is used");
-        let page = image::open(&jpg).unwrap().to_rgb8();
+        let page = fileid_image::open(&jpg, &fileid_image::Limits::default())
+            .unwrap()
+            .into_layout(fileid_image::Layout::Rgb);
         let _ = std::fs::remove_file(&jpg);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!((page.width(), page.height()), (300, 400));
-        let px = page.get_pixel(150, 200).0;
+        let px = page.pixel(150, 200);
         assert!(px[2] > 150 && px[0] < 80, "{px:?}");
     }
 
-    #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
+    #[cfg(any(windows, all(target_os = "macos", feature = "apple-adapters")))]
     #[test]
-    fn rasterize_pdf_page_renders_a_generated_pdf_without_pdfium() {
+    fn rasterize_pdf_page_renders_a_generated_pdf() {
         let mut pdf = b"%PDF-1.4\n".to_vec();
         let stream = "0 0 0 rg 100 100 200 400 re f";
         let objects = [
@@ -1621,15 +1578,17 @@ mod tests {
         std::fs::write(&source, &pdf).unwrap();
 
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let jpeg = rt.block_on(rasterize_pdf_page(&source)).expect("PDFKit renders the page");
-        let page = image::open(&jpeg).unwrap().to_rgb8();
+        let jpeg = rt.block_on(rasterize_pdf_page(&source)).expect("the OS renders the page");
+        let page = fileid_image::open(&jpeg, &fileid_image::Limits::default())
+            .unwrap()
+            .into_layout(fileid_image::Layout::Rgb);
         let _ = std::fs::remove_file(&jpeg);
         let _ = std::fs::remove_dir_all(&dir);
 
         assert_eq!(page.height(), PDF_PAGE_EDGE, "the long edge is the page height");
         assert!((page.width() as i32 - 790).abs() <= 2, "aspect ratio kept: {}", page.width());
-        assert!(page.get_pixel(5, 5).0.iter().all(|c| *c > 240), "page margin is white");
+        assert!(page.pixel(5, 5).iter().all(|c| *c > 240), "page margin is white");
         let (x, y) = (page.width() * 200 / 612, page.height() * (792 - 300) / 792);
-        assert!(page.get_pixel(x, y).0.iter().all(|c| *c < 40), "the filled rectangle is black");
+        assert!(page.pixel(x, y).iter().all(|c| *c < 40), "the filled rectangle is black");
     }
 }

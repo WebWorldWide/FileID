@@ -1,7 +1,26 @@
 use crate::error::{Error, Result};
 use crate::url::{Scheme, Url};
-use base64::Engine as _;
 use std::net::IpAddr;
+
+/// Standard base64 with padding, for the `Proxy-Authorization` value.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        for k in 0..4 {
+            out.push(if k <= chunk.len() {
+                char::from(ALPHABET[(n >> (18 - 6 * k)) as usize & 63])
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
 
 /// An HTTP proxy used through `CONNECT` for https targets and in absolute form for http targets.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,10 +190,7 @@ fn parse_proxy(text: &str) -> Result<ProxyTarget> {
     let authorization = userinfo.map(|info| {
         let (user, password) = info.split_once(':').unwrap_or((info, ""));
         let credentials = format!("{}:{}", percent_decode(user), percent_decode(password));
-        format!(
-            "Basic {}",
-            base64::engine::general_purpose::STANDARD.encode(credentials)
-        )
+        format!("Basic {}", base64(credentials.as_bytes()))
     });
     Ok(ProxyTarget {
         host: url.host().to_string(),
@@ -260,13 +276,27 @@ mod tests {
     }
 
     #[test]
+    fn base64_matches_rfc_4648() {
+        for (plain, coded) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(plain.as_bytes()), coded);
+        }
+    }
+
+    #[test]
     fn credentials_become_a_basic_authorization_value() {
         let c = config(&[("HTTPS_PROXY", "http://user%40corp:p%3Ass@proxy:80")]);
         let target = c.for_url(&url("https://hf.co/")).unwrap();
-        let encoded = base64::engine::general_purpose::STANDARD.encode("user@corp:p:ss");
         assert_eq!(
             target.authorization.as_deref(),
-            Some(format!("Basic {encoded}").as_str())
+            Some("Basic dXNlckBjb3JwOnA6c3M=")
         );
     }
 

@@ -136,18 +136,21 @@ pub fn open_writer(db_path: &Path) -> Result<Connection> {
         // post-commit) never landed; flag it so the next incremental scan reconciles them.
         Ok(swept) if swept > 0 => {
             UNCLEAN_PRIOR_SHUTDOWN.store(true, std::sync::atomic::Ordering::Relaxed);
-            tracing::info!(swept, "open_writer: swept orphaned 'running' scan_sessions (unclean prior shutdown)");
+            fileid_log::info!(swept, "open_writer: swept orphaned 'running' scan_sessions (unclean prior shutdown)");
         }
         Ok(_) => {}
         Err(e) => {
-            tracing::warn!(error = %e, "open_writer: sweeping orphaned 'running' scan_sessions failed");
+            fileid_log::warn!(error = %e, "open_writer: sweeping orphaned 'running' scan_sessions failed");
         }
     }
 
-    crate::commands::tools::recover(&conn)?;
-    crate::catalog_index::CatalogIndex::recover(&conn)?;
-    crate::commands::take_grouping::recover(&conn)?;
-    crate::commands::face_refresh::recover(&conn)?;
+    #[cfg(feature = "ml")]
+    {
+        crate::commands::tools::recover(&conn)?;
+        crate::catalog_index::CatalogIndex::recover(&conn)?;
+        crate::commands::take_grouping::recover(&conn)?;
+        crate::commands::face_refresh::recover(&conn)?;
+    }
     Ok(conn)
 }
 
@@ -179,7 +182,7 @@ fn rehash_case_sensitive_paths(conn: &Connection) -> Result<()> {
     tx.execute_batch(&format!("PRAGMA user_version = {}", version | DONE))?;
     tx.commit()?;
     if changed > 0 {
-        tracing::info!(changed, "open_writer: rehashed Linux path hashes");
+        fileid_log::info!(changed, "open_writer: rehashed Linux path hashes");
     }
     Ok(())
 }
@@ -213,7 +216,7 @@ pub fn open_read(db_path: &Path) -> Result<Connection> {
 
 pub struct ReaderPool {
     capacity: usize,
-    idle: parking_lot::Mutex<Vec<(std::path::PathBuf, Connection)>>,
+    idle: crate::util::sync::Mutex<Vec<(std::path::PathBuf, Connection)>>,
 }
 
 pub struct Reader<'a> {
@@ -249,7 +252,7 @@ impl Drop for Reader<'_> {
 
 impl ReaderPool {
     pub const fn new(capacity: usize) -> Self {
-        Self { capacity, idle: parking_lot::Mutex::new(Vec::new()) }
+        Self { capacity, idle: crate::util::sync::Mutex::new(Vec::new()) }
     }
 
     pub fn get(&self, db_path: &Path) -> Result<Reader<'_>> {
@@ -283,7 +286,7 @@ impl ReaderPool {
 static READERS: ReaderPool = ReaderPool::new(if cfg!(test) { 0 } else { 4 });
 
 /// `None` for an in-memory database (only its own connection can see it).
-pub fn reader_for(writer: &parking_lot::Mutex<Connection>) -> Result<Option<Reader<'static>>> {
+pub fn reader_for(writer: &crate::util::sync::Mutex<Connection>) -> Result<Option<Reader<'static>>> {
     let path = writer.lock().path().filter(|path| !path.is_empty()).map(std::path::PathBuf::from);
     path.map(|path| READERS.get(&path)).transpose()
 }
@@ -305,7 +308,7 @@ pub fn quick_check(conn: &Connection) -> std::result::Result<(), String> {
 /// its read transaction would otherwise make the shutdown WAL checkpoint report busy.
 #[derive(Default)]
 pub struct IntegrityCheck {
-    state: parking_lot::Mutex<IntegrityCheckState>,
+    state: crate::util::sync::Mutex<IntegrityCheckState>,
 }
 
 #[derive(Default)]
@@ -656,9 +659,9 @@ mod tests {
         pool.clear();
         assert_eq!(pool.idle_count(), 0);
 
-        let memory = parking_lot::Mutex::new(Connection::open_in_memory().unwrap());
+        let memory = crate::util::sync::Mutex::new(Connection::open_in_memory().unwrap());
         assert!(reader_for(&memory).unwrap().is_none());
-        let file = parking_lot::Mutex::new(Connection::open(&path).unwrap());
+        let file = crate::util::sync::Mutex::new(Connection::open(&path).unwrap());
         let shared = reader_for(&file).unwrap().expect("file databases get a reader");
         assert!(shared.execute("DELETE FROM files", []).is_err());
     }

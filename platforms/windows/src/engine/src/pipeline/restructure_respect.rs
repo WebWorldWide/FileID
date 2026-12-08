@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use super::discovery::FileKind;
 use super::restructure::{Confidence, FileForClassify, ProposedMove};
+use crate::util::civil_time;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormatRole {
@@ -262,18 +263,13 @@ fn role_label(role: FormatRole) -> &'static str {
 /// the rest go to `Photos/<year>/<Month>`. Day names use `zone` per photo (the
 /// machine's local time zone in production, so daylight-saving time applies) so
 /// an evening photo isn't filed under the next day.
-pub fn loose_event_destinations<Tz>(
+pub fn loose_event_destinations(
     files: &[FileForClassify],
     root: &Path,
     gap: f64,
     min_files: usize,
-    zone: &Tz,
-) -> HashMap<i64, (PathBuf, String)>
-where
-    Tz: chrono::TimeZone,
-    Tz::Offset: std::fmt::Display,
-{
-    use chrono::Datelike;
+    zone: &impl civil_time::Zone,
+) -> HashMap<i64, (PathBuf, String)> {
     let mut loose: Vec<(&FileForClassify, f64)> = files
         .iter()
         .filter(|f| matches!(f.kind, FileKind::Image | FileKind::Video) && !is_organized(&f.source, root))
@@ -288,30 +284,23 @@ where
             _ => groups.push(vec![item]),
         }
     }
-    let local = |t: f64| zone.timestamp_opt(t as i64, 0).single();
+    let local = |t: f64| civil_time::wall_time(zone, t as i64).map(civil_time::DateTime::date);
     let mut out = HashMap::new();
     for group in groups {
         let (Some(start), Some(end)) = (local(group[0].1), local(group[group.len() - 1].1)) else { continue };
         let (folder, reason) = if group.len() >= min_files {
-            let same_day = start.date_naive() == end.date_naive();
-            let name = if same_day {
-                start.format("%Y-%m-%d").to_string()
-            } else {
-                format!("{} to {}", start.format("%Y-%m-%d"), end.format("%m-%d"))
-            };
-            let when = if same_day {
-                format!("on {}", start.format("%b %-d, %Y"))
-            } else {
-                format!("from {} to {}", start.format("%b %-d, %Y"), end.format("%b %-d, %Y"))
-            };
+            let same_day = start == end;
+            let name = if same_day { start.to_string() } else { format!("{start} to {:02}-{:02}", end.month(), end.day()) };
+            let spoken = |day: civil_time::Date| format!("{} {}, {}", day.short_month_name(), day.day(), day.padded_year());
+            let when = if same_day { format!("on {}", spoken(start)) } else { format!("from {} to {}", spoken(start), spoken(end)) };
             (
                 root.join("Photos").join(start.year().to_string()).join(name),
                 format!("One of {} photos taken {when}; kept together as an event.", group.len()),
             )
         } else {
             (
-                root.join("Photos").join(start.year().to_string()).join(start.format("%B").to_string()),
-                format!("Taken in {} {}.", start.format("%B"), start.year()),
+                root.join("Photos").join(start.year().to_string()).join(start.month_name()),
+                format!("Taken in {} {}.", start.month_name(), start.year()),
             )
         };
         for (file, _) in group {
@@ -418,7 +407,7 @@ pub fn apply(proposed: Vec<ProposedMove>, files: &[FileForClassify], root: &Path
     }
     let unmatched: Vec<FileForClassify> =
         files.iter().filter(|f| event_destination(f, &spans).is_none()).cloned().collect();
-    let loose = loose_event_destinations(&unmatched, root, 8.0 * 3_600.0, 5, &chrono::Local);
+    let loose = loose_event_destinations(&unmatched, root, 8.0 * 3_600.0, 5, &civil_time::Local);
     let mut index_by_id: HashMap<i64, usize> = kept.iter().enumerate().map(|(i, m)| (m.file_id, i)).collect();
     let mut loose_ids: Vec<&i64> = loose.keys().collect();
     loose_ids.sort();
@@ -585,7 +574,7 @@ mod tests {
 
     #[test]
     fn loose_photos_group_into_dated_events() {
-        let utc = chrono::FixedOffset::east_opt(0).unwrap();
+        let utc = civil_time::FixedOffset::UTC;
         let sep19 = 1_789_812_000.0;
         let oct4 = sep19 + 15.0 * 86_400.0;
         let mut files: Vec<_> = (0..6).map(|i| file(i, &format!("Downloads/A{i}.JPG"), FileKind::Image, Some(sep19 + i as f64 * 900.0))).collect();
@@ -637,30 +626,10 @@ mod tests {
     #[derive(Clone, Copy)]
     struct CentralTime;
 
-    impl CentralTime {
-        fn at(utc: &chrono::NaiveDateTime) -> chrono::FixedOffset {
-            use chrono::Datelike;
-            let hours = if (4..=10).contains(&utc.month()) { -5 } else { -6 };
-            chrono::FixedOffset::east_opt(hours * 3_600).unwrap()
-        }
-    }
-
-    impl chrono::TimeZone for CentralTime {
-        type Offset = chrono::FixedOffset;
-        fn from_offset(_: &chrono::FixedOffset) -> Self {
-            CentralTime
-        }
-        fn offset_from_local_date(&self, local: &chrono::NaiveDate) -> chrono::MappedLocalTime<chrono::FixedOffset> {
-            chrono::MappedLocalTime::Single(Self::at(&local.and_hms_opt(12, 0, 0).unwrap()))
-        }
-        fn offset_from_local_datetime(&self, local: &chrono::NaiveDateTime) -> chrono::MappedLocalTime<chrono::FixedOffset> {
-            chrono::MappedLocalTime::Single(Self::at(local))
-        }
-        fn offset_from_utc_date(&self, utc: &chrono::NaiveDate) -> chrono::FixedOffset {
-            Self::at(&utc.and_hms_opt(12, 0, 0).unwrap())
-        }
-        fn offset_from_utc_datetime(&self, utc: &chrono::NaiveDateTime) -> chrono::FixedOffset {
-            Self::at(utc)
+    impl civil_time::Zone for CentralTime {
+        fn utc_offset(&self, utc: i64) -> Option<i32> {
+            let month = civil_time::DateTime::from_unix(utc)?.date().month();
+            Some(if (4..=10).contains(&month) { -5 * 3_600 } else { -6 * 3_600 })
         }
     }
 
@@ -672,7 +641,7 @@ mod tests {
         let root = Path::new(ROOT);
         let summer = loose_event_destinations(&files, root, 8.0 * 3_600.0, 5, &CentralTime);
         assert_eq!(summer[&0].0, root.join("Photos/2026/2026-07-20/S0.JPG"));
-        let winter_offset = chrono::FixedOffset::west_opt(6 * 3_600).unwrap();
+        let winter_offset = civil_time::FixedOffset::west(6 * 3_600).unwrap();
         let fixed = loose_event_destinations(&files, root, 8.0 * 3_600.0, 5, &winter_offset);
         assert_eq!(fixed[&0].0, root.join("Photos/2026/2026-07-19/S0.JPG"));
     }

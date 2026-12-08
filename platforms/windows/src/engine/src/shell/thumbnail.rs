@@ -162,12 +162,13 @@ mod tests {
             std::process::id(),
             crate::util::uuid::Uuid::new_v4()
         ));
-        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        fileid_image::Image::from_pixel(
             96,
             64,
-            image::Rgb([12, 120, 240]),
-        ))
-        .save_with_format(&path, image::ImageFormat::Png)
+            fileid_image::Layout::Rgb,
+            &[12, 120, 240],
+        )
+        .save_with_format(&path, fileid_image::Format::Png)
         .unwrap();
 
         let thumbnail = render_thumbnail_only_at(&path, 64).unwrap();

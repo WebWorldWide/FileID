@@ -100,7 +100,9 @@ pub(super) fn first_failure(results: &[BulkActionResult]) -> Option<String> {
 }
 
 /// Every face the person owns now, for the merge undo record.
-pub(super) fn read_face_ids(person_ids: Vec<i64>) -> async_channel::Receiver<Vec<(i64, Vec<i64>)>> {
+pub(super) fn read_face_ids(
+    person_ids: Vec<i64>,
+) -> crate::channel::Receiver<Vec<(i64, Vec<i64>)>> {
     read_db(move |conn| {
         let Ok(mut stmt) =
             conn.prepare("SELECT id FROM face_prints WHERE person_id = ?1 ORDER BY id")

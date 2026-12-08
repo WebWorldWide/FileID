@@ -1,4 +1,4 @@
-//! PDF text from the in-house `fileid-pdf` reader. It answers `None` instead of an error, so the caller reads the file with the reader it had before: PDFKit on the Mac, pdfium elsewhere.
+//! PDF text from the in-house `fileid-pdf` reader. It answers `None` instead of an error: the Mac then reads the file with PDFKit, other platforms store no text.
 
 use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -6,7 +6,7 @@ use std::path::Path;
 
 use fileid_pdf::Document;
 
-/// The reader holds the whole file in memory and this path has no size gate of its own, so larger files stay with the previous reader.
+/// The reader holds the whole file in memory and this path has no size gate of its own, so larger files are not read.
 const MAX_FILE_BYTES: u64 = 64 << 20;
 
 /// The text of a PDF with a usable text layer, at most about `limit` bytes. `None` when the file is damaged, encrypted, over the size limit, has no text, or has fonts without a Unicode mapping.
@@ -16,29 +16,35 @@ pub fn text(path: &Path, limit: usize) -> Option<String> {
 }
 
 /// The page-1 picture of a scanned PDF, scaled to fit `edge` and decoded to RGB. `None` unless one image covers at least half the page, so a logo on a text page is not mistaken for the page.
-pub fn scan_page_image(path: &Path, edge: u32) -> Option<image::RgbImage> {
+pub fn scan_page_image(path: &Path, edge: u32) -> Option<fileid_image::Image> {
     let bytes = read_file(path, MAX_FILE_BYTES)?;
     catch_unwind(AssertUnwindSafe(|| decode_scan(bytes, edge))).ok()?
 }
 
-fn decode_scan(bytes: Vec<u8>, edge: u32) -> Option<image::RgbImage> {
+fn decode_scan(bytes: Vec<u8>, edge: u32) -> Option<fileid_image::Image> {
     use fileid_pdf::image::ImagePixels;
     let page = Document::open(bytes).ok()?.page_image(0).ok()??;
     if page.page_coverage < 0.5 {
         return None;
     }
     let rgb = match page.pixels {
-        ImagePixels::Jpeg(jpeg) => image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg).ok()?.to_rgb8(),
-        ImagePixels::Rgb8(pixels) => image::RgbImage::from_raw(u32::try_from(page.width).ok()?, u32::try_from(page.height).ok()?, pixels)?,
+        ImagePixels::Jpeg(jpeg) => fileid_image::decode_as(&jpeg, fileid_image::Format::Jpeg, &fileid_image::Limits::default())
+            .ok()?
+            .into_layout(fileid_image::Layout::Rgb),
+        ImagePixels::Rgb8(pixels) => fileid_image::Image::from_raw(
+            u32::try_from(page.width).ok()?,
+            u32::try_from(page.height).ok()?,
+            fileid_image::Layout::Rgb,
+            pixels,
+        )?,
     };
     if rgb.width().max(rgb.height()) <= edge {
         return Some(rgb);
     }
-    Some(image::imageops::resize(
-        &rgb,
+    Some(rgb.resize(
         scaled(rgb.width(), rgb.height(), edge),
         scaled(rgb.height(), rgb.width(), edge),
-        image::imageops::FilterType::Triangle,
+        fileid_image::Filter::Triangle,
     ))
 }
 
@@ -147,10 +153,8 @@ mod tests {
     }
 
     fn jpeg_of(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
-        let img = image::RgbImage::from_pixel(width, height, image::Rgb(rgb));
-        let mut out = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 95).encode_image(&img).unwrap();
-        out
+        let img = fileid_image::Image::from_pixel(width, height, fileid_image::Layout::Rgb, &rgb);
+        fileid_image::encode_jpeg(&img, 95).unwrap()
     }
 
     #[test]
@@ -159,7 +163,7 @@ mod tests {
         let pdf = image_pdf("100 0 0 100 0 0", "/Width 400 /Height 200 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", &jpeg);
         let page = scan_page_image(&scratch("scan-jpeg", &pdf), 100).expect("page image");
         assert_eq!((page.width(), page.height()), (100, 50));
-        let px = page.get_pixel(50, 25).0;
+        let px = page.pixel(50, 25);
         assert!(px[0] > 170 && px[1] < 70 && px[2] < 70, "colour survives: {px:?}");
     }
 
@@ -168,7 +172,7 @@ mod tests {
         let pdf = image_pdf("100 0 0 100 0 0", "/Width 2 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8", &[10, 20, 30, 40, 50, 60]);
         let page = scan_page_image(&scratch("scan-raw", &pdf), 1024).expect("page image");
         assert_eq!((page.width(), page.height()), (2, 1));
-        assert_eq!(page.get_pixel(1, 0).0, [40, 50, 60]);
+        assert_eq!(page.pixel(1, 0), [40, 50, 60]);
     }
 
     #[test]

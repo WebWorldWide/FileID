@@ -35,7 +35,7 @@ impl Fixture {
         assert!(directory.starts_with(&self.root));
         let path = directory.join(name);
         if std::path::Path::new(name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("png")) {
-            image::RgbImage::new(2, 2).save(&path).unwrap();
+            fileid_image::Image::new(2, 2, fileid_image::Layout::Rgb).save(&path).unwrap();
         } else {
             std::fs::write(&path, b"generated scope fixture; not decoded or inferred").unwrap();
         }

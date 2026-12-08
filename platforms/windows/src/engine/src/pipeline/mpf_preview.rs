@@ -166,12 +166,8 @@ pub(crate) mod test_support {
     }
 
     pub fn solid_jpeg(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
-        let img = image::RgbImage::from_pixel(width, height, image::Rgb(rgb));
-        let mut bytes = Vec::new();
-        image::DynamicImage::ImageRgb8(img)
-            .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
-            .unwrap();
-        bytes
+        let img = fileid_image::Image::from_pixel(width, height, fileid_image::Layout::Rgb, &rgb);
+        fileid_image::encode_jpeg(&img, 85).unwrap()
     }
 }
 

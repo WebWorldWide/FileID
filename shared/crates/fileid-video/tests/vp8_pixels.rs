@@ -113,7 +113,7 @@ fn random_streams_with_every_header_feature_match_ffmpeg_bit_for_bit() {
     let mut names: Vec<String> = std::fs::read_dir(random_dir())
         .expect("random VP8 streams missing")
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter(|n| n.ends_with(".ivf"))
+        .filter(|n| n.starts_with("rand") && n.ends_with(".ivf"))
         .collect();
     names.sort();
     assert!(names.len() >= 20);

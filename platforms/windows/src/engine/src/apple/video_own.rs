@@ -1,5 +1,5 @@
 //! Preview frames for videos AVFoundation cannot open (mkv, avi, webm): `fileid-video` finds and cuts the key frame,
-//! Motion-JPEG and VP8 decode in process, and H.264 and HEVC go to VideoToolbox through FileIDAppleKit.
+//! Motion-JPEG, VP8 and VP9 key frames decode in process, and H.264 and HEVC go to VideoToolbox through FileIDAppleKit.
 
 use super::ffi;
 use crate::util::own_video::{self, Frame};
@@ -13,7 +13,7 @@ pub(crate) fn keyframe_25pct(path: &Path) -> Result<Frame> {
     let sample = own_video::quarter_sample(path)?;
     match sample.track.codec {
         Codec::H264 | Codec::Hevc => decode_with_videotoolbox(&sample),
-        Codec::Mjpeg | Codec::Vp8 => own_video::decode(&sample),
+        Codec::Mjpeg | Codec::Vp8 | Codec::Vp9 => own_video::decode(&sample),
         codec => bail!("No in-process decoder for {codec:?}"),
     }
 }

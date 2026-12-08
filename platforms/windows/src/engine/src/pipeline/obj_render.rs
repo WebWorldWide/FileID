@@ -26,9 +26,9 @@ struct Tri {
 /// Err on an unreadable / geometry-less `.obj` (the caller falls back to embedded-name metadata). Blocking: the caller runs it on a blocking thread.
 pub(crate) fn render_obj_to_png(obj_path: &Path, out_png: &Path) -> Result<()> {
     let (pixels, w, h) = render_obj_to_rgb(obj_path)?;
-    let img = image::RgbImage::from_raw(w, h, pixels).context("assemble render buffer")?;
+    let img = fileid_image::Image::from_raw(w, h, fileid_image::Layout::Rgb, pixels).context("assemble render buffer")?;
     let p = crate::util::path_safety::to_extended_length(out_png);
-    img.save_with_format(&p, image::ImageFormat::Png)
+    img.save_with_format(&p, fileid_image::Format::Png)
         .with_context(|| format!("encode png {}", out_png.display()))?;
     Ok(())
 }
@@ -68,7 +68,7 @@ fn parse_obj(obj_path: &Path) -> Result<(Vec<[f32; 3]>, Vec<Tri>)> {
             Some("mtllib") => {
                 if let Some(name) = it.next() {
                     if !crate::util::path_safety::is_safe_filename(name) {
-                        tracing::warn!(
+                        fileid_log::warn!(
                             obj = %crate::platform::redact_path_for_log(obj_path),
                             "skipping unsafe mtllib reference in .obj (not a plain sibling filename)"
                         );
@@ -133,7 +133,7 @@ fn load_mtl(
 ) {
     // The `mtllib` value is untrusted. An absolute or UNC value would replace `dir` in join() and redirect the read to an arbitrary file or an SMB share (NTLM leak), so only a plain sibling filename is accepted.
     if !crate::util::path_safety::is_safe_filename(mtl_name) {
-        tracing::warn!(
+        fileid_log::warn!(
             obj = %crate::platform::redact_path_for_log(obj_path),
             "skipping unsafe mtllib reference in .obj (not a plain sibling filename)"
         );
@@ -352,9 +352,11 @@ mod tests {
         let p = write_tmp("tetra.obj", obj);
         let out = p.with_extension("png");
         render_obj_to_png(&p, &out).unwrap();
-        let decoded = image::open(&out).unwrap().to_rgb8();
+        let decoded = fileid_image::open(&out, &fileid_image::Limits::default())
+            .unwrap()
+            .into_layout(fileid_image::Layout::Rgb);
         assert_eq!(decoded.dimensions(), (SIZE, SIZE));
-        let painted = decoded.pixels().filter(|px| px.0 != BG).count();
+        let painted = decoded.data().as_chunks::<3>().0.iter().filter(|&&px| px != BG).count();
         assert!(painted > 100, "expected the model to cover some pixels, got {painted}");
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }

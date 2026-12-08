@@ -560,7 +560,7 @@ fn send_cmd(ui: &Rc<DeepUi>, payload: CommandPayload) -> bool {
     match ui.engine.borrow_mut().send(payload) {
         Ok(()) => true,
         Err(error) => {
-            tracing::warn!(target: "deep_analyze", "send failed: {error}");
+            fileid_log::warn!(target: "deep_analyze", "send failed: {error}");
             end_run(ui);
             ui.completion_icon.set_text("!");
             ui.completion_title.set_text("Not started");
@@ -774,7 +774,7 @@ fn apply_file_tags_modes(ui: &Rc<DeepUi>, modes: &[bool]) {
                 requested_files += ids.len();
                 expected_results += 1;
             } else {
-                tracing::warn!(target: "deep_analyze", "applyTags command could not be sent");
+                fileid_log::warn!(target: "deep_analyze", "applyTags command could not be sent");
             }
         }
 
@@ -1569,7 +1569,7 @@ impl ProposedRow {
     }
 }
 
-fn query_status(active: String) -> async_channel::Receiver<StatusCounts> {
+fn query_status(active: String) -> crate::channel::Receiver<StatusCounts> {
     crate::engine_client::read_db(move |conn| status_counts(conn, &active))
 }
 
@@ -1616,7 +1616,7 @@ fn status_counts(conn: &rusqlite::Connection, active: &str) -> StatusCounts {
     }
 }
 
-fn query_proposed() -> async_channel::Receiver<Vec<ProposedRow>> {
+fn query_proposed() -> crate::channel::Receiver<Vec<ProposedRow>> {
     crate::engine_client::read_db(|conn| {
         let mut stmt = match conn.prepare(
             "SELECT id, path_text, extension, vlm_proposed_name, vlm_description FROM files \
@@ -1649,7 +1649,7 @@ fn query_proposed() -> async_channel::Receiver<Vec<ProposedRow>> {
     })
 }
 
-fn query_tag_groups(people: bool) -> async_channel::Receiver<Vec<(String, Vec<i64>)>> {
+fn query_tag_groups(people: bool) -> crate::channel::Receiver<Vec<(String, Vec<i64>)>> {
     crate::engine_client::read_db(move |conn| {
         let sql = if people {
             "SELECT fp.file_id, p.title, p.first_name, p.middle_name, p.last_name, p.suffix, p.name \

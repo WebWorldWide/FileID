@@ -6,7 +6,7 @@ use crate::{
     util::hnsw_index::{self, Graph, Searcher},
 };
 use anyhow::{bail, ensure, Result};
-use parking_lot::{Condvar, Mutex};
+use crate::util::sync::{Condvar, Mutex};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -222,7 +222,7 @@ impl CatalogIndex {
             cancel.store(true, Ordering::Relaxed);
         }
         while state.worker.is_some() {
-            self.changed.wait(&mut state);
+            state = self.changed.wait(state);
         }
     }
     pub fn control(self: &Arc<Self>, request: &CatalogRequest) -> Result<()> {
@@ -815,7 +815,7 @@ impl CatalogIndex {
             Ok(()) => Ok(()),
             Err(error) if cancel.load(Ordering::Relaxed) => Err(error),
             Err(error) => {
-                tracing::warn!(%error, "visual index snapshot was not saved; searching from memory");
+                fileid_log::warn!(%error, "visual index snapshot was not saved; searching from memory");
                 cache.saved.lock().retry_at = Some(std::time::Instant::now() + SAVE_RETRY);
                 Ok(())
             }
@@ -836,7 +836,7 @@ impl CatalogIndex {
         let started = std::thread::Builder::new().name("catalog-index-save".into()).spawn(move || {
             let saved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| owner.save(&cache, &cancel)));
             if !matches!(saved, Ok(Ok(()))) {
-                tracing::warn!("visual index snapshot retry did not finish; it will be tried again");
+                fileid_log::warn!("visual index snapshot retry did not finish; it will be tried again");
             }
             owner.state.lock().worker = None;
             owner.changed.notify_all();
@@ -900,7 +900,7 @@ impl CatalogIndex {
                     && let Err(error) = std::fs::remove_file(&path)
                     && error.kind() != std::io::ErrorKind::NotFound
                 {
-                    tracing::warn!(%error, "an old visual index snapshot could not be removed");
+                    fileid_log::warn!(%error, "an old visual index snapshot could not be removed");
                 }
             }
         }
@@ -972,7 +972,7 @@ impl CatalogIndex {
 }
 const BUILD_BYTES_PER_POINT: u64 = 8192;
 fn now() -> f64 {
-    chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+    crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0
 }
 fn check(cancel: &AtomicBool) -> Result<()> {
     ensure!(!cancel.load(Ordering::Relaxed), "Visual index preparation cancelled");

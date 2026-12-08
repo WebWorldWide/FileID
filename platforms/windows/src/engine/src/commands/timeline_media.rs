@@ -36,8 +36,8 @@ pub(crate) fn frame_jpeg(source: &Path, seconds: f64, size: (u32, u32), output: 
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
     {
         let rgb = super::video_export::frame_rgb(source, seconds, size.0, size.1, cancel)?;
-        let image = image::RgbImage::from_raw(size.0, size.1, rgb).ok_or_else(|| anyhow::anyhow!("Invalid decoded frame"))?;
-        image.save_with_format(output, image::ImageFormat::Jpeg)?;
+        let image = fileid_image::Image::from_raw(size.0, size.1, fileid_image::Layout::Rgb, rgb).ok_or_else(|| anyhow::anyhow!("Invalid decoded frame"))?;
+        image.save_with_format(output, fileid_image::Format::Jpeg)?;
         Ok(())
     }
 }
@@ -106,7 +106,7 @@ impl ClipEncoder {
                     crate::models::clip_space::load_verified(&[(&weights, "mobileclip_s2", 0)], || {
                         if crate::apple::scan::load_clip(&weights) { Ok(()) } else { anyhow::bail!("MLX CLIP unavailable") }
                     })
-                    .map_err(|error| tracing::warn!(%error, "timeline: MLX CLIP image tower not loaded"))
+                    .map_err(|error| fileid_log::warn!(%error, "timeline: MLX CLIP image tower not loaded"))
                     .is_ok()
                 },
                 |ready| *ready,
@@ -127,8 +127,10 @@ impl ClipEncoder {
                 crate::apple::scan::decode_image(path, size)?.clip_embedding()
             }
             Self::Clip(clip) => {
-                let image = image::open(path).ok()?.resize_exact(224, 224, image::imageops::FilterType::Triangle).to_rgb8();
-                clip.embed(image.as_raw()).ok()
+                let image = fileid_image::open(path, &fileid_image::Limits::default()).ok()?
+                    .resize(224, 224, fileid_image::Filter::Triangle)
+                    .into_rgb();
+                clip.embed(&image).ok()
             }
         }
     }

@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0
+// Q6_K super-blocks, repacked to 208 bytes (ql, qh, scales) with the half-precision `d` in a
+// separate array, against per-256 activations.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "mm_head.glsl"
+
+uint wl[8];
+uint wh[8];
+int s0;
+int s1;
+float wd;
+uint part;
+
+int scale_at(uint base, uint a) {
+    return bitfieldExtract(int(W[base + 48u + (a >> 2)]), int(8u * (a & 3u)), 8);
+}
+
+void load_weights(uint row, uint g) {
+    uint blk = row * (pc.k / 256u) + g / 8u;
+    uint sub = g % 8u;
+    uint half_index = sub / 4u;
+    part = sub % 4u;
+    uint base = blk * 52u;
+    for (uint i = 0u; i < 8u; i++) {
+        wl[i] = W[base + 16u * half_index + 8u * (part & 1u) + i];
+        wh[i] = W[base + 32u + 8u * half_index + i];
+    }
+    uint a = 8u * half_index + 2u * part;
+    s0 = scale_at(base, a);
+    s1 = scale_at(base, a + 1u);
+    wd = unpackHalf2x16(AUX[blk >> 1] >> (16u * (blk & 1u)) & 0xffffu).x;
+}
+
+float group_dot(uint tok, uint g) {
+    uint base = (tok * (pc.k / 32u) + g) * 8u;
+    int sum0 = 0;
+    int sum1 = 0;
+    for (uint i = 0u; i < 8u; i++) {
+        uint nib = part < 2u ? (wl[i] & 0x0f0f0f0fu) : ((wl[i] >> 4) & 0x0f0f0f0fu);
+        uint hi = ((wh[i] >> (2u * part)) & 0x03030303u) << 4;
+        uint q = nib | hi;
+        uint a = AQ[base + i];
+        int s = 0;
+        for (int k = 0; k < 4; k++) {
+            s += (int(bitfieldExtract(q, 8 * k, 8)) - 32) * bitfieldExtract(int(a), 8 * k, 8);
+        }
+        if (i < 4u) {
+            sum0 += s;
+        } else {
+            sum1 += s;
+        }
+    }
+    float ascale = AS[tok * (pc.k / 256u) + g / 8u];
+    return wd * ascale * float(s0 * sum0 + s1 * sum1);
+}
+
+#include "mm_main.glsl"

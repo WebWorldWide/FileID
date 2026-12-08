@@ -26,6 +26,10 @@ impl<'a> BitReader<'a> {
         (0..n).try_fold(0u32, |acc, _| Ok(acc << 1 | self.bit()?))
     }
 
+    pub fn position(&self) -> usize {
+        self.pos
+    }
+
     pub fn skip(&mut self, n: usize) -> Result<()> {
         let end = self.pos.checked_add(n).ok_or(Error::Truncated)?;
         if end > self.data.len() * 8 {

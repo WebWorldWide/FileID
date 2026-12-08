@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Release licence scope: no FFmpeg or OpenH264 in a release artifact, no SF Symbols outside Apple.
+"""Release licence scope: no FFmpeg, OpenH264 or pdfium in a release artifact, no SF Symbols outside Apple.
 
 FFmpeg and OpenH264 stay out of every shipped package because their codecs need patent
 clearance (a self-built OpenH264 carries no Cisco patent grant). They may appear only in the
 dev-only recipes listed in DEV_ONLY, and each of those must refuse a release build.
+pdfium is gone: the engine draws PDF pages with the OS (PDFKit, Windows.Data.Pdf), so no recipe,
+shipped Cargo manifest or lockfile may name it except the packaging guards that refuse it.
 SF Symbols are licensed for Apple platforms only, so the Windows, Linux, packaging and website
 trees must hold no SF Symbol asset.
 """
@@ -40,6 +42,24 @@ FIXTURE_GENERATORS = {
     "shared/crates/fileid-video/tests/make_fixtures.py",
 }
 
+PDFIUM = re.compile(r"pdfium", re.I)
+PDFIUM_SCOPE = (
+    "scripts/*",
+    "platforms/windows/src/engine/Cargo.toml",
+    "platforms/windows/src/engine/Cargo.lock",
+    "platforms/cli/Cargo.toml",
+    "platforms/cli/Cargo.lock",
+    "platforms/tui/Cargo.toml",
+    "platforms/tui/Cargo.lock",
+    "platforms/linux/Cargo.lock",
+    "platforms/linux/src/app/Cargo.toml",
+)
+PDFIUM_GUARDS = {
+    "platforms/windows/build/publish-bundle.ps1": "pdfium must not ship",
+    "platforms/windows/build/verify-store-package.ps1": "The package carries pdfium",
+    "platforms/windows/installer/FileID.Msi/FileID.Msi.wixproj": "pdfium must not ship",
+}
+
 SYSTEM_PACKAGE_HINT = re.compile(r"^\s*'ffmpeg: ")
 
 NON_APPLE_TREES = ("platforms/windows", "platforms/linux", "packaging", "website", "platforms/cli", "platforms/tui")
@@ -73,6 +93,22 @@ def codec_failures(root: Path = ROOT) -> list[str]:
                 failures.append(f"{relative}:{number}: release recipe references FFmpeg/OpenH264 ({line.strip()[:80]})")
         if guard is not None and guard not in text:
             failures.append(f"{relative}: stages the media runtime but has no {guard} refusal")
+    return failures
+
+
+def pdfium_failures() -> list[str]:
+    failures: list[str] = []
+    for relative, refusal in PDFIUM_GUARDS.items():
+        path = ROOT / relative
+        if path.is_file() and refusal not in path.read_text(encoding="utf-8", errors="replace"):
+            failures.append(f"{relative}: no longer refuses pdfium ({refusal!r} is missing)")
+    for path in tracked(RELEASE_RECIPES + PDFIUM_SCOPE):
+        relative = path.relative_to(ROOT).as_posix()
+        if relative in PDFIUM_GUARDS or GENERATED_DIRS & set(path.relative_to(ROOT).parts[:-1]):
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if PDFIUM.search(line):
+                failures.append(f"{relative}:{number}: names pdfium, which no FileID build ships ({line.strip()[:80]})")
     return failures
 
 
@@ -112,7 +148,7 @@ def symbol_failures() -> list[str]:
 
 
 def main() -> int:
-    failures = codec_failures() + fixture_failures() + symbol_failures()
+    failures = codec_failures() + pdfium_failures() + fixture_failures() + symbol_failures()
     if failures:
         print("Release licence scope policy failed:")
         for failure in failures:

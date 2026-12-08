@@ -419,7 +419,7 @@ fn journal<T: Serialize>(
     after: Option<&T>,
 ) -> Result<()> {
     let id = crate::util::uuid::Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+    let now = crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0;
     let before_json = serde_json::to_string(&before)?;
     let after_json = serde_json::to_string(&after)?;
     let plan = serde_json::json!({"eventID":event_id,"fileID":file_id.map(|id|id.to_string()).unwrap_or_default()})
@@ -539,7 +539,7 @@ mod tests {
 
     #[tokio::test]
     async fn failed_take_group_edits_reply_with_a_message() {
-        let db = std::sync::Arc::new(parking_lot::Mutex::new(fixture()));
+        let db = std::sync::Arc::new(crate::util::sync::Mutex::new(fixture()));
         for value in [
             serde_json::json!({"requestID":"a","action":"deleteEvent"}),
             serde_json::json!({"requestID":"b","action":"deleteEvent","eventID":"missing"}),

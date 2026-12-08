@@ -12,7 +12,7 @@ use tract_onnx::prelude::{
 };
 use tract_onnx::tract_hir::infer::Factoid;
 
-pub const TRACT_CPU: &str = "tract-cpu";
+pub use super::runtime::TRACT_CPU;
 
 const MAX_DEFAULT_MATMUL_THREADS: usize = 16;
 
@@ -109,8 +109,8 @@ pub struct InferenceSession {
 
 type CacheKey = (PathBuf, u64, Option<std::time::SystemTime>, String);
 
-static COMPILED: parking_lot::Mutex<Option<HashMap<CacheKey, Arc<parking_lot::Mutex<Weak<CompiledModel>>>>>> =
-    parking_lot::Mutex::new(None);
+static COMPILED: crate::util::sync::Mutex<Option<HashMap<CacheKey, Arc<crate::util::sync::Mutex<Weak<CompiledModel>>>>>> =
+    crate::util::sync::Mutex::new(None);
 
 impl InferenceSession {
     pub fn load(label: &str, path: &Path, specs: &[InputSpec]) -> Result<Self> {
@@ -129,7 +129,7 @@ impl InferenceSession {
             None => {
                 let started = std::time::Instant::now();
                 let model = Arc::new(compile(path, specs).with_context(|| format!("tract model load ({label})"))?);
-                tracing::info!(model = label, backend = TRACT_CPU, load_ms = started.elapsed().as_millis() as u64, "model compiled");
+                fileid_log::info!(model = label, backend = TRACT_CPU, load_ms = started.elapsed().as_millis() as u64, "model compiled");
                 *held = Arc::downgrade(&model);
                 model
             }

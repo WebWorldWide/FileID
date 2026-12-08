@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: Apache-2.0
+#version 450
+
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) readonly buffer X { float x[]; };
+layout(std430, binding = 1) readonly buffer Weight { float w[]; };
+layout(std430, binding = 2) writeonly buffer Out { float y[]; };
+layout(push_constant) uniform Push {
+    uint n;
+    float eps;
+    uint src_row;
+    uint dst_row;
+} pc;
+
+shared float red[256];
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint row = gl_WorkGroupID.x;
+    uint src = (pc.src_row + row) * pc.n;
+    float sum = 0.0;
+    for (uint i = tid; i < pc.n; i += 256u) {
+        float v = x[src + i];
+        sum += v * v;
+    }
+    red[tid] = sum;
+    barrier();
+    for (uint s = 128u; s > 0u; s >>= 1) {
+        if (tid < s) {
+            red[tid] += red[tid + s];
+        }
+        barrier();
+    }
+    float scale = 1.0 / sqrt(red[0] / float(pc.n) + pc.eps);
+    uint dst = (pc.dst_row + row) * pc.n;
+    for (uint i = tid; i < pc.n; i += 256u) {
+        y[dst + i] = x[src + i] * scale * w[i];
+    }
+}

@@ -1,7 +1,6 @@
 // Read-only DB store. Engine is the single writer (WAL); app reads
 // concurrently. `version` bumps each reload so SwiftUI re-queries.
 import Foundation
-import GRDB
 import FileIDShared
 
 @Observable
@@ -15,8 +14,8 @@ public final class ReadStore: @unchecked Sendable {
     // captures a strong `q` under the lock, so ARC keeps the connection
     // alive until the last in-flight read drains, even across `close()`.
     @ObservationIgnored private let connLock = NSLock()
-    @ObservationIgnored private var _queue: (any DatabaseReader)?
-    private var queue: (any DatabaseReader)? {
+    @ObservationIgnored private var _queue: SQLiteReadPool?
+    private var queue: SQLiteReadPool? {
         get { connLock.lock(); defer { connLock.unlock() }; return _queue }
         set { connLock.lock(); defer { connLock.unlock() }; _queue = newValue }
     }
@@ -285,7 +284,7 @@ public final class ReadStore: @unchecked Sendable {
                     reclaimableBytes = cached.bytes
                     self.countersLock.withLock { self.duplicateTotalsStale = true }
                 } else {
-                    let dupRow = try Row.fetchOne(db, sql: """
+                    let dupRow = try SQLiteRow.fetchOne(db, sql: """
                         SELECT COUNT(*) AS groups, COALESCE(SUM((n - 1) * size_bytes), 0) AS reclaimable
                         FROM (
                             SELECT size_bytes, COUNT(*) AS n
@@ -392,12 +391,12 @@ public final class ReadStore: @unchecked Sendable {
     }
 
     /// Rows for the Library grid. Search and sort run over ids only, so a top-N sorter never carries whole rows; the page's rows are fetched by id after. `after` continues from the last row of the previous page by its sort key; without it `offset` skips rows. The cursor is nil when the catalog has no `name_sort` key yet and the sort is Name or Kind, so the caller falls back to `offset`.
-    private static func fetchFiles(_ db: Database, offset: Int, limit: Int, after: LibraryCursor?, search: String,
+    private static func fetchFiles(_ db: SQLiteConnection, offset: Int, limit: Int, after: LibraryCursor?, search: String,
                                    kindFilter: String?, scope: LibraryScope?, sort: LibrarySort) throws -> LibraryPage {
         let unreadable = kindFilter == Self.unreadableFilter
         let keyed = try db.columns(in: "files").contains { $0.name == "name_sort" }
         var base = unreadable ? "failed = 1 AND \(Self.unreadableSQL)" : "failed = 0"
-        var args: StatementArguments = []
+        var args: SQLiteArguments = []
         let trimmedSearch = search.trimmingCharacters(in: .whitespaces)
         if !trimmedSearch.isEmpty {
             // Escape SQL LIKE metacharacters so a search for
@@ -418,7 +417,7 @@ public final class ReadStore: @unchecked Sendable {
             // The trigram index (v39) answers a substring of three or more characters from an index; shorter ones and older catalogs scan with LIKE, which matches the same rows.
             let trigram = normalized.count >= 3 ? try db.tableExists("files_search_fts") : false
             let nameMatch: String
-            let nameArgs: StatementArguments
+            let nameArgs: SQLiteArguments
             if trigram {
                 nameMatch = "id IN (SELECT rowid FROM files_search_fts WHERE files_search_fts MATCH ?)"
                 let quote = "\u{22}"
@@ -470,10 +469,10 @@ public final class ReadStore: @unchecked Sendable {
         if offset > 0, sort.key == .dateTaken {
             var skip = offset
             for segment in sort.segments(after: nil, keyed: keyed) where ids.count < limit {
-                let counted = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM files WHERE \(base) AND \(segment.condition)", arguments: args + StatementArguments(segment.arguments)) ?? 0
+                let counted = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM files WHERE \(base) AND \(segment.condition)", arguments: args + SQLiteArguments(segment.arguments)) ?? 0
                 if skip >= counted { skip -= counted; continue }
                 let sql = "SELECT id FROM files WHERE \(base) AND \(segment.condition) ORDER BY \(segment.order) LIMIT ? OFFSET ?"
-                ids += try Int64.fetchAll(db, sql: sql, arguments: args + StatementArguments(segment.arguments) + [limit - ids.count, skip])
+                ids += try Int64.fetchAll(db, sql: sql, arguments: args + SQLiteArguments(segment.arguments) + [limit - ids.count, skip])
                 skip = 0
             }
         } else if offset > 0 {
@@ -481,21 +480,21 @@ public final class ReadStore: @unchecked Sendable {
             ids = try Int64.fetchAll(db, sql: sql, arguments: args + [limit, offset])
         } else {
             let columns = sort.cursorColumns(keyed: keyed)
-            var last: Row?
+            var last: SQLiteRow?
             for segment in sort.segments(after: after, keyed: keyed) where ids.count < limit {
                 let select = (["id"] + (columns ?? [])).enumerated().map { "\($1) AS c\($0)" }.joined(separator: ", ")
                 let sql = "SELECT \(select) FROM files WHERE \(base) AND \(segment.condition) ORDER BY \(segment.order) LIMIT ?"
-                let rows = try Row.fetchAll(db, sql: sql, arguments: args + StatementArguments(segment.arguments) + [limit - ids.count])
+                let rows = try SQLiteRow.fetchAll(db, sql: sql, arguments: args + SQLiteArguments(segment.arguments) + [limit - ids.count])
                 ids += rows.map { $0["c0"] as Int64 }
                 if let row = rows.last { last = row }
             }
             if let last, columns != nil {
-                cursor = sort.cursor(id: last["c0"], values: (1..<(columns!.count + 1)).map { last["c\($0)"] as DatabaseValue })
+                cursor = sort.cursor(id: last["c0"], values: (1..<(columns!.count + 1)).map { last["c\($0)"] as SQLiteValue })
             }
         }
         guard !ids.isEmpty else { return LibraryPage(rows: [], cursor: nil) }
         let encoded = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
-        let rows = try Row.fetchAll(db, sql: "SELECT * FROM files WHERE id IN (SELECT value FROM json_each(?))", arguments: [encoded])
+        let rows = try SQLiteRow.fetchAll(db, sql: "SELECT * FROM files WHERE id IN (SELECT value FROM json_each(?))", arguments: [encoded])
         let byID = Dictionary(rows.map { ($0["id"] as Int64, Self.toFileRow($0)) }, uniquingKeysWith: { first, _ in first })
         return LibraryPage(rows: ids.compactMap { byID[$0] }, cursor: cursor)
     }
@@ -516,7 +515,7 @@ public final class ReadStore: @unchecked Sendable {
         guard let q = queue else { return LibraryPage(rows: [], cursor: nil) }
         let scope = self.scope
         do {
-            // GRDB's async read interrupts the query when the calling task is
+            // SQLiteReadPool's async read interrupts the query when the calling task is
             // cancelled, so a superseded search stops instead of running out.
             return try await q.read { db in
                 try Self.fetchFiles(db, offset: offset, limit: limit, after: after, search: search, kindFilter: kindFilter, scope: scope, sort: sort)
@@ -534,10 +533,10 @@ public final class ReadStore: @unchecked Sendable {
         return (try? await q.read { db in
             let unreadable = kindFilter == Self.unreadableFilter
             var sql = "SELECT * FROM files WHERE id IN (SELECT value FROM json_each(?)) AND " + (unreadable ? "failed = 1 AND \(Self.unreadableSQL)" : "failed = 0")
-            var args: StatementArguments = [String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)]
+            var args: SQLiteArguments = [String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)]
             if let kindFilter, !unreadable { sql += " AND kind = ?"; args += [kindFilter] }
             if let scope { sql += " AND " + LibraryScope.sql("path_text"); args += [scope.param] }
-            return Dictionary(try Row.fetchAll(db, sql: sql, arguments: args).map { ($0["id"] as Int64, Self.toFileRow($0)) }, uniquingKeysWith: { first, _ in first })
+            return Dictionary(try SQLiteRow.fetchAll(db, sql: sql, arguments: args).map { ($0["id"] as Int64, Self.toFileRow($0)) }, uniquingKeysWith: { first, _ in first })
         }) ?? [:]
     }
 
@@ -548,7 +547,7 @@ public final class ReadStore: @unchecked Sendable {
         return try? await q.read { db in
             let unreadable = kindFilter == Self.unreadableFilter
             var sql = "SELECT COUNT(*) FROM files WHERE " + (unreadable ? "failed = 1 AND \(Self.unreadableSQL)" : "failed = 0")
-            var args: StatementArguments = []
+            var args: SQLiteArguments = []
             if let kindFilter, !unreadable { sql += " AND kind = ?"; args += [kindFilter] }
             if let scope { sql += " AND " + LibraryScope.sql("path_text"); args += [scope.param] }
             return try Int.fetchOne(db, sql: sql, arguments: args) ?? 0
@@ -561,7 +560,7 @@ public final class ReadStore: @unchecked Sendable {
         return await Task.detached(priority: .userInitiated) {
             (try? q.read { db in
                 let encoded = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
-                let rows = try Row.fetchAll(db, sql: "SELECT * FROM files WHERE failed=0 AND id IN (SELECT value FROM json_each(?))", arguments: [encoded])
+                let rows = try SQLiteRow.fetchAll(db, sql: "SELECT * FROM files WHERE failed=0 AND id IN (SELECT value FROM json_each(?))", arguments: [encoded])
                 let byID = Dictionary(uniqueKeysWithValues: rows.map { (($0["id"] as Int64), Self.toFileRow($0)) })
                 var seen = Set<Int64>()
                 return ids.compactMap { id -> FileRow? in
@@ -580,10 +579,10 @@ public final class ReadStore: @unchecked Sendable {
         guard let q = queue, !ids.isEmpty else { return [] }
         return (try? q.read { db -> [FileRow] in
             let placeholders = ids.map { _ in "?" }.joined(separator: ",")
-            let args: [DatabaseValueConvertible] = ids.map { Int($0) }
-            let rows = try Row.fetchAll(db, sql: """
+            let args: [any SQLiteBindable] = ids.map { Int($0) }
+            let rows = try SQLiteRow.fetchAll(db, sql: """
                 SELECT * FROM files WHERE id IN (\(placeholders)) AND failed = 0
-                """, arguments: StatementArguments(args))
+                """, arguments: SQLiteArguments(args))
             let byID = Dictionary(uniqueKeysWithValues: rows.map {
                 (Int64($0["id"] ?? 0), Self.toFileRow($0))
             })
@@ -638,17 +637,17 @@ public final class ReadStore: @unchecked Sendable {
     public func timelineTracks(forFileID id: Int64) -> TimelineTracks {
         guard let q = queue else { return .empty }
         return (try? q.read { db -> TimelineTracks in
-            let examined = try Row.fetchAll(db, sql: """
+            let examined = try SQLiteRow.fetchAll(db, sql: """
                 SELECT start_seconds, end_seconds FROM catalog_coverage
                 WHERE file_id = ? AND status IN ('sampled', 'verified') AND model_version NOT LIKE 'apple-speech-%'
                 ORDER BY start_seconds LIMIT 4000
                 """, arguments: [id]).map { TimelineSpan(start: $0["start_seconds"], end: $0["end_seconds"], text: "") }
-            let speech = try Row.fetchAll(db, sql: """
+            let speech = try SQLiteRow.fetchAll(db, sql: """
                 SELECT start_seconds, COALESCE(end_seconds, start_seconds) AS end_seconds, text FROM catalog_passages
                 WHERE file_id = ? AND stale = 0 AND start_seconds IS NOT NULL AND id LIKE 'speech:%'
                 ORDER BY start_seconds LIMIT 4000
                 """, arguments: [id]).map { TimelineSpan(start: $0["start_seconds"], end: $0["end_seconds"], text: $0["text"]) }
-            let scenes = try Row.fetchAll(db, sql: """
+            let scenes = try SQLiteRow.fetchAll(db, sql: """
                 SELECT start_seconds, COALESCE(end_seconds, start_seconds) AS end_seconds, text FROM catalog_passages
                 WHERE file_id = ? AND stale = 0 AND start_seconds IS NOT NULL AND id LIKE 'scene:%'
                 ORDER BY start_seconds LIMIT 200
@@ -661,7 +660,7 @@ public final class ReadStore: @unchecked Sendable {
     public func personNames(forFileID id: Int64) -> [String] {
         guard let q = queue else { return [] }
         let rows = (try? q.read { db in
-            try Row.fetchAll(db, sql: """
+            try SQLiteRow.fetchAll(db, sql: """
                 SELECT DISTINCT p.id, p.name, p.title, p.first_name, p.middle_name, p.last_name, p.suffix
                 FROM face_prints f JOIN persons p ON p.id = f.person_id
                 WHERE f.file_id = ? AND COALESCE(p.is_unknown, 0) = 0
@@ -684,8 +683,8 @@ public final class ReadStore: @unchecked Sendable {
         guard let q = queue, !ids.isEmpty, limit > 0 else { return [:] }
         return (try? q.read { db -> [Int64: [String]] in
             let placeholders = ids.map { _ in "?" }.joined(separator: ",")
-            let args: [DatabaseValueConvertible] = ids.map { Int($0) }
-            let rows = try Row.fetchAll(db, sql: """
+            let args: [any SQLiteBindable] = ids.map { Int($0) }
+            let rows = try SQLiteRow.fetchAll(db, sql: """
                 SELECT t.file_id, TRIM(t.tag) AS tag
                 FROM tags t
                 WHERE t.file_id IN (\(placeholders))
@@ -696,7 +695,7 @@ public final class ReadStore: @unchecked Sendable {
                          CASE t.source WHEN 'user' THEN 0 WHEN 'vlm' THEN 1 ELSE 2 END,
                          COALESCE(t.score, 0) DESC,
                          t.rowid ASC
-                """, arguments: StatementArguments(args))
+                """, arguments: SQLiteArguments(args))
             var out: [Int64: [String]] = [:]
             var seen: [Int64: Set<String>] = [:]
             out.reserveCapacity(ids.count)
@@ -743,7 +742,7 @@ public final class ReadStore: @unchecked Sendable {
                     )
                     SELECT COALESCE(SUM(n), 0) FROM candidate_sizes
                     """) ?? 0
-                let sizeClassTotals = try Row.fetchOne(db, sql: """
+                let sizeClassTotals = try SQLiteRow.fetchOne(db, sql: """
                     WITH classes AS (
                         SELECT size_bytes AS s, COUNT(*) AS n FROM files
                         WHERE failed = 0 AND size_bytes >= 0
@@ -751,7 +750,7 @@ public final class ReadStore: @unchecked Sendable {
                     )
                     SELECT COUNT(*) AS classes, COALESCE(SUM((n - 1) * s), 0) AS bytes FROM classes
                     """)
-                let rows = try Row.fetchAll(db, sql: """
+                let rows = try SQLiteRow.fetchAll(db, sql: """
                     WITH per_file AS (
                         -- twins: how many OTHER rows share this row's stored
                         -- (content_hash, size). NULL hashes never count as twins
@@ -869,7 +868,7 @@ public final class ReadStore: @unchecked Sendable {
         guard let q = queue else { return ExactStoredLoad(groups: [], totalGroups: 0, totalExtraCopies: 0, totalBytes: 0) }
         do {
             return try q.read { db in
-                let totals = try Row.fetchOne(db, sql: """
+                let totals = try SQLiteRow.fetchOne(db, sql: """
                     WITH twins AS (
                         SELECT size_bytes AS s, COUNT(*) AS n FROM files
                         WHERE failed = 0 AND content_hash IS NOT NULL AND \(ExactDuplicateVerifier.eligibleSQL)
@@ -877,7 +876,7 @@ public final class ReadStore: @unchecked Sendable {
                     )
                     SELECT COUNT(*) AS groups, COALESCE(SUM(n - 1), 0) AS extra, COALESCE(SUM((n - 1) * s), 0) AS bytes FROM twins
                     """)
-                let top = try Row.fetchAll(db, sql: """
+                let top = try SQLiteRow.fetchAll(db, sql: """
                     SELECT content_hash AS h, size_bytes AS s FROM files
                     WHERE failed = 0 AND content_hash IS NOT NULL AND \(ExactDuplicateVerifier.eligibleSQL)
                     GROUP BY content_hash, size_bytes HAVING COUNT(*) > 1
@@ -889,7 +888,7 @@ public final class ReadStore: @unchecked Sendable {
                 for key in top {
                     let hash: Data = key["h"]
                     let size: Int64 = key["s"]
-                    let rows = try Row.fetchAll(db, sql: """
+                    let rows = try SQLiteRow.fetchAll(db, sql: """
                         SELECT * FROM files
                         WHERE content_hash = ? AND size_bytes = ? AND failed = 0 AND \(ExactDuplicateVerifier.eligibleSQL)
                         """, arguments: [hash, size])
@@ -934,14 +933,14 @@ public final class ReadStore: @unchecked Sendable {
     /// Perceptual near-duplicate groups: images whose 64-bit dHashes are within `maxHamming` of one another, transitively unioned. Byte-exact groups are dropped because the Exact view shows them. Heavy work runs outside the read transaction; use `similarImageGroupsAsync` to keep it off the MainActor.
     public func similarImageGroups(maxHamming: Int) -> [DuplicateGroup] {
         guard let q = queue else { return [] }
-        let rows: [Row]
+        let rows: [SQLiteRow]
         do {
             // phash == 0 is the engine's "none / failed" sentinel (see `DBWriter` in the engine),
             // so exclude it alongside NULL — otherwise every blank-hash image would
             // collapse into one giant false group. Only the columns grouping needs
             // are read; full rows are fetched for the clustered members afterwards.
             rows = try q.read { db in
-                try Row.fetchAll(db, sql: """
+                try SQLiteRow.fetchAll(db, sql: """
                     SELECT id, phash, content_hash, path_text FROM files
                     WHERE kind = 'image' AND failed = 0
                       AND phash IS NOT NULL AND phash != 0
@@ -987,7 +986,7 @@ public final class ReadStore: @unchecked Sendable {
                 let chunk = Array(wanted[start..<min(start + 5_000, wanted.count)])
                 let encoded = String(decoding: try JSONEncoder().encode(chunk), as: UTF8.self)
                 let full = try q.read { db in
-                    try Row.fetchAll(db, sql: "SELECT * FROM files WHERE id IN (SELECT value FROM json_each(?))", arguments: [encoded])
+                    try SQLiteRow.fetchAll(db, sql: "SELECT * FROM files WHERE id IN (SELECT value FROM json_each(?))", arguments: [encoded])
                 }
                 for r in full { let fr = Self.toFileRow(r); fileByID[fr.id] = fr }
             }
@@ -1092,7 +1091,7 @@ public final class ReadStore: @unchecked Sendable {
     public func recentSessions(limit: Int = 10) -> [ScanSessionRow] {
         guard let q = queue else { return [] }
         return (try? q.read { db in
-            let rows = try Row.fetchAll(db, sql: """
+            let rows = try SQLiteRow.fetchAll(db, sql: """
                 SELECT * FROM scan_sessions ORDER BY started_at DESC LIMIT ?
                 """, arguments: [limit])
             return rows.map { r in
@@ -1162,7 +1161,7 @@ public final class ReadStore: @unchecked Sendable {
         let where_ = "WHERE (\(visible))" + (includeUnknown ? "" : " AND IFNULL(p.is_unknown,0)=0")
         do {
             return try q.read { db in
-                let rows = try Row.fetchAll(db, sql: """
+                let rows = try SQLiteRow.fetchAll(db, sql: """
                     SELECT
                       p.id, p.name, p.title, p.first_name, p.middle_name,
                       p.last_name, p.suffix, p.is_unknown,
@@ -1265,7 +1264,7 @@ public final class ReadStore: @unchecked Sendable {
     public func filesAnalysisStats() -> (analyzable: Int, captioned: Int) {
         guard let q = queue else { return (0, 0) }
         return (try? q.read { db in
-            let row = try Row.fetchOne(db, sql: """
+            let row = try SQLiteRow.fetchOne(db, sql: """
                 SELECT
                   SUM(CASE WHEN kind IN ('image', 'pdf', 'video', 'doc', 'audio', 'model')
                       THEN 1 ELSE 0 END) AS analyzable,
@@ -1296,11 +1295,11 @@ public final class ReadStore: @unchecked Sendable {
             for start in stride(from: 0, to: fileIDs.count, by: 500) {
                 let chunk = fileIDs[start..<min(start + 500, fileIDs.count)]
                 let placeholders = chunk.map { _ in "?" }.joined(separator: ",")
-                var args: [DatabaseValueConvertible] = [personID]
+                var args: [any SQLiteBindable] = [personID]
                 args.append(contentsOf: chunk.map { Int($0) })
-                ids += try Row.fetchAll(db, sql: """
+                ids += try SQLiteRow.fetchAll(db, sql: """
                     SELECT id, file_id FROM face_prints WHERE person_id = ? AND file_id IN (\(placeholders)) ORDER BY id
-                    """, arguments: StatementArguments(args)).map { (face: $0["id"], file: $0["file_id"]) }
+                    """, arguments: SQLiteArguments(args)).map { (face: $0["id"], file: $0["file_id"]) }
             }
             return ids
         }) ?? []
@@ -1310,7 +1309,7 @@ public final class ReadStore: @unchecked Sendable {
         guard let q = queue else { return [] }
         do {
             return try q.read { db in
-                let rows = try Row.fetchAll(db, sql: """
+                let rows = try SQLiteRow.fetchAll(db, sql: """
                     SELECT DISTINCT files.* FROM files
                     INNER JOIN face_prints ON face_prints.file_id = files.id
                     WHERE face_prints.person_id = ? AND files.failed = 0
@@ -1335,9 +1334,9 @@ public final class ReadStore: @unchecked Sendable {
         return (try? q.read { db -> [Int64: FaceCrop] in
             let placeholders = ids.prefix(500).map { _ in "?" }.joined(separator: ",")
             var out: [Int64: FaceCrop] = [:]
-            for row in try Row.fetchAll(db, sql: """
+            for row in try SQLiteRow.fetchAll(db, sql: """
                 SELECT fp.id, f.path_text, fp.bbox FROM face_prints fp JOIN files f ON f.id = fp.file_id WHERE fp.id IN (\(placeholders))
-                """, arguments: StatementArguments(ids.prefix(500).map { Int($0) })) {
+                """, arguments: SQLiteArguments(ids.prefix(500).map { Int($0) })) {
                 out[row["id"]] = FaceCrop(path: row["path_text"], bbox: row["bbox"])
             }
             return out
@@ -1373,11 +1372,11 @@ public final class ReadStore: @unchecked Sendable {
             }) {
                 let ph = chunk.map { _ in "?" }.joined(separator: ",")
                 let rows = (try? rq.read { db in
-                    try Row.fetchAll(db, sql: """
+                    try SQLiteRow.fetchAll(db, sql: """
                         SELECT id, name, title, first_name, middle_name,
                                last_name, suffix, is_unknown, file_count
                         FROM persons WHERE id IN (\(ph))
-                        """, arguments: StatementArguments(chunk.map { Int($0) }))
+                        """, arguments: SQLiteArguments(chunk.map { Int($0) }))
                 }) ?? []
                 for r in rows {
                     let id: Int64 = r["id"] ?? 0
@@ -1435,7 +1434,7 @@ public final class ReadStore: @unchecked Sendable {
 
     // MARK: - Helpers
 
-    private static func toFileRow(_ r: Row) -> FileRow {
+    private static func toFileRow(_ r: SQLiteRow) -> FileRow {
         let tagsString: String? = r["auto_tags"]
         let rawTags = tagsString?.split(separator: "|").map(String.init)
         let keptTags = rawTags?.filter { !Self.suppressedDisplayTags.contains($0.lowercased()) }
@@ -1450,11 +1449,11 @@ public final class ReadStore: @unchecked Sendable {
             scannedAt: Date(timeIntervalSince1970: r["scanned_at"]),
             kind: r["kind"], extension: r["extension"],
             phash: r["phash"], aesthetic: r["aesthetic"],
-            hasFaces: (r["has_faces"] as Int?? ?? 0) != 0,
-            hasText: (r["has_text"] as Int?? ?? 0) != 0,
+            hasFaces: (r["has_faces"] as Int? ?? 0) != 0,
+            hasText: (r["has_text"] as Int? ?? 0) != 0,
             cameraModel: r["camera_model"],
             locationLat: r["location_lat"], locationLon: r["location_lon"],
-            failed: (r["failed"] as Int?? ?? 0) != 0,
+            failed: (r["failed"] as Int? ?? 0) != 0,
             errorMessage: r["error_message"],
             vlmDescription: r["vlm_description"],
             vlmProposedName: r["vlm_proposed_name"],
@@ -1472,7 +1471,7 @@ public final class ReadStore: @unchecked Sendable {
     public func deepAnalyzePending(modelKey: String) -> (total: Int, pending: Int, undescribed: Int) {
         guard let q = queue else { return (0, 0, 0) }
         return (try? q.read { db in
-            let row = try Row.fetchOne(db, sql: """
+            let row = try SQLiteRow.fetchOne(db, sql: """
                 SELECT COUNT(*) AS total,
                        COALESCE(SUM(vlm_full_model IS NULL OR vlm_full_model != ?), 0) AS pending,
                        COALESCE(SUM(vlm_full_model IS NULL), 0) AS undescribed
@@ -1489,7 +1488,7 @@ public final class ReadStore: @unchecked Sendable {
         guard let q = queue else { return [] }
         do {
             return try q.read { db in
-                let rows = try Row.fetchAll(db, sql: """
+                let rows = try SQLiteRow.fetchAll(db, sql: """
                     SELECT files.path_text AS path, tags.tag AS tag
                     FROM tags
                     INNER JOIN files ON files.id = tags.file_id
@@ -1530,7 +1529,7 @@ public final class ReadStore: @unchecked Sendable {
         return "TRIM(" + columns.map { "COALESCE(\(prefix)\($0),'')" }.joined(separator: " || ") + ") <> ''"
     }
 
-    static func personTagName(row: Row) -> String {
+    static func personTagName(row: SQLiteRow) -> String {
         personTagName(title: row["title"], first: row["first_name"], middle: row["middle_name"],
                       last: row["last_name"], suffix: row["suffix"], legacy: row["name"])
     }
@@ -1541,7 +1540,7 @@ public final class ReadStore: @unchecked Sendable {
         guard let q = queue else { return [] }
         do {
             return try q.read { db in
-                let rows = try Row.fetchAll(db, sql: """
+                let rows = try SQLiteRow.fetchAll(db, sql: """
                     SELECT files.path_text AS path,
                            p.title, p.first_name, p.middle_name,
                            p.last_name, p.suffix, p.name
@@ -1574,7 +1573,7 @@ public final class ReadStore: @unchecked Sendable {
         guard let q = queue else { return [] }
         do {
             return try q.read { db in
-                let rows = try Row.fetchAll(db, sql: """
+                let rows = try SQLiteRow.fetchAll(db, sql: """
                     SELECT * FROM files
                     WHERE failed = 0
                       AND vlm_proposed_name IS NOT NULL
@@ -1656,25 +1655,7 @@ public final class ReadStore: @unchecked Sendable {
     /// A pool of concurrent readers needs WAL (the engine's database always
     /// is). Other journal modes get one connection, since there a reader's
     /// shared lock would block a writer's commit.
-    nonisolated static func openReader(at url: URL) throws -> any DatabaseReader {
-        let probe = try DatabaseQueue(path: url.path, configuration: readConfiguration())
-        let mode = try probe.read { try String.fetchOne($0, sql: "PRAGMA journal_mode") } ?? ""
-        guard mode.lowercased() == "wal" else { return probe }
-        try probe.close()
-        return try DatabasePool(path: url.path, configuration: readConfiguration())
-    }
-
-    nonisolated static func readConfiguration() -> Configuration {
-        var config = Configuration()
-        config.readonly = true
-        config.maximumReaderCount = 6
-        config.busyMode = .timeout(2)
-        config.prepareDatabase { db in
-            db.add(collation: DatabaseCollation(LibrarySort.nameCollation) { $0.localizedStandardCompare($1) })
-            try db.execute(sql: "PRAGMA cache_size = -32768")
-            try db.execute(sql: "PRAGMA mmap_size = 268435456")
-            try db.execute(sql: "PRAGMA temp_store = MEMORY")
-        }
-        return config
+    nonisolated static func openReader(at url: URL) throws -> SQLiteReadPool {
+        try SQLiteReadPool(path: url.path, maxReaders: 6)
     }
 }

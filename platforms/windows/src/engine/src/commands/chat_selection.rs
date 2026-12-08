@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use anyhow::{bail, Result};
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use rusqlite::Connection;
 
 use super::catalog_retrieval::KnownPeople;
@@ -546,11 +546,17 @@ impl Drop for Removing {
 }
 
 fn bounded_copy(path: &Path) -> Result<Removing> {
-    let (pixels, width, height) = crate::pipeline::tagging::decode_image_sync(path, None)?;
-    let Some(image) = image::RgbImage::from_raw(width, height, pixels) else { bail!("Unreadable photo") };
+    let (pixels, width, height) = crate::pipeline::decode::decode_image_sync(path, None)?;
+    let Some(image) = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, pixels) else {
+        bail!("Unreadable photo")
+    };
     let scale = (CHECK_SIDE as f32 / width.max(height) as f32).min(1.0);
     let (w, h) = (((width as f32 * scale) as u32).max(1), ((height as f32 * scale) as u32).max(1));
-    let fitted = if scale < 1.0 { image::imageops::resize(&image, w, h, image::imageops::FilterType::Triangle) } else { image };
+    let fitted = if scale < 1.0 {
+        image.resize(w, h, fileid_image::Filter::Triangle)
+    } else {
+        image
+    };
     let out = std::env::temp_dir().join(format!("fileid-selection-{}.png", crate::util::uuid::Uuid::new_v4()));
     fitted.save(&out)?;
     Ok(Removing(out))
@@ -588,11 +594,11 @@ impl FrameSource for Vetted {
     fn frame(&self, path: &Path, seconds: f64, size: (u32, u32), cancel: &AtomicBool) -> Result<Vec<u8>> {
         let output = std::env::temp_dir().join(format!("fileid-selection-frame-{}.jpg", crate::util::uuid::Uuid::new_v4()));
         let result = super::timeline_media::frame_jpeg(path, seconds, size, &output, cancel)
-            .and_then(|()| Ok(image::open(&output)?.to_rgb8()));
+            .and_then(|()| Ok(fileid_image::open(&output, &fileid_image::Limits::default())?));
         let _ = std::fs::remove_file(&output);
         let image = result?;
         anyhow::ensure!(image.dimensions() == size, "The decoded frame has the wrong size");
-        Ok(image.into_raw())
+        Ok(image.into_rgb())
     }
 }
 
@@ -608,7 +614,9 @@ fn middle_frame(source: &dyn FrameSource, path: &Path, cancel: &AtomicBool) -> R
     if cancel.load(Ordering::Acquire) {
         bail!("Cancelled")
     }
-    let Some(image) = image::RgbImage::from_raw(size.0, size.1, rgb) else { bail!("Invalid decoded frame") };
+    let Some(image) = fileid_image::Image::from_raw(size.0, size.1, fileid_image::Layout::Rgb, rgb) else {
+        bail!("Invalid decoded frame")
+    };
     let out = std::env::temp_dir().join(format!("fileid-selection-{}.png", crate::util::uuid::Uuid::new_v4()));
     image.save(&out)?;
     Ok(Removing(out))
@@ -626,7 +634,7 @@ where
     let lease = match crate::models::resident_service::ResidentService::shared().acquire(model, cancel.clone()).await {
         Ok(lease) => lease,
         Err(error) => {
-            tracing::warn!(?error, "selection check model did not start");
+            fileid_log::warn!(?error, "selection check model did not start");
             return (vec![], false);
         }
     };
@@ -640,7 +648,7 @@ where
     };
     let (results, ok) = run_checks(prepared, &cancel, progress, &(Arc::new(Vetted) as Arc<dyn FrameSource>), &prompt, &confirm, ask).await;
     if let Err(error) = lease.finish(ok).await {
-        tracing::warn!(?error, "releasing the selection check model failed");
+        fileid_log::warn!(?error, "releasing the selection check model failed");
     }
     (results, true)
 }
@@ -692,7 +700,7 @@ where
                         let answer = match ask(copy.0.clone(), item.clone()).await {
                             Ok(reply) => parse_verdict(&reply).0,
                             Err(error) => {
-                                tracing::warn!(?error, "selection confirmation failed");
+                                fileid_log::warn!(?error, "selection confirmation failed");
                                 ok = false;
                                 Verdict::Unsure
                             }
@@ -702,7 +710,7 @@ where
                     combine(first, &confirmations)
                 }
                 Err(error) => {
-                    tracing::warn!(?error, "selection check failed");
+                    fileid_log::warn!(?error, "selection check failed");
                     ok = false;
                     (Verdict::Unsure, "The model couldn't check this one.".to_owned())
                 }
@@ -729,7 +737,7 @@ where
     let mut lease = match Resident::shared().acquire(model, &cancel, |_| {}).await {
         Ok(lease) => lease,
         Err(error) => {
-            tracing::warn!(?error, "selection check model did not start");
+            fileid_log::warn!(?error, "selection check model did not start");
             return (vec![], false);
         }
     };
@@ -753,7 +761,7 @@ where
                     let answer = match lease.generate(item, image.clone(), CHECK_TOKENS, CHECK_SIDE, &cancel).await {
                         Ok(reply) => parse_verdict(&reply).0,
                         Err(error) => {
-                            tracing::warn!(?error, "selection confirmation failed");
+                            fileid_log::warn!(?error, "selection confirmation failed");
                             Verdict::Unsure
                         }
                     };
@@ -763,7 +771,7 @@ where
             }
             Err(error) if error.to_string().contains("couldn't be read") => (Verdict::Unsure, "This file couldn't be read.".to_owned()),
             Err(error) => {
-                tracing::warn!(?error, "selection check failed");
+                fileid_log::warn!(?error, "selection check failed");
                 (Verdict::Unsure, "The model couldn't check this one.".to_owned())
             }
         };
@@ -877,7 +885,7 @@ async fn run(sink: &Sink, database: Database, request: ChatRequest, model: Optio
         let (sink, database, request) = (sink.clone(), database.clone(), request.clone());
         async move {
             if let Err(error) = reply(&sink, &database, &request, "streaming", message, hits, vec![]).await {
-                tracing::warn!(?error, "selection progress was not sent");
+                fileid_log::warn!(?error, "selection progress was not sent");
             }
         }
     })
@@ -1172,7 +1180,7 @@ mod tests {
         let ask = move |image: PathBuf, _: String| {
             let log = log.clone();
             async move {
-                let decoded = image::open(&image).unwrap();
+                let decoded = fileid_image::open(&image, &fileid_image::Limits::default()).unwrap();
                 log.lock().push((decoded.width(), decoded.height()));
                 Ok("{\"answer\": \"yes\", \"reason\": \"a dog\"}".to_owned())
             }

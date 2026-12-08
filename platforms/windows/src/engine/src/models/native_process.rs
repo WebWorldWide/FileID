@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Result};
 #[cfg(windows)]
 use anyhow::Context;
-use parking_lot::Mutex;
+use crate::util::sync::Mutex;
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 use tokio::process::{Child, Command};
 use crate::resource_scheduler::Lease;
@@ -182,7 +182,7 @@ impl OwnedProcess {
                         break;
                     }
                     Err(error) => {
-                        tracing::error!(%error, "Native cleanup unconfirmed; retaining ownership/resources and retrying");
+                        fileid_log::error!(%error, "Native cleanup unconfirmed; retaining ownership/resources and retrying");
                         status.send_modify(|s| s.failure = Some(error));
                         stopping = true;
                         tokio::time::sleep(Duration::from_millis(50)).await;

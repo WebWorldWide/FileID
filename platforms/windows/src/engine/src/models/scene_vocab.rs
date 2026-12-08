@@ -108,7 +108,7 @@ impl SceneLabeler {
                         continue;
                     }
                     Err(err) => {
-                        tracing::warn!(
+                        fileid_log::warn!(
                             ?err,
                             "[TAGGING] embed_batch failed; falling back to per-prompt embed (batch-pinned text export?)"
                         );
@@ -141,7 +141,7 @@ impl SceneLabeler {
             matrix.push(acc);
         }
 
-        tracing::info!(
+        fileid_log::info!(
             n_labels = matrix.len(),
             n_templates = templates,
             elapsed_ms = started.elapsed().as_millis() as u64,

@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: Apache-2.0
+// Rotary positions of the vision towers, in place on the query and key columns of a fused
+// projection. Each token has its own `head_dim / 2` angles (cosines, then after all tokens the
+// sines). Element `j` pairs with `j + head_dim / 2`, or with mode 1 element `2j` with `2j + 1`.
+#version 450
+
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) buffer QKV { float qkv[]; };
+layout(std430, binding = 1) readonly buffer Rot { float rot[]; };
+layout(push_constant) uniform Push {
+    uint tokens;
+    uint heads;
+    uint hd;
+    uint stride;
+    uint q_off;
+    uint k_off;
+    uint adjacent;
+} pc;
+
+void main() {
+    uint pairs = pc.hd / 2u;
+    uint i = gl_GlobalInvocationID.x;
+    uint tok = gl_WorkGroupID.y;
+    if (i >= pc.heads * pairs || tok >= pc.tokens) {
+        return;
+    }
+    uint head = i / pairs;
+    uint j = i % pairs;
+    float c = rot[tok * pairs + j];
+    float s = rot[(pc.tokens + tok) * pairs + j];
+    for (uint part = 0u; part < 2u; part++) {
+        uint base = tok * pc.stride + (part == 0u ? pc.q_off : pc.k_off) + head * pc.hd;
+        uint a = pc.adjacent != 0u ? base + 2u * j : base + j;
+        uint b = pc.adjacent != 0u ? a + 1u : a + pairs;
+        float x0 = qkv[a];
+        float x1 = qkv[b];
+        qkv[a] = fma(x0, c, -(x1 * s));
+        qkv[b] = fma(x0, s, x1 * c);
+    }
+}

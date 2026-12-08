@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+// The per-256 activation form (`SuperActivation::quantize`): the value of largest magnitude maps
+// to -127, halves round to even, and the integer sum of each run of 32 is kept.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer X { float x[]; };
+layout(std430, binding = 1) writeonly buffer QS { uint qs[]; };
+layout(std430, binding = 2) writeonly buffer SC { float sc[]; };
+layout(std430, binding = 3) writeonly buffer SUMS { int sums[]; };
+layout(push_constant) uniform Push { uint blocks; } pc;
+
+void main() {
+    uint b = gl_GlobalInvocationID.x;
+    if (b >= pc.blocks) {
+        return;
+    }
+    float largest = 0.0;
+    for (uint i = 0u; i < 256u; i++) {
+        float v = x[b * 256u + i];
+        if (abs(v) > abs(largest)) {
+            largest = v;
+        }
+    }
+    float inv = largest == 0.0 ? 0.0 : -127.0 / largest;
+    for (uint grp = 0u; grp < 8u; grp++) {
+        int total = 0;
+        for (uint w = 0u; w < 8u; w++) {
+            uint word = 0u;
+            for (uint k = 0u; k < 4u; k++) {
+                float q = min(roundEven(inv * x[b * 256u + grp * 32u + w * 4u + k]), 127.0);
+                int qi = int(q);
+                total += qi;
+                word |= (uint(qi) & 0xffu) << (8u * k);
+            }
+            qs[b * 64u + grp * 8u + w] = word;
+        }
+        sums[b * 8u + grp] = total;
+    }
+    sc[b] = largest == 0.0 ? 0.0 : 1.0 / inv;
+}

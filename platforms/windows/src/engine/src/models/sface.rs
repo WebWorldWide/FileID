@@ -36,7 +36,7 @@ impl SFace {
         let mut model = Self { session, input_name, model_version };
         let warmup_started = std::time::Instant::now();
         let _ = model.embed(&[0u8; 3 * 112 * 112])?;
-        tracing::info!(
+        fileid_log::info!(
             model = "SFace",
             warmup_ms = warmup_started.elapsed().as_millis() as u64,
             "warmup complete"

@@ -17,7 +17,7 @@ def write(root: Path, relative: str, text: str) -> None:
 
 class RepositoryTests(unittest.TestCase):
     def test_repository_passes(self):
-        self.assertEqual(scope.codec_failures() + scope.fixture_failures() + scope.symbol_failures(), [])
+        self.assertEqual(scope.codec_failures() + scope.pdfium_failures() + scope.fixture_failures() + scope.symbol_failures(), [])
 
 
 class CodecTests(unittest.TestCase):
@@ -54,6 +54,36 @@ class CodecTests(unittest.TestCase):
         self.assertTrue(any("CI_RELEASE" in failure for failure in self.failures(files)))
         files = {"platforms/windows/build/stage-media.ps1": "if ($env:CI_RELEASE -eq 'true') { throw }\nCopy ffmpeg.exe\n"}
         self.assertEqual(self.failures(files), [])
+
+
+class PdfiumTests(unittest.TestCase):
+    GUARDS = {
+        "platforms/windows/build/publish-bundle.ps1": 'throw "pdfium must not ship"\n',
+        "platforms/windows/build/verify-store-package.ps1": 'throw "The package carries pdfium"\n',
+        "platforms/windows/installer/FileID.Msi/FileID.Msi.wixproj": '<Error Text="pdfium must not ship" />\n',
+    }
+
+    def failures(self, files: dict[str, str]) -> list[str]:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for relative, text in {**self.GUARDS, **files}.items():
+                write(root, relative, text)
+            with mock.patch.object(scope, "ROOT", root):
+                return scope.pdfium_failures()
+
+    def test_guards_that_refuse_pdfium_pass(self):
+        self.assertEqual(self.failures({}), [])
+
+    def test_a_recipe_that_stages_pdfium_fails(self):
+        self.assertTrue(self.failures({"platforms/windows/build/publish-store.ps1": "Copy-Item pdfium.dll $stage\n"}))
+        self.assertTrue(self.failures({"scripts/build-tools.ps1": "foreach ($required in @('pdfium.dll')) {}\n"}))
+
+    def test_a_shipped_manifest_or_lock_with_pdfium_fails(self):
+        self.assertTrue(self.failures({"platforms/windows/src/engine/Cargo.toml": 'pdfium-render = "0.9"\n'}))
+        self.assertTrue(self.failures({"platforms/linux/Cargo.lock": 'name = "pdfium-render"\n'}))
+
+    def test_a_guard_that_stops_refusing_fails(self):
+        self.assertTrue(self.failures({"platforms/windows/build/verify-store-package.ps1": "Write-Host ok\n"}))
 
 
 class SymbolTests(unittest.TestCase):

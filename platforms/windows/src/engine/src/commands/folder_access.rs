@@ -15,15 +15,14 @@ pub(crate) const SCAN_DENIED: &str = "FileID couldn't access that folder. Choose
 mod mac {
     use std::path::{Component, Path, PathBuf};
 
-    use base64::Engine as _;
-    use parking_lot::Mutex;
+    use crate::util::sync::Mutex;
 
     use crate::apple::BookmarkLease;
 
     static ROOT: Mutex<Option<BookmarkLease>> = Mutex::new(None);
 
     pub(super) fn open(path: &str, bookmark: &str) -> Option<BookmarkLease> {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(bookmark.trim()).ok()?;
+        let bytes = crate::util::base64::decode(bookmark.trim()).ok()?;
         let lease = BookmarkLease::open(&bytes)?;
         (standardized(lease.path()) == standardized(Path::new(path)) && super::root_is_listable(path)).then_some(lease)
     }
@@ -115,8 +114,7 @@ mod tests {
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
     #[test]
     fn a_bookmark_that_does_not_resolve_is_refused() {
-        use base64::Engine as _;
-        let garbage = base64::engine::general_purpose::STANDARD.encode(b"not a bookmark");
+        let garbage = crate::util::base64::encode(b"not a bookmark");
         assert!(scan_access("/tmp", Some(&garbage)).is_none());
         assert!(scan_access("/tmp", Some("%%% not base64")).is_none());
     }

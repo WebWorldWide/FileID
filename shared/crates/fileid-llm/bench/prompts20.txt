@@ -1,0 +1,20 @@
+The capital of France is
+1 + 1 =
+Once upon a time
+Q: What is the boiling point of water in Celsius?\nA:
+The three primary colors are
+def fibonacci(n):\n    if n < 2:\n        return n\n    return
+fn main() {\n    let v: Vec<i32> = (1..=10).collect();\n    let total: i32 =
+SELECT name, COUNT(*) FROM users WHERE active = 1 GROUP BY
+日本の首都は
+La capitale de l'Allemagne est
+Привет! Как дела? Меня зовут
+El río más largo del mundo es
+中国的首都是
+<|im_start|>user\nName three fruits.<|im_end|>\n<|im_start|>assistant\n
+<|im_start|>system\nYou are terse.<|im_end|>\n<|im_start|>user\nWhat is 2+2?<|im_end|>\n<|im_start|>assistant\n
+<|im_start|>user\nTranslate 'good morning' to Spanish.<|im_end|>\n<|im_start|>assistant\n
+The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. The history of computing stretches from mechanical calculators through vacuum tubes and transistors to modern integrated circuits, and each generation made machines smaller, faster and cheaper. In summary, the main trend is
+The meaning of life is
+Tell me a fact about the moon:
+List the days of the week: Monday,

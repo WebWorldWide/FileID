@@ -1,4 +1,4 @@
-// Windows shell + system integrations: each Win32 submodule is a thin RAII wrapper over a Win32 / WinRT API (trash, ocr, tags, video, heic). Sleep prevention lives in `crate::platform` because it is cross-cutting.
+// Windows shell + system integrations: each Win32 submodule is a thin RAII wrapper over a Win32 / WinRT API (trash, ocr, tags, video, heic, pdf_page). Sleep prevention lives in `crate::platform` because it is cross-cutting.
 // On other targets each module is replaced by a same-surface fallback.
 // Linux carries real, dependency-free backends built on std + libc + subprocess:
 // reveal → org.freedesktop.FileManager1.ShowItems (dbus-send/gdbus), falling back to `xdg-open` on the parent dir
@@ -20,6 +20,7 @@
 #[cfg(windows)] pub mod ocr;
 #[cfg(windows)] pub mod video;
 #[cfg(windows)] pub mod heic;
+#[cfg(windows)] pub mod pdf_page;
 #[cfg(windows)] pub(crate) mod mf_media;
 #[cfg(unix)] #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))] pub(crate) mod gstreamer;
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))] mod macos;
@@ -642,20 +643,20 @@ pub mod thumbnail {
     pub fn render_oriented(path: &Path, dim: i32) -> Result<Thumbnail> {
         let dim = u32::try_from(dim).ok().filter(|dim| *dim > 0)
             .context("thumbnail dimension must be positive")?;
-        let image = decode_upright(path, dim)?.thumbnail(dim, dim).into_rgba8();
+        let image = decode_upright(path, dim)?.thumbnail(dim, dim);
         Ok(Thumbnail {
             width: image.width(),
             height: image.height(),
-            rgba: image.into_raw(),
+            rgba: image.into_rgba(),
         })
     }
 
-    fn decode_upright(path: &Path, dim: u32) -> Result<image::DynamicImage> {
-        use crate::pipeline::{raw_preview, tagging};
+    fn decode_upright(path: &Path, dim: u32) -> Result<fileid_image::Image> {
+        use crate::pipeline::{decode, raw_preview};
         let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
-        let bytes = tagging::read_image_bytes(path).context("reading thumbnail source")?;
+        let bytes = decode::read_image_bytes(path).context("reading thumbnail source")?;
         if raw_preview::is_raw_extension(&ext)
-            && let Some((rgb, w, h)) = tagging::decode_raw_preview_at_least(path, Some(&bytes), 1, dim) {
+            && let Some((rgb, w, h)) = decode::decode_raw_preview_at_least(path, Some(&bytes), 1, dim) {
                 return rgb_image(rgb, w, h);
             }
         match decode_with_orientation(&bytes, dim) {
@@ -668,54 +669,51 @@ pub mod thumbnail {
         }
     }
 
-    fn decode_with_orientation(bytes: &[u8], dim: u32) -> Result<image::DynamicImage> {
-        use crate::pipeline::tagging;
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<image::DynamicImage> {
-            let reader = || {
-                image::ImageReader::new(std::io::Cursor::new(bytes))
-                    .with_guessed_format()
-                    .context("detecting image format")
-            };
-            let orientation = tagging::exif_orientation(bytes);
-            let decoder = reader()?;
-            let scaled = (decoder.format() == Some(image::ImageFormat::Jpeg))
-                .then(|| tagging::decode_jpeg_scaled_to(bytes, dim))
+    fn decode_with_orientation(bytes: &[u8], dim: u32) -> Result<fileid_image::Image> {
+        use crate::pipeline::decode;
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<fileid_image::Image> {
+            let orientation = decode::exif_orientation(bytes);
+            let info = fileid_image::info(bytes).context("detecting image format")?;
+            let scaled = (info.format == fileid_image::Format::Jpeg)
+                .then(|| decode::decode_jpeg_scaled_to(bytes, dim))
                 .flatten();
             let mut image = match scaled {
                 Some((rgb, w, h)) => rgb_image(rgb, w, h)?,
                 None => {
-                    let (w, h) = reader()?.into_dimensions().context("reading thumbnail dimensions")?;
                     anyhow::ensure!(
-                        u64::from(w) * u64::from(h) <= tagging::MAX_DECODED_PIXELS,
+                        u64::from(info.width) * u64::from(info.height) <= decode::MAX_DECODED_PIXELS,
                         "image too large to thumbnail"
                     );
-                    decoder.decode().context("decoding thumbnail source")?
+                    let limits = fileid_image::Limits {
+                        max_pixels: decode::MAX_DECODED_PIXELS,
+                        ..fileid_image::Limits::default()
+                    };
+                    fileid_image::decode(bytes, &limits).context("decoding thumbnail source")?
                 }
             };
             if let Some(orientation) = orientation {
-                image.apply_orientation(orientation);
+                image = image.oriented(orientation);
             }
             Ok(image)
         }))
         .unwrap_or_else(|_| Err(anyhow::anyhow!("thumbnail decoder panicked")))
     }
 
-    fn rgb_image(rgb: Vec<u8>, width: u32, height: u32) -> Result<image::DynamicImage> {
-        image::RgbImage::from_raw(width, height, rgb)
-            .map(image::DynamicImage::ImageRgb8)
+    fn rgb_image(rgb: Vec<u8>, width: u32, height: u32) -> Result<fileid_image::Image> {
+        fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
             .context("decoded buffer does not match its dimensions")
     }
 
     pub fn from_rgb(width: u32, height: u32, rgb: Vec<u8>, dim: i32) -> Result<Thumbnail> {
         let dim = u32::try_from(dim).ok().filter(|dim| *dim > 0)
             .context("thumbnail dimension must be positive")?;
-        let image = image::RgbImage::from_raw(width, height, rgb)
+        let image = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
             .context("frame buffer does not match its dimensions")?;
-        let image = image::DynamicImage::ImageRgb8(image).thumbnail(dim, dim).into_rgba8();
+        let image = image.thumbnail(dim, dim);
         Ok(Thumbnail {
             width: image.width(),
             height: image.height(),
-            rgba: image.into_raw(),
+            rgba: image.into_rgba(),
         })
     }
 
@@ -724,10 +722,8 @@ pub mod thumbnail {
         use super::*;
 
         fn jpeg_with_orientation(width: u32, height: u32, orientation: Option<u8>) -> Vec<u8> {
-            let img = image::RgbImage::from_pixel(width, height, image::Rgb([90, 140, 200]));
-            let mut encoded = std::io::Cursor::new(Vec::new());
-            img.write_to(&mut encoded, image::ImageFormat::Jpeg).unwrap();
-            let encoded = encoded.into_inner();
+            let img = fileid_image::Image::from_pixel(width, height, fileid_image::Layout::Rgb, &[90, 140, 200]);
+            let encoded = fileid_image::encode_jpeg(&img, 85).unwrap();
             let Some(value) = orientation else { return encoded };
             let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x22];
             out.extend_from_slice(b"Exif\0\0");
@@ -762,7 +758,7 @@ pub mod thumbnail {
             ));
             std::fs::create_dir_all(&fixture).unwrap();
             let path = fixture.join("generated.png");
-            image::RgbaImage::from_pixel(40, 20, image::Rgba([200, 40, 60, 255]))
+            fileid_image::Image::from_pixel(40, 20, fileid_image::Layout::Rgba, &[200, 40, 60, 255])
                 .save(&path).unwrap();
             let thumb = render_oriented(&path, 8).unwrap();
             assert_eq!((thumb.width, thumb.height), (8, 4));
@@ -787,7 +783,7 @@ pub mod thumbnail {
             let path = fixture.join("large.jpg");
             let encoded = jpeg_with_orientation(2048, 1024, Some(8));
             std::fs::write(&path, &encoded).unwrap();
-            let (rgb, w, h) = crate::pipeline::tagging::decode_jpeg_scaled_to(&encoded, 256).expect("DCT-scaled");
+            let (rgb, w, h) = crate::pipeline::decode::decode_jpeg_scaled_to(&encoded, 256).expect("DCT-scaled");
             assert_eq!((w, h), (256, 128), "1/8 scale still covers the 256 px request");
             assert_eq!(rgb.len(), 256 * 128 * 3);
             let thumb = render_oriented(&path, 256).unwrap();
@@ -967,7 +963,7 @@ pub mod trash {
                     return Err(sync_error).context("sync restored destination parent");
                 }
                 if identity_at(self.parent.as_raw_fd(), &self.leaf).ok() == Some(expected) {
-                    tracing::warn!(?sync_error, "restore committed but its parent sync failed");
+                    fileid_log::warn!(?sync_error, "restore committed but its parent sync failed");
                     return Ok(expected);
                 }
                 return Err(sync_error).context("sync restored destination parent");
@@ -1061,7 +1057,7 @@ pub mod trash {
                             return Err(sync_error).context("sync restored Trash item");
                         }
                         if identity_at(self.parent.as_raw_fd(), &self.leaf).ok() == Some(expected) {
-                            tracing::warn!(?sync_error, "restore committed but a directory sync failed");
+                            fileid_log::warn!(?sync_error, "restore committed but a directory sync failed");
                             return Ok(expected);
                         }
                         return Err(sync_error).context("sync restored Trash item");
@@ -1150,7 +1146,7 @@ pub mod trash {
                 return Err(error).context("remove claimed Trash source after restore copy");
             }
             if let Err(error) = source_parent.sync_all() {
-                tracing::warn!(?error, "restore copy committed but the Trash parent sync failed");
+                fileid_log::warn!(?error, "restore copy committed but the Trash parent sync failed");
             }
             identity_at(self.parent.as_raw_fd(), &self.leaf)
         }
@@ -2117,7 +2113,7 @@ pub mod ocr {
     pub fn recognize(_rgb: &[u8], _width: u32, _height: u32) -> Result<String> {
         static NOTICE: std::sync::Once = std::sync::Once::new();
         NOTICE.call_once(|| {
-            tracing::info!("OCR is not available in the FileID engine on macOS; images are catalogued without OCR text");
+            fileid_log::info!("OCR is not available in the FileID engine on macOS; images are catalogued without OCR text");
         });
         Ok(String::new())
     }
@@ -2365,7 +2361,7 @@ pub mod video {
     fn embedded_frame(path: &Path) -> Option<VideoFrame> {
         let image = crate::util::video_cover_frame::embedded_frame(path)?;
         let (width, height) = image.dimensions();
-        Some(VideoFrame { width, height, rgb: image.into_raw() })
+        Some(VideoFrame { width, height, rgb: image.into_rgb() })
     }
 
     #[cfg(test)]
@@ -2390,7 +2386,7 @@ pub mod video {
         #[test]
         fn videos_avfoundation_cannot_open_get_a_frame_from_the_in_house_demuxer() {
             let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media");
-            for name in ["h264.mkv", "hevc.mkv", "h264.avi", "mjpeg.avi", "vp8.webm"] {
+            for name in ["h264.mkv", "hevc.mkv", "h264.avi", "mjpeg.avi", "vp8.webm", "vp9.webm"] {
                 let frame = super::keyframe_25pct(&media.join(name)).unwrap_or_else(|error| panic!("{name}: {error:#}"));
                 assert_eq!((frame.width, frame.height), (320, 180), "{name}");
                 assert!(frame.rgb.iter().any(|byte| *byte != frame.rgb[0]), "{name}: flat frame");
@@ -2401,7 +2397,7 @@ pub mod video {
         #[test]
         fn a_video_the_in_house_path_cannot_decode_falls_back_to_its_embedded_cover() {
             let media = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own-video-media");
-            let frame = super::keyframe_25pct(&media.join("vp9-cover.mkv")).expect("the attached cover");
+            let frame = super::keyframe_25pct(&media.join("mpeg4-cover.mkv")).expect("the attached cover");
             assert_eq!((frame.width, frame.height), (48, 32));
             assert!(frame.rgb[2] > frame.rgb[0], "not the blue cover: {:?}", &frame.rgb[..3]);
         }
@@ -2450,7 +2446,7 @@ pub mod heic {
             anyhow::bail!("heif-dec/heif-convert unavailable or produced no output");
         };
 
-        let dimensions = image::image_dimensions(&png).ok();
+        let dimensions = fileid_image::dimensions(&png).ok();
         let within_limits = dimensions.is_some_and(|(w, h)| {
             w > 0
                 && h > 0
@@ -2463,21 +2459,22 @@ pub mod heic {
             Err(anyhow::anyhow!("converted heic exceeds decode limits"))
         };
         let bytes = bytes?;
-        let (encoded_w, encoded_h) = image::ImageReader::new(std::io::Cursor::new(&bytes))
-            .with_guessed_format()
-            .context("guess converted heic png format")?
-            .into_dimensions()
-            .context("read converted heic png dimensions")?;
+        let info = fileid_image::info(&bytes).context("read converted heic png dimensions")?;
+        let (encoded_w, encoded_h) = (info.width, info.height);
         anyhow::ensure!(
             encoded_w > 0
                 && encoded_h > 0
                 && u64::from(encoded_w) * u64::from(encoded_h) <= MAX_HEIC_PIXELS,
             "converted heic exceeds pixel limit"
         );
-        let dyn_img = image::load_from_memory(&bytes).context("decode converted heic png")?;
-        let rgb = dyn_img.into_rgb8();
-        let (w, h) = rgb.dimensions();
-        Ok((rgb.into_raw(), w, h))
+        let limits = fileid_image::Limits {
+            max_pixels: MAX_HEIC_PIXELS,
+            ..fileid_image::Limits::default()
+        };
+        let img = fileid_image::decode(&bytes, &limits)
+            .context("decode converted heic png")?;
+        let (w, h) = img.dimensions();
+        Ok((img.into_rgb(), w, h))
     }
 
     struct TempOutputDir(PathBuf);
@@ -2650,14 +2647,18 @@ pub mod heic {
         let size = std::fs::metadata(&out).context("sips produced no output")?.len();
         anyhow::ensure!(size <= MAX_CONVERTED_PNG_BYTES, "converted image exceeds decode limits");
         let (width, height) =
-            image::image_dimensions(&out).context("read converted image dimensions")?;
+            fileid_image::dimensions(&out).context("read converted image dimensions")?;
         anyhow::ensure!(
             width > 0 && height > 0 && u64::from(width) * u64::from(height) <= MAX_HEIC_PIXELS,
             "converted image exceeds the pixel limit"
         );
-        let rgb = image::open(&out).context("decode converted image")?.into_rgb8();
-        let (width, height) = rgb.dimensions();
-        Ok((rgb.into_raw(), width, height))
+        let limits = fileid_image::Limits {
+            max_pixels: MAX_HEIC_PIXELS,
+            ..fileid_image::Limits::default()
+        };
+        let img = fileid_image::open(&out, &limits)?;
+        let (width, height) = img.dimensions();
+        Ok((img.into_rgb(), width, height))
     }
 
     struct TempOutputDir(PathBuf);
@@ -2688,7 +2689,7 @@ pub mod heic {
             std::fs::create_dir_all(&dir).unwrap();
             let png = dir.join("source.png");
             let heic = dir.join("photo.heic");
-            image::RgbImage::from_pixel(64, 48, image::Rgb([200, 40, 10])).save(&png).unwrap();
+            fileid_image::Image::from_pixel(64, 48, fileid_image::Layout::Rgb, &[200, 40, 10]).save(&png).unwrap();
             let converted = std::process::Command::new("/usr/bin/sips")
                 .args(["-s", "format", "heic"])
                 .arg(&png)

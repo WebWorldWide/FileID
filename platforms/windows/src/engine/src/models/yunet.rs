@@ -63,7 +63,7 @@ impl YuNet {
         let mut model = Self { session, input_name };
         let warmup_started = std::time::Instant::now();
         let _ = model.detect(&vec![0u8; 3 * (INPUT as usize) * (INPUT as usize)], INPUT, INPUT)?;
-        tracing::info!(
+        fileid_log::info!(
             model = "YuNet",
             warmup_ms = warmup_started.elapsed().as_millis() as u64,
             "warmup complete"
@@ -81,7 +81,7 @@ impl YuNet {
 
     /// Holds the session lock only for the forward pass; letterbox, tensor fill, decode and NMS run on the caller's
     /// thread.
-    pub fn detect_shared(pool: &[parking_lot::Mutex<Self>], preferred: usize, rgb: &[u8], width: u32, height: u32) -> Result<Vec<Detection>> {
+    pub fn detect_shared(pool: &[crate::util::sync::Mutex<Self>], preferred: usize, rgb: &[u8], width: u32, height: u32) -> Result<Vec<Detection>> {
         let Some(input) = Self::prepare(rgb, width, height)? else {
             return Ok(Vec::new());
         };
@@ -143,7 +143,7 @@ fn decode_outputs(named: &[(String, Vec<f32>)], scale: f32, width: u32, height: 
                 decode_stride(s, INPUT, cls, obj, bbox, kps, &mut candidates);
             }
             _ => {
-                tracing::warn!(model = "YuNet", stride = s, "missing cls/obj/bbox/kps output — skipping stride");
+                fileid_log::warn!(model = "YuNet", stride = s, "missing cls/obj/bbox/kps output — skipping stride");
             }
         }
     }
@@ -184,7 +184,7 @@ fn decode_stride(
     let grid = (input / stride) as usize;
     let cells = grid * grid;
     if cls.len() < cells || obj.len() < cells || bbox.len() < cells * 4 || kps.len() < cells * 10 {
-        tracing::warn!(stride, "YuNet stride tensor undersized — skipping");
+        fileid_log::warn!(stride, "YuNet stride tensor undersized — skipping");
         return;
     }
     let s = stride as f32;

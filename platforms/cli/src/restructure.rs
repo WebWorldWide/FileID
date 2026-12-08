@@ -12,7 +12,7 @@ use fileid_engine::pipeline::restructure::{
     FileForClassify, PlannedIdentity, ProposedMove, classify,
 };
 use fileid_engine::pipeline::restructure_apply::RestructureApply;
-use parking_lot::Mutex;
+use fileid_engine::util::sync::Mutex;
 use rusqlite::params;
 use serde::ser::{Error as _, SerializeSeq};
 use serde::{Serialize, Serializer};

@@ -26,7 +26,6 @@ function Info($m){ Write-Host "   $m" -ForegroundColor Gray }
 
 $RepoRoot   = "C:\Users\adamm\Desktop\Code\FileID"
 $EngineDir  = Join-Path $RepoRoot "platforms\windows\src\engine"
-$BuildDir   = Join-Path $RepoRoot "platforms\windows\build"
 $EnginePath = Join-Path $EngineDir "target\x86_64-pc-windows-msvc\release\FileIDEngine.exe"
 $RealRoot   = Join-Path $env:LOCALAPPDATA "FileID"
 $RealModels = Join-Path $RealRoot "Models"
@@ -44,17 +43,6 @@ New-Item -ItemType Directory -Force -Path $State | Out-Null
 New-Item -ItemType Junction -Path (Join-Path $State "Models") -Target $RealModels | Out-Null
 $appSettings = Join-Path $RealRoot "app-settings.json"
 if (Test-Path $appSettings) { Copy-Item $appSettings (Join-Path $State "app-settings.json") -Force }
-
-$fetch = Join-Path $BuildDir "fetch-runtime-deps.ps1"
-$outDir = Split-Path -Parent $EnginePath
-if (Test-Path $fetch) {
-    & $fetch | ForEach-Object {
-        if ($_ -match '^RUNTIME_DLL=(.+)$') {
-            $src = $Matches[1]
-            Copy-Item -LiteralPath $src -Destination (Join-Path $outDir ([IO.Path]::GetFileName($src))) -Force -ErrorAction SilentlyContinue
-        }
-    }
-}
 
 $eventLog = Join-Path $Temp "events.jsonl"
 "" | Set-Content $eventLog

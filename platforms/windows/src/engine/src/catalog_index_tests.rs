@@ -50,7 +50,7 @@ fn wait(index: &CatalogIndex) {
     let mut state = index.state.lock();
     while state.worker.is_some() {
         assert!(std::time::Instant::now() < deadline, "catalog worker timed out");
-        index.changed.wait_for(&mut state, std::time::Duration::from_millis(20));
+        state = index.changed.wait_timeout(state, std::time::Duration::from_millis(20)).0;
     }
 }
 fn state(index: &CatalogIndex) -> String {

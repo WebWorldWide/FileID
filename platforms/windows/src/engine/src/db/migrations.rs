@@ -194,7 +194,7 @@ pub fn apply(conn: &Connection) -> Result<()> {
         if applied.iter().any(|a| a.as_str() == id) {
             continue;
         }
-        tracing::info!(migration = id, "applying migration");
+        fileid_log::info!(migration = id, "applying migration");
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(sql)
             .with_context(|| format!("running migration {id}"))?;

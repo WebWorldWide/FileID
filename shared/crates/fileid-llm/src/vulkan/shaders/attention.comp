@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: Apache-2.0
+// Causal grouped-query attention over the f16 key/value cache with an online softmax.
+// Workgroup x is the query head, y the token; keys of a tile of 128 positions are scored one per
+// invocation, then each invocation owns output dimensions.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 128) in;
+layout(std430, binding = 0) readonly buffer Q { float q[]; };
+layout(std430, binding = 1) readonly buffer KCache { uint kc[]; };
+layout(std430, binding = 2) readonly buffer VCache { uint vc[]; };
+layout(std430, binding = 3) writeonly buffer Out { float o[]; };
+layout(push_constant) uniform Push {
+    uint n_heads;
+    uint n_kv;
+    uint hd;
+    uint start;
+    uint max_ctx;
+    float scale;
+} pc;
+
+shared float qs[256];
+shared float sp[128];
+shared float red[128];
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint head = gl_WorkGroupID.x;
+    uint tok = gl_WorkGroupID.y;
+    uint hd = pc.hd;
+    uint kvh = head / (pc.n_heads / pc.n_kv);
+    uint n_ctx = pc.start + tok + 1u;
+    for (uint d = tid; d < hd; d += 128u) {
+        qs[d] = q[(tok * pc.n_heads + head) * hd + d];
+    }
+    barrier();
+
+    float m = -3.0e38;
+    float l = 0.0;
+    float acc0 = 0.0;
+    float acc1 = 0.0;
+    uint head_base = kvh * pc.max_ctx;
+    for (uint p0 = 0u; p0 < n_ctx; p0 += 128u) {
+        uint p = p0 + tid;
+        float s = -3.0e38;
+        if (p < n_ctx) {
+            uint at = (head_base + p) * hd / 2u;
+            float dot_sum = 0.0;
+            for (uint j = 0u; j < hd / 2u; j++) {
+                vec2 kv = unpackHalf2x16(kc[at + j]);
+                dot_sum += kv.x * qs[2u * j] + kv.y * qs[2u * j + 1u];
+            }
+            s = dot_sum * pc.scale;
+        }
+        red[tid] = s;
+        barrier();
+        for (uint r = 64u; r > 0u; r >>= 1) {
+            if (tid < r) {
+                red[tid] = max(red[tid], red[tid + r]);
+            }
+            barrier();
+        }
+        float new_m = max(m, red[0]);
+        barrier();
+        float corr = exp(m - new_m);
+        float pe = p < n_ctx ? exp(s - new_m) : 0.0;
+        sp[tid] = pe;
+        red[tid] = pe;
+        barrier();
+        for (uint r = 64u; r > 0u; r >>= 1) {
+            if (tid < r) {
+                red[tid] += red[tid + r];
+            }
+            barrier();
+        }
+        l = l * corr + red[0];
+        m = new_m;
+        acc0 *= corr;
+        acc1 *= corr;
+        uint count = min(128u, n_ctx - p0);
+        for (uint j = 0u; j < count; j++) {
+            float pj = sp[j];
+            uint at = (head_base + p0 + j) * hd / 2u;
+            uint d0 = tid;
+            acc0 += pj * unpackHalf2x16(vc[at + d0 / 2u])[d0 & 1u];
+            uint d1 = tid + 128u;
+            if (d1 < hd) {
+                acc1 += pj * unpackHalf2x16(vc[at + d1 / 2u])[d1 & 1u];
+            }
+        }
+        barrier();
+    }
+    uint out_base = (tok * pc.n_heads + head) * hd;
+    if (tid < hd) {
+        o[out_base + tid] = acc0 / l;
+    }
+    if (tid + 128u < hd) {
+        o[out_base + tid + 128u] = acc1 / l;
+    }
+}

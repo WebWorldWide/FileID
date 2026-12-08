@@ -27,7 +27,7 @@ fn photo_taken_time(sidecar: &Path) -> Option<f64> {
     let json: serde_json::Value = serde_json::from_str(&text).ok()?;
     let stamp = &json["photoTakenTime"]["timestamp"];
     let seconds = stamp.as_str().and_then(|text| text.trim().parse::<f64>().ok()).or_else(|| stamp.as_f64())?;
-    let latest = chrono::Utc::now().timestamp() as f64 + super::FUTURE_DATE_SLACK_SECONDS;
+    let latest = crate::util::civil_time::Timestamp::now().unix_seconds() as f64 + super::FUTURE_DATE_SLACK_SECONDS;
     (EARLIEST_CAPTURE_UNIX..=latest).contains(&seconds).then_some(seconds)
 }
 
