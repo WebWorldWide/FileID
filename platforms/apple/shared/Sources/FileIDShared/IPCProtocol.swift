@@ -759,9 +759,9 @@ public struct ModelDownloadProgress: Codable, Sendable {
     public let modelKind: String
     public let fraction: Double           // 0..1
     public let message: String
-    /// Bytes downloaded so far (swift-transformers `Progress.completedUnitCount`). Optional: some progress callbacks have no meaningful byte counts.
+    /// Bytes downloaded so far (`Progress.completedUnitCount`). Optional: some progress callbacks have no meaningful byte counts.
     public let bytesDone: Int64?
-    /// Total bytes (swift-transformers `Progress.totalUnitCount`). The welcome sheet's ETA uses this rather than the `AIModelKind.approxBytes` estimate.
+    /// Total bytes (`Progress.totalUnitCount`). The welcome sheet's ETA uses this rather than the `AIModelKind.approxBytes` estimate.
     public let totalBytes: Int64?
 
     public init(modelKind: String, fraction: Double, message: String,

@@ -32,8 +32,7 @@ let package = Package(
     dependencies: [
         // VLM inference for Deep Analyze + AI face clustering.
         .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.33.0"),
-        .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.33.0"),
-        .package(url: "https://github.com/huggingface/swift-transformers", exact: "1.4.0")
+        .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.33.0")
     ],
     targets: [
         // Model kinds, the MLX model catalog, model paths and file kinds:
@@ -81,12 +80,12 @@ let package = Package(
             dependencies: [
                 "FileIDModelInfo",
                 "FileIDImaging",
+                "FileIDTokenizer",
                 .product(name: "MLX",                  package: "mlx-swift"),
                 .product(name: "MLXNN",                package: "mlx-swift"),
                 .product(name: "MLXLMCommon",          package: "mlx-swift-lm"),
                 .product(name: "MLXVLM",               package: "mlx-swift-lm"),
-                .product(name: "MLXLLM",               package: "mlx-swift-lm"),
-                .product(name: "Tokenizers",           package: "swift-transformers")
+                .product(name: "MLXLLM",               package: "mlx-swift-lm")
             ],
             path: "shared/Sources/FileIDVLMCore",
             swiftSettings: [.swiftLanguageMode(.v6)]
