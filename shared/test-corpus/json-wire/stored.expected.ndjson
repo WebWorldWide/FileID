@@ -1,0 +1,199 @@
+[0.1,0.1,0.2,0.2]
+[0.3,0.3,0.2,0.2]
+{"chapterID":"c1","kind":"chapter"}
+{"items":[{"chapters":[{"confidence":1.0,"endSeconds":1.0,"fileID":1,"id":"c1","modelVersion":"user","sourceRevision":"18760:4745322916421453767","stale":false,"startSeconds":0.0,"summary":"The first second","title":"Opening","userEdited":true}],"output":{"fileID":1,"message":"","outputPath":"/tmp/FileIDConformance-case/tree/out/Clip - Chapters.json","sourcePath":"/tmp/FileIDConformance-case/tree/Clip.mov","state":"pending"},"sourceHash":"b10d08d806c586126cf69efef0841aee9f0e2b40019453c234b7ebcd7ce91cbb"}],"recipe":{"format":"json","kind":"chapters","maxDimension":1},"stagePaths":["/tmp/FileIDConformance-case/tree/out/.FileIDExport-0a11f917-fb4a-4b46-9ec2-171d8dc0730a.part"],"type":"export","version":1}
+[{"hash":"07d286102ee023b52b5fa18d19d0ef6ae97ce2270116a98bf0852c3de149c755","output":{"fileID":1,"message":"Kept for undo at /tmp/FileIDConformance-case/state/FileID/ExportRecovery/e1df6dff-4f98-4b51-b617-27e86081fc17/0-Clip - Chapters.json","outputPath":"/tmp/FileIDConformance-case/tree/out/Clip - Chapters.json","sourcePath":"/tmp/FileIDConformance-case/tree/Clip.mov","state":"undone"},"recoveryPath":"/tmp/FileIDConformance-case/state/FileID/ExportRecovery/e1df6dff-4f98-4b51-b617-27e86081fc17/0-Clip - Chapters.json","recoveryPublished":true}]
+{"confidence":1.0,"endSeconds":1.0,"fileID":1,"id":"c1","modelVersion":"user","sourceRevision":"18760:4745322916421453767","stale":false,"startSeconds":0.0,"summary":"The first second","title":"Opening","userEdited":true}
+[]
+{"model":"clip-vitb32-openai-v1:126bacbb4038a0820ca6582bd81f58d7892070deab8317b390e37d7632a53471"}
+{}
+{"eventID":"party","fileID":""}
+{"eventID":"party","fileID":"2"}
+{"confidence":0.5,"endSeconds":5.0,"fileID":4,"id":"c1","modelVersion":"fixture","sourceRevision":"fixture","stale":false,"startSeconds":1.0,"summary":"Walking starts","title":"Start","userEdited":false}
+{"event":{"fileIDs":[1,2,3],"goal":"candles","id":"party","title":"Birthday","userEdited":true},"scores":[]}
+{"confidence":1.0,"eventId":"party","explanation":"Reviewed by you","fileId":2,"modelVersion":"user","outcomeScore":0.8,"preferred":true,"qualityScore":null,"sourceRevision":"100:4621819117588971520","stale":false}
+{"event":{"fileIDs":[1,2],"goal":"cake","id":"party","title":"Birthday","userEdited":true},"scores":[]}
+[0,0,1,1]
+{"items":[{"chapters":[],"output":{"fileID":1,"message":"","outputPath":"/tmp/FileIDConformance-case/tree/Picture - Export.tiff","sourcePath":"/tmp/FileIDConformance-case/tree/Picture.png","state":"pending"},"sourceHash":"c678fd665d2b367fdb7a2f766d7a95a2a2f6f3ab6c1ebc95089b4b17a93c7fd3"}],"recipe":{"format":"tiff","kind":"photo","maxDimension":16},"stagePaths":["/tmp/FileIDConformance-case/tree/.FileIDExport-b8da196a-d0cf-4fec-be1a-84be43329db7.part"],"type":"export","version":1}
+[{"hash":"dd57d7cd5768c3e72c4647104383079f00734dd087caad066775ff69f6228aa4","output":{"fileID":1,"message":"Kept for undo at /tmp/FileIDConformance-case/state/FileID/ExportRecovery/53cac47c-22cd-4bd5-b880-980ad2bc67ed/0-Picture - Export.tiff","outputPath":"/tmp/FileIDConformance-case/tree/Picture - Export.tiff","sourcePath":"/tmp/FileIDConformance-case/tree/Picture.png","state":"undone"},"recoveryPath":"/tmp/FileIDConformance-case/state/FileID/ExportRecovery/53cac47c-22cd-4bd5-b880-980ad2bc67ed/0-Picture - Export.tiff","recoveryPublished":true}]
+{"items":[{"chapters":[],"output":{"fileID":1,"message":"","outputPath":"/tmp/FileIDConformance-case/tree/Picture - Export.png","sourcePath":"/tmp/FileIDConformance-case/tree/Picture.png","state":"pending"},"sourceHash":"d4910a02600a0d1b26b465a732d2035c74edf0906ef77f9d7a784c443c5769db"}],"recipe":{"allowUpscale":true,"format":"png","kind":"photo","maxDimension":64},"stagePaths":["/tmp/FileIDConformance-case/tree/.FileIDExport-b28a1651-943c-44ed-93b4-92a3925cf2a9.part"],"type":"export","version":1}
+[{"hash":"b832f9a6569c0e3ce44adcbdfe890b10b923bc5716ea1a6eed3c3852dd214f7f","output":{"fileID":1,"message":"Kept for undo at /tmp/FileIDConformance-case/state/FileID/ExportRecovery/bbc11e9b-94ed-4dfa-8513-aa8706c32765/0-Picture - Export.png","outputPath":"/tmp/FileIDConformance-case/tree/Picture - Export.png","sourcePath":"/tmp/FileIDConformance-case/tree/Picture.png","state":"undone"},"recoveryPath":"/tmp/FileIDConformance-case/state/FileID/ExportRecovery/bbc11e9b-94ed-4dfa-8513-aa8706c32765/0-Picture - Export.png","recoveryPublished":true}]
+{"catalogued":6,"seen":6}
+{"model":"clip-vitb32-openai-v1:126bacbb4038a0820ca6582bd81f58d7892070deab8317b390e37d7632a53471","version":"related-takes-v1"}
+{"chapterID":"kept","kind":"chapter"}
+{"confidence":1.0,"endSeconds":1.0,"fileID":3,"id":"kept","modelVersion":"user","sourceRevision":"24:4745021938898129615","stale":false,"startSeconds":0.0,"summary":"","title":"Kept chapter","userEdited":true}
+{"count":2,"personID":1,"resolution":"acceptAll","type":"faceReviewBulk"}
+{"faces":[{"candidate":{"createdAt":100.0,"namespace":"m|p","personID":1,"reason":"suggested","runnerUpPersonID":2,"runnerUpScore":0.2,"score":0.9},"faceID":3,"outcome":"suggested"},{"candidate":{"createdAt":101.0,"namespace":"m|p","personID":1,"reason":"suggested","runnerUpPersonID":null,"runnerUpScore":null,"score":0.8},"faceID":4,"outcome":"suggested"}],"personID":1}
+{"acceptedFaceIDs":[3,4],"personID":1,"resolution":"acceptAll","skippedFaceIDs":[5]}
+{"personID":2,"resolution":"merge","type":"face_merge_review"}
+{"personID":2,"resolution":"notSamePerson","type":"face_merge_review"}
+{"personID":2,"resolution":"dismiss","type":"face_merge_review"}
+{"keepNames":["Alex",null,null,null,null,null],"other":{"anchor_radius":null,"created_at":0.0,"first_name":null,"is_unknown":0,"last_clustered_at":null,"last_name":null,"middle_name":null,"name":null,"representative_face_id":1,"suffix":null,"title":null},"otherPersonID":1,"personID":2,"resolution":"merge","splits":[],"suggestion":{"createdAt":100.0,"namespace":"m|p","score":0.7123},"suggestions":[{"createdAt":100.0,"namespace":"m|p","otherPersonID":1,"personID":2,"score":0.7123}],"verification":null}
+{"otherPersonID":1,"personID":2,"resolution":"notSamePerson","suggestion":{"createdAt":100.0,"namespace":"m|p","score":0.7123},"verification":null}
+{"otherPersonID":1,"personID":2,"resolution":"dismiss","suggestion":{"createdAt":100.0,"namespace":"m|p","score":0.7123}}
+{"faceIDs":[1],"otherPersonID":1,"personID":2,"resolution":"merge"}
+{"otherPersonID":1,"personID":2,"resolution":"notSamePerson"}
+{"dismissalCreated":true,"dismissalID":1,"otherPersonID":1,"personID":2,"resolution":"dismiss"}
+{"personID":5,"resolution":"split","suggestion":{"createdAt":200.0,"keep":[11,12,13],"namespace":"m|p","score":0.2134,"split":[14,15,16]},"verification":null}
+{"personID":5,"resolution":"dismiss","suggestion":{"createdAt":200.0,"keep":[11,12,13],"namespace":"m|p","score":0.2134,"split":[14,15,16]}}
+{"faceIDs":[14,15,16],"newPersonID":6,"personID":5,"resolution":"split"}
+{"dismissalCreated":true,"dismissalID":1,"personID":5,"resolution":"dismiss"}
+[11,12,13]
+[14,15,16]
+{"model":"m","processing":"p"}
+{"faceID":3,"resolution":"accept","type":"faceReview"}
+{"candidate":{"createdAt":100.0,"namespace":"m|p","personID":1,"reason":"suggested","runnerUpPersonID":2,"runnerUpScore":0.2,"score":0.81},"faceID":3,"outcome":"suggested"}
+{"constraintCreated":false,"constraintID":null,"faceID":3,"personID":1,"resolution":"accept"}
+{"faceID":3,"resolution":"reject","type":"faceReview"}
+{"faceID":3,"personID":null}
+{"constraintCreated":true,"constraintID":1,"faceID":3,"personID":null,"resolution":"reject"}
+{"constraintCreated":true,"constraintID":2,"faceID":3,"personID":null,"resolution":"reject"}
+{"faceID":3,"personID":2}
+{"faceID":4,"resolution":"ignore","type":"faceReview"}
+{"candidate":{"createdAt":101.0,"namespace":"m|p","personID":2,"reason":"uncertain","runnerUpPersonID":1,"runnerUpScore":0.3,"score":0.47},"faceID":4,"outcome":"uncertain"}
+{"constraintCreated":false,"constraintID":null,"faceID":4,"personID":4,"resolution":"ignore"}
+{"faceID":1,"personID":1}
+{"faceID":1,"personID":2}
+{"bbox":"b1","kind":"face"}
+{"bbox":"b2","kind":"face"}
+{"bbox":"b3","kind":"face"}
+{"base":"dog-park","people":[],"proposed":"dog-park.jpg","style":"short"}
+{"base":"snow-day","people":[],"proposed":"snow-day.jpg","style":"short"}
+{"applied":"Dog_Park.jpg"}
+{"applied":"Snow_Day.jpg"}
+{"candidates":[],"keepNames":[null,null,null,null,null,null],"keepRepresentative":1,"keepUnknown":1,"other":{"anchor_radius":null,"created_at":123.0,"first_name":"Alex","is_unknown":0,"last_clustered_at":null,"last_name":"Rivera","middle_name":null,"name":null,"representative_face_id":2,"suffix":null,"title":null},"otherPersonID":2,"personID":1,"resolution":"merge","runnerUpFaces":[],"splits":[],"suggestions":[],"verifications":[]}
+{"faceIDs":[2,3],"otherPersonID":2,"personID":1,"resolution":"merge"}
+{"candidates":[],"keepNames":[null,null,"Alex",null,"Rivera",null],"keepRepresentative":1,"keepUnknown":0,"other":{"anchor_radius":null,"created_at":123.0,"first_name":"Sam","is_unknown":0,"last_clustered_at":null,"last_name":"Lee","middle_name":null,"name":null,"representative_face_id":2,"suffix":null,"title":null},"otherPersonID":2,"personID":1,"resolution":"merge","runnerUpFaces":[],"splits":[],"suggestions":[],"verifications":[]}
+{"faceIDs":[2],"otherPersonID":2,"personID":1,"resolution":"merge"}
+{"candidates":[],"keepNames":["Grandma",null,"Grandma",null,null,null],"keepRepresentative":null,"keepUnknown":0,"other":{"anchor_radius":null,"created_at":123.0,"first_name":"Alex","is_unknown":0,"last_clustered_at":null,"last_name":null,"middle_name":null,"name":null,"representative_face_id":null,"suffix":null,"title":null},"otherPersonID":2,"personID":1,"resolution":"merge","runnerUpFaces":[],"splits":[],"suggestions":[],"verifications":[]}
+{"candidates":[],"keepNames":[" ",null,"",null,null,null],"keepRepresentative":null,"keepUnknown":0,"other":{"anchor_radius":null,"created_at":123.0,"first_name":"Alex","is_unknown":0,"last_clustered_at":null,"last_name":null,"middle_name":null,"name":"Alex","representative_face_id":null,"suffix":null,"title":null},"otherPersonID":2,"personID":1,"resolution":"merge","runnerUpFaces":[],"splits":[],"suggestions":[],"verifications":[]}
+{"candidates":[],"keepNames":[null,null,null,null,null,null],"keepRepresentative":1,"keepUnknown":1,"other":{"anchor_radius":null,"created_at":123.0,"first_name":"Alex","is_unknown":0,"last_clustered_at":null,"last_name":null,"middle_name":null,"name":"Alex","representative_face_id":null,"suffix":null,"title":null},"otherPersonID":2,"personID":1,"resolution":"merge","runnerUpFaces":[],"splits":[],"suggestions":[],"verifications":[]}
+{"faceIDs":[],"otherPersonID":2,"personID":1,"resolution":"merge"}
+{"candidates":[],"keepNames":[null,null,null,null,null,null],"keepRepresentative":1,"keepUnknown":1,"other":{"anchor_radius":null,"created_at":123.0,"first_name":"Alex","is_unknown":0,"last_clustered_at":null,"last_name":null,"middle_name":null,"name":null,"representative_face_id":2,"suffix":null,"title":null},"otherPersonID":2,"personID":1,"resolution":"merge","runnerUpFaces":[],"splits":[],"suggestions":[],"verifications":[]}
+{"candidates":[],"keepNames":[null,null,null,null,null,null],"keepRepresentative":1,"keepUnknown":1,"other":{"anchor_radius":null,"created_at":123.0,"first_name":"Alex","is_unknown":0,"last_clustered_at":null,"last_name":null,"middle_name":null,"name":"Alex","representative_face_id":3,"suffix":null,"title":"Aunt"},"otherPersonID":2,"personID":1,"resolution":"merge","runnerUpFaces":[],"splits":[],"suggestions":[],"verifications":[{"bboxA":null,"bboxB":null,"confidence":1.0,"faceA":1,"faceB":2,"fileA":null,"fileB":null,"model":"user-verified","personA":1,"personB":2,"samePerson":0,"verifiedAt":5.0}]}
+[0.5,0.5,0.4,0.4]
+{"catalogued":7,"seen":8,"unsupported":1}
+{"catalogued":4,"seen":4}
+{"catalogued":1,"seen":1}
+{"model":"clip-vitb32-openai-v1:126bacbb4038a0820ca6582bd81f58d7892070deab8317b390e37d7632a53471","processed":0,"revision":{"generation":4,"instance":"EFDA61D393DC727DE77880C02D55AFFA","nonce":"331453A46303617EB979C2D59D51D18F"},"total":4}
+{"model":"clip-vitb32-openai-v1:126bacbb4038a0820ca6582bd81f58d7892070deab8317b390e37d7632a53471","processed":0,"revision":{"generation":4,"instance":"5A50B50DEF846C589DB987D1E7857759","nonce":"0DB9360AABF6EED29001F80A8C7F5100"},"total":4}
+{"chapterID":"c1","kind":"chapter"}
+{"items":[{"chapters":[{"confidence":1.0,"endSeconds":1.0,"fileID":1,"id":"c1","modelVersion":"user","sourceRevision":"18760:4745315168079174554","stale":false,"startSeconds":0.0,"summary":"The first second","title":"Opening","userEdited":true}],"output":{"fileID":1,"message":"","outputPath":"/tmp/FileIDConformance-case/tree/out/Clip - Chapters.vtt","sourcePath":"/tmp/FileIDConformance-case/tree/Clip.mov","state":"pending"},"sourceHash":"554e99a2a926a0cf80572a688bc2967039fd46b4608a26e484121480894dc257"}],"recipe":{"format":"vtt","kind":"chapters","maxDimension":1},"stagePaths":["/tmp/FileIDConformance-case/tree/out/.FileIDExport-1c44944a-0e31-40b8-a01b-5626ccd59011.part"],"type":"export","version":1}
+{"confidence":1,"endSeconds":1,"fileID":1,"id":"c1","modelVersion":"user","sourceRevision":"18760:4745315168079174554","stale":false,"startSeconds":0,"summary":"The first second","title":"Opening","userEdited":true}
+{"items":[{"chapters":[],"output":{"fileID":1,"message":"","outputPath":"/tmp/FileIDConformance-case/tree/Picture - Export.jpg","sourcePath":"/tmp/FileIDConformance-case/tree/Picture.png","state":"pending"},"sourceHash":"a18e4a7120666385c96f2ce2d8457c067cd68a2edecbcc0fb37b1e32da538417"}],"recipe":{"format":"jpeg","kind":"photo","maxDimension":16},"stagePaths":["/tmp/FileIDConformance-case/tree/.FileIDExport-25b60aaa-8d3f-4ac3-ba6f-d02ca0316a73.part"],"type":"export","version":1}
+{"items":[{"chapters":[],"output":{"fileID":1,"message":"","outputPath":"/tmp/FileIDConformance-case/tree/Picture - Export.png","sourcePath":"/tmp/FileIDConformance-case/tree/Picture.png","state":"pending"},"sourceHash":"a18e4a7120666385c96f2ce2d8457c067cd68a2edecbcc0fb37b1e32da538417"}],"recipe":{"allowUpscale":true,"format":"png","kind":"photo","maxDimension":64},"stagePaths":["/tmp/FileIDConformance-case/tree/.FileIDExport-630c6bdd-2d79-4933-bddf-0cbaa4c54fba.part"],"type":"export","version":1}
+{"confidence":1,"endSeconds":12,"fileID":1,"id":"gift","modelVersion":"user","sourceRevision":"100:4621819117588971520","stale":false,"startSeconds":8,"summary":"Grandma opens presents","title":"Gift Opening","userEdited":true}
+["captureSession","visualSimilarity","sameCamera"]
+["captureSession","visualSimilarity","simultaneousCameras"]
+["captureSession","visualSimilarity","cameraDetailsMissing"]
+{"confidence":1,"endSeconds":1,"fileID":3,"id":"kept","modelVersion":"user","sourceRevision":"24:4745021938898129615","stale":false,"startSeconds":0,"summary":"","title":"Kept chapter","userEdited":true}
+{"count":1,"personID":2,"resolution":"acceptAll","type":"faceReviewBulk"}
+{"keepNames":["Alex",null,null,null,null,null],"other":{"anchor_radius":null,"created_at":0,"first_name":null,"is_unknown":0,"last_clustered_at":null,"last_name":null,"middle_name":null,"name":null,"representative_face_id":1,"suffix":null,"title":null},"otherPersonID":1,"personID":2,"resolution":"merge","suggestion":{"createdAt":100,"namespace":"m|p","score":0.7123},"verification":null}
+{"faces":[{"candidate":{"createdAt":100.0,"namespace":"m|p","personID":2,"reason":"suggested","runnerUpPersonID":null,"runnerUpScore":null,"score":0.9},"faceID":30,"outcome":"suggested"}],"personID":2}
+{"acceptedFaceIDs":[30],"personID":2,"resolution":"acceptAll","skippedFaceIDs":[]}
+{"candidate":{"createdAt":100,"namespace":"m|p","personID":1,"reason":"suggested","runnerUpPersonID":2,"runnerUpScore":0.2,"score":0.81},"faceID":3,"outcome":"suggested"}
+{"keepNames":[null,null,null,null,null,null],"keepRepresentative":1,"keepUnknown":1,"other":{"anchor_radius":null,"created_at":123,"first_name":"Alex","is_unknown":0,"last_clustered_at":null,"last_name":null,"middle_name":null,"name":"Alex","representative_face_id":3,"suffix":null,"title":"Aunt"},"otherPersonID":2,"personID":1,"resolution":"merge","verifications":[{"bboxA":null,"bboxB":null,"confidence":1,"faceA":1,"faceB":2,"fileA":null,"fileB":null,"model":"user-verified","personA":1,"personB":2,"samePerson":0,"verifiedAt":5}]}
+{"anisotropy":0.25,"faces":[],"height":64,"highlights":0.0,"meanLuma":0.4706,"shadows":0.0,"sharpness":195.9592,"subject":{"height":0.2,"width":0.6,"x":0.2,"y":0.0875},"width":96}
+{"anisotropy":0.1512,"faces":[],"height":64,"highlights":0.0,"meanLuma":0.4695,"shadows":0.0,"sharpness":53.6284,"subject":{"height":0.2,"width":0.6,"x":0.2,"y":0.0875},"width":96}
+{"eventID":"walk","fileID":""}
+{"event":{"fileIDs":[6,7],"goal":"best look","id":"walk","title":"Walk","userEdited":true},"scores":[]}
+[{"confidence":1.0,"endSeconds":1.0,"fileID":1,"id":"c1","modelVersion":"user","sourceRevision":"18760:4745322916421453767","stale":false,"startSeconds":0.0,"summary":"The first second","title":"Opening","userEdited":true}]
+{"dimension":512,"format":3,"graph_hash":"327b65f73211a6c8b2b7c187bf7be66e5612d192d3910c54e09bdd7a22fba030","model":"clip-vitb32-openai-v1:126bacbb4038a0820ca6582bd81f58d7892070deab8317b390e37d7632a53471","revision":{"generation":0,"instance":"4CCBBB8EA520F3F658D585C6FD62FB8B","nonce":"4CCBBB8EA520F3F658D585C6FD62FB8B"}}
+{"fingerprint":"49395546be9b2e0921af261f3dc2473217a2345799ee344c4adee64e889a79c5","result":{"durationSeconds":0.002431416,"faceCount":4,"personCount":1,"reviewQueued":1,"unmatchedFaces":0}}
+{"fingerprint":"1e56d56168cc09edb27bc4fed21db8f4557aec09c96a985d43f06f1ad51f00a0","result":{"durationSeconds":0.001431208,"faceCount":4,"personCount":1,"reviewQueued":0,"unmatchedFaces":0}}
+{"fingerprint":"13f217382a210594f15c3fd8c494c00d7cbf6ada62b6a0d01e52e605f8dd151b","result":{"deferredFaces":0,"durationSeconds":0.002075584,"faceCount":6,"personCount":2,"reviewQueued":0,"unmatchedFaces":0}}
+{"applied":8,"library_root":"/tmp/FileIDConformance-case/tree","planned":8,"token":"0263409c-f3e7-4970-be4f-e62d6b9f443b","version":1}
+{"dimension":512,"format":3,"graph_hash":"5ec37c4281c682c68e51a17bbf32dcdd0c661d3f04759409fd401c112d6f2b15","model":"clip-vitb32-openai-v1:126bacbb4038a0820ca6582bd81f58d7892070deab8317b390e37d7632a53471","revision":{"generation":4,"instance":"EFDA61D393DC727DE77880C02D55AFFA","nonce":"331453A46303617EB979C2D59D51D18F"}}
+{"intent":{"fileID":1,"fileRef":262494306,"from":"/tmp/FileIDConformance-case/tree/docs/old name.txt","id":"A44C0582-C9A9-436F-B573-5D008323CDF1","to":"/tmp/FileIDConformance-case/tree/docs/Café Notes.MD"}}
+{"done":"A44C0582-C9A9-436F-B573-5D008323CDF1"}
+{"intent":{"fileID":1,"fileRef":262494306,"from":"/tmp/FileIDConformance-case/tree/docs/Café Notes.MD","id":"7872371C-A55A-4D34-B5BF-7289E606FEEA","to":"/tmp/FileIDConformance-case/tree/docs/taken.txt"}}
+{"done":"7872371C-A55A-4D34-B5BF-7289E606FEEA"}
+{"intent":{"fileID":1,"fileRef":262494362,"from":"/tmp/FileIDConformance-case/tree/docs/old name.txt","id":"78610139-6401-4B91-9C99-C8A339E060E9","to":"/tmp/FileIDConformance-case/tree/docs/notes.MD"}}
+{"done":"78610139-6401-4B91-9C99-C8A339E060E9"}
+error: key must be a string at line 1 column 2
+{"library_root":"/nonexistent/other-library","version":3}
+{"file_id":1,"from":"/nonexistent/other-library/DSC00001.JPG","to":"/nonexistent/other-library/old/DSC00001.JPG"}
+{"fields":{"message":"FileIDEngine starting","version":"0.1.2"},"level":"INFO","target":"fileid_engine::server","timestamp":"2026-12-08T16:44:15.307877Z"}
+{"fields":{"backend":"tract-cpu","message":"[ML] inference backend"},"level":"INFO","target":"fileid_engine::server","timestamp":"2026-12-08T16:44:15.307897Z"}
+{"fields":{"message":"[VRAM] no dedicated GPU detected"},"level":"INFO","target":"fileid_engine::server","timestamp":"2026-12-08T16:44:15.307901Z"}
+{"fields":{"message":"applying migration","migration":"v1_core_tables"},"level":"INFO","target":"fileid_engine::db::migrations","timestamp":"2026-12-08T16:44:15.309865Z"}
+{"fields":{"message":"applying migration","migration":"v2_clip_embeddings"},"level":"INFO","target":"fileid_engine::db::migrations","timestamp":"2026-12-08T16:44:15.310875Z"}
+{"fields":{"message":"applying migration","migration":"v3_deep_analyze"},"level":"INFO","target":"fileid_engine::db::migrations","timestamp":"2026-12-08T16:44:15.311040Z"}
+{"fields":{"message":"shutdown command received"},"level":"INFO","target":"fileid_engine::server","timestamp":"2026-12-08T16:44:15.335549Z"}
+{"fields":{"message":"CancelPrewarm received (all in-flight)"},"level":"INFO","target":"fileid_engine::commands::prewarm","timestamp":"2026-12-08T16:44:15.335594Z"}
+{"fields":{"message":"FileIDEngine starting","version":"0.1.2"},"level":"INFO","target":"fileid_engine::server","timestamp":"2026-12-08T16:44:16.464921Z"}
+{"fields":{"backend":"tract-cpu","message":"[ML] inference backend"},"level":"INFO","target":"fileid_engine::server","timestamp":"2026-12-08T16:44:16.464937Z"}
+{"fields":{"message":"CancelPrewarm received (per-model)","model_kind":"qwen3_vl_2b"},"level":"INFO","target":"fileid_engine::commands::prewarm","timestamp":"2026-12-08T16:44:16.469978Z"}
+{"fields":{"message":"FileIDEngine starting","version":"0.1.2"},"level":"INFO","target":"fileid_engine::server","timestamp":"2026-12-08T16:44:17.597605Z"}
+{"fields":{"backend":"tract-cpu","message":"[ML] inference backend"},"level":"INFO","target":"fileid_engine::server","timestamp":"2026-12-08T16:44:17.597623Z"}
+{"fields":{"message":"[SCAN] handle_start_scan entered","root_path":"…/FileIDConformance-94jw_sh1/tree"},"level":"INFO","target":"fileid_engine::commands::scan","timestamp":"2026-12-08T16:45:15.141554Z"}
+{"fields":{"message":"[SCAN] required models missing; their stages will skip","missing":"[\"mobileclip_s2\"]"},"level":"WARN","target":"fileid_engine::commands::scan","timestamp":"2026-12-08T16:45:15.143148Z"}
+{"fields":{"already_current":0,"files_total":0,"files_under_root":0,"message":"[SCAN] preloaded skip set for incremental rescan","root":"…/FileIDConformance-94jw_sh1/tree"},"level":"INFO","target":"fileid_engine::scan_session","timestamp":"2026-12-08T16:45:15.144680Z"}
+{"fields":{"channel_cap":262144,"message":"[DISCOVERY] adaptive parallel walk","storage":"unknown","walk_threads":4},"level":"INFO","target":"fileid_engine::pipeline::discovery","timestamp":"2026-12-08T16:45:15.144765Z"}
+{"fields":{"message":"model not installed; stage will skip","model":"SFace","path":"…/sface/face_recognition_sface_2021dec.onnx"},"level":"INFO","target":"fileid_engine::pipeline::tagging","timestamp":"2026-12-08T16:45:15.145611Z"}
+{"fields":{"backend":"tract-cpu","clip_cap":2,"message":"[TAGGING] inference concurrency caps","pool_size":2,"vision_cap":2},"level":"INFO","target":"fileid_engine::pipeline::tagging","timestamp":"2026-12-08T16:45:15.145894Z"}
+{"fields":{"has_embedding":false,"has_labeler":true,"message":"[TAGGING] scene_skipped","path":"…/images/e.png"},"level":"INFO","target":"FileIDEngine::tagging","timestamp":"2026-12-08T16:45:15.146256Z"}
+{"fields":{"message":"[SCAN] models loaded","seconds":0.000560417},"level":"INFO","target":"fileid_engine::commands::scan","timestamp":"2026-12-08T16:45:15.145813Z"}
+{"fields":{"message":"model not installed; stage will skip","model":"YuNet","path":"…/yunet/face_detection_yunet_2023mar.onnx"},"level":"INFO","target":"fileid_engine::pipeline::tagging","timestamp":"2026-12-08T16:45:15.145628Z"}
+{"fields":{"message":"dispatch mode selected","model":"MobileCLIP","use_batch":true},"level":"INFO","target":"fileid_engine::pipeline::tagging","timestamp":"2026-12-08T16:45:15.145630Z"}
+{"fields":{"message":"model not installed; stage will skip","model":"MobileCLIP","path":"…/mobileclip/mobileclip_s2_image.onnx"},"level":"INFO","target":"fileid_engine::pipeline::tagging","timestamp":"2026-12-08T16:45:15.145731Z"}
+{"fields":{"has_embedding":false,"has_labeler":true,"message":"[TAGGING] scene_skipped","path":"…/images/f.png"},"level":"INFO","target":"FileIDEngine::tagging","timestamp":"2026-12-08T16:45:15.149048Z"}
+{"fields":{"elapsed_seconds":0.010034833,"failed":0,"message":"[SCAN] handle_start_scan exiting normally","processed":6},"level":"INFO","target":"fileid_engine::commands::scan","timestamp":"2026-12-08T16:45:15.153401Z"}
+{"fields":{"message":"[SCAN] handle_start_scan entered","root_path":"…/FileIDConformance-94jw_sh1/tree"},"level":"INFO","target":"fileid_engine::commands::scan","timestamp":"2026-12-08T16:45:16.279024Z"}
+{"fields":{"message":"[SCAN] required models missing; their stages will skip","missing":"[\"mobileclip_s2\"]"},"level":"WARN","target":"fileid_engine::commands::scan","timestamp":"2026-12-08T16:45:16.280869Z"}
+{"fields":{"already_current":6,"files_total":6,"files_under_root":6,"message":"[SCAN] preloaded skip set for incremental rescan","root":"…/FileIDConformance-94jw_sh1/tree"},"level":"INFO","target":"fileid_engine::scan_session","timestamp":"2026-12-08T16:45:16.281633Z"}
+{"fields":{"message":"[DISCOVERY] skipping N already-scanned files (rescan=false)","skip":6},"level":"INFO","target":"fileid_engine::pipeline::discovery","timestamp":"2026-12-08T16:45:16.281704Z"}
+{"fields":{"channel_cap":262144,"message":"[DISCOVERY] adaptive parallel walk","storage":"unknown","walk_threads":4},"level":"INFO","target":"fileid_engine::pipeline::discovery","timestamp":"2026-12-08T16:45:16.281725Z"}
+{"fields":{"elapsed_seconds":0.002473375,"failed":0,"message":"[SCAN] handle_start_scan exiting normally","processed":0},"level":"INFO","target":"fileid_engine::commands::scan","timestamp":"2026-12-08T16:45:16.283606Z"}
+{"fields":{"message":"[SCAN] handle_start_scan entered","root_path":"…/FileIDConformance-94jw_sh1/tree"},"level":"INFO","target":"fileid_engine::commands::scan","timestamp":"2026-12-08T16:45:16.286148Z"}
+{"fields":{"message":"[SCAN] required models missing; their stages will skip","missing":"[\"mobileclip_s2\"]"},"level":"WARN","target":"fileid_engine::commands::scan","timestamp":"2026-12-08T16:45:16.286198Z"}
+{"fields":{"channel_cap":262144,"message":"[DISCOVERY] adaptive parallel walk","storage":"unknown","walk_threads":4},"level":"INFO","target":"fileid_engine::pipeline::discovery","timestamp":"2026-12-08T16:45:16.286524Z"}
+{"fields":{"backend":"tract-cpu","clip_cap":2,"message":"[TAGGING] inference concurrency caps","pool_size":2,"vision_cap":2},"level":"INFO","target":"fileid_engine::pipeline::tagging","timestamp":"2026-12-08T16:45:16.287530Z"}
+{"fields":{"has_embedding":false,"has_labeler":true,"message":"[TAGGING] scene_skipped","path":"…/images/f.png"},"level":"INFO","target":"FileIDEngine::tagging","timestamp":"2026-12-08T16:45:16.287636Z"}
+{"fields":{"message":"[SCAN] models loaded","seconds":0.0003},"level":"INFO","target":"fileid_engine::commands::scan","timestamp":"2026-12-08T16:45:16.287454Z"}
+{"fields":{"message":"dispatch mode selected","model":"MobileCLIP","use_batch":true},"level":"INFO","target":"fileid_engine::pipeline::tagging","timestamp":"2026-12-08T16:45:16.287282Z"}
+{"fields":{"elapsed_seconds":0.005701833,"failed":0,"message":"[SCAN] handle_start_scan exiting normally","processed":6},"level":"INFO","target":"fileid_engine::commands::scan","timestamp":"2026-12-08T16:45:16.292115Z"}
+{"fields":{"clusters":1,"cores":1,"duration_seconds":0.000513042,"faces":4,"message":"[FACES] identity clustering pass","outliers_as_singletons":0,"outliers_assigned":0,"splits":0},"level":"INFO","target":"fileid_engine::pipeline::face_clustering","timestamp":"2026-12-08T16:45:46.058844Z"}
+{"fields":{"assigned":4,"changed":0,"message":"[CLUSTER] updated faces whose person changed"},"level":"INFO","target":"fileid_engine::commands::face_clustering","timestamp":"2026-12-08T16:45:46.059595Z"}
+{"fields":{"assigned":0,"message":"[CLUSTER] assessed new faces for review","queued":1,"unmatched":1},"level":"INFO","target":"fileid_engine::commands::face_clustering","timestamp":"2026-12-08T16:45:46.059963Z"}
+{"fields":{"merges":0,"message":"[CLUSTER] stored merge and split suggestions","splits":0},"level":"INFO","target":"fileid_engine::commands::face_clustering","timestamp":"2026-12-08T16:45:46.060141Z"}
+{"fields":{"clusters":1,"cores":1,"duration_seconds":0.0000385,"faces":4,"message":"[FACES] identity clustering pass","outliers_as_singletons":0,"outliers_assigned":0,"splits":0},"level":"INFO","target":"fileid_engine::pipeline::face_clustering","timestamp":"2026-12-08T16:45:48.361504Z"}
+{"fields":{"assigned":4,"changed":0,"message":"[CLUSTER] updated faces whose person changed"},"level":"INFO","target":"fileid_engine::commands::face_clustering","timestamp":"2026-12-08T16:45:48.361877Z"}
+{"fields":{"assigned":1,"message":"[CLUSTER] assessed new faces for review","queued":0,"unmatched":1},"level":"INFO","target":"fileid_engine::commands::face_clustering","timestamp":"2026-12-08T16:45:48.362286Z"}
+{"fields":{"merges":0,"message":"[CLUSTER] stored merge and split suggestions","splits":0},"level":"INFO","target":"fileid_engine::commands::face_clustering","timestamp":"2026-12-08T16:45:48.362437Z"}
+{"fields":{"err":"File exists (os error 17)","message":"rename failed"},"level":"WARN","target":"fileid_engine::commands::bulk","timestamp":"2026-12-08T16:45:50.667650Z"}
+{"fields":{"err":"File exists (os error 17)","message":"rename failed"},"level":"WARN","target":"fileid_engine::commands::bulk","timestamp":"2026-12-08T16:46:00.023511Z"}
+{"fields":{"error":"Upscaling, framing and stabilization apply only to video export.","message":"tools request failed"},"level":"WARN","target":"fileid_engine::commands::tools","timestamp":"2026-12-08T16:46:04.675968Z"}
+{"fields":{"error":"Trim times and mode apply only to trim recipes.","message":"tools request failed"},"level":"WARN","target":"fileid_engine::commands::tools","timestamp":"2026-12-08T16:46:04.676670Z"}
+{"fields":{"error":"Rotation applies only to rotate recipes.","message":"tools request failed"},"level":"WARN","target":"fileid_engine::commands::tools","timestamp":"2026-12-08T16:46:04.677737Z"}
+{"fields":{"action":"mergeClusters","err":"fixture failure\n\nCaused by:\n    Error code 1811: constraint failed","message":"bulk action failed"},"level":"WARN","target":"fileid_engine::commands::bulk","timestamp":"2026-12-08T16:46:25.416779Z"}
+{"fields":{"clusters":2,"cores":2,"faces":6,"message":"[FACES] macOS identity clustering pass","outliers_as_singletons":0,"outliers_assigned":0,"splits":0},"level":"INFO","target":"fileid_engine::commands::face_clustering_mac","timestamp":"2026-12-08T16:46:45.685129Z"}
+{"fields":{"merges":0,"message":"[CLUSTER] stored merge and split suggestions","splits":0},"level":"INFO","target":"fileid_engine::commands::face_clustering_mac","timestamp":"2026-12-08T16:46:45.686609Z"}
+{"fields":{"faces":6,"loaded_seconds":0.000446084,"merge_seconds":0.00011591699999999989,"merged":0,"message":"[CLUSTER] macOS face space clustered","neighbours_and_passes_seconds":0.00006566600000000003,"persist_seconds":0.000714042,"persons":3,"review_seconds":0.0007000410000000002},"level":"INFO","target":"fileid_engine::commands::face_clustering_mac","timestamp":"2026-12-08T16:46:45.686672Z"}
+{"fields":{"err":"vocab.json missing at /tmp/FileIDConformance-case/state/Models/clip_text/vocab.json: No such file or directory (os error 2)","message":"CLIP text embed failed"},"level":"WARN","target":"fileid_engine::commands::embed","timestamp":"2026-12-08T16:46:59.183601Z"}
+{"fields":{"err":"video frames need FileID's FFmpeg runtime","file":"…/tree/clip.mp4","message":"video thumbnail generation failed; replying with no frame"},"level":"WARN","target":"fileid_engine::commands::thumbnail","timestamp":"2026-12-08T16:47:03.677696Z"}
+{"fields":{"applied":0,"failed":0,"message":"[RESTRUCTURE] apply progress","processed":1,"total":8},"level":"INFO","target":"fileid_engine::pipeline::restructure_apply","timestamp":"2026-12-08T16:47:08.181996Z"}
+{"fields":{"applied":7,"failed":0,"message":"[RESTRUCTURE] apply progress","processed":8,"total":8},"level":"INFO","target":"fileid_engine::pipeline::restructure_apply","timestamp":"2026-12-08T16:47:08.202716Z"}
+{"fields":{"applied":0,"failed":0,"message":"[RESTRUCTURE] apply progress","processed":1,"total":8},"level":"INFO","target":"fileid_engine::pipeline::restructure_apply","timestamp":"2026-12-08T16:47:08.212320Z"}
+{"fields":{"file_id":1,"message":"inline restructure move is stale during preflight; will be skipped at apply time","move_index":1,"reason":"planned source identity changed; rescan and re-plan"},"level":"WARN","target":"fileid_engine::commands::restructure","timestamp":"2026-12-08T16:47:10.477733Z"}
+{"fields":{"file_id":2,"message":"inline restructure move is stale during preflight; will be skipped at apply time","move_index":2,"reason":"planned source identity changed; rescan and re-plan"},"level":"WARN","target":"fileid_engine::commands::restructure","timestamp":"2026-12-08T16:47:10.477833Z"}
+{"fields":{"file_id":3,"message":"inline restructure move is stale during preflight; will be skipped at apply time","move_index":3,"reason":"planned source identity changed; rescan and re-plan"},"level":"WARN","target":"fileid_engine::commands::restructure","timestamp":"2026-12-08T16:47:10.477920Z"}
+{"fields":{"file_id":1,"message":"[RESTRUCTURE] source identity is unavailable or changed; rescan before applying"},"level":"WARN","target":"fileid_engine::pipeline::restructure_apply","timestamp":"2026-12-08T16:47:10.478462Z"}
+{"fields":{"file_id":2,"message":"[RESTRUCTURE] source identity is unavailable or changed; rescan before applying"},"level":"WARN","target":"fileid_engine::pipeline::restructure_apply","timestamp":"2026-12-08T16:47:10.478488Z"}
+{"fields":{"file_id":3,"message":"[RESTRUCTURE] source identity is unavailable or changed; rescan before applying"},"level":"WARN","target":"fileid_engine::pipeline::restructure_apply","timestamp":"2026-12-08T16:47:10.478513Z"}
+{"fields":{"already_current":0,"files_total":0,"files_under_root":0,"message":"[SCAN] preloaded skip set for incremental rescan","root":"…/FileIDConformance-87n9v539/tree"},"level":"INFO","target":"fileid_engine::scan_session","timestamp":"2026-12-08T16:47:43.560037Z"}
+{"fields":{"backend":"tract-cpu","clip_cap":2,"message":"[TAGGING] inference concurrency caps","pool_size":2,"vision_cap":2},"level":"INFO","target":"fileid_engine::pipeline::tagging","timestamp":"2026-12-08T16:47:43.561877Z"}
+{"fields":{"message":"[SCAN] models loaded","seconds":0.000585167},"level":"INFO","target":"fileid_engine::commands::scan","timestamp":"2026-12-08T16:47:43.561821Z"}
+{"fields":{"message":"dispatch mode selected","model":"MobileCLIP","use_batch":true},"level":"INFO","target":"fileid_engine::pipeline::tagging","timestamp":"2026-12-08T16:47:43.561680Z"}
+{"fields":{"message":"[DISCOVERY] skipping N already-scanned files (rescan=false)","skip":7},"level":"INFO","target":"fileid_engine::pipeline::discovery","timestamp":"2026-12-08T16:47:43.576244Z"}
+{"fields":{"message":"[DISCOVERY] skipping N already-scanned files (rescan=false)","skip":4},"level":"INFO","target":"fileid_engine::pipeline::discovery","timestamp":"2026-12-08T16:47:45.844906Z"}
+{"fields":{"marked":4,"message":"[SCAN] soft-hid catalog rows missing from completed walk"},"level":"INFO","target":"fileid_engine::scan_session","timestamp":"2026-12-08T16:47:45.846327Z"}
+{"fields":{"checked":0,"fixed":0,"message":"capture dates backfilled"},"level":"INFO","target":"fileid_engine::pipeline::capture_date_backfill","timestamp":"2026-12-08T16:47:45.847755Z"}
+{"fields":{"fixed":3,"message":"[SCAN] corrected stale person file counts"},"level":"INFO","target":"fileid_engine::scan_session","timestamp":"2026-12-08T16:47:48.108331Z"}
+{"fields":{"marked":1,"message":"[SCAN] soft-hid catalog rows missing from completed walk"},"level":"INFO","target":"fileid_engine::scan_session","timestamp":"2026-12-08T16:47:57.234774Z"}
+{"fields":{"batches":1,"message":"[STATS] hidden rows of long-gone files removed","removed":1,"skipped_for_clock":false},"level":"INFO","target":"fileid_engine::scan_session","timestamp":"2026-12-08T16:47:57.235597Z"}
+{"fields":{"message":"[TWIN] known image hashes loaded for analysis reuse","seeded":1},"level":"INFO","target":"fileid_engine::pipeline::tagging","timestamp":"2026-12-08T16:48:29.082533Z"}
+{"fields":{"checked":2,"fixed":0,"message":"capture dates backfilled"},"level":"INFO","target":"fileid_engine::pipeline::capture_date_backfill","timestamp":"2026-12-08T16:48:29.085278Z"}
+{"fields":{"message":"[TWIN] known image hashes loaded for analysis reuse","seeded":1},"level":"INFO","target":"fileid_engine::pipeline::tagging","timestamp":"2026-12-08T16:48:29.087726Z"}
+{"fields":{"message":"pointed catalog rows at files a killed rename had already moved","repaired":2},"level":"WARN","target":"fileid_engine::commands::trash_log","timestamp":"2026-12-08T16:48:34.755219Z"}
+{"fields":{"checked":1,"fixed":0,"message":"capture dates backfilled"},"level":"INFO","target":"fileid_engine::pipeline::capture_date_backfill","timestamp":"2026-12-08T16:48:35.899006Z"}

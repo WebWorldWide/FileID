@@ -13,6 +13,8 @@ pub mod sink;
 pub(crate) mod bounded_read;
 #[cfg(test)]
 pub(crate) mod conformance;
+#[cfg(test)]
+mod json_wire_tests;
 
 impl IpcEvent {
     pub fn now(payload: EventPayload) -> Self {
