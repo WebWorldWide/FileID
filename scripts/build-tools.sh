@@ -5,7 +5,7 @@
 # Builds three release binaries and copies them onto your PATH (~/.cargo/bin):
 #
 #   fileid        platforms/cli                  the CLI front-end
-#   fileid-tui    platforms/tui                  the terminal UI (ratatui)
+#   fileid-tui    platforms/tui                  the terminal UI (in-house terminal code)
 #   FileIDEngine  platforms/windows/src/engine   the scan / ML engine
 #
 # All three are required together: `fileid scan --models` and the TUI's "s"
