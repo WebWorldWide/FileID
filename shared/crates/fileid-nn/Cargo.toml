@@ -1,0 +1,25 @@
+[package]
+name = "fileid-nn"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "In-house ONNX runtime for FileID's vision and text models: bounded protobuf reader, graph folding, packed SIMD GEMM and convolution kernels, CPU only."
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+
+[workspace]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.test]
+opt-level = 2
+strip = "none"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "none"
