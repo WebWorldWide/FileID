@@ -64,9 +64,9 @@ fn snapshot(s: &ResourceScheduler) -> (u64, usize, usize, usize) {
 }
 #[cfg(unix)]
 async fn wait_snapshot(s: &ResourceScheduler, expected: (u64, usize, usize, usize)) {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while snapshot(s) != expected {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -100,9 +100,9 @@ async fn fixture(root: &Path, url: String) -> (Arc<VlmServer>, Arc<ProcessTracke
         .stderr(Stdio::null());
     let tracker = Arc::new(ProcessTracker::default());
     let process = OwnedProcess::spawn(&mut command, Some(lease.clone()), &tracker).unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while !marker.exists() {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -117,7 +117,7 @@ async fn fixture(root: &Path, url: String) -> (Arc<VlmServer>, Arc<ProcessTracke
         client: build_loopback_client().unwrap(),
         scheduler: s.clone(),
         cancel: Arc::new(AtomicBool::new(false)),
-        request_gate: tokio::sync::Mutex::new(()),
+        request_gate: fileid_rt::sync::Mutex::new(()),
     });
     (server, tracker, s)
 }
@@ -126,7 +126,7 @@ async fn finish(server: Arc<VlmServer>, tracker: Arc<ProcessTracker>, s: &Resour
     tracker.shutdown().await.unwrap();
     assert_eq!(snapshot(s), (0, 0, 0, 0));
 }
-#[tokio::test]
+#[fileid_rt::test]
 #[ignore = "own executable generated child, not a vendor inference runtime"]
 async fn generated_terminal_lifetime_child() {
     std::fs::write(
@@ -134,10 +134,10 @@ async fn generated_terminal_lifetime_child() {
         std::process::id().to_string(),
     )
     .unwrap();
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    fileid_rt::time::sleep(Duration::from_secs(60)).await;
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn request_lifetime_local_missing_image_preserves_native_and_next_completion() {
     let root = root();
     let (listen, url) = listener();
@@ -190,24 +190,24 @@ async fn terminal_error_keeps_native(status: &'static str, body: &'static [u8], 
     assert_eq!(snapshot(&s), (64, 0, 0, 1));
     finish(server, tracker, &s).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn request_lifetime_full_400_preserves_native_and_next_completion() {
     terminal_error_keeps_native("400 Bad Request", b"generated payload refusal", "400").await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn request_lifetime_full_malformed_json_preserves_native_and_next_completion() {
     terminal_error_keeps_native("200 OK", b"not JSON", "parse VLM response JSON").await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn request_lifetime_full_invalid_utf8_preserves_native_and_next_completion() {
     terminal_error_keeps_native("200 OK", &[0xff], "wasn't UTF-8").await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn request_lifetime_full_missing_content_preserves_native_and_next_completion() {
     terminal_error_keeps_native("200 OK", b"{}", "missing choices").await;
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn request_lifetime_truncated_400_requests_stop_not_safe_release() {
     let root = root();
     let (listen, url) = listener();
@@ -230,12 +230,12 @@ async fn request_lifetime_truncated_400_requests_stop_not_safe_release() {
     finish(server, tracker, &s).await;
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn request_lifetime_native_exit_keeps_live_http_host_charge_until_terminal() {
     let root = root();
     let (listen, url) = listener();
     let (server, tracker, s) = fixture(&root, url).await;
-    let (ready, observed) = tokio::sync::oneshot::channel();
+    let (ready, observed) = fileid_rt::sync::oneshot::channel();
     let (release, wait) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
         let (mut stream, _) = listen.accept().unwrap();
@@ -253,7 +253,7 @@ async fn request_lifetime_native_exit_keeps_live_http_host_charge_until_terminal
     });
     let owner = server.clone();
     let path = root.join("image.png");
-    let task = tokio::spawn(async move { owner.complete(&path, "generated", 1).await });
+    let task = fileid_rt::spawn(async move { owner.complete(&path, "generated", 1).await });
     observed.await.unwrap();
     assert_eq!(snapshot(&s), (576, 1, 1, 2));
     server.process.as_ref().unwrap().request_stop();
@@ -268,7 +268,7 @@ async fn request_lifetime_native_exit_keeps_live_http_host_charge_until_terminal
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[fileid_rt::test]
 async fn request_lifetime_abandoned_predispatch_read_keeps_worker_charge_after_native_exit() {
     use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
     let root = root();
@@ -279,8 +279,8 @@ async fn request_lifetime_abandoned_predispatch_read_keeps_worker_charge_after_n
     assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
     let owner = server.clone();
     let path = fifo.clone();
-    let task = tokio::spawn(async move { owner.complete(&path, "generated", 1).await });
-    let mut writer = tokio::time::timeout(Duration::from_secs(5), async {
+    let task = fileid_rt::spawn(async move { owner.complete(&path, "generated", 1).await });
+    let mut writer = fileid_rt::time::timeout(Duration::from_secs(5), async {
         loop {
             match std::fs::OpenOptions::new()
                 .write(true)
@@ -288,7 +288,7 @@ async fn request_lifetime_abandoned_predispatch_read_keeps_worker_charge_after_n
                 .open(&fifo)
             {
                 Ok(writer) => break writer,
-                Err(error) if error.raw_os_error() == Some(libc::ENXIO) => tokio::task::yield_now().await,
+                Err(error) if error.raw_os_error() == Some(libc::ENXIO) => fileid_rt::task::yield_now().await,
                 Err(error) => panic!("generated FIFO writer: {error}"),
             }
         }

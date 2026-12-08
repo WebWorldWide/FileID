@@ -14,13 +14,13 @@ const MIN_LONG_SIDE: u32 = 64;
 const MAX_LONG_SIDE: u32 = 2048;
 
 /// Each extract holds a full-res decoded frame (up to ~192 MB at MAX_VIDEO_PIXELS) plus a D3D video-decode context for
-/// 1-10 s; a cache-cold scroll fires hundreds of commands in seconds and unbounded they piled up on tokio's 512-thread
+/// 1-10 s; a cache-cold scroll fires hundreds of commands in seconds and unbounded they piled up on the 512-thread
 /// blocking pool and OOMed the Low-memory target.
 const MAX_CONCURRENT_EXTRACTS: usize = 2;
 
-fn extract_semaphore() -> &'static tokio::sync::Semaphore {
-    static SEM: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
-    SEM.get_or_init(|| tokio::sync::Semaphore::new(MAX_CONCURRENT_EXTRACTS))
+fn extract_semaphore() -> &'static fileid_rt::sync::Semaphore {
+    static SEM: OnceLock<fileid_rt::sync::Semaphore> = OnceLock::new();
+    SEM.get_or_init(|| fileid_rt::sync::Semaphore::new(MAX_CONCURRENT_EXTRACTS))
 }
 
 pub(crate) async fn handle_generate_video_thumbnail(sink: Sink, payload: GenerateVideoThumbnailPayload) {
@@ -48,7 +48,7 @@ fn requested_long_side(max_pixel_size: Option<i64>) -> u32 {
 async fn build_thumbnail_b64(path: &str, long_side: u32) -> Result<String> {
     let _permit = extract_semaphore().acquire().await?;
     let p = std::path::PathBuf::from(path);
-    let frame = tokio::task::spawn_blocking(move || crate::shell::video::keyframe_25pct(&p)).await??;
+    let frame = fileid_rt::task::spawn_blocking(move || crate::shell::video::keyframe_25pct(&p)).await??;
 
     let crate::shell::video::VideoFrame { width, height, rgb, .. } = frame;
     let src = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
@@ -82,7 +82,7 @@ mod tests {
     use super::{fit_long_side, requested_long_side};
     use crate::ipc::{sink::Sink, EventPayload, GenerateVideoThumbnailPayload};
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_video_with_no_decodable_frame_gets_an_empty_reply_not_silence() {
         let (sink, mut events) = Sink::channel_for_test(4);
         let path = std::env::temp_dir().join(format!("fileid-no-frame-{}.mkv", std::process::id()));
@@ -93,7 +93,7 @@ mod tests {
             max_pixel_size: Some(448),
         };
         super::handle_generate_video_thumbnail(sink, payload).await;
-        let reply = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv())
+        let reply = fileid_rt::time::timeout(std::time::Duration::from_secs(5), events.recv())
             .await
             .expect("the engine answered instead of staying silent")
             .expect("an event");

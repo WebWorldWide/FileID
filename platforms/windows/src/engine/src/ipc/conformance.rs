@@ -272,11 +272,8 @@ fn hardware_info() -> HardwareInfo {
     HardwareInfo {
         gpu_vendor: "nvidia".into(),
         adapter_name: Some("NVIDIA GeForce RTX 2060".into()),
-        execution_provider: "tract-cpu".into(),
+        execution_provider: "fileid-nn-cpu".into(),
         physical_cpu_cores: 8,
-        cuda_pack_present: false,
-        openvino_pack_present: false,
-        qnn_pack_present: false,
         recommendation: String::new(),
         p_cores: 6,
         e_cores: 8,

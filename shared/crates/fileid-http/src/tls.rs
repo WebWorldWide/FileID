@@ -4,7 +4,6 @@ use rustls::crypto::ring;
 use rustls_pki_types::CertificateDer;
 use rustls_pki_types::pem::PemObject;
 use std::sync::Arc;
-use tokio_rustls::TlsConnector;
 
 /// The certificate authorities a client trusts.
 #[derive(Debug, Clone)]
@@ -51,7 +50,7 @@ impl TrustRoots {
         Self { store }
     }
 
-    pub(crate) fn connector(self) -> Result<TlsConnector> {
+    pub(crate) fn client_config(self) -> Result<Arc<rustls::ClientConfig>> {
         let provider = Arc::new(ring::default_provider());
         let mut config = rustls::ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -59,6 +58,6 @@ impl TrustRoots {
             .with_root_certificates(self.store)
             .with_no_client_auth();
         config.alpn_protocols = vec![b"http/1.1".to_vec()];
-        Ok(TlsConnector::from(Arc::new(config)))
+        Ok(Arc::new(config))
     }
 }

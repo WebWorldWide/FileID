@@ -203,7 +203,7 @@ pub(crate) mod mem {
 
 use std::path::Path;
 use std::sync::Arc;
-use tokio::sync::Notify;
+use fileid_rt::sync::Notify;
 
 /// Fills `buf` from the operating system's random source. Panics when the system cannot supply random bytes.
 #[cfg(unix)]
@@ -741,7 +741,7 @@ pub fn memory_tier() -> MemoryTier {
     memory_tier_for((physical_memory_gb() * 1024.0) as u64, available_memory_mb())
 }
 
-/// RAM++ runs in f32 on tract: ~4.5 GB resident at one pooled session, 6.4 GB at two. Below this much installed RAM the scan skips RAM++ and tags with CLIP scene tags. Installed, not available, RAM so a machine tags the same way every run; nominal 12 GB parts report just under 12 GiB after the iGPU reservation. A failed query (0.0) keeps RAM++ on.
+/// RAM++ figures measured on tract's f32 graph: ~4.5 GB resident at one pooled session, 6.4 GB at two (fileid-nn keeps the f16 weights and needs less). Below this much installed RAM the scan skips RAM++ and tags with CLIP scene tags. Installed, not available, RAM so a machine tags the same way every run; nominal 12 GB parts report just under 12 GiB after the iGPU reservation. A failed query (0.0) keeps RAM++ on.
 pub const RAM_PLUS_MIN_TOTAL_GB: f64 = 11.0;
 
 pub fn ram_plus_fits_in_memory(total_gb: f64) -> bool {
@@ -1233,7 +1233,7 @@ pub async fn watch_parent(parent_pid: u32, shutdown: Arc<Notify>) {
     // HANDLE wraps *mut c_void, which the windows crate doesn't mark Send, so smuggle it across the closure as a usize. SAFETY: a Win32 HANDLE is opaque and CloseHandle / WaitForSingleObject may run on any thread once it exists; this task is its sole owner across the move.
     let handle_addr = handle.0 as usize;
 
-    let wait = tokio::task::spawn_blocking(move || {
+    let wait = fileid_rt::task::spawn_blocking(move || {
         let h = HANDLE(handle_addr as *mut core::ffi::c_void);
         let r = unsafe { WaitForSingleObject(h, u32::MAX) };
         unsafe { let _ = CloseHandle(h); }
@@ -1241,7 +1241,7 @@ pub async fn watch_parent(parent_pid: u32, shutdown: Arc<Notify>) {
     });
 
     // Race the blocking wait against the shared shutdown signal so EOF / explicit Shutdown can unblock us when the parent stays alive (test harnesses, debuggers). If we lose, the blocking thread keeps its INFINITE wait until process exit, and `shutdown_timeout(0)` on the Runtime ensures it doesn't delay exit.
-    tokio::select! {
+    fileid_rt::select! {
         _ = shutdown.notified() => {
             fileid_log::info!("watch_parent cancelled by shutdown signal");
         }
@@ -1258,12 +1258,12 @@ pub async fn watch_parent(parent_pid: u32, shutdown: Arc<Notify>) {
 
 #[cfg(not(windows))]
 pub async fn watch_parent(parent_pid: u32, shutdown: Arc<Notify>) {
-    use tokio::time::{Duration, MissedTickBehavior};
+    use fileid_rt::time::{Duration, MissedTickBehavior};
 
-    let mut poll = tokio::time::interval(Duration::from_secs(1));
+    let mut poll = fileid_rt::time::interval(Duration::from_secs(1));
     poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
-        tokio::select! {
+        fileid_rt::select! {
             _ = shutdown.notified() => {
                 fileid_log::info!("watch_parent cancelled by shutdown signal");
                 return;

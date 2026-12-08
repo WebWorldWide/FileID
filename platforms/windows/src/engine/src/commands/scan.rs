@@ -15,8 +15,8 @@ use crate::platform;
 use crate::scan_session::ScanSession;
 
 enum BlockingWait<T> {
-    Completed(Result<T, tokio::task::JoinError>),
-    TimedOut(tokio::task::JoinHandle<T>),
+    Completed(Result<T, fileid_rt::task::JoinError>),
+    TimedOut(fileid_rt::task::JoinHandle<T>),
 }
 
 struct ScanStateGuard(Arc<Mutex<Option<ScanCoordinator>>>, ScanCoordinator);
@@ -43,10 +43,10 @@ fn clear_scan_slot(state: &Mutex<Option<ScanCoordinator>>, coord: &ScanCoordinat
 }
 
 async fn wait_for_blocking<T: Send + 'static>(
-    mut task: tokio::task::JoinHandle<T>,
+    mut task: fileid_rt::task::JoinHandle<T>,
     timeout: Duration,
 ) -> BlockingWait<T> {
-    match tokio::time::timeout(timeout, &mut task).await {
+    match fileid_rt::time::timeout(timeout, &mut task).await {
         Ok(result) => BlockingWait::Completed(result),
         Err(_) => BlockingWait::TimedOut(task),
     }
@@ -56,13 +56,13 @@ async fn wait_for_blocking<T: Send + 'static>(
 const DECODER_DRAIN_GRACE: Duration = Duration::from_secs(10);
 
 async fn decoders_after_grace(grace: Duration, active_decoders: impl Fn() -> usize) -> usize {
-    let deadline = tokio::time::Instant::now() + grace;
+    let deadline = fileid_rt::time::Instant::now() + grace;
     loop {
         let active = active_decoders();
-        if active == 0 || tokio::time::Instant::now() >= deadline {
+        if active == 0 || fileid_rt::time::Instant::now() >= deadline {
             return active;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        fileid_rt::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -100,7 +100,7 @@ async fn reject_gpu_device_removed(
     *scan_state.lock() = None;
 }
 
-type LateLoader = Arc<Mutex<Option<tokio::task::JoinHandle<ModelStack>>>>;
+type LateLoader = Arc<Mutex<Option<fileid_rt::task::JoinHandle<ModelStack>>>>;
 
 /// Each model is a pool of N sessions sharing one compiled graph, so inference parallelizes instead of serializing on
 /// one Mutex; loads on a blocking thread. The 120 s timeout: on first launch the CLIP scene-label matrix is
@@ -120,7 +120,7 @@ async fn load_scan_models(
     }
     let started = std::time::Instant::now();
     let load_result = wait_for_blocking(
-        tokio::task::spawn_blocking(move || ModelStack::load_for_scan(worker_count)),
+        fileid_rt::task::spawn_blocking(move || ModelStack::load_for_scan(worker_count)),
         Duration::from_secs(120),
     )
     .await;
@@ -152,7 +152,7 @@ async fn load_scan_models(
         return Err(ModelLoadFailure::new("gpu_device_removed", crate::coordinator::GPU_DEVICE_REMOVED_MESSAGE));
     }
 
-    // An installed model whose weights fail to load (corrupt or AV-quarantined .onnx, or a graph tract cannot compile)
+    // An installed model whose weights fail to load (corrupt or AV-quarantined .onnx, or a graph the runtime cannot compile)
     // must abort the scan, not skip its stage: a skipped stage still stamps every file failed=0 with a fresh
     // scanned_at, the incremental skip-set (scan_session.rs) never retries them, and the face/embedding stage stays
     // empty even after repair. Aborting leaves files un-stamped for a later scan. Workers wait for this result, so no
@@ -398,9 +398,9 @@ pub(crate) async fn handle_start_scan(
         round += 1;
         if previous.timed_out > 0 {
             // Files a busy machine timed out fail again straight away; let it settle first.
-            let deadline = tokio::time::Instant::now() + crate::scan_session::timeout_retry_backoff(round);
-            while tokio::time::Instant::now() < deadline && !coord.is_cancelled() {
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            let deadline = fileid_rt::time::Instant::now() + crate::scan_session::timeout_retry_backoff(round);
+            while fileid_rt::time::Instant::now() < deadline && !coord.is_cancelled() {
+                fileid_rt::time::sleep(std::time::Duration::from_millis(250)).await;
             }
         }
         outcome = ScanSession::new(
@@ -484,7 +484,7 @@ pub(crate) async fn handle_start_scan(
 #[cfg(test)]
 mod tests {
     use crate::util::error::format_err;
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_new_scan_waits_for_the_last_scans_decoders_and_reports_only_ones_that_never_stop() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let draining = std::sync::Arc::new(AtomicUsize::new(3));
@@ -556,11 +556,11 @@ mod tests {
         assert!(scan_state.lock().is_none());
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 2)]
     async fn timed_out_blocking_load_remains_joinable() {
         let release = Arc::new(AtomicBool::new(false));
         let release_for_task = release.clone();
-        let task = tokio::task::spawn_blocking(move || {
+        let task = fileid_rt::task::spawn_blocking(move || {
             while !release_for_task.load(Ordering::Acquire) {
                 std::thread::sleep(Duration::from_millis(1));
             }
@@ -576,7 +576,7 @@ mod tests {
         assert_eq!(task.await.unwrap(), 7);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn preset_pending_cancel_stops_scan_before_model_loading() {
         let db = Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
         let scan_state = Arc::new(Mutex::new(None));
@@ -611,7 +611,7 @@ mod tests {
         assert!(scan_state.lock().is_none());
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 2)]
     async fn one_scan_is_one_session_and_one_discovering_phase() {
         let folder = std::env::temp_dir().join(format!("fileid-one-session-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
@@ -665,7 +665,7 @@ mod tests {
         assert_eq!(progress.last().unwrap().phase, ScanPhase::Completed);
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_finished_scan_records_what_it_left_out_and_why() {
         let folder = std::env::temp_dir().join(format!("fileid-skipped-scan-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
@@ -697,7 +697,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_first_scan_that_could_not_read_every_folder_still_records_the_capture_dates_as_checked() {
         use std::os::unix::fs::PermissionsExt;
         let folder = std::env::temp_dir().join(format!("fileid-first-scan-dates-{}", std::process::id()));
@@ -724,7 +724,7 @@ mod tests {
         assert!(recorded.is_some(), "rows written by this engine need no later check, even when the walk was partial");
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn gpu_failure_rejection_is_terminal_and_releases_scan_slot() {
         let coordinator = ScanCoordinator::new();
         let scan_state = Arc::new(Mutex::new(Some(coordinator)));
@@ -755,7 +755,7 @@ pub(crate) async fn handle_purge_excluded(
     db: Arc<Mutex<rusqlite::Connection>>,
     payload: ipc::PurgeExcludedPayload,
 ) {
-    let result = tokio::task::spawn_blocking(
+    let result = fileid_rt::task::spawn_blocking(
         move || -> crate::util::error::Result<crate::ipc::BulkActionResult> {
             const MAX_PATHS: usize = 4096;
             let resolved: Vec<_> = payload

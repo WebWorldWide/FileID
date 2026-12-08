@@ -6,11 +6,11 @@ use std::time::{Duration, Instant};
 
 use crate::util::error::{format_err, Result};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
-use tokio::sync::oneshot;
+use fileid_rt::sync::oneshot;
 
 use crate::models::mobileclip::MobileClipImage;
 
-/// Max images per batched inference: 8 gives tract's multithreaded matmul enough rows to split across the performance cores. `FILEID_CLIP_BATCH_SIZE` overrides.
+/// Max images per batched inference: 8 gives the runtime's multithreaded matmul enough rows to split across the performance cores. `FILEID_CLIP_BATCH_SIZE` overrides.
 const DEFAULT_BATCH_SIZE: usize = 8;
 
 /// Hard ceiling on waiting for a batch to fill once it has one request (`FILEID_CLIP_BATCH_TIMEOUT_MS`). Widening it did not raise batch size: CLIP is starved by the RAM++ stage upstream.
@@ -72,7 +72,7 @@ impl ClipBatchCoordinator {
             Err(TrySendError::Disconnected(_)) => return Err(format_err!("clip coordinator channel closed")),
             Err(TrySendError::Full(req)) => {
                 let sender = self.sender.clone();
-                tokio::task::spawn_blocking(move || sender.send(req))
+                fileid_rt::task::spawn_blocking(move || sender.send(req))
                     .await
                     .map_err(|e| format_err!("clip coordinator join: {e}"))?
                     .map_err(|_| format_err!("clip coordinator channel closed"))?;

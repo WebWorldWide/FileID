@@ -111,7 +111,7 @@ pub async fn handle(sink: Sink, database: Option<Arc<Mutex<Connection>>>, reques
     }
     let summarizing = request.action == "history" && summary_running(&conversation);
     let action = request.action.clone();
-    let result = tokio::task::spawn_blocking(move || crate::util::qos::interactive(|| {
+    let result = fileid_rt::task::spawn_blocking(move || crate::util::qos::interactive(|| {
         let Some(database) = database else {
             bail!("FileID couldn't open its library. Quit and reopen FileID.")
         };
@@ -197,7 +197,7 @@ fn prepare_unlocked_with(database: &Mutex<Connection>, request: &ChatRequest, se
 }
 
 pub(super) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(move || crate::util::qos::interactive(work)).await.map_err(|error| format_err!(error))?
+    fileid_rt::task::spawn_blocking(move || crate::util::qos::interactive(work)).await.map_err(|error| format_err!(error))?
 }
 
 async fn send_with_model(sink: &Sink, database: Arc<Mutex<Connection>>, request: ChatRequest, model: &str, requested: &str) -> Result<()> {
@@ -367,12 +367,12 @@ async fn summarize_mlx(
         }
     }
     let Some((lease, used)) = loaded else { return Err(Summary::NotStarted(format_err!("no model could be loaded"))) };
-    let lease = tokio::sync::Mutex::new(lease);
+    let lease = fileid_rt::sync::Mutex::new(lease);
     let complete = |prompt: String| {
         let cancel = cancel.clone();
         let lease = &lease;
         async move {
-            let (chunks, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+            let (chunks, mut received) = fileid_rt::sync::mpsc::unbounded_channel::<String>();
             let generate = async move {
                 let mut lease = lease.lock().await;
                 lease.chat(&prompt, &cancel, |chunk| {
@@ -396,7 +396,7 @@ async fn summarize_mlx(
                     }
                 }
             };
-            let (answer, ()) = tokio::join!(generate, stream);
+            let (answer, ()) = fileid_rt::join!(generate, stream);
             answer.map(|text| text.trim().to_owned())
         }
     };
@@ -1570,7 +1570,7 @@ mod tests {
         (prompts, complete)
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn an_actions_only_answer_is_asked_again_without_the_action_format() {
         let cancel = AtomicBool::new(false);
         let (prompts, complete) = scripted(&["<actions>[{\"kind\":\"findDuplicates\"}]</actions>", "Five files mention a schedule [1]."]);
@@ -1962,7 +1962,7 @@ mod tests {
         assert_eq!(line.chars().count(), "[1] IMG_1.jpg (passage, at 12 s, page 3): ".chars().count() + 400);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn cancel_stops_the_running_summary_for_its_conversation() {
         let conn = crate::db::test_support::memory_db();
         let database = Arc::new(Mutex::new(conn));

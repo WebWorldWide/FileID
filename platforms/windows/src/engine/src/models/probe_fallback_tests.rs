@@ -54,9 +54,9 @@ async fn fixture(
         .stderr(Stdio::null());
     let tracker = ProcessTracker::default();
     let process = OwnedProcess::spawn(&mut command, Some(lease.clone()), &tracker).unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while !marker.exists() {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -74,7 +74,7 @@ async fn fixture(
             client: build_loopback_client().unwrap(),
             scheduler: s.clone(),
             cancel: Arc::new(AtomicBool::new(false)),
-            request_gate: tokio::sync::Mutex::new(()),
+            request_gate: fileid_rt::sync::Mutex::new(()),
         },
         tracker,
         s,
@@ -89,7 +89,7 @@ async fn finish(server: VlmServer, tracker: &ProcessTracker, s: &ResourceSchedul
     assert_eq!(s.snapshot().memory_mb, 0);
     assert!(!tracker.allows_fallback());
 }
-#[tokio::test]
+#[fileid_rt::test]
 #[ignore = "own executable generated child only, not inference runtime"]
 async fn generated_fallback_child() {
     std::fs::write(
@@ -97,7 +97,7 @@ async fn generated_fallback_child() {
         std::process::id().to_string(),
     )
     .unwrap();
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    fileid_rt::time::sleep(Duration::from_secs(60)).await;
 }
 async fn refused_probe(cancelled: bool) {
     let root = root();
@@ -125,11 +125,11 @@ async fn refused_probe(cancelled: bool) {
     std::fs::write(root.join("refusal-receipt.json"), serde_json::to_vec(&serde_json::json!({"actualPayloadProbe": true, "typedRefusalRetainedThroughContext": true, "policyReturnedBatchErrorNotCliSelection": true, "httpDispatched": false, "cancelled": cancelled})).unwrap()).unwrap();
     finish(server, &tracker, &s).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn probe_fallback_actual_admission_refusal_never_selects_cli() {
     refused_probe(false).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn probe_fallback_actual_cancelled_admission_never_selects_cli() {
     refused_probe(true).await;
 }
@@ -170,7 +170,7 @@ fn worker(listener: std::net::TcpListener, status: &'static str) -> std::thread:
         .unwrap();
     })
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn probe_fallback_actual_healthy_payload_keeps_server_instead_of_cli() {
     let root = root();
     let (server, tracker, s, _, listener) = fixture(&root).await;
@@ -182,7 +182,7 @@ async fn probe_fallback_actual_healthy_payload_keeps_server_instead_of_cli() {
     assert_eq!(s.snapshot().memory_mb, 64);
     finish(server, &tracker, &s).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn probe_fallback_actual_payload_rejection_requires_confirmed_cleanup_before_eligibility() {
     let root = root();
     let (server, tracker, s, _, listener) = fixture(&root).await;

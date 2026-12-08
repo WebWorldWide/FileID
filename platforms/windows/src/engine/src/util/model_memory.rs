@@ -63,8 +63,8 @@ pub(crate) fn recommend<'a>(ladder: &[(&'a str, u64)], total_mb: u64, available_
 }
 
 pub(crate) async fn require_model_headroom(gguf: &Path, projection: &Path) -> Result<u64> {
-    let weights = tokio::fs::metadata(gguf).await?;
-    let vision = tokio::fs::metadata(projection).await?;
+    let weights = fileid_rt::fs::metadata(gguf).await?;
+    let vision = fileid_rt::fs::metadata(projection).await?;
     if !weights.is_file() || !vision.is_file() || weights.len() == 0 || vision.len() == 0 { bail!("Model weights must be nonempty regular files") }
     admit(weights.len(), vision.len(), (crate::platform::physical_memory_gb() * 1024.0) as u64, crate::platform::available_memory_mb())
 }

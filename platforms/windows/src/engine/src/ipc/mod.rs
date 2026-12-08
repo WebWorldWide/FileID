@@ -370,10 +370,6 @@ pub struct HardwareInfo {
     pub adapter_name: Option<String>,
     pub execution_provider: String,
     pub physical_cpu_cores: u32,
-    /// Always false (no GPU packs); kept for contract compatibility.
-    pub cuda_pack_present: bool,
-    pub openvino_pack_present: bool,
-    pub qnn_pack_present: bool,
     /// Always empty; kept for contract compatibility.
     #[serde(default)]
     pub recommendation: String,
@@ -463,6 +459,25 @@ mod tests {
         assert_eq!(inner.get("workerCap").unwrap(), 14);
         assert_eq!(inner.get("physicalMemoryGB").unwrap(), 16.0);
         assert_eq!(j["t"], "2026-05-02T12:00:00Z");
+    }
+
+    #[test]
+    fn hardware_from_an_engine_that_still_sends_gpu_pack_flags_reads() {
+        let hardware: HardwareInfo = serde_json::from_value(serde_json::json!({
+            "gpuVendor": "nvidia",
+            "executionProvider": "tract-cpu",
+            "physicalCpuCores": 8,
+            "cudaPackPresent": false,
+            "openvinoPackPresent": true,
+            "qnnPackPresent": false,
+            "recommendation": "",
+        }))
+        .unwrap();
+        assert_eq!(hardware.physical_cpu_cores, 8);
+        let written = serde_json::to_value(&hardware).unwrap();
+        assert!(written.get("cudaPackPresent").is_none());
+        assert!(written.get("openvinoPackPresent").is_none());
+        assert!(written.get("qnnPackPresent").is_none());
     }
 
     #[test]

@@ -389,6 +389,8 @@ class RuntimeEgressTests(unittest.TestCase):
             # handler (Unix), console modes and input records (Windows); no sockets or processes.
             "platforms/tui/src/term/sys_unix.rs",
             "platforms/tui/src/term/sys_windows.rs",
+            # fileid-rt's child processes: std::process::Command plus the waitid / WaitForSingleObject exit watchers; no sockets.
+            "shared/crates/fileid-rt/src/process.rs",
         })
         self.assertEqual(set(REVIEWED_NETWORK_SOURCE_SHA256), RAW_NETWORK_FILES)
         self.assertTrue(all(len(digest) == 64 for digest in REVIEWED_NETWORK_SOURCE_SHA256.values()))

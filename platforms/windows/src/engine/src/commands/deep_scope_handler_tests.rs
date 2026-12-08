@@ -2,7 +2,7 @@ use super::*;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 
-pub(super) async fn next_payload(rx: &mut tokio::sync::mpsc::Receiver<crate::ipc::IpcEvent>) -> EventPayload {
+pub(super) async fn next_payload(rx: &mut fileid_rt::sync::mpsc::Receiver<crate::ipc::IpcEvent>) -> EventPayload {
     loop {
         let event = rx.recv().await.unwrap();
         if !matches!(event.payload, EventPayload::DeepAnalyzeStarting(_)) {
@@ -105,7 +105,7 @@ fn handler_scope_disappeared_root_fails_before_target_planning() {
     assert_eq!(error.downcast_ref::<ScopeError>(), Some(&ScopeError::UnavailableFolder));
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn handler_scope_empty_selection_has_only_terminal_without_model_lookup() {
     let f = Fixture::new();
     f.row(1, &f.file(&f.root, "one.png"), "image", 0);
@@ -121,7 +121,7 @@ async fn handler_scope_empty_selection_has_only_terminal_without_model_lookup() 
     assert!(rx.recv().await.is_none());
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn handler_scope_invalid_fields_emit_owned_error_then_terminal() {
     let f = Fixture::new();
     let (sink, mut rx) = Sink::channel_for_test(8);
@@ -161,7 +161,7 @@ fn handler_scope_retargeted_exclusion_root_stops_current_run() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[fileid_rt::test]
 async fn handler_scope_raster_rechecks_alias_and_uses_resolved_source() {
     let f = Fixture::new();
     let private = f.folder("private");

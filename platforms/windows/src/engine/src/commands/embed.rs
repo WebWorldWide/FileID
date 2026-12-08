@@ -13,7 +13,7 @@ pub(crate) async fn handle_embed_image_query(
 ) {
     let query_id = payload.query_id.clone();
 
-    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<Option<Vec<f32>>> {
+    let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<Option<Vec<f32>>> {
         let conn = db.lock();
         let blob: Option<Vec<u8>> = conn
             .query_row(
@@ -95,7 +95,7 @@ pub(crate) async fn handle_embed_text_query(sink: Sink, payload: ipc::EmbedTextQ
     }
 
     let prompt = (crate::models::search_strength::applies() && !query.trim().is_empty()).then(|| crate::models::search_strength::prompt(query.trim()));
-    let result = tokio::task::spawn_blocking(move || crate::util::qos::interactive(|| embed_text_blocking(&payload.query))).await;
+    let result = fileid_rt::task::spawn_blocking(move || crate::util::qos::interactive(|| embed_text_blocking(&payload.query))).await;
 
     match result {
         Ok(Ok(embedding)) => {
@@ -108,7 +108,7 @@ pub(crate) async fn handle_embed_text_query(sink: Sink, payload: ipc::EmbedTextQ
             ))))
             .await;
             if let Some(prompt) = prompt {
-                let _ = tokio::task::spawn_blocking(move || crate::util::qos::interactive(|| embed_text_blocking(&prompt))).await;
+                let _ = fileid_rt::task::spawn_blocking(move || crate::util::qos::interactive(|| embed_text_blocking(&prompt))).await;
             }
         }
         Ok(Err(err)) => {

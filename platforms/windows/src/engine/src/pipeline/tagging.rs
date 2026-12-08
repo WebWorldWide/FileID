@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::util::sync::Mutex;
-use tokio::sync::{mpsc, Semaphore};
+use fileid_rt::sync::{mpsc, Semaphore};
 
 fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
     let digest = crate::util::sha256::Sha256::digest(bytes);
@@ -157,7 +157,8 @@ pub struct ModelStack {
     pub mobileclip_batch: Option<Arc<ClipBatchCoordinator>>,
     /// CLIP zero-shot scene labeler, scored against the per-file MobileCLIP embedding; without the text model `tags` carries only enriched extras.
     pub scene_labeler: Option<Arc<SceneLabeler>>,
-    pub bge_text: Option<Mutex<BgeText>>,
+    /// Sessions share one compiled graph, so each extra one costs only its run state. The Mac scan loads several, the portable scan one.
+    pub bge_text: Option<Vec<Mutex<BgeText>>>,
     /// RAM++ tagger pool, the primary in-scan tagger; when missing, tagging falls back to the CLIP `scene_labeler`.
     pub ram_plus: Option<Vec<Mutex<crate::models::ram_plus::RamPlusTagger>>>,
     /// RAM++ batch-coordinator path (one Session driven with batched (N,3,384,384) tensors); spawned only when `FILEID_RAMPLUS_BATCH_SIZE > 1` AND a dynamic-batch ONNX is installed. When `Some`, `ram_plus` is `None`.
@@ -343,7 +344,7 @@ impl ModelStack {
             mobileclip_pool,
             mobileclip_batch,
             scene_labeler,
-            bge_text: load_bge_text(),
+            bge_text: load_bge_text(1),
             ram_plus,
             ram_plus_batch,
             pool_size,
@@ -381,21 +382,28 @@ impl ModelStack {
     }
 }
 
-fn load_bge_text() -> Option<Mutex<BgeText>> {
+fn load_bge_text(sessions: usize) -> Option<Vec<Mutex<BgeText>>> {
     match (
         crate::models::bge_text::default_weights_path(),
         crate::models::bge_text::default_vocab_path(),
     ) {
-        (Ok(wp), Ok(vp)) if wp.exists() && vp.exists() => match BgeText::load(wp.clone(), vp) {
-            Ok(m) => {
-                fileid_log::info!(model = "BGE-small", path = %crate::platform::redact_path_for_log(&wp), "model loaded");
-                Some(Mutex::new(m))
+        (Ok(wp), Ok(vp)) if wp.exists() && vp.exists() => {
+            let mut pool = Vec::with_capacity(sessions);
+            for slot in 0..sessions.max(1) {
+                match BgeText::load(wp.clone(), vp.clone()) {
+                    Ok(m) => pool.push(Mutex::new(m)),
+                    Err(err) => {
+                        fileid_log::warn!(model = "BGE-small", slot, ?err, "model load failed; stage will skip if no session loaded");
+                        break;
+                    }
+                }
             }
-            Err(err) => {
-                fileid_log::warn!(model = "BGE-small", ?err, "model load failed; stage will skip");
-                None
+            if pool.is_empty() {
+                return None;
             }
-        },
+            fileid_log::info!(model = "BGE-small", sessions = pool.len(), path = %crate::platform::redact_path_for_log(&wp), "model loaded");
+            Some(pool)
+        }
         (Ok(wp), _) => {
             fileid_log::info!(model = "BGE-small", path = %crate::platform::redact_path_for_log(&wp), "model not installed; stage will skip");
             None
@@ -648,7 +656,7 @@ impl Tagger {
     pub fn spawn(
         self,
         mut input: mpsc::Receiver<DiscoveredFile>,
-    ) -> (mpsc::Receiver<TaggedFile>, tokio::task::JoinHandle<()>) {
+    ) -> (mpsc::Receiver<TaggedFile>, fileid_rt::task::JoinHandle<()>) {
         // Reset per-scan so the [STATS] log reflects only this session; STATS_* are process-global.
         for counter in &[
             &STATS_FILES as &AtomicU64,
@@ -674,10 +682,10 @@ impl Tagger {
         let (raw_tx, raw_rx) = crate::util::mpmc::bounded::<DiscoveredFile>(TAGGING_CHANNEL_CAP);
         let coordinator_pump = self.coordinator.clone();
         let models_for_pump = self.models.clone();
-        tokio::spawn(async move {
+        fileid_rt::spawn(async move {
             let mut models_requested = false;
             loop {
-                let file = tokio::select! {
+                let file = fileid_rt::select! {
                     value = input.recv() => match value {
                         Some(value) => value,
                         None => break,
@@ -688,11 +696,11 @@ impl Tagger {
                 if !models_requested && !file.moved_from_known_row {
                     models_requested = true;
                     let models = models_for_pump.clone();
-                    tokio::spawn(async move {
+                    fileid_rt::spawn(async move {
                         models.get().await;
                     });
                 }
-                tokio::select! {
+                fileid_rt::select! {
                     result = raw_tx.send(file) => {
                         if result.is_err() {
                             break;
@@ -760,7 +768,7 @@ impl Tagger {
         }
         drop(raw_rx);
         drop(predecoded_tx);
-        let decoder_join = tokio::task::spawn_blocking(move || {
+        let decoder_join = fileid_rt::task::spawn_blocking(move || {
             for handle in decoder_handles {
                 if let Err(payload) = handle.join() {
                     std::panic::resume_unwind(payload);
@@ -768,9 +776,9 @@ impl Tagger {
             }
         });
 
-        let loaded_models: Arc<tokio::sync::OnceCell<Option<WorkerModels>>> = Arc::new(tokio::sync::OnceCell::new());
+        let loaded_models: Arc<fileid_rt::sync::OnceCell<Option<WorkerModels>>> = Arc::new(fileid_rt::sync::OnceCell::new());
 
-        let runtime = tokio::runtime::Handle::current();
+        let runtime = fileid_rt::runtime::Handle::current();
         let mut workers_started = 0usize;
         let twin_waiters = TwinWaiters::new(self.worker_count);
         for worker_idx in 0..self.worker_count {
@@ -791,7 +799,7 @@ impl Tagger {
                 const YIELD_AFTER: u64 = 500;
                 let mut files_done: u64 = 0;
                 loop {
-                    let predecoded = tokio::select! {
+                    let predecoded = fileid_rt::select! {
                         received = rx.recv() => match received {
                             Ok(value) => value,
                             Err(_) => break,
@@ -854,7 +862,7 @@ impl Tagger {
                             process_file_predecoded(predecoded, &models, &vision_sem, &clip_sem, worker_idx, &coord),
                         );
                         let limit = file_time_limit(crate::platform::load_per_core(), STACK_WARM.load(Ordering::Relaxed));
-                        match tokio::time::timeout(limit, fut).await {
+                        match fileid_rt::time::timeout(limit, fut).await {
                             Ok(Ok(mut t)) => {
                                 if !t.failed {
                                     STACK_WARM.store(true, Ordering::Relaxed);
@@ -914,7 +922,7 @@ impl Tagger {
                     }
                     files_done += 1;
                     if files_done % YIELD_AFTER == 0 {
-                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        fileid_rt::time::sleep(std::time::Duration::from_millis(50)).await;
                     }
                 }
             };
@@ -953,7 +961,7 @@ fn worker_models(models: Arc<ModelStack>) -> WorkerModels {
     let vision_cap = pool_size.min(VISION_CONCURRENCY);
     let clip_cap = CLIP_CONCURRENCY;
     fileid_log::info!(
-        backend = if models.apple_scan { "apple-adapters (MLX, Vision) with tract fallbacks" } else { crate::models::runtime::inference_backend() },
+        backend = if models.apple_scan { "apple-adapters (MLX, Vision) with fileid-nn fallbacks" } else { crate::models::runtime::inference_backend() },
         pool_size,
         vision_cap,
         clip_cap,
@@ -985,9 +993,9 @@ async fn settle_twin(
         let outcome = match twins.settled(&hash, notify) {
             Some(ok) => Some(ok),
             None => match waiters.enter() {
-                Some(_waiting) => tokio::select! {
+                Some(_waiting) => fileid_rt::select! {
                     ok = twins.wait(&hash, notify) => Some(ok),
-                    _ = tokio::time::sleep(patience) => None,
+                    _ = fileid_rt::time::sleep(patience) => None,
                     _ = coord.wait_cancelled() => return None,
                 },
                 // Every other worker is waiting already: analyze unshared and
@@ -1006,7 +1014,7 @@ async fn settle_twin(
         let file = predecoded.file;
         let fallback = file.clone();
         let (coord, budget) = (coord.clone(), budget.clone());
-        let decoded = tokio::task::spawn_blocking(move || {
+        let decoded = fileid_rt::task::spawn_blocking(move || {
             let _thread_guard = DecoderThreadGuard::enter();
             predecode_one(file, &coord, &budget, legacy, share.as_deref(), false)
         })
@@ -1179,7 +1187,7 @@ fn wait_unless_cancelled<T>(coord: &ScanCoordinator, future: impl std::future::F
     }
 }
 
-/// Decoder-pool worker: a sync OS thread so blocking decode doesn't tie up tokio's runtime threads.
+/// Decoder-pool worker: a sync OS thread so blocking decode doesn't tie up the runtime threads.
 fn run_decoder_thread(
     rx: crate::util::mpmc::Receiver<DiscoveredFile>,
     tx: crate::util::mpmc::Sender<PreDecoded>,
@@ -1558,11 +1566,11 @@ async fn process_file_predecoded(
             for (label, score) in keywords {
                 tagged.tags.push((label, Some(score)));
             }
-            // BGE-small embedding is sync inference under a single-Session Mutex, so it runs on the blocking pool: on an async worker each waiting doc would pin a runtime thread and starve IPC. Skipped when BGE isn't installed.
+            // BGE-small embedding is sync inference on a session pool, so it runs on the blocking pool: on an async worker each waiting doc would pin a runtime thread and starve IPC. Skipped when BGE isn't installed.
             if !coord.is_gpu_dead() && models.bge_text.is_some() && file.kind != FileKind::Other {
                 let (embed_models, embed_text) = (models.clone(), text.clone());
-                let embedded = tokio::task::spawn_blocking(move || {
-                    embed_models.bge_text.as_ref().map(|bge| bge.lock().embed(&embed_text))
+                let embedded = fileid_rt::task::spawn_blocking(move || {
+                    embed_models.bge_text.as_ref().map(|bge| crate::models::checkout(bge, 0).embed(&embed_text))
                 })
                 .await
                 .unwrap_or_else(|join| Some(Err(format_err!("BGE embedding task failed: {join}"))));
@@ -2073,7 +2081,7 @@ fn without_people_words(tags: Vec<(String, f32)>, no_face_found: bool) -> Vec<(S
 
 struct PortableCatchUp {
     models: Arc<ModelStack>,
-    runtime: tokio::runtime::Handle,
+    runtime: fileid_rt::runtime::Handle,
     coord: ScanCoordinator,
 }
 
@@ -2167,7 +2175,7 @@ pub(crate) fn catch_up_analyzer(
     if models.apple_scan {
         return Box::new(mac::CatchUp { models });
     }
-    Box::new(PortableCatchUp { models, runtime: tokio::runtime::Handle::current(), coord })
+    Box::new(PortableCatchUp { models, runtime: fileid_rt::runtime::Handle::current(), coord })
 }
 
 /// Persisted tags per file (16 on both engines); `FILEID_TAG_CAP` widens it
@@ -2262,7 +2270,7 @@ fn local_unix_seconds_to_year(unix: f64) -> Option<i32> {
 }
 
 async fn run_ocr_blocking(rgb: Vec<u8>, w: u32, h: u32) -> crate::util::error::Result<Option<String>> {
-    tokio::task::spawn_blocking(move || -> crate::util::error::Result<Option<String>> {
+    fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<Option<String>> {
         match shell::ocr::recognize(&rgb, w, h) {
             Ok(r) => Ok(Some(r)),
             Err(err) => {
@@ -2385,7 +2393,7 @@ mod tests {
     }
 
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_photo_without_an_embedded_date_takes_its_takeout_sidecar_date() {
         let dir = std::env::temp_dir().join(format!("fileid-takeout-scan-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2409,7 +2417,7 @@ mod tests {
         .await
         .unwrap();
         drop(tx);
-        let tagged = tokio::time::timeout(Duration::from_secs(30), out.recv()).await.expect("the file is emitted").expect("channel open");
+        let tagged = fileid_rt::time::timeout(Duration::from_secs(30), out.recv()).await.expect("the file is emitted").expect("channel open");
         drop(out);
         decoder_join.await.unwrap();
         let _ = std::fs::remove_dir_all(&dir);
@@ -2421,7 +2429,7 @@ mod tests {
     /// A catalog search holds an interactive lease for the whole scan and free
     /// memory dips at the start: every file must still be catalogued, not
     /// marked failed as "deferred" or "memory too low".
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
     async fn scan_files_wait_for_admission_instead_of_failing() {
         use crate::resource_scheduler::{Demand, Priority, ResourceScheduler};
         use std::sync::atomic::AtomicU64;
@@ -2464,7 +2472,7 @@ mod tests {
         drop(tx);
         let mut failed = Vec::new();
         for _ in 0..total {
-            let file = tokio::time::timeout(Duration::from_secs(30), out.recv())
+            let file = fileid_rt::time::timeout(Duration::from_secs(30), out.recv())
                 .await
                 .expect("every file is emitted")
                 .expect("channel open");
@@ -2517,7 +2525,7 @@ mod tests {
     }
 
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_waiting_copy_reuses_a_finished_owner_and_decodes_only_when_it_failed() {
         let dir = std::env::temp_dir().join(format!("fileid-twin-settle-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2537,8 +2545,8 @@ mod tests {
         let copy = pending(&twins, "b.png");
         let publisher = {
             let twins = twins.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(30)).await;
+            fileid_rt::spawn(async move {
+                fileid_rt::time::sleep(Duration::from_millis(30)).await;
                 twins.publish(hash, true);
             })
         };
@@ -2588,7 +2596,7 @@ mod tests {
         let _owner = predecode_one(twin_image(&dir, "a.png", &png), &coord, &budget, false, Some(&twins), false).unwrap();
         let copy = pending(&twins, "b.png");
         coord.request_cancel();
-        let cancelled = tokio::time::timeout(Duration::from_secs(5), settle_twin(copy, &twins, &waiters, &coord, &budget, false, patience));
+        let cancelled = fileid_rt::time::timeout(Duration::from_secs(5), settle_twin(copy, &twins, &waiters, &coord, &budget, false, patience));
         assert!(cancelled.await.expect("a cancelled wait returns at once, not after its patience").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2633,7 +2641,7 @@ mod tests {
     }
 
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn identical_images_all_complete_when_no_analysis_can_be_shared() {
         let dir = std::env::temp_dir().join(format!("fileid-twin-e2e-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2648,7 +2656,7 @@ mod tests {
         }
         drop(tx);
         let mut rows = Vec::new();
-        while let Some(row) = tokio::time::timeout(Duration::from_secs(20), out.recv()).await.expect("no copy hangs") {
+        while let Some(row) = fileid_rt::time::timeout(Duration::from_secs(20), out.recv()).await.expect("no copy hangs") {
             rows.push(row);
         }
         decoder_join.await.unwrap();
@@ -2719,7 +2727,7 @@ mod tests {
         wav
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_file_that_is_not_an_image_stores_its_kind_tag_and_no_year() {
         let dir = std::env::temp_dir().join(format!("fileid-kind-tags-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2749,7 +2757,7 @@ mod tests {
         }
         drop(tx);
         let mut stored = std::collections::BTreeMap::new();
-        while let Some(row) = tokio::time::timeout(Duration::from_secs(10), out.recv()).await.unwrap() {
+        while let Some(row) = fileid_rt::time::timeout(Duration::from_secs(10), out.recv()).await.unwrap() {
             assert!(!row.failed && row.tags_evaluated);
             let name = row.path.file_name().unwrap().to_string_lossy().to_string();
             let mut tags: Vec<String> = row.tags.iter().map(|(tag, _)| tag.clone()).collect();
@@ -2763,7 +2771,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn models_load_only_when_a_file_needs_analysing() {
         let dir = std::env::temp_dir().join(format!("fileid-lazy-models-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2777,9 +2785,9 @@ mod tests {
         moved.file_ref = Some(3);
         tx.send(moved).await.unwrap();
         drop(tx);
-        let row = tokio::time::timeout(Duration::from_secs(5), out.recv()).await.unwrap().unwrap();
+        let row = fileid_rt::time::timeout(Duration::from_secs(5), out.recv()).await.unwrap().unwrap();
         assert!(row.heal_only);
-        assert!(tokio::time::timeout(Duration::from_secs(5), out.recv()).await.unwrap().is_none());
+        assert!(fileid_rt::time::timeout(Duration::from_secs(5), out.recv()).await.unwrap().is_none());
         decoder_join.await.unwrap();
         assert_eq!(loads.load(Ordering::SeqCst), 0);
 
@@ -2791,7 +2799,7 @@ mod tests {
         }
         drop(tx);
         let mut rows = 0;
-        while let Some(row) = tokio::time::timeout(Duration::from_secs(10), out.recv()).await.unwrap() {
+        while let Some(row) = fileid_rt::time::timeout(Duration::from_secs(10), out.recv()).await.unwrap() {
             assert!(!row.failed);
             rows += 1;
         }
@@ -2800,7 +2808,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_failed_model_load_stops_the_scan_without_writing_any_file() {
         let dir = std::env::temp_dir().join(format!("fileid-lazy-models-fail-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2812,7 +2820,7 @@ mod tests {
         for i in 0..4 {
             tx.send(text_file(&dir, &format!("note{i}.txt"))).await.unwrap();
         }
-        assert!(tokio::time::timeout(Duration::from_secs(10), out.recv()).await.unwrap().is_none());
+        assert!(fileid_rt::time::timeout(Duration::from_secs(10), out.recv()).await.unwrap().is_none());
         drop(tx);
         decoder_join.await.unwrap();
         assert!(coord.is_cancelled());
@@ -2823,7 +2831,7 @@ mod tests {
 
     /// The runtime here has one thread, and it is the test's: analysis that
     /// ran on runtime threads would have to run on it.
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn files_are_analysed_on_dedicated_threads_not_on_the_runtime() {
         let dir = std::env::temp_dir().join(format!("fileid-worker-thread-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2831,7 +2839,7 @@ mod tests {
         let (mut out, decoder_join) = Tagger::new(ScanCoordinator::new(), 2, Arc::new(ModelStack::empty())).spawn(rx);
         tx.send(text_file(&dir, "fileid-test-worker-thread.txt")).await.unwrap();
         drop(tx);
-        let row = tokio::time::timeout(Duration::from_secs(10), out.recv()).await.unwrap().unwrap();
+        let row = fileid_rt::time::timeout(Duration::from_secs(10), out.recv()).await.unwrap().unwrap();
         let thread = row.camera_model.expect("the worker reports its thread");
         assert!(thread.starts_with("fileid-tag-"), "analysed on {thread}");
         assert_ne!(Some(thread.as_str()), std::thread::current().name());
@@ -2840,7 +2848,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_moved_file_reaches_the_writer_unread() {
         let (tx, rx) = mpsc::channel(8);
         let tagger = Tagger::new(ScanCoordinator::new(), 2, Arc::new(ModelStack::empty()));
@@ -2858,7 +2866,7 @@ mod tests {
         .await
         .unwrap();
         drop(tx);
-        let got = tokio::time::timeout(Duration::from_secs(2), out.recv()).await.unwrap().unwrap();
+        let got = fileid_rt::time::timeout(Duration::from_secs(2), out.recv()).await.unwrap().unwrap();
         assert!(got.heal_only);
         assert!(!got.failed, "the missing file was never opened");
         assert_eq!(got.file_ref, Some(7));
@@ -2867,7 +2875,7 @@ mod tests {
         decoder_join.await.unwrap();
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn tagger_passes_discovered_through_to_tagged() {
         let coord = ScanCoordinator::new();
         let (tx, rx) = mpsc::channel(8);
@@ -2889,7 +2897,7 @@ mod tests {
         .unwrap();
         drop(tx);
 
-        let got = tokio::time::timeout(Duration::from_secs(2), out.recv())
+        let got = fileid_rt::time::timeout(Duration::from_secs(2), out.recv())
             .await
             .expect("worker emitted")
             .expect("channel not closed");

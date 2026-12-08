@@ -314,7 +314,7 @@ Run a 1,000-file scan on representative hardware per row and confirm the engine 
 ### Per-vendor acceptance (each row passes when all hold)
 
 1. **Engine log shows the backend.** `%LOCALAPPDATA%\FileID\logs\app.log`
-   after a fresh scan — `[ML] inference backend` says `tract-cpu`.
+   after a fresh scan — `[ML] inference backend` says `fileid-nn-cpu`.
 2. **Throughput target met** over a representative 1,000-file image library.
 3. **Memory ceiling honored** — peak RSS within budget across the scan.
 4. **No crash dumps** in `%LOCALAPPDATA%\CrashDumps\` during the run.

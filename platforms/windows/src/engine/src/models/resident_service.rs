@@ -7,28 +7,28 @@ pub(crate) struct Key {pub(crate) cpu:bool,pub(crate) runtime:Option<RuntimeInpu
 struct Entry {proof:Arc<VerifiedModel>,root:PathBuf,key:Key,server:VlmServer}
 struct State {entry:Option<Entry>,last_used:Instant,failure:Option<String>}
 pub(crate) struct ResidentService {
-    state:Arc<tokio::sync::Mutex<State>>,closed:AtomicBool,stopped:tokio::sync::Notify,
+    state:Arc<fileid_rt::sync::Mutex<State>>,closed:AtomicBool,stopped:fileid_rt::sync::Notify,
     idle:Duration,scheduler:Arc<ResourceScheduler>,cpu:Box<dyn Fn()->bool+Send+Sync>,
     waiters:AtomicUsize,
 }
 struct Waiting<'a>(&'a AtomicUsize);
 impl Drop for Waiting<'_> {fn drop(&mut self){self.0.fetch_sub(1,Ordering::AcqRel);}}
-pub(crate) struct ResidentLease {service:Arc<ResidentService>,state:tokio::sync::OwnedMutexGuard<State>}
+pub(crate) struct ResidentLease {service:Arc<ResidentService>,state:fileid_rt::sync::OwnedMutexGuard<State>}
 impl std::ops::Deref for ResidentLease {type Target=VlmServer;fn deref(&self)->&Self::Target{&self.state.entry.as_ref().expect("live resident lease").server}}
 impl ResidentService {
     pub(crate) fn shared()->Arc<Self> {
         static SHARED:OnceLock<Arc<ResidentService>>=OnceLock::new();
         SHARED.get_or_init(|| {
             let service=Self::new(ResourceScheduler::shared(),Duration::from_secs(120),super::runtime::user_forced_cpu);
-            let owner=service.clone();tokio::spawn(async move {
-                let mut tick=tokio::time::interval(Duration::from_secs(1));
-                loop {tokio::select!{biased;_ = owner.stopped.notified()=>break,_=tick.tick()=>{if owner.closed.load(Ordering::Relaxed){break;}
+            let owner=service.clone();fileid_rt::spawn(async move {
+                let mut tick=fileid_rt::time::interval(Duration::from_secs(1));
+                loop {fileid_rt::select!{biased;_ = owner.stopped.notified()=>break,_=tick.tick()=>{if owner.closed.load(Ordering::Relaxed){break;}
                     if let Err(error)=owner.sweep().await{fileid_log::error!(%error,"Resident cleanup failed; native tracker retains fault");}}}}
             });service
         }).clone()
     }
     pub(crate) fn new(scheduler:Arc<ResourceScheduler>,idle:Duration,cpu:impl Fn()->bool+Send+Sync+'static)->Arc<Self> {
-        Arc::new(Self{state:Arc::new(tokio::sync::Mutex::new(State{entry:None,last_used:Instant::now(),failure:None})),closed:AtomicBool::new(false),stopped:tokio::sync::Notify::new(),idle,scheduler,cpu:Box::new(cpu),waiters:AtomicUsize::new(0)})
+        Arc::new(Self{state:Arc::new(fileid_rt::sync::Mutex::new(State{entry:None,last_used:Instant::now(),failure:None})),closed:AtomicBool::new(false),stopped:fileid_rt::sync::Notify::new(),idle,scheduler,cpu:Box::new(cpu),waiters:AtomicUsize::new(0)})
     }
     pub(crate) fn has_waiters(&self)->bool {self.waiters.load(Ordering::Acquire)>0}
     pub(crate) async fn acquire(self:&Arc<Self>,kind:&str,cancel:Arc<AtomicBool>)->Result<ResidentLease> {
@@ -44,7 +44,7 @@ impl ResidentService {
         if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident owner closed")).into());}
         self.waiters.fetch_add(1,Ordering::AcqRel);
         let waiting=Waiting(&self.waiters);
-        let mut state=tokio::select!{biased;_=wait_cancelled(&cancel)=>return Err(HostAdmissionError(format_err!("Resident checkout cancelled")).into()),state=self.state.clone().lock_owned()=>state};
+        let mut state=fileid_rt::select!{biased;_=wait_cancelled(&cancel)=>return Err(HostAdmissionError(format_err!("Resident checkout cancelled")).into()),state=self.state.clone().lock_owned()=>state};
         drop(waiting);
         if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident owner closed")).into());}
         if let Some(failure)=&state.failure{return Err(HostAdmissionError(format_err!(failure.clone())).into());}
@@ -127,7 +127,7 @@ impl ResidentService {
     }
     pub(crate) async fn shutdown(&self)->Result<()> {
         self.closed.store(true,Ordering::Relaxed);self.stopped.notify_one();
-        let mut state=tokio::time::timeout(Duration::from_secs(8),self.state.lock()).await.map_err(|_|HostAdmissionError(format_err!("Resident shutdown waits on active job; native tracker must reap")))?;
+        let mut state=fileid_rt::time::timeout(Duration::from_secs(8),self.state.lock()).await.map_err(|_|HostAdmissionError(format_err!("Resident shutdown waits on active job; native tracker must reap")))?;
         retire(&mut state).await
     }
 }
@@ -144,4 +144,4 @@ async fn retire(state:&mut State)->Result<()> {
     if let Some(entry)=state.entry.take()&& let Err(error)=entry.server.shutdown().await{let reason=format!("Resident cleanup failed: {error:#}");state.failure=Some(reason.clone());return Err(HostAdmissionError(format_err!(reason)).into());}
     if let Some(failure)=&state.failure{return Err(HostAdmissionError(format_err!(failure.clone())).into());}Ok(())
 }
-async fn wait_cancelled(cancel:&AtomicBool){while !cancel.load(Ordering::Relaxed){tokio::time::sleep(Duration::from_millis(25)).await;}}
+async fn wait_cancelled(cancel:&AtomicBool){while !cancel.load(Ordering::Relaxed){fileid_rt::time::sleep(Duration::from_millis(25)).await;}}

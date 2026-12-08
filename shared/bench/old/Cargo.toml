@@ -26,7 +26,8 @@ civil_time = ["dep:chrono"]
 locks = ["dep:parking_lot"]
 parallel = ["dep:rayon"]
 tui = ["dep:ratatui", "dep:unicode-width", "dep:unicode-segmentation"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel"]
+nn = ["dep:tract-onnx", "dep:tract-linalg"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -54,6 +55,8 @@ parking_lot = { version = "=0.13.0", optional = true }
 ratatui = { version = "=0.30.2", default-features = false, features = ["std", "layout-cache"], optional = true }
 unicode-width = { version = "=0.2.2", optional = true }
 unicode-segmentation = { version = "=1.13.3", optional = true }
+tract-onnx = { version = "=0.23.11", optional = true }
+tract-linalg = { version = "=0.23.11", features = ["multithread-mm"], optional = true }
 
 [[bin]]
 name = "old_http"
@@ -154,3 +157,8 @@ required-features = ["tui"]
 name = "tui_parity"
 path = "src/bin/tui_parity.rs"
 required-features = ["tui"]
+
+[[bin]]
+name = "old_nn"
+path = "src/bin/old_nn.rs"
+required-features = ["nn"]

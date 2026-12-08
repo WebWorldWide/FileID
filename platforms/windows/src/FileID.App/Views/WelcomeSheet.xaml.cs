@@ -19,7 +19,7 @@ public sealed partial class WelcomeSheet : UserControl
 
     private bool _autoDismissScheduled;
 
-    /// <summary>Cancels the auto-dismiss task + any in-flight restart prompt if the sheet unloads before they complete.</summary>
+    /// <summary>Cancels the auto-dismiss task if the sheet unloads before it completes.</summary>
     private CancellationTokenSource? _lifetimeCts = new();
 
     public WelcomeSheet()
@@ -30,7 +30,7 @@ public sealed partial class WelcomeSheet : UserControl
         Unloaded += (_, _) =>
         {
             Svc.PropertyChanged -= OnServicePropertyChanged;
-            // Keeps in-flight auto-dismiss and restart-prompt tasks from touching a detached control.
+            // Keeps an in-flight auto-dismiss from touching a detached control.
             try { _lifetimeCts?.Cancel(); _lifetimeCts?.Dispose(); }
             catch { /* swallow — Cts may already be disposed */ }
             _lifetimeCts = null;
@@ -244,47 +244,6 @@ public sealed partial class WelcomeSheet : UserControl
     {
         DebugLog.Info("[INSTALL] Deep Analyze (Qwen) per-row button clicked.");
         HandleAction(Svc.DeepVlm);
-    }
-
-    // Only reachable where ShowAcceleratorButton is visible.
-    private void OnAcceleratorActionClicked(object sender, RoutedEventArgs e)
-    {
-        DebugLog.Info("[INSTALL] GPU Acceleration Pack per-row button clicked.");
-        HandleAction(Svc.Accelerator);
-    }
-
-    internal Visibility ShowAcceleratorButton(ModelInstallStatus status, bool isRealInstall)
-    {
-        if (status == ModelInstallStatus.Installed && !isRealInstall) return Visibility.Collapsed;
-        return status != ModelInstallStatus.Installed ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    internal Visibility ShowAcceleratorInstalledBadge(ModelInstallStatus status, bool isRealInstall)
-    {
-        return (status == ModelInstallStatus.Installed && isRealInstall)
-            ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    internal string AcceleratorGlyph(ModelInstallStatus status, bool isRealInstall)
-    {
-        if (status == ModelInstallStatus.Installed && !isRealInstall) return ""; // Info — DirectML optimal
-        return GlyphFor(status);
-    }
-
-    internal Brush AcceleratorIconBrush(ModelInstallStatus status, bool isRealInstall)
-    {
-        if (status == ModelInstallStatus.Installed && !isRealInstall)
-        {
-            return FileID.Services.ThemeHelper.GetBrushSafe("TextFillColorSecondaryBrush");
-        }
-        return IconBrushFor(status);
-    }
-
-    internal string AcceleratorSize(ulong approxBytes, ModelInstallStatus status, bool isRealInstall)
-    {
-        if (status == ModelInstallStatus.Installed && !isRealInstall) return string.Empty;
-        if (approxBytes <= 0) return string.Empty;
-        return "~" + Services.ByteFormat.File(approxBytes);
     }
 
     private readonly HashSet<ModelSlot> _installInFlight = new();

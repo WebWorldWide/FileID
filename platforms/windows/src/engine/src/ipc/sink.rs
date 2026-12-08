@@ -3,7 +3,7 @@
 //! dropping events.
 
 use std::io::Write;
-use tokio::sync::mpsc;
+use fileid_rt::sync::mpsc;
 
 use super::{EngineError, IpcEvent};
 
@@ -74,10 +74,10 @@ pub struct Sink {
 impl Sink {
     /// Returns the sink handle and the writer's join handle, which the caller awaits on shutdown to flush in-flight
     /// events.
-    pub fn spawn() -> (Self, tokio::task::JoinHandle<()>) {
+    pub fn spawn() -> (Self, fileid_rt::task::JoinHandle<()>) {
         let (tx, mut rx) = mpsc::channel::<IpcEvent>(CHANNEL_CAPACITY);
 
-        let writer = tokio::task::spawn_blocking(move || match EVENT_WIRE.get() {
+        let writer = fileid_rt::task::spawn_blocking(move || match EVENT_WIRE.get() {
             Some(wire) => {
                 let mut handle = std::io::BufWriter::with_capacity(64 * 1024, wire);
                 drain_to(&mut handle, &mut rx);
@@ -245,7 +245,7 @@ mod tests {
     use super::*;
     use crate::ipc::{EngineInfo, EventPayload, ScanPhase, Wrap};
 
-    #[tokio::test(flavor = "multi_thread")]
+    #[fileid_rt::test(flavor = "multi_thread")]
     async fn sink_writes_one_line_per_event() {
         // Smoke test: the writer task exits cleanly after one event (stdout is not captured).
         let (sink, join) = Sink::spawn();
@@ -258,7 +258,7 @@ mod tests {
             hardware: None,
         })))).await;
         drop(sink);
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), join).await;
+        let _ = fileid_rt::time::timeout(std::time::Duration::from_secs(2), join).await;
     }
 
     #[derive(Default)]
@@ -438,7 +438,7 @@ mod tests {
 
     /// A terminal PhaseChanged must use the awaiting `send` path, which delivers when the channel is full; `try_send`
     /// drops, and a dropped terminal frame renders a cancelled/failed scan as Completed.
-    #[tokio::test(flavor = "multi_thread")]
+    #[fileid_rt::test(flavor = "multi_thread")]
     async fn terminal_phase_send_is_never_dropped_under_backpressure() {
         let (sink, mut rx) = Sink::channel_for_test(1);
         sink.try_send(log_event("filler".into())).unwrap();
@@ -450,8 +450,8 @@ mod tests {
             "try_send must drop a terminal PhaseChanged on a full channel — the bug"
         );
 
-        let drainer = tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let drainer = fileid_rt::spawn(async move {
+            fileid_rt::time::sleep(std::time::Duration::from_millis(20)).await;
             let _ = rx.recv().await;
             rx.recv().await
         });
@@ -461,7 +461,7 @@ mod tests {
         ))))
         .await;
 
-        let delivered = tokio::time::timeout(std::time::Duration::from_secs(2), drainer)
+        let delivered = fileid_rt::time::timeout(std::time::Duration::from_secs(2), drainer)
             .await
             .expect("drainer did not hang")
             .expect("drainer task ok");

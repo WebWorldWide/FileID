@@ -25,7 +25,18 @@ async fn download(client: &Client, url: &str, range: Option<(u64, u64)>) -> u64 
     total
 }
 
-#[tokio::main]
+/// The engine's parallel-download path: each range streams on a blocking-pool thread.
+fn download_blocking(client: &Client, url: &str, (start, end): (u64, u64)) -> u64 {
+    let mut response = client.get(url).header("range", &format!("bytes={start}-{end}")).send_blocking().unwrap();
+    assert!(response.status().is_success());
+    let mut total = 0;
+    while let Some(chunk) = response.chunk_blocking().unwrap() {
+        total += chunk.len() as u64;
+    }
+    total
+}
+
+#[fileid_rt::main]
 async fn main() {
     let args = bench_util::args();
     let (url, pem, mode, size) = (args[0].clone(), std::fs::read(&args[1]).unwrap(), args[2].clone(), args[3].parse::<u64>().unwrap());
@@ -59,7 +70,7 @@ async fn main() {
                     .map(|i| {
                         let (client, url) = (client.clone(), url.clone());
                         let end = if i == 3 { size - 1 } else { (i + 1) * part - 1 };
-                        tokio::spawn(async move { download(&client, &url, Some((i * part, end))).await })
+                        fileid_rt::task::spawn_blocking(move || download_blocking(&client, &url, (i * part, end)))
                     })
                     .collect();
                 let mut total = 0;

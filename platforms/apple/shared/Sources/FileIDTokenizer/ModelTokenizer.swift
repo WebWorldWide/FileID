@@ -29,8 +29,8 @@ public final class ModelTokenizer: Sendable {
         let configURL = folder.appending(path: "tokenizer_config.json")
         let tokenizerData: Data, configData: Data
         do {
-            tokenizerData = try Data(contentsOf: tokenizerURL, options: .alwaysMapped)
-            configData = try Data(contentsOf: configURL)
+            tokenizerData = try NSData(contentsOfFile: tokenizerURL.path, options: .alwaysMapped) as Data
+            configData = try NSData(contentsOfFile: configURL.path) as Data
         } catch {
             throw TokenizerError("cannot read the tokenizer files in \(folder.path): \(error.localizedDescription)")
         }
@@ -38,9 +38,9 @@ public final class ModelTokenizer: Sendable {
         let jinjaURL = folder.appending(path: "chat_template.jinja")
         let jsonURL = folder.appending(path: "chat_template.json")
         if FileManager.default.fileExists(atPath: jinjaURL.path) {
-            template = try? String(contentsOf: jinjaURL, encoding: .utf8)
+            template = try? String(contentsOfFile: jinjaURL.path, encoding: .utf8)
         } else if FileManager.default.fileExists(atPath: jsonURL.path),
-                  let data = try? Data(contentsOf: jsonURL), let value = try? JSONReader.parse(data) {
+                  let data = FileManager.default.contents(atPath: jsonURL.path), let value = try? JSONReader.parse(data) {
             template = value["chat_template"]?.string
         }
         try self.init(tokenizerJSON: tokenizerData, configJSON: configData, chatTemplate: template)

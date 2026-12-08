@@ -28,6 +28,23 @@ public class IpcEventTests
     }
 
     [Fact]
+    public void Ready_FromAnEngineThatStillSendsGpuPackFlags_Decodes()
+    {
+        var hardware = new HardwareInfo("nvidia", null, "tract-cpu", 8, "");
+        var json = IpcCoder.Encode(IpcEvent.Now(new ReadyEvent(new EngineInfo("1.0.0", 1, 1, 1.0, hardware))));
+        var legacy = json.Replace(
+            "\"physicalCpuCores\":8",
+            "\"physicalCpuCores\":8,\"cudaPackPresent\":false,\"openvinoPackPresent\":true,\"qnnPackPresent\":false",
+            StringComparison.Ordinal);
+        Assert.NotEqual(json, legacy);
+        Assert.DoesNotContain("PackPresent", json, StringComparison.Ordinal);
+
+        var ready = Assert.IsType<ReadyEvent>(IpcCoder.Decode<IpcEvent>(legacy).Payload);
+        Assert.Equal(8u, ready.Info.Hardware!.PhysicalCpuCores);
+        Assert.Equal("tract-cpu", ready.Info.Hardware.ExecutionProvider);
+    }
+
+    [Fact]
     public void BulkActionResult_CarriesTheCommandId_AndDecodesWithoutIt()
     {
         var withId = IpcCoder.Encode(IpcEvent.Now(new BulkActionResultEvent(
@@ -140,23 +157,6 @@ public class IpcEventTests
         var e = Assert.IsType<ErrorEvent>(rt.Payload).Error;
         Assert.Equal("model_download_failed", e.Kind);
         Assert.Equal("mobileclip_s2", e.ModelKind);
-    }
-
-    [Fact]
-    public void EngineError_PackNotAvailableRoundTrips()
-    {
-        // D-track soft-failure: a Performance Pack 404 emits pack_not_available instead of model_download_failed, and the app surfaces it without suggesting "check your internet" (the network is fine).
-        var ev = IpcEvent.Now(new ErrorEvent(new EngineError(
-            Kind: "pack_not_available",
-            Message: "CUDA Pack isn't published yet.",
-            Path: @"C:\Users\adam\AppData\Local\FileID\Models\packs\cuda\cuda.zip",
-            ModelKind: "cuda_pack_x64")));
-        var json = IpcCoder.Encode(ev);
-
-        var rt = IpcCoder.Decode<IpcEvent>(json);
-        var e = Assert.IsType<ErrorEvent>(rt.Payload).Error;
-        Assert.Equal("pack_not_available", e.Kind);
-        Assert.Equal("cuda_pack_x64", e.ModelKind);
     }
 
     [Fact]

@@ -50,7 +50,7 @@ async fn resolve(
     })
     .await
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn job_weights_alias_and_repeated_caption_resolve_hash_once_per_job() {
     let root = root();
     let entries = files(&root);
@@ -70,7 +70,7 @@ async fn job_weights_alias_and_repeated_caption_resolve_hash_once_per_job() {
         serde_json::json!({"fullHashCalls":1,"sameJobAliasAndThreeCaptions":true,"nativeModelLoaded":false}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn job_weights_other_model_does_not_inherit_or_replace_verified_identity() {
     let root = root();
     let entries = files(&root);
@@ -89,7 +89,7 @@ async fn job_weights_other_model_does_not_inherit_or_replace_verified_identity()
         serde_json::json!({"differentModelDenied":true,"noAdditionalHash":true}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn job_weights_unprepared_caption_pair_has_no_raw_weight_escape() {
     let root = root();
     let entries = files(&root);
@@ -104,7 +104,7 @@ async fn job_weights_unprepared_caption_pair_has_no_raw_weight_escape() {
         serde_json::json!({"unverifiedPairDenied":true,"nativeSpawned":false}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn job_weights_swapped_or_other_pair_cannot_escape_verified_paths() {
     let root = root();
     let entries = files(&root);
@@ -120,7 +120,7 @@ async fn job_weights_swapped_or_other_pair_cannot_escape_verified_paths() {
         serde_json::json!({"mismatchedPairDenied":true,"correctPairRetained":true}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn job_weights_changed_source_sticks_refusal_without_automatic_rehash() {
     let root = root();
     let entries = files(&root);
@@ -139,7 +139,7 @@ async fn job_weights_changed_source_sticks_refusal_without_automatic_rehash() {
     );
 }
 #[cfg(unix)]
-#[tokio::test]
+#[fileid_rt::test]
 async fn job_weights_same_bytes_replaced_inode_is_not_cache_validity() {
     let root = root();
     let entries = files(&root);
@@ -158,7 +158,7 @@ async fn job_weights_same_bytes_replaced_inode_is_not_cache_validity() {
         serde_json::json!({"inodeReplacementDenied":true,"fullHashCalls":1,"postCheckLoaderRaceAccepted":false}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn job_weights_precancel_has_no_verifier_or_native_side_effect() {
     let root = root();
     let job = ModelJob::default();
@@ -174,7 +174,7 @@ async fn job_weights_precancel_has_no_verifier_or_native_side_effect() {
     assert_eq!(calls.load(Ordering::Relaxed), 0);
     receipt(&root, serde_json::json!({"precancelled":true,"fullHashCalls":0}));
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn job_weights_bad_pin_sticks_refusal_before_repeated_file_work() {
     let root = root();
     let mut entries = files(&root);

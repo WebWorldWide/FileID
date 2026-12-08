@@ -26,7 +26,7 @@ pub fn rejection(request_id: &str) -> IpcEvent {
 
 pub async fn handle_remove(sink: Sink, database: Option<Arc<Mutex<Connection>>>, request: CatalogRequest) {
     let request_id = request.request_id.clone();
-    let reply_body = match tokio::task::spawn_blocking(move || remove(database.as_deref())).await {
+    let reply_body = match fileid_rt::task::spawn_blocking(move || remove(database.as_deref())).await {
         Ok(Ok(summary)) => response(&request_id, "ok", Some(summary)),
         Ok(Err(error)) => {
             fileid_log::warn!(?error, "removing face grouping failed");
@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn accepting_is_what_unlocks_the_face_model_downloads() {
         let _serial = face_grouping::ACCEPTANCE_TESTS.lock();
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let runtime = fileid_rt::runtime::Builder::new_current_thread().build().unwrap();
         license::revoke(&state_root(), &face_grouping::policy()).unwrap();
         let (sink, mut events) = Sink::channel_for_test(8);
         runtime.block_on(crate::commands::prewarm::handle_prewarm_model(sink, "arcface".into(), crate::downloader::build_shared_client().unwrap()));

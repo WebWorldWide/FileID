@@ -1428,7 +1428,7 @@ fn embedder_problem(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> Opti
 }
 
 /// A pass the runtime cancelled (another scan took over) is not a failure: the scan that follows groups the faces again.
-fn task_did_not_complete(error: &tokio::task::JoinError) -> IpcEvent {
+fn task_did_not_complete(error: &fileid_rt::task::JoinError) -> IpcEvent {
     if error.is_cancelled() {
         fileid_log::info!("face clustering was cancelled; it runs again after the next scan");
         return EngineError::event("face_clustering_cancelled", "FileID will finish grouping faces after the scan.");
@@ -1465,13 +1465,13 @@ pub(crate) async fn handle_run_face_clustering(
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
     {
         let problem_db = db.clone();
-        if let Ok(Some((kind, message))) = tokio::task::spawn_blocking(move || embedder_problem(&problem_db)).await {
+        if let Ok(Some((kind, message))) = fileid_rt::task::spawn_blocking(move || embedder_problem(&problem_db)).await {
             sink.send(EngineError::event(kind, message)).await;
         }
         let extract_db = db.clone();
         let report = finding.clone();
         let stop = cancel.clone();
-        let _ = tokio::task::spawn_blocking(move || {
+        let _ = fileid_rt::task::spawn_blocking(move || {
             crate::apple::faces::extract_before_clustering(&extract_db, &|| stop.load(Ordering::Acquire), &|done, total| report(Some((done, total))));
         })
         .await;
@@ -1482,7 +1482,7 @@ pub(crate) async fn handle_run_face_clustering(
     }
     let started = Instant::now();
     let skip_db = db.clone();
-    if let Ok(Some(mut remembered)) = tokio::task::spawn_blocking(move || skip::with_reader(&skip_db, skip::unchanged)).await {
+    if let Ok(Some(mut remembered)) = fileid_rt::task::spawn_blocking(move || skip::with_reader(&skip_db, skip::unchanged)).await {
         fileid_log::info!("[CLUSTER] nothing changed since the last pass; skipped");
         remembered.duration_seconds = started.elapsed().as_secs_f64();
         skip::with_reader(&db, skip::mark_finished);
@@ -1492,7 +1492,7 @@ pub(crate) async fn handle_run_face_clustering(
     }
     let mac_db = db.clone();
     let stop = cancel.clone();
-    let mac = tokio::task::spawn_blocking(move || {
+    let mac = fileid_rt::task::spawn_blocking(move || {
         let space = super::face_clustering_mac::selected_space(&mac_db.lock())?;
         let Some(outcome) = super::face_clustering_mac::run(&mac_db, &space, &|| stop.load(Ordering::Acquire)) else {
             return Some(None);
@@ -1529,7 +1529,7 @@ pub(crate) async fn handle_run_face_clustering(
         }
     }
     let finished_db = db.clone();
-    let result = tokio::task::spawn_blocking(move || {
+    let result = fileid_rt::task::spawn_blocking(move || {
         let result = run_portable(&db);
         skip::with_reader(&db, |conn| match &result {
             Ok(result) => skip::remember(conn, result),
@@ -1624,7 +1624,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_pass_stopped_for_shutdown_sends_no_result_and_stays_resumable() {
         let (directory, db) = catalog_with_waiting_face();
         let (sink, mut events) = Sink::channel_for_test(8);
@@ -2533,16 +2533,16 @@ mod tests {
         assert!(writes(&db) <= 1, "only the new face can be written");
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_cancelled_pass_is_not_reported_as_a_failure() {
         let kind = |event: IpcEvent| match event.payload {
             EventPayload::Error(Wrap { inner }) => inner.kind,
             _ => panic!("expected an error event"),
         };
-        let task = tokio::spawn(std::future::pending::<()>());
+        let task = fileid_rt::spawn(std::future::pending::<()>());
         task.abort();
         assert_eq!(kind(task_did_not_complete(&task.await.unwrap_err())), "face_clustering_cancelled");
-        let panicked = tokio::spawn(async { panic!("boom") }).await.unwrap_err();
+        let panicked = fileid_rt::spawn(async { panic!("boom") }).await.unwrap_err();
         assert_eq!(kind(task_did_not_complete(&panicked)), "face_clustering_failed");
     }
 

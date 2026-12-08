@@ -16,7 +16,7 @@ fn root() -> PathBuf {
 fn flag() -> Arc<AtomicBool> {
     Arc::new(AtomicBool::new(false))
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_runtime_key_hashes_actual_bytes_and_detects_same_length_change() {
     let r = root();
     let p = r.join("metadata-only-runtime");
@@ -33,7 +33,7 @@ async fn resident_runtime_key_hashes_actual_bytes_and_detects_same_length_change
     .unwrap();
 }
 #[cfg(unix)]
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_runtime_key_same_bytes_replaced_inode_invalidates_identity() {
     let r = root();
     let p = r.join("metadata-only-runtime");
@@ -49,7 +49,7 @@ async fn resident_runtime_key_same_bytes_replaced_inode_invalidates_identity() {
     )
     .unwrap();
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_runtime_key_precancel_and_invalid_inputs_are_typed() {
     let r = root();
     let p = r.join("metadata-only-runtime");
@@ -71,7 +71,7 @@ async fn resident_runtime_key_precancel_and_invalid_inputs_are_typed() {
     )
     .unwrap();
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_runtime_key_empty_and_oversized_files_refuse_before_hash() {
     let r = root();
     let p = r.join("empty");
