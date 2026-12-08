@@ -9,8 +9,8 @@ use crate::Error;
 pub(crate) const MIN_ROOM: usize = 258 + 32;
 pub(crate) const WINDOW: usize = 32 * 1024;
 
-const LIT_FAST_SIZE: usize = 1 << 10;
-const DIST_FAST_SIZE: usize = 1 << 8;
+const LIT_FAST_SIZE: usize = 1 << 11;
+const DIST_FAST_SIZE: usize = 1 << 9;
 const CODE_LENGTH_FAST_SIZE: usize = 1 << 7;
 const HEADER_BITS: usize = 4096;
 
@@ -19,6 +19,9 @@ const KIND_LITERAL: u32 = 0;
 const KIND_LENGTH: u32 = 1;
 const KIND_END: u32 = 2;
 const KIND_BAD: u32 = 3;
+/// Marks fast literal entries in `lit.fast` (and `LIT_ENTRIES[0..256]`) so `(entry as i32) < 0`
+/// tests both "code fits in `FAST_BITS`" (non-zero length) and `KIND_LITERAL` in one check.
+const FAST_LIT_BIT: u32 = 1 << 31;
 
 const LENGTH_BASE: [u16; 29] = [
     3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258,
@@ -43,7 +46,7 @@ const fn lit_entries() -> [u32; 288] {
     let mut entries = [KIND_BAD << KIND_SHIFT; 288];
     let mut symbol = 0;
     while symbol < 256 {
-        entries[symbol] = (KIND_LITERAL << KIND_SHIFT) | ((symbol as u32) << 16);
+        entries[symbol] = FAST_LIT_BIT | (KIND_LITERAL << KIND_SHIFT) | ((symbol as u32) << 16);
         symbol += 1;
     }
     entries[256] = KIND_END << KIND_SHIFT;
@@ -130,9 +133,9 @@ impl<const SIZE: usize> Huffman<SIZE> {
         self.fast.fill(0);
         let mut next_code = [0u32; 16];
         let mut code = 0u32;
-        for length in 1..16 {
+        for (length, slot) in next_code.iter_mut().enumerate().skip(1) {
             code = (code + u32::from(self.count[length - 1])) << 1;
-            next_code[length] = code;
+            *slot = code;
         }
         let mut next_code_by_length = next_code;
         let fast_size = SIZE;
@@ -233,6 +236,16 @@ impl Bits<'_> {
                 self.count += 8;
             }
         }
+    }
+
+    /// Precondition: `self.pos + 8 <= self.input.len()` and `0 <= self.count <= 63`.
+    #[inline(always)]
+    fn refill_fast(&mut self) {
+        let word = u64::from_le_bytes(self.input[self.pos..self.pos + 8].try_into().unwrap());
+        self.buf |= word << self.count;
+        let take = (63 - self.count) >> 3;
+        self.pos += take as usize;
+        self.count += take * 8;
     }
 
     #[inline(always)]
@@ -448,14 +461,48 @@ impl Inflater {
         out: &mut [u8],
         out_pos: &mut usize,
     ) -> Result<Option<Status>, Error> {
+        const {
+            assert!(Huffman::<LIT_FAST_SIZE>::FAST_BITS <= 12);
+        }
         let mut pos = *out_pos;
         let result = 'blocks: loop {
             while pos + MIN_ROOM <= out.len() && bits.pos + 8 <= bits.input.len() {
-                bits.refill();
-                match self.symbol::<false>(bits, out, pos)? {
-                    Some(next) => pos = next,
-                    None => break 'blocks None,
+                bits.refill_fast();
+                let mut entry = self.lit.lookup(bits.buf);
+                if (entry as i32) < 0 {
+                    out[pos] = (entry >> 16) as u8;
+                    pos += 1;
+                    bits.skip(entry & 31);
+                    entry = self.lit.lookup(bits.buf);
+                    if (entry as i32) < 0 {
+                        out[pos] = (entry >> 16) as u8;
+                        pos += 1;
+                        bits.skip(entry & 31);
+                        entry = self.lit.lookup(bits.buf);
+                        if (entry as i32) < 0 {
+                            out[pos] = (entry >> 16) as u8;
+                            pos += 1;
+                            bits.skip(entry & 31);
+                            entry = self.lit.lookup(bits.buf);
+                            if (entry as i32) < 0 {
+                                out[pos] = (entry >> 16) as u8;
+                                pos += 1;
+                                bits.skip(entry & 31);
+                                continue;
+                            }
+                        }
+                    }
+                    // The loop exited after 1-3 fast literals with `entry` already peeked in `bits.buf`
+                    // (at least 20 bits remained, covering `LIT_FAST_BITS <= 12`). Refill before long/match.
+                    if bits.pos + 8 > bits.input.len() {
+                        break;
+                    }
+                    bits.refill_fast();
                 }
+                pos = match self.dispatch_entry::<false>(bits, out, pos, entry)? {
+                    Some(next) => next,
+                    None => break 'blocks None,
+                };
             }
             if pos + MIN_ROOM > out.len() {
                 break Some(Status::NeedOutput);
@@ -474,15 +521,21 @@ impl Inflater {
     }
 
     /// Decodes one literal run or one match. With `CHECKED` the input may end inside the symbol, which is an error;
-    /// without it the caller has guaranteed 48 bits. Returns the new output position, or `None` at the end of the block.
+    /// without it the caller has guaranteed 56 bits. Returns the new output position, or `None` at the end of the block.
     #[inline(always)]
-    fn symbol<const CHECKED: bool>(
+    fn symbol<const CHECKED: bool>(&self, bits: &mut Bits, out: &mut [u8], pos: usize) -> Result<Option<usize>, Error> {
+        let entry = self.lit.lookup(bits.buf);
+        self.dispatch_entry::<CHECKED>(bits, out, pos, entry)
+    }
+
+    #[inline(always)]
+    fn dispatch_entry<const CHECKED: bool>(
         &self,
         bits: &mut Bits,
         out: &mut [u8],
         mut pos: usize,
+        mut entry: u32,
     ) -> Result<Option<usize>, Error> {
-        let mut entry = self.lit.lookup(bits.buf);
         if entry & 31 == 0 {
             entry = self
                 .lit
@@ -494,18 +547,6 @@ impl Inflater {
             KIND_LITERAL => {
                 out[pos] = (entry >> 16) as u8;
                 pos += 1;
-                let second = self.lit.lookup(bits.buf);
-                if second & 31 != 0 && (second >> KIND_SHIFT) & 3 == KIND_LITERAL {
-                    bits.skip(second & 31);
-                    out[pos] = (second >> 16) as u8;
-                    pos += 1;
-                    let third = self.lit.lookup(bits.buf);
-                    if third & 31 != 0 && (third >> KIND_SHIFT) & 3 == KIND_LITERAL {
-                        bits.skip(third & 31);
-                        out[pos] = (third >> 16) as u8;
-                        pos += 1;
-                    }
-                }
             }
             KIND_LENGTH => {
                 let extra = (entry >> 8) & 15;
@@ -550,8 +591,10 @@ impl Inflater {
 fn copy_match(out: &mut [u8], pos: usize, distance: usize, length: usize) {
     let source = pos - distance;
     if distance >= 16 {
-        let mut from = source;
-        let mut to = pos;
+        let chunk: [u8; 16] = out[source..source + 16].try_into().unwrap();
+        out[pos..pos + 16].copy_from_slice(&chunk);
+        let mut from = source + 16;
+        let mut to = pos + 16;
         let end = pos + length;
         while to < end {
             let chunk: [u8; 16] = out[from..from + 16].try_into().unwrap();
@@ -560,8 +603,10 @@ fn copy_match(out: &mut [u8], pos: usize, distance: usize, length: usize) {
             to += 16;
         }
     } else if distance >= 8 {
-        let mut from = source;
-        let mut to = pos;
+        let chunk: [u8; 8] = out[source..source + 8].try_into().unwrap();
+        out[pos..pos + 8].copy_from_slice(&chunk);
+        let mut from = source + 8;
+        let mut to = pos + 8;
         let end = pos + length;
         while to < end {
             let chunk: [u8; 8] = out[from..from + 8].try_into().unwrap();

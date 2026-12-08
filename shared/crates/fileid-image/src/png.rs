@@ -223,6 +223,16 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
     }
 }
 
+#[inline(always)]
+fn add4(a: u32, b: u32) -> u32 {
+    ((a & 0x7f7f_7f7f).wrapping_add(b & 0x7f7f_7f7f)) ^ ((a ^ b) & 0x8080_8080)
+}
+
+#[inline(always)]
+fn avg4(a: u32, b: u32) -> u32 {
+    (a & b).wrapping_add(((a ^ b) >> 1) & 0x7f7f_7f7f)
+}
+
 fn unfilter(kind: u8, row: &mut [u8], prev: &[u8], bpp: usize) -> Result<()> {
     let len = row.len().min(prev.len());
     let row = &mut row[..len];
@@ -231,21 +241,27 @@ fn unfilter(kind: u8, row: &mut [u8], prev: &[u8], bpp: usize) -> Result<()> {
         0 => {}
         1 => match bpp {
             4 => {
-                let mut a = [0u8; 4];
-                for px in row.as_chunks_mut::<4>().0 {
-                    for k in 0..4 {
-                        a[k] = px[k].wrapping_add(a[k]);
-                        px[k] = a[k];
-                    }
+                let chunks = row.as_chunks_mut::<4>().0;
+                let mut a = 0u32;
+                for px in chunks.iter_mut() {
+                    a = add4(u32::from_ne_bytes(*px), a);
+                    *px = a.to_ne_bytes();
+                }
+                for i in (chunks.len() * 4).max(4)..len {
+                    row[i] = row[i].wrapping_add(row[i - 4]);
                 }
             }
             3 => {
                 let mut a = [0u8; 3];
-                for px in row.as_chunks_mut::<3>().0 {
+                let chunks = row.as_chunks_mut::<3>().0;
+                for px in chunks.iter_mut() {
                     for k in 0..3 {
                         a[k] = px[k].wrapping_add(a[k]);
                         px[k] = a[k];
                     }
+                }
+                for i in (chunks.len() * 3).max(3)..len {
+                    row[i] = row[i].wrapping_add(row[i - 3]);
                 }
             }
             _ => {
@@ -264,8 +280,40 @@ fn unfilter(kind: u8, row: &mut [u8], prev: &[u8], bpp: usize) -> Result<()> {
             for i in 0..head {
                 row[i] = row[i].wrapping_add(prev[i] >> 1);
             }
-            for i in head..len {
-                row[i] = row[i].wrapping_add(((u16::from(row[i - bpp]) + u16::from(prev[i])) >> 1) as u8);
+            match bpp {
+                4 if len >= 4 => {
+                    let mut a = u32::from_ne_bytes([row[0], row[1], row[2], row[3]]);
+                    let row_chunks = row[4..].as_chunks_mut::<4>().0;
+                    let prev_chunks = prev[4..].as_chunks::<4>().0;
+                    let n = row_chunks.len();
+                    for (rp, &pp) in row_chunks.iter_mut().zip(prev_chunks) {
+                        a = add4(u32::from_ne_bytes(*rp), avg4(a, u32::from_ne_bytes(pp)));
+                        *rp = a.to_ne_bytes();
+                    }
+                    for i in (4 + n * 4)..len {
+                        row[i] = row[i].wrapping_add(((u16::from(row[i - 4]) + u16::from(prev[i])) >> 1) as u8);
+                    }
+                }
+                3 if len >= 3 => {
+                    let mut a = [row[0], row[1], row[2]];
+                    let row_chunks = row[3..].as_chunks_mut::<3>().0;
+                    let prev_chunks = prev[3..].as_chunks::<3>().0;
+                    let n = row_chunks.len();
+                    for (rp, &pp) in row_chunks.iter_mut().zip(prev_chunks) {
+                        for k in 0..3 {
+                            a[k] = rp[k].wrapping_add(((u16::from(a[k]) + u16::from(pp[k])) >> 1) as u8);
+                            rp[k] = a[k];
+                        }
+                    }
+                    for i in (3 + n * 3)..len {
+                        row[i] = row[i].wrapping_add(((u16::from(row[i - 3]) + u16::from(prev[i])) >> 1) as u8);
+                    }
+                }
+                _ => {
+                    for i in head..len {
+                        row[i] = row[i].wrapping_add(((u16::from(row[i - bpp]) + u16::from(prev[i])) >> 1) as u8);
+                    }
+                }
             }
         }
         4 => {
@@ -668,6 +716,64 @@ mod tests {
             assert_eq!(back, image, "{layout:?}");
             let info = info(&png).unwrap();
             assert_eq!((info.width, info.height, info.layout, info.bits), (37, 23, layout, 8));
+        }
+    }
+
+    #[test]
+    fn swar_add4_and_avg4_match_scalar_across_all_byte_pairs() {
+        for a in 0..=255u8 {
+            for b in 0..=255u8 {
+                let a4 = u32::from_ne_bytes([a, a.wrapping_add(1), a ^ 0x55, !a]);
+                let b4 = u32::from_ne_bytes([b, b.wrapping_add(3), b ^ 0xaa, !b]);
+                let got_add = add4(a4, b4).to_ne_bytes();
+                let got_avg = avg4(a4, b4).to_ne_bytes();
+                for (lane, (x, y)) in [
+                    (a, b),
+                    (a.wrapping_add(1), b.wrapping_add(3)),
+                    (a ^ 0x55, b ^ 0xaa),
+                    (!a, !b),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    assert_eq!(got_add[lane], x.wrapping_add(y));
+                    assert_eq!(got_avg[lane], ((u16::from(x) + u16::from(y)) >> 1) as u8);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unfilter_matches_scalar_reference_for_all_filters_and_bpps() {
+        fn scalar_unfilter(kind: u8, row: &mut [u8], prev: &[u8], bpp: usize) {
+            for i in 0..row.len() {
+                let left = if i >= bpp { row[i - bpp] } else { 0 };
+                let up = prev[i];
+                let up_left = if i >= bpp { prev[i - bpp] } else { 0 };
+                let pred = match kind {
+                    0 => 0,
+                    1 => left,
+                    2 => up,
+                    3 => ((u16::from(left) + u16::from(up)) >> 1) as u8,
+                    4 => paeth(left, up, up_left),
+                    _ => unreachable!(),
+                };
+                row[i] = row[i].wrapping_add(pred);
+            }
+        }
+        for bpp in [1, 2, 3, 4, 6, 8] {
+            for width in [0, 1, 2, 7, 17, 64] {
+                let len = width * bpp;
+                let prev: Vec<u8> = (0..len).map(|i| ((i * 73 + 17) & 0xff) as u8).collect();
+                let src: Vec<u8> = (0..len).map(|i| ((i * 199 + 41) & 0xff) as u8).collect();
+                for kind in 0..=4u8 {
+                    let mut fast = src.clone();
+                    let mut expected = src.clone();
+                    unfilter(kind, &mut fast, &prev, bpp).unwrap();
+                    scalar_unfilter(kind, &mut expected, &prev, bpp);
+                    assert_eq!(fast, expected, "kind={kind} bpp={bpp} len={len}");
+                }
+            }
         }
     }
 }
