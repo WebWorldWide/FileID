@@ -8,7 +8,7 @@
 #
 # Read/query, model-free scan, and apply paths call the engine crate in-process.
 # Full-ML `scan --models` spawns FileIDEngine over canonical NDJSON IPC because
-# the engine owns the async/ORT lifecycle. Rationale in shared/docs/DECISIONS.md.
+# the engine owns the async/model lifecycle. Rationale in shared/docs/DECISIONS.md.
 
 [workspace]
 

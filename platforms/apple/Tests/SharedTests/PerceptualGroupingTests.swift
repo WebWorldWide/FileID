@@ -1,6 +1,6 @@
 // Perceptual near-duplicate grouping: Hamming distance over 64-bit dHashes +
 // union-find clustering. Drives the pure logic behind Cleanup's "Similar" mode
-// directly, separate from the GRDB query that feeds it.
+// directly, separate from the SQL query that feeds it.
 import Testing
 import Foundation
 @testable import FileIDShared

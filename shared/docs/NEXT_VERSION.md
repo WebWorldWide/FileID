@@ -13,7 +13,7 @@ Mac video best-take events now persist automatic goal-conditioned evidence from 
 
 Mac Tools now offers native Follow people crop paths for social frames, with bounded Vision sampling and full-picture fallback. Generated moving/rotated exports, actual isolated UI preview/execute/Undo and original-byte preservation pass. The UI discloses ten-minute/two-samples-per-second limits. Real human tracking, general objects, safe editable crop preview, stabilization, neural upscaling and portable video adapters remain open. IPC v1.13 mirrors the optional framing and deferred face coverage fields.
 
-Portable image-rs scans are upright and retain raw source bbox provenance. Selected-model/v2/file-stat grouping defers unsupported/stale evidence while retaining identity/correction history, and merge suggestions compare only compatible anchors. Full local Rust/Swift/GTK suites and extracted C# regressions pass; actual ONNX accuracy/performance, identity-safe rescans, native Windows runtime and the remaining face coverage controls are not proved. All five broad feature milestones remain incomplete; this is local unlanded work.
+Portable `fileid-image` scans are upright and retain raw source bbox provenance. Selected-model/v2/file-stat grouping defers unsupported/stale evidence while retaining identity/correction history, and merge suggestions compare only compatible anchors. Full local Rust/Swift/GTK suites and extracted C# regressions pass; actual ONNX accuracy/performance, identity-safe rescans, native Windows runtime and the remaining face coverage controls are not proved. All five broad feature milestones remain incomplete; this is local unlanded work.
 
 ## 2026-10-09 Portable face refresh checkpoint
 

@@ -27,7 +27,7 @@ pub struct Thumbnail {
 }
 
 /// Render the provider thumbnail only (no icon fallback) for `path`,
-/// fitted within `dim`. Deep Analyze uses it to decode formats image-rs
+/// fitted within `dim`. Deep Analyze uses it to decode formats fileid-image
 /// cannot read (RAW, PSD, …) through the codecs the user has installed.
 pub fn render_thumbnail_only_at(path: &Path, dim: i32) -> Result<Thumbnail> {
     render_at_with_flags(

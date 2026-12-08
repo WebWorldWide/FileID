@@ -232,7 +232,7 @@ pub(crate) async fn rasterize_for_vlm(
     ensure_available_offline(&source_path, crate::pipeline::discovery::is_online_only(&metadata))?;
     match kind.as_str() {
         "image" => {
-            // llama.cpp's image loader (stb_image) reads JPEG/PNG natively, so those pass through untouched. Everything else (webp, bmp, tiff, gif, …) is transcoded to a temp JPEG: the server declares the real MIME but stb_image has NO webp support, so a .webp would fail per-file with no tags. image-rs decodes webp/bmp/tiff/gif; HEIC isn't supported and falls through to a decode error.
+            // llama.cpp's image loader (stb_image) reads JPEG/PNG natively, so those pass through untouched. Everything else (webp, bmp, tiff, gif, …) is transcoded to a temp JPEG: the server declares the real MIME but stb_image has NO webp support, so a .webp would fail per-file with no tags. fileid-image decodes webp/bmp/tiff/gif; HEIC isn't supported and falls through to a decode error.
             let ext = source_path
                 .extension()
                 .and_then(|e| e.to_str())

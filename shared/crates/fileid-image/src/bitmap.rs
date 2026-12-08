@@ -56,27 +56,6 @@ impl Orientation {
             _ => return None,
         })
     }
-
-    pub fn to_exif(self) -> u8 {
-        match self {
-            Orientation::NoTransforms => 1,
-            Orientation::FlipHorizontal => 2,
-            Orientation::Rotate180 => 3,
-            Orientation::FlipVertical => 4,
-            Orientation::Rotate90FlipH => 5,
-            Orientation::Rotate90 => 6,
-            Orientation::Rotate270FlipH => 7,
-            Orientation::Rotate270 => 8,
-        }
-    }
-
-    /// Whether the transform swaps width and height.
-    pub fn swaps_dimensions(self) -> bool {
-        matches!(
-            self,
-            Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH
-        )
-    }
 }
 
 /// An 8-bit image: rows top to bottom, pixels left to right, channels interleaved.

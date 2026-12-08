@@ -3,7 +3,7 @@
 // bit-pattern of a UInt64). Two images are "visually similar" when the Hamming
 // distance of their dHashes is small; union-find clusters any transitive chain
 // of within-threshold pairs into one group. Kept dependency-free so SharedTests
-// can drive it directly, separate from the GRDB query that feeds it.
+// can drive it directly, separate from the SQL query that feeds it.
 import Foundation
 
 public enum PerceptualGrouping {

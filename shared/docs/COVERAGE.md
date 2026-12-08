@@ -42,7 +42,7 @@ Well-covered (pure logic, no I/O or GPU):
 - `util/zip` — extract + zip-slip rejection.
 - `util/keywords`, `util/content_hash`, `util/hnsw_index` — keyword extraction, BLAKE3 hashing, HNSW index.
 - `ipc/` (`bounded_read`, `mod`) — framing, bounded reads, command/event round-trip.
-- `db/migrations` — migration + pragma init (v1–v12).
+- `db/migrations` — migration + pragma init.
 - `platform.rs` — worker-cap math, memory probe, path redaction.
 - `commands/trash` + `commands/trash_log` — HMAC seal/verify cycle.
 - `commands/deep_analyze` — caption-chunk splitting.

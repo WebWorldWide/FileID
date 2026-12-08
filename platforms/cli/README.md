@@ -178,7 +178,7 @@ diagnostics stay on stderr. Important exit codes:
 | --- | --- |
 | `0` | command completed successfully |
 | `1` | runtime, data, model, or safety failure |
-| `2` | invalid command-line usage (clap) |
+| `2` | invalid command-line usage |
 | `3` | scan committed usable results but one or more files failed |
 
 Examples:

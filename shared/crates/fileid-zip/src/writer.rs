@@ -35,10 +35,6 @@ impl Builder {
         self.entry(name, &[], Method::Stored, 0o040_755, 0)
     }
 
-    pub fn with_mode(&mut self, name: &str, data: &[u8], mode: u32) -> &mut Self {
-        self.entry(name, data, Method::Stored, mode, 0)
-    }
-
     /// Writes an entry whose flags carry the encryption bit.
     pub fn encrypted(&mut self, name: &str, data: &[u8]) -> &mut Self {
         self.entry(name, data, Method::Stored, 0o100_644, 1)

@@ -2,7 +2,7 @@
 
 > Testing philosophy, per-platform commands, and how to add a new test. Companion to `COVERAGE.md` (per-module targets) and `CONTRIBUTING.md` (PR workflow).
 
-FileID is two binaries per platform — a Rust engine and a C#/Swift app — talking newline-delimited JSON over stdio, with the engine owning a SQLite WAL DB (migrations v1–v12, byte-faithful with macOS GRDB). Tests live at every layer of that stack and are enforced by CI: `windows-engine.yml`, `windows-app.yml`, `macos.yml`.
+FileID is two binaries per platform — a Rust engine and a C#/Swift app — talking newline-delimited JSON over stdio, with the engine owning a SQLite WAL DB (append-only migrations, one chain for every platform). Tests live at every layer of that stack and are enforced by CI: `windows-engine.yml`, `windows-app.yml`, `macos.yml`.
 
 ## Philosophy
 

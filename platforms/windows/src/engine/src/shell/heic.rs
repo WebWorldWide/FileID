@@ -1,4 +1,4 @@
-// HEIC/HEIF fallback decode through Windows.Graphics.Imaging.BitmapDecoder; image-rs has no HEIC decoder.
+// HEIC/HEIF fallback decode through Windows.Graphics.Imaging.BitmapDecoder; fileid-image has no HEIC decoder.
 // Needs the HEIF Image Extensions codec; when it is missing the error says so. Output is tightly packed RGB8 plus (w, h).
 
 use crate::util::error::{bail, format_err, Context, Error, Result};

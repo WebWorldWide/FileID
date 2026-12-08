@@ -622,7 +622,7 @@ pub mod tags {
     }
 }
 
-/// Image-rs thumbnails for the Linux app; the WinUI app renders its own.
+/// `fileid-image` thumbnails for the Linux app; the WinUI app renders its own.
 #[cfg(not(windows))]
 pub mod thumbnail {
     use crate::util::error::{ensure, format_err, Context, Result};

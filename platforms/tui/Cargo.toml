@@ -8,7 +8,7 @@
 #
 # Engine integration mirrors the CLI: reads and planning use the library surface
 # in-process; scans spawn FileIDEngine over the canonical NDJSON IPC so the
-# async/ORT lifecycle stays isolated without schema drift.
+# async/model lifecycle stays isolated without schema drift.
 
 [workspace]
 

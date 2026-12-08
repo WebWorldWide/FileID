@@ -94,7 +94,7 @@ impl Len for std::fs::File {
 }
 
 /// Decodes an image to RGB8 on the calling thread, rejecting images over `MAX_DECODED_PIXELS` before commit; `catch_unwind` turns a panicking codec into Err.
-/// On Windows it falls back to the WinRT BitmapDecoder (HEIF, camera RAW, system codecs) when image-rs fails; a missing codec only marks that file undecodable.
+/// On Windows it falls back to the WinRT BitmapDecoder (HEIF, camera RAW, system codecs) when fileid-image fails; a missing codec only marks that file undecodable.
 pub(crate) fn decode_image_sync(path: &std::path::Path, bytes: Option<&[u8]>) -> crate::util::error::Result<(Vec<u8>, u32, u32)> {
     decode_image_sync_with(path, bytes, None)
 }
@@ -116,7 +116,7 @@ pub(crate) fn decode_image_sync_with(
     if primary.is_ok() {
         return primary;
     }
-    // WIC may provide codecs image-rs lacks (HEIF, camera RAW); decode_image_sync is only called for files already classified as images.
+    // WIC may provide codecs fileid-image lacks (HEIF, camera RAW); decode_image_sync is only called for files already classified as images.
     #[cfg(windows)]
     {
         match shell::heic::decode(path) {
@@ -126,7 +126,7 @@ pub(crate) fn decode_image_sync_with(
             }
         }
     }
-    // Linux (libheif CLI tools) and macOS (sips): best-effort HEIC/HEIF via shell::heic::decode; if the tools are absent or fail, fall through to the image-rs error so the file is just skipped.
+    // Linux (libheif CLI tools) and macOS (sips): best-effort HEIC/HEIF via shell::heic::decode; if the tools are absent or fail, fall through to the fileid-image error so the file is just skipped.
     #[cfg(not(windows))]
     {
         let ext = path
@@ -305,7 +305,7 @@ pub(crate) fn exif_is_srgb(bytes: &[u8]) -> bool {
 /// Minimum long edge when DCT-scaling a JPEG. Detection, tagging and CLIP downsample far below it; only SFace's 112² crops read decode resolution, and 2048 px keeps faces wider than ~5 % of the frame at full crop fidelity (corpus-validated: identical RAM++ tags and face counts, embedding cosine ≥ 0.99).
 const JPEG_SCALED_DECODE_FLOOR_EDGE: u32 = 2048;
 
-/// DCT-scaled decode for oversized JPEGs (image-rs's zune-jpeg has no scaling API); None means use the full decoder (small images, CMYK, any error).
+/// DCT-scaled decode for oversized JPEGs; None means use the full decoder (small images, CMYK, any error).
 pub(crate) fn decode_jpeg_scaled(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     decode_jpeg_scaled_to(bytes, JPEG_SCALED_DECODE_FLOOR_EDGE)
 }

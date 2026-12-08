@@ -54,17 +54,17 @@ ring = { version = "0.17", default-features = false }
 # shared/docs/DECISIONS.md.
 blake3 = "1"
 
-# Image pipeline. image-rs covers JPEG/PNG/WebP/TIFF; HEIC would need
-# libheif-rs separately.
+# Image pipeline. fileid-image covers JPEG/PNG/GIF/BMP/WebP/TIFF; HEIC goes to
+# the OS decoder (shell/heic.rs).
 fileid-image     = { version = "0.1.0", path = "../../../../shared/crates/fileid-image" }
 fileid-meta      = { version = "0.1.0", path = "../../../../shared/crates/fileid-meta" }
 # turbojpeg considered + dropped: requires a system libjpeg-turbo install
 # (no `vendored` feature upstream). The system-dep cost beats the JPEG-decode
 # speedup for the "user just downloads and runs" promise.
 # fileid-jpeg is the in-house baseline + progressive decoder with DCT-scaled
-# output (1/2, 1/4, 1/8) that image-rs's zune-jpeg backend lacks. Oversized
+# output (1/2, 1/4, 1/8). Oversized
 # JPEGs decode at a reduced scale because every vision consumer is capped at
-# <=640 px input; see decode_jpeg_scaled_to in pipeline/tagging.rs and
+# <=640 px input; see decode_jpeg_scaled_to in pipeline/decode.rs and
 # DECISIONS 2026-07-21.
 fileid-jpeg      = { version = "0.1.0", path = "../../../../shared/crates/fileid-jpeg" }
 
