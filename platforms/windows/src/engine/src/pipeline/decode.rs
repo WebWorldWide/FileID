@@ -162,17 +162,21 @@ pub(crate) fn decode_raw_preview_at_least(
             &owned
         };
         let jpeg = super::raw_preview::largest_embedded_jpeg(bytes)?;
-        let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(jpeg), image::ImageFormat::Jpeg)
-            .into_dimensions()
-            .ok()?;
+        let info = fileid_image::info(jpeg).ok()?;
+        let (w, h) = (info.width, info.height);
         if w.max(h) < min_edge {
             return None;
         }
         let orientation = raw_orientation(bytes, jpeg);
         let (buf, w, h) = decode_jpeg_scaled_to(jpeg, scale_floor).or_else(|| {
-            let rgb = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg).ok()?.into_rgb8();
-            let (w, h) = rgb.dimensions();
-            Some((rgb.into_raw(), w, h))
+            let img = fileid_image::decode_as(
+                jpeg,
+                fileid_image::Format::Jpeg,
+                &fileid_image::Limits::default(),
+            )
+            .ok()?;
+            let (w, h) = img.dimensions();
+            Some((img.into_rgb(), w, h))
         })?;
         apply_exif_orientation(buf, w, h, orientation).ok()
     }))
@@ -182,21 +186,14 @@ pub(crate) fn decode_raw_preview_at_least(
 
 /// Conservative reservation for an image decoded from pre-read bytes: decoder output plus a possible RGB8 conversion. Only headers are read, so admission precedes allocation.
 pub(crate) fn probe_image_decode_reservation_bytes(bytes: &[u8]) -> Option<usize> {
-    use image::ImageDecoder;
-    use std::io::Cursor;
-
-    let decoder = image::ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?
-        .into_decoder()
-        .ok()?;
-    let (w, h) = decoder.dimensions();
+    let info = fileid_image::info(bytes).ok()?;
+    let (w, h) = (info.width, info.height);
     let pixels = u64::from(w).checked_mul(u64::from(h))?;
     if pixels == 0 || pixels > MAX_DECODED_PIXELS {
         return None;
     }
     let final_rgb = pixels.checked_mul(3)?;
-    usize::try_from(decoder.total_bytes().checked_add(final_rgb)?).ok()
+    usize::try_from(info.native_bytes().checked_add(final_rgb)?).ok()
 }
 
 /// Budget charge for a sequential JPEG that `decode_jpeg_scaled_to` decodes at a DCT-reduced scale: component planes + interleaved RGB + orientation copy at scaled size. Mirrors its eligibility checks; `None` keeps the full-frame reservation.
@@ -263,24 +260,33 @@ pub(crate) fn decode_mpf_preview_with(
         return None;
     }
     let preview = super::mpf_preview::largest_preview(bytes)?;
-    let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(preview), image::ImageFormat::Jpeg)
-        .into_dimensions()
-        .ok()?;
+    let info = fileid_image::info(preview).ok()?;
+    let (w, h) = (info.width, info.height);
     if !super::mpf_preview::same_shape(w, h, primary_w, primary_h) || w.max(h) * 3 < floor * 2 {
         return None;
     }
-    if exif_orientation(preview).is_some_and(|o| o != image::metadata::Orientation::NoTransforms) {
+    if exif_orientation(preview).is_some_and(|o| o != fileid_image::Orientation::NoTransforms) {
         return None;
     }
     let decoded = if w.max(h) < cap {
-        let rgb = image::load_from_memory_with_format(preview, image::ImageFormat::Jpeg).ok()?.into_rgb8();
-        let (w, h) = rgb.dimensions();
-        (rgb.into_raw(), w, h)
+        let img = fileid_image::decode_as(
+            preview,
+            fileid_image::Format::Jpeg,
+            &fileid_image::Limits::default(),
+        )
+        .ok()?;
+        let (w, h) = img.dimensions();
+        (img.into_rgb(), w, h)
     } else {
         decode_jpeg_scaled_to(preview, floor).or_else(|| {
-            let rgb = image::load_from_memory_with_format(preview, image::ImageFormat::Jpeg).ok()?.into_rgb8();
-            let (w, h) = rgb.dimensions();
-            Some((rgb.into_raw(), w, h))
+            let img = fileid_image::decode_as(
+                preview,
+                fileid_image::Format::Jpeg,
+                &fileid_image::Limits::default(),
+            )
+            .ok()?;
+            let (w, h) = img.dimensions();
+            Some((img.into_rgb(), w, h))
         })?
     };
     STATS_MPF_PREVIEWS.fetch_add(1, Ordering::Relaxed);
@@ -352,7 +358,6 @@ pub(crate) fn decode_image_sync_imagecrate(
     exif: Option<&PrimaryExif>,
 ) -> anyhow::Result<(Vec<u8>, u32, u32)> {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> anyhow::Result<(Vec<u8>, u32, u32)> {
-        use std::io::Cursor;
         let owned;
         let bytes: &[u8] = if let Some(pre_read) = bytes {
             pre_read
@@ -361,12 +366,8 @@ pub(crate) fn decode_image_sync_imagecrate(
             &owned
         };
 
-        let peek = image::ImageReader::new(Cursor::new(bytes))
-            .with_guessed_format()
-            .map_err(|e| anyhow::anyhow!("guess format (peek): {e}"))?;
-        let (pw, ph) = peek
-            .into_dimensions()
-            .map_err(|e| anyhow::anyhow!("dimensions: {e}"))?;
+        let info = fileid_image::info(bytes).map_err(|e| anyhow::anyhow!("dimensions: {e}"))?;
+        let (pw, ph) = (info.width, info.height);
         let pixels = pw as u64 * ph as u64;
         if pixels > MAX_DECODED_PIXELS {
             anyhow::bail!(
@@ -374,13 +375,10 @@ pub(crate) fn decode_image_sync_imagecrate(
                 pw, ph, pixels, MAX_DECODED_PIXELS
             );
         }
-        let reader = image::ImageReader::new(Cursor::new(bytes))
-            .with_guessed_format()
-            .map_err(|e| anyhow::anyhow!("guess format (decode): {e}"))?;
         // Oversized JPEGs decode at a DCT-reduced scale (full decode is memory-bandwidth-bound; every vision consumer downsamples far below the floor); any failure falls through to the full decoder.
-        // Orientation is read once from the same bytes both paths use; neither the image crate nor the scaled path applies it.
+        // Orientation is read once from the same bytes both paths use; neither fileid-image nor the scaled path applies it automatically.
         let orientation = exif.map_or_else(|| exif_orientation(bytes), |exif| exif.orientation);
-        if reader.format() == Some(image::ImageFormat::Jpeg) {
+        if info.format == fileid_image::Format::Jpeg {
             let srgb = exif.map(|exif| exif.srgb);
             if let Some((buf, w, h)) = decode_mpf_preview_with(bytes, pw, ph, JPEG_SCALED_DECODE_FLOOR_EDGE, srgb) {
                 return apply_exif_orientation(buf, w, h, orientation);
@@ -394,10 +392,14 @@ pub(crate) fn decode_image_sync_imagecrate(
                 return apply_exif_orientation(buf, w, h, orientation);
             }
         }
-        let dyn_img = reader.decode().map_err(|e| anyhow::anyhow!("decode: {e}"))?;
-        let rgb = dyn_img.into_rgb8();
-        let (w, h) = rgb.dimensions();
-        apply_exif_orientation(rgb.into_raw(), w, h, orientation)
+        let limits = fileid_image::Limits {
+            max_pixels: MAX_DECODED_PIXELS,
+            ..fileid_image::Limits::default()
+        };
+        let img = fileid_image::decode(bytes, &limits)
+            .map_err(|e| anyhow::anyhow!("decode: {e}"))?;
+        let (w, h) = img.dimensions();
+        apply_exif_orientation(img.into_rgb(), w, h, orientation)
     }));
     match result {
         Ok(r) => r,
@@ -423,17 +425,17 @@ pub(crate) fn decode_video_keyframe_sync(path: &std::path::Path) -> anyhow::Resu
 /// Hard cap on image dimensions: a 100 KB JPEG can decode to 4 GB, so reject before decode. 50 MP ≈ 150 MB RGB8.
 pub(crate) const MAX_DECODED_PIXELS: u64 = 50_000_000;
 
-/// EXIF orientation (IFD0 tag 0x0112) or `None`. Camera JPEGs are stored in sensor order with a tag; macOS honours it but the `image` crate and the DCT-scaled path do not, which would feed every consumer (phash, CLIP, RAM++, faces) sideways frames and cost face recall on portraits.
-pub(crate) fn exif_orientation(bytes: &[u8]) -> Option<image::metadata::Orientation> {
+/// EXIF orientation (IFD0 tag 0x0112) or `None`. Camera JPEGs are stored in sensor order with a tag; macOS honours it but the raw decoder and the DCT-scaled path do not, which would feed every consumer (phash, CLIP, RAM++, faces) sideways frames and cost face recall on portraits.
+pub(crate) fn exif_orientation(bytes: &[u8]) -> Option<fileid_image::Orientation> {
     let exif = fileid_meta::exif::read(bytes).ok()?;
     let raw = exif.get(Tag::ORIENTATION)?.get_uint(0)?;
-    image::metadata::Orientation::from_exif(u8::try_from(raw).ok()?)
+    fileid_image::Orientation::from_exif(u8::try_from(raw).ok()?)
 }
 
 /// A RAW's orientation: the container's IFD0 tag (ORF, RW2, CR3 need the RAW-aware reader), then generic EXIF, then the preview's own EXIF (the only record Fujifilm RAF keeps).
-pub(crate) fn raw_orientation(container: &[u8], jpeg: &[u8]) -> Option<image::metadata::Orientation> {
+pub(crate) fn raw_orientation(container: &[u8], jpeg: &[u8]) -> Option<fileid_image::Orientation> {
     super::raw_preview::orientation(container)
-        .and_then(|v| image::metadata::Orientation::from_exif(u8::try_from(v).ok()?))
+        .and_then(|v| fileid_image::Orientation::from_exif(u8::try_from(v).ok()?))
         .or_else(|| exif_orientation(container))
         .or_else(|| exif_orientation(jpeg))
 }
@@ -443,21 +445,19 @@ pub(crate) fn apply_exif_orientation(
     buf: Vec<u8>,
     w: u32,
     h: u32,
-    orientation: Option<image::metadata::Orientation>,
+    orientation: Option<fileid_image::Orientation>,
 ) -> anyhow::Result<(Vec<u8>, u32, u32)> {
     let Some(orientation) = orientation else {
         return Ok((buf, w, h));
     };
-    if orientation == image::metadata::Orientation::NoTransforms {
+    if orientation == fileid_image::Orientation::NoTransforms {
         return Ok((buf, w, h));
     }
-    let img = image::RgbImage::from_raw(w, h, buf)
+    let img = fileid_image::Image::from_raw(w, h, fileid_image::Layout::Rgb, buf)
         .ok_or_else(|| anyhow::anyhow!("orientation: {w}x{h} does not match the decoded buffer"))?;
-    let mut dyn_img = image::DynamicImage::ImageRgb8(img);
-    dyn_img.apply_orientation(orientation);
-    let rgb = dyn_img.into_rgb8();
-    let (ow, oh) = rgb.dimensions();
-    Ok((rgb.into_raw(), ow, oh))
+    let oriented = img.oriented(orientation);
+    let (ow, oh) = (oriented.width(), oriented.height());
+    Ok((oriented.into_data(), ow, oh))
 }
 
 /// Camera model, latitude, longitude and capture time (Unix seconds).
@@ -469,7 +469,7 @@ pub(crate) fn parse_exif_fields(bytes: &[u8]) -> Option<ExifFields> {
 
 pub(crate) struct PrimaryExif {
     pub(crate) fields: Option<ExifFields>,
-    pub(crate) orientation: Option<image::metadata::Orientation>,
+    pub(crate) orientation: Option<fileid_image::Orientation>,
     pub(crate) srgb: bool,
 }
 
@@ -480,7 +480,7 @@ pub(crate) fn read_primary_exif(bytes: &[u8]) -> PrimaryExif {
             orientation: exif
                 .get(Tag::ORIENTATION)
                 .and_then(|value| value.get_uint(0))
-                .and_then(|raw| image::metadata::Orientation::from_exif(u8::try_from(raw).ok()?)),
+                .and_then(|raw| fileid_image::Orientation::from_exif(u8::try_from(raw).ok()?)),
             srgb: exif.get(Tag::COLOR_SPACE).and_then(|value| value.get_uint(0)) == Some(1),
         },
         Err(_) => PrimaryExif { fields: raw_exif_fields(bytes), orientation: None, srgb: false },
@@ -728,38 +728,35 @@ pub fn resize_rgb_quality(
     dst_w: usize,
     dst_h: usize,
 ) -> Vec<u8> {
-    let src = match image::ImageBuffer::<image::Rgb<u8>, &[u8]>::from_raw(
+    if dst_w == 0 || dst_h == 0 {
+        return resize_rgb_nearest(rgb, src_w, src_h, dst_w, dst_h);
+    }
+    let Some(src) = fileid_image::Image::from_raw(
         src_w as u32,
         src_h as u32,
-        rgb,
-    ) {
-        Some(img) => img,
-        None => return resize_rgb_nearest(rgb, src_w, src_h, dst_w, dst_h),
+        fileid_image::Layout::Rgb,
+        rgb.to_vec(),
+    ) else {
+        return resize_rgb_nearest(rgb, src_w, src_h, dst_w, dst_h);
     };
-    image::imageops::resize(
-        &src,
-        dst_w as u32,
-        dst_h as u32,
-        image::imageops::FilterType::Triangle,
-    )
-    .into_raw()
+    src.resize(dst_w as u32, dst_h as u32, fileid_image::Filter::Triangle)
+        .into_data()
 }
 
 pub fn compute_dhash_for_path(path: &std::path::Path) -> anyhow::Result<i64> {
-    let (width, height) = image::ImageReader::open(path)?
-        .with_guessed_format()?
-        .into_dimensions()?;
+    let (width, height) = fileid_image::dimensions(path)?;
     let pixels = u64::from(width).saturating_mul(u64::from(height));
     anyhow::ensure!(
         pixels > 0 && pixels <= MAX_DECODED_PIXELS,
         "image dimensions exceed the perceptual-hash safety cap"
     );
-    let image = image::ImageReader::open(path)?
-        .with_guessed_format()?
-        .decode()?
-        .to_rgb8();
+    let limits = fileid_image::Limits {
+        max_pixels: MAX_DECODED_PIXELS,
+        ..fileid_image::Limits::default()
+    };
+    let image = fileid_image::open(path, &limits)?.into_rgb();
     Ok(compute_dhash(
-        image.as_raw(),
+        &image,
         width as usize,
         height as usize,
     ))
@@ -798,10 +795,8 @@ pub(crate) mod tests {
     use super::*;
 
     fn jpeg_with_orientation(width: u32, height: u32, orientation: Option<u8>) -> Vec<u8> {
-        let img = image::RgbImage::from_pixel(width, height, image::Rgb([90, 140, 200]));
-        let mut encoded = std::io::Cursor::new(Vec::new());
-        img.write_to(&mut encoded, image::ImageFormat::Jpeg).unwrap();
-        let encoded = encoded.into_inner();
+        let img = fileid_image::Image::from_pixel(width, height, fileid_image::Layout::Rgb, &[90, 140, 200]);
+        let encoded = fileid_image::encode_jpeg(&img, 85).unwrap();
         let Some(value) = orientation else { return encoded };
         let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x22];
         out.extend_from_slice(b"Exif\0\0");
@@ -825,11 +820,8 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn tiny_png() -> Vec<u8> {
-        let mut bytes = Vec::new();
-        image::RgbImage::from_pixel(8, 8, image::Rgb([200, 40, 40]))
-            .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
-            .unwrap();
-        bytes
+        let img = fileid_image::Image::from_pixel(8, 8, fileid_image::Layout::Rgb, &[200, 40, 40]);
+        fileid_image::encode_png(&img)
     }
 
     fn production_source() -> &'static str {
@@ -859,14 +851,8 @@ pub(crate) mod tests {
 
     #[test]
     fn image_probe_accounts_source_and_rgb_conversion() {
-        let image = image::RgbImage::from_pixel(4, 3, image::Rgb([1, 2, 3]));
-        let mut encoded = Vec::new();
-        image::DynamicImage::ImageRgb8(image)
-            .write_to(
-                &mut std::io::Cursor::new(&mut encoded),
-                image::ImageFormat::Png,
-            )
-            .unwrap();
+        let image = fileid_image::Image::from_pixel(4, 3, fileid_image::Layout::Rgb, &[1, 2, 3]);
+        let encoded = fileid_image::encode_png(&image);
         assert_eq!(probe_image_decode_reservation_bytes(&encoded), Some(4 * 3 * 6));
     }
 
@@ -891,7 +877,7 @@ pub(crate) mod tests {
 
     #[test]
     fn exif_orientation_transforms_the_decoded_frame() {
-        use image::metadata::Orientation;
+        use fileid_image::Orientation;
 
         let buf = vec![255, 0, 0, 0, 255, 0];
 
@@ -933,21 +919,18 @@ pub(crate) mod tests {
         assert_eq!((w, h), (4, 6), "the orientation handed down is applied");
     }
 
-    fn encoded_jpeg(img: &image::DynamicImage) -> Vec<u8> {
-        let mut encoded = std::io::Cursor::new(Vec::new());
-        img.write_to(&mut encoded, image::ImageFormat::Jpeg).unwrap();
-        encoded.into_inner()
-    }
-
     #[test]
-    fn a_full_size_jpeg_decodes_natively_within_a_few_levels_of_image_rs() {
-        let img = image::RgbImage::from_fn(301, 203, |x, y| image::Rgb([(x * 255 / 301) as u8, (y * 255 / 203) as u8, ((x + y) % 256) as u8]));
-        let bytes = encoded_jpeg(&image::DynamicImage::ImageRgb8(img));
+    fn a_full_size_jpeg_decodes_natively_and_matches_the_source_within_a_few_levels() {
+        let img = fileid_image::Image::from_fn(301, 203, fileid_image::Layout::Rgb, |x, y| {
+            [(x * 255 / 301) as u8, (y * 255 / 203) as u8, ((x + y) % 256) as u8, 255]
+        });
+        let bytes = fileid_image::encode_jpeg(&img, 95).unwrap();
         let (rgb, w, h) = decode_jpeg_rgb(&bytes, fileid_jpeg::Scale::Full).expect("native decode");
-        let theirs = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).unwrap().into_rgb8();
+        let theirs = fileid_image::decode_as(&bytes, fileid_image::Format::Jpeg, &fileid_image::Limits::default())
+            .unwrap();
         assert_eq!((w, h), theirs.dimensions());
-        let worst = rgb.iter().zip(theirs.as_raw()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
-        assert!(worst <= 6, "native decode differs from image-rs by {worst} levels");
+        let worst = rgb.iter().zip(img.data()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(worst <= 16, "native decode differs from source by {worst} levels");
         let (via_pipeline, pw, ph) = decode_image_sync_imagecrate(std::path::Path::new("native.jpg"), Some(&bytes), None).unwrap();
         assert_eq!((pw, ph), (w, h));
         assert_eq!(via_pipeline, rgb, "the pipeline takes the native decoder for a JPEG");
@@ -955,8 +938,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_grey_jpeg_decodes_to_equal_channels() {
-        let img = image::GrayImage::from_fn(70, 50, |x, y| image::Luma([(x * 3 + y) as u8]));
-        let bytes = encoded_jpeg(&image::DynamicImage::ImageLuma8(img));
+        let img = fileid_image::Image::from_fn(70, 50, fileid_image::Layout::Gray, |x, y| {
+            [(x * 3 + y) as u8, 0, 0, 255]
+        });
+        let bytes = fileid_image::encode_jpeg(&img, 90).unwrap();
         let (rgb, w, h) = decode_jpeg_rgb(&bytes, fileid_jpeg::Scale::Full).expect("native decode");
         assert_eq!((w, h), (70, 50));
         assert!(rgb.as_chunks::<3>().0.iter().all(|px| px[0] == px[1] && px[1] == px[2]));
@@ -999,7 +984,7 @@ pub(crate) mod tests {
 
     #[test]
     fn raw_orientation_reads_olympus_headers_and_fuji_previews() {
-        use image::metadata::Orientation;
+        use fileid_image::Orientation;
         let mut orf = b"IIRO".to_vec();
         orf.extend_from_slice(&[0x08, 0x00, 0x00, 0x00, 0x01, 0x00]);
         orf.extend_from_slice(&[0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00]);

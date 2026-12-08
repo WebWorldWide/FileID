@@ -165,6 +165,15 @@ for component in components:
                         sides.reverse()
                     for side, command in sides:
                         run("jpeg", command, side=side, rep=rep, file_name=os.path.basename(photo), scale=eighths)
+    elif component == "image":
+        fixtures = os.path.join(scratch, "imgfix")
+        if not os.path.exists(os.path.join(fixtures, "photo.png")):
+            subprocess.run([f"{target}/old_image", "prepare", fixtures], check=True)
+        files = sorted(os.path.join(fixtures, f) for f in os.listdir(fixtures))
+        for photo in files:
+            for mode in ("decode", "triangle", "lanczos"):
+                pair(f"image-{mode}", [f"{target}/new_image", mode, "7", photo], [f"{target}/old_image", mode, "7", photo],
+                     file_name=os.path.basename(photo), mode=mode)
     elif component == "base64":
         pair("base64", [f"{target}/new_base64"], [f"{target}/old_base64"])
     elif component == "dirlist":

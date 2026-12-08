@@ -303,7 +303,7 @@ fn vetted_runtime_decodes_signals_and_frames_for_analysis() {
     assert_eq!(rgb.len(), 72 * 128 * 3);
     let jpeg = directory.join("frame.jpg");
     write_jpeg(&jpeg, rgb, size.0, size.1).unwrap();
-    assert_eq!(image::image_dimensions(&jpeg).unwrap(), size);
+    assert_eq!(fileid_image::dimensions(&jpeg).unwrap(), size);
     cancel.store(true, Ordering::Release);
     assert!(video_export::signal_frames(&source, 0.0, probe.duration, &cancel).is_err());
     std::fs::remove_dir_all(directory).unwrap();
@@ -339,7 +339,7 @@ impl FrameModel for ScriptedModel {
             });
         }
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
-        let readable = image::image_dimensions(image).is_ok();
+        let readable = fileid_image::dimensions(image).is_ok();
         if let Some((after, database, id)) = &self.pause_after
             && call + 1 == *after {
                 database
@@ -362,7 +362,7 @@ impl FrameModel for ScriptedModel {
         _: Arc<AtomicBool>,
     ) -> impl Future<Output = Result<String>> + Send {
         self.sequences.fetch_add(1, Ordering::SeqCst);
-        let readable = images.len() >= 2 && images.iter().all(|path| image::image_dimensions(path).is_ok());
+        let readable = images.len() >= 2 && images.iter().all(|path| fileid_image::dimensions(path).is_ok());
         async move {
             if !readable {
                 bail!("sequence frames were not decodable images")
@@ -608,7 +608,9 @@ async fn an_unreadable_video_between_model_failures_does_not_count_against_the_m
 
 fn frame_file(pixel: impl Fn(u32, u32) -> u8) -> PathBuf {
     let path = std::env::temp_dir().join(format!("fileid-frame-{}.png", crate::util::uuid::Uuid::new_v4()));
-    image::GrayImage::from_fn(64, 64, |x, y| image::Luma([pixel(x, y)])).save(&path).unwrap();
+    fileid_image::Image::from_fn(64, 64, fileid_image::Layout::Gray, |x, y| [pixel(x, y), 0, 0, 255])
+        .save(&path)
+        .unwrap();
     path
 }
 

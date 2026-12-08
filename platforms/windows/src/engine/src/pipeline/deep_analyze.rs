@@ -282,9 +282,14 @@ async fn transcode_image_to_jpeg(
 ) -> anyhow::Result<std::path::PathBuf> {
     let p = path.to_path_buf();
     tokio::task::spawn_blocking(move || -> anyhow::Result<std::path::PathBuf> {
-        let image_rs_decode = || -> anyhow::Result<image::DynamicImage> {
+        let decode_limits = fileid_image::Limits {
+            max_pixels: crate::pipeline::decode::MAX_DECODED_PIXELS,
+            ..fileid_image::Limits::default()
+        };
+        let image_rs_decode = || -> anyhow::Result<fileid_image::Image> {
             naming::validate_vlm_image_dimensions(&p)?;
-            image::open(&p).map_err(|e| anyhow::anyhow!("decode {}: {e}", p.display()))
+            fileid_image::open(&p, &decode_limits)
+                .map_err(|e| anyhow::anyhow!("decode {}: {e}", p.display()))
         };
         let img = match image_rs_decode() {
             Ok(img) => img,
@@ -293,10 +298,10 @@ async fn transcode_image_to_jpeg(
                 let image = match crate::shell::heic::decode(&p) {
                     Ok((rgb, width, height)) => {
                         naming::validate_vlm_pixel_count(width, height)?;
-                        let image = image::RgbImage::from_raw(width, height, rgb).ok_or_else(|| {
-                            anyhow::anyhow!("Windows bitmap decoder returned an invalid RGB buffer")
-                        })?;
-                        image::DynamicImage::ImageRgb8(image)
+                        fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
+                            .ok_or_else(|| {
+                                anyhow::anyhow!("Windows bitmap decoder returned an invalid RGB buffer")
+                            })?
                     }
                     Err(wic_error) => {
                         let thumbnail = crate::shell::thumbnail::render_thumbnail_only_at(
@@ -309,15 +314,15 @@ async fn transcode_image_to_jpeg(
                             )
                         })?;
                         naming::validate_vlm_pixel_count(thumbnail.width, thumbnail.height)?;
-                        let image = image::RgbaImage::from_raw(
+                        fileid_image::Image::from_raw(
                             thumbnail.width,
                             thumbnail.height,
+                            fileid_image::Layout::Rgba,
                             thumbnail.rgba,
                         )
                         .ok_or_else(|| {
                             anyhow::anyhow!("Windows thumbnail provider returned an invalid RGBA buffer")
-                        })?;
-                        image::DynamicImage::ImageRgba8(image)
+                        })?
                     }
                 };
                 #[cfg(not(windows))]
@@ -337,26 +342,26 @@ async fn transcode_image_to_jpeg(
                 let image = {
                     let (rgb, width, height) = image;
                     naming::validate_vlm_pixel_count(width, height)?;
-                    let image = image::RgbImage::from_raw(width, height, rgb).ok_or_else(|| {
-                        anyhow::anyhow!("HEIC decoder returned an invalid RGB buffer")
-                    })?;
-                    image::DynamicImage::ImageRgb8(image)
+                    fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("HEIC decoder returned an invalid RGB buffer")
+                        })?
                 };
                 image
             }
         };
         let img = if img.width().max(img.height()) > naming::MAX_VLM_INPUT_EDGE {
-            img.resize(
+            img.resize_to_fit(
                 naming::MAX_VLM_INPUT_EDGE,
                 naming::MAX_VLM_INPUT_EDGE,
-                image::imageops::FilterType::Triangle,
+                fileid_image::Filter::Triangle,
             )
         } else {
             img
         };
         let dest = std::env::temp_dir().join(format!("fileid-vlm-{}.jpg", crate::util::uuid::Uuid::new_v4()));
-        image::DynamicImage::ImageRgb8(img.to_rgb8())
-            .save_with_format(&dest, image::ImageFormat::Jpeg)
+        img.into_layout(fileid_image::Layout::Rgb)
+            .save_with_format(&dest, fileid_image::Format::Jpeg)
             .map_err(|e| anyhow::anyhow!("encode jpeg {}: {e}", dest.display()))?;
         Ok(dest)
     })
@@ -474,13 +479,9 @@ pub(crate) async fn vlm_server_payload_ok(
         "fileid-vlm-selftest-{}.jpg",
         crate::util::uuid::Uuid::new_v4()
     ));
-    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
-        32,
-        32,
-        image::Rgb([128u8, 128, 128]),
-    ))
-    .save_with_format(&test_img, image::ImageFormat::Jpeg)
-    .map_err(|e| anyhow::anyhow!("write VLM self-test image: {e}"))?;
+    fileid_image::Image::from_pixel(32, 32, fileid_image::Layout::Rgb, &[128u8, 128, 128])
+        .save_with_format(&test_img, fileid_image::Format::Jpeg)
+        .map_err(|e| anyhow::anyhow!("write VLM self-test image: {e}"))?;
     let result = server.complete_with_cancel(&test_img, "Reply with: ok", 1, cancel.clone()).await;
     let _ = std::fs::remove_file(&test_img);
     result.map(|_| ())
@@ -983,10 +984,9 @@ async fn rasterize_video_keyframe(path: &std::path::Path) -> anyhow::Result<std:
         "fileid-vlm-{}.jpg",
         crate::util::uuid::Uuid::new_v4()
     ));
-    let img: image::ImageBuffer<image::Rgb<u8>, _> =
-        image::ImageBuffer::from_raw(frame.width, frame.height, frame.rgb)
-            .ok_or_else(|| anyhow::anyhow!("video frame buffer mismatch"))?;
-    image::DynamicImage::ImageRgb8(img).save(&dest)?;
+    let img = fileid_image::Image::from_raw(frame.width, frame.height, fileid_image::Layout::Rgb, frame.rgb)
+        .ok_or_else(|| anyhow::anyhow!("video frame buffer mismatch"))?;
+    img.save(&dest)?;
     Ok(dest)
 }
 
@@ -999,7 +999,7 @@ async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path:
         let page = crate::apple::scan::pdf_page_image(&p, PDF_PAGE_EDGE)
             .ok_or_else(|| anyhow::anyhow!("PDFKit could not render the first page"))?;
         let (rgb, width, height) = page.rgb().ok_or_else(|| anyhow::anyhow!("PDFKit page pixels unavailable"))?;
-        let img = image::RgbImage::from_raw(width, height, rgb)
+        let img = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
             .ok_or_else(|| anyhow::anyhow!("PDFKit page buffer mismatch"))?;
         let dest = std::env::temp_dir().join(format!("fileid-pdf-{}.jpg", crate::util::uuid::Uuid::new_v4()));
         img.save(&dest)?;
@@ -1021,22 +1021,22 @@ async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path:
 }
 
 #[cfg(all(feature = "own-pdf", not(all(target_os = "macos", feature = "apple-adapters"))))]
-fn scanned_page_image(path: &std::path::Path) -> Option<image::RgbImage> {
+fn scanned_page_image(path: &std::path::Path) -> Option<fileid_image::Image> {
     crate::pipeline::own_pdf::scan_page_image(path, PDF_PAGE_EDGE)
 }
 
 #[cfg(all(not(feature = "own-pdf"), not(all(target_os = "macos", feature = "apple-adapters"))))]
-fn scanned_page_image(_path: &std::path::Path) -> Option<image::RgbImage> {
+fn scanned_page_image(_path: &std::path::Path) -> Option<fileid_image::Image> {
     None
 }
 
 #[cfg(windows)]
-fn draw_pdf_page(p: &std::path::Path) -> anyhow::Result<image::RgbImage> {
+fn draw_pdf_page(p: &std::path::Path) -> anyhow::Result<fileid_image::Image> {
     crate::shell::pdf_page::render_first_page(p, PDF_PAGE_EDGE)
 }
 
 #[cfg(not(any(windows, all(target_os = "macos", feature = "apple-adapters"))))]
-fn draw_pdf_page(_p: &std::path::Path) -> anyhow::Result<image::RgbImage> {
+fn draw_pdf_page(_p: &std::path::Path) -> anyhow::Result<fileid_image::Image> {
     anyhow::bail!("this PDF has no single page picture, and FileID draws PDF pages only on Windows and macOS")
 }
 
@@ -1525,9 +1525,8 @@ mod tests {
     #[cfg(all(feature = "own-pdf", not(all(target_os = "macos", feature = "apple-adapters"))))]
     #[test]
     fn rasterize_pdf_page_takes_a_scanned_pages_picture() {
-        let mut jpeg = Vec::new();
-        let img = image::RgbImage::from_pixel(300, 400, image::Rgb([20, 40, 200]));
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95).encode_image(&img).unwrap();
+        let img = fileid_image::Image::from_pixel(300, 400, fileid_image::Layout::Rgb, &[20, 40, 200]);
+        let jpeg = fileid_image::encode_jpeg(&img, 95).unwrap();
         let mut b = fileid_pdf::testkit::PdfBuilder::default();
         let cat = b.add("<< /Type /Catalog /Pages 2 0 R >>");
         b.add("<< /Type /Pages /Kids [5 0 R] /Count 1 >>");
@@ -1541,11 +1540,13 @@ mod tests {
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         let jpg = rt.block_on(rasterize_pdf_page(&source)).expect("the scan's picture is used");
-        let page = image::open(&jpg).unwrap().to_rgb8();
+        let page = fileid_image::open(&jpg, &fileid_image::Limits::default())
+            .unwrap()
+            .into_layout(fileid_image::Layout::Rgb);
         let _ = std::fs::remove_file(&jpg);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!((page.width(), page.height()), (300, 400));
-        let px = page.get_pixel(150, 200).0;
+        let px = page.pixel(150, 200);
         assert!(px[2] > 150 && px[0] < 80, "{px:?}");
     }
 
@@ -1578,14 +1579,16 @@ mod tests {
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         let jpeg = rt.block_on(rasterize_pdf_page(&source)).expect("the OS renders the page");
-        let page = image::open(&jpeg).unwrap().to_rgb8();
+        let page = fileid_image::open(&jpeg, &fileid_image::Limits::default())
+            .unwrap()
+            .into_layout(fileid_image::Layout::Rgb);
         let _ = std::fs::remove_file(&jpeg);
         let _ = std::fs::remove_dir_all(&dir);
 
         assert_eq!(page.height(), PDF_PAGE_EDGE, "the long edge is the page height");
         assert!((page.width() as i32 - 790).abs() <= 2, "aspect ratio kept: {}", page.width());
-        assert!(page.get_pixel(5, 5).0.iter().all(|c| *c > 240), "page margin is white");
+        assert!(page.pixel(5, 5).iter().all(|c| *c > 240), "page margin is white");
         let (x, y) = (page.width() * 200 / 612, page.height() * (792 - 300) / 792);
-        assert!(page.get_pixel(x, y).0.iter().all(|c| *c < 40), "the filled rectangle is black");
+        assert!(page.pixel(x, y).iter().all(|c| *c < 40), "the filled rectangle is black");
     }
 }

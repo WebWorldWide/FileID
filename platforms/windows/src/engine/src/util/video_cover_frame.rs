@@ -4,7 +4,7 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use image::RgbImage;
+use fileid_image::{Image, Layout};
 
 use fileid_video::walk::ebml_element_at as element_at;
 
@@ -21,17 +21,17 @@ const ATTACHED_FILE: u32 = 0x61A7;
 const FILE_MIME_TYPE: u32 = 0x4660;
 const FILE_DATA: u32 = 0x465C;
 
-pub(crate) fn embedded_frame(path: &Path) -> Option<RgbImage> {
+pub(crate) fn embedded_frame(path: &Path) -> Option<Image> {
     let mut file = std::fs::File::open(crate::util::path_safety::to_extended_length(path)).ok()?;
     let length = file.metadata().ok()?.len();
     frame_from(&mut file, length)
 }
 
-fn frame_from<R: Read + Seek>(reader: &mut R, length: u64) -> Option<RgbImage> {
+fn frame_from<R: Read + Seek>(reader: &mut R, length: u64) -> Option<Image> {
     let bytes = matroska_cover(reader, length).or_else(|| avi_first_frame(reader, length))?;
-    let decoded = image::load_from_memory(&bytes).ok()?;
+    let decoded = fileid_image::decode(&bytes, &fileid_image::Limits::default()).ok()?;
     let fitted = if decoded.width().max(decoded.height()) > MAX_EDGE { decoded.thumbnail(MAX_EDGE, MAX_EDGE) } else { decoded };
-    Some(fitted.to_rgb8())
+    Some(fitted.into_layout(Layout::Rgb))
 }
 
 /// The first attached image of a Matroska or WebM file. The common muxers write attachments before the clusters,
@@ -180,11 +180,7 @@ mod tests {
     }
 
     fn jpeg(width: u32, height: u32) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        image::DynamicImage::ImageRgb8(RgbImage::from_pixel(width, height, image::Rgb([200, 30, 30])))
-            .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
-            .unwrap();
-        bytes
+        fileid_image::encode_jpeg(&Image::from_pixel(width, height, Layout::Rgb, &[200, 30, 30]), 75).unwrap()
     }
 
     fn ebml(id: &[u8], payload: &[u8]) -> Vec<u8> {
@@ -206,7 +202,7 @@ mod tests {
         ebml(&[0x19, 0x41, 0xA4, 0x69], &ebml(&[0x61, 0xA7], &[ebml(&[0x46, 0x60], mime), ebml(&[0x46, 0x5C], data)].concat()))
     }
 
-    fn frame(bytes: &[u8]) -> Option<RgbImage> {
+    fn frame(bytes: &[u8]) -> Option<fileid_image::Image> {
         frame_from(&mut Cursor::new(bytes), bytes.len() as u64)
     }
 
@@ -215,7 +211,7 @@ mod tests {
         let bytes = matroska_with(attached_file(b"image/jpeg", &jpeg(64, 48)), Vec::new());
         let image = frame(&bytes).unwrap();
         assert_eq!((image.width(), image.height()), (64, 48));
-        assert!(image.get_pixel(10, 10)[0] > 150);
+        assert!(image.pixel(10, 10)[0] > 150);
     }
 
     #[test]

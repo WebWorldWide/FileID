@@ -320,7 +320,12 @@ mod tests {
         ];
         let scale = 24u32;
         let text: Vec<char> = "HELLO FILE".chars().collect();
-        let mut img = image::RgbImage::from_pixel(text.len() as u32 * 6 * scale + 2 * scale, 11 * scale, image::Rgb([255, 255, 255]));
+        let mut img = fileid_image::Image::from_pixel(
+            text.len() as u32 * 6 * scale + 2 * scale,
+            11 * scale,
+            fileid_image::Layout::Rgb,
+            &[255, 255, 255],
+        );
         for (index, ch) in text.iter().enumerate() {
             let Some((_, rows)) = GLYPHS.iter().find(|(g, _)| g == ch) else { continue };
             for (y, row) in rows.iter().enumerate() {
@@ -328,7 +333,11 @@ mod tests {
                     if row >> (4 - x) & 1 == 1 {
                         for dy in 0..scale {
                             for dx in 0..scale {
-                                img.put_pixel(scale + (index as u32 * 6 + x) * scale + dx, 2 * scale + y as u32 * scale + dy, image::Rgb([0, 0, 0]));
+                                img.set_pixel(
+                                    scale + (index as u32 * 6 + x) * scale + dx,
+                                    2 * scale + y as u32 * scale + dy,
+                                    &[0, 0, 0],
+                                );
                             }
                         }
                     }
@@ -344,7 +353,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("hello.png");
         generated_text_image(&path);
-        let (width, height) = image::image_dimensions(&path).unwrap();
+        let (width, height) = fileid_image::dimensions(&path).unwrap();
         assert!(width > height && height > 0);
         assert!(path_suggests_text(&path, false));
         let _ = std::fs::remove_dir_all(dir);

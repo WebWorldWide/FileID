@@ -18,13 +18,14 @@ zip = ["dep:zip"]
 jpeg-jd = ["dep:jpeg-decoder"]
 jpeg-zune = ["dep:image"]
 jpeg = ["jpeg-jd", "jpeg-zune"]
+image = ["dep:image", "image/png", "image/webp", "image/tiff", "image/bmp", "image/gif", "image/jpeg"]
 base64 = ["dep:base64"]
 dirlist = ["dep:walkdir"]
 mpmc = ["dep:async-channel", "dep:tokio"]
 civil_time = ["dep:chrono"]
 locks = ["dep:parking_lot"]
 parallel = ["dep:rayon"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -104,6 +105,11 @@ required-features = ["jpeg-jd"]
 name = "old_jpeg_zune"
 path = "src/bin/old_jpeg.rs"
 required-features = ["jpeg-zune"]
+
+[[bin]]
+name = "old_image"
+path = "src/bin/old_image.rs"
+required-features = ["image"]
 
 [[bin]]
 name = "old_base64"

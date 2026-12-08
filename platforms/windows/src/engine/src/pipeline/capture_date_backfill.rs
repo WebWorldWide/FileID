@@ -237,11 +237,8 @@ mod tests {
         tiff.extend_from_slice(&0u32.to_le_bytes());
         tiff.extend_from_slice(&data);
 
-        let mut encoded = std::io::Cursor::new(Vec::new());
-        image::RgbImage::from_pixel(8, 8, image::Rgb([90, 140, 200]))
-            .write_to(&mut encoded, image::ImageFormat::Jpeg)
-            .unwrap();
-        let encoded = encoded.into_inner();
+        let img = fileid_image::Image::from_pixel(8, 8, fileid_image::Layout::Rgb, &[90, 140, 200]);
+        let encoded = fileid_image::encode_jpeg(&img, 85).unwrap();
         let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1];
         out.extend_from_slice(&((tiff.len() + 8) as u16).to_be_bytes());
         out.extend_from_slice(b"Exif\0\0");
@@ -321,9 +318,8 @@ mod tests {
         let close = root.join("close.jpg");
         std::fs::write(&dated, jpeg_taken_at("2019:07:04 12:00:00", "+00:00", "25")).unwrap();
         std::fs::write(&close, jpeg_taken_at("2019:07:04 12:00:00", "+00:00", "")).unwrap();
-        let mut encoded = std::io::Cursor::new(Vec::new());
-        image::RgbImage::from_pixel(8, 8, image::Rgb([1, 2, 3])).write_to(&mut encoded, image::ImageFormat::Jpeg).unwrap();
-        std::fs::write(&plain, encoded.into_inner()).unwrap();
+        let img = fileid_image::Image::from_pixel(8, 8, fileid_image::Layout::Rgb, &[1, 2, 3]);
+        std::fs::write(&plain, fileid_image::encode_jpeg(&img, 85).unwrap()).unwrap();
         let clip = root.join("clip.mp4");
         std::fs::write(&clip, crate::util::video_creation_date::tests::synthetic_mp4(1_791_128_655)).unwrap();
         let outside = scratch.join("Elsewhere.jpg");

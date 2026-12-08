@@ -13,12 +13,14 @@ fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     anyhow::ensure!(args.len() == 2, "usage: eye_state_eval <face_landmarks.onnx> <jobs.jsonl>");
     let mut mesh = FaceMesh::load(&args[0])?;
-    let mut loaded: Option<(String, image::RgbImage)> = None;
+    let mut loaded: Option<(String, fileid_image::Image)> = None;
     for line in std::fs::read_to_string(&args[1])?.lines().filter(|l| !l.trim().is_empty()) {
         let job: serde_json::Value = serde_json::from_str(line)?;
         let path = job["image"].as_str().unwrap_or_default().to_owned();
         if loaded.as_ref().is_none_or(|(p, _)| *p != path) {
-            loaded = Some((path.clone(), image::open(&path)?.to_rgb8()));
+            let img = fileid_image::open(&path, &fileid_image::Limits::default())?
+                .into_layout(fileid_image::Layout::Rgb);
+            loaded = Some((path.clone(), img));
         }
         let (_, rgb) = loaded.as_ref().unwrap();
         let b: Vec<f32> = job["bbox"].as_array().into_iter().flatten().filter_map(|v| v.as_f64()).map(|v| v as f32).collect();
@@ -36,7 +38,7 @@ fn main() -> anyhow::Result<()> {
             score: 1.0,
         };
         let started = std::time::Instant::now();
-        let ratio = mesh.eye_ratio(rgb.as_raw(), rgb.width(), rgb.height(), &face)?;
+        let ratio = mesh.eye_ratio(rgb.data(), rgb.width(), rgb.height(), &face)?;
         println!("{}", serde_json::json!({"id": job["id"], "ratio": ratio, "ms": started.elapsed().as_secs_f64() * 1000.0}));
     }
     Ok(())

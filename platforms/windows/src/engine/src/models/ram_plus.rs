@@ -307,10 +307,9 @@ impl RamPlusTagger {
     /// `resize` is a plain copy at equal dimensions, so feeding the result back through `preprocess` yields the same
     /// tensor.
     pub fn resize_to_input(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
-        let src = image::ImageBuffer::<image::Rgb<u8>, &[u8]>::from_raw(width, height, rgb)
+        let src = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb.to_vec())
             .ok_or_else(|| anyhow::anyhow!("RAM++ preprocess: bad RGB buffer"))?;
-        Ok(image::imageops::resize(&src, INPUT_SIZE, INPUT_SIZE, image::imageops::FilterType::Triangle)
-            .into_raw())
+        Ok(src.resize(INPUT_SIZE, INPUT_SIZE, fileid_image::Filter::Triangle).into_data())
     }
 }
 

@@ -176,11 +176,7 @@ pub(crate) fn name_from_transcript(transcript: &str) -> Option<(String, String)>
 
 pub(crate) fn validate_vlm_image_dimensions(path: &std::path::Path) -> anyhow::Result<(u32, u32)> {
     let redacted = crate::platform::redact_path_for_log(path);
-    let (width, height) = image::ImageReader::open(path)
-        .map_err(|e| anyhow::anyhow!("open {redacted}: {e}"))?
-        .with_guessed_format()
-        .map_err(|e| anyhow::anyhow!("guess format {redacted}: {e}"))?
-        .into_dimensions()
+    let (width, height) = fileid_image::dimensions(path)
         .map_err(|e| anyhow::anyhow!("dimensions {redacted}: {e}"))?;
     validate_vlm_pixel_count(width, height)?;
     Ok((width, height))

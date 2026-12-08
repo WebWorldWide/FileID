@@ -2,7 +2,6 @@
 //! aspect-preserved, never upscaled), base64-encoded into `thumbnailGenerated`. On ANY failure the reply carries empty
 //! `bytes` (no frame), so an app waiting on it moves on at once instead of timing out, and a redacted warning is logged.
 
-use std::io::Cursor;
 use std::sync::OnceLock;
 
 
@@ -51,15 +50,13 @@ async fn build_thumbnail_b64(path: &str, long_side: u32) -> anyhow::Result<Strin
     let frame = tokio::task::spawn_blocking(move || crate::shell::video::keyframe_25pct(&p)).await??;
 
     let crate::shell::video::VideoFrame { width, height, rgb, .. } = frame;
-    let src = image::RgbImage::from_raw(width, height, rgb)
+    let src = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
         .ok_or_else(|| anyhow::anyhow!("video frame buffer mismatch"))?;
 
     let (dst_w, dst_h) = fit_long_side(width, height, long_side);
-    let resized = image::imageops::resize(&src, dst_w, dst_h, image::imageops::FilterType::Triangle);
+    let resized = src.resize(dst_w, dst_h, fileid_image::Filter::Triangle);
 
-    let mut buf: Vec<u8> = Vec::new();
-    image::DynamicImage::ImageRgb8(resized)
-        .write_to(&mut Cursor::new(&mut buf), image::ImageFormat::Jpeg)?;
+    let buf = fileid_image::encode_jpeg(&resized, 75)?;
 
     Ok(crate::util::base64::encode(&buf))
 }

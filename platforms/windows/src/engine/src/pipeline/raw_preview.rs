@@ -308,10 +308,13 @@ mod tests {
     use super::*;
 
     fn jpeg(width: u32, height: u32) -> Vec<u8> {
-        let img = image::RgbImage::from_pixel(width, height, image::Rgb([200, 30, 30]));
-        let mut out = std::io::Cursor::new(Vec::new());
-        img.write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
-        out.into_inner()
+        let img = fileid_image::Image::from_pixel(
+            width,
+            height,
+            fileid_image::Layout::Rgb,
+            &[200, 30, 30],
+        );
+        fileid_image::encode_jpeg(&img, 85).unwrap()
     }
 
     fn fake_raw(small: &[u8], large: &[u8]) -> Vec<u8> {
@@ -350,7 +353,7 @@ mod tests {
         let raw = fake_raw(&small, &large);
         let found = largest_embedded_jpeg(&raw).expect("preview");
         assert_eq!(found.len(), large.len());
-        let img = image::load_from_memory_with_format(found, image::ImageFormat::Jpeg).unwrap();
+        let img = fileid_image::decode_as(found, fileid_image::Format::Jpeg, &fileid_image::Limits::default()).unwrap();
         assert_eq!((img.width(), img.height()), (1616, 1080));
     }
 
@@ -436,7 +439,7 @@ mod tests {
         let preview = jpeg(1620, 1080);
         let cr3 = fake_cr3(&thumb, &preview);
         let found = largest_embedded_jpeg(&cr3).expect("PRVW preview");
-        let img = image::load_from_memory_with_format(found, image::ImageFormat::Jpeg).unwrap();
+        let img = fileid_image::decode_as(found, fileid_image::Format::Jpeg, &fileid_image::Limits::default()).unwrap();
         assert_eq!((img.width(), img.height()), (1620, 1080));
         assert_eq!(orientation(&cr3), Some(6));
         assert!(is_raw_extension("CR3"));
@@ -576,7 +579,7 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         let start = std::time::Instant::now();
         let found = largest_embedded_jpeg(&bytes).expect("preview");
-        let img = image::load_from_memory_with_format(found, image::ImageFormat::Jpeg).expect("decodable preview");
+        let img = fileid_image::decode_as(found, fileid_image::Format::Jpeg, &fileid_image::Limits::default()).expect("decodable preview");
         eprintln!("{}x{} ({} KB) in {:?}", img.width(), img.height(), found.len() / 1024, start.elapsed());
         assert!(img.width().max(img.height()) >= 1024);
     }
