@@ -40,6 +40,17 @@ struct IPCProtocolTests {
         }
     }
 
+    @Test func hardwareFromAnEngineThatStillSendsGpuPackFlagsDecodes() throws {
+        let json = #"{"gpuVendor":"nvidia","executionProvider":"tract-cpu","physicalCpuCores":8,"cudaPackPresent":false,"openvinoPackPresent":true,"qnnPackPresent":false,"recommendation":""}"#
+        let hardware = try IPCCoder.decoder.decode(HardwareInfo.self, from: Data(json.utf8))
+        #expect(hardware.physicalCpuCores == 8)
+        #expect(hardware.executionProvider == "tract-cpu")
+        let written = try #require(JSONSerialization.jsonObject(with: IPCCoder.encoder.encode(hardware)) as? [String: Any])
+        #expect(written["cudaPackPresent"] == nil)
+        #expect(written["openvinoPackPresent"] == nil)
+        #expect(written["qnnPackPresent"] == nil)
+    }
+
     @Test func photoEnlargementRecipesKeepLegacyAndExplicitFlags() throws {
         let legacy = try JSONDecoder().decode(ToolRecipe.self, from: Data(#"{"kind":"photo","format":"png","maxDimension":64}"#.utf8))
         #expect(legacy.allowUpscale == nil)

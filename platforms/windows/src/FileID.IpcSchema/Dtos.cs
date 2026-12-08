@@ -165,17 +165,14 @@ public sealed record MergeSuggestions(
 
 /// <summary>
 /// Hardware probe surfaced by the engine on startup. Settings → Performance
-/// renders this so the user can see which acceleration path is in use and
-/// which Performance Pack would unlock more throughput.
+/// renders it. Engines before IPC 1.33 also send cudaPackPresent,
+/// openvinoPackPresent and qnnPackPresent; they are ignored.
 /// </summary>
 public sealed record HardwareInfo(
     string GpuVendor,
     string? AdapterName,
     string ExecutionProvider,
     uint PhysicalCpuCores,
-    bool CudaPackPresent,
-    bool OpenvinoPackPresent,
-    bool QnnPackPresent,
     string Recommendation,
     // adaptive-utilization diagnostics. All optional with sensible
     // defaults so an old engine talking to a new app still deserializes.

@@ -23,8 +23,5 @@ internal static class ModelDisplaySize
             ["face_mesh"] = 5,                    // Face Mesh landmarks ONNX (~4.9 MB, Apache-2.0)
             ["mobileclip_s2"] = 352,        // CLIP ViT-B/32 vision ONNX (~335 MB, MIT)
             ["clip_text"] = (254 + 1 + 1),          // ≈ 256 with vocab + merges
-            ["cudnn_runtime_x64"] = 430,
-            ["ort_cuda_x64"] = 1_164,
-            ["ort_openvino_x64"] = 40,
         };
 }

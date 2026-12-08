@@ -28,9 +28,7 @@ public class AppSettingsTests
         Assert.False(s.PeopleHideUnknown);
         Assert.Null(s.GpuExecutionProviderOverride);
         Assert.False(s.WelcomeSheetSeen);
-        Assert.False(s.DisableAutoInstallCuda);
         Assert.False(s.DisableAutoInstallVulkanRuntime);
-        Assert.False(s.DisableAutoInstallCudnn);
         Assert.Equal("qwen2_5_vl_7b", s.SelectedVlmModelKind);
         Assert.Equal(5, s.SchemaVersion);
     }
@@ -114,9 +112,7 @@ public class AppSettingsTests
             PeopleHideUnknown = true,
             GpuExecutionProviderOverride = "directml",
             WelcomeSheetSeen = true,
-            DisableAutoInstallCuda = true,
             DisableAutoInstallVulkanRuntime = true,
-            DisableAutoInstallCudnn = true,
             SchemaVersion = 1,
         };
 
@@ -134,9 +130,7 @@ public class AppSettingsTests
         Assert.Equal(original.PeopleHideUnknown, decoded.PeopleHideUnknown);
         Assert.Equal(original.GpuExecutionProviderOverride, decoded.GpuExecutionProviderOverride);
         Assert.Equal(original.WelcomeSheetSeen, decoded.WelcomeSheetSeen);
-        Assert.Equal(original.DisableAutoInstallCuda, decoded.DisableAutoInstallCuda);
         Assert.Equal(original.DisableAutoInstallVulkanRuntime, decoded.DisableAutoInstallVulkanRuntime);
-        Assert.Equal(original.DisableAutoInstallCudnn, decoded.DisableAutoInstallCudnn);
         Assert.Equal(original.SchemaVersion, decoded.SchemaVersion);
     }
 

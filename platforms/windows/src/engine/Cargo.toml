@@ -77,7 +77,7 @@ fileid-llm = { version = "0.1.0", path = "../../../../shared/crates/fileid-llm",
 # CLIP/BGE semantic search above ~5 k vectors; see shared/docs/DECISIONS.md.
 fileid-ann = { version = "0.1.0", path = "../../../../shared/crates/fileid-ann" }
 
-# Zip reading for the llama.cpp runtime and Performance Pack downloads and for OOXML, ODF and EPUB text extraction.
+# Zip reading for the llama.cpp runtime download and for OOXML, ODF and EPUB text extraction.
 fileid-zip = { version = "0.1.0", path = "../../../../shared/crates/fileid-zip" }
 
 # Title, artist and album tags of audio files (mp3, flac, m4a, ogg, wav, mkv, adts); in-house, bounded, no dependencies.
