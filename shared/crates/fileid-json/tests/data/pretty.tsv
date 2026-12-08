@@ -1,0 +1,7 @@
+# serde_json 1.0.157: compact input TAB to_string_pretty as a JSON string
+{"b":[1,2,{"c":{}}],"a":[],"e":{"x":"y\n\"z"},"f":1.5e300,"g":null}	"{\n  \"a\": [],\n  \"b\": [\n    1,\n    2,\n    {\n      \"c\": {}\n    }\n  ],\n  \"e\": {\n    \"x\": \"y\\n\\\"z\"\n  },\n  \"f\": 1.5e+300,\n  \"g\": null\n}"
+[]	"[]"
+{}	"{}"
+[[[]],{}]	"[\n  [\n    []\n  ],\n  {}\n]"
+"s"	"\"s\""
+{"a":{"b":{"c":[true,false]}}}	"{\n  \"a\": {\n    \"b\": {\n      \"c\": [\n        true,\n        false\n      ]\n    }\n  }\n}"
