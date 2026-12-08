@@ -106,7 +106,22 @@ pub fn to_vec<T: ToJson + ?Sized>(value: &T) -> Result<Vec<u8>> {
 
 /// Writes compact JSON to `writer` in one `write_all`.
 pub fn to_writer<W: std::io::Write, T: ToJson + ?Sized>(mut writer: W, value: &T) -> Result<()> {
-    writer.write_all(&to_vec(value)?).map_err(Error::io)
+    thread_local! {
+        static SCRATCH: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    SCRATCH.with(|scratch| match scratch.try_borrow_mut() {
+        Ok(mut buffer) => {
+            buffer.clear();
+            value.write_json(&mut buffer);
+            let written = writer.write_all(&buffer);
+            // A rare huge document should not pin its buffer for the thread's lifetime.
+            if buffer.capacity() > 1 << 20 {
+                *buffer = Vec::new();
+            }
+            written.map_err(Error::io)
+        }
+        Err(_) => writer.write_all(&to_vec(value)?).map_err(Error::io),
+    })
 }
 
 /// JSON laid out as serde_json's pretty printer does (two-space indent).
