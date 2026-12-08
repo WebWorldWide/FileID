@@ -152,7 +152,7 @@ async fn load_scan_models(
         return Err(ModelLoadFailure::new("gpu_device_removed", crate::coordinator::GPU_DEVICE_REMOVED_MESSAGE));
     }
 
-    // An installed model whose weights fail to load (corrupt or AV-quarantined .onnx, or a graph tract cannot compile)
+    // An installed model whose weights fail to load (corrupt or AV-quarantined .onnx, or a graph the runtime cannot compile)
     // must abort the scan, not skip its stage: a skipped stage still stamps every file failed=0 with a fresh
     // scanned_at, the incremental skip-set (scan_session.rs) never retries them, and the face/embedding stage stays
     // empty even after repair. Aborting leaves files un-stamped for a later scan. Workers wait for this result, so no

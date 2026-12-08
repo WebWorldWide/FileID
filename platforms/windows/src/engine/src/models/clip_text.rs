@@ -3,11 +3,10 @@
 use crate::util::vector_math::l2_normalize;
 use std::path::{Path, PathBuf};
 
-use crate::util::error::{Context, Result, compat as anyhow};
-use ndarray::Array2;
+use crate::util::error::{Context, Result, bail, format_err};
 
 use super::clip_tokenizer::ClipTokenizer;
-use super::inference_shim::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference::{load_session, Array2, Dim, InferenceSession, InputSpec};
 
 const CONTEXT_LEN: usize = 77;
 
@@ -21,9 +20,9 @@ impl ClipText {
     pub fn load<P: AsRef<Path>>(weights: P, tokenizer: ClipTokenizer) -> Result<Self> {
         let path = weights.as_ref();
         if !path.exists() {
-            anyhow::bail!("CLIP text weights missing at {}", path.display());
+            bail!("CLIP text weights missing at {}", path.display());
         }
-        let directory = path.parent().ok_or_else(|| anyhow::anyhow!("CLIP weights have no directory"))?;
+        let directory = path.parent().ok_or_else(|| format_err!("CLIP weights have no directory"))?;
         let (vocab, merges) = (directory.join("vocab.json"), directory.join("merges.txt"));
         let checks = [(path, "clip_text", 0), (vocab.as_path(), "clip_text", 1), (merges.as_path(), "clip_text", 2)];
         let (session, input_name) = super::clip_space::load_verified(&checks, || session(path))?;
@@ -41,7 +40,7 @@ impl ClipText {
             && let Some(&eot) = tokens.last() {
                 padded[CONTEXT_LEN - 1] = eot as i64;
             }
-        let input = Array2::<i64>::from_shape_vec((1, CONTEXT_LEN), padded)
+        let input = Array2::<i64>::from_shape_vec([1, CONTEXT_LEN], padded)
             .context("CLIP text input shape")?;
         let input_name = self.input_name.clone();
         let output = self
@@ -50,10 +49,10 @@ impl ClipText {
             .context("CLIP text session.run")?
             .into_iter()
             .next()
-            .ok_or_else(|| anyhow::anyhow!("CLIP text produced no outputs"))?;
+            .ok_or_else(|| format_err!("CLIP text produced no outputs"))?;
         let data = &output.data;
         if data.len() != crate::models::mobileclip::CLIP_EMBED_DIM {
-            anyhow::bail!(
+            bail!(
                 "CLIP text produced a {}-d embedding, expected {} (wrong or corrupt model? text + image encoders must share the space)",
                 data.len(),
                 crate::models::mobileclip::CLIP_EMBED_DIM
@@ -61,7 +60,7 @@ impl ClipText {
         }
         let mut emb: Vec<f32> = output.data;
         l2_normalize(&mut emb);
-        if !super::clip_space::valid(&emb) { anyhow::bail!("Invalid CLIP text embedding") }
+        if !super::clip_space::valid(&emb) { bail!("Invalid CLIP text embedding") }
         Ok(emb)
     }
 
@@ -83,7 +82,7 @@ impl ClipText {
                     flat[qi * CONTEXT_LEN + (CONTEXT_LEN - 1)] = eot as i64;
                 }
         }
-        let input = Array2::<i64>::from_shape_vec((batch, CONTEXT_LEN), flat)
+        let input = Array2::<i64>::from_shape_vec([batch, CONTEXT_LEN], flat)
             .context("CLIP text batch input shape")?;
         let input_name = self.input_name.clone();
         let output = self
@@ -92,17 +91,17 @@ impl ClipText {
             .context("CLIP text batch session.run")?
             .into_iter()
             .next()
-            .ok_or_else(|| anyhow::anyhow!("CLIP text produced no outputs"))?;
+            .ok_or_else(|| format_err!("CLIP text produced no outputs"))?;
         let data = &output.data;
         if data.len() % batch != 0 {
-            anyhow::bail!(
+            bail!(
                 "CLIP text batch output len {} not divisible by batch {batch}",
                 data.len()
             );
         }
         let dim = data.len() / batch;
         if dim != crate::models::mobileclip::CLIP_EMBED_DIM {
-            anyhow::bail!(
+            bail!(
                 "CLIP text produced {dim}-d embeddings, expected {} (wrong or corrupt model?)",
                 crate::models::mobileclip::CLIP_EMBED_DIM
             );
@@ -111,7 +110,7 @@ impl ClipText {
         for i in 0..batch {
             let mut emb = data[i * dim..(i + 1) * dim].to_vec();
             l2_normalize(&mut emb);
-            if !super::clip_space::valid(&emb) { anyhow::bail!("Invalid CLIP text embedding") }
+            if !super::clip_space::valid(&emb) { bail!("Invalid CLIP text embedding") }
             out.push(emb);
         }
         Ok(out)

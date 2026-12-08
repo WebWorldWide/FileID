@@ -86,7 +86,7 @@ pub(crate) fn pool(_: &Path, _: f64, _: &Path, _: &AtomicBool) -> Result<Pool> {
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
 pub(crate) const POOL_MAX_SIDE: u32 = 448;
 
-/// MLX through FileIDAppleKit in the Mac-hosted engine, tract elsewhere. `None` when neither
+/// MLX through FileIDAppleKit in the Mac-hosted engine, fileid-nn elsewhere. `None` when neither
 /// can load; callers fall back to luma.
 enum ClipEncoder {
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]

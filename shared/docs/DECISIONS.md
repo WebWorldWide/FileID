@@ -1,3 +1,36 @@
+## 2026-12-08 — fileid-nn replaces tract and ndarray in the engine (`agent/owned-nn`)
+
+- **What.** `shared/crates/fileid-nn` is FileID's own ONNX runtime: no dependencies, Apache-2.0. It runs the seven engine models (CLIP image and text, BGE-small, RAM++, YuNet, SFace, face mesh) through the unchanged `models/inference.rs` seam. `tract-onnx`, `tract-linalg`, `ndarray` and `log` (with `logging/log_bridge.rs`) leave the engine. tract survives only in `shared/bench/old`, which never ships.
+- **Correctness gates, recorded with tract before the switch** (24 real photos read-only, 36 faces, 24 texts; `models/nn_parity_tests.rs`, ignored, env-gated):
+  - CLIP image, CLIP text and BGE: cosine 1.000000000.
+  - SFace: cosine ≥ 0.999998.
+  - RAM++: tag sets identical on 24/24; logits cosine ≥ 0.99999995.
+  - YuNet: identical detections after NMS on 24/24.
+  - Face mesh: eye-ratio deviation 5e-6.
+  - The ONNX Runtime 1.22.0 goldens pass unchanged (not rebased).
+- **Why the AMX kernel.** On Apple silicon the f32 GEMM micro-kernel drives the undocumented AMX coprocessor, the same way tract-linalg's `apple_amx_mmm_f32_32x32` does. It carries CLIP image and RAM++. Accelerate's `cblas_sgemm` was measured and was slower than our kernel on the cold, packed weights the models use, so it is not linked. `FILEID_NN_NO_AMX=1` falls back to NEON.
+- **f16 weights stay f16.** RAM++'s f16 weights stay half-precision in memory. They are widened exactly into f32 per GEMM block, with f32 accumulation. This is why peak RSS for RAM++ is below tract's f32-widened graph.
+- **Threads.** `FILEID_NN_THREADS` is the new name; `FILEID_TRACT_THREADS` is still read. `inference::single_threaded` replaces `tract_linalg`'s `SingleThread` executor scope in `apple/faces.rs`.
+- **Backend label.** It is now `fileid-nn-cpu`, renamed everywhere `tract-cpu` was: the IPC conformance fixture, Hardware, the Windows Settings mapping, and `real_data_validation.py`.
+- **Concurrent sessions.** Sessions loaded from one file share one model, so a pool of N sessions costs N sets of scratch buffers (a few MB each for BGE), not N copies of the weights. A plan for a new input shape is built outside the plan-cache lock. The worker pool has 8 job slots: sessions running at once each publish their own ops, and idle workers, plus owners waiting on their own ops, serve any slot. When several BGE sessions are alive, BgeText runs single-threaded. For short texts, four single-threaded sessions embed 476-499 docs/s, against 306-344 when sharing the workers (tract: 395-426 and 351-391).
+- **Measurements** (M1 Pro, 8 threads, 7 alternating rounds, 75 of 98 runs started at 1-minute load < 6, the rest at 6-16). fileid-nn's median latency beat tract's in all 7 rounds for every model:
+
+  | Model | tract | fileid-nn |
+  |---|---|---|
+  | YuNet | 13.0 ms | 6.9 ms |
+  | SFace | 12.3 ms | 4.1 ms |
+  | Face mesh | 12.6 ms | 4.9 ms |
+  | CLIP image | 22.8 ms | 18.0 ms |
+  | CLIP text | 23.9 ms | 13.2 ms |
+  | BGE | 7.2 ms | 5.2 ms |
+  | RAM++ | 705 ms | 388 ms |
+
+  - Model load: 2-195 ms, against tract's 30-1402 ms.
+  - Peak RSS for RAM++: 2.2 GB, against 4.2 GB.
+  - BGE document pool, 4 single-threaded sessions: 62 docs/s at 240 MB, against tract's 62 docs/s at 767 MB.
+  - Stripped engine: 38.4 MB to 17.3 MB. Normal-dependency crates: 133 to 62. Clean release build at `-j 4`: 608 s to 324 s.
+  - Still behind tract: single-threaded YuNet uses about 10% more CPU. Four multi-threaded BGE sessions on short texts are about 11% slower, which is why the engine runs pooled BGE single-threaded.
+
 ## 2026-12-07 — Zero-dependency logging, CLI parsing, and native SQLite3 on macOS
 
 Replaced three remaining infrastructure dependencies with focused in-house implementations: (1) `shared/crates/fileid-log` (`#![forbid(unsafe_code)]`, 0 deps) replaces `tracing` / `tracing-core` while preserving golden byte-for-byte subscriber output and improving 8-thread burst throughput; (2) `platforms/cli/src/args.rs` replaces `clap`, eliminating all CLI-only third-party crates (60 normal crates total) and shrinking stripped `fileid` to 6.44 MB alongside `lto = "fat"` and `codegen-units = 1` in CLI/TUI; and (3) `platforms/apple/app/Sources/FileID/Database/SQLiteReadDB.swift` wraps macOS system `SQLite3` (`-lsqlite3`) with a 6-connection WAL read pool, `localizedStandardCompare` collation, and `sqlite3_interrupt` task cancellation, removing `GRDB.swift` (12 Swift packages remaining).

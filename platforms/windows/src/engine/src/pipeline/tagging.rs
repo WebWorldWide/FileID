@@ -953,7 +953,7 @@ fn worker_models(models: Arc<ModelStack>) -> WorkerModels {
     let vision_cap = pool_size.min(VISION_CONCURRENCY);
     let clip_cap = CLIP_CONCURRENCY;
     fileid_log::info!(
-        backend = if models.apple_scan { "apple-adapters (MLX, Vision) with tract fallbacks" } else { crate::models::runtime::inference_backend() },
+        backend = if models.apple_scan { "apple-adapters (MLX, Vision) with fileid-nn fallbacks" } else { crate::models::runtime::inference_backend() },
         pool_size,
         vision_cap,
         clip_cap,

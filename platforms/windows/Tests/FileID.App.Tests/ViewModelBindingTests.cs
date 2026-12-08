@@ -234,11 +234,11 @@ public class HardwareInfoTests
         var hw = new HardwareInfo(
             GpuVendor: "nvidia",
             AdapterName: "NVIDIA GeForce RTX 2060",
-            ExecutionProvider: "tract-cpu",
+            ExecutionProvider: "fileid-nn-cpu",
             PhysicalCpuCores: 8,
             Recommendation: "");
         Assert.Equal("nvidia", hw.GpuVendor);
-        Assert.Equal("tract-cpu", hw.ExecutionProvider);
+        Assert.Equal("fileid-nn-cpu", hw.ExecutionProvider);
         Assert.Equal(8u, hw.PhysicalCpuCores);
     }
 }

@@ -302,7 +302,7 @@ public class SchemaConformanceTests
     private static HardwareInfo ExampleHardware() => new(
         GpuVendor: "nvidia",
         AdapterName: "NVIDIA GeForce RTX 2060",
-        ExecutionProvider: "tract-cpu",
+        ExecutionProvider: "fileid-nn-cpu",
         PhysicalCpuCores: 8,
         Recommendation: "");
 
