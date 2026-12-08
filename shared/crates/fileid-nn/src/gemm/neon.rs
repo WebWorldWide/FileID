@@ -6,9 +6,10 @@ pub const MR: usize = 8;
 pub const NR: usize = 12;
 
 /// # Safety
-/// `a` holds `k·8` and `b` `k·12` readable floats; `c` addresses an 8×12 tile with rows `ldc` apart.
+/// `a` holds `k·8` readable floats and `b` `k` rows of 12, `ldb` apart; `c` addresses an 8×12 tile
+/// with rows `ldc` apart.
 #[target_feature(enable = "neon")]
-pub unsafe fn kernel(k: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: usize, first: bool) {
+pub unsafe fn kernel(k: usize, a: *const f32, b: *const f32, ldb: usize, c: *mut f32, ldc: usize, first: bool) {
     let mut acc = [[vdupq_n_f32(0.0); 3]; 8];
     macro_rules! row {
         ($acc:ident, $b0:ident, $b1:ident, $b2:ident, $a:ident, $lane:literal) => {
@@ -19,14 +20,14 @@ pub unsafe fn kernel(k: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: u
     }
     let [mut c0, mut c1, mut c2, mut c3, mut c4, mut c5, mut c6, mut c7] = acc;
     for p in 0..k {
-        // SAFETY: step `p < k` reads floats `p·8..p·8+8` of `a` and `p·12..p·12+12` of `b`.
+        // SAFETY: step `p < k` reads floats `p·8..p·8+8` of `a` and `p·ldb..p·ldb+12` of `b`.
         let (a0, a1, b0, b1, b2): (float32x4_t, float32x4_t, float32x4_t, float32x4_t, float32x4_t) = unsafe {
             (
                 vld1q_f32(a.add(p * 8)),
                 vld1q_f32(a.add(p * 8 + 4)),
-                vld1q_f32(b.add(p * 12)),
-                vld1q_f32(b.add(p * 12 + 4)),
-                vld1q_f32(b.add(p * 12 + 8)),
+                vld1q_f32(b.add(p * ldb)),
+                vld1q_f32(b.add(p * ldb + 4)),
+                vld1q_f32(b.add(p * ldb + 8)),
             )
         };
         row!(c0, b0, b1, b2, a0, 0);

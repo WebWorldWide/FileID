@@ -416,7 +416,10 @@ impl Graph {
                     let div = self.nodes.iter().position(|n| n.outputs[0] == erf_in)?;
                     let dn = &self.nodes[div];
                     let x = dn.inputs[0]?;
-                    let divisor = self.scalar(dn.inputs[1]).filter(|_| Self::is_bin(dn, Bin::Div))?;
+                    if !Self::is_bin(dn, Bin::Div) {
+                        return None;
+                    }
+                    let divisor = self.scalar(dn.inputs[1])?;
                     if self.sole(&consumers, erf_in) != Some(i) {
                         return None;
                     }
@@ -606,7 +609,7 @@ impl Graph {
                 continue;
             }
             let Op::Conv(conv) = &node.op else { continue };
-            let (Some(x), Some(wv)) = (node.inputs[0], node.inputs[1]) else {
+            let (Some(x), Some(wv)) = (node.inputs[0], node.inputs.get(1).copied().flatten()) else {
                 continue;
             };
             let Some(w) = self.consts[wv].clone() else { continue };
@@ -648,6 +651,22 @@ impl Graph {
                 dead[bn] = true;
                 out = self.nodes[bn].outputs[0];
             }
+            // ONNX Runtime fuses `Conv → Add` into one convolution that accumulates onto the other
+            // addend before its bias, which rounds differently from adding after; do the same.
+            let mut residual = None;
+            if conv.attrs.group == 1
+                && (co, w.shape[1]) != (1, 1)
+                && let Some(a) = self.sole(&consumers, out)
+                && let Op::Binary(Bin::Add) = self.nodes[a].op
+                && let [Some(p), Some(q)] = self.nodes[a].inputs[..]
+                && p != q
+            {
+                let z = if p == out { q } else { p };
+                if self.consts[z].is_none() {
+                    residual = Some((z, a));
+                    out = self.nodes[a].outputs[0];
+                }
+            }
             let mut act = FusedAct::None;
             if let Some(a) = self.sole(&consumers, out) {
                 let an = &self.nodes[a];
@@ -672,12 +691,19 @@ impl Graph {
                     _ => {}
                 }
             }
-            let packed = ConvWeights::packed(conv.attrs.clone(), &weight, bias, act)?;
+            let mut packed = ConvWeights::packed(conv.attrs.clone(), &weight, bias, act)?;
+            packed.residual = residual.is_some();
             drop((w, weight));
             self.release(&consumers, wv);
-            self.nodes[i] = Node {
+            // A fused residual may be computed after the convolution's input, so the node takes the
+            // Add's place, where both are ready.
+            let at = residual.map_or(i, |(_, add)| add);
+            if at != i {
+                dead[i] = true;
+            }
+            self.nodes[at] = Node {
                 op: Op::Conv(Arc::new(packed)),
-                inputs: vec![Some(x)],
+                inputs: std::iter::once(Some(x)).chain(residual.map(|(z, _)| Some(z))).collect(),
                 outputs: vec![out],
             };
         }

@@ -5691,3 +5691,20 @@ Measured on an M1 Pro (16 GB) with the app-hosted engine (`apple-adapters`) on r
   - BGE document pool, 4 single-threaded sessions: 62 docs/s at 240 MB, against tract's 62 docs/s at 767 MB.
   - Stripped engine: 38.4 MB to 17.3 MB. Normal-dependency crates: 133 to 62. Clean release build at `-j 4`: 608 s to 324 s.
   - Still behind tract: single-threaded YuNet uses about 10% more CPU. Four multi-threaded BGE sessions on short texts are about 11% slower, which is why the engine runs pooled BGE single-threaded.
+
+## 2026-12-08 — fileid-nn follows ONNX Runtime's rounding order; the pool's sharing policy stays
+
+- **Rounding order.** fileid-nn now adds in the same order as ONNX Runtime 1.22's CPU kernels where the two differed:
+  - **Depthwise 3x3:** a fused multiply-add chain over the taps in row-major order, with the bias added last.
+  - **`Conv → Add`:** fused, like ORT's `FusedConv`. The output starts as the other addend, and the product accumulates onto it before the bias and activation, giving `((Z + Σ) + b) → act` instead of `((Σ + b) + Z) → act`.
+- **Why:** deep conv nets amplify a one-ulp difference. With every residual conv output exposed, which blocks ORT's fusion, fileid-nn already matched ORT bit for bit on all 223 face-mesh tensors. With fusion, face mesh's RMS distance from ORT over 24 inputs drops from 7.0e-5 to 7.2e-10, and YuNet's from 2.3e-7 to 9.1e-9. Neither change costs speed.
+- **RAM++ is not chased further.** ORT runs RAM++'s Cast-to-f16 regions in f16: its intermediates are f16-representable. fileid-nn, like tract, computes in f32. Rounding at each Cast moved the RMS distance from 4.5e-4 to 5.8e-4 and slowed the model, because ORT's f16 kernels also accumulate differently. fileid-nn's f32 result is already closer to ORT than tract's (RMS 4.46e-4 against 4.56e-4).
+- **The pool keeps sharing ops across concurrent inferences.** Four multi-threaded BGE sessions on short texts still trail tract. Every automatic rule that kept ops on the calling thread made another case slower, measured at the engine's 2 sessions per model and at 4:
+  - **Whole inference inline when another is running:** RAM++ at 4 sessions 25% slower.
+  - **Steps under 16M or 128M multiply-adds inline:**
+    - YuNet 17-36% slower at 2 sessions;
+    - SFace 26-31% slower;
+    - face mesh 34% slower;
+    - RAM++ 36% slower.
+  - **Op splits scaled by each inference's share of the threads:** no consistent gain.
+- **Why this is harmless:** the engine already runs pooled BGE sessions single-threaded (`BgeText`, 2026-12-08). In that configuration fileid-nn embeds 423-513 short docs/s against tract's 366-380.
