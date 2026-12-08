@@ -152,8 +152,8 @@ async fn finish(owner: &ResidentService, f: &Fixture) {
     f.tracker.shutdown().await.unwrap();
     assert_eq!(f.s.snapshot().memory_mb, 0);
 }
-fn receipt(f: &Fixture, value: serde_json::Value) {
-    std::fs::write(f.root.join("receipt.json"), serde_json::to_vec(&value).unwrap()).unwrap();
+fn receipt(f: &Fixture, value: fileid_json::Value) {
+    std::fs::write(f.root.join("receipt.json"), fileid_json::to_vec(&value).unwrap()).unwrap();
 }
 async fn request(lease: &ResidentLease, f: &Fixture) {
     let listener = f.listener.try_clone().unwrap();
@@ -226,7 +226,7 @@ async fn resident_owner_two_jobs_reuse_same_owned_process_and_model_proof() {
     assert_eq!(f.loads.load(Ordering::Relaxed), 1);
     receipt(
         &f,
-        serde_json::json!({"twoJobsOneNativeOwner":true,"fullModelHashCalls":1,"actualGeneratedLoopbackWork":true,"vendorModelLoaded":false}),
+        fileid_json::json!({"twoJobsOneNativeOwner":true,"fullModelHashCalls":1,"actualGeneratedLoopbackWork":true,"vendorModelLoaded":false}),
     );
     finish(&o, &f).await;
 }
@@ -243,7 +243,7 @@ async fn resident_owner_changed_runtime_reaps_before_new_process() {
     b.finish(true).await.unwrap();
     receipt(
         &f,
-        serde_json::json!({"runtimeByteChangeRetiredOldOwner":true,"oneResidentChargeAfterReload":true}),
+        fileid_json::json!({"runtimeByteChangeRetiredOldOwner":true,"oneResidentChargeAfterReload":true}),
     );
     finish(&o, &f).await;
 }
@@ -259,7 +259,7 @@ async fn resident_owner_changed_weight_source_refuses_and_retires_cache() {
     assert_eq!(f.s.snapshot().memory_mb, 0);
     receipt(
         &f,
-        serde_json::json!({"changedSourceRefused":true,"cacheReaped":true,"noAutomaticReload":true}),
+        fileid_json::json!({"changedSourceRefused":true,"cacheReaped":true,"noAutomaticReload":true}),
     );
     finish(&o, &f).await;
 }
@@ -277,7 +277,7 @@ async fn resident_owner_non_cpu_policy_does_not_enable_unaccounted_gpu_retention
     assert!(f.tracker.allows_fallback());
     receipt(
         &f,
-        serde_json::json!({"nonCpuPolicyNotRetained":true,"verifiedAcceleratorCapacity":false}),
+        fileid_json::json!({"nonCpuPolicyNotRetained":true,"verifiedAcceleratorCapacity":false}),
     );
     finish(&o, &f).await;
 }
@@ -291,7 +291,7 @@ async fn resident_owner_real_scheduler_pressure_reaps_idle_cache() {
     assert_eq!(f.s.snapshot().memory_mb, 0);
     receipt(
         &f,
-        serde_json::json!({"schedulerMemoryPressureReaped":true,"gpuCapacityGuessed":false}),
+        fileid_json::json!({"schedulerMemoryPressureReaped":true,"gpuCapacityGuessed":false}),
     );
     finish(&o, &f).await;
 }
@@ -303,7 +303,7 @@ async fn resident_owner_idle_expiry_reaps_without_engine_shutdown() {
     o.sweep().await.unwrap();
     assert_eq!(f.s.snapshot().memory_mb, 0);
     assert!(f.tracker.allows_fallback());
-    receipt(&f, serde_json::json!({"idleExpiryReaped":true,"trackerStillOpen":true}));
+    receipt(&f, fileid_json::json!({"idleExpiryReaped":true,"trackerStillOpen":true}));
     finish(&o, &f).await;
 }
 #[tokio::test]
@@ -318,7 +318,7 @@ async fn resident_owner_closed_owner_refuses_new_load() {
     assert_eq!(f.s.snapshot().memory_mb, 0);
     receipt(
         &f,
-        serde_json::json!({"closedOwnerDeniesCheckout":true,"noPostCloseSpawn":true}),
+        fileid_json::json!({"closedOwnerDeniesCheckout":true,"noPostCloseSpawn":true}),
     );
     finish(&o, &f).await;
 }
@@ -373,7 +373,7 @@ async fn resident_owner_waiting_checkout_cancel_preserves_current_job() {
     a.finish(true).await.unwrap();
     receipt(
         &f,
-        serde_json::json!({"waitingCheckoutCancelledOnly":true,"sweepDidNotRetireBusyLease":true}),
+        fileid_json::json!({"waitingCheckoutCancelledOnly":true,"sweepDidNotRetireBusyLease":true}),
     );
     finish(&o, &f).await;
 }
@@ -388,7 +388,7 @@ async fn resident_owner_actual_missing_registered_weights_refuse_before_runtime(
     assert_eq!(f.loads.load(Ordering::Relaxed), 0);
     receipt(
         &f,
-        serde_json::json!({"actualRegisteredMissingWeightsRefused":true,"runtimeSpawned":false}),
+        fileid_json::json!({"actualRegisteredMissingWeightsRefused":true,"runtimeSpawned":false}),
     );
     finish(&o, &f).await;
 }
@@ -426,7 +426,7 @@ async fn resident_owner_close_during_awaited_proof_denies_load() {
     assert_eq!(f.loads.load(Ordering::Relaxed), 0);
     receipt(
         &f,
-        serde_json::json!({"closeDuringProofDeniesLoad":true,"loadsAttempted":0}),
+        fileid_json::json!({"closeDuringProofDeniesLoad":true,"loadsAttempted":0}),
     );
     finish(&o, &f).await;
 }
@@ -465,7 +465,7 @@ async fn resident_owner_cancel_during_awaited_proof_denies_load() {
     assert_eq!(f.loads.load(Ordering::Relaxed), 0);
     receipt(
         &f,
-        serde_json::json!({"cancelDuringProofDeniesLoad":true,"loadsAttempted":0}),
+        fileid_json::json!({"cancelDuringProofDeniesLoad":true,"loadsAttempted":0}),
     );
     finish(&o, &f).await;
 }
@@ -509,7 +509,7 @@ async fn resident_owner_close_during_awaited_load_shuts_down_process_without_com
     assert_eq!(f.s.snapshot().memory_mb, 0);
     receipt(
         &f,
-        serde_json::json!({"closeDuringLoadReaped":true,"uncommittedServerReaped":true}),
+        fileid_json::json!({"closeDuringLoadReaped":true,"uncommittedServerReaped":true}),
     );
     finish(&o, &f).await;
 }
@@ -550,7 +550,7 @@ async fn resident_owner_cancel_during_awaited_load_shuts_down_process_without_co
     assert_eq!(f.s.snapshot().memory_mb, 0);
     receipt(
         &f,
-        serde_json::json!({"cancelDuringLoadReaped":true,"uncommittedServerReaped":true}),
+        fileid_json::json!({"cancelDuringLoadReaped":true,"uncommittedServerReaped":true}),
     );
     finish(&o, &f).await;
 }
@@ -580,7 +580,7 @@ async fn resident_owner_policy_change_during_startup_reaps_process_and_refuses()
     assert_eq!(f.s.snapshot().memory_mb, 0);
     receipt(
         &f,
-        serde_json::json!({"policyChangeDuringStartupReaped":true,"memoryShed":true}),
+        fileid_json::json!({"policyChangeDuringStartupReaped":true,"memoryShed":true}),
     );
     finish(&o, &f).await;
 }

@@ -3,7 +3,6 @@
 //! stored) stays in `pipeline::tagging`.
 
 use super::ffi;
-use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_char};
 use std::path::Path;
@@ -24,9 +23,9 @@ fn take_string(pointer: *mut c_char) -> Option<String> {
     Some(text)
 }
 
-fn take_json<T: for<'de> Deserialize<'de>>(pointer: *mut c_char) -> Option<T> {
+fn take_json<T: fileid_json::FromJson>(pointer: *mut c_char) -> Option<T> {
     let text = take_string(pointer)?;
-    match serde_json::from_str(&text) {
+    match fileid_json::from_str(&text) {
         Ok(value) => Some(value),
         Err(error) => {
             fileid_log::warn!(%error, "unreadable FileIDAppleKit reply");
@@ -35,20 +34,24 @@ fn take_json<T: for<'de> Deserialize<'de>>(pointer: *mut c_char) -> Option<T> {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default)]
 pub struct ImageInfo {
     pub width: u32,
     pub height: u32,
-    #[serde(default)]
     pub camera_model: Option<String>,
-    #[serde(default)]
     pub lat: Option<f64>,
-    #[serde(default)]
     pub lon: Option<f64>,
-    #[serde(default)]
     pub captured_at: Option<f64>,
 }
+
+fileid_json::object!(de ImageInfo {
+    width: "width",
+    height: "height",
+    camera_model: "cameraModel" [default],
+    lat: "lat" [default],
+    lon: "lon" [default],
+    captured_at: "capturedAt" [default],
+});
 
 #[derive(Debug)]
 pub struct Image {
@@ -101,57 +104,70 @@ pub fn pdf_page_image(path: &Path, max_pixel_size: u32) -> Option<Image> {
     image_from(reply, id)
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct VisionFace {
     pub bbox: String,
-    #[serde(default)]
     pub quality: Option<f64>,
     pub excluded: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(de VisionFace {
+    bbox: "bbox",
+    quality: "quality" [default],
+    excluded: "excluded",
+});
+
+#[derive(Debug, Clone)]
 pub struct PrimaryPass {
     pub complete: bool,
-    #[serde(default)]
     pub classify_tags: Vec<String>,
-    #[serde(default)]
     pub classify_confidences: BTreeMap<String, f64>,
-    #[serde(default)]
     pub face_count: usize,
-    #[serde(default)]
     pub faces: Vec<VisionFace>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(de PrimaryPass {
+    complete: "complete",
+    classify_tags: "classifyTags" [default],
+    classify_confidences: "classifyConfidences" [default],
+    face_count: "faceCount" [default],
+    faces: "faces" [default],
+});
+
+#[derive(Debug, Clone, Default)]
 pub struct TextRead {
     pub ran: bool,
-    #[serde(default)]
     pub text: Option<String>,
-    #[serde(default)]
     pub handwritten: bool,
-    #[serde(default)]
     pub fast_ms: f64,
-    #[serde(default)]
     pub careful_ms: f64,
     /// A careful read was called for but the reader was unavailable (still compiling, or paused by its breaker).
-    #[serde(default)]
     pub careful_owed: bool,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(de TextRead {
+    ran: "ran",
+    text: "text" [default],
+    handwritten: "handwritten" [default],
+    fast_ms: "fastMs" [default],
+    careful_ms: "carefulMs" [default],
+    careful_owed: "carefulOwed" [default],
+});
+
+#[derive(Debug, Clone, Default)]
 pub struct PdfRead {
     pub opened: bool,
-    #[serde(default)]
     pub text: Option<String>,
-    #[serde(default)]
     pub handwritten: bool,
-    #[serde(default)]
     pub careful_owed: bool,
 }
+
+fileid_json::object!(de PdfRead {
+    opened: "opened",
+    text: "text" [default],
+    handwritten: "handwritten" [default],
+    careful_owed: "carefulOwed" [default],
+});
 
 impl Image {
     /// The 9x8 CoreGraphics dHash, stored bit for bit. Call after Vision and CLIP: a 9x8 draw first
@@ -181,7 +197,7 @@ impl Image {
     }
 
     pub fn text_read(&self, classify_tags: &[String], tags: &[String], has_camera: bool) -> Option<TextRead> {
-        let request = serde_json::json!({ "classifyTags": classify_tags, "tags": tags, "hasCamera": has_camera });
+        let request = fileid_json::json!({ "classifyTags": classify_tags, "tags": tags, "hasCamera": has_camera });
         let request = CString::new(request.to_string()).ok()?;
         // SAFETY: `request` is NUL-terminated for the call.
         take_json(unsafe { ffi::fileid_apple_text_read(self.id, request.as_ptr()) })
@@ -195,7 +211,7 @@ impl Image {
     }
 
     pub fn ram_plus_tags(&self, pass: Option<&PrimaryPass>) -> Option<Vec<(String, f32)>> {
-        let confidences = serde_json::to_string(&pass.map(|p| &p.classify_confidences)).ok()?;
+        let confidences = fileid_json::to_string(&pass.map(|p| &p.classify_confidences)).ok()?;
         let confidences = CString::new(confidences).ok()?;
         let faces = pass.map_or(0, |p| p.face_count);
         // SAFETY: `confidences` is NUL-terminated for the call.

@@ -2,7 +2,6 @@
 //! faces/eyes/framing and, for clips, steadiness and action. Pure functions on
 //! 8-bit luma.
 
-use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 pub const VERSION: &str = "take-signals-v3";
@@ -67,7 +66,7 @@ impl Luma {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Box2 {
     pub x: f64,
     pub y: f64,
@@ -75,21 +74,33 @@ pub struct Box2 {
     pub height: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(Box2 {
+    x: "x",
+    y: "y",
+    width: "width",
+    height: "height",
+});
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Face {
     pub x: f64,
     pub y: f64,
     pub width: f64,
     pub height: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quality: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eyes_open: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(Face {
+    x: "x",
+    y: "y",
+    width: "width",
+    height: "height",
+    quality: "quality" [opt],
+    eyes_open: "eyesOpen" [opt],
+});
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct VideoSignals {
     pub duration: f64,
     pub shake: f64,
@@ -97,28 +108,45 @@ pub struct VideoSignals {
     pub peak_seconds: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(VideoSignals {
+    duration: "duration",
+    shake: "shake",
+    action: "action",
+    peak_seconds: "peakSeconds",
+});
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Signals {
     pub width: usize,
     pub height: usize,
     pub sharpness: f64,
     pub anisotropy: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject: Option<Box2>,
     pub mean_luma: f64,
     pub highlights: f64,
     pub shadows: f64,
     pub faces: Vec<Face>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub face_sharpness: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video: Option<VideoSignals>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub people: Option<Vec<Box2>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub face_long_side: Option<usize>,
 }
+
+fileid_json::object!(Signals {
+    width: "width",
+    height: "height",
+    sharpness: "sharpness",
+    anisotropy: "anisotropy",
+    subject: "subject" [opt],
+    mean_luma: "meanLuma",
+    highlights: "highlights",
+    shadows: "shadows",
+    faces: "faces",
+    face_sharpness: "faceSharpness" [opt],
+    video: "video" [opt],
+    people: "people" [opt],
+    face_long_side: "faceLongSide" [opt],
+});
 
 pub fn round4(value: f64) -> f64 {
     (value * 10_000.0).round() / 10_000.0
@@ -309,13 +337,20 @@ pub const TILE_LONG_SIDE: u32 = 2048;
 pub const TILE_GRID: usize = 2;
 pub const TILE_OVERLAP: f64 = 0.1;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tile {
     pub x: usize,
     pub y: usize,
     pub width: usize,
     pub height: usize,
 }
+
+fileid_json::object!(Tile {
+    x: "x",
+    y: "y",
+    width: "width",
+    height: "height",
+});
 
 /// Wide group shots: faces 15–30 px across at the analysis size go unseen.
 /// Look again in tiles only when the frame is large and the first pass found
@@ -848,23 +883,23 @@ pub fn clamp_box(b: Box2) -> Box2 {
 mod tests {
     #[test]
     fn shared_small_face_tiles_match_swift() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../../shared/test-corpus/take-face-tiles.json")).unwrap();
-        let faces = |value: &serde_json::Value| -> Vec<Face> { serde_json::from_value(value.clone()).unwrap() };
-        let size = |value: &serde_json::Value| usize::try_from(value.as_u64().unwrap()).unwrap();
+        let fixture: fileid_json::Value = fileid_json::from_str(include_str!("../../../../../../shared/test-corpus/take-face-tiles.json")).unwrap();
+        let faces = |value: &fileid_json::Value| -> Vec<Face> { fileid_json::from_value(value.clone()).unwrap() };
+        let size = |value: &fileid_json::Value| usize::try_from(value.as_u64().unwrap()).unwrap();
         for case in fixture["tiles"].as_array().unwrap() {
-            let expect: Vec<Tile> = serde_json::from_value(case["expect"].clone()).unwrap();
+            let expect: Vec<Tile> = fileid_json::from_value(case["expect"].clone()).unwrap();
             assert_eq!(tiles(size(&case["width"]), size(&case["height"])), expect);
         }
         for case in fixture["wantsTiles"].as_array().unwrap() {
-            let people: Option<Vec<Box2>> = serde_json::from_value(case["people"].clone()).unwrap();
+            let people: Option<Vec<Box2>> = fileid_json::from_value(case["people"].clone()).unwrap();
             let source = u32::try_from(case["sourceLongSide"].as_u64().unwrap()).unwrap();
             let wants = wants_tiles(source, size(&case["width"]), size(&case["height"]), &faces(&case["faces"]), people.as_deref());
             assert_eq!(wants, case["expect"].as_bool().unwrap(), "{}", case["name"]);
         }
         for case in fixture["placing"].as_array().unwrap() {
-            let face: Face = serde_json::from_value(case["face"].clone()).unwrap();
-            let tile: Tile = serde_json::from_value(case["tile"].clone()).unwrap();
-            let expect: Face = serde_json::from_value(case["expect"].clone()).unwrap();
+            let face: Face = fileid_json::from_value(case["face"].clone()).unwrap();
+            let tile: Tile = fileid_json::from_value(case["tile"].clone()).unwrap();
+            let expect: Face = fileid_json::from_value(case["expect"].clone()).unwrap();
             assert_eq!(placing(&face, &tile, size(&case["width"]), size(&case["height"])), expect);
         }
         for case in fixture["merge"].as_array().unwrap() {
@@ -879,7 +914,7 @@ mod tests {
                 primary_file_id: shot["primaryFileID"].as_i64().unwrap(),
                 file_ids: vec![shot["primaryFileID"].as_i64().unwrap()],
                 path: shot["path"].as_str().unwrap().into(),
-                signals: Some(serde_json::from_value(shot["signals"].clone()).unwrap()),
+                signals: Some(fileid_json::from_value(shot["signals"].clone()).unwrap()),
             })
             .collect();
         let qualities = score(&shots);
@@ -981,8 +1016,8 @@ mod tests {
     #[test]
     fn signals_round_trip_through_the_cache_json() {
         let s = signals(&pattern(64, 48, 1, 0), vec![], None);
-        let json = serde_json::to_string(&s).unwrap();
+        let json = fileid_json::to_string(&s).unwrap();
         assert!(json.contains("\"meanLuma\""));
-        assert_eq!(serde_json::from_str::<Signals>(&json).unwrap(), s);
+        assert_eq!(fileid_json::from_str::<Signals>(&json).unwrap(), s);
     }
 }

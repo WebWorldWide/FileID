@@ -45,7 +45,7 @@ fn drop_byte_identical(conn: &Connection, groups: &mut Vec<Vec<i64>>) -> Result<
     let mut hashes: HashMap<i64, Option<Vec<u8>>> = HashMap::with_capacity(ids.len());
     let mut stmt = conn.prepare("SELECT id, content_hash FROM files WHERE id IN (SELECT value FROM json_each(?1))")?;
     for chunk in ids.chunks(5000) {
-        let encoded = serde_json::to_string(chunk)?;
+        let encoded = fileid_json::to_string(chunk)?;
         let rows = stmt.query_map([encoded], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<Vec<u8>>>(1)?)))?;
         for row in rows {
             let (id, hash) = row?;
@@ -80,15 +80,15 @@ mod tests {
         conn.last_insert_rowid()
     }
 
-    fn request(mut value: serde_json::Value) -> CatalogRequest {
+    fn request(mut value: fileid_json::Value) -> CatalogRequest {
         value["requestID"] = "r".into();
         value["action"] = "similarGroups".into();
         value.as_object_mut().unwrap().retain(|_, field| !field.is_null());
-        serde_json::from_value(value).unwrap()
+        fileid_json::from_value(value).unwrap()
     }
 
     fn ask(conn: &Connection, offset: Option<i64>, limit: Option<i64>) -> CatalogResponse {
-        page(conn, &request(serde_json::json!({"offset": offset, "limit": limit}))).unwrap()
+        page(conn, &request(fileid_json::json!({"offset": offset, "limit": limit}))).unwrap()
     }
 
     #[test]
@@ -120,8 +120,8 @@ mod tests {
     #[test]
     fn an_out_of_range_page_size_is_refused() {
         let conn = library();
-        assert!(page(&conn, &request(serde_json::json!({"limit": 201}))).is_err());
-        assert!(page(&conn, &request(serde_json::json!({"limit": 0}))).is_err());
+        assert!(page(&conn, &request(fileid_json::json!({"limit": 201}))).is_err());
+        assert!(page(&conn, &request(fileid_json::json!({"limit": 0}))).is_err());
     }
 
     #[test]
@@ -129,6 +129,6 @@ mod tests {
         let conn = library();
         add(&conn, "a", Some(b"x"), 0b1);
         add(&conn, "b", Some(b"y"), 0b11);
-        assert!(page(&conn, &request(serde_json::json!({"limit": 200}))).is_ok(), "Cleanup shows at most 200 groups and asks for them in one request");
+        assert!(page(&conn, &request(fileid_json::json!({"limit": 200}))).is_ok(), "Cleanup shows at most 200 groups and asks for them in one request");
     }
 }

@@ -1,14 +1,20 @@
 //! Chunks and passages for timed-word recognisers.
 
-use serde::Deserialize;
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Segment {
     pub text: String,
     pub timestamp: f64,
     pub duration: f64,
     pub confidence: f64,
 }
+
+fileid_json::object!(de Segment {
+    text: "text",
+    timestamp: "timestamp",
+    duration: "duration",
+    confidence: "confidence",
+});
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Passage {

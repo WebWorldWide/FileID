@@ -5,7 +5,7 @@ error: expected value at line 1 column 307
 {"id":"eec3f320-68ec-47b7-8006-0ae2a272057b","payload":{"toolRequest":{"request":{"requestID":"cccbd6c6-4412-47ad-a141-72c503cb2111","action":"execute","destination":"/private/tmp/fileid-conformance-fixture/swift-written-tools-png-enlarge-preview/tree","operationID":"0DF2BEB0-6E4C-449A-B9FC-0E5A3376D822"}}}}
 error: missing field `request` at line 1 column 72
 error: invalid type: null, expected struct ToolRequest at line 1 column 85
-error: invalid length 0, expected struct ToolRequest with 7 elements at line 1 column 83
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
 {"id":"eec3f320-68ec-47b7-8006-0ae2a272057b","payload":{"toolRequest":{"request":{"requestID":"cccbd6c6-4412-47ad-a141-72c503cb2111","action":"execute","destination":"/private/tmp/fileid-conformance-fixture/swift-written-tools-png-enlarge-preview/tree","operationID":"0DF2BEB0-6E4C-449A-B9FC-0E5A3376D822"}}}}
 error: trailing characters at line 1 column 323
 {"id":"eec3f320-68ec-47b7-8006-0ae2a272057b","payload":{"toolRequest":{"request":{"requestID":"cccbd6c6-4412-47ad-a141-72c503cb2111","action":"execute","destination":"/private/tmp/fileid-conformance-fixture/swift-written-tools-png-enlarge-preview/tree","operationID":"0DF2BEB0-6E4C-449A-B9FC-0E5A3376D822"}}}}
@@ -24,7 +24,7 @@ error: expected value at line 1 column 153
 {"id":"f3203477-8190-47b7-9c62-795faeae569d","payload":{"toolRequest":{"request":{"requestID":"b578ba96-ebd5-4089-8894-ad902b349be5","action":"history"}}}}
 error: missing field `request` at line 1 column 72
 error: invalid type: null, expected struct ToolRequest at line 1 column 85
-error: invalid length 0, expected struct ToolRequest with 7 elements at line 1 column 83
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
 {"id":"f3203477-8190-47b7-9c62-795faeae569d","payload":{"toolRequest":{"request":{"requestID":"b578ba96-ebd5-4089-8894-ad902b349be5","action":"history"}}}}
 error: trailing characters at line 1 column 165
 {"id":"f3203477-8190-47b7-9c62-795faeae569d","payload":{"toolRequest":{"request":{"requestID":"b578ba96-ebd5-4089-8894-ad902b349be5","action":"history"}}}}
@@ -35,7 +35,7 @@ error: expected value at line 1 column 304
 {"id":"f355518d-d30d-499a-816c-869e935c5b58","payload":{"toolRequest":{"request":{"requestID":"65f4398e-e2d8-4cae-9e44-572a332dabb7","action":"undo","destination":"/private/tmp/fileid-conformance-fixture/swift-written-tools-png-enlarge-preview/tree","operationID":"0DF2BEB0-6E4C-449A-B9FC-0E5A3376D822"}}}}
 error: missing field `request` at line 1 column 72
 error: invalid type: null, expected struct ToolRequest at line 1 column 85
-error: invalid length 0, expected struct ToolRequest with 7 elements at line 1 column 83
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
 {"id":"f355518d-d30d-499a-816c-869e935c5b58","payload":{"toolRequest":{"request":{"requestID":"65f4398e-e2d8-4cae-9e44-572a332dabb7","action":"undo","destination":"/private/tmp/fileid-conformance-fixture/swift-written-tools-png-enlarge-preview/tree","operationID":"0DF2BEB0-6E4C-449A-B9FC-0E5A3376D822"}}}}
 error: trailing characters at line 1 column 320
 {"id":"f355518d-d30d-499a-816c-869e935c5b58","payload":{"toolRequest":{"request":{"requestID":"65f4398e-e2d8-4cae-9e44-572a332dabb7","action":"undo","destination":"/private/tmp/fileid-conformance-fixture/swift-written-tools-png-enlarge-preview/tree","operationID":"0DF2BEB0-6E4C-449A-B9FC-0E5A3376D822"}}}}
@@ -46,7 +46,7 @@ error: expected value at line 1 column 153
 {"id":"dbb36429-e0cd-46b1-bac2-f8b054077a21","payload":{"toolRequest":{"request":{"requestID":"c3b3ad1c-9aba-4804-807d-9ca44c5d2daa","action":"history"}}}}
 error: missing field `request` at line 1 column 72
 error: invalid type: null, expected struct ToolRequest at line 1 column 85
-error: invalid length 0, expected struct ToolRequest with 7 elements at line 1 column 83
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
 {"id":"dbb36429-e0cd-46b1-bac2-f8b054077a21","payload":{"toolRequest":{"request":{"requestID":"c3b3ad1c-9aba-4804-807d-9ca44c5d2daa","action":"history"}}}}
 error: trailing characters at line 1 column 165
 {"id":"dbb36429-e0cd-46b1-bac2-f8b054077a21","payload":{"toolRequest":{"request":{"requestID":"c3b3ad1c-9aba-4804-807d-9ca44c5d2daa","action":"history"}}}}
@@ -73,7 +73,7 @@ error: expected value at line 1 column 158
 {"id":"53f7de52-df30-4210-9e04-4a7fa20c3bbc","payload":{"toolRequest":{"request":{"requestID":"0c9d1a7d-b1a8-4b3f-9aa0-da3caefbe277","action":"capabilities"}}}}
 error: missing field `request` at line 1 column 72
 error: invalid type: null, expected struct ToolRequest at line 1 column 85
-error: invalid length 0, expected struct ToolRequest with 7 elements at line 1 column 83
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
 {"id":"53f7de52-df30-4210-9e04-4a7fa20c3bbc","payload":{"toolRequest":{"request":{"requestID":"0c9d1a7d-b1a8-4b3f-9aa0-da3caefbe277","action":"capabilities"}}}}
 error: trailing characters at line 1 column 170
 {"id":"53f7de52-df30-4210-9e04-4a7fa20c3bbc","payload":{"toolRequest":{"request":{"requestID":"0c9d1a7d-b1a8-4b3f-9aa0-da3caefbe277","action":"capabilities"}}}}
@@ -84,7 +84,7 @@ error: expected value at line 1 column 295
 {"id":"5b80315d-4962-4dbd-9e57-b8494dffff10","payload":{"toolRequest":{"request":{"requestID":"511f3b00-61c5-43cd-82e8-ff05b6905078","action":"preview","fileIDs":[1],"destination":"/tmp/FileIDConformance-case/tree","recipe":{"kind":"photo","format":"png","maxDimension":64,"allowUpscale":true}}}}}
 error: missing field `request` at line 1 column 72
 error: invalid type: null, expected struct ToolRequest at line 1 column 85
-error: invalid length 0, expected struct ToolRequest with 7 elements at line 1 column 83
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
 {"id":"5b80315d-4962-4dbd-9e57-b8494dffff10","payload":{"toolRequest":{"request":{"requestID":"511f3b00-61c5-43cd-82e8-ff05b6905078","action":"preview","fileIDs":[1],"destination":"/tmp/FileIDConformance-case/tree","recipe":{"kind":"photo","format":"png","maxDimension":64,"allowUpscale":true}}}}}
 error: trailing characters at line 1 column 320
 {"id":"5b80315d-4962-4dbd-9e57-b8494dffff10","payload":{"toolRequest":{"request":{"requestID":"511f3b00-61c5-43cd-82e8-ff05b6905078","action":"preview","fileIDs":[1],"destination":"/tmp/FileIDConformance-case/tree","recipe":{"kind":"photo","format":"png","maxDimension":64,"allowUpscale":true}}}}}
@@ -103,7 +103,7 @@ error: expected value at line 1 column 255
 {"id":"b424e21e-69d0-49ad-bf24-0b3b38643189","payload":{"toolRequest":{"request":{"requestID":"9ae263cc-e3ae-46fb-bd93-80044fc1f452","action":"execute","destination":"/tmp/FileIDConformance-case/tree","operationID":"bbc11e9b-94ed-4dfa-8513-aa8706c32765"}}}}
 error: missing field `request` at line 1 column 72
 error: invalid type: null, expected struct ToolRequest at line 1 column 85
-error: invalid length 0, expected struct ToolRequest with 7 elements at line 1 column 83
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
 {"id":"b424e21e-69d0-49ad-bf24-0b3b38643189","payload":{"toolRequest":{"request":{"requestID":"9ae263cc-e3ae-46fb-bd93-80044fc1f452","action":"execute","destination":"/tmp/FileIDConformance-case/tree","operationID":"bbc11e9b-94ed-4dfa-8513-aa8706c32765"}}}}
 error: trailing characters at line 1 column 271
 {"id":"b424e21e-69d0-49ad-bf24-0b3b38643189","payload":{"toolRequest":{"request":{"requestID":"9ae263cc-e3ae-46fb-bd93-80044fc1f452","action":"execute","destination":"/tmp/FileIDConformance-case/tree","operationID":"bbc11e9b-94ed-4dfa-8513-aa8706c32765"}}}}
@@ -114,7 +114,7 @@ error: expected value at line 1 column 153
 {"id":"ba999865-3e70-4ec4-a1f1-3d945df2462d","payload":{"toolRequest":{"request":{"requestID":"b84684b6-450e-4b8b-8ab6-f55ef2da6a78","action":"history"}}}}
 error: missing field `request` at line 1 column 72
 error: invalid type: null, expected struct ToolRequest at line 1 column 85
-error: invalid length 0, expected struct ToolRequest with 7 elements at line 1 column 83
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
 {"id":"ba999865-3e70-4ec4-a1f1-3d945df2462d","payload":{"toolRequest":{"request":{"requestID":"b84684b6-450e-4b8b-8ab6-f55ef2da6a78","action":"history"}}}}
 error: trailing characters at line 1 column 165
 {"id":"ba999865-3e70-4ec4-a1f1-3d945df2462d","payload":{"toolRequest":{"request":{"requestID":"b84684b6-450e-4b8b-8ab6-f55ef2da6a78","action":"history"}}}}
@@ -125,7 +125,7 @@ error: expected value at line 1 column 252
 {"id":"92dec556-b73c-48e0-b286-944417a10fc8","payload":{"toolRequest":{"request":{"requestID":"778940f6-d30d-48ef-81fd-968f2dea0a64","action":"undo","destination":"/tmp/FileIDConformance-case/tree","operationID":"bbc11e9b-94ed-4dfa-8513-aa8706c32765"}}}}
 error: missing field `request` at line 1 column 72
 error: invalid type: null, expected struct ToolRequest at line 1 column 85
-error: invalid length 0, expected struct ToolRequest with 7 elements at line 1 column 83
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
 {"id":"92dec556-b73c-48e0-b286-944417a10fc8","payload":{"toolRequest":{"request":{"requestID":"778940f6-d30d-48ef-81fd-968f2dea0a64","action":"undo","destination":"/tmp/FileIDConformance-case/tree","operationID":"bbc11e9b-94ed-4dfa-8513-aa8706c32765"}}}}
 error: trailing characters at line 1 column 268
 {"id":"92dec556-b73c-48e0-b286-944417a10fc8","payload":{"toolRequest":{"request":{"requestID":"778940f6-d30d-48ef-81fd-968f2dea0a64","action":"undo","destination":"/tmp/FileIDConformance-case/tree","operationID":"bbc11e9b-94ed-4dfa-8513-aa8706c32765"}}}}
@@ -136,7 +136,7 @@ error: expected value at line 1 column 167
 error: unknown field `zzUnknown`, expected `request` at line 1 column 178
 error: missing field `request` at line 1 column 75
 error: invalid type: null, expected struct CatalogRequest at line 1 column 88
-error: invalid length 1, expected struct CatalogRequest with 25 elements at line 1 column 86
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
 {"id":"041e3c3c-190a-4b6b-b94c-bb58948bb0d6","payload":{"catalogRequest":{"request":{"requestID":"2772f74d-95f6-4b20-8fa2-b4744dc7f242","action":"takeGroupProposals"}}}}
 error: trailing characters at line 1 column 179
 {"id":"041e3c3c-190a-4b6b-b94c-bb58948bb0d6","payload":{"catalogRequest":{"request":{"requestID":"2772f74d-95f6-4b20-8fa2-b4744dc7f242","action":"takeGroupProposals"}}}}
@@ -147,7 +147,7 @@ error: expected value at line 1 column 168
 error: unknown field `zzUnknown`, expected `request` at line 1 column 179
 error: missing field `request` at line 1 column 75
 error: invalid type: null, expected struct CatalogRequest at line 1 column 88
-error: invalid length 1, expected struct CatalogRequest with 25 elements at line 1 column 86
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
 {"id":"49a5c350-421d-41bc-8518-45ffe7bc075a","payload":{"catalogRequest":{"request":{"requestID":"a3b0c2f7-cf72-4a3e-8612-ba03f8b425fd","action":"enqueueTakeGrouping"}}}}
 error: trailing characters at line 1 column 180
 {"id":"49a5c350-421d-41bc-8518-45ffe7bc075a","payload":{"catalogRequest":{"request":{"requestID":"a3b0c2f7-cf72-4a3e-8612-ba03f8b425fd","action":"enqueueTakeGrouping"}}}}
@@ -158,7 +158,7 @@ error: expected value at line 1 column 167
 error: unknown field `zzUnknown`, expected `request` at line 1 column 178
 error: missing field `request` at line 1 column 75
 error: invalid type: null, expected struct CatalogRequest at line 1 column 88
-error: invalid length 1, expected struct CatalogRequest with 25 elements at line 1 column 86
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
 {"id":"d47fbe90-b77a-44f9-9ebf-642665c05ce5","payload":{"catalogRequest":{"request":{"requestID":"b053d4ad-bbe0-42a4-aa1d-b2c791a1b51b","action":"takeGroupProposals"}}}}
 error: trailing characters at line 1 column 179
 {"id":"d47fbe90-b77a-44f9-9ebf-642665c05ce5","payload":{"catalogRequest":{"request":{"requestID":"b053d4ad-bbe0-42a4-aa1d-b2c791a1b51b","action":"takeGroupProposals"}}}}
@@ -169,7 +169,7 @@ error: expected value at line 1 column 167
 error: unknown field `zzUnknown`, expected `request` at line 1 column 178
 error: missing field `request` at line 1 column 75
 error: invalid type: null, expected struct CatalogRequest at line 1 column 88
-error: invalid length 1, expected struct CatalogRequest with 25 elements at line 1 column 86
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
 {"id":"30cb617b-fb71-414a-96af-0db03cb9b4df","payload":{"catalogRequest":{"request":{"requestID":"4a49116f-085b-479f-98d0-b9b95e975654","action":"takeGroupProposals"}}}}
 error: trailing characters at line 1 column 179
 {"id":"30cb617b-fb71-414a-96af-0db03cb9b4df","payload":{"catalogRequest":{"request":{"requestID":"4a49116f-085b-479f-98d0-b9b95e975654","action":"takeGroupProposals"}}}}
@@ -180,7 +180,7 @@ error: expected value at line 1 column 280
 error: unknown field `zzUnknown`, expected `request` at line 1 column 291
 error: missing field `request` at line 1 column 75
 error: invalid type: null, expected struct CatalogRequest at line 1 column 88
-error: invalid length 1, expected struct CatalogRequest with 25 elements at line 1 column 86
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
 {"id":"a36a0297-0be2-4838-86a4-a3c63a0d286d","payload":{"catalogRequest":{"request":{"requestID":"9e8e32ae-d8b0-4d0e-910e-67f3f8973059","action":"learnNames","naming":{"style":"short","maxLength":40},"nameEdits":[{"fileID":53,"proposed":"snow-day.jpg","applied":"Snow_Day.jpg"}]}}}}
 error: trailing characters at line 1 column 304
 {"id":"a36a0297-0be2-4838-86a4-a3c63a0d286d","payload":{"catalogRequest":{"request":{"requestID":"9e8e32ae-d8b0-4d0e-910e-67f3f8973059","action":"learnNames","naming":{"style":"short","maxLength":40},"nameEdits":[{"fileID":53,"proposed":"snow-day.jpg","applied":"Snow_Day.jpg"}]}}}}
@@ -191,7 +191,7 @@ error: expected value at line 1 column 231
 error: unknown field `zzUnknown`, expected `request` at line 1 column 242
 error: missing field `request` at line 1 column 75
 error: invalid type: null, expected struct CatalogRequest at line 1 column 88
-error: invalid length 1, expected struct CatalogRequest with 25 elements at line 1 column 86
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
 {"id":"e665ed89-e7b1-476f-8a8a-518ad175167a","payload":{"catalogRequest":{"request":{"requestID":"40a7e9b0-fa12-4123-badc-128f6f03aab6","action":"proposeNames","fileIDs":[54],"naming":{"style":"short","maxLength":40,"learn":true}}}}}
 error: trailing characters at line 1 column 252
 {"id":"e665ed89-e7b1-476f-8a8a-518ad175167a","payload":{"catalogRequest":{"request":{"requestID":"40a7e9b0-fa12-4123-badc-128f6f03aab6","action":"proposeNames","fileIDs":[54],"naming":{"style":"short","maxLength":40,"learn":true}}}}}
@@ -202,7 +202,7 @@ error: expected value at line 1 column 231
 error: unknown field `zzUnknown`, expected `request` at line 1 column 242
 error: missing field `request` at line 1 column 75
 error: invalid type: null, expected struct CatalogRequest at line 1 column 88
-error: invalid length 1, expected struct CatalogRequest with 25 elements at line 1 column 86
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
 {"id":"ca802e27-a152-45b5-a279-f8a97391f13e","payload":{"catalogRequest":{"request":{"requestID":"65f91708-a31f-4328-843e-7de2b35bacce","action":"proposeNames","fileIDs":[54],"naming":{"style":"short","maxLength":40,"learn":true}}}}}
 error: trailing characters at line 1 column 252
 {"id":"ca802e27-a152-45b5-a279-f8a97391f13e","payload":{"catalogRequest":{"request":{"requestID":"65f91708-a31f-4328-843e-7de2b35bacce","action":"proposeNames","fileIDs":[54],"naming":{"style":"short","maxLength":40,"learn":true}}}}}
@@ -249,7 +249,7 @@ error: expected value at line 1 column 372
 error: unknown field `zzUnknown`, expected `request` at line 1 column 383
 error: missing field `request` at line 1 column 75
 error: invalid type: null, expected struct CatalogRequest at line 1 column 88
-error: invalid length 1, expected struct CatalogRequest with 25 elements at line 1 column 86
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
 {"id":"94a78f48-7d6d-4152-8e84-ffc3f15d34b7","payload":{"catalogRequest":{"request":{"requestID":"9ee01f76-bee7-4a6b-a972-e36d033c451f","action":"saveChapter","chapter":{"id":"kept","fileID":3,"startSeconds":0.0,"endSeconds":1.0,"title":"Kept chapter","summary":"","sourceRevision":"untrusted","modelVersion":"untrusted","confidence":0.0,"userEdited":false,"stale":true}}}}}
 error: trailing characters at line 1 column 407
 {"id":"94a78f48-7d6d-4152-8e84-ffc3f15d34b7","payload":{"catalogRequest":{"request":{"requestID":"9ee01f76-bee7-4a6b-a972-e36d033c451f","action":"saveChapter","chapter":{"id":"kept","fileID":3,"startSeconds":0.0,"endSeconds":1.0,"title":"Kept chapter","summary":"","sourceRevision":"untrusted","modelVersion":"untrusted","confidence":0.0,"userEdited":false,"stale":true}}}}}
@@ -536,7 +536,7 @@ error: expected value at line 1 column 181
 error: unknown field `zzUnknown`, expected `request` at line 1 column 192
 error: missing field `request` at line 1 column 75
 error: invalid type: null, expected struct CatalogRequest at line 1 column 88
-error: invalid length 1, expected struct CatalogRequest with 25 elements at line 1 column 86
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
 {"id":"8fffcb0e-6e4f-4e71-b076-00445d6c876e","payload":{"catalogRequest":{"request":{"requestID":"000b03d9-2845-4fbf-9672-043059267ae4","action":"resumeJob","jobID":"face-refresh"}}}}
 error: trailing characters at line 1 column 195
 {"id":"8fffcb0e-6e4f-4e71-b076-00445d6c876e","payload":{"catalogRequest":{"request":{"requestID":"000b03d9-2845-4fbf-9672-043059267ae4","action":"resumeJob","jobID":"face-refresh"}}}}
@@ -644,7 +644,7 @@ error: expected value at line 1 column 1
 error: expected value at line 1 column 13
 error: unknown variant `ping`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 17
 error: expected value at line 1 column 12
-error: invalid length 0, expected struct IpcCommand with 2 elements at line 1 column 2
+error: invalid type: sequence, expected struct IpcCommand at line 1 column 0
 error: EOF while parsing an object at line 1 column 26
 error: missing field `id` at line 1 column 27
 error: invalid type: string "yes", expected a boolean at line 1 column 55

@@ -359,8 +359,8 @@ pub(crate) fn learn(conn: &mut Connection, request: &CatalogRequest) -> Result<V
         file.evidence.person_words.clone_from(&person_words);
         let base = style::propose(&file.evidence, &options).stem;
         let people = if options.people { file.evidence.people.clone() } else { Vec::new() };
-        let before = serde_json::json!({"base": base, "proposed": edit.proposed, "people": people, "style": style_name});
-        let after = serde_json::json!({"applied": edit.applied});
+        let before = fileid_json::json!({"base": base, "proposed": edit.proposed, "people": people, "style": style_name});
+        let after = fileid_json::json!({"applied": edit.applied});
         tx.execute(
             "INSERT INTO catalog_corrections(id,file_id,kind,before_json,after_json,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
             params![crate::util::uuid::Uuid::new_v4().to_string(), edit.file_id, SAMPLE_KIND, before.to_string(), after.to_string(), now],
@@ -408,7 +408,7 @@ fn learned(conn: &Connection) -> Result<Learned> {
     for row in rows {
         let (before, after) = row?;
         let (Ok(before), Ok(after)) =
-            (serde_json::from_str::<serde_json::Value>(&before), serde_json::from_str::<serde_json::Value>(&after))
+            (fileid_json::from_str::<fileid_json::Value>(&before), fileid_json::from_str::<fileid_json::Value>(&after))
         else {
             continue;
         };
@@ -589,8 +589,8 @@ fn capture_date(created: f64) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn request(value: serde_json::Value) -> CatalogRequest {
-        serde_json::from_value(value).unwrap()
+    fn request(value: fileid_json::Value) -> CatalogRequest {
+        fileid_json::from_value(value).unwrap()
     }
 
     fn unit_face() -> Vec<u8> {
@@ -630,18 +630,18 @@ mod tests {
         conn.execute("UPDATE persons SET representative_face_id=2 WHERE id=2", []).unwrap();
         let hits = propose(
             &conn,
-            &request(serde_json::json!({"requestID":"n","action":"proposeNames","fileIDs":[1,2,1,99],"naming":{"style":"short","maxLength":40,"includePeople":true}})),
+            &request(fileid_json::json!({"requestID":"n","action":"proposeNames","fileIDs":[1,2,1,99],"naming":{"style":"short","maxLength":40,"includePeople":true}})),
         )
         .unwrap();
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0].text, "sam-baseball-hit_2.jpg");
         assert_eq!(hits[0].evidence_id.as_deref(), Some("proposedName"));
         assert_eq!(hits[1].text, "alex-baseball-hit.jpg");
-        let bad = request(serde_json::json!({"requestID":"n","action":"proposeNames","fileIDs":[1],"naming":{"style":"short","maxLength":3}}));
+        let bad = request(fileid_json::json!({"requestID":"n","action":"proposeNames","fileIDs":[1],"naming":{"style":"short","maxLength":3}}));
         assert!(propose(&conn, &bad).is_err());
-        let bad = request(serde_json::json!({"requestID":"n","action":"proposeNames","fileIDs":[],"naming":{"style":"short","maxLength":30}}));
+        let bad = request(fileid_json::json!({"requestID":"n","action":"proposeNames","fileIDs":[],"naming":{"style":"short","maxLength":30}}));
         assert!(propose(&conn, &bad).is_err());
-        assert!(propose(&conn, &request(serde_json::json!({"requestID":"n","action":"proposeNames","fileIDs":[1]}))).is_err());
+        assert!(propose(&conn, &request(fileid_json::json!({"requestID":"n","action":"proposeNames","fileIDs":[1]}))).is_err());
         assert_eq!(capture_date(f64::NAN), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -672,7 +672,7 @@ mod tests {
         std::fs::write(dir.join("beach-sunset.ARW"), b"t").unwrap();
         let hits = propose(
             &conn,
-            &request(serde_json::json!({"requestID":"n","action":"proposeNames","fileIDs":[10,13,14,12],"naming":{"style":"short","maxLength":40}})),
+            &request(fileid_json::json!({"requestID":"n","action":"proposeNames","fileIDs":[10,13,14,12],"naming":{"style":"short","maxLength":40}})),
         )
         .unwrap();
         let got: Vec<(i64, &str, &str)> =
@@ -716,7 +716,7 @@ mod tests {
         std::fs::write(raws.join("baseball-player-batter.ARW"), b"other photo").unwrap();
         let hits = propose(
             &conn,
-            &request(serde_json::json!({"requestID":"n","action":"proposeNames","fileIDs":[1,2,3,4],"naming":{"style":"short","maxLength":40}})),
+            &request(fileid_json::json!({"requestID":"n","action":"proposeNames","fileIDs":[1,2,3,4],"naming":{"style":"short","maxLength":40}})),
         )
         .unwrap();
         let got: Vec<(i64, &str)> = hits.iter().map(|h| (h.file_id, h.text.as_str())).collect();
@@ -742,12 +742,12 @@ mod tests {
             )
             .unwrap();
         }
-        let learn_request = |edits: serde_json::Value| {
-            request(serde_json::json!({"requestID":"l","action":"learnNames","naming":{"style":"short","maxLength":40},"nameEdits":edits}))
+        let learn_request = |edits: fileid_json::Value| {
+            request(fileid_json::json!({"requestID":"l","action":"learnNames","naming":{"style":"short","maxLength":40},"nameEdits":edits}))
         };
         let hits = learn(
             &mut conn,
-            &learn_request(serde_json::json!([
+            &learn_request(fileid_json::json!([
                 {"fileID":1,"proposed":"beach-sunset.jpg","applied":"Beach_Sunset.jpg"},
                 {"fileID":2,"proposed":"dog-park.jpg","applied":"Dog_Park.jpg"},
                 {"fileID":99,"proposed":"x.jpg","applied":"y.jpg"}
@@ -756,7 +756,7 @@ mod tests {
         .unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!((hits[0].kind.as_str(), hits[0].text.as_str()), ("nameSamples", "2"));
-        let hits = learn(&mut conn, &learn_request(serde_json::json!([{"fileID":3,"proposed":"x.jpg","applied":"Red_Barn_Field.jpg"}]))).unwrap();
+        let hits = learn(&mut conn, &learn_request(fileid_json::json!([{"fileID":3,"proposed":"x.jpg","applied":"Red_Barn_Field.jpg"}]))).unwrap();
         let got: Vec<(&str, Option<&str>, &str)> =
             hits.iter().map(|h| (h.kind.as_str(), h.evidence_id.as_deref(), h.text.as_str())).collect();
         assert_eq!(got, [("namePreference", Some("separator"), "_"), ("namePreference", Some("case"), "title"), ("nameSamples", None, "3")]);
@@ -765,7 +765,7 @@ mod tests {
             .unwrap();
         assert_eq!(base, "red-barn-field");
         let propose_request = |learn: bool| {
-            request(serde_json::json!({"requestID":"p","action":"proposeNames","fileIDs":[4],"naming":{"style":"short","maxLength":40,"learn":learn}}))
+            request(fileid_json::json!({"requestID":"p","action":"proposeNames","fileIDs":[4],"naming":{"style":"short","maxLength":40,"learn":learn}}))
         };
         let plain = propose(&conn, &propose_request(false)).unwrap();
         assert_eq!((plain[0].text.as_str(), plain[0].evidence_id.as_deref()), ("kids-playing-soccer.jpg", Some("proposedName")));
@@ -774,8 +774,8 @@ mod tests {
             (learned[0].text.as_str(), learned[0].evidence_id.as_deref()),
             ("Kids_Playing_Soccer.jpg", Some("proposedName|learned:separator,case"))
         );
-        assert!(learn(&mut conn, &learn_request(serde_json::json!([{"fileID":1,"proposed":" ","applied":"a.jpg"}]))).is_err());
-        assert!(learn(&mut conn, &request(serde_json::json!({"requestID":"l","action":"learnNames","naming":{"style":"short","maxLength":40}}))).is_err());
+        assert!(learn(&mut conn, &learn_request(fileid_json::json!([{"fileID":1,"proposed":" ","applied":"a.jpg"}]))).is_err());
+        assert!(learn(&mut conn, &request(fileid_json::json!({"requestID":"l","action":"learnNames","naming":{"style":"short","maxLength":40}}))).is_err());
         let hits = reset(&conn).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].text, "0");
@@ -794,13 +794,13 @@ mod tests {
             )
             .unwrap();
         }
-        let edits = |action: &str, edits: serde_json::Value| {
-            request(serde_json::json!({"requestID":"l","action":action,"naming":{"style":"short","maxLength":40},"nameEdits":edits}))
+        let edits = |action: &str, edits: fileid_json::Value| {
+            request(fileid_json::json!({"requestID":"l","action":action,"naming":{"style":"short","maxLength":40},"nameEdits":edits}))
         };
         for applied in ["Beach_Sunset.jpg", "Beach_Sunset.jpg", "Beach Sunset.jpg"] {
-            learn(&mut conn, &edits("learnNames", serde_json::json!([{"fileID":1,"proposed":"beach-sunset.jpg","applied":applied}]))).unwrap();
+            learn(&mut conn, &edits("learnNames", fileid_json::json!([{"fileID":1,"proposed":"beach-sunset.jpg","applied":applied}]))).unwrap();
         }
-        learn(&mut conn, &edits("learnNames", serde_json::json!([{"fileID":2,"proposed":"beach-sunset.jpg","applied":"Beach_Sunset.jpg"}]))).unwrap();
+        learn(&mut conn, &edits("learnNames", fileid_json::json!([{"fileID":2,"proposed":"beach-sunset.jpg","applied":"Beach_Sunset.jpg"}]))).unwrap();
         let newest: i64 = conn
             .query_row("SELECT MAX(rowid) FROM catalog_corrections WHERE file_id=1 AND json_extract(after_json,'$.applied')='Beach_Sunset.jpg'", [], |r| r.get(0))
             .unwrap();
@@ -808,7 +808,7 @@ mod tests {
             &mut conn,
             &edits(
                 "unlearnNames",
-                serde_json::json!([
+                fileid_json::json!([
                     {"fileID":1,"proposed":"other.jpg","applied":"Beach_Sunset.jpg"},
                     {"fileID":1,"proposed":"x.jpg","applied":"Never_Applied.jpg"},
                     {"fileID":99,"proposed":"x.jpg","applied":"Beach_Sunset.jpg"}
@@ -827,7 +827,7 @@ mod tests {
         assert!(left.iter().all(|(rowid, _, _)| *rowid != newest));
         let kept: Vec<(i64, &str)> = left.iter().map(|(_, file, applied)| (*file, applied.as_str())).collect();
         assert_eq!(kept, [(1, "Beach_Sunset.jpg"), (1, "Beach Sunset.jpg"), (2, "Beach_Sunset.jpg")]);
-        assert!(unlearn(&mut conn, &edits("unlearnNames", serde_json::json!([]))).is_err());
-        assert!(unlearn(&mut conn, &request(serde_json::json!({"requestID":"u","action":"unlearnNames"}))).is_err());
+        assert!(unlearn(&mut conn, &edits("unlearnNames", fileid_json::json!([]))).is_err());
+        assert!(unlearn(&mut conn, &request(fileid_json::json!({"requestID":"u","action":"unlearnNames"}))).is_err());
     }
 }

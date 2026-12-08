@@ -27,6 +27,7 @@ class GenIpcDtosTests(unittest.TestCase):
         model = gen.build_model(schema)
         rust = gen.RustGen(model, self.config["rust"]).render()
         self.assertIn("pub priority: Option<i64>,", rust)
+        self.assertIn('    priority: "priority" [opt],', rust)
         for lang in ("csharp", "swift"):
             problems = gen.mirror_problems(model, lang, self.config[lang])
             self.assertIn(f"CommandPayload.prewarmModel: schema fields missing from {lang}: priority", problems)
@@ -38,7 +39,9 @@ class GenIpcDtosTests(unittest.TestCase):
             "properties": {"ping": {"type": "object", "additionalProperties": False}},
         })
         model = gen.build_model(schema)
-        self.assertIn('#[serde(rename = "ping")]\n    Ping(Empty),', gen.RustGen(model, self.config["rust"]).render())
+        rust = gen.RustGen(model, self.config["rust"]).render()
+        self.assertIn("    Ping(Empty),\n}", rust)
+        self.assertIn('    Ping = "ping",\n});', rust)
         problems = gen.mirror_problems(model, "csharp", self.config["csharp"])
         self.assertIn("CommandPayload.ping: schema variant missing from csharp", problems)
 

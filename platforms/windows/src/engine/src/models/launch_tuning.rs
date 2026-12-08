@@ -2,11 +2,9 @@
 //! containing anything outside the allowlist, is ignored and the server starts with defaults.
 
 use crate::util::error::{bail, Result};
-use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
     pub model: String,
     pub model_bytes: u64,
@@ -17,10 +15,24 @@ pub struct Profile {
     pub baseline_tokens_per_second: f64,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+fileid_json::object!(Profile {
+    model: "model",
+    model_bytes: "modelBytes",
+    hardware: "hardware",
+    arguments: "arguments",
+    measured_at: "measuredAt",
+    generated_tokens_per_second: "generatedTokensPerSecond",
+    baseline_tokens_per_second: "baselineTokensPerSecond",
+});
+
+#[derive(Debug, Default)]
 struct Store {
     profiles: Vec<Profile>,
 }
+
+fileid_json::object!(Store {
+    profiles: "profiles",
+});
 
 const ALLOWED: [(&str, fn(&str) -> bool); 5] = [
     ("-t", |v| v.parse::<u32>().is_ok_and(|n| (1..=256).contains(&n))),
@@ -64,7 +76,7 @@ fn store_path() -> Result<PathBuf> {
 }
 
 fn read(path: &Path) -> Store {
-    std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+    std::fs::read(path).ok().and_then(|bytes| fileid_json::from_slice(&bytes).ok()).unwrap_or_default()
 }
 
 pub fn lookup_in(path: &Path, model: &str, model_bytes: u64, hardware: &str) -> Option<Vec<String>> {
@@ -91,7 +103,7 @@ pub fn save_in(path: &Path, profile: Profile) -> Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let staged = path.with_extension("json.tmp");
-    std::fs::write(&staged, serde_json::to_vec_pretty(&store)?)?;
+    std::fs::write(&staged, fileid_json::to_vec_pretty(&store)?)?;
     std::fs::rename(staged, path)?;
     Ok(())
 }

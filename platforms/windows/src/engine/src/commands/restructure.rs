@@ -5,7 +5,6 @@ use std::io::{BufRead, BufReader, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use crate::util::error::{bail, ensure, format_err, Context};
-use serde::{Deserialize, Serialize};
 
 use crate::ipc::{
     self, sink::Sink, EngineError, EventPayload, FolderClassificationCounts, IpcEvent,
@@ -43,13 +42,17 @@ fn large_plan_stream_threshold() -> i64 {
 }
 const STORED_PLAN_VERSION: u8 = 2;
 
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct StoredPlanHeader {
     version: u8,
     library_root: String,
     total_moves: usize,
 }
+
+fileid_json::object!(StoredPlanHeader {
+    version: "version",
+    library_root: "libraryRoot",
+    total_moves: "totalMoves",
+});
 
 struct StoredPlanMoveIter {
     reader: BufReader<File>,
@@ -100,7 +103,7 @@ impl Iterator for StoredPlanMoveIter {
             Ok(_) => {
                 self.remaining -= 1;
                 Some(
-                    serde_json::from_str(&line).context("decoding persisted restructure move"),
+                    fileid_json::from_str(&line).context("decoding persisted restructure move"),
                 )
             }
             Err(error) => {
@@ -189,7 +192,7 @@ fn write_stored_plan_in_with_cancel(
         .open(&tmp_path)
         .with_context(|| format!("creating restructure plan {}", tmp_path.display()))?;
     let mut writer = BufWriter::new(file);
-    serde_json::to_writer(
+    fileid_json::to_writer(
         &mut writer,
         &StoredPlanHeader {
             version: STORED_PLAN_VERSION,
@@ -219,7 +222,7 @@ fn write_stored_plan_in_with_cancel(
             if preview.len() < RESTRUCTURE_PREVIEW_CAP {
                 preview.push(move_.clone());
             }
-            serde_json::to_writer(&mut writer, &move_)?;
+            fileid_json::to_writer(&mut writer, &move_)?;
             writer.write_all(b"\n")?;
             written += 1;
         }
@@ -404,7 +407,7 @@ fn open_stored_plan_in(
         "persisted restructure plan is empty"
     );
     let header: StoredPlanHeader =
-        serde_json::from_str(&header_line).context("decoding restructure plan header")?;
+        fileid_json::from_str(&header_line).context("decoding restructure plan header")?;
     ensure!(
         header.version == STORED_PLAN_VERSION,
         "stored restructure plan version {} cannot be applied safely by engine version {}; re-plan before applying",
@@ -1950,7 +1953,7 @@ mod tests {
         };
         std::fs::write(
             &path,
-            format!("{}\n", serde_json::to_string(&legacy_header).unwrap()),
+            format!("{}\n", fileid_json::to_string(&legacy_header).unwrap()),
         )
         .unwrap();
 
@@ -2925,10 +2928,10 @@ mod tests {
         let original = std::fs::read_to_string(&plan_path).unwrap();
         let original_lines: Vec<String> = original.lines().map(str::to_string).collect();
         let original_last: IpcMove =
-            serde_json::from_str(original_lines.last().unwrap()).unwrap();
+            fileid_json::from_str(original_lines.last().unwrap()).unwrap();
         let write_last = |move_: &IpcMove| {
             let mut lines = original_lines.clone();
-            *lines.last_mut().unwrap() = serde_json::to_string(move_).unwrap();
+            *lines.last_mut().unwrap() = fileid_json::to_string(move_).unwrap();
             std::fs::write(&plan_path, format!("{}\n", lines.join("\n"))).unwrap();
         };
 
@@ -3156,7 +3159,7 @@ mod tests {
             &path,
             format!(
                 "{original}{}\n",
-                serde_json::to_string(&preview[0]).unwrap()
+                fileid_json::to_string(&preview[0]).unwrap()
             ),
         )
         .unwrap();

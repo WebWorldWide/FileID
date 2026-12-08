@@ -242,14 +242,14 @@ fn journal_rows_use_the_swift_field_names() {
         .unwrap();
     assert_eq!((kind.as_str(), file, state.as_str()), (KIND, Some(keep.0 * 1000 + 1), "completed"));
     assert_eq!(inverse, before);
-    let keys = |text: &str| -> Vec<String> { serde_json::from_str::<Value>(text).unwrap().as_object().unwrap().keys().cloned().collect() };
+    let keys = |text: &str| -> Vec<String> { fileid_json::from_str::<Value>(text).unwrap().as_object().unwrap().keys().cloned().collect() };
     let mut before_keys = keys(&before);
     before_keys.sort();
     assert_eq!(before_keys, ["candidates", "keepNames", "keepRepresentative", "keepUnknown", "other", "otherPersonID", "personID", "resolution", "runnerUpFaces", "splits", "suggestions", "verifications"]);
     let mut after_keys = keys(&after);
     after_keys.sort();
     assert_eq!(after_keys, ["faceIDs", "otherPersonID", "personID", "resolution"]);
-    let before: Value = serde_json::from_str(&before).unwrap();
+    let before: Value = fileid_json::from_str(&before).unwrap();
     let mut other_keys: Vec<&String> = before["other"].as_object().unwrap().keys().collect();
     other_keys.sort();
     assert_eq!(
@@ -258,8 +258,8 @@ fn journal_rows_use_the_swift_field_names() {
     );
     assert_eq!(before["keepNames"], json!([null, null, null, null, null, null]));
     assert_eq!((before["keepUnknown"].as_i64(), before["keepRepresentative"].as_i64()), (Some(1), Some(keep.1[1])));
-    assert_eq!(serde_json::from_str::<Value>(&after).unwrap()["faceIDs"], json!(other.1));
-    assert_eq!(serde_json::from_str::<Value>(&plan).unwrap(), json!({"type": KIND, "resolution": "merge", "personID": keep.0}));
+    assert_eq!(fileid_json::from_str::<Value>(&after).unwrap()["faceIDs"], json!(other.1));
+    assert_eq!(fileid_json::from_str::<Value>(&plan).unwrap(), json!({"type": KIND, "resolution": "merge", "personID": keep.0}));
 }
 
 /// The catalog is what the Swift engine left after merging person 2 "Alex"

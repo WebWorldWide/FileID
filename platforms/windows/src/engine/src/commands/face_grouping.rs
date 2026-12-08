@@ -74,7 +74,7 @@ mod tests {
     }
 
     fn request(action: &str) -> CatalogRequest {
-        serde_json::from_value(serde_json::json!({"requestID": "face-grouping", "action": action})).unwrap()
+        fileid_json::from_value(fileid_json::json!({"requestID": "face-grouping", "action": action})).unwrap()
     }
 
     fn catalog_item() -> crate::ipc::ModelCatalogItem {

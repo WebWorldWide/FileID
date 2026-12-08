@@ -179,7 +179,7 @@ async fn independent_request_precancel_preserves_idle_native_for_next_request() 
     assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     receipt(
         &root,
-        serde_json::json!({"precancelledRequestOnly":true,"healthyNextRequest":true}),
+        fileid_json::json!({"precancelledRequestOnly":true,"healthyNextRequest":true}),
     );
     finish(server, &tracker, &s).await;
 }
@@ -213,7 +213,7 @@ async fn independent_request_waiting_turn_cancel_does_not_cancel_other_request()
     assert_eq!(snapshot(&s), (64, 0, 0, 1));
     receipt(
         &root,
-        serde_json::json!({"waitingRequestCancelled":true,"otherRequestSucceeded":true,"singleWorkCharge":true}),
+        fileid_json::json!({"waitingRequestCancelled":true,"otherRequestSucceeded":true,"singleWorkCharge":true}),
     );
     finish(server, &tracker, &s).await;
 }
@@ -271,7 +271,7 @@ async fn independent_request_queued_cancel_does_not_poison_server_lifetime() {
     worker.join().unwrap();
     receipt(
         &root,
-        serde_json::json!({"queuedRequestCancelled":true,"healthyNextRequest":true,"noQueuedHttp":true}),
+        fileid_json::json!({"queuedRequestCancelled":true,"healthyNextRequest":true,"noQueuedHttp":true}),
     );
     finish(server, &tracker, &s).await;
 }
@@ -284,7 +284,7 @@ async fn independent_request_lifetime_stop_also_cancels_queued_admission() {
     assert!(listener.accept().is_err());
     receipt(
         &root,
-        serde_json::json!({"lifetimeStopCancelsWait":true,"noHttpDispatched":true}),
+        fileid_json::json!({"lifetimeStopCancelsWait":true,"noHttpDispatched":true}),
     );
     finish(server, &tracker, &s).await;
 }
@@ -315,7 +315,7 @@ async fn independent_request_dispatched_cancel_returns_only_after_confirmed_reap
     worker.join().unwrap();
     receipt(
         &root,
-        serde_json::json!({"activeRequestCancelled":true,"returnAfterReap":true,"hostAndNativeResourcesEnded":true,"vendorRuntime":false}),
+        fileid_json::json!({"activeRequestCancelled":true,"returnAfterReap":true,"hostAndNativeResourcesEnded":true,"vendorRuntime":false}),
     );
     finish(server, &tracker, &s).await;
 }
@@ -371,7 +371,7 @@ async fn independent_request_predispatch_fifo_cancel_preserves_native_and_live_r
     worker.join().unwrap();
     receipt(
         &root,
-        serde_json::json!({"predispatchCancelKeptNative":true,"liveBlockingReadHeld512MiB":true,"healthyNextRequest":true}),
+        fileid_json::json!({"predispatchCancelKeptNative":true,"liveBlockingReadHeld512MiB":true,"healthyNextRequest":true}),
     );
     finish(server, &tracker, &s).await;
 }
@@ -393,7 +393,7 @@ async fn independent_request_abandoned_dispatch_is_retained_by_shared_shutdown()
     worker.join().unwrap();
     receipt(
         &root,
-        serde_json::json!({"abandonedRequestStoppedNative":true,"sharedShutdownConfirmedReap":true}),
+        fileid_json::json!({"abandonedRequestStoppedNative":true,"sharedShutdownConfirmedReap":true}),
     );
     finish(server, &tracker, &s).await;
 }

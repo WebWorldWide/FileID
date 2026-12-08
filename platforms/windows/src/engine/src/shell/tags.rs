@@ -5,13 +5,16 @@
 // PKEY_Keywords is canonically a VT_VECTOR of VT_LPWSTR, but windows-rs 0.58 lacks `InitPropVariantFromStringVector`, so one VT_LPWSTR of tags joined by "; " is written (the shape Explorer writes).
 
 use crate::util::error::{Context, Result};
-use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Default)]
 struct SidecarTags {
     tags: Vec<String>,
 }
+
+fileid_json::object!(SidecarTags {
+    tags: "tags",
+});
 
 fn sidecar_path(file: &Path) -> PathBuf {
     let parent = file.parent().unwrap_or_else(|| Path::new("."));
@@ -46,7 +49,7 @@ fn write_sidecar(path: &Path, tags: &[String]) -> Result<()> {
         return Ok(());
     }
     let payload = SidecarTags { tags: tags.to_vec() };
-    let json = serde_json::to_vec_pretty(&payload).context("serializing sidecar tags")?;
+    let json = fileid_json::to_vec_pretty(&payload).context("serializing sidecar tags")?;
     let tmp = sidecar.with_extension("json.tmp");
     std::fs::write(&tmp, &json)
         .with_context(|| format!("writing temp sidecar {}", tmp.display()))?;
@@ -94,7 +97,7 @@ fn read_sidecar(path: &Path) -> Result<Vec<String>> {
     }
     let bytes = std::fs::read(&sidecar)
         .with_context(|| format!("reading sidecar {}", sidecar.display()))?;
-    let payload: SidecarTags = serde_json::from_slice(&bytes)
+    let payload: SidecarTags = fileid_json::from_slice(&bytes)
         .with_context(|| format!("parsing sidecar {}", sidecar.display()))?;
     Ok(payload.tags)
 }

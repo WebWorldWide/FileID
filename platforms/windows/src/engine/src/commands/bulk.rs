@@ -126,7 +126,7 @@ fn record_rename_recovery(file_id: i64, src: &str, dst: &str) {
 
 /// Pure NDJSON line builder, separate so the wire shape is testable without the filesystem.
 fn rename_recovery_line(file_id: i64, src: &str, dst: &str) -> String {
-    serde_json::json!({ "file_id": file_id, "src": src, "dst": dst }).to_string()
+    fileid_json::json!({ "file_id": file_id, "src": src, "dst": dst }).to_string()
 }
 
 /// Appends one line to `dir/rename_recover.ndjson`, creating it if absent. Best-effort: a write failure is swallowed (the next scan still self-heals).
@@ -3307,7 +3307,7 @@ mod tests {
     #[test]
     fn rename_recovery_line_carries_id_src_dst() {
         let line = rename_recovery_line(42, r"C:\a\old.jpg", r"C:\a\new.jpg");
-        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        let v: fileid_json::Value = fileid_json::from_str(&line).unwrap();
         assert_eq!(v["file_id"], 42);
         assert_eq!(v["src"], r"C:\a\old.jpg");
         assert_eq!(v["dst"], r"C:\a\new.jpg");
@@ -3332,10 +3332,10 @@ mod tests {
         let lines: Vec<&str> = contents.lines().filter(|l| !l.trim().is_empty()).collect();
         assert_eq!(lines.len(), 2, "one recovery line per on-disk move");
 
-        let first: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+        let first: fileid_json::Value = fileid_json::from_str(lines[0]).unwrap();
         assert_eq!(first["file_id"], 1);
         assert_eq!(first["dst"], r"C:\lib\a-new.jpg");
-        let second: serde_json::Value = serde_json::from_str(lines[1]).unwrap();
+        let second: fileid_json::Value = fileid_json::from_str(lines[1]).unwrap();
         assert_eq!(second["file_id"], 2);
 
         std::fs::remove_dir_all(&dir).ok();

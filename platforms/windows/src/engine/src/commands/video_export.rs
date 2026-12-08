@@ -1,6 +1,6 @@
 use crate::ipc::ToolRecipe;
 use crate::util::error::{bail, ensure, format_err, Context, Result};
-use serde_json::Value;
+use fileid_json::Value;
 use std::{
     fs::File,
     io::Read,
@@ -197,7 +197,7 @@ fn number(value: &Value) -> Option<f64> {
 }
 
 fn parse_probe(data: &[u8]) -> Result<Probe> {
-    let document: Value = serde_json::from_slice(data).context("Invalid video metadata")?;
+    let document: Value = fileid_json::from_slice(data).context("Invalid video metadata")?;
     let streams = document["streams"].as_array().context("Missing video streams")?;
     let video = streams.iter().filter(|stream| stream["codec_type"] == "video").collect::<Vec<_>>();
     let audio = streams.iter().filter(|stream| stream["codec_type"] == "audio").collect::<Vec<_>>();
@@ -382,7 +382,7 @@ fn input_args(source: &Path) -> Result<Vec<String>> {
 }
 
 fn parse_analysis_probe(data: &[u8]) -> Result<AnalysisProbe> {
-    let document: Value = serde_json::from_slice(data).context("Invalid video metadata")?;
+    let document: Value = fileid_json::from_slice(data).context("Invalid video metadata")?;
     let streams = document["streams"].as_array().context("Missing video streams")?;
     let video = streams.iter().find(|stream| stream["codec_type"] == "video" && stream["disposition"]["attached_pic"] != 1)
         .context("The file has no video stream")?;

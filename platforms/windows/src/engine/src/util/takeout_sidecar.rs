@@ -24,7 +24,7 @@ pub(crate) fn capture_unix(photo: &Path) -> Option<f64> {
 fn photo_taken_time(sidecar: &Path) -> Option<f64> {
     let mut text = String::new();
     std::fs::File::open(sidecar).ok()?.take(SIDECAR_MAX_BYTES).read_to_string(&mut text).ok()?;
-    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let json: fileid_json::Value = fileid_json::from_str(&text).ok()?;
     let stamp = &json["photoTakenTime"]["timestamp"];
     let seconds = stamp.as_str().and_then(|text| text.trim().parse::<f64>().ok()).or_else(|| stamp.as_f64())?;
     let latest = crate::util::civil_time::Timestamp::now().unix_seconds() as f64 + super::FUTURE_DATE_SLACK_SECONDS;

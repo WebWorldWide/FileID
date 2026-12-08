@@ -286,7 +286,7 @@ async fn async_main() -> Result<()> {
                 }
                 read = bounded_read::bounded_read_line(&mut reader, &mut buf, MAX_FRAME_BYTES) => {
                     match read {
-                        // Drop empty and BOM-only lines: .NET's StreamWriter can push a UTF-8 BOM on first write, which trips serde_json.
+                        // Drop empty and BOM-only lines: .NET's StreamWriter can push a UTF-8 BOM on first write, which trips the JSON parser.
                         Ok(BoundedRead::Line(text))
                             if text
                                 .trim_start_matches('\u{FEFF}')
@@ -296,7 +296,7 @@ async fn async_main() -> Result<()> {
                             continue;
                         }
                         Ok(BoundedRead::Line(text)) => {
-                            // Panic firewall: handle_line and the serde decode run inside this spawned loop, whose JoinHandle is only aborted, never awaited, so an uncaught panic would silently kill the loop and leave a zombie engine holding the DB writer. Catch it, emit a structured error and keep serving; the engine's locks (util::sync) recover from poisoning.
+                            // Panic firewall: handle_line and the JSON decode run inside this spawned loop, whose JoinHandle is only aborted, never awaited, so an uncaught panic would silently kill the loop and leave a zombie engine holding the DB writer. Catch it, emit a structured error and keep serving; the engine's locks (util::sync) recover from poisoning.
                             let handled = crate::util::panic_guard::catch_panic(handle_line(&d, &text)).await;
                             if handled.is_err() {
                                 emit_handler_panic(&d.sink).await;
@@ -683,7 +683,7 @@ fn retry_timed_out_files_when_idle(d: Dispatcher, payload: ipc::StartScanPayload
         }
         fileid_log::info!("[SCAN] reading timed-out files again now that the machine is idle");
         let command = IpcCommand { id: crate::util::uuid::Uuid::new_v4().to_string(), payload: CommandPayload::StartScan(ipc::StartScanPayload { rescan: false, ..payload }) };
-        let Ok(line) = serde_json::to_string(&command) else { return };
+        let Ok(line) = fileid_json::to_string(&command) else { return };
         handle_scan_line(d, line).await;
     });
 }
@@ -1100,11 +1100,11 @@ impl Dispatcher {
 
 /// The `requestID` of a `toolRequest` command whose body failed to decode, so the refusal can reach the request that sent it.
 fn tool_request_id(line: &str) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_str(line).ok()?;
+    let value: fileid_json::Value = fileid_json::from_str(line).ok()?;
     Some(value.pointer("/payload/toolRequest/request/requestID")?.as_str()?.to_owned())
 }
 
-fn undecodable_tool_request_response(request_id: &str, err: &serde_json::Error) -> IpcEvent {
+fn undecodable_tool_request_response(request_id: &str, err: &fileid_json::Error) -> IpcEvent {
     let detail = err.to_string();
     let detail = detail.split(" at line ").next().unwrap_or(&detail);
     IpcEvent::now(EventPayload::ToolResponse(Wrap::new(ipc::ToolResponse {
@@ -1117,8 +1117,8 @@ fn undecodable_tool_request_response(request_id: &str, err: &serde_json::Error) 
     })))
 }
 
-/// Emits command_decode_failed so a slightly newer app learns its command was dropped; the C# app treats it as a non-fatal warning. serde's error carries position, not line content, so no user path can leak.
-async fn refuse_undecodable(d: &Dispatcher, line: &str, err: &serde_json::Error) {
+/// Emits command_decode_failed so a slightly newer app learns its command was dropped; the C# app treats it as a non-fatal warning. fileid-json's error carries position, not line content, so no user path can leak.
+async fn refuse_undecodable(d: &Dispatcher, line: &str, err: &fileid_json::Error) {
     fileid_log::warn!(%err, "ipc decode failed");
     if let Some(request_id) = tool_request_id(line) {
         d.sink.send(undecodable_tool_request_response(&request_id, err)).await;
@@ -1138,7 +1138,7 @@ async fn handle_line(d: &Dispatcher, line: &str) {
     if line.is_empty() {
         return;
     }
-    let mut cmd: IpcCommand = match serde_json::from_str(line) {
+    let mut cmd: IpcCommand = match fileid_json::from_str(line) {
         Ok(c) => c,
         Err(err) => {
             refuse_undecodable(d, line, &err).await;

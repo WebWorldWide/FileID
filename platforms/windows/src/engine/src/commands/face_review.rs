@@ -68,7 +68,7 @@ pub(crate) fn round4(value: f64) -> f64 {
 pub(crate) fn json_ids<'a>(ids: impl IntoIterator<Item = &'a i64>) -> String {
     let mut sorted: Vec<i64> = ids.into_iter().copied().collect();
     sorted.sort_unstable();
-    serde_json::to_string(&sorted).unwrap_or_else(|_| "[]".into())
+    fileid_json::to_string(&sorted).unwrap_or_else(|_| "[]".into())
 }
 
 pub(crate) fn unit_vector(blob: &[u8]) -> Option<Vec<f32>> {
@@ -471,8 +471,8 @@ pub(crate) fn record_reassignment(conn: &Connection, face: i64, previous: Option
             )?;
         }
     }
-    let before = serde_json::json!({"faceID": face, "personID": previous}).to_string();
-    let after = serde_json::json!({"faceID": face, "personID": destination}).to_string();
+    let before = fileid_json::json!({"faceID": face, "personID": previous}).to_string();
+    let after = fileid_json::json!({"faceID": face, "personID": destination}).to_string();
     conn.execute(
         "INSERT INTO catalog_corrections(id,file_id,kind,before_json,after_json,created_at) VALUES(?1,?2,'face_reassign',?3,?4,?5)",
         params![crate::util::uuid::Uuid::new_v4().to_string(), file, before, after, at],
@@ -711,7 +711,7 @@ fn resolve_face_in(conn: &Connection, request: &str, face_id: i64, person_id: i6
     };
     upsert_outcome(conn, face_id, &face_namespace(conn, face_id)?, final_outcome, at)?;
     let id = crate::util::uuid::Uuid::new_v4().to_string();
-    let before = serde_json::json!({
+    let before = fileid_json::json!({
         "faceID": face_id,
         "outcome": outcome,
         "candidate": {
@@ -725,7 +725,7 @@ fn resolve_face_in(conn: &Connection, request: &str, face_id: i64, person_id: i6
         },
     })
     .to_string();
-    let after = serde_json::json!({
+    let after = fileid_json::json!({
         "faceID": face_id,
         "resolution": resolution,
         "personID": new_owner,
@@ -733,7 +733,7 @@ fn resolve_face_in(conn: &Connection, request: &str, face_id: i64, person_id: i6
         "constraintCreated": constraint.1,
     })
     .to_string();
-    let plan = serde_json::json!({"type": "faceReview", "faceID": face_id, "resolution": resolution}).to_string();
+    let plan = fileid_json::json!({"type": "faceReview", "faceID": face_id, "resolution": resolution}).to_string();
     conn.execute(
         "INSERT INTO catalog_corrections(id,file_id,kind,before_json,after_json,created_at) VALUES(?1,?2,'face_review',?3,?4,?5)",
         params![id, file, before, after, at],
@@ -771,8 +771,8 @@ fn undo_in(conn: &Connection, payload: &UndoFaceReviewPayload) -> rusqlite::Resu
     let nothing = NOTHING_TO_UNDO;
     let Some((kind, before, after)) = found else { return Ok(refused(request, "undo", nothing)) };
     let (Ok(before), Ok(after)) = (
-        serde_json::from_str::<serde_json::Value>(&before),
-        serde_json::from_str::<serde_json::Value>(&after),
+        fileid_json::from_str::<fileid_json::Value>(&before),
+        fileid_json::from_str::<fileid_json::Value>(&after),
     ) else {
         return Ok(refused(request, "undo", nothing));
     };
@@ -789,7 +789,7 @@ fn undo_in(conn: &Connection, payload: &UndoFaceReviewPayload) -> rusqlite::Resu
     Ok(reply)
 }
 
-fn undo_face_in(conn: &Connection, request: &str, before: &serde_json::Value, after: &serde_json::Value) -> rusqlite::Result<FaceReviewPage> {
+fn undo_face_in(conn: &Connection, request: &str, before: &fileid_json::Value, after: &fileid_json::Value) -> rusqlite::Result<FaceReviewPage> {
     let nothing = NOTHING_TO_UNDO;
     let Some(face) = after["faceID"].as_i64() else { return Ok(refused(request, "undo", nothing)) };
     let owner: Option<Option<i64>> = conn
@@ -834,7 +834,7 @@ fn undo_face_in(conn: &Connection, request: &str, before: &serde_json::Value, af
     Ok(FaceReviewPage { face_id: Some(face), total: pending_count(conn)?, ..page(request, "undo", "ok") })
 }
 
-pub(super) fn restore_candidate(conn: &Connection, face: i64, candidate: &serde_json::Value) -> rusqlite::Result<()> {
+pub(super) fn restore_candidate(conn: &Connection, face: i64, candidate: &fileid_json::Value) -> rusqlite::Result<()> {
     let reason = candidate["reason"].as_str().unwrap_or("suggested");
     let namespace = candidate["namespace"].as_str().unwrap_or_default();
     if let Some(person) = candidate["personID"].as_i64() {
@@ -862,7 +862,7 @@ pub(super) fn restore_candidate(conn: &Connection, face: i64, candidate: &serde_
     upsert_outcome(conn, face, namespace, reason, now())
 }
 
-fn candidate_json(conn: &Connection, face: i64) -> rusqlite::Result<Option<(i64, serde_json::Value)>> {
+fn candidate_json(conn: &Connection, face: i64) -> rusqlite::Result<Option<(i64, fileid_json::Value)>> {
     conn.query_row(
         "SELECT fp.file_id, c.person_id, c.score, c.reason, c.runner_up_person_id, c.runner_up_score, c.namespace, c.created_at, a.outcome \
          FROM face_review_candidates c JOIN face_prints fp ON fp.id=c.face_id \
@@ -871,7 +871,7 @@ fn candidate_json(conn: &Connection, face: i64) -> rusqlite::Result<Option<(i64,
         |row| {
             Ok((
                 row.get::<_, i64>(0)?,
-                serde_json::json!({
+                fileid_json::json!({
                     "faceID": face,
                     "outcome": row.get::<_, Option<String>>(8)?,
                     "candidate": {
@@ -944,15 +944,15 @@ fn accept_all_in(conn: &Connection, request: &str, person: i64) -> rusqlite::Res
         params![person, accepted[0]],
     )?;
     let id = crate::util::uuid::Uuid::new_v4().to_string();
-    let before = serde_json::json!({"personID": person, "faces": entries}).to_string();
-    let after = serde_json::json!({
+    let before = fileid_json::json!({"personID": person, "faces": entries}).to_string();
+    let after = fileid_json::json!({
         "personID": person,
         "resolution": "acceptAll",
         "acceptedFaceIDs": accepted,
         "skippedFaceIDs": skipped,
     })
     .to_string();
-    let plan = serde_json::json!({"type": "faceReviewBulk", "personID": person, "resolution": "acceptAll", "count": accepted.len()}).to_string();
+    let plan = fileid_json::json!({"type": "faceReviewBulk", "personID": person, "resolution": "acceptAll", "count": accepted.len()}).to_string();
     conn.execute(
         "INSERT INTO catalog_corrections(id,file_id,kind,before_json,after_json,created_at) VALUES(?1,?2,'face_review_bulk',?3,?4,?5)",
         params![id, first_file, before, after, at],
@@ -971,11 +971,11 @@ fn accept_all_in(conn: &Connection, request: &str, person: i64) -> rusqlite::Res
     })
 }
 
-fn undo_accept_all_in(conn: &Connection, request: &str, before: &serde_json::Value, after: &serde_json::Value) -> rusqlite::Result<FaceReviewPage> {
+fn undo_accept_all_in(conn: &Connection, request: &str, before: &fileid_json::Value, after: &fileid_json::Value) -> rusqlite::Result<FaceReviewPage> {
     let (Some(person), Some(accepted)) = (after["personID"].as_i64(), after["acceptedFaceIDs"].as_array()) else {
         return Ok(refused(request, "undo", NOTHING_TO_UNDO));
     };
-    let faces: Vec<i64> = accepted.iter().filter_map(serde_json::Value::as_i64).collect();
+    let faces: Vec<i64> = accepted.iter().filter_map(fileid_json::Value::as_i64).collect();
     for face in &faces {
         let owner: Option<Option<i64>> =
             conn.query_row("SELECT person_id FROM face_prints WHERE id=?1", [face], |row| row.get(0)).optional()?;

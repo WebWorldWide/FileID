@@ -11,7 +11,6 @@ use crate::pipeline::video_scene_selection as scene_selection;
 use crate::util::error::{bail, format_err, Context, Error, Result};
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -34,15 +33,20 @@ const VLM_PREFERENCE: [&str; 5] = [
     "mistral_small_3_2",
 ];
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 struct Recipe {
     model_kind: String,
     model_version: String,
     interval_seconds: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     timeline_mode: Option<String>,
 }
+
+fileid_json::object!(Recipe {
+    model_kind: "modelKind",
+    model_version: "modelVersion",
+    interval_seconds: "intervalSeconds",
+    timeline_mode: "timelineMode" [opt],
+});
 
 #[derive(Debug)]
 struct Interrupted;
@@ -287,7 +291,7 @@ pub(crate) fn enqueue(
     let stamp = now();
     tx.execute(
         "INSERT INTO catalog_jobs(id,kind,file_ids_json,recipe_json,state,created_at,updated_at) VALUES(?1,?2,?3,?4,'queued',?5,?5)",
-        params![job_id, JOB_KIND, serde_json::to_string(&unique)?, serde_json::to_string(&recipe)?, stamp],
+        params![job_id, JOB_KIND, fileid_json::to_string(&unique)?, fileid_json::to_string(&recipe)?, stamp],
     )?;
     tx.commit()?;
     let speech = match installed_speech_model() {
@@ -376,7 +380,7 @@ fn adopt_smaller_model(conn: &Connection, id: &str, recipe: &mut Recipe, used: &
     recipe.model_version = frame_model_version(used);
     conn.execute(
         "UPDATE catalog_jobs SET recipe_json=?1,updated_at=?2 WHERE id=?3",
-        params![serde_json::to_string(recipe)?, now(), id],
+        params![fileid_json::to_string(recipe)?, now(), id],
     )?;
     Ok(format!(
         "Not enough memory is free for {}, so FileID is looking for moments with {} instead.",
@@ -417,7 +421,7 @@ fn start(conn: &Connection, id: &str) -> Result<Option<Job>> {
         "UPDATE catalog_jobs SET state='running',error=NULL,updated_at=?1 WHERE id=?2",
         params![now(), id],
     )?;
-    let recipe: Recipe = serde_json::from_str(&recipe)?;
+    let recipe: Recipe = fileid_json::from_str(&recipe)?;
     if recipe
         .timeline_mode
         .as_deref()
@@ -426,7 +430,7 @@ fn start(conn: &Connection, id: &str) -> Result<Option<Job>> {
         bail!("Invalid timeline analysis mode")
     }
     Ok(Some(Job {
-        ids: serde_json::from_str(&ids)?,
+        ids: fileid_json::from_str(&ids)?,
         recipe,
         index: checkpoint.parse().unwrap_or(0),
     }))

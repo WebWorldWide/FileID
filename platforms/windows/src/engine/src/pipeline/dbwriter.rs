@@ -574,7 +574,7 @@ impl DbWriter {
                         catalog_revision.execute(params![file_id, source_revision, f.scanned_unix])?;
                     }
                     for (face_index, face) in f.faces.iter().enumerate() {
-                        let mut bbox = serde_json::json!({
+                        let mut bbox = fileid_json::json!({
                             "x": face.bbox[0],
                             "y": face.bbox[1],
                             "w": face.bbox[2],
@@ -584,9 +584,9 @@ impl DbWriter {
                             "pitch": face.pitch,
                         });
                         if f.image_width > 0 && f.image_height > 0 {
-                            bbox["coordinateSpace"] = serde_json::json!("pixel-top-left");
-                            bbox["sourceWidth"] = serde_json::json!(f.image_width);
-                            bbox["sourceHeight"] = serde_json::json!(f.image_height);
+                            bbox["coordinateSpace"] = fileid_json::json!("pixel-top-left");
+                            bbox["sourceWidth"] = fileid_json::json!(f.image_width);
+                            bbox["sourceHeight"] = fileid_json::json!(f.image_height);
                         }
                         let bbox_json = bbox.to_string();
                         let arcface_bytes = floats_to_le_bytes(&face.embedding);

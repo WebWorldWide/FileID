@@ -137,7 +137,7 @@ pub fn apply_decisions(conn: &Connection, groups: Vec<CatalogTakeAutoGroup>) -> 
     let mut statement = conn.prepare("SELECT decision,file_ids_json FROM take_group_decisions")?;
     for row in statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (decision, json) = row?;
-        if let Ok(ids) = serde_json::from_str::<Vec<i64>>(&json) {
+        if let Ok(ids) = fileid_json::from_str::<Vec<i64>>(&json) {
             decisions.push((decision, ids.into_iter().collect()));
         }
     }
@@ -259,7 +259,7 @@ pub fn decide(conn: &Connection, decision: &CatalogTakeDecision) -> Result<()> {
         let stored: Vec<(String, String)> =
             statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         for (key, json) in stored {
-            if serde_json::from_str::<Vec<i64>>(&json).is_ok_and(|s| ids.is_subset(&s.into_iter().collect())) {
+            if fileid_json::from_str::<Vec<i64>>(&json).is_ok_and(|s| ids.is_subset(&s.into_iter().collect())) {
                 conn.execute("DELETE FROM take_group_decisions WHERE group_key=?1", [key])?;
             }
         }
@@ -270,7 +270,7 @@ pub fn decide(conn: &Connection, decision: &CatalogTakeDecision) -> Result<()> {
     conn.execute(
         "INSERT INTO take_group_decisions(group_key,decision,file_ids_json,decided_at) VALUES(?1,?2,?3,?4)
          ON CONFLICT(group_key) DO UPDATE SET decision=excluded.decision,file_ids_json=excluded.file_ids_json,decided_at=excluded.decided_at",
-        params![decision.group_key, decision.decision, serde_json::to_string(&ids)?, now()],
+        params![decision.group_key, decision.decision, fileid_json::to_string(&ids)?, now()],
     )?;
     Ok(())
 }
@@ -532,7 +532,7 @@ pub fn prepare(conn: &Connection, file_ids: &[i64], faces_id: &str) -> Result<Sc
         };
         let revision = super::timeline::revision(conn, id)?;
         if stored_revision.as_deref() == Some(revision.as_str()) && stored_version.as_deref() == Some(version.as_str())
-            && let Some(signals) = json.and_then(|j| serde_json::from_str::<Signals>(&j).ok()) {
+            && let Some(signals) = json.and_then(|j| fileid_json::from_str::<Signals>(&j).ok()) {
                 cached.insert(id, signals);
             }
         items.push(Item { id, path: path.clone(), time, phash: None, embedding: None });
@@ -604,7 +604,7 @@ fn finish(job: ScoreJob, mut measured: Vec<(i64, Option<(Signals, bool)>)>) -> S
         let Some((value, complete)) = value else { continue };
         if complete
             && let Some(row) = job.rows.get(&id)
-            && let Ok(json) = serde_json::to_string(&value)
+            && let Ok(json) = fileid_json::to_string(&value)
         {
             fresh.push((id, row.revision.clone(), json));
         }

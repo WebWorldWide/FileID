@@ -64,7 +64,7 @@ impl RootScope {
         deeper.sort();
         deeper.dedup();
         let nested: Vec<[&String; 3]> = deeper.iter().map(|(exact, low, high)| [exact, low, high]).collect();
-        let param = serde_json::json!([bounds.0, bounds.1, bounds.2, nested]).to_string();
+        let param = fileid_json::json!([bounds.0, bounds.1, bounds.2, nested]).to_string();
         Self { bounds, deeper, param }
     }
 

@@ -53,7 +53,7 @@ fn serve(listener: std::net::TcpListener, requests: usize) -> std::thread::JoinH
                 if length.is_some_and(|total| bytes.len() >= total) { break; }
             }
             let body = String::from_utf8_lossy(&bytes);
-            let reply = serde_json::json!({
+            let reply = fileid_json::json!({
                 "choices": [{"message": {"content": answer_for(&body, served)}}],
                 "timings": {"prompt_n": 100, "prompt_per_second": 500.0 + served as f64, "predicted_n": 8, "predicted_per_second": 40.0}
             })

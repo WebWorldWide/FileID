@@ -986,11 +986,16 @@ fn classify_mount(fstype: &str, mount_on: &str, is_local: bool) -> StorageType {
 
 // Volume-local file identity (NTFS 64-bit MFT reference; inode on POSIX) keys rename/move detection (v8 schema): a rename within one volume keeps the id, so the catalog row is re-bound to the new path instead of recomputing tags, embeddings and faces. Ids can collide across volumes, so a cross-volume move falls through to the content-hash lookup.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FileIdentity {
     pub(crate) volume: u64,
     pub(crate) file: u64,
 }
+
+fileid_json::object!(FileIdentity {
+    volume: "volume",
+    file: "file",
+});
 
 /// Volume-qualified file identity for `path`, or `None` if the entry can't be opened. Unlike `file_ref` it is safe to persist as mutation authority because identical file indexes on different volumes stay distinct.
 #[cfg(windows)]

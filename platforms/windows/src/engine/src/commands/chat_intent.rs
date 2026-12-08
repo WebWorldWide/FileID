@@ -2,32 +2,34 @@
 //! `shared/test-corpus/chat-intents.json`). Only the user's own words are parsed, so instructions inside retrieved
 //! documents cannot start actions.
 
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Intent {
     pub kind: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub people: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub job: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub setting: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
 }
+
+fileid_json::object!(Intent [default] {
+    kind: "kind",
+    folder: "folder" [skip = Option::is_none],
+    query: "query" [skip = Option::is_none],
+    name: "name" [skip = Option::is_none],
+    people: "people" [skip = Vec::is_empty],
+    page: "page" [skip = Option::is_none],
+    job: "job" [skip = Option::is_none],
+    setting: "setting" [skip = Option::is_none],
+    value: "value" [skip = Option::is_none],
+    scope: "scope" [skip = Option::is_none],
+});
 
 impl Intent {
     fn new(kind: &str) -> Self {
@@ -36,52 +38,63 @@ impl Intent {
 }
 
 /// `from`/`to` are SQLite date-modifier lists, evaluated in local time and converted to UTC.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DateFilter {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub month_day: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub month: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub months: Option<Vec<String>>,
     pub phrase: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+fileid_json::object!(DateFilter [default] {
+    from: "from" [skip = Option::is_none],
+    to: "to" [skip = Option::is_none],
+    month_day: "monthDay" [skip = Option::is_none],
+    month: "month" [skip = Option::is_none],
+    months: "months" [skip = Option::is_none],
+    phrase: "phrase",
+});
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Question {
     pub measure: String,
     pub order: String,
     pub explicit_order: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub date: Option<DateFilter>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
     pub duplicates: bool,
     pub undescribed: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub faces: bool,
     pub reduced: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub formats: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_bytes: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_bytes: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub breakdown: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peak: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub people: Option<String>,
 }
+
+fileid_json::object!(Question [default] {
+    measure: "measure",
+    order: "order",
+    explicit_order: "explicitOrder",
+    date: "date" [skip = Option::is_none],
+    folder: "folder" [skip = Option::is_none],
+    duplicates: "duplicates",
+    undescribed: "undescribed",
+    faces: "faces" [default, skip = std::ops::Not::not],
+    reduced: "reduced",
+    formats: "formats" [opt],
+    limit: "limit" [opt],
+    min_bytes: "minBytes" [opt],
+    max_bytes: "maxBytes" [opt],
+    breakdown: "breakdown" [opt],
+    peak: "peak" [opt],
+    people: "people" [opt],
+});
 
 impl Default for Question {
     fn default() -> Self {
@@ -1573,43 +1586,64 @@ pub fn asked_inside(text: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    #[derive(Deserialize)]
     struct Fixtures {
         intents: Vec<IntentCase>,
         questions: Vec<QuestionCase>,
         labels: Vec<(i64, String)>,
-        #[serde(rename = "spokenNames")]
         spoken_names: Vec<SpokenNameCase>,
-        #[serde(rename = "placeAsks")]
         place_asks: Vec<PlaceAskCase>,
-        #[serde(rename = "insideAsks")]
         inside_asks: Vec<SpokenNameCase>,
     }
 
-    #[derive(Deserialize)]
+    fileid_json::object!(de Fixtures {
+        intents: "intents",
+        questions: "questions",
+        labels: "labels",
+        spoken_names: "spokenNames",
+        place_asks: "placeAsks",
+        inside_asks: "insideAsks",
+    });
+
     struct PlaceAskCase {
         text: String,
         kinds: Option<Vec<String>>,
     }
 
-    #[derive(Deserialize)]
+    fileid_json::object!(de PlaceAskCase {
+        text: "text",
+        kinds: "kinds",
+    });
+
     struct SpokenNameCase {
         text: String,
         name: Option<String>,
     }
-    #[derive(Deserialize)]
+
+    fileid_json::object!(de SpokenNameCase {
+        text: "text",
+        name: "name",
+    });
     struct IntentCase {
         text: String,
         intent: Option<Intent>,
     }
-    #[derive(Deserialize)]
+
+    fileid_json::object!(de IntentCase {
+        text: "text",
+        intent: "intent",
+    });
     struct QuestionCase {
         text: String,
         question: Question,
     }
 
+    fileid_json::object!(de QuestionCase {
+        text: "text",
+        question: "question",
+    });
+
     fn fixtures() -> Fixtures {
-        serde_json::from_str(include_str!("../../../../../../shared/test-corpus/chat-intents.json")).unwrap()
+        fileid_json::from_str(include_str!("../../../../../../shared/test-corpus/chat-intents.json")).unwrap()
     }
 
     #[test]
@@ -1619,7 +1653,7 @@ mod tests {
             .into_iter()
             .filter_map(|case| {
                 let actual = parse_intent(&case.text);
-                (actual != case.intent).then(|| format!("{} → {}", case.text, serde_json::to_string(&actual).unwrap()))
+                (actual != case.intent).then(|| format!("{} → {}", case.text, fileid_json::to_string(&actual).unwrap()))
             })
             .collect();
         assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -1632,7 +1666,7 @@ mod tests {
             .into_iter()
             .filter_map(|case| {
                 let actual = parse_question(&case.text);
-                (actual != case.question).then(|| format!("{} → {}", case.text, serde_json::to_string(&actual).unwrap()))
+                (actual != case.question).then(|| format!("{} → {}", case.text, fileid_json::to_string(&actual).unwrap()))
             })
             .collect();
         assert!(failures.is_empty(), "{}", failures.join("\n"));

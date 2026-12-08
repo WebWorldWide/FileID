@@ -29,38 +29,54 @@ const SHORTCUT_UNDO_INTENT_VERSION: u32 = 1;
 const MAX_SHORTCUT_RECORD_BYTES: usize = 64 * 1024;
 const MAX_SHORTCUT_STAGING_ENTRIES: usize = 1024;
 
-#[derive(serde::Deserialize)]
 struct UndoEntry {
     file_id: i64,
     from: String,
     to: String,
-    #[serde(default)]
     source_identity: Option<crate::platform::FileIdentity>,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+fileid_json::object!(de UndoEntry {
+    file_id: "file_id",
+    from: "from",
+    to: "to",
+    source_identity: "source_identity" [default],
+});
+
 struct ShortcutUndoEntry {
     file_id: i64,
     source: String,
     link: String,
-    #[serde(default)]
     staging_link: Option<String>,
     source_identity: crate::platform::FileIdentity,
     link_identity: crate::platform::FileIdentity,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+fileid_json::object!(ShortcutUndoEntry {
+    file_id: "file_id",
+    source: "source",
+    link: "link",
+    staging_link: "staging_link" [default],
+    source_identity: "source_identity",
+    link_identity: "link_identity",
+});
+
 struct ShortcutUndoHeader {
     version: u32,
     library_root: String,
     token: String,
-    #[serde(default)]
     staging_dir: Option<String>,
-    #[serde(default)]
     staging_dir_identity: Option<crate::platform::FileIdentity>,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+fileid_json::object!(ShortcutUndoHeader {
+    version: "version",
+    library_root: "library_root",
+    token: "token",
+    staging_dir: "staging_dir" [default],
+    staging_dir_identity: "staging_dir_identity" [default],
+});
+
 struct ShortcutUndoIntent {
     version: u32,
     token: String,
@@ -70,9 +86,20 @@ struct ShortcutUndoIntent {
     link: String,
     staging_link: String,
     source_identity: crate::platform::FileIdentity,
-    #[serde(default)]
     staging_link_identity: Option<crate::platform::FileIdentity>,
 }
+
+fileid_json::object!(ShortcutUndoIntent {
+    version: "version",
+    token: "token",
+    operation_id: "operation_id",
+    file_id: "file_id",
+    source: "source",
+    link: "link",
+    staging_link: "staging_link",
+    source_identity: "source_identity",
+    staging_link_identity: "staging_link_identity" [default],
+});
 
 struct PreparedShortcutIntent {
     intent: ShortcutUndoIntent,
@@ -87,7 +114,7 @@ struct ScannedShortcutIntent {
     committed: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ShortcutUndoReceipt {
     version: u32,
     library_root: String,
@@ -96,11 +123,23 @@ struct ShortcutUndoReceipt {
     planned: u64,
 }
 
-#[derive(serde::Deserialize)]
+fileid_json::object!(ShortcutUndoReceipt {
+    version: "version",
+    library_root: "library_root",
+    token: "token",
+    applied: "applied",
+    planned: "planned",
+});
+
 struct UndoJournalHeader {
     version: u32,
     library_root: String,
 }
+
+fileid_json::object!(de UndoJournalHeader {
+    version: "version",
+    library_root: "library_root",
+});
 
 struct UndoJournalScan {
     version: Option<u32>,
@@ -169,7 +208,7 @@ impl ShortcutUndoManifest {
                     .with_context(|| format!("creating shortcut undo manifest {}", path.display()));
             }
         };
-        let mut header = serde_json::to_string(&ShortcutUndoHeader {
+        let mut header = fileid_json::to_string(&ShortcutUndoHeader {
             version: SHORTCUT_UNDO_MANIFEST_VERSION,
             library_root: library_root.to_string_lossy().into_owned(),
             token: token.clone(),
@@ -222,7 +261,7 @@ impl ShortcutUndoManifest {
             staging_link_identity: None,
         };
         let mut bytes =
-            serde_json::to_vec(&intent).context("serializing shortcut creation intent")?;
+            fileid_json::to_vec(&intent).context("serializing shortcut creation intent")?;
         bytes.push(b'\n');
         let mut file = OpenOptions::new()
             .write(true)
@@ -263,7 +302,7 @@ impl ShortcutUndoManifest {
         );
         prepared.intent.staging_link_identity = Some(link_identity);
         let mut bytes =
-            serde_json::to_vec(&prepared.intent).context("serializing staged shortcut intent")?;
+            fileid_json::to_vec(&prepared.intent).context("serializing staged shortcut intent")?;
         bytes.push(b'\n');
         ensure!(
             bytes.len() <= MAX_SHORTCUT_RECORD_BYTES,
@@ -301,7 +340,7 @@ impl ShortcutUndoManifest {
         link_identity: crate::platform::FileIdentity,
     ) -> Result<u64> {
         let previous = self.len;
-        let mut line = serde_json::to_string(&ShortcutUndoEntry {
+        let mut line = fileid_json::to_string(&ShortcutUndoEntry {
             file_id,
             source: source.to_string(),
             link: link.to_string_lossy().into_owned(),
@@ -387,7 +426,7 @@ impl Iterator for UndoJournalIter {
     fn next(&mut self) -> Option<Self::Item> {
         self.lines.next().map(|line| {
             let line = line.context("reading restructure undo journal")?;
-            serde_json::from_str(&line).context("parsing restructure undo journal entry")
+            fileid_json::from_str(&line).context("parsing restructure undo journal entry")
         })
     }
 }
@@ -439,7 +478,7 @@ impl UndoJournal {
                 .create_new(true)
                 .open(&path)
                 .with_context(|| format!("opening undo journal {}", path.display()))?;
-            let mut header = serde_json::json!({
+            let mut header = fileid_json::json!({
                 "version": UNDO_JOURNAL_VERSION,
                 "library_root": library_root.to_string_lossy()
             })
@@ -515,7 +554,7 @@ impl UndoJournal {
         source_identity: crate::platform::FileIdentity,
     ) -> Result<u64> {
         let prev = self.len;
-        let mut line = serde_json::json!({
+        let mut line = fileid_json::json!({
             "file_id": file_id,
             "from": from,
             "to": to,
@@ -652,7 +691,7 @@ fn read_undo_entry_span(path: &Path, span: (u64, u32)) -> Result<UndoEntry> {
     let mut bytes = vec![0u8; span.1 as usize];
     file.read_exact(&mut bytes)
         .context("reading undo journal recovery entry")?;
-    serde_json::from_slice(&bytes).context("parsing undo journal recovery entry")
+    fileid_json::from_slice(&bytes).context("parsing undo journal recovery entry")
 }
 
 fn recover_prior_undo_journal(path: &Path, library_root: &Path) -> Result<()> {
@@ -784,7 +823,7 @@ fn scan_undo_journal_spans(path: &Path) -> Result<Option<UndoJournalScan>> {
         let had_newline = buf.last() == Some(&b'\n');
         let body_len = if had_newline { n - 1 } else { n };
         if offset == 0
-            && let Ok(header) = serde_json::from_slice::<UndoJournalHeader>(&buf[..body_len]) {
+            && let Ok(header) = fileid_json::from_slice::<UndoJournalHeader>(&buf[..body_len]) {
                 if !matches!(header.version, 2 | UNDO_JOURNAL_VERSION) {
                     bail!("unsupported undo journal version {}", header.version);
                 }
@@ -799,7 +838,7 @@ fn scan_undo_journal_spans(path: &Path) -> Result<Option<UndoJournalScan>> {
                 }
                 continue;
             }
-        let parses = serde_json::from_slice::<UndoEntry>(&buf[..body_len]).is_ok();
+        let parses = fileid_json::from_slice::<UndoEntry>(&buf[..body_len]).is_ok();
         if parses {
             if !had_newline {
                 fileid_log::warn!(
@@ -872,7 +911,7 @@ fn scan_shortcut_undo_manifest(path: &Path) -> Result<Option<ShortcutUndoManifes
         header_len > 0 && buffer.last() == Some(&b'\n'),
         "shortcut undo manifest has a truncated header"
     );
-    let header: ShortcutUndoHeader = serde_json::from_slice(&buffer[..header_len - 1])
+    let header: ShortcutUndoHeader = fileid_json::from_slice(&buffer[..header_len - 1])
         .context("parsing shortcut undo manifest header")?;
     ensure!(
         matches!(header.version, 2 | SHORTCUT_UNDO_MANIFEST_VERSION),
@@ -900,7 +939,7 @@ fn scan_shortcut_undo_manifest(path: &Path) -> Result<Option<ShortcutUndoManifes
             );
             break;
         }
-        if serde_json::from_slice::<ShortcutUndoEntry>(&buffer[..body_len]).is_ok() {
+        if fileid_json::from_slice::<ShortcutUndoEntry>(&buffer[..body_len]).is_ok() {
             spans.push((
                 offset,
                 u32::try_from(body_len).context("shortcut undo entry too large")?,
@@ -953,7 +992,7 @@ fn read_shortcut_entry_at(
         .context("seeking shortcut undo entry")?;
     file.read_exact(&mut bytes)
         .context("reading shortcut undo entry")?;
-    serde_json::from_slice(&bytes).context("parsing shortcut undo entry")
+    fileid_json::from_slice(&bytes).context("parsing shortcut undo entry")
 }
 
 fn read_shortcut_intent(
@@ -991,7 +1030,7 @@ fn read_shortcut_intent(
         "shortcut intent is truncated or oversized"
     );
     let intent: ShortcutUndoIntent =
-        serde_json::from_slice(&bytes[..bytes.len() - 1]).context("parsing shortcut intent")?;
+        fileid_json::from_slice(&bytes[..bytes.len() - 1]).context("parsing shortcut intent")?;
     let operation_id = crate::util::uuid::Uuid::parse_str(&intent.operation_id)
         .context("shortcut intent has an invalid operation id")?;
     ensure!(
@@ -1300,7 +1339,7 @@ impl Iterator for ReverseUndoIter {
             self.file
                 .read_exact(&mut buf)
                 .context("reading undo journal entry")?;
-            let e: UndoEntry = serde_json::from_slice(&buf)
+            let e: UndoEntry = fileid_json::from_slice(&buf)
                 .context("parsing restructure undo journal entry")?;
             let file_id = match &self.db {
                 Some(db) => undo_file_id(db, e.file_id, &e.from, &e.to),
@@ -1353,7 +1392,7 @@ impl Iterator for ReverseShortcutUndoIter {
             self.file
                 .read_exact(&mut buffer)
                 .context("reading shortcut undo entry")?;
-            serde_json::from_slice(&buffer).context("parsing shortcut undo entry")
+            fileid_json::from_slice(&buffer).context("parsing shortcut undo entry")
         })();
         Some(entry)
     }
@@ -1400,7 +1439,7 @@ fn read_shortcut_undo_receipt(path: &Path) -> Result<Option<ShortcutUndoReceipt>
             && crate::platform::file_identity(path) == Some(expected_identity),
         "shortcut undo receipt is truncated or changed"
     );
-    let receipt = serde_json::from_slice::<ShortcutUndoReceipt>(&bytes[..bytes.len() - 1])
+    let receipt = fileid_json::from_slice::<ShortcutUndoReceipt>(&bytes[..bytes.len() - 1])
         .context("parsing shortcut undo receipt")?;
     ensure!(
         receipt.version == SHORTCUT_UNDO_RECEIPT_VERSION,
@@ -1436,7 +1475,7 @@ fn write_shortcut_undo_receipt(
             .create_new(true)
             .open(&temp)
             .context("creating temporary shortcut undo receipt")?;
-        let mut bytes = serde_json::to_vec(receipt).context("serializing shortcut undo receipt")?;
+        let mut bytes = fileid_json::to_vec(receipt).context("serializing shortcut undo receipt")?;
         bytes.push(b'\n');
         file.write_all(&bytes)
             .context("writing temporary shortcut undo receipt")?;
@@ -3698,7 +3737,7 @@ pub fn reconcile_pending_path_updates(db: &Arc<Mutex<Connection>>) -> usize {
         if trimmed.is_empty() {
             continue;
         }
-        let Ok(rec) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+        let Ok(rec) = fileid_json::from_str::<fileid_json::Value>(trimmed) else {
             continue; // torn/partial line — skip
         };
         let (Some(file_id), Some(src), Some(dst), Some(root)) = (
@@ -3709,8 +3748,8 @@ pub fn reconcile_pending_path_updates(db: &Arc<Mutex<Connection>>) -> usize {
         ) else {
             continue;
         };
-        let Ok(recorded_identity) = serde_json::from_value::<crate::platform::FileIdentity>(
-            rec.get("identity").cloned().unwrap_or(serde_json::Value::Null),
+        let Ok(recorded_identity) = fileid_json::from_value::<crate::platform::FileIdentity>(
+            rec.get("identity").cloned().unwrap_or(fileid_json::Value::Null),
         ) else {
             continue;
         };
@@ -3807,7 +3846,7 @@ fn record_path_update_failure(
         return;
     };
     let path = dir.join("restructure_recover.ndjson");
-    let line = serde_json::json!({
+    let line = fileid_json::json!({
         "file_id": file_id,
         "src": src,
         "dst": dst.to_string_lossy(),
@@ -4659,7 +4698,7 @@ mod tests {
         apply
             .apply(&[move_fixture(1, &src.to_string_lossy(), &dst.to_string_lossy())])
             .unwrap();
-        let phantom = serde_json::json!({
+        let phantom = fileid_json::json!({
             "file_id": 9,
             "from": root.join("Sorted").join("phantom.jpg"),
             "to": root.join("phantom.jpg")
@@ -5073,7 +5112,7 @@ mod tests {
         insert_file_row(&conn, 1, &dst.to_string_lossy());
         let db = Arc::new(Mutex::new(conn));
         let journal = root.join("undo.ndjson");
-        let mut entry = serde_json::json!({
+        let mut entry = fileid_json::json!({
             "file_id": 1,
             "from": dst.to_string_lossy(),
             "to": src.to_string_lossy()
@@ -5097,7 +5136,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn headerless_swift_line(root: &Path, to: &Path) -> String {
         let text = std::fs::read_to_string(crate::db::test_support::swift_written("journals/restructure_undo-headerless.ndjson")).unwrap();
-        let mut entry: serde_json::Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+        let mut entry: fileid_json::Value = fileid_json::from_str(text.lines().next().unwrap()).unwrap();
         crate::db::test_support::rebase_paths(&mut entry, SWIFT_RESTRUCTURE_FOLDER, &root.to_string_lossy());
         entry["to"] = to.to_string_lossy().into_owned().into();
         let mut line = entry.to_string();
@@ -5143,19 +5182,19 @@ mod tests {
         let conn = crate::db::test_support::memory_db();
         let written = std::fs::read_to_string(crate::db::test_support::swift_written("journals/restructure_undo.ndjson")).unwrap();
         let mut lines = written.lines();
-        let mut header: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+        let mut header: fileid_json::Value = fileid_json::from_str(lines.next().unwrap()).unwrap();
         crate::db::test_support::rebase_paths(&mut header, SWIFT_RESTRUCTURE_FOLDER, &root.to_string_lossy());
         assert_eq!(header["version"], 3);
         let mut journal_text = format!("{header}\n");
         let mut moved = Vec::new();
         for line in lines.take(2) {
-            let mut entry: serde_json::Value = serde_json::from_str(line).unwrap();
+            let mut entry: fileid_json::Value = fileid_json::from_str(line).unwrap();
             crate::db::test_support::rebase_paths(&mut entry, SWIFT_RESTRUCTURE_FOLDER, &root.to_string_lossy());
             let moved_to = PathBuf::from(entry["from"].as_str().unwrap());
             let original = PathBuf::from(entry["to"].as_str().unwrap());
             std::fs::create_dir_all(moved_to.parent().unwrap()).unwrap();
             std::fs::write(&moved_to, b"JPEG").unwrap();
-            entry["source_identity"] = serde_json::to_value(crate::platform::file_identity(&moved_to).unwrap()).unwrap();
+            entry["source_identity"] = fileid_json::to_value(crate::platform::file_identity(&moved_to).unwrap()).unwrap();
             insert_file_row(&conn, entry["file_id"].as_i64().unwrap(), &moved_to.to_string_lossy());
             journal_text.push_str(&entry.to_string());
             journal_text.push('\n');
@@ -5828,7 +5867,7 @@ mod tests {
             path,
             ..
         } = manifest;
-        let entry = serde_json::to_vec(&ShortcutUndoEntry {
+        let entry = fileid_json::to_vec(&ShortcutUndoEntry {
             file_id: 1,
             source: source.to_string_lossy().into_owned(),
             link: link.to_string_lossy().into_owned(),

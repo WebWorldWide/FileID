@@ -246,7 +246,7 @@ mod tests {
             params![path.to_str().unwrap(), metadata.len() as i64, modified],
         )
         .unwrap();
-        let request: CatalogRequest = serde_json::from_value(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1]})).unwrap();
+        let request: CatalogRequest = fileid_json::from_value(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1]})).unwrap();
         let (id, _) = enqueue(&mut conn, &request, Some("qwen3_vl_4b"), true).unwrap();
         (directory, Arc::new(Mutex::new(conn)), id)
     }

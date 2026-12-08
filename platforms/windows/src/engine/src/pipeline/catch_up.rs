@@ -92,28 +92,39 @@ fn deferred_mode(apple_scan: bool, inline: Option<&str>, deferred: Option<&str>)
 
 /// What the scan saw, kept for the later RAM++ pass. Keys `k`, `c`, `u`, `t`
 /// are the original catalog format; the other keys are optional extras.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Context {
     /// The tags the scan stored in place of RAM++'s: the Vision classifier's
     /// on the Mac, the CLIP scene labels elsewhere.
     pub k: Vec<String>,
     pub c: Vec<Label>,
     pub u: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub t: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub f: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub m: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+fileid_json::object!(Context {
+    k: "k",
+    c: "c",
+    u: "u",
+    t: "t" [opt],
+    f: "f" [opt],
+    m: "m" [opt],
+    x: "x" [opt],
+});
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
     pub n: String,
     pub b: u32,
 }
+
+fileid_json::object!(Label {
+    n: "n",
+    b: "b",
+});
 
 const VETO_KEYS: [&str; 3] = ["canoe", "skateboard", "frisbee"];
 const VETO_BELOW: f32 = 0.01;
@@ -145,11 +156,11 @@ impl Context {
     }
 
     pub fn encoded(&self) -> Option<String> {
-        serde_json::to_string(self).ok()
+        fileid_json::to_string(self).ok()
     }
 
     pub fn decode(text: Option<&str>) -> Option<Self> {
-        serde_json::from_str(text?).ok()
+        fileid_json::from_str(text?).ok()
     }
 }
 
@@ -906,11 +917,11 @@ mod tests {
         // What this engine writes decodes with the Swift struct's required keys
         // present and no nulls; the extra keys are ones that decoder ignores.
         let written = Context { x: Some(vec!["Year_2021".into()]), ..context.clone() }.encoded().unwrap();
-        let value: serde_json::Value = serde_json::from_str(&written).unwrap();
+        let value: fileid_json::Value = fileid_json::from_str(&written).unwrap();
         let object = value.as_object().unwrap();
         assert!(["k", "c", "u"].iter().all(|key| object.contains_key(*key)));
         assert!(object.values().all(|v| !v.is_null()) && !object.contains_key("t"));
-        assert_eq!(object["c"][0], serde_json::json!({"n": "dog", "b": 1_063_675_494u32}));
+        assert_eq!(object["c"][0], fileid_json::json!({"n": "dog", "b": 1_063_675_494u32}));
         assert_eq!(Context::decode(Some(&written)).unwrap().x, Some(vec!["Year_2021".to_string()]));
         assert_eq!(Context::decode(Some("{\"failedBy\":\"x\"}")), None);
         assert_eq!(Context::decode(None), None);

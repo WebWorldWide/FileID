@@ -93,15 +93,14 @@ mod tests {
     use super::*;
     #[test]
     fn shared_memory_admission_reserves_system_headroom() {
-        #[derive(serde::Deserialize)]
-        #[serde(rename_all="camelCase")]
         struct Fixture {
-            #[serde(rename="totalMB")] total_mb:u64,
-            #[serde(rename="availableMB")] available_mb:u64,
-            #[serde(rename="requestedMB")] requested_mb:u64,
+            total_mb:u64,
+            available_mb:u64,
+            requested_mb:u64,
             accepted:bool,
         }
-        let fixtures: Vec<Fixture> = serde_json::from_str(include_str!("../../../../../../shared/test-corpus/model-memory-admission.json")).unwrap();
+        fileid_json::object!(de Fixture { total_mb: "totalMB", available_mb: "availableMB", requested_mb: "requestedMB", accepted: "accepted" });
+        let fixtures: Vec<Fixture> = fileid_json::from_str(include_str!("../../../../../../shared/test-corpus/model-memory-admission.json")).unwrap();
         for fixture in fixtures { assert_eq!(rejection(fixture.total_mb,fixture.available_mb,fixture.requested_mb).is_none(),fixture.accepted); }
         assert_eq!(estimate_mb(4*1_048_576,4*1_048_576).unwrap(),1034);
         assert!(estimate_mb(u64::MAX,1).is_err());
@@ -131,16 +130,16 @@ mod tests {
 
     #[test]
     fn recommendation_follows_the_shared_fixture() {
-        #[derive(serde::Deserialize)]
-        struct Candidate { id: String, #[serde(rename="requestedMB")] requested_mb: u64 }
-        #[derive(serde::Deserialize)]
+        struct Candidate { id: String, requested_mb: u64 }
+        fileid_json::object!(de Candidate { id: "id", requested_mb: "requestedMB" });
         struct Case {
-            #[serde(rename="totalMB")] total_mb: u64,
-            #[serde(rename="availableMB")] available_mb: u64,
+            total_mb: u64,
+            available_mb: u64,
             ladder: Vec<Candidate>,
             expected: Option<String>,
         }
-        let cases: Vec<Case> = serde_json::from_str(include_str!("../../../../../../shared/test-corpus/model-recommendation.json")).unwrap();
+        fileid_json::object!(de Case { total_mb: "totalMB", available_mb: "availableMB", ladder: "ladder", expected: "expected" });
+        let cases: Vec<Case> = fileid_json::from_str(include_str!("../../../../../../shared/test-corpus/model-recommendation.json")).unwrap();
         for case in cases {
             let ladder: Vec<(&str, u64)> = case.ladder.iter().map(|c| (c.id.as_str(), c.requested_mb)).collect();
             assert_eq!(recommend(&ladder, case.total_mb, case.available_mb), case.expected.as_deref(), "{}MB total, {}MB free", case.total_mb, case.available_mb);

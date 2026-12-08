@@ -8,7 +8,6 @@
 
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
 
 const SAMPLES: usize = 16;
 
@@ -18,15 +17,17 @@ pub struct Probe<'a> {
     pub values: &'a [f32],
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy)]
 pub struct Tolerance {
     pub max_abs: f32,
     pub rel_norm: f32,
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(Tolerance {
+    max_abs: "maxAbs",
+    rel_norm: "relNorm",
+});
+
 struct GoldenOutput {
     name: String,
     shape: Vec<usize>,
@@ -35,8 +36,14 @@ struct GoldenOutput {
     strided: Vec<f32>,
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(GoldenOutput {
+    name: "name",
+    shape: "shape",
+    norm: "norm",
+    head: "head",
+    strided: "strided",
+});
+
 struct Golden {
     model: String,
     generator: String,
@@ -44,6 +51,14 @@ struct Golden {
     tolerance: Tolerance,
     outputs: Vec<GoldenOutput>,
 }
+
+fileid_json::object!(Golden {
+    model: "model",
+    generator: "generator",
+    input: "input",
+    tolerance: "tolerance",
+    outputs: "outputs",
+});
 
 pub fn model_file(relative: &str) -> Option<PathBuf> {
     let Some(root) = std::env::var_os("FILEID_TEST_MODELS_DIR").filter(|value| !value.is_empty()) else {
@@ -106,11 +121,11 @@ pub fn check(name: &str, model: &str, input: &str, tolerance: Tolerance, probes:
         let generator = if rebase { "tract-onnx 0.23.11 cpu (rebased)" } else { "tract-onnx 0.23.11 cpu" };
         let golden = Golden { model: model.to_owned(), generator: generator.to_owned(), input: input.to_owned(), tolerance, outputs: actual };
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, serde_json::to_string_pretty(&golden).unwrap() + "\n").unwrap();
+        std::fs::write(&path, fileid_json::to_string_pretty(&golden).unwrap() + "\n").unwrap();
         eprintln!("wrote {}", path.display());
         return;
     }
-    let golden: Golden = serde_json::from_slice(&std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
+    let golden: Golden = fileid_json::from_slice(&std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
         .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     assert!(!golden.generator.is_empty(), "{name}: golden does not say which runtime generated it");
     assert_eq!(golden.outputs.len(), actual.len(), "{name}: output count");

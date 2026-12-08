@@ -98,7 +98,7 @@ async fn successful(mode: &str, success: bool) {
     tracker.shutdown().await.unwrap();
     receipt(
         &root,
-        serde_json::json!({"mode":mode,"confirmedReap":true,"oneHostChargeHeldThroughReturnedBuffers":true,"notProviderOrInference":true}),
+        fileid_json::json!({"mode":mode,"confirmedReap":true,"oneHostChargeHeldThroughReturnedBuffers":true,"notProviderOrInference":true}),
     );
 }
 #[tokio::test]
@@ -132,7 +132,7 @@ async fn failure(mode: &str, deadline: Duration, reason: &str) {
     tracker.shutdown().await.unwrap();
     receipt(
         &root,
-        serde_json::json!({"mode":mode,"typedControlRefusal":true,"cleanedBeforeErrorReturn":true,"fallbackAllowedFromError":false}),
+        fileid_json::json!({"mode":mode,"typedControlRefusal":true,"cleanedBeforeErrorReturn":true,"fallbackAllowedFromError":false}),
     );
 }
 #[tokio::test]
@@ -168,7 +168,7 @@ async fn owned_probe_active_cancel_is_typed_and_confirmed_before_return() {
     tracker.shutdown().await.unwrap();
     receipt(
         &root,
-        serde_json::json!({"cancelled":true,"confirmedBeforeReturn":true}),
+        fileid_json::json!({"cancelled":true,"confirmedBeforeReturn":true}),
     );
 }
 #[tokio::test]
@@ -209,7 +209,7 @@ async fn owned_probe_queued_cancel_has_no_spawn_or_nested_admission() {
     assert_eq!(s.snapshot().waiting, 0);
     drop(blocker);
     tracker.shutdown().await.unwrap();
-    receipt(&root, serde_json::json!({"queuedRefusal":true,"spawned":false}));
+    receipt(&root, fileid_json::json!({"queuedRefusal":true,"spawned":false}));
 }
 #[tokio::test]
 async fn owned_probe_closed_tracker_refuses_before_spawn_and_releases_host_admission() {
@@ -229,7 +229,7 @@ async fn owned_probe_closed_tracker_refuses_before_spawn_and_releases_host_admis
     assert!(error.downcast_ref::<HostAdmissionError>().is_some());
     assert!(!root.join("ready.json").exists());
     assert_eq!(s.snapshot().memory_mb, 0);
-    receipt(&root, serde_json::json!({"closedTracker":true,"spawned":false}));
+    receipt(&root, fileid_json::json!({"closedTracker":true,"spawned":false}));
 }
 #[tokio::test]
 async fn owned_probe_predispatch_cancel_does_not_touch_native_runtime() {
@@ -249,7 +249,7 @@ async fn owned_probe_predispatch_cancel_does_not_touch_native_runtime() {
     assert!(!root.join("ready.json").exists());
     assert_eq!(s.snapshot().memory_mb, 0);
     tracker.shutdown().await.unwrap();
-    receipt(&root, serde_json::json!({"predispatchCancelled":true,"spawned":false}));
+    receipt(&root, fileid_json::json!({"predispatchCancelled":true,"spawned":false}));
 }
 fn synthetic_host_binary(path: &Path) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -298,7 +298,7 @@ fn owned_probe_host_header_validation_is_metadata_only_not_executable_acceptance
     );
     receipt(
         &root,
-        serde_json::json!({"syntheticHeaderValid":true,"executedSyntheticHeader":false,"inferenceCapabilityAccepted":false}),
+        fileid_json::json!({"syntheticHeaderValid":true,"executedSyntheticHeader":false,"inferenceCapabilityAccepted":false}),
     );
 }
 #[test]
@@ -323,7 +323,7 @@ fn owned_probe_host_validator_rejects_relative_directory_short_foreign_and_nonex
     }
     receipt(
         &root,
-        serde_json::json!({"unsafeMetadataRejected":true,"notExecuted":true}),
+        fileid_json::json!({"unsafeMetadataRejected":true,"notExecuted":true}),
     );
 }
 #[test]
@@ -335,7 +335,7 @@ fn owned_probe_explicit_runtime_is_canonical_and_takes_precedence_without_path_s
     assert_eq!(paths, vec![std::fs::canonicalize(explicit).unwrap()]);
     receipt(
         &root,
-        serde_json::json!({"explicitCanonicalOverride":true,"pathSearch":false}),
+        fileid_json::json!({"explicitCanonicalOverride":true,"pathSearch":false}),
     );
 }
 #[test]
@@ -347,7 +347,7 @@ fn owned_probe_invalid_explicit_runtime_never_silently_uses_valid_bundle() {
     assert!(discover_at(&root, None, "llama-server", Some(root.join("missing-configured"))).is_err());
     receipt(
         &root,
-        serde_json::json!({"invalidConfiguredRefused":true,"silentlyUsedBundle":false}),
+        fileid_json::json!({"invalidConfiguredRefused":true,"silentlyUsedBundle":false}),
     );
 }
 #[test]
@@ -364,7 +364,7 @@ fn owned_probe_bundle_priority_and_application_fallback_use_host_suffix() {
     assert_eq!(result, [vulkan, app].map(|p| std::fs::canonicalize(p).unwrap()));
     receipt(
         &root,
-        serde_json::json!({"order":"universal,application bundle","hostSuffix":suffix,"metadataOnly":true}),
+        fileid_json::json!({"order":"universal,application bundle","hostSuffix":suffix,"metadataOnly":true}),
     );
 }
 #[cfg(not(windows))]
@@ -382,7 +382,7 @@ fn owned_probe_finds_packaged_runtime_under_prefix_lib_after_application_bundle(
     assert_eq!(both, [&app, &packaged].map(|p| std::fs::canonicalize(p).unwrap()));
     receipt(
         &root,
-        serde_json::json!({"order":"application bundle,prefix lib","metadataOnly":true}),
+        fileid_json::json!({"order":"application bundle,prefix lib","metadataOnly":true}),
     );
 }
 #[test]

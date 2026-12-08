@@ -70,7 +70,7 @@ fn validation_rejects_unsafe_or_unlicensed_entries() {
 
 #[test]
 fn shipped_catalog_entries_are_unique_pinned_and_hugging_face_only() {
-    let raw: serde_json::Value = serde_json::from_str(CATALOG_JSON).unwrap();
+    let raw: fileid_json::Value = fileid_json::from_str(CATALOG_JSON).unwrap();
     let declared = raw["entries"].as_array().unwrap().len();
     assert_eq!(entries().len(), declared, "every shipped entry must pass validation");
     let mut ids = std::collections::HashSet::new();

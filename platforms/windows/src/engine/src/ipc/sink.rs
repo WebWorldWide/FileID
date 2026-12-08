@@ -197,10 +197,7 @@ fn write_line<W: Write>(w: &mut W, buf: &mut Vec<u8>, event: &IpcEvent) -> bool 
     // Insertion-order keys are fine; consumers don't care about JSON key order. `buf` is reused so the drain loop
     // allocates no Vec per event.
     buf.clear();
-    if let Err(err) = serde_json::to_writer(&mut *buf, event) {
-        fileid_log::error!(?err, "ipc sink encode failed");
-        return true;
-    }
+    fileid_json::ToJson::write_json(event, buf);
     if buf.len() > MAX_FRAME_BYTES {
         fileid_log::warn!(
             frame_bytes = buf.len(),
@@ -222,7 +219,7 @@ fn write_frame_too_large<W: Write>(w: &mut W, frame_bytes: usize) -> bool {
              library, try restructuring a subfolder."
         ),
     );
-    match serde_json::to_vec(&event) {
+    match fileid_json::to_vec(&event) {
         Ok(bytes) => write_raw_line(w, &bytes),
         Err(err) => {
             fileid_log::error!(?err, "ipc_frame_too_large encode failed");
@@ -325,7 +322,7 @@ mod tests {
             out.bytes.len()
         );
         let line = out.bytes.strip_suffix(b"\n").expect("one trailing newline");
-        let decoded: IpcEvent = serde_json::from_slice(line).expect("substitute is valid JSON");
+        let decoded: IpcEvent = fileid_json::from_slice(line).expect("substitute is valid JSON");
         match decoded.payload {
             EventPayload::Error(w) => {
                 assert_eq!(w.inner.kind, "ipc_frame_too_large");
@@ -342,7 +339,7 @@ mod tests {
         let mut buf = Vec::new();
         assert!(write_line(&mut out, &mut buf, &evt));
         let line = out.bytes.strip_suffix(b"\n").unwrap();
-        let decoded: IpcEvent = serde_json::from_slice(line).unwrap();
+        let decoded: IpcEvent = fileid_json::from_slice(line).unwrap();
         match decoded.payload {
             EventPayload::Log(w) => assert_eq!(w.inner.message, "hello"),
             other => panic!("expected Log, got {other:?}"),

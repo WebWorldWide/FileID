@@ -703,8 +703,8 @@ mod tests {
         let saved = std::env::var_os("FILEID_MODELS_DIR");
         let dir = unique_sentinel_dir("mac-layout");
         unsafe { std::env::set_var("FILEID_MODELS_DIR", &dir) };
-        let layout: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../../../shared/test-corpus/mac-model-layout.json")).unwrap();
+        let layout: fileid_json::Value =
+            fileid_json::from_str(include_str!("../../../../../../shared/test-corpus/mac-model-layout.json")).unwrap();
         for (kind, files) in layout["kinds"].as_object().unwrap() {
             let LookupResult::Found(model) = lookup_full(kind) else { panic!("{kind} did not resolve") };
             let dests: Vec<String> =

@@ -315,7 +315,7 @@ impl VlmServer {
 
     async fn complete_owned(&self, image_paths: &[&Path], prompt: &str, max_tokens: u32, work: &mut RequestWork<'_>) -> Result<String> {
         let body = multimodal_body_admitted(image_paths, prompt, max_tokens, work.host_lease()).await?;
-        let body_bytes = serde_json::to_vec(&body).context("encode VLM request body")?;
+        let body_bytes = fileid_json::to_vec(&body).context("encode VLM request body")?;
         let url = format!("{}/v1/chat/completions", self.base_url);
         work.begin_dispatch();
         let resp = self
@@ -332,8 +332,8 @@ impl VlmServer {
         work.complete();
         let text = String::from_utf8(bytes).context("VLM response wasn't UTF-8")?;
         if !status.is_success() { bail!("llama-server returned {status}: {text}"); }
-        let json: serde_json::Value =
-            serde_json::from_str(&text).context("parse VLM response JSON")?;
+        let json: fileid_json::Value =
+            fileid_json::from_str(&text).context("parse VLM response JSON")?;
         *self.last_timings.lock() = parse_timings(&json["timings"]);
         let content = json["choices"][0]["message"]["content"]
             .as_str()
@@ -346,7 +346,7 @@ async fn wait_request_cancelled(request: &AtomicBool, stop: &AtomicBool) {
     while !request.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) { tokio::time::sleep(Duration::from_millis(25)).await; }
 }
 
-fn parse_timings(value: &serde_json::Value) -> Option<Timings> {
+fn parse_timings(value: &fileid_json::Value) -> Option<Timings> {
     let number = |key: &str| value[key].as_f64().filter(|v| v.is_finite() && *v >= 0.0);
     Some(Timings {
         prompt_tokens: value["prompt_n"].as_u64()?,
@@ -411,7 +411,7 @@ pub(super) fn is_wav(bytes: &[u8]) -> bool {
     bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE"
 }
 
-async fn multimodal_body_admitted(image_paths: &[&Path], prompt: &str, max_tokens: u32, host: Arc<crate::resource_scheduler::Lease>) -> Result<serde_json::Value> {
+async fn multimodal_body_admitted(image_paths: &[&Path], prompt: &str, max_tokens: u32, host: Arc<crate::resource_scheduler::Lease>) -> Result<fileid_json::Value> {
     ensure!(image_paths.len() <= 8, "Native request prompt/token bounds exceeded");
     validate_prompt(prompt, max_tokens)?;
     let mut total = 0u64;
@@ -422,23 +422,23 @@ async fn multimodal_body_admitted(image_paths: &[&Path], prompt: &str, max_token
         if (len == 0 && metadata.is_file()) || total > MAX_VLM_ENCODED_BYTES { bail!("Visual frames are empty or exceed the aggregate encoded-input limit"); }
     }
     let mut remaining = MAX_VLM_ENCODED_BYTES;
-    let mut content = vec![serde_json::json!({"type": "text", "text": prompt})];
+    let mut content = vec![fileid_json::json!({"type": "text", "text": prompt})];
     for path in image_paths {
         let bytes = read_image_admitted(path, remaining, host.clone()).await?;
         if bytes.is_empty() { bail!("A visual-model frame is empty"); }
         remaining -= bytes.len() as u64;
         // Speech models take audio through the same multimodal channel.
         if is_wav(&bytes) {
-            content.push(serde_json::json!({"type": "input_audio", "input_audio": {"data": crate::util::base64::encode(&bytes), "format": "wav"}}));
+            content.push(fileid_json::json!({"type": "input_audio", "input_audio": {"data": crate::util::base64::encode(&bytes), "format": "wav"}}));
         } else {
-            content.push(serde_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), crate::util::base64::encode(&bytes))}}));
+            content.push(fileid_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), crate::util::base64::encode(&bytes))}}));
         }
     }
-    Ok(serde_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
+    Ok(fileid_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
 }
 
 #[cfg(test)]
-async fn multimodal_body(image_paths: &[&Path], prompt: &str, max_tokens: u32) -> Result<serde_json::Value> {
+async fn multimodal_body(image_paths: &[&Path], prompt: &str, max_tokens: u32) -> Result<fileid_json::Value> {
     validate_sequence(image_paths, prompt, max_tokens)?;
     let mut total = 0u64;
     for path in image_paths {
@@ -448,15 +448,15 @@ async fn multimodal_body(image_paths: &[&Path], prompt: &str, max_tokens: u32) -
         if (len == 0 && metadata.is_file()) || total > MAX_VLM_ENCODED_BYTES { bail!("Visual frames are empty or exceed the aggregate encoded-input limit"); }
     }
     let mut remaining = MAX_VLM_ENCODED_BYTES;
-    let mut content = vec![serde_json::json!({"type": "text", "text": prompt})];
+    let mut content = vec![fileid_json::json!({"type": "text", "text": prompt})];
     for path in image_paths {
         let path = path.to_path_buf();
         let bytes = tokio::task::spawn_blocking(move || read_image_bounded_sync(&path, remaining)).await.context("join fixture image read")??;
         if bytes.is_empty() { bail!("A visual-model frame is empty"); }
         remaining -= bytes.len() as u64;
-        content.push(serde_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), crate::util::base64::encode(&bytes))}}));
+        content.push(fileid_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), crate::util::base64::encode(&bytes))}}));
     }
-    Ok(serde_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
+    Ok(fileid_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
 }
 
 async fn read_response_bounded(mut resp: fileid_http::Response) -> Result<Vec<u8>> {

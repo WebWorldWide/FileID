@@ -59,7 +59,7 @@ async fn model_provenance_matching_pinned_pair_returns_canonical_paths_without_l
     assert_eq!((s.snapshot().memory_mb, s.snapshot().cpu, s.snapshot().io), (0, 0, 0));
     receipt(
         &root,
-        serde_json::json!({"pinnedPairMatched":true,"nativeLoaded":false,"activeModel":false,"resourcesBeforeModelAdmission":0}),
+        fileid_json::json!({"pinnedPairMatched":true,"nativeLoaded":false,"activeModel":false,"resourcesBeforeModelAdmission":0}),
     );
 }
 #[tokio::test]
@@ -78,7 +78,7 @@ async fn model_provenance_pin_mismatch_is_typed_and_never_fallback_permission() 
     assert_eq!(s.snapshot().memory_mb, 0);
     receipt(
         &root,
-        serde_json::json!({"badPinTyped":true,"fallbackFromRefusal":false,"nativeLoaded":false}),
+        fileid_json::json!({"badPinTyped":true,"fallbackFromRefusal":false,"nativeLoaded":false}),
     );
 }
 #[test]
@@ -101,7 +101,7 @@ fn model_provenance_missing_malformed_pins_wrong_arity_and_duplicate_files_refus
     .is_err());
     receipt(
         &root,
-        serde_json::json!({"unverifiableInputsRefused":true,"nativeLoaded":false}),
+        fileid_json::json!({"unverifiableInputsRefused":true,"nativeLoaded":false}),
     );
 }
 #[test]
@@ -123,7 +123,7 @@ fn model_provenance_missing_empty_directory_and_relative_sources_refuse() {
     assert!(verify_file(relative, &|| false).is_err());
     receipt(
         &root,
-        serde_json::json!({"unsafeSourcesRefused":true,"nativeLoaded":false}),
+        fileid_json::json!({"unsafeSourcesRefused":true,"nativeLoaded":false}),
     );
 }
 #[cfg(unix)]
@@ -140,7 +140,7 @@ fn model_provenance_symlinked_model_is_not_a_regular_pinned_artifact() {
         b"{\"generatedSymlink\":true,\"accepted\":false}",
     )
     .unwrap();
-    receipt(&root, serde_json::json!({"symlinkRefused":true,"nativeLoaded":false}));
+    receipt(&root, fileid_json::json!({"symlinkRefused":true,"nativeLoaded":false}));
 }
 #[cfg(unix)]
 #[test]
@@ -162,7 +162,7 @@ fn model_provenance_path_replacement_with_same_bytes_is_detected_during_hash() {
     assert!(format!("{error:#}").contains("changed during verification"));
     receipt(
         &root,
-        serde_json::json!({"sameContentDifferentFileDetected":true,"postVerificationLoaderRaceAccepted":false}),
+        fileid_json::json!({"sameContentDifferentFileDetected":true,"postVerificationLoaderRaceAccepted":false}),
     );
 }
 #[tokio::test]
@@ -181,7 +181,7 @@ async fn model_provenance_predispatch_cancel_has_no_verification_side_effects() 
     assert_eq!(s.snapshot().memory_mb, 0);
     receipt(
         &root,
-        serde_json::json!({"cancelledBeforeWork":true,"nativeLoaded":false}),
+        fileid_json::json!({"cancelledBeforeWork":true,"nativeLoaded":false}),
     );
 }
 #[tokio::test]
@@ -226,7 +226,7 @@ async fn model_provenance_queued_cancel_releases_waiter_without_hash_or_native_w
     drop(blocker);
     receipt(
         &root,
-        serde_json::json!({"queuedCancelNoWork":true,"remainingWaiters":0}),
+        fileid_json::json!({"queuedCancelNoWork":true,"remainingWaiters":0}),
     );
 }
 #[tokio::test]
@@ -271,7 +271,7 @@ async fn model_provenance_abandoned_worker_retains_actual_host_charge_until_end(
     assert!(abandoned.load(Ordering::Relaxed));
     receipt(
         &root,
-        serde_json::json!({"callerAbandoned":true,"one16MiBChargeHeldThroughActualBlockingWork":true,"workerObservedAbandonment":true,"nativeLoaded":false}),
+        fileid_json::json!({"callerAbandoned":true,"one16MiBChargeHeldThroughActualBlockingWork":true,"workerObservedAbandonment":true,"nativeLoaded":false}),
     );
 }
 #[tokio::test]
@@ -296,7 +296,7 @@ async fn model_provenance_missing_generated_weights_stops_before_runtime_probe()
     assert!(!root.join("missing").exists());
     receipt(
         &root,
-        serde_json::json!({"generatedMissingWeightsTyped":true,"runtimeProbeReached":false,"noDownloadOrModelLoad":true}),
+        fileid_json::json!({"generatedMissingWeightsTyped":true,"runtimeProbeReached":false,"noDownloadOrModelLoad":true}),
     );
 }
 #[test]

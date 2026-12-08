@@ -9,7 +9,6 @@ use crate::util::error::{bail, Context, Result};
 use fileid_image::{Filter, Format, Image, Layout, Limits};
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::{Deserialize, Serialize};
 use crate::util::sha256::Sha256;
 use std::{
     collections::{HashMap, HashSet},
@@ -64,34 +63,49 @@ fn cancel_active(request: &ToolRequest) -> Result<ToolResponse> {
     Ok(response)
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone)]
 struct Item {
     output: ToolOutput,
     source_hash: String,
     chapters: Vec<CatalogChapter>,
 }
-#[derive(Serialize, Deserialize)]
+
+fileid_json::object!(Item {
+    output: "output",
+    source_hash: "sourceHash",
+    chapters: "chapters",
+});
 struct Plan {
     version: u32,
     r#type: String,
     recipe: ToolRecipe,
     items: Vec<Item>,
-    #[serde(rename = "stagePaths", default, skip_serializing_if = "Option::is_none")]
     stage_paths: Option<Vec<String>>,
 }
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+
+fileid_json::object!(Plan {
+    version: "version",
+    r#type: "type",
+    recipe: "recipe",
+    items: "items",
+    stage_paths: "stagePaths" [opt],
+});
+#[derive(Clone)]
 struct Receipt {
     output: ToolOutput,
     hash: String,
-    #[serde(rename = "derivedID", default, skip_serializing_if = "Option::is_none")]
     derived_id: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     recovery_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     recovery_published: Option<bool>,
 }
+
+fileid_json::object!(Receipt {
+    output: "output",
+    hash: "hash",
+    derived_id: "derivedID" [opt],
+    recovery_path: "recoveryPath" [opt],
+    recovery_published: "recoveryPublished" [opt],
+});
 
 fn export_failure_message(error: &crate::util::error::Error, folder: Option<&str>, exported: usize, total: usize) -> String {
     use crate::util::user_message::{io_cause, IoCause};
@@ -417,7 +431,7 @@ fn hash(path: &Path) -> Result<String> {
 fn persist(conn: &Connection, id: &str, receipts: &[Receipt], state: &str) -> Result<()> {
     conn.execute(
         "UPDATE catalog_operations SET inverse_json=?1,state=?2 WHERE id=?3",
-        params![serde_json::to_string(receipts)?, state, id],
+        params![fileid_json::to_string(receipts)?, state, id],
     )?;
     Ok(())
 }
@@ -427,11 +441,11 @@ fn load(conn: &Connection, id: &str) -> Result<(Plan, Vec<Receipt>, String)> {
         [id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    let plan: Plan = serde_json::from_str(&plan)?;
+    let plan: Plan = fileid_json::from_str(&plan)?;
     if plan.r#type != "export" || plan.version != 1 {
         bail!("The export plan is unavailable.")
     }
-    Ok((plan, serde_json::from_str(&inverse)?, state))
+    Ok((plan, fileid_json::from_str(&inverse)?, state))
 }
 
 /// `Shared` locks per short catalog step only, so hashing, probing, encoding and ffmpeg run with the writer free for
@@ -631,7 +645,7 @@ fn run_action(
                 stage_paths: None,
             };
             let id = crate::util::uuid::Uuid::new_v4().to_string();
-            let plan_json = serde_json::to_string(&plan)?;
+            let plan_json = fileid_json::to_string(&plan)?;
             db.with(|conn| Ok(conn.execute("INSERT INTO catalog_operations(id,plan_json,inverse_json,state,created_at) VALUES(?1,?2,'[]','preview',?3)",params![id,plan_json,crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0])?))?;
             result.outputs = plan.items.into_iter().map(|i| i.output).collect();
             result.operation_id = Some(id);
@@ -667,7 +681,7 @@ fn run_action(
                         .into_iter()
                         .filter(|c| !c.stale)
                         .collect::<Vec<_>>();
-                    if serde_json::to_value(&current)? != serde_json::to_value(&item.chapters)? {
+                    if fileid_json::to_value(&current)? != fileid_json::to_value(&item.chapters)? {
                         bail!("Chapter markers changed after preview. Preview again.")
                     }
                 }
@@ -716,7 +730,7 @@ fn run_action(
                     plan.stage_paths
                         .get_or_insert_with(Vec::new)
                         .push(stage.to_string_lossy().into_owned());
-                    let plan_json = serde_json::to_string(&plan)?;
+                    let plan_json = fileid_json::to_string(&plan)?;
                     db.with(|conn| {
                         Ok(conn.execute("UPDATE catalog_operations SET plan_json=?1 WHERE id=?2", params![plan_json, id])?)
                     })?;
@@ -804,7 +818,7 @@ fn run_action(
                             _ => "doc",
                         };
                         let role = if media.is_some() { media_recipes::role(&plan.recipe) } else { "export" };
-                        let recipe_json = serde_json::to_string(&plan.recipe)?;
+                        let recipe_json = fileid_json::to_string(&plan.recipe)?;
                         db.with(|conn| {
                             let tx = conn.transaction()?;
                             require_unchanged(&tx, id, &item)?;
@@ -1061,7 +1075,7 @@ fn export_photo(source: &Path, file: &mut File, recipe: &ToolRecipe) -> Result<(
 }
 fn export_chapters(chapters: &[CatalogChapter], format: &str) -> Result<Vec<u8>> {
     if format == "json" {
-        return Ok(serde_json::to_vec_pretty(chapters)?);
+        return Ok(fileid_json::to_vec_pretty(chapters)?);
     }
     let stamp = |seconds: f64| {
         let ms = (seconds.min(359_999_999.0) * 1000.0).round() as u64;
@@ -1524,12 +1538,12 @@ mod tests {
     }
     #[test]
     fn enlargement_flags_are_compatible_and_reject_wrong_types_and_tools() {
-        let recipe: ToolRecipe = serde_json::from_str(r#"{"kind":"photo","format":"png","maxDimension":64}"#).unwrap();
+        let recipe: ToolRecipe = fileid_json::from_str(r#"{"kind":"photo","format":"png","maxDimension":64}"#).unwrap();
         assert_eq!(recipe.allow_upscale, None);
         assert_eq!(recipe.video_aspect_ratio, None);
-        assert!(serde_json::to_value(&recipe).unwrap().get("allowUpscale").is_none());
-        assert!(serde_json::to_value(&recipe).unwrap().get("videoAspectRatio").is_none());
-        assert!(serde_json::from_str::<ToolRecipe>(
+        assert!(fileid_json::to_value(&recipe).unwrap().get("allowUpscale").is_none());
+        assert!(fileid_json::to_value(&recipe).unwrap().get("videoAspectRatio").is_none());
+        assert!(fileid_json::from_str::<ToolRecipe>(
             r#"{"kind":"photo","format":"png","maxDimension":64,"allowUpscale":1}"#
         )
         .is_err());
@@ -1550,12 +1564,12 @@ mod tests {
             }));
         }
         let framed: ToolRecipe =
-            serde_json::from_str(r#"{"kind":"video","format":"mp4","maxDimension":1920,"videoAspectRatio":"9:16"}"#)
+            fileid_json::from_str(r#"{"kind":"video","format":"mp4","maxDimension":1920,"videoAspectRatio":"9:16"}"#)
                 .unwrap();
         assert_eq!(framed.video_aspect_ratio.as_deref(), Some("9:16"));
         let framed_expected = if mac { super::super::timeline_media::available() } else { super::super::video_export::available() };
         assert_eq!(supports(&framed), framed_expected);
-        assert!(serde_json::from_str::<ToolRecipe>(
+        assert!(fileid_json::from_str::<ToolRecipe>(
             r#"{"kind":"video","format":"mp4","maxDimension":1920,"videoAspectRatio":1}"#
         )
         .is_err());
@@ -1914,7 +1928,7 @@ mod tests {
                 unrelated.to_string_lossy().into_owned(),
             ]),
         };
-        fixture.conn.execute("INSERT INTO catalog_operations(id,plan_json,inverse_json,state,created_at) VALUES('interrupted',?1,'[]','running',0)",[serde_json::to_string(&plan).unwrap()]).unwrap();
+        fixture.conn.execute("INSERT INTO catalog_operations(id,plan_json,inverse_json,state,created_at) VALUES('interrupted',?1,'[]','running',0)",[fileid_json::to_string(&plan).unwrap()]).unwrap();
         recover(&fixture.conn).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
         while stage.exists() && std::time::Instant::now() < deadline {
@@ -1965,7 +1979,7 @@ mod tests {
             // The link comes first, so it has been looked at by the time the real stage file is gone.
             stage_paths: Some(vec![aliased.to_string_lossy().into_owned(), real.to_string_lossy().into_owned()]),
         };
-        fixture.conn.execute("INSERT INTO catalog_operations(id,plan_json,inverse_json,state,created_at) VALUES('interrupted',?1,'[]','running',0)",[serde_json::to_string(&plan).unwrap()]).unwrap();
+        fixture.conn.execute("INSERT INTO catalog_operations(id,plan_json,inverse_json,state,created_at) VALUES('interrupted',?1,'[]','running',0)",[fileid_json::to_string(&plan).unwrap()]).unwrap();
         recover(&fixture.conn).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
         while real.exists() && std::time::Instant::now() < deadline {
@@ -2143,7 +2157,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert!(serde_json::from_str::<serde_json::Value>(&inverse).unwrap()[0]
+        assert!(fileid_json::from_str::<fileid_json::Value>(&inverse).unwrap()[0]
             .get("recoveryPublished")
             .is_none());
         fs::remove_file(&output).unwrap();
@@ -2354,7 +2368,7 @@ mod tests {
         let text = String::from_utf8(export_chapters(std::slice::from_ref(&c), "vtt").unwrap()).unwrap();
         assert!(text.contains("00:00:01.234 --> 00:00:01.235"));
         assert!(text.contains("Gift &lt;opening&gt; → Grandma"));
-        let decoded: Vec<CatalogChapter> = serde_json::from_slice(&export_chapters(&[c], "json").unwrap()).unwrap();
+        let decoded: Vec<CatalogChapter> = fileid_json::from_slice(&export_chapters(&[c], "json").unwrap()).unwrap();
         assert_eq!(decoded[0].source_revision, "fixture");
     }
 
@@ -2459,9 +2473,9 @@ mod tests {
             .query_row("SELECT original_id,role,recipe_json FROM catalog_assets", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .unwrap();
         assert_eq!((original, role.as_str()), (1, "export"));
-        let stored: serde_json::Value = serde_json::from_str(&recipe).unwrap();
-        assert_eq!(stored, serde_json::to_value(request.recipe.as_ref().unwrap()).unwrap());
-        assert_eq!(serde_json::from_value::<ToolRecipe>(stored).unwrap().max_dimension, 16);
+        let stored: fileid_json::Value = fileid_json::from_str(&recipe).unwrap();
+        assert_eq!(stored, fileid_json::to_value(request.recipe.as_ref().unwrap()).unwrap());
+        assert_eq!(fileid_json::from_value::<ToolRecipe>(stored).unwrap().max_dimension, 16);
     }
 
     use media_recipes::{MediaProbe, MediaRuntime};
@@ -2656,7 +2670,7 @@ pub(crate) fn recover(conn: &Connection) -> Result<()> {
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?
         .into_iter()
-        .filter_map(|j| serde_json::from_str::<Plan>(&j).ok())
+        .filter_map(|j| fileid_json::from_str::<Plan>(&j).ok())
         .collect::<Vec<_>>();
     if plans.is_empty() {
         return Ok(());

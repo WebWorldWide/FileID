@@ -30,9 +30,9 @@ pub(crate) fn enabled() -> bool {
     }
     let Ok(path) = crate::paths::app_settings_path() else { return false };
     let Ok(raw) = std::fs::read_to_string(path) else { return false };
-    serde_json::from_str::<serde_json::Value>(&raw)
+    fileid_json::from_str::<fileid_json::Value>(&raw)
         .ok()
-        .and_then(|value| value.get(SETTING).and_then(serde_json::Value::as_bool))
+        .and_then(|value| value.get(SETTING).and_then(fileid_json::Value::as_bool))
         .unwrap_or(false)
 }
 

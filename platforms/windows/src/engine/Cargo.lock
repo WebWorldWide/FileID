@@ -419,6 +419,7 @@ dependencies = [
  "fileid-http",
  "fileid-image",
  "fileid-jpeg",
+ "fileid-json",
  "fileid-llm",
  "fileid-log",
  "fileid-meta",
@@ -431,8 +432,6 @@ dependencies = [
  "proptest",
  "ring",
  "rusqlite",
- "serde",
- "serde_json",
  "tokio",
  "tract-linalg",
  "tract-onnx",
@@ -462,6 +461,10 @@ dependencies = [
 
 [[package]]
 name = "fileid-jpeg"
+version = "0.1.0"
+
+[[package]]
+name = "fileid-json"
 version = "0.1.0"
 
 [[package]]

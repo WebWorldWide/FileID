@@ -67,7 +67,7 @@ async fn job_weights_alias_and_repeated_caption_resolve_hash_once_per_job() {
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     receipt(
         &root,
-        serde_json::json!({"fullHashCalls":1,"sameJobAliasAndThreeCaptions":true,"nativeModelLoaded":false}),
+        fileid_json::json!({"fullHashCalls":1,"sameJobAliasAndThreeCaptions":true,"nativeModelLoaded":false}),
     );
 }
 #[tokio::test]
@@ -86,7 +86,7 @@ async fn job_weights_other_model_does_not_inherit_or_replace_verified_identity()
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     receipt(
         &root,
-        serde_json::json!({"differentModelDenied":true,"noAdditionalHash":true}),
+        fileid_json::json!({"differentModelDenied":true,"noAdditionalHash":true}),
     );
 }
 #[tokio::test]
@@ -101,7 +101,7 @@ async fn job_weights_unprepared_caption_pair_has_no_raw_weight_escape() {
     assert!(error.downcast_ref::<HostAdmissionError>().is_some());
     receipt(
         &root,
-        serde_json::json!({"unverifiedPairDenied":true,"nativeSpawned":false}),
+        fileid_json::json!({"unverifiedPairDenied":true,"nativeSpawned":false}),
     );
 }
 #[tokio::test]
@@ -117,7 +117,7 @@ async fn job_weights_swapped_or_other_pair_cannot_escape_verified_paths() {
     job.require_pair(a, b, flag()).await.unwrap();
     receipt(
         &root,
-        serde_json::json!({"mismatchedPairDenied":true,"correctPairRetained":true}),
+        fileid_json::json!({"mismatchedPairDenied":true,"correctPairRetained":true}),
     );
 }
 #[tokio::test]
@@ -135,7 +135,7 @@ async fn job_weights_changed_source_sticks_refusal_without_automatic_rehash() {
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     receipt(
         &root,
-        serde_json::json!({"changedSourceRefused":true,"stickyWithinJob":true,"fullHashCalls":1}),
+        fileid_json::json!({"changedSourceRefused":true,"stickyWithinJob":true,"fullHashCalls":1}),
     );
 }
 #[cfg(unix)]
@@ -155,7 +155,7 @@ async fn job_weights_same_bytes_replaced_inode_is_not_cache_validity() {
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     receipt(
         &root,
-        serde_json::json!({"inodeReplacementDenied":true,"fullHashCalls":1,"postCheckLoaderRaceAccepted":false}),
+        fileid_json::json!({"inodeReplacementDenied":true,"fullHashCalls":1,"postCheckLoaderRaceAccepted":false}),
     );
 }
 #[tokio::test]
@@ -172,7 +172,7 @@ async fn job_weights_precancel_has_no_verifier_or_native_side_effect() {
         .unwrap_err();
     assert!(error.downcast_ref::<HostAdmissionError>().is_some());
     assert_eq!(calls.load(Ordering::Relaxed), 0);
-    receipt(&root, serde_json::json!({"precancelled":true,"fullHashCalls":0}));
+    receipt(&root, fileid_json::json!({"precancelled":true,"fullHashCalls":0}));
 }
 #[tokio::test]
 async fn job_weights_bad_pin_sticks_refusal_before_repeated_file_work() {
@@ -186,7 +186,7 @@ async fn job_weights_bad_pin_sticks_refusal_before_repeated_file_work() {
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     receipt(
         &root,
-        serde_json::json!({"badPinRefused":true,"fullHashCalls":1,"nativeSpawned":false}),
+        fileid_json::json!({"badPinRefused":true,"fullHashCalls":1,"nativeSpawned":false}),
     );
 }
 #[test]

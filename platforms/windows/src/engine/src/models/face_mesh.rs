@@ -235,11 +235,11 @@ mod tests {
 
     #[test]
     fn shared_geometry_fixture_matches() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../../shared/test-corpus/face-mesh-geometry.json")).unwrap();
-        let num = |v: &serde_json::Value| v.as_f64().unwrap() as f32;
-        let pair = |v: &serde_json::Value| [num(&v[0]), num(&v[1])];
-        let close = |a: f32, b: &serde_json::Value| (f64::from(a) - b.as_f64().unwrap()).abs() < 1e-3;
-        let check_crop = |c: &Crop, e: &serde_json::Value| {
+        let fixture: fileid_json::Value = fileid_json::from_str(include_str!("../../../../../../shared/test-corpus/face-mesh-geometry.json")).unwrap();
+        let num = |v: &fileid_json::Value| v.as_f64().unwrap() as f32;
+        let pair = |v: &fileid_json::Value| [num(&v[0]), num(&v[1])];
+        let close = |a: f32, b: &fileid_json::Value| (f64::from(a) - b.as_f64().unwrap()).abs() < 1e-3;
+        let check_crop = |c: &Crop, e: &fileid_json::Value| {
             assert!(close(c.cx, &e["cx"]) && close(c.cy, &e["cy"]) && close(c.side, &e["side"]), "{c:?} vs {e}");
             assert!(close(c.cos, &e["cos"]) && close(c.sin, &e["sin"]), "{c:?} vs {e}");
         };

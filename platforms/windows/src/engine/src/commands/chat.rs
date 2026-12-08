@@ -492,7 +492,7 @@ pub(crate) fn evidence_details(conn: &Connection, ids: &[i64], question: &str) -
     if ids.is_empty() {
         return Ok(details);
     }
-    let list = serde_json::to_string(ids)?;
+    let list = fileid_json::to_string(ids)?;
     let mut dates = conn.prepare(
         &format!(
             "SELECT f.id, date({taken},'unixepoch','localtime') FROM files f
@@ -682,7 +682,7 @@ fn live_semantic(conn: &Connection, request: &ChatRequest, query: &str) -> Found
                 .flatten()
         });
     if let (Some(vector), Some(index)) = (vector, crate::catalog_index::CatalogIndex::current()) {
-        let search: Result<crate::ipc::CatalogRequest, _> = serde_json::from_value(serde_json::json!({
+        let search: Result<crate::ipc::CatalogRequest, _> = fileid_json::from_value(fileid_json::json!({
             "requestID": format!("{}-visual", request.request_id),
             "action": "search",
             "query": query,
@@ -1879,7 +1879,7 @@ mod tests {
 
     #[test]
     fn weaker_look_alike_wording_matches_the_shared_cases() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../../shared/test-corpus/search-strength.json")).unwrap();
+        let fixture: fileid_json::Value = fileid_json::from_str(include_str!("../../../../../../shared/test-corpus/search-strength.json")).unwrap();
         for case in fixture["chat"].as_array().unwrap() {
             let count = |key: &str| usize::try_from(case[key].as_u64().unwrap()).unwrap();
             let text = weak_summary(count("found"), count("strong"), count("weak"), case["similar"].as_bool().unwrap(), "photos", case["subject"].as_str().unwrap(), case["qualifiers"].as_str().unwrap());

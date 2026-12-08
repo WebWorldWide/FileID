@@ -83,7 +83,7 @@ pub(crate) async fn benchmark(kind: &str, cancel: Arc<AtomicBool>, mut progress:
             }
         })
         .await?;
-    let mut benchmark: ModelBenchmark = serde_json::from_value(value)?;
+    let mut benchmark: ModelBenchmark = fileid_json::from_value(value)?;
     let hardware = crate::models::benchmark::hardware();
     benchmark.hardware.clone_from(&hardware);
     crate::models::benchmark::save_in(&crate::models::benchmark::store_path()?, kind, benchmark.clone(), &hardware)?;

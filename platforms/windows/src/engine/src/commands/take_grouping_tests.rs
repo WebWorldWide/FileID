@@ -22,7 +22,7 @@ fn file(conn: &Connection, id: i64, path: &str, time: f64, camera: Option<&str>,
 }
 
 fn request(action: &str) -> CatalogRequest {
-    serde_json::from_value(serde_json::json!({"requestID": "r", "action": action})).unwrap()
+    fileid_json::from_value(fileid_json::json!({"requestID": "r", "action": action})).unwrap()
 }
 
 fn rerun(conn: &mut Connection) {
@@ -131,13 +131,13 @@ fn user_choices_events_and_people_are_respected() {
     assert_eq!(rows.iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), vec!["[1,2]", "[4,5]", "[9,11]"]);
     assert!(rows[2].2.contains("sharedSubject"));
     let key = auto::key(&[1, 2]);
-    let decision: crate::ipc::CatalogTakeDecision = serde_json::from_value(
-        serde_json::json!({"groupKey": key, "decision": "keepAll", "fileIDs": [1, 2]}),
+    let decision: crate::ipc::CatalogTakeDecision = fileid_json::from_value(
+        fileid_json::json!({"groupKey": key, "decision": "keepAll", "fileIDs": [1, 2]}),
     )
     .unwrap();
     auto::decide(&conn, &decision).unwrap();
-    let skip: crate::ipc::CatalogTakeDecision = serde_json::from_value(
-        serde_json::json!({"groupKey": auto::key(&[4, 5]), "decision": "skip", "fileIDs": [4, 5]}),
+    let skip: crate::ipc::CatalogTakeDecision = fileid_json::from_value(
+        fileid_json::json!({"groupKey": auto::key(&[4, 5]), "decision": "skip", "fileIDs": [4, 5]}),
     )
     .unwrap();
     auto::decide(&conn, &skip).unwrap();
@@ -259,7 +259,7 @@ async fn the_job_starts_by_itself_once_everything_else_is_idle() {
 }
 
 fn page_request(action: &str, offset: i64, limit: usize) -> CatalogRequest {
-    serde_json::from_value(serde_json::json!({"requestID": "r", "action": action, "offset": offset, "limit": limit})).unwrap()
+    fileid_json::from_value(fileid_json::json!({"requestID": "r", "action": action, "offset": offset, "limit": limit})).unwrap()
 }
 
 fn keys(response: CatalogResponse) -> Vec<String> {

@@ -8,25 +8,31 @@ use super::trash_log::{self, SnapshotRow, TrashLogEntry, TrashLogItem};
 use crate::paths;
 use crate::util::hmac;
 
-#[derive(serde::Deserialize)]
 struct SwiftBatch {
     id: String,
-    #[serde(rename = "createdAt", default)]
     created_at: f64,
     items: Vec<SwiftItem>,
 }
 
-#[derive(serde::Deserialize)]
+fileid_json::object!(de SwiftBatch {
+    id: "id",
+    created_at: "createdAt" [default],
+    items: "items",
+});
+
 struct SwiftItem {
-    #[serde(rename = "fileID")]
     file_id: i64,
-    #[serde(rename = "originalPath")]
     original_path: String,
-    #[serde(rename = "trashedPath", default)]
     trashed_path: String,
-    #[serde(default)]
     rows: Vec<SnapshotRow>,
 }
+
+fileid_json::object!(de SwiftItem {
+    file_id: "fileID",
+    original_path: "originalPath",
+    trashed_path: "trashedPath" [default],
+    rows: "rows" [default],
+});
 
 pub(crate) const SWIFT_TRASH_JOURNAL: &str = "trash-journal.json";
 const IMPORT_MARKER: &str = "trash-journal.json.imported";
@@ -64,7 +70,7 @@ pub(crate) fn import_swift_trash_journal(root: &Path, log: &Path, key: &[u8]) ->
     if std::fs::read_to_string(&marker).ok().as_deref() == Some(stamp.as_str()) {
         return Ok(0);
     }
-    let batches: Vec<SwiftBatch> = serde_json::from_slice(&std::fs::read(&swift)?)?;
+    let batches: Vec<SwiftBatch> = fileid_json::from_slice(&std::fs::read(&swift)?)?;
     let known: std::collections::HashSet<String> = std::fs::read(log)
         .map(|raw| trash_log::latest_entries(&raw, key).into_iter().map(|entry| entry.batch_id).collect())
         .unwrap_or_default();
@@ -126,11 +132,11 @@ mod tests {
     // `docs/trash me.txt` (test Trash root), moved into `root`; the item's
     // recorded inode becomes `inode`, the one the file has here.
     fn swift_journal(journal: &str, root: &Path, inode: u64) -> String {
-        let mut batches: serde_json::Value = serde_json::from_slice(&std::fs::read(swift_written(journal)).unwrap()).unwrap();
+        let mut batches: fileid_json::Value = fileid_json::from_slice(&std::fs::read(swift_written(journal)).unwrap()).unwrap();
         rebase_paths(&mut batches, FIXTURE_FOLDER, &root.to_string_lossy());
         for row in batches[0]["items"][0]["rows"].as_array_mut().unwrap() {
             if row["table"] == "files" {
-                row["columns"]["file_ref"]["int"] = serde_json::json!(inode);
+                row["columns"]["file_ref"]["int"] = fileid_json::json!(inode);
             }
         }
         batches.to_string()
@@ -179,8 +185,8 @@ mod tests {
     fn swift_trash_batch_with_faces_restores_them() {
         let root = scratch("faces");
         let folder = FIXTURE_FOLDER.replace("journal-trash", "journal-trash-faces");
-        let mut batches: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(swift_written("journals/trash-journal-faces.json")).unwrap()).unwrap();
+        let mut batches: fileid_json::Value =
+            fileid_json::from_slice(&std::fs::read(swift_written("journals/trash-journal-faces.json")).unwrap()).unwrap();
         rebase_paths(&mut batches, &folder, &root.to_string_lossy());
         std::fs::write(root.join(SWIFT_TRASH_JOURNAL), batches.to_string()).unwrap();
         let log = root.join("trash_log.json");

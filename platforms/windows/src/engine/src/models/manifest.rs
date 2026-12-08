@@ -4,13 +4,11 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use serde::Deserialize;
 
 const MANIFEST_JSON: &str = include_str!("../../../../../../shared/models/manifest.json");
 const SCHEMA_VERSION: u32 = 2;
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LicensePolicy {
     pub spdx: String,
     pub license_url: String,
@@ -18,8 +16,14 @@ pub struct LicensePolicy {
     pub reviewed_at: String,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+fileid_json::object!(de LicensePolicy [deny_unknown_fields] {
+    spdx: "spdx",
+    license_url: "licenseUrl",
+    terms_required: "termsRequired",
+    reviewed_at: "reviewedAt",
+});
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Artifact {
     pub id: String,
     pub kind: String,
@@ -32,14 +36,25 @@ pub struct Artifact {
     pub license: String,
 }
 
+fileid_json::object!(de Artifact [deny_unknown_fields] {
+    id: "id",
+    kind: "kind",
+    platforms: "platforms",
+    repo: "repo",
+    revision: "revision",
+    path: "path",
+    sha256: "sha256",
+    approx_bytes: "approxBytes",
+    license: "license",
+});
+
 impl Artifact {
     pub fn url(&self) -> String {
         format!("https://huggingface.co/{}/resolve/{}/{}", self.repo, self.revision, self.path)
     }
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VlmRepo {
     pub repo: String,
     pub kind: String,
@@ -49,16 +64,31 @@ pub struct VlmRepo {
     pub license: String,
 }
 
-#[derive(Debug, Default, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+fileid_json::object!(de VlmRepo [deny_unknown_fields] {
+    repo: "repo",
+    kind: "kind",
+    platforms: "platforms",
+    revision: "revision",
+    approx_bytes: "approxBytes",
+    license: "license",
+});
+
+#[derive(Debug, Default, PartialEq)]
 pub struct Manifest {
-    #[serde(default, rename = "comment")]
     _comment: String,
     schema_version: u32,
     pub license_policies: BTreeMap<String, LicensePolicy>,
     pub artifacts: Vec<Artifact>,
     pub vlm_repos: Vec<VlmRepo>,
 }
+
+fileid_json::object!(de Manifest [deny_unknown_fields] {
+    _comment: "comment" [default],
+    schema_version: "schemaVersion",
+    license_policies: "licensePolicies",
+    artifacts: "artifacts",
+    vlm_repos: "vlmRepos",
+});
 
 pub fn manifest() -> &'static Manifest {
     static MANIFEST: OnceLock<Manifest> = OnceLock::new();
@@ -81,7 +111,7 @@ pub fn terms_policy_for_kind(kind: &str) -> Option<&'static str> {
 }
 
 fn parse(json: &str) -> Option<Manifest> {
-    let manifest: Manifest = serde_json::from_str(json).ok()?;
+    let manifest: Manifest = fileid_json::from_str(json).ok()?;
     valid(&manifest).then_some(manifest)
 }
 
@@ -149,8 +179,8 @@ mod tests {
 
     #[test]
     fn malformed_documents_are_rejected() {
-        let good: serde_json::Value = serde_json::from_str(MANIFEST_JSON).unwrap();
-        let mutate = |edit: &dyn Fn(&mut serde_json::Value)| {
+        let good: fileid_json::Value = fileid_json::from_str(MANIFEST_JSON).unwrap();
+        let mutate = |edit: &dyn Fn(&mut fileid_json::Value)| {
             let mut value = good.clone();
             edit(&mut value);
             parse(&value.to_string())
@@ -158,9 +188,9 @@ mod tests {
         assert!(mutate(&|_| {}).is_some());
         assert!(parse("not json").is_none());
         assert!(mutate(&|v| v["schemaVersion"] = 1.into()).is_none());
-        assert!(mutate(&|v| v["artifacts"] = serde_json::json!([])).is_none());
+        assert!(mutate(&|v| v["artifacts"] = fileid_json::json!([])).is_none());
         assert!(mutate(&|v| v["artifacts"][0]["sha256"] = "abc".into()).is_none());
-        assert!(mutate(&|v| v["artifacts"][0]["sha256"] = serde_json::Value::Null).is_none());
+        assert!(mutate(&|v| v["artifacts"][0]["sha256"] = fileid_json::Value::Null).is_none());
         assert!(mutate(&|v| v["artifacts"][0]["repo"] = "evil.example/x/y".into()).is_none());
         assert!(mutate(&|v| v["artifacts"][0]["path"] = "../escape.onnx".into()).is_none());
         assert!(mutate(&|v| v["artifacts"][0]["path"] = "x?y=1".into()).is_none());

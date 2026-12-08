@@ -147,11 +147,11 @@ mod tests {
         (bytes, logger)
     }
 
-    fn logged(emit: impl FnOnce()) -> Vec<serde_json::Value> {
+    fn logged(emit: impl FnOnce()) -> Vec<fileid_json::Value> {
         let (bytes, logger) = captured();
         fileid_log::subscriber::with_default(logger, emit);
         let text = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
-        text.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+        text.lines().map(|line| fileid_json::from_str(line).unwrap()).collect()
     }
 
     #[test]

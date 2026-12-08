@@ -5,7 +5,6 @@
 mod generated;
 pub use generated::*;
 pub mod catalog;
-use serde::{Deserialize, Serialize};
 
 use crate::util::civil_time::Timestamp;
 
@@ -23,25 +22,18 @@ impl IpcEvent {
 }
 
 /// RFC 3339 in UTC with a `Z`, the form `IpcEvent.t` has always had on the wire.
-impl Serialize for Timestamp {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+impl fileid_json::ToJson for Timestamp {
+    fn write_json(&self, out: &mut Vec<u8>) {
+        fileid_json::ser::write_str(out, &self.to_string());
     }
 }
 
-impl<'de> Deserialize<'de> for Timestamp {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Rfc3339;
-        impl serde::de::Visitor<'_> for Rfc3339 {
-            type Value = Timestamp;
-            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str("an RFC 3339 formatted date and time string")
-            }
-            fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Timestamp, E> {
-                Timestamp::parse_rfc3339_relaxed(text).ok_or_else(|| E::invalid_value(serde::de::Unexpected::Str(text), &self))
-            }
-        }
-        deserializer.deserialize_str(Rfc3339)
+impl fileid_json::FromJson for Timestamp {
+    fn from_json(p: &mut fileid_json::Parser<'_>) -> fileid_json::Result<Self> {
+        const EXPECTED: &str = "an RFC 3339 formatted date and time string";
+        let text = p.str(EXPECTED)?;
+        Timestamp::parse_rfc3339_relaxed(&text)
+            .ok_or_else(|| fileid_json::Error::invalid_value(format_args!("string {:?}", &*text), EXPECTED))
     }
 }
 
@@ -302,8 +294,10 @@ pub(crate) fn normalize_and_validate_command(payload: &mut CommandPayload) -> Re
 }
 
 /// Serde encodes a unit struct as `null`; an empty struct encodes as `{}`, as the Swift app expects.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct Empty {}
+
+fileid_json::object!(Empty {});
 
 impl HealthCheckPayload {
     pub fn is_valid(&self) -> bool {
@@ -351,10 +345,37 @@ fn default_true() -> bool {
 }
 
 /// `{"_0": ...}` to match Swift Codable's synthesis for cases like `case ready(EngineInfo)`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Wrap<T> {
-    #[serde(rename = "_0")]
     pub inner: T,
+}
+
+impl<T: fileid_json::ToJson> fileid_json::ToJson for Wrap<T> {
+    fn write_json(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(b"{\"_0\":");
+        self.inner.write_json(out);
+        out.push(b'}');
+    }
+}
+
+impl<T: fileid_json::FromJson> fileid_json::FromJson for Wrap<T> {
+    fn from_json(p: &mut fileid_json::Parser<'_>) -> fileid_json::Result<Self> {
+        let mut inner = None;
+        p.begin_object("struct Wrap")?;
+        while let Some(key) = p.next_key()? {
+            if key != "_0" {
+                p.skip_value()?;
+            } else if inner.is_some() {
+                return Err(p.key_error(fileid_json::Error::duplicate_field("_0")));
+            } else {
+                inner = Some(T::from_json(p)?);
+            }
+        }
+        match inner {
+            Some(inner) => Ok(Self { inner }),
+            None => T::absent("_0").map(|inner| Self { inner }),
+        }
+    }
 }
 
 impl<T> Wrap<T> {
@@ -364,11 +385,9 @@ impl<T> Wrap<T> {
 }
 
 /// `EngineInfo.hardware`; open in the schema, so hand-written.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct HardwareInfo {
     pub gpu_vendor: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adapter_name: Option<String>,
     pub execution_provider: String,
     pub physical_cpu_cores: u32,
@@ -377,38 +396,48 @@ pub struct HardwareInfo {
     pub openvino_pack_present: bool,
     pub qnn_pack_present: bool,
     /// Always empty; kept for contract compatibility.
-    #[serde(default)]
     pub recommendation: String,
     // Adaptive-utilization diagnostics, all optional so an older C# build still deserializes a newer engine.
     /// 0 on non-hybrid CPUs (use physical_cpu_cores).
-    #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub p_cores: u32,
-    #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub e_cores: u32,
-    #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub logical_cpu_cores: u32,
-    #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub worker_cap: u32,
-    #[serde(rename = "ramTotalMB", default, skip_serializing_if = "is_zero_u64")]
     pub ram_total_mb: u64,
-    #[serde(rename = "ramAvailableMB", default, skip_serializing_if = "is_zero_u64")]
     pub ram_available_mb: u64,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub memory_tier: String,
     /// 0 when no physical adapter was found.
-    #[serde(rename = "vramMB", default, skip_serializing_if = "is_zero_u64")]
     pub vram_mb: u64,
     /// First-pass detection; Intel/AMD report `false` for now.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub npu_present: bool,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub power_source: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub battery_percent: Option<u8>,
     /// "eco" / "auto" / "performance"; only "auto" ships, Eco / Performance are grayed in the UI.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub active_profile: String,
 }
+
+fileid_json::object!(HardwareInfo {
+    gpu_vendor: "gpuVendor",
+    adapter_name: "adapterName" [opt],
+    execution_provider: "executionProvider",
+    physical_cpu_cores: "physicalCpuCores",
+    cuda_pack_present: "cudaPackPresent",
+    openvino_pack_present: "openvinoPackPresent",
+    qnn_pack_present: "qnnPackPresent",
+    recommendation: "recommendation" [default],
+    p_cores: "pCores" [default, skip = is_zero_u32],
+    e_cores: "eCores" [default, skip = is_zero_u32],
+    logical_cpu_cores: "logicalCpuCores" [default, skip = is_zero_u32],
+    worker_cap: "workerCap" [default, skip = is_zero_u32],
+    ram_total_mb: "ramTotalMB" [default, skip = is_zero_u64],
+    ram_available_mb: "ramAvailableMB" [default, skip = is_zero_u64],
+    memory_tier: "memoryTier" [default, skip = String::is_empty],
+    vram_mb: "vramMB" [default, skip = is_zero_u64],
+    npu_present: "npuPresent" [default, skip = is_false],
+    power_source: "powerSource" [default, skip = String::is_empty],
+    battery_percent: "batteryPercent" [opt],
+    active_profile: "activeProfile" [default, skip = String::is_empty],
+});
 
 fn is_zero_u32(v: &u32) -> bool { *v == 0 }
 fn is_zero_u64(v: &u64) -> bool { *v == 0 }
@@ -456,7 +485,7 @@ mod tests {
                 hardware: None,
             })),
         };
-        let j = serde_json::to_value(&evt).unwrap();
+        let j = fileid_json::to_value(&evt).unwrap();
         let inner = j.get("payload").unwrap()
                       .get("ready").unwrap()
                       .get("_0").unwrap();
@@ -475,12 +504,12 @@ mod tests {
             ("2026-05-02T14:00:00.5+02:00", "2026-05-02T12:00:00.500Z"),
             ("2026-05-02 12:00:00 UTC", "2026-05-02T12:00:00Z"),
         ] {
-            let time: Timestamp = serde_json::from_value(serde_json::Value::from(text)).unwrap();
-            assert_eq!(serde_json::to_value(time).unwrap(), wire, "{text}");
+            let time: Timestamp = fileid_json::from_value(fileid_json::Value::from(text)).unwrap();
+            assert_eq!(fileid_json::to_value(time).unwrap(), wire, "{text}");
         }
-        assert!(serde_json::from_str::<Timestamp>("\"2026-05-02\"").is_err());
+        assert!(fileid_json::from_str::<Timestamp>("\"2026-05-02\"").is_err());
         let now = EngineError::event("unknown", "m");
-        let echoed: IpcEvent = serde_json::from_str(&serde_json::to_string(&now).unwrap()).unwrap();
+        let echoed: IpcEvent = fileid_json::from_str(&fileid_json::to_string(&now).unwrap()).unwrap();
         assert_eq!(echoed.t, now.t);
     }
 
@@ -496,9 +525,9 @@ mod tests {
                 excluded_paths: None,
             }),
         };
-        let j = serde_json::to_string(&cmd).unwrap();
+        let j = fileid_json::to_string(&cmd).unwrap();
         assert!(!j.contains("excludedPaths"), "None must omit the key on the wire");
-        let parsed: IpcCommand = serde_json::from_str(&j).unwrap();
+        let parsed: IpcCommand = fileid_json::from_str(&j).unwrap();
         match parsed.payload {
             CommandPayload::StartScan(p) => {
                 assert_eq!(p.root_path, r"C:\Users\adam\Pictures");
@@ -512,7 +541,7 @@ mod tests {
     #[test]
     fn start_scan_excluded_paths_optional_roundtrip() {
         let legacy = r#"{"id":"c-1","payload":{"startScan":{"rootPath":"C:\\pics"}}}"#;
-        match serde_json::from_str::<IpcCommand>(legacy).unwrap().payload {
+        match fileid_json::from_str::<IpcCommand>(legacy).unwrap().payload {
             CommandPayload::StartScan(p) => assert!(p.excluded_paths.is_none()),
             other => panic!("expected StartScan, got {other:?}"),
         }
@@ -526,8 +555,8 @@ mod tests {
                 excluded_paths: Some(vec![r"C:\pics\raw".into(), r"C:\pics\tmp\".into()]),
             }),
         };
-        let j = serde_json::to_string(&cmd).unwrap();
-        match serde_json::from_str::<IpcCommand>(&j).unwrap().payload {
+        let j = fileid_json::to_string(&cmd).unwrap();
+        match fileid_json::from_str::<IpcCommand>(&j).unwrap().payload {
             CommandPayload::StartScan(p) => assert_eq!(
                 p.excluded_paths.as_deref(),
                 Some(&[r"C:\pics\raw".to_string(), r"C:\pics\tmp\".to_string()][..])
@@ -536,14 +565,14 @@ mod tests {
         }
     }
 
-    /// Empty-payload commands serialize as `{"shutdown":{}}`, not serde's unit-variant `"shutdown"`.
+    /// Empty-payload commands serialize as `{"shutdown":{}}`, not a bare unit-variant string `"shutdown"`.
     #[test]
     fn shutdown_command_wire_shape() {
         let cmd = IpcCommand {
             id: "test-2".into(),
             payload: CommandPayload::Shutdown(Empty {}),
         };
-        let v = serde_json::to_value(&cmd).unwrap();
+        let v = fileid_json::to_value(&cmd).unwrap();
         let payload = v.get("payload").unwrap();
         let shutdown = payload.get("shutdown").unwrap();
         assert!(shutdown.is_object());
@@ -555,7 +584,7 @@ mod tests {
     #[test]
     fn deep_analyze_all_decodes_with_optional_fields_omitted() {
         let json = r#"{"id":"c-1","payload":{"deepAnalyzeAll":{"modelKind":"qwen2_5_vl_7b","skipExisting":true}}}"#;
-        let cmd: IpcCommand = serde_json::from_str(json).expect("decode without tagsOnly/proposeRenames");
+        let cmd: IpcCommand = fileid_json::from_str(json).expect("decode without tagsOnly/proposeRenames");
         match cmd.payload {
             CommandPayload::DeepAnalyzeAll(p) => {
                 assert_eq!(p.model_kind, "qwen2_5_vl_7b");
@@ -566,7 +595,7 @@ mod tests {
             other => panic!("expected DeepAnalyzeAll, got {other:?}"),
         }
         let json2 = r#"{"id":"c-2","payload":{"deepAnalyzeAll":{"modelKind":"m","skipExisting":false,"tagsOnly":false,"proposeRenames":false}}}"#;
-        let cmd2: IpcCommand = serde_json::from_str(json2).unwrap();
+        let cmd2: IpcCommand = fileid_json::from_str(json2).unwrap();
         match cmd2.payload {
             CommandPayload::DeepAnalyzeAll(p) => assert!(!p.propose_renames),
             other => panic!("expected DeepAnalyzeAll, got {other:?}"),
@@ -576,30 +605,30 @@ mod tests {
     #[test]
     fn deep_analyze_all_scopes_roundtrip_without_casing_drift() {
         let json = r#"{"id":"scope","payload":{"deepAnalyzeAll":{"modelKind":"qwen2_5_vl_7b","skipExisting":true,"fileIDs":[3,4],"excludedFolders":["/generated/private"]}}}"#;
-        let command: IpcCommand = serde_json::from_str(json).unwrap();
-        let encoded = serde_json::to_value(&command).unwrap();
+        let command: IpcCommand = fileid_json::from_str(json).unwrap();
+        let encoded = fileid_json::to_value(&command).unwrap();
         let scope = &encoded["payload"]["deepAnalyzeAll"];
-        assert_eq!(scope["fileIDs"], serde_json::json!([3, 4]));
+        assert_eq!(scope["fileIDs"], fileid_json::json!([3, 4]));
         assert!(scope.get("fileIds").is_none());
-        assert_eq!(scope["excludedFolders"], serde_json::json!(["/generated/private"]));
+        assert_eq!(scope["excludedFolders"], fileid_json::json!(["/generated/private"]));
     }
 
     #[test]
     fn deep_analyze_all_misspelled_selection_cannot_become_whole_library() {
         let json = r#"{"id":"scope","payload":{"deepAnalyzeAll":{"modelKind":"qwen2_5_vl_7b","skipExisting":true,"fileIds":[]}}}"#;
-        assert!(serde_json::from_str::<IpcCommand>(json).is_err());
+        assert!(fileid_json::from_str::<IpcCommand>(json).is_err());
     }
 
     #[test]
     fn deep_analyze_all_empty_selection_is_distinct_from_null_or_omitted() {
         for (fields, selected) in [
-            (serde_json::json!({}), false),
-            (serde_json::json!({"fileIDs": null, "excludedFolders": null}), false),
-            (serde_json::json!({"fileIDs": [], "excludedFolders": []}), true),
+            (fileid_json::json!({}), false),
+            (fileid_json::json!({"fileIDs": null, "excludedFolders": null}), false),
+            (fileid_json::json!({"fileIDs": [], "excludedFolders": []}), true),
         ] {
-            let mut scope = serde_json::json!({"modelKind": "qwen2_5_vl_7b", "skipExisting": true});
+            let mut scope = fileid_json::json!({"modelKind": "qwen2_5_vl_7b", "skipExisting": true});
             scope.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
-            let command: IpcCommand = serde_json::from_value(serde_json::json!({"id": "scope", "payload": {"deepAnalyzeAll": scope}})).unwrap();
+            let command: IpcCommand = fileid_json::from_value(fileid_json::json!({"id": "scope", "payload": {"deepAnalyzeAll": scope}})).unwrap();
             let CommandPayload::DeepAnalyzeAll(payload) = command.payload else { panic!("wrong command") };
             assert_eq!(payload.file_ids.is_some(), selected);
             assert_eq!(payload.excluded_folders.is_some(), selected);
@@ -612,14 +641,14 @@ mod tests {
     #[test]
     fn cancel_prewarm_decodes_with_optional_model_kind() {
         let all = r#"{"id":"c-1","payload":{"cancelPrewarm":{}}}"#;
-        match serde_json::from_str::<IpcCommand>(all).unwrap().payload {
+        match fileid_json::from_str::<IpcCommand>(all).unwrap().payload {
             CommandPayload::CancelPrewarm(p) => {
                 assert!(p.model_kind.is_none(), "absent modelKind = cancel-all (None)");
             }
             other => panic!("expected CancelPrewarm, got {other:?}"),
         }
         let one = r#"{"id":"c-2","payload":{"cancelPrewarm":{"modelKind":"qwen2_5_vl_7b"}}}"#;
-        match serde_json::from_str::<IpcCommand>(one).unwrap().payload {
+        match fileid_json::from_str::<IpcCommand>(one).unwrap().payload {
             CommandPayload::CancelPrewarm(p) => {
                 assert_eq!(p.model_kind.as_deref(), Some("qwen2_5_vl_7b"));
             }
@@ -629,9 +658,9 @@ mod tests {
 
     #[test]
     fn scan_phase_enum_lowercased() {
-        let j = serde_json::to_string(&ScanPhase::Discovering).unwrap();
+        let j = fileid_json::to_string(&ScanPhase::Discovering).unwrap();
         assert_eq!(j, "\"discovering\"");
-        let j2 = serde_json::to_string(&ScanPhase::PostScan).unwrap();
+        let j2 = fileid_json::to_string(&ScanPhase::PostScan).unwrap();
         assert_eq!(j2, "\"postScan\"");
     }
 
@@ -664,14 +693,14 @@ mod tests {
             exact_identities: Some(vec![exact(7, "/library/a.bin", 4)]),
         });
         normalize_and_validate_command(&mut payload).unwrap();
-        let json = serde_json::to_value(&payload).unwrap();
+        let json = fileid_json::to_value(&payload).unwrap();
         assert_eq!(
             json["trashFiles"]["exactIdentities"][0]["fileID"],
-            serde_json::json!(7)
+            fileid_json::json!(7)
         );
         assert_eq!(
             json["trashFiles"]["exactIdentities"][0]["keeperSha256Hex"],
-            serde_json::json!("ab".repeat(32))
+            fileid_json::json!("ab".repeat(32))
         );
 
         let mut invalid = CommandPayload::TrashFiles(TrashFilesPayload {
@@ -769,11 +798,11 @@ mod tests {
         assert_eq!(payload.moves.iter().map(|entry| entry.file_id).collect::<Vec<_>>(), vec![1, 2]);
     }
 
-    /// Every CommandPayload variant must round-trip through serde without losing its discriminant. Catches:
-    ///   - `#[serde(rename = "…")]` drift from the schema
+    /// Every CommandPayload variant must round-trip through fileid-json without losing its discriminant. Catches:
+    ///   - `tagged_union!` tag drift from the schema
     ///   - Empty-struct vs unit-variant mistakes (the app expects `{}`, not `null`)
     ///   - Field renames inside a payload that break decode
-    ///   - Missing `#[serde(default)]` on an optional that becomes required
+    ///   - A missing `default` on an optional that becomes required
     ///
     /// Add a case below for every new CommandPayload variant, or the test loses coverage silently.
     #[test]
@@ -913,9 +942,9 @@ mod tests {
                 id: format!("test-{:?}", std::mem::discriminant(payload)),
                 payload: payload.clone(),
             };
-            let json = serde_json::to_string(&cmd)
+            let json = fileid_json::to_string(&cmd)
                 .unwrap_or_else(|e| panic!("encode failed for {payload:?}: {e}"));
-            let decoded: IpcCommand = serde_json::from_str(&json)
+            let decoded: IpcCommand = fileid_json::from_str(&json)
                 .unwrap_or_else(|e| panic!("decode failed for json {json}: {e}"));
             assert_eq!(
                 std::mem::discriminant(payload),
@@ -935,7 +964,7 @@ mod tests {
                 bytes: "/9j/4AAQSkZJRg==".into(),
             },
         )));
-        let v = serde_json::to_value(&evt).unwrap();
+        let v = fileid_json::to_value(&evt).unwrap();
         let inner = v
             .get("payload")
             .unwrap()
@@ -947,8 +976,8 @@ mod tests {
         assert_eq!(inner.get("modifiedAt").unwrap(), 1_700_000_000.0);
         assert!(inner.get("bytes").unwrap().is_string());
 
-        let json = serde_json::to_string(&evt).unwrap();
-        let decoded: IpcEvent = serde_json::from_str(&json).unwrap();
+        let json = fileid_json::to_string(&evt).unwrap();
+        let decoded: IpcEvent = fileid_json::from_str(&json).unwrap();
         match decoded.payload {
             EventPayload::ThumbnailGenerated(w) => {
                 assert_eq!(w.inner.path, r"C:\Users\adam\Videos\clip.mp4");
@@ -973,8 +1002,8 @@ mod tests {
                     excluded_paths: None,
                 }),
             };
-            let json = serde_json::to_string(&cmd).expect("encode");
-            let decoded: IpcCommand = serde_json::from_str(&json).expect("decode");
+            let json = fileid_json::to_string(&cmd).expect("encode");
+            let decoded: IpcCommand = fileid_json::from_str(&json).expect("decode");
             match decoded.payload {
                 CommandPayload::StartScan(p) => {
                     proptest::prop_assert_eq!(p.root_path, path);
