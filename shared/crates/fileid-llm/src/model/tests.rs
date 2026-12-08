@@ -192,3 +192,38 @@ fn overflowing_the_context_and_bad_tokens_are_errors() {
     m.forward(&prompt(8)).unwrap();
     assert!(matches!(m.forward(&[1]), Err(LlmError::ContextFull { .. })));
 }
+
+#[test]
+fn last_layer_skip_is_exact_across_want_logits_and_prefix_reuse() {
+    for dtype in [GgmlType::Q8_0, GgmlType::F16] {
+        let tokens = prompt(20);
+        let embs = model(dtype, 2, 64, None).embed_tokens(&tokens).unwrap();
+        let h = model(dtype, 2, 64, None).config().hidden;
+        let split = 12;
+
+        // Reference via single-token incremental decode.
+        let mut stepped = model(dtype, 2, 64, None);
+        let mut expected = Vec::new();
+        for t in &tokens {
+            expected = stepped.forward(&[*t]).unwrap().to_vec();
+        }
+
+        // Prefix without logits (`want_logits = false`) followed by remaining tokens (`want_logits = true`).
+        let mut fast = model(dtype, 2, 64, None);
+        let prefix_pos: Vec<[u32; 4]> = (0..split).map(super::text_position).collect();
+        let suffix_pos: Vec<[u32; 4]> = (split..tokens.len()).map(super::text_position).collect();
+        assert!(
+            fast.forward_embeddings(&embs[..split * h], &prefix_pos, &[], split, false)
+                .unwrap()
+                .is_none()
+        );
+        let got = fast
+            .forward_embeddings(&embs[split * h..], &suffix_pos, &[], tokens.len(), true)
+            .unwrap()
+            .unwrap()
+            .to_vec();
+
+        assert!(max_diff(&expected, &got) < 1e-3, "{dtype:?}");
+        assert_eq!(argmax(&expected), argmax(&got), "{dtype:?}");
+    }
+}

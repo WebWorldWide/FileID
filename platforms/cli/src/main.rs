@@ -1,5 +1,6 @@
 //! `fileid` CLI. Reads and apply paths run in-process on `fileid-engine`; `scan --models` spawns the engine binary because it owns the async runtime lifecycle.
 
+mod args;
 mod context;
 mod dedupe;
 mod info;
@@ -10,238 +11,14 @@ mod scan;
 mod scan_models;
 mod search;
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand};
-
+#[cfg(test)]
+use args::Cli;
+use args::{Command, ModelsCmd, ParseOutcome, parse_args};
 use context::{Ctx, terminal_text};
 
-/// Shown at the foot of `fileid --help`: a few copy-pasteable starting points.
-const HELP_FOOTER: &str = "\
-Examples:
-  fileid scan ~/Pictures              fast index — names + text, no models needed
-  fileid search \"invoice 2023\"        keyword-search the library
-  fileid models download mobileclip_s2   install the required scan model
-  fileid scan ~/Pictures --models     full AI scan — tags · faces · visual search
-
-AI scans need one model (mobileclip_s2); face grouping is opt-in (`fileid models download arcface`, which shows its note first). See `fileid models list`.
-Everything runs on-device — no cloud, no telemetry. Run a bare `fileid` for a tour.";
-
-#[derive(Parser)]
-#[command(
-    name = "fileid",
-    version,
-    about = "FileID — on-device AI file organizer (CLI front-end over the Rust engine)",
-    long_about = None,
-    after_help = HELP_FOOTER,
-)]
-struct Cli {
-    #[command(flatten)]
-    global: GlobalArgs,
-    // Optional so a bare invocation can print the intro; clap still owns help and errors.
-    #[command(subcommand)]
-    command: Option<Command>,
-}
-
-#[derive(Args)]
-struct GlobalArgs {
-    /// Library SQLite path. Overrides environment and platform defaults.
-    #[arg(long, global = true, value_name = "PATH")]
-    db: Option<PathBuf>,
-
-    /// Emit machine-readable JSON instead of human tables.
-    #[arg(long, global = true)]
-    json: bool,
-
-    /// Suppress progress and non-essential output.
-    #[arg(long, global = true)]
-    quiet: bool,
-
-    /// Disable ANSI color.
-    #[arg(long = "no-color", global = true)]
-    no_color: bool,
-}
-
-#[derive(Subcommand)]
-enum Command {
-    /// Index a directory into the library.
-    ///
-    /// Default: model-free FTS indexer (filenames + plain-text content).
-    /// `--models`: drives the engine's FULL pipeline (image tags, CLIP
-    /// embeddings, faces, perceptual + content hashes) by spawning the engine
-    /// binary — requires the AI models to be installed.
-    ///
-    /// Example: fileid scan ~/Pictures --models
-    Scan {
-        /// Directory to scan.
-        #[arg(value_name = "PATH")]
-        path: PathBuf,
-        /// Reprocess every file, even unchanged ones.
-        #[arg(long)]
-        rescan: bool,
-        /// Run the FULL ML pipeline via the engine (needs installed models).
-        #[arg(long)]
-        models: bool,
-    },
-
-    /// Search the library.
-    ///
-    /// With QUERY terms: model-free FTS keyword search. With `--similar
-    /// <path-or-id>`: visual / semantic nearest-neighbor over stored CLIP
-    /// embeddings (needs a `scan --models` / desktop scan to have populated
-    /// them).
-    ///
-    /// Example: fileid search "vacation 2023"   ·   fileid search --similar 1234
-    Search {
-        /// Search terms (FTS keyword search). Omit when using `--similar`.
-        #[arg(value_name = "QUERY", num_args = 0.., conflicts_with = "similar")]
-        query: Vec<String>,
-        /// Find files visually/semantically nearest to this file
-        /// (`<path-or-id>`) using stored CLIP embeddings.
-        #[arg(long, value_name = "PATH-OR-ID")]
-        similar: Option<String>,
-        /// Maximum results.
-        #[arg(long, default_value_t = 50, value_parser = parse_result_limit)]
-        limit: usize,
-    },
-
-    /// Show a file's metadata, tags, people, and a text snippet.
-    ///
-    /// Example: fileid info ~/Pictures/IMG_1234.jpg   (or a numeric file id)
-    Info {
-        /// A file path or numeric file id.
-        #[arg(value_name = "PATH-OR-ID")]
-        target: String,
-    },
-
-    /// List person clusters (id, name, face count).
-    ///
-    /// Example: fileid people
-    People,
-
-    /// List (or, with `--apply`, remove) duplicate / near-duplicate groups.
-    ///
-    /// Listing is read-only. `--apply` keeps one file of each group (for exact
-    /// duplicates the original: not a copy by name, then the oldest) and
-    /// removes the rest — to the Recycle Bin / Trash by default (recoverable;
-    /// Windows + Linux), or permanently with `--delete`. SAFE: nothing is
-    /// removed without `--apply`, and `--apply` prompts unless `--yes`.
-    ///
-    /// Example: fileid dedupe --exact            (list byte-identical groups)
-    ///          fileid dedupe --exact --apply    (trash all but one per group)
-    Dedupe {
-        /// Group byte-identical files (live SHA-256 verification). Default.
-        #[arg(long)]
-        exact: bool,
-        /// Group near-duplicates by perceptual-hash Hamming distance.
-        #[arg(long)]
-        similar: bool,
-        /// Near-dup Hamming threshold with `--similar` (bits, 0–16; default 8).
-        #[arg(long, requires = "similar", value_parser = clap::value_parser!(u32).range(0..=16))]
-        threshold: Option<u32>,
-        /// Remove duplicates (keep one per group). Destructive — see `--delete`.
-        #[arg(long)]
-        apply: bool,
-        /// Preview what `--apply` would remove; change nothing.
-        #[arg(long = "dry-run", requires = "apply")]
-        dry_run: bool,
-        /// Permanently delete instead of trashing (irreversible).
-        #[arg(long, requires = "apply")]
-        delete: bool,
-        /// Skip the confirmation prompt.
-        #[arg(long, requires = "apply")]
-        yes: bool,
-    },
-
-    /// Compute the proposed reorganization, or (with `--apply`) execute it.
-    ///
-    /// Without `--apply` this prints a read-only plan. `--apply` moves files
-    /// into the proposed layout via the engine's exact apply path; SAFE —
-    /// it prompts unless `--yes`, and `--dry-run` previews without moving.
-    ///
-    /// Example: fileid restructure --plan            (preview only)
-    ///          fileid restructure --apply --dry-run (preview the moves)
-    Restructure {
-        /// Produce the read-only plan (default when neither flag is given).
-        #[arg(long)]
-        plan: bool,
-        /// Execute the plan (move files). Destructive unless `--symlinks`.
-        #[arg(long)]
-        apply: bool,
-        /// Preview what `--apply` would move; change nothing.
-        #[arg(long = "dry-run", requires = "apply")]
-        dry_run: bool,
-        /// Create symlinks to the proposed layout instead of moving originals.
-        #[arg(long, requires = "apply")]
-        symlinks: bool,
-        /// Skip the confirmation prompt.
-        #[arg(long, requires = "apply")]
-        yes: bool,
-        /// Library root the plan organizes into. Defaults to the indexed
-        /// files' common ancestor.
-        #[arg(value_name = "ROOT")]
-        root: Option<PathBuf>,
-    },
-
-    /// List or download the engine's AI models (for full-ML `scan --models`).
-    ///
-    /// `list` shows the commercial-clean model set, each model's installed
-    /// state, size, license, and HuggingFace repo. `download` fetches +
-    /// installs them into the engine's own models dir so `scan --models` can
-    /// use them — user-initiated downloads from huggingface.co (the only
-    /// network egress).
-    ///
-    /// Example: fileid models list   ·   fileid models download --all
-    Models {
-        #[command(subcommand)]
-        cmd: ModelsCmd,
-    },
-}
-
-#[derive(Subcommand)]
-enum ModelsCmd {
-    /// List the engine's AI models: installed state, size, license, HF repo.
-    ///
-    /// Example: fileid models list
-    List,
-
-    /// Download + install models into the engine's models dir.
-    ///
-    /// Name specific models, or `--all` for the whole set. `--dry-run` previews
-    /// the repos + total size without fetching anything (the set is tens of GB
-    /// with the Deep Analyze VLMs). A large or `--all` download prompts for
-    /// confirmation unless `--yes`.
-    ///
-    /// Example: fileid models download mobileclip_s2   (the required one)
-    Download {
-        /// Download the entire commercial-clean default model set (face grouping is opt-in and not included).
-        #[arg(long)]
-        all: bool,
-        /// Show what WOULD download (repos + total size); fetch nothing.
-        #[arg(long = "dry-run")]
-        dry_run: bool,
-        /// Skip the confirmation prompt for a large / `--all` download.
-        #[arg(long)]
-        yes: bool,
-        /// Model names to download (e.g. `arcface mobileclip_s2 ram_plus`).
-        #[arg(value_name = "NAME", num_args = 0.., conflicts_with = "all")]
-        names: Vec<String>,
-    },
-}
-
-fn parse_result_limit(raw: &str) -> Result<usize, String> {
-    let value = raw
-        .parse::<usize>()
-        .map_err(|_| "limit must be a whole number".to_string())?;
-    if (1..=10_000).contains(&value) {
-        Ok(value)
-    } else {
-        Err("limit must be between 1 and 10000".to_string())
-    }
-}
-
-/// Intro for a bare `fileid`; replaces clap's terse "USAGE:" error.
+/// Intro for a bare `fileid`; prints a friendly tour and exits 0.
 fn intro() -> &'static str {
     "FileID — on-device AI file organizer.\n\
      Tag, search, dedupe, and tidy your files locally — no cloud, no telemetry.\n\
@@ -320,7 +97,17 @@ fn main() -> ExitCode {
 }
 
 fn run() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = match parse_args(std::env::args()) {
+        ParseOutcome::Run(cli) => cli,
+        ParseOutcome::ExitZero(text) => {
+            println!("{text}");
+            return ExitCode::SUCCESS;
+        }
+        ParseOutcome::ExitUsage(msg) => {
+            eprintln!("{msg}");
+            return ExitCode::from(2);
+        }
+    };
     let json_output = cli.global.json;
 
     let Some(command) = cli.command else {

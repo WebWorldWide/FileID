@@ -649,6 +649,7 @@ impl Model {
         normed.resize(t * h, 0.0);
         let (pool, isa, super_form) = (&self.pool, self.isa, self.super_form);
 
+        let n_layers = self.weights.layers.len();
         for (index, layer) in self.weights.layers.iter().enumerate() {
             let sliding = c.is_sliding(index);
             let rotations = if sliding {
@@ -663,6 +664,11 @@ impl Model {
                 window: if sliding { c.sliding_window } else { 0 },
                 bidirectional,
             };
+            let last_layer = index + 1 == n_layers;
+            let skip_rows = last_layer
+                && self.row_trace.is_none()
+                && deepstack.get(index).is_none()
+                && (t > 1 || (!want_logits && self.layer_trace.is_none()));
             norm_quantize_rows(
                 pool,
                 &x,
@@ -674,6 +680,152 @@ impl Model {
             );
             if let Some(trace) = self.row_trace.as_mut() {
                 trace.push((format!("attn_norm-{index}"), normed.clone()));
+            }
+            if skip_rows {
+                let (q_width, kv_width) = (c.q_width(), c.kv_width());
+                let want_last = want_logits || self.layer_trace.is_some();
+                project_group(
+                    [&layer.wk, &layer.wv],
+                    normed,
+                    h,
+                    acts,
+                    [&mut *k, &mut *v],
+                    (pool, isa),
+                );
+                if c.qkv_bias {
+                    add_bias_rows(pool, k, &layer.bk);
+                    add_bias_rows(pool, v, &layer.bv);
+                }
+                let per = rows_per_chunk(pool, t);
+                pool.for_each_chunk_mut(k, per * kv_width, &|chunk, k_rows| {
+                    for (i, k_row) in k_rows.chunks_exact_mut(kv_width).enumerate() {
+                        let (cos, sin) = &rotations[chunk * per + i];
+                        if c.qk_norm {
+                            rms_norm_heads(k_row, &layer.k_norm, c.rms_eps);
+                        }
+                        if c.rope_mode == RopeMode::Adjacent {
+                            self.rope.apply_adjacent(k_row, cos, sin);
+                        } else {
+                            self.rope.apply(k_row, cos, sin);
+                        }
+                    }
+                });
+                if !want_last {
+                    self.cache.write_rows(pool, index, start, k, v)?;
+                    break;
+                }
+                project_group(
+                    [&layer.wq],
+                    &normed[(t - 1) * h..],
+                    h,
+                    &acts[t - 1..],
+                    [&mut *q],
+                    (pool, isa),
+                );
+                if c.qkv_bias {
+                    add_bias_rows(pool, q, &layer.bq);
+                }
+                let (cos, sin) = &rotations[t - 1];
+                if c.qk_norm {
+                    rms_norm_heads(q, &layer.q_norm, c.rms_eps);
+                }
+                if c.rope_mode == RopeMode::Adjacent {
+                    self.rope.apply_adjacent(q, cos, sin);
+                } else {
+                    self.rope.apply(q, cos, sin);
+                }
+                self.cache.write_rows(pool, index, start, k, v)?;
+                attn.resize(q_width, 0.0);
+                // The final row at `start + t - 1` has identical causal and bidirectional visibility.
+                let last_shape = AttentionShape {
+                    bidirectional: false,
+                    ..shape
+                };
+                if self.llama_attention && c.arch == Arch::Qwen3 && t <= attention_half::MAX_BATCH {
+                    attention_half::attend_half(
+                        pool,
+                        &self.cache,
+                        index,
+                        last_shape,
+                        q,
+                        start + t - 1,
+                        attn,
+                    );
+                } else if self.llama_attention && c.arch == Arch::Qwen3 {
+                    attention_half::attend_tiled(
+                        pool,
+                        &self.cache,
+                        index,
+                        last_shape,
+                        q,
+                        start + t - 1,
+                        attn,
+                    );
+                } else {
+                    attend(
+                        pool,
+                        isa,
+                        &self.cache,
+                        index,
+                        last_shape,
+                        q,
+                        start + t - 1,
+                        attn,
+                    );
+                }
+                let last_act = &mut acts[..1];
+                last_act[0].quantize_for(attn, super_form);
+                project_group(
+                    [&layer.wo],
+                    attn,
+                    q_width,
+                    last_act,
+                    [&mut *projected],
+                    (pool, isa),
+                );
+                if let Some(weight) = &layer.post_attn_norm {
+                    norm_rows(projected, weight, c.rms_eps);
+                }
+                let last_x = &mut x[(t - 1) * h..];
+                last_x
+                    .iter_mut()
+                    .zip(&*projected)
+                    .for_each(|(a, b)| *a += b);
+                let last_normed = &mut normed[..h];
+                rms_norm(last_x, &layer.ffn_norm, c.rms_eps, last_normed);
+                last_act[0].quantize_for(last_normed, super_form);
+                project_group(
+                    [&layer.w_gate, &layer.w_up],
+                    last_normed,
+                    h,
+                    last_act,
+                    [&mut *gate, &mut *up],
+                    (pool, isa),
+                );
+                hidden.resize(gate.len(), 0.0);
+                gate_quantize_rows(
+                    pool,
+                    (gate, up),
+                    hidden,
+                    last_act,
+                    (Gate::of(c.arch), super_form),
+                );
+                project_group(
+                    [&layer.w_down],
+                    hidden,
+                    c.ffn,
+                    last_act,
+                    [&mut *down],
+                    (pool, isa),
+                );
+                if let Some(weight) = &layer.post_ffn_norm {
+                    norm_rows(down, weight, c.rms_eps);
+                }
+                last_x.iter_mut().zip(&*down).for_each(|(a, b)| *a += b);
+                if let Some(trace) = self.layer_trace.as_mut() {
+                    trace.push(last_x.to_vec());
+                }
+                break;
             }
             project_group(
                 [&layer.wq, &layer.wk, &layer.wv],
