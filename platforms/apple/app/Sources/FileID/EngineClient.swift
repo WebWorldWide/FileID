@@ -393,9 +393,7 @@ public final class EngineClient {
         Self.debug("spawn: starting engine at \(redactPathForLog(binary.path))")
         let proc = Process()
         proc.executableURL = binary
-        // swift-transformers' NetworkMonitor reports offline until its first NWPathMonitor update, racing welcome-sheet "Install all" clicks; this is its escape hatch (HubApi.swift:822).
         var env = ProcessInfo.processInfo.environment
-        env["CI_DISABLE_NETWORK_MONITOR"] = "1"
         // Restructure folder-granularity: the engine reads FILEID_RESTRUCTURE_GRANULARITY at plan time, so the saved choice is passed at spawn. "normal"/unset is the calibrated default; only a validated non-default value is forwarded.
         if let g = UserDefaults.standard.string(forKey: AppSettings.restructureGranularityKey),
            g != AppSettings.restructureGranularityDefault,
@@ -1341,7 +1339,7 @@ public final class EngineClient {
         send(.listModels(requestID: Self.vlmAdviceRequestPrefix + UUID().uuidString.prefix(8).lowercased(), role: "vision"))
     }
 
-    /// Cancels a running prewarm at the next Task.checkCancellation inside swift-transformers' Hub fetcher (typically <1 s). `nil` cancels every in-flight prewarm.
+    /// Cancels a running prewarm at the next Task.checkCancellation inside the model fetcher (typically <1 s). `nil` cancels every in-flight prewarm.
     public func cancelPrewarm() {
         send(.cancelPrewarm(modelKind: nil))
     }

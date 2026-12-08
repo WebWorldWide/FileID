@@ -5569,3 +5569,31 @@ The owner asked for `fileid-llm` to be faster than vLLM and TensorFold and to ta
 - **Cold constructors.** Every constructor and the `Context` error paths are `#[cold]`, as in anyhow. Without it LLVM inlined the allocation into the call sites and the stripped engine grew 82,624 bytes; with it the engine is 49,568 bytes smaller than on anyhow, and the CLI, TUI and GTK app 33–50 KB smaller. Against anyhow 1.0.105 (median of 7): three context layers plus `{:#}` 233 ns vs 243, `{:?}` 391 vs 415, construct and drop 69 vs 80, the `Ok` path 4.6 vs 4.6.
 - **Not covered.** `downcast` by value, `downcast_mut`, `root_cause`, `Error::from_boxed` and `ensure!` without a message: nothing used them.
 - **tract.** tract returns `anyhow::Error`, and a `From<anyhow::Error>` impl would overlap the blanket `From<E: std::error::Error>` (E0119: anyhow could add the trait impl upstream). So `models/inference.rs` stays on anyhow, `models/inference_shim.rs` hands its sessions to the model wrappers with engine errors (the anyhow chain kept as the source, so text is unchanged), and `util::error::compat` lets the wrappers keep `anyhow::`-qualified macro paths while another branch rewrites them. anyhow stays an optional dependency of the `ml` feature, already in the graph through tract. When tract goes: delete the shim, `compat`, the optional dependency and the `dep:anyhow` in `ml`.
+
+## 2026-12-08 — The Mac's tokenizer is ours; swift-transformers leaves (`agent/owned-tokenizer`)
+
+- **What changed.**
+  - `FileIDTokenizer` (Foundation + CryptoKit) replaces swift-transformers 1.4.0, which FileID used only for `AutoTokenizer.from(modelFolder:)`.
+  - FileIDVLMCore's `ModelFolderTokenizerLoader` adapts it to `MLXLMCommon.Tokenizer`.
+  - Pins go from 12 to 4: swift-transformers, swift-huggingface, swift-jinja, EventSource, swift-collections, swift-crypto, swift-asn1 and yyjson are gone.
+- **Exactness is the gate.**
+  - Goldens were recorded from swift-transformers and swift-jinja over all 220 MLX catalog repos: 26 distinct `tokenizer.json` files and 41 chat templates.
+  - The in-house tokenizer matches all of them byte for byte. That includes quirks:
+    - a split regex ignores its `behavior` and `invert`;
+    - Metaspace always splits;
+    - a leading U+FEFF survives;
+    - unknown ids are dropped on decode.
+- **Chat templates are Swift, not Jinja.**
+  - A template is recognised by the SHA-256 of its text and rendered by one of 13 family renderers.
+  - These cover the conversations FileID sends: an optional system message, then one user message (text, or text with image parts), with `enable_thinking` false.
+  - Anything else throws a clear error rather than a guess: an unknown template, another role, tools, other context keys, or `enable_thinking` true where the template would change.
+  - A model added to the catalog with a new template needs its hash and renderer added, plus a golden. That is the price of not shipping a template engine.
+- **Known upstream bug kept.** The Mistral Small 3.x template (`d99c…`) concatenates list content into a string. swift-jinja prints that list as Python-style text, so image prompts reach the model as `[{'type': image}, …]` text, not `[IMG]`. FileID's renderer reproduces this, so outputs stay identical. Fixing it is a separate, measured change.
+- **Speed and size had to win, not tie.** Measured against swift-transformers on six tokenizer families: a 3 MB corpus of repo docs and code in 4 KB chunks, medians of 7 alternating runs.
+  - Encode is 7–13× faster.
+  - Decode is 7–20× faster.
+  - Loading the tokenizer from the model folder is 2.1–3.6× faster.
+  - Peak footprint after load is 3–4× lower; Gemma 3 drops from 311 MB to 78 MB.
+  - Token ids match on all 5.0 M corpus tokens.
+  - `libFileIDAppleKit.dylib` shrinks from 59.3 MB to 51.9 MB (`strip -x`: 31.5 MB to 27.9 MB).
+  - A clean release build of FileIDAppleKit uses about 17% less CPU time. Its wall time is too noisy on the shared machine to claim.
