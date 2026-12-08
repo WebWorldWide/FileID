@@ -2,7 +2,7 @@
 using FileID.IpcSchema;
 using FileID.Services;
 using FileID.ViewModels;
-using Microsoft.Data.Sqlite;
+using FileID.Sqlite;
 using Xunit;
 
 namespace FileID.App.Tests;
@@ -58,7 +58,7 @@ public sealed class LibraryScopeTests
     [Fact]
     public void TheSqlClauseAgreesWithContains()
     {
-        using var conn = new SqliteConnection("Data Source=:memory:");
+        using var conn = new SqliteConnection(":memory:", SqliteOpenMode.ReadWriteCreate);
         conn.Open();
         using (var create = conn.CreateCommand())
         {
@@ -131,7 +131,7 @@ public sealed class ReadStoreScopeTests : IDisposable
     [Fact]
     public async Task TheLibraryListingCountsAndPagesKeepToTheScope()
     {
-        using (var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _dbPath }.ToString()))
+        using (var conn = new SqliteConnection(_dbPath, SqliteOpenMode.ReadWriteCreate))
         {
             conn.Open();
             using var cmd = conn.CreateCommand();

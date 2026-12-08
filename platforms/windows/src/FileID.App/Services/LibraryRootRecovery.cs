@@ -108,13 +108,7 @@ internal static class LibraryRootRecovery
         try
         {
             if (!File.Exists(dbPath)) return roots;
-            using var conn = new Microsoft.Data.Sqlite.SqliteConnection(
-                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-                {
-                    DataSource = dbPath,
-                    Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly,
-                }.ToString());
-            conn.Open();
+            using var conn = FileID.Sqlite.SqliteConnection.OpenReadOnly(dbPath);
             using var cmd = conn.CreateCommand();
             cmd.CommandText = """
                 SELECT root_path FROM scan_sessions

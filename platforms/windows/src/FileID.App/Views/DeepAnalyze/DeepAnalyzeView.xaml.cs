@@ -214,13 +214,7 @@ public sealed partial class DeepAnalyzeView : UserControl
         try
         {
             if (!System.IO.File.Exists(dbPath)) return new LibraryCounts(0, 0, false, false);
-            using var conn = new Microsoft.Data.Sqlite.SqliteConnection(
-                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-                {
-                    DataSource = dbPath,
-                    Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly,
-                }.ToString());
-            conn.Open();
+            using var conn = FileID.Sqlite.SqliteConnection.OpenReadOnly(dbPath);
             int total = 0, pending = 0;
             using (var cmd = conn.CreateCommand())
             {

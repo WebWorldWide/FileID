@@ -14,7 +14,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.Data.Sqlite;
+using FileID.Sqlite;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
@@ -195,13 +195,7 @@ public sealed partial class PeopleView : UserControl, INotifyPropertyChanged
                 try
                 {
                     if (!System.IO.File.Exists(AppPaths.DbPath)) return 0;
-                    using var conn = new Microsoft.Data.Sqlite.SqliteConnection(
-                        new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-                        {
-                            DataSource = AppPaths.DbPath,
-                            Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly,
-                        }.ToString());
-                    conn.Open();
+                    using var conn = FileID.Sqlite.SqliteConnection.OpenReadOnly(AppPaths.DbPath);
                     using var cmd = conn.CreateCommand();
                     cmd.CommandText = "SELECT COUNT(*) FROM persons WHERE is_unknown = 1";
                     var v = cmd.ExecuteScalar();
@@ -248,13 +242,7 @@ public sealed partial class PeopleView : UserControl, INotifyPropertyChanged
                 try
                 {
                     if (!System.IO.File.Exists(AppPaths.DbPath)) return 0;
-                    using var conn = new Microsoft.Data.Sqlite.SqliteConnection(
-                        new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-                        {
-                            DataSource = AppPaths.DbPath,
-                            Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly,
-                        }.ToString());
-                    conn.Open();
+                    using var conn = FileID.Sqlite.SqliteConnection.OpenReadOnly(AppPaths.DbPath);
                     using var cmd = conn.CreateCommand();
                     cmd.CommandText =
                         "SELECT COUNT(*) FROM persons WHERE (name IS NOT NULL OR first_name IS NOT NULL) AND IFNULL(is_unknown, 0) = 0";
@@ -764,13 +752,7 @@ public sealed partial class PeopleView : UserControl, INotifyPropertyChanged
 
     internal static Task<long[]> ReadPersonFaceIdsAsync(long personId) => Task.Run(() =>
     {
-        var connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = AppPaths.DbPath,
-            Mode = SqliteOpenMode.ReadOnly,
-        }.ToString();
-        using var connection = new SqliteConnection(connectionString);
-        connection.Open();
+        using var connection = SqliteConnection.OpenReadOnly(AppPaths.DbPath);
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT id FROM face_prints WHERE person_id = @personId ORDER BY id";
         command.Parameters.AddWithValue("@personId", personId);

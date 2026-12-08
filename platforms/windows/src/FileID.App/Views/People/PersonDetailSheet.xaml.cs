@@ -8,7 +8,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using FileID.IpcSchema;
 using FileID.Services;
-using Microsoft.Data.Sqlite;
+using FileID.Sqlite;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -110,13 +110,7 @@ public sealed partial class PersonDetailSheet : UserControl
             var res = new LoadResult();
             try
             {
-                var connStr = new SqliteConnectionStringBuilder
-                {
-                    DataSource = AppPaths.DbPath,
-                    Mode = SqliteOpenMode.ReadOnly,
-                }.ToString();
-                using var conn = new SqliteConnection(connStr);
-                conn.Open();
+                using var conn = SqliteConnection.OpenReadOnly(AppPaths.DbPath);
 
                 using (var cmd = conn.CreateCommand())
                 {
@@ -336,9 +330,7 @@ public sealed partial class PersonDetailSheet : UserControl
     {
         var rows = new List<MoveTarget>();
         if (!File.Exists(AppPaths.DbPath)) return rows;
-        var connStr = new SqliteConnectionStringBuilder { DataSource = AppPaths.DbPath, Mode = SqliteOpenMode.ReadOnly }.ToString();
-        using var conn = new SqliteConnection(connStr);
-        conn.Open();
+        using var conn = SqliteConnection.OpenReadOnly(AppPaths.DbPath);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = MoveTargetsQuery;
         cmd.Parameters.AddWithValue("@id", excludePersonId);
@@ -414,13 +406,7 @@ public sealed partial class PersonDetailSheet : UserControl
     internal static bool PersonExists(string dbPath, long personId)
     {
         if (!File.Exists(dbPath)) return false;
-        var connStr = new SqliteConnectionStringBuilder
-        {
-            DataSource = dbPath,
-            Mode = SqliteOpenMode.ReadOnly,
-        }.ToString();
-        using var conn = new SqliteConnection(connStr);
-        conn.Open();
+        using var conn = SqliteConnection.OpenReadOnly(dbPath);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT 1 FROM persons WHERE id = @id LIMIT 1";
         cmd.Parameters.AddWithValue("@id", personId);

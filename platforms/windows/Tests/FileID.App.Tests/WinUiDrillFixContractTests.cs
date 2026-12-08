@@ -80,7 +80,7 @@ public sealed class WinUiDrillFixContractTests
     {
         var settings = App("Views", "Settings", "SettingsView.xaml.cs");
         var start = settings.IndexOf("PopulateRecentScansAsync()", StringComparison.Ordinal);
-        Assert.True(settings.IndexOf("using var conn = new Microsoft.Data.Sqlite.SqliteConnection(", start, StringComparison.Ordinal) > start);
+        Assert.True(settings.IndexOf("using var conn = FileID.Sqlite.SqliteConnection.OpenReadOnly(", start, StringComparison.Ordinal) > start);
     }
 
     [Fact]
