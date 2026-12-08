@@ -9,7 +9,7 @@ use crate::resource_scheduler::{Demand, Lease, ResourceScheduler};
 use super::native_admission::{reserve_host, HostAdmissionError, RequestWork};
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail, Context, Result};
+use crate::util::error::{bail, ensure, format_err, Context, Result};
 use tokio::process::Command;
 use super::native_process::{OwnedProcess, ProcessTracker};
 use super::own_llm::OwnBackend;
@@ -104,7 +104,7 @@ impl VlmServer {
                  Settings -> Performance -> 'Install llama.cpp runtime'."
             );
         }
-        let mut last_err: Option<anyhow::Error> = None;
+        let mut last_err: Option<crate::util::error::Error> = None;
         for bin in bins {
             crate::models::runtime::ensure_gpu_inference_alive()?;
             if cancel.load(Ordering::Relaxed) {
@@ -124,7 +124,7 @@ impl VlmServer {
                 }
             }
         }
-        Err(last_err.unwrap_or_else(|| anyhow!("no VLM server binary could start")))
+        Err(last_err.unwrap_or_else(|| format_err!("no VLM server binary could start")))
     }
 
     async fn start_with_binary(
@@ -255,7 +255,7 @@ impl VlmServer {
     }
     async fn dispatch(&self, image_paths: &[&Path], prompt: &str, max_tokens: u32, cancel: Arc<AtomicBool>) -> Result<String> {
         let turn = tokio::select! { biased;
-            _ = wait_request_cancelled(&cancel, &self.cancel) => return Err(HostAdmissionError(anyhow!("Native request cancelled before admission")).into()),
+            _ = wait_request_cancelled(&cancel, &self.cancel) => return Err(HostAdmissionError(format_err!("Native request cancelled before admission")).into()),
             turn = self.request_gate.lock() => turn,
         };
         let Some(process) = &self.process else {
@@ -266,10 +266,10 @@ impl VlmServer {
         let stop = self.cancel.clone(); let request = cancel.clone();
         let resources = super::native_admission::reserve_host_when(self.scheduler.clone(), Demand { memory_mb: 512, cpu: 1, io: 1 },
             move || stop.load(Ordering::Relaxed) || request.load(Ordering::Relaxed)).await?;
-        if cancel.load(Ordering::Relaxed) || self.cancel.load(Ordering::Relaxed) { return Err(HostAdmissionError(anyhow!("Native request cancelled before dispatch")).into()); }
+        if cancel.load(Ordering::Relaxed) || self.cancel.load(Ordering::Relaxed) { return Err(HostAdmissionError(format_err!("Native request cancelled before dispatch")).into()); }
         let mut work = RequestWork::new(process, resources)?;
         let (result, cancelled) = tokio::select! { biased;
-            _ = wait_request_cancelled(&cancel, &self.cancel) => (Err(HostAdmissionError(anyhow!("Native request cancelled")).into()), true),
+            _ = wait_request_cancelled(&cancel, &self.cancel) => (Err(HostAdmissionError(format_err!("Native request cancelled")).into()), true),
             result = self.complete_owned(image_paths, prompt, max_tokens, &mut work) => (result, false),
         };
         let native_incomplete = work.native_incomplete();
@@ -285,7 +285,7 @@ impl VlmServer {
         // The in-process model batches concurrent descriptions itself, so they need not wait for each other's turn.
         drop(turn);
         let resources = super::native_admission::reserve_host_when(self.scheduler.clone(), Demand { memory_mb: 512, cpu: 1, io: 1 }, cancelled.clone()).await?;
-        if cancelled() { return Err(HostAdmissionError(anyhow!("Native request cancelled before dispatch")).into()); }
+        if cancelled() { return Err(HostAdmissionError(format_err!("Native request cancelled before dispatch")).into()); }
         if let Some(served) = own.serve(image_paths, prompt, max_tokens, cancelled, resources).await? {
             *self.last_timings.lock() = served.timings;
             return Ok(served.text);
@@ -337,7 +337,7 @@ impl VlmServer {
         *self.last_timings.lock() = parse_timings(&json["timings"]);
         let content = json["choices"][0]["message"]["content"]
             .as_str()
-            .ok_or_else(|| anyhow!("VLM response missing choices[0].message.content: {text}"))?;
+            .ok_or_else(|| format_err!("VLM response missing choices[0].message.content: {text}"))?;
         Ok(content.trim().to_string())
     }
 }
@@ -399,11 +399,11 @@ pub(super) fn read_image_bounded_sync(path: &Path, limit: u64) -> Result<Vec<u8>
 }
 
 fn validate_prompt(prompt: &str, max_tokens: u32) -> Result<()> {
-    anyhow::ensure!(prompt.len() <= 32768 && (1..=4096).contains(&max_tokens), "Native request prompt/token bounds exceeded");
+    ensure!(prompt.len() <= 32768 && (1..=4096).contains(&max_tokens), "Native request prompt/token bounds exceeded");
     Ok(())
 }
 fn validate_sequence(image_paths: &[&Path], prompt: &str, max_tokens: u32) -> Result<()> {
-    anyhow::ensure!((1..=8).contains(&image_paths.len()), "Native request prompt/token bounds exceeded");
+    ensure!((1..=8).contains(&image_paths.len()), "Native request prompt/token bounds exceeded");
     validate_prompt(prompt, max_tokens)
 }
 
@@ -412,7 +412,7 @@ pub(super) fn is_wav(bytes: &[u8]) -> bool {
 }
 
 async fn multimodal_body_admitted(image_paths: &[&Path], prompt: &str, max_tokens: u32, host: Arc<crate::resource_scheduler::Lease>) -> Result<serde_json::Value> {
-    anyhow::ensure!(image_paths.len() <= 8, "Native request prompt/token bounds exceeded");
+    ensure!(image_paths.len() <= 8, "Native request prompt/token bounds exceeded");
     validate_prompt(prompt, max_tokens)?;
     let mut total = 0u64;
     for path in image_paths {

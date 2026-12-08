@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use anyhow::{bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -554,7 +554,7 @@ fn require_running(conn: &Connection) -> Result<(String, String)> {
         .optional()?;
     match row {
         Some((state, recipe)) if state == "running" => {
-            recipe_space(&recipe.unwrap_or_default()).ok_or_else(|| anyhow::anyhow!("The face update has no model to refresh to."))
+            recipe_space(&recipe.unwrap_or_default()).ok_or_else(|| format_err!("The face update has no model to refresh to."))
         }
         _ => Err(Interrupted.into()),
     }
@@ -618,7 +618,7 @@ async fn run(sink: &Sink, database: &Arc<Mutex<Connection>>) {
         let mut backend: Box<dyn Backend> =
             tokio::task::spawn_blocking(load_backend)
                 .await
-                .map_err(|error| anyhow::anyhow!(error))??;
+                .map_err(|error| format_err!(error))??;
         let mut published = Instant::now();
         loop {
             let (batch, model, processing, roots) = super::timeline::with_db(database, |conn| {
@@ -638,7 +638,7 @@ async fn run(sink: &Sink, database: &Arc<Mutex<Connection>>) {
                 (outcomes, crops, backend, batch)
             })
             .await
-            .map_err(|error| anyhow::anyhow!(error))?;
+            .map_err(|error| format_err!(error))?;
             backend = returned;
             let saved = super::timeline::with_db(database, move |conn| Ok(persist(conn, &model, &processing, &batch, &outcomes, now())?)).await?;
             save_crops(&crops, &saved);

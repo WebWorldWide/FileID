@@ -290,13 +290,6 @@ internal sealed partial class EngineClient : INotifyPropertyChanged, IDisposable
         private set => Set(ref _lastThumbnailGenerated, value);
     }
 
-    private HardwareReprobed? _lastHardwareReprobe;
-    public HardwareReprobed? LastHardwareReprobe
-    {
-        get => _lastHardwareReprobe;
-        private set => Set(ref _lastHardwareReprobe, value);
-    }
-
     private LibraryWiped? _lastLibraryWiped;
     public LibraryWiped? LastLibraryWiped
     {
@@ -1327,23 +1320,6 @@ internal sealed partial class EngineClient : INotifyPropertyChanged, IDisposable
                         break;
                     case MergeSuggestionsEvent ms:
                         LastMergeSuggestions = ms.Suggestions;
-                        break;
-                    case HardwareReprobedEvent hr:
-                        if (hr.Result is null)
-                        {
-                            DebugLog.Warn("HardwareReprobedEvent with null Result; dropped.");
-                            break;
-                        }
-                        LastHardwareReprobe = hr.Result;
-                        if (Info is { } prevInfo && hr.Result.Hardware is { } hw)
-                        {
-                            Info = new EngineInfo(
-                                prevInfo.Version,
-                                prevInfo.Pid,
-                                prevInfo.WorkerCap,
-                                prevInfo.PhysicalMemoryGB,
-                                hw);
-                        }
                         break;
                     case LibraryWipedEvent lw:
                         LastLibraryWiped = lw.Result;

@@ -174,7 +174,7 @@ pub(crate) async fn read_text_with_model(
     model: &str,
     image: &std::path::Path,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
-) -> anyhow::Result<String> {
+) -> crate::util::error::Result<String> {
     let lease = crate::models::resident_service::ResidentService::shared().acquire(model, cancel.clone()).await?;
     let reply = lease.complete_with_cancel(image, TRANSCRIPTION_PROMPT, READ_MAX_TOKENS, cancel).await;
     if let Err(error) = lease.finish(reply.is_ok()).await {

@@ -2,7 +2,7 @@
 //! check against authorized scan roots) and `revertMerge` (split a
 //! merged person cluster back into source + destination).
 
-use anyhow::Context;
+use crate::util::error::{bail, ensure, format_err, Context};
 
 use crate::ipc::{self, sink::Sink, BulkActionItem, BulkActionResult};
 
@@ -72,10 +72,10 @@ impl PlatformRestoreTarget {
     fn prepare(
         original: &std::path::Path,
         authorized_roots: &[std::path::PathBuf],
-    ) -> anyhow::Result<Self> {
+    ) -> crate::util::error::Result<Self> {
         let parent = original.parent().context("restore destination has no parent")?;
         if original.symlink_metadata().is_ok() {
-            anyhow::bail!("restore destination is already occupied");
+            bail!("restore destination is already occupied");
         }
         let sentinel_path = parent.join(format!(
             ".fileid-restore-lock-{}",
@@ -103,7 +103,7 @@ impl PlatformRestoreTarget {
         .to_path_buf();
         let candidate = crate::util::path_safety::normalize_for_exclusion(&candidate);
         if candidate != crate::util::path_safety::normalize_for_exclusion(&sentinel_parent) {
-            anyhow::bail!("restore parent changed while it was being secured");
+            bail!("restore parent changed while it was being secured");
         }
         if !authorized_roots.iter().any(|root| {
             let root = crate::util::path_safety::normalize_for_exclusion(root);
@@ -112,10 +112,10 @@ impl PlatformRestoreTarget {
                     .strip_prefix(&root)
                     .is_some_and(|tail| tail.starts_with('\\'))
         }) {
-            anyhow::bail!("restore parent handle is outside every authorized library root");
+            bail!("restore parent handle is outside every authorized library root");
         }
         if original.symlink_metadata().is_ok() {
-            anyhow::bail!("restore destination became occupied");
+            bail!("restore destination became occupied");
         }
         use std::os::windows::ffi::OsStrExt;
         let leaf = original
@@ -134,7 +134,7 @@ impl PlatformRestoreTarget {
         &self,
         claim: &std::path::Path,
         expected: Option<crate::platform::FileIdentity>,
-    ) -> anyhow::Result<crate::platform::FileIdentity> {
+    ) -> crate::util::error::Result<crate::platform::FileIdentity> {
         use std::os::windows::ffi::OsStrExt;
         use std::os::windows::io::{AsRawHandle, FromRawHandle};
         use windows::core::PCWSTR;
@@ -173,7 +173,7 @@ impl PlatformRestoreTarget {
             file: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
         };
         if actual != expected {
-            anyhow::bail!("restored claim identity does not match the Trash journal");
+            bail!("restored claim identity does not match the Trash journal");
         }
 
         let header = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
@@ -218,7 +218,7 @@ struct PlatformRestoreTarget;
 fn prepare_restore_target(
     original: &std::path::Path,
     authorized_roots: &[std::path::PathBuf],
-) -> anyhow::Result<PlatformRestoreTarget> {
+) -> crate::util::error::Result<PlatformRestoreTarget> {
     crate::util::read_only::require_source_mutation(original)?;
     PlatformRestoreTarget::prepare(original, authorized_roots)
 }
@@ -227,7 +227,7 @@ fn prepare_restore_target(
 fn prepare_restore_target(
     original: &std::path::Path,
     authorized_roots: &[std::path::PathBuf],
-) -> anyhow::Result<PlatformRestoreTarget> {
+) -> crate::util::error::Result<PlatformRestoreTarget> {
     crate::util::read_only::require_source_mutation(original)?;
     PlatformRestoreTarget::prepare(original, authorized_roots)
 }
@@ -236,7 +236,7 @@ fn prepare_restore_target(
 fn prepare_restore_target(
     original: &std::path::Path,
     _authorized_roots: &[std::path::PathBuf],
-) -> anyhow::Result<PlatformRestoreTarget> {
+) -> crate::util::error::Result<PlatformRestoreTarget> {
     crate::util::read_only::require_source_mutation(original)?;
     Ok(PlatformRestoreTarget)
 }
@@ -245,8 +245,8 @@ fn prepare_restore_target(
 fn prepare_restore_target(
     _original: &std::path::Path,
     _authorized_roots: &[std::path::PathBuf],
-) -> anyhow::Result<PlatformRestoreTarget> {
-    anyhow::bail!("automatic restore is unsupported on this platform")
+) -> crate::util::error::Result<PlatformRestoreTarget> {
+    bail!("automatic restore is unsupported on this platform")
 }
 
 struct PreparedRestore {
@@ -304,7 +304,7 @@ fn reconcile_restored_catalog(
     tx: &rusqlite::Transaction<'_>,
     item: &trash_log::TrashLogItem,
     identity: crate::platform::FileIdentity,
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     tx.execute_batch("SAVEPOINT restore_item")?;
     match reconcile_restored_catalog_rows(tx, item, identity) {
         Ok(()) => Ok(tx.execute_batch("RELEASE restore_item")?),
@@ -319,11 +319,11 @@ fn reconcile_restored_catalog_rows(
     tx: &rusqlite::Transaction<'_>,
     item: &trash_log::TrashLogItem,
     identity: crate::platform::FileIdentity,
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     let path = std::path::Path::new(&item.original_path);
     let metadata = std::fs::symlink_metadata(path)?;
     if crate::platform::file_identity(path) != Some(identity) {
-        anyhow::bail!("restored path identity changed before catalog reconciliation");
+        bail!("restored path identity changed before catalog reconciliation");
     }
     if trash_log::restore_snapshot(tx, item.file_id, &item.original_path, &item.rows)? {
         return Ok(());
@@ -370,7 +370,7 @@ fn reconcile_restored_catalog_rows(
     if exact == 1 {
         Ok(())
     } else {
-        anyhow::bail!(
+        bail!(
             "FileID's library already has a different entry for {}.",
             item.original_path
         )
@@ -381,7 +381,7 @@ fn reconcile_restored_catalog_rows(
 fn persist_windows_restore_receipts(
     entry: &mut trash_log::TrashLogEntry,
     prepared: &mut [PreparedRestore],
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     let mut changed = false;
     for item in prepared.iter_mut() {
         if item.recycle_physical.as_deref().is_some_and(|path| {
@@ -427,7 +427,7 @@ fn persist_windows_restore_receipts(
 fn persist_windows_restore_receipts(
     _entry: &mut trash_log::TrashLogEntry,
     _prepared: &mut [PreparedRestore],
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     Ok(())
 }
 
@@ -494,10 +494,10 @@ pub(crate) async fn handle_restore_from_trash(
 pub(crate) fn restore_batch(
     db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     batch_id: &str,
-) -> anyhow::Result<BulkActionResult> {
+) -> crate::util::error::Result<BulkActionResult> {
     {
         let mut entry = trash_log::read_batch(batch_id)?
-            .ok_or_else(|| anyhow::anyhow!("trash log batch {batch_id} not found"))?;
+            .ok_or_else(|| format_err!("trash log batch {batch_id} not found"))?;
         let library_roots = library_roots(&db.lock())?;
         let scan_roots = recorded_scan_roots(&db.lock());
 
@@ -912,7 +912,7 @@ fn system_powershell_path() -> Option<std::path::PathBuf> {
 }
 
 #[allow(dead_code)]
-fn restore_error_kind(error: &anyhow::Error) -> Option<std::io::ErrorKind> {
+fn restore_error_kind(error: &crate::util::error::Error) -> Option<std::io::ErrorKind> {
     error
         .chain()
         .find_map(|cause| cause.downcast_ref::<std::io::Error>())
@@ -1050,11 +1050,11 @@ fn apply_revert_merge(
     conn: &rusqlite::Connection,
     payload: &ipc::RevertMergePayload,
     now: f64,
-) -> anyhow::Result<RevertMergeOutcome> {
+) -> crate::util::error::Result<RevertMergeOutcome> {
     let tx = conn.unchecked_transaction()?;
     let requested: std::collections::BTreeSet<i64> =
         payload.face_ids_to_revert.iter().copied().collect();
-    anyhow::ensure!(!requested.is_empty(), "merge undo contains no face IDs");
+    ensure!(!requested.is_empty(), "merge undo contains no face IDs");
     let source_exists = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM persons WHERE id = ?1)",
         [payload.source_person_id],
@@ -1160,7 +1160,7 @@ pub(crate) async fn handle_revert_merge(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::RevertMergePayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
+    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
         let conn = db.lock();
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

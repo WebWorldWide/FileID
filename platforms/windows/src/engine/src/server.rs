@@ -10,7 +10,7 @@ use crate::{
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use crate::util::error::{format_err, Result};
 use tokio::io::BufReader;
 use tokio::sync::Notify;
 
@@ -374,7 +374,7 @@ async fn async_main() -> Result<()> {
     let tracker_cleanup_error = models::native_process::ProcessTracker::shared().shutdown().await.err();
     let native_cleanup_error = match (resident_cleanup_error, tracker_cleanup_error) {
         (None, error) | (error, None) => error,
-        (Some(resident), Some(tracker)) => Some(anyhow::anyhow!("Resident cleanup: {resident:#}; native tracker: {tracker:#}")),
+        (Some(resident), Some(tracker)) => Some(format_err!("Resident cleanup: {resident:#}; native tracker: {tracker:#}")),
     };
     if let Some(error) = &native_cleanup_error {
         fileid_log::error!(%error, "Native cleanup failed at shutdown");
@@ -1253,9 +1253,6 @@ async fn handle_line(d: &Dispatcher, line: &str) {
         CommandPayload::RequestStatus(_) => {
             commands::hardware::emit_ready(sink).await;
         }
-        CommandPayload::VerifyCudaPack(_) => {
-            commands::hardware::handle_verify_cuda_pack(sink).await;
-        }
         CommandPayload::Shutdown(_) => {
             fileid_log::info!("shutdown command received");
             command_shutdown_requested.store(true, std::sync::atomic::Ordering::Release);
@@ -1579,7 +1576,7 @@ async fn handle_line(d: &Dispatcher, line: &str) {
     }
 }
 
-fn db_open_error_event(err: &anyhow::Error, db_path: &std::path::Path) -> IpcEvent {
+fn db_open_error_event(err: &crate::util::error::Error, db_path: &std::path::Path) -> IpcEvent {
     let path = db_path.display().to_string();
     if let Some(newer) = err.downcast_ref::<db::migrations::NewerThanEngine>() {
         fileid_log::error!(%newer, "database schema is newer than this engine");
@@ -1621,6 +1618,7 @@ pub(crate) mod fuzz_tests;
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::format_err;
     use super::*;
 
     fn test_dispatcher(db: Option<Writer>, sink: Sink) -> Dispatcher {
@@ -2022,23 +2020,23 @@ mod tests {
 
     #[test]
     fn database_open_errors_name_their_cause() {
-        let kind_and_message = |err: anyhow::Error| match db_open_error_event(&err, std::path::Path::new("/state/fileid.sqlite")).payload {
+        let kind_and_message = |err: crate::util::error::Error| match db_open_error_event(&err, std::path::Path::new("/state/fileid.sqlite")).payload {
             EventPayload::Error(Wrap { inner }) => (inner.kind, inner.message),
             _ => panic!("expected an error event"),
         };
-        let newer = anyhow::Error::from(db::migrations::NewerThanEngine { unknown: vec!["v99".into()] })
+        let newer = crate::util::error::Error::from(db::migrations::NewerThanEngine { unknown: vec!["v99".into()] })
             .context("applying migrations");
         let (kind, message) = kind_and_message(newer);
         assert_eq!(kind, "db_newer_than_engine");
         assert_eq!(message, "This library was made by a newer version of FileID. Update FileID to open it.");
-        let (kind, message) = kind_and_message(anyhow::Error::from(db::ReadOnlyDatabase));
+        let (kind, message) = kind_and_message(crate::util::error::Error::from(db::ReadOnlyDatabase));
         assert_eq!(kind, "db_open_failed");
         assert!(message.contains("read-only"), "{message}");
-        let full = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::StorageFull)).context("opening the library");
+        let full = crate::util::error::Error::from(std::io::Error::from(std::io::ErrorKind::StorageFull)).context("opening the library");
         let (kind, message) = kind_and_message(full);
         assert_eq!(kind, "db_disk_full");
         assert!(message.starts_with("FileID has no room to save its library."), "{message}");
-        let (kind, message) = kind_and_message(anyhow::anyhow!("file is not a database"));
+        let (kind, message) = kind_and_message(format_err!("file is not a database"));
         assert_eq!(kind, "db_open_failed");
         assert!(message.starts_with("FileID couldn't open its library, so it can't scan."), "{message}");
     }

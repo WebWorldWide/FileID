@@ -7,12 +7,12 @@ Not release-ready. Since 2026-11-15 the code has moved toward a leaner, owned st
 - **Models only.** A user should download only models. Windows x64 now carries the pinned llama.cpp Vulkan runtime in the Store package, the MSI and the setup bundle (the ARM64 MSI has none until an ARM64 archive is pinned). The Mac bundle fails to assemble without `mlx.metallib`. No package carries pdfium: Windows draws PDF pages with Windows.Data.Pdf, the Mac with PDFKit, and Linux describes a PDF from its scanned page picture or its text (`fileid-pdf`). Video: mkv, avi and webm with H.264, HEVC, Motion-JPEG or VP8 get Mac previews from `fileid-video`; mpg, wmv, VP9 and AV1 do not, and no FFmpeg ships (`check_release_licence_scope.py` forbids it). The in-process MP4/MOV stream-copy runtime is not on this branch yet.
 - **Commercially clean.** Every default weight is Apache-2.0 or MIT. The face models (YuNet, SFace) are the open exposure, because of their training data; face grouping is an opt-in download behind a note the user confirms. The personal face adapter (catalog v42) is off by default. CUDA redistribution is deleted. `DECISIONS.md` 2026-12-01.
 - **Lean stack.** Engine closure 235 crates (387 before), binaries stripped by `shared/scripts/strip-release.sh` and checked by `check_binary_stripped.py` (Mac engine 40.9 MB, CLI 30.4 MB, TUI 28.5 MB). Numbers per component: `STATE.md` 2026-12-02.
-- **Contract.** IPC 1.32.0 on this branch; the catalog is schema v42.
+- **Contract.** IPC 1.33.0 on this branch; the catalog is schema v42.
 - **Still not seen or done.** Nothing on Windows or Linux has run on real hardware; the Mac signed build is not notarized (the `fileid-notary` profile exists, the run is the owner's); TestFlight upload; the Windows Authenticode certificate; the offline network capture; README screenshots. The list is `NEXT.md`.
 
 ## 2026-11-19 Throughput: ≥140 files/s is the Mac target, not a cross-platform claim
 
-≥140 files/s is the target for the macOS Apple-native scan path (ImageIO decode, Vision, MLX CLIP/RAM++). Windows and Linux run the portable CPU path (image-rs decode, tract), which has not been measured on Windows or Linux hardware and is not held to that number.
+≥140 files/s is the target for the macOS Apple-native scan path (ImageIO decode, Vision, MLX CLIP/RAM++). Windows and Linux run the portable CPU path (`fileid-image` decode, tract), which has not been measured on Windows or Linux hardware and is not held to that number.
 
 What the portable path measured (acceptance lane F, 2026-11-18): the portable pipeline (`FILEID_APPLE_SCAN=0`, CLIP on tract, no RAM++) on an M1 Pro (10 cores, 16 GB), on a shared machine at load average 17–40, scanned 200 large Sony JPEG/ARW originals in 19.7–24.1 s, about 8–10 files/s. Decode alone cost 390–470 ms per file, 4–9× the ImageIO decode of the same files (52–133 ms), and is the ceiling. With RAM++ on tract the cost is about 2.5 s per image and 4.3–4.9 GB of memory, so the portable scan skips RAM++ below 11 GiB installed and tags with CLIP scene tags. The Mac path in the same lane scanned 300 of the same originals in 56.6 s (about 5 files/s, load 30–39), so no run on these 24 MP originals came near 140 files/s on either path. The timings are indicative only (shared machine); the memory figures are the trustworthy ones. No Windows or Linux throughput is claimed until it is measured on that hardware.
 
@@ -154,7 +154,7 @@ tens of thousands of files locally. Three desktop apps, plus a CLI and a TUI:
 - **Windows** — shared Rust engine (`fileid-engine`) + WinUI 3 / .NET 10 C# app.
 - **Linux** — shared Rust engine + GTK4 / libadwaita app (Flatpak first).
 
-App and engine talk newline-delimited JSON over stdio (IPC 1.32.0); the engine owns
+App and engine talk newline-delimited JSON over stdio (IPC 1.33.0); the engine owns
 a SQLite WAL catalog (schema v42, written by the
 shared Rust engine through rusqlite).
 
@@ -252,7 +252,7 @@ files are the source of truth for their current steps.
 - **`windows-engine.yml`** (x64 + arm64-native + arm64-cross): `cargo fmt`,
   `cargo clippy --all-targets -D warnings`, `cargo-deny` (license + advisory +
   dup-version + ban), source-URL allowlist, release build, `cargo test`, engine
-  startup + `verifyCudaPack` smokes, telemetry-string scan.
+  startup smoke, telemetry-string scan.
 - **`windows-app.yml`** (x64 + arm64): `msbuild` Debug + Release,
   self-contained publish, xUnit test projects, `dotnet format --verify-no-changes`,
   vulnerable-package scan, telemetry-string scan, app startup smoke.

@@ -2,6 +2,7 @@
 //!
 //! In-flight dedupe stops repeated "Install all" clicks racing on the .part file (one call's rename(.part → final) while another still streams into it).
 
+use crate::util::error::format_err;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -447,7 +448,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
     // semaphore caps total concurrent requests so this doesn't worsen
     // cross-model rate-limit pressure.
     let mut regular_handles: Vec<
-        tokio::task::JoinHandle<Result<(), (String, PathBuf, anyhow::Error)>>,
+        tokio::task::JoinHandle<Result<(), (String, PathBuf, crate::util::error::Error)>>,
     > = Vec::with_capacity(regular_indices.len());
     for idx in regular_indices.iter().copied() {
         let file = model.files[idx].clone();
@@ -487,13 +488,13 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
     // Collect EVERY failed file, not just the first — a multi-file or
     // multi-pack failure must not be masked by reporting only one. Each is
     // logged on its own, then surfaced as a single combined error.
-    let mut errs: Vec<(String, PathBuf, anyhow::Error)> = Vec::new();
+    let mut errs: Vec<(String, PathBuf, crate::util::error::Error)> = Vec::new();
     for h in regular_handles {
         match h.await {
             Ok(Ok(())) => {}
             Ok(Err(triple)) => errs.push(triple),
             Err(join_err) => {
-                errs.push(("(task)".into(), PathBuf::new(), anyhow::anyhow!(join_err)));
+                errs.push(("(task)".into(), PathBuf::new(), format_err!(join_err)));
             }
         }
     }
@@ -610,7 +611,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
         let dest = file.dest.clone();
         let extract =
             tokio::task::spawn_blocking(move || util::zip::extract_into_parent(&dest)).await;
-        if extract.unwrap_or(Err(anyhow::anyhow!("zip extract panicked"))).is_err() {
+        if extract.unwrap_or(Err(format_err!("zip extract panicked"))).is_err() {
             fileid_log::warn!(file = %label, "zip extract failed; path-bearing details suppressed");
             sink.send(EngineError::new(
                 "zip_extract_failed",

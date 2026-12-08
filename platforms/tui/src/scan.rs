@@ -7,11 +7,11 @@ use std::sync::mpsc::SyncSender as Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
 use fileid_engine::client::{self, ScanOutcome};
 use fileid_engine::ipc::{EventPayload, ScanPhase};
 use fileid_engine::models::required::{MissingModel, missing_required};
 use fileid_engine::util::display::file_size;
+use fileid_engine::util::error::{Context as _, Result, bail};
 
 use crate::data::{self, LoadMsg, short};
 
@@ -86,11 +86,11 @@ fn run_scan(
     // Check models before spawning: a clear message beats a cryptic mid-scan engine error.
     let missing = missing_required();
     if !missing.is_empty() {
-        anyhow::bail!("{}", message_for_missing(&missing));
+        bail!("{}", message_for_missing(&missing));
     }
 
     let Some(engine_bin) = client::locate_engine() else {
-        anyhow::bail!(
+        bail!(
             "{} not found — set FILEID_ENGINE_BIN, put it on PATH/next to fileid-tui, or build \
              it (cargo build --release in platforms/windows/src/engine).",
             client::engine_exe_name()
@@ -167,21 +167,21 @@ fn run_scan(
         // catch it — e.g. a pin bump) maps to the SAME actionable TUI message.
         ScanOutcome::Error { kind, message } => {
             if kind == "models_not_installed" {
-                anyhow::bail!("{}", message_for_missing(&missing_required()))
+                bail!("{}", message_for_missing(&missing_required()))
             }
             if kind.starts_with("face_clustering") {
-                anyhow::bail!("scan completed, but face grouping failed: {message}")
+                bail!("scan completed, but face grouping failed: {message}")
             }
-            anyhow::bail!("engine scan failed [{kind}]: {message}")
+            bail!("engine scan failed [{kind}]: {message}")
         }
         // No IPC `error` event arrived — surface whatever the engine logged on
         // stderr (a crash/panic/missing-library failure) so it isn't a dead end.
         ScanOutcome::Aborted => {
             let tail = stderr_tail_summary(&stderr_tail);
             if tail.is_empty() {
-                anyhow::bail!("engine exited before the scan completed (no scanComplete event)")
+                bail!("engine exited before the scan completed (no scanComplete event)")
             }
-            anyhow::bail!("engine exited before the scan completed — engine log: {tail}")
+            bail!("engine exited before the scan completed — engine log: {tail}")
         }
     }
 }

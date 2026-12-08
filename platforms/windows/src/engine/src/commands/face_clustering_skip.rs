@@ -139,7 +139,7 @@ pub(super) fn remember(conn: &Connection, result: &FaceClusteringResult) {
         forget(conn);
         return;
     }
-    let written = (|| -> anyhow::Result<()> {
+    let written = (|| -> crate::util::error::Result<()> {
         crate::util::read_only::require_writable(&path)?;
         let remembered = Remembered { fingerprint: fingerprint(conn)?, result: result.clone() };
         let staging = path.with_extension(format!("tmp-{}", crate::util::uuid::Uuid::new_v4()));

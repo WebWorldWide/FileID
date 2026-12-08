@@ -10,6 +10,7 @@ pub mod scan;
 pub mod video_own;
 pub mod vlm;
 
+use crate::util::error::format_err;
 use std::ffi::{CStr, CString, OsString, c_char};
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
@@ -144,18 +145,18 @@ fn take_string(pointer: *mut c_char) -> Option<Vec<u8>> {
     })
 }
 
-fn c_path(path: &Path) -> anyhow::Result<CString> {
+fn c_path(path: &Path) -> crate::util::error::Result<CString> {
     use std::os::unix::ffi::OsStrExt;
-    CString::new(path.as_os_str().as_bytes()).map_err(|_| anyhow::anyhow!("path contains a NUL byte"))
+    CString::new(path.as_os_str().as_bytes()).map_err(|_| format_err!("path contains a NUL byte"))
 }
 
-fn adapter_error(error: *mut c_char, fallback: &str) -> anyhow::Error {
+fn adapter_error(error: *mut c_char, fallback: &str) -> crate::util::error::Error {
     let message = take_string(error).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-    anyhow::anyhow!(message.unwrap_or_else(|| fallback.to_owned()))
+    format_err!(message.unwrap_or_else(|| fallback.to_owned()))
 }
 
 /// Callers check identity before and after (`shell::macos::trash`).
-pub fn trash_item(path: &Path) -> anyhow::Result<Option<PathBuf>> {
+pub fn trash_item(path: &Path) -> crate::util::error::Result<Option<PathBuf>> {
     let path = c_path(path)?;
     let mut landed: *mut c_char = std::ptr::null_mut();
     let mut error: *mut c_char = std::ptr::null_mut();
@@ -169,7 +170,7 @@ pub fn trash_item(path: &Path) -> anyhow::Result<Option<PathBuf>> {
     Ok(landed)
 }
 
-pub fn finder_tags(path: &Path) -> anyhow::Result<Vec<String>> {
+pub fn finder_tags(path: &Path) -> crate::util::error::Result<Vec<String>> {
     let path = c_path(path)?;
     let mut error: *mut c_char = std::ptr::null_mut();
     // SAFETY: `path` is NUL-terminated; the out-pointer points at a local.
@@ -181,13 +182,13 @@ pub fn finder_tags(path: &Path) -> anyhow::Result<Vec<String>> {
     Ok(serde_json::from_slice(&json)?)
 }
 
-pub fn set_finder_tags(path: &Path, tags: &[String]) -> anyhow::Result<()> {
+pub fn set_finder_tags(path: &Path, tags: &[String]) -> crate::util::error::Result<()> {
     let path = c_path(path)?;
     let owned = tags
         .iter()
         .map(|tag| CString::new(tag.as_str()))
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| anyhow::anyhow!("a tag contains a NUL byte"))?;
+        .map_err(|_| format_err!("a tag contains a NUL byte"))?;
     let pointers: Vec<*const c_char> = owned.iter().map(|tag| tag.as_ptr()).collect();
     let mut error: *mut c_char = std::ptr::null_mut();
     // SAFETY: `pointers` holds `len` NUL-terminated strings that outlive the call.

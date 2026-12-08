@@ -6,7 +6,7 @@
 use std::ffi::c_char;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use crate::util::error::{Result, compat as anyhow};
 use crate::util::sync::Mutex;
 use serde::Deserialize;
 

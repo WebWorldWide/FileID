@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use crate::util::error::{format_err, Context, Result};
 use crate::util::sync::Mutex;
 use rusqlite::Connection;
 use tokio::sync::mpsc;
@@ -617,7 +617,7 @@ impl ScanSession {
                 );
                 Ok(())
             }
-            Err(_) => Err(anyhow::anyhow!(
+            Err(_) => Err(format_err!(
                 "decoder pool did not quiesce within {} seconds",
                 decoder_wait.as_secs()
             )),
@@ -641,7 +641,7 @@ impl ScanSession {
         };
         // The models could not be loaded: nothing was analysed, and the caller reports the reason instead of a cancelled scan.
         let pipeline_outcome = match self.models.failure() {
-            Some(failure) => Err(anyhow::Error::new(failure)),
+            Some(failure) => Err(crate::util::error::Error::new(failure)),
             None => pipeline_outcome,
         };
         let (total, failed, zero_byte_applied, zero_byte_rejected) = match pipeline_outcome {

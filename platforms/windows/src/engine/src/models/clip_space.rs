@@ -1,5 +1,5 @@
 use crate::util::hex;
-use anyhow::{bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use crate::util::sha256::Sha256;
 use std::{io::Read, path::Path, sync::OnceLock};
 
@@ -66,7 +66,7 @@ fn hash_matches(path: &Path, kind: &str, index: usize) -> Result<()> {
     let expected = entries
         .get(index)
         .and_then(|entry| entry.sha256.as_deref())
-        .ok_or_else(|| anyhow::anyhow!("CLIP artifact identity is unavailable"))?;
+        .ok_or_else(|| format_err!("CLIP artifact identity is unavailable"))?;
     let mut file = std::fs::File::open(path)?;
     if !file.metadata()?.is_file() || file.metadata()?.len() == 0 {
         bail!("Invalid CLIP artifact")
@@ -90,7 +90,7 @@ pub fn load_verified<T>(checks: &[(&Path, &str, usize)], load: impl FnOnce() -> 
     let (verified, loaded) = std::thread::scope(|scope| {
         let verifier = scope.spawn(|| checks.iter().try_for_each(|(path, kind, index)| verify(path, kind, *index)));
         let loaded = load();
-        let verified = verifier.join().unwrap_or_else(|_| Err(anyhow::anyhow!("CLIP artifact check stopped")));
+        let verified = verifier.join().unwrap_or_else(|_| Err(format_err!("CLIP artifact check stopped")));
         (verified, loaded)
     });
     verified?;
@@ -126,6 +126,7 @@ pub fn decode(blob: &[u8]) -> Option<Vec<f32>> {
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::bail;
     use super::*;
     #[test]
     fn unverified_or_empty_installed_artifacts_cannot_load_as_current_clip() {
@@ -175,7 +176,7 @@ mod tests {
         assert!(refused.unwrap_err().to_string().contains("checksum"));
         assert!(ran.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(load_verified(&[], || Ok(7)).unwrap(), 7);
-        assert!(load_verified::<u8>(&[], || anyhow::bail!("load failed")).is_err());
+        assert!(load_verified::<u8>(&[], || bail!("load failed")).is_err());
         std::fs::remove_file(path).unwrap();
     }
 

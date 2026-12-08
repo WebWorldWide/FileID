@@ -1,5 +1,5 @@
 use std::{io::Read, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, Ordering}}};
-use anyhow::{anyhow, bail, Context, Result};
+use crate::util::error::{bail, format_err, Context, Result};
 use crate::resource_scheduler::{Demand, ResourceScheduler};
 use super::native_admission::{reserve_host, HostAdmissionError};
 
@@ -72,5 +72,5 @@ pub(crate) async fn candidates(name: &'static str, setting: &'static str, cancel
         let result = discover_at(&root, application.as_deref(), name, configured);
         if cancelled() { bail!("Native runtime validation cancelled"); }
         result
-    }).await.map_err(|error| HostAdmissionError(anyhow!(error)))?.map_err(|error| HostAdmissionError(error.context(setting)).into())
+    }).await.map_err(|error| HostAdmissionError(format_err!(error)))?.map_err(|error| HostAdmissionError(error.context(setting)).into())
 }

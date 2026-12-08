@@ -3,7 +3,7 @@
 //! analysis, the single-call visual prompt, and vetting that rejects generic
 //! or hallucinated filenames.
 
-use anyhow::Context;
+use crate::util::error::{bail, format_err, Context};
 
 use super::deep_analyze::{parse_vlm_tags, sanitize_proposed_name, AnalyzeMode};
 
@@ -174,18 +174,18 @@ pub(crate) fn name_from_transcript(transcript: &str) -> Option<(String, String)>
     Some((name, format!("Audio transcript: {snippet}")))
 }
 
-pub(crate) fn validate_vlm_image_dimensions(path: &std::path::Path) -> anyhow::Result<(u32, u32)> {
+pub(crate) fn validate_vlm_image_dimensions(path: &std::path::Path) -> crate::util::error::Result<(u32, u32)> {
     let redacted = crate::platform::redact_path_for_log(path);
     let (width, height) = fileid_image::dimensions(path)
-        .map_err(|e| anyhow::anyhow!("dimensions {redacted}: {e}"))?;
+        .map_err(|e| format_err!("dimensions {redacted}: {e}"))?;
     validate_vlm_pixel_count(width, height)?;
     Ok((width, height))
 }
 
-pub(crate) fn validate_vlm_pixel_count(width: u32, height: u32) -> anyhow::Result<()> {
+pub(crate) fn validate_vlm_pixel_count(width: u32, height: u32) -> crate::util::error::Result<()> {
     let pixels = width as u64 * height as u64;
     if pixels > MAX_VLM_DECODED_PIXELS {
-        anyhow::bail!(
+        bail!(
             "image dimensions {}×{} ({} pixels) exceed cap of {} — refusing to decode",
             width,
             height,
@@ -200,7 +200,7 @@ pub(crate) fn document_analysis_prompt(
     extension: &str,
     text: &str,
     mode: AnalyzeMode,
-) -> anyhow::Result<String> {
+) -> crate::util::error::Result<String> {
     let label = match extension.to_ascii_lowercase().as_str() {
         "ppt" | "pptx" | "key" => "presentation",
         "xls" | "xlsx" | "numbers" => "spreadsheet",
@@ -424,7 +424,7 @@ pub(crate) fn vetted_proposed_name(
     conn: &rusqlite::Connection,
     file_id: i64,
     proposed_name: Option<String>,
-) -> anyhow::Result<Option<String>> {
+) -> crate::util::error::Result<Option<String>> {
     let Some(proposed_name) = proposed_name else {
         return Ok(None);
     };
@@ -460,7 +460,7 @@ pub(crate) fn vetted_generated_proposed_name(
     conn: &rusqlite::Connection,
     file_id: i64,
     proposed_name: Option<String>,
-) -> anyhow::Result<Option<String>> {
+) -> crate::util::error::Result<Option<String>> {
     Ok(vetted_proposed_name(conn, file_id, proposed_name)?
         .filter(|name| has_minimum_generated_filename_words(name)))
 }

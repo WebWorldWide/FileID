@@ -1,3 +1,4 @@
+use crate::util::error::{bail, ensure, format_err};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -61,7 +62,7 @@ fn resolve_verdict_face(
     legacy: Option<i64>,
     file_id: Option<i64>,
     bbox: Option<String>,
-) -> anyhow::Result<Option<i64>> {
+) -> crate::util::error::Result<Option<i64>> {
     if let (Some(file_id), Some(bbox)) = (file_id, bbox) {
         let mut statement = conn.prepare(
             "SELECT id FROM face_prints WHERE file_id = ?1 AND bbox = ?2 ORDER BY id LIMIT 2",
@@ -71,7 +72,7 @@ fn resolve_verdict_face(
             .collect::<rusqlite::Result<Vec<_>>>()?;
         match ids.as_slice() {
             [id] => return Ok(Some(*id)),
-            [_, _, ..] => anyhow::bail!("different-people verdict anchor is ambiguous"),
+            [_, _, ..] => bail!("different-people verdict anchor is ambiguous"),
             [] => {}
         }
     }
@@ -91,7 +92,7 @@ const MAX_DIFFERENT_VERDICTS: usize = 100_000;
 
 fn load_different_verdict_pairs(
     conn: &rusqlite::Connection,
-) -> anyhow::Result<HashSet<(i64, i64)>> {
+) -> crate::util::error::Result<HashSet<(i64, i64)>> {
     let mut statement = conn.prepare(
         "SELECT face_a, face_b, file_a, bbox_a, file_b, bbox_b \
          FROM face_verifications \
@@ -115,7 +116,7 @@ fn load_different_verdict_pairs(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if rows.len() > MAX_DIFFERENT_VERDICTS {
-        anyhow::bail!("different-people verdict count exceeds the protected clustering limit");
+        bail!("different-people verdict count exceeds the protected clustering limit");
     }
     let mut pairs = BTreeSet::new();
     for (face_a, face_b, file_a, bbox_a, file_b, bbox_b) in rows {
@@ -126,7 +127,7 @@ fn load_different_verdict_pairs(
             continue;
         };
         if a == b {
-            anyhow::bail!("different-people verdict resolves both anchors to one face");
+            bail!("different-people verdict resolves both anchors to one face");
         }
         pairs.insert(if a < b { (a, b) } else { (b, a) });
     }
@@ -143,7 +144,7 @@ struct ManualMergeConstraint {
 
 fn load_manual_merge_constraints(
     conn: &rusqlite::Connection,
-) -> anyhow::Result<Vec<ManualMergeConstraint>> {
+) -> crate::util::error::Result<Vec<ManualMergeConstraint>> {
     let mut statement = conn.prepare(
         "SELECT person_a, person_b, face_a, face_b, file_a, bbox_a, file_b, bbox_b \
          FROM face_verifications \
@@ -169,7 +170,7 @@ fn load_manual_merge_constraints(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if rows.len() > MAX_DIFFERENT_VERDICTS {
-        anyhow::bail!("manual-merge constraint count exceeds protected clustering limit");
+        bail!("manual-merge constraint count exceeds protected clustering limit");
     }
     let mut constraints = Vec::new();
     for (person_a, person_b, face_a, face_b, file_a, bbox_a, file_b, bbox_b) in rows {
@@ -295,7 +296,7 @@ fn validate_persist_plan(
     conn: &rusqlite::Connection,
     assignments: &[ClusterAssignment],
     anchors: &[ClusterAnchor],
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     let mut anchor_by_cluster = HashMap::new();
     let mut anchor_cluster_by_face = HashMap::new();
     for anchor in anchors {
@@ -304,7 +305,7 @@ fn validate_persist_plan(
                 .insert(anchor.anchor_face_id, anchor.cluster_id)
                 .is_some()
         {
-            anyhow::bail!("face clustering produced duplicate persistence anchors");
+            bail!("face clustering produced duplicate persistence anchors");
         }
     }
     let mut seen_faces = HashSet::new();
@@ -314,7 +315,7 @@ fn validate_persist_plan(
         if !seen_faces.insert(assignment.face_id)
             || !anchor_by_cluster.contains_key(&assignment.cluster_id)
         {
-            anyhow::bail!("face clustering persistence plan is stale or incomplete");
+            bail!("face clustering persistence plan is stale or incomplete");
         }
         *counts.entry(assignment.cluster_id).or_default() += 1;
         if anchor_cluster_by_face.get(&assignment.face_id) == Some(&assignment.cluster_id) {
@@ -332,13 +333,13 @@ fn validate_persist_plan(
         )?;
     }
     if current_count != assignments.len() as i64 {
-        anyhow::bail!("face clustering persistence plan references stale faces");
+        bail!("face clustering persistence plan references stale faces");
     }
     for anchor in anchors {
         if counts.get(&anchor.cluster_id).copied().unwrap_or(0) != anchor.member_count
             || !matched_anchors.contains(&anchor.anchor_face_id)
         {
-            anyhow::bail!("face clustering persistence anchor does not match its members");
+            bail!("face clustering persistence anchor does not match its members");
         }
     }
     Ok(())
@@ -572,7 +573,7 @@ struct PersistPlan<'a> {
 
 /// People outside the pass stay byte-for-byte intact; others are rewritten in place or removed, and only faces whose
 /// person changes are updated (each fires a trigger).
-fn persist_clusters(tx: &rusqlite::Connection, plan: &PersistPlan<'_>, now: f64) -> anyhow::Result<HashMap<i32, i64>> {
+fn persist_clusters(tx: &rusqlite::Connection, plan: &PersistPlan<'_>, now: f64) -> crate::util::error::Result<HashMap<i32, i64>> {
     tx.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS face_cluster_preserve (id INTEGER PRIMARY KEY);\
          DELETE FROM face_cluster_preserve;\
@@ -587,7 +588,7 @@ fn persist_clusters(tx: &rusqlite::Connection, plan: &PersistPlan<'_>, now: f64)
             keep.execute([person_id])?;
         }
         for person_id in plan.reused_person_by_cluster.values() {
-            anyhow::ensure!(!plan.preserve_owner_ids.contains(person_id), "face clustering tried to reuse a preserved person");
+            ensure!(!plan.preserve_owner_ids.contains(person_id), "face clustering tried to reuse a preserved person");
             keep.execute([person_id])?;
         }
     }
@@ -611,7 +612,7 @@ fn persist_clusters(tx: &rusqlite::Connection, plan: &PersistPlan<'_>, now: f64)
         let identity_anchor = plan
             .identity_anchor_by_cluster
             .get(&anchor.cluster_id)
-            .ok_or_else(|| anyhow::anyhow!("missing identity anchor for cluster"))?;
+            .ok_or_else(|| format_err!("missing identity anchor for cluster"))?;
         // One prior identity may span several new clusters when a different-person verdict separates its old faces;
         // exactly one inherits it.
         let inherited = plan
@@ -674,7 +675,7 @@ fn write_cluster_person(
     identity_anchor: &crate::pipeline::face_clustering::IdentityAnchor,
     file_count: i64,
     now: f64,
-) -> anyhow::Result<i64> {
+) -> crate::util::error::Result<i64> {
     let Some(person_id) = reuse else {
         return Ok(insert_cluster_person(conn, inherited, anchor, identity_anchor, file_count, now)?);
     };
@@ -700,7 +701,7 @@ fn write_cluster_person(
             person_id,
         ],
     )?;
-    anyhow::ensure!(changed == 1, "face clustering lost the person row it meant to keep");
+    ensure!(changed == 1, "face clustering lost the person row it meant to keep");
     Ok(person_id)
 }
 
@@ -722,15 +723,15 @@ impl FaceSpaceCheck {
         processing: Option<String>,
         revision: Option<&str>,
         current: Option<&str>,
-    ) -> anyhow::Result<()> {
+    ) -> crate::util::error::Result<()> {
         let compatible = model.as_ref().is_some_and(|v| !v.is_empty())
             && processing.as_ref().is_some_and(|v| !v.is_empty())
             && revision.is_some_and(|v| !v.is_empty())
             && revision == current
             && blob.len() == 512;
-        anyhow::ensure!(compatible, "Face caches need a compatible refresh before clustering; existing People were preserved.");
+        ensure!(compatible, "Face caches need a compatible refresh before clustering; existing People were preserved.");
         let key = (model.unwrap_or_default(), processing.unwrap_or_default());
-        anyhow::ensure!(self.space.as_ref().is_none_or(|s| *s == key), "Mixed face-model or processing spaces cannot be compared; existing People were preserved.");
+        ensure!(self.space.as_ref().is_none_or(|s| *s == key), "Mixed face-model or processing spaces cannot be compared; existing People were preserved.");
         self.space = Some(key);
         let norm: f64 = blob
             .as_chunks::<4>()
@@ -738,16 +739,16 @@ impl FaceSpaceCheck {
             .iter()
             .map(|v| f64::from(f32::from_le_bytes(*v)).powi(2))
             .sum();
-        anyhow::ensure!(norm.is_finite() && (0.95..=1.05).contains(&norm), "Invalid face vector; existing People were preserved.");
+        ensure!(norm.is_finite() && (0.95..=1.05).contains(&norm), "Invalid face vector; existing People were preserved.");
         self.count += 1;
-        anyhow::ensure!(self.count <= 200_000, "Face clustering exceeds the safe batch size; existing People were preserved.");
+        ensure!(self.count <= 200_000, "Face clustering exceeds the safe batch size; existing People were preserved.");
         Ok(())
     }
 }
 
 /// Refuses to recluster unless every face cache shares one current model and processing space with valid unit vectors,
 /// so incompatible embeddings never reshape existing People.
-pub(crate) fn ensure_compatible_face_space(conn: &rusqlite::Connection) -> anyhow::Result<Option<(String, String)>> {
+pub(crate) fn ensure_compatible_face_space(conn: &rusqlite::Connection) -> crate::util::error::Result<Option<(String, String)>> {
     let mut stmt = conn.prepare(
         "SELECT fp.arcface_embedding, fp.embedding_model, fp.processing_version, fp.source_revision, r.revision \
          FROM face_prints fp LEFT JOIN catalog_revisions r ON r.file_id=fp.file_id \
@@ -764,7 +765,7 @@ pub(crate) fn ensure_compatible_face_space(conn: &rusqlite::Connection) -> anyho
     Ok(check.space)
 }
 
-fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::Result<FaceClusteringResult> {
+fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> crate::util::error::Result<FaceClusteringResult> {
         let started = Instant::now();
         let count: u64 = db.lock().query_row("SELECT COUNT(*) FROM face_prints WHERE arcface_embedding IS NOT NULL AND COALESCE(excluded,0)=0", [], |row| row.get(0))?;
         let _lease = crate::resource_scheduler::ResourceScheduler::shared().reserve(
@@ -1103,10 +1104,10 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::
                 let (Some(&cluster_a), Some(&cluster_b)) =
                     (cluster_of.get(&face_a), cluster_of.get(&face_b))
                 else {
-                    anyhow::bail!("different-people verdict endpoint left the protected partition");
+                    bail!("different-people verdict endpoint left the protected partition");
                 };
                 if cluster_a == cluster_b {
-                    anyhow::bail!("different-people verdict collapsed before consolidation");
+                    bail!("different-people verdict collapsed before consolidation");
                 }
                 blocked.insert(if cluster_a < cluster_b {
                     (cluster_a, cluster_b)
@@ -1119,7 +1120,7 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::
                     &face_to_prior,
                     &cluster_of,
                 )
-                .map_err(anyhow::Error::msg)?;
+                .map_err(crate::util::error::Error::msg)?;
 
             let before = anchors.len();
             let (a, an) =
@@ -1163,7 +1164,7 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::
                     &face_to_prior,
                     &recovery_cluster_of,
                 )
-                .map_err(anyhow::Error::msg)?;
+                .map_err(crate::util::error::Error::msg)?;
             let recovery_blocked_targets: HashSet<i32> = face_to_owner
                 .iter()
                 .filter_map(|(face_id, owner_id)| {
@@ -1247,7 +1248,7 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::
                 &face_to_prior,
                 &verdict_pairs,
             )
-            .map_err(anyhow::Error::msg)?;
+            .map_err(crate::util::error::Error::msg)?;
             (a, an)
         };
 
@@ -1258,7 +1259,7 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::
                 .map(|anchor| (anchor.cluster_id, anchor))
                 .collect();
         if identity_anchor_by_cluster.len() != anchors.len() {
-            anyhow::bail!("face clustering could not derive every identity anchor");
+            bail!("face clustering could not derive every identity anchor");
         }
         let inheritance_priors: HashMap<i64, PriorIdentity> = prior_by_person
             .iter()

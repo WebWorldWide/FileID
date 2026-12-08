@@ -23,6 +23,8 @@ pub mod idle;
 #[cfg(feature = "ml")]
 pub mod inference;
 #[cfg(feature = "ml")]
+pub mod inference_shim;
+#[cfg(feature = "ml")]
 pub mod mobileclip;
 #[cfg(feature = "ml")]
 pub mod ram_plus;

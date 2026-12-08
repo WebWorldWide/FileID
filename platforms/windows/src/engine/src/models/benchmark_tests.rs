@@ -1,3 +1,4 @@
+use crate::util::error::format_err;
 use super::*;
 
 #[test]
@@ -80,7 +81,7 @@ async fn tuning_keeps_fastest_identical_output_only() {
         ("2", Ok(("a caption".to_owned(), 25.0))),
         ("4", Ok(("a different caption".to_owned(), 90.0))),
         ("8", Ok(("a caption".to_owned(), 30.0))),
-        ("16", Err(anyhow::anyhow!("did not start"))),
+        ("16", Err(format_err!("did not start"))),
     ]);
     let outcomes = std::sync::Mutex::new(outcomes);
     let launch = |args: Vec<String>| {

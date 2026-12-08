@@ -1,6 +1,6 @@
 // OCR via Windows.Media.Ocr (WinRT): built in, no model download, fully on-device.
 
-use anyhow::{Context, Result};
+use crate::util::error::{bail, Context, Result};
 
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
@@ -26,11 +26,11 @@ pub fn recognize(rgb: &[u8], width: u32, height: u32) -> Result<String> {
     // Caps each side so `width * height * 4` cannot overflow u32 and the i32 dimensions of `CreateCopyFromBuffer` stay in range.
     const MAX_DIM: u32 = 16384;
     if width == 0 || height == 0 || width > MAX_DIM || height > MAX_DIM {
-        anyhow::bail!("OCR.recognize: dimensions out of range ({width}x{height})");
+        bail!("OCR.recognize: dimensions out of range ({width}x{height})");
     }
     let pixels = (width as usize) * (height as usize);
     if rgb.len() < pixels * 3 {
-        anyhow::bail!("OCR.recognize: invalid RGB buffer");
+        bail!("OCR.recognize: invalid RGB buffer");
     }
 
     let mut bgra = Vec::with_capacity(pixels * 4);

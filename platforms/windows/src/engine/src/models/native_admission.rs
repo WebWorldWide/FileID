@@ -1,10 +1,10 @@
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-use anyhow::Result;
+use crate::util::error::{Error, Result};
 use crate::resource_scheduler::{AcceleratorDemand, Demand, Lease, Priority, ResourceScheduler};
 use super::native_process::OwnedProcess;
 
 #[derive(Debug)]
-pub(crate) struct HostAdmissionError(pub(crate) anyhow::Error);
+pub(crate) struct HostAdmissionError(pub(crate) Error);
 impl std::fmt::Display for HostAdmissionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Native host admission: {}", self.0) }
 }
@@ -12,7 +12,7 @@ impl std::error::Error for HostAdmissionError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { Some(self.0.as_ref()) }
 }
 
-pub(crate) fn startup_allows_cli_fallback(error: &anyhow::Error, tracker: &super::native_process::ProcessTracker) -> bool {
+pub(crate) fn startup_allows_cli_fallback(error: &Error, tracker: &super::native_process::ProcessTracker) -> bool {
     error.downcast_ref::<HostAdmissionError>().is_none() && tracker.allows_fallback()
 }
 

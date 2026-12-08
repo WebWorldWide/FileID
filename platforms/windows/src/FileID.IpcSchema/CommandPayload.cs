@@ -63,12 +63,6 @@ public sealed record CancelBenchmarkCommand : CommandPayload;
 public sealed record ShutdownCommand : CommandPayload;
 public sealed record RunFaceClusteringCommand : CommandPayload;
 
-/// <summary>Tell the engine to re-probe CUDA Toolkit + cuDNN availability
-/// without an engine restart. The engine replies with a `hardwareReprobed`
-/// event carrying fresh `HardwareInfo` and a diagnostics string when the
-/// pack is still missing.</summary>
-public sealed record VerifyCudaPackCommand : CommandPayload;
-
 public sealed record DeepAnalyzeFileCommand(
     [property: JsonPropertyName("fileID")] long FileId,
     string ModelKind) : CommandPayload;
@@ -308,7 +302,6 @@ public sealed class CommandPayloadJsonConverter : JsonConverter<CommandPayload>
             "cancelBenchmark" => Empty<CancelBenchmarkCommand>(ref reader),
             "shutdown" => Empty<ShutdownCommand>(ref reader),
             "runFaceClustering" => Empty<RunFaceClusteringCommand>(ref reader),
-            "verifyCudaPack" => Empty<VerifyCudaPackCommand>(ref reader),
             "deepAnalyzeCancel" => Empty<DeepAnalyzeCancelCommand>(ref reader),
             "cancelPrewarm" => JsonSerializer.Deserialize<CancelPrewarmCommand>(ref reader, options) ?? throw new JsonException("cancelPrewarm: null body"),
 
@@ -351,7 +344,6 @@ public sealed class CommandPayloadJsonConverter : JsonConverter<CommandPayload>
             case CancelBenchmarkCommand: WriteEmpty(writer, "cancelBenchmark"); break;
             case ShutdownCommand: WriteEmpty(writer, "shutdown"); break;
             case RunFaceClusteringCommand: WriteEmpty(writer, "runFaceClustering"); break;
-            case VerifyCudaPackCommand: WriteEmpty(writer, "verifyCudaPack"); break;
             case DeepAnalyzeFileCommand c: WriteVariant(writer, "deepAnalyzeFile", c, options); break;
             case DeepAnalyzeFolderCommand c: WriteVariant(writer, "deepAnalyzeFolder", c, options); break;
             case DeepAnalyzeAllCommand c: WriteVariant(writer, "deepAnalyzeAll", c, options); break;

@@ -201,69 +201,6 @@ public class IpcEventTests
     }
 
     [Fact]
-    public void HardwareReprobed_RoundTripsAllFields()
-    {
-        var hw = new HardwareInfo(
-            GpuVendor: "nvidia",
-            AdapterName: "NVIDIA GeForce RTX 4070",
-            ExecutionProvider: "cuda",
-            PhysicalCpuCores: 16,
-            CudaPackPresent: true,
-            OpenvinoPackPresent: false,
-            QnnPackPresent: false,
-            Recommendation: "");
-        // Use a plain-ASCII diagnostics string so the test assertion isn't sensitive to JavaScriptEncoder's choice between literal-UTF8 and \uXXXX escape forms for non-ASCII characters.
-        var reprobe = new HardwareReprobed(hw, Diagnostics: "Verified at NVIDIA toolkit bin dir");
-        var ev = IpcEvent.Now(new HardwareReprobedEvent(reprobe));
-        var json = IpcCoder.Encode(ev);
-
-        Assert.Contains("\"hardwareReprobed\":{\"_0\":", json);
-        Assert.Contains("\"gpuVendor\":\"nvidia\"", json);
-        Assert.Contains("\"executionProvider\":\"cuda\"", json);
-        Assert.Contains("\"cudaPackPresent\":true", json);
-        Assert.Contains("\"diagnostics\":\"Verified at NVIDIA toolkit bin dir\"", json);
-
-        var rt = IpcCoder.Decode<IpcEvent>(json);
-        var got = Assert.IsType<HardwareReprobedEvent>(rt.Payload).Result;
-        Assert.Equal("nvidia", got.Hardware.GpuVendor);
-        Assert.Equal("NVIDIA GeForce RTX 4070", got.Hardware.AdapterName);
-        Assert.Equal("cuda", got.Hardware.ExecutionProvider);
-        Assert.Equal(16u, got.Hardware.PhysicalCpuCores);
-        Assert.True(got.Hardware.CudaPackPresent);
-        Assert.False(got.Hardware.OpenvinoPackPresent);
-        Assert.False(got.Hardware.QnnPackPresent);
-        Assert.Equal("Verified at NVIDIA toolkit bin dir", got.Diagnostics);
-    }
-
-    [Fact]
-    public void HardwareReprobed_OmitsNullDiagnostics()
-    {
-        var hw = new HardwareInfo("nvidia", "RTX 4070", "cuda", 16, true, false, false, "");
-        var reprobe = new HardwareReprobed(hw, Diagnostics: null);
-        var ev = IpcEvent.Now(new HardwareReprobedEvent(reprobe));
-        var json = IpcCoder.Encode(ev);
-
-        Assert.Contains("\"hardwareReprobed\":{\"_0\":", json);
-        // Round-trip: even if the C# encoder writes "diagnostics":null, the decoder must still produce a null Diagnostics field.
-        var rt = IpcCoder.Decode<IpcEvent>(json);
-        var got = Assert.IsType<HardwareReprobedEvent>(rt.Payload).Result;
-        Assert.Null(got.Diagnostics);
-    }
-
-    [Fact]
-    public void HardwareReprobed_DecodesEngineEmittedShapeWithoutDiagnostics()
-    {
-        // The C# decoder must accept the absence of `diagnostics` without throwing.
-        const string engineWire = """
-            {"t":"2026-05-13T12:00:00+00:00","payload":{"hardwareReprobed":{"_0":{"hardware":{"gpuVendor":"nvidia","adapterName":"RTX 4070","executionProvider":"cuda","physicalCpuCores":16,"cudaPackPresent":true,"openvinoPackPresent":false,"qnnPackPresent":false,"recommendation":""}}}}}
-            """;
-        var rt = IpcCoder.Decode<IpcEvent>(engineWire.Trim());
-        var got = Assert.IsType<HardwareReprobedEvent>(rt.Payload).Result;
-        Assert.True(got.Hardware.CudaPackPresent);
-        Assert.Null(got.Diagnostics);
-    }
-
-    [Fact]
     public void DeepAnalyzeProgress_RoundTripsCurrentCaption()
     {
         var prog = new DeepAnalyzeProgress(

@@ -1,4 +1,4 @@
-use anyhow::Result;
+use fileid_engine::util::error::{Result, bail};
 use rusqlite::{OptionalExtension, params};
 
 use fileid_engine::util::display::fmt_date;
@@ -42,7 +42,7 @@ pub fn run(ctx: &Ctx, target: &str) -> Result<()> {
                 "target": target,
             }));
         }
-        anyhow::bail!("no indexed file matches {}", terminal_text(target));
+        bail!("no indexed file matches {}", terminal_text(target));
     };
 
     let tags = load_tags(&conn, row.id);

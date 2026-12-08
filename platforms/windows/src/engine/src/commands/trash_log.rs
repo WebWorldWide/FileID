@@ -2,6 +2,7 @@
 //! UndoStack survives restarts without bloating the SQLite schema. `journal_import` converts the older Swift
 //! `trash-journal.json` into this log.
 
+use crate::util::error::bail;
 use std::collections::BTreeMap;
 use std::io::Write;
 
@@ -101,7 +102,7 @@ impl SnapshotValue {
         }
     }
 
-    fn to_sql(&self) -> anyhow::Result<rusqlite::types::Value> {
+    fn to_sql(&self) -> crate::util::error::Result<rusqlite::types::Value> {
         use rusqlite::types::Value;
         Ok(if let Some(int) = self.int {
             Value::Integer(int)
@@ -153,7 +154,7 @@ pub(crate) fn restore_snapshot(
     file_id: i64,
     original_path: &str,
     rows: &[SnapshotRow],
-) -> anyhow::Result<bool> {
+) -> crate::util::error::Result<bool> {
     if !rows.iter().any(|row| row.table == "files") {
         return Ok(false);
     }
@@ -172,7 +173,7 @@ pub(crate) fn restore_snapshot(
             continue;
         };
         if row.columns.get(*key).and_then(|value| value.int) != Some(file_id) {
-            anyhow::bail!("Trash snapshot row for {table} names another file");
+            bail!("Trash snapshot row for {table} names another file");
         }
         let existing = table_columns(conn, table)?;
         let names: Vec<&String> = row.columns.keys().filter(|name| existing.contains(name)).collect();
@@ -182,7 +183,7 @@ pub(crate) fn restore_snapshot(
         let mut values = names
             .iter()
             .map(|name| row.columns[*name].to_sql())
-            .collect::<anyhow::Result<Vec<_>>>()?;
+            .collect::<crate::util::error::Result<Vec<_>>>()?;
         let mut face_person = None;
         if *table == "face_prints"
             && let Some(slot) = names.iter().position(|name| name.as_str() == "person_id")
@@ -233,7 +234,7 @@ pub(crate) fn restore_snapshot(
 const MAX_ENTRIES: usize = 1024;
 
 #[cfg(unix)]
-fn sync_parent(path: &std::path::Path) -> anyhow::Result<()> {
+fn sync_parent(path: &std::path::Path) -> crate::util::error::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::File::open(parent)?.sync_all()?;
         if let Some(grandparent) = parent.parent() {
@@ -244,11 +245,11 @@ fn sync_parent(path: &std::path::Path) -> anyhow::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn sync_parent(_path: &std::path::Path) -> anyhow::Result<()> {
+fn sync_parent(_path: &std::path::Path) -> crate::util::error::Result<()> {
     Ok(())
 }
 
-pub(crate) fn append(entry: &TrashLogEntry) -> anyhow::Result<()> {
+pub(crate) fn append(entry: &TrashLogEntry) -> crate::util::error::Result<()> {
     append_at(&paths::trash_log_path()?, &hmac::log_hmac_key()?, entry)
 }
 
@@ -256,7 +257,7 @@ pub(crate) fn append_at(
     path: &std::path::Path,
     key: &[u8],
     entry: &TrashLogEntry,
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).ok();
     }
@@ -304,7 +305,7 @@ pub(crate) fn latest_entries(raw: &[u8], key: &[u8]) -> Vec<TrashLogEntry> {
     order.into_iter().filter_map(|id| latest.remove(&id)).collect()
 }
 
-fn trim_to_cap(path: &std::path::Path) -> anyhow::Result<()> {
+fn trim_to_cap(path: &std::path::Path) -> crate::util::error::Result<()> {
     // Read bytes, not read_to_string: a line torn mid-codepoint (power loss before the fsync) would otherwise fail the
     // whole read and disable the cap. Undecodable lines are dropped per line.
     let raw = std::fs::read(path)?;
@@ -336,7 +337,7 @@ fn trim_to_cap(path: &std::path::Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(crate) fn read_batch(batch_id: &str) -> anyhow::Result<Option<TrashLogEntry>> {
+pub(crate) fn read_batch(batch_id: &str) -> crate::util::error::Result<Option<TrashLogEntry>> {
     let path = paths::trash_log_path()?;
     if !path.exists() {
         return Ok(None);
@@ -431,7 +432,7 @@ pub(crate) fn put_back_interrupted_batch(
     path: &std::path::Path,
     key: &[u8],
     db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
-    restore: impl Fn(&str) -> anyhow::Result<crate::ipc::BulkActionResult>,
+    restore: impl Fn(&str) -> crate::util::error::Result<crate::ipc::BulkActionResult>,
 ) -> usize {
     let Ok(raw) = std::fs::read(path) else {
         return 0;
@@ -577,6 +578,7 @@ fn recover_claims_in(raw: &[u8], key: &[u8]) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::bail;
     use super::*;
     use crate::util::hmac::{hmac_sha256_hex, log_hmac_key};
 
@@ -718,7 +720,7 @@ mod tests {
         (dir, trash, originals, entry, std::sync::Arc::new(crate::util::sync::Mutex::new(conn)))
     }
 
-    fn put_everything_back_from(trash: &std::path::Path, originals: &[std::path::PathBuf]) -> impl Fn(&str) -> anyhow::Result<crate::ipc::BulkActionResult> {
+    fn put_everything_back_from(trash: &std::path::Path, originals: &[std::path::PathBuf]) -> impl Fn(&str) -> crate::util::error::Result<crate::ipc::BulkActionResult> {
         let trash = trash.to_path_buf();
         let originals = originals.to_vec();
         move |_| {
@@ -760,9 +762,9 @@ mod tests {
     #[test]
     fn a_finished_or_untouched_trash_batch_is_left_alone() {
         let called = std::cell::Cell::new(0);
-        let count = |_: &str| -> anyhow::Result<crate::ipc::BulkActionResult> {
+        let count = |_: &str| -> crate::util::error::Result<crate::ipc::BulkActionResult> {
             called.set(called.get() + 1);
-            anyhow::bail!("must not be called")
+            bail!("must not be called")
         };
 
         let (dir, _trash, _originals, entry, db) = interrupted_batch_fixture(3, 0);

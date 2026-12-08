@@ -1,6 +1,6 @@
 // Video keyframe extraction via Media Foundation IMFSourceReader: one frame at 25 % of duration (±0.5 s) for Library thumbnails and the video preview placeholder.
 
-use anyhow::{Context, Result};
+use crate::util::error::{bail, ensure, Context, Result};
 use std::path::Path;
 use std::sync::Once;
 
@@ -118,10 +118,10 @@ fn media_foundation_frame(path: &Path) -> Result<VideoFrame> {
 /// The frame at `seconds` scaled to exactly `width` by `height`, as RGB bytes, from any codec Media Foundation can
 /// decode on this computer.
 pub(crate) fn frame_at(path: &Path, seconds: f64, width: u32, height: u32) -> Result<Vec<u8>> {
-    anyhow::ensure!(seconds.is_finite() && seconds >= 0.0 && width > 0 && height > 0, "Invalid frame request");
-    anyhow::ensure!(video_frame_fits_reservation(width, height), "The requested frame exceeds the decode memory reservation");
+    ensure!(seconds.is_finite() && seconds >= 0.0 && width > 0 && height > 0, "Invalid frame request");
+    ensure!(video_frame_fits_reservation(width, height), "The requested frame exceeds the decode memory reservation");
     let frame = media_foundation_request(path, Request::At { seconds, width, height })?;
-    anyhow::ensure!((frame.width, frame.height) == (width, height), "Media Foundation returned a frame of another size");
+    ensure!((frame.width, frame.height) == (width, height), "Media Foundation returned a frame of another size");
     Ok(frame.rgb)
 }
 
@@ -165,7 +165,7 @@ fn media_foundation_request(path: &Path, request: Request) -> Result<VideoFrame>
         let native_size = native.GetUINT64(&MF_MT_FRAME_SIZE).unwrap_or(0);
         let native_width = (native_size >> 32) as u32;
         let native_height = (native_size & 0xFFFF_FFFF) as u32;
-        anyhow::ensure!(
+        ensure!(
             native_width > 0 && native_height > 0,
             "native video dimensions are unavailable"
         );
@@ -187,7 +187,7 @@ fn media_foundation_request(path: &Path, request: Request) -> Result<VideoFrame>
             if scaled.is_none() {
                 return Err(scaled_error).context("set current media type RGB32");
             }
-            anyhow::ensure!(
+            ensure!(
                 video_frame_fits_reservation(native_width, native_height),
                 "scaled video negotiation failed and the native frame exceeds the decode memory reservation"
             );
@@ -283,7 +283,7 @@ fn media_foundation_request(path: &Path, request: Request) -> Result<VideoFrame>
             if w == 0 || h == 0 {
                 continue;
             }
-            anyhow::ensure!(
+            ensure!(
                 video_frame_fits_reservation(w, h),
                 "negotiated video frame exceeds the decode memory reservation"
             );
@@ -326,7 +326,7 @@ fn media_foundation_request(path: &Path, request: Request) -> Result<VideoFrame>
             });
         }
 
-        anyhow::bail!("ReadSample produced no frame after {attempts} attempts")
+        bail!("ReadSample produced no frame after {attempts} attempts")
     }
 }
 

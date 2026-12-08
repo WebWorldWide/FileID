@@ -4,7 +4,7 @@
 use std::fs::File;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use crate::util::error::{format_err, Context, Result};
 use fileid_video::KeyframeSample;
 
 use super::path_safety::to_extended_length;
@@ -20,12 +20,12 @@ pub(crate) struct Frame {
 /// The key frame at or before a quarter of the way into the video, whatever its codec.
 pub(crate) fn quarter_sample(path: &Path) -> Result<KeyframeSample> {
     let file = File::open(to_extended_length(path)).context("The video could not be opened")?;
-    fileid_video::keyframe_near(file, QUARTER).map_err(|error| anyhow::anyhow!("{error}"))
+    fileid_video::keyframe_near(file, QUARTER).map_err(|error| format_err!("{error}"))
 }
 
 /// Decodes a sample whose codec has an in-process decoder (Motion-JPEG, VP8, VP9); the frame fits within 1280 pixels.
 pub(crate) fn decode(sample: &KeyframeSample) -> Result<Frame> {
-    let frame = fileid_video::decode_keyframe(sample).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let frame = fileid_video::decode_keyframe(sample).map_err(|error| format_err!("{error}"))?;
     Ok(Frame { width: frame.width, height: frame.height, rgb: frame.rgb })
 }
 
@@ -33,9 +33,9 @@ pub(crate) fn decode(sample: &KeyframeSample) -> Result<Frame> {
 /// The preview frame of a Motion-JPEG, VP8 or VP9 video, or an error when it holds another codec or is damaged.
 pub(crate) fn frame_in_process(path: &Path) -> Result<Frame> {
     let file = File::open(to_extended_length(path)).context("The video could not be opened")?;
-    let probe = fileid_video::probe(file).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let probe = fileid_video::probe(file).map_err(|error| format_err!("{error}"))?;
     if !matches!(probe.track.codec, fileid_video::Codec::Mjpeg | fileid_video::Codec::Vp8 | fileid_video::Codec::Vp9) {
-        anyhow::bail!("No in-process decoder for {:?}", probe.track.codec);
+        crate::util::error::bail!("No in-process decoder for {:?}", probe.track.codec);
     }
     decode(&quarter_sample(path)?)
 }

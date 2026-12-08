@@ -1,5 +1,5 @@
 use super::video_export::AnalysisProbe;
-use anyhow::Result;
+use crate::util::error::{bail, Result};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
@@ -15,7 +15,7 @@ pub(crate) fn probe(source: &Path, cancel: &AtomicBool) -> Result<AnalysisProbe>
     {
         let _ = cancel;
         let probe = crate::apple::media::probe(source, None, false)?;
-        anyhow::ensure!(probe.video_count > 0, "The file has no video stream");
+        crate::util::error::ensure!(probe.video_count > 0, "The file has no video stream");
         Ok(AnalysisProbe {
             duration: probe.duration,
             width: probe.width.round() as u32,
@@ -36,7 +36,7 @@ pub(crate) fn frame_jpeg(source: &Path, seconds: f64, size: (u32, u32), output: 
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
     {
         let rgb = super::video_export::frame_rgb(source, seconds, size.0, size.1, cancel)?;
-        let image = fileid_image::Image::from_raw(size.0, size.1, fileid_image::Layout::Rgb, rgb).ok_or_else(|| anyhow::anyhow!("Invalid decoded frame"))?;
+        let image = fileid_image::Image::from_raw(size.0, size.1, fileid_image::Layout::Rgb, rgb).ok_or_else(|| crate::util::error::format_err!("Invalid decoded frame"))?;
         image.save_with_format(output, fileid_image::Format::Jpeg)?;
         Ok(())
     }
@@ -80,7 +80,7 @@ pub(crate) fn pool(source: &Path, duration: f64, directory: &Path, cancel: &Atom
 
 #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
 pub(crate) fn pool(_: &Path, _: f64, _: &Path, _: &AtomicBool) -> Result<Pool> {
-    anyhow::bail!("This engine samples video signals in chunks")
+    bail!("This engine samples video signals in chunks")
 }
 
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
@@ -104,7 +104,7 @@ impl ClipEncoder {
             let (_, hold) = crate::pipeline::scan_models::ADAPTER_MODELS.hold(
                 || {
                     crate::models::clip_space::load_verified(&[(&weights, "mobileclip_s2", 0)], || {
-                        if crate::apple::scan::load_clip(&weights) { Ok(()) } else { anyhow::bail!("MLX CLIP unavailable") }
+                        if crate::apple::scan::load_clip(&weights) { Ok(()) } else { bail!("MLX CLIP unavailable") }
                     })
                     .map_err(|error| fileid_log::warn!(%error, "timeline: MLX CLIP image tower not loaded"))
                     .is_ok()

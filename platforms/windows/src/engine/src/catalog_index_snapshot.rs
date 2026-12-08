@@ -12,7 +12,7 @@ use super::Entry;
 use fileid_ann::DEFAULT_M as M;
 use crate::util::hnsw_index::Graph;
 use fileid_ann::Index;
-use anyhow::{ensure, Result};
+use crate::util::error::{ensure, format_err, Result};
 use crate::util::sha256::Sha256;
 use std::io::{BufReader, BufWriter, Read, Write};
 
@@ -149,7 +149,7 @@ impl<R: Read> Source<R> {
     }
     /// Refuses a declared size the rest of the file cannot hold, before sizing any allocation from it.
     fn holds(&self, items: u64, each: u64) -> Result<usize> {
-        let bytes = items.checked_mul(each).ok_or_else(|| anyhow::anyhow!("Invalid visual index size"))?;
+        let bytes = items.checked_mul(each).ok_or_else(|| format_err!("Invalid visual index size"))?;
         ensure!(bytes <= self.remaining, "Truncated visual index snapshot");
         Ok(usize::try_from(items)?)
     }

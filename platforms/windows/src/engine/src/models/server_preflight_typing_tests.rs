@@ -47,8 +47,8 @@ async fn preflight_typing_actual_start_directory_projection_never_falls_through(
 #[test]
 fn preflight_typing_classifier_keeps_runtime_fallback_distinct_from_host_refusal() {
     let tracker=ProcessTracker::default();
-    assert!(startup_allows_cli_fallback(&anyhow!("runtime binary unavailable"),&tracker));
-    let refused=anyhow::Error::new(HostAdmissionError(anyhow!("available host memory too low"))).context("startup model preflight");
+    assert!(startup_allows_cli_fallback(&format_err!("runtime binary unavailable"),&tracker));
+    let refused=crate::util::error::Error::new(HostAdmissionError(format_err!("available host memory too low"))).context("startup model preflight");
     assert!(!startup_allows_cli_fallback(&refused,&tracker));
     let commands=include_str!("../commands/deep_analyze.rs");
     assert!(commands.contains("if !crate::models::native_admission::startup_allows_cli_fallback("));

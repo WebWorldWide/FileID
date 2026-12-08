@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender as Sender;
 
-use anyhow::Result;
+use fileid_engine::util::error::Result;
 use rusqlite::params;
 
 use fileid_engine::pipeline::restructure;

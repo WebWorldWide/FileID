@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use fileid_engine::util::error::{Result, bail, format_err};
 use fileid_engine::util::hex;
 use rusqlite::params;
 
@@ -36,7 +36,7 @@ pub fn run(
         (exact, similar)
     };
     if do_similar && threshold > MAX_SIMILAR_THRESHOLD {
-        anyhow::bail!(
+        bail!(
             "similar threshold {threshold} exceeds the supported maximum of {MAX_SIMILAR_THRESHOLD} bits"
         );
     }
@@ -102,7 +102,7 @@ impl ListingPartial {
 fn exact_buckets(conn: &rusqlite::Connection) -> Result<Vec<ExactDuplicateGroup>> {
     let selected = dupes::exact_candidates(conn, EXACT_CAPS)?;
     if selected.is_partial() {
-        anyhow::bail!(
+        bail!(
             "exact dedupe would leave {} same-size file(s) ({} bytes) unverified; safety budget is {} files / {} bytes",
             selected.skipped_candidates,
             selected.skipped_bytes,
@@ -346,7 +346,7 @@ fn apply_run(
 
     // Apply acts on one signal (exact by default); both flags are rejected because they select different victim sets.
     if do_exact && do_similar {
-        anyhow::bail!(
+        bail!(
             "dedupe --apply: choose one of --exact or --similar (they select different victim sets)"
         );
     }
@@ -508,7 +508,7 @@ fn apply_run(
                 "message": TRASH_UNAVAILABLE,
             }));
         }
-        anyhow::bail!(TRASH_UNAVAILABLE);
+        bail!(TRASH_UNAVAILABLE);
     }
 
     let prompt = format!(
@@ -557,12 +557,12 @@ fn apply_run(
             "catalogError": result.catalog_error,
         }));
         if let Some(error) = &result.catalog_error {
-            anyhow::bail!(
+            bail!(
                 "dedupe: files were removed but the catalog was not updated ({error}); rescan to clear stale rows"
             );
         }
         if result.failed > 0 || result.unsupported > 0 {
-            anyhow::bail!(
+            bail!(
                 "dedupe: {} file(s) failed to remove",
                 result.failed + result.unsupported
             );
@@ -592,10 +592,10 @@ fn apply_run(
             "  {} the catalog was not updated ({error}); rescan to clear the stale rows.",
             ctx.bold("Warning:")
         );
-        anyhow::bail!("dedupe: files were removed but the catalog was not updated");
+        bail!("dedupe: files were removed but the catalog was not updated");
     }
     if result.failed > 0 || result.unsupported > 0 {
-        anyhow::bail!(
+        bail!(
             "dedupe: {} file(s) failed to remove",
             result.failed + result.unsupported
         );
@@ -785,7 +785,7 @@ fn remove_quarantined_victim(
 fn ensure_victims_mutable(victims: &[&Victim]) -> Result<()> {
     use fileid_engine::util::read_only::{require_all_writable, require_source_mutation};
     require_all_writable(victims.iter().map(|victim| Path::new(&victim.path)))
-        .map_err(|refusal| anyhow::anyhow!(refusal.sentence()))?;
+        .map_err(|refusal| format_err!(refusal.sentence()))?;
     let mut refused = 0usize;
     let mut first = None;
     for victim in victims {
@@ -795,7 +795,7 @@ fn ensure_victims_mutable(victims: &[&Victim]) -> Result<()> {
         }
     }
     if let Some(reason) = first {
-        anyhow::bail!(
+        bail!(
             "{reason} {refused} of {} files are in a protected location, so nothing was changed.",
             victims.len()
         );
@@ -874,7 +874,7 @@ fn trash_one(path: &Path) -> bool {
 }
 
 #[cfg_attr(not(any(windows, target_os = "linux", test)), allow(dead_code))]
-fn trash_failure_line(path: &Path, error: &anyhow::Error) -> String {
+fn trash_failure_line(path: &Path, error: &fileid_engine::util::error::Error) -> String {
     let chain = error
         .chain()
         .map(ToString::to_string)
@@ -1034,17 +1034,17 @@ fn similar_victims(conn: &rusqlite::Connection, threshold: u32) -> Result<Victim
 
 #[cfg(test)]
 mod tests {
+    use fileid_engine::util::error::format_err;
     #[test]
     fn a_cross_filesystem_trash_failure_names_the_reason_and_suggests_delete() {
-        let error =
-            anyhow::anyhow!("EXDEV").context("Trash is on another filesystem from this file");
+        let error = format_err!("EXDEV").context("Trash is on another filesystem from this file");
         let line = trash_failure_line(Path::new("/mnt/data/a.jpg"), &error);
         assert!(
             line.contains("another filesystem") && line.contains("EXDEV"),
             "{line}"
         );
         assert!(line.contains("--delete"), "{line}");
-        let other = trash_failure_line(Path::new("/x/a.jpg"), &anyhow::anyhow!("denied"));
+        let other = trash_failure_line(Path::new("/x/a.jpg"), &format_err!("denied"));
         assert!(
             other.contains("denied") && !other.contains("--delete"),
             "{other}"

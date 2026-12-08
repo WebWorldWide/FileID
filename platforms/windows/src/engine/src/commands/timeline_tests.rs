@@ -335,7 +335,7 @@ impl FrameModel for ScriptedModel {
             return std::future::ready(if valid {
                 Ok("language English<asr_text>Happy birthday Sam".to_owned())
             } else {
-                Err(anyhow!("malformed WAV"))
+                Err(format_err!("malformed WAV"))
             });
         }
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
@@ -351,7 +351,7 @@ impl FrameModel for ScriptedModel {
         std::future::ready(if readable {
             Ok(text)
         } else {
-            Err(anyhow!("frame was not a decodable image"))
+            Err(format_err!("frame was not a decodable image"))
         })
     }
     fn sequence(
@@ -588,7 +588,7 @@ async fn the_job_stops_when_the_model_fails_on_several_videos_in_a_row() {
 
 #[test]
 fn the_stopped_job_says_so_in_plain_words_without_the_models_raw_error() {
-    let raw = anyhow!("mlx failed at /Users/someone/Models/x.safetensors: tensor shape mismatch").context(ModelFailed);
+    let raw = format_err!("mlx failed at /Users/someone/Models/x.safetensors: tensor shape mismatch").context(ModelFailed);
     let text = crate::util::user_message::job_failure_text(&model_stopped(&raw));
     assert!(text.contains("job stopped"), "{text}");
     assert!(!text.contains("safetensors") && !text.contains("/Users"), "{text}");
@@ -601,7 +601,7 @@ async fn an_unreadable_video_between_model_failures_does_not_count_against_the_m
     let model_error = caption_frame(&model, Path::new("/no/such/frame.jpg"), "describe", &cancel).await.unwrap_err();
     let mut streak = 0;
     assert!(!model_keeps_failing(&mut streak, &model_error));
-    assert!(!model_keeps_failing(&mut streak, &anyhow!("decode failed")));
+    assert!(!model_keeps_failing(&mut streak, &format_err!("decode failed")));
     assert!(!model_keeps_failing(&mut streak, &model_error));
     assert!(!model_keeps_failing(&mut streak, &model_error));
 }
@@ -632,11 +632,11 @@ async fn an_empty_caption_on_a_black_or_flat_frame_is_no_description_not_a_model
 
 #[test]
 fn judging_failures_stops_the_job_only_on_a_streak_of_model_failures() {
-    let model_failed = || anyhow!("mlx").context(ModelFailed);
+    let model_failed = || format_err!("mlx").context(ModelFailed);
     let mut streak = 0;
     assert!(matches!(judge_failure(model_failed(), false, &mut streak), Failure::Skip(_)));
     assert!(matches!(judge_failure(model_failed(), false, &mut streak), Failure::Skip(_)));
-    assert!(matches!(judge_failure(anyhow!("decode failed"), false, &mut streak), Failure::Skip(_)));
+    assert!(matches!(judge_failure(format_err!("decode failed"), false, &mut streak), Failure::Skip(_)));
     assert_eq!(streak, 0, "a video the model never saw ends the streak");
     for _ in 1..MODEL_FAILURE_LIMIT {
         assert!(matches!(judge_failure(model_failed(), false, &mut streak), Failure::Skip(_)));
@@ -925,7 +925,7 @@ struct OrderedModel {
 
 impl FrameModel for OrderedModel {
     fn caption(&self, _: &Path, _: &str, _: u32, _: Arc<AtomicBool>) -> impl Future<Output = Result<String>> + Send {
-        std::future::ready(Err(anyhow!("captions are not used in moments mode")))
+        std::future::ready(Err(format_err!("captions are not used in moments mode")))
     }
     fn sequence(
         &self,

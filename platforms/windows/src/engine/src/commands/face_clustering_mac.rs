@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use anyhow::{bail, ensure, Result};
+use crate::util::error::{bail, ensure, Result};
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 

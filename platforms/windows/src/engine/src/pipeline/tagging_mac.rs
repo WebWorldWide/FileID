@@ -1,5 +1,6 @@
 //! The scan's per-file work when the Mac app hosts the engine. //! Vision faces are stored without vectors (box, quality, clustering hold) and get their vectors in the Mac face space later; this path never writes `rust-align112-v1` faces. `FILEID_APPLE_SCAN=0` falls back to the portable pipeline.
 
+use crate::util::error::{bail, format_err};
 use crate::pipeline::decode::parse_exif_fields;
 use super::{
     composite_hashes, load_bge_text, load_pool, local_unix_seconds_to_year, maybe_emit_stats, open_image_file,
@@ -59,7 +60,7 @@ pub(super) fn model_stack(worker_count: usize) -> ModelStack {
                 .filter(|path| path.is_file())
                 .is_some_and(|path| {
                     crate::models::clip_space::load_verified(&[(&path, "mobileclip_s2", 0)], || {
-                        if scan::load_clip(&path) { Ok(()) } else { anyhow::bail!("MLX CLIP unavailable") }
+                        if scan::load_clip(&path) { Ok(()) } else { bail!("MLX CLIP unavailable") }
                     })
                     .map_err(|error| fileid_log::warn!(model = "CLIP", %error, "MLX image tower not loaded"))
                     .is_ok()
@@ -201,11 +202,11 @@ pub(super) fn predecode(file: DiscoveredFile, legacy: bool, twins: Option<&TwinR
         match file.kind {
             FileKind::Image if awaits_twin => {}
             FileKind::Image if bytes.as_deref().is_some_and(crate::util::jpeg_complete::is_cut_off) => {
-                decoded = Some(Err(anyhow::anyhow!(CUT_OFF_IMAGE)));
+                decoded = Some(Err(format_err!(CUT_OFF_IMAGE)));
             }
             FileKind::Image => match scan::decode_image(&file.path, file.size_bytes) {
                 Some(image) => frame.image = Some(Arc::new(image)),
-                None => decoded = Some(Err(anyhow::anyhow!(decode_failure(&file.path)))),
+                None => decoded = Some(Err(format_err!(decode_failure(&file.path)))),
             },
             FileKind::Video => {
                 frame.image = scan::video_keyframe(&file.path, VIDEO_KEYFRAME_EDGE, VIDEO_KEYFRAME_TIMEOUT).map(Arc::new);
@@ -440,7 +441,7 @@ async fn pdf_row(row: &mut TaggedFile, file: &DiscoveredFile, text: Option<Strin
 async fn image_row(
     row: &mut TaggedFile,
     file: &DiscoveredFile,
-    decoded: Option<anyhow::Result<(Vec<u8>, u32, u32)>>,
+    decoded: Option<crate::util::error::Result<(Vec<u8>, u32, u32)>>,
     image: Option<Arc<scan::Image>>,
     models: &Arc<ModelStack>,
 ) {

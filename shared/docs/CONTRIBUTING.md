@@ -64,7 +64,7 @@ Prereqs:
 
 | Workflow | Builds | Gates |
 |---|---|---|
-| `windows-engine.yml` | x64, arm64-native, arm64-cross | `cargo fmt --check`, `clippy --all-targets -D warnings`, `cargo deny`, soft-warn `cargo audit`, source-URL allowlist, build, test, startup + `verifyCudaPack` smokes, telemetry-string scan |
+| `windows-engine.yml` | x64, arm64-native, arm64-cross | `cargo fmt --check`, `clippy --all-targets -D warnings`, `cargo deny`, soft-warn `cargo audit`, source-URL allowlist, build, test, startup smoke, telemetry-string scan |
 | `windows-app.yml` | x64, arm64 | `msbuild` Debug + Release, self-contained publish, xUnit tests, `dotnet format`, vulnerable-package scan, telemetry-string scan, startup smoke |
 | `macos.yml` | swiftpm | `swift build`/`swift test`, startup smoke, source-URL allowlist, telemetry-string scan |
 

@@ -12,7 +12,7 @@
 
 | Workflow | Test gate | Notes |
 |---|---|---|
-| `windows-engine.yml` | `cargo test --all-targets` (x64 + arm64-native) | Plus `cargo fmt`, `clippy --all-targets -D warnings`, `cargo-deny`, source-URL allowlist, startup + `verifyCudaPack` smokes, telemetry-string scan. arm64-cross skips tests. |
+| `windows-engine.yml` | `cargo test --all-targets` (x64 + arm64-native) | Plus `cargo fmt`, `clippy --all-targets -D warnings`, `cargo-deny`, source-URL allowlist, startup smoke, telemetry-string scan. arm64-cross skips tests. |
 | `windows-app.yml` | `dotnet test` on both test projects (x64) | Plus `dotnet format --verify-no-changes`, vuln scan, telemetry scan, app-startup smoke. |
 | `macos.yml` | `swift test` | Plus engine-startup smoke, source-URL allowlist, telemetry scan. |
 
@@ -42,7 +42,7 @@ Well-covered (pure logic, no I/O or GPU):
 - `util/zip` — extract + zip-slip rejection.
 - `util/keywords`, `util/content_hash`, `util/hnsw_index` — keyword extraction, BLAKE3 hashing, HNSW index.
 - `ipc/` (`bounded_read`, `mod`) — framing, bounded reads, command/event round-trip.
-- `db/migrations` — migration + pragma init (v1–v12).
+- `db/migrations` — migration + pragma init.
 - `platform.rs` — worker-cap math, memory probe, path redaction.
 - `commands/trash` + `commands/trash_log` — HMAC seal/verify cycle.
 - `commands/deep_analyze` — caption-chunk splitting.

@@ -1,5 +1,6 @@
 // Tagging workers run the per-file ML pipeline and emit TaggedFile rows for DBWriter; missing models degrade to None fields.
 
+use crate::util::error::format_err;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -406,16 +407,16 @@ fn load_bge_text() -> Option<Mutex<BgeText>> {
     }
 }
 
-fn load_pool<T, F>(label: &str, pool_size: usize, path: anyhow::Result<PathBuf>, loader: F) -> Option<Vec<Mutex<T>>>
+fn load_pool<T, F>(label: &str, pool_size: usize, path: crate::util::error::Result<PathBuf>, loader: F) -> Option<Vec<Mutex<T>>>
 where
-    F: Fn(PathBuf) -> anyhow::Result<T>,
+    F: Fn(PathBuf) -> crate::util::error::Result<T>,
 {
     load_pool_with_seed(label, pool_size, path, loader, None)
 }
 
-fn load_pool_with_seed<T, F>(label: &str, pool_size: usize, path: anyhow::Result<PathBuf>, loader: F, seed: Option<T>) -> Option<Vec<Mutex<T>>>
+fn load_pool_with_seed<T, F>(label: &str, pool_size: usize, path: crate::util::error::Result<PathBuf>, loader: F, seed: Option<T>) -> Option<Vec<Mutex<T>>>
 where
-    F: Fn(PathBuf) -> anyhow::Result<T>,
+    F: Fn(PathBuf) -> crate::util::error::Result<T>,
 {
     let p = match path {
         Ok(p) => p,
@@ -1021,7 +1022,7 @@ async fn settle_twin(
 /// One unit of work between the decoder pool and the workers. `decoded` is `Err(_)` when the file couldn't be opened or decoded (the worker emits a failed row so the DB records the file); `None` for kinds that are not decoded.
 pub struct PreDecoded {
     pub file: DiscoveredFile,
-    pub decoded: Option<anyhow::Result<(Vec<u8>, u32, u32)>>,
+    pub decoded: Option<crate::util::error::Result<(Vec<u8>, u32, u32)>>,
     /// `None` on non-doc kinds, online-only files and extraction failures.
     pub doc_text: Option<String>,
     /// Empty for non-audio kinds, online-only files and extraction failures.
@@ -1051,7 +1052,7 @@ impl PreDecoded {
     fn failed(file: DiscoveredFile, message: &str) -> Self {
         Self {
             file,
-            decoded: Some(Err(anyhow::anyhow!(message.to_string()))),
+            decoded: Some(Err(format_err!(message.to_string()))),
             doc_text: None,
             audio_tags: Vec::new(),
             content_hash: None,
@@ -1149,8 +1150,8 @@ fn decode_reserved<T>(
     budget: &Arc<PredecodeBudget>,
     bytes: usize,
     coord: &ScanCoordinator,
-    decode: impl FnOnce() -> anyhow::Result<T>,
-) -> Option<(anyhow::Result<T>, PredecodeBudgetGuard)> {
+    decode: impl FnOnce() -> crate::util::error::Result<T>,
+) -> Option<(crate::util::error::Result<T>, PredecodeBudgetGuard)> {
     let guard = budget.acquire(bytes, coord)?;
     Some((decode(), guard))
 }
@@ -1449,7 +1450,7 @@ fn predecode_one(
         if let Some(Ok((rgb, w, h))) = &decoded {
             let expected = (*w as usize).checked_mul(*h as usize).and_then(|p| p.checked_mul(3));
             if *w == 0 || *h == 0 || expected != Some(rgb.len()) {
-                decoded = Some(Err(anyhow::anyhow!("decoder returned a {w}x{h} frame of {} bytes", rgb.len())));
+                decoded = Some(Err(format_err!("decoder returned a {w}x{h} frame of {} bytes", rgb.len())));
             }
         }
         let frame_bytes = match &decoded {
@@ -1461,7 +1462,7 @@ fn predecode_one(
                 .as_mut()
                 .is_some_and(|guard| guard.shrink_to(frame_bytes));
             if !covered {
-                decoded = Some(Err(anyhow::anyhow!(
+                decoded = Some(Err(format_err!(
                     "decoded frame exceeded its pre-allocation reservation"
                 )));
                 budget_guard = None;
@@ -1564,7 +1565,7 @@ async fn process_file_predecoded(
                     embed_models.bge_text.as_ref().map(|bge| bge.lock().embed(&embed_text))
                 })
                 .await
-                .unwrap_or_else(|join| Some(Err(anyhow::anyhow!("BGE embedding task failed: {join}"))));
+                .unwrap_or_else(|join| Some(Err(format_err!("BGE embedding task failed: {join}"))));
                 if let Some(result) = embedded {
                     match result {
                         Ok(emb) => tagged.text_embedding = Some(emb),
@@ -1854,7 +1855,7 @@ async fn process_file_predecoded(
                 if !coord.is_gpu_dead() && !defer_ram {
                     // The batch coordinator and the per-worker pool yield the same Result; the batch path needs no vision_sem since the coordinator serializes batches.
                     let ram_started = Instant::now();
-                    let tag_result: Option<anyhow::Result<Vec<(String, f32)>>> =
+                    let tag_result: Option<crate::util::error::Result<Vec<(String, f32)>>> =
                         if let Some(ram_coord) = &models.ram_plus_batch {
                             let side = crate::models::ram_plus::INPUT_SIZE;
                             match crate::models::ram_plus::RamPlusTagger::resize_to_input(&rgb, w, h) {
@@ -2077,7 +2078,7 @@ struct PortableCatchUp {
 }
 
 impl PortableCatchUp {
-    fn ram_plus(&self, rgb: &[u8], w: u32, h: u32, preferred: usize) -> Option<anyhow::Result<Vec<(String, f32)>>> {
+    fn ram_plus(&self, rgb: &[u8], w: u32, h: u32, preferred: usize) -> Option<crate::util::error::Result<Vec<(String, f32)>>> {
         use crate::models::ram_plus::RamPlusTagger;
         if let Some(batch) = &self.models.ram_plus_batch {
             let side = crate::models::ram_plus::INPUT_SIZE;
@@ -2260,8 +2261,8 @@ fn local_unix_seconds_to_year(unix: f64) -> Option<i32> {
     crate::util::civil_time::wall_time(&crate::util::civil_time::Local, unix as i64).map(|time| time.date().year())
 }
 
-async fn run_ocr_blocking(rgb: Vec<u8>, w: u32, h: u32) -> anyhow::Result<Option<String>> {
-    tokio::task::spawn_blocking(move || -> anyhow::Result<Option<String>> {
+async fn run_ocr_blocking(rgb: Vec<u8>, w: u32, h: u32) -> crate::util::error::Result<Option<String>> {
+    tokio::task::spawn_blocking(move || -> crate::util::error::Result<Option<String>> {
         match shell::ocr::recognize(&rgb, w, h) {
             Ok(r) => Ok(Some(r)),
             Err(err) => {

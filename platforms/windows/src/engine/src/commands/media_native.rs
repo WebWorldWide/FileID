@@ -8,7 +8,7 @@ use super::mkv_copy;
 use super::mp4_copy::Movie;
 use super::video_export::AnalysisProbe;
 use crate::pipeline::timeline_analysis::{MAX_DURATION_SECONDS, SIGNAL_HEIGHT, SIGNAL_WIDTH};
-use anyhow::{ensure, Context, Result};
+use crate::util::error::{ensure, format_err, Context, Result};
 use fileid_video::audio::opus::{self, stream as opus_stream};
 use fileid_video::audio::{self, flac, mp3, vorbis, wav};
 use fileid_video::demux::matroska::streams::{self, TrackKind};
@@ -131,7 +131,7 @@ pub(crate) fn probe(source: &Path) -> Result<AnalysisProbe> {
         limits_ok(probe.duration, probe.width as u32, probe.height as u32)?;
         return Ok(AnalysisProbe { duration: probe.duration, width: probe.width as u32, height: probe.height as u32, has_audio: probe.audio_count > 0 });
     }
-    let info = fileid_video::probe(File::open(source).context("Cannot open the media file")?).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let info = fileid_video::probe(File::open(source).context("Cannot open the media file")?).map_err(|error| format_err!("{error}"))?;
     let duration = info.track.duration_ns.map_or(0.0, |ns| ns as f64 / 1e9);
     limits_ok(duration, info.track.width, info.track.height)?;
     Ok(AnalysisProbe { duration, width: info.track.width, height: info.track.height, has_audio: false })
@@ -148,12 +148,12 @@ fn resize_rgb(rgb: Vec<u8>, from: (u32, u32), to: (u32, u32)) -> Result<Vec<u8>>
 /// Motion-JPEG pictures are all key frames; a VP9 picture is the key frame at or before `seconds`, which can be
 /// earlier than the time asked for.
 fn own_frame(source: &Path, seconds: f64, size: (u32, u32)) -> Result<Vec<u8>> {
-    let info = fileid_video::probe(File::open(source)?).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let info = fileid_video::probe(File::open(source)?).map_err(|error| format_err!("{error}"))?;
     ensure!(matches!(info.track.codec, Codec::Mjpeg | Codec::Vp9), "no in-process decoder for this video");
     let duration = info.track.duration_ns.map_or(0.0, |ns| ns as f64 / 1e9);
     let fraction = if duration > 0.0 { (seconds / duration).clamp(0.0, 1.0) } else { 0.0 };
-    let sample = fileid_video::keyframe_near(File::open(source)?, fraction).map_err(|error| anyhow::anyhow!("{error}"))?;
-    let frame = fileid_video::decode_keyframe(&sample).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let sample = fileid_video::keyframe_near(File::open(source)?, fraction).map_err(|error| format_err!("{error}"))?;
+    let frame = fileid_video::decode_keyframe(&sample).map_err(|error| format_err!("{error}"))?;
     resize_rgb(frame.rgb, (frame.width, frame.height), size)
 }
 
@@ -218,7 +218,7 @@ fn window(pcm: &audio::Pcm, start: f64, length: f64) -> Vec<i16> {
 }
 
 fn audio_in_matroska(source: &Path, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
-    let file = streams::scan(File::open(source)?, cancelled).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let file = streams::scan(File::open(source)?, cancelled).map_err(|error| format_err!("{error}"))?;
     let Some(track) = file.tracks.iter().find(|t| t.kind == TrackKind::Audio) else { return Ok(None) };
     match track.codec_id.as_str() {
         "A_FLAC" => flac_track(source, &file, track, start, length, cancelled),
@@ -234,15 +234,15 @@ fn audio_in_matroska(source: &Path, start: f64, length: f64, cancelled: &AtomicB
 }
 
 fn flac_track(source: &Path, file: &streams::MatroskaFile, track: &streams::TrackInfo, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
-    let decoder = flac::Decoder::from_matroska_private(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let decoder = flac::Decoder::from_matroska_private(&track.codec_private).map_err(|error| format_err!("{error}"))?;
     let mut data = File::open(source)?;
     let lead = 1_000_000_000;
     let (low, high) = (((start * 1e9) as i64).saturating_sub(lead), ((start + length) * 1e9) as i64);
     let (mut samples, mut rate, mut channels, mut first) = (Vec::new(), 0, 1u16, None);
     for packet in file.packets.iter().filter(|p| p.track == track.number && p.pts_ns >= low && p.pts_ns <= high) {
         ensure!(!cancelled.load(Ordering::Acquire), "Export cancelled before publication");
-        let frame = decoder.decode_frame(&read_at(&mut data, packet.offset, packet.size as usize)?).map_err(|error| anyhow::anyhow!("{error}"))?;
-        flac::interleave(&frame, &mut samples).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let frame = decoder.decode_frame(&read_at(&mut data, packet.offset, packet.size as usize)?).map_err(|error| format_err!("{error}"))?;
+        flac::interleave(&frame, &mut samples).map_err(|error| format_err!("{error}"))?;
         (rate, channels) = (frame.sample_rate, frame.channels as u16);
         first.get_or_insert(packet.pts_ns as f64 / 1e9);
     }
@@ -251,7 +251,7 @@ fn flac_track(source: &Path, file: &streams::MatroskaFile, track: &streams::Trac
 }
 
 fn vorbis_track(source: &Path, file: &streams::MatroskaFile, track: &streams::TrackInfo, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
-    let mut decoder = vorbis::Decoder::from_matroska_private(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let mut decoder = vorbis::Decoder::from_matroska_private(&track.codec_private).map_err(|error| format_err!("{error}"))?;
     let mut data = File::open(source)?;
     let lead = 1_000_000_000;
     let (low, high) = (((start * 1e9) as i64).saturating_sub(lead), ((start + length) * 1e9) as i64);
@@ -264,7 +264,7 @@ fn vorbis_track(source: &Path, file: &streams::MatroskaFile, track: &streams::Tr
         planes.resize(decoder.channels(), Vec::new());
         planes.iter_mut().for_each(Vec::clear);
         let Ok(count) = decoder.decode_packet(&bytes, &mut planes) else { continue };
-        vorbis::interleave_s16(&planes, 0, count, &mut samples).map_err(|error| anyhow::anyhow!("{error}"))?;
+        vorbis::interleave_s16(&planes, 0, count, &mut samples).map_err(|error| format_err!("{error}"))?;
         (rate, channels) = (decoder.sample_rate(), decoder.channels() as u16);
         if samples.len() > decoded_before {
             first.get_or_insert(packet.pts_ns as f64 / 1e9);
@@ -275,7 +275,7 @@ fn vorbis_track(source: &Path, file: &streams::MatroskaFile, track: &streams::Tr
 }
 
 fn opus_track(source: &Path, file: &streams::MatroskaFile, track: &streams::TrackInfo, start: f64, length: f64, cancelled: &AtomicBool) -> Result<Option<Vec<i16>>> {
-    let head = opus_stream::Head::parse(&track.codec_private).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let head = opus_stream::Head::parse(&track.codec_private).map_err(|error| format_err!("{error}"))?;
     let delay = i64::try_from(track.codec_delay_ns).unwrap_or(i64::MAX);
     let begin = ((start - OPUS_LEAD_SECONDS) * 1e9) as i64;
     let end = ((start + length) * 1e9) as i64;
@@ -288,7 +288,7 @@ fn opus_track(source: &Path, file: &streams::MatroskaFile, track: &streams::Trac
         payloads.push(read_at(&mut data, packet.offset, packet.size as usize)?);
     }
     let Some(first) = packets.get(from) else { return Ok(None) };
-    let pcm = opus_stream::decode_packets(&head, payloads.iter().map(Vec::as_slice)).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let pcm = opus_stream::decode_packets(&head, payloads.iter().map(Vec::as_slice)).map_err(|error| format_err!("{error}"))?;
     Ok(speech_window(&pcm, first.pts_ns.saturating_sub(delay) as f64 / 1e9, start, length))
 }
 
@@ -303,7 +303,7 @@ fn mpeg_audio_packets(source: &Path, packets: &[(f64, u64, u32)], start: f64, le
     for packet in packets[from..].iter().take_while(|p| p.0 <= start + length) {
         ensure!(!cancelled.load(Ordering::Acquire), "Export cancelled before publication");
         let bytes = read_at(&mut data, packet.1, packet.2 as usize)?;
-        format = format.or(decoder.decode_packet(&bytes, &mut floats).map_err(|error| anyhow::anyhow!("{error}"))?);
+        format = format.or(decoder.decode_packet(&bytes, &mut floats).map_err(|error| format_err!("{error}"))?);
     }
     let Some(format) = format else { return Ok(None) };
     let pcm = audio::Pcm { sample_rate: format.sample_rate, channels: format.channels as u16, samples: mp3::to_i16(&floats) };
@@ -316,7 +316,7 @@ fn audio_in_mp4(source: &Path, start: f64, length: f64, cancelled: &AtomicBool) 
 }
 
 fn opus_in_ogg(data: &[u8], start: f64, length: f64) -> Result<Option<Vec<i16>>> {
-    let ogg = opus_stream::read_ogg(data).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let ogg = opus_stream::read_ogg(data).map_err(|error| format_err!("{error}"))?;
     let rate = f64::from(opus::SAMPLE_RATE);
     let mut starts = Vec::with_capacity(ogg.packets.len());
     let mut at = -i64::from(ogg.head.pre_skip);
@@ -332,7 +332,7 @@ fn opus_in_ogg(data: &[u8], start: f64, length: f64) -> Result<Option<Vec<i16>>>
     if from >= to {
         return Ok(None);
     }
-    let pcm = opus_stream::decode_packets(&ogg.head, ogg.packets[from..to].iter().map(Vec::as_slice)).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let pcm = opus_stream::decode_packets(&ogg.head, ogg.packets[from..to].iter().map(Vec::as_slice)).map_err(|error| format_err!("{error}"))?;
     let mut window = speech_window(&pcm, starts[from] as f64 / rate, start, length);
     if let Some(window) = window.as_mut() {
         window.truncate(((stream_end as f64 / rate - start) * 16_000.0).max(0.0) as usize);
@@ -393,9 +393,9 @@ fn in_process_audio(source: &Path, start: f64, length: f64, cancelled: &AtomicBo
         if !mp3::is_mpeg_audio(&data) {
             return Ok(None);
         }
-        let layout = mp3::layout(&data).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let layout = mp3::layout(&data).map_err(|error| format_err!("{error}"))?;
         let rate = f64::from(layout.sample_rate);
-        let floats = mp3::decode_layout(&layout, &data, (start * rate) as u64, (length * rate).ceil() as u64).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let floats = mp3::decode_layout(&layout, &data, (start * rate) as u64, (length * rate).ceil() as u64).map_err(|error| format_err!("{error}"))?;
         let pcm = audio::Pcm { sample_rate: layout.sample_rate, channels: layout.channels as u16, samples: mp3::to_i16(&floats) };
         return Ok(Some(window(&pcm, 0.0, length)));
     }
@@ -407,8 +407,8 @@ fn in_process_audio(source: &Path, start: f64, length: f64, cancelled: &AtomicBo
         (_, true) => vorbis::decode(&data, from, count),
         _ => flac::decode(&data, from, count),
     };
-    let rate = decode(0, 0).map_err(|error| anyhow::anyhow!("{error}"))?.sample_rate;
-    let pcm = decode((start * f64::from(rate)) as u64, (length * f64::from(rate)).ceil() as u64).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let rate = decode(0, 0).map_err(|error| format_err!("{error}"))?.sample_rate;
+    let pcm = decode((start * f64::from(rate)) as u64, (length * f64::from(rate)).ceil() as u64).map_err(|error| format_err!("{error}"))?;
     Ok(Some(window(&pcm, 0.0, length)))
 }
 

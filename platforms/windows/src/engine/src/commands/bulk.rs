@@ -4,7 +4,7 @@ use crate::util::hex;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use anyhow::Context;
+use crate::util::error::{bail, ensure, format_err, Context};
 use rusqlite::OptionalExtension;
 
 use crate::ipc::{
@@ -22,7 +22,7 @@ fn no_clobber_rename_bound(
     src: &std::path::Path,
     dst: &std::path::Path,
     expected: crate::platform::FileIdentity,
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
     use windows::core::PCWSTR;
@@ -60,7 +60,7 @@ fn no_clobber_rename_bound(
         file: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
     };
     if actual != expected {
-        anyhow::bail!("source was replaced after rename validation");
+        bail!("source was replaced after rename validation");
     }
 
     let destination_parent = dst.parent().context("rename destination has no parent")?;
@@ -71,7 +71,7 @@ fn no_clobber_rename_bound(
     if crate::util::path_safety::normalize_for_exclusion(&held_parent)
         != crate::util::path_safety::normalize_for_exclusion(held_source_parent)
     {
-        anyhow::bail!("rename destination parent changed during validation");
+        bail!("rename destination parent changed during validation");
     }
     let destination_wide: Vec<u16> = dst
         .file_name()
@@ -105,11 +105,11 @@ fn no_clobber_rename_bound(
     src: &std::path::Path,
     dst: &std::path::Path,
     expected: crate::platform::FileIdentity,
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     crate::util::read_only::require_source_mutation(src)?;
     crate::util::read_only::require_source_mutation(dst)?;
     let actual = crate::platform::file_identity(src).context("read rename source identity")?;
-    anyhow::ensure!(actual == expected, "source was replaced after rename validation");
+    ensure!(actual == expected, "source was replaced after rename validation");
     crate::util::rename_no_replace(src, dst).map_err(Into::into)
 }
 
@@ -258,7 +258,7 @@ pub(crate) async fn handle_apply_tags(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::ApplyTagsPayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
+    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
         // Bound the request so a pathological payload can't make the handler do quadratic work (tags × files) under the DB lock or balloon the messages Vec; the IPC peer is the trusted app, but a bug there must not wedge the engine.
         const MAX_TAGS: usize = 2000;
         const MAX_FILES: usize = 100_000;
@@ -326,7 +326,7 @@ pub(crate) async fn handle_apply_tags(
                 Err(err) => {
                     failed += 1;
                     fileid_log::warn!(%err, "tag write to the catalog failed");
-                    let err = anyhow::Error::from(err);
+                    let err = crate::util::error::Error::from(err);
                     messages.push(BulkActionItem {
                         file_id: Some(*fid),
                         ok: false,
@@ -423,7 +423,7 @@ fn applies_proposed_name(proposed: &str, new_name: &str, original_extension: &st
 }
 
 type RenameMove<'a> =
-    &'a dyn Fn(&std::path::Path, &std::path::Path, crate::platform::FileIdentity) -> anyhow::Result<()>;
+    &'a dyn Fn(&std::path::Path, &std::path::Path, crate::platform::FileIdentity) -> crate::util::error::Result<()>;
 type CompanionKey = (PathBuf, String);
 
 struct PlannedRename {
@@ -437,7 +437,7 @@ struct PlannedRename {
 }
 
 /// What a person is told when the move itself failed: the usual causes in words, anything else as the system reports it.
-fn rename_failure_text(err: &anyhow::Error, dest: &std::path::Path) -> String {
+fn rename_failure_text(err: &crate::util::error::Error, dest: &std::path::Path) -> String {
     if let Some(sentence) = crate::util::user_message::read_only_sentence(err) {
         return sentence;
     }
@@ -455,11 +455,11 @@ fn rename_failure_text(err: &anyhow::Error, dest: &std::path::Path) -> String {
     }
 }
 
-fn tag_failure_text(err: &anyhow::Error) -> String {
+fn tag_failure_text(err: &crate::util::error::Error) -> String {
     tag_failure_sentence(err, cfg!(target_os = "macos"))
 }
 
-fn tag_failure_sentence(err: &anyhow::Error, finder: bool) -> String {
+fn tag_failure_sentence(err: &crate::util::error::Error, finder: bool) -> String {
     use crate::util::user_message::{io_cause, IoCause};
     if let Some(sentence) = crate::util::user_message::read_only_sentence(err) {
         return sentence;
@@ -851,7 +851,7 @@ pub(crate) async fn handle_rename_files(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::RenameFilesPayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
+    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
         Ok(rename_files_blocking(&db, &payload, &no_clobber_rename_bound))
     })
     .await;
@@ -1062,7 +1062,7 @@ fn restore_failed_claim(candidate: &TrashCandidate, reason: String) -> CheckedTr
 }
 
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
-fn trash_failure_text(error: &anyhow::Error) -> String {
+fn trash_failure_text(error: &crate::util::error::Error) -> String {
     match error.downcast_ref::<std::io::Error>().and_then(crate::util::read_only::location_in_io) {
         Some(location) => location.to_string(),
         None => error.to_string(),
@@ -1076,7 +1076,7 @@ fn checked_trash_one_with(
         &std::path::Path,
         &std::path::Path,
         crate::platform::FileIdentity,
-    ) -> anyhow::Result<()>,
+    ) -> crate::util::error::Result<()>,
 ) -> CheckedTrashOutcome {
     if let Err(reason) = validate_trash_candidate_at(candidate, &candidate.path, false) {
         return CheckedTrashOutcome::Rejected(reason);
@@ -1224,7 +1224,7 @@ fn bind_windows_trash_receipts_with(
     outcomes: &mut [CheckedTrashOutcome],
     entry: &mut TrashLogEntry,
     locate: impl FnOnce(&[&str]) -> std::collections::HashMap<String, std::path::PathBuf>,
-    append: impl FnOnce(&TrashLogEntry) -> anyhow::Result<()>,
+    append: impl FnOnce(&TrashLogEntry) -> crate::util::error::Result<()>,
 ) {
     let claims: Vec<&str> = candidates
         .iter()
@@ -1328,7 +1328,7 @@ pub(crate) async fn handle_trash_files(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::TrashFilesPayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
+    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
         let mut succeeded = 0u32;
         let mut failed = 0u32;
         let mut messages = Vec::new();
@@ -1345,7 +1345,7 @@ pub(crate) async fn handle_trash_files(
         for identity in payload.exact_identities.unwrap_or_default() {
             let file_id = identity.file_id;
             if exact_by_id.insert(file_id, identity).is_some() {
-                anyhow::bail!("trashFiles contains duplicate exact identity #{file_id}");
+                bail!("trashFiles contains duplicate exact identity #{file_id}");
             }
         }
 
@@ -1459,7 +1459,7 @@ pub(crate) async fn handle_trash_files(
         };
         if !candidates.is_empty() {
             trash_log::append(&entry).map_err(|error| {
-                anyhow::anyhow!(
+                format_err!(
                     "Trash was not started because its recovery journal could not be written: {error}"
                 )
             })?;
@@ -1613,7 +1613,7 @@ struct ManualMergeAnchor {
 fn manual_merge_anchor(
     tx: &rusqlite::Transaction<'_>,
     person_id: i64,
-) -> anyhow::Result<Option<ManualMergeAnchor>> {
+) -> crate::util::error::Result<Option<ManualMergeAnchor>> {
     tx.query_row(
         "SELECT fp.id, fp.file_id, fp.bbox \
          FROM face_prints fp \
@@ -1640,7 +1640,7 @@ fn resolve_merge_verification_face(
     legacy: Option<i64>,
     file_id: Option<i64>,
     bbox: Option<String>,
-) -> anyhow::Result<Option<i64>> {
+) -> crate::util::error::Result<Option<i64>> {
     if let (Some(file_id), Some(bbox)) = (file_id, bbox) {
         let mut statement = tx.prepare(
             "SELECT id FROM face_prints \
@@ -1654,7 +1654,7 @@ fn resolve_merge_verification_face(
             .collect::<rusqlite::Result<Vec<_>>>()?;
         match ids.as_slice() {
             [id] => return Ok(Some(*id)),
-            [_, _, ..] => anyhow::bail!("manual merge found an ambiguous verification anchor"),
+            [_, _, ..] => bail!("manual merge found an ambiguous verification anchor"),
             [] => {}
         }
     }
@@ -1674,7 +1674,7 @@ fn persist_manual_merge_constraint(
     tx: &rusqlite::Transaction<'_>,
     source_person_id: i64,
     destination_person_id: i64,
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     // A person whose faces were all reassigned away has nothing to anchor a verdict to; the merge still goes ahead, as on macOS.
     let (Some(source_anchor), Some(destination_anchor)) = (
         manual_merge_anchor(tx, source_person_id)?,
@@ -1815,7 +1815,7 @@ pub(crate) async fn handle_merge_clusters(
     emit_bulk_result(&sink, "mergeClusters", result).await;
 }
 
-pub(crate) fn merge_clusters(conn: &rusqlite::Connection, src: i64, dst: i64) -> anyhow::Result<BulkActionResult> {
+pub(crate) fn merge_clusters(conn: &rusqlite::Connection, src: i64, dst: i64) -> crate::util::error::Result<BulkActionResult> {
     {
         let tx = conn.unchecked_transaction()?;
         let source_exists = tx.query_row(
@@ -1869,7 +1869,7 @@ pub(crate) fn merge_clusters(conn: &rusqlite::Connection, src: i64, dst: i64) ->
             "UPDATE persons SET name=(SELECT name FROM persons WHERE id=?2), title=(SELECT title FROM persons WHERE id=?2), first_name=(SELECT first_name FROM persons WHERE id=?2), middle_name=(SELECT middle_name FROM persons WHERE id=?2), last_name=(SELECT last_name FROM persons WHERE id=?2), suffix=(SELECT suffix FROM persons WHERE id=?2), is_unknown=0 WHERE id=?1 AND length(trim(COALESCE(name,'') || COALESCE(title,'') || COALESCE(first_name,'') || COALESCE(middle_name,'') || COALESCE(last_name,'') || COALESCE(suffix,'')))=0 AND EXISTS(SELECT 1 FROM persons WHERE id=?2 AND length(trim(COALESCE(name,'') || COALESCE(title,'') || COALESCE(first_name,'') || COALESCE(middle_name,'') || COALESCE(last_name,'') || COALESCE(suffix,'')))>0)",
             rusqlite::params![dst, src],
         )?;
-        anyhow::ensure!(
+        ensure!(
             tx.execute("DELETE FROM persons WHERE id = ?1", rusqlite::params![src])? == 1,
             "source person disappeared during merge"
         );
@@ -1880,14 +1880,14 @@ pub(crate) fn merge_clusters(conn: &rusqlite::Connection, src: i64, dst: i64) ->
             rusqlite::params![src],
         )?;
         // Recompute the destination's file_count AND representative_face_id (highest-quality embedded face now in the cluster, else any face) so the People card and suggestion anchor reflect the combined membership.
-        anyhow::ensure!(
+        ensure!(
             tx.execute(
                 "UPDATE persons SET file_count = (SELECT COUNT(DISTINCT file_id) FROM face_prints WHERE person_id = ?1 AND COALESCE(excluded,0)=0) WHERE id = ?1",
                 rusqlite::params![dst],
             )? == 1,
             "destination person disappeared during merge"
         );
-        anyhow::ensure!(
+        ensure!(
             tx.execute(
                 "UPDATE persons SET representative_face_id = COALESCE(
                  (SELECT fp.id FROM face_prints fp
@@ -1929,7 +1929,7 @@ pub(crate) fn merge_clusters(conn: &rusqlite::Connection, src: i64, dst: i64) ->
 pub(crate) async fn emit_bulk_result(
     sink: &Sink,
     action: &str,
-    result: Result<anyhow::Result<BulkActionResult>, tokio::task::JoinError>,
+    result: Result<crate::util::error::Result<BulkActionResult>, tokio::task::JoinError>,
 ) {
     match result {
         Ok(Ok(r)) => {
@@ -1981,7 +1981,7 @@ pub(crate) async fn emit_bulk_result(
 fn update_person_name(
     tx: &rusqlite::Transaction<'_>,
     payload: &ipc::RenamePersonPayload,
-) -> anyhow::Result<(Option<String>, usize)> {
+) -> crate::util::error::Result<(Option<String>, usize)> {
     fn clean(value: Option<&String>) -> Option<&str> {
         value.map(|s| s.trim()).filter(|s| !s.is_empty())
     }
@@ -2004,7 +2004,7 @@ fn update_person_name(
 fn save_person_name(
     conn: &rusqlite::Connection,
     payload: &ipc::RenamePersonPayload,
-) -> anyhow::Result<BulkActionResult> {
+) -> crate::util::error::Result<BulkActionResult> {
     let tx = conn.unchecked_transaction()?;
     let (display, changed) = update_person_name(&tx, payload)?;
     if changed == 0 {
@@ -2103,7 +2103,7 @@ pub(crate) async fn handle_reassign_face(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::ReassignFacePayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
+    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
         let conn = db.lock();
         let tx = conn.unchecked_transaction()?;
         let previous_row: Option<Option<i64>> = tx
@@ -2293,7 +2293,7 @@ pub(crate) async fn handle_mark_persons_as_unknown(
 fn mark_persons_unknown(
     conn: &rusqlite::Connection,
     payload: &ipc::MarkPersonsAsUnknownPayload,
-) -> anyhow::Result<BulkActionResult> {
+) -> crate::util::error::Result<BulkActionResult> {
     let tx = conn.unchecked_transaction()?;
     let mut succeeded = 0u32;
     let mut failed = 0u32;
@@ -2352,7 +2352,7 @@ pub(crate) async fn handle_mark_persons_different(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::MarkPersonsDifferentPayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<BulkActionResult> {
+    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
         let (pa, pb) = if payload.source_person_id <= payload.destination_person_id {
             (payload.source_person_id, payload.destination_person_id)
         } else {
@@ -2588,7 +2588,7 @@ pub(crate) async fn handle_find_merge_suggestions(
     sink: Sink,
     db_path: std::path::PathBuf,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<MergeSuggestions> {
+    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<MergeSuggestions> {
         // Read-only connection so this never contends on the single writer mutex (clustering can hold it for seconds on a large over-split library).
         let conn = crate::db::open_read(&db_path)?;
         // One row per person via a JOIN to the representative face (anchor embedding + id) plus a COUNT JOIN for member size. representative_face_id is the cluster anchor (highest-quality embedded face), kept current by clustering + handle_merge_clusters. The prepared statement is scoped so its borrow of `conn` ends before the writer lock is released for the cosine sweep.
@@ -2925,6 +2925,7 @@ pub(crate) async fn handle_find_merge_suggestions(
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::{ensure, format_err};
     use super::*;
 
     #[test]
@@ -3436,7 +3437,7 @@ mod tests {
             &mut outcomes,
             &mut entry,
             locate,
-            |_| anyhow::bail!("injected receipt append failure"),
+            |_| crate::util::error::bail!("injected receipt append failure"),
         );
         assert!(matches!(outcomes[0], CheckedTrashOutcome::Failed(_)));
         assert_eq!(entry.items[0].recycle_physical_path, None);
@@ -3726,7 +3727,7 @@ mod tests {
 
     #[tokio::test]
     async fn bulk_join_failure_still_emits_terminal_result() {
-        let joined = tokio::task::spawn_blocking(|| -> anyhow::Result<BulkActionResult> {
+        let joined = tokio::task::spawn_blocking(|| -> crate::util::error::Result<BulkActionResult> {
             panic!("injected worker panic")
         })
         .await;
@@ -4067,21 +4068,21 @@ mod tests {
     #[test]
     fn failures_from_the_operating_system_never_show_an_os_string() {
         let dest = std::path::Path::new("/tmp/IMG_2.JPG");
-        let read_only = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::ReadOnlyFilesystem));
+        let read_only = crate::util::error::Error::from(std::io::Error::from(std::io::ErrorKind::ReadOnlyFilesystem));
         assert_eq!(rename_failure_text(&read_only, dest), "This folder is on a read-only disk, so FileID can’t change it.");
-        let too_long = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::InvalidFilename));
+        let too_long = crate::util::error::Error::from(std::io::Error::from(std::io::ErrorKind::InvalidFilename));
         assert_eq!(rename_failure_text(&too_long, dest), crate::util::user_message::IoCause::NameTooLong.sentence());
-        let full = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::StorageFull));
+        let full = crate::util::error::Error::from(std::io::Error::from(std::io::ErrorKind::StorageFull));
         assert!(rename_failure_text(&full, dest).starts_with("There isn’t enough free space"));
-        let busy = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::ResourceBusy));
+        let busy = crate::util::error::Error::from(std::io::Error::from(std::io::ErrorKind::ResourceBusy));
         assert_eq!(rename_failure_text(&busy, dest), "FileID couldn’t rename this file. Try again.");
         assert_eq!(tag_failure_sentence(&read_only, true), "This disk is read-only, so Finder tags can’t be added.");
-        let status = anyhow::anyhow!("The operation couldn’t be completed. (OSStatus error -61.)");
+        let status = format_err!("The operation couldn’t be completed. (OSStatus error -61.)");
         assert_eq!(tag_failure_sentence(&status, true), "This disk is read-only, so Finder tags can’t be added.");
-        assert_eq!(tag_failure_sentence(&anyhow::anyhow!("boom"), true), "Couldn’t add the Finder tag to this file.");
+        assert_eq!(tag_failure_sentence(&format_err!("boom"), true), "Couldn’t add the Finder tag to this file.");
         assert_eq!(tag_failure_sentence(&read_only, false), "This disk is read-only, so tags can’t be added.");
         assert_eq!(tag_failure_sentence(&status, false), "This disk is read-only, so tags can’t be added.");
-        let unknown = tag_failure_sentence(&anyhow::anyhow!("boom"), false);
+        let unknown = tag_failure_sentence(&format_err!("boom"), false);
         assert_eq!(unknown, "Couldn’t add the tag to this file.");
         assert!(!unknown.contains("Finder"));
     }
@@ -4091,7 +4092,7 @@ mod tests {
         let (directory, db) = rename_fixture("rollback", &[(1, "IMG_5.JPG"), (2, "IMG_5.ARW"), (3, "solo.txt")]);
         std::fs::write(directory.join("IMG_5.xmp"), b"x").unwrap();
         let failing = |src: &std::path::Path, dst: &std::path::Path, identity| {
-            anyhow::ensure!(src.file_name() != Some(std::ffi::OsStr::new("IMG_5.ARW")), "injected failure");
+            ensure!(src.file_name() != Some(std::ffi::OsStr::new("IMG_5.ARW")), "injected failure");
             no_clobber_rename_bound(src, dst, identity)
         };
         let result =
@@ -4760,7 +4761,7 @@ mod tests {
 
     #[test]
     fn the_guard_error_reads_as_the_read_only_sentence_in_tag_and_rename_failures() {
-        let error = anyhow::Error::from(crate::util::read_only::require_writable(std::path::Path::new("/Volumes/Adlon/x.jpg")).unwrap_err());
+        let error = crate::util::error::Error::from(crate::util::read_only::require_writable(std::path::Path::new("/Volumes/Adlon/x.jpg")).unwrap_err());
         assert!(tag_failure_text(&error).starts_with("\u{201c}Adlon\u{201d} is a read-only drive."));
         assert!(rename_failure_text(&error, std::path::Path::new("/Volumes/Adlon/y.jpg")).starts_with("\u{201c}Adlon\u{201d} is a read-only drive."));
         assert!(!tag_failure_text(&error).contains("example data"));

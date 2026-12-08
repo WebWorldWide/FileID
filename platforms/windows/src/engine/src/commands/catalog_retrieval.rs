@@ -1,5 +1,5 @@
 use crate::ipc::CatalogHit;
-use anyhow::{bail, Result};
+use crate::util::error::{bail, Result};
 use rusqlite::{params, Connection, Row};
 
 fn hit(row: &Row<'_>) -> rusqlite::Result<CatalogHit> {

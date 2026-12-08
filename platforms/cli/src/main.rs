@@ -56,7 +56,7 @@ pub(crate) fn ensure_engine_models_dir() {
 }
 
 /// Diagnostics go to stderr; with `--json` they are one JSON object so failures stay parseable.
-fn report_failure(json: bool, level: &str, kind: &str, e: &anyhow::Error) {
+fn report_failure(json: bool, level: &str, kind: &str, e: &fileid_engine::util::error::Error) {
     if json {
         eprintln!(
             "{}",

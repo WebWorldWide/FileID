@@ -382,7 +382,7 @@ mod linux_util {
 #[cfg(target_os = "linux")]
 pub mod reveal {
     use super::linux_util::{absolute, percent_encode_path, run_silent};
-    use anyhow::Result;
+    use crate::util::error::{bail, Result};
     use std::path::Path;
     use std::process::Command;
 
@@ -431,18 +431,18 @@ pub mod reveal {
             return Ok(());
         }
 
-        anyhow::bail!("reveal: dbus-send, gdbus, and xdg-open all unavailable or failed")
+        bail!("reveal: dbus-send, gdbus, and xdg-open all unavailable or failed")
     }
 }
 
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub mod reveal {
-    use anyhow::{Context, Result};
+    use crate::util::error::{ensure, Context, Result};
     use std::path::Path;
     use std::process::{Command, Stdio};
 
     pub fn reveal(path: &Path) -> Result<()> {
-        anyhow::ensure!(path.is_absolute(), "reveal needs an absolute path");
+        ensure!(path.is_absolute(), "reveal needs an absolute path");
         let status = Command::new("/usr/bin/open")
             .arg("-R")
             .arg(path)
@@ -451,14 +451,14 @@ pub mod reveal {
             .stderr(Stdio::null())
             .status()
             .context("start Finder reveal")?;
-        anyhow::ensure!(status.success(), "Finder could not reveal the file");
+        ensure!(status.success(), "Finder could not reveal the file");
         Ok(())
     }
 }
 
 #[cfg(target_os = "linux")]
 pub mod tags {
-    use anyhow::{Context, Result};
+    use crate::util::error::{Context, Result};
     use std::ffi::{CStr, CString};
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
@@ -602,12 +602,12 @@ pub mod tags {
 
 #[cfg(all(not(windows), not(target_os = "linux"), not(feature = "apple-adapters")))]
 pub mod tags {
-    use anyhow::Result;
+    use crate::util::error::{bail, Result};
     use std::path::Path;
     pub const UNSUPPORTED: &str = "Writing tags into files is not supported by the FileID \
         engine on macOS; tags stay in the FileID catalog (the FileID macOS app writes Finder tags)";
     pub fn write_tags(_path: &Path, _tags: &[String]) -> Result<()> {
-        anyhow::bail!(UNSUPPORTED)
+        bail!(UNSUPPORTED)
     }
     pub fn move_sidecar(_old: &Path, _new: &Path) {}
 
@@ -622,10 +622,10 @@ pub mod tags {
     }
 }
 
-/// Image-rs thumbnails for the Linux app; the WinUI app renders its own.
+/// `fileid-image` thumbnails for the Linux app; the WinUI app renders its own.
 #[cfg(not(windows))]
 pub mod thumbnail {
-    use anyhow::{Context, Result};
+    use crate::util::error::{ensure, format_err, Context, Result};
     use std::path::Path;
 
     #[derive(Debug, Clone)]
@@ -680,7 +680,7 @@ pub mod thumbnail {
             let mut image = match scaled {
                 Some((rgb, w, h)) => rgb_image(rgb, w, h)?,
                 None => {
-                    anyhow::ensure!(
+                    ensure!(
                         u64::from(info.width) * u64::from(info.height) <= decode::MAX_DECODED_PIXELS,
                         "image too large to thumbnail"
                     );
@@ -696,7 +696,7 @@ pub mod thumbnail {
             }
             Ok(image)
         }))
-        .unwrap_or_else(|_| Err(anyhow::anyhow!("thumbnail decoder panicked")))
+        .unwrap_or_else(|_| Err(format_err!("thumbnail decoder panicked")))
     }
 
     fn rgb_image(rgb: Vec<u8>, width: u32, height: u32) -> Result<fileid_image::Image> {
@@ -804,7 +804,7 @@ pub mod thumbnail {
 // desktop never reads as a Trash; the host's data home is what the file manager shows.
 #[cfg(any(target_os = "linux", all(test, unix)))]
 mod trash_home {
-    use anyhow::{Context, Result};
+    use crate::util::error::{Context, Result};
     use std::ffi::OsString;
     use std::path::PathBuf;
 
@@ -854,7 +854,7 @@ mod trash_home {
 #[cfg(target_os = "linux")]
 pub mod trash {
     use super::linux_util::{absolute, percent_decode_path, percent_encode_path};
-    use anyhow::{Context, Result};
+    use crate::util::error::{bail, Context, Result};
     use std::ffi::{CString, OsStr, OsString};
     use std::io::Write;
     use std::os::fd::{AsRawFd, FromRawFd};
@@ -934,14 +934,14 @@ pub mod trash {
         ) -> Result<crate::platform::FileIdentity> {
             let claim_parent = claim.parent().context("claim has no parent")?;
             if claim_parent != self.original.parent().context("destination has no parent")? {
-                anyhow::bail!("claim is not a sibling of the restore destination");
+                bail!("claim is not a sibling of the restore destination");
             }
             let claim_leaf = claim.file_name().context("claim has no filename")?;
             let claim_leaf = CString::new(claim_leaf.as_bytes()).context("claim contains NUL")?;
             let expected = expected.context("Trash journal has no source identity")?;
             let actual = identity_at(self.parent.as_raw_fd(), &claim_leaf)?;
             if actual != expected {
-                anyhow::bail!("restored claim identity does not match the Trash journal");
+                bail!("restored claim identity does not match the Trash journal");
             }
             renameat2_no_replace(
                 self.parent.as_raw_fd(),
@@ -997,14 +997,14 @@ pub mod trash {
             };
             match identity_at(source_parent.as_raw_fd(), &quarantine_leaf) {
                 Ok(actual) if actual == expected => {}
-                Ok(_) => anyhow::bail!("restore quarantine is occupied by another Trash item"),
+                Ok(_) => bail!("restore quarantine is occupied by another Trash item"),
                 Err(error)
                     if error
                         .downcast_ref::<std::io::Error>()
                         .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
                 {
                     if identity_at(source_parent.as_raw_fd(), &source_leaf)? != expected {
-                        anyhow::bail!("Trash source identity does not match the recovery journal");
+                        bail!("Trash source identity does not match the recovery journal");
                     }
                     renameat2_no_replace(
                         source_parent.as_raw_fd(),
@@ -1029,7 +1029,7 @@ pub mod trash {
             };
             if actual != expected {
                 rollback_source();
-                anyhow::bail!("Trash source identity does not match the recovery journal");
+                bail!("Trash source identity does not match the recovery journal");
             }
 
             match renameat2_no_replace(
@@ -1104,7 +1104,7 @@ pub mod trash {
                 || before.dev() != expected.volume
                 || before.ino() != expected.file
             {
-                anyhow::bail!("claimed Trash source identity changed before restore copy");
+                bail!("claimed Trash source identity changed before restore copy");
             }
             let output_fd = unsafe {
                 libc::openat(
@@ -1154,14 +1154,14 @@ pub mod trash {
 
     fn open_absolute_directory(path: &Path) -> Result<std::fs::File> {
         if !path.is_absolute() {
-            anyhow::bail!("authorized root is not absolute");
+            bail!("authorized root is not absolute");
         }
         let mut current = std::fs::File::open("/").context("open filesystem root")?;
         for component in path.components() {
             match component {
                 Component::RootDir => {}
                 Component::Normal(name) => current = open_directory_at(&current, name)?,
-                _ => anyhow::bail!("authorized root contains an unsafe component"),
+                _ => bail!("authorized root contains an unsafe component"),
             }
         }
         Ok(current)
@@ -1172,7 +1172,7 @@ pub mod trash {
         for component in path.components() {
             match component {
                 Component::Normal(name) => current = open_directory_at(&current, name)?,
-                _ => anyhow::bail!("restore parent contains an unsafe component"),
+                _ => bail!("restore parent contains an unsafe component"),
             }
         }
         Ok(current)
@@ -1475,7 +1475,7 @@ pub mod trash {
         let mut n = 0u32;
         loop {
             if n > 100_000 {
-                anyhow::bail!("trash: exhausted collision-free names for {}", path.display());
+                bail!("trash: exhausted collision-free names for {}", path.display());
             }
             let candidate = candidate_name(orig_name, n);
             let mut info_name = candidate.clone();
@@ -1549,12 +1549,12 @@ pub mod trash {
         sync_dir(src_parent)?;
         sync_dir(dst_parent)?;
         if crate::platform::file_identity(src) != Some(expected) {
-            anyhow::bail!("Trash source identity changed at the mutation boundary");
+            bail!("Trash source identity changed at the mutation boundary");
         }
         match crate::util::rename_no_replace(src, dst) {
             Ok(()) => {
                 if crate::platform::file_identity(dst) != Some(expected) {
-                    anyhow::bail!(
+                    bail!(
                         "Trash backend moved an object that does not match the recovery journal"
                     );
                 }
@@ -2019,6 +2019,7 @@ pub mod trash {
 
 #[cfg(all(not(windows), not(target_os = "linux"), not(feature = "apple-adapters")))]
 pub mod trash {
+    use crate::util::error::{bail, Result};
     use std::path::{Path, PathBuf};
 
     pub const UNSUPPORTED: &str = "Moving files to the Trash is not supported by the FileID \
@@ -2034,8 +2035,8 @@ pub mod trash {
         _source: &Path,
         _original_path: &Path,
         _expected: crate::platform::FileIdentity,
-    ) -> anyhow::Result<()> {
-        anyhow::bail!(UNSUPPORTED)
+    ) -> Result<()> {
+        bail!(UNSUPPORTED)
     }
 
     #[cfg(test)]
@@ -2058,7 +2059,7 @@ pub mod trash {
 
 #[cfg(target_os = "linux")]
 pub mod ocr {
-    use anyhow::Result;
+    use crate::util::error::Result;
 
     pub const NEEDS_VISION_MODEL: &str =
         "Reading text in images needs a vision model. Install one from Settings, then run Deep Analyze.";
@@ -2105,7 +2106,7 @@ pub mod ocr {
 
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub mod ocr {
-    use anyhow::Result;
+    use crate::util::error::Result;
 
     /// No OCR backend ships with the Rust engine on macOS. Empty text keeps
     /// scans quiet (an error here was logged once per image) while one notice
@@ -2135,7 +2136,7 @@ pub mod ocr {
 #[cfg(target_os = "linux")]
 pub mod video {
     use super::linux_util::run_output_bounded;
-    use anyhow::{Context, Result};
+    use crate::util::error::{Context, Result};
     use std::path::Path;
     use std::process::Command;
     use std::time::Duration;
@@ -2297,7 +2298,7 @@ pub mod video {
 
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub mod video {
-    use anyhow::Result;
+    use crate::util::error::Result;
     use std::path::Path;
     pub(crate) const VIDEO_DECODE_RESERVATION_BYTES: usize = 64 * 1024 * 1024;
     #[derive(Debug, Clone)]
@@ -2312,7 +2313,7 @@ pub mod video {
     /// or `media/` beside the engine).
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
     pub fn keyframe_25pct(path: &Path) -> Result<VideoFrame> {
-        use anyhow::Context;
+        use crate::util::error::Context;
         let decoded = crate::apple::scan::video_keyframe(path, 1280, std::time::Duration::from_secs(20))
             .context("The video has no frame AVFoundation can decode")
             .and_then(|image| image.rgb().context("The video frame could not be read"));
@@ -2336,7 +2337,7 @@ pub mod video {
 
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
     pub fn keyframe_25pct(path: &Path) -> Result<VideoFrame> {
-        use anyhow::Context;
+        use crate::util::error::Context;
         if let Ok(frame) = crate::util::own_video::frame_in_process(path) {
             return Ok(VideoFrame { width: frame.width, height: frame.height, rgb: frame.rgb });
         }
@@ -2418,7 +2419,7 @@ pub mod video {
 #[cfg(target_os = "linux")]
 pub mod heic {
     use super::linux_util::{read_bounded, temp_file, terminate_process_group};
-    use anyhow::{Context, Result};
+    use crate::util::error::{bail, ensure, format_err, Context, Result};
     use std::os::unix::fs::DirBuilderExt;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
@@ -2443,7 +2444,7 @@ pub mod heic {
             }
         }
         let Some(png) = produced else {
-            anyhow::bail!("heif-dec/heif-convert unavailable or produced no output");
+            bail!("heif-dec/heif-convert unavailable or produced no output");
         };
 
         let dimensions = fileid_image::dimensions(&png).ok();
@@ -2456,12 +2457,12 @@ pub mod heic {
             read_bounded(&png, MAX_CONVERTED_PNG_BYTES as usize)
                 .context("read converted heic png")
         } else {
-            Err(anyhow::anyhow!("converted heic exceeds decode limits"))
+            Err(format_err!("converted heic exceeds decode limits"))
         };
         let bytes = bytes?;
         let info = fileid_image::info(&bytes).context("read converted heic png dimensions")?;
         let (encoded_w, encoded_h) = (info.width, info.height);
-        anyhow::ensure!(
+        ensure!(
             encoded_w > 0
                 && encoded_h > 0
                 && u64::from(encoded_w) * u64::from(encoded_h) <= MAX_HEIC_PIXELS,
@@ -2606,7 +2607,7 @@ pub mod heic {
 
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub mod heic {
-    use anyhow::{Context, Result};
+    use crate::util::error::{bail, ensure, Context, Result};
     use std::os::unix::fs::DirBuilderExt;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
@@ -2616,7 +2617,7 @@ pub mod heic {
     const MAX_CONVERTED_PNG_BYTES: u64 = 256 * 1024 * 1024;
 
     pub fn decode(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
-        anyhow::ensure!(path.is_absolute(), "heic decode needs an absolute path");
+        ensure!(path.is_absolute(), "heic decode needs an absolute path");
         let outputs = TempOutputDir::create()?;
         let out = outputs.0.join("frame.png");
         let mut child = Command::new("/usr/bin/sips")
@@ -2633,22 +2634,22 @@ pub mod heic {
         loop {
             match child.try_wait().context("wait for sips")? {
                 Some(status) => {
-                    anyhow::ensure!(status.success(), "sips could not convert the image");
+                    ensure!(status.success(), "sips could not convert the image");
                     break;
                 }
                 None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
                 None => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    anyhow::bail!("sips timed out converting the image");
+                    bail!("sips timed out converting the image");
                 }
             }
         }
         let size = std::fs::metadata(&out).context("sips produced no output")?.len();
-        anyhow::ensure!(size <= MAX_CONVERTED_PNG_BYTES, "converted image exceeds decode limits");
+        ensure!(size <= MAX_CONVERTED_PNG_BYTES, "converted image exceeds decode limits");
         let (width, height) =
             fileid_image::dimensions(&out).context("read converted image dimensions")?;
-        anyhow::ensure!(
+        ensure!(
             width > 0 && height > 0 && u64::from(width) * u64::from(height) <= MAX_HEIC_PIXELS,
             "converted image exceeds the pixel limit"
         );

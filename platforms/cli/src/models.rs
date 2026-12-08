@@ -5,12 +5,12 @@ use std::io::{IsTerminal, Write as _};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use anyhow::{Context as _, Result};
 use fileid_engine::downloader::{InstallFileProgress, install_model_blocking};
 use fileid_engine::models::registry::{self, LookupResult, Model};
 use fileid_engine::models::required::REQUIRED_SCAN_MODELS;
 use fileid_engine::models::{face_grouping, license};
 use fileid_engine::util::display::{rate, size_pair};
+use fileid_engine::util::error::{Context as _, Result, bail};
 
 use crate::context::{Ctx, display_path, file_size_i64, print_json, truncate};
 
@@ -61,13 +61,13 @@ fn ensure_license_acceptance(ctx: &Ctx, pending: &[&Resolved]) -> Result<()> {
                 "termsText": policy.terms_text,
                 "message": "run this command interactively to review and accept the model terms",
             }));
-            anyhow::bail!(
+            bail!(
                 "{} acceptance is required before download",
                 policy.display_name
             );
         }
         if !std::io::stdin().is_terminal() {
-            anyhow::bail!(
+            bail!(
                 "{} acceptance is required before download; review {} and run this command interactively (--yes does not accept license terms)",
                 policy.display_name,
                 policy.terms_url
@@ -88,7 +88,7 @@ fn ensure_license_acceptance(ctx: &Ctx, pending: &[&Resolved]) -> Result<()> {
         let _ = std::io::stderr().flush();
         let mut response = String::new();
         if std::io::stdin().read_line(&mut response).is_err() || response.trim() != "I ACCEPT" {
-            anyhow::bail!("license terms were not accepted; nothing was downloaded");
+            bail!("license terms were not accepted; nothing was downloaded");
         }
         license::record(&state_root, &policy)
             .with_context(|| format!("recording {} acceptance", policy.key))?;
@@ -470,7 +470,7 @@ pub fn download(ctx: &Ctx, all: bool, dry_run: bool, yes: bool, names: &[String]
             .filter(|cat| !face_grouping::is_face_kind(cat.kind))
             .collect()
     } else if names.is_empty() {
-        anyhow::bail!(
+        bail!(
             "no models selected; name one or more models, or pass --all (see `fileid models list`)"
         );
     } else {
@@ -480,7 +480,7 @@ pub fn download(ctx: &Ctx, all: bool, dry_run: bool, yes: bool, names: &[String]
             match CATALOG.iter().find(|c| c.name == n || c.kind == n) {
                 Some(c) if seen.insert(c.kind) => out.push(c),
                 Some(_) => {}
-                None => anyhow::bail!(
+                None => bail!(
                     "unknown model '{n}' — run `fileid models list` to see the available names"
                 ),
             }

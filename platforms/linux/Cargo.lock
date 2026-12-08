@@ -381,7 +381,6 @@ version = "0.1.0"
 name = "fileid-linux"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "fileid-engine",
  "fileid-log",
  "gio",

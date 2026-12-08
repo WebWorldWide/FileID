@@ -7,7 +7,7 @@
 // the real Trash.
 
 pub mod trash {
-    use anyhow::{Context, Result};
+    use crate::util::error::{bail, ensure, Context, Result};
     use std::path::{Path, PathBuf};
 
     use crate::platform::FileIdentity;
@@ -33,8 +33,8 @@ pub mod trash {
         let scratch_catalog = ["FILEID_DATABASE_PATH", "FILEID_DB"]
             .iter()
             .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()));
-        anyhow::ensure!(scratch_catalog, "the test Trash root needs a scratch catalog (FILEID_DATABASE_PATH)");
-        anyhow::ensure!(root.is_absolute(), "FILEID_TEST_TRASH_ROOT must be absolute");
+        ensure!(scratch_catalog, "the test Trash root needs a scratch catalog (FILEID_DATABASE_PATH)");
+        ensure!(root.is_absolute(), "FILEID_TEST_TRASH_ROOT must be absolute");
         std::fs::create_dir_all(&root).context("create the test Trash root")?;
         Ok(Backend::Folder(root))
     }
@@ -109,7 +109,7 @@ pub mod trash {
     /// An item that turns out to be another file is moved back and the call fails.
     pub(crate) fn trash_in_place(path: &Path, expected: FileIdentity) -> Result<PathBuf> {
         crate::util::read_only::require_source_mutation(path)?;
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity(path) == Some(expected),
             "the file changed since it was checked; nothing was moved"
         );
@@ -124,7 +124,7 @@ pub mod trash {
         };
         if crate::platform::file_identity(&landed) != Some(expected) {
             let put_back = crate::util::rename_no_replace(&landed, path);
-            anyhow::bail!(
+            bail!(
                 "another file was at {} when it moved to the Trash; {}",
                 path.display(),
                 if put_back.is_ok() { "it was put back" } else { "it is still in the Trash" }
@@ -150,7 +150,7 @@ pub mod trash {
                 Err(error) => return Err(error).context("move into the test Trash root"),
             }
         }
-        anyhow::bail!("no free name in the test Trash root for {}", path.display())
+        bail!("no free name in the test Trash root for {}", path.display())
     }
 
     fn locate_inode(folders: &[PathBuf], original: &Path, inode: u64) -> Option<PathBuf> {
@@ -189,7 +189,7 @@ pub mod trash {
             std::fs::create_dir_all(parent).context("recreate the original folder")?;
         }
         crate::util::rename_no_replace(&trashed, original).context("move the file back from the Trash")?;
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity(original) == Some(identity),
             "the restored file changed while it moved back"
         );
@@ -255,7 +255,7 @@ pub mod trash {
 }
 
 pub mod tags {
-    use anyhow::Result;
+    use crate::util::error::Result;
     use std::path::Path;
 
     /// Never removes a tag: Finder tags are the user's, and the app's tag undo removes only what it added

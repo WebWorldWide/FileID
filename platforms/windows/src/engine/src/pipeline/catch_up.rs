@@ -836,7 +836,7 @@ fn pass(
                 }
                 Err(error) => {
                     fileid_log::warn!(%error, "[CATCH-UP] could not store results; the rest stays owed");
-                    summary.disk_full = crate::util::user_message::io_cause(&anyhow::Error::from(error))
+                    summary.disk_full = crate::util::user_message::io_cause(&crate::util::error::Error::from(error))
                         == Some(crate::util::user_message::IoCause::DiskFull);
                     store_failed = true;
                     break;

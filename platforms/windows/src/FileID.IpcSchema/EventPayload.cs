@@ -52,10 +52,6 @@ public sealed record ClipTextEmbeddingEvent(ClipTextEmbedding Embedding) : Event
 public sealed record MergeSuggestionsEvent(MergeSuggestions Suggestions) : EventPayload;
 public sealed record FaceReviewEvent(FaceReviewPage Page) : EventPayload;
 
-/// <summary>Engine reply to a <c>verifyCudaPack</c> command. Carries
-/// fresh hardware probe + optional diagnostics text for the Settings →
-/// Performance "Verify install" affordance.</summary>
-public sealed record HardwareReprobedEvent(HardwareReprobed Result) : EventPayload;
 public sealed record LibraryWipedEvent(LibraryWiped Result) : EventPayload;
 
 /// <summary>Engine reply to a <c>generateVideoThumbnail</c> command. Carries
@@ -112,7 +108,6 @@ public sealed class EventPayloadJsonConverter : JsonConverter<EventPayload>
             "bulkActionResult" => new BulkActionResultEvent(ReadWrapped<BulkActionResult>(ref reader, options)),
             "clipTextEmbedding" => new ClipTextEmbeddingEvent(ReadWrapped<ClipTextEmbedding>(ref reader, options)),
             "mergeSuggestions" => new MergeSuggestionsEvent(ReadWrapped<MergeSuggestions>(ref reader, options)),
-            "hardwareReprobed" => new HardwareReprobedEvent(ReadWrapped<HardwareReprobed>(ref reader, options)),
             "libraryWiped" => new LibraryWipedEvent(ReadWrapped<LibraryWiped>(ref reader, options)),
             "thumbnailGenerated" => new ThumbnailGeneratedEvent(ReadWrapped<ThumbnailGenerated>(ref reader, options)),
             "faceReview" => new FaceReviewEvent(ReadWrapped<FaceReviewPage>(ref reader, options)),
@@ -160,7 +155,6 @@ public sealed class EventPayloadJsonConverter : JsonConverter<EventPayload>
             case BulkActionResultEvent v: WriteWrapped(writer, "bulkActionResult", v.Result, options); break;
             case ClipTextEmbeddingEvent v: WriteWrapped(writer, "clipTextEmbedding", v.Embedding, options); break;
             case MergeSuggestionsEvent v: WriteWrapped(writer, "mergeSuggestions", v.Suggestions, options); break;
-            case HardwareReprobedEvent v: WriteWrapped(writer, "hardwareReprobed", v.Result, options); break;
             case LibraryWipedEvent v: WriteWrapped(writer, "libraryWiped", v.Result, options); break;
             case ThumbnailGeneratedEvent v: WriteWrapped(writer, "thumbnailGenerated", v.Generated, options); break;
             case FaceReviewEvent v: WriteWrapped(writer, "faceReview", v.Page, options); break;

@@ -2,7 +2,7 @@
 use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use crate::util::error::{format_err, Context, Result};
 use fileid_zip::{Archive, Limits};
 
 /// Soft cap on text extracted per file: enough for keyword/NER extraction and a useful FTS5 snippet without bloating the DB.
@@ -193,7 +193,7 @@ fn open_bounded_zip<R: Read + Seek>(reader: R, path: &Path) -> Result<Archive<R>
         max_central_directory_bytes: MAX_CENTRAL_DIRECTORY_BYTES,
         allow_zip64: false,
     };
-    Archive::new(reader, &limits).map_err(|error| anyhow::anyhow!("zip open {}: {error}", path.display()))
+    Archive::new(reader, &limits).map_err(|error| format_err!("zip open {}: {error}", path.display()))
 }
 
 fn extract_zip_xml_glob_inner<R: Read + Seek>(

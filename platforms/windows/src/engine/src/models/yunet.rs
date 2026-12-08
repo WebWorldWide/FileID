@@ -6,10 +6,10 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result, compat as anyhow};
 use ndarray::Array4;
 
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference_shim::{load_session, Dim, InferenceSession, InputSpec};
 use super::face_geometry::{nms, resize_nearest, Detection};
 
 const INPUT: u32 = 640;

@@ -787,7 +787,6 @@ public final class EngineClient {
         case .faceReview(let page):
             queryReplies.deliver(page)
         case .healthCheckResult,
-             .hardwareReprobed,
              .libraryWiped:
             break
         }

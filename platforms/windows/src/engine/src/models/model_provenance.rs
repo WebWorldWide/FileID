@@ -1,6 +1,6 @@
 use crate::util::hex;
 use std::{io::Read, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, Ordering}}};
-use anyhow::{anyhow, bail, Context, Result};
+use crate::util::error::{bail, format_err, Context, Error, Result};
 use crate::util::sha256::Sha256;
 use crate::resource_scheduler::{Demand, ResourceScheduler};
 use super::{registry, native_admission::{reserve_host, HostAdmissionError}};
@@ -26,8 +26,8 @@ impl VerifiedModel {
                 let current = std::fs::symlink_metadata(&artifact.source).context("stat verified model source")?;
                 if !same_snapshot(&artifact.snapshot, &current)? || std::fs::canonicalize(&artifact.source)? != artifact.path { bail!("Verified model identity changed; start a new job to reverify"); }
             }
-            Ok::<_, anyhow::Error>(())
-        }).await.map_err(|error| HostAdmissionError(anyhow!(error)))?.map_err(|error| HostAdmissionError(error).into())
+            Ok::<_, Error>(())
+        }).await.map_err(|error| HostAdmissionError(format_err!(error)))?.map_err(|error| HostAdmissionError(error).into())
     }
     pub(crate) fn trace_verified_bytes(&self) {
         fileid_log::info!(model = %self.model_kind, registry = %self.registry_id,
@@ -39,9 +39,9 @@ struct AbandonedVerification(Arc<AtomicBool>);
 impl Drop for AbandonedVerification { fn drop(&mut self) { self.0.store(true, Ordering::Relaxed); } }
 
 pub(crate) async fn verify_installed(model_kind: &str, cancel: Arc<AtomicBool>) -> Result<VerifiedModel> {
-    if registry::vlm_dir_name(model_kind).is_none() { return Err(HostAdmissionError(anyhow!("Unknown caption/text model")).into()); }
+    if registry::vlm_dir_name(model_kind).is_none() { return Err(HostAdmissionError(format_err!("Unknown caption/text model")).into()); }
     let registry::LookupResult::Found(model) = registry::lookup_full(model_kind) else {
-        return Err(HostAdmissionError(anyhow!("Unknown installed caption/text model")).into());
+        return Err(HostAdmissionError(format_err!("Unknown installed caption/text model")).into());
     };
     let kind = model_kind.to_owned();
     run_verification(ResourceScheduler::shared(), cancel, move |cancelled| verify_files(&kind, model.id, model.files, cancelled)).await
@@ -59,7 +59,7 @@ async fn run_verification(
         let result = job(&cancelled);
         if cancelled() { bail!("Model verification cancelled"); }
         result
-    }).await.map_err(|error| HostAdmissionError(anyhow!(error)))?.map_err(|error| HostAdmissionError(error).into())
+    }).await.map_err(|error| HostAdmissionError(format_err!(error)))?.map_err(|error| HostAdmissionError(error).into())
 }
 fn same_snapshot(a: &std::fs::Metadata, b: &std::fs::Metadata) -> Result<bool> {
     let same = a.is_file() && b.is_file() && a.len() == b.len() && a.modified()? == b.modified()?;

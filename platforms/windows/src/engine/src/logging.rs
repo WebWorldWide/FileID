@@ -1,6 +1,6 @@
 //! Tracing subscriber + panic hook; both must be installed before any log call site fires.
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result};
 use fileid_log::level_filters::LevelFilter;
 
 mod filter;

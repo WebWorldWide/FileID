@@ -129,7 +129,7 @@ async fn start(sink: &Sink, model_kind: &str, cancel: &Arc<AtomicBool>, started:
 }
 
 /// A memory shortfall already carries a plain sentence; anything else stays in the log.
-fn load_failure_message(display: &str, error: &anyhow::Error) -> String {
+fn load_failure_message(display: &str, error: &crate::util::error::Error) -> String {
     match error.chain().find_map(|cause| cause.downcast_ref::<crate::util::model_memory::MemoryShortfall>()) {
         Some(shortfall) => shortfall.to_string(),
         None => format!("FileID couldn’t load {display}. Try again, or choose a smaller model in Settings."),
@@ -424,6 +424,7 @@ pub(crate) async fn run_batch(
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::format_err;
     use super::*;
 
     fn library_with(rows: &[(&str, &str, i64, Option<&str>)]) -> Arc<Mutex<rusqlite::Connection>> {
@@ -465,10 +466,10 @@ mod tests {
 
     #[test]
     fn a_load_failure_shows_a_plain_sentence_not_the_error_chain() {
-        let error = anyhow::anyhow!("mlx: weights.safetensors: Os {{ code: 2 }}").context("loading qwen3_vl_2b");
+        let error = format_err!("mlx: weights.safetensors: Os {{ code: 2 }}").context("loading qwen3_vl_2b");
         let message = load_failure_message("Qwen3-VL 2B", &error);
         assert_eq!(message, "FileID couldn’t load Qwen3-VL 2B. Try again, or choose a smaller model in Settings.");
-        let shortfall: anyhow::Error = crate::util::model_memory::MemoryShortfall("Not enough memory is free.".into()).into();
+        let shortfall: crate::util::error::Error = crate::util::model_memory::MemoryShortfall("Not enough memory is free.".into()).into();
         assert_eq!(load_failure_message("Qwen3-VL 2B", &shortfall.context("admission")), "Not enough memory is free.");
     }
 

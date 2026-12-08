@@ -1,6 +1,7 @@
 //! CLIP embedding queries (text → vector, file → vector) for the Library semantic search box and "similar files"; both
 //! emit `clipTextEmbedding`.
 
+use crate::util::error::{bail, format_err};
 use crate::ipc::{
     self, sink::Sink, ClipTextEmbedding, EngineError, EventPayload, IpcEvent, Wrap,
 };
@@ -12,7 +13,7 @@ pub(crate) async fn handle_embed_image_query(
 ) {
     let query_id = payload.query_id.clone();
 
-    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<Vec<f32>>> {
+    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<Option<Vec<f32>>> {
         let conn = db.lock();
         let blob: Option<Vec<u8>> = conn
             .query_row(
@@ -163,7 +164,7 @@ impl TextVectors {
         Self { entries: std::collections::VecDeque::new() }
     }
 
-    pub(crate) fn get_or_encode(&mut self, text: &str, encode: impl FnOnce() -> anyhow::Result<Vec<f32>>) -> anyhow::Result<Vec<f32>> {
+    pub(crate) fn get_or_encode(&mut self, text: &str, encode: impl FnOnce() -> crate::util::error::Result<Vec<f32>>) -> crate::util::error::Result<Vec<f32>> {
         if let Some(position) = self.entries.iter().position(|(key, _)| key == text) {
             let hit = self.entries.remove(position).expect("position came from this queue");
             let vector = hit.1.clone();
@@ -181,14 +182,14 @@ impl TextVectors {
 
 static TEXT_VECTORS: crate::util::sync::Mutex<TextVectors> = crate::util::sync::Mutex::new(TextVectors::new());
 
-pub(crate) fn embed_text_blocking(query: &str) -> anyhow::Result<Vec<f32>> {
+pub(crate) fn embed_text_blocking(query: &str) -> crate::util::error::Result<Vec<f32>> {
     if crate::coordinator::process_gpu_device_removed() {
-        anyhow::bail!(crate::models::runtime::GPU_DEVICE_REMOVED_MARKER);
+        bail!(crate::models::runtime::GPU_DEVICE_REMOVED_MARKER);
     }
     TEXT_VECTORS.lock().get_or_encode(query, || {
         CLIP_TEXT.with(load_clip_text, |model| {
             if crate::coordinator::process_gpu_device_removed() {
-                anyhow::bail!(crate::models::runtime::GPU_DEVICE_REMOVED_MARKER);
+                bail!(crate::models::runtime::GPU_DEVICE_REMOVED_MARKER);
             }
             model.embed(query)
         })?
@@ -219,18 +220,18 @@ pub(crate) fn prewarm_clip_text(db: &crate::util::sync::Mutex<rusqlite::Connecti
     }
 }
 
-fn load_clip_text() -> anyhow::Result<crate::models::clip_text::ClipText> {
+fn load_clip_text() -> crate::util::error::Result<crate::models::clip_text::ClipText> {
     let weights = crate::models::clip_text::default_weights_path()?;
     let dir = weights
         .parent()
-        .ok_or_else(|| anyhow::anyhow!("text weights have no parent dir"))?;
+        .ok_or_else(|| format_err!("text weights have no parent dir"))?;
     let vocab_path = dir.join("vocab.json");
     let merges_path = dir.join("merges.txt");
     let vocab = std::fs::read_to_string(&vocab_path).map_err(|e| {
-        anyhow::anyhow!("vocab.json missing at {}: {}", vocab_path.display(), e)
+        format_err!("vocab.json missing at {}: {}", vocab_path.display(), e)
     })?;
     let merges = std::fs::read_to_string(&merges_path).map_err(|e| {
-        anyhow::anyhow!("merges.txt missing at {}: {}", merges_path.display(), e)
+        format_err!("merges.txt missing at {}: {}", merges_path.display(), e)
     })?;
     let tokenizer = crate::models::ClipTokenizer::new(&vocab, &merges)?;
     crate::models::clip_text::ClipText::load(weights, tokenizer)
@@ -238,6 +239,7 @@ fn load_clip_text() -> anyhow::Result<crate::models::clip_text::ClipText> {
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::bail;
     use super::*;
     use crate::models::idle::{Park, PARK_AFTER};
 
@@ -271,7 +273,7 @@ mod tests {
         assert_eq!(ask(&mut vectors, "a dog").unwrap(), vec![5.0]);
         assert_eq!(ask(&mut vectors, "a dog").unwrap(), vec![5.0]);
         assert_eq!(calls, 1, "the second ask came from the kept vector");
-        assert!(vectors.get_or_encode("broken", || anyhow::bail!("no model")).is_err());
+        assert!(vectors.get_or_encode("broken", || bail!("no model")).is_err());
         assert_eq!(vectors.get_or_encode("broken", || Ok(vec![1.0])).unwrap(), vec![1.0], "the failure was not kept");
     }
 

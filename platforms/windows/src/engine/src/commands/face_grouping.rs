@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use anyhow::{bail, Result};
+use crate::util::error::{bail, Result};
 use crate::util::sync::Mutex;
 use rusqlite::Connection;
 

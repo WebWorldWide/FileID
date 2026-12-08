@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result};
+use crate::util::error::{Context as _, Result};
 
 use crate::ipc::{
     CommandPayload, Empty, EventPayload, FaceClusteringResult, IpcCommand, IpcEvent, ScanComplete, StartScanPayload,

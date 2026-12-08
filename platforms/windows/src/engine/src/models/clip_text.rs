@@ -3,11 +3,11 @@
 use crate::util::vector_math::l2_normalize;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result, compat as anyhow};
 use ndarray::Array2;
 
 use super::clip_tokenizer::ClipTokenizer;
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference_shim::{load_session, Dim, InferenceSession, InputSpec};
 
 const CONTEXT_LEN: usize = 77;
 

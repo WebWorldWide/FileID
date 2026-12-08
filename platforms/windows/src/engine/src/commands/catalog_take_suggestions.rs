@@ -1,5 +1,5 @@
 use crate::ipc::{CatalogTakeGroupMember, CatalogTakeGroupSuggestion};
-use anyhow::{ensure, Result};
+use crate::util::error::{ensure, Result};
 use rusqlite::{params, Connection};
 use std::collections::{BTreeSet, HashSet};
 

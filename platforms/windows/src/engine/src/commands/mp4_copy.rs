@@ -5,7 +5,7 @@ use super::media_recipes::{MediaProbe, MediaRuntime};
 use super::{media_native, mkv_copy};
 use fileid_video::demux::isobmff::fragments;
 use crate::ipc::ToolRecipe;
-use anyhow::{bail, ensure, Context, Result};
+use crate::util::error::{bail, ensure, format_err, Context, Result};
 use std::{
     fs::File,
     io::{BufWriter, Read, Seek, SeekFrom, Write},
@@ -154,7 +154,7 @@ fn read_layout<R: Read + Seek>(file: &mut R, length: u64) -> Result<Layout> {
         match &kind {
             b"moof" | b"mfra" => {
                 file.seek(SeekFrom::Start(0))?;
-                return fragments::scan(&mut *file, &AtomicBool::new(false)).map(Layout::Fragmented).map_err(|error| anyhow::anyhow!("{error}"));
+                return fragments::scan(&mut *file, &AtomicBool::new(false)).map(Layout::Fragmented).map_err(|error| format_err!("{error}"));
             }
             b"moov" if moov.is_none() => {
                 let body = size - header;

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use crate::util::error::{ensure, Context, Result};
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use tokio::sync::mpsc;
@@ -545,7 +545,7 @@ impl DbWriter {
                 }
 
                 if let Some(emb) = &f.clip_embedding {
-                    anyhow::ensure!(crate::models::clip_space::valid(emb), "Invalid CLIP embedding cannot be persisted");
+                    ensure!(crate::models::clip_space::valid(emb), "Invalid CLIP embedding cannot be persisted");
                     let bytes = floats_to_le_bytes(emb);
                     clip_stmt
                         .execute(params![file_id, bytes, crate::models::clip_space::model_id()])
@@ -1246,8 +1246,8 @@ pub(crate) const NFC_LATIN_COMPOSE: &[(u32, u32, u32)] = &[
 ];
 
 /// Encodes a 112×112 RGB crop as JPEG at face_crops/<face_id>.jpg (37 KB raw → ~5 KB at q85).
-fn save_face_crop(face_id: i64, crop_rgb_112: Vec<u8>) -> anyhow::Result<()> {
-    use anyhow::Context;
+fn save_face_crop(face_id: i64, crop_rgb_112: Vec<u8>) -> Result<()> {
+    use crate::util::error::Context;
     let dir = crate::paths::faces_dir().context("resolving faces dir")?;
     std::fs::create_dir_all(&dir).ok();
     let dest = dir.join(format!("{face_id}.jpg"));

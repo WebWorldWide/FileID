@@ -4,7 +4,7 @@
 //! Registered identifiers must match the canonical list byte-for-byte, and migrations are append-only: never edit one
 //! once committed, add vN+1.
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result};
 use rusqlite::Connection;
 
 const MIGRATION_TABLE_DDL: &str = r#"

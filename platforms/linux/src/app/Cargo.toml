@@ -41,7 +41,6 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 # Structured local-only logging through the engine's in-house subscriber. NEVER transmits.
 fileid-log = { version = "0.1.0", path = "../../../../shared/crates/fileid-log" }
 
-anyhow = "1"
 
 [dev-dependencies]
 # Tests drive the chat command in process, which needs the engine's model stack.

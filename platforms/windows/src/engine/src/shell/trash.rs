@@ -1,9 +1,9 @@
 // Trash via IFileOperation::DeleteItem with FOF_ALLOWUNDO: deletes go to the Recycle Bin so Explorer's "Restore" can undo them.
 // Each worker thread owns its own STA COM apartment, as IFileOperation requires.
 
-use anyhow::Result;
+use crate::util::error::{bail, Result};
 #[cfg(windows)]
-use anyhow::Context;
+use crate::util::error::Context;
 use std::path::Path;
 
 #[cfg(windows)]
@@ -37,12 +37,12 @@ fn trash_path_checked(
     let probe = crate::util::path_safety::to_extended_length(path);
     if std::fs::symlink_metadata(&probe).is_err() {
         if expected.is_some() {
-            anyhow::bail!("claimed Trash source disappeared before the Recycle Bin operation");
+            bail!("claimed Trash source disappeared before the Recycle Bin operation");
         }
         return Ok(());
     }
     if let Some(expected) = expected && crate::platform::file_identity(path) != Some(expected) {
-        anyhow::bail!("claimed Trash source identity changed before the Recycle Bin operation");
+        bail!("claimed Trash source identity changed before the Recycle Bin operation");
     }
 
     let wide: Vec<u16> = path
@@ -65,11 +65,11 @@ fn trash_path_checked(
                 SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)
                     .context("SHCreateItemFromParsingName")?;
             if let Some(expected) = expected && crate::platform::file_identity(path) != Some(expected) {
-                anyhow::bail!("claimed Trash source identity changed while binding the Recycle Bin item");
+                bail!("claimed Trash source identity changed while binding the Recycle Bin item");
             }
             op.DeleteItem(&item, None).context("DeleteItem queue")?;
             if let Some(expected) = expected && crate::platform::file_identity(path) != Some(expected) {
-                anyhow::bail!("claimed Trash source identity changed before Recycle Bin execution");
+                bail!("claimed Trash source identity changed before Recycle Bin execution");
             }
             op.PerformOperations().context("PerformOperations")?;
             if op
@@ -77,10 +77,10 @@ fn trash_path_checked(
                 .context("GetAnyOperationsAborted")?
                 .as_bool()
             {
-                anyhow::bail!("Recycle Bin operation was aborted");
+                bail!("Recycle Bin operation was aborted");
             }
             if std::fs::symlink_metadata(&probe).is_ok() {
-                anyhow::bail!("Recycle Bin operation completed without removing the claimed file");
+                bail!("Recycle Bin operation completed without removing the claimed file");
             }
             Ok(())
         })();
@@ -92,7 +92,7 @@ fn trash_path_checked(
         if let Err(e) = result {
             let path_len = wide.len().saturating_sub(1);
             if path_len > 260 {
-                anyhow::bail!(
+                bail!(
                     "Path is too long for the Recycle Bin ({path_len} chars > 260); Windows shell \
                      delete can't handle it without long-path support. Shorten the path or remove \
                      the file manually. (underlying error: {e})"
@@ -106,7 +106,7 @@ fn trash_path_checked(
 
 #[cfg(not(windows))]
 pub fn trash_path(_path: &Path) -> Result<()> {
-    anyhow::bail!("trash not available on this platform")
+    bail!("trash not available on this platform")
 }
 
 pub(crate) fn trash_path_as(

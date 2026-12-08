@@ -31,7 +31,7 @@ fn fixture(kill_fails: bool) -> (OwnedProcess, ProcessTracker, tokio::sync::watc
 async fn wait_reaped(child: &OwnedProcess) {
     tokio::time::timeout(Duration::from_secs(5), async { while child.handle.state.borrow().exit.is_none() { tokio::task::yield_now().await; } }).await.unwrap();
 }
-fn runtime_error() -> anyhow::Error { anyhow!("generated runtime unavailable").context("candidate startup") }
+fn runtime_error() -> crate::util::error::Error { format_err!("generated runtime unavailable").context("candidate startup") }
 
 #[tokio::test]
 async fn fallback_guard_sticky_failed_reaped_denies_candidate_and_cli_without_erasing_failure() {

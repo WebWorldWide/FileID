@@ -2,6 +2,7 @@
 //! aspect-preserved, never upscaled), base64-encoded into `thumbnailGenerated`. On ANY failure the reply carries empty
 //! `bytes` (no frame), so an app waiting on it moves on at once instead of timing out, and a redacted warning is logged.
 
+use crate::util::error::{format_err, Result};
 use std::sync::OnceLock;
 
 
@@ -44,14 +45,14 @@ fn requested_long_side(max_pixel_size: Option<i64>) -> u32 {
     max_pixel_size.map_or(THUMB_LONG_SIDE, |size| size.clamp(MIN_LONG_SIDE as i64, MAX_LONG_SIDE as i64) as u32)
 }
 
-async fn build_thumbnail_b64(path: &str, long_side: u32) -> anyhow::Result<String> {
+async fn build_thumbnail_b64(path: &str, long_side: u32) -> Result<String> {
     let _permit = extract_semaphore().acquire().await?;
     let p = std::path::PathBuf::from(path);
     let frame = tokio::task::spawn_blocking(move || crate::shell::video::keyframe_25pct(&p)).await??;
 
     let crate::shell::video::VideoFrame { width, height, rgb, .. } = frame;
     let src = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
-        .ok_or_else(|| anyhow::anyhow!("video frame buffer mismatch"))?;
+        .ok_or_else(|| format_err!("video frame buffer mismatch"))?;
 
     let (dst_w, dst_h) = fit_long_side(width, height, long_side);
     let resized = src.resize(dst_w, dst_h, fileid_image::Filter::Triangle);

@@ -1,5 +1,5 @@
 use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
-use anyhow::{anyhow, bail, Context, Result};
+use crate::util::error::{bail, format_err, Context, Error, Result};
 use tokio::{io::AsyncReadExt, process::Command};
 use crate::resource_scheduler::{Demand, Lease, ResourceScheduler};
 use super::{native_admission::{reserve_host, HostAdmissionError}, native_process::{OwnedProcess, ProcessTracker}};
@@ -27,20 +27,20 @@ pub(crate) async fn run_probe(
     tracker: &ProcessTracker, deadline: Duration,
 ) -> Result<ProbeOutput> {
     let resources = reserve_host(scheduler, Demand { memory_mb: 128, cpu: 1, io: 1 }, cancel.clone()).await?;
-    if cancel.load(Ordering::Relaxed) { return Err(HostAdmissionError(anyhow!("Native probe cancelled before spawn")).into()); }
+    if cancel.load(Ordering::Relaxed) { return Err(HostAdmissionError(format_err!("Native probe cancelled before spawn")).into()); }
     command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let (process, stdout, stderr) = OwnedProcess::spawn_piped(&mut command, Some(resources.clone()), tracker)
         .map_err(HostAdmissionError)?;
     let result = tokio::select! {
         biased;
-        _ = wait_cancelled(&cancel) => Err(anyhow!("Native probe cancelled")),
+        _ = wait_cancelled(&cancel) => Err(format_err!("Native probe cancelled")),
         result = tokio::time::timeout(deadline, async {
             let stdout = stdout.context("missing native probe stdout")?;
             let stderr = stderr.context("missing native probe stderr")?;
             let (stdout, stderr) = tokio::try_join!(read_pipe(stdout), read_pipe(stderr))?;
             let status = process.wait_exit().await?;
-            Ok::<_, anyhow::Error>((status, stdout, stderr))
-        }) => result.unwrap_or_else(|_| Err(anyhow!("Native probe timed out"))),
+            Ok::<_, Error>((status, stdout, stderr))
+        }) => result.unwrap_or_else(|_| Err(format_err!("Native probe timed out"))),
     };
     let cleanup = process.shutdown().await;
     let (status, stdout, stderr) = match (result, cleanup) {

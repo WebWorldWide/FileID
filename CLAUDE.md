@@ -7,7 +7,7 @@ On-device AI file organizer: tag, dedupe, restructure, and rename tens of thousa
 ```
 FileID/
 ├── platforms/
-│   ├── apple/      ← macOS — Swift / SwiftUI / MLX / GRDB
+│   ├── apple/      ← macOS — Swift / SwiftUI / MLX / SQLite3
 │   ├── windows/    ← Windows — Rust engine ('fileid-engine') + WinUI 3 / .NET 10
 │   └── linux/      ← Rust engine + native GTK4 / libadwaita app
 ├── shared/
@@ -24,7 +24,7 @@ All three desktop apps implement six tabs (Library · People · Cleanup · Deep 
 
 Read the one for the work in front of you:
 - `platforms/windows/CLAUDE.md` — Rust engine, WinUI 3, tract (CPU inference), llama.cpp.
-- `platforms/apple/CLAUDE.md` — SwiftUI app + FileIDAppleKit adapters, MLX, GRDB.
+- `platforms/apple/CLAUDE.md` — SwiftUI app + FileIDAppleKit adapters, MLX, SQLite3 reads.
 - `platforms/linux/CLAUDE.md` — Rust engine client, GTK4/libadwaita, and Linux packaging.
 
 ## Cross-platform principles (apply everywhere)

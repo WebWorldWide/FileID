@@ -52,7 +52,7 @@ pub(crate) async fn handle_wipe_library(
         }
     };
 
-    let wiped = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+    let wiped = tokio::task::spawn_blocking(move || -> crate::util::error::Result<()> {
         let conn = db.lock();
         db::wipe_all(&conn)
     })

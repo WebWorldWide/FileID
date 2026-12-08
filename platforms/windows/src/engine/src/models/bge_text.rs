@@ -4,9 +4,9 @@
 use crate::util::vector_math::l2_normalize;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result, compat as anyhow};
 use ndarray::Array2;
-use super::inference::{Dim, Dtype, InferenceSession, Input, InputSpec};
+use super::inference_shim::{Dim, Dtype, InferenceSession, Input, InputSpec};
 use super::wordpiece_tokenizer::WordPieceTokenizer;
 
 const HIDDEN: usize = 384;

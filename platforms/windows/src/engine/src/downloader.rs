@@ -2,7 +2,7 @@
 // Privacy: this is the **only** network code in the engine. Every URL comes from the canonical SHA256-pinned manifest in `shared/docs/MODELS.md`; there is no telemetry and nothing to opt out of.
 
 use crate::util::hex;
-use anyhow::{Context, Result};
+use crate::util::error::{bail, ensure, format_err, Context, Error, Result};
 use fileid_http::{Client, RedirectPolicy, Scheme, TrustRoots, Url};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -105,7 +105,7 @@ fn message_indicates_pin_failure(msg: &str) -> bool {
 }
 
 /// rustls reports a chain that doesn't end at a pinned root as `invalid peer certificate: UnknownIssuer`, but only as Display text on the io error under the client's connect error (no typed variant survives), so a string match over the error chain is the only stable detection. `chain()` descends every context layer and wrapped source, so it finds the message wherever the retry loops buried it.
-pub fn chain_has_pin_failure(err: &anyhow::Error) -> bool {
+pub fn chain_has_pin_failure(err: &Error) -> bool {
     err.chain().any(|e| message_indicates_pin_failure(&e.to_string()))
 }
 
@@ -118,8 +118,8 @@ fn io_error_is_disk_full(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::StorageFull || raw_disk_full
 }
 
-/// Disk-full detection for install failures: anyhow's Display drops the io source, so without this walk an ENOSPC surfaces as a connection problem with retry advice that can never work.
-pub fn chain_has_disk_full(err: &anyhow::Error) -> bool {
+/// Disk-full detection for install failures: an error's Display shows only its outermost context, so without this walk an ENOSPC surfaces as a connection problem with retry advice that can never work.
+pub fn chain_has_disk_full(err: &Error) -> bool {
     err.chain()
         .any(|e| e.downcast_ref::<std::io::Error>().is_some_and(io_error_is_disk_full))
 }
@@ -147,7 +147,7 @@ fn check_size_plausible(actual: u64, expected: Option<u64>, url: &str) -> Result
         && expected > 0 {
             let floor = (expected / 4).max(1);
             if actual < floor {
-                anyhow::bail!(
+                bail!(
                     "size sanity failed for {url}: got {actual} bytes, expected \
                      ~{expected} (floor {floor}) — likely a truncated download or \
                      an error page, not the model"
@@ -221,7 +221,7 @@ where
         let host = Url::parse(&request.url)
             .map(|u| u.host().to_string())
             .unwrap_or_else(|_| "<unparseable>".to_string());
-        anyhow::bail!("refusing to download: host '{host}' is not on the https egress allowlist");
+        bail!("refusing to download: host '{host}' is not on the https egress allowlist");
     }
     if let Some(parent) = request.destination.parent() {
         tokio::fs::create_dir_all(parent).await
@@ -238,7 +238,7 @@ where
     let started = Instant::now();
     let bytes_done = Arc::new(AtomicU64::new(0));
     let mut total: Option<u64> = None;
-    let mut last_err: Option<anyhow::Error> = None;
+    let mut last_err: Option<Error> = None;
     let mut budget = RetryBudget::new();
 
     'attempts: loop {
@@ -258,7 +258,7 @@ where
             tokio::time::sleep(backoff).await;
         }
         if cancel.load(Ordering::Relaxed) {
-            anyhow::bail!("download cancelled");
+            bail!("download cancelled");
         }
 
         // Honor the global HTTP semaphore so the simple path can't sneak past the concurrency cap; re-acquired each attempt so a long backoff doesn't hog a permit.
@@ -273,7 +273,7 @@ where
         let mut resp = match req_builder.send().await {
             Ok(r) => r,
             Err(e) => {
-                last_err = Some(anyhow::Error::new(e).context("issuing GET"));
+                last_err = Some(Error::new(e).context("issuing GET"));
                 continue 'attempts;
             }
         };
@@ -284,7 +284,7 @@ where
             {
                 tokio::time::sleep(Duration::from_secs(s.min(60))).await;
             }
-            last_err = Some(anyhow::anyhow!("HTTP {status}"));
+            last_err = Some(format_err!("HTTP {status}"));
             continue 'attempts;
         }
         // HTTP 416 on a resume means the existing `.part` is at/past the server's file length (stale or already complete): discard it and restart from 0 rather than bailing permanently.
@@ -293,14 +293,14 @@ where
                 "HTTP 416 on resume; discarding stale part and restarting from 0");
             let _ = tokio::fs::remove_file(&tmp).await;
             bytes_done.store(0, Ordering::Relaxed);
-            last_err = Some(anyhow::anyhow!("HTTP 416 (stale part, restarting)"));
+            last_err = Some(format_err!("HTTP 416 (stale part, restarting)"));
             continue 'attempts;
         }
         if status.is_client_error() {
-            anyhow::bail!("non-2xx response: HTTP {status} for {}", request.url);
+            bail!("non-2xx response: HTTP {status} for {}", request.url);
         }
         if !status.is_success() {
-            last_err = Some(anyhow::anyhow!("HTTP {status}"));
+            last_err = Some(format_err!("HTTP {status}"));
             continue 'attempts;
         }
 
@@ -340,28 +340,28 @@ where
         let mut last_report = bytes_done.load(Ordering::Relaxed);
         // Time floor alongside the byte gate: on a fast connection 1 MB intervals alone still fire tens of events per second (see PROGRESS_THROTTLE_MS).
         let mut last_report_at = Instant::now();
-        let mut chunk_err: Option<anyhow::Error> = None;
+        let mut chunk_err: Option<Error> = None;
 
         loop {
             let chunk = match resp.chunk().await {
                 Ok(Some(c)) => c,
                 Ok(None) => break,
                 Err(e) => {
-                    chunk_err = Some(anyhow::Error::new(e).context("reading chunk"));
+                    chunk_err = Some(Error::new(e).context("reading chunk"));
                     break;
                 }
             };
             if cancel.load(Ordering::Relaxed) {
-                anyhow::bail!("download cancelled mid-chunk");
+                bail!("download cancelled mid-chunk");
             }
             let current = bytes_done.load(Ordering::Relaxed);
             let next = current
                 .checked_add(chunk.len() as u64)
-                .ok_or_else(|| anyhow::anyhow!("download byte count overflow for {}", request.url))?;
+                .ok_or_else(|| format_err!("download byte count overflow for {}", request.url))?;
             if next > hard_limit {
                 drop(file);
                 let _ = tokio::fs::remove_file(&tmp).await;
-                anyhow::bail!(
+                bail!(
                     "download exceeded hard byte limit for {}: next chunk would reach {} bytes (limit {})",
                     request.url,
                     next,
@@ -372,7 +372,7 @@ where
                 h.update(&chunk);
             }
             if let Err(e) = tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await {
-                return Err(anyhow::Error::new(e).context("writing chunk"));
+                return Err(Error::new(e).context("writing chunk"));
             }
             let cur = bytes_done.fetch_add(chunk.len() as u64, Ordering::Relaxed) + chunk.len() as u64;
             if cur - last_report >= PROGRESS_REPORT_INTERVAL_BYTES
@@ -420,7 +420,7 @@ where
             };
             if !expected.eq_ignore_ascii_case(&got_hex) {
                 let _ = tokio::fs::remove_file(&tmp).await;
-                anyhow::bail!(
+                bail!(
                     "SHA256 mismatch for {}: expected {expected}, got {got_hex}",
                     request.url
                 );
@@ -448,7 +448,7 @@ where
         return Ok(());
     }
 
-    Err(last_err.unwrap_or_else(|| anyhow::anyhow!("simple download exhausted retries")))
+    Err(last_err.unwrap_or_else(|| format_err!("simple download exhausted retries")))
 }
 
 /// A progress update a chunk task posts to the drainer. `Advanced` is fresh bytes written to a `.part-NN`; `Rewound` un-counts the on-disk prefix of a part discarded for a clean re-fetch (a 416, or a 200 full-body answer to a resume) that `resume_seed_bytes` or an earlier `Advanced` already counted. Routed over the channel, not a direct `fetch_sub`, so the drainer (sole writer of the counter) applies the rewind after this part's own adds and can never underflow.
@@ -520,7 +520,7 @@ where
         let host = Url::parse(&request.url)
             .map(|u| u.host().to_string())
             .unwrap_or_else(|_| "<unparseable>".to_string());
-        anyhow::bail!("refusing to download: host '{host}' is not on the https egress allowlist");
+        bail!("refusing to download: host '{host}' is not on the https egress allowlist");
     }
     if let Some(length) = destination_matches_pin(&request, &cancel).await {
         progress(DownloadProgress {
@@ -532,7 +532,7 @@ where
         return Ok(());
     }
     if cancel.load(Ordering::Relaxed) {
-        anyhow::bail!("download cancelled");
+        bail!("download cancelled");
     }
     if let Some(parent) = request.destination.parent() {
         tokio::fs::create_dir_all(parent).await
@@ -647,18 +647,18 @@ where
     }
     drop(tx); // close the sender so the drainer exits when all chunks finish
 
-    let mut first_err: Option<anyhow::Error> = None;
+    let mut first_err: Option<Error> = None;
     for t in tasks {
         match t.await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => { if first_err.is_none() { first_err = Some(e); } }
-            Err(e) => { if first_err.is_none() { first_err = Some(anyhow::anyhow!(e)); } }
+            Err(e) => { if first_err.is_none() { first_err = Some(format_err!(e)); } }
         }
     }
     let _ = progress_handle.await;
     if let Some(e) = first_err { return Err(e); }
     if cancel.load(Ordering::Relaxed) {
-        anyhow::bail!("download cancelled");
+        bail!("download cancelled");
     }
 
     let combined = request.destination.with_extension(format!(
@@ -699,7 +699,7 @@ where
             for i in 0..PARALLEL_PARTS {
                 let _ = tokio::fs::remove_file(part_file_path(&request.destination, i)).await;
             }
-            anyhow::bail!(
+            bail!(
                 "SHA256 mismatch for {}: expected {expected}, got {got}",
                 request.url
             );
@@ -713,7 +713,7 @@ where
         for i in 0..PARALLEL_PARTS {
             let _ = tokio::fs::remove_file(part_file_path(&request.destination, i)).await;
         }
-        anyhow::bail!(
+        bail!(
             "assembled size mismatch for {}: got {actual_len} bytes, expected {total}",
             request.url
         );
@@ -830,7 +830,7 @@ async fn download_range_with_retry(
     let mut budget = RetryBudget::new();
     let mut retrying = false;
     // Kept so the exhausted-retries bail preserves the underlying cause; otherwise a TLS pin failure degraded to an opaque "range exhausted retries" with no source chain to classify.
-    let mut last_err: Option<anyhow::Error> = None;
+    let mut last_err: Option<Error> = None;
 
     'retry: loop {
         let range_len = end - start + 1;
@@ -855,14 +855,14 @@ async fn download_range_with_retry(
                 let msg = format!("range exhausted retries (start={start})");
                 return Err(match last_err {
                     Some(e) => e.context(msg),
-                    None => anyhow::anyhow!(msg),
+                    None => format_err!(msg),
                 });
             };
             tokio::time::sleep(backoff).await;
         }
         retrying = true;
         if cancel.load(Ordering::Relaxed) {
-            anyhow::bail!("range cancelled (start={start})");
+            bail!("range cancelled (start={start})");
         }
 
         // Global HTTP concurrency cap: stops three concurrent prewarms × 12 range-GETs tripping HuggingFace's per-IP rate limit. Held for this attempt, released on drop.
@@ -879,7 +879,7 @@ async fn download_range_with_retry(
             Ok(r) => r,
             Err(e) => {
                 fileid_log::warn!(?e, "range GET failed; retrying");
-                last_err = Some(anyhow::Error::new(e).context("issuing range GET"));
+                last_err = Some(Error::new(e).context("issuing range GET"));
                 continue;
             }
         };
@@ -889,7 +889,7 @@ async fn download_range_with_retry(
             {
                 tokio::time::sleep(Duration::from_secs(s.min(60))).await;
             }
-            last_err = Some(anyhow::anyhow!("HTTP {status}"));
+            last_err = Some(format_err!("HTTP {status}"));
             continue;
         }
         // Resume-recovery classification (parity with download_simple): a 416 on a resume (stale part) and a 200 full-body answer to a partial request both discard the part and re-fetch cleanly rather than bailing the whole parallel download. A 416 with nothing on disk, or any other non-2xx, is a genuine error.
@@ -903,11 +903,11 @@ async fn download_range_with_retry(
                 // Un-count the discarded bytes: `existing_len` (> 0 on every DiscardAndRetry) is exactly what this part already contributed to bytes_done, and the re-fetch restarts from offset 0, so without this the prefix is counted twice and the bar overshoots 100%. Sent over `tx` so the drainer applies it after this part's queued `Advanced` deltas; a direct subtract could overtake them and underflow.
                 let _ = tx.send(PartProgress::Rewound(existing_len)).await;
                 let _ = tokio::fs::remove_file(part_path).await;
-                last_err = Some(anyhow::anyhow!("range resume answered HTTP {status} (restarted)"));
+                last_err = Some(format_err!("range resume answered HTTP {status} (restarted)"));
                 continue;
             }
             RangeResumeAction::Bail => {
-                anyhow::bail!("range {range_header}: HTTP {status}");
+                bail!("range {range_header}: HTTP {status}");
             }
         }
 
@@ -922,12 +922,12 @@ async fn download_range_with_retry(
                 Err(e) => {
                     // Retry by continuing the OUTER loop, not recursing while holding `_permit`: recursion acquired a second permit, and under throttling all 8 holders could recurse and block on a 9th, a permanent deadlock. `continue` drops `_permit`; the loop re-stats the .part and resumes via Range on the progress-aware backoff.
                     fileid_log::warn!(?e, "stream error; retrying range");
-                    last_err = Some(anyhow::Error::new(e).context("reading range chunk"));
+                    last_err = Some(Error::new(e).context("reading range chunk"));
                     continue 'retry;
                 }
             };
             if cancel.load(Ordering::Relaxed) {
-                anyhow::bail!("range cancelled mid-chunk (start={start})");
+                bail!("range cancelled mid-chunk (start={start})");
             }
             tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await
                 .context("writing range chunk")?;
@@ -952,7 +952,7 @@ pub async fn fetch_repo_listing(
         && !repo.contains("..")
         && revision.len() == 40
         && revision.bytes().all(|b| b.is_ascii_hexdigit());
-    anyhow::ensure!(well_formed, "refusing to list an unpinned model repository");
+    ensure!(well_formed, "refusing to list an unpinned model repository");
     let request = DownloadRequest {
         url: format!("https://huggingface.co/api/models/{repo}/tree/{revision}?recursive=true"),
         destination: scratch.to_path_buf(),
@@ -963,8 +963,8 @@ pub async fn fetch_repo_listing(
     let bytes = match fetched {
         Ok(()) => match tokio::fs::metadata(scratch).await {
             Ok(meta) if meta.len() <= MAX_LISTING_BYTES => tokio::fs::read(scratch).await.context("reading the model file listing"),
-            Ok(_) => Err(anyhow::anyhow!("the model file listing is too large")),
-            Err(err) => Err(anyhow::Error::new(err).context("reading the model file listing")),
+            Ok(_) => Err(format_err!("the model file listing is too large")),
+            Err(err) => Err(Error::new(err).context("reading the model file listing")),
         },
         Err(err) => Err(err),
     };
@@ -1008,7 +1008,7 @@ pub fn install_model_blocking(
     let required_free = required_install_free_bytes(download_bytes);
     if let Ok(models_dir) = crate::paths::models_dir()
         && let Some(available) = crate::platform::available_disk_bytes(&models_dir) {
-            anyhow::ensure!(
+            ensure!(
                 available >= required_free,
                 "{} needs about {:.1} GB free while verified download parts are staged, but only {:.1} GB is available on the models drive",
                 model.display_name,
@@ -1027,7 +1027,7 @@ pub fn install_model_blocking(
         let file_count = model.files.len();
         for (idx, file) in model.files.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) {
-                anyhow::bail!("install cancelled");
+                bail!("install cancelled");
             }
             let file_name = file
                 .dest
@@ -1061,7 +1061,7 @@ pub fn install_model_blocking(
                 let dest = file.dest.clone();
                 tokio::task::spawn_blocking(move || crate::util::zip::extract_into_parent(&dest))
                     .await
-                    .unwrap_or_else(|e| Err(anyhow::anyhow!("zip extract task panicked: {e}")))
+                    .unwrap_or_else(|e| Err(format_err!("zip extract task panicked: {e}")))
                     .with_context(|| format!("extracting {file_name}"))?;
                 let _ = tokio::fs::remove_file(&file.dest).await;
             }
@@ -1091,6 +1091,7 @@ pub fn install_model_blocking(
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::{format_err, Error};
     use super::{
         apply_part_progress, chain_has_disk_full, chain_has_pin_failure, check_size_plausible,
         classify_range_status, download_url_allowed, message_indicates_pin_failure,
@@ -1157,8 +1158,8 @@ mod tests {
     }
 
     #[test]
-    fn chain_disk_full_detected_through_anyhow_context_layers() {
-        let err = anyhow::Error::new(std::io::Error::new(
+    fn chain_disk_full_detected_through_context_layers() {
+        let err = Error::new(std::io::Error::new(
             std::io::ErrorKind::StorageFull,
             "There is not enough space on the disk. (os error 112)",
         ))
@@ -1166,14 +1167,14 @@ mod tests {
         .context("downloading model.onnx");
         assert!(chain_has_disk_full(&err));
 
-        let conn = anyhow::Error::new(std::io::Error::new(
+        let conn = Error::new(std::io::Error::new(
             std::io::ErrorKind::ConnectionReset,
             "connection reset by peer",
         ))
         .context("writing range chunk");
         assert!(!chain_has_disk_full(&conn));
 
-        let plain = anyhow::anyhow!("HTTP 503 Service Unavailable").context("issuing GET");
+        let plain = format_err!("HTTP 503 Service Unavailable").context("issuing GET");
         assert!(!chain_has_disk_full(&plain));
     }
 
@@ -1183,10 +1184,10 @@ mod tests {
         let server = TestServer::https(|_| Reply::new(200, "never delivered")).await;
         let client = super::build_shared_client().unwrap();
         let error = client.get(&server.url("/model.onnx")).send().await.expect_err("handshake must fail");
-        let err = anyhow::Error::new(error).context("issuing GET").context("downloading model.onnx");
+        let err = Error::new(error).context("issuing GET").context("downloading model.onnx");
         assert!(chain_has_pin_failure(&err));
 
-        let plain = anyhow::anyhow!("HTTP 429").context("issuing GET");
+        let plain = format_err!("HTTP 429").context("issuing GET");
         assert!(!chain_has_pin_failure(&plain));
     }
 

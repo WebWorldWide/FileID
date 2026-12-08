@@ -130,7 +130,7 @@ pub(crate) fn load(
     file_id: i64,
     face_model: Option<&str>,
     processing: &str,
-) -> anyhow::Result<NamingContext> {
+) -> crate::util::error::Result<NamingContext> {
     let row: Option<(String, i64, Option<f64>)> = conn
         .query_row("SELECT path_text,size_bytes,modified_at FROM files WHERE id=?1", [file_id], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
@@ -227,7 +227,7 @@ impl NamingContext {
         (key(&stem) != key(&original)).then_some(stem)
     }
 
-    pub(crate) fn validate(&self, conn: &Connection) -> anyhow::Result<()> {
+    pub(crate) fn validate(&self, conn: &Connection) -> crate::util::error::Result<()> {
         match load(conn, self.file_id, self.face_model.as_deref(), &self.processing) {
             Ok(current) if current == *self => Ok(()),
             _ => Err(EvidenceChanged.into()),
@@ -334,7 +334,7 @@ mod tests {
             .unwrap();
     }
 
-    fn context(f: &Fixture, model: Option<&str>) -> anyhow::Result<NamingContext> {
+    fn context(f: &Fixture, model: Option<&str>) -> crate::util::error::Result<NamingContext> {
         load(&f.conn, 1, model, PROCESSING)
     }
 

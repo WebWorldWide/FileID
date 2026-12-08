@@ -4,7 +4,7 @@ use super::chat_intent::{asked_inside, asks_why, files_named, off_topic, parse_i
 use super::chat_search::SearchPlan;
 use crate::ipc::sink::Sink;
 use crate::ipc::{CatalogHit, ChatAction, ChatMessage, ChatRequest, ChatResponse, EventPayload, IpcEvent, Wrap};
-use anyhow::{anyhow, bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use crate::util::sync::Mutex;
 use crate::catalog_index::Revision;
 use crate::models::idle::{IdleSlot, PARK_AFTER};
@@ -197,7 +197,7 @@ fn prepare_unlocked_with(database: &Mutex<Connection>, request: &ChatRequest, se
 }
 
 pub(super) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(move || crate::util::qos::interactive(work)).await.map_err(|error| anyhow!(error))?
+    tokio::task::spawn_blocking(move || crate::util::qos::interactive(work)).await.map_err(|error| format_err!(error))?
 }
 
 async fn send_with_model(sink: &Sink, database: Arc<Mutex<Connection>>, request: ChatRequest, model: &str, requested: &str) -> Result<()> {
@@ -319,8 +319,8 @@ fn smaller_model_note(requested: &str, used: &str) -> String {
 const NOT_STARTED_NOTE: &str = " The local AI model couldn't be started, so these are the matching files. Nothing was downloaded.";
 
 enum Summary {
-    NotStarted(anyhow::Error),
-    Failed(anyhow::Error),
+    NotStarted(crate::util::error::Error),
+    Failed(crate::util::error::Error),
 }
 
 async fn summarize(model: &str, plain: &str, cancel: Arc<AtomicBool>) -> Result<String, Summary> {
@@ -366,7 +366,7 @@ async fn summarize_mlx(
             Err(error) => return Err(Summary::NotStarted(error)),
         }
     }
-    let Some((lease, used)) = loaded else { return Err(Summary::NotStarted(anyhow!("no model could be loaded"))) };
+    let Some((lease, used)) = loaded else { return Err(Summary::NotStarted(format_err!("no model could be loaded"))) };
     let lease = tokio::sync::Mutex::new(lease);
     let complete = |prompt: String| {
         let cancel = cancel.clone();
@@ -693,7 +693,7 @@ fn live_semantic(conn: &Connection, request: &ChatRequest, query: &str) -> Found
             "resultScope": "files",
             "rootID": request.context.as_ref().and_then(|chat| chat.root_id),
         }));
-        if let Ok(judged) = search.map_err(anyhow::Error::from).and_then(|search| index.judged(&search, &crate::models::search_strength::live_encoder))
+        if let Ok(judged) = search.map_err(crate::util::error::Error::from).and_then(|search| index.judged(&search, &crate::models::search_strength::live_encoder))
             && judged.response.status == "ok" {
                 found.lists.push(judged.response.hits);
                 found.weak = judged.weak.unwrap_or_default();
@@ -1565,7 +1565,7 @@ mod tests {
         let complete = move |prompt: String| {
             let mut log = log.lock();
             log.push(prompt);
-            std::future::ready(replies.get(log.len() - 1).cloned().ok_or_else(|| anyhow!("no more replies")))
+            std::future::ready(replies.get(log.len() - 1).cloned().ok_or_else(|| format_err!("no more replies")))
         };
         (prompts, complete)
     }

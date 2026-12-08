@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::{Context as _, Result};
+use fileid_engine::util::error::{Context as _, Result};
 
 /// Resolved run context threaded into the app.
 pub struct Ctx {

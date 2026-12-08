@@ -8,7 +8,7 @@ description = "Benchmark binaries for the in-house components. One feature per c
 
 [features]
 http = ["dep:fileid-http", "dep:tokio"]
-ann = ["dep:fileid-ann", "dep:sha2", "dep:ring", "dep:anyhow"]
+ann = ["dep:fileid-ann", "dep:sha2", "dep:ring"]
 walk = []
 log = ["dep:libc", "dep:fileid-log"]
 mem = ["dep:libc"]
@@ -37,7 +37,6 @@ fileid-log = { path = "../../crates/fileid-log", optional = true }
 libc = { version = "0.2", optional = true }
 sha2 = { version = "0.11", optional = true }
 ring = { version = "0.17", default-features = false, optional = true }
-anyhow = { version = "1", optional = true }
 
 [[bin]]
 name = "new_http"
