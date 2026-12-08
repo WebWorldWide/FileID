@@ -62,7 +62,7 @@ pub fn register() {
         return;
     }
     let Some(fonts_dir) = bundled_dir().and_then(|dir| dir.canonicalize().ok()) else {
-        tracing::debug!("brand fonts not bundled; using system fallbacks");
+        fileid_log::debug!("brand fonts not bundled; using system fallbacks");
         return;
     };
     let system_config = std::env::var_os("FONTCONFIG_FILE")
@@ -83,7 +83,7 @@ pub fn register() {
     match written {
         // SAFETY: called from main before GTK or any worker thread starts.
         Ok(()) => unsafe { std::env::set_var("FONTCONFIG_FILE", &config_path) },
-        Err(error) => tracing::warn!(%error, "could not register the bundled fonts"),
+        Err(error) => fileid_log::warn!(%error, "could not register the bundled fonts"),
     }
 }
 

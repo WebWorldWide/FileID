@@ -262,7 +262,7 @@ where
     }
 
     if let Err(error) = std::fs::remove_dir_all(&backup) {
-        tracing::warn!(
+        fileid_log::warn!(
             backup = %crate::platform::redact_path_for_log(&backup),
             ?error,
             "zip promotion succeeded but the safety backup could not be removed"

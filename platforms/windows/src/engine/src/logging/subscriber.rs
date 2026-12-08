@@ -1,18 +1,14 @@
-//! The `tracing` subscriber: one filter in front of a few outputs, each with its own format and maximum level. An
-//! event is formatted once per output into a reused per-thread buffer and handed to the output's writer as one line.
-//! Spans are not tracked; no code here or in the dependencies opens one.
+//! The in-house `fileid-log` subscriber: one filter in front of a few outputs, each with its own format and maximum
+//! level. An event is formatted once per output into a reused per-thread buffer and handed to the output's writer as
+//! one line. Spans are not tracked.
 
+use std::any::Any;
 use std::cell::RefCell;
-use std::fmt;
 use std::io::Write as _;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tracing::field::{Field, Visit};
-use tracing::level_filters::LevelFilter;
-use tracing::span::{Attributes, Id, Record};
-use tracing::subscriber::Interest;
-use tracing::{Event, Level, Metadata};
+pub(crate) use fileid_log::Fields;
+use fileid_log::{Level, LevelFilter};
 
 use super::filter::Filter;
 use super::{json_lines, text};
@@ -44,68 +40,6 @@ impl LineWriter for Stderr {
     }
 }
 
-/// A field visitor keyed by name, so an event and a bridged `log` record feed the formats the same way. Anything not
-/// overridden is recorded through its `Debug` form, as `tracing::field::Visit` does.
-pub(crate) trait Fields {
-    fn debug(&mut self, name: &str, value: &dyn fmt::Debug);
-
-    fn str(&mut self, name: &str, value: &str) {
-        self.debug(name, &value);
-    }
-
-    fn i64(&mut self, name: &str, value: i64) {
-        self.debug(name, &value);
-    }
-
-    fn u64(&mut self, name: &str, value: u64) {
-        self.debug(name, &value);
-    }
-
-    fn bool(&mut self, name: &str, value: bool) {
-        self.debug(name, &value);
-    }
-
-    fn f64(&mut self, name: &str, value: f64) {
-        self.debug(name, &value);
-    }
-
-    fn error(&mut self, name: &str, value: &(dyn std::error::Error + 'static)) {
-        self.debug(name, &format_args!("{value}"));
-    }
-}
-
-struct ByName<'a>(&'a mut dyn Fields);
-
-impl Visit for ByName<'_> {
-    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        self.0.debug(field.name(), value);
-    }
-
-    fn record_str(&mut self, field: &Field, value: &str) {
-        self.0.str(field.name(), value);
-    }
-
-    fn record_i64(&mut self, field: &Field, value: i64) {
-        self.0.i64(field.name(), value);
-    }
-
-    fn record_u64(&mut self, field: &Field, value: u64) {
-        self.0.u64(field.name(), value);
-    }
-
-    fn record_bool(&mut self, field: &Field, value: bool) {
-        self.0.bool(field.name(), value);
-    }
-
-    fn record_f64(&mut self, field: &Field, value: f64) {
-        self.0.f64(field.name(), value);
-    }
-
-    fn record_error(&mut self, field: &Field, value: &(dyn std::error::Error + 'static)) {
-        self.0.error(field.name(), value);
-    }
-}
-
 enum Format {
     JsonLines,
     Text { target: bool },
@@ -120,12 +54,11 @@ struct Output {
 pub struct Logger {
     filter: Filter,
     outputs: Vec<Output>,
-    next_span: AtomicU64,
 }
 
 impl Logger {
     pub fn new(filter: Filter) -> Self {
-        Self { filter, outputs: Vec::new(), next_span: AtomicU64::new(1) }
+        Self { filter, outputs: Vec::new() }
     }
 
     /// `{"timestamp","level","fields":{...},"target"}` per event.
@@ -179,33 +112,20 @@ impl Logger {
     }
 }
 
-impl tracing::Subscriber for Logger {
-    fn register_callsite(&self, metadata: &'static Metadata<'static>) -> Interest {
-        if self.enabled(metadata) { Interest::always() } else { Interest::never() }
+impl fileid_log::Subscriber for Logger {
+    fn max_level(&self) -> LevelFilter {
+        Logger::max_level(self)
     }
 
-    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        metadata.is_event() && self.accepts(metadata.target(), *metadata.level(), &|name| metadata.fields().field(name).is_some())
+    fn accepts(&self, target: &str, level: Level, field_names: &[&str]) -> bool {
+        self.accepts_record(target, level, field_names)
     }
 
-    fn max_level_hint(&self) -> Option<LevelFilter> {
-        Some(self.max_level())
+    fn emit(&self, level: Level, target: &str, record: &dyn Fn(&mut dyn Fields)) {
+        Logger::emit(self, level, target, record);
     }
 
-    fn new_span(&self, _: &Attributes<'_>) -> Id {
-        Id::from_u64(self.next_span.fetch_add(1, Ordering::Relaxed))
+    fn as_any(&self) -> &dyn Any {
+        self
     }
-
-    fn record(&self, _: &Id, _: &Record<'_>) {}
-
-    fn record_follows_from(&self, _: &Id, _: &Id) {}
-
-    fn event(&self, event: &Event<'_>) {
-        let metadata = event.metadata();
-        self.emit(*metadata.level(), metadata.target(), &|fields| event.record(&mut ByName(fields)));
-    }
-
-    fn enter(&self, _: &Id) {}
-
-    fn exit(&self, _: &Id) {}
 }

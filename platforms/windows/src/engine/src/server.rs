@@ -81,14 +81,14 @@ async fn async_main() -> Result<()> {
     let _ = paths::ensure_state_dirs()?;
     logging::install_panic_hook();
 
-    tracing::info!(version = ENGINE_VERSION, "FileIDEngine starting");
-    tracing::info!(backend = models::runtime::inference_backend(), "[ML] inference backend");
+    fileid_log::info!(version = ENGINE_VERSION, "FileIDEngine starting");
+    fileid_log::info!(backend = models::runtime::inference_backend(), "[ML] inference backend");
 
     // VRAM probe at startup; llama.cpp launch tuning sizes its GPU offload from it.
     if let Some(vram_mb) = platform::dedicated_vram_mb() {
-        tracing::info!(dedicated_vram_mb = vram_mb, "[VRAM] dedicated video memory probed");
+        fileid_log::info!(dedicated_vram_mb = vram_mb, "[VRAM] dedicated video memory probed");
     } else {
-        tracing::info!("[VRAM] no dedicated GPU detected");
+        fileid_log::info!("[VRAM] no dedicated GPU detected");
     }
 
     // Replay AddDllDirectory for llama.cpp runtimes extracted by an earlier install; the locked DLL search path hides them until they are added.
@@ -107,7 +107,7 @@ async fn async_main() -> Result<()> {
         match db::open_writer(&db_path) {
             Ok(c) => (Some(std::sync::Arc::new(crate::util::sync::Mutex::new(c))), None),
             Err(err) => {
-                tracing::error!(?err, path = %platform::redact_path_for_log(&db_path), "failed to open database");
+                fileid_log::error!(?err, path = %platform::redact_path_for_log(&db_path), "failed to open database");
                 (None, Some(err))
             }
         };
@@ -118,14 +118,14 @@ async fn async_main() -> Result<()> {
     }
     let reclaimed = commands::trash_log::recover_at_startup(db_conn.as_ref());
     if reclaimed > 0 {
-        tracing::warn!(reclaimed, "put back files a killed trashFiles left under a claim name");
+        fileid_log::warn!(reclaimed, "put back files a killed trashFiles left under a claim name");
     }
 
     let (sink, sink_writer) = Sink::spawn();
 
     if let Some(err) = &db_open_error {
         sink.send(db_open_error_event(err, &db_path)).await;
-        tracing::error!("engine starting without a writable DB — aborting");
+        fileid_log::error!("engine starting without a writable DB — aborting");
         // Drop the sink so the writer task sees EOF, then await it (capped) so the error reaches the app before exit.
         drop(sink);
         let _ = tokio::time::timeout(Duration::from_secs(2), sink_writer).await;
@@ -154,7 +154,7 @@ async fn async_main() -> Result<()> {
             let Ok(Some(detail)) = tokio::task::spawn_blocking(move || check.run(&path)).await else {
                 return;
             };
-            tracing::error!(%detail, "database failed PRAGMA quick_check");
+            fileid_log::error!(%detail, "database failed PRAGMA quick_check");
             sink.send(EngineError::new(
                 "db_integrity_check_failed",
                 "FileID's library file looks damaged. Open Settings and choose Start over, then scan again to rebuild it.",
@@ -183,7 +183,7 @@ async fn async_main() -> Result<()> {
             watch_parent_pinned(ppid, s).await;
         });
     } else {
-        tracing::warn!("could not determine parent PID; running without watchdog");
+        fileid_log::warn!("could not determine parent PID; running without watchdog");
     }
 
     // Stdio loop. Not `BufReader::lines()`, which buffers a whole line so a hostile no-newline blob could exhaust memory before any cap fires; `read_until` into an in-loop Vec rejects anything crossing MAX_FRAME_BYTES mid-read.
@@ -194,7 +194,7 @@ async fn async_main() -> Result<()> {
     let catalog_index = db_conn.as_ref().map(|writer| catalog_index::CatalogIndex::new(writer.clone(), db_path.clone(), db_path.with_extension("visual-index")));
     if let Some(writer) = db_conn.as_ref()
         && let Err(error) = commands::timeline::recover(&writer.lock()) {
-            tracing::warn!(?error, "timeline job recovery failed");
+            fileid_log::warn!(?error, "timeline job recovery failed");
         }
 
     // Active scan coordinator: None when idle; set by StartScan, consulted by PauseScan / ResumeScan / CancelScan.
@@ -235,7 +235,7 @@ async fn async_main() -> Result<()> {
     let http_client = match crate::downloader::build_shared_client() {
         Ok(c) => c,
         Err(err) => {
-            tracing::error!(?err, "failed to build shared HTTP client; downloads will fail");
+            fileid_log::error!(?err, "failed to build shared HTTP client; downloads will fail");
             // Fail closed: a client with an empty trust store refuses every TLS handshake, so a broken pinned-client build cannot degrade into unpinned egress.
             crate::downloader::fail_closed_client()
         }
@@ -268,7 +268,7 @@ async fn async_main() -> Result<()> {
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(5)).await;
             if tokio::task::spawn_blocking(move || commands::face_clustering::interrupted_pass_to_resume(&db)).await.unwrap_or(false) {
-                tracing::info!("[CLUSTER] a grouping pass was cut off last time; finishing it");
+                fileid_log::info!("[CLUSTER] a grouping pass was cut off last time; finishing it");
                 after_scan.group_faces().await;
             }
         });
@@ -281,7 +281,7 @@ async fn async_main() -> Result<()> {
             tokio::select! {
                 biased;
                 _ = d.shutdown.notified() => {
-                    tracing::info!("shutdown notified; stdio loop exiting");
+                    fileid_log::info!("shutdown notified; stdio loop exiting");
                     break;
                 }
                 read = bounded_read::bounded_read_line(&mut reader, &mut buf, MAX_FRAME_BYTES) => {
@@ -304,13 +304,13 @@ async fn async_main() -> Result<()> {
                             if d.command_shutdown_requested
                                 .load(std::sync::atomic::Ordering::Acquire)
                             {
-                                tracing::info!("shutdown command handled; stdio loop exiting");
+                                fileid_log::info!("shutdown command handled; stdio loop exiting");
                                 break;
                             }
                         }
                         Ok(BoundedRead::Oversized(seen)) => {
                             // Rejected mid-read, never allocated past the cap.
-                            tracing::warn!(bytes_seen = seen, "oversized ipc frame; rejecting");
+                            fileid_log::warn!(bytes_seen = seen, "oversized ipc frame; rejecting");
                             d.sink.send(EngineError::event(
                                 "oversized_ipc_frame",
                                 oversized_frame_message(seen),
@@ -318,12 +318,12 @@ async fn async_main() -> Result<()> {
                             let _ = bounded_read::drain_to_newline(&mut reader).await;
                         }
                         Ok(BoundedRead::Eof) => {
-                            tracing::info!("stdin EOF; entering shutdown");
+                            fileid_log::info!("stdin EOF; entering shutdown");
                             d.shutdown.notify_waiters();
                             break;
                         }
                         Err(err) => {
-                            tracing::error!(%err, "stdin read error");
+                            fileid_log::error!(%err, "stdin read error");
                             d.shutdown.notify_waiters();
                             break;
                         }
@@ -348,7 +348,7 @@ async fn async_main() -> Result<()> {
         .await
         .is_err()
     {
-        tracing::warn!("stdio command loop did not stop within the shutdown deadline");
+        fileid_log::warn!("stdio command loop did not stop within the shutdown deadline");
         stdio_loop.abort();
     }
 
@@ -360,7 +360,7 @@ async fn async_main() -> Result<()> {
     {
         Ok(guard) => Some(guard),
         Err(_) => {
-            tracing::error!("active mutation did not quiesce before shutdown deadline");
+            fileid_log::error!("active mutation did not quiesce before shutdown deadline");
             sink.send(EngineError::event(
                 "shutdown_quiescence_timeout",
                 "FileID couldn't finish stopping its work before closing. Your library is safe, and unfinished work will be recovered the next time you open FileID.",
@@ -377,7 +377,7 @@ async fn async_main() -> Result<()> {
         (Some(resident), Some(tracker)) => Some(anyhow::anyhow!("Resident cleanup: {resident:#}; native tracker: {tracker:#}")),
     };
     if let Some(error) = &native_cleanup_error {
-        tracing::error!(%error, "Native cleanup failed at shutdown");
+        fileid_log::error!(%error, "Native cleanup failed at shutdown");
         sink.send(EngineError::event(
             "native_cleanup_failed_at_shutdown",
             "FileID couldn't close one of its AI helpers. If your computer feels slow after quitting FileID, restart it.",
@@ -398,7 +398,7 @@ async fn async_main() -> Result<()> {
             db::checkpoint_truncate(&guard)
         });
         if let Some(Err(err)) = checkpoint_outcome {
-            tracing::warn!(?err, "WAL checkpoint at shutdown failed");
+            fileid_log::warn!(?err, "WAL checkpoint at shutdown failed");
             sink.send(EngineError::event(
                 "checkpoint_failed_at_shutdown",
                 "FileID couldn't finish tidying its library before closing. Your data is safe.",
@@ -417,9 +417,9 @@ async fn async_main() -> Result<()> {
         return Err(error);
     }
     if mutation_guard.is_some() {
-        tracing::info!("FileIDEngine exiting cleanly after a quiescent checkpoint");
+        fileid_log::info!("FileIDEngine exiting cleanly after a quiescent checkpoint");
     } else {
-        tracing::warn!("FileIDEngine exiting without a shutdown checkpoint");
+        fileid_log::warn!("FileIDEngine exiting without a shutdown checkpoint");
     }
     Ok(())
 }
@@ -464,7 +464,7 @@ async fn watch_parent_pinned(ppid: u32, shutdown: Arc<Notify>) {
     };
     let Some(handle_addr) = pinned_addr else {
         // Without a pinning handle (for example PROCESS_QUERY_LIMITED_INFORMATION denied), fall back to the SYNCHRONIZE-only watcher rather than disabling the watchdog.
-        tracing::warn!(
+        fileid_log::warn!(
             "could not open pinning handle (pid={ppid}); falling back to unpinned watch"
         );
         platform::watch_parent(ppid, shutdown).await;
@@ -479,7 +479,7 @@ async fn watch_parent_pinned(ppid: u32, shutdown: Arc<Notify>) {
     let pinned_creation = process_creation_time(handle);
     let resampled = platform::get_parent_pid();
     if let Some(current) = resampled && current != ppid {
-        tracing::warn!(
+        fileid_log::warn!(
             "parent PID changed (was {ppid}, now {current}); treating original parent as gone"
         );
         // SAFETY: handle was a live, owned handle from OpenProcess above.
@@ -488,7 +488,7 @@ async fn watch_parent_pinned(ppid: u32, shutdown: Arc<Notify>) {
         return;
     }
     if resampled.is_none() || pinned_creation.is_none() {
-        tracing::warn!(
+        fileid_log::warn!(
             "parent identity re-sample inconclusive (pid={ppid}); falling back to unpinned watch"
         );
         // SAFETY: handle was a live, owned handle from OpenProcess above.
@@ -509,14 +509,14 @@ async fn watch_parent_pinned(ppid: u32, shutdown: Arc<Notify>) {
     // Race the blocking wait against the shared shutdown signal so EOF or an explicit Shutdown can unblock us while the parent stays alive. If we lose, the blocking thread keeps its INFINITE wait until exit; the runtime's shutdown_timeout(0) keeps it from delaying exit.
     tokio::select! {
         _ = shutdown.notified() => {
-            tracing::info!("watch_parent cancelled by shutdown signal");
+            fileid_log::info!("watch_parent cancelled by shutdown signal");
         }
         result = wait => {
             if result.is_ok() {
-                tracing::info!("parent process exited; signaling shutdown");
+                fileid_log::info!("parent process exited; signaling shutdown");
                 shutdown.notify_waiters();
             } else {
-                tracing::warn!("parent watchdog task aborted; falling back to stdin EOF detection");
+                fileid_log::warn!("parent watchdog task aborted; falling back to stdin EOF detection");
             }
         }
     }
@@ -681,7 +681,7 @@ fn retry_timed_out_files_when_idle(d: Dispatcher, payload: ipc::StartScanPayload
         if !idle {
             return;
         }
-        tracing::info!("[SCAN] reading timed-out files again now that the machine is idle");
+        fileid_log::info!("[SCAN] reading timed-out files again now that the machine is idle");
         let command = IpcCommand { id: crate::util::uuid::Uuid::new_v4().to_string(), payload: CommandPayload::StartScan(ipc::StartScanPayload { rescan: false, ..payload }) };
         let Ok(line) = serde_json::to_string(&command) else { return };
         handle_scan_line(d, line).await;
@@ -727,7 +727,7 @@ impl AfterScan {
         let terminal_active = self.active.clone();
         let cancel = self.cancel.clone();
         let track = JobTrackGuard::start(&self.jobs, JobCategory::FaceCluster, "Group faces");
-        tracing::info!("[CLUSTER] grouping faces after the scan");
+        fileid_log::info!("[CLUSTER] grouping faces after the scan");
         let mut pending = commands::face_clustering::mark_pending(&self.db);
         let (sink, db) = (self.sink.clone(), self.db.clone());
         spawn_mutation_with_rejection(
@@ -883,7 +883,7 @@ async fn spawn_mutation_with_interval<F>(
 }
 
 async fn emit_handler_panic(sink: &Sink) {
-    tracing::error!("panic in IPC command handler; engine continuing");
+    fileid_log::error!("panic in IPC command handler; engine continuing");
     sink.send(EngineError::event(
         "command_handler_panic",
         "Something went wrong inside FileID's helper, but it is still running. Try that again.",
@@ -1119,7 +1119,7 @@ fn undecodable_tool_request_response(request_id: &str, err: &serde_json::Error) 
 
 /// Emits command_decode_failed so a slightly newer app learns its command was dropped; the C# app treats it as a non-fatal warning. serde's error carries position, not line content, so no user path can leak.
 async fn refuse_undecodable(d: &Dispatcher, line: &str, err: &serde_json::Error) {
-    tracing::warn!(%err, "ipc decode failed");
+    fileid_log::warn!(%err, "ipc decode failed");
     if let Some(request_id) = tool_request_id(line) {
         d.sink.send(undecodable_tool_request_response(&request_id, err)).await;
         return;
@@ -1169,7 +1169,7 @@ async fn handle_line(d: &Dispatcher, line: &str) {
     let db = d.db.as_ref();
     let catalog_index = d.catalog_index.as_ref();
     if let Err(message) = ipc::normalize_and_validate_command(&mut cmd.payload) {
-        tracing::warn!(%message, "IPC command rejected by semantic resource limits");
+        fileid_log::warn!(%message, "IPC command rejected by semantic resource limits");
         let terminal = match &cmd.payload {
             CommandPayload::StartScan(_) => idle_scan_rejection_event(scan_active),
             CommandPayload::DeepAnalyzeFile(ipc::DeepAnalyzeFilePayload { model_kind, .. })
@@ -1257,7 +1257,7 @@ async fn handle_line(d: &Dispatcher, line: &str) {
             commands::hardware::handle_verify_cuda_pack(sink).await;
         }
         CommandPayload::Shutdown(_) => {
-            tracing::info!("shutdown command received");
+            fileid_log::info!("shutdown command received");
             command_shutdown_requested.store(true, std::sync::atomic::Ordering::Release);
             shutdown.notify_waiters();
         }
@@ -1384,13 +1384,13 @@ async fn handle_line(d: &Dispatcher, line: &str) {
         CommandPayload::PauseScan(_) => {
             if let Some(coord) = scan_state.lock().as_ref() {
                 coord.request_pause();
-                tracing::info!("scan pause requested");
+                fileid_log::info!("scan pause requested");
             }
         }
         CommandPayload::ResumeScan(_) => {
             if let Some(coord) = scan_state.lock().as_ref() {
                 coord.request_resume();
-                tracing::info!("scan resume requested");
+                fileid_log::info!("scan resume requested");
             }
         }
         CommandPayload::CancelScan(_) => {
@@ -1398,12 +1398,12 @@ async fn handle_line(d: &Dispatcher, line: &str) {
             request_scan_cancel(scan_cancel_requested);
             if let Some(coord) = scan_state.lock().as_ref() {
                 coord.request_cancel();
-                tracing::info!("scan cancel requested");
+                fileid_log::info!("scan cancel requested");
             }
         }
         CommandPayload::CancelRestructure(_) => {
             restructure_cancellations.request_cancel();
-            tracing::info!("restructure cancel requested");
+            fileid_log::info!("restructure cancel requested");
         }
         CommandPayload::ApplyTags(payload) => {
             d.dispatch_mutation(action, &ids, "Tags could not be applied", payload, commands::bulk::handle_apply_tags).await;
@@ -1473,7 +1473,7 @@ async fn handle_line(d: &Dispatcher, line: &str) {
         }
         CommandPayload::DeepAnalyzeCancel(_) => {
             deep_analyze_cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-            tracing::info!("deep analyze cancel requested");
+            fileid_log::info!("deep analyze cancel requested");
         }
         CommandPayload::RestoreFromTrash(payload) => {
             d.dispatch_mutation(action, &ids, "Restore could not run", payload, commands::trash::handle_restore_from_trash).await;
@@ -1582,7 +1582,7 @@ async fn handle_line(d: &Dispatcher, line: &str) {
 fn db_open_error_event(err: &anyhow::Error, db_path: &std::path::Path) -> IpcEvent {
     let path = db_path.display().to_string();
     if let Some(newer) = err.downcast_ref::<db::migrations::NewerThanEngine>() {
-        tracing::error!(%newer, "database schema is newer than this engine");
+        fileid_log::error!(%newer, "database schema is newer than this engine");
         return EngineError::new(
             "db_newer_than_engine",
             "This library was made by a newer version of FileID. Update FileID to open it.",
@@ -1607,7 +1607,7 @@ fn db_open_error_event(err: &anyhow::Error, db_path: &std::path::Path) -> IpcEve
 }
 
 async fn emit_db_unavailable(sink: &Sink, command: &str) {
-    tracing::warn!(command, "command refused: the database did not open at startup");
+    fileid_log::warn!(command, "command refused: the database did not open at startup");
     sink.send(EngineError::event(
         "db_unavailable",
         "FileID couldn't open its library, so this can't run. Quit and reopen FileID.",

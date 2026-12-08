@@ -232,7 +232,7 @@ fn remember(conn: &Connection, model: &str, processing: &str, digest: &str, trai
         params![model, processing, digest, weights, pairs, super::face_review::now()],
     );
     if let Err(error) = written {
-        tracing::warn!(?error, "personal face adapter could not be saved");
+        fileid_log::warn!(?error, "personal face adapter could not be saved");
     }
 }
 
@@ -249,7 +249,7 @@ fn train_or_reuse(db: &Mutex<Connection>, model: &str, processing: &str, min_qua
     let evidence = match load_evidence(&db.lock(), model, processing, min_quality) {
         Ok(evidence) => evidence,
         Err(error) => {
-            tracing::warn!(?error, "personal face adapter evidence could not be read");
+            fileid_log::warn!(?error, "personal face adapter evidence could not be read");
             return None;
         }
     };
@@ -262,13 +262,13 @@ fn train_or_reuse(db: &Mutex<Connection>, model: &str, processing: &str, min_qua
     let started = std::time::Instant::now();
     let trained = face_adapter::train(&evidence.set, &Config::default());
     match &trained {
-        Some(t) => tracing::info!(
+        Some(t) => fileid_log::info!(
             positive_pairs = t.positive_pairs,
             faces = evidence.set.faces.len(),
             seconds = started.elapsed().as_secs_f64(),
             "[FACES] personal adapter trained"
         ),
-        None => tracing::info!(faces = evidence.set.faces.len(), "[FACES] personal adapter not adopted"),
+        None => fileid_log::info!(faces = evidence.set.faces.len(), "[FACES] personal adapter not adopted"),
     }
     remember(&db.lock(), model, processing, &evidence.digest, trained.as_ref());
     trained.map(|t| t.adapter)

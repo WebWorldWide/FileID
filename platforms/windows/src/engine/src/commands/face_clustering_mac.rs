@@ -594,7 +594,7 @@ fn cluster(vectors: &[Vec<f32>], files: &[i64], cancelled: &(dyn Fn() -> bool + 
     if cancelled() {
         return None;
     }
-    tracing::info!(
+    fileid_log::info!(
         faces = vectors.len(),
         clusters = result.cluster_count,
         cores = result.core_count,
@@ -1874,7 +1874,7 @@ fn finish(conn: &mut Connection, pool: &[i64], held: &HashSet<i64>, space: &Spac
     }
     assess(&tx, held, space, now)?;
     let (merges, splits) = super::face_queues::refresh(&tx, &space.model, &space.processing, &super::face_queues::QueueSettings::from_env(), now)?;
-    tracing::info!(merges, splits, "[CLUSTER] stored merge and split suggestions");
+    fileid_log::info!(merges, splits, "[CLUSTER] stored merge and split suggestions");
     let queued: i64 = tx.query_row("SELECT COUNT(*) FROM face_review_candidates", [], |row| row.get(0))?;
     tx.commit()?;
     Ok(queued)
@@ -1903,7 +1903,7 @@ pub(crate) fn run(database: &Arc<Mutex<Connection>>, space: &Space, cancelled: &
         Ok(presence) => presence,
         Err(error) if error.is::<Stopped>() => return None,
         Err(error) => {
-            tracing::warn!(?error, "face clustering query failed");
+            fileid_log::warn!(?error, "face clustering query failed");
             let count = person_count(&database.lock());
             return Some(Outcome { result: result(count, 0, 0, started), error: Some(("face_clustering_failed", CACHE_ERROR)) });
         }
@@ -1924,14 +1924,14 @@ pub(crate) fn run(database: &Arc<Mutex<Connection>>, space: &Space, cancelled: &
     let (held, skip, partition) = match loaded {
         Ok(loaded) => loaded,
         Err(error) => {
-            tracing::warn!(?error, "face clustering query failed");
+            fileid_log::warn!(?error, "face clustering query failed");
             let count = person_count(&database.lock());
             return Some(Outcome { result: result(count, 0, 0, started), error: Some(("face_clustering_failed", CACHE_ERROR)) });
         }
     };
     if partition.rows.is_empty() {
         let mut conn = database.lock();
-        let queued = finish(&mut conn, &[], &held, space).map_err(|error| tracing::warn!(?error, "face review failed")).ok();
+        let queued = finish(&mut conn, &[], &held, space).map_err(|error| fileid_log::warn!(?error, "face review failed")).ok();
         let mut summary = result(person_count(&conn), 0, 0, started);
         summary.deferred_faces = Some(partition.deferred);
         summary.review_queued = queued;
@@ -1978,7 +1978,7 @@ pub(crate) fn run(database: &Arc<Mutex<Connection>>, space: &Space, cancelled: &
         Ok(stats) => stats,
         Err(error) if error.is::<Stopped>() => return None,
         Err(error) => {
-            tracing::warn!(?error, "face cluster persist failed");
+            fileid_log::warn!(?error, "face cluster persist failed");
             let mut summary = result(person_count(&conn), decoded.len(), 0, started);
             summary.deferred_faces = Some(partition.deferred);
             return Some(Outcome { result: summary, error: Some(("face_cluster_persist_failed", PERSIST_ERROR)) });
@@ -1989,7 +1989,7 @@ pub(crate) fn run(database: &Arc<Mutex<Connection>>, space: &Space, cancelled: &
         return None;
     }
     let merged = auto_merge(&mut conn, space, &presence, cancelled).unwrap_or_else(|error| {
-        tracing::warn!(?error, "face auto-merge skipped");
+        fileid_log::warn!(?error, "face auto-merge skipped");
         0
     });
     if cancelled() {
@@ -1997,8 +1997,8 @@ pub(crate) fn run(database: &Arc<Mutex<Connection>>, space: &Space, cancelled: &
     }
     let merged_at = started.elapsed().as_secs_f64();
     let pool: Vec<i64> = partition.rows.iter().map(|row| row.id).collect();
-    let queued = finish(&mut conn, &pool, &held, space).map_err(|error| tracing::warn!(?error, "face review failed")).ok();
-    tracing::info!(
+    let queued = finish(&mut conn, &pool, &held, space).map_err(|error| fileid_log::warn!(?error, "face review failed")).ok();
+    fileid_log::info!(
         persons = stats.person_count,
         merged,
         faces = decoded.len(),

@@ -73,7 +73,7 @@ impl VlmServer {
         if arguments.is_some_and(|args| !super::launch_tuning::valid(args)) { bail!("Launch flags outside the tuning allowlist"); }
         if cancel.load(Ordering::Relaxed) { bail!("VLM server startup cancelled"); }
         if arguments.is_none() && let Some(own) = OwnBackend::start(gguf, mmproj, cancel).await? {
-            tracing::info!(model = %crate::platform::redact_path_for_log(gguf), "[VLM-SERVER] ready (in-process)");
+            fileid_log::info!(model = %crate::platform::redact_path_for_log(gguf), "[VLM-SERVER] ready (in-process)");
             return Ok(Self {
                 last_timings: crate::util::sync::Mutex::new(None),
                 process: None,
@@ -119,7 +119,7 @@ impl VlmServer {
                     if crate::coordinator::process_gpu_device_removed() || !ProcessTracker::shared().allows_fallback() {
                         return Err(err);
                     }
-                    tracing::warn!(binary = %crate::platform::redact_path_for_log(&bin), ?err, "[VLM-SERVER] candidate failed; trying next backend");
+                    fileid_log::warn!(binary = %crate::platform::redact_path_for_log(&bin), ?err, "[VLM-SERVER] candidate failed; trying next backend");
                     last_err = Some(err);
                 }
             }
@@ -216,7 +216,7 @@ impl VlmServer {
             }
             tokio::time::sleep(Duration::from_millis(300)).await;
         }
-        tracing::info!(
+        fileid_log::info!(
             binary = %crate::platform::redact_path_for_log(bin),
             model = %crate::platform::redact_path_for_log(gguf),
             "[VLM-SERVER] ready"

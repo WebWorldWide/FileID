@@ -23,7 +23,7 @@ fn composite_hashes(file: &DiscoveredFile, legacy: bool) -> (Option<[u8; 32]>, O
 #[inline]
 fn perf_trace(stage: &str, path: &std::path::Path, elapsed_ms: f64) {
     if perf_trace_enabled() {
-        tracing::debug!(
+        fileid_log::debug!(
             target: "FileIDEngine::perf",
             stage,
             path = %crate::platform::redact_path_for_log(path),
@@ -96,7 +96,7 @@ fn maybe_emit_stats() {
     let batch_sum = crate::pipeline::batch_clip::STATS_BATCH_SIZE_SUM.load(Ordering::Relaxed);
     // ×10 so we can see 4.2 as "42"
     let avg_batch = (batch_sum * 10).checked_div(batch_count).unwrap_or(0);
-    tracing::info!(
+    fileid_log::info!(
         target: "FileIDEngine::stats",
         processed = n,
         decoded_files = decoded_n,
@@ -233,7 +233,7 @@ impl ModelStack {
         let use_batch = std::env::var("FILEID_CLIP_USE_BATCH")
             .ok()
             .is_none_or(|value| !(value == "0" || value.eq_ignore_ascii_case("false")));
-        tracing::info!(model = "MobileCLIP", use_batch, "dispatch mode selected");
+        fileid_log::info!(model = "MobileCLIP", use_batch, "dispatch mode selected");
 
         let scene_labeler = Some(crate::models::scene_vocab::shared_scene_labeler());
 
@@ -241,20 +241,20 @@ impl ModelStack {
             let coord = match crate::models::mobileclip::default_weights_path() {
                 Ok(p) if p.exists() => match MobileClipImage::load(p.clone()) {
                     Ok(model) => {
-                        tracing::info!(model = "MobileCLIP", path = %crate::platform::redact_path_for_log(&p), "model loaded (batch-coordinator mode)");
+                        fileid_log::info!(model = "MobileCLIP", path = %crate::platform::redact_path_for_log(&p), "model loaded (batch-coordinator mode)");
                         Some(ClipBatchCoordinator::spawn(model))
                     }
                     Err(err) => {
-                        tracing::warn!(model = "MobileCLIP", ?err, "model load failed; stage will skip");
+                        fileid_log::warn!(model = "MobileCLIP", ?err, "model load failed; stage will skip");
                         None
                     }
                 },
                 Ok(p) => {
-                    tracing::info!(model = "MobileCLIP", path = %crate::platform::redact_path_for_log(&p), "model not installed; stage will skip");
+                    fileid_log::info!(model = "MobileCLIP", path = %crate::platform::redact_path_for_log(&p), "model not installed; stage will skip");
                     None
                 }
                 Err(err) => {
-                    tracing::warn!(model = "MobileCLIP", ?err, "model path unresolved");
+                    fileid_log::warn!(model = "MobileCLIP", ?err, "model path unresolved");
                     None
                 }
             };
@@ -288,7 +288,7 @@ impl ModelStack {
         let ram_plus_fits = crate::platform::ram_plus_fits_in_memory(installed_gb);
         let (ram_plus, ram_plus_batch) = match crate::models::ram_plus::default_tags_path() {
             Ok(_) if !ram_plus_fits => {
-                tracing::warn!(
+                fileid_log::warn!(
                     model = "RAM++",
                     installed_gb = format!("{installed_gb:.1}"),
                     min_gb = crate::platform::RAM_PLUS_MIN_TOTAL_GB,
@@ -302,11 +302,11 @@ impl ModelStack {
                         match crate::models::ram_plus::RamPlusTagger::load(p.clone(), tags_path.clone()) {
                             Ok(tagger) => {
                                 if tagger.supports_dynamic_batch() {
-                                    tracing::info!(model = "RAM++", path = %crate::platform::redact_path_for_log(&p), batch_size = ram_batch_size, "model loaded (batch-coordinator mode)");
+                                    fileid_log::info!(model = "RAM++", path = %crate::platform::redact_path_for_log(&p), batch_size = ram_batch_size, "model loaded (batch-coordinator mode)");
                                     let coord = crate::models::ram_plus_batch::RamPlusBatchCoordinator::spawn(tagger);
                                     (None, coord)
                                 } else {
-                                    tracing::warn!(
+                                    fileid_log::warn!(
                                         model = "RAM++",
                                         path = %crate::platform::redact_path_for_log(&p),
                                         batch_size = ram_batch_size,
@@ -316,13 +316,13 @@ impl ModelStack {
                                 }
                             }
                             Err(err) => {
-                                tracing::warn!(model = "RAM++", ?err, "batch load failed; tagging falls back to CLIP scene-tags");
+                                fileid_log::warn!(model = "RAM++", ?err, "batch load failed; tagging falls back to CLIP scene-tags");
                                 (None, None)
                             }
                         }
                     }
                     _ => {
-                        tracing::info!(model = "RAM++", "ONNX not installed; tagging falls back to CLIP scene-tags");
+                        fileid_log::info!(model = "RAM++", "ONNX not installed; tagging falls back to CLIP scene-tags");
                         (None, None)
                     }
                 }
@@ -331,7 +331,7 @@ impl ModelStack {
                 (load_ram_plus_pool(tags_path, None), None)
             }
             Err(err) => {
-                tracing::warn!(model = "RAM++", ?err, "tag-list path unresolved; tagging falls back to CLIP scene-tags");
+                fileid_log::warn!(model = "RAM++", ?err, "tag-list path unresolved; tagging falls back to CLIP scene-tags");
                 (None, None)
             }
         };
@@ -387,20 +387,20 @@ fn load_bge_text() -> Option<Mutex<BgeText>> {
     ) {
         (Ok(wp), Ok(vp)) if wp.exists() && vp.exists() => match BgeText::load(wp.clone(), vp) {
             Ok(m) => {
-                tracing::info!(model = "BGE-small", path = %crate::platform::redact_path_for_log(&wp), "model loaded");
+                fileid_log::info!(model = "BGE-small", path = %crate::platform::redact_path_for_log(&wp), "model loaded");
                 Some(Mutex::new(m))
             }
             Err(err) => {
-                tracing::warn!(model = "BGE-small", ?err, "model load failed; stage will skip");
+                fileid_log::warn!(model = "BGE-small", ?err, "model load failed; stage will skip");
                 None
             }
         },
         (Ok(wp), _) => {
-            tracing::info!(model = "BGE-small", path = %crate::platform::redact_path_for_log(&wp), "model not installed; stage will skip");
+            fileid_log::info!(model = "BGE-small", path = %crate::platform::redact_path_for_log(&wp), "model not installed; stage will skip");
             None
         }
         (Err(err), _) => {
-            tracing::warn!(model = "BGE-small", ?err, "model path unresolved");
+            fileid_log::warn!(model = "BGE-small", ?err, "model path unresolved");
             None
         }
     }
@@ -420,12 +420,12 @@ where
     let p = match path {
         Ok(p) => p,
         Err(err) => {
-            tracing::warn!(model = label, ?err, "model path unresolved");
+            fileid_log::warn!(model = label, ?err, "model path unresolved");
             return None;
         }
     };
     if !p.exists() {
-        tracing::info!(model = label, path = %crate::platform::redact_path_for_log(&p), "model not installed; stage will skip");
+        fileid_log::info!(model = label, path = %crate::platform::redact_path_for_log(&p), "model not installed; stage will skip");
         return None;
     }
     let mut pool = Vec::with_capacity(pool_size);
@@ -436,7 +436,7 @@ where
         match loader(p.clone()) {
             Ok(model) => pool.push(Mutex::new(model)),
             Err(err) => {
-                tracing::warn!(model = label, slot = idx, ?err, "model pool load failed; stage will skip if pool empty");
+                fileid_log::warn!(model = label, slot = idx, ?err, "model pool load failed; stage will skip if pool empty");
                 break;
             }
         }
@@ -444,7 +444,7 @@ where
     if pool.is_empty() {
         None
     } else {
-        tracing::info!(model = label, path = %crate::platform::redact_path_for_log(&p), pool_size = pool.len(), "model pool loaded");
+        fileid_log::info!(model = label, path = %crate::platform::redact_path_for_log(&p), pool_size = pool.len(), "model pool loaded");
         Some(pool)
     }
 }
@@ -620,7 +620,7 @@ impl Tagger {
     pub fn with_known_twins(self, hashes: impl IntoIterator<Item = [u8; 32]>) -> Self {
         let seeded = self.twins.seed(hashes);
         if seeded > 0 {
-            tracing::info!(seeded, "[TWIN] known image hashes loaded for analysis reuse");
+            fileid_log::info!(seeded, "[TWIN] known image hashes loaded for analysis reuse");
         }
         self
     }
@@ -715,7 +715,7 @@ impl Tagger {
             let storage = self.scan_root.as_deref().map(crate::platform::storage_type_for_path);
             let clamped = decoder_count_for_volume(decoder_count, storage, || self.scan_root.as_deref().is_some_and(crate::platform::volume_is_solid_state));
             if clamped != decoder_count {
-                tracing::info!(
+                fileid_log::info!(
                     storage = storage.map_or("unknown", crate::platform::StorageType::as_str),
                     decoders = clamped,
                     "decode pool clamped for seek-penalty storage"
@@ -751,7 +751,7 @@ impl Tagger {
             match spawn_result {
                 Ok(handle) => decoder_handles.push(handle),
                 Err(e) => {
-                    tracing::warn!(
+                    fileid_log::warn!(
                         "fileid-decode-{decoder_idx} failed to spawn ({e}); continuing with fewer decode threads"
                     );
                 }
@@ -840,7 +840,7 @@ impl Tagger {
                         Ok(lease) => (Some(lease), None),
                         Err(_) if coord.is_cancelled() => break,
                         Err(error) => {
-                            tracing::warn!(%error, "scan admission refused a file");
+                            fileid_log::warn!(%error, "scan admission refused a file");
                             (None, Some(BUSY_MESSAGE.to_string()))
                         }
                     };
@@ -862,14 +862,14 @@ impl Tagger {
                                 Ok(t)
                             }
                             Ok(Err(_panic)) => {
-                                tracing::error!(
+                                fileid_log::error!(
                                     path = %crate::platform::redact_path_for_log(path_for_timeout),
                                     "per-file processing panicked; marking failed and continuing"
                                 );
                                 Err(("the file could not be analyzed (internal error)".to_string(), 0.0))
                             }
                             Err(_elapsed) => {
-                                tracing::warn!(
+                                fileid_log::warn!(
                                     path = %crate::platform::redact_path_for_log(path_for_timeout),
                                     limit_seconds = limit.as_secs(),
                                     "per-file timeout; marking failed and continuing"
@@ -925,11 +925,11 @@ impl Tagger {
             });
             match spawned {
                 Ok(_) => workers_started += 1,
-                Err(error) => tracing::warn!("fileid-tag-{worker_idx} failed to spawn ({error}); continuing with fewer workers"),
+                Err(error) => fileid_log::warn!("fileid-tag-{worker_idx} failed to spawn ({error}); continuing with fewer workers"),
             }
         }
         if workers_started == 0 {
-            tracing::error!("[TAGGING] no analysis worker could start; stopping the scan");
+            fileid_log::error!("[TAGGING] no analysis worker could start; stopping the scan");
             self.coordinator.request_cancel();
         }
 
@@ -951,7 +951,7 @@ fn worker_models(models: Arc<ModelStack>) -> WorkerModels {
     // One permit per session lets excess workers await the async semaphore instead of blocking on a session's mutex.
     let vision_cap = pool_size.min(VISION_CONCURRENCY);
     let clip_cap = CLIP_CONCURRENCY;
-    tracing::info!(
+    fileid_log::info!(
         backend = if models.apple_scan { "apple-adapters (MLX, Vision) with tract fallbacks" } else { crate::models::runtime::inference_backend() },
         pool_size,
         vision_cap,
@@ -1196,7 +1196,7 @@ fn run_decoder_thread(
             return;
         };
         // Trace-gated forensics: a native crash never reaches the log as a Rust panic, so the last "decode start" lines name the in-flight victims.
-        tracing::trace!(
+        fileid_log::trace!(
             path = %crate::platform::redact_path_for_log(&file.path),
             kind = ?file.kind,
             size = file.size_bytes,
@@ -1209,7 +1209,7 @@ fn run_decoder_thread(
             Ok(Some(item)) => item,
             Ok(None) => return,
             Err(_) => {
-                tracing::error!(
+                fileid_log::error!(
                     path = %crate::platform::redact_path_for_log(&fallback.path),
                     "decoder panicked on a file; recording it as failed and continuing"
                 );
@@ -1571,10 +1571,10 @@ async fn process_file_predecoded(
                         Err(err) => {
                             if error_has_device_removed_marker(&err) {
                                 if coord.mark_gpu_dead() {
-                                    tracing::error!(?err, "[GPU-TDR] BGE device-removed; cancelling scan");
+                                    fileid_log::error!(?err, "[GPU-TDR] BGE device-removed; cancelling scan");
                                 }
                             } else {
-                                tracing::warn!(?err, "BGE embed failed");
+                                fileid_log::warn!(?err, "BGE embed failed");
                             }
                         }
                     }
@@ -1637,7 +1637,7 @@ async fn process_file_predecoded(
     let image_source: Option<(Vec<u8>, u32, u32)> = match decoded {
         Some(Ok(t)) => Some(t),
         Some(Err(err)) => {
-            tracing::warn!(?err, path = %crate::platform::redact_path_for_log(&file.path), "image decode failed");
+            fileid_log::warn!(?err, path = %crate::platform::redact_path_for_log(&file.path), "image decode failed");
             tagged.failed = true;
             tagged.error_message = Some(UNDECODABLE_IMAGE_MESSAGE.to_string());
             None
@@ -1767,11 +1767,11 @@ async fn process_file_predecoded(
                                             Err(err) => {
                                                 if error_has_device_removed_marker(&err) {
                                                     if coord.mark_gpu_dead() {
-                                                        tracing::error!(?err, "[GPU-TDR] SFace device-removed; cancelling scan");
+                                                        fileid_log::error!(?err, "[GPU-TDR] SFace device-removed; cancelling scan");
                                                     }
                                                     break;
                                                 }
-                                                tracing::warn!(?err, "SFace embed failed");
+                                                fileid_log::warn!(?err, "SFace embed failed");
                                             }
                                         }
                                     }
@@ -1780,10 +1780,10 @@ async fn process_file_predecoded(
                             Err(err) => {
                                 if error_has_device_removed_marker(&err) {
                                     if coord.mark_gpu_dead() {
-                                        tracing::error!(?err, "[GPU-TDR] SCRFD device-removed; cancelling scan");
+                                        fileid_log::error!(?err, "[GPU-TDR] SCRFD device-removed; cancelling scan");
                                     }
                                 } else {
-                                    tracing::warn!(?err, "SCRFD detect failed");
+                                    fileid_log::warn!(?err, "SCRFD detect failed");
                                 }
                             }
                         }
@@ -1812,10 +1812,10 @@ async fn process_file_predecoded(
                             Err(err) => {
                                 if error_has_device_removed_marker(&err) {
                                     if coord.mark_gpu_dead() {
-                                        tracing::error!(?err, "[GPU-TDR] MobileCLIP device-removed; cancelling scan");
+                                        fileid_log::error!(?err, "[GPU-TDR] MobileCLIP device-removed; cancelling scan");
                                     }
                                 } else {
-                                    tracing::warn!(?err, "MobileCLIP embed failed");
+                                    fileid_log::warn!(?err, "MobileCLIP embed failed");
                                 }
                             }
                         }
@@ -1831,10 +1831,10 @@ async fn process_file_predecoded(
                         Err(err) => {
                             if error_has_device_removed_marker(&err) {
                                 if coord.mark_gpu_dead() {
-                                    tracing::error!(?err, "[GPU-TDR] MobileCLIP (batch) device-removed; cancelling scan");
+                                    fileid_log::error!(?err, "[GPU-TDR] MobileCLIP (batch) device-removed; cancelling scan");
                                 }
                             } else {
-                                tracing::warn!(?err, "MobileCLIP embed (batched) failed");
+                                fileid_log::warn!(?err, "MobileCLIP embed (batched) failed");
                             }
                         }
                     }
@@ -1895,7 +1895,7 @@ async fn process_file_predecoded(
                                 let ram_emit_count = tags.len();
                                 let max_score = tags.first().map(|(_, s)| *s).unwrap_or(0.0);
                                 for (label, score) in tags {
-                                    tracing::debug!(
+                                    fileid_log::debug!(
                                         target: "FileIDEngine::tagging",
                                         path = %redacted,
                                         label,
@@ -1904,7 +1904,7 @@ async fn process_file_predecoded(
                                     );
                                     tagged.tags.push((label, Some(score)));
                                 }
-                                tracing::debug!(
+                                fileid_log::debug!(
                                     target: "FileIDEngine::tagging",
                                     path = %redacted,
                                     ram_emit_count,
@@ -1917,10 +1917,10 @@ async fn process_file_predecoded(
                             Err(err) => {
                                 if error_has_device_removed_marker(&err) {
                                     if coord.mark_gpu_dead() {
-                                        tracing::error!(?err, "[GPU-TDR] RAM++ device-removed; cancelling scan");
+                                        fileid_log::error!(?err, "[GPU-TDR] RAM++ device-removed; cancelling scan");
                                     }
                                 } else {
-                                    tracing::warn!(?err, "RAM++ tag failed");
+                                    fileid_log::warn!(?err, "RAM++ tag failed");
                                 }
                             }
                         }
@@ -1943,7 +1943,7 @@ async fn process_file_predecoded(
                         let max_score = scored.first().map(|(_, s)| *s).unwrap_or(0.0);
                         for (idx, score) in scored {
                             let label = labeler.label(idx);
-                            tracing::debug!(
+                            fileid_log::debug!(
                                 target: "FileIDEngine::tagging",
                                 path = %redacted,
                                 label,
@@ -1953,7 +1953,7 @@ async fn process_file_predecoded(
                             tagged.tags.push((label.to_string(), Some(score)));
                         }
                         // One-line per-file summary at info level so "only year" chips can be traced to scene tags emitted vs gated out.
-                        tracing::info!(
+                        fileid_log::info!(
                             target: "FileIDEngine::tagging",
                             path = %redacted,
                             scene_emit_count,
@@ -1963,7 +1963,7 @@ async fn process_file_predecoded(
                         perf_trace("scene_tags_done", &file.path, scene_started.elapsed().as_secs_f64() * 1000.0);
                     } else if matches!(file.kind, FileKind::Image | FileKind::Video) {
                         // Embedding or labeler missing: logged so the cause is visible; skipped for non-visual kinds that have no CLIP path.
-                        tracing::info!(
+                        fileid_log::info!(
                             target: "FileIDEngine::tagging",
                             path = %redacted,
                             has_embedding = tagged.clip_embedding.is_some(),
@@ -2014,7 +2014,7 @@ async fn process_file_predecoded(
     if perf_trace_enabled() {
         let total_ms = tagged.total_ms;
         let files_per_sec = if total_ms > 0.0 { 1000.0 / total_ms } else { 0.0 };
-        tracing::debug!(
+        fileid_log::debug!(
             target: "FileIDEngine::perf",
             stage = "total",
             path = %crate::platform::redact_path_for_log(&file.path),
@@ -2120,12 +2120,12 @@ impl crate::pipeline::catch_up::Analyzer for PortableCatchUp {
             Some(Ok(tags)) => tags,
             Some(Err(err)) if error_has_device_removed_marker(&err) => {
                 if self.coord.mark_gpu_dead() {
-                    tracing::error!(?err, "[GPU-TDR] RAM++ device-removed during catch-up");
+                    fileid_log::error!(?err, "[GPU-TDR] RAM++ device-removed during catch-up");
                 }
                 return Outcome::Leave;
             }
             Some(Err(err)) => {
-                tracing::warn!(?err, "RAM++ tag failed during catch-up");
+                fileid_log::warn!(?err, "RAM++ tag failed during catch-up");
                 return Outcome::Failed;
             }
             None => return Outcome::Leave,
@@ -2145,7 +2145,7 @@ impl crate::pipeline::catch_up::Analyzer for PortableCatchUp {
             || match shell::ocr::recognize(&rgb, w, h) {
                 Ok(text) => Some(text),
                 Err(err) => {
-                    tracing::warn!(?err, "OCR failed");
+                    fileid_log::warn!(?err, "OCR failed");
                     None
                 }
             },
@@ -2266,7 +2266,7 @@ async fn run_ocr_blocking(rgb: Vec<u8>, w: u32, h: u32) -> anyhow::Result<Option
             Ok(r) => Ok(Some(r)),
             Err(err) => {
                 // warn!, not debug!: a non-functional OCR engine (COM not initialized, missing language pack) must be visible.
-                tracing::warn!(?err, "OCR failed");
+                fileid_log::warn!(?err, "OCR failed");
                 Ok(None)
             }
         }

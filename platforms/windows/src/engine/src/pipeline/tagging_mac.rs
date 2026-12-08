@@ -61,7 +61,7 @@ pub(super) fn model_stack(worker_count: usize) -> ModelStack {
                     crate::models::clip_space::load_verified(&[(&path, "mobileclip_s2", 0)], || {
                         if scan::load_clip(&path) { Ok(()) } else { anyhow::bail!("MLX CLIP unavailable") }
                     })
-                    .map_err(|error| tracing::warn!(model = "CLIP", %error, "MLX image tower not loaded"))
+                    .map_err(|error| fileid_log::warn!(model = "CLIP", %error, "MLX image tower not loaded"))
                     .is_ok()
                 });
             let ram_plus = crate::models::ram_plus::default_tags_path()
@@ -77,7 +77,7 @@ pub(super) fn model_stack(worker_count: usize) -> ModelStack {
     let (clip, ram_plus) = adapters;
     CLIP_READY.store(clip, Ordering::Release);
     RAM_PLUS_READY.store(ram_plus, Ordering::Release);
-    tracing::info!(clip, ram_plus, "[TAGGING] Mac scan adapters (MLX)");
+    fileid_log::info!(clip, ram_plus, "[TAGGING] Mac scan adapters (MLX)");
     let mobileclip_pool = (!clip)
         .then(|| load_pool("MobileCLIP", pool_size, crate::models::mobileclip::default_weights_path(), |p| MobileClipImage::load(p)))
         .flatten();
@@ -100,12 +100,12 @@ fn tract_ram_plus_pool() -> Option<Vec<crate::util::sync::Mutex<crate::models::r
     let tags = crate::models::ram_plus::default_tags_path().ok().filter(|tags| tags.is_file())?;
     let installed_gb = crate::platform::physical_memory_gb();
     if !crate::platform::ram_plus_fits_in_memory(installed_gb) {
-        tracing::warn!(model = "RAM++", installed_gb = format!("{installed_gb:.1}"), min_gb = crate::platform::RAM_PLUS_MIN_TOTAL_GB, "MLX RAM++ unavailable and too little installed memory for the tract copy; tags come from Vision only");
+        fileid_log::warn!(model = "RAM++", installed_gb = format!("{installed_gb:.1}"), min_gb = crate::platform::RAM_PLUS_MIN_TOTAL_GB, "MLX RAM++ unavailable and too little installed memory for the tract copy; tags come from Vision only");
         return None;
     }
     let pool = load_pool("RAM++", 1, crate::models::ram_plus::default_onnx_path(), |onnx| crate::models::ram_plus::RamPlusTagger::load(onnx, tags.clone()));
     if pool.is_some() {
-        tracing::info!(model = "RAM++", "MLX RAM++ unavailable; tagging with the tract copy");
+        fileid_log::info!(model = "RAM++", "MLX RAM++ unavailable; tagging with the tract copy");
     }
     pool
 }
@@ -124,7 +124,7 @@ fn ram_plus_tags(image: &scan::Image, pass: &scan::PrimaryPass, models: &ModelSt
     let started = Instant::now();
     let tags = crate::models::ram_plus::RamPlusTagger::preprocess_tensor(&rgb, width, height)
         .and_then(|chw| crate::models::checkout(pool, 0).tag_prepared(chw))
-        .map_err(|error| tracing::warn!(?error, "RAM++ (tract) failed"))
+        .map_err(|error| fileid_log::warn!(?error, "RAM++ (tract) failed"))
         .unwrap_or_default();
     record_stage(&STATS_RAMPLUS_US, started);
     super::without_people_words(tags, pass.face_count == 0)
@@ -297,7 +297,7 @@ fn clip_embedding(image: &scan::Image, models: &ModelStack) -> Option<Vec<f32>> 
     let (rgb, w, h) = image.rgb()?;
     let resized = resize_rgb_quality(&rgb, w as usize, h as usize, 224, 224);
     let mut model = crate::models::checkout(pool, 0);
-    model.embed(&resized).map_err(|error| tracing::warn!(?error, "MobileCLIP embed failed")).ok()
+    model.embed(&resized).map_err(|error| fileid_log::warn!(?error, "MobileCLIP embed failed")).ok()
 }
 
 pub(super) async fn process(predecoded: PreDecoded, models: &Arc<ModelStack>) -> TaggedFile {

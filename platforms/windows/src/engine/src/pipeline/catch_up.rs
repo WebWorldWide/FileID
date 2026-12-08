@@ -612,7 +612,7 @@ fn finish_careful_with_health(
         return summary;
     }
     if !analyzer.ready(Phase::CarefulText) {
-        tracing::info!("[CATCH-UP] careful text stays owed: the careful reader did not warm up in time");
+        fileid_log::info!("[CATCH-UP] careful text stays owed: the careful reader did not warm up in time");
         return summary;
     }
     let careful = owed(&conn.lock(), root).1;
@@ -622,7 +622,7 @@ fn finish_careful_with_health(
     summary.owed_careful = careful;
     let careful_pass = pass(conn, root, Phase::CarefulText, analyzer, is_cancelled, &|| false, &|_| {}, &mut summary);
     note_careful_pass(reader, careful_pass);
-    tracing::info!(text_read = summary.text_read, left = summary.left, failed = summary.failed, "[CATCH-UP] late careful text finished");
+    fileid_log::info!(text_read = summary.text_read, left = summary.left, failed = summary.failed, "[CATCH-UP] late careful text finished");
     summary
 }
 
@@ -686,7 +686,7 @@ pub fn run_with_health(
     summary.owed_tags = owed_tags;
     summary.owed_careful = owed_careful;
     let started = std::time::Instant::now();
-    tracing::info!(tags = owed_tags, careful_text = owed_careful, "[CATCH-UP] started");
+    fileid_log::info!(tags = owed_tags, careful_text = owed_careful, "[CATCH-UP] started");
     let reader_backed_off = reader.lock().deferred_for(std::time::Instant::now()).is_some();
     let careful_now = !reader_backed_off && analyzer.ready(Phase::CarefulText);
     progress(Progress::Total(owed_tags + if careful_now { owed_careful } else { 0 }));
@@ -695,26 +695,26 @@ pub fn run_with_health(
         if analyzer.ready(Phase::Tags) {
             pass(conn, root, Phase::Tags, analyzer, is_cancelled, is_paused, progress, &mut summary);
         } else {
-            tracing::info!("[CATCH-UP] tags skipped: the tagger is not available");
+            fileid_log::info!("[CATCH-UP] tags skipped: the tagger is not available");
         }
     }
     let careful = owed(&conn.lock(), root).1;
     if careful > 0 && !summary.cancelled && !is_cancelled() {
         let deferred = reader.lock().deferred_for(std::time::Instant::now());
         if let Some(left) = deferred {
-            tracing::info!(owed = careful, retry_in_seconds = left.as_secs(), "[CATCH-UP] careful text skipped: the careful reader stopped answering recently");
+            fileid_log::info!(owed = careful, retry_in_seconds = left.as_secs(), "[CATCH-UP] careful text skipped: the careful reader stopped answering recently");
         } else if analyzer.ready(Phase::CarefulText) {
             note_careful_pass(reader, pass(conn, root, Phase::CarefulText, analyzer, is_cancelled, is_paused, progress, &mut summary));
         } else {
             summary.careful_waiting = true;
-            tracing::info!(owed = careful, "[CATCH-UP] careful text left owed: the careful reader is still warming up");
+            fileid_log::info!(owed = careful, "[CATCH-UP] careful text left owed: the careful reader is still warming up");
         }
     }
     if is_cancelled() {
         summary.cancelled = true;
     }
     let (still_tags, still_careful) = owed(&conn.lock(), root);
-    tracing::info!(
+    fileid_log::info!(
         tagged = summary.tagged,
         text_read = summary.text_read,
         left = summary.left,
@@ -757,7 +757,7 @@ fn pass(
         let chunk = match next_chunk(&conn.lock(), root, phase, cursor, chunk_size) {
             Ok(chunk) => chunk,
             Err(error) => {
-                tracing::warn!(%error, "[CATCH-UP] could not read what is owed");
+                fileid_log::warn!(%error, "[CATCH-UP] could not read what is owed");
                 stopped_early = true;
                 break;
             }
@@ -835,7 +835,7 @@ fn pass(
                     summary.reused += counts.reused;
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "[CATCH-UP] could not store results; the rest stays owed");
+                    fileid_log::warn!(%error, "[CATCH-UP] could not store results; the rest stays owed");
                     summary.disk_full = crate::util::user_message::io_cause(&anyhow::Error::from(error))
                         == Some(crate::util::user_message::IoCause::DiskFull);
                     store_failed = true;
@@ -849,7 +849,7 @@ fn pass(
             break;
         }
         if outcomes.iter().any(|outcome| matches!(outcome, Outcome::Blocked)) {
-            tracing::info!("[CATCH-UP] paused: the reader stopped answering");
+            fileid_log::info!("[CATCH-UP] paused: the reader stopped answering");
             blocked = true;
             break;
         }

@@ -4,8 +4,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use tracing::Level;
-use tracing::level_filters::LevelFilter;
+use fileid_log::Level;
+use fileid_log::level_filters::LevelFilter;
 
 use super::{Filter, Logger, log_filter};
 
@@ -25,29 +25,29 @@ impl std::error::Error for Outer {
 }
 
 fn emit() {
-    tracing::trace!("trace level");
-    tracing::debug!("debug level");
-    tracing::info!("info level");
-    tracing::warn!("warn level");
-    tracing::error!("error level");
-    tracing::warn!(count = 3_u64, ratio = 0.5, done = true, name = "a\"b", delta = -2_i64, "scan finished");
+    fileid_log::trace!("trace level");
+    fileid_log::debug!("debug level");
+    fileid_log::info!("info level");
+    fileid_log::warn!("warn level");
+    fileid_log::error!("error level");
+    fileid_log::warn!(count = 3_u64, ratio = 0.5, done = true, name = "a\"b", delta = -2_i64, "scan finished");
     let error = std::io::Error::other("disk gone");
-    tracing::error!(path = ?std::path::Path::new("/a/b"), shown = %7, error = &error as &dyn std::error::Error, "write failed");
+    fileid_log::error!(path = ?std::path::Path::new("/a/b"), shown = %7, error = &error as &dyn std::error::Error, "write failed");
     let outer = Outer(std::io::Error::other("inner \"cause\""));
-    tracing::error!(error = &outer as &dyn std::error::Error, "chain");
-    tracing::info!("first\nsecond");
-    tracing::info!(text = "tab\there \u{1} \u{1f} \\ é \u{1b}[31m \u{85} \u{7f}", ratio = f64::NAN, inf = f64::INFINITY, big = 1e21, whole = 1.0, small = 1e-7, "bell \u{7} esc \u{1b}[0m c1 \u{9b} del \u{7f}");
-    tracing::info!(r#type = "raw", "raw ident");
-    tracing::info!(a = 1_u64, b = "two");
-    tracing::info!(message = "explicit message str", extra = 1_i64);
-    tracing::info!(message = ?"debug message", extra = 2_i64);
-    tracing::info!(target: "custom::target", "custom target");
-    tracing::info!(file.path = "x/y", "dotted");
-    tracing::info!(big = u128::MAX, neg = i128::MIN, "wide ints");
-    tracing::info!(s = ?"q\"uote\n", opt = ?Some(3), "debug values");
-    tracing::info!(empty = "", "");
-    tracing::warn!("formatted {} {:?}", 42, "x\u{1b}");
-    tracing::info!(late = 1_u64, "message then {}", "args");
+    fileid_log::error!(error = &outer as &dyn std::error::Error, "chain");
+    fileid_log::info!("first\nsecond");
+    fileid_log::info!(text = "tab\there \u{1} \u{1f} \\ é \u{1b}[31m \u{85} \u{7f}", ratio = f64::NAN, inf = f64::INFINITY, big = 1e21, whole = 1.0, small = 1e-7, "bell \u{7} esc \u{1b}[0m c1 \u{9b} del \u{7f}");
+    fileid_log::info!(r#type = "raw", "raw ident");
+    fileid_log::info!(a = 1_u64, b = "two");
+    fileid_log::info!(message = "explicit message str", extra = 1_i64);
+    fileid_log::info!(message = ?"debug message", extra = 2_i64);
+    fileid_log::info!(target: "custom::target", "custom target");
+    fileid_log::info!(file.path = "x/y", "dotted");
+    fileid_log::info!(big = u128::MAX, neg = i128::MIN, "wide ints");
+    fileid_log::info!(s = ?"q\"uote\n", opt = ?Some(3), "debug values");
+    fileid_log::info!(empty = "", "");
+    fileid_log::warn!("formatted {} {:?}", 42, "x\u{1b}");
+    fileid_log::info!(late = 1_u64, "message then {}", "args");
     #[cfg(feature = "ml")]
     {
         use super::log_bridge::forward;
@@ -77,7 +77,7 @@ fn capture(logger: impl FnOnce(Box<dyn Fn(&[u8]) + Send + Sync>) -> Logger) -> S
     let bytes = Arc::new(Mutex::new(Vec::new()));
     let sink = bytes.clone();
     let logger = logger(Box::new(move |line: &[u8]| sink.lock().unwrap().extend_from_slice(line)));
-    tracing::subscriber::with_default(logger, emit);
+    fileid_log::subscriber::with_default(logger, emit);
     String::from_utf8(bytes.lock().unwrap().clone()).unwrap()
 }
 
@@ -142,10 +142,10 @@ fn a_directive_that_names_fields_applies_only_to_events_carrying_them() {
         let sink = bytes.clone();
         let spec = format!("info,{}[{{a}}]=debug", module_path!());
         let logger = Logger::new(log_filter(Some(&spec))).text(move |line: &[u8]| sink.lock().unwrap().extend_from_slice(line), LevelFilter::TRACE, false);
-        tracing::subscriber::with_default(logger, || {
-            tracing::debug!(a = 1_u64, "kept");
-            tracing::debug!(b = 1_u64, "dropped");
-            tracing::trace!(a = 1_u64, "too verbose");
+        fileid_log::subscriber::with_default(logger, || {
+            fileid_log::debug!(a = 1_u64, "kept");
+            fileid_log::debug!(b = 1_u64, "dropped");
+            fileid_log::trace!(a = 1_u64, "too verbose");
         });
         String::from_utf8(bytes.lock().unwrap().clone()).unwrap()
     };

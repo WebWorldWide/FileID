@@ -1225,7 +1225,7 @@ pub async fn watch_parent(parent_pid: u32, shutdown: Arc<Notify>) {
     let handle: HANDLE = match unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, parent_pid) } {
         Ok(h) if !h.is_invalid() => h,
         _ => {
-            tracing::warn!("could not open parent handle (pid={parent_pid}); watchdog disabled");
+            fileid_log::warn!("could not open parent handle (pid={parent_pid}); watchdog disabled");
             return;
         }
     };
@@ -1243,14 +1243,14 @@ pub async fn watch_parent(parent_pid: u32, shutdown: Arc<Notify>) {
     // Race the blocking wait against the shared shutdown signal so EOF / explicit Shutdown can unblock us when the parent stays alive (test harnesses, debuggers). If we lose, the blocking thread keeps its INFINITE wait until process exit, and `shutdown_timeout(0)` on the Runtime ensures it doesn't delay exit.
     tokio::select! {
         _ = shutdown.notified() => {
-            tracing::info!("watch_parent cancelled by shutdown signal");
+            fileid_log::info!("watch_parent cancelled by shutdown signal");
         }
         result = wait => {
             if result.is_ok() {
-                tracing::info!("parent process exited; signaling shutdown");
+                fileid_log::info!("parent process exited; signaling shutdown");
                 shutdown.notify_waiters();
             } else {
-                tracing::warn!("parent watchdog task aborted; falling back to stdin EOF detection");
+                fileid_log::warn!("parent watchdog task aborted; falling back to stdin EOF detection");
             }
         }
     }
@@ -1265,21 +1265,21 @@ pub async fn watch_parent(parent_pid: u32, shutdown: Arc<Notify>) {
     loop {
         tokio::select! {
             _ = shutdown.notified() => {
-                tracing::info!("watch_parent cancelled by shutdown signal");
+                fileid_log::info!("watch_parent cancelled by shutdown signal");
                 return;
             }
             _ = poll.tick() => {
                 match get_parent_pid() {
                     Some(current) if current == parent_pid => {}
                     Some(current) => {
-                        tracing::info!(
+                        fileid_log::info!(
                             "parent process changed (was {parent_pid}, now {current}); signaling shutdown"
                         );
                         shutdown.notify_waiters();
                         return;
                     }
                     None => {
-                        tracing::warn!(
+                        fileid_log::warn!(
                             "could not read parent pid; falling back to stdin EOF detection"
                         );
                     }
@@ -1508,10 +1508,10 @@ pub fn register_dll_dirs_under(root: &std::path::Path) -> Vec<std::path::PathBuf
         wide.push(0);
         let cookie = unsafe { AddDllDirectory(PCWSTR(wide.as_ptr())) };
         if cookie.is_null() {
-            tracing::warn!(dir = %redact_path_for_log(dir), "AddDllDirectory returned null");
+            fileid_log::warn!(dir = %redact_path_for_log(dir), "AddDllDirectory returned null");
             false
         } else {
-            tracing::info!(dir = %redact_path_for_log(dir), "AddDllDirectory registered runtime dir");
+            fileid_log::info!(dir = %redact_path_for_log(dir), "AddDllDirectory registered runtime dir");
             true
         }
     }

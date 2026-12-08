@@ -560,7 +560,7 @@ fn send_cmd(ui: &Rc<DeepUi>, payload: CommandPayload) -> bool {
     match ui.engine.borrow_mut().send(payload) {
         Ok(()) => true,
         Err(error) => {
-            tracing::warn!(target: "deep_analyze", "send failed: {error}");
+            fileid_log::warn!(target: "deep_analyze", "send failed: {error}");
             end_run(ui);
             ui.completion_icon.set_text("!");
             ui.completion_title.set_text("Not started");
@@ -774,7 +774,7 @@ fn apply_file_tags_modes(ui: &Rc<DeepUi>, modes: &[bool]) {
                 requested_files += ids.len();
                 expected_results += 1;
             } else {
-                tracing::warn!(target: "deep_analyze", "applyTags command could not be sent");
+                fileid_log::warn!(target: "deep_analyze", "applyTags command could not be sent");
             }
         }
 

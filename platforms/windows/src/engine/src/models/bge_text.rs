@@ -34,12 +34,12 @@ impl BgeText {
             weights,
             &["input_ids", "attention_mask", "token_type_ids"].map(|name| InputSpec::named(name, Dtype::I64, &sequence)),
         )?;
-        tracing::info!(model = "BGE-small-en-v1.5", backend = super::inference::TRACT_CPU, "loaded");
+        fileid_log::info!(model = "BGE-small-en-v1.5", backend = super::inference::TRACT_CPU, "loaded");
         let input_names: Vec<String> = session.input_names().to_vec();
 
         let mut model = Self { session, input_names, tokenizer };
         let _ = model.embed("warmup")?;
-        tracing::info!(model = "BGE-small-en-v1.5", "warmup complete");
+        fileid_log::info!(model = "BGE-small-en-v1.5", "warmup complete");
         Ok(model)
     }
 

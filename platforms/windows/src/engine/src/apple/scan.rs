@@ -29,7 +29,7 @@ fn take_json<T: for<'de> Deserialize<'de>>(pointer: *mut c_char) -> Option<T> {
     match serde_json::from_str(&text) {
         Ok(value) => Some(value),
         Err(error) => {
-            tracing::warn!(%error, "unreadable FileIDAppleKit reply");
+            fileid_log::warn!(%error, "unreadable FileIDAppleKit reply");
             None
         }
     }
@@ -267,7 +267,7 @@ pub fn start_ocr_warmup_when_idle() {
         unsafe { ffi::fileid_apple_ocr_warmup() };
     });
     if let Err(error) = spawned {
-        tracing::warn!(%error, "text-read warmup thread did not start");
+        fileid_log::warn!(%error, "text-read warmup thread did not start");
     }
 }
 

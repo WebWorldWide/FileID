@@ -5,7 +5,7 @@
 use std::fmt::{self, Write as _};
 use std::time::Duration;
 
-use tracing::Level;
+use fileid_log::Level;
 
 use super::subscriber::Fields;
 
@@ -138,7 +138,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use crate::logging::{Filter, Logger};
-    use tracing::level_filters::LevelFilter;
+    use fileid_log::level_filters::LevelFilter;
 
     fn captured() -> (Arc<Mutex<Vec<u8>>>, Logger) {
         let bytes = Arc::new(Mutex::new(Vec::new()));
@@ -149,7 +149,7 @@ mod tests {
 
     fn logged(emit: impl FnOnce()) -> Vec<serde_json::Value> {
         let (bytes, logger) = captured();
-        tracing::subscriber::with_default(logger, emit);
+        fileid_log::subscriber::with_default(logger, emit);
         let text = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
         text.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
     }
@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn an_event_is_one_json_line_with_level_target_message_and_typed_fields() {
         let lines = logged(|| {
-            tracing::warn!(count = 3_u64, ratio = 0.5, done = true, name = "a\"b", delta = -2_i64, "scan finished");
+            fileid_log::warn!(count = 3_u64, ratio = 0.5, done = true, name = "a\"b", delta = -2_i64, "scan finished");
         });
         assert_eq!(lines.len(), 1);
         let line = &lines[0];
@@ -176,7 +176,7 @@ mod tests {
     fn debug_and_display_fields_are_recorded_as_strings() {
         let lines = logged(|| {
             let error = std::io::Error::other("disk gone");
-            tracing::error!(path = ?std::path::Path::new("/a/b"), shown = %7, error = &error as &dyn std::error::Error, "write failed");
+            fileid_log::error!(path = ?std::path::Path::new("/a/b"), shown = %7, error = &error as &dyn std::error::Error, "write failed");
         });
         assert_eq!(lines[0]["fields"]["path"], "\"/a/b\"");
         assert_eq!(lines[0]["fields"]["shown"], "7");
@@ -185,14 +185,14 @@ mod tests {
 
     #[test]
     fn newlines_in_a_message_stay_inside_one_line() {
-        let lines = logged(|| tracing::info!("first\nsecond"));
+        let lines = logged(|| fileid_log::info!("first\nsecond"));
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0]["fields"]["message"], "first\nsecond");
     }
 
     #[test]
     fn control_characters_and_non_finite_numbers_stay_valid_json() {
-        let lines = logged(|| tracing::info!(text = "tab\there \u{1} \u{1f} \\ é", ratio = f64::NAN, big = 1e21, whole = 1.0, "bell \u{7}"));
+        let lines = logged(|| fileid_log::info!(text = "tab\there \u{1} \u{1f} \\ é", ratio = f64::NAN, big = 1e21, whole = 1.0, "bell \u{7}"));
         assert_eq!(lines[0]["fields"]["text"], "tab\there \u{1} \u{1f} \\ é");
         assert!(lines[0]["fields"]["ratio"].is_null());
         assert_eq!(lines[0]["fields"]["big"], 1e21);
@@ -223,7 +223,7 @@ mod tests {
             .collect();
         let lines = logged(|| {
             for text in &texts {
-                tracing::info!(text = text.as_str(), "m");
+                fileid_log::info!(text = text.as_str(), "m");
             }
         });
         assert_eq!(lines.len(), texts.len());
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn a_line_has_keys_in_a_fixed_order_and_a_microsecond_timestamp() {
         let (bytes, logger) = captured();
-        tracing::subscriber::with_default(logger, || tracing::info!(a = 1_u64, "m"));
+        fileid_log::subscriber::with_default(logger, || fileid_log::info!(a = 1_u64, "m"));
         let text = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
         assert!(text.starts_with("{\"timestamp\":\""));
         assert!(text.contains("\",\"level\":\"INFO\",\"fields\":{"));

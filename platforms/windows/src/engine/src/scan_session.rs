@@ -261,7 +261,7 @@ impl ScanSession {
         if capture_dates_current && !self.rescan {
             match crate::paths::root() {
                 Ok(state_dir) => crate::pipeline::capture_date_backfill::mark_done(&self.db_conn.lock(), &state_dir, root),
-                Err(error) => tracing::warn!(%error, "[SCAN] no state folder for the capture-date marker"),
+                Err(error) => fileid_log::warn!(%error, "[SCAN] no state folder for the capture-date marker"),
             }
         }
 
@@ -271,13 +271,13 @@ impl ScanSession {
             let conn = self.db_conn.lock();
             let purged = purge_excluded_rows(&conn, &exclusions);
             if purged > 0 {
-                tracing::info!("[SCAN] purged {purged} cataloged rows under excluded folders");
+                fileid_log::info!("[SCAN] purged {purged} cataloged rows under excluded folders");
             }
         }
 
         // Pre-load the "already current" set from the DB so discovery can skip files whose `scanned_at >= modified_at`; the rescan flag forces a full rescan.
         let skip_paths = if self.rescan {
-            tracing::info!("[SCAN] rescan=true; processing every file regardless of prior scan state");
+            fileid_log::info!("[SCAN] rescan=true; processing every file regardless of prior scan state");
             std::sync::Arc::new(std::collections::HashMap::new())
         } else {
             let conn = self.db_conn.lock();
@@ -356,7 +356,7 @@ impl ScanSession {
             // Files that failed on enough scans and are unchanged since stay as failed rows (the Library still lists them) but are not attempted again.
             let given_up = add_given_up_failures(&conn, &mut set, &lo, hi.as_deref());
             if given_up > 0 {
-                tracing::info!(given_up, "[SCAN] files that keep failing are left alone until they change");
+                fileid_log::info!(given_up, "[SCAN] files that keep failing are left alone until they change");
             }
 
             // Crash self-heal: face crops are written after the writer commit, so a mid-scan kill can leave face_prints rows with no crop JPEG.
@@ -365,13 +365,13 @@ impl ScanSession {
             if crash_self_heal_due(&lo) {
                 let removed = reconcile_missing_face_crops(&conn, &mut set, &lo, hi.as_deref());
                 if removed > 0 {
-                    tracing::info!(
+                    fileid_log::info!(
                         removed,
                         "[SCAN] crash self-heal: reprocessing files with missing face crops"
                     );
                 }
             }
-            tracing::info!(
+            fileid_log::info!(
                 already_current = set.len(),
                 files_total = total_files,
                 files_under_root = prefix_match,
@@ -611,7 +611,7 @@ impl ScanSession {
         let decoder_outcome = match tokio::time::timeout(decoder_wait, &mut decoder_join).await {
             Ok(result) => result.context("joining decoder pool"),
             Err(_) if self.coordinator.is_cancelled() => {
-                tracing::warn!(
+                fileid_log::warn!(
                     active = crate::pipeline::tagging::active_decoder_threads(),
                     "cancelled scan left a decoder draining bounded read-only work"
                 );
@@ -661,13 +661,13 @@ impl ScanSession {
             }
         };
         if zero_byte_applied > 0 {
-            tracing::info!(
+            fileid_log::info!(
                 zero_byte_applied,
                 "[SCAN] transitioned existing zero-byte rows to dormant state"
             );
         }
         if zero_byte_rejected > 0 {
-            tracing::warn!(
+            fileid_log::warn!(
                 zero_byte_rejected,
                 "[SCAN] files changed after zero-byte discovery; preserving catalog rows"
             );
@@ -737,7 +737,7 @@ impl ScanSession {
                 .db_conn
                 .lock()
                 .execute("DELETE FROM scan_sessions WHERE id = ?1", rusqlite::params![session_id]);
-            tracing::info!(processed = total, files_changed, timed_out, "[SCAN] running a follow-up pass");
+            fileid_log::info!(processed = total, files_changed, timed_out, "[SCAN] running a follow-up pass");
             return Ok(SessionResult {
                 processed: total + self.carried.0,
                 failed: failed + self.carried.1,
@@ -758,7 +758,7 @@ impl ScanSession {
         let clean_walk = clean_walk && {
             let reachable = scan_root_reachable(root);
             if !reachable {
-                tracing::warn!("[SCAN] scan root is missing, empty or unmounted; catalog rows kept");
+                fileid_log::warn!("[SCAN] scan root is missing, empty or unmounted; catalog rows kept");
             }
             reachable
         };
@@ -769,11 +769,11 @@ impl ScanSession {
                 let mut conn = self.db_conn.lock();
                 match soft_hide_missing_rows(&mut conn, root, &mut seen) {
                     Ok(marked) if marked > 0 => {
-                        tracing::info!(marked, "[SCAN] soft-hid catalog rows missing from completed walk");
+                        fileid_log::info!(marked, "[SCAN] soft-hid catalog rows missing from completed walk");
                     }
                     Ok(_) => {}
                     Err(err) => {
-                        tracing::error!(error = %err, "[SCAN] missing-file reconciliation failed; preserving catalog rows");
+                        fileid_log::error!(error = %err, "[SCAN] missing-file reconciliation failed; preserving catalog rows");
                     }
                 }
             }
@@ -781,7 +781,7 @@ impl ScanSession {
                 self.coordinator.is_cancelled()
             });
             if purged.removed > 0 || purged.skipped_for_clock {
-                tracing::info!(
+                fileid_log::info!(
                     removed = purged.removed,
                     batches = purged.batches,
                     skipped_for_clock = purged.skipped_for_clock,
@@ -790,8 +790,8 @@ impl ScanSession {
             }
             match clear_future_capture_dates(&self.db_conn.lock(), unix_now()) {
                 Ok(0) => {}
-                Ok(cleared) => tracing::info!(cleared, "[SCAN] capture dates in the future cleared"),
-                Err(err) => tracing::warn!(error = %err, "[SCAN] clearing future capture dates failed"),
+                Ok(cleared) => fileid_log::info!(cleared, "[SCAN] capture dates in the future cleared"),
+                Err(err) => fileid_log::warn!(error = %err, "[SCAN] clearing future capture dates failed"),
             }
             match crate::paths::root() {
                 Ok(state_dir) if capture_dates_current => {
@@ -832,21 +832,21 @@ impl ScanSession {
                         heartbeat.abort();
                         let _ = heartbeat.await;
                         if let Err(error) = finished {
-                            tracing::warn!(%error, "[SCAN] capture-date backfill stopped");
+                            fileid_log::warn!(%error, "[SCAN] capture-date backfill stopped");
                         }
                     }
                 }
-                Err(error) => tracing::warn!(%error, "[SCAN] no state folder for the capture-date backfill marker"),
+                Err(error) => fileid_log::warn!(%error, "[SCAN] no state folder for the capture-date backfill marker"),
             }
         } else {
-            tracing::info!("[SCAN] skipped missing-file reconciliation because the walk was partial, cancelled, failed, or test-capped");
+            fileid_log::info!("[SCAN] skipped missing-file reconciliation because the walk was partial, cancelled, failed, or test-capped");
         }
 
         if !self.coordinator.is_cancelled() {
             match crate::db::person_counts::recount_stale(&self.db_conn.lock()) {
                 Ok(0) => {}
-                Ok(fixed) => tracing::info!(fixed, "[SCAN] corrected stale person file counts"),
-                Err(err) => tracing::warn!(?err, "[SCAN] person file recount failed"),
+                Ok(fixed) => fileid_log::info!(fixed, "[SCAN] corrected stale person file counts"),
+                Err(err) => fileid_log::warn!(?err, "[SCAN] person file recount failed"),
             }
         }
 
@@ -859,7 +859,7 @@ impl ScanSession {
             let (owed_tags, owed_careful) = crate::pipeline::catch_up::owed(&self.db_conn.lock(), Some(root));
             let reader_deferred = owed_tags == 0 && crate::pipeline::catch_up::careful_reader_deferred();
             if reader_deferred {
-                tracing::info!(owed_careful, "[SCAN] careful text reads stay owed: the reader stopped answering recently");
+                fileid_log::info!(owed_careful, "[SCAN] careful text reads stay owed: the reader stopped answering recently");
             }
             if owed_tags + owed_careful > 0 && !reader_deferred {
                 if !post_scan_announced {
@@ -914,10 +914,10 @@ impl ScanSession {
                                 spawn_late_careful_reads(self.db_conn.clone(), late_root, analyzer, self.coordinator.clone());
                             }
                             Ok(_) => {}
-                            Err(error) => tracing::warn!(%error, "[SCAN] the catch-up pass stopped"),
+                            Err(error) => fileid_log::warn!(%error, "[SCAN] the catch-up pass stopped"),
                         }
                     }
-                    None => tracing::warn!("[SCAN] the catch-up pass was skipped: the models did not load"),
+                    None => fileid_log::warn!("[SCAN] the catch-up pass was skipped: the models did not load"),
                 }
             }
         }
@@ -1774,7 +1774,7 @@ pub(crate) fn purge_expired_hidden_rows(
                 return out;
             }
             Err(err) => {
-                tracing::warn!(?err, "hidden-row retention check failed; keeping rows");
+                fileid_log::warn!(?err, "hidden-row retention check failed; keeping rows");
                 return out;
             }
         }
@@ -1828,7 +1828,7 @@ pub(crate) fn purge_expired_hidden_rows(
                 out.batches += 1;
             }
             Err(err) => {
-                tracing::warn!(?err, "hidden-row retention batch failed; keeping the rest");
+                fileid_log::warn!(?err, "hidden-row retention batch failed; keeping the rest");
                 break;
             }
         }
@@ -1875,13 +1875,13 @@ pub(crate) fn purge_excluded_rows(
             Ok(n) => {
                 purged += n as u64;
                 if let Err(err) = crate::db::person_counts::reconcile(conn, &persons) {
-                    tracing::warn!(?err, "person recount after the excluded-rows purge failed");
+                    fileid_log::warn!(?err, "person recount after the excluded-rows purge failed");
                 }
                 for id in crop_ids {
                     crate::pipeline::dbwriter::remove_face_crop(id);
                 }
             }
-            Err(err) => tracing::warn!(?err, "excluded-rows purge failed"),
+            Err(err) => fileid_log::warn!(?err, "excluded-rows purge failed"),
         }
     }
     purged

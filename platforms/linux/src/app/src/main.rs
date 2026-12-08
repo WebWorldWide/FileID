@@ -36,7 +36,7 @@ fn main() -> glib::ExitCode {
     let filter = logging::log_filter(std::env::var("RUST_LOG").ok().as_deref());
     logging::install(logging::Logger::new(filter).text(
         logging::Stdout,
-        tracing::level_filters::LevelFilter::TRACE,
+        fileid_log::level_filters::LevelFilter::TRACE,
         false,
     ))
     .expect("installing the logger");

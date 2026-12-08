@@ -213,7 +213,7 @@ pub fn release_for_other_models() -> bool {
     EVICTIONS.fetch_add(1, Ordering::AcqRel);
     let freed = RESIDENT.clear();
     if freed {
-        tracing::info!("[SCAN] idle scan models freed for another model");
+        fileid_log::info!("[SCAN] idle scan models freed for another model");
     }
     freed
 }

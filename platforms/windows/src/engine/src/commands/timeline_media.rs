@@ -106,7 +106,7 @@ impl ClipEncoder {
                     crate::models::clip_space::load_verified(&[(&weights, "mobileclip_s2", 0)], || {
                         if crate::apple::scan::load_clip(&weights) { Ok(()) } else { anyhow::bail!("MLX CLIP unavailable") }
                     })
-                    .map_err(|error| tracing::warn!(%error, "timeline: MLX CLIP image tower not loaded"))
+                    .map_err(|error| fileid_log::warn!(%error, "timeline: MLX CLIP image tower not loaded"))
                     .is_ok()
                 },
                 |ready| *ready,

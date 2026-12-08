@@ -56,7 +56,7 @@ fn record_in_catalog(conn: &Connection, root: &Path) {
         params![VERSION, root.to_string_lossy()],
     );
     if let Err(error) = recorded {
-        tracing::warn!(%error, "could not record the capture-date backfill in the catalog");
+        fileid_log::warn!(%error, "could not record the capture-date backfill in the catalog");
     }
 }
 
@@ -65,7 +65,7 @@ pub(crate) fn mark_done(conn: &Connection, state_dir: &Path, root: &Path) {
     let mark = marker(state_dir, root);
     let written = mark.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&mark, b""));
     if let Err(error) = written {
-        tracing::warn!(%error, "could not record the capture-date backfill marker");
+        fileid_log::warn!(%error, "could not record the capture-date backfill marker");
     }
 }
 
@@ -123,7 +123,7 @@ fn run_chunked(
     let photos = match photos_under(database, root) {
         Ok(photos) => photos,
         Err(error) => {
-            tracing::warn!(%error, "capture-date backfill could not list photos");
+            fileid_log::warn!(%error, "capture-date backfill could not list photos");
             return 0;
         }
     };
@@ -154,7 +154,7 @@ fn run_chunked(
         let fixes: Vec<(i64, f64)> =
             crate::util::parallel::map("capture-dates", chunk.len(), READ_THREADS, |i| check(&chunk[i])).into_iter().flatten().collect();
         if let Err(error) = write_chunk(&mut database.lock(), &fixes) {
-            tracing::warn!(%error, "capture-date backfill could not update the catalog; retrying next scan");
+            fileid_log::warn!(%error, "capture-date backfill could not update the catalog; retrying next scan");
             return fixed;
         }
         fixed += fixes.len();
@@ -166,7 +166,7 @@ fn run_chunked(
     }
     mark_done(&database.lock(), state_dir, root);
     let _ = std::fs::remove_file(&resume_file);
-    tracing::info!(checked = photos.len(), fixed, "capture dates backfilled");
+    fileid_log::info!(checked = photos.len(), fixed, "capture dates backfilled");
     fixed
 }
 

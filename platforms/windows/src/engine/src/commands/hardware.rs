@@ -80,7 +80,7 @@ pub(crate) async fn emit_ready(sink: &Sink) {
 /// saying so; kept in the IPC contract for older apps.
 pub(crate) async fn handle_verify_cuda_pack(sink: &Sink) {
     let hardware = build_hardware_info();
-    tracing::info!(execution_provider = %hardware.execution_provider, "[VERIFY] hardware reprobed");
+    fileid_log::info!(execution_provider = %hardware.execution_provider, "[VERIFY] hardware reprobed");
     sink.send(IpcEvent::now(EventPayload::HardwareReprobed(Wrap::new(
         HardwareReprobed {
             hardware,

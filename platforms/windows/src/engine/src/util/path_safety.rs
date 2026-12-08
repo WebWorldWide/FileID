@@ -289,11 +289,11 @@ pub(crate) fn resolve_exclusions(root: &Path, raw: &[String]) -> Vec<ResolvedExc
             continue;
         };
         if res.normalized == norm_root {
-            tracing::warn!("exclusion equal to the scan root ignored");
+            fileid_log::warn!("exclusion equal to the scan root ignored");
             continue;
         }
         if !res.normalized.starts_with(&child_prefix) {
-            tracing::warn!("exclusion outside the scan root ignored");
+            fileid_log::warn!("exclusion outside the scan root ignored");
             continue;
         }
         if seen.insert(res.normalized.clone()) {

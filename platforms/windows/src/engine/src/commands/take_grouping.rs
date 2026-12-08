@@ -194,7 +194,7 @@ fn start_after_scan_with(
         })
         .await;
         if matches!(queued, Ok(true)) {
-            tracing::info!("[TAKES] library-wide grouping queued after a scan");
+            fileid_log::info!("[TAKES] library-wide grouping queued after a scan");
             schedule(sink, database);
         }
     }))

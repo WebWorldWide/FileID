@@ -71,7 +71,7 @@ async fn reject_stranded_decoders(
     scan_state: &Arc<Mutex<Option<ScanCoordinator>>>,
     active: usize,
 ) {
-    tracing::warn!(active, "[SCAN] decoder workers from the previous scan are still stopping");
+    fileid_log::warn!(active, "[SCAN] decoder workers from the previous scan are still stopping");
     sink.send(EngineError::event(
         "decoder_shutdown_incomplete",
         "FileID is still finishing the last scan. Wait a moment and try again; if it keeps happening, quit and reopen FileID.",
@@ -115,7 +115,7 @@ async fn load_scan_models(
     sink: Sink,
 ) -> Result<Arc<ModelStack>, ModelLoadFailure> {
     if let Some(stack) = scan_models::resident(&key) {
-        tracing::info!("[SCAN] models are still loaded from the last scan");
+        fileid_log::info!("[SCAN] models are still loaded from the last scan");
         return Ok(stack);
     }
     let started = std::time::Instant::now();
@@ -127,14 +127,14 @@ async fn load_scan_models(
     let models = match load_result {
         BlockingWait::Completed(Ok(m)) => Arc::new(m),
         BlockingWait::Completed(Err(err)) => {
-            tracing::error!(?err, "model stack load panicked");
+            fileid_log::error!(?err, "model stack load panicked");
             return Err(ModelLoadFailure::new(
                 "model_load_failed",
                 "FileID couldn't load its AI models. Reinstall them in Settings, under Local AI.",
             ));
         }
         BlockingWait::TimedOut(load_task) => {
-            tracing::error!("model stack load timed out after 120s; retaining scan reservation until the blocking loader exits");
+            fileid_log::error!("model stack load timed out after 120s; retaining scan reservation until the blocking loader exits");
             *late_loader.lock() = Some(load_task);
             return Err(ModelLoadFailure::new(
                 "model_load_timeout",
@@ -146,7 +146,7 @@ async fn load_scan_models(
             ));
         }
     };
-    tracing::info!(seconds = started.elapsed().as_secs_f64(), "[SCAN] models loaded");
+    fileid_log::info!(seconds = started.elapsed().as_secs_f64(), "[SCAN] models loaded");
 
     if coord.is_gpu_dead() {
         return Err(ModelLoadFailure::new("gpu_device_removed", crate::coordinator::GPU_DEVICE_REMOVED_MESSAGE));
@@ -159,7 +159,7 @@ async fn load_scan_models(
     // file is written without its stages.
     let failed_to_load = models_that_failed_to_load(&models, &missing_models);
     if !failed_to_load.is_empty() {
-        tracing::error!(
+        fileid_log::error!(
             models = ?failed_to_load,
             "[SCAN] installed models failed to load; aborting so files aren't stranded face-less"
         );
@@ -226,7 +226,7 @@ pub(crate) async fn handle_start_scan(
     slot: Option<Box<dyn Send>>,
     other_heavy_work: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
 ) -> bool {
-    tracing::info!(root_path = %platform::redact_path_for_log(&payload.root_path), "[SCAN] handle_start_scan entered");
+    fileid_log::info!(root_path = %platform::redact_path_for_log(&payload.root_path), "[SCAN] handle_start_scan entered");
     crate::util::read_only::refresh();
 
     // A relative or empty path would resolve against the engine's own folder and a NUL would cut it short: either scans
@@ -265,7 +265,7 @@ pub(crate) async fn handle_start_scan(
             "A scan is already running. Stop it first, or wait for it to finish.",
         ))
         .await;
-        tracing::warn!("[SCAN] handle_start_scan exiting: scan_already_running");
+        fileid_log::warn!("[SCAN] handle_start_scan exiting: scan_already_running");
         return false;
     }
     let _state_guard = ScanStateGuard(scan_state.clone(), coord.clone());
@@ -302,20 +302,20 @@ pub(crate) async fn handle_start_scan(
         ))))
         .await;
         *scan_state.lock() = None;
-        tracing::info!("[SCAN] queued scan cancelled before model loading");
+        fileid_log::info!("[SCAN] queued scan cancelled before model loading");
         return false;
     }
 
     let active_decoders = decoders_after_grace(DECODER_DRAIN_GRACE, crate::pipeline::tagging::active_decoder_threads).await;
     if active_decoders > 0 {
         reject_stranded_decoders(&sink, &scan_state, active_decoders).await;
-        tracing::warn!(active_decoders, "[SCAN] previous decoder workers are still active");
+        fileid_log::warn!(active_decoders, "[SCAN] previous decoder workers are still active");
         return false;
     }
 
     if coord.is_gpu_dead() {
         reject_gpu_device_removed(&sink, &scan_state).await;
-        tracing::warn!("[SCAN] handle_start_scan exiting: process GPU failure is latched");
+        fileid_log::warn!("[SCAN] handle_start_scan exiting: process GPU failure is latched");
         return false;
     }
 
@@ -326,7 +326,7 @@ pub(crate) async fn handle_start_scan(
         .map(|missing| missing.kind)
         .collect();
     if !missing_models.is_empty() {
-        tracing::warn!(missing = ?missing_models, "[SCAN] required models missing; their stages will skip");
+        fileid_log::warn!(missing = ?missing_models, "[SCAN] required models missing; their stages will skip");
     }
     // Emit Discovering immediately so the UI leaves IdlePanel however long ModelStack takes; .await, not try_send, so
     // it can't be dropped under sink load.
@@ -422,7 +422,7 @@ pub(crate) async fn handle_start_scan(
         Ok(result) => result,
         Err(err) if err.downcast_ref::<ModelLoadFailure>().is_some() => {
             let failure = err.downcast_ref::<ModelLoadFailure>().expect("checked by the guard").clone();
-            tracing::warn!(kind = failure.kind, "[SCAN] handle_start_scan exiting: the models did not load");
+            fileid_log::warn!(kind = failure.kind, "[SCAN] handle_start_scan exiting: the models did not load");
             if failure.kind == "gpu_device_removed" {
                 reject_gpu_device_removed(&sink, &scan_state).await;
             } else {
@@ -434,15 +434,15 @@ pub(crate) async fn handle_start_scan(
             if let Some(load_task) = late {
                 let late_result = load_task.await;
                 match late_result {
-                    Ok(_) => tracing::warn!("[SCAN] timed-out model loader eventually exited"),
-                    Err(err) => tracing::warn!(?err, "[SCAN] timed-out model loader eventually failed"),
+                    Ok(_) => fileid_log::warn!("[SCAN] timed-out model loader eventually exited"),
+                    Err(err) => fileid_log::warn!(?err, "[SCAN] timed-out model loader eventually failed"),
                 }
             }
             *scan_state.lock() = None;
             return false;
         }
         Err(err) => {
-            tracing::warn!(?err, root = %platform::redact_path_for_log(&root), "scan failed");
+            fileid_log::warn!(?err, root = %platform::redact_path_for_log(&root), "scan failed");
             sink.send(IpcEvent::now(EventPayload::PhaseChanged(Wrap::new(
                 ScanPhase::Failed,
             ))))
@@ -452,7 +452,7 @@ pub(crate) async fn handle_start_scan(
             .with_path(payload.root_path)
             .into_event())
             .await;
-            tracing::warn!("[SCAN] handle_start_scan exiting: scan_failed");
+            fileid_log::warn!("[SCAN] handle_start_scan exiting: scan_failed");
             return false;
         }
     };
@@ -464,7 +464,7 @@ pub(crate) async fn handle_start_scan(
         scan_models::keep(stack_key, stack);
     }
 
-    tracing::info!(
+    fileid_log::info!(
         processed = result.processed,
         failed = result.failed,
         elapsed_seconds = result.elapsed_seconds,

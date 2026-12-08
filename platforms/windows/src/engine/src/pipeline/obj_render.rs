@@ -68,7 +68,7 @@ fn parse_obj(obj_path: &Path) -> Result<(Vec<[f32; 3]>, Vec<Tri>)> {
             Some("mtllib") => {
                 if let Some(name) = it.next() {
                     if !crate::util::path_safety::is_safe_filename(name) {
-                        tracing::warn!(
+                        fileid_log::warn!(
                             obj = %crate::platform::redact_path_for_log(obj_path),
                             "skipping unsafe mtllib reference in .obj (not a plain sibling filename)"
                         );
@@ -133,7 +133,7 @@ fn load_mtl(
 ) {
     // The `mtllib` value is untrusted. An absolute or UNC value would replace `dir` in join() and redirect the read to an arbitrary file or an SMB share (NTLM leak), so only a plain sibling filename is accepted.
     if !crate::util::path_safety::is_safe_filename(mtl_name) {
-        tracing::warn!(
+        fileid_log::warn!(
             obj = %crate::platform::redact_path_for_log(obj_path),
             "skipping unsafe mtllib reference in .obj (not a plain sibling filename)"
         );

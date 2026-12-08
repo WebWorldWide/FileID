@@ -136,11 +136,11 @@ pub fn open_writer(db_path: &Path) -> Result<Connection> {
         // post-commit) never landed; flag it so the next incremental scan reconciles them.
         Ok(swept) if swept > 0 => {
             UNCLEAN_PRIOR_SHUTDOWN.store(true, std::sync::atomic::Ordering::Relaxed);
-            tracing::info!(swept, "open_writer: swept orphaned 'running' scan_sessions (unclean prior shutdown)");
+            fileid_log::info!(swept, "open_writer: swept orphaned 'running' scan_sessions (unclean prior shutdown)");
         }
         Ok(_) => {}
         Err(e) => {
-            tracing::warn!(error = %e, "open_writer: sweeping orphaned 'running' scan_sessions failed");
+            fileid_log::warn!(error = %e, "open_writer: sweeping orphaned 'running' scan_sessions failed");
         }
     }
 
@@ -182,7 +182,7 @@ fn rehash_case_sensitive_paths(conn: &Connection) -> Result<()> {
     tx.execute_batch(&format!("PRAGMA user_version = {}", version | DONE))?;
     tx.commit()?;
     if changed > 0 {
-        tracing::info!(changed, "open_writer: rehashed Linux path hashes");
+        fileid_log::info!(changed, "open_writer: rehashed Linux path hashes");
     }
     Ok(())
 }

@@ -189,7 +189,7 @@ pub(crate) async fn analyze_file_scoped(
         };
         match vlm::caption(runner, &req, cancel.clone(), |_| {}).await {
             Ok(result) => store_transcription_output(&db, file_id, &result.text),
-            Err(error) => tracing::warn!(?error, "[DEEP] transcription failed"),
+            Err(error) => fileid_log::warn!(?error, "[DEEP] transcription failed"),
         }
     }
 
@@ -500,7 +500,7 @@ fn transcription_wanted(db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::C
 fn store_transcription_output(db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>, file_id: i64, raw: &str) {
     if let Some((text, handwritten)) = text_reading::parse_transcription(raw)
         && let Err(error) = text_reading::store_transcription(&db.lock(), file_id, &text, handwritten) {
-            tracing::warn!(?error, "[DEEP] transcription persist failed");
+            fileid_log::warn!(?error, "[DEEP] transcription persist failed");
         }
 }
 
@@ -651,7 +651,7 @@ pub(crate) async fn analyze_file_via_server(
             .await
         {
             Ok(raw) => store_transcription_output(&db, file_id, &raw),
-            Err(error) => tracing::warn!(?error, "[DEEP] transcription failed"),
+            Err(error) => fileid_log::warn!(?error, "[DEEP] transcription failed"),
         }
     }
 
@@ -745,7 +745,7 @@ pub(crate) async fn analyze_file_via_mlx(
     if mode.requests_caption() && (kind == "image" || kind == "pdf") && transcription_wanted(&db, file_id) && !cancel.load(Ordering::Relaxed) {
         match lease.transcribe(&path, kind == "pdf", &cancel).await {
             Ok(raw) => store_transcription_output(&db, file_id, &raw),
-            Err(error) => tracing::warn!(?error, "[DEEP] transcription failed"),
+            Err(error) => fileid_log::warn!(?error, "[DEEP] transcription failed"),
         }
     }
     Ok(AnalyzeOutcome { file_id, description, proposed_name })
@@ -955,7 +955,7 @@ async fn transcribe_audio_name(
             .await
             .ok(),
         Err(error) => {
-            tracing::debug!(?error, "speech model unavailable for audio naming");
+            fileid_log::debug!(?error, "speech model unavailable for audio naming");
             None
         }
     };
@@ -975,7 +975,7 @@ async fn rasterize_video_keyframe(path: &std::path::Path) -> anyhow::Result<std:
     {
         Ok(f) => f,
         Err(first) => {
-            tracing::warn!(?first, file = %crate::platform::redact_path_for_log(path), "keyframe_25pct failed; retrying once");
+            fileid_log::warn!(?first, file = %crate::platform::redact_path_for_log(path), "keyframe_25pct failed; retrying once");
             tokio::task::spawn_blocking(move || crate::shell::video::keyframe_25pct(&p))
                 .await??
         }

@@ -963,7 +963,7 @@ pub mod trash {
                     return Err(sync_error).context("sync restored destination parent");
                 }
                 if identity_at(self.parent.as_raw_fd(), &self.leaf).ok() == Some(expected) {
-                    tracing::warn!(?sync_error, "restore committed but its parent sync failed");
+                    fileid_log::warn!(?sync_error, "restore committed but its parent sync failed");
                     return Ok(expected);
                 }
                 return Err(sync_error).context("sync restored destination parent");
@@ -1057,7 +1057,7 @@ pub mod trash {
                             return Err(sync_error).context("sync restored Trash item");
                         }
                         if identity_at(self.parent.as_raw_fd(), &self.leaf).ok() == Some(expected) {
-                            tracing::warn!(?sync_error, "restore committed but a directory sync failed");
+                            fileid_log::warn!(?sync_error, "restore committed but a directory sync failed");
                             return Ok(expected);
                         }
                         return Err(sync_error).context("sync restored Trash item");
@@ -1146,7 +1146,7 @@ pub mod trash {
                 return Err(error).context("remove claimed Trash source after restore copy");
             }
             if let Err(error) = source_parent.sync_all() {
-                tracing::warn!(?error, "restore copy committed but the Trash parent sync failed");
+                fileid_log::warn!(?error, "restore copy committed but the Trash parent sync failed");
             }
             identity_at(self.parent.as_raw_fd(), &self.leaf)
         }
@@ -2113,7 +2113,7 @@ pub mod ocr {
     pub fn recognize(_rgb: &[u8], _width: u32, _height: u32) -> Result<String> {
         static NOTICE: std::sync::Once = std::sync::Once::new();
         NOTICE.call_once(|| {
-            tracing::info!("OCR is not available in the FileID engine on macOS; images are catalogued without OCR text");
+            fileid_log::info!("OCR is not available in the FileID engine on macOS; images are catalogued without OCR text");
         });
         Ok(String::new())
     }

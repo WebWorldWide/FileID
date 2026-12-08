@@ -181,7 +181,7 @@ pub(crate) async fn discrete_gpu_device(binary: &std::path::Path, cancel: &Arc<s
     let resolved = probe_discrete_gpu_device(binary, cancel).await?;
     cache.lock().await.insert(binary.to_path_buf(), resolved.clone());
     if let Some(device) = &resolved {
-        tracing::info!(%device, binary = %crate::platform::redact_path_for_log(binary), "[VLM] pinning llama.cpp to discrete GPU");
+        fileid_log::info!(%device, binary = %crate::platform::redact_path_for_log(binary), "[VLM] pinning llama.cpp to discrete GPU");
     }
     Ok(resolved)
 }

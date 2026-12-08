@@ -155,7 +155,7 @@ fn score_takes(database: &Mutex<Connection>, request: &CatalogRequest) -> Result
         Ok(super::catalog_take_auto::compute(job, faces))
     })?;
     if let Err(error) = store(&database.lock(), &scored) {
-        tracing::warn!(%error, "take scores were not cached");
+        fileid_log::warn!(%error, "take scores were not cached");
     }
     let mut result = response(&request.request_id, "ok", None);
     result.take_qualities = Some(scored.qualities);

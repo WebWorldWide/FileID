@@ -499,7 +499,7 @@ impl UndoJournal {
         let _ = std::fs::remove_file(&path);
         if let Some(backup) = prior_backup
             && let Err(error) = std::fs::rename(&backup, &path) {
-                tracing::error!(
+                fileid_log::error!(
                     ?error,
                     "[RESTRUCTURE] could not restore preserved prior undo journal"
                 );
@@ -802,7 +802,7 @@ fn scan_undo_journal_spans(path: &Path) -> Result<Option<UndoJournalScan>> {
         let parses = serde_json::from_slice::<UndoEntry>(&buf[..body_len]).is_ok();
         if parses {
             if !had_newline {
-                tracing::warn!(
+                fileid_log::warn!(
                     offset,
                     "[RESTRUCTURE] dropping unterminated trailing undo entry"
                 );
@@ -816,7 +816,7 @@ fn scan_undo_journal_spans(path: &Path) -> Result<Option<UndoJournalScan>> {
                 .context("probing undo journal tail")?
                 == 0;
             if at_eof && !had_newline {
-                tracing::warn!(
+                fileid_log::warn!(
                     offset,
                     "[RESTRUCTURE] dropping torn trailing undo entry (its move never executed)"
                 );
@@ -894,7 +894,7 @@ fn scan_shortcut_undo_manifest(path: &Path) -> Result<Option<ShortcutUndoManifes
         let had_newline = buffer.last() == Some(&b'\n');
         let body_len = if had_newline { length - 1 } else { length };
         if !had_newline {
-            tracing::warn!(
+            fileid_log::warn!(
                 offset,
                 "[RESTRUCTURE] dropping uncommitted trailing shortcut undo entry"
             );
@@ -1869,7 +1869,7 @@ impl RestructureApply {
             let m = match m {
                 Ok(m) => m,
                 Err(err) => {
-                    tracing::warn!(
+                    fileid_log::warn!(
                         ?err,
                         applied,
                         failed,
@@ -1885,12 +1885,12 @@ impl RestructureApply {
             // Cancel is polled at the top of every iteration; completed moves are durable, so stopping between moves preserves per-move atomicity.
             if self.cancel.load(Ordering::Relaxed) {
                 cancelled = true;
-                tracing::info!(applied, failed, processed = idx, total, "[RESTRUCTURE] apply cancelled by user");
+                fileid_log::info!(applied, failed, processed = idx, total, "[RESTRUCTURE] apply cancelled by user");
                 break;
             }
             processed = idx + 1;
             if should_emit_apply_progress(processed, total, APPLY_PROGRESS_INTERVAL) {
-                tracing::info!(applied, failed, processed, total, "[RESTRUCTURE] apply progress");
+                fileid_log::info!(applied, failed, processed, total, "[RESTRUCTURE] apply progress");
             }
 
             // Bind the move to the planned file identity: the payload `source` is not authoritative, so re-read the live DB row and require it still names this source. A stale plan is skipped so we never move the wrong bytes or stamp a row with a path that never held this file.
@@ -1904,7 +1904,7 @@ impl RestructureApply {
                         && verified_file_identity(*db_ref, destination).is_some()
                     {
                         if let Err(err) = update_path_in_db(&self.db_conn, m.file_id, destination) {
-                            tracing::error!(
+                            fileid_log::error!(
                                 ?err,
                                 file_id = m.file_id,
                                 "[RESTRUCTURE] restored file is present but undo DB reconciliation failed"
@@ -1924,7 +1924,7 @@ impl RestructureApply {
             let db_file_ref = match current_identity {
                 Ok(Some((db_path, db_ref))) if paths_equal(&db_path, &m.source) => {
                     if record_undo && !planned_identity_matches(&self.db_conn, &m).unwrap_or(false) {
-                        tracing::warn!(
+                        fileid_log::warn!(
                             file_id = m.file_id,
                             "[RESTRUCTURE] skipping stale move: the file changed since the plan was made"
                         );
@@ -1957,7 +1957,7 @@ impl RestructureApply {
                     db_ref
                 }
                 _ => {
-                    tracing::warn!(
+                    fileid_log::warn!(
                         file_id = m.file_id,
                         "[RESTRUCTURE] skipping stale move: source no longer matches the DB row"
                     );
@@ -1969,7 +1969,7 @@ impl RestructureApply {
 
             let source_path = Path::new(&m.source);
             if record_undo && ensure_inside_root(source_path, &canonical_root).is_err() {
-                tracing::warn!(
+                fileid_log::warn!(
                     file_id = m.file_id,
                     source=%crate::platform::redact_path_for_log(source_path),
                     "rejecting move whose source is outside the selected library root"
@@ -1981,13 +1981,13 @@ impl RestructureApply {
             if std::fs::symlink_metadata(crate::util::path_safety::to_extended_length(source_path))
                 .is_ok_and(|metadata| metadata.file_type().is_symlink())
             {
-                tracing::warn!(file_id = m.file_id, "[RESTRUCTURE] refusing to move a symbolic-link source");
+                fileid_log::warn!(file_id = m.file_id, "[RESTRUCTURE] refusing to move a symbolic-link source");
                 self.note_failure(&m.source, "it is a symbolic link");
                 failed += 1;
                 continue;
             }
             let Some(source_identity) = verified_file_identity(db_file_ref, source_path) else {
-                tracing::warn!(
+                fileid_log::warn!(
                     file_id = m.file_id,
                     "[RESTRUCTURE] source identity is unavailable or changed; rescan before applying"
                 );
@@ -2006,7 +2006,7 @@ impl RestructureApply {
                 && let Some(name) = dest.file_name().and_then(|name| name.to_str())
                 && !crate::util::path_safety::is_safe_filename(name)
             {
-                tracing::warn!(file_id = m.file_id, "[RESTRUCTURE] leaving a file in place: its name can't be used here");
+                fileid_log::warn!(file_id = m.file_id, "[RESTRUCTURE] leaving a file in place: its name can't be used here");
                 let mut unusable = self.unusable_names.lock();
                 unusable.count += 1;
                 unusable.first.get_or_insert_with(|| name.to_owned());
@@ -2019,7 +2019,7 @@ impl RestructureApply {
             // Skipped on an undo replay (record_undo=false): undo_last validates the whole journal against the caller's canonical library root before any inverse move, so repeating the walk only widens the per-file TOCTOU surface. Forward destinations still require the check immediately before mutation.
             if record_undo
                 && let Err(err) = ensure_inside_root(&dest, &canonical_root) {
-                    tracing::warn!(?err, dest=%crate::platform::redact_path_for_log(&dest), "rejecting move outside library root");
+                    fileid_log::warn!(?err, dest=%crate::platform::redact_path_for_log(&dest), "rejecting move outside library root");
                     self.note_failure(&m.source, "its destination is outside the folder being organized");
                     failed += 1;
                     continue;
@@ -2037,7 +2037,7 @@ impl RestructureApply {
             if let Some(parent) = dest.parent() {
                 // Check the existing ancestor chain before create_dir_all extends it; an attacker may have planted a junction in a pre-existing folder under library_root that redirects the write outside the root.
                 if has_reparse_point_in_chain(parent, &canonical_root) {
-                    tracing::warn!(
+                    fileid_log::warn!(
                         parent=%crate::platform::redact_path_for_log(parent),
                         "rejecting move: pre-existing reparse point in destination parent chain"
                     );
@@ -2046,14 +2046,14 @@ impl RestructureApply {
                     continue;
                 }
                 if let Err(err) = std::fs::create_dir_all(parent) {
-                    tracing::warn!(?err, parent=%crate::platform::redact_path_for_log(parent), "create_dir_all failed");
+                    fileid_log::warn!(?err, parent=%crate::platform::redact_path_for_log(parent), "create_dir_all failed");
                     self.note_failure(&m.source, "the destination folder could not be created");
                     failed += 1;
                     continue;
                 }
                 // Re-check after create_dir_all: a junction could be planted in the gap.
                 if has_reparse_point_in_chain(parent, &canonical_root) {
-                    tracing::warn!(
+                    fileid_log::warn!(
                         parent=%crate::platform::redact_path_for_log(parent),
                         "rejecting move: reparse point appeared after create_dir_all"
                     );
@@ -2071,7 +2071,7 @@ impl RestructureApply {
                 };
                 match existing_shortcuts.find(source_path, parent, source_identity) {
                     Ok(Some(existing)) => {
-                        tracing::info!(
+                        fileid_log::info!(
                             file_id = m.file_id,
                             link = %crate::platform::redact_path_for_log(&existing),
                             "[RESTRUCTURE] matching shortcut already exists"
@@ -2080,7 +2080,7 @@ impl RestructureApply {
                     }
                     Ok(None) => {}
                     Err(err) => {
-                        tracing::warn!(
+                        fileid_log::warn!(
                             ?err,
                             file_id = m.file_id,
                             "[RESTRUCTURE] could not inspect existing shortcuts"
@@ -2103,7 +2103,7 @@ impl RestructureApply {
             } else {
                 match claimed.reserve(&dest) {
                     Ok(destination) if self.strict_destinations && destination != dest => {
-                        tracing::warn!(
+                        fileid_log::warn!(
                             file_id = m.file_id,
                             "[RESTRUCTURE] planned destination became occupied after preflight"
                         );
@@ -2115,7 +2115,7 @@ impl RestructureApply {
                     }
                     Ok(destination) => destination,
                     Err(err) => {
-                        tracing::warn!(
+                        fileid_log::warn!(
                             ?err,
                             file_id = m.file_id,
                             "[RESTRUCTURE] could not reserve a collision-free destination"
@@ -2156,7 +2156,7 @@ impl RestructureApply {
                 ) {
                     Ok(prev) => journal_entry_offset = Some(prev),
                     Err(err) => {
-                        tracing::error!(
+                        fileid_log::error!(
                             ?err,
                             applied,
                             failed,
@@ -2229,7 +2229,7 @@ impl RestructureApply {
                 Ok(SymlinkOutcome::Created) => {
                     if let Some(journal) = journal.as_mut()
                         && let Err(error) = journal.commit_replacement() {
-                            tracing::warn!(
+                            fileid_log::warn!(
                                 ?error,
                                 "[RESTRUCTURE] preserved prior undo journal cleanup will retry before returning"
                             );
@@ -2239,7 +2239,7 @@ impl RestructureApply {
                         let db_updated = match update_path_in_db(&self.db_conn, m.file_id, &final_dest) {
                             Ok(()) => true,
                             Err(err) => {
-                                tracing::error!(
+                                fileid_log::error!(
                                     ?err,
                                     file_id = m.file_id,
                                     dst = %crate::platform::redact_path_for_log(&final_dest),
@@ -2291,7 +2291,7 @@ impl RestructureApply {
                     });
                 }
                 Err(ApplyError::Other(err)) => {
-                    tracing::warn!(
+                    fileid_log::warn!(
                         ?err,
                         src=%crate::platform::redact_path_for_log(&m.source),
                         dst=%crate::platform::redact_path_for_log(&final_dest),
@@ -2559,7 +2559,7 @@ impl RestructureApply {
                 Ok(_) => applied = applied.saturating_add(1),
                 Err(error) => {
                     failed = failed.saturating_add(1);
-                    tracing::warn!(
+                    fileid_log::warn!(
                         ?error,
                         file_id = entry.file_id,
                         "[RESTRUCTURE] shortcut undo entry could not be safely removed"
@@ -2586,13 +2586,13 @@ impl RestructureApply {
             )?;
             if crate::platform::file_identity(&manifest_path) == Some(manifest_identity) {
                 if let Err(error) = std::fs::remove_file(&manifest_path) {
-                    tracing::warn!(
+                    fileid_log::warn!(
                         ?error,
                         "[RESTRUCTURE] completed shortcut manifest cleanup will retry later"
                     );
                 }
             } else {
-                tracing::warn!(
+                fileid_log::warn!(
                     "[RESTRUCTURE] completed shortcut manifest changed before cleanup; receipt remains authoritative"
                 );
             }
@@ -3778,16 +3778,16 @@ pub fn reconcile_pending_path_updates(db: &Arc<Mutex<Connection>>) -> usize {
         let mut buf = still_pending.join("\n");
         buf.push('\n');
         if std::fs::write(&path, buf).is_err() {
-            tracing::error!("[RESTRUCTURE] failed to persist still-pending path_text recovery records");
+            fileid_log::error!("[RESTRUCTURE] failed to persist still-pending path_text recovery records");
         } else {
-            tracing::warn!(
+            fileid_log::warn!(
                 pending = still_pending.len(),
                 "[RESTRUCTURE] some path_text reconciliation records still conflict; retained for the next pass"
             );
         }
     }
     if healed > 0 {
-        tracing::info!(healed, "[RESTRUCTURE] reconciled stale path_text from recovery record");
+        fileid_log::info!(healed, "[RESTRUCTURE] reconciled stale path_text from recovery record");
     }
     healed
 }

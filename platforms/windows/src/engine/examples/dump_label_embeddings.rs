@@ -11,7 +11,7 @@ const BATCH: usize = 64;
 
 fn main() -> anyhow::Result<()> {
     use fileid_engine::logging::{self, Logger, Stdout};
-    logging::install(Logger::new(logging::log_filter(Some("info"))).text(Stdout, tracing::level_filters::LevelFilter::TRACE, true))?;
+    logging::install(Logger::new(logging::log_filter(Some("info"))).text(Stdout, fileid_log::level_filters::LevelFilter::TRACE, true))?;
     let args: Vec<String> = std::env::args().collect();
     let [_, labels_path, out_path] = args.as_slice() else {
         anyhow::bail!("usage: dump_label_embeddings <labels.txt> <out.f32>");

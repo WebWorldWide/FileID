@@ -50,7 +50,7 @@ pub(crate) async fn handle_embed_image_query(
             .await;
         }
         Ok(Err(err)) => {
-            tracing::warn!(?err, "embed_image_query failed");
+            fileid_log::warn!(?err, "embed_image_query failed");
             sink.send(IpcEvent::now(EventPayload::ClipTextEmbedding(Wrap::new(
                 ClipTextEmbedding {
                     query_id,
@@ -62,7 +62,7 @@ pub(crate) async fn handle_embed_image_query(
         }
         Err(err) => {
             // The embed task panicked: resolve with an empty embedding (as the Ok(Err) arm) instead of stalling 5 s.
-            tracing::warn!(?err, "embed_image_query spawn failed");
+            fileid_log::warn!(?err, "embed_image_query spawn failed");
             sink.send(IpcEvent::now(EventPayload::ClipTextEmbedding(Wrap::new(
                 ClipTextEmbedding {
                     query_id,
@@ -113,7 +113,7 @@ pub(crate) async fn handle_embed_text_query(sink: Sink, payload: ipc::EmbedTextQ
         Ok(Err(err)) => {
             // Resolve with an empty embedding so search drops to the FTS fallback instead of stalling 5 s and tripping
             // the global error pill on every keystroke; any "install CLIP" nudge belongs on a search-box-local channel.
-            tracing::warn!(?err, "CLIP text embed failed");
+            fileid_log::warn!(?err, "CLIP text embed failed");
             if crate::models::runtime::error_has_device_removed_marker(&err) {
                 sink.send(EngineError::new(
                     "gpu_device_removed",
@@ -134,7 +134,7 @@ pub(crate) async fn handle_embed_text_query(sink: Sink, payload: ipc::EmbedTextQ
         }
         Err(err) => {
             // The embed task panicked: resolve with an empty embedding instead of stalling 5 s.
-            tracing::warn!(?err, "CLIP embed spawn failed");
+            fileid_log::warn!(?err, "CLIP embed spawn failed");
             sink.send(IpcEvent::now(EventPayload::ClipTextEmbedding(Wrap::new(
                 ClipTextEmbedding {
                     query_id,
@@ -213,7 +213,7 @@ pub(crate) fn prewarm_clip_text(db: &crate::util::sync::Mutex<rusqlite::Connecti
     match CLIP_TEXT.with(load_clip_text, |_| ()) {
         Ok(()) => true,
         Err(error) => {
-            tracing::warn!(?error, "CLIP text prewarm failed");
+            fileid_log::warn!(?error, "CLIP text prewarm failed");
             false
         }
     }

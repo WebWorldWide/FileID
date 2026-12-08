@@ -10,7 +10,7 @@ description = "Benchmark binaries for the in-house components. One feature per c
 http = ["dep:fileid-http", "dep:tokio"]
 ann = ["dep:fileid-ann", "dep:sha2", "dep:anyhow"]
 walk = []
-log = ["dep:libc", "dep:tracing"]
+log = ["dep:libc", "dep:fileid-log"]
 mem = ["dep:libc"]
 hex = []
 hash = ["dep:ring"]
@@ -33,7 +33,7 @@ fileid-zip = { path = "../../crates/fileid-zip", optional = true }
 fileid-jpeg = { path = "../../crates/fileid-jpeg", optional = true }
 fileid-image = { path = "../../crates/fileid-image", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"], optional = true }
-tracing = { version = "0.1", default-features = false, features = ["std"], optional = true }
+fileid-log = { path = "../../crates/fileid-log", optional = true }
 libc = { version = "0.2", optional = true }
 sha2 = { version = "0.11", optional = true }
 ring = { version = "0.17", default-features = false, optional = true }

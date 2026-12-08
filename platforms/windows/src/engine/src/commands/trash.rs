@@ -771,7 +771,7 @@ pub(crate) fn invoke_windows_restore_batch(
     const ENV_PATH_UNITS: usize = 12_000;
     let chunks = partition_windows_restore_paths(wanted_paths, ENV_PATH_UNITS);
     if chunks.iter().map(Vec::len).sum::<usize>() != wanted_paths.len() {
-        tracing::warn!("Recycle Bin lookup path exceeded the bounded environment transport");
+        fileid_log::warn!("Recycle Bin lookup path exceeded the bounded environment transport");
     }
     let mut found = std::collections::HashMap::new();
     for chunk in chunks {
@@ -794,7 +794,7 @@ fn invoke_windows_restore_chunk(
     let joined = wanted_paths.join(RB_PATH_SEP);
     let script = RESTORE_BATCH_SCRIPT;
     let Some(powershell) = system_powershell_path() else {
-        tracing::warn!("could not resolve the trusted system PowerShell path");
+        fileid_log::warn!("could not resolve the trusted system PowerShell path");
         return std::collections::HashMap::new();
     };
     let child = std::process::Command::new(powershell)
@@ -813,7 +813,7 @@ fn invoke_windows_restore_chunk(
     let mut child = match child {
         Ok(child) => child,
         Err(error) => {
-            tracing::warn!(%error, "powershell Recycle Bin lookup failed to spawn");
+            fileid_log::warn!(%error, "powershell Recycle Bin lookup failed to spawn");
             return std::collections::HashMap::new();
         }
     };
@@ -831,7 +831,7 @@ fn invoke_windows_restore_chunk(
     loop {
         match child.try_wait() {
             Ok(Some(status)) if !status.success() => {
-                tracing::warn!(code = ?status.code(), "powershell Recycle Bin lookup exited non-zero");
+                fileid_log::warn!(code = ?status.code(), "powershell Recycle Bin lookup exited non-zero");
                 break;
             }
             Ok(Some(_)) => break,
@@ -841,13 +841,13 @@ fn invoke_windows_restore_chunk(
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                tracing::warn!("powershell Recycle Bin lookup timed out and was terminated");
+                fileid_log::warn!("powershell Recycle Bin lookup timed out and was terminated");
                 break;
             }
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                tracing::warn!(%error, "waiting for powershell Recycle Bin lookup failed");
+                fileid_log::warn!(%error, "waiting for powershell Recycle Bin lookup failed");
                 break;
             }
         }
@@ -857,7 +857,7 @@ fn invoke_windows_restore_chunk(
         return std::collections::HashMap::new();
     };
     if bytes.len() as u64 > OUTPUT_CAP {
-        tracing::warn!("powershell Recycle Bin lookup output exceeded its bound");
+        fileid_log::warn!("powershell Recycle Bin lookup output exceeded its bound");
         return std::collections::HashMap::new();
     }
     let Ok(text) = std::str::from_utf8(&bytes) else {
@@ -966,7 +966,7 @@ fn remove_windows_recycle_metadata(physical: &std::path::Path) {
         return;
     };
     if let Err(error) = std::fs::remove_file(info) {
-        tracing::warn!(?error, "could not remove restored Recycle Bin metadata");
+        fileid_log::warn!(?error, "could not remove restored Recycle Bin metadata");
     }
 }
 

@@ -147,9 +147,9 @@ impl Sink {
 /// A client that has read the event it was waiting for and closed its end is not an engine error.
 fn log_wire_failure(err: &std::io::Error, what: &str) {
     if err.kind() == std::io::ErrorKind::BrokenPipe {
-        tracing::debug!(?err, "{what}: the reader closed the pipe");
+        fileid_log::debug!(?err, "{what}: the reader closed the pipe");
     } else {
-        tracing::error!(?err, "{what}");
+        fileid_log::error!(?err, "{what}");
     }
 }
 
@@ -198,11 +198,11 @@ fn write_line<W: Write>(w: &mut W, buf: &mut Vec<u8>, event: &IpcEvent) -> bool 
     // allocates no Vec per event.
     buf.clear();
     if let Err(err) = serde_json::to_writer(&mut *buf, event) {
-        tracing::error!(?err, "ipc sink encode failed");
+        fileid_log::error!(?err, "ipc sink encode failed");
         return true;
     }
     if buf.len() > MAX_FRAME_BYTES {
-        tracing::warn!(
+        fileid_log::warn!(
             frame_bytes = buf.len(),
             cap = MAX_FRAME_BYTES,
             "ipc frame exceeds outbound cap; substituting ipc_frame_too_large"
@@ -225,7 +225,7 @@ fn write_frame_too_large<W: Write>(w: &mut W, frame_bytes: usize) -> bool {
     match serde_json::to_vec(&event) {
         Ok(bytes) => write_raw_line(w, &bytes),
         Err(err) => {
-            tracing::error!(?err, "ipc_frame_too_large encode failed");
+            fileid_log::error!(?err, "ipc_frame_too_large encode failed");
             true
         }
     }
@@ -294,11 +294,11 @@ mod tests {
         }
 
         let logger = crate::logging::Logger::new(crate::logging::log_filter(Some("info")));
-        let logger = logger.text(move |line: &[u8]| sink.lock().unwrap().extend_from_slice(line), tracing::level_filters::LevelFilter::TRACE, true);
+        let logger = logger.text(move |line: &[u8]| sink.lock().unwrap().extend_from_slice(line), fileid_log::level_filters::LevelFilter::TRACE, true);
         let (tx, mut rx) = mpsc::channel::<IpcEvent>(4);
         tx.try_send(log_event("last".into())).unwrap();
         drop(tx);
-        tracing::subscriber::with_default(logger, || drain_to(&mut ClosedPipe, &mut rx));
+        fileid_log::subscriber::with_default(logger, || drain_to(&mut ClosedPipe, &mut rx));
         let logged = String::from_utf8(captured.lock().unwrap().clone()).unwrap();
         assert!(!logged.contains("ERROR"), "{logged}");
     }

@@ -21,8 +21,8 @@ mod subscriber;
 mod text;
 
 use bench_util::logbench;
+use fileid_log::level_filters::LevelFilter;
 use std::path::Path;
-use tracing::level_filters::LevelFilter;
 
 fn main() {
     let args = bench_util::args();
@@ -33,10 +33,10 @@ fn main() {
     let load = bench_util::load_average();
     let writer = rolling::DailyLog::open(dir, "engine.jsonl", 14).unwrap();
     let logger = subscriber::Logger::new(filter::Filter::with_default(LevelFilter::INFO)).json_lines(writer);
-    tracing::subscriber::set_global_default(logger).unwrap();
+    fileid_log::subscriber::set_global_default(logger).unwrap();
     let path = "/Users/example/Pictures/2024/holiday/IMG_20240612_153012.heic".to_owned();
     let outcome = logbench::drive(dir, threads, per_thread, rate, move |thread, sequence| {
-        tracing::info!(thread = thread as u64, seq = sequence as u64, path = path.as_str(), size = 48_213u64, "scanned file");
+        fileid_log::info!(thread = thread as u64, seq = sequence as u64, path = path.as_str(), size = 48_213u64, "scanned file");
     });
     logbench::report(rate, "in-house", threads, &outcome, load);
 }

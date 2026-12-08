@@ -3007,7 +3007,7 @@ fn on_suggest_clicked(ui: &Rc<Ui>, btn: &gtk::Button) {
                 EngineEvent::Error { kind, message, .. }
                     if kind == "find_merge_suggestions_failed" || kind == "db_unavailable" =>
                 {
-                    tracing::debug!(target: "people", "merge suggestions failed: {kind}: {message}");
+                    fileid_log::debug!(target: "people", "merge suggestions failed: {kind}: {message}");
                     set_status(&ui, "Couldn't look for people to merge. Try again in a moment.".to_owned());
                     btn.set_sensitive(true);
                     btn.set_label("Suggest merges");
@@ -3310,7 +3310,7 @@ fn read_snapshot_async() -> crate::channel::Receiver<Snapshot> {
         let snap = read_snapshot().unwrap_or_else(|error| {
             // A read failure must be loud: swallowing it renders the tab as
             // "no people yet" even when the DB is full of faces.
-            tracing::warn!(target: "people", %error, "person snapshot read failed");
+            fileid_log::warn!(target: "people", %error, "person snapshot read failed");
             Snapshot::default()
         });
         let _ = tx.send_blocking(snap);

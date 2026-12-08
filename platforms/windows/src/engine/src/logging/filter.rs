@@ -4,8 +4,8 @@
 
 use std::cmp::Ordering;
 
-use tracing::Level;
-use tracing::level_filters::LevelFilter;
+use fileid_log::Level;
+use fileid_log::level_filters::LevelFilter;
 
 #[derive(Clone, Debug)]
 struct Directive {

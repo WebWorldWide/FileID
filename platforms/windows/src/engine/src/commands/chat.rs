@@ -252,7 +252,7 @@ async fn send_with_model(sink: &Sink, database: Arc<Mutex<Connection>>, request:
     let cancelled = cancel.load(Ordering::Acquire);
     let echoed = matches!(&answer, Ok(answer) if echoes_prompt(answer));
     if echoed {
-        tracing::warn!("chat summary repeated its prompt; answering with catalog evidence");
+        fileid_log::warn!("chat summary repeated its prompt; answering with catalog evidence");
         smaller_model = None;
     }
     let (status, message) = match answer {
@@ -261,11 +261,11 @@ async fn send_with_model(sink: &Sink, database: Arc<Mutex<Connection>>, request:
         Ok(answer) if !answer.trim().is_empty() => ("completed", answer.trim().to_owned()),
         Ok(_) => ("completed", prepared.message.clone()),
         Err(Summary::NotStarted(error)) => {
-            tracing::warn!(?error, "chat summary model could not start; answering with catalog evidence");
+            fileid_log::warn!(?error, "chat summary model could not start; answering with catalog evidence");
             ("completed", format!("{}{NOT_STARTED_NOTE}", prepared.message))
         }
         Err(Summary::Failed(error)) => {
-            tracing::warn!(?error, "chat evidence summary failed; answering with catalog evidence");
+            fileid_log::warn!(?error, "chat evidence summary failed; answering with catalog evidence");
             ("completed", prepared.message.clone())
         }
     };
@@ -335,7 +335,7 @@ async fn summarize(model: &str, plain: &str, cancel: Arc<AtomicBool>) -> Result<
     };
     let result = answer_or_retry_plainly(plain, &cancel, complete).await;
     if let Err(error) = lease.finish(result.is_ok()).await {
-        tracing::warn!(?error, "releasing the chat summary model failed");
+        fileid_log::warn!(?error, "releasing the chat summary model failed");
     }
     result.map_err(Summary::Failed)
 }
@@ -361,7 +361,7 @@ async fn summarize_mlx(
                 break;
             }
             Err(error) if index + 1 < candidates.len() && error.downcast_ref::<crate::util::model_memory::MemoryShortfall>().is_some() && !cancel.load(Ordering::Acquire) => {
-                tracing::warn!(%error, model = kind, "chat summary model refused for memory; trying a smaller installed one");
+                fileid_log::warn!(%error, model = kind, "chat summary model refused for memory; trying a smaller installed one");
             }
             Err(error) => return Err(Summary::NotStarted(error)),
         }
@@ -702,7 +702,7 @@ fn live_semantic(conn: &Connection, request: &ChatRequest, query: &str) -> Found
     match bge_hits(conn, query) {
         Ok(hits) if !hits.is_empty() => found.lists.push(hits),
         Ok(_) => {}
-        Err(error) => tracing::warn!(?error, "chat document similarity skipped"),
+        Err(error) => fileid_log::warn!(?error, "chat document similarity skipped"),
     }
     found
 }

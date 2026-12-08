@@ -397,7 +397,7 @@ async fn use_loaded_model_if_smaller(id: &str, sink: &Sink, database: &Arc<Mutex
     })
     .await?;
     job.recipe = recipe;
-    tracing::warn!(%note, "timeline model refused for memory; running a smaller installed one");
+    fileid_log::warn!(%note, "timeline model refused for memory; running a smaller installed one");
     publish_with_note(id, sink, database, Some(note)).await;
     Ok(())
 }
@@ -458,7 +458,7 @@ async fn run(id: &str, sink: &Sink, database: &Arc<Mutex<Connection>>) -> bool {
                     let cancel = cancel.clone();
                     async move { crate::apple::vlm::Resident::shared().acquire(&kind, &cancel, |_| {}).await }
                 },
-                |refused, next| async move { tracing::warn!(%refused, %next, "timeline model refused for memory; trying a smaller installed one") },
+                |refused, next| async move { fileid_log::warn!(%refused, %next, "timeline model refused for memory; trying a smaller installed one") },
             )
             .await;
             let lease = lease?;
@@ -481,7 +481,7 @@ async fn run(id: &str, sink: &Sink, database: &Arc<Mutex<Connection>>) -> bool {
                 let cancel = cancel.clone();
                 async move { ResidentService::shared().acquire(&kind, cancel).await }
             },
-            |refused, next| async move { tracing::warn!(%refused, %next, "timeline model refused for memory; trying a smaller installed one") },
+            |refused, next| async move { fileid_log::warn!(%refused, %next, "timeline model refused for memory; trying a smaller installed one") },
         )
         .await;
         let lease = lease?;
@@ -750,7 +750,7 @@ impl std::error::Error for ModelFailed {}
 const MODEL_FAILURE_LIMIT: usize = 3;
 
 fn model_stopped(error: &anyhow::Error) -> anyhow::Error {
-    tracing::warn!(error = %format!("{error:#}"), "timeline stopped: the description model kept failing");
+    fileid_log::warn!(error = %format!("{error:#}"), "timeline stopped: the description model kept failing");
     anyhow!("The description model failed on {MODEL_FAILURE_LIMIT} videos in a row, so the job stopped. Check the model in Deep Analyze, then resume.")
 }
 
@@ -830,7 +830,7 @@ async fn process<M: FrameModel>(
                     Failure::Interrupted(error) | Failure::Stop(error) => return Err(error),
                     Failure::Skip(error) => error,
                 };
-                tracing::warn!(file_id, error = %format!("{error:#}"), "timeline skipped a video it could not analyse");
+                fileid_log::warn!(file_id, error = %format!("{error:#}"), "timeline skipped a video it could not analyse");
                 let _ = std::fs::remove_dir_all(frames.join(format!("pool-{file_id}")));
                 skipped += 1;
                 last_error = Some(error);
@@ -1048,7 +1048,7 @@ async fn scene_captions<M: FrameModel>(
     let scenes = crate::pipeline::video_scene_selection::scenes(&frames, duration);
     let (scene_count, frame_count) = (scenes.len(), frames.len());
     let _timing = TimingOnDrop(move |total: u64| {
-        tracing::info!(file_id, frames = frame_count, scenes = scene_count, embed_ms, total_ms = total, "timeline_scene_timing");
+        fileid_log::info!(file_id, frames = frame_count, scenes = scene_count, embed_ms, total_ms = total, "timeline_scene_timing");
     }, started);
     for scene in scenes {
         let evidence = format!("scene:{file_id}:{}:{version}:{}", source.revision, analysis::millis(scene.start));
@@ -1176,7 +1176,7 @@ async fn pool_signals(
             blocking(move || timeline_media::pool(&path, duration, &directory, &flag)).await
         }
     };
-    tracing::info!(file_id, prefetched = was_prefetched, wait_ms = waited.elapsed().as_millis() as u64, "timeline_pool_timing");
+    fileid_log::info!(file_id, prefetched = was_prefetched, wait_ms = waited.elapsed().as_millis() as u64, "timeline_pool_timing");
     let pool = match decoded {
         Ok(pool) => pool,
         Err(_) if cancel.load(Ordering::Acquire) => return Err(Interrupted.into()),
@@ -1515,7 +1515,7 @@ async fn moment_windows<M: FrameModel, D: FrameDecoder>(
                             cancel,
                         ));
                     }
-                    Err(error) => tracing::debug!(?error, "next moment window has no usable frames"),
+                    Err(error) => fileid_log::debug!(?error, "next moment window has no usable frames"),
                 }
             }
             let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
@@ -1525,7 +1525,7 @@ async fn moment_windows<M: FrameModel, D: FrameDecoder>(
             remove_all(&paths);
             let raw = raw.map_err(|error| interrupted_or(cancel, error.context(unreadable())))?;
             let Ok(moments) = analysis::parse_moments(&raw, &kept) else {
-                tracing::info!(file_id, start = window.start, "moment reply unparsable; window left incomplete");
+                fileid_log::info!(file_id, start = window.start, "moment reply unparsable; window left incomplete");
                 continue;
             };
             let chapters = analysis::moment_chapters(&moments, &kept, window, file_id, &source.revision, &version);

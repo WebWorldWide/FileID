@@ -202,7 +202,7 @@ pub(crate) async fn rank(database: Arc<Mutex<Connection>>, goal: String, order: 
         let reply = match crate::apple::vlm::Resident::shared().acquire(model, &cancel, |_| {}).await {
             Ok(mut lease) => lease.generate(&goal_prompt(&goal, candidates.len()), crate::apple::vlm::Image::File(&sheet.0, None), 160, 448, &cancel).await,
             Err(error) => {
-                tracing::warn!(?error, "goal ranking model did not start");
+                fileid_log::warn!(?error, "goal ranking model did not start");
                 return Ok(plain(&goal, &order, "unavailable", "The description model couldn't start, so the order stays on photo quality.", Some(model)));
             }
         };
@@ -215,13 +215,13 @@ pub(crate) async fn rank(database: Arc<Mutex<Connection>>, goal: String, order: 
     let lease = match crate::models::resident_service::ResidentService::shared().acquire(model, cancel.clone()).await {
         Ok(lease) => lease,
         Err(error) => {
-            tracing::warn!(?error, "goal ranking model did not start");
+            fileid_log::warn!(?error, "goal ranking model did not start");
             return Ok(plain(&goal, &order, "unavailable", "The description model couldn't start, so the order stays on photo quality.", Some(model)));
         }
     };
     let reply = lease.complete_with_cancel(Path::new(&sheet.0), &goal_prompt(&goal, candidates.len()), 160, cancel).await;
     if let Err(error) = lease.finish(reply.is_ok()).await {
-        tracing::warn!(?error, "releasing the goal ranking model failed");
+        fileid_log::warn!(?error, "releasing the goal ranking model failed");
     }
     let parsed = reply.ok().and_then(|text| parse_goal_reply(&text, candidates.len()));
     Ok(match parsed {

@@ -5,7 +5,7 @@
 use std::fmt::{self, Write as _};
 use std::time::Duration;
 
-use tracing::Level;
+use fileid_log::Level;
 
 use super::json_lines::write_timestamp;
 use super::subscriber::Fields;

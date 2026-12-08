@@ -106,12 +106,12 @@ mod enabled {
                 let load = |vulkan: bool| Runtime::load(&gguf, &mmproj, VlmOptions { threads: threads(), llama_attention, vulkan, ..defaults });
                 let gpu = match vulkan_wanted().then(|| load(true)) {
                     Some(Ok(vlm)) => Some(vlm),
-                    Some(Err(error)) => { tracing::info!(%error, "[OWN-LLM] Vulkan unavailable for this model, using the CPU"); None }
+                    Some(Err(error)) => { fileid_log::info!(%error, "[OWN-LLM] Vulkan unavailable for this model, using the CPU"); None }
                     None => None,
                 };
                 let vlm = match gpu { Some(vlm) => vlm, None => load(false).map_err(|error| anyhow!("load model in-process: {error}"))? };
                 let limit = if vlm.supports_batch() { batch_limit(vlm.kv_bytes_per_token(), crate::platform::available_memory_mb(), std::env::var("FILEID_OWN_LLM_BATCH").ok().as_deref()) } else { 1 };
-                tracing::info!(limit, "[OWN-LLM] concurrent descriptions decode together");
+                fileid_log::info!(limit, "[OWN-LLM] concurrent descriptions decode together");
                 let (jobs, queue) = mpsc::channel();
                 let worker = std::thread::Builder::new().name("fileid-own-llm".into()).spawn(move || work(vlm, queue, limit, memory)).context("start the in-process model thread")?;
                 Ok(Some(Self { jobs, worker, gguf, mmproj, fallback: tokio::sync::OnceCell::new() }))
@@ -158,7 +158,7 @@ mod enabled {
                 predicted_tokens: description.ids.len() as u64,
                 predicted_per_second: description.ids.len() as f64 / t.decode_seconds.max(f64::EPSILON),
             };
-            tracing::debug!(elapsed_ms = started.elapsed().as_millis() as u64, cached_tokens = description.cached_tokens, "[OWN-LLM] request served");
+            fileid_log::debug!(elapsed_ms = started.elapsed().as_millis() as u64, cached_tokens = description.cached_tokens, "[OWN-LLM] request served");
             Ok(Some(Served { text: description.text.trim().to_string(), timings: Some(timings) }))
         }
 

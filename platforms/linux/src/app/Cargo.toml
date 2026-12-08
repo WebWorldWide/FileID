@@ -39,7 +39,7 @@ serde_json = "1"
 rusqlite = { version = "0.43", features = ["bundled"] }
 
 # Structured local-only logging through the engine's in-house subscriber. NEVER transmits.
-tracing = { version = "0.1", default-features = false, features = ["std"] }
+fileid-log = { version = "0.1.0", path = "../../../../shared/crates/fileid-log" }
 
 anyhow = "1"
 

@@ -634,7 +634,7 @@ where
     let lease = match crate::models::resident_service::ResidentService::shared().acquire(model, cancel.clone()).await {
         Ok(lease) => lease,
         Err(error) => {
-            tracing::warn!(?error, "selection check model did not start");
+            fileid_log::warn!(?error, "selection check model did not start");
             return (vec![], false);
         }
     };
@@ -648,7 +648,7 @@ where
     };
     let (results, ok) = run_checks(prepared, &cancel, progress, &(Arc::new(Vetted) as Arc<dyn FrameSource>), &prompt, &confirm, ask).await;
     if let Err(error) = lease.finish(ok).await {
-        tracing::warn!(?error, "releasing the selection check model failed");
+        fileid_log::warn!(?error, "releasing the selection check model failed");
     }
     (results, true)
 }
@@ -700,7 +700,7 @@ where
                         let answer = match ask(copy.0.clone(), item.clone()).await {
                             Ok(reply) => parse_verdict(&reply).0,
                             Err(error) => {
-                                tracing::warn!(?error, "selection confirmation failed");
+                                fileid_log::warn!(?error, "selection confirmation failed");
                                 ok = false;
                                 Verdict::Unsure
                             }
@@ -710,7 +710,7 @@ where
                     combine(first, &confirmations)
                 }
                 Err(error) => {
-                    tracing::warn!(?error, "selection check failed");
+                    fileid_log::warn!(?error, "selection check failed");
                     ok = false;
                     (Verdict::Unsure, "The model couldn't check this one.".to_owned())
                 }
@@ -737,7 +737,7 @@ where
     let mut lease = match Resident::shared().acquire(model, &cancel, |_| {}).await {
         Ok(lease) => lease,
         Err(error) => {
-            tracing::warn!(?error, "selection check model did not start");
+            fileid_log::warn!(?error, "selection check model did not start");
             return (vec![], false);
         }
     };
@@ -761,7 +761,7 @@ where
                     let answer = match lease.generate(item, image.clone(), CHECK_TOKENS, CHECK_SIDE, &cancel).await {
                         Ok(reply) => parse_verdict(&reply).0,
                         Err(error) => {
-                            tracing::warn!(?error, "selection confirmation failed");
+                            fileid_log::warn!(?error, "selection confirmation failed");
                             Verdict::Unsure
                         }
                     };
@@ -771,7 +771,7 @@ where
             }
             Err(error) if error.to_string().contains("couldn't be read") => (Verdict::Unsure, "This file couldn't be read.".to_owned()),
             Err(error) => {
-                tracing::warn!(?error, "selection check failed");
+                fileid_log::warn!(?error, "selection check failed");
                 (Verdict::Unsure, "The model couldn't check this one.".to_owned())
             }
         };
@@ -885,7 +885,7 @@ async fn run(sink: &Sink, database: Database, request: ChatRequest, model: Optio
         let (sink, database, request) = (sink.clone(), database.clone(), request.clone());
         async move {
             if let Err(error) = reply(&sink, &database, &request, "streaming", message, hits, vec![]).await {
-                tracing::warn!(?error, "selection progress was not sent");
+                fileid_log::warn!(?error, "selection progress was not sent");
             }
         }
     })

@@ -161,11 +161,11 @@ pub async fn handle(sink: Sink, database: Option<Arc<Mutex<Connection>>>, reques
     let response = match result {
         Ok(Ok(response)) => response,
         Ok(Err(error)) => {
-            tracing::warn!(error = %format!("{error:#}"), "tools request failed");
+            fileid_log::warn!(error = %format!("{error:#}"), "tools request failed");
             response(&id, "error", &user_message(&error))
         }
         Err(error) => {
-            tracing::warn!(%error, "tools request did not finish");
+            fileid_log::warn!(%error, "tools request did not finish");
             response(&id, "error", "FileID couldn’t finish that. Try again.")
         }
     };
@@ -834,7 +834,7 @@ fn run_action(
                 }
                 Err(error) => {
                     db.with(|conn| persist(conn, id, &receipts, "failed"))?;
-                    tracing::warn!(error = ?error, "export failed");
+                    fileid_log::warn!(error = ?error, "export failed");
                     let exported = receipts.iter().filter(|receipt| receipt.output.state == "completed").count();
                     let folder = plan.items.first().and_then(|item| Path::new(&item.output.output_path).parent()).map(|parent| parent.display().to_string());
                     result.status = "error".into();

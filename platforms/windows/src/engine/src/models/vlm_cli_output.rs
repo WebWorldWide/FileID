@@ -29,7 +29,7 @@ pub(super) async fn run_caption_command(
         stderr.take(MAX_STDERR + 1).read_to_end(&mut bytes).await.context("read VLM CLI stderr")?;
         if bytes.len() as u64 > MAX_STDERR { bail!("VLM CLI stderr exceeds bound"); }
         for line in String::from_utf8_lossy(&bytes).lines() {
-            tracing::debug!(target: "vlm", "{}", line.replace(&image_raw, &image_redacted));
+            fileid_log::debug!(target: "vlm", "{}", line.replace(&image_raw, &image_redacted));
         }
         Ok(())
     }), done: false };

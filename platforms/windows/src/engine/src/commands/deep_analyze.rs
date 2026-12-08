@@ -141,7 +141,7 @@ pub(crate) async fn handle_deep_analyze_file(
     let backend = match single_file_backend(&payload.model_kind, &cancel).await {
         Ok(backend) => backend,
         Err(err) => {
-            tracing::warn!(?err, "[VLM] no usable runtime for a single-file pass");
+            fileid_log::warn!(?err, "[VLM] no usable runtime for a single-file pass");
             sink.send(EngineError::event("llama_cpp_missing", "Describe Files can't run because its AI runtime isn't installed or isn't working. Install it again in Settings, under Performance."))
             .await;
             // Always send a terminal Complete so the UI clears the 'Loading model…' card.
@@ -209,7 +209,7 @@ pub(crate) async fn handle_deep_analyze_file(
     };
     let outcome = match (&backend, &context) {
         (_, Err(error)) => {
-            tracing::warn!(%error, file_id, "naming evidence unavailable");
+            fileid_log::warn!(%error, file_id, "naming evidence unavailable");
             Err(anyhow::anyhow!(SOURCE_CHANGED))
         }
         (SingleFileBackend::Cli(runner), Ok(context)) => {
@@ -221,7 +221,7 @@ pub(crate) async fn handle_deep_analyze_file(
     };
     if let SingleFileBackend::Server(server) = backend
         && let Err(error) = server.finish(outcome.is_ok() && !cancel.load(Ordering::Relaxed)).await {
-            tracing::warn!(?error, "[VLM-SERVER] single-file lease cleanup failed");
+            fileid_log::warn!(?error, "[VLM-SERVER] single-file lease cleanup failed");
         }
 
     match outcome {
@@ -248,7 +248,7 @@ pub(crate) async fn handle_deep_analyze_file(
             .await;
         }
         Err(err) => {
-            tracing::warn!(?err, "[VLM] single-file pass failed");
+            fileid_log::warn!(?err, "[VLM] single-file pass failed");
             sink.send(EngineError::event("deep_analyze_failed", "FileID couldn't describe this file. Try again."))
             .await;
             // Terminal Complete on failure too so the card clears and Analyze-All re-enables; a genuine failure must
@@ -306,7 +306,7 @@ pub(crate) async fn handle_deep_analyze_folder(
     let ids = match ids_result {
         Ok(v) => v,
         Err(err) => {
-            tracing::warn!(?err, "deep_analyze_folder query");
+            fileid_log::warn!(?err, "deep_analyze_folder query");
             // Terminal Complete so the UI clears the 'Preparing…' card.
             sink.send(IpcEvent::now(EventPayload::DeepAnalyzeComplete(Wrap::new(
                 DeepAnalyzeComplete {
@@ -538,7 +538,7 @@ impl ScopeFailure {
 }
 
 pub(super) async fn emit_scope_failure(sink: &Sink, complete: DeepAnalyzeComplete, failure: &ScopeFailure) {
-    tracing::warn!(detail = %failure.detail, model = %complete.model_kind, "[DEEP-ANALYZE] run stopped");
+    fileid_log::warn!(detail = %failure.detail, model = %complete.model_kind, "[DEEP-ANALYZE] run stopped");
     sink.send(EngineError::new(
         "deep_analyze_failed",
         failure.message.clone(),
@@ -660,7 +660,7 @@ async fn run_deep_analyze_batch(
         Err(_) => None,
     };
     if runner.is_none() {
-        tracing::warn!("[VLM] llama-mtmd-cli unavailable; will rely on the persistent server");
+        fileid_log::warn!("[VLM] llama-mtmd-cli unavailable; will rely on the persistent server");
     }
 
     sink.send(IpcEvent::now(EventPayload::DeepAnalyzeStarting(Wrap::new(
@@ -706,7 +706,7 @@ async fn run_deep_analyze_batch(
                     // BEFORE committing the batch; otherwise fall back to the per-file CLI.
                     match crate::pipeline::deep_analyze::vlm_server_payload_ok(&s, &cancel).await {
                         Ok(()) => {
-                            tracing::info!(model_kind, "[VLM-SERVER] persistent server up; payload self-test OK; using it for the batch");
+                            fileid_log::info!(model_kind, "[VLM-SERVER] persistent server up; payload self-test OK; using it for the batch");
                             Some(s)
                         }
                         Err(probe_err) => {
@@ -720,7 +720,7 @@ async fn run_deep_analyze_batch(
                                 }, &ScopeFailure::internal(message)).await;
                                 return;
                             }
-                            tracing::warn!(?probe_err, "[VLM-SERVER] payload self-test failed; falling back to per-file CLI");
+                            fileid_log::warn!(?probe_err, "[VLM-SERVER] payload self-test failed; falling back to per-file CLI");
                             sink.send(EngineError::event(
                                 "vlm_server_payload_rejected",
                                 "Describe Files is using a slower method for this run because the fast one didn't start.",
@@ -740,7 +740,7 @@ async fn run_deep_analyze_batch(
                         }, &ScopeFailure::from_error(&err)).await;
                         return;
                     }
-                    tracing::warn!(?err, "[VLM-SERVER] unavailable; falling back to per-file CLI");
+                    fileid_log::warn!(?err, "[VLM-SERVER] unavailable; falling back to per-file CLI");
                     None
                 }
             }
@@ -876,7 +876,7 @@ async fn run_deep_analyze_batch(
                     .await;
                     continue;
                 }
-                Some(Err(error)) => tracing::warn!(?error, file_id, "inherit near-duplicate caption failed"),
+                Some(Err(error)) => fileid_log::warn!(?error, file_id, "inherit near-duplicate caption failed"),
                 None => {}
             }
         }
@@ -948,7 +948,7 @@ async fn run_deep_analyze_batch(
             match crate::models::resident_service::ResidentService::shared().acquire(model_kind, cancel.clone()).await {
                 Ok(lease) => server = Some(lease),
                 Err(error) if runner.is_some() && !cancel.load(Ordering::Relaxed) => {
-                    tracing::warn!(?error, "[VLM-SERVER] could not take the model back after a hand-over; using the per-file CLI");
+                    fileid_log::warn!(?error, "[VLM-SERVER] could not take the model back after a hand-over; using the per-file CLI");
                     use_server = false;
                 }
                 Err(error) => {
@@ -970,7 +970,7 @@ async fn run_deep_analyze_batch(
             Ok(context) => context,
             Err(error) => {
                 failed += 1;
-                tracing::warn!(%error, file_id, "naming evidence unavailable");
+                fileid_log::warn!(%error, file_id, "naming evidence unavailable");
                 sink.send(EngineError::event("deep_source_changed", SOURCE_CHANGED)).await;
                 continue;
             }
@@ -1060,7 +1060,7 @@ async fn run_deep_analyze_batch(
                     }, Some(ScopeFailure::from_error(&err))).await;
                     return;
                 }
-                tracing::warn!(?err, file_id, "deep analyze file failed");
+                fileid_log::warn!(?err, file_id, "deep analyze file failed");
                 // A per-file error (unreadable image, one rejected request) must NOT tear down a HEALTHY server and
                 // drop the batch to the far slower CLI. Re-probe with the startup self-test payload and abandon the
                 // server ONLY if that also fails.
@@ -1102,12 +1102,12 @@ async fn run_deep_analyze_batch(
                             }, &ScopeFailure::internal("Native fallback blocked by failed, unconfirmed or closed cleanup")).await;
                             return;
                         }
-                        tracing::warn!(
+                        fileid_log::warn!(
                             "[DEEP-ANALYZE] persistent server is unresponsive; falling back to per-file CLI for the rest of the batch"
                         );
                         use_server = false;
                     } else {
-                        tracing::debug!(
+                        fileid_log::debug!(
                             file_id,
                             "[DEEP-ANALYZE] per-file error but server still healthy; keeping the persistent server"
                         );

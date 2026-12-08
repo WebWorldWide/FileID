@@ -178,7 +178,7 @@ pub(crate) async fn read_text_with_model(
     let lease = crate::models::resident_service::ResidentService::shared().acquire(model, cancel.clone()).await?;
     let reply = lease.complete_with_cancel(image, TRANSCRIPTION_PROMPT, READ_MAX_TOKENS, cancel).await;
     if let Err(error) = lease.finish(reply.is_ok()).await {
-        tracing::warn!(?error, "releasing the text-reading model failed");
+        fileid_log::warn!(?error, "releasing the text-reading model failed");
     }
     Ok(parse_transcription(&reply?).map(|(text, _)| text).unwrap_or_default())
 }

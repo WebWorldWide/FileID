@@ -79,7 +79,7 @@ fn probe_gpu_vendor() -> (GpuVendor, Option<String>) {
     let factory: IDXGIFactory1 = match unsafe { CreateDXGIFactory1() } {
         Ok(f) => f,
         Err(err) => {
-            tracing::warn!(?err, "CreateDXGIFactory1 failed; skipping GPU probe");
+            fileid_log::warn!(?err, "CreateDXGIFactory1 failed; skipping GPU probe");
             return (GpuVendor::None, None);
         }
     };

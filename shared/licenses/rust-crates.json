@@ -3551,30 +3551,6 @@
    ]
   },
   {
-   "name": "tracing",
-   "version": "0.1.44",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/tokio-rs/tracing",
-   "copyright": [
-    "Copyright (c) 2019 Tokio Contributors"
-   ]
-  },
-  {
-   "name": "tracing-core",
-   "version": "0.1.36",
-   "license": "MIT",
-   "elected": [
-    "MIT"
-   ],
-   "repository": "https://github.com/tokio-rs/tracing",
-   "copyright": [
-    "Copyright (c) 2019 Tokio Contributors"
-   ]
-  },
-  {
    "name": "tract-core",
    "version": "0.23.11",
    "license": "MIT OR Apache-2.0",

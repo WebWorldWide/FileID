@@ -46,12 +46,12 @@ impl ClipBatchCoordinator {
             .name("fileid-clip-batch".to_string())
             .spawn(move || run_coordinator(&mut model, receiver, batch_size, batch_timeout_ms))
         {
-            Ok(_) => tracing::info!(
+            Ok(_) => fileid_log::info!(
                 batch_size,
                 batch_timeout_ms,
                 "[CLIP-BATCH] coordinator spawned"
             ),
-            Err(e) => tracing::error!(
+            Err(e) => fileid_log::error!(
                 "[CLIP-BATCH] coordinator thread failed to spawn ({e}); CLIP embeddings disabled for this scan"
             ),
         }
@@ -93,7 +93,7 @@ fn run_coordinator(
         let first = match receiver.recv() {
             Ok(r) => r,
             Err(_) => {
-                tracing::info!("[CLIP-BATCH] coordinator exiting (channel closed)");
+                fileid_log::info!("[CLIP-BATCH] coordinator exiting (channel closed)");
                 return;
             }
         };
@@ -156,7 +156,7 @@ fn run_coordinator(
             }
             Err(err) => {
                 let err_str = format!("{:#}", err);
-                tracing::warn!(?err, "[CLIP-BATCH] embed_batch failed; failing whole batch");
+                fileid_log::warn!(?err, "[CLIP-BATCH] embed_batch failed; failing whole batch");
                 for sender in senders {
                     let _ = sender.send(Err(anyhow!(err_str.clone())));
                 }

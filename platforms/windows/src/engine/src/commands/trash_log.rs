@@ -351,7 +351,7 @@ pub(crate) fn read_batch(batch_id: &str) -> anyhow::Result<Option<TrashLogEntry>
 fn find_batch_in(raw: &[u8], key: &[u8], batch_id: &str) -> Option<TrashLogEntry> {
     for line in raw.split(|b| *b == b'\n').rev() {
         let Ok(line) = std::str::from_utf8(line) else {
-            tracing::warn!("trash_log line is not valid UTF-8 (torn append?) -- skipping");
+            fileid_log::warn!("trash_log line is not valid UTF-8 (torn append?) -- skipping");
             continue;
         };
         let line = line.trim_end_matches('\r');
@@ -360,13 +360,13 @@ fn find_batch_in(raw: &[u8], key: &[u8], batch_id: &str) -> Option<TrashLogEntry
         }
         // Entries without the HMAC suffix (forged appends) are rejected.
         let Some(tab) = line.find('\t') else {
-            tracing::warn!("trash_log entry missing HMAC suffix -- rejecting");
+            fileid_log::warn!("trash_log entry missing HMAC suffix -- rejecting");
             continue;
         };
         let (payload, expected) = (&line[..tab], &line[tab + 1..]);
         let actual = hmac::hmac_sha256_hex(key, payload.as_bytes());
         if !hmac::constant_time_eq_str(&actual, expected) {
-            tracing::warn!("trash_log entry HMAC mismatch -- rejecting forged entry");
+            fileid_log::warn!("trash_log entry HMAC mismatch -- rejecting forged entry");
             continue;
         }
         if let Ok(entry) = serde_json::from_str::<TrashLogEntry>(payload)
@@ -398,7 +398,7 @@ pub(crate) fn recover_at_startup(
         if let Some(journal) = super::path_moves::journal_path() {
             let repaired = super::path_moves::repair(&journal, &db.lock());
             if repaired > 0 {
-                tracing::warn!(repaired, "pointed catalog rows at files a killed rename had already moved");
+                fileid_log::warn!(repaired, "pointed catalog rows at files a killed rename had already moved");
             }
         }
         if paths::APP_HOSTED {
@@ -409,12 +409,12 @@ pub(crate) fn recover_at_startup(
             if let (Ok(path), Ok(key)) = (paths::trash_log_path(), hmac::log_hmac_key()) {
                 let put_back = put_back_interrupted_batch(&path, &key, db, |batch_id| super::trash::restore_batch(db, batch_id));
                 if put_back > 0 {
-                    tracing::warn!(put_back, "put back files a killed trashFiles had already moved to the Trash");
+                    fileid_log::warn!(put_back, "put back files a killed trashFiles had already moved to the Trash");
                 }
             }
             let dropped = reconcile_trashed_rows(db, crate::shell::trash::locate);
             if dropped > 0 {
-                tracing::warn!(dropped, "dropped catalog rows of files a killed trashFiles left in the Trash");
+                fileid_log::warn!(dropped, "dropped catalog rows of files a killed trashFiles left in the Trash");
             }
         }
     }
@@ -464,7 +464,7 @@ pub(crate) fn put_back_interrupted_batch(
         return 0;
     }
     if let Err(error) = restore(&newest.batch_id) {
-        tracing::warn!(?error, "could not put back an interrupted Trash batch");
+        fileid_log::warn!(?error, "could not put back an interrupted Trash batch");
         return 0;
     }
     stranded
@@ -533,12 +533,12 @@ fn reconcile_trashed_rows_in(
             ) {
                 dropped += 1;
                 if let Err(error) = crate::db::person_counts::reconcile(&conn, &persons) {
-                    tracing::warn!(?error, "person recount after dropping a trashed row failed");
+                    fileid_log::warn!(?error, "person recount after dropping a trashed row failed");
                 }
             }
         }
         if found_new && let Err(error) = append_at(path, key, &entry) {
-            tracing::warn!(?error, "could not journal recovered Trash locations");
+            fileid_log::warn!(?error, "could not journal recovered Trash locations");
         }
     }
     dropped

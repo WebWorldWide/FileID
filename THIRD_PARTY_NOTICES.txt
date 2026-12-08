@@ -342,7 +342,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (368)
+4. Rust crates (366)
 ==============================================================================
 
 aho-corasick 1.1.4  [Unlicense OR MIT]
@@ -1265,12 +1265,6 @@ toml_parser 1.1.5+spec-1.1.0  [MIT OR Apache-2.0]
 toml_writer 1.1.2+spec-1.1.0  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/toml-rs/toml
-tracing 0.1.44  [MIT]
-  Copyright (c) 2019 Tokio Contributors
-  https://github.com/tokio-rs/tracing
-tracing-core 0.1.36  [MIT]
-  Copyright (c) 2019 Tokio Contributors
-  https://github.com/tokio-rs/tracing
 tract-core 0.23.11  [MIT OR Apache-2.0]
   Authors: Mathieu Poumeyrol <kali@zoy.org>
   https://github.com/sonos/tract

@@ -42,7 +42,7 @@ pub(crate) async fn handle_wipe_library(
                 deep_analyze_active.load(std::sync::atomic::Ordering::Acquire),
                 restructure_active.load(std::sync::atomic::Ordering::Acquire),
             );
-            tracing::warn!("{detail}");
+            fileid_log::warn!("{detail}");
             let message = "FileID is still busy with other work, so nothing was erased. Stop the scan or other jobs, then try again.".to_string();
             sink.send(IpcEvent::now(EventPayload::LibraryWiped(Wrap::new(
                 LibraryWiped { ok: false, message: Some(message) },
@@ -63,15 +63,15 @@ pub(crate) async fn handle_wipe_library(
             // Best-effort and non-fatal: the DB is the source of truth and the next scan regenerates these.
             clear_dir_contents(paths::faces_dir().ok());
             clear_dir_contents(paths::thumbs_dir().ok());
-            tracing::info!("library wiped in-process");
+            fileid_log::info!("library wiped in-process");
             (true, None)
         }
         Ok(Err(err)) => {
-            tracing::warn!(?err, "wipe_all failed");
+            fileid_log::warn!(?err, "wipe_all failed");
             (false, Some(format!("{err}")))
         }
         Err(err) => {
-            tracing::warn!(?err, "wipe_all spawn_blocking failed");
+            fileid_log::warn!(?err, "wipe_all spawn_blocking failed");
             (false, Some(format!("wipe task failed: {err}")))
         }
     };

@@ -129,7 +129,7 @@ impl InferenceSession {
             None => {
                 let started = std::time::Instant::now();
                 let model = Arc::new(compile(path, specs).with_context(|| format!("tract model load ({label})"))?);
-                tracing::info!(model = label, backend = TRACT_CPU, load_ms = started.elapsed().as_millis() as u64, "model compiled");
+                fileid_log::info!(model = label, backend = TRACT_CPU, load_ms = started.elapsed().as_millis() as u64, "model compiled");
                 *held = Arc::downgrade(&model);
                 model
             }

@@ -325,7 +325,7 @@ pub(crate) async fn handle_apply_tags(
                 }
                 Err(err) => {
                     failed += 1;
-                    tracing::warn!(%err, "tag write to the catalog failed");
+                    fileid_log::warn!(%err, "tag write to the catalog failed");
                     let err = anyhow::Error::from(err);
                     messages.push(BulkActionItem {
                         file_id: Some(*fid),
@@ -346,7 +346,7 @@ pub(crate) async fn handle_apply_tags(
         let mut sidecar_failures = Vec::new();
         for (message_index, file_id, path, previous, current) in &sidecar_writes {
             if let Err(err) = crate::shell::tags::write_tags(std::path::Path::new(path), current) {
-                tracing::warn!(?err, path = %crate::platform::redact_path_for_log(path), "sidecar tag write failed");
+                fileid_log::warn!(?err, path = %crate::platform::redact_path_for_log(path), "sidecar tag write failed");
                 mark_tag_sidecar_failure(
                     &mut succeeded,
                     &mut failed,
@@ -808,7 +808,7 @@ fn rename_files_blocking(
         let p = &planned[bad];
         let grouped = if unit.len() > 1 { " Its group keeps its names." } else { "" };
         let reason = rename_failure_text(&err, &p.dest);
-        tracing::warn!(?err, "rename failed");
+        fileid_log::warn!(?err, "rename failed");
         results[p.slot] = failed_item(p.file_id, format!("{reason}{grouped}"));
         let why = format!("{} couldn’t be renamed, so its group keeps its names. {reason}", file_name_of(&p.src));
         for &index in moved.iter().rev() {
@@ -819,7 +819,7 @@ fn rename_files_blocking(
                     db,
                     p,
                     vec![{
-                        tracing::warn!(error = ?back, "rename could not be reversed");
+                        fileid_log::warn!(error = ?back, "rename could not be reversed");
                         format!("Couldn’t be put back after {} failed. It keeps its new name.", file_name_of(&planned[bad].src))
                     }],
                     false,
@@ -1164,7 +1164,7 @@ fn checked_trash_one(candidate: &TrashCandidate) -> CheckedTrashOutcome {
 #[cfg(any(target_os = "linux", all(target_os = "macos", feature = "apple-adapters")))]
 fn bind_landed_trash_receipts(outcomes: &mut [CheckedTrashOutcome], entry: &mut TrashLogEntry) {
     if record_landings(outcomes, entry) && let Err(error) = trash_log::append(entry) {
-        tracing::warn!(?error, "could not journal Trash locations; restore will find items by inode");
+        fileid_log::warn!(?error, "could not journal Trash locations; restore will find items by inode");
     }
 }
 
@@ -1379,7 +1379,7 @@ pub(crate) async fn handle_trash_files(
                                             Ok(rows) => {
                                                 snapshots.insert(*fid, rows);
                                             }
-                                            Err(error) => tracing::warn!(?error, file_id = fid, "Trash snapshot failed; restore will re-catalog the file without its tags"),
+                                            Err(error) => fileid_log::warn!(?error, file_id = fid, "Trash snapshot failed; restore will re-catalog the file without its tags"),
                                         }
                                         candidates.push(TrashCandidate {
                                         file_id: *fid,
@@ -1473,7 +1473,7 @@ pub(crate) async fn handle_trash_files(
             let mut closing = entry.clone();
             closing.items.iter_mut().for_each(|item| item.settled = true);
             if let Err(error) = trash_log::append(&closing) {
-                tracing::warn!(?error, "could not close a Trash batch that moved nothing");
+                fileid_log::warn!(?error, "could not close a Trash batch that moved nothing");
             }
         }
         let conn = db.lock();
@@ -1545,7 +1545,7 @@ pub(crate) async fn handle_trash_files(
                     });
                 }
                 CheckedTrashOutcome::Rejected(reason) => {
-                    tracing::warn!(
+                    fileid_log::warn!(
                         file_id = candidate.file_id,
                         path = %crate::platform::redact_path_for_log(&candidate.path),
                         reason,
@@ -1576,7 +1576,7 @@ pub(crate) async fn handle_trash_files(
         trashed_persons.dedup();
         crate::db::person_counts::reconcile(&tx, &trashed_persons)?;
         if let Err(error) = tx.commit() {
-            tracing::error!(
+            fileid_log::error!(
                 error = %error,
                 batch_id = %batch_id,
                 "trash catalog commit failed after journal append; surfacing recoverable batch"
@@ -1937,7 +1937,7 @@ pub(crate) async fn emit_bulk_result(
                 .await;
         }
         Ok(Err(err)) => {
-            tracing::warn!(?err, action, "bulk action failed");
+            fileid_log::warn!(?err, action, "bulk action failed");
             sink.send(IpcEvent::now(EventPayload::BulkActionResult(Wrap::new(
                 BulkActionResult {
                     command_id: None,
@@ -1956,7 +1956,7 @@ pub(crate) async fn emit_bulk_result(
             .await;
         }
         Err(err) => {
-            tracing::warn!(?err, action, "bulk action spawn_blocking failed");
+            fileid_log::warn!(?err, action, "bulk action spawn_blocking failed");
             sink.send(IpcEvent::now(EventPayload::BulkActionResult(Wrap::new(
                 BulkActionResult {
                     command_id: None,
@@ -2905,7 +2905,7 @@ pub(crate) async fn handle_find_merge_suggestions(
                 .await;
         }
         Ok(Err(err)) => {
-            tracing::warn!(?err, "find_merge_suggestions failed");
+            fileid_log::warn!(?err, "find_merge_suggestions failed");
             sink.send(EngineError::event(
                 "find_merge_suggestions_failed",
                 "FileID couldn't look for people to merge. Try again.",
@@ -2913,7 +2913,7 @@ pub(crate) async fn handle_find_merge_suggestions(
             .await;
         }
         Err(err) => {
-            tracing::warn!(?err, "find_merge_suggestions spawn failed");
+            fileid_log::warn!(?err, "find_merge_suggestions spawn failed");
             sink.send(EngineError::event(
                 "find_merge_suggestions_failed",
                 "FileID couldn't look for people to merge. Try again.",

@@ -234,7 +234,7 @@ fn write_stored_plan_in_with_cancel(
         writer.flush()?;
         writer.get_ref().sync_all()?;
         if adjusted_destinations > 0 {
-            tracing::info!(
+            fileid_log::info!(
                 adjusted_destinations,
                 total_moves,
                 "[RESTRUCTURE] made planned destinations collision-free"
@@ -328,7 +328,7 @@ fn inspect_stored_plan(
                 crate::pipeline::restructure_apply::PreflightOutcome::Applicable => {}
                 // Stale rows describe the live corpus changing since planning (deleted/renamed/re-identified source, a destination that collided meanwhile); apply_iter_with re-checks and skips these per move, so one stale row must not abort every other move.
                 crate::pipeline::restructure_apply::PreflightOutcome::Stale(reason) => {
-                    tracing::warn!(
+                    fileid_log::warn!(
                         file_id = move_.file_id,
                         move_index = index + 1,
                         reason,
@@ -489,7 +489,7 @@ fn apply_inline_plan(
             crate::pipeline::restructure_apply::PreflightOutcome::Applicable => {}
             // See inspect_stored_plan: apply_iter_with skips stale rows at apply time.
             crate::pipeline::restructure_apply::PreflightOutcome::Stale(reason) => {
-                tracing::warn!(
+                fileid_log::warn!(
                     file_id = move_.file_id,
                     move_index = index + 1,
                     reason,
@@ -1025,7 +1025,7 @@ pub(crate) async fn handle_plan_restructure(
                             .await;
                     }
                     Ok(Err(err)) => {
-                        tracing::warn!(?err, "large restructure planning failed");
+                        fileid_log::warn!(?err, "large restructure planning failed");
                         sink.send(EngineError::event(
                             "plan_restructure_failed",
                             "Organize Folders couldn't finish its plan. Try again.",
@@ -1033,7 +1033,7 @@ pub(crate) async fn handle_plan_restructure(
                         .await;
                     }
                     Err(err) => {
-                        tracing::warn!(?err, "large restructure planning task failed");
+                        fileid_log::warn!(?err, "large restructure planning task failed");
                         sink.send(EngineError::event(
                             "plan_restructure_failed",
                             "Organize Folders couldn't finish its plan. Try again.",
@@ -1045,10 +1045,10 @@ pub(crate) async fn handle_plan_restructure(
             }
             Ok(Ok(_)) => {}
             Ok(Err(err)) => {
-                tracing::warn!(?err, "counting restructure scope failed");
+                fileid_log::warn!(?err, "counting restructure scope failed");
             }
             Err(err) => {
-                tracing::warn!(?err, "counting restructure scope task failed");
+                fileid_log::warn!(?err, "counting restructure scope task failed");
             }
         }
         if stop_cancelled_plan(&sink, &cancel).await {
@@ -1082,7 +1082,7 @@ pub(crate) async fn handle_plan_restructure(
         {
             Ok(Ok(v)) => v,
             Ok(Err(err)) => {
-                tracing::warn!(?err, "planRestructure query failed");
+                fileid_log::warn!(?err, "planRestructure query failed");
                 if stop_cancelled_plan(&sink, &cancel).await {
                     return;
                 }
@@ -1095,7 +1095,7 @@ pub(crate) async fn handle_plan_restructure(
             }
             Err(err) => {
                 // JoinError = the blocking query task panicked / was aborted. Emit a terminal error so the "Computing plan…" status recovers instead of awaiting forever.
-                tracing::warn!(?err, "planRestructure spawn_blocking failed");
+                fileid_log::warn!(?err, "planRestructure spawn_blocking failed");
                 sink.send(EngineError::event(
                     "plan_restructure_failed",
                     "Organize Folders couldn't finish its plan. Try again.",
@@ -1166,7 +1166,7 @@ pub(crate) async fn handle_plan_restructure(
     let (mut embeddings, mut tags_map, mut text_embeddings) = match signals {
         Ok(Ok(v)) => v,
         Ok(Err(err)) => {
-            tracing::warn!(?err, "signals load failed; proceeding with empty maps");
+            fileid_log::warn!(?err, "signals load failed; proceeding with empty maps");
             (
                 std::collections::HashMap::new(),
                 std::collections::HashMap::new(),
@@ -1174,7 +1174,7 @@ pub(crate) async fn handle_plan_restructure(
             )
         }
         Err(err) => {
-            tracing::warn!(?err, "signals task panicked; proceeding with empty maps");
+            fileid_log::warn!(?err, "signals task panicked; proceeding with empty maps");
             (
                 std::collections::HashMap::new(),
                 std::collections::HashMap::new(),
@@ -1402,7 +1402,7 @@ pub(crate) async fn handle_plan_restructure(
                     })
                     .collect::<anyhow::Result<Vec<_>>>()?;
             if adjusted_destinations > 0 {
-                tracing::info!(
+                fileid_log::info!(
                     adjusted_destinations,
                     total_moves,
                     "[RESTRUCTURE] made planned destinations collision-free"
@@ -1415,7 +1415,7 @@ pub(crate) async fn handle_plan_restructure(
     let (plan_id, moves, total_moves, truncated) = match encoded {
         Ok(Ok(encoded)) => encoded,
         Ok(Err(err)) => {
-            tracing::warn!(?err, "persisting paged restructure plan failed");
+            fileid_log::warn!(?err, "persisting paged restructure plan failed");
             sink.send(EngineError::event(
                 "plan_restructure_store",
                 "Organize Folders couldn't save its plan. Try again.",
@@ -1424,7 +1424,7 @@ pub(crate) async fn handle_plan_restructure(
             return;
         }
         Err(err) => {
-            tracing::warn!(?err, "encoding restructure plan task failed");
+            fileid_log::warn!(?err, "encoding restructure plan task failed");
             sink.send(EngineError::event(
                 "plan_restructure_failed",
                 "Organize Folders couldn't finish its plan. Try again.",
@@ -1501,7 +1501,7 @@ pub(crate) async fn handle_undo_restructure(
             send_read_only_apply_refusal(&sink, &err, 1).await;
         }
         Ok(Err(err)) => {
-            tracing::warn!(?err, "undoRestructure failed");
+            fileid_log::warn!(?err, "undoRestructure failed");
             sink.send(IpcEvent::now(EventPayload::RestructureApplyResult(Wrap::new(
                 refused_apply_result(1),
             ))))
@@ -1513,7 +1513,7 @@ pub(crate) async fn handle_undo_restructure(
             .await;
         }
         Err(err) => {
-            tracing::warn!(?err, "undoRestructure spawn_blocking failed");
+            fileid_log::warn!(?err, "undoRestructure spawn_blocking failed");
             sink.send(IpcEvent::now(EventPayload::RestructureApplyResult(Wrap::new(
                 refused_apply_result(1),
             ))))
@@ -1583,7 +1583,7 @@ pub(crate) async fn handle_apply_restructure(
     {
         Ok(checked) => checked,
         Err(error) => {
-            tracing::warn!(?error, "applyRestructure read-only check failed");
+            fileid_log::warn!(?error, "applyRestructure read-only check failed");
             sink.send(IpcEvent::now(EventPayload::RestructureApplyResult(Wrap::new(refused_apply_result(requested))))).await;
             sink.send(EngineError::event("apply_restructure", "Organize Folders couldn't move the files. Check that the folder is still connected and try again.")).await;
             return;
@@ -1616,12 +1616,12 @@ pub(crate) async fn handle_apply_restructure(
                 let (result, tiers, total) =
                     apply_stored_plan(&plan_id, &library_root, &apply)?;
                 if result.cancelled {
-                    tracing::info!(
+                    fileid_log::info!(
                         total,
                         "[RESTRUCTURE] stored-plan validation cancelled before apply"
                     );
                 } else {
-                    tracing::info!(
+                    fileid_log::info!(
                         eligible_auto = tiers.auto,
                         held_review = tiers.review,
                         held_ask = tiers.ask,
@@ -1654,7 +1654,7 @@ pub(crate) async fn handle_apply_restructure(
             send_read_only_apply_refusal(&sink, &err, requested).await;
         }
         Ok(Err(err)) => {
-            tracing::warn!(?err, "applyRestructure failed");
+            fileid_log::warn!(?err, "applyRestructure failed");
             sink.send(IpcEvent::now(EventPayload::RestructureApplyResult(Wrap::new(
                 refused_apply_result(requested),
             ))))
@@ -1667,7 +1667,7 @@ pub(crate) async fn handle_apply_restructure(
         }
         Err(err) => {
             // JoinError = the apply task panicked / was aborted. Emit a terminal error so "Moving N files…" recovers (ApplyRestructureAsync has no app-side timeout).
-            tracing::warn!(?err, "applyRestructure spawn_blocking failed");
+            fileid_log::warn!(?err, "applyRestructure spawn_blocking failed");
             sink.send(IpcEvent::now(EventPayload::RestructureApplyResult(Wrap::new(
                 refused_apply_result(requested),
             ))))

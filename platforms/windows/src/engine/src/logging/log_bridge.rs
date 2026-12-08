@@ -1,8 +1,8 @@
 //! Forwards `log` records from dependencies (tract) to the current `Logger`, keeping the record's own
 //! level and target and the `log.*` fields `tracing-log` used to add.
 
-use tracing::Level;
-use tracing::level_filters::LevelFilter;
+use fileid_log::Level;
+use fileid_log::level_filters::LevelFilter;
 
 use super::subscriber::Logger;
 
@@ -37,7 +37,7 @@ fn level(level: log::Level) -> Level {
 
 impl log::Log for Bridge {
     fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
-        tracing::dispatcher::get_default(|dispatch| {
+        fileid_log::dispatcher::get_default(|dispatch| {
             dispatch.downcast_ref::<Logger>().is_some_and(|logger| logger.accepts_record(metadata.target(), level(metadata.level()), &FIELDS))
         })
     }
@@ -50,7 +50,7 @@ impl log::Log for Bridge {
 }
 
 pub(super) fn forward(record: &log::Record<'_>) {
-    tracing::dispatcher::get_default(|dispatch| {
+    fileid_log::dispatcher::get_default(|dispatch| {
         let Some(logger) = dispatch.downcast_ref::<Logger>() else { return };
         let level = level(record.level());
         if !logger.accepts_record(record.target(), level, &FIELDS) {

@@ -113,7 +113,7 @@ impl DbWriter {
             if Instant::now() >= next_tier_check {
                 let new_target = current_batch_size();
                 if new_target != current_target {
-                    tracing::info!(
+                    fileid_log::info!(
                         old_batch = current_target,
                         new_batch = new_target,
                         tier = memory_tier().as_str(),
@@ -420,7 +420,7 @@ impl DbWriter {
                     match heal_update_stmt.execute(params![path_text, path_hash, id, path_search, crate::db::name_sort::name_sort_key(&path_text)]) {
                         Ok(_) => {
                             healed = Some(id);
-                            tracing::info!(
+                            fileid_log::info!(
                                 id,
                                 new_path = %crate::platform::redact_path_for_log(&f.path),
                                 "[RENAME-HEAL] re-bound existing row to new path"
@@ -430,7 +430,7 @@ impl DbWriter {
                         Err(rusqlite::Error::SqliteFailure(sf, _))
                             if sf.code == rusqlite::ErrorCode::ConstraintViolation =>
                         {
-                            tracing::debug!(
+                            fileid_log::debug!(
                                 id,
                                 "[RENAME-HEAL] new path already occupied by a copy; skipping heal"
                             );
@@ -454,7 +454,7 @@ impl DbWriter {
                                 .context("heal-only touch")?;
                         }
                         // The old path came back or the new one was taken since the walk: no row is made from an unanalysed file; the next scan sees it as new.
-                        None => tracing::info!(
+                        None => fileid_log::info!(
                             path = %crate::platform::redact_path_for_log(&f.path),
                             "[RENAME-HEAL] move could not be re-bound; the next scan analyses the file"
                         ),
@@ -838,7 +838,7 @@ impl DbWriter {
                 let insert_ms = insert_started.elapsed().as_secs_f64() * 1000.0;
                 store.push(insert_ms);
                 if crate::pipeline::tagged::perf_trace_enabled() {
-                    tracing::debug!(
+                    fileid_log::debug!(
                         target: "FileIDEngine::perf",
                         stage = "db_write_done",
                         path = %crate::platform::redact_path_for_log(&f.path),
@@ -868,7 +868,7 @@ impl DbWriter {
             );
             // Best-effort: failure only leaves the WAL a little larger; SQLITE_BUSY is normal if a reader is mid-query.
             if let Err(e) = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE)") {
-                tracing::debug!(?e, batch_index, "periodic WAL checkpoint failed (transient, continuing)");
+                fileid_log::debug!(?e, batch_index, "periodic WAL checkpoint failed (transient, continuing)");
             }
         }
 
@@ -877,7 +877,7 @@ impl DbWriter {
         // Crop JPEG encode + write happen AFTER commit and writer-lock release so they never block the engine's only writer.
         for (face_id, crop) in crops_to_write {
             if let Err(err) = save_face_crop(face_id, crop) {
-                tracing::warn!(?err, face_id, "face crop write failed");
+                fileid_log::warn!(?err, face_id, "face crop write failed");
             }
         }
         // After the twins' own crops exist: a copy's twin may sit in this batch.
@@ -885,7 +885,7 @@ impl DbWriter {
             copy_face_crop(twin_face_id, face_id);
         }
         if reused_twins > 0 {
-            tracing::info!(reused_twins, files_in_batch, "[TWIN] copied analysis from byte-identical images");
+            fileid_log::info!(reused_twins, files_in_batch, "[TWIN] copied analysis from byte-identical images");
         }
 
         let wall = started.elapsed().as_secs_f64();

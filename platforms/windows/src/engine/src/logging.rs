@@ -1,7 +1,7 @@
 //! Tracing subscriber + panic hook; both must be installed before any log call site fires.
 
 use anyhow::{Context, Result};
-use tracing::level_filters::LevelFilter;
+use fileid_log::level_filters::LevelFilter;
 
 mod filter;
 #[cfg(test)]
@@ -32,10 +32,10 @@ pub(crate) fn init() -> Result<()> {
 
 /// Makes `logger` the process-wide subscriber and, when a dependency logs through the `log` crate, routes those records
 /// to it as well.
-pub fn install(logger: Logger) -> Result<(), tracing::subscriber::SetGlobalDefaultError> {
+pub fn install(logger: Logger) -> Result<(), fileid_log::subscriber::SetGlobalDefaultError> {
     #[cfg(feature = "ml")]
     let max_level = logger.max_level();
-    tracing::subscriber::set_global_default(logger)?;
+    fileid_log::subscriber::set_global_default(logger)?;
     #[cfg(feature = "ml")]
     log_bridge::install(max_level);
     Ok(())
@@ -80,7 +80,7 @@ pub(crate) fn install_panic_hook() {
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "(no message)".to_string());
         let backtrace = std::backtrace::Backtrace::force_capture();
-        tracing::error!(
+        fileid_log::error!(
             location = %location,
             message = %message,
             backtrace = %backtrace,
@@ -95,7 +95,7 @@ mod tests {
 
     #[test]
     fn the_log_filter_reads_a_default_level_and_per_target_levels() {
-        use tracing::Level;
+        use fileid_log::Level;
         let filter = log_filter(Some("warn,fileid_engine::scan=debug"));
         assert!(filter.would_enable("other", &Level::WARN));
         assert!(!filter.would_enable("other", &Level::INFO));
@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn a_missing_or_malformed_log_filter_means_info() {
-        use tracing::Level;
+        use fileid_log::Level;
         for spec in [None, Some("fileid=verbose"), Some("a=b=c")] {
             let filter = log_filter(spec);
             assert!(filter.would_enable("any", &Level::INFO), "{spec:?}");

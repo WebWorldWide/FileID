@@ -1,0 +1,13 @@
+[package]
+name = "fileid-log"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Zero-dependency structured logging facade for FileID."
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"

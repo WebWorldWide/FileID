@@ -121,7 +121,7 @@ pub(crate) fn decode_image_sync_with(
         match shell::heic::decode(path) {
             Ok(out) => return Ok(out),
             Err(wic_err) => {
-                tracing::debug!(?wic_err, "Windows bitmap decoder fallback did not decode image");
+                fileid_log::debug!(?wic_err, "Windows bitmap decoder fallback did not decode image");
             }
         }
     }

@@ -46,7 +46,7 @@ fn message(event: u32, bytes: &[u8]) -> Message {
         ffi::VLM_DONE => match serde_json::from_slice(bytes) {
             Ok(value) => Message::Done(value),
             Err(error) => {
-                tracing::warn!(%error, "description model reply could not be parsed");
+                fileid_log::warn!(%error, "description model reply could not be parsed");
                 Message::Failed { message: "The description model returned a reply FileID couldn’t use. Try again.".to_string(), cancelled: false }
             }
         },
@@ -390,7 +390,7 @@ impl Resident {
         if self.scheduler.under_pressure() {
             let never = AtomicBool::new(false);
             if let Err(error) = request(&json!({"op": "unload"}), &never, |_| {}).await {
-                tracing::warn!(?error, "unloading the MLX model under memory pressure failed");
+                fileid_log::warn!(?error, "unloading the MLX model under memory pressure failed");
             }
         }
         match status().await {
@@ -399,7 +399,7 @@ impl Resident {
                 state.kind = None;
             }
             Ok(_) => {}
-            Err(error) => tracing::warn!(?error, "MLX model status failed"),
+            Err(error) => fileid_log::warn!(?error, "MLX model status failed"),
         }
     }
 

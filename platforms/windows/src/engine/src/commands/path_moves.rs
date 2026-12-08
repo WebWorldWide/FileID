@@ -72,7 +72,7 @@ pub(crate) fn begin_at(journal: &Path, file_id: i64, from: &Path, to: &Path, ino
     match append(journal, &line, true) {
         Ok(()) => Some(id),
         Err(error) => {
-            tracing::warn!(?error, "could not write the rename intent; a rescan will heal a kill mid-rename");
+            fileid_log::warn!(?error, "could not write the rename intent; a rescan will heal a kill mid-rename");
             None
         }
     }

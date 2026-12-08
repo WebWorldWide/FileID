@@ -115,7 +115,7 @@ pub fn cluster(faces: &[FaceRow]) -> (Vec<ClusterAssignment>, Vec<ClusterAnchor>
         super::identity_clustering::Hyperparameters::default(),
         &cannot_links,
     );
-    tracing::info!(
+    fileid_log::info!(
         faces = faces.len(),
         clusters = result.cluster_count,
         cores = result.core_count,
@@ -157,7 +157,7 @@ pub fn cluster(faces: &[FaceRow]) -> (Vec<ClusterAssignment>, Vec<ClusterAnchor>
                 .partial_cmp(&faces[b].quality)
                 .unwrap_or(std::cmp::Ordering::Equal)
         }) else {
-            tracing::error!(cluster_id = cid, "skipping anchor for empty cluster");
+            fileid_log::error!(cluster_id = cid, "skipping anchor for empty cluster");
             continue;
         };
         anchors.push(ClusterAnchor {

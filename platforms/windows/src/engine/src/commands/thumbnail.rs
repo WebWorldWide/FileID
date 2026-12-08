@@ -28,7 +28,7 @@ pub(crate) async fn handle_generate_video_thumbnail(sink: Sink, payload: Generat
     let bytes = match build_thumbnail_b64(&path, requested_long_side(max_pixel_size)).await {
         Ok(bytes) => bytes,
         Err(err) => {
-            tracing::warn!(
+            fileid_log::warn!(
                 %err,
                 file = %crate::platform::redact_path_for_log(&path),
                 "video thumbnail generation failed; replying with no frame"

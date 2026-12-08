@@ -478,7 +478,7 @@ impl Discovery {
         let seen_paths_inner = seen_paths.clone();
 
         if !skip_paths.is_empty() {
-            tracing::info!(
+            fileid_log::info!(
                 skip = skip_paths.len(),
                 "[DISCOVERY] skipping N already-scanned files (rescan=false)"
             );
@@ -490,12 +490,12 @@ impl Discovery {
             .and_then(|s| s.parse().ok())
             .unwrap_or(0);
         if test_file_cap > 0 {
-            tracing::warn!(cap = test_file_cap, "[DISCOVERY] FILEID_TEST_FILE_CAP set; will stop discovery after N files");
+            fileid_log::warn!(cap = test_file_cap, "[DISCOVERY] FILEID_TEST_FILE_CAP set; will stop discovery after N files");
         }
 
         let walk_threads = crate::platform::walk_concurrency_for(&root);
         let storage = crate::platform::storage_type_for_path(&root);
-        tracing::info!(
+        fileid_log::info!(
             walk_threads,
             storage = storage.as_str(),
             channel_cap,
@@ -595,7 +595,7 @@ impl Discovery {
                     WalkItem::File(state) => state,
                     WalkItem::ChildError(error) => {
                         error_count_inner.fetch_add(1, Ordering::Relaxed);
-                        tracing::warn!(
+                        fileid_log::warn!(
                             path = %error
                                 .path()
                                 .map(crate::platform::redact_path_for_log)
@@ -609,7 +609,7 @@ impl Discovery {
                     // A failed read_dir is reported, not dropped: an unreadable directory would otherwise pass as a clean walk and reconciliation would soft-hide every catalogued file under it.
                     WalkItem::ListError(error) => {
                         error_count_inner.fetch_add(1, Ordering::Relaxed);
-                        tracing::warn!(
+                        fileid_log::warn!(
                             path = %error
                                 .path()
                                 .map(crate::platform::redact_path_for_log)
@@ -649,7 +649,7 @@ impl Discovery {
             let (cloud_only, moved) =
                 (context.cloud_only_count.load(Ordering::Relaxed), context.moved_count.load(Ordering::Relaxed));
             if cloud_only > 0 || moved > 0 {
-                tracing::info!(cloud_only, moved, "[DISCOVERY] files left out as cloud-only or re-bound as moved");
+                fileid_log::info!(cloud_only, moved, "[DISCOVERY] files left out as cloud-only or re-bound as moved");
             }
             done_inner.store(true, Ordering::Release);
         });
@@ -690,7 +690,7 @@ fn classify_entry_in(entry_path: &std::path::Path, context: &WalkContext) -> Cla
     let path = crate::util::path_safety::strip_extended_length(entry_path);
     // A name that doesn't round-trip through Unicode (an unpaired UTF-16 surrogate on NTFS) would be catalogued under a U+FFFD-mangled path_text that no later action can resolve, and two such names can collapse into one row. Skip it loudly.
     if is_non_unicode_path(&path) {
-        tracing::warn!(
+        fileid_log::warn!(
             path = %crate::platform::redact_path_for_log(&path),
             "[DISCOVERY] file name is not valid Unicode (unpaired \
              surrogate?) — skipping; rename the file to include it"
@@ -706,7 +706,7 @@ fn classify_entry_in(entry_path: &std::path::Path, context: &WalkContext) -> Cla
     let metadata = match std::fs::symlink_metadata(entry_path) {
         Ok(m) => m,
         Err(error) => {
-            tracing::debug!(
+            fileid_log::debug!(
                 path = %crate::platform::redact_path_for_log(&path),
                 kind = ?error.kind(),
                 "[DISCOVERY] file vanished or became unreadable during the scan; skipping"

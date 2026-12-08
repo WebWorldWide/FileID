@@ -163,11 +163,11 @@ pub async fn handle(sink: Sink, database: Option<Arc<Mutex<Connection>>>, payloa
     match result {
         Ok(Ok(roots)) => sink.send(IpcEvent::now(EventPayload::RootsList(Wrap::new(RootsList { request_id, roots })))).await,
         Ok(Err(error)) => {
-            tracing::warn!(?error, "listRoots failed");
+            fileid_log::warn!(?error, "listRoots failed");
             sink.send(EngineError::event("list_roots_failed", "FileID couldn't read your list of folders. Try again.")).await;
         }
         Err(error) => {
-            tracing::warn!(?error, "listRoots task did not complete");
+            fileid_log::warn!(?error, "listRoots task did not complete");
             sink.send(EngineError::event("list_roots_failed", "FileID couldn't read your list of folders. Try again.")).await;
         }
     }

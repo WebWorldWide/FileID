@@ -431,12 +431,12 @@ impl EngineClient {
             .as_ref()
             .is_some_and(|(id, generation)| id == request_id && *generation == self.generation);
         if !matches {
-            tracing::debug!(target: "engine", "discarded health answer {request_id} from pid {pid}");
+            fileid_log::debug!(target: "engine", "discarded health answer {request_id} from pid {pid}");
             return false;
         }
         self.pending_health = None;
         self.ready = true;
-        tracing::debug!(target: "engine", "engine generation {} ready (pid {pid})", self.generation);
+        fileid_log::debug!(target: "engine", "engine generation {} ready (pid {pid})", self.generation);
         true
     }
 
@@ -808,7 +808,7 @@ fn spawn_command_writer(mut stdin: impl Write + Send + 'static) -> std::sync::mp
                 .and_then(|()| stdin.flush())
                 .is_err()
             {
-                tracing::debug!(target: "engine", "engine stopped reading commands");
+                fileid_log::debug!(target: "engine", "engine stopped reading commands");
                 break;
             }
         }
@@ -997,10 +997,10 @@ fn drain_stderr(stderr: std::process::ChildStderr) {
         match client::read_bounded_line(&mut reader, &mut frame, MAX_ENGINE_LOG_BYTES) {
             Ok(BoundedLine::Eof) | Err(_) => break,
             Ok(BoundedLine::Oversize) => {
-                tracing::warn!(target: "engine_stderr", "oversized engine log line discarded");
+                fileid_log::warn!(target: "engine_stderr", "oversized engine log line discarded");
             }
             Ok(BoundedLine::Line) => {
-                tracing::debug!(target: "engine_stderr", "{}", String::from_utf8_lossy(&frame));
+                fileid_log::debug!(target: "engine_stderr", "{}", String::from_utf8_lossy(&frame));
             }
         }
     }

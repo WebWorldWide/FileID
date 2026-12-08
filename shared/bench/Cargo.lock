@@ -78,12 +78,12 @@ dependencies = [
  "fileid-http",
  "fileid-image",
  "fileid-jpeg",
+ "fileid-log",
  "fileid-zip",
  "libc",
  "ring",
  "sha2",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -454,6 +454,10 @@ dependencies = [
 
 [[package]]
 name = "fileid-jpeg"
+version = "0.1.0"
+
+[[package]]
+name = "fileid-log"
 version = "0.1.0"
 
 [[package]]

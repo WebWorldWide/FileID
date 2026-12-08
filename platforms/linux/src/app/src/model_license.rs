@@ -17,7 +17,7 @@ fn accepted_in(root: &Path, policy: &LicensePolicy) -> bool {
         return false;
     }
     if let Err(error) = license::record(root, policy) {
-        tracing::warn!(
+        fileid_log::warn!(
             policy = policy.key,
             ?error,
             "legacy license acceptance kept unmigrated"
@@ -45,7 +45,7 @@ pub(crate) fn ensure_or_prompt(button: &gtk::Button, model_kind: &'static str) -
         return true;
     };
     let Ok(root) = fileid_engine::paths::root() else {
-        tracing::warn!(
+        fileid_log::warn!(
             policy = policy.key,
             "restricted model download refused: state root unavailable"
         );
@@ -55,7 +55,7 @@ pub(crate) fn ensure_or_prompt(button: &gtk::Button, model_kind: &'static str) -
         return true;
     }
     let Some(window) = button.root().and_downcast::<gtk::Window>() else {
-        tracing::warn!(
+        fileid_log::warn!(
             policy = policy.key,
             "restricted model download refused: no parent window"
         );
@@ -126,7 +126,7 @@ pub(crate) fn ensure_or_prompt(button: &gtk::Button, model_kind: &'static str) -
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(policy = policy.key, ?error, "restricted model download refused: acceptance persistence failed");
+                    fileid_log::warn!(policy = policy.key, ?error, "restricted model download refused: acceptance persistence failed");
                     error_label.set_label("FileID couldn't save your acceptance, so the download was not started. Check the app data directory permissions and try again.");
                 }
             }

@@ -151,7 +151,7 @@ pub(super) fn remember(conn: &Connection, result: &FaceClusteringResult) {
         Ok(())
     })();
     if let Err(error) = written {
-        tracing::debug!(%error, "face clustering state was not saved; the next pass runs in full");
+        fileid_log::debug!(%error, "face clustering state was not saved; the next pass runs in full");
     }
 }
 

@@ -23,7 +23,7 @@ impl ResidentService {
             let owner=service.clone();tokio::spawn(async move {
                 let mut tick=tokio::time::interval(Duration::from_secs(1));
                 loop {tokio::select!{biased;_ = owner.stopped.notified()=>break,_=tick.tick()=>{if owner.closed.load(Ordering::Relaxed){break;}
-                    if let Err(error)=owner.sweep().await{tracing::error!(%error,"Resident cleanup failed; native tracker retains fault");}}}}
+                    if let Err(error)=owner.sweep().await{fileid_log::error!(%error,"Resident cleanup failed; native tracker retains fault");}}}}
             });service
         }).clone()
     }
@@ -70,7 +70,7 @@ impl ResidentService {
         if reusable {
             if self.closed.load(Ordering::Relaxed){retire(&mut state).await?;return Err(HostAdmissionError(anyhow!("Resident owner closed")).into());}
             if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident checkout cancelled")).into());}
-            tracing::info!(model=kind,"Reusing owned CPU-policy process; native provider acceptance separate");
+            fileid_log::info!(model=kind,"Reusing owned CPU-policy process; native provider acceptance separate");
             return Ok(ResidentLease{service:self.clone(),state});
         }
         retire(&mut state).await?;
@@ -136,7 +136,7 @@ impl ResidentLease {
     pub(crate) async fn finish(mut self,keep:bool)->Result<()> {
         let reusable=keep&&!self.service.closed.load(Ordering::Relaxed)&&(self.service.cpu)()&&!self.service.scheduler.under_pressure()&&self.state.entry.as_ref().is_some_and(|entry|entry.key.cpu&&entry.server.reusable_idle());
         if !reusable{return retire(&mut self.state).await;}
-        self.state.last_used=Instant::now();tracing::debug!("CPU-policy process idle in owned cache; host residency remains charged");Ok(())
+        self.state.last_used=Instant::now();fileid_log::debug!("CPU-policy process idle in owned cache; host residency remains charged");Ok(())
     }
 }
 impl Drop for ResidentLease {fn drop(&mut self){self.state.last_used=Instant::now();}}

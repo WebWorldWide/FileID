@@ -261,7 +261,7 @@ where
         match launch(candidate.clone()).await {
             Ok((output, rate)) if output == baseline.0 && best.as_ref().is_none_or(|(_, b)| rate > *b) => best = Some((candidate, rate)),
             Ok(_) => {}
-            Err(error) => tracing::info!(?error, ?candidate, "[BENCH] tuning candidate failed"),
+            Err(error) => fileid_log::info!(?error, ?candidate, "[BENCH] tuning candidate failed"),
         }
     }
     best.filter(|(_, rate)| *rate > baseline.1 * 1.05)
@@ -357,7 +357,7 @@ fn import_legacy(path: &Path, bytes: &[u8], hardware: &str) -> Option<Store> {
         let _ = std::fs::copy(path, &backup);
     }
     if let Err(error) = write_store(path, &store) {
-        tracing::warn!(?error, "could not rewrite the benchmark store in the shared format");
+        fileid_log::warn!(?error, "could not rewrite the benchmark store in the shared format");
     }
     Some(store)
 }

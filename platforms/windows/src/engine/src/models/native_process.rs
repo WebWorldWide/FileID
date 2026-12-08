@@ -182,7 +182,7 @@ impl OwnedProcess {
                         break;
                     }
                     Err(error) => {
-                        tracing::error!(%error, "Native cleanup unconfirmed; retaining ownership/resources and retrying");
+                        fileid_log::error!(%error, "Native cleanup unconfirmed; retaining ownership/resources and retrying");
                         status.send_modify(|s| s.failure = Some(error));
                         stopping = true;
                         tokio::time::sleep(Duration::from_millis(50)).await;

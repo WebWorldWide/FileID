@@ -660,7 +660,7 @@ fn persist_clusters(tx: &rusqlite::Connection, plan: &PersistPlan<'_>, now: f64)
             update.execute(rusqlite::params![person_id, face_id])?;
         }
     }
-    tracing::info!(changed = changes.len(), assigned = target_by_face.len(), "[CLUSTER] updated faces whose person changed");
+    fileid_log::info!(changed = changes.len(), assigned = target_by_face.len(), "[CLUSTER] updated faces whose person changed");
     tx.execute("DELETE FROM persons WHERE id NOT IN (SELECT id FROM face_cluster_keep)", [])?;
     tx.execute_batch("DROP TABLE face_cluster_preserve; DROP TABLE face_cluster_keep;")?;
     Ok(cid_to_person)
@@ -1080,7 +1080,7 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::
                 &protected_clusters,
             );
         if anchors.len() != before_bimodal_split {
-            tracing::info!(
+            fileid_log::info!(
                 before = before_bimodal_split,
                 after = anchors.len(),
                 split = anchors.len() - before_bimodal_split,
@@ -1132,7 +1132,7 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::
                     threshold,
                 );
             if an.len() != before {
-                tracing::info!(
+                fileid_log::info!(
                     before,
                     after = an.len(),
                     merged = before - an.len(),
@@ -1183,7 +1183,7 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::
                 &recovery_blocked_targets,
             );
             if an.len() != before_recovery {
-                tracing::info!(
+                fileid_log::info!(
                     before = before_recovery,
                     after = an.len(),
                     recovered = before_recovery - an.len(),
@@ -1212,7 +1212,7 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::
                     &always_keep,
                 );
             if a.len() != before_outlier_suppression {
-                tracing::info!(
+                fileid_log::info!(
                     before = before_outlier_suppression,
                     after = a.len(),
                     suppressed = before_outlier_suppression - a.len(),
@@ -1233,7 +1233,7 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::
                     &always_keep,
                 );
             if an.len() != before_supp {
-                tracing::info!(
+                fileid_log::info!(
                     before = before_supp,
                     after = an.len(),
                     suppressed = before_supp - an.len(),
@@ -1313,10 +1313,10 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> anyhow::
         if let Some((model, processing)) = &space {
             let stats = face_review::assess(&tx, &held, model, processing, &face_review::Settings::from_env(), now)?;
             if stats != face_review::AssessStats::default() {
-                tracing::info!(queued = stats.queued, assigned = stats.assigned, unmatched = stats.unmatched, "[CLUSTER] assessed new faces for review");
+                fileid_log::info!(queued = stats.queued, assigned = stats.assigned, unmatched = stats.unmatched, "[CLUSTER] assessed new faces for review");
             }
             let (merges, splits) = super::face_queues::refresh(&tx, model, processing, &super::face_queues::QueueSettings::from_env(), now)?;
-            tracing::info!(merges, splits, "[CLUSTER] stored merge and split suggestions");
+            fileid_log::info!(merges, splits, "[CLUSTER] stored merge and split suggestions");
         }
         let review_queued = face_review::pending_count(&tx)?;
         let person_count = crate::read::people::active_person_count(&tx)?;
@@ -1410,7 +1410,7 @@ fn embedder_problem(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> Opti
     match crate::apple::faces::shared_sface() {
         Some(Ok(_)) => None,
         Some(Err(error)) => {
-            tracing::warn!(?error, "face_cluster_embedder_load_failed");
+            fileid_log::warn!(?error, "face_cluster_embedder_load_failed");
             Some((
                 "face_cluster_embedder_load_failed",
                 "The face recognition model couldn't start. Quit and reopen FileID. If it keeps happening, download the model again in Settings.".to_string(),
@@ -1429,10 +1429,10 @@ fn embedder_problem(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> Opti
 /// A pass the runtime cancelled (another scan took over) is not a failure: the scan that follows groups the faces again.
 fn task_did_not_complete(error: &tokio::task::JoinError) -> IpcEvent {
     if error.is_cancelled() {
-        tracing::info!("face clustering was cancelled; it runs again after the next scan");
+        fileid_log::info!("face clustering was cancelled; it runs again after the next scan");
         return EngineError::event("face_clustering_cancelled", "FileID will finish grouping faces after the scan.");
     }
-    tracing::warn!(?error, "face clustering task did not complete");
+    fileid_log::warn!(?error, "face clustering task did not complete");
     EngineError::event("face_clustering_failed", "FileID couldn't finish grouping faces. Try again.")
 }
 
@@ -1443,7 +1443,7 @@ pub(crate) type FindingFaces = Arc<dyn Fn(Option<(usize, usize)>) + Send + Sync>
 fn stopped_for_shutdown(cancel: &AtomicBool, active: &AtomicBool) -> bool {
     let stopped = cancel.load(Ordering::Acquire);
     if stopped {
-        tracing::info!("[CLUSTER] grouping stopped for shutdown; it resumes at the next launch");
+        fileid_log::info!("[CLUSTER] grouping stopped for shutdown; it resumes at the next launch");
         release_active_before_terminal(active);
     }
     stopped
@@ -1482,7 +1482,7 @@ pub(crate) async fn handle_run_face_clustering(
     let started = Instant::now();
     let skip_db = db.clone();
     if let Ok(Some(mut remembered)) = tokio::task::spawn_blocking(move || skip::with_reader(&skip_db, skip::unchanged)).await {
-        tracing::info!("[CLUSTER] nothing changed since the last pass; skipped");
+        fileid_log::info!("[CLUSTER] nothing changed since the last pass; skipped");
         remembered.duration_seconds = started.elapsed().as_secs_f64();
         skip::with_reader(&db, skip::mark_finished);
         release_active_before_terminal(&active);
@@ -1550,7 +1550,7 @@ pub(crate) async fn handle_run_face_clustering(
             .await;
         }
         Ok(Err(err)) => {
-            tracing::warn!(?err, "face clustering failed");
+            fileid_log::warn!(?err, "face clustering failed");
             sink.send(EngineError::event(
                 "face_clustering_failed",
                 "FileID couldn't finish grouping faces. Try again.",
