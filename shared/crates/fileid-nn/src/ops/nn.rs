@@ -3,9 +3,9 @@
 
 use super::broadcast::{self, for_each_run};
 use super::layout::axis;
-use super::{ConvAttrs, Ctx, Known, ReduceKind};
+use super::{Arg, ConvAttrs, Ctx, Known, ReduceKind};
 use crate::error::{Result, bail, ensure};
-use crate::gemm::{self, Act, Bias, Epilogue, Packed, Strided};
+use crate::gemm::{self, Act, Bias, Columns, Epilogue, Packed, Strided};
 use crate::math;
 use crate::pool;
 use crate::tensor::{Tensor, numel};
@@ -166,6 +166,7 @@ impl LinearWeights {
         let m = data.len() / self.k.max(1);
         let mut out = ctx.alloc(m * self.n);
         let epilogue = Epilogue {
+            accumulate: false,
             bias: self.bias.as_deref().map_or(Bias::None, Bias::Col),
             act: match &self.act {
                 FusedAct::None => Act::None,
@@ -201,6 +202,8 @@ enum ConvKernel {
 pub struct ConvWeights {
     pub attrs: ConvAttrs,
     packed: Option<ConvPacked>,
+    /// The node's second input is added to the product before the bias (a fused `Conv → Add`).
+    pub residual: bool,
 }
 
 #[derive(Debug)]
@@ -230,7 +233,11 @@ struct Geometry {
 
 impl ConvWeights {
     pub fn unpacked(attrs: ConvAttrs) -> Self {
-        Self { attrs, packed: None }
+        Self {
+            attrs,
+            packed: None,
+            residual: false,
+        }
     }
 
     /// Packs a constant `co × ci/g × kh × kw` weight for this convolution.
@@ -284,6 +291,7 @@ impl ConvWeights {
                 bias,
                 act,
             }),
+            residual: false,
         })
     }
 
@@ -311,6 +319,7 @@ impl ConvWeights {
         x: &Tensor,
         weight: Option<&Tensor>,
         bias: Option<&Tensor>,
+        residual: Option<Arg<'_>>,
         shape: Vec<usize>,
     ) -> Result<Tensor> {
         let runtime;
@@ -320,7 +329,7 @@ impl ConvWeights {
                 let w = weight.ok_or_else(|| crate::Error::new("Conv has no weight"))?;
                 let b = bias.map(|b| b.as_f32().map(<[f32]>::to_vec)).transpose()?;
                 runtime = Self::packed(self.attrs.clone(), w, b, FusedAct::None)?;
-                return runtime.run(ctx, x, None, None, shape);
+                return runtime.run(ctx, x, None, None, None, shape);
             }
         };
         let a = &self.attrs;
@@ -343,7 +352,21 @@ impl ConvWeights {
         let (n, co) = (x.shape[0], packed.co);
         let plane_in = geo.c * geo.h * geo.w;
         let plane_out = geo.oh * geo.ow;
-        let mut out = ctx.alloc(n * co * plane_out);
+        let accumulate = residual.is_some();
+        let mut out = match residual {
+            None => ctx.alloc(n * co * plane_out),
+            Some(z) => {
+                ensure!(
+                    z.t().shape == shape && matches!(packed.kernel, ConvKernel::Gemm(_)),
+                    "Conv residual {:?} does not match its output {shape:?}",
+                    z.t().shape
+                );
+                match z.take_f32() {
+                    Ok((_, v)) => v,
+                    Err(z) => z.t().as_f32()?.to_vec(),
+                }
+            }
+        };
         let act = match &packed.act {
             FusedAct::None => Act::None,
             FusedAct::Relu => Act::Relu,
@@ -361,6 +384,7 @@ impl ConvWeights {
                         let xs = &src[img * plane_in + gi * cig * geo.h * geo.w
                             ..img * plane_in + (gi + 1) * cig * geo.h * geo.w];
                         let epilogue = Epilogue {
+                            accumulate,
                             bias: packed
                                 .bias
                                 .as_deref()
@@ -371,6 +395,21 @@ impl ConvWeights {
                             },
                         };
                         let dst = &mut out[(img * co + gi * cog) * plane_out..(img * co + (gi + 1) * cog) * plane_out];
+                        let panels = plane_out.div_ceil(gemm::b_panel_for(wg));
+                        if wg.len * wg.depth <= COLUMN_BLOCK_WEIGHTS && panels >= 4 * pool::width() {
+                            let fill =
+                                |j0: usize, j1: usize, rows: &mut [f32]| im2col_block(xs, cig, &geo, j0, j1, rows);
+                            let columns = if geo.is_pointwise() {
+                                Columns::Rows {
+                                    data: xs,
+                                    ld: plane_out,
+                                }
+                            } else {
+                                Columns::Fill(&fill)
+                            };
+                            gemm::gemm_columns(wg, plane_out, columns, dst, plane_out, &epilogue);
+                            continue;
+                        }
                         let nr = gemm::b_panel_for(wg);
                         let buffer = ctx.alloc(Packed::buffer_len(plane_out, wg.depth, nr));
                         let patches = im2col(buffer, xs, cig, &geo, nr);
@@ -396,6 +435,68 @@ impl Geometry {
             && self.pl == 0
             && self.oh == self.h
             && self.ow == self.w
+    }
+}
+
+/// Weights (output channels × patch depth) small enough to stay cached while column blocks of the
+/// patches are built and consumed one at a time; larger convolutions, and those with too few
+/// output positions to split across the pool by column alone, build every patch first.
+const COLUMN_BLOCK_WEIGHTS: usize = 64 * 1024;
+
+/// Columns `j0..j1` (output positions in row-major order) of the patch matrix: row
+/// `(c, ky, kx)` of `rows`, `j1 - j0` floats long.
+fn im2col_block(x: &[f32], c: usize, g: &Geometry, j0: usize, j1: usize, rows: &mut [f32]) {
+    let width = j1 - j0;
+    for kx in 0..g.kw {
+        // Output columns whose tap `kx` lands inside the input row: `lo..hi`.
+        let reach = kx * g.dw;
+        let lo = g.pl.saturating_sub(reach).div_ceil(g.sw).min(g.ow);
+        let hi = (g.pl + g.w)
+            .checked_sub(reach)
+            .map_or(0, |room| room.div_ceil(g.sw))
+            .clamp(lo, g.ow);
+        for ci in 0..c {
+            let plane = &x[ci * g.h * g.w..(ci + 1) * g.h * g.w];
+            for ky in 0..g.kh {
+                let row = (ci * g.kh + ky) * g.kw + kx;
+                let dst = &mut rows[row * width..(row + 1) * width];
+                let mut j = j0;
+                while j < j1 {
+                    let (oy, ox0) = (j / g.ow, j % g.ow);
+                    let len = (g.ow - ox0).min(j1 - j);
+                    let run = &mut dst[j - j0..j - j0 + len];
+                    j += len;
+                    let iy = (oy * g.sh + ky * g.dh).wrapping_sub(g.pt);
+                    let (first, last) = (lo.clamp(ox0, ox0 + len), hi.clamp(ox0, ox0 + len));
+                    if iy >= g.h || first == last {
+                        run.fill(0.0);
+                        continue;
+                    }
+                    run[..first - ox0].fill(0.0);
+                    run[last - ox0..].fill(0.0);
+                    let line = &plane[iy * g.w..(iy + 1) * g.w];
+                    let start = first * g.sw + reach - g.pl;
+                    let run = &mut run[first - ox0..last - ox0];
+                    match g.sw {
+                        1 => run.copy_from_slice(&line[start..start + run.len()]),
+                        2 => {
+                            let (pairs, _) = line[start..].as_chunks::<2>();
+                            for (d, pair) in run.iter_mut().zip(pairs) {
+                                *d = pair[0];
+                            }
+                            if pairs.len() < run.len() {
+                                run[pairs.len()] = line[start + 2 * pairs.len()];
+                            }
+                        }
+                        sw => {
+                            for (d, v) in run.iter_mut().zip(line[start..].iter().step_by(sw)) {
+                                *d = *v;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -484,95 +585,176 @@ thread_local! {
     static PADDED: std::cell::RefCell<(Vec<f32>, [usize; 6])> = const { std::cell::RefCell::new((Vec::new(), [0; 6])) };
 }
 
+/// Each output is the sum of its taps' products in kernel row-major order, fused, with the bias
+/// added last: the order ONNX Runtime's CPU kernels use, so results stay as close to it as they can.
 fn depthwise(src: &[f32], out: &mut [f32], taps: &[f32], bias: Option<&[f32]>, act: &Act<'_>, g: &Geometry, n: usize) {
-    let (ph, pw) = (
-        g.h + g.pt + (g.oh - 1) * g.sh + (g.kh - 1) * g.dh + 1,
-        g.w + g.pl + (g.ow - 1) * g.sw + (g.kw - 1) * g.dw + 1,
-    );
     let plane_out = g.oh * g.ow;
     let planes = n * g.c;
-    let three_by_three = (g.kh, g.kw, g.sh, g.sw, g.dh, g.dw) == (3, 3, 1, 1, 1, 1);
+    let direct = (g.kh, g.kw, g.sh, g.sw, g.dh, g.dw) == (3, 3, 1, 1, 1, 1) && g.pt <= 1 && g.pl <= 1;
     let per_chunk = pool::chunk_len(planes, 1);
     pool::for_each_chunk_mut(
         &mut out[..planes * plane_out],
         per_chunk * plane_out,
         &|chunk, piece| {
-            PADDED.with_borrow_mut(|(padded, layout)| {
-                let wanted = [ph, pw, g.pt, g.pl, g.h, g.w];
-                if padded.len() < ph * pw {
-                    padded.resize(ph * pw, 0.0);
-                }
-                let padded = &mut padded[..ph * pw];
-                if *layout != wanted {
-                    padded[..g.pt * pw].fill(0.0);
-                    padded[(g.pt + g.h) * pw..].fill(0.0);
-                    for line in padded[g.pt * pw..(g.pt + g.h) * pw].chunks_mut(pw) {
-                        line[..g.pl].fill(0.0);
-                        line[g.pl + g.w..].fill(0.0);
+            for (j, dst) in piece.chunks_mut(plane_out).enumerate() {
+                let index = chunk * per_chunk + j;
+                let c = index % g.c;
+                let plane = &src[index * g.h * g.w..(index + 1) * g.h * g.w];
+                let b = bias.map_or(0.0, |b| b[c]);
+                let w = &taps[c * g.kh * g.kw..(c + 1) * g.kh * g.kw];
+                let finish = |row: &mut [f32]| match act {
+                    Act::None => row.iter_mut().for_each(|v| *v += b),
+                    Act::Relu => row.iter_mut().for_each(|v| *v = (*v + b).max(0.0)),
+                    Act::PreluRow(s) | Act::PreluCol(s) => {
+                        let s = s[c];
+                        row.iter_mut().for_each(|v| {
+                            let v0 = *v + b;
+                            *v = if v0 < 0.0 { v0 * s } else { v0 };
+                        });
                     }
-                    *layout = wanted;
+                };
+                if direct {
+                    depthwise_3x3(plane, dst, w.try_into().expect("nine taps"), g, &finish);
+                } else {
+                    depthwise_padded(plane, dst, w, g, &finish);
                 }
-                for (j, dst) in piece.chunks_mut(plane_out).enumerate() {
-                    let index = chunk * per_chunk + j;
-                    let c = index % g.c;
-                    let plane = &src[index * g.h * g.w..(index + 1) * g.h * g.w];
-                    for y in 0..g.h {
-                        padded[(y + g.pt) * pw + g.pl..][..g.w].copy_from_slice(&plane[y * g.w..(y + 1) * g.w]);
-                    }
-                    let b = bias.map_or(0.0, |b| b[c]);
-                    let w = &taps[c * g.kh * g.kw..(c + 1) * g.kh * g.kw];
-                    for oy in 0..g.oh {
-                        let row = &mut dst[oy * g.ow..(oy + 1) * g.ow];
-                        if three_by_three {
-                            let line = |ky: usize, kx: usize| &padded[(oy + ky) * pw + kx..][..g.ow];
-                            let (s0, s1, s2) = (line(0, 0), line(0, 1), line(0, 2));
-                            let (s3, s4, s5) = (line(1, 0), line(1, 1), line(1, 2));
-                            let (s6, s7, s8) = (line(2, 0), line(2, 1), line(2, 2));
-                            for (i, o) in row.iter_mut().enumerate() {
-                                let mut v = b;
-                                v += w[0] * s0[i];
-                                v += w[1] * s1[i];
-                                v += w[2] * s2[i];
-                                v += w[3] * s3[i];
-                                v += w[4] * s4[i];
-                                v += w[5] * s5[i];
-                                v += w[6] * s6[i];
-                                v += w[7] * s7[i];
-                                v += w[8] * s8[i];
-                                *o = v;
-                            }
-                        } else {
-                            row.fill(b);
-                            for ky in 0..g.kh {
-                                let base = (oy * g.sh + ky * g.dh) * pw;
-                                for kx in 0..g.kw {
-                                    let tap = w[ky * g.kw + kx];
-                                    let line = &padded[base + kx * g.dw..];
-                                    if g.sw == 1 {
-                                        for (o, v) in row.iter_mut().zip(&line[..g.ow]) {
-                                            *o += tap * v;
-                                        }
-                                    } else {
-                                        for (ox, o) in row.iter_mut().enumerate() {
-                                            *o += tap * line[ox * g.sw];
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        match act {
-                            Act::None => {}
-                            Act::Relu => row.iter_mut().for_each(|v| *v = v.max(0.0)),
-                            Act::PreluRow(s) | Act::PreluCol(s) => {
-                                let s = s[c];
-                                row.iter_mut().for_each(|v| *v = if *v < 0.0 { *v * s } else { *v });
-                            }
-                        }
-                    }
-                }
-            });
+            }
         },
     );
+}
+
+/// A 3×3, stride 1 depthwise plane with at most one row and column of padding before, read
+/// straight from the input: rows outside it read as zeros, and the outputs whose taps reach past
+/// a side edge are computed one by one.
+fn depthwise_3x3(plane: &[f32], dst: &mut [f32], w: &[f32; 9], g: &Geometry, finish: &dyn Fn(&mut [f32])) {
+    let zeros = vec![0f32; g.w];
+    let w0 = w[0];
+    // Outputs `lo..hi` read input columns `ox - pl .. ox - pl + 3`, all inside the row.
+    let lo = g.pl.min(g.ow);
+    let hi = (g.w + g.pl).saturating_sub(2).clamp(lo, g.ow);
+    for (oy, row) in dst.chunks_exact_mut(g.ow).enumerate() {
+        let line = |ky: usize| {
+            let iy = (oy + ky).wrapping_sub(g.pt);
+            if iy < g.h {
+                &plane[iy * g.w..(iy + 1) * g.w]
+            } else {
+                &zeros[..]
+            }
+        };
+        let rows = [line(0), line(1), line(2)];
+        let at = |ky: usize, ox: usize, kx: usize| {
+            let ix = (ox + kx).wrapping_sub(g.pl);
+            if ix < g.w { rows[ky][ix] } else { 0.0 }
+        };
+        for ox in (0..lo).chain(hi..g.ow) {
+            let mut v = w0 * at(0, ox, 0);
+            for (t, wt) in w.iter().enumerate().skip(1) {
+                v = wt.mul_add(at(t / 3, ox, t % 3), v);
+            }
+            row[ox] = v;
+        }
+        if hi > lo {
+            let (first, count) = (lo - g.pl, hi - lo);
+            let s = |t: usize| &rows[t / 3][first + t % 3..first + t % 3 + count];
+            let taps: [&[f32]; 9] = std::array::from_fn(s);
+            let out = &mut row[lo..hi];
+            let (blocks, _) = out.as_chunks_mut::<LANES>();
+            for (n, block) in blocks.iter_mut().enumerate() {
+                *block = taps_block(&taps, w, n * LANES);
+            }
+            for i in count / LANES * LANES..count {
+                let mut v = w0 * taps[0][i];
+                for (wt, tap) in w.iter().zip(taps).skip(1) {
+                    v = wt.mul_add(tap[i], v);
+                }
+                out[i] = v;
+            }
+        }
+        finish(row);
+    }
+}
+
+const LANES: usize = 16;
+
+/// Outputs `i..i + LANES` of a 3×3 row, as independent chains the core can overlap.
+#[inline(always)]
+fn taps_block(taps: &[&[f32]; 9], w: &[f32; 9], i: usize) -> [f32; LANES] {
+    let at = |t: &[f32]| -> [f32; LANES] { t[i..i + LANES].try_into().expect("a full block") };
+    let mut v = at(taps[0]).map(|x| w[0] * x);
+    for (wt, tap) in w.iter().zip(taps).skip(1) {
+        for (v, a) in v.iter_mut().zip(at(tap)) {
+            *v = wt.mul_add(a, *v);
+        }
+    }
+    v
+}
+
+/// Any other depthwise plane, through this thread's zero-padded copy of the input.
+fn depthwise_padded(plane: &[f32], dst: &mut [f32], w: &[f32], g: &Geometry, finish: &dyn Fn(&mut [f32])) {
+    let (ph, pw) = (
+        (g.pt + g.h).max((g.oh - 1) * g.sh + (g.kh - 1) * g.dh + 1),
+        (g.pl + g.w).max((g.ow - 1) * g.sw + (g.kw - 1) * g.dw + 1),
+    );
+    PADDED.with_borrow_mut(|(padded, layout)| {
+        let wanted = [ph, pw, g.pt, g.pl, g.h, g.w];
+        if padded.len() < ph * pw {
+            padded.resize(ph * pw, 0.0);
+        }
+        let padded = &mut padded[..ph * pw];
+        if *layout != wanted {
+            padded[..g.pt * pw].fill(0.0);
+            padded[(g.pt + g.h) * pw..].fill(0.0);
+            for line in padded[g.pt * pw..(g.pt + g.h) * pw].chunks_mut(pw) {
+                line[..g.pl].fill(0.0);
+                line[g.pl + g.w..].fill(0.0);
+            }
+            *layout = wanted;
+        }
+        for y in 0..g.h {
+            padded[(y + g.pt) * pw + g.pl..][..g.w].copy_from_slice(&plane[y * g.w..(y + 1) * g.w]);
+        }
+        let fma = |row: &mut [f32], tap: f32, line: &[f32]| {
+            let line = &line[..row.len()];
+            for (o, v) in row.iter_mut().zip(line) {
+                *o = tap.mul_add(*v, *o);
+            }
+        };
+        let halving = g.sw == 2 && g.dw == 1;
+        let mut halves = vec![0f32; if halving { pw.div_ceil(2) * 2 } else { 0 }];
+        for (oy, row) in dst.chunks_exact_mut(g.ow).enumerate() {
+            row.fill(0.0);
+            for ky in 0..g.kh {
+                let base = (oy * g.sh + ky * g.dh) * pw;
+                if halving {
+                    let (even, odd) = halves.split_at_mut(pw.div_ceil(2));
+                    let (pairs, last) = padded[base..base + pw].as_chunks::<2>();
+                    for ((e, o), pair) in even.iter_mut().zip(odd.iter_mut()).zip(pairs) {
+                        (*e, *o) = (pair[0], pair[1]);
+                    }
+                    if let [v] = last {
+                        even[pairs.len()] = *v;
+                    }
+                    for kx in 0..g.kw {
+                        let half = if kx % 2 == 0 { &even[..] } else { &odd[..] };
+                        fma(row, w[ky * g.kw + kx], &half[kx / 2..]);
+                    }
+                    continue;
+                }
+                for kx in 0..g.kw {
+                    let tap = w[ky * g.kw + kx];
+                    let line = &padded[base + kx * g.dw..];
+                    if g.sw == 1 {
+                        fma(row, tap, line);
+                    } else {
+                        for (ox, o) in row.iter_mut().enumerate() {
+                            *o = tap.mul_add(line[ox * g.sw], *o);
+                        }
+                    }
+                }
+            }
+            finish(row);
+        }
+    });
 }
 
 pub fn pool_shape(x: &[usize], a: &ConvAttrs, ceil: bool) -> Result<Vec<usize>> {
@@ -1068,6 +1250,16 @@ mod tests {
             ([2, 4, 9, 30], [4, 1, 3, 3], 4, [1, 1], [2, 2, 2, 2], [2, 2]),
             ([1, 2, 5, 19], [2, 1, 5, 5], 2, [1, 1], [0, 2, 1, 0], [1, 1]),
             ([1, 24, 7, 7], [70, 24, 1, 1], 1, [1, 1], [0, 0, 0, 0], [1, 1]),
+            ([1, 3, 64, 70], [16, 3, 3, 3], 1, [2, 2], [1, 1, 1, 1], [1, 1]),
+            ([1, 3, 31, 29], [5, 3, 3, 3], 1, [3, 2], [1, 0, 2, 1], [1, 1]),
+            ([1, 16, 33, 37], [20, 16, 1, 1], 1, [1, 1], [0, 0, 0, 0], [1, 1]),
+            ([1, 32, 40, 41], [64, 32, 1, 1], 1, [1, 1], [0, 0, 0, 0], [1, 1]),
+            ([1, 64, 12, 13], [128, 64, 3, 3], 1, [1, 1], [1, 1, 1, 1], [1, 1]),
+            ([1, 8, 20, 20], [8, 4, 3, 3], 2, [1, 1], [1, 1, 1, 1], [1, 1]),
+            ([1, 4, 10, 9], [4, 1, 3, 3], 4, [1, 1], [0, 0, 1, 1], [1, 1]),
+            ([1, 2, 1, 2], [2, 1, 3, 3], 2, [1, 1], [1, 1, 1, 1], [1, 1]),
+            ([1, 3, 5, 1], [3, 1, 3, 3], 3, [1, 1], [1, 1, 1, 1], [1, 1]),
+            ([1, 3, 6, 6], [3, 1, 3, 3], 3, [1, 1], [1, 0, 1, 2], [1, 1]),
         ];
         for (i, &(xs, ws, group, strides, pads, dilations)) in cases.iter().enumerate() {
             let x: Vec<f32> = (0..xs.iter().product::<usize>())
@@ -1091,18 +1283,36 @@ mod tests {
             )
             .unwrap();
             let shape = conv.output_shape(&xs, None).unwrap();
-            let got = conv
-                .run(
-                    &mut ctx,
-                    &Tensor::f32(xs.to_vec(), x.clone()),
-                    None,
-                    None,
-                    shape.clone(),
-                )
-                .unwrap();
+            let input = Tensor::f32(xs.to_vec(), x.clone());
+            let got = conv.run(&mut ctx, &input, None, None, None, shape.clone()).unwrap();
             let want = naive_conv(&x, xs, &w, ws, &attrs, shape.clone().try_into().unwrap());
             for (g, w) in got.as_f32().unwrap().iter().zip(&want) {
                 assert!((g - w).abs() < 1e-4, "case {i}: {g} vs {w}");
+            }
+            if group > 1 || (ws[0], ws[1]) == (1, 1) {
+                continue;
+            }
+            let bias: Vec<f32> = (0..ws[0]).map(|c| c as f32 * 0.25 - 1.0).collect();
+            let conv = ConvWeights::packed(
+                attrs.clone(),
+                &Tensor::f32(ws.to_vec(), w.clone()),
+                Some(bias.clone()),
+                FusedAct::Relu,
+            )
+            .unwrap();
+            let z: Vec<f32> = (0..want.len()).map(|v| ((v * 3 % 17) as f32 - 8.0) / 4.0).collect();
+            let plane = shape[2] * shape[3];
+            for residual in [
+                Arg::Ref(&Tensor::f32(shape.clone(), z.clone())),
+                Arg::Own(Tensor::f32(shape.clone(), z.clone())),
+            ] {
+                let got = conv
+                    .run(&mut ctx, &input, None, None, Some(residual), shape.clone())
+                    .unwrap();
+                for (j, g) in got.as_f32().unwrap().iter().enumerate() {
+                    let w = (want[j] + z[j] + bias[j / plane % ws[0]]).max(0.0);
+                    assert!((g - w).abs() < 1e-4, "case {i} with a residual: {g} vs {w}");
+                }
             }
         }
     }
@@ -1115,6 +1325,35 @@ mod tests {
         let mut x = [1.0f32, 2.0, 3.0, 4.0, 5.0];
         layer_norm_row(&mut x, &[1.0; 5], Some(&[0.5; 5]), 0.0);
         assert!((x.iter().sum::<f32>() - 2.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_fused_residual_broadcasts_like_the_add_it_replaces() {
+        let attrs = ConvAttrs {
+            kernel: vec![1, 1],
+            strides: vec![1, 1],
+            dilations: vec![1, 1],
+            pads: vec![0; 4],
+            group: 1,
+        };
+        let w = Tensor::f32(vec![3, 2, 1, 1], vec![1.0, 2.0, -1.0, 0.5, 0.0, 3.0]);
+        let mut conv = ConvWeights::packed(attrs, &w, Some(vec![0.5, -0.5, 1.0]), FusedAct::Relu).unwrap();
+        conv.residual = true;
+        let op = crate::ops::Op::Conv(std::sync::Arc::new(conv));
+        let x = Tensor::f32(vec![1, 2, 1, 2], vec![1.0, -2.0, 0.5, 4.0]);
+        let z = Tensor::f32(vec![1, 3, 1, 1], vec![-1.0, 2.0, -20.0]);
+        let mut ctx = Ctx::default();
+        ctx.recycle(Tensor::f32(vec![1024], vec![7.0; 1024]));
+        let out = [(crate::tensor::DType::F32, vec![1, 3, 1, 2])];
+        let y = op
+            .run(&mut ctx, vec![Some(Arg::Ref(&x)), Some(Arg::Ref(&z))], &out)
+            .unwrap();
+        let want: Vec<f32> = [[2.0, 6.0], [-0.75, 4.0], [1.5, 12.0]]
+            .iter()
+            .zip([(-1.0, 0.5), (2.0, -0.5), (-20.0, 1.0)])
+            .flat_map(|(row, (z, b))| row.map(|v: f32| (v + z + b).max(0.0)))
+            .collect();
+        assert_eq!(y[0].as_f32().unwrap(), &want[..]);
     }
 
     #[test]

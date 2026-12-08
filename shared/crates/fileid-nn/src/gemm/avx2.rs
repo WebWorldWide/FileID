@@ -9,16 +9,16 @@ pub const MR: usize = 6;
 pub const NR: usize = 16;
 
 /// # Safety
-/// The CPU supports AVX2 and FMA; `a` holds `k·6` and `b` `k·16` readable floats; `c` addresses a
-/// 6×16 tile with rows `ldc` apart.
+/// The CPU supports AVX2 and FMA; `a` holds `k·6` readable floats and `b` `k` rows of 16, `ldb`
+/// apart; `c` addresses a 6×16 tile with rows `ldc` apart.
 #[target_feature(enable = "avx2,fma")]
-pub unsafe fn kernel(k: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: usize, first: bool) {
+pub unsafe fn kernel(k: usize, a: *const f32, b: *const f32, ldb: usize, c: *mut f32, ldc: usize, first: bool) {
     let mut acc: [[__m256; 2]; 6] = [[_mm256_setzero_ps(); 2]; 6];
     for p in 0..k {
-        // SAFETY: step `p < k` reads floats `p·16..p·16+16` of `b` and `p·6..p·6+6` of `a`.
+        // SAFETY: step `p < k` reads floats `p·ldb..p·ldb+16` of `b` and `p·6..p·6+6` of `a`.
         unsafe {
-            let b0 = _mm256_loadu_ps(b.add(p * 16));
-            let b1 = _mm256_loadu_ps(b.add(p * 16 + 8));
+            let b0 = _mm256_loadu_ps(b.add(p * ldb));
+            let b1 = _mm256_loadu_ps(b.add(p * ldb + 8));
             let ap = a.add(p * 6);
             macro_rules! row {
                 ($r:literal) => {
