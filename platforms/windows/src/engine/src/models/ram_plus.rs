@@ -6,9 +6,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use ndarray::Array4;
 
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference::{load_session, Array4, Dim, InferenceSession, InputSpec};
 
 const IMAGENET_MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const IMAGENET_STD: [f32; 3] = [0.229, 0.224, 0.225];
@@ -223,7 +222,7 @@ impl RamPlusTagger {
         Ok(self.select_tags(&logits))
     }
 
-    fn logits(&mut self, chw: Array4<f32>) -> Result<Vec<f32>> {
+    pub(crate) fn logits(&mut self, chw: Array4<f32>) -> Result<Vec<f32>> {
         let input_name = self.input_name.clone();
         let logits = self
             .session
@@ -246,13 +245,12 @@ impl RamPlusTagger {
 /// One (N,3,384,384) forward; needs an ONNX exported with a dynamic batch axis (`export_ram_plus_onnx.py
 /// --dynamic-batch`), a fixed batch=1 model errors at run.
     pub fn tag_batch(&mut self, imgs: &[(&[u8], u32, u32)]) -> Result<Vec<Vec<(String, f32)>>> {
-        use ndarray::s;
         if imgs.is_empty() {
             return Ok(Vec::new());
         }
         let n = INPUT_SIZE as usize;
         let bs = imgs.len();
-        let mut batch = Array4::<f32>::zeros((bs, 3, n, n));
+        let mut batch = Array4::<f32>::zeros([bs, 3, n, n]);
         for (i, (rgb, w, h)) in imgs.iter().enumerate() {
             let expected = (*w as usize) * (*h as usize) * 3;
             if rgb.len() != expected {
@@ -262,7 +260,8 @@ impl RamPlusTagger {
                 );
             }
             let chw = Self::preprocess(rgb, *w, *h)?;
-            batch.slice_mut(s![i..i + 1, .., .., ..]).assign(&chw);
+            let image = 3 * n * n;
+            batch.as_slice_mut()[i * image..(i + 1) * image].copy_from_slice(chw.as_slice());
         }
         let input_name = self.input_name.clone();
         let num_tags = self.tags.len();
@@ -299,7 +298,7 @@ impl RamPlusTagger {
     fn preprocess(rgb: &[u8], width: u32, height: u32) -> Result<Array4<f32>> {
         let resized = Self::resize_to_input(rgb, width, height)?;
         let n = INPUT_SIZE as usize;
-        let mut chw = Array4::<f32>::zeros((1, 3, n, n));
+        let mut chw = Array4::<f32>::zeros([1, 3, n, n]);
         fill_imagenet_chw(&mut chw, 0, &resized, n);
         Ok(chw)
     }
@@ -376,9 +375,7 @@ pub fn refine_tags(hits: &mut Vec<(String, f32)>) {
 fn fill_imagenet_chw(chw: &mut Array4<f32>, image_index: usize, rgb: &[u8], n: usize) {
     let plane = n * n;
     let base = image_index * 3 * plane;
-    let out = chw
-        .as_slice_mut()
-        .expect("fresh Array4 input tensor is contiguous");
+    let out = chw.as_slice_mut();
     let mut src = 0usize;
     for p in 0..plane {
         let r = rgb[src] as f32 * INV_255;
@@ -451,11 +448,11 @@ mod tests {
     #[test]
     fn fill_imagenet_chw_writes_contiguous_channel_planes() {
         let rgb = vec![10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
-        let mut chw = Array4::<f32>::zeros((1, 3, 2, 2));
+        let mut chw = Array4::<f32>::zeros([1, 3, 2, 2]);
 
         fill_imagenet_chw(&mut chw, 0, &rgb, 2);
 
-        let out = chw.as_slice().expect("test tensor is contiguous");
+        let out = chw.as_slice();
         assert_eq!(out.len(), 12);
         assert_close(out[0], norm(10, 0));
         assert_close(out[1], norm(40, 0));

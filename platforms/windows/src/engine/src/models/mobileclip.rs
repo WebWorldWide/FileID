@@ -6,9 +6,8 @@ use crate::util::vector_math::l2_normalize;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use ndarray::Array4;
 
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference::{load_session, Array4, Dim, InferenceSession, InputSpec};
 
 /// A model with another width is substituted or corrupt; rejecting it keeps off-dimension blobs out of clip_embeddings,
 /// where they would poison scene-tag dot products (`scene_vocab::dot` folds over min(len)) and semantic search.
@@ -61,7 +60,7 @@ impl MobileClipImage {
                 rgb.len()
             );
         }
-        let mut chw = Array4::<f32>::zeros((1, 3, n, n));
+        let mut chw = Array4::<f32>::zeros([1, 3, n, n]);
         fill_clip_chw(&mut chw, 0, rgb, n);
 
         let input_name = self.input_name.clone();
@@ -85,7 +84,7 @@ impl MobileClipImage {
         Ok(emb)
     }
 
-    /// One `session.run` over N pre-resized 224×224 RGB8 buffers lets tract's multithreaded matmul split the batch
+    /// One `session.run` over N pre-resized 224×224 RGB8 buffers lets the runtime's multithreaded matmul split the batch
     /// across performance cores.
     pub fn embed_batch(
         &mut self,
@@ -106,7 +105,7 @@ impl MobileClipImage {
                 );
             }
         }
-        let mut chw = Array4::<f32>::zeros((batch, 3, n, n));
+        let mut chw = Array4::<f32>::zeros([batch, 3, n, n]);
         for (b, rgb) in rgb_images.iter().enumerate() {
             fill_clip_chw(&mut chw, b, rgb, n);
         }
@@ -155,9 +154,7 @@ impl MobileClipImage {
 fn fill_clip_chw(chw: &mut Array4<f32>, image_index: usize, rgb: &[u8], n: usize) {
     let plane = n * n;
     let base = image_index * 3 * plane;
-    let out = chw
-        .as_slice_mut()
-        .expect("fresh Array4 input tensor is contiguous");
+    let out = chw.as_slice_mut();
     let mut src = 0usize;
     for p in 0..plane {
         let r = rgb[src] as f32 * INV_255;
@@ -189,11 +186,11 @@ mod tests {
     #[test]
     fn fill_clip_chw_writes_contiguous_channel_planes() {
         let rgb = vec![10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
-        let mut chw = Array4::<f32>::zeros((1, 3, 2, 2));
+        let mut chw = Array4::<f32>::zeros([1, 3, 2, 2]);
 
         fill_clip_chw(&mut chw, 0, &rgb, 2);
 
-        let out = chw.as_slice().expect("test tensor is contiguous");
+        let out = chw.as_slice();
         assert_eq!(out.len(), 12);
         assert_close(out[0], norm(10, 0));
         assert_close(out[1], norm(40, 0));

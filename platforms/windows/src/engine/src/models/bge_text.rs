@@ -5,8 +5,7 @@ use crate::util::vector_math::l2_normalize;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use ndarray::Array2;
-use super::inference::{Dim, Dtype, InferenceSession, Input, InputSpec};
+use super::inference::{Array2, Dim, Dtype, InferenceSession, Input, InputSpec};
 use super::wordpiece_tokenizer::WordPieceTokenizer;
 
 const HIDDEN: usize = 384;
@@ -34,7 +33,7 @@ impl BgeText {
             weights,
             &["input_ids", "attention_mask", "token_type_ids"].map(|name| InputSpec::named(name, Dtype::I64, &sequence)),
         )?;
-        fileid_log::info!(model = "BGE-small-en-v1.5", backend = super::inference::TRACT_CPU, "loaded");
+        fileid_log::info!(model = "BGE-small-en-v1.5", backend = super::inference::NN_CPU, "loaded");
         let input_names: Vec<String> = session.input_names().to_vec();
 
         let mut model = Self { session, input_names, tokenizer };
@@ -47,9 +46,9 @@ impl BgeText {
     pub fn embed(&mut self, text: &str) -> Result<Vec<f32>> {
         let enc = self.tokenizer.encode(text, MAX_SEQ);
         let n = enc.ids.len();
-        let mut ids = Array2::<i64>::zeros((1, n));
-        let mut mask = Array2::<i64>::zeros((1, n));
-        let mut type_ids = Array2::<i64>::zeros((1, n));
+        let mut ids = Array2::<i64>::zeros([1, n]);
+        let mut mask = Array2::<i64>::zeros([1, n]);
+        let mut type_ids = Array2::<i64>::zeros([1, n]);
         for i in 0..n {
             ids[[0, i]] = enc.ids[i];
             mask[[0, i]] = enc.attention_mask[i];

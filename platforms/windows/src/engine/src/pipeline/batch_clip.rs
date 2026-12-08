@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 
 use crate::models::mobileclip::MobileClipImage;
 
-/// Max images per batched inference: 8 gives tract's multithreaded matmul enough rows to split across the performance cores. `FILEID_CLIP_BATCH_SIZE` overrides.
+/// Max images per batched inference: 8 gives the runtime's multithreaded matmul enough rows to split across the performance cores. `FILEID_CLIP_BATCH_SIZE` overrides.
 const DEFAULT_BATCH_SIZE: usize = 8;
 
 /// Hard ceiling on waiting for a batch to fill once it has one request (`FILEID_CLIP_BATCH_TIMEOUT_MS`). Widening it did not raise batch size: CLIP is starved by the RAM++ stage upstream.

@@ -108,7 +108,7 @@ pub fn models_dir() -> Result<PathBuf> {
 /// Used by the CLI (an external lib consumer), never by the engine binary.
 pub fn engine_models_dir() -> Result<PathBuf> { Ok(root()?.join("Models")) }
 
-/// Nothing is installed here any more (tract is compiled in); the path stays so a data reset recognises it and keeps
+/// Nothing is installed here any more (the model runtime is compiled in); the path stays so a data reset recognises it and keeps
 /// what a user put there.
 pub fn runtime_dir() -> Result<PathBuf> { Ok(root()?.join("runtime")) }
 

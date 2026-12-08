@@ -8,9 +8,8 @@ use crate::util::vector_math::l2_normalize;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use ndarray::Array4;
 
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference::{load_session, Array4, Dim, InferenceSession, InputSpec};
 
 pub struct SFace {
     session: InferenceSession,
@@ -61,7 +60,7 @@ impl SFace {
         if rgb_112.len() != 3 * 112 * 112 {
             anyhow::bail!("SFace embed expects 37632 RGB8 bytes, got {}", rgb_112.len());
         }
-        let mut chw = Array4::<f32>::zeros((1, 3, 112, 112));
+        let mut chw = Array4::<f32>::zeros([1, 3, 112, 112]);
         for y in 0..112 {
             for x in 0..112 {
                 let i = (y * 112 + x) * 3;

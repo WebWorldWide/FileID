@@ -4,10 +4,9 @@ use crate::util::vector_math::l2_normalize;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use ndarray::Array2;
 
 use super::clip_tokenizer::ClipTokenizer;
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference::{load_session, Array2, Dim, InferenceSession, InputSpec};
 
 const CONTEXT_LEN: usize = 77;
 
@@ -41,7 +40,7 @@ impl ClipText {
             && let Some(&eot) = tokens.last() {
                 padded[CONTEXT_LEN - 1] = eot as i64;
             }
-        let input = Array2::<i64>::from_shape_vec((1, CONTEXT_LEN), padded)
+        let input = Array2::<i64>::from_shape_vec([1, CONTEXT_LEN], padded)
             .context("CLIP text input shape")?;
         let input_name = self.input_name.clone();
         let output = self
@@ -83,7 +82,7 @@ impl ClipText {
                     flat[qi * CONTEXT_LEN + (CONTEXT_LEN - 1)] = eot as i64;
                 }
         }
-        let input = Array2::<i64>::from_shape_vec((batch, CONTEXT_LEN), flat)
+        let input = Array2::<i64>::from_shape_vec([batch, CONTEXT_LEN], flat)
             .context("CLIP text batch input shape")?;
         let input_name = self.input_name.clone();
         let output = self

@@ -7,10 +7,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use ndarray::Array4;
 
 use super::face_geometry::Detection;
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference::{load_session, Array4, Dim, InferenceSession, InputSpec};
 
 const INPUT: usize = 256;
 const POINTS: usize = 478;
@@ -110,7 +109,7 @@ fn input_contract() -> [InputSpec; 1] {
 }
 
 fn sample(rgb: &[u8], width: usize, height: usize, crop: &Crop) -> Array4<f32> {
-    let mut out = Array4::<f32>::zeros((1, INPUT, INPUT, 3));
+    let mut out = Array4::<f32>::zeros([1, INPUT, INPUT, 3]);
     let pixel = |x: usize, y: usize, c: usize| f32::from(rgb[(y * width + x) * 3 + c]);
     for v in 0..INPUT {
         for u in 0..INPUT {

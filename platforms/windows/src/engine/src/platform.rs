@@ -741,7 +741,7 @@ pub fn memory_tier() -> MemoryTier {
     memory_tier_for((physical_memory_gb() * 1024.0) as u64, available_memory_mb())
 }
 
-/// RAM++ runs in f32 on tract: ~4.5 GB resident at one pooled session, 6.4 GB at two. Below this much installed RAM the scan skips RAM++ and tags with CLIP scene tags. Installed, not available, RAM so a machine tags the same way every run; nominal 12 GB parts report just under 12 GiB after the iGPU reservation. A failed query (0.0) keeps RAM++ on.
+/// RAM++ figures measured on tract's f32 graph: ~4.5 GB resident at one pooled session, 6.4 GB at two (fileid-nn keeps the f16 weights and needs less). Below this much installed RAM the scan skips RAM++ and tags with CLIP scene tags. Installed, not available, RAM so a machine tags the same way every run; nominal 12 GB parts report just under 12 GiB after the iGPU reservation. A failed query (0.0) keeps RAM++ on.
 pub const RAM_PLUS_MIN_TOTAL_GB: f64 = 11.0;
 
 pub fn ram_plus_fits_in_memory(total_gb: f64) -> bool {

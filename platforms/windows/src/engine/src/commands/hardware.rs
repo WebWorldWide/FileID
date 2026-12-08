@@ -10,11 +10,11 @@ use crate::platform;
 #[cfg(feature = "ml")]
 const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The Mac-hosted engine runs picture search and tagging on the graphics chip through MLX (Metal), with the tract CPU copies as the
-/// fallback, so reporting "no GPU, tract-cpu" would tell diagnostics the opposite.
+/// The Mac-hosted engine runs picture search and tagging on the graphics chip through MLX (Metal), with the fileid-nn CPU copies as
+/// the fallback, so reporting "no GPU, fileid-nn-cpu" would tell diagnostics the opposite.
 fn mac_graphics() -> Option<(&'static str, &'static str, &'static str)> {
     (crate::paths::APP_HOSTED && crate::pipeline::tagged::apple_scan_enabled())
-        .then_some(("apple", "Apple silicon GPU (Metal)", "apple-metal (MLX), tract-cpu fallback"))
+        .then_some(("apple", "Apple silicon GPU (Metal)", "apple-metal (MLX), fileid-nn-cpu fallback"))
 }
 
 pub(crate) fn build_hardware_info() -> HardwareInfo {

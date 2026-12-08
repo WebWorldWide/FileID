@@ -81,7 +81,7 @@ pub(super) fn model_stack(worker_count: usize) -> ModelStack {
     let mobileclip_pool = (!clip)
         .then(|| load_pool("MobileCLIP", pool_size, crate::models::mobileclip::default_weights_path(), |p| MobileClipImage::load(p)))
         .flatten();
-    let ram_plus_pool = (!ram_plus).then(tract_ram_plus_pool).flatten();
+    let ram_plus_pool = (!ram_plus).then(cpu_ram_plus_pool).flatten();
     ModelStack {
         bge_text: load_bge_text(),
         mobileclip_pool,
@@ -95,8 +95,8 @@ pub(super) fn model_stack(worker_count: usize) -> ModelStack {
     }
 }
 
-/// RAM++ on tract, one session: the MLX load failed (no Metal, `FILEID_RAMPLUS_BACKEND=onnx`), and the installed memory holds the f32 graph.
-fn tract_ram_plus_pool() -> Option<Vec<crate::util::sync::Mutex<crate::models::ram_plus::RamPlusTagger>>> {
+/// RAM++ on the CPU runtime, one session: the MLX load failed (no Metal, `FILEID_RAMPLUS_BACKEND=onnx`), and the installed memory holds the f32 graph.
+fn cpu_ram_plus_pool() -> Option<Vec<crate::util::sync::Mutex<crate::models::ram_plus::RamPlusTagger>>> {
     let tags = crate::models::ram_plus::default_tags_path().ok().filter(|tags| tags.is_file())?;
     let installed_gb = crate::platform::physical_memory_gb();
     if !crate::platform::ram_plus_fits_in_memory(installed_gb) {
@@ -105,7 +105,7 @@ fn tract_ram_plus_pool() -> Option<Vec<crate::util::sync::Mutex<crate::models::r
     }
     let pool = load_pool("RAM++", 1, crate::models::ram_plus::default_onnx_path(), |onnx| crate::models::ram_plus::RamPlusTagger::load(onnx, tags.clone()));
     if pool.is_some() {
-        fileid_log::info!(model = "RAM++", "MLX RAM++ unavailable; tagging with the tract copy");
+        fileid_log::info!(model = "RAM++", "MLX RAM++ unavailable; tagging with the CPU copy");
     }
     pool
 }
@@ -114,7 +114,7 @@ fn ram_plus_ready(models: &ModelStack) -> bool {
     RAM_PLUS_READY.load(Ordering::Acquire) || models.ram_plus.is_some()
 }
 
-/// RAM++ tags of one image: the adapter's (which agrees them with Vision) or, when MLX is out, the tract copy's.
+/// RAM++ tags of one image: the adapter's (which agrees them with Vision) or, when MLX is out, the CPU copy's.
 fn ram_plus_tags(image: &scan::Image, pass: &scan::PrimaryPass, models: &ModelStack) -> Vec<(String, f32)> {
     if RAM_PLUS_READY.load(Ordering::Acquire) {
         return image.ram_plus_tags(Some(pass)).unwrap_or_default();
@@ -124,7 +124,7 @@ fn ram_plus_tags(image: &scan::Image, pass: &scan::PrimaryPass, models: &ModelSt
     let started = Instant::now();
     let tags = crate::models::ram_plus::RamPlusTagger::preprocess_tensor(&rgb, width, height)
         .and_then(|chw| crate::models::checkout(pool, 0).tag_prepared(chw))
-        .map_err(|error| fileid_log::warn!(?error, "RAM++ (tract) failed"))
+        .map_err(|error| fileid_log::warn!(?error, "RAM++ (CPU) failed"))
         .unwrap_or_default();
     record_stage(&STATS_RAMPLUS_US, started);
     super::without_people_words(tags, pass.face_count == 0)

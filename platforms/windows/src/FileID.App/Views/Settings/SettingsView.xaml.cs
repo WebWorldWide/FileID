@@ -363,7 +363,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             if (hw is null) return string.Empty;
             return hw.ExecutionProvider switch
             {
-                "tract-cpu" => "CPU — tract, the same on Windows, macOS and Linux",
+                "fileid-nn-cpu" => "CPU — FileID's own runtime, the same on Windows, macOS and Linux",
                 _ => hw.ExecutionProvider,
             };
         }

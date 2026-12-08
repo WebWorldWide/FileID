@@ -1,4 +1,4 @@
-// ML inference models. ONNX models run on tract (CPU); VLMs run in a llama.cpp subprocess (Windows/Linux) or MLX
+// ML inference models. ONNX models run on fileid-nn (CPU); VLMs run in a llama.cpp subprocess (Windows/Linux) or MLX
 // (macOS). Loading is fail-soft: a missing model's load returns Err and the pipeline's `load_optional` degrades that
 // stage to a no-op.
 
@@ -17,6 +17,8 @@ pub mod clip_space;
 pub mod clip_tokenizer;
 #[cfg(test)]
 mod golden;
+#[cfg(all(test, feature = "ml"))]
+mod nn_parity_tests;
 #[cfg(test)]
 mod test_support;
 pub mod idle;
