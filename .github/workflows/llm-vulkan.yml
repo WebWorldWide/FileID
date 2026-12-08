@@ -67,4 +67,4 @@ jobs:
       - name: Vulkan tests on lavapipe
         env:
           FILEID_REQUIRE_VULKAN: '1'
-        run: cargo test --release --locked --lib vulkan:: -- --test-threads=1
+        run: "cargo test --release --locked --lib vulkan:: -- --test-threads=1"
