@@ -27,7 +27,7 @@ impl Drop for ScanStateGuard {
     }
 }
 
-fn scan_failure_event(err: &anyhow::Error) -> (&'static str, &'static str) {
+fn scan_failure_event(err: &crate::util::error::Error) -> (&'static str, &'static str) {
     if crate::util::user_message::io_cause(err) == Some(crate::util::user_message::IoCause::DiskFull) {
         ("scan_disk_full", "Your disk is full, so FileID couldn’t finish scanning. Free some space, then scan again.")
     } else {
@@ -483,6 +483,7 @@ pub(crate) async fn handle_start_scan(
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::format_err;
     #[tokio::test]
     async fn a_new_scan_waits_for_the_last_scans_decoders_and_reports_only_ones_that_never_stop() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -512,11 +513,11 @@ mod tests {
 
     #[test]
     fn a_full_disk_is_named_instead_of_blaming_the_connection() {
-        let full = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::StorageFull)).context("writing the catalog");
+        let full = crate::util::error::Error::from(std::io::Error::from(std::io::ErrorKind::StorageFull)).context("writing the catalog");
         let (kind, message) = scan_failure_event(&full);
         assert_eq!(kind, "scan_disk_full");
         assert!(message.contains("disk is full") && !message.contains("connected"), "{message}");
-        assert_eq!(scan_failure_event(&anyhow::anyhow!("walk failed")).0, "scan_failed");
+        assert_eq!(scan_failure_event(&format_err!("walk failed")).0, "scan_failed");
     }
 
     #[test]
@@ -755,7 +756,7 @@ pub(crate) async fn handle_purge_excluded(
     payload: ipc::PurgeExcludedPayload,
 ) {
     let result = tokio::task::spawn_blocking(
-        move || -> anyhow::Result<crate::ipc::BulkActionResult> {
+        move || -> crate::util::error::Result<crate::ipc::BulkActionResult> {
             const MAX_PATHS: usize = 4096;
             let resolved: Vec<_> = payload
                 .excluded_paths

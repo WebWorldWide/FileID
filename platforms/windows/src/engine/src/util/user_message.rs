@@ -36,8 +36,8 @@ fn io_error_cause(error: &std::io::Error) -> Option<IoCause> {
     None
 }
 
-/// Walks every context layer and wrapped source; anyhow's Display hides the io error underneath.
-pub fn io_cause(error: &anyhow::Error) -> Option<IoCause> {
+/// Walks every context layer and wrapped source; an error's Display shows only its outermost context.
+pub fn io_cause(error: &crate::util::error::Error) -> Option<IoCause> {
     error.chain().find_map(|layer| {
         if let Some(io) = layer.downcast_ref::<std::io::Error>() {
             return io_error_cause(io);
@@ -52,7 +52,7 @@ pub fn io_cause(error: &anyhow::Error) -> Option<IoCause> {
 }
 
 /// The sentence naming the read-only drive when the error came from the write guard.
-pub fn read_only_sentence(error: &anyhow::Error) -> Option<String> {
+pub fn read_only_sentence(error: &crate::util::error::Error) -> Option<String> {
     crate::util::read_only::location_in(error).map(ToString::to_string)
 }
 
@@ -60,7 +60,7 @@ pub const DISK_ALMOST_FULL: &str =
     "Your disk is almost full, so FileID couldn’t save everything it learned. Free some space and scan again.";
 
 /// The text stored on a failed background job: the disk-full sentence, otherwise the error as written.
-pub fn job_failure_text(error: &anyhow::Error) -> String {
+pub fn job_failure_text(error: &crate::util::error::Error) -> String {
     if let Some(sentence) = read_only_sentence(error) {
         return sentence;
     }
@@ -72,11 +72,12 @@ pub fn job_failure_text(error: &anyhow::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::format_err;
     use super::*;
 
     #[cfg(unix)]
-    fn os(code: i32) -> anyhow::Error {
-        anyhow::Error::from(std::io::Error::from_raw_os_error(code)).context("outer layer")
+    fn os(code: i32) -> crate::util::error::Error {
+        crate::util::error::Error::from(std::io::Error::from_raw_os_error(code)).context("outer layer")
     }
 
     #[cfg(unix)]
@@ -94,15 +95,15 @@ mod tests {
     #[test]
     fn sqlite_disk_full_is_disk_full() {
         let failure = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(13), None);
-        assert_eq!(io_cause(&anyhow::Error::from(failure)), Some(IoCause::DiskFull));
-        assert_eq!(io_cause(&anyhow::anyhow!("something else")), None);
+        assert_eq!(io_cause(&crate::util::error::Error::from(failure)), Some(IoCause::DiskFull));
+        assert_eq!(io_cause(&format_err!("something else")), None);
     }
 
     #[test]
     fn a_full_disk_job_failure_reads_in_plain_words() {
         let failure = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(13), Some("database or disk is full".into()));
-        assert_eq!(job_failure_text(&anyhow::Error::from(failure).context("writing takes")), DISK_ALMOST_FULL);
-        assert_eq!(job_failure_text(&anyhow::anyhow!("worker interrupted")), "worker interrupted");
+        assert_eq!(job_failure_text(&crate::util::error::Error::from(failure).context("writing takes")), DISK_ALMOST_FULL);
+        assert_eq!(job_failure_text(&format_err!("worker interrupted")), "worker interrupted");
     }
 
     #[test]

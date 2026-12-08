@@ -2,7 +2,7 @@
 //! Nothing is bundled: a codec Windows lacks (HEVC without its extension, for instance) fails with the OS error.
 
 use super::video::{ensure_mf_started, i64_to_propvariant, propvariant_to_i64, ComScope, READF_ENDOFSTREAM};
-use anyhow::{ensure, Context, Result};
+use crate::util::error::{ensure, Context, Result};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::core::{GUID, PCWSTR};

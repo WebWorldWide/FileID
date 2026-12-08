@@ -1,6 +1,6 @@
 // First PDF page as RGB through Windows.Data.Pdf, the PDF renderer in Windows 10 and later. Deep Analyze hands it to the vision model.
 
-use anyhow::{Context, Result};
+use crate::util::error::{bail, Context, Result};
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
@@ -20,7 +20,7 @@ pub fn render_first_page(path: &Path, edge: u32) -> Result<fileid_image::Image> 
     let _com = ComScope::enter();
     let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
     if wide.is_empty() {
-        anyhow::bail!("pdf render: empty path");
+        bail!("pdf render: empty path");
     }
     let file = StorageFile::GetFileFromPathAsync(&HSTRING::from_wide(&wide))
         .context("StorageFile::GetFileFromPathAsync")?
@@ -31,7 +31,7 @@ pub fn render_first_page(path: &Path, edge: u32) -> Result<fileid_image::Image> 
         .join()
         .context("Windows could not read this PDF")?;
     if document.PageCount().context("PageCount")? == 0 {
-        anyhow::bail!("PDF has no pages");
+        bail!("PDF has no pages");
     }
     let page = document.GetPage(0).context("GetPage(0)")?;
     let size = page.Size().context("page size")?;
@@ -69,7 +69,7 @@ pub fn render_first_page(path: &Path, edge: u32) -> Result<fileid_image::Image> 
         .context("DetachPixelData")?;
     let pixels = (pw as usize) * (ph as usize);
     if bgra.len() < pixels * 4 {
-        anyhow::bail!("pdf render: short pixel buffer {} < {}", bgra.len(), pixels * 4);
+        bail!("pdf render: short pixel buffer {} < {}", bgra.len(), pixels * 4);
     }
     let mut rgb = Vec::with_capacity(pixels * 3);
     for px in bgra.as_chunks::<4>().0.iter().take(pixels) {

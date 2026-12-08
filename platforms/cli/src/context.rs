@@ -1,9 +1,9 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
 
-use anyhow::{Context as _, Result};
 pub use fileid_engine::read::text::escape_like;
 pub use fileid_engine::util::display::{file_size_i64, truncate};
+use fileid_engine::util::error::{Context as _, Result, bail};
 use fileid_engine::util::path_safety::strip_extended_length;
 
 pub struct Ctx {
@@ -134,7 +134,7 @@ impl Ctx {
         if self.db.exists() {
             Ok(())
         } else {
-            anyhow::bail!(
+            bail!(
                 "no library database at {}\n  Run `fileid scan <path>` first, or pass --db <path>.",
                 self.db.display()
             )

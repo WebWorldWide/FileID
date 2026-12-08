@@ -30,8 +30,8 @@ fn refusal(name: String) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::ReadOnlyFilesystem, LocationReadOnly { name })
 }
 
-/// The read-only location named inside an error (walks anyhow context layers), if it came from this guard.
-pub fn location_in(error: &anyhow::Error) -> Option<&LocationReadOnly> {
+/// The read-only location named inside an error (walks its context layers), if it came from this guard.
+pub fn location_in(error: &crate::util::error::Error) -> Option<&LocationReadOnly> {
     error.chain().find_map(|layer| layer.downcast_ref::<std::io::Error>()?.get_ref()?.downcast_ref::<LocationReadOnly>())
 }
 

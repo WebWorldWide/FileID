@@ -4,7 +4,7 @@
 
 use super::ffi;
 use crate::models::native_process::self_worker::{self, Worker};
-use anyhow::{bail, ensure, Context, Result};
+use crate::util::error::{bail, ensure, Context, Error, Result};
 use serde::Deserialize;
 use serde_json::Value;
 use std::ffi::{CStr, CString, OsStr, OsString, c_char};
@@ -258,7 +258,7 @@ fn frame_worker(args: &[OsString]) -> i32 {
     // SAFETY: released exactly once, with the adapter's allocator.
     unsafe { ffi::fileid_apple_free(pixels.cast()) };
     let Some(image) = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb) else { return EXIT_FAILED };
-    let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&output).map_err(anyhow::Error::from).and_then(|file| {
+    let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&output).map_err(Error::from).and_then(|file| {
         let mut writer = std::io::BufWriter::new(file);
         image.write_to(&mut writer, fileid_image::Format::Jpeg)?;
         Ok(())

@@ -10,7 +10,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use anyhow::{Context as _, Result};
+use crate::util::error::{ensure, Context as _, Result};
 use serde::{Deserialize, Serialize};
 
 use super::registry::{FileEntry, Model};
@@ -665,11 +665,11 @@ pub fn plan(repo: &'static Repo, listing: Vec<RepoFile>) -> Result<Plan> {
             && entry.files.iter().all(|expected| {
                 weights.iter().any(|file| file.path == expected.path && file.sha256.as_deref() == Some(expected.sha256.as_str()) && file.size == expected.size)
             });
-        anyhow::ensure!(matches, "Model weights do not match the audited catalog.");
+        ensure!(matches, "Model weights do not match the audited catalog.");
     }
     let files: Vec<RepoFile> = listing.into_iter().filter(should_download).collect();
-    anyhow::ensure!(!files.is_empty(), "The model repository lists no files.");
-    anyhow::ensure!(files.iter().all(|file| safe_relative(&file.path)), "The model repository lists an unsafe file path.");
+    ensure!(!files.is_empty(), "The model repository lists no files.");
+    ensure!(files.iter().all(|file| safe_relative(&file.path)), "The model repository lists an unsafe file path.");
     let mut fetch = Vec::new();
     for file in &files {
         let dest = model_file(&dir, &file.path).context("unsafe model file path")?;
@@ -699,12 +699,12 @@ pub fn finish(plan: &Plan) -> Result<()> {
     for file in sorted {
         let path = model_file(&plan.dir, &file.path).context("unsafe model file path")?;
         let meta = std::fs::symlink_metadata(&path).with_context(|| format!("{} is missing", file.path))?;
-        anyhow::ensure!(meta.file_type().is_file(), "{} is not a regular file", file.path);
+        ensure!(meta.file_type().is_file(), "{} is not a regular file", file.path);
         let size = i64::try_from(meta.len())?;
-        anyhow::ensure!(file.size <= 0 || size == file.size, "{} has the wrong size", file.path);
+        ensure!(file.size <= 0 || size == file.size, "{} has the wrong size", file.path);
         let actual = sha256_file(&path).with_context(|| format!("{} could not be read", file.path))?;
         if let Some(expected) = &file.sha256 {
-            anyhow::ensure!(actual.eq_ignore_ascii_case(expected), "{} failed its SHA-256 check", file.path);
+            ensure!(actual.eq_ignore_ascii_case(expected), "{} failed its SHA-256 check", file.path);
         }
         entries.push(VerifiedFile { path: file.path.clone(), sha256: actual, size });
     }

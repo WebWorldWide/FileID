@@ -2,6 +2,7 @@
 //! location's files count only there; the count includes unreadable files and leaves out the rows the engine hid, so it
 //! adds up to the Library total). Read-only.
 
+use crate::util::error::{ensure, format_err};
 use std::sync::Arc;
 
 use crate::util::sync::Mutex;
@@ -67,9 +68,9 @@ impl RootScope {
         Self { bounds, deeper, param }
     }
 
-    pub fn load(conn: &Connection, id: Option<i64>) -> anyhow::Result<Option<Self>> {
+    pub fn load(conn: &Connection, id: Option<i64>) -> crate::util::error::Result<Option<Self>> {
         let Some(id) = id else { return Ok(None) };
-        anyhow::ensure!(id > 0, "Invalid library location");
+        ensure!(id > 0, "Invalid library location");
         let paths: Vec<(i64, String)> = conn
             .prepare("SELECT id,path FROM library_roots")?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -78,7 +79,7 @@ impl RootScope {
             .iter()
             .find(|(candidate, _)| *candidate == id)
             .map(|(_, path)| path.clone())
-            .ok_or_else(|| anyhow::anyhow!("That location is no longer in the library."))?;
+            .ok_or_else(|| format_err!("That location is no longer in the library."))?;
         let others: Vec<String> = paths.into_iter().filter(|(candidate, _)| *candidate != id).map(|(_, path)| path).collect();
         Ok(Some(Self::new(&root, &others)))
     }
@@ -151,7 +152,7 @@ pub async fn handle(sink: Sink, database: Option<Arc<Mutex<Connection>>>, payloa
         return;
     }
     let request_id = payload.request_id;
-    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<LibraryRoot>> {
+    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<Vec<LibraryRoot>> {
         crate::util::read_only::refresh();
         let Some(database) = database else { return Ok(vec![]) };
         match crate::db::reader_for(&database)? {

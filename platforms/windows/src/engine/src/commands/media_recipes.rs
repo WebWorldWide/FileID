@@ -1,5 +1,5 @@
 use crate::ipc::ToolRecipe;
-use anyhow::{bail, ensure, Context, Result};
+use crate::util::error::{bail, ensure, Context, Result};
 use serde_json::Value;
 use std::{
     fs::File,

@@ -1,5 +1,5 @@
 use crate::ipc::ToolRecipe;
-use anyhow::{bail, ensure, Context, Result};
+use crate::util::error::{bail, ensure, format_err, Context, Result};
 use serde_json::Value;
 use std::{
     fs::File,
@@ -125,7 +125,7 @@ fn capture_cancellable(executable: &Path, args: &[&str], timeout: Duration, maxi
         Ok((collected, truncated))
     });
     let status = wait(&mut child, timeout, cancelled);
-    let (output, truncated) = reader.join().map_err(|_| anyhow::anyhow!("The video worker output failed"))??;
+    let (output, truncated) = reader.join().map_err(|_| format_err!("The video worker output failed"))??;
     status?;
     ensure!(!truncated, "The video worker returned too much metadata");
     Ok(output)

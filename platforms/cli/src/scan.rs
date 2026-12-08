@@ -4,12 +4,12 @@ use std::io::{IsTerminal, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context as _, Result};
 use fileid_engine::db::zero_byte::{
     ZeroByteObservation, apply_validated_zero_byte_files, finish_zero_byte_mutation,
     validate_zero_byte_files,
 };
 use fileid_engine::pipeline::discovery::FileKind;
+use fileid_engine::util::error::{Context as _, Result, bail};
 use rusqlite::{OptionalExtension as _, params};
 
 use fileid_engine::pipeline::dbwriter::nfc_path_search;
@@ -374,7 +374,7 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
     let root_abs = std::fs::canonicalize(root)
         .with_context(|| format!("resolving scan root {}", root.display()))?;
     if !root_abs.is_dir() {
-        anyhow::bail!("scan root is not a directory: {}", root_abs.display());
+        bail!("scan root is not a directory: {}", root_abs.display());
     }
 
     let mut conn = fileid_engine::db::open_writer(&ctx.db)

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use anyhow::{bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use crate::util::sync::Mutex;
 use rusqlite::Connection;
 
@@ -597,7 +597,7 @@ impl FrameSource for Vetted {
             .and_then(|()| Ok(fileid_image::open(&output, &fileid_image::Limits::default())?));
         let _ = std::fs::remove_file(&output);
         let image = result?;
-        anyhow::ensure!(image.dimensions() == size, "The decoded frame has the wrong size");
+        crate::util::error::ensure!(image.dimensions() == size, "The decoded frame has the wrong size");
         Ok(image.into_rgb())
     }
 }
@@ -679,14 +679,14 @@ where
         let copy = if ranked.kind == "video" {
             if *runtime.get_or_insert_with(|| frames.available()) {
                 let (frames, cancel) = (frames.clone(), cancel.clone());
-                tokio::task::spawn_blocking(move || middle_frame(frames.as_ref(), &path, &cancel)).await.unwrap_or_else(|_| Err(anyhow::anyhow!("The video decoder failed")))
+                tokio::task::spawn_blocking(move || middle_frame(frames.as_ref(), &path, &cancel)).await.unwrap_or_else(|_| Err(format_err!("The video decoder failed")))
             } else {
                 results.push((ranked.clone(), Verdict::Unsure, NO_VIDEO_RUNTIME.to_owned()));
                 progress(results.clone(), results.len()).await;
                 continue;
             }
         } else {
-            tokio::task::spawn_blocking(move || bounded_copy(&path)).await.unwrap_or_else(|_| Err(anyhow::anyhow!("The photo decoder failed")))
+            tokio::task::spawn_blocking(move || bounded_copy(&path)).await.unwrap_or_else(|_| Err(format_err!("The photo decoder failed")))
         };
         let (verdict, reason) = match copy {
             Ok(copy) => match ask(copy.0.clone(), prompt.to_owned()).await {
@@ -906,6 +906,7 @@ async fn run(sink: &Sink, database: Database, request: ChatRequest, model: Optio
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::format_err;
     use super::*;
 
     #[derive(serde::Deserialize)]
@@ -1155,7 +1156,7 @@ mod tests {
         }
         fn probe(&self, _: &Path, _: &AtomicBool) -> Result<super::super::video_export::AnalysisProbe> {
             self.probes.fetch_add(1, Ordering::SeqCst);
-            self.probe.ok_or_else(|| anyhow::anyhow!("The file has no video stream"))
+            self.probe.ok_or_else(|| format_err!("The file has no video stream"))
         }
         fn frame(&self, _: &Path, seconds: f64, size: (u32, u32), _: &AtomicBool) -> Result<Vec<u8>> {
             self.frames.fetch_add(1, Ordering::SeqCst);

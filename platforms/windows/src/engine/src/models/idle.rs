@@ -1,4 +1,4 @@
-use anyhow::Result;
+use crate::util::error::Result;
 use crate::util::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -105,6 +105,7 @@ pub fn sweep(now: Instant) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::bail;
     use super::*;
     use std::sync::atomic::AtomicUsize;
 
@@ -169,7 +170,7 @@ mod tests {
     #[test]
     fn a_model_in_use_is_never_parked_and_a_failed_load_retries() {
         static SLOT: IdleSlot<u32> = IdleSlot::new("test-busy", Duration::ZERO);
-        assert!(SLOT.with(|| anyhow::bail!("weights missing"), |_| ()).is_err());
+        assert!(SLOT.with(|| bail!("weights missing"), |_| ()).is_err());
         assert!(!SLOT.is_loaded());
         SLOT.with(
             || Ok(1),

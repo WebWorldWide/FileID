@@ -2,7 +2,7 @@ use crate::ipc::sink::Sink;
 use crate::ipc::{
     CatalogChapter, CatalogHit, CatalogJob, CatalogRequest, CatalogResponse, EventPayload, IpcEvent, Wrap,
 };
-use anyhow::{bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::sync::Arc;
@@ -142,7 +142,7 @@ fn score_takes(database: &Mutex<Connection>, request: &CatalogRequest) -> Result
     if request.request_id.is_empty() || request.request_id.chars().count() > 200 {
         bail!("Invalid catalog request")
     }
-    let ids = request.file_ids.as_deref().ok_or_else(|| anyhow::anyhow!("File IDs required"))?;
+    let ids = request.file_ids.as_deref().ok_or_else(|| format_err!("File IDs required"))?;
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
     let scored = {
         let mut workers = crate::apple::faces::VisionFaces::load_workers();
@@ -208,14 +208,14 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest) -> Result<Catalo
                 conn,
                 request
                     .file_id
-                    .ok_or_else(|| anyhow::anyhow!("File selection required"))?,
+                    .ok_or_else(|| format_err!("File selection required"))?,
             )?;
         }
         "saveChapter" => {
             let c = request
                 .chapter
                 .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("Chapter required"))?;
+                .ok_or_else(|| format_err!("Chapter required"))?;
             if c.id.is_empty()
                 || c.id.chars().count() > 200
                 || c.title.trim().is_empty()
@@ -265,15 +265,15 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest) -> Result<Catalo
             let id = request
                 .chapter_id
                 .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("Chapter required"))?;
+                .ok_or_else(|| format_err!("Chapter required"))?;
             let file = request
                 .file_id
-                .ok_or_else(|| anyhow::anyhow!("File selection required"))?;
+                .ok_or_else(|| format_err!("File selection required"))?;
             let tx = conn.transaction()?;
             let before = chapters(&tx, file)?
                 .into_iter()
                 .find(|chapter| chapter.id == id)
-                .ok_or_else(|| anyhow::anyhow!("Chapter no longer available"))?;
+                .ok_or_else(|| format_err!("Chapter no longer available"))?;
             tx.execute(
                 "DELETE FROM catalog_chapters WHERE id=?1 AND file_id=?2",
                 params![id, file],
@@ -284,7 +284,7 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest) -> Result<Catalo
         "undoChapterEdit" => {
             let file = request
                 .file_id
-                .ok_or_else(|| anyhow::anyhow!("File selection required"))?;
+                .ok_or_else(|| format_err!("File selection required"))?;
             let tx = conn.transaction()?;
             let (id,inverse,after): (String,String,String) = tx.query_row("SELECT o.id,o.inverse_json,c.after_json FROM catalog_operations o JOIN catalog_corrections c ON c.id=o.id WHERE c.file_id=?1 AND c.kind='chapter' AND o.state='completed' ORDER BY o.rowid DESC LIMIT 1", [file], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
             if let Some(mut before) = serde_json::from_str::<Option<CatalogChapter>>(&inverse)? {
@@ -354,7 +354,7 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest) -> Result<Catalo
             return super::face_refresh::enqueue(conn, request, super::face_refresh::current_model().as_deref());
         }
         "decideTakeGroup" => {
-            let decision = request.take_decision.as_ref().ok_or_else(|| anyhow::anyhow!("Decision required"))?;
+            let decision = request.take_decision.as_ref().ok_or_else(|| format_err!("Decision required"))?;
             super::catalog_take_auto::decide(conn, decision)?;
         }
         "proposeNames" => {

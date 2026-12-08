@@ -74,7 +74,7 @@ pub(crate) mod test_support {
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use crate::util::error::{bail, format_err, Context, Result};
 use rusqlite::Connection;
 
 /// Applied at every connection open: WAL + NORMAL sync + 256 MB mmap + 64 MB cache.
@@ -388,7 +388,7 @@ pub fn checkpoint_truncate(conn: &Connection) -> Result<()> {
             return Ok(());
         }
         if attempt >= MAX_ATTEMPTS {
-            anyhow::bail!("WAL checkpoint(TRUNCATE) still busy after {MAX_ATTEMPTS} attempts");
+            bail!("WAL checkpoint(TRUNCATE) still busy after {MAX_ATTEMPTS} attempts");
         }
         std::thread::sleep(std::time::Duration::from_millis(RETRY_DELAY_MS));
     }
@@ -451,14 +451,14 @@ pub fn wipe_all(conn: &Connection) -> Result<()> {
             .context("re-enabling foreign_keys after wipe")?;
         let enabled: i64 = conn.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
         if enabled != 1 {
-            anyhow::bail!("foreign_keys remained disabled after wipe");
+            bail!("foreign_keys remained disabled after wipe");
         }
         Ok(())
     })();
     if let Err(restore_error) = restore_foreign_keys {
         return match wipe {
             Ok(()) => Err(restore_error),
-            Err(wipe_error) => Err(anyhow::anyhow!(
+            Err(wipe_error) => Err(format_err!(
                 "wipe failed: {wipe_error:#}; foreign-key recovery also failed: {restore_error:#}"
             )),
         };

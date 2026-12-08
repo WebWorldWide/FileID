@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
+use crate::util::error::Result;
 
 pub fn clip_text() -> Result<PathBuf> {
     Ok(crate::paths::models_dir()?.join("clip_text").join("clip_text.onnx"))

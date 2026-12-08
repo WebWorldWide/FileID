@@ -56,7 +56,7 @@ pub fn accepted(state_root: &Path) -> bool {
     license::is_accepted(state_root, &policy())
 }
 
-pub fn accept(state_root: &Path) -> anyhow::Result<()> {
+pub fn accept(state_root: &Path) -> crate::util::error::Result<()> {
     license::record(state_root, &policy())
 }
 
@@ -82,7 +82,7 @@ pub fn download_bytes() -> u64 {
 
 /// Deletes every face model file under the models folder, in both on-disk layouts, with the install records that vouch
 /// for them. Returns how many files were deleted.
-pub fn remove_models() -> anyhow::Result<usize> {
+pub fn remove_models() -> crate::util::error::Result<usize> {
     let mut removed = 0;
     for kind in INSTALL_KINDS {
         let LookupResult::Found(model) = lookup_full(kind) else { continue };
@@ -94,7 +94,7 @@ pub fn remove_models() -> anyhow::Result<usize> {
                 match std::fs::remove_file(&path) {
                     Ok(()) => removed += 1,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(error) => return Err(anyhow::Error::new(error).context(format!("deleting {}", path.display()))),
+                    Err(error) => return Err(crate::util::error::Error::new(error).context(format!("deleting {}", path.display()))),
                 }
                 if let Some(folder) = path.parent()
                     && crate::paths::models_dir().is_ok_and(|root| folder != root)

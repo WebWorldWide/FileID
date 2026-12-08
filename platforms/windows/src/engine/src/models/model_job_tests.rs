@@ -166,7 +166,7 @@ async fn job_weights_precancel_has_no_verifier_or_native_side_effect() {
     let error = job
         .resolve_with("qwen3_vl_4b", Arc::new(AtomicBool::new(true)), || async {
             calls.fetch_add(1, Ordering::Relaxed);
-            Err(anyhow!("should not run"))
+            Err(format_err!("should not run"))
         })
         .await
         .unwrap_err();

@@ -1,6 +1,6 @@
 // Deep Analyze: VLM-powered captioning, tagging and smart-rename. Resolves the selected registry model, loads it via llama.cpp (Vulkan / CUDA / CPU), renders each file (image, video keyframe, first PDF page) down to the model context, persists to `deep_analyze_results`, and emits `deepAnalyzeProgress` events.
 
-use anyhow::Context;
+use crate::util::error::{bail, format_err, Context};
 
 use super::deep_analyze_naming as naming;
 use super::naming_context::NamingContext;
@@ -65,7 +65,7 @@ pub(crate) async fn analyze_file(
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     context: &NamingContext,
     on_token: impl FnMut(&str),
-) -> anyhow::Result<AnalyzeOutcome> {
+) -> crate::util::error::Result<AnalyzeOutcome> {
     analyze_file_scoped(db, runner, file_id, model_kind, mode, cancel, context, on_token, None).await
 }
 
@@ -79,7 +79,7 @@ pub(crate) async fn analyze_file_scoped(
     context: &NamingContext,
     mut on_token: impl FnMut(&str),
     scope: Option<&crate::commands::deep_scope::DeepScope>,
-) -> anyhow::Result<AnalyzeOutcome> {
+) -> crate::util::error::Result<AnalyzeOutcome> {
     use crate::models::vlm::{self, CaptionRequest};
     let face_names = &context.subjects[..];
     let asked = mode.asked_of_model(context);
@@ -87,7 +87,7 @@ pub(crate) async fn analyze_file_scoped(
     // Documents, audio and (without installed weights) 3D models are named
     // from their own text and metadata, so they work with no VLM at all.
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-        anyhow::bail!("cancelled");
+        bail!("cancelled");
     }
     let weights_installed = naming::vlm_weights_installed(model_kind);
     if let Some(outcome) =
@@ -118,7 +118,7 @@ pub(crate) async fn analyze_file_scoped(
 
     if matches!(mode, AnalyzeMode::Both | AnalyzeMode::CaptionAndTags) {
         if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-            anyhow::bail!("cancelled");
+            bail!("cancelled");
         }
         let req = CaptionRequest {
             gguf_path: gguf.clone(),
@@ -135,7 +135,7 @@ pub(crate) async fn analyze_file_scoped(
     let mut tags: Vec<String> = Vec::new();
     if matches!(mode, AnalyzeMode::Both | AnalyzeMode::TagsOnly | AnalyzeMode::CaptionAndTags) {
         if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-            anyhow::bail!("cancelled");
+            bail!("cancelled");
         }
         let req = CaptionRequest {
             gguf_path: gguf.clone(),
@@ -150,7 +150,7 @@ pub(crate) async fn analyze_file_scoped(
     }
     if asked == AnalyzeMode::Both {
         if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-            anyhow::bail!("cancelled");
+            bail!("cancelled");
         }
         let req = CaptionRequest {
             gguf_path: gguf.clone(),
@@ -201,9 +201,9 @@ pub(crate) async fn analyze_file_scoped(
 }
 
 /// Opening a cloud placeholder (OneDrive Files On-Demand, iCloud) downloads it, which is network egress the user did not ask for.
-fn ensure_available_offline(path: &std::path::Path, online_only: bool) -> anyhow::Result<()> {
+fn ensure_available_offline(path: &std::path::Path, online_only: bool) -> crate::util::error::Result<()> {
     if online_only {
-        anyhow::bail!("File is online-only; make it available offline first: {}", path.display());
+        bail!("File is online-only; make it available offline first: {}", path.display());
     }
     Ok(())
 }
@@ -213,7 +213,7 @@ pub(crate) async fn rasterize_for_vlm(
     db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     file_id: i64,
     scope: Option<&crate::commands::deep_scope::DeepScope>,
-) -> anyhow::Result<(std::path::PathBuf, Option<std::path::PathBuf>)> {
+) -> crate::util::error::Result<(std::path::PathBuf, Option<std::path::PathBuf>)> {
     let (path_text, kind): (String, String) = {
         let conn = db.lock();
         conn.query_row(
@@ -228,7 +228,7 @@ pub(crate) async fn rasterize_for_vlm(
             .ok_or(crate::commands::deep_scope::ScopeError::ExcludedTarget)?,
         None => source_path,
     };
-    let metadata = std::fs::metadata(&source_path).map_err(|_| anyhow::anyhow!("source file missing: {}", source_path.display()))?;
+    let metadata = std::fs::metadata(&source_path).map_err(|_| format_err!("source file missing: {}", source_path.display()))?;
     ensure_available_offline(&source_path, crate::pipeline::discovery::is_online_only(&metadata))?;
     match kind.as_str() {
         "image" => {
@@ -272,24 +272,24 @@ pub(crate) async fn rasterize_for_vlm(
             let r = rasterize_pdf_page(&source_path).await?;
             Ok((r.clone(), Some(r)))
         }
-        _ => anyhow::bail!("kind '{}' isn't VLM-analyzable yet", kind),
+        _ => bail!("kind '{}' isn't VLM-analyzable yet", kind),
     }
 }
 
 /// Decodes an arbitrary image, downscales anything over [`naming::MAX_VLM_INPUT_EDGE`], and re-encodes a temp JPEG the stb_image-based loader can read. Caller cleans up the temp file. Runs on a blocking thread (CPU-bound).
 async fn transcode_image_to_jpeg(
     path: &std::path::Path,
-) -> anyhow::Result<std::path::PathBuf> {
+) -> crate::util::error::Result<std::path::PathBuf> {
     let p = path.to_path_buf();
-    tokio::task::spawn_blocking(move || -> anyhow::Result<std::path::PathBuf> {
+    tokio::task::spawn_blocking(move || -> crate::util::error::Result<std::path::PathBuf> {
         let decode_limits = fileid_image::Limits {
             max_pixels: crate::pipeline::decode::MAX_DECODED_PIXELS,
             ..fileid_image::Limits::default()
         };
-        let image_rs_decode = || -> anyhow::Result<fileid_image::Image> {
+        let image_rs_decode = || -> crate::util::error::Result<fileid_image::Image> {
             naming::validate_vlm_image_dimensions(&p)?;
             fileid_image::open(&p, &decode_limits)
-                .map_err(|e| anyhow::anyhow!("decode {}: {e}", p.display()))
+                .map_err(|e| format_err!("decode {}: {e}", p.display()))
         };
         let img = match image_rs_decode() {
             Ok(img) => img,
@@ -300,7 +300,7 @@ async fn transcode_image_to_jpeg(
                         naming::validate_vlm_pixel_count(width, height)?;
                         fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
                             .ok_or_else(|| {
-                                anyhow::anyhow!("Windows bitmap decoder returned an invalid RGB buffer")
+                                format_err!("Windows bitmap decoder returned an invalid RGB buffer")
                             })?
                     }
                     Err(wic_error) => {
@@ -309,7 +309,7 @@ async fn transcode_image_to_jpeg(
                             naming::MAX_VLM_INPUT_EDGE as i32,
                         )
                         .map_err(|shell_error| {
-                            anyhow::anyhow!(
+                            format_err!(
                                 "{primary_error}; Windows bitmap decoder fallback failed: {wic_error}; Windows thumbnail provider fallback failed: {shell_error}"
                             )
                         })?;
@@ -321,7 +321,7 @@ async fn transcode_image_to_jpeg(
                             thumbnail.rgba,
                         )
                         .ok_or_else(|| {
-                            anyhow::anyhow!("Windows thumbnail provider returned an invalid RGBA buffer")
+                            format_err!("Windows thumbnail provider returned an invalid RGBA buffer")
                         })?
                     }
                 };
@@ -335,7 +335,7 @@ async fn transcode_image_to_jpeg(
                         return Err(primary_error);
                     }
                     crate::shell::heic::decode(&p).map_err(|heic_error| {
-                        anyhow::anyhow!("{primary_error}; HEIC fallback failed: {heic_error}")
+                        format_err!("{primary_error}; HEIC fallback failed: {heic_error}")
                     })?
                 };
                 #[cfg(not(windows))]
@@ -344,7 +344,7 @@ async fn transcode_image_to_jpeg(
                     naming::validate_vlm_pixel_count(width, height)?;
                     fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
                         .ok_or_else(|| {
-                            anyhow::anyhow!("HEIC decoder returned an invalid RGB buffer")
+                            format_err!("HEIC decoder returned an invalid RGB buffer")
                         })?
                 };
                 image
@@ -362,7 +362,7 @@ async fn transcode_image_to_jpeg(
         let dest = std::env::temp_dir().join(format!("fileid-vlm-{}.jpg", crate::util::uuid::Uuid::new_v4()));
         img.into_layout(fileid_image::Layout::Rgb)
             .save_with_format(&dest, fileid_image::Format::Jpeg)
-            .map_err(|e| anyhow::anyhow!("encode jpeg {}: {e}", dest.display()))?;
+            .map_err(|e| format_err!("encode jpeg {}: {e}", dest.display()))?;
         Ok(dest)
     })
     .await?
@@ -378,7 +378,7 @@ fn persist_vlm_results(
     proposed_name: Option<&str>,
     tags: &[String],
     context: &NamingContext,
-) -> anyhow::Result<Option<String>> {
+) -> crate::util::error::Result<Option<String>> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
@@ -452,7 +452,7 @@ pub(crate) fn inherit_vlm_results(
     mode: AnalyzeMode,
     proposed_name: Option<&str>,
     context: &NamingContext,
-) -> anyhow::Result<AnalyzeOutcome> {
+) -> crate::util::error::Result<AnalyzeOutcome> {
     let (description, source_name): (Option<String>, Option<String>) = conn.query_row(
         "SELECT vlm_description, vlm_proposed_name FROM files WHERE id=?1",
         rusqlite::params![from_id],
@@ -474,14 +474,14 @@ pub(crate) fn inherit_vlm_results(
 pub(crate) async fn vlm_server_payload_ok(
     server: &crate::models::vlm_server::VlmServer,
     cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     let test_img = std::env::temp_dir().join(format!(
         "fileid-vlm-selftest-{}.jpg",
         crate::util::uuid::Uuid::new_v4()
     ));
     fileid_image::Image::from_pixel(32, 32, fileid_image::Layout::Rgb, &[128u8, 128, 128])
         .save_with_format(&test_img, fileid_image::Format::Jpeg)
-        .map_err(|e| anyhow::anyhow!("write VLM self-test image: {e}"))?;
+        .map_err(|e| format_err!("write VLM self-test image: {e}"))?;
     let result = server.complete_with_cancel(&test_img, "Reply with: ok", 1, cancel.clone()).await;
     let _ = std::fs::remove_file(&test_img);
     result.map(|_| ())
@@ -508,12 +508,12 @@ async fn complete_cancellable(
     server: &crate::models::vlm_server::VlmServer,
     image: &std::path::Path, prompt: &str, max_tokens: u32,
     cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
-) -> anyhow::Result<String> {
+) -> crate::util::error::Result<String> {
     server.complete_with_cancel(image, prompt, max_tokens, cancel.clone()).await
 }
 
 trait VisualAsker {
-    fn ask(&self, prompt: &str, max_tokens: u32) -> impl std::future::Future<Output = anyhow::Result<String>> + Send;
+    fn ask(&self, prompt: &str, max_tokens: u32) -> impl std::future::Future<Output = crate::util::error::Result<String>> + Send;
 }
 
 struct ServerFrame<'a> {
@@ -523,7 +523,7 @@ struct ServerFrame<'a> {
 }
 
 impl VisualAsker for ServerFrame<'_> {
-    fn ask(&self, prompt: &str, max_tokens: u32) -> impl std::future::Future<Output = anyhow::Result<String>> + Send {
+    fn ask(&self, prompt: &str, max_tokens: u32) -> impl std::future::Future<Output = crate::util::error::Result<String>> + Send {
         complete_cancellable(self.server, self.image, prompt, max_tokens, self.cancel)
     }
 }
@@ -536,7 +536,7 @@ async fn visual_answers<A: VisualAsker>(
     asked: AnalyzeMode,
     face_names: &[String],
     ask: &A,
-) -> anyhow::Result<(Option<String>, Vec<String>, Option<String>)> {
+) -> crate::util::error::Result<(Option<String>, Vec<String>, Option<String>)> {
     use crate::models::vlm;
     let mut description: Option<String> = None;
     let mut proposed_name: Option<String> = None;
@@ -584,11 +584,11 @@ pub(crate) async fn analyze_file_via_server(
     context: &NamingContext,
     mut on_token: impl FnMut(&str),
     scope: Option<&crate::commands::deep_scope::DeepScope>,
-) -> anyhow::Result<AnalyzeOutcome> {
+) -> crate::util::error::Result<AnalyzeOutcome> {
     let face_names = &context.subjects[..];
     let asked = mode.asked_of_model(context);
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-        anyhow::bail!("cancelled");
+        bail!("cancelled");
     }
     if let Some(outcome) =
         analyze_document_via_server(&db, server, file_id, model_kind, mode, &cancel, &mut on_token, context, scope, false).await?
@@ -625,7 +625,7 @@ pub(crate) async fn analyze_file_via_server(
 
     if asked.requests_caption() || asked.requests_tags() {
         if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-            anyhow::bail!("cancelled");
+            bail!("cancelled");
         }
         (description, tags, proposed_name) = visual_answers(asked, face_names, &ServerFrame { server, image: &rasterized, cancel: &cancel }).await?;
         if asked.requests_caption()
@@ -678,12 +678,12 @@ pub(crate) async fn analyze_file_via_mlx(
     context: &NamingContext,
     on_token: impl FnMut(&str),
     scope: Option<&crate::commands::deep_scope::DeepScope>,
-) -> anyhow::Result<AnalyzeOutcome> {
+) -> crate::util::error::Result<AnalyzeOutcome> {
     use std::sync::atomic::Ordering;
     let face_names = &context.subjects[..];
     let asked = mode.asked_of_model(context);
     if cancel.load(Ordering::Relaxed) {
-        anyhow::bail!("cancelled");
+        bail!("cancelled");
     }
     let (path, kind) = analysis_source(&db, file_id, scope)?;
     if kind == "audio"
@@ -719,7 +719,7 @@ pub(crate) async fn analyze_file_via_mlx(
     };
     let reply = lease.analyze(&request, &cancel, on_token).await?;
     if cancel.load(Ordering::Relaxed) {
-        anyhow::bail!("cancelled");
+        bail!("cancelled");
     }
     let failed = if mode == AnalyzeMode::TagsOnly { reply.description_failed() } else { reply.failed() };
     if failed {
@@ -728,7 +728,7 @@ pub(crate) async fn analyze_file_via_mlx(
         {
             return Ok(outcome);
         }
-        anyhow::bail!(reply.description);
+        bail!(reply.description);
     }
     let description = mode.requests_caption().then_some(reply.description);
     let tags = if mode.requests_tags() { reply.tags } else { Vec::new() };
@@ -756,7 +756,7 @@ async fn complete_text_cancellable(
     prompt: &str,
     max_tokens: u32,
     cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
-) -> anyhow::Result<String> {
+) -> crate::util::error::Result<String> {
     server.complete_text_with_cancel(prompt, max_tokens, cancel.clone()).await
 }
 
@@ -764,7 +764,7 @@ fn analysis_source(
     db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     file_id: i64,
     scope: Option<&crate::commands::deep_scope::DeepScope>,
-) -> anyhow::Result<(std::path::PathBuf, String)> {
+) -> crate::util::error::Result<(std::path::PathBuf, String)> {
     let (path_text, kind): (String, String) = db.lock().query_row(
         "SELECT path_text, kind FROM files WHERE id = ?1",
         [file_id],
@@ -795,13 +795,13 @@ async fn analyze_document_via_server(
     context: &NamingContext,
     scope: Option<&crate::commands::deep_scope::DeepScope>,
     text_only_pdf: bool,
-) -> anyhow::Result<Option<AnalyzeOutcome>> {
+) -> crate::util::error::Result<Option<AnalyzeOutcome>> {
     let (path, kind) = analysis_source(db, file_id, scope)?;
     if kind != "doc" && !(text_only_pdf && kind == "pdf") {
         return Ok(None);
     }
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-        anyhow::bail!("cancelled");
+        bail!("cancelled");
     }
     let persisted: Option<String> = db
         .lock()
@@ -873,7 +873,7 @@ async fn analyze_metadata_named_file(
     cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
     context: &NamingContext,
     scope: Option<&crate::commands::deep_scope::DeepScope>,
-) -> anyhow::Result<Option<AnalyzeOutcome>> {
+) -> crate::util::error::Result<Option<AnalyzeOutcome>> {
     let (path, kind) = analysis_source(db, file_id, scope)?;
     let ext = path.extension().and_then(|e| e.to_str()).map(str::to_lowercase).unwrap_or_default();
     let is_model = naming::is_3d_model_ext(&ext);
@@ -884,7 +884,7 @@ async fn analyze_metadata_named_file(
         return Ok(None);
     }
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-        anyhow::bail!("cancelled");
+        bail!("cancelled");
     }
     let (source, task_kind) = (path.clone(), kind.clone());
     let (mut description, mut proposed_name, tags) =
@@ -910,7 +910,7 @@ async fn analyze_metadata_named_file(
 fn metadata_naming_blocking(
     path: &std::path::Path,
     kind: &str,
-) -> anyhow::Result<(Option<String>, Option<String>, Vec<String>)> {
+) -> crate::util::error::Result<(Option<String>, Option<String>, Vec<String>)> {
     if kind == "doc" {
         let text = crate::pipeline::doc_extract::extract(path, None).ok().flatten().unwrap_or_default();
         Ok(naming::document_metadata_from_text(&text))
@@ -964,7 +964,7 @@ async fn transcribe_audio_name(
 }
 
 /// Pulls a 25%-duration keyframe from a video into a temp JPEG via the Media Foundation helper. The caller wraps the path in a `TempFileGuard`.
-async fn rasterize_video_keyframe(path: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
+async fn rasterize_video_keyframe(path: &std::path::Path) -> crate::util::error::Result<std::path::PathBuf> {
     let p = path.to_path_buf();
     // If Media Foundation can read the container but seeking fails (some VFR/fragmented MP4s have unreliable duration), the helper falls back to offset 0. We retry once on top-level errors to rescue transient I/O on USB drives and network shares.
     let frame = match tokio::task::spawn_blocking({
@@ -985,7 +985,7 @@ async fn rasterize_video_keyframe(path: &std::path::Path) -> anyhow::Result<std:
         crate::util::uuid::Uuid::new_v4()
     ));
     let img = fileid_image::Image::from_raw(frame.width, frame.height, fileid_image::Layout::Rgb, frame.rgb)
-        .ok_or_else(|| anyhow::anyhow!("video frame buffer mismatch"))?;
+        .ok_or_else(|| format_err!("video frame buffer mismatch"))?;
     img.save(&dest)?;
     Ok(dest)
 }
@@ -993,14 +993,14 @@ async fn rasterize_video_keyframe(path: &std::path::Path) -> anyhow::Result<std:
 const PDF_PAGE_EDGE: u32 = 1024;
 
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
-async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
+async fn rasterize_pdf_page(path: &std::path::Path) -> crate::util::error::Result<std::path::PathBuf> {
     let p = path.to_path_buf();
-    tokio::task::spawn_blocking(move || -> anyhow::Result<std::path::PathBuf> {
+    tokio::task::spawn_blocking(move || -> crate::util::error::Result<std::path::PathBuf> {
         let page = crate::apple::scan::pdf_page_image(&p, PDF_PAGE_EDGE)
-            .ok_or_else(|| anyhow::anyhow!("PDFKit could not render the first page"))?;
-        let (rgb, width, height) = page.rgb().ok_or_else(|| anyhow::anyhow!("PDFKit page pixels unavailable"))?;
+            .ok_or_else(|| format_err!("PDFKit could not render the first page"))?;
+        let (rgb, width, height) = page.rgb().ok_or_else(|| format_err!("PDFKit page pixels unavailable"))?;
         let img = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb)
-            .ok_or_else(|| anyhow::anyhow!("PDFKit page buffer mismatch"))?;
+            .ok_or_else(|| format_err!("PDFKit page buffer mismatch"))?;
         let dest = std::env::temp_dir().join(format!("fileid-pdf-{}.jpg", crate::util::uuid::Uuid::new_v4()));
         img.save(&dest)?;
         Ok(dest)
@@ -1009,9 +1009,9 @@ async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path:
 }
 
 #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
-async fn rasterize_pdf_page(path: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
+async fn rasterize_pdf_page(path: &std::path::Path) -> crate::util::error::Result<std::path::PathBuf> {
     let p = path.to_path_buf();
-    tokio::task::spawn_blocking(move || -> anyhow::Result<std::path::PathBuf> {
+    tokio::task::spawn_blocking(move || -> crate::util::error::Result<std::path::PathBuf> {
         let page = scanned_page_image(&p).map_or_else(|| draw_pdf_page(&p), Ok)?;
         let dest = std::env::temp_dir().join(format!("fileid-pdf-{}.jpg", crate::util::uuid::Uuid::new_v4()));
         page.save(&dest)?;
@@ -1031,13 +1031,13 @@ fn scanned_page_image(_path: &std::path::Path) -> Option<fileid_image::Image> {
 }
 
 #[cfg(windows)]
-fn draw_pdf_page(p: &std::path::Path) -> anyhow::Result<fileid_image::Image> {
+fn draw_pdf_page(p: &std::path::Path) -> crate::util::error::Result<fileid_image::Image> {
     crate::shell::pdf_page::render_first_page(p, PDF_PAGE_EDGE)
 }
 
 #[cfg(not(any(windows, all(target_os = "macos", feature = "apple-adapters"))))]
-fn draw_pdf_page(_p: &std::path::Path) -> anyhow::Result<fileid_image::Image> {
-    anyhow::bail!("this PDF has no single page picture, and FileID draws PDF pages only on Windows and macOS")
+fn draw_pdf_page(_p: &std::path::Path) -> crate::util::error::Result<fileid_image::Image> {
+    bail!("this PDF has no single page picture, and FileID draws PDF pages only on Windows and macOS")
 }
 
 /// Deterministically prefixes the named people onto the VLM proposed filename so they ALWAYS land (the model treats the prompt hint as optional). Each person's first-name token (lowercase ASCII-alphanumeric after folding Latin-1 and Latin Extended-A accents, ≥2 chars, deduped against the name and each other, capped at 3 sorted alphabetically) is prefixed, then the whole name is re-sanitized.
@@ -1396,7 +1396,7 @@ mod tests {
     }
 
     impl VisualAsker for Recorder<'_> {
-        fn ask(&self, prompt: &str, max_tokens: u32) -> impl std::future::Future<Output = anyhow::Result<String>> + Send {
+        fn ask(&self, prompt: &str, max_tokens: u32) -> impl std::future::Future<Output = crate::util::error::Result<String>> + Send {
             self.sent.lock().push((prompt.to_owned(), max_tokens));
             std::future::ready(Ok(self.reply.to_owned()))
         }

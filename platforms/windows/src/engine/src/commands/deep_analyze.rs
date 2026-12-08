@@ -1,3 +1,4 @@
+use crate::util::error::{ensure, format_err, Error, Result};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -41,7 +42,7 @@ pub(super) fn batch_eta_seconds(rolling_fps: f64, completed: u64, total: u64) ->
 }
 
 /// Read live in the engine's selected face space; fails when the source changed or is gone.
-pub(super) fn fetch_naming(conn: &rusqlite::Connection, file_id: i64) -> anyhow::Result<NamingContext> {
+pub(super) fn fetch_naming(conn: &rusqlite::Connection, file_id: i64) -> Result<NamingContext> {
     let (model, processing) = naming_context::selected_space();
     naming_context::load(conn, file_id, model.as_deref(), processing)
 }
@@ -80,7 +81,7 @@ enum SingleFileBackend {
 }
 
 /// The per-file CLI is optional: a runtime that only ships llama-server must still analyze a single file.
-async fn single_file_backend(model_kind: &str, cancel: &Arc<AtomicBool>) -> anyhow::Result<SingleFileBackend> {
+async fn single_file_backend(model_kind: &str, cancel: &Arc<AtomicBool>) -> Result<SingleFileBackend> {
     let cli_error = match crate::models::vlm::VlmRunner::find(cancel).await {
         Ok(runner) => return Ok(SingleFileBackend::Cli(runner)),
         Err(error) => error,
@@ -91,7 +92,7 @@ async fn single_file_backend(model_kind: &str, cancel: &Arc<AtomicBool>) -> anyh
     let server = crate::models::resident_service::ResidentService::shared()
         .acquire(model_kind, cancel.clone())
         .await
-        .map_err(|server_error| anyhow::anyhow!("{cli_error:#}; llama-server: {server_error:#}"))?;
+        .map_err(|server_error| format_err!("{cli_error:#}; llama-server: {server_error:#}"))?;
     Ok(SingleFileBackend::Server(server))
 }
 
@@ -174,7 +175,7 @@ pub(crate) async fn handle_deep_analyze_file(
         let db = db.clone();
         tokio::task::spawn_blocking(move || fetch_naming(&db.lock(), file_id))
             .await
-            .map_err(anyhow::Error::from)
+            .map_err(Error::from)
             .and_then(|loaded| loaded)
     };
     let on_token = move |chunk: &str| {
@@ -210,7 +211,7 @@ pub(crate) async fn handle_deep_analyze_file(
     let outcome = match (&backend, &context) {
         (_, Err(error)) => {
             fileid_log::warn!(%error, file_id, "naming evidence unavailable");
-            Err(anyhow::anyhow!(SOURCE_CHANGED))
+            Err(format_err!(SOURCE_CHANGED))
         }
         (SingleFileBackend::Cli(runner), Ok(context)) => {
             analyze_file(db, runner, file_id, &model_kind, AnalyzeMode::Both, cancel.clone(), context, on_token).await
@@ -340,7 +341,7 @@ pub(crate) async fn handle_deep_analyze_all(
     let planning_db = db.clone();
     let selection = if file_ids.as_ref().is_some_and(Vec::is_empty) {
         DeepScope::from_fields_cancelable(file_ids.as_deref(), excluded_folders.as_deref(), &|| cancel.load(Ordering::Relaxed))
-            .map(|scope| (scope, Vec::new())).map_err(anyhow::Error::from)
+            .map(|scope| (scope, Vec::new())).map_err(Error::from)
     } else {
         admitted_scope_plan(crate::resource_scheduler::ResourceScheduler::shared(), cancel.clone(), move |cancelled| {
             let scope = DeepScope::from_fields_cancelable(file_ids.as_deref(), excluded_folders.as_deref(), cancelled)?;
@@ -418,8 +419,8 @@ impl Drop for ScopePlanCancellation {
 async fn admitted_scope_plan<T: Send + 'static>(
     scheduler: Arc<crate::resource_scheduler::ResourceScheduler>,
     cancel: Arc<AtomicBool>,
-    plan: impl FnOnce(&dyn Fn() -> bool) -> anyhow::Result<T> + Send + 'static,
-) -> anyhow::Result<T> {
+    plan: impl FnOnce(&dyn Fn() -> bool) -> Result<T> + Send + 'static,
+) -> Result<T> {
     let abandoned = Arc::new(AtomicBool::new(false));
     let _guard = ScopePlanCancellation(abandoned.clone());
     tokio::task::spawn_blocking(move || {
@@ -440,7 +441,7 @@ async fn admitted_scope_plan<T: Send + 'static>(
 fn collect_scoped_file_ids(
     db: &Arc<Mutex<rusqlite::Connection>>,
     scope: &DeepScope,
-) -> anyhow::Result<Vec<i64>> {
+) -> Result<Vec<i64>> {
     collect_scoped_file_ids_cancelable(db, scope, &|| false)
 }
 
@@ -448,15 +449,15 @@ fn collect_scoped_file_ids_cancelable(
     db: &Arc<Mutex<rusqlite::Connection>>,
     scope: &DeepScope,
     cancelled: &dyn Fn() -> bool,
-) -> anyhow::Result<Vec<i64>> {
+) -> Result<Vec<i64>> {
     if cancelled() { return Err(ScopeError::Cancelled.into()); }
     scope.validate_current_roots()?;
     let filter = deep_analyze_target_filter();
     let mut ids = Vec::new();
-    let mut append = |id, path: String| -> anyhow::Result<()> {
+    let mut append = |id, path: String| -> Result<()> {
         if cancelled() { return Err(ScopeError::Cancelled.into()); }
         if scope.allows_file(id, std::path::Path::new(&path))? {
-            anyhow::ensure!(ids.len() < 4_194_304, "Deep scope target list exceeds its 128 MiB admission; select a smaller scope.");
+            ensure!(ids.len() < 4_194_304, "Deep scope target list exceeds its 128 MiB admission; select a smaller scope.");
             ids.push(id);
         }
         Ok(())
@@ -485,7 +486,7 @@ fn collect_scoped_file_ids_cancelable(
                 let mut targets = Vec::new();
                 while let Some(row) = rows.next()? {
                     if cancelled() { return Err(ScopeError::Cancelled.into()); }
-                    anyhow::ensure!(row.get::<_, i64>(2)? <= 131_072, "Catalog target path exceeds safe scope planning bounds.");
+                    ensure!(row.get::<_, i64>(2)? <= 131_072, "Catalog target path exceeds safe scope planning bounds.");
                     targets.push((row.get::<_, i64>(0)?, row.get::<_, String>(1)?));
                 }
                 targets
@@ -498,7 +499,7 @@ fn collect_scoped_file_ids_cancelable(
 }
 
 /// One row that was removed or moved since the scan is that file's problem, not the run's.
-pub(super) fn file_left_the_scope(error: &anyhow::Error) -> bool {
+pub(super) fn file_left_the_scope(error: &Error) -> bool {
     matches!(error.downcast_ref::<ScopeError>(), Some(ScopeError::ExcludedTarget))
 }
 
@@ -506,7 +507,7 @@ pub(super) fn scoped_catalog_path(
     db: &Arc<Mutex<rusqlite::Connection>>,
     scope: &DeepScope,
     id: i64,
-) -> anyhow::Result<std::path::PathBuf> {
+) -> Result<std::path::PathBuf> {
     let path: String = db.lock().query_row(
         &format!("SELECT path_text FROM files WHERE id = ?1 AND {}", deep_analyze_target_filter()),
         [id], |r| r.get(0),
@@ -529,7 +530,7 @@ impl ScopeFailure {
         Self { message: STOPPED_BY_HELPER.to_owned(), detail: detail.into() }
     }
 
-    pub(crate) fn from_error(error: &anyhow::Error) -> Self {
+    pub(crate) fn from_error(error: &Error) -> Self {
         match error.downcast_ref::<ScopeError>() {
             Some(scope) => Self { message: scope.to_string(), detail: scope.to_string() },
             None => Self::internal(format!("{error:#}")),
@@ -552,7 +553,7 @@ pub(crate) async fn emit_batch_terminal_after_cleanup(
     sink: &Sink,
     mut complete: DeepAnalyzeComplete,
     failure: Option<ScopeFailure>,
-    cleanup: impl std::future::Future<Output = anyhow::Result<()>>,
+    cleanup: impl std::future::Future<Output = Result<()>>,
 ) -> Option<ScopeFailure> {
     let cleanup_started = Instant::now();
     let failure = match cleanup.await {
@@ -1002,7 +1003,7 @@ async fn run_deep_analyze_batch(
             )
             .await
         } else {
-            Err(anyhow::anyhow!(
+            Err(format_err!(
                 "no VLM backend available — server failed to start and the CLI binary is missing"
             ))
         };

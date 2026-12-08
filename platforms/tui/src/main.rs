@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, SyncSender as Sender};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
+use fileid_engine::util::error::{Context as _, Result};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::event::{self, Event, KeyEventKind};

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{anyhow, bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use tokio::process::Command;
 
 #[path = "vlm_cli_output.rs"]
@@ -79,9 +79,9 @@ impl VlmRunner {
             let output = super::native_probe::run_probe(command, crate::resource_scheduler::ResourceScheduler::shared(),
                 cancel.clone(), super::native_process::ProcessTracker::shared(), std::time::Duration::from_secs(5)).await?;
             if output.status.success() { return Ok(Self::new(binary)); }
-            last_error = Some(anyhow!("Installed llama.cpp CLI --version failed: {}", output.status));
+            last_error = Some(format_err!("Installed llama.cpp CLI --version failed: {}", output.status));
         }
-        Err(last_error.unwrap_or_else(|| anyhow!("llama-mtmd-cli runtime not installed; configure FILEID_LLAMA_CLI or install the runtime from Settings")))
+        Err(last_error.unwrap_or_else(|| format_err!("llama-mtmd-cli runtime not installed; configure FILEID_LLAMA_CLI or install the runtime from Settings")))
     }
 }
 
@@ -154,7 +154,7 @@ pub async fn caption(
         }
     verified.recheck(cancel.clone()).await?;
     let memory_mb = model_mb.checked_add(512)
-        .ok_or_else(|| super::native_admission::HostAdmissionError(anyhow!("VLM CLI host estimate overflow")))?;
+        .ok_or_else(|| super::native_admission::HostAdmissionError(format_err!("VLM CLI host estimate overflow")))?;
     let resources = super::native_admission::reserve_host(crate::resource_scheduler::ResourceScheduler::shared(),
         crate::resource_scheduler::Demand { memory_mb, cpu: 1, io: 1 }, cancel.clone()).await?;
     cmd.stdout(std::process::Stdio::piped());
@@ -176,7 +176,7 @@ pub(crate) async fn discrete_gpu_device(binary: &std::path::Path, cancel: &Arc<s
     use tokio::sync::Mutex;
     static CACHE: OnceLock<Mutex<HashMap<PathBuf, Option<String>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if cancel.load(std::sync::atomic::Ordering::Relaxed) { return Err(super::native_admission::HostAdmissionError(anyhow!("Native device probe cancelled")).into()); }
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) { return Err(super::native_admission::HostAdmissionError(format_err!("Native device probe cancelled")).into()); }
     if let Some(hit) = cache.lock().await.get(binary) { return Ok(hit.clone()); }
     let resolved = probe_discrete_gpu_device(binary, cancel).await?;
     cache.lock().await.insert(binary.to_path_buf(), resolved.clone());

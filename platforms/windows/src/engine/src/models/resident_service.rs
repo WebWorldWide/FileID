@@ -1,5 +1,5 @@
 use std::{path::PathBuf, sync::{Arc, OnceLock, atomic::{AtomicBool, AtomicUsize, Ordering}}, time::{Instant, Duration}, future::Future};
-use anyhow::{anyhow, Result};
+use crate::util::error::{format_err, Error, Result};
 use super::{vlm_server::VlmServer, model_provenance::VerifiedModel, runtime_cache::RuntimeInputs, native_admission::HostAdmissionError};
 use crate::resource_scheduler::ResourceScheduler;
 #[derive(PartialEq,Eq)]
@@ -41,52 +41,52 @@ impl ResidentService {
     pub(crate) async fn acquire_with<P:Future<Output=Result<VerifiedModel>>,K:Future<Output=Result<Key>>,L:Future<Output=Result<VlmServer>>>(
         self:&Arc<Self>,kind:&str,root:PathBuf,cancel:Arc<AtomicBool>,proof:impl FnOnce()->P,mut key:impl FnMut()->K,load:impl FnOnce(Arc<VerifiedModel>)->L,
     )->Result<ResidentLease> {
-        if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident owner closed")).into());}
+        if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident owner closed")).into());}
         self.waiters.fetch_add(1,Ordering::AcqRel);
         let waiting=Waiting(&self.waiters);
-        let mut state=tokio::select!{biased;_=wait_cancelled(&cancel)=>return Err(HostAdmissionError(anyhow!("Resident checkout cancelled")).into()),state=self.state.clone().lock_owned()=>state};
+        let mut state=tokio::select!{biased;_=wait_cancelled(&cancel)=>return Err(HostAdmissionError(format_err!("Resident checkout cancelled")).into()),state=self.state.clone().lock_owned()=>state};
         drop(waiting);
-        if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident owner closed")).into());}
-        if let Some(failure)=&state.failure{return Err(HostAdmissionError(anyhow!(failure.clone())).into());}
+        if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident owner closed")).into());}
+        if let Some(failure)=&state.failure{return Err(HostAdmissionError(format_err!(failure.clone())).into());}
         let verified=match &state.entry {
             Some(entry) if entry.root==root&&entry.proof.matches_kind(kind)=>{
                 let verified=entry.proof.clone();
                 if let Err(error)=verified.recheck(cancel.clone()).await {
                     if !cancel.load(Ordering::Relaxed)
-                        && let Err(cleanup)=retire(&mut state).await {return Err(HostAdmissionError(anyhow!("{error:#}; resident cleanup: {cleanup:#}")).into());}
+                        && let Err(cleanup)=retire(&mut state).await {return Err(HostAdmissionError(format_err!("{error:#}; resident cleanup: {cleanup:#}")).into());}
                     return Err(error);
                 }
                 verified
             },
             _=>Arc::new(proof().await?),
         };
-        if !verified.matches_kind(kind) {return Err(HostAdmissionError(anyhow!("Resident proof kind does not match request")).into());}
-        if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident owner closed")).into());}
-        if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident checkout cancelled")).into());}
+        if !verified.matches_kind(kind) {return Err(HostAdmissionError(format_err!("Resident proof kind does not match request")).into());}
+        if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident owner closed")).into());}
+        if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident checkout cancelled")).into());}
         let current=key().await?;
-        if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident owner closed")).into());}
-        if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident checkout cancelled")).into());}
+        if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident owner closed")).into());}
+        if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident checkout cancelled")).into());}
         let reusable=state.entry.as_ref().is_some_and(|entry|entry.root==root&&entry.proof.matches_kind(kind)&&entry.key==current&&current.cpu&&entry.server.reusable_idle());
         if reusable {
-            if self.closed.load(Ordering::Relaxed){retire(&mut state).await?;return Err(HostAdmissionError(anyhow!("Resident owner closed")).into());}
-            if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident checkout cancelled")).into());}
+            if self.closed.load(Ordering::Relaxed){retire(&mut state).await?;return Err(HostAdmissionError(format_err!("Resident owner closed")).into());}
+            if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident checkout cancelled")).into());}
             fileid_log::info!(model=kind,"Reusing owned CPU-policy process; native provider acceptance separate");
             return Ok(ResidentLease{service:self.clone(),state});
         }
         retire(&mut state).await?;
-        if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident owner closed")).into());}
-        if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident checkout cancelled")).into());}
+        if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident owner closed")).into());}
+        if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident checkout cancelled")).into());}
         let server=load(verified.clone()).await?;
         let validity=async {
-            if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident owner closed")).into());}
-            if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident checkout cancelled")).into());}
+            if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident owner closed")).into());}
+            if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident checkout cancelled")).into());}
             verified.recheck(cancel.clone()).await?;
-            if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident owner closed")).into());}
-            if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident checkout cancelled")).into());}
-            if key().await?!=current{return Err(HostAdmissionError(anyhow!("Resident runtime/policy changed during startup")).into());}
-            if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident owner closed")).into());}
-            if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(anyhow!("Resident checkout cancelled")).into());}
-            Ok::<_,anyhow::Error>(())
+            if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident owner closed")).into());}
+            if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident checkout cancelled")).into());}
+            if key().await?!=current{return Err(HostAdmissionError(format_err!("Resident runtime/policy changed during startup")).into());}
+            if self.closed.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident owner closed")).into());}
+            if cancel.load(Ordering::Relaxed){return Err(HostAdmissionError(format_err!("Resident checkout cancelled")).into());}
+            Ok::<_,Error>(())
         }.await;
         if let Err(error)=validity {
             let reason=format!("{error:#}");
@@ -94,28 +94,28 @@ impl ResidentService {
             if let Err(failure)=&cleanup {
                 let sticky=format!("{reason}; resident startup cleanup failed: {failure:#}");
                 state.failure=Some(sticky.clone());
-                return Err(HostAdmissionError(anyhow!(sticky)).into());
+                return Err(HostAdmissionError(format_err!(sticky)).into());
             }
             let typed=if error.downcast_ref::<HostAdmissionError>().is_some(){error}else{HostAdmissionError(error).into()};
-            return Err(cleanup.err().map_or(typed,|failure|HostAdmissionError(anyhow!("{reason}; resident startup cleanup failed: {failure:#}")).into()));
+            return Err(cleanup.err().map_or(typed,|failure|HostAdmissionError(format_err!("{reason}; resident startup cleanup failed: {failure:#}")).into()));
         }
         if self.closed.load(Ordering::Relaxed){
             let cleanup=server.shutdown().await;
             if let Err(failure)=cleanup {
                 let reason=format!("Resident cleanup failed: {failure:#}");
                 state.failure=Some(reason.clone());
-                return Err(HostAdmissionError(anyhow!("Resident owner closed; {reason}")).into());
+                return Err(HostAdmissionError(format_err!("Resident owner closed; {reason}")).into());
             }
-            return Err(HostAdmissionError(anyhow!("Resident owner closed")).into());
+            return Err(HostAdmissionError(format_err!("Resident owner closed")).into());
         }
         if cancel.load(Ordering::Relaxed){
             let cleanup=server.shutdown().await;
             if let Err(failure)=cleanup {
                 let reason=format!("Resident cleanup failed: {failure:#}");
                 state.failure=Some(reason.clone());
-                return Err(HostAdmissionError(anyhow!("Resident checkout cancelled; {reason}")).into());
+                return Err(HostAdmissionError(format_err!("Resident checkout cancelled; {reason}")).into());
             }
-            return Err(HostAdmissionError(anyhow!("Resident checkout cancelled")).into());
+            return Err(HostAdmissionError(format_err!("Resident checkout cancelled")).into());
         }
         state.entry=Some(Entry{proof:verified,root,key:current,server});state.last_used=Instant::now();
         Ok(ResidentLease{service:self.clone(),state})
@@ -127,7 +127,7 @@ impl ResidentService {
     }
     pub(crate) async fn shutdown(&self)->Result<()> {
         self.closed.store(true,Ordering::Relaxed);self.stopped.notify_one();
-        let mut state=tokio::time::timeout(Duration::from_secs(8),self.state.lock()).await.map_err(|_|HostAdmissionError(anyhow!("Resident shutdown waits on active job; native tracker must reap")))?;
+        let mut state=tokio::time::timeout(Duration::from_secs(8),self.state.lock()).await.map_err(|_|HostAdmissionError(format_err!("Resident shutdown waits on active job; native tracker must reap")))?;
         retire(&mut state).await
     }
 }
@@ -141,7 +141,7 @@ impl ResidentLease {
 }
 impl Drop for ResidentLease {fn drop(&mut self){self.state.last_used=Instant::now();}}
 async fn retire(state:&mut State)->Result<()> {
-    if let Some(entry)=state.entry.take()&& let Err(error)=entry.server.shutdown().await{let reason=format!("Resident cleanup failed: {error:#}");state.failure=Some(reason.clone());return Err(HostAdmissionError(anyhow!(reason)).into());}
-    if let Some(failure)=&state.failure{return Err(HostAdmissionError(anyhow!(failure.clone())).into());}Ok(())
+    if let Some(entry)=state.entry.take()&& let Err(error)=entry.server.shutdown().await{let reason=format!("Resident cleanup failed: {error:#}");state.failure=Some(reason.clone());return Err(HostAdmissionError(format_err!(reason)).into());}
+    if let Some(failure)=&state.failure{return Err(HostAdmissionError(format_err!(failure.clone())).into());}Ok(())
 }
 async fn wait_cancelled(cancel:&AtomicBool){while !cancel.load(Ordering::Relaxed){tokio::time::sleep(Duration::from_millis(25)).await;}}

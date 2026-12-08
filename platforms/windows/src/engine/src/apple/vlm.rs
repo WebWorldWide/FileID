@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
@@ -206,8 +206,8 @@ pub fn model_spec(kind: &str) -> Result<Value> {
     let (_, display, ram) = MODELS
         .iter()
         .find(|(id, _, _)| *id == kind)
-        .ok_or_else(|| anyhow!("This description model can’t run on this Mac."))?;
-    let repo = repo(kind).ok_or_else(|| anyhow!("This description model isn’t available to download yet."))?;
+        .ok_or_else(|| format_err!("This description model can’t run on this Mac."))?;
+    let repo = repo(kind).ok_or_else(|| format_err!("This description model isn’t available to download yet."))?;
     let license_name = match repo.license.as_str() {
         "Apache-2.0" => "Apache License 2.0",
         "Gemma" => "Gemma Terms of Use",
@@ -373,7 +373,7 @@ impl Resident {
                 scheduler.reserve(Demand { memory_mb, cpu: 0, io: 0 }, Priority::Interactive, || flag.load(Ordering::Acquire))
             })
             .await
-            .map_err(|error| anyhow!(error))??;
+            .map_err(|error| format_err!(error))??;
             request(&json!({"op": "load", "model": spec}), cancel, &mut progress).await?;
             lease.retain_memory();
             state.memory = Some(lease);
@@ -437,7 +437,7 @@ impl MlxLease {
             scheduler.reserve(Demand { memory_mb, cpu: 0, io: 0 }, Priority::Interactive, || flag.load(Ordering::Acquire))
         })
         .await
-        .map_err(|error| anyhow!(error))??;
+        .map_err(|error| format_err!(error))??;
         lease.retain_memory();
         self.state.memory = Some(lease);
         self.state.kind = Some(self.kind.clone());

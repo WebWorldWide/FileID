@@ -1,7 +1,7 @@
-//! Golden output captured from anyhow 1.0.105: the engine's error strings travel over IPC, so `{}`, `{:#}`, `{:?}` and
+//! Golden output captured from anyhow 1.0.105, which `util::error` replaced: the engine's error strings travel over IPC, so `{}`, `{:#}`, `{:?}` and
 //! `{:#?}` must stay byte-identical.
 
-use anyhow::{anyhow as format_err, bail, ensure, Context, Error, Result};
+use super::error::{bail, ensure, format_err, Context, Error, Result};
 
 #[derive(Debug)]
 struct Outer {
@@ -64,7 +64,6 @@ fn cases() -> Vec<(&'static str, Vec<String>)> {
     let io_ctx = Err::<(), _>(not_found()).context("opening catalog").unwrap_err();
     let nested = Err::<(), _>(not_found())
         .context("reading header")
-        .map_err(Error::from)
         .context("opening catalog")
         .with_context(|| format!("scanning {}", "/a/b"))
         .unwrap_err();
@@ -116,8 +115,8 @@ fn cases() -> Vec<(&'static str, Vec<String>)> {
             format!("{}", io_ctx.downcast_ref::<std::io::Error>().is_some()),
             format!("{}", io_ctx.downcast_ref::<&str>().is_some()),
             format!("{}", nested.downcast_ref::<std::io::Error>().is_some()),
-            format!("{}", nested.downcast_ref::<&str>().map(|s| s.to_string()).unwrap_or_default()),
-            format!("{}", nested.downcast_ref::<String>().cloned().unwrap_or_default()),
+            nested.downcast_ref::<&str>().map(|s| s.to_string()).unwrap_or_default(),
+            nested.downcast_ref::<String>().cloned().unwrap_or_default(),
             format!("{}", option.downcast_ref::<&str>().is_some()),
             format!("{}", new_outer.downcast_ref::<Outer>().is_some()),
             format!("{}", new_outer.downcast_ref::<std::io::Error>().is_some()),
@@ -133,7 +132,7 @@ fn cases() -> Vec<(&'static str, Vec<String>)> {
             format!("{}", nested.chain().filter_map(|c| c.downcast_ref::<std::io::Error>()).count()),
             format!("{}", new_outer_ctx.chain().filter(|c| c.is::<Outer>()).count()),
             format!("{}", io_q.downcast_ref::<std::io::Error>().map(|e| e.kind() == std::io::ErrorKind::NotFound).unwrap_or(false)),
-            format!("{}", nested.source().map(|s| s.to_string()).unwrap_or_default()),
+            nested.source().map(|s| s.to_string()).unwrap_or_default(),
         ]),
     ]
 }
@@ -348,4 +347,11 @@ fn formatting_and_downcasts_match_the_anyhow_golden_output() {
         assert_eq!(name, golden_name);
         assert_eq!(values, golden_values, "{name}");
     }
+}
+
+#[test]
+fn an_error_is_one_pointer_wide() {
+    assert_eq!(size_of::<Error>(), size_of::<usize>());
+    assert_eq!(size_of::<Result<()>>(), size_of::<usize>());
+    assert_eq!(size_of::<Option<Error>>(), size_of::<usize>());
 }

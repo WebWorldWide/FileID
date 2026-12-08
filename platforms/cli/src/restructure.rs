@@ -6,12 +6,12 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
 use fileid_engine::ipc::{RestructureApplyResult, RestructureMove};
 use fileid_engine::pipeline::restructure::{
     FileForClassify, PlannedIdentity, ProposedMove, classify,
 };
 use fileid_engine::pipeline::restructure_apply::RestructureApply;
+use fileid_engine::util::error::{Context, Result, bail};
 use fileid_engine::util::sync::Mutex;
 use rusqlite::params;
 use serde::ser::{Error as _, SerializeSeq};
@@ -164,7 +164,7 @@ pub fn run(
     root: Option<PathBuf>,
 ) -> Result<()> {
     if plan && apply {
-        anyhow::bail!("--plan and --apply are mutually exclusive; choose one");
+        bail!("--plan and --apply are mutually exclusive; choose one");
     }
     // Neither flag is the read-only plan; every branch keys off `apply`.
     ctx.require_db_exists()?;
@@ -196,7 +196,7 @@ pub fn run(
         )?
         .max(0) as u64;
     if file_count == 0 {
-        anyhow::bail!(
+        bail!(
             "no scanned files are under {}. Run `fileid scan` on that folder first.",
             library_root.display()
         );
@@ -384,7 +384,7 @@ fn resolve_library_root(conn: &rusqlite::Connection, root: Option<PathBuf>) -> R
     }
     let (common, _) = library_root(conn)?.context("library has no indexed files")?;
     if common.parent().is_none() {
-        anyhow::bail!(
+        bail!(
             "this library's files span multiple top-level locations with no \
              shared parent folder, so there's no safe root to organize into. \
              Re-run with an explicit destination, e.g. `fileid restructure <ROOT>`."
@@ -438,7 +438,7 @@ fn apply_spooled(
     let verb = if symlinks { "symlink" } else { "move" };
     let refusal = read_only_refusal(spool)?;
     if !dry_run && let Some(sentence) = &refusal {
-        anyhow::bail!("{sentence}");
+        bail!("{sentence}");
     }
     let dry_run_notice = refusal.map(|sentence| format!("{sentence} Apply would be refused."));
 
@@ -585,12 +585,9 @@ fn read_only_refusal(spool: &PlanSpool) -> Result<Option<String>> {
 }
 
 /// Maps an apply result to an exit status. Privilege refusals are not counted in `failed`, so `failed` alone would report success for a run that moved nothing.
-fn apply_outcome(
-    result: &RestructureApplyResult,
-    first_failure: Option<&str>,
-) -> anyhow::Result<()> {
+fn apply_outcome(result: &RestructureApplyResult, first_failure: Option<&str>) -> Result<()> {
     if let Some(pe) = &result.privilege_error {
-        anyhow::bail!(
+        bail!(
             "restructure: symlink mode was refused ({pe}); {} move(s) applied, the rest were abandoned",
             result.applied
         );
@@ -599,7 +596,7 @@ fn apply_outcome(
         let reason = first_failure
             .map(|f| format!(" (first: {f})"))
             .unwrap_or_default();
-        anyhow::bail!("restructure: {} move(s) failed{reason}", result.failed);
+        bail!("restructure: {} move(s) failed{reason}", result.failed);
     }
     Ok(())
 }

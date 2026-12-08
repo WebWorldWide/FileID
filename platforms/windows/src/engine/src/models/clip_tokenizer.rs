@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use anyhow::{Context, Result};
+use crate::util::error::{bail, format_err, Context, Result};
 use serde_json::Value;
 
 const SOT: u32 = 49406;
@@ -26,13 +26,13 @@ pub struct ClipTokenizer {
 impl ClipTokenizer {
     pub fn new(vocab_json: &str, merges_txt: &str) -> Result<Self> {
         let value: Value = serde_json::from_str(vocab_json).context("parsing vocab.json")?;
-        let obj = value.as_object().ok_or_else(|| anyhow::anyhow!("vocab.json not an object"))?;
+        let obj = value.as_object().ok_or_else(|| format_err!("vocab.json not an object"))?;
         if obj.len() > MAX_VOCAB {
-            anyhow::bail!("vocab.json has {} entries (max {MAX_VOCAB})", obj.len());
+            bail!("vocab.json has {} entries (max {MAX_VOCAB})", obj.len());
         }
         let mut vocab = HashMap::with_capacity(obj.len());
         for (k, v) in obj {
-            let id = v.as_u64().ok_or_else(|| anyhow::anyhow!("vocab id not int"))? as u32;
+            let id = v.as_u64().ok_or_else(|| format_err!("vocab id not int"))? as u32;
             vocab.insert(k.clone(), id);
         }
 
@@ -42,7 +42,7 @@ impl ClipTokenizer {
                 continue;
             }
             if merges.len() >= MAX_MERGES {
-                anyhow::bail!("merges.txt exceeds {MAX_MERGES} merge rules");
+                bail!("merges.txt exceeds {MAX_MERGES} merge rules");
             }
             let mut parts = line.split_whitespace();
             let l = parts.next();

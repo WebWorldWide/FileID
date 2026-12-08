@@ -10,7 +10,7 @@ use crate::ipc::{
 use crate::pipeline::near_duplicate_grouping::{self as ndg, Item, Thresholds, CLIPS, TAKES};
 use crate::util::content_hash::FULL_HASH_MAX_BYTES;
 use crate::pipeline::take_scoring::{self, Box2, Face, Luma, Shot, Signals};
-use anyhow::{ensure, Result};
+use crate::util::error::{ensure, format_err, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use crate::util::sha256::Sha256;
 use std::collections::{HashMap, HashSet};
@@ -59,7 +59,7 @@ pub const MAX_PAGE: usize = 100;
 pub fn page_bounds(offset: Option<i64>, limit: Option<usize>) -> Result<(usize, usize)> {
     let limit = limit.unwrap_or(MAX_PAGE);
     ensure!((1..=MAX_PAGE).contains(&limit), "Invalid take group limit");
-    let offset = usize::try_from(offset.unwrap_or(0)).map_err(|_| anyhow::anyhow!("Invalid take group offset"))?;
+    let offset = usize::try_from(offset.unwrap_or(0)).map_err(|_| format_err!("Invalid take group offset"))?;
     Ok((offset, limit))
 }
 
@@ -422,7 +422,7 @@ impl YuNetFaces {
             let held = TAKE_FACES.with(
                 || {
                     let loaded = Self::load();
-                    anyhow::ensure!(loaded.model.is_some(), "face detector not installed");
+                    ensure!(loaded.model.is_some(), "face detector not installed");
                     Ok(loaded)
                 },
                 |faces| {

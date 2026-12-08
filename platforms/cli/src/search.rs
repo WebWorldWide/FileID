@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
-use anyhow::Result;
+use fileid_engine::util::error::{Result, bail};
 use rusqlite::params;
 
 use crate::context::{Ctx, display_path, escape_like, file_size_i64, print_json, resolve_file_id};
@@ -65,7 +65,7 @@ pub fn run(ctx: &Ctx, terms: &[String], similar: Option<&str>, limit: usize) -> 
     let raw = terms.join(" ");
     let raw = raw.trim();
     if raw.is_empty() {
-        anyhow::bail!("empty search query");
+        bail!("empty search query");
     }
     ctx.require_db_exists()?;
     let conn = fileid_engine::db::open_read(&ctx.db)?;
@@ -391,7 +391,7 @@ fn absent(ctx: &Ctx, kind: &str, msg: &str, seed_id: Option<i64>) -> Result<()> 
             "seedId": seed_id,
         }));
     }
-    anyhow::bail!("similarity search unavailable: {msg}")
+    bail!("similarity search unavailable: {msg}")
 }
 
 #[cfg(test)]

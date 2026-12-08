@@ -3,7 +3,7 @@
 
 use super::ffi;
 use crate::util::own_video::{self, Frame};
-use anyhow::{Context, Result, bail, ensure};
+use crate::util::error::{bail, ensure, format_err, Context, Result};
 use fileid_video::{Codec, KeyframeSample, nal};
 use std::path::Path;
 
@@ -19,7 +19,7 @@ pub(crate) fn keyframe_25pct(path: &Path) -> Result<Frame> {
 }
 
 fn decode_with_videotoolbox(sample: &KeyframeSample) -> Result<Frame> {
-    let input = nal::decoder_input(sample).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let input = nal::decoder_input(sample).map_err(|error| format_err!("{error}"))?;
     let mut sets = Vec::new();
     for set in &input.parameter_sets {
         sets.extend(u16::try_from(set.len()).context("parameter set too large")?.to_be_bytes());

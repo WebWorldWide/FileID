@@ -1,3 +1,4 @@
+use crate::util::error::format_err;
 use super::*;
 use crate::commands::deep_analyze::{emit_batch_terminal_after_cleanup, ScopeFailure, STOPPED_BY_HELPER};
 use crate::commands::deep_scope::ScopeError;
@@ -164,7 +165,7 @@ async fn batch_cleanup_scope_error_terminal_preserves_reason_and_counts_after_re
 }
 #[tokio::test]
 async fn batch_cleanup_host_error_terminal_preserves_reason_and_cancel_after_reap() {
-    let host = ScopeFailure::from_error(&anyhow::Error::new(crate::models::native_admission::HostAdmissionError(anyhow::anyhow!(
+    let host = ScopeFailure::from_error(&crate::util::error::Error::new(crate::models::native_admission::HostAdmissionError(format_err!(
         "generated host admission refused"
     ))));
     assert_eq!(host.message, STOPPED_BY_HELPER);

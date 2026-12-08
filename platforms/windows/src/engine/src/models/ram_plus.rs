@@ -5,10 +5,10 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result, compat as anyhow};
 use ndarray::Array4;
 
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference_shim::{load_session, Dim, InferenceSession, InputSpec};
 
 const IMAGENET_MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const IMAGENET_STD: [f32; 3] = [0.229, 0.224, 0.225];

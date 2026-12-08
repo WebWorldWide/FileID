@@ -5,7 +5,7 @@ use crate::ipc::{
 };
 use super::media_recipes;
 use crate::util::{path_safety::stable_path_hash, read_only};
-use anyhow::{bail, Context, Result};
+use crate::util::error::{bail, Context, Result};
 use fileid_image::{Filter, Format, Image, Layout, Limits};
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -93,7 +93,7 @@ struct Receipt {
     recovery_published: Option<bool>,
 }
 
-fn export_failure_message(error: &anyhow::Error, folder: Option<&str>, exported: usize, total: usize) -> String {
+fn export_failure_message(error: &crate::util::error::Error, folder: Option<&str>, exported: usize, total: usize) -> String {
     use crate::util::user_message::{io_cause, IoCause};
     let progress = if exported > 0 {
         format!(
@@ -117,7 +117,7 @@ fn export_failure_message(error: &anyhow::Error, folder: Option<&str>, exported:
 }
 
 /// What the user sees for a failed request: FileID's own sentences pass through, raw OS and database text never does.
-fn user_message(error: &anyhow::Error) -> String {
+fn user_message(error: &crate::util::error::Error) -> String {
     use crate::util::user_message::io_cause;
     if io_cause(error).is_some() {
         return export_failure_message(error, None, 0, 0);
@@ -1122,9 +1122,10 @@ fn foundation_standardized(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::format_err;
     #[test]
     fn export_failures_name_the_cause_in_plain_words() {
-        let full = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::StorageFull)).context("copying");
+        let full = crate::util::error::Error::from(std::io::Error::from(std::io::ErrorKind::StorageFull)).context("copying");
         assert_eq!(
             super::export_failure_message(&full, Some("/Volumes/Photos"), 1, 6),
             "There isn’t enough free space in /Volumes/Photos. Free up space or choose another folder. 1 of 6 files was exported."
@@ -1133,15 +1134,15 @@ mod tests {
             super::export_failure_message(&full, Some("/Volumes/Photos"), 0, 1),
             "There isn’t enough free space in /Volumes/Photos. Free up space or choose another folder."
         );
-        let read_only = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::ReadOnlyFilesystem));
+        let read_only = crate::util::error::Error::from(std::io::Error::from(std::io::ErrorKind::ReadOnlyFilesystem));
         assert_eq!(
             super::export_failure_message(&read_only, Some("/Volumes/Disk"), 2, 5),
             "/Volumes/Disk is on a read-only disk, so FileID can’t save there. Choose another folder. 2 of 5 files were exported."
         );
-        let other = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut));
+        let other = crate::util::error::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut));
         let message = super::export_failure_message(&other, None, 0, 1);
         assert!(message.starts_with("Export didn’t finish.") && !message.contains("os error"), "{message}");
-        assert_eq!(super::export_failure_message(&anyhow::anyhow!("A source changed after preview. Preview again."), None, 0, 1), "A source changed after preview. Preview again.");
+        assert_eq!(super::export_failure_message(&format_err!("A source changed after preview. Preview again."), None, 0, 1), "A source changed after preview. Preview again.");
     }
 
     #[test]

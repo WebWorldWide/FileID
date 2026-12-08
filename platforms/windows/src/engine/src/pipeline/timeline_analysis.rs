@@ -1,7 +1,7 @@
 //! Pure timeline logic: the windows, samples and chapters proposed for a video.
 
 use crate::ipc::CatalogChapter;
-use anyhow::Result;
+use crate::util::error::{format_err, Error, Result};
 use serde::Deserialize;
 use std::collections::HashSet;
 
@@ -159,8 +159,8 @@ pub fn windows(duration: f64, signals: &[Signal]) -> Vec<Window> {
     result
 }
 
-fn invalid_response() -> anyhow::Error {
-    anyhow::anyhow!("The visual model did not return valid moment evidence. This interval remains incomplete.")
+fn invalid_response() -> Error {
+    format_err!("The visual model did not return valid moment evidence. This interval remains incomplete.")
 }
 
 pub fn parse_moments(raw: &str, times: &[f64]) -> Result<Vec<Moment>> {

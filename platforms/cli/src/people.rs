@@ -1,7 +1,7 @@
 //! People come from the engine's face clustering, so this is empty until a full scan with face models has run.
 
-use anyhow::Result;
 use fileid_engine::read::people::active_people;
+use fileid_engine::util::error::Result;
 
 use crate::context::{Ctx, print_json, terminal_text, truncate};
 

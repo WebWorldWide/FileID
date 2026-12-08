@@ -1,6 +1,6 @@
 use crate::util::hex;
 use std::{path::PathBuf, sync::{Arc, atomic::{AtomicBool, Ordering}}, io::Read};
-use anyhow::{anyhow, bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use crate::util::sha256::Sha256;
 use super::native_admission::{reserve_host, HostAdmissionError};
 use crate::resource_scheduler::{Demand,ResourceScheduler};
@@ -33,7 +33,7 @@ pub(crate) async fn capture_paths(paths:Vec<PathBuf>,cancel:Arc<AtomicBool>)->Re
             inputs.push((path,identity));
         }
         if cancelled(){bail!("Runtime fingerprint cancelled");}Ok(RuntimeInputs(inputs))
-    }).await.map_err(|e|HostAdmissionError(anyhow!(e)))?.map_err(|e|HostAdmissionError(e).into())
+    }).await.map_err(|e|HostAdmissionError(format_err!(e)))?.map_err(|e|HostAdmissionError(e).into())
 }
 fn same(a:&std::fs::Metadata,b:&std::fs::Metadata)->Result<bool> {
     let result=a.is_file()&&b.is_file()&&a.len()==b.len()&&a.modified()?==b.modified()?;

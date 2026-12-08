@@ -5,10 +5,10 @@
 use crate::util::vector_math::l2_normalize;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result, compat as anyhow};
 use ndarray::Array4;
 
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference_shim::{load_session, Dim, InferenceSession, InputSpec};
 
 /// A model with another width is substituted or corrupt; rejecting it keeps off-dimension blobs out of clip_embeddings,
 /// where they would poison scene-tag dot products (`scene_vocab::dot` folds over min(len)) and semantic search.

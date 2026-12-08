@@ -2,7 +2,7 @@
 
 use std::path::{Component, Path, PathBuf};
 #[cfg(windows)]
-use anyhow::Context;
+use crate::util::error::{bail, Context};
 
 /// True iff `name` is exactly one path component this platform can store. The path-traversal guard for `renameFiles` and Organize destinations; conservative, since the destination is computed by joining to a directory.
 ///
@@ -564,7 +564,7 @@ pub(crate) unsafe fn nt_rename_relative(
 }
 
 #[cfg(windows)]
-pub(crate) fn windows_handle_path(file: &std::fs::File) -> anyhow::Result<std::path::PathBuf> {
+pub(crate) fn windows_handle_path(file: &std::fs::File) -> crate::util::error::Result<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
@@ -591,7 +591,7 @@ pub(crate) fn windows_handle_path(file: &std::fs::File) -> anyhow::Result<std::p
 }
 
 #[cfg(windows)]
-pub(crate) fn open_windows_directory_lock(path: &std::path::Path) -> anyhow::Result<std::fs::File> {
+pub(crate) fn open_windows_directory_lock(path: &std::path::Path) -> crate::util::error::Result<std::fs::File> {
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::FromRawHandle;
     use windows::core::PCWSTR;
@@ -626,7 +626,7 @@ pub(crate) fn open_windows_directory_lock(path: &std::path::Path) -> anyhow::Res
         unsafe {
             let _ = windows::Win32::Foundation::CloseHandle(handle);
         }
-        anyhow::bail!("restore path contains a junction or reparse point");
+        bail!("restore path contains a junction or reparse point");
     }
     Ok(unsafe { std::fs::File::from_raw_handle(handle.0 as _) })
 }

@@ -5560,3 +5560,11 @@ The owner asked for `fileid-llm` to be faster than vLLM and TensorFold and to ta
   - Accepted cost: on Windows a PDF that `fileid-pdf` declines (over 64 MiB, encrypted, unmapped fonts) now gets no text. The fix is to extend `fileid-pdf`, not to bring pdfium back.
   - The Windows renderer's tests run only on hosted Windows CI.
 
+
+## 2026-12-08 — anyhow replaced by `util::error` (`agent/cleanup`)
+
+- **What.** `platforms/windows/src/engine/src/util/error.rs` provides `Error`, `Result`, `Context` (for `Result` and `Option`), `format_err!`, `bail!`, `ensure!`, `chain`, `downcast_ref` and `is`. The engine, CLI, TUI and GTK app use it through the engine library (they already depend on it), so there is one copy and no new crate.
+- **Same bytes.** Engine error strings travel over IPC and the apps show them. `{}`, `{:#}`, `{:?}` and `{:#?}` match anyhow 1.0.105 exactly; `util/error_tests.rs` holds golden output captured from anyhow before the switch (messages, format arguments, context on std and engine errors, `Option` context, multi-line causes, source chains, downcasts through context layers).
+- **Same shape, less work.** `Error` is one pointer, like anyhow's: the vtable lives at the head of the single allocation, which is the module's only `unsafe`. One allocation per error or context layer, none on the `Ok` path. No backtrace is captured; nothing in the repository reads one and no script sets `RUST_BACKTRACE`. With `RUST_BACKTRACE=1` set, anyhow appended a stack trace to `{:?}`; this does not.
+- **Not covered.** `downcast` by value, `downcast_mut`, `root_cause`, `Error::from_boxed` and `ensure!` without a message: nothing used them.
+- **tract.** tract returns `anyhow::Error`, and a `From<anyhow::Error>` impl would overlap the blanket `From<E: std::error::Error>` (E0119: anyhow could add the trait impl upstream). So `models/inference.rs` stays on anyhow, `models/inference_shim.rs` hands its sessions to the model wrappers with engine errors (the anyhow chain kept as the source, so text is unchanged), and `util::error::compat` lets the wrappers keep `anyhow::`-qualified macro paths while another branch rewrites them. anyhow stays an optional dependency of the `ml` feature, already in the graph through tract. When tract goes: delete the shim, `compat`, the optional dependency and the `dep:anyhow` in `ml`.

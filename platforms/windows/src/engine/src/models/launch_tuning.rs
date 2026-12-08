@@ -1,7 +1,7 @@
 //! Per-machine llama-server launch tuning from `fileid-bench --tune`. A profile from a different machine, or one
 //! containing anything outside the allowlist, is ignored and the server starts with defaults.
 
-use anyhow::{bail, Result};
+use crate::util::error::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 

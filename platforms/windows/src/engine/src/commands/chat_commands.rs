@@ -4,7 +4,7 @@
 use super::chat_actions::{self, Context, Resolution};
 use super::chat_facts::{totals, Filter, ANALYZABLE};
 use super::chat_intent::{count_label, imperative_words, noun, parse_intent, Intent};
-use anyhow::Result;
+use crate::util::error::Result;
 use rusqlite::{params, Connection};
 
 const CONFIRM_VERBS: [&str; 10] = ["apply", "accept", "confirm", "approve", "proceed", "execute", "yes", "yeah", "yep", "sure"];

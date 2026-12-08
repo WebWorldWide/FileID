@@ -6,11 +6,11 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result, compat as anyhow};
 use ndarray::Array4;
 
 use super::face_geometry::Detection;
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference_shim::{load_session, Dim, InferenceSession, InputSpec};
 
 const INPUT: usize = 256;
 const POINTS: usize = 478;

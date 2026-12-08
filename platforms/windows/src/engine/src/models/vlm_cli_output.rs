@@ -1,5 +1,5 @@
 use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
-use anyhow::{anyhow, bail, Context, Result};
+use crate::util::error::{bail, format_err, Context, Result};
 use tokio::{io::{AsyncBufReadExt, AsyncReadExt, BufReader}, process::Command};
 use crate::resource_scheduler::Lease;
 use super::super::native_process::{OwnedProcess, ProcessTracker};
@@ -35,7 +35,7 @@ pub(super) async fn run_caption_command(
     }), done: false };
     let result = tokio::select! {
         biased;
-        _ = wait_cancelled(&cancel) => Err(anyhow!("cancelled")),
+        _ = wait_cancelled(&cancel) => Err(format_err!("cancelled")),
         result = async {
             let mut reader = BufReader::new(stdout.take(MAX_STDOUT + 1)).lines();
             let mut text = String::new(); let mut consumed = 0_u64;
@@ -69,7 +69,7 @@ pub(super) async fn run_caption_command(
     if !drain.done {
         drain.task.abort(); let joined = (&mut drain.task).await; drain.done = true;
         if let Err(error) = joined
-            && !error.is_cancelled() { return Err(anyhow!("VLM CLI stderr cleanup failed: {error}; native cleanup: {cleanup:?}")); }
+            && !error.is_cancelled() { return Err(format_err!("VLM CLI stderr cleanup failed: {error}; native cleanup: {cleanup:?}")); }
     }
     match cleanup {
         Ok(()) => result,

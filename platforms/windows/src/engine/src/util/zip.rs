@@ -7,17 +7,17 @@
 
 use std::path::Path;
 
-use anyhow::Context;
+use crate::util::error::{bail, format_err, Context};
 use fileid_zip::{Archive, Limits};
 
-pub(crate) fn extract_into_parent(zip_path: &Path) -> anyhow::Result<()> {
+pub(crate) fn extract_into_parent(zip_path: &Path) -> crate::util::error::Result<()> {
     const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
     const MAX_ENTRY_BYTES: u64 = 1024 * 1024 * 1024;
     const MAX_ENTRIES: usize = 10_000;
 
     let parent = zip_path
         .parent()
-        .ok_or_else(|| anyhow::anyhow!("zip has no parent dir"))?;
+        .ok_or_else(|| format_err!("zip has no parent dir"))?;
     let stage = parent.join(format!(".fileid-extract-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir(&stage).context("creating private zip staging directory")?;
 
@@ -39,7 +39,7 @@ fn extract_archive(
     max_bytes: u64,
     max_entry_bytes: u64,
     max_entries: usize,
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     let stage_canon = std::fs::canonicalize(stage).context("canonicalizing zip staging root")?;
 
     let file = std::fs::File::open(zip_path).context("opening zip")?;
@@ -47,7 +47,7 @@ fn extract_archive(
         max_entries,
         ..Limits::default()
     };
-    let mut archive = Archive::new(file, &limits).map_err(|error| anyhow::anyhow!("reading zip directory: {error}"))?;
+    let mut archive = Archive::new(file, &limits).map_err(|error| format_err!("reading zip directory: {error}"))?;
 
     let mut total_bytes: u64 = 0;
     let mut total_written: u64 = 0;
@@ -55,7 +55,7 @@ fn extract_archive(
         let info = archive.get(i).context("zip entry")?;
         let name = info
             .enclosed_name()
-            .ok_or_else(|| anyhow::anyhow!("zip contains an entry with an unsafe name"))?;
+            .ok_or_else(|| format_err!("zip contains an entry with an unsafe name"))?;
         let dest = stage_canon.join(&name);
         if info.is_dir() {
             create_staged_dir(&stage_canon, &dest)?;
@@ -70,7 +70,7 @@ fn extract_archive(
         }
         let entry_size = info.size();
         if entry_size > max_entry_bytes {
-            anyhow::bail!(
+            bail!(
                 "zip rejected: entry '{}' claims {} bytes (per-entry cap {})",
                 name.display(),
                 entry_size,
@@ -79,7 +79,7 @@ fn extract_archive(
         }
         // Cheap early-out on an honest header; the authoritative cap is charged the actual bytes after the copy.
         if total_bytes.saturating_add(entry_size) > max_bytes {
-            anyhow::bail!("zip rejected: cumulative size exceeds {} bytes", max_bytes);
+            bail!("zip rejected: cumulative size exceeds {} bytes", max_bytes);
         }
         total_bytes = total_bytes.saturating_add(entry_size);
         let mut entry = archive.open(i).context("zip entry")?;
@@ -101,7 +101,7 @@ fn extract_archive(
             .with_context(|| format!("writing {}", dest.display()))?;
         if written > entry_cap {
             let _ = std::fs::remove_file(&dest);
-            anyhow::bail!(
+            bail!(
                 "zip rejected: '{}' decompressed past the byte cap (bomb?)",
                 name.display()
             );
@@ -111,20 +111,20 @@ fn extract_archive(
         if let Ok(real) = std::fs::canonicalize(&dest)
             && !real.starts_with(&stage_canon) {
                 let _ = std::fs::remove_file(&dest);
-                anyhow::bail!("zip entry escaped extraction root: {}", dest.display());
+                bail!("zip entry escaped extraction root: {}", dest.display());
             }
     }
     Ok(())
 }
 
-fn create_staged_dir(stage_canon: &Path, dest: &Path) -> anyhow::Result<()> {
+fn create_staged_dir(stage_canon: &Path, dest: &Path) -> crate::util::error::Result<()> {
     let relative = dest
         .strip_prefix(stage_canon)
         .context("staged directory escaped extraction root")?;
     let mut current = stage_canon.to_path_buf();
     for component in relative.components() {
         let std::path::Component::Normal(name) = component else {
-            anyhow::bail!("invalid staged directory component");
+            bail!("invalid staged directory component");
         };
         current.push(name);
         match std::fs::create_dir(&current) {
@@ -132,20 +132,20 @@ fn create_staged_dir(stage_canon: &Path, dest: &Path) -> anyhow::Result<()> {
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 let metadata = std::fs::symlink_metadata(&current)?;
                 if !metadata.is_dir() || metadata.file_type().is_symlink() {
-                    anyhow::bail!("staged path is not a real directory: {}", current.display());
+                    bail!("staged path is not a real directory: {}", current.display());
                 }
             }
             Err(error) => return Err(error).context("creating staged directory"),
         }
         let real = std::fs::canonicalize(&current)?;
         if !real.starts_with(stage_canon) {
-            anyhow::bail!("staged directory escaped extraction root: {}", real.display());
+            bail!("staged directory escaped extraction root: {}", real.display());
         }
     }
     Ok(())
 }
 
-fn promote_staged(stage: &Path, parent: &Path) -> anyhow::Result<()> {
+fn promote_staged(stage: &Path, parent: &Path) -> crate::util::error::Result<()> {
     promote_staged_with(stage, parent, |path| std::fs::create_dir_all(path))
 }
 
@@ -153,13 +153,13 @@ fn promote_staged_with<F>(
     stage: &Path,
     parent: &Path,
     mut create_backup_dir: F,
-) -> anyhow::Result<()>
+) -> crate::util::error::Result<()>
 where
     F: FnMut(&Path) -> std::io::Result<()>,
 {
     let parent_meta = std::fs::symlink_metadata(parent).context("inspecting zip destination root")?;
     if !parent_meta.is_dir() || parent_meta.file_type().is_symlink() {
-        anyhow::bail!("zip destination root is not a real directory");
+        bail!("zip destination root is not a real directory");
     }
 
     let backup = parent.join(format!(".fileid-backup-{}", crate::util::uuid::Uuid::new_v4()));
@@ -185,7 +185,7 @@ where
         match std::fs::symlink_metadata(parent.join(relative)) {
             Ok(metadata) if metadata.is_dir() => {
                 let _ = std::fs::remove_dir_all(&backup);
-                anyhow::bail!(
+                bail!(
                     "zip file conflicts with existing directory: {}",
                     relative.display()
                 );
@@ -271,11 +271,11 @@ where
     Ok(())
 }
 
-fn ensure_real_destination_dirs(root: &Path, relative: &Path) -> anyhow::Result<()> {
+fn ensure_real_destination_dirs(root: &Path, relative: &Path) -> crate::util::error::Result<()> {
     let mut current = root.to_path_buf();
     for component in relative.components() {
         let std::path::Component::Normal(name) = component else {
-            anyhow::bail!("invalid zip destination component");
+            bail!("invalid zip destination component");
         };
         current.push(name);
         match std::fs::create_dir(&current) {
@@ -283,7 +283,7 @@ fn ensure_real_destination_dirs(root: &Path, relative: &Path) -> anyhow::Result<
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 let metadata = std::fs::symlink_metadata(&current)?;
                 if !metadata.is_dir() || metadata.file_type().is_symlink() {
-                    anyhow::bail!(
+                    bail!(
                         "zip destination component is not a real directory: {}",
                         current.display()
                     );
@@ -303,10 +303,10 @@ fn fail_with_rollback<T>(
     backup: &Path,
     promoted: &[std::path::PathBuf],
     backed_up: &[std::path::PathBuf],
-) -> anyhow::Result<T> {
+) -> crate::util::error::Result<T> {
     match rollback_promotion(stage, parent, backup, promoted, backed_up) {
         Ok(()) => Err(cause).with_context(|| operation.to_string()),
-        Err(rollback) => Err(anyhow::anyhow!(
+        Err(rollback) => Err(format_err!(
             "{operation} failed: {cause}; rollback was incomplete: {rollback:#}"
         )),
     }
@@ -318,7 +318,7 @@ fn rollback_promotion(
     backup: &Path,
     promoted: &[std::path::PathBuf],
     backed_up: &[std::path::PathBuf],
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     let mut failures = Vec::new();
     for name in promoted.iter().rev() {
         if let Err(error) = std::fs::rename(parent.join(name), stage.join(name)) {
@@ -334,7 +334,7 @@ fn rollback_promotion(
         std::fs::remove_dir_all(backup).context("removing recovered zip backup")?;
         Ok(())
     } else {
-        anyhow::bail!(
+        bail!(
             "{}; original files retained at {}",
             failures.join("; "),
             backup.display()

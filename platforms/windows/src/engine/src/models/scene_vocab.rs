@@ -4,7 +4,7 @@
 use crate::util::vector_math::l2_normalize;
 use std::sync::{Arc, OnceLock};
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result};
 
 use super::clip_text::ClipText;
 

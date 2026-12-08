@@ -11,6 +11,7 @@ pub(crate) mod own_video;
 pub(crate) mod video_cover_frame;
 pub(crate) mod video_creation_date;
 pub mod display;
+pub mod error;
 #[cfg(test)]
 mod error_tests;
 pub mod user_message;

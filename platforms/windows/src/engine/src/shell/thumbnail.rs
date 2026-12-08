@@ -1,7 +1,7 @@
 // Thumbnail via IShellItemImageFactory::GetImage, the provider chain Explorer uses, so any format with an installed provider renders.
 // Output is tightly packed RGBA8.
 
-use anyhow::{Context, Result};
+use crate::util::error::{bail, Context, Result};
 use std::path::Path;
 
 use windows::core::PCWSTR;
@@ -39,7 +39,7 @@ pub fn render_thumbnail_only_at(path: &Path, dim: i32) -> Result<Thumbnail> {
 
 fn render_at_with_flags(path: &Path, dim: i32, flags: SIIGBF) -> Result<Thumbnail> {
     if !path.exists() {
-        anyhow::bail!("thumbnail source missing: {}", path.display());
+        bail!("thumbnail source missing: {}", path.display());
     }
 
     unsafe {
@@ -80,13 +80,13 @@ unsafe fn hbitmap_to_rgba(hbm: HBITMAP) -> Result<Thumbnail> {
         )
     };
     if written == 0 {
-        anyhow::bail!("GetObjectW returned 0 — invalid HBITMAP");
+        bail!("GetObjectW returned 0 — invalid HBITMAP");
     }
 
     let width = bitmap.bmWidth.max(0) as u32;
     let height = bitmap.bmHeight.max(0) as u32;
     if width == 0 || height == 0 {
-        anyhow::bail!("HBITMAP has zero extent");
+        bail!("HBITMAP has zero extent");
     }
 
     let row_bytes = (width as usize) * 4;
@@ -108,7 +108,7 @@ unsafe fn hbitmap_to_rgba(hbm: HBITMAP) -> Result<Thumbnail> {
 
     let hdc = unsafe { CreateCompatibleDC(None) };
     if hdc.0.is_null() {
-        anyhow::bail!("CreateCompatibleDC returned null");
+        bail!("CreateCompatibleDC returned null");
     }
     let scanned = unsafe {
         GetDIBits(
@@ -123,7 +123,7 @@ unsafe fn hbitmap_to_rgba(hbm: HBITMAP) -> Result<Thumbnail> {
     };
     let _ = unsafe { DeleteDC(hdc) };
     if scanned == 0 {
-        anyhow::bail!("GetDIBits returned 0");
+        bail!("GetDIBits returned 0");
     }
 
     // BGRA to RGBA; the shell bitmap may be premultiplied.
