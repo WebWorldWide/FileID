@@ -62,7 +62,7 @@ class RepositoryTests(unittest.TestCase):
 
     def test_restored_packages_include_the_gap_packages(self):
         restored = notices.locked_nuget()
-        for name in ("Microsoft.Web.WebView2", "SQLitePCLRaw.core", "Microsoft.Data.Sqlite.Core", "WixToolset.Bal.wixext"):
+        for name in ("Microsoft.Web.WebView2", "SQLitePCLRaw.lib.e_sqlite3", "WixToolset.Bal.wixext"):
             self.assertIn(name, restored)
 
     def test_model_repo_without_credit_fails(self):

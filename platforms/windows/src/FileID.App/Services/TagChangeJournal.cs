@@ -35,13 +35,7 @@ internal static class TagChangeJournal
                     "The library database is unavailable, so existing tags cannot be saved for undo.");
             }
 
-            using var conn = new Microsoft.Data.Sqlite.SqliteConnection(
-                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-                {
-                    DataSource = AppPaths.DbPath,
-                    Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly,
-                }.ToString());
-            conn.Open();
+            using var conn = FileID.Sqlite.SqliteConnection.OpenReadOnly(AppPaths.DbPath);
             foreach (var chunk in distinctIds.Chunk(500))
             {
                 using var cmd = conn.CreateCommand();

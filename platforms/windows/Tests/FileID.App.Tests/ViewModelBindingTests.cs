@@ -812,14 +812,13 @@ public sealed class PersonRenameExistenceGuardTests : IDisposable
 
     public void Dispose()
     {
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        FileID.Sqlite.SqliteConnection.ClearAllPools();
         try { if (File.Exists(_dbPath)) File.Delete(_dbPath); } catch { /* best effort */ }
     }
 
     private void BuildDb(params long[] personIds)
     {
-        var cs = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = _dbPath }.ToString();
-        using var conn = new Microsoft.Data.Sqlite.SqliteConnection(cs);
+        using var conn = new FileID.Sqlite.SqliteConnection(_dbPath, FileID.Sqlite.SqliteOpenMode.ReadWriteCreate);
         conn.Open();
         using (var cmd = conn.CreateCommand())
         {

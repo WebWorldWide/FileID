@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using FileID.Services;
-using Microsoft.Data.Sqlite;
+using FileID.Sqlite;
 using Microsoft.UI.Dispatching;
 
 namespace FileID.ViewModels;
@@ -105,14 +105,7 @@ internal sealed class CleanupViewModel : INotifyPropertyChanged, IDisposable
         ct.ThrowIfCancellationRequested();
         if (!File.Exists(dbPath)) return new List<DuplicateGroup>();
 
-        var connString = new SqliteConnectionStringBuilder
-        {
-            DataSource = dbPath,
-            Mode = SqliteOpenMode.ReadOnly,
-        }.ToString();
-
-        using var conn = new SqliteConnection(connString);
-        conn.Open();
+        using var conn = SqliteConnection.OpenReadOnly(dbPath);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             WITH duplicate_keys AS (
@@ -136,7 +129,7 @@ internal sealed class CleanupViewModel : INotifyPropertyChanged, IDisposable
             """;
 
         var byKey = new Dictionary<string, List<DuplicateMember>>();
-        using var reader = cmd.ExecuteReader();
+        using var reader = cmd.ExecuteReader(ct);
         while (reader.Read())
         {
             ct.ThrowIfCancellationRequested();

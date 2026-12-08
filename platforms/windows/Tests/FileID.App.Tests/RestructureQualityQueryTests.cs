@@ -1,5 +1,5 @@
 ﻿using FileID.Views.Restructure;
-using Microsoft.Data.Sqlite;
+using FileID.Sqlite;
 using Xunit;
 
 namespace FileID.App.Tests;
@@ -9,7 +9,7 @@ public class RestructureQualityQueryTests
     [Fact]
     public void QualityCounts_AreRootScopedKindAwareAndExcludeFailedRows()
     {
-        using var connection = new SqliteConnection("Data Source=:memory:");
+        using var connection = new SqliteConnection(":memory:", SqliteOpenMode.ReadWriteCreate);
         connection.Open();
         Execute(
             connection,

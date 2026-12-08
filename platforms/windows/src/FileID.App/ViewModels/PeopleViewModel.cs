@@ -9,7 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using FileID.Services;
-using Microsoft.Data.Sqlite;
+using FileID.Sqlite;
 using Microsoft.UI.Dispatching;
 
 namespace FileID.ViewModels;
@@ -136,13 +136,7 @@ internal sealed class PeopleViewModel : INotifyPropertyChanged, IDisposable
         {
             return new List<PersonCluster>();
         }
-        var connString = new SqliteConnectionStringBuilder
-        {
-            DataSource = _dbPath,
-            Mode = SqliteOpenMode.ReadOnly,
-        }.ToString();
-        using var conn = new SqliteConnection(connString);
-        conn.Open();
+        using var conn = SqliteConnection.OpenReadOnly(_dbPath);
         using var cmd = conn.CreateCommand();
         // Anchor face = the face_prints row with the highest quality score in the cluster — picked via subquery so it's stable.
         bool hideUnknown = false;
@@ -150,7 +144,7 @@ internal sealed class PeopleViewModel : INotifyPropertyChanged, IDisposable
         cmd.CommandText = ClusterQuery(hideUnknown);
 
         var rows = new List<PersonCluster>();
-        using var reader = cmd.ExecuteReader();
+        using var reader = cmd.ExecuteReader(ct);
         while (reader.Read())
         {
             ct.ThrowIfCancellationRequested();

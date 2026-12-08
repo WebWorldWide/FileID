@@ -5701,3 +5701,43 @@ Measured on an M1 Pro (16 GB) with the app-hosted engine (`apple-adapters`) on r
 - **Faster, smaller, fewer bytes.** Medians of 7 alternating runs at load < 6: frame render+flush at 200x60 699 to 358 µs (one-line change 508 to 332 µs), a one-line change sends about a third fewer bytes and an unchanged frame sends nothing (ratatui re-sent cursor-hide and three resets, 25 bytes), startup 29.3 to 13.6 ms, peak RSS 9,296 to 8,960 KB, clean dev build 38.1 to 30.1 s, the stripped binary 182 KB smaller, and the TUI's normal dependency graph drops from 101 to 52 crates (after integrate-5's tokio removal; lock 159 to 89 packages).
 - **Policy.** `sys_unix.rs` (a C-ABI signal handler) and `sys_windows.rs` (Win32 console calls) trip the runtime-egress gate's FFI patterns, so both are listed and digest-pinned in `check_runtime_egress.py` like the engine's platform files: no sockets, processes or loaders.
 - **Unverified here.** The Windows console path compiles only on Windows; hosted CI (tools-verify) builds and tests it.
+
+## 2026-12-08 — The Windows app's SQLite binding is ours; Microsoft.Data.Sqlite leaves (`agent/winui-sqlite`)
+
+- **What changed.**
+  - `platforms/windows/src/FileID.Sqlite` (net10.0, about 1,250 lines) replaces Microsoft.Data.Sqlite 9.0.23 and the managed SQLitePCLRaw packages (core, provider, batteries).
+  - It is source-generated `LibraryImport` P/Invoke into `e_sqlite3`, with SafeHandles and UTF-8 in both directions.
+  - Every app call site moved to it. The app still opens the catalog read-only and writes nothing.
+- **Native SQLite: option B, the pinned bundled build called directly.**
+  - Option A, the OS `winsqlite3.dll`, was rejected. Windows 10 19041 (the app's minimum) ships SQLite 3.29.0 (July 2019).
+    - JSON functions became built-in only in 3.38, and the app's scope filter uses `json_extract`/`json_each`.
+    - FTS5 is not guaranteed in winsqlite3; other projects report "no such module: fts5" with it. Library search uses `ocr_fts`/`doc_fts MATCH`.
+    - The OS copy cannot be patched by us, so a SQLite CVE would wait on Windows Update.
+  - Option C (OS SQLite when new enough, else bundled) still has to ship the DLL for 19041, so it saves no bytes and doubles the test matrix.
+  - `SQLitePCLRaw.lib.e_sqlite3` 3.53.3 stays as a native-only package: `e_sqlite3.dll` per architecture, with no managed code. It is clear of GHSA-2m69-gcr7-jv3q.
+- **Behaviour kept.**
+  - Error text keeps the `SQLite Error {rc}: '{msg}'.` shape that `SqliteErrorTranslator` reads.
+  - Getters still throw on NULL, and `GetInt32` is still checked.
+  - `ExecuteScalar` returns null for no row and DBNull for NULL.
+  - The missing-parameter message is the same.
+  - The 30 s busy wait is kept: `sqlite3_busy_timeout`, plus a retry of a BUSY/LOCKED first step or prepare until the deadline, as the old command timeout did.
+  - Cancellation calls `sqlite3_interrupt` from the token registration and surfaces as `OperationCanceledException`.
+- **Behaviour changed on purpose.**
+  - `ReadStore` no longer opens with shared cache: every connection uses `SQLITE_OPEN_PRIVATECACHE`. SQLite discourages shared cache, and with it the readers no longer contend on table locks.
+  - Pooling covers read-only connections only: 8 idle per file, 120 s idle lifetime, and `ClearAllPools()` before the sidebar wipe deletes the files.
+  - Each connection caches up to 32 prepared statements (LRU, single-statement SQL only).
+- **Measured on macOS, against the same `libe_sqlite3` 3.53.3.**
+  - Catalog: 53k files, 337k tags, 30k CLIP embeddings, 30k faces in 600 people.
+  - Method: medians of 9 and then 7 alternating process runs, 1-min load 5.1–5.9 at each start. Query results were identical on both sides.
+  - Wrapper-bound work is faster and allocates less:
+    - pooled open: 2.6 → 0.3 µs;
+    - point lookup: 4.1 → 1.9 µs;
+    - 53k-row scan: 45.7 → 30.9 ms;
+    - semantic search: 191 → 171 ms, with allocation 63.8 MB → 1.9 MB per query because the blob is read as a span;
+    - Library first page: 2.87 → 2.54 ms;
+    - peak RSS of the benchmark process: 89.7 → 79.8 MB.
+  - Queries whose time is spent inside SQLite are a tie. FTS/LIKE search, the People list and the deep-offset Library page fall within ±2% in a 40-round in-process interleaved A/B (paired medians 0.995–1.017), because the same native library executes them.
+  - Shipped managed size, win-x64 ReadyToRun: 663,552 → 86,016 bytes; arm64: 749,568 → 94,208 bytes. IL-only: 269,624 → 28,672 bytes. The native DLL is unchanged.
+  - Cost: one more project to compile, about 0.8 s clean with a warm compiler server.
+- **Known limit.** A cancellation that lands in the few instructions between preparing a statement and its first step can be cleared by SQLite's reset-on-step rule. The token is checked before and after the first step, so the caller still sees `OperationCanceledException`; the query merely finishes its first step.
+- **Not verified here.** The WinUI build, FileID.App.Tests on Windows, MSI/Store packaging and ARM64 runtime are checked by the hosted "Windows app (.NET)" workflow. On macOS the whole app compiled against XAML stubs, and its 1,046 tests gave the same 1,032 pass / 14 Windows-path failures before and after.
