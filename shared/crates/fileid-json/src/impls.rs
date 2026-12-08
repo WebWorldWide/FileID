@@ -573,3 +573,22 @@ impl<K: JsonKey + Eq + Hash, V: FromJson, S: BuildHasher + Default> FromJson for
         Ok(map)
     }
 }
+
+/// Lossy for a path that is not UTF-8 (serde_json refuses one); the engine's wire paths are always UTF-8.
+impl ToJson for std::path::Path {
+    fn write_json(&self, out: &mut Vec<u8>) {
+        write::write_str(out, &self.to_string_lossy());
+    }
+}
+
+impl ToJson for std::path::PathBuf {
+    fn write_json(&self, out: &mut Vec<u8>) {
+        self.as_path().write_json(out);
+    }
+}
+
+impl FromJson for std::path::PathBuf {
+    fn from_json(p: &mut Parser<'_>) -> Result<Self> {
+        Ok(Self::from(&*p.str("path string")?))
+    }
+}

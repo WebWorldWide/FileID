@@ -109,7 +109,10 @@ fn mutated_input_never_panics_and_paths_agree() {
         let skipped = from_slice::<Shell>(&bytes);
         let lone_surrogates_possible = bytes.windows(2).any(|w| w == b"\\u");
         let is_object = matches!(tree, Ok(Value::Object(_)));
-        if !lone_surrogates_possible {
+        let out_of_range = tree
+            .as_ref()
+            .is_err_and(|error| error.to_string().starts_with("number out of range"));
+        if !lone_surrogates_possible && !out_of_range {
             assert_eq!(skipped.is_ok(), is_object, "{:?}", String::from_utf8_lossy(&bytes));
         }
     }

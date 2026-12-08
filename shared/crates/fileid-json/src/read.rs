@@ -235,6 +235,11 @@ impl<'a> Parser<'a> {
     }
 
     fn number_token(&mut self) -> Result<Num> {
+        self.scan_number(true)
+    }
+
+    /// Validates a number; with `convert` false (skipping) a float is not converted, so its range is not checked.
+    fn scan_number(&mut self, convert: bool) -> Result<Num> {
         let bytes = self.bytes();
         let start = self.pos;
         let mut i = start;
@@ -287,6 +292,9 @@ impl<'a> Parser<'a> {
             float = true;
         }
         self.pos = i;
+        if !convert && float {
+            return Ok(Num::F(0.0));
+        }
         if !float {
             return Ok(match (negative, value) {
                 (false, v) => Num::U(v),
@@ -554,12 +562,16 @@ impl<'a> Parser<'a> {
     }
 
     /// Opens `{"tag": payload}` and returns the tag; read the payload, then call [`Parser::end_tagged`].
-    pub fn begin_tagged(&mut self) -> Result<Cow<'a, str>> {
+    /// A bare string names a variant without its payload, refused as `variants`' unknown or payload-less.
+    pub fn begin_tagged(&mut self, variants: &[&str]) -> Result<Cow<'a, str>> {
         match self.peek() {
             Some(b'{') => self.enter()?,
             Some(b'"') => {
                 self.pos += 1;
-                self.string_body()?;
+                let name = self.string_body()?;
+                if !variants.contains(&&*name) {
+                    return Err(self.place(Error::unknown_variant(&name, variants)));
+                }
                 return Err(Error::custom("invalid type: unit variant, expected newtype variant"));
             }
             None => return Err(self.eof("EOF while parsing a value")),
@@ -654,7 +666,7 @@ impl<'a> Parser<'a> {
             }
             Some(b't' | b'f') => self.bool_literal().map(drop),
             Some(b'n') => self.literal(b"null"),
-            Some(b'-' | b'0'..=b'9') => self.number_token().map(drop),
+            Some(b'-' | b'0'..=b'9') => self.scan_number(false).map(drop),
             Some(_) => Err(self.syntax("expected value")),
         }
     }

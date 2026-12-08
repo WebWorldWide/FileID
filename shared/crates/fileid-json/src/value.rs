@@ -569,6 +569,18 @@ macro_rules! value_eq_num {
 }
 value_eq_num!(int: i8, i16, i32, i64, isize; uint: u8, u16, u32, u64, usize; float: f32, f64);
 
+macro_rules! ref_value_eq {
+    ($($t:ty),*) => {
+        $(impl PartialEq<$t> for &Value {
+            fn eq(&self, other: &$t) -> bool { **self == *other }
+        }
+        impl PartialEq<$t> for &mut Value {
+            fn eq(&self, other: &$t) -> bool { **self == *other }
+        })*
+    };
+}
+ref_value_eq!(bool, i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
+
 impl crate::FromJson for Value {
     fn from_json(p: &mut Parser<'_>) -> Result<Self> {
         p.value()

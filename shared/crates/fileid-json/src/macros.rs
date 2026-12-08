@@ -341,7 +341,7 @@ macro_rules! tagged_union {
         }
         impl $crate::FromJson for $name {
             fn from_json(p: &mut $crate::Parser<'_>) -> $crate::Result<Self> {
-                let tag = p.begin_tagged()?;
+                let tag = p.begin_tagged(&[$($tag),*])?;
                 let value = match &*tag {
                     $($tag => Self::$variant($crate::FromJson::from_json(p)?),)*
                     other => {

@@ -71,6 +71,15 @@
 "String \"a\\u0000b\\u001f\\u007f\\u2028\""	OK "a\u0000b\u001f "
 "String \"\\ud83d\\ude00 \u00e9\""	OK "😀 é"
 "String 1"	ERR invalid type: integer `1`, expected a string at line 1 column 1
+"Cmd \"nope\""	ERR unknown variant `nope`, expected `start` or `stop` at line 1 column 6
+"Cmd 5"	ERR expected value at line 1 column 1
+"Item {\"id\":1,\"name\":\"a\",\"score\":1,\"small\":1,\"flag\":false,\"extra\":1e999}"	OK {"id":1,"name":"a","tags":[],"score":1.0,"small":1,"flag":false,"maybe":null}
+"Item {\"id\":1,\"name\":\"a\",\"score\":1,\"small\":1,\"flag\":false,\"extra\":-123456789012345678901234567890}"	OK {"id":1,"name":"a","tags":[],"score":1.0,"small":1,"flag":false,"maybe":null}
+"Item {\"id\":1,\"name\":[1],\"score\":1,\"small\":1,\"flag\":false}"	ERR invalid type: sequence, expected a string at line 1 column 15
+"Item {\"id\":1,\"name\":{\"a\":1},\"score\":1,\"small\":1,\"flag\":false}"	ERR invalid type: map, expected a string at line 1 column 15
+"Strict {\"a\":1,\"b\":{}}"	ERR invalid type: map, expected a sequence at line 1 column 11
+"OptBool []"	ERR invalid type: sequence, expected a boolean at line 1 column 0
+"OptBool {}"	ERR invalid type: map, expected a boolean at line 1 column 0
 "OptBool null"	OK null
 "OptBool true"	OK true
 "OptBool 0"	ERR invalid type: integer `0`, expected a boolean at line 1 column 1
