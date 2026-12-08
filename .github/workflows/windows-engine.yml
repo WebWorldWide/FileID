@@ -227,6 +227,15 @@ jobs:
         # --all-targets also runs the unit tests inside lib modules, not just integration tests.
         run: cargo test --target ${{ matrix.target }} --all-targets
 
+      - name: Async runtime and HTTP client crates — clippy and tests
+        if: matrix.cross == false
+        shell: bash
+        # fileid-rt's Windows child-exit watcher and handle code compile and run only here.
+        run: |
+          for crate in fileid-rt fileid-http; do
+            (cd "$GITHUB_WORKSPACE/shared/crates/$crate" && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
+          done
+
       - name: Verify binary exists
         shell: pwsh
         run: |
