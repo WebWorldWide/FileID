@@ -146,12 +146,12 @@ Performance target: ≥ 140 files/s on M1 Pro (macOS) or comparable mid-tier x64
 
 ### macOS
 - Apple Vision (face rects + quality + OCR)
-- tract, the pure-Rust ONNX runtime inside the shared Rust engine (CLIP ViT-B/32 image/text, RAM++, BGE-small; CPU). Scan CLIP and RAM++ run on MLX through the adapters
-- tract, CPU (SFace 128-d embedder; legacy service names still say ArcFace)
+- fileid-nn, FileID's own ONNX runtime inside the shared Rust engine (CLIP ViT-B/32 image/text, RAM++, BGE-small; CPU). Scan CLIP and RAM++ run on MLX through the adapters
+- fileid-nn, CPU (SFace 128-d embedder; legacy service names still say ArcFace)
 - MLX Swift LM 3.33.0 (Deep Analyze: Qwen2.5-VL, Qwen3-VL, opt-in Qwen3.5 2B, Gemma 3, Mistral Small 3.2, PaliGemma). FileID verifies the pinned VLM repository locally before its offline-only MLX factory adapter loads weights and tokenizers; model residency still passes memory admission.
 
 ### Windows
-- tract (CPU) for every ONNX model — see Inference acceleration below and `shared/docs/RUNTIME.md`
+- fileid-nn (CPU) for every ONNX model — see Inference acceleration below and `shared/docs/RUNTIME.md`
 - llama.cpp (VLMs: Qwen2.5-VL 7B, Gemma 3, Mistral-Small-3.2 — all commercial-clean), pinned b12774 Vulkan build shipped in the Store package, the MSI and the setup bundle (x64); no CUDA path
 - RAM++ ONNX (4585-tag auto-tagger, primary; CLIP scene tags as fallback) + CLIP ViT-B/32 ONNX (image + text)
 - YuNet ONNX (face detection) + SFace ONNX (128-d embedding) with 5-point similarity alignment; landmarks → PnP for pose
@@ -160,7 +160,7 @@ Performance target: ≥ 140 files/s on M1 Pro (macOS) or comparable mid-tier x64
 
 ### Inference acceleration
 
-Every ONNX model runs on tract on the CPU, the same on Windows, macOS and Linux (AVX2/AVX-512 on x64, NEON on arm64; matmul threaded over the performance cores). There is no per-vendor execution provider and no Performance Pack. GPU inference is a later, measured, cross-platform decision (tract-metal, tract-cuda and wgpu are the candidates); see `shared/docs/RUNTIME.md` and DECISIONS (2026-11-18). llama.cpp (Describe Files, Chat) is separate: the pinned Vulkan build on Windows (any GPU), a CPU build on Linux, MLX on the Mac. CUDA is not used.
+Every ONNX model runs on fileid-nn (`shared/crates/fileid-nn`) on the CPU, the same on Windows, macOS and Linux (AVX2+FMA on x64, NEON on arm64, the AMX coprocessor on Apple silicon; matmul threaded over the performance cores). There is no per-vendor execution provider and no Performance Pack. GPU inference is a later, measured, cross-platform decision; see `shared/docs/RUNTIME.md` and DECISIONS (2026-11-18, 2026-12-08). llama.cpp (Describe Files, Chat) is separate: the pinned Vulkan build on Windows (any GPU), a CPU build on Linux, MLX on the Mac. CUDA is not used.
 
 ## Visual language
 
