@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    FileID.Sqlite — the app's own SQLite binding: source-generated P/Invoke
+    into the pinned native e_sqlite3 build, read-only WAL connections, a
+    prepared-statement cache, typed column readers and sqlite3_interrupt
+    cancellation. Plain net10.0 so its tests run on any host; rationale in
+    shared/docs/DECISIONS.md (2026-12-08 entry).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>FileID.Sqlite</RootNamespace>
+    <AssemblyName>FileID.Sqlite</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Native-only package: e_sqlite3.dll per Windows architecture (and the
+         dylib the macOS test host loads). No managed code from it ships. -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="FileID.Sqlite.Tests" />
+  </ItemGroup>
+</Project>

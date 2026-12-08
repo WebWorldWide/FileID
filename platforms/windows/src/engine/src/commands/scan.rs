@@ -232,6 +232,9 @@ pub(crate) async fn handle_start_scan(
     // A relative or empty path would resolve against the engine's own folder and a NUL would cut it short: either scans
     // a folder the person never chose.
     if !is_usable_scan_root(&payload.root_path) {
+        // The slot holds the server's scan-active flag; release it before scanComplete, or a startScan sent on
+        // receipt finds the flag still set and is refused as already running.
+        drop(slot);
         sink.send(EngineError::event("folder_access_denied", super::folder_access::SCAN_DENIED)).await;
         sink.send(IpcEvent::now(EventPayload::ScanComplete(Wrap::new(ipc::ScanComplete {
             session_id: String::new(),

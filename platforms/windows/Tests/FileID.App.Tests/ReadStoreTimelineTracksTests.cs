@@ -1,5 +1,5 @@
 ﻿using FileID.Services;
-using Microsoft.Data.Sqlite;
+using FileID.Sqlite;
 using Xunit;
 
 namespace FileID.App.Tests;
@@ -17,7 +17,7 @@ public sealed class ReadStoreTimelineTracksTests : IDisposable
 
     private void Build(string sql)
     {
-        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _dbPath }.ToString());
+        using var connection = new SqliteConnection(_dbPath, SqliteOpenMode.ReadWriteCreate);
         connection.Open();
         using var command = connection.CreateCommand();
         command.CommandText = sql;

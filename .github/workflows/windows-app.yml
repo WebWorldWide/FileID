@@ -7,8 +7,10 @@ on:
       - 'platforms/windows/src/FileID.App/**'
       - 'platforms/windows/src/FileID.Theme/**'
       - 'platforms/windows/src/FileID.IpcSchema/**'
+      - 'platforms/windows/src/FileID.Sqlite/**'
       - 'platforms/windows/Tests/FileID.App.Tests/**'
       - 'platforms/windows/Tests/FileID.IpcSchema.Tests/**'
+      - 'platforms/windows/Tests/FileID.Sqlite.Tests/**'
       - 'platforms/windows/build/assert-test-report.ps1'
       - 'platforms/windows/build/test-assert-test-report.ps1'
       - 'shared/ipc-schema/**'
@@ -25,8 +27,10 @@ on:
       - 'platforms/windows/src/FileID.App/**'
       - 'platforms/windows/src/FileID.Theme/**'
       - 'platforms/windows/src/FileID.IpcSchema/**'
+      - 'platforms/windows/src/FileID.Sqlite/**'
       - 'platforms/windows/Tests/FileID.App.Tests/**'
       - 'platforms/windows/Tests/FileID.IpcSchema.Tests/**'
+      - 'platforms/windows/Tests/FileID.Sqlite.Tests/**'
       - 'platforms/windows/build/assert-test-report.ps1'
       - 'platforms/windows/build/test-assert-test-report.ps1'
       - 'shared/ipc-schema/**'
@@ -164,6 +168,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ./build/assert-test-report.ps1 -Path Tests/TestResults/ipc-schema.trx
           dotnet format Tests/FileID.IpcSchema.Tests/FileID.IpcSchema.Tests.csproj --verify-no-changes --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run SQLite binding tests with report verification
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet test Tests/FileID.Sqlite.Tests/FileID.Sqlite.Tests.csproj -c Debug --verbosity minimal --logger 'trx;LogFileName=sqlite.trx' --results-directory Tests/TestResults
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/assert-test-report.ps1 -Path Tests/TestResults/sqlite.trx
+          dotnet format Tests/FileID.Sqlite.Tests/FileID.Sqlite.Tests.csproj --verify-no-changes --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run all test projects

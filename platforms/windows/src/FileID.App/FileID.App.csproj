@@ -65,7 +65,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
-    <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(FileIDRequireSignedEngine)' == 'true'">
@@ -85,6 +84,7 @@
   <ItemGroup>
     <ProjectReference Include="..\FileID.Theme\FileID.Theme.csproj" />
     <ProjectReference Include="..\FileID.IpcSchema\FileID.IpcSchema.csproj" />
+    <ProjectReference Include="..\FileID.Sqlite\FileID.Sqlite.csproj" />
   </ItemGroup>
 
   <ItemGroup>

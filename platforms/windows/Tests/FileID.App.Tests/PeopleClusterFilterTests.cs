@@ -1,6 +1,6 @@
 ﻿using FileID.ViewModels;
 using FileID.Views.People;
-using Microsoft.Data.Sqlite;
+using FileID.Sqlite;
 using Xunit;
 
 namespace FileID.App.Tests;
@@ -32,7 +32,7 @@ public class PeopleClusterFilterTests
 
     private static SqliteConnection Seed()
     {
-        var connection = new SqliteConnection("Data Source=:memory:");
+        var connection = new SqliteConnection(":memory:", SqliteOpenMode.ReadWriteCreate);
         connection.Open();
         using var cmd = connection.CreateCommand();
         cmd.CommandText = Schema + """

@@ -358,6 +358,8 @@ public sealed partial class SidebarFolderHeader : UserControl
         DebugLog.Info("[WIPE] stage 2 complete");
 
         DebugLog.Info("[WIPE] stage 3: delete DB files");
+        // Idle pooled read handles would keep the files open and fail the delete on Windows.
+        FileID.Sqlite.SqliteConnection.ClearAllPools();
         string? deleteError = null;
         try
         {

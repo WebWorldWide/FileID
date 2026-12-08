@@ -1,6 +1,7 @@
 use fileid_rt::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use fileid_rt::process::Command;
 use fileid_rt::time::{Duration, Instant, timeout};
+#[cfg(unix)]
 use std::process::Stdio;
 
 fn scratch(name: &str) -> std::path::PathBuf {
