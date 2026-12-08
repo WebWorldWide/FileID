@@ -115,7 +115,6 @@ public class WelcomeSheetModelSizeTests
     [InlineData("gemma_3_4b", 3351)]    // 2500+851 MB
     [InlineData("mobileclip_s2", 352)]    // CLIP ViT-B/32 vision (~335 MB)
     [InlineData("clip_text", 256)]     // 254+1+1 MB
-    [InlineData("cudnn_runtime_x64", 430)]
     public void GetDisplaySizeMB_MatchesEngineRegistrySum(string modelKind, int expectedMB)
     {
         var displayed = ModelDisplaySize.GetDisplaySizeMB(modelKind);
@@ -235,15 +234,11 @@ public class HardwareInfoTests
         var hw = new HardwareInfo(
             GpuVendor: "nvidia",
             AdapterName: "NVIDIA GeForce RTX 2060",
-            ExecutionProvider: "cuda",
+            ExecutionProvider: "tract-cpu",
             PhysicalCpuCores: 8,
-            CudaPackPresent: true,
-            OpenvinoPackPresent: false,
-            QnnPackPresent: false,
             Recommendation: "");
         Assert.Equal("nvidia", hw.GpuVendor);
-        Assert.Equal("cuda", hw.ExecutionProvider);
-        Assert.True(hw.CudaPackPresent);
+        Assert.Equal("tract-cpu", hw.ExecutionProvider);
         Assert.Equal(8u, hw.PhysicalCpuCores);
     }
 }

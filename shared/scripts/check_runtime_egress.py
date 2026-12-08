@@ -119,7 +119,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/FileID.App/Services/FolderPickerService.cs": "6334e8e0ab66cb52f6595132387b1ced387440b4a02ef523b2ca12d08c8eb5ef",
   "platforms/windows/src/FileID.App/Services/SafeOpen.cs": "6e38be9b1afa2407064eae5d4b39d18159c635b04efda6bf6e0b565829d713b6",
   "platforms/windows/src/FileID.App/Services/WinVerifyTrustChecker.cs": "ecb3083d052fb488d86704c78ff758a0e9be18ca29d3406fce6ee63f1a58427e",
-  "platforms/windows/src/FileID.App/ViewModels/EngineClient.Commands.cs": "09e798055e8fa1dc6a3b1db1b917f7145af432c9a6fce1c79e681e94361a55f1",
+  "platforms/windows/src/FileID.App/ViewModels/EngineClient.Commands.cs": "3fe12b26ad42ba73a1d26c10e61e6eb321e8d1e1b0e911bff4ef449de14079a9",
   "platforms/windows/src/FileID.App/ViewModels/EngineClient.cs": "7033ad6fd8644a89902b0ddf309d3db7aa01e9bb02ba386fcfd46482a5187f8d",
   "platforms/windows/src/FileID.App/Views/Settings/SettingsView.xaml.cs": "a711aa8e02f6720373cedadd4df4c5a6590d2829e090ed0d527555c0eaa635a3",
   "platforms/windows/src/FileID.App/Views/Sidebar/SidebarProcessingControl.xaml.cs": "eb910cee373a4534810df93499618711981699664cc47ef86ad4597a05b1be80",

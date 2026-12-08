@@ -46,13 +46,7 @@ internal sealed class AppSettings
 
     public bool HideDeepAnalyzeExplainer { get; set; } = false;
 
-    public bool DisableAutoInstallCuda { get; set; } = false;
-
     public bool DisableAutoInstallVulkanRuntime { get; set; } = false;
-
-    public bool DisableAutoInstallCudnn { get; set; } = false;
-
-    public bool DisableAutoInstallOpenVino { get; set; } = false;
 
     public string SelectedVlmModelKind { get; set; } = "qwen2_5_vl_7b";
 
