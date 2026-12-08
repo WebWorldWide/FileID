@@ -63,6 +63,14 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
+        // Byte-pair tokenizers and chat templates for the MLX catalog's models,
+        // read from the installed model folder. Foundation and CryptoKit only.
+        .target(
+            name: "FileIDTokenizer",
+            path: "shared/Sources/FileIDTokenizer",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
         // MLX vision-language code (Deep Analyze, chat, selection checks,
         // benchmarks, timeline captions), run by FileIDAppleVLM. Host services
         // come in through VLMCoreHost hooks; no FileIDShared, so no download
@@ -132,6 +140,13 @@ let package = Package(
                 "FileIDAppleKit", "FileIDAppleVLM", "FileIDVLMCore", "FileIDImaging", "FileIDModelInfo", "FileIDShared"
             ],
             path: "Tests/AppleKitTests",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+        .testTarget(
+            name: "FileIDTokenizerTests",
+            dependencies: ["FileIDTokenizer"],
+            path: "Tests/FileIDTokenizerTests",
+            resources: [.copy("Fixtures")],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
         .testTarget(
