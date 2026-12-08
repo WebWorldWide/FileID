@@ -52,6 +52,7 @@ The Mac app dropped `GRDB.swift`, leaving 12 Swift packages in `platforms/apple/
 ## Completed & Remaining
 
 - Completed in `agent/integrate-3`: `owned-chrono`, `owned-sync`, `fileid-image`, `fileid-log`, `clap` removal + fat LTO in CLI/TUI, and `GRDB.swift` -> native `SQLite3` (`SQLiteReadDB`).
+- Completed in `agent/integrate-4`: `fileid-zip::inflate` fast-literal/table optimization (`+8.2%` text, `+4.1%` whole inflate), SWAR `add4`/`avg4` in `fileid-image::png::unfilter` (`-4.2%` PNG decode), `fileid-ann` `Scratch::found` and build vector reuse (`-7%` to `-19%` on 10kx512 queries), and GTK `ReadOnlyGate`.
 - Remaining optional dependency reductions (keep only with measured speed + size wins): `serde_json`, `swift-transformers`, and `ratatui` / `tokio` / Rules exceptions (`rusqlite`, `ring`, `rustls`, `blake3`, OS bindings).
 
 ## Speed plan for `fileid-llm` (vLLM / TensorFold inspiration)
