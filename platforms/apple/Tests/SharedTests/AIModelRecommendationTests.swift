@@ -15,25 +15,27 @@ struct AIModelRecommendationTests {
         #expect(AIModelKind.safeDefaultFor(ramGB: 16) == .qwen3VL8B)
     }
 
-    @Test func nominalThirtyTwoGBSelectsMistral() {
-        #expect(AIModelKind.safeDefaultFor(ramGB: 30.9) == .mistralSmall32)
+    @Test func nominalThirtyTwoGBSelectsAModelThatCanSeeImages() {
+        #expect(AIModelKind.safeDefaultFor(ramGB: 30.9) == .qwen3VL8B)
     }
 
     @Test func theHundredBillionModelTopsTheLadderOnlyWhereItFits() {
-        #expect(AIModelKind.safeDefaultFor(ramGB: 64) == .mistralSmall32)
+        #expect(AIModelKind.safeDefaultFor(ramGB: 64) == .qwen3VL8B)
         #expect(AIModelKind.safeDefaultFor(ramGB: 96) == .qwen35_122B)
         #expect(AIModelKind.safeDefaultFor(ramGB: 128) == .qwen35_122B)
         #expect(AIModelKind.safeDefaultFor(ramGB: 192) == .qwen35_122B)
         #expect(!AIModelKind.qwen35_122B.fits(ramGB: 64))
         #expect(AIModelKind.qwen35_122B.fits(ramGB: 96))
-        #expect(AIModelKind.recommendedFor(ramGB: 64).first == .mistralSmall32)
+        #expect(AIModelKind.recommendedFor(ramGB: 64).first == .qwen3VL8B)
+        #expect(!AIModelKind.mistralSmall32.supportsVision, "the pinned Mistral Small 3.2 has no vision weights")
+        #expect(AIModelKind.recommendedFor(ramGB: 96).allSatisfy { $0.supportsVision })
         #expect(AIModelKind.recommendedFor(ramGB: 96).first == .qwen35_122B)
     }
 
     @Test func aBusyBigMacFallsBackToTheModelThatLoadsNow() {
         #expect(AIModelKind.safeDefaultFor(ramGB: 128, availableMB: 100_000) == .qwen35_122B)
-        #expect(AIModelKind.safeDefaultFor(ramGB: 128, availableMB: 40_000) == .mistralSmall32)
-        #expect(AIModelKind.safeDefaultFor(ramGB: 96, availableMB: 50_000) == .mistralSmall32)
+        #expect(AIModelKind.safeDefaultFor(ramGB: 128, availableMB: 40_000) == .qwen3VL8B)
+        #expect(AIModelKind.safeDefaultFor(ramGB: 96, availableMB: 50_000) == .qwen3VL8B)
         #expect(AIModelKind.safeDefaultFor(ramGB: 96, availableMB: 15_000) == .qwen3VL8B)
     }
 
