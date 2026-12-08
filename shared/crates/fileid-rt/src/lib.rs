@@ -5,8 +5,6 @@
 //! processes, stdin and files whose I/O runs on the blocking pool. There is no reactor: FileID's only sockets are in
 //! `fileid-http`, which does blocking I/O on its own threads.
 
-extern crate self as fileid_rt;
-
 mod blocking;
 pub mod fs;
 pub mod io;

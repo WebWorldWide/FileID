@@ -3,7 +3,7 @@
 use crate::lock;
 use std::collections::BinaryHeap;
 use std::future::Future;
-use std::pin::{Pin, pin};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::task::{Context, Poll, Waker};
@@ -255,32 +255,59 @@ pub mod error {
 }
 
 /// Runs `future` for at most `duration`, counted from this call. The timer starts only if the first poll is pending.
-pub fn timeout<F: IntoFuture>(
-    duration: Duration,
-    future: F,
-) -> impl Future<Output = Result<F::Output, error::Elapsed>> {
+pub fn timeout<F: IntoFuture>(duration: Duration, future: F) -> Timeout<F::IntoFuture> {
     timeout_at(Instant::now().checked_add(duration).unwrap_or_else(far_future), future)
 }
 
-pub fn timeout_at<F: IntoFuture>(
+pub fn timeout_at<F: IntoFuture>(deadline: Instant, future: F) -> Timeout<F::IntoFuture> {
+    Timeout {
+        future: Box::pin(future.into_future()),
+        deadline,
+        sleep: None,
+    }
+}
+
+/// A future bounded by a deadline. The inner future is boxed: pinning it in place would need unsafe code, and an async
+/// block that pins a captured future keeps two copies of it in its state.
+#[must_use = "futures do nothing unless polled"]
+pub struct Timeout<F> {
+    future: Pin<Box<F>>,
     deadline: Instant,
-    future: F,
-) -> impl Future<Output = Result<F::Output, error::Elapsed>> {
-    let future = future.into_future();
-    async move {
-        let mut future = pin!(future);
-        let mut sleep: Option<Sleep> = None;
-        std::future::poll_fn(|cx| {
-            if let Poll::Ready(output) = future.as_mut().poll(cx) {
-                return Poll::Ready(Ok(output));
-            }
-            let sleep = sleep.get_or_insert_with(|| sleep_until(deadline));
-            match Pin::new(sleep).poll(cx) {
-                Poll::Ready(()) => Poll::Ready(Err(error::Elapsed(()))),
-                Poll::Pending => Poll::Pending,
-            }
-        })
-        .await
+    sleep: Option<Sleep>,
+}
+
+impl<F> Timeout<F> {
+    pub fn get_ref(&self) -> &F {
+        &self.future
+    }
+
+    pub fn get_mut(&mut self) -> Pin<&mut F> {
+        self.future.as_mut()
+    }
+}
+
+impl<F: Future> Future for Timeout<F> {
+    type Output = Result<F::Output, error::Elapsed>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let this = self.get_mut();
+        if let Poll::Ready(output) = this.future.as_mut().poll(cx) {
+            return Poll::Ready(Ok(output));
+        }
+        let deadline = this.deadline;
+        let sleep = this.sleep.get_or_insert_with(|| sleep_until(deadline));
+        match Pin::new(sleep).poll(cx) {
+            Poll::Ready(()) => Poll::Ready(Err(error::Elapsed(()))),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+impl<F> std::fmt::Debug for Timeout<F> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Timeout")
+            .field("deadline", &self.deadline)
+            .finish_non_exhaustive()
     }
 }
 

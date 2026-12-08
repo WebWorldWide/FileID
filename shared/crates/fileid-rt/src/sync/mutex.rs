@@ -4,10 +4,35 @@ use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
 /// A fair async mutex. The value moves into the guard while it is locked and back when the guard drops, so the lock
-/// needs no unsafe code.
+/// needs no unsafe code. The first lock boxes the value, so later locks move a pointer rather than the value and guards
+/// stay pointer-sized.
 pub struct Mutex<T> {
     gate: Semaphore,
-    value: std::sync::Mutex<Option<T>>,
+    value: std::sync::Mutex<Slot<T>>,
+}
+
+enum Slot<T> {
+    Inline(T),
+    Boxed(Box<T>),
+    Lent,
+}
+
+impl<T> Slot<T> {
+    fn into_value(self) -> T {
+        match self {
+            Slot::Inline(value) => value,
+            Slot::Boxed(value) => *value,
+            Slot::Lent => unreachable!("fileid-rt Mutex value is present when nothing holds the lock"),
+        }
+    }
+
+    fn as_mut(&mut self) -> &mut T {
+        match self {
+            Slot::Inline(value) => value,
+            Slot::Boxed(value) => value,
+            Slot::Lent => unreachable!("fileid-rt Mutex value is present when nothing holds the lock"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,14 +54,16 @@ impl<T> Mutex<T> {
     pub const fn const_new(value: T) -> Self {
         Self {
             gate: Semaphore::const_new(1),
-            value: std::sync::Mutex::new(Some(value)),
+            value: std::sync::Mutex::new(Slot::Inline(value)),
         }
     }
 
-    fn take(&self) -> T {
-        lock(&self.value)
-            .take()
-            .expect("fileid-rt Mutex value is present while its permit is held")
+    fn take(&self) -> Box<T> {
+        match std::mem::replace(&mut *lock(&self.value), Slot::Lent) {
+            Slot::Inline(value) => Box::new(value),
+            Slot::Boxed(value) => value,
+            Slot::Lent => unreachable!("fileid-rt Mutex value is present while its permit is held"),
+        }
     }
 
     pub async fn lock(&self) -> MutexGuard<'_, T> {
@@ -89,18 +116,17 @@ impl<T> Mutex<T> {
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
-            .expect("fileid-rt Mutex value is present when nothing holds the lock")
     }
 
     pub fn into_inner(self) -> T {
         self.value
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .expect("fileid-rt Mutex value is present when nothing holds the lock")
+            .into_value()
     }
 
-    fn put_back(&self, value: T) {
-        *lock(&self.value) = Some(value);
+    fn put_back(&self, value: Box<T>) {
+        *lock(&self.value) = Slot::Boxed(value);
         self.gate.release(1);
     }
 }
@@ -125,7 +151,7 @@ impl<T> std::fmt::Debug for Mutex<T> {
 
 pub struct MutexGuard<'a, T> {
     mutex: &'a Mutex<T>,
-    value: Option<T>,
+    value: Option<Box<T>>,
 }
 
 impl<T> Deref for MutexGuard<'_, T> {
@@ -157,7 +183,7 @@ impl<T: std::fmt::Debug> std::fmt::Debug for MutexGuard<'_, T> {
 
 pub struct OwnedMutexGuard<T> {
     mutex: Arc<Mutex<T>>,
-    value: Option<T>,
+    value: Option<Box<T>>,
 }
 
 impl<T> OwnedMutexGuard<T> {

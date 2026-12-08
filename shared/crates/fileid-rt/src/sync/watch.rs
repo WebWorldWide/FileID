@@ -2,7 +2,7 @@
 
 use super::notify::Notify;
 use std::ops::Deref;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 
 pub mod error {
@@ -43,7 +43,7 @@ struct Shared<T> {
     value: RwLock<T>,
     version: AtomicU64,
     changed: Notify,
-    sender_gone: AtomicBool,
+    senders: AtomicUsize,
     receivers: AtomicUsize,
     receivers_gone: Notify,
 }
@@ -64,7 +64,7 @@ pub fn channel<T>(initial: T) -> (Sender<T>, Receiver<T>) {
         value: RwLock::new(initial),
         version: AtomicU64::new(0),
         changed: Notify::new(),
-        sender_gone: AtomicBool::new(false),
+        senders: AtomicUsize::new(1),
         receivers: AtomicUsize::new(1),
         receivers_gone: Notify::new(),
     });
@@ -182,10 +182,20 @@ impl<T> Sender<T> {
     }
 }
 
+impl<T> Clone for Sender<T> {
+    fn clone(&self) -> Self {
+        self.shared.senders.fetch_add(1, Ordering::SeqCst);
+        Self {
+            shared: self.shared.clone(),
+        }
+    }
+}
+
 impl<T> Drop for Sender<T> {
     fn drop(&mut self) {
-        self.shared.sender_gone.store(true, Ordering::SeqCst);
-        self.shared.changed.notify_waiters();
+        if self.shared.senders.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.shared.changed.notify_waiters();
+        }
     }
 }
 
@@ -218,7 +228,7 @@ impl<T> Receiver<T> {
 
     pub fn has_changed(&self) -> Result<bool, RecvError> {
         let changed = self.shared.version.load(Ordering::SeqCst) != self.seen;
-        if !changed && self.shared.sender_gone.load(Ordering::SeqCst) {
+        if !changed && (self.shared.senders.load(Ordering::SeqCst) == 0) {
             return Err(RecvError(()));
         }
         Ok(changed)
@@ -242,7 +252,7 @@ impl<T> Receiver<T> {
                 self.seen = version;
                 return Ok(());
             }
-            if self.shared.sender_gone.load(Ordering::SeqCst) {
+            if self.shared.senders.load(Ordering::SeqCst) == 0 {
                 return Err(RecvError(()));
             }
             notified.await;
@@ -263,7 +273,7 @@ impl<T> Receiver<T> {
                 });
             }
             self.seen = version;
-            if self.shared.sender_gone.load(Ordering::SeqCst) {
+            if self.shared.senders.load(Ordering::SeqCst) == 0 {
                 return Err(RecvError(()));
             }
             notified.await;

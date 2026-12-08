@@ -444,3 +444,29 @@ async fn async_main_returns(value: ()) -> u8 {
 fn main_attribute_builds_a_runtime() {
     assert_eq!(async_main_returns(()), 4);
 }
+
+#[fileid_rt::test]
+async fn a_watch_stays_open_until_every_sender_is_gone() {
+    let (tx, mut rx) = fileid_rt::sync::watch::channel(0);
+    let second = tx.clone();
+    drop(tx);
+    second.send(5).unwrap();
+    assert!(rx.changed().await.is_ok());
+    assert_eq!(*rx.borrow(), 5);
+    drop(second);
+    assert!(rx.changed().await.is_err());
+}
+
+#[test]
+fn mutex_guards_stay_pointer_sized() {
+    type Big = [u8; 4096];
+    assert!(std::mem::size_of::<fileid_rt::sync::OwnedMutexGuard<Big>>() <= 3 * std::mem::size_of::<usize>());
+    assert!(std::mem::size_of::<fileid_rt::sync::MutexGuard<'static, Big>>() <= 3 * std::mem::size_of::<usize>());
+    let mutex = fileid_rt::sync::Mutex::new([7u8; 4096]);
+    for round in 0..3u8 {
+        let mut guard = mutex.try_lock().unwrap();
+        assert_eq!(guard[0], 7 + round);
+        guard[0] += 1;
+    }
+    assert_eq!(mutex.into_inner()[0], 10);
+}

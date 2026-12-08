@@ -105,6 +105,21 @@ impl Command {
         self
     }
 
+    /// Runs `f` in the child after fork and before exec.
+    ///
+    /// # Safety
+    /// The same contract as [`std::os::unix::process::CommandExt::pre_exec`]: `f` may only call async-signal-safe functions.
+    #[cfg(unix)]
+    #[allow(unsafe_code)]
+    pub unsafe fn pre_exec<F>(&mut self, f: F) -> &mut Self
+    where
+        F: FnMut() -> io::Result<()> + Send + Sync + 'static,
+    {
+        // SAFETY: the caller upholds CommandExt::pre_exec's contract, which this forwards unchanged.
+        unsafe { std::os::unix::process::CommandExt::pre_exec(&mut self.std, f) };
+        self
+    }
+
     #[cfg(windows)]
     pub fn creation_flags(&mut self, flags: u32) -> &mut Self {
         std::os::windows::process::CommandExt::creation_flags(&mut self.std, flags);
