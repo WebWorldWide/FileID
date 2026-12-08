@@ -25,7 +25,8 @@ mpmc = ["dep:async-channel", "dep:tokio"]
 civil_time = ["dep:chrono"]
 locks = ["dep:parking_lot"]
 parallel = ["dep:rayon"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel"]
+json = ["dep:serde_json", "dep:serde"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "json"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -50,6 +51,7 @@ walkdir = { version = "=2.5.1", optional = true }
 async-channel = { version = "=2.5.0", optional = true }
 chrono = { version = "=0.4.45", optional = true }
 parking_lot = { version = "=0.13.0", optional = true }
+serde_json = { version = "=1.0.157", optional = true }
 
 [[bin]]
 name = "old_http"
@@ -140,3 +142,8 @@ required-features = ["locks"]
 name = "old_parallel"
 path = "src/bin/old_parallel.rs"
 required-features = ["parallel"]
+
+[[bin]]
+name = "old_json"
+path = "src/bin/old_json.rs"
+required-features = ["json"]

@@ -23,7 +23,8 @@ mpmc = ["dep:tokio"]
 civil_time = ["dep:libc"]
 locks = []
 parallel = []
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel"]
+json = ["dep:fileid-json"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "json"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -37,6 +38,7 @@ fileid-log = { path = "../../crates/fileid-log", optional = true }
 libc = { version = "0.2", optional = true }
 sha2 = { version = "0.11", optional = true }
 ring = { version = "0.17", default-features = false, optional = true }
+fileid-json = { path = "../../crates/fileid-json", optional = true }
 
 [[bin]]
 name = "new_http"
@@ -117,3 +119,8 @@ required-features = ["locks"]
 name = "new_parallel"
 path = "src/bin/new_parallel.rs"
 required-features = ["parallel"]
+
+[[bin]]
+name = "new_json"
+path = "src/bin/new_json.rs"
+required-features = ["json"]
