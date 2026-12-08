@@ -316,7 +316,7 @@ fn error_kinds(events: &[IpcEvent]) -> Vec<String> {
         .collect()
 }
 
-fn drain(rx: &mut tokio::sync::mpsc::Receiver<IpcEvent>, failures: &mut BTreeMap<String, String>, line: &str) -> Vec<IpcEvent> {
+fn drain(rx: &mut fileid_rt::sync::mpsc::Receiver<IpcEvent>, failures: &mut BTreeMap<String, String>, line: &str) -> Vec<IpcEvent> {
     let mut out = Vec::new();
     while let Ok(event) = rx.try_recv() {
         out.push(event);
@@ -404,10 +404,9 @@ fn ipc_fuzzer_never_panics_hangs_or_drops_an_error() {
     let total = iterations("FILEID_FUZZ_IPC_ITERATIONS", 3_000);
     let (panics, restore_hook) = record_panics("fileid-fuzz");
 
-    let runtime = tokio::runtime::Builder::new_multi_thread()
+    let runtime = fileid_rt::runtime::Builder::new_multi_thread()
         .worker_threads(4)
         .thread_name("fileid-fuzz-ipc")
-        .enable_all()
         .build()
         .unwrap();
     let mut failures: BTreeMap<String, String> = BTreeMap::new();
@@ -434,7 +433,7 @@ fn ipc_fuzzer_never_panics_hangs_or_drops_an_error() {
             face_cluster_cancel: Arc::default(),
             restructure_cancellations: RestructureCancelRegistry::default(),
             restructure_active: Arc::default(),
-            mutation_gate: Arc::new(tokio::sync::Mutex::new(())),
+            mutation_gate: Arc::new(fileid_rt::sync::Mutex::new(())),
             jobs: job_queue::JobQueue::new(),
             http_client: crate::downloader::fail_closed_client(),
         };
@@ -467,12 +466,12 @@ fn ipc_fuzzer_never_panics_hangs_or_drops_an_error() {
             // A handler blocking every runtime thread would stall other commands; this also yields once per frame, as
             // the real stdin loop does.
             let probe = std::time::Instant::now();
-            let _ = tokio::spawn(async {}).await;
+            let _ = fileid_rt::spawn(async {}).await;
             if probe.elapsed() > std::time::Duration::from_secs(5) {
                 failures.entry("runtime workers starved".into()).or_insert(format!("{:?} after {recent:?}", probe.elapsed()));
             }
             let started = std::time::Instant::now();
-            let handled = tokio::time::timeout(
+            let handled = fileid_rt::time::timeout(
                 std::time::Duration::from_secs(15) + parse_cost,
                 crate::util::panic_guard::catch_panic(Box::pin(handle_line(&d, &line))),
             )
@@ -510,7 +509,7 @@ fn ipc_fuzzer_never_panics_hangs_or_drops_an_error() {
                 failures.entry(format!("rejected {} without command_limit_exceeded", tag.as_deref().unwrap_or("?"))).or_insert(sample);
             }
             if iteration % 200 == 199 {
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                fileid_rt::time::sleep(std::time::Duration::from_millis(20)).await;
                 if let Some(db) = &d.db {
                     seed_catalog(&db.lock(), &root_text);
                 }
@@ -519,13 +518,13 @@ fn ipc_fuzzer_never_panics_hangs_or_drops_an_error() {
 
         d.restructure_cancellations.request_cancel();
         d.deep_analyze_cancel.store(true, Ordering::Release);
-        match tokio::time::timeout(std::time::Duration::from_secs(60), d.mutation_gate.lock()).await {
+        match fileid_rt::time::timeout(std::time::Duration::from_secs(60), d.mutation_gate.lock()).await {
             Ok(_guard) => {}
             Err(_) => {
                 failures.insert("queued mutations still running 60 s after the last frame".into(), String::new());
             }
         }
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        fileid_rt::time::sleep(std::time::Duration::from_millis(200)).await;
         drain(&mut events, &mut failures, "(after the run)");
     });
     runtime.shutdown_timeout(std::time::Duration::from_secs(5));
@@ -539,8 +538,8 @@ fn ipc_fuzzer_never_panics_hangs_or_drops_an_error() {
 }
 
 
-async fn next_within(events: &mut tokio::sync::mpsc::Receiver<IpcEvent>) -> IpcEvent {
-    tokio::time::timeout(std::time::Duration::from_secs(10), events.recv()).await.expect("an event arrives").expect("sink open")
+async fn next_within(events: &mut fileid_rt::sync::mpsc::Receiver<IpcEvent>) -> IpcEvent {
+    fileid_rt::time::timeout(std::time::Duration::from_secs(10), events.recv()).await.expect("an event arrives").expect("sink open")
 }
 
 fn gap_dispatcher(db: Option<Writer>, sink: Sink) -> Dispatcher {
@@ -560,7 +559,7 @@ fn gap_dispatcher(db: Option<Writer>, sink: Sink) -> Dispatcher {
         face_cluster_cancel: Arc::default(),
         restructure_cancellations: RestructureCancelRegistry::default(),
         restructure_active: Arc::default(),
-        mutation_gate: Arc::new(tokio::sync::Mutex::new(())),
+        mutation_gate: Arc::new(fileid_rt::sync::Mutex::new(())),
         jobs: job_queue::JobQueue::new(),
         http_client: crate::downloader::fail_closed_client(),
     }
@@ -568,7 +567,7 @@ fn gap_dispatcher(db: Option<Writer>, sink: Sink) -> Dispatcher {
 
 // With no catalog the app must still leave its scanning state: the error is
 // followed by the scan's terminal phase.
-#[tokio::test]
+#[fileid_rt::test]
 async fn start_scan_with_no_database_answers_db_unavailable_then_a_terminal_phase() {
     let (sink, mut events) = Sink::channel_for_test(8);
     let d = gap_dispatcher(None, sink);
@@ -590,14 +589,14 @@ async fn start_scan_with_no_database_answers_db_unavailable_then_a_terminal_phas
 
 // Two Organize Folders moves never run together: the second is refused loudly
 // and the first still finishes with its own result.
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_second_organize_folders_move_is_refused_while_the_first_runs_and_the_first_completes() {
     let dir = std::env::temp_dir().join(format!("fileid-restructure-excl-{}", crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
     let (sink, mut events) = Sink::channel_for_test(64);
     let d = gap_dispatcher(Some(Arc::new(crate::util::sync::Mutex::new(writer))), sink);
-    let (finish, finished) = tokio::sync::oneshot::channel::<()>();
+    let (finish, finished) = fileid_rt::sync::oneshot::channel::<()>();
     let result = || {
         IpcEvent::now(EventPayload::RestructureApplyResult(ipc::Wrap::new(ipc::RestructureApplyResult {
             applied: 0,
@@ -630,7 +629,7 @@ async fn a_second_organize_folders_move_is_refused_while_the_first_runs_and_the_
     assert_eq!(kinds, vec!["restructure_already_running".to_string(), "undo_restructure".to_string()]);
     assert!(!ran_second.load(Ordering::Acquire), "the second move never started");
     finish.send(()).unwrap();
-    let done = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv()).await.expect("the first move finishes").unwrap();
+    let done = fileid_rt::time::timeout(std::time::Duration::from_secs(20), events.recv()).await.expect("the first move finishes").unwrap();
     assert!(matches!(done.payload, EventPayload::RestructureApplyResult(_)));
     let _ = std::fs::remove_dir_all(&dir);
 }

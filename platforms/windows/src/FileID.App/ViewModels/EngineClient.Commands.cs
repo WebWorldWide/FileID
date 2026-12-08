@@ -380,7 +380,7 @@ internal sealed partial class EngineClient
         return false;
     }
 
-    /// <summary>Cleanly stops and respawns the engine (e.g. after a Performance Pack install: RuntimeProbe runs once at startup, so a fresh process is the only way to switch DLLs on the search path). Throws TimeoutException if the engine isn't Ready within 60 s (10 s shutdown + 30 s startup + 20 s slack); State is left where the FSM landed and the caller can retry.</summary>
+    /// <summary>Cleanly stops and respawns the engine. Throws TimeoutException if the engine isn't Ready within 60 s (10 s shutdown + 30 s startup + 20 s slack); State is left where the FSM landed and the caller can retry.</summary>
     public async Task RestartAsync(CancellationToken ct = default)
     {
         DebugLog.Info("[ENGINE] RestartAsync requested.");

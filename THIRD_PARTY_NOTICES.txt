@@ -31,65 +31,17 @@ mlx-swift-lm 3.33.0
   distribution: statically linked into libFileIDAppleKit.dylib
   includes: XGrammar (Apache-2.0, Copyright (c) 2024 by XGrammar Contributors)
 
-swift-transformers 1.4.0
-  macOS Swift package; licence: Apache-2.0
-  Copyright Hugging Face
-  https://github.com/huggingface/swift-transformers
-  distribution: statically linked into libFileIDAppleKit.dylib
-
-swift-huggingface 0.13.0
-  macOS Swift package; licence: Apache-2.0
-  Copyright Hugging Face
-  https://github.com/huggingface/swift-huggingface
-  distribution: statically linked into libFileIDAppleKit.dylib
-
-swift-jinja 2.5.1
-  macOS Swift package; licence: Apache-2.0
-  Copyright Hugging Face
-  https://github.com/huggingface/swift-jinja
-  distribution: statically linked into libFileIDAppleKit.dylib
-
-eventsource 1.5.1
-  macOS Swift package; licence: MIT
-  Copyright 2025 Mattt (https://mat.tt)
-  https://github.com/mattt/EventSource
-  distribution: statically linked into libFileIDAppleKit.dylib
-
-swift-collections 1.4.1
-  macOS Swift package; licence: Apache-2.0
-  Copyright Apple Inc. and the Swift project authors
-  https://github.com/apple/swift-collections
-  distribution: statically linked
-
 swift-numerics 1.1.1
   macOS Swift package; licence: Apache-2.0
   Copyright Apple Inc. and the Swift project authors
   https://github.com/apple/swift-numerics
   distribution: statically linked
 
-swift-asn1 1.7.3
-  macOS Swift package; licence: Apache-2.0
-  Copyright 2022 SwiftASN1 Project
-  https://github.com/apple/swift-asn1
-  distribution: statically linked
-
-swift-crypto 4.5.2
-  macOS Swift package; licence: Apache-2.0
-  Copyright Apple Inc. and the SwiftCrypto project authors
-  https://github.com/apple/swift-crypto
-  distribution: statically linked; includes BoringSSL (OpenSSL and ISC licences, notices kept in its source headers) and the Keccak code package
-
 swift-syntax 603.0.2
   macOS Swift package; licence: Apache-2.0 WITH Swift-exception
   Copyright Apple Inc. and the Swift project authors
   https://github.com/swiftlang/swift-syntax
   distribution: build-time macro dependency; the Swift Runtime Library Exception applies, nothing ships
-
-yyjson 0.13.0
-  macOS Swift package; licence: MIT
-  Copyright (c) 2020 YaoYuan <ibireme@gmail.com>
-  https://github.com/ibireme/yyjson
-  distribution: statically linked
 
 VP8 tables from RFC 6386 (fileid-video) RFC 6386
   Runtime / asset; licence: BSD-3-Clause
@@ -336,7 +288,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (363)
+4. Rust crates (271)
 ==============================================================================
 
 aho-corasick 1.1.4  [Unlicense OR MIT]
@@ -357,9 +309,6 @@ anstyle 1.0.14  [MIT OR Apache-2.0]
 anyhow 1.0.105  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/anyhow
-anymap3 1.1.0  [BlueOak-1.0.0 OR MIT OR Apache-2.0]
-  Copyright © 2014–2022 Chris Morgan
-  https://github.com/reivilibre/anymap3
 approx 0.5.1  [Apache-2.0]
   Authors: Brendan Zabarauskas <bjzaba@yahoo.com.au>
   https://github.com/brendanzab/approx
@@ -375,12 +324,6 @@ autocfg 1.5.0  [Apache-2.0 OR MIT]
 autocfg 1.5.1  [Apache-2.0 OR MIT]
   Copyright (c) 2018 Josh Stone
   https://github.com/cuviper/autocfg
-bit-set 0.11.1  [Apache-2.0 OR MIT]
-  Copyright (c) 2023 The Rust Project Developers
-  https://github.com/contain-rs/bit-vec
-bit-vec 0.10.2  [Apache-2.0 OR MIT]
-  Copyright (c) 2023 The Rust Project Developers
-  https://github.com/contain-rs/bit-vec
 bitflags 2.11.1  [MIT OR Apache-2.0]
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/bitflags/bitflags
@@ -390,24 +333,9 @@ bitflags 2.13.1  [MIT OR Apache-2.0]
 blake3 1.8.8  [CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception]
   Copyright 2019 Jack O'Connor and Samuel Neves
   https://github.com/BLAKE3-team/BLAKE3
-borsh 1.8.1  [MIT OR Apache-2.0]
-  Copyright 2019 Near
-  https://github.com/near/borsh-rs
-borsh-derive 1.8.1  [Apache-2.0]
-  Copyright 2019 Near
-  https://github.com/near/borsh-rs
 by_address 1.2.1  [MIT OR Apache-2.0]
   Copyright (c) 2017 Matt Brubeck
   https://github.com/mbrubeck/by_address
-byteorder 1.5.0  [Unlicense OR MIT]
-  Copyright (c) 2015 Andrew Gallant
-  https://github.com/BurntSushi/byteorder
-bytes 1.11.1  [MIT]
-  Copyright (c) 2018 Carl Lerche
-  https://github.com/tokio-rs/bytes
-bytes 1.12.1  [MIT]
-  Copyright (c) 2018 Carl Lerche
-  https://github.com/tokio-rs/bytes
 cairo-rs 0.20.12  [MIT]
   Authors: The gtk-rs Project Developers
   https://github.com/gtk-rs/gtk-rs-core
@@ -432,15 +360,6 @@ cfg-expr 0.20.8  [MIT OR Apache-2.0]
 cfg-if 1.0.4  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/rust-lang/cfg-if
-cfg_aliases 0.2.1  [MIT]
-  Copyright (c) 2020 Katharos Technology
-  https://github.com/katharostech/cfg_aliases
-cfg_aliases 0.2.2  [MIT]
-  Copyright (c) 2020 Katharos Technology
-  https://github.com/katharostech/cfg_aliases
-chacha20 0.10.1  [MIT OR Apache-2.0]
-  Copyright (c) 2019-2026 The RustCrypto Project Developers
-  https://github.com/RustCrypto/stream-ciphers
 chacha20 0.10.2  [MIT OR Apache-2.0]
   Copyright (c) 2019-2026 The RustCrypto Project Developers
   https://github.com/RustCrypto/stream-ciphers
@@ -492,21 +411,6 @@ criterion-plot 0.8.2  [Apache-2.0 OR MIT]
 critical-section 1.2.0  [MIT OR Apache-2.0]
   Copyright (c) 2022 The critical-section authors
   https://github.com/rust-embedded/critical-section
-crossbeam-deque 0.8.6  [MIT OR Apache-2.0]
-  Copyright (c) 2019 The Crossbeam Project Developers
-  https://github.com/crossbeam-rs/crossbeam
-crossbeam-deque 0.8.7  [MIT OR Apache-2.0]
-  Copyright (c) 2019 The Crossbeam Project Developers
-  https://github.com/crossbeam-rs/crossbeam
-crossbeam-epoch 0.9.20  [MIT OR Apache-2.0]
-  Copyright (c) 2019 The Crossbeam Project Developers
-  https://github.com/crossbeam-rs/crossbeam
-crossbeam-utils 0.8.21  [MIT OR Apache-2.0]
-  Copyright (c) 2019 The Crossbeam Project Developers
-  https://github.com/crossbeam-rs/crossbeam
-crossbeam-utils 0.8.22  [MIT OR Apache-2.0]
-  Copyright (c) 2019 The Crossbeam Project Developers
-  https://github.com/crossbeam-rs/crossbeam
 crossterm 0.29.0  [MIT]
   Copyright (c) 2019 Timon
   https://github.com/crossterm-rs/crossterm
@@ -529,9 +433,6 @@ deranged 0.5.8  [MIT OR Apache-2.0]
   Copyright 2024 Jacob Pratt et al.
   Copyright (c) 2024 Jacob Pratt et al.
   https://github.com/jhpratt/deranged
-derive-new 0.7.0  [MIT]
-  Copyright (c) 2017-2021 nrc (Nick Cameron) and the derive-new contributors
-  https://github.com/nrc/derive-new
 derive_more 2.1.1  [MIT]
   Copyright (c) 2016 Jelte Fennema
   https://github.com/JelteF/derive_more
@@ -541,15 +442,6 @@ derive_more-impl 2.1.1  [MIT]
 document-features 0.2.12  [MIT OR Apache-2.0]
   Copyright (c) 2020 Olivier Goffart <ogoffart@sixtyfps.io>
   https://github.com/slint-ui/document-features
-downcast-rs 2.0.2  [MIT OR Apache-2.0]
-  Copyright (c) 2020 Ashish Myles and contributors
-  https://github.com/marcianx/downcast-rs
-dyn-clone 1.0.20  [MIT OR Apache-2.0]
-  Authors: David Tolnay <dtolnay@gmail.com>
-  https://github.com/dtolnay/dyn-clone
-dyn-hash 1.0.0  [MIT OR Apache-2.0]
-  Authors: David Tolnay <dtolnay@gmail.com>
-  https://github.com/dtolnay/dyn-hash
 either 1.15.0  [MIT OR Apache-2.0]
   Copyright (c) 2015
   https://github.com/rayon-rs/either
@@ -559,9 +451,6 @@ either 1.17.0  [MIT OR Apache-2.0]
 equivalent 1.0.2  [Apache-2.0 OR MIT]
   Copyright (c) 2016--2023
   https://github.com/indexmap-rs/equivalent
-erased-serde 0.4.11  [MIT OR Apache-2.0]
-  Authors: David Tolnay <dtolnay@gmail.com>
-  https://github.com/dtolnay/erased-serde
 errno 0.3.14  [MIT OR Apache-2.0]
   Copyright (c) 2014 Chris Wong
   https://github.com/lambda-fairy/rust-errno
@@ -574,21 +463,12 @@ fallible-streaming-iterator 0.1.9  [MIT/Apache-2.0]
 field-offset 0.3.6  [MIT OR Apache-2.0]
   Copyright (c) 2016-2021 Diggory Blake, and other contributors.
   https://github.com/Diggsey/rust-field-offset
-filetime 0.2.27  [MIT/Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/alexcrichton/filetime
-filetime 0.2.29  [MIT/Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/alexcrichton/filetime
 find-msvc-tools 0.1.10  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/rust-lang/cc-rs
 find-msvc-tools 0.1.9  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/rust-lang/cc-rs
-float-ord 0.3.2  [MIT / Apache-2.0]
-  Copyright (c) 2015 The rust-float-ord Developers
-  https://github.com/notriddle/rust-float-ord
 foldhash 0.1.5  [Zlib]
   Copyright (c) 2024 Orson Peters
   https://github.com/orlp/foldhash
@@ -640,10 +520,6 @@ getrandom 0.2.17  [MIT OR Apache-2.0]
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/rust-random/getrandom
 getrandom 0.4.2  [MIT OR Apache-2.0]
-  Copyright (c) 2018-2026 The rust-random Project Developers
-  Copyright (c) 2014 The Rust Project Developers
-  https://github.com/rust-random/getrandom
-getrandom 0.4.3  [MIT OR Apache-2.0]
   Copyright (c) 2018-2026 The rust-random Project Developers
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/rust-random/getrandom
@@ -722,16 +598,10 @@ instability 0.3.13  [MIT]
   Copyright (c) 2020 Stephen M. Coakley
   Copyright (c) The Ratatui Developers
   https://github.com/ratatui/instability
-inventory 0.3.25  [MIT OR Apache-2.0]
-  Authors: David Tolnay <dtolnay@gmail.com>
-  https://github.com/dtolnay/inventory
 itertools 0.13.0  [MIT OR Apache-2.0]
   Copyright (c) 2015
   https://github.com/rust-itertools/itertools
 itertools 0.14.0  [MIT OR Apache-2.0]
-  Copyright (c) 2015
-  https://github.com/rust-itertools/itertools
-itertools 0.15.0  [MIT OR Apache-2.0]
   Copyright (c) 2015
   https://github.com/rust-itertools/itertools
 itoa 1.0.18  [MIT OR Apache-2.0]
@@ -741,9 +611,6 @@ kasuari 0.4.12  [MIT OR Apache-2.0]
   Copyright (c) 2016 Dylan Ede
   Copyright (c) 2024 Josh McKinney
   https://github.com/ratatui/kasuari
-lazy_static 1.5.0  [MIT OR Apache-2.0]
-  Copyright (c) 2010 The Rust Project Developers
-  https://github.com/rust-lang-nursery/lazy-static.rs
 leb128fmt 0.1.0  [MIT OR Apache-2.0]
   Authors: Bryant Luk <code@bryantluk.com>
   https://github.com/bluk/leb128fmt
@@ -761,9 +628,6 @@ libm 0.2.16  [MIT]
   copyright:
   Copyright © 2005-2020 Rich Felker, et al.
   https://github.com/rust-lang/compiler-builtins
-libredox 0.1.16  [MIT]
-  Copyright (c) 2023 4lDO2
-  https://gitlab.redox-os.org/redox-os/libredox.git
 libsqlite3-sys 0.40.0  [MIT]
   Copyright (c) 2014 The rusqlite developers
   https://github.com/rusqlite/rusqlite
@@ -780,9 +644,6 @@ litrs 1.0.0  [MIT OR Apache-2.0]
 lock_api 0.4.14  [MIT OR Apache-2.0]
   Copyright (c) 2016 The Rust Project Developers
   https://github.com/Amanieu/parking_lot
-lock_api 0.5.0  [MIT OR Apache-2.0]
-  Copyright (c) 2016 The Rust Project Developers
-  https://github.com/Amanieu/parking_lot
 log 0.4.29  [MIT OR Apache-2.0]
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/rust-lang/log
@@ -792,67 +653,21 @@ log 0.4.33  [MIT OR Apache-2.0]
 lru 0.18.2  [MIT]
   Copyright (c) 2016 Jerome Froelich
   https://github.com/jeromefroe/lru-rs.git
-maplit 1.0.2  [MIT/Apache-2.0]
-  Copyright (c) 2015
-  https://github.com/bluss/maplit
-matrixmultiply 0.3.10  [MIT/Apache-2.0]
-  Copyright (c) 2016 - 2023 Ulrik Sverdrup "bluss"
-  Copyright (c) 2021 DutchGhost [constparse.rs]
-  https://github.com/bluss/matrixmultiply/
-matrixmultiply 0.3.11  [MIT/Apache-2.0]
-  Copyright (c) 2016 - 2023 Ulrik Sverdrup "bluss"
-  Copyright (c) 2021 DutchGhost [constparse.rs]
-  https://github.com/bluss/matrixmultiply/
 memchr 2.8.0  [Unlicense OR MIT]
   Copyright (c) 2015 Andrew Gallant
   https://github.com/BurntSushi/memchr
 memchr 2.8.3  [Unlicense OR MIT]
   Copyright (c) 2015 Andrew Gallant
   https://github.com/BurntSushi/memchr
-memmap2 0.9.11  [MIT OR Apache-2.0]
-  Copyright [2015] [Dan Burkert]
-  Copyright (c) 2020 Yevhenii Reizner
-  Copyright (c) 2015 Dan Burkert
-  https://github.com/RazrFalcon/memmap2-rs
 memoffset 0.9.1  [MIT]
   Copyright (c) 2017 Gilad Naaman
   https://github.com/Gilnaa/memoffset
-metrics 0.24.6  [MIT]
-  Copyright (c) 2021 Metrics Contributors
-  https://github.com/metrics-rs/metrics
-minijinja 3.1.0  [Apache-2.0]
-  Authors: Armin Ronacher <armin.ronacher@active-4.com>
-  https://github.com/mitsuhiko/minijinja
-mio 1.2.0  [MIT]
-  Copyright (c) 2014 Carl Lerche and other MIO contributors
-  https://github.com/tokio-rs/mio
 mio 1.2.2  [MIT]
   Copyright (c) 2014 Carl Lerche and other MIO contributors
   https://github.com/tokio-rs/mio
-ndarray 0.17.2  [MIT OR Apache-2.0]
-  Copyright (c) 2015 - 2021 Ulrik Sverdrup "bluss",
-  https://github.com/rust-ndarray/ndarray
-nom 8.0.0  [MIT]
-  Copyright (c) 2014-2019 Geoffroy Couprie
-  https://github.com/rust-bakery/nom
-nom-language 0.1.0  [MIT]
-  Authors: contact@geoffroycouprie.com
-  https://github.com/rust-bakery/nom
-num-bigint 0.4.8  [MIT OR Apache-2.0]
-  Copyright (c) 2014 The Rust Project Developers
-  https://github.com/rust-num/num-bigint
-num-complex 0.4.6  [MIT OR Apache-2.0]
-  Copyright (c) 2014 The Rust Project Developers
-  https://github.com/rust-num/num-complex
 num-conv 0.2.2  [MIT OR Apache-2.0]
   Copyright (c) Jacob Pratt
   https://github.com/jhpratt/num-conv
-num-integer 0.1.46  [MIT OR Apache-2.0]
-  Copyright (c) 2014 The Rust Project Developers
-  https://github.com/rust-num/num-integer
-num-rational 0.4.2  [MIT OR Apache-2.0]
-  Copyright (c) 2014 The Rust Project Developers
-  https://github.com/rust-num/num-rational
 num-traits 0.2.19  [MIT OR Apache-2.0]
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/rust-num/num-traits
@@ -890,32 +705,16 @@ pango-sys 0.20.10  [MIT]
 parking_lot 0.12.5  [MIT OR Apache-2.0]
   Copyright (c) 2016 The Rust Project Developers
   https://github.com/Amanieu/parking_lot
-parking_lot 0.13.0  [MIT OR Apache-2.0]
-  Copyright (c) 2016 The Rust Project Developers
-  https://github.com/Amanieu/parking_lot
-parking_lot_core 0.10.0  [MIT OR Apache-2.0]
-  Copyright (c) 2016 The Rust Project Developers
-  https://github.com/Amanieu/parking_lot
 parking_lot_core 0.9.12  [MIT OR Apache-2.0]
   Copyright (c) 2016 The Rust Project Developers
   https://github.com/Amanieu/parking_lot
-pastey 0.2.3  [MIT OR Apache-2.0]
-  Authors: Aditya Kumar <git@adityais.dev>, David Tolnay <dtolnay@gmail.com>
-  https://github.com/as1100k/pastey
 pin-project-lite 0.2.19  [Apache-2.0 OR MIT]
   https://github.com/taiki-e/pin-project-lite
 pkg-config 0.3.33  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/rust-lang/pkg-config-rs
-plain 0.2.3  [MIT/Apache-2.0]
-  Copyright (c) 2017 Plain contributors
-  https://github.com/randomites/plain
-portable-atomic 1.13.1  [Apache-2.0 OR MIT]
-  https://github.com/taiki-e/portable-atomic
 portable-atomic 1.15.0  [Apache-2.0 OR MIT]
   https://github.com/taiki-e/portable-atomic
-portable-atomic-util 0.2.7  [Apache-2.0 OR MIT]
-  https://github.com/taiki-e/portable-atomic-util
 powerfmt 0.2.0  [MIT OR Apache-2.0]
   Copyright 2023 Jacob Pratt et al.
   Copyright (c) 2023 Jacob Pratt et al.
@@ -923,9 +722,6 @@ powerfmt 0.2.0  [MIT OR Apache-2.0]
 prettyplease 0.2.37  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/prettyplease
-primal-check 0.3.4  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Huon Wilson
-  https://github.com/huonw/primal
 proc-macro-crate 3.5.0  [MIT OR Apache-2.0]
   Authors: Bastian Köcher <git@kchr.de>
   https://github.com/bkchr/proc-macro-crate
@@ -938,12 +734,6 @@ proc-macro2 1.0.107  [MIT OR Apache-2.0]
 proptest 1.12.0  [MIT OR Apache-2.0]
   Copyright (c) 2016 FullContact, Inc
   https://github.com/proptest-rs/proptest
-prost 0.14.6  [Apache-2.0]
-  Authors: Dan Burkert <dan@danburkert.com>, Lucio Franco <luciofranco14@gmail.com>, Casper Meijn <casper@meijn.net>, Tokio Contributors <team@tokio.rs>
-  https://github.com/tokio-rs/prost
-prost-derive 0.14.6  [Apache-2.0]
-  Authors: Dan Burkert <dan@danburkert.com>, Lucio Franco <luciofranco14@gmail.com>, Casper Meijn <casper@meijn.net>, Tokio Contributors <team@tokio.rs>
-  https://github.com/tokio-rs/prost
 quote 1.0.45  [MIT OR Apache-2.0]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/quote
@@ -952,10 +742,6 @@ quote 1.0.47  [MIT OR Apache-2.0]
   https://github.com/dtolnay/quote
 r-efi 6.0.0  [MIT OR Apache-2.0 OR LGPL-2.1-or-later]
   https://github.com/r-efi/r-efi
-rand 0.10.2  [MIT OR Apache-2.0]
-  Copyright 2018 Developers of the Rand project
-  Copyright (c) 2014 The Rust Project Developers
-  https://github.com/rust-random/rand
 rand 0.10.3  [MIT OR Apache-2.0]
   Copyright 2018 Developers of the Rand project
   Copyright (c) 2014 The Rust Project Developers
@@ -963,17 +749,10 @@ rand 0.10.3  [MIT OR Apache-2.0]
 rand_core 0.10.1  [MIT OR Apache-2.0]
   Copyright (c) 2018-2026 The Rand Project Developers
   https://github.com/rust-random/rand_core
-rand_distr 0.6.0  [MIT OR Apache-2.0]
-  Copyright 2018 Developers of the Rand project
-  https://github.com/rust-random/rand_distr
 rand_xorshift 0.5.0  [MIT OR Apache-2.0]
   Copyright 2018 Developers of the Rand project
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/rust-random/rngs
-rapidhash 4.5.1  [MIT OR Apache-2.0]
-  Copyright 2024 Liam Gray <gmail@liamg.me>
-  Copyright (c) 2024 Liam Gray <gmail@liamg.me>
-  https://github.com/hoxxep/rapidhash
 ratatui 0.30.2  [MIT]
   Copyright (c) 2016-2022 Florian Dehau
   Copyright (c) 2023-2025 The Ratatui Developers
@@ -990,24 +769,9 @@ ratatui-widgets 0.3.2  [MIT]
   Copyright (c) 2016-2022 Florian Dehau
   Copyright (c) 2023-2025 The Ratatui Developers
   https://github.com/ratatui/ratatui
-rawpointer 0.2.1  [MIT/Apache-2.0]
-  Copyright (c) 2015
-  https://github.com/bluss/rawpointer/
-rayon 1.12.0  [MIT OR Apache-2.0]
-  Copyright (c) 2010 The Rust Project Developers
-  https://github.com/rayon-rs/rayon
-rayon-core 1.13.0  [MIT OR Apache-2.0]
-  Copyright (c) 2010 The Rust Project Developers
-  https://github.com/rayon-rs/rayon
 redox_syscall 0.5.18  [MIT]
   Copyright (c) 2017 Redox OS Developers
   https://gitlab.redox-os.org/redox-os/syscall
-redox_syscall 0.7.4  [MIT]
-  Copyright (c) 2017 Redox OS Developers
-  https://gitlab.redox-os.org/redox-os/syscall
-redox_syscall 0.9.5  [MIT]
-  Copyright (c) 2017 Redox OS Developers
-  https://gitlab.redox-os.org/redox-os/kernel
 regex 1.12.3  [MIT OR Apache-2.0]
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/rust-lang/regex
@@ -1030,9 +794,6 @@ rusqlite 0.43.0  [MIT]
 rustc_version 0.4.1  [MIT OR Apache-2.0]
   Copyright (c) 2016 The Rust Project Developers
   https://github.com/djc/rustc-version-rs
-rustfft 6.4.1  [MIT OR Apache-2.0]
-  Copyright (c) 2015 The RustFFT Developers
-  https://github.com/ejmahler/RustFFT
 rustix 1.1.4  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   Authors: Dan Gohman <dev@sunfishcode.online>, Jakub Konka <kubkon@jakubkonka.com>
   https://github.com/bytecodealliance/rustix
@@ -1117,12 +878,6 @@ signal-hook-mio 0.2.5  [MIT OR Apache-2.0]
 signal-hook-registry 1.4.8  [MIT OR Apache-2.0]
   Copyright (c) 2017 tokio-jsonrpc developers
   https://github.com/vorner/signal-hook
-simd-adler32 0.3.10  [MIT]
-  Copyright (c) [2021] [Marvin Countryman]
-  https://github.com/mcountryman/simd-adler32
-simd-adler32 0.3.9  [MIT]
-  Copyright (c) [2021] [Marvin Countryman]
-  https://github.com/mcountryman/simd-adler32
 slab 0.4.12  [MIT]
   Copyright (c) 2019 Carl Lerche
   https://github.com/tokio-rs/slab
@@ -1132,25 +887,12 @@ smallvec 1.15.2  [MIT OR Apache-2.0]
 smallvec 1.16.6  [MIT OR Apache-2.0]
   Copyright (c) 2018 The Servo Project Developers
   https://github.com/smallvec/smallvec
-socket2 0.6.3  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/rust-lang/socket2
-socket2 0.6.5  [MIT OR Apache-2.0]
-  Copyright (c) 2014 Alex Crichton
-  https://github.com/rust-lang/socket2
 sqlite-wasm-rs 0.6.3  [MIT]
   Copyright (c) 2024 Spxg
   https://github.com/Spxg/sqlite-wasm-rs
 static_assertions 1.1.0  [MIT OR Apache-2.0]
   Copyright (c) 2017 Nikolai Vazquez
   https://github.com/nvzqz/static-assertions-rs
-strength_reduce 0.2.4  [MIT OR Apache-2.0]
-  Copyright (c) 2015 The RustFFT Developers
-  http://github.com/ejmahler/strength_reduce
-string-interner 0.20.0  [MIT/Apache-2.0]
-  Copyright 2020 Robin Freyler
-  Copyright (c) 2020 by Robin Freyler
-  https://github.com/robbepop/string-interner
 strsim 0.11.1  [MIT]
   Copyright (c) 2015 Danny Guo
   Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
@@ -1181,9 +923,6 @@ syn 3.0.9  [MIT OR Apache-2.0]
 system-deps 7.0.8  [MIT OR Apache-2.0]
   Authors: Guillaume Desmottes <guillaume.desmottes@collabora.com>, Josh Triplett <josh@joshtriplett.org>
   https://github.com/gdesmott/system-deps
-tar 0.4.46  [MIT OR Apache-2.0]
-  Copyright (c) The tar-rs Project Contributors
-  https://github.com/composefs/tar-rs
 target-lexicon 0.13.5  [Apache-2.0 WITH LLVM-exception]
   Authors: Dan Gohman <sunfish@mozilla.com>
   https://github.com/bytecodealliance/target-lexicon
@@ -1208,82 +947,21 @@ time-core 0.1.9  [MIT OR Apache-2.0]
 tinytemplate 1.2.1  [Apache-2.0 OR MIT]
   Copyright (c) 2019 Brook Heisler
   https://github.com/bheisler/TinyTemplate
-tokio 1.54.1  [MIT]
-  Copyright (c) Tokio Contributors
-  https://github.com/tokio-rs/tokio
-tokio-macros 2.7.0  [MIT]
-  Copyright (c) 2019 Yoshua Wuyts
-  Copyright (c) Tokio Contributors
-  https://github.com/tokio-rs/tokio
-tokio-macros 2.7.2  [MIT]
-  Copyright (c) 2019 Yoshua Wuyts
-  Copyright (c) Tokio Contributors
-  https://github.com/tokio-rs/tokio
-tokio-rustls 0.26.4  [MIT OR Apache-2.0]
-  Copyright 2017 quininer kel
-  Copyright (c) 2017 quininer kel
-  https://github.com/rustls/tokio-rustls
 toml 1.1.4+spec-1.1.0  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/toml-rs/toml
 toml_datetime 1.1.1+spec-1.1.0  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/toml-rs/toml
-toml_datetime 1.1.3+spec-1.1.0  [MIT OR Apache-2.0]
-  Copyright Individual contributors
-  Copyright (c) Individual contributors
-  https://github.com/toml-rs/toml
 toml_edit 0.25.13+spec-1.1.0  [MIT OR Apache-2.0]
-  Copyright (c) Individual contributors
-  https://github.com/toml-rs/toml
-toml_edit 0.25.19+spec-1.1.0  [MIT OR Apache-2.0]
-  Copyright Individual contributors
   Copyright (c) Individual contributors
   https://github.com/toml-rs/toml
 toml_parser 1.1.3+spec-1.1.0  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/toml-rs/toml
-toml_parser 1.1.5+spec-1.1.0  [MIT OR Apache-2.0]
-  Copyright Individual contributors
-  Copyright (c) Individual contributors
-  https://github.com/toml-rs/toml
 toml_writer 1.1.2+spec-1.1.0  [MIT OR Apache-2.0]
   Copyright (c) Individual contributors
   https://github.com/toml-rs/toml
-tract-core 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-data 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-extra 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-hir 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-linalg 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-nnef 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-onnx 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-onnx-opl 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>
-  https://github.com/sonos/tract
-tract-transformers 0.23.11  [MIT OR Apache-2.0]
-  Authors: Mathieu Poumeyrol <kali@zoy.org>, Louis Chouraki <louis.chouraki@sonos.com>
-  https://github.com/sonos/tract
-transpose 0.2.3  [MIT OR Apache-2.0]
-  Copyright 2022 The transpose developers
-  Copyright (c) 2022 The transpose Developers
-  https://github.com/ejmahler/transpose
-typeid 1.0.3  [MIT OR Apache-2.0]
-  Authors: David Tolnay <dtolnay@gmail.com>
-  https://github.com/dtolnay/typeid
 unarray 0.1.4  [MIT OR Apache-2.0]
   Copyright (c) [year] [fullname]
   https://github.com/cameron1024/unarray
@@ -1415,8 +1093,6 @@ windows_x86_64_msvc 0.52.6  [MIT OR Apache-2.0]
   https://github.com/microsoft/windows-rs
 winnow 1.0.4  [MIT]
   https://github.com/winnow-rs/winnow
-winnow 1.0.5  [MIT]
-  https://github.com/winnow-rs/winnow
 wit-bindgen 0.51.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   Authors: Alex Crichton <alex@alexcrichton.com>
   https://github.com/bytecodealliance/wit-bindgen
@@ -1438,22 +1114,11 @@ wit-component 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
 wit-parser 0.244.0  [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
   Authors: Alex Crichton <alex@alexcrichton.com>
   https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-parser
-xattr 1.6.1  [MIT OR Apache-2.0]
-  Copyright (c) 2015 Steven Allen
-  https://github.com/Stebalien/xattr
 zerocopy 0.8.48  [BSD-2-Clause OR Apache-2.0 OR MIT]
   Copyright 2023 The Fuchsia Authors
   Copyright 2019 The Fuchsia Authors.
   https://github.com/google/zerocopy
-zerocopy 0.8.56  [BSD-2-Clause OR Apache-2.0 OR MIT]
-  Copyright 2023 The Fuchsia Authors
-  Copyright 2019 The Fuchsia Authors.
-  https://github.com/google/zerocopy
 zerocopy-derive 0.8.48  [BSD-2-Clause OR Apache-2.0 OR MIT]
-  Copyright 2023 The Fuchsia Authors
-  Copyright 2019 The Fuchsia Authors.
-  https://github.com/google/zerocopy
-zerocopy-derive 0.8.56  [BSD-2-Clause OR Apache-2.0 OR MIT]
   Copyright 2023 The Fuchsia Authors
   Copyright 2019 The Fuchsia Authors.
   https://github.com/google/zerocopy
@@ -1464,9 +1129,6 @@ zeroize 1.9.0  [Apache-2.0 OR MIT]
   Copyright (c) 2018-2026 The RustCrypto Project Developers
   https://github.com/RustCrypto/utils
 zmij 1.0.21  [MIT]
-  Authors: David Tolnay <dtolnay@gmail.com>
-  https://github.com/dtolnay/zmij
-zmij 1.0.23  [MIT]
   Authors: David Tolnay <dtolnay@gmail.com>
   https://github.com/dtolnay/zmij
 
@@ -2617,97 +2279,6 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
---- NOTICE-swift-asn1.txt (Apache-2.0 NOTICE file) ---
-
-
-                            The SwiftASN1 Project
-                            =====================
-
-Please visit the SwiftASN1 web site for more information:
-
-  * https://github.com/apple/swift-asn1
-
-Copyright 2022 The SwiftASN1 Project
-
-The SwiftASN1 Project licenses this file to you under the Apache License,
-version 2.0 (the "License"); you may not use this file except in compliance
-with the License. You may obtain a copy of the License at:
-
-  https://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
-WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
-License for the specific language governing permissions and limitations
-under the License.
-
-Also, please refer to each LICENSE.txt file, which is located in
-the 'license' directory of the distribution file, for the license terms of the
-components that this product depends on.
-
----
-
-This product contains derivations of various scripts from SwiftNIO.
-
-  * LICENSE (Apache License 2.0):
-    * https://www.apache.org/licenses/LICENSE-2.0
-  * HOMEPAGE:
-    * https://github.com/apple/swift-nio
-    
----
-
-This product contains derivations of various scripts from Swift OpenAPI Generator.
-
-  * LICENSE (Apache License 2.0):
-    * https://www.apache.org/licenses/LICENSE-2.0
-  * HOMEPAGE:
-    * https://github.com/apple/swift-openapi-generator
-
---- NOTICE-swift-crypto.txt (Apache-2.0 NOTICE file) ---
-
-                            The SwiftCrypto Project
-                            =======================
-
-Please visit the SwiftCrypto web site for more information:
-
-  * https://github.com/apple/swift-crypto
-
-Copyright 2019 The SwiftCrypto Project
-
-The SwiftCrypto Project licenses this file to you under the Apache License,
-version 2.0 (the "License"); you may not use this file except in compliance
-with the License. You may obtain a copy of the License at:
-
-  https://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
-WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
-License for the specific language governing permissions and limitations
-under the License.
-
-Also, please refer to each LICENSE.<component>.txt file, which is located in
-the 'license' directory of the distribution file, for the license terms of the
-components that this product depends on.
-
--------------------------------------------------------------------------------
-
-This product contains test vectors from Google's wycheproof project.
-
-  * LICENSE (Apache License 2.0):
-    * https://github.com/C2SP/wycheproof/blob/31387e2cd596587c859c611027b6a44d2e2b65ff/LICENSE
-  * HOMEPAGE:
-    * https://github.com/google/wycheproof
-
----
-
-This product contains a derivation of various files from SwiftNIO.
-
-  * LICENSE (Apache License 2.0):
-    * https://www.apache.org/licenses/LICENSE-2.0
-  * HOMEPAGE:
-    * https://github.com/apple/swift-nio
 
 --- NOTICE-xgrammar.txt (Apache-2.0 NOTICE file) ---
 

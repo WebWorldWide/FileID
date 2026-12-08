@@ -47,6 +47,24 @@ pub(crate) fn unload_adapters() {
     scan::unload_models();
 }
 
+/// BGE sessions for the Mac scan, whose other models run on the GPU and the Neural Engine, leaving the CPU to BGE. One
+/// session serialized a 5,156-file document folder on its embeddings (110 s, 12 s without BGE); four took it to 76 s
+/// (medians, M1 Pro, DECISIONS 2026-12-08). The portable scan keeps one: its CPU also runs CLIP and RAM++.
+/// `FILEID_BGE_SESSIONS` overrides it.
+const BGE_SESSIONS: usize = 4;
+
+fn bge_sessions(worker_count: usize) -> usize {
+    std::env::var("FILEID_BGE_SESSIONS")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|sessions| (1..=16).contains(sessions))
+        .unwrap_or_else(|| {
+            // Each concurrent run holds its own scratch buffers, a few hundred MB at the longest documents.
+            let cap = if crate::platform::memory_tier() == crate::platform::MemoryTier::Low { 1 } else { BGE_SESSIONS };
+            cap.min(worker_count.max(1))
+        })
+}
+
 /// The models this path runs: CLIP and RAM++ on MLX through the adapter (both
 /// fall back to the shared ONNX engine when MLX cannot load, RAM++ only when the
 /// installed memory allows it), BGE through the shared ONNX engine.
@@ -82,9 +100,9 @@ pub(super) fn model_stack(worker_count: usize) -> ModelStack {
     let mobileclip_pool = (!clip)
         .then(|| load_pool("MobileCLIP", pool_size, crate::models::mobileclip::default_weights_path(), |p| MobileClipImage::load(p)))
         .flatten();
-    let ram_plus_pool = (!ram_plus).then(tract_ram_plus_pool).flatten();
+    let ram_plus_pool = (!ram_plus).then(cpu_ram_plus_pool).flatten();
     ModelStack {
-        bge_text: load_bge_text(),
+        bge_text: load_bge_text(bge_sessions(worker_count)),
         mobileclip_pool,
         ram_plus: ram_plus_pool,
         pool_size,
@@ -96,8 +114,8 @@ pub(super) fn model_stack(worker_count: usize) -> ModelStack {
     }
 }
 
-/// RAM++ on tract, one session: the MLX load failed (no Metal, `FILEID_RAMPLUS_BACKEND=onnx`), and the installed memory holds the f32 graph.
-fn tract_ram_plus_pool() -> Option<Vec<crate::util::sync::Mutex<crate::models::ram_plus::RamPlusTagger>>> {
+/// RAM++ on the CPU runtime, one session: the MLX load failed (no Metal, `FILEID_RAMPLUS_BACKEND=onnx`), and the installed memory holds the f32 graph.
+fn cpu_ram_plus_pool() -> Option<Vec<crate::util::sync::Mutex<crate::models::ram_plus::RamPlusTagger>>> {
     let tags = crate::models::ram_plus::default_tags_path().ok().filter(|tags| tags.is_file())?;
     let installed_gb = crate::platform::physical_memory_gb();
     if !crate::platform::ram_plus_fits_in_memory(installed_gb) {
@@ -106,7 +124,7 @@ fn tract_ram_plus_pool() -> Option<Vec<crate::util::sync::Mutex<crate::models::r
     }
     let pool = load_pool("RAM++", 1, crate::models::ram_plus::default_onnx_path(), |onnx| crate::models::ram_plus::RamPlusTagger::load(onnx, tags.clone()));
     if pool.is_some() {
-        fileid_log::info!(model = "RAM++", "MLX RAM++ unavailable; tagging with the tract copy");
+        fileid_log::info!(model = "RAM++", "MLX RAM++ unavailable; tagging with the CPU copy");
     }
     pool
 }
@@ -115,7 +133,7 @@ fn ram_plus_ready(models: &ModelStack) -> bool {
     RAM_PLUS_READY.load(Ordering::Acquire) || models.ram_plus.is_some()
 }
 
-/// RAM++ tags of one image: the adapter's (which agrees them with Vision) or, when MLX is out, the tract copy's.
+/// RAM++ tags of one image: the adapter's (which agrees them with Vision) or, when MLX is out, the CPU copy's.
 fn ram_plus_tags(image: &scan::Image, pass: &scan::PrimaryPass, models: &ModelStack) -> Vec<(String, f32)> {
     if RAM_PLUS_READY.load(Ordering::Acquire) {
         return image.ram_plus_tags(Some(pass)).unwrap_or_default();
@@ -125,7 +143,7 @@ fn ram_plus_tags(image: &scan::Image, pass: &scan::PrimaryPass, models: &ModelSt
     let started = Instant::now();
     let tags = crate::models::ram_plus::RamPlusTagger::preprocess_tensor(&rgb, width, height)
         .and_then(|chw| crate::models::checkout(pool, 0).tag_prepared(chw))
-        .map_err(|error| fileid_log::warn!(?error, "RAM++ (tract) failed"))
+        .map_err(|error| fileid_log::warn!(?error, "RAM++ (CPU) failed"))
         .unwrap_or_default();
     record_stage(&STATS_RAMPLUS_US, started);
     super::without_people_words(tags, pass.face_count == 0)
@@ -287,7 +305,7 @@ fn extra_tags(created: Option<f64>, camera: Option<&str>) -> Vec<String> {
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    tokio::task::spawn_blocking(work).await.ok()
+    fileid_rt::task::spawn_blocking(work).await.ok()
 }
 
 fn clip_embedding(image: &scan::Image, models: &ModelStack) -> Option<Vec<f32>> {
@@ -398,7 +416,7 @@ async fn document_text(row: &mut TaggedFile, text: Option<String>, models: &Arc<
     }
     if models.bge_text.is_some() {
         let (models, input) = (models.clone(), text.chars().take(EMBEDDING_CHARS).collect::<String>());
-        row.text_embedding = blocking(move || models.bge_text.as_ref().and_then(|bge| bge.lock().embed(&input).ok())).await.flatten();
+        row.text_embedding = blocking(move || models.bge_text.as_ref().and_then(|bge| crate::models::checkout(bge, 0).embed(&input).ok())).await.flatten();
     }
     row.doc_text = Some(text);
 }
@@ -456,7 +474,7 @@ async fn image_row(
     };
     let clip_task = {
         let (image, models) = (image.clone(), models.clone());
-        tokio::task::spawn_blocking(move || {
+        fileid_rt::task::spawn_blocking(move || {
             let started = Instant::now();
             (clip_embedding(&image, &models), started.elapsed())
         })
@@ -623,6 +641,17 @@ impl catch_up::Analyzer for CatchUp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn documents_get_several_bge_sessions_but_never_more_than_the_workers() {
+        if std::env::var_os("FILEID_BGE_SESSIONS").is_some() {
+            return;
+        }
+        let cap = if crate::platform::memory_tier() == crate::platform::MemoryTier::Low { 1 } else { BGE_SESSIONS };
+        assert_eq!(bge_sessions(0), 1);
+        assert_eq!(bge_sessions(2), cap.min(2));
+        assert_eq!(bge_sessions(16), cap);
+    }
+
     use super::*;
 
     #[test]
@@ -644,7 +673,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_video_row_takes_the_container_creation_time_not_the_file_system_time() {
         let dir = std::env::temp_dir().join(format!("fileid-video-capture-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();

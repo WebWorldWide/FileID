@@ -41,8 +41,7 @@ fn walk_10k_files_in_under_5_seconds() {
     }
     eprintln!("generated 10K files in {:?}", start_gen.elapsed());
 
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
+    let rt = fileid_rt::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
 
@@ -94,8 +93,7 @@ fn count_advances_independently_of_consumer_drain() {
         }
     }
 
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
+    let rt = fileid_rt::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
 
@@ -108,7 +106,7 @@ fn count_advances_independently_of_consumer_drain() {
         let _rx = handle.rx;
         for _ in 0..200 {
             if done.load(std::sync::atomic::Ordering::Acquire) { break; }
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            fileid_rt::time::sleep(std::time::Duration::from_millis(25)).await;
         }
         let n = count.load(std::sync::atomic::Ordering::Relaxed);
         assert_eq!(n, 5_000, "discovery counter stalled — decouple invariant violated");

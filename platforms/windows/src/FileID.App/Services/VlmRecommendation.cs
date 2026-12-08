@@ -200,34 +200,3 @@ internal static class VlmRecommendation
     }
 
 }
-
-internal static class AcceleratorActivationPolicy
-{
-    internal static string? ExpectedProvider(string? gpuVendor, Architecture architecture)
-    {
-        if (architecture != Architecture.X64) return null;
-        return (gpuVendor ?? string.Empty).ToLowerInvariant() switch
-        {
-            "nvidia" => "cuda",
-            "intel" => "openvino",
-            _ => null,
-        };
-    }
-
-    internal static bool RestartRequired(
-        string? gpuVendor,
-        string? activeProvider,
-        Architecture architecture,
-        bool installComplete,
-        string? providerOverride = null)
-    {
-        if (!installComplete) return false;
-        var expected = ExpectedProvider(gpuVendor, architecture);
-        var hasConflictingOverride = !string.IsNullOrWhiteSpace(providerOverride)
-            && !string.Equals(providerOverride, "auto", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(providerOverride, expected, StringComparison.OrdinalIgnoreCase);
-        return expected is not null
-            && !hasConflictingOverride
-            && !string.Equals(activeProvider, expected, StringComparison.OrdinalIgnoreCase);
-    }
-}

@@ -110,7 +110,7 @@ pub(crate) async fn handle_deep_analyze_file(
         let filter = deep_analyze_target_filter();
         let query_db = db.clone();
         let file_id = payload.file_id;
-        let ids = tokio::task::spawn_blocking(move || {
+        let ids = fileid_rt::task::spawn_blocking(move || {
             collect_file_ids(&query_db, &format!("WHERE id = ?1 AND {filter}"), &[&file_id]).unwrap_or_default()
         })
         .await
@@ -173,7 +173,7 @@ pub(crate) async fn handle_deep_analyze_file(
     let last_emit_cb = last_emit.clone();
     let context = {
         let db = db.clone();
-        tokio::task::spawn_blocking(move || fetch_naming(&db.lock(), file_id))
+        fileid_rt::task::spawn_blocking(move || fetch_naming(&db.lock(), file_id))
             .await
             .map_err(Error::from)
             .and_then(|loaded| loaded)
@@ -301,7 +301,7 @@ pub(crate) async fn handle_deep_analyze_folder(
     }
     let folder = payload.path_prefix.clone();
     let query_db = db.clone();
-    let ids_result = tokio::task::spawn_blocking(move || folder_file_ids(&query_db, &folder))
+    let ids_result = fileid_rt::task::spawn_blocking(move || folder_file_ids(&query_db, &folder))
     .await
     .unwrap_or_else(|join| Err(rusqlite::Error::ToSqlConversionFailure(Box::new(join))));
     let ids = match ids_result {
@@ -423,7 +423,7 @@ async fn admitted_scope_plan<T: Send + 'static>(
 ) -> Result<T> {
     let abandoned = Arc::new(AtomicBool::new(false));
     let _guard = ScopePlanCancellation(abandoned.clone());
-    tokio::task::spawn_blocking(move || {
+    fileid_rt::task::spawn_blocking(move || {
         let cancelled = || cancel.load(Ordering::Relaxed) || abandoned.load(Ordering::Relaxed);
         let _lease = scheduler.reserve_queued(
             crate::resource_scheduler::Demand { memory_mb: 128, cpu: 1, io: 1 },
@@ -945,7 +945,7 @@ async fn run_deep_analyze_batch(
         // unless the answer used a different model.
         if use_server && server.is_some() && crate::models::resident_service::ResidentService::shared().has_waiters() {
             drop(server.take());
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
             match crate::models::resident_service::ResidentService::shared().acquire(model_kind, cancel.clone()).await {
                 Ok(lease) => server = Some(lease),
                 Err(error) if runner.is_some() && !cancel.load(Ordering::Relaxed) => {

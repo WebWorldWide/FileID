@@ -103,12 +103,26 @@ jobs:
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --release --locked
 
+      - name: Async runtime and HTTP client crates — clippy and tests
+        run: |
+          for crate in fileid-rt fileid-http; do
+            (cd "$GITHUB_WORKSPACE/shared/crates/$crate" && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
+          done
+
       - name: JPEG decoder crate — clippy and tests
         working-directory: shared/crates/fileid-jpeg
         # Release: the fuzz tests' time budget is set for optimised code. Runs the SSE4.1 kernels on the hosted x86_64 runner.
         run: |
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --release --locked
+
+      - name: ONNX runtime crate — clippy and tests
+        working-directory: shared/crates/fileid-nn
+        # Runs the AVX2+FMA kernels on the hosted x86_64 runner, then the scalar ones.
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --release --locked
+          FILEID_NN_SCALAR=1 cargo test --release --locked
 
       - name: Engine conformance
         # Cross-engine cases need the macOS engine and skip.

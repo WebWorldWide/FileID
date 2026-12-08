@@ -3,7 +3,7 @@ use crate::util::error::{ensure, format_err, Result};
 use crate::util::error::Context;
 use crate::util::sync::Mutex;
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
-use tokio::process::{Child, Command};
+use fileid_rt::process::{Child, Command};
 use crate::resource_scheduler::Lease;
 
 pub(crate) fn configure(command: &mut Command) {
@@ -40,8 +40,8 @@ struct Resources {
 }
 #[derive(Clone)]
 struct ProcessHandle {
-    stop: tokio::sync::watch::Sender<bool>,
-    state: tokio::sync::watch::Receiver<ExitState>,
+    stop: fileid_rt::sync::watch::Sender<bool>,
+    state: fileid_rt::sync::watch::Receiver<ExitState>,
     resources: Arc<Mutex<Resources>>,
 }
 impl ProcessHandle {
@@ -58,7 +58,7 @@ impl ProcessHandle {
                 state.changed().await.map_err(|_| format_err!("Native cleanup ended without confirmed reaping"))?;
             }
         };
-        tokio::time::timeout(bound, wait).await
+        fileid_rt::time::timeout(bound, wait).await
             .map_err(|_| format_err!("Native cleanup timed out; exit unconfirmed, ownership/resources retained"))?
     }
 }
@@ -117,7 +117,7 @@ impl OwnedProcess {
         Ok(owned)
     }
     pub(crate) fn spawn_piped(command: &mut Command, resources: Option<Arc<Lease>>, tracker: &ProcessTracker)
-        -> Result<(Self, Option<tokio::process::ChildStdout>, Option<tokio::process::ChildStderr>)> {
+        -> Result<(Self, Option<fileid_rt::process::ChildStdout>, Option<fileid_rt::process::ChildStderr>)> {
         let mut registry = tracker.0.lock();
         ensure!(!registry.closed, "Native runtime spawning closed at shutdown");
         ensure!(!registry.handles.iter().any(|handle| {
@@ -139,12 +139,12 @@ impl OwnedProcess {
     }
     fn own(mut child: impl NativeChild, resources: Option<Arc<Lease>>, registrations: Arc<Mutex<ProcessRegistry>>,
         handles: &mut Vec<ProcessHandle>, ownership: Option<ParentOwnership>, failure: Option<String>, wait_bound: Duration) -> Self {
-        let (stop, mut receive) = tokio::sync::watch::channel(failure.is_some());
-        let (status, state) = tokio::sync::watch::channel(ExitState { exit: None, failure });
+        let (stop, mut receive) = fileid_rt::sync::watch::channel(failure.is_some());
+        let (status, state) = fileid_rt::sync::watch::channel(ExitState { exit: None, failure });
         let resources = Arc::new(Mutex::new(Resources { _resident: resources, work: None, reaped: false }));
         let handle = ProcessHandle { stop, state, resources: resources.clone() };
         handles.push(handle.clone());
-        tokio::spawn(async move {
+        fileid_rt::spawn(async move {
             #[cfg(windows)]
             let mut ownership = ownership;
             #[cfg(not(windows))]
@@ -156,12 +156,12 @@ impl OwnedProcess {
                         status.send_modify(|s| s.failure = Some(format!("kill failed: {error}")));
                     }
                 let outcome = if stopping {
-                    match tokio::time::timeout(wait_bound, child.wait()).await {
+                    match fileid_rt::time::timeout(wait_bound, child.wait()).await {
                         Ok(result) => result.map_err(|error| format!("wait failed: {error}")),
                         Err(_) => Err("wait timed out; exit unconfirmed".into()),
                     }
                 } else {
-                    tokio::select! {
+                    fileid_rt::select! {
                         result = child.wait() => result.map_err(|error| format!("wait failed: {error}")),
                         _ = receive.changed() => { stopping = true; continue; },
                     }
@@ -185,7 +185,7 @@ impl OwnedProcess {
                         fileid_log::error!(%error, "Native cleanup unconfirmed; retaining ownership/resources and retrying");
                         status.send_modify(|s| s.failure = Some(error));
                         stopping = true;
-                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        fileid_rt::time::sleep(Duration::from_millis(50)).await;
                     }
                 }
             }

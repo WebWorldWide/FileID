@@ -96,9 +96,9 @@ async fn fixture(
     .stderr(Stdio::null());
     let tracker = Arc::new(ProcessTracker::default());
     let process = OwnedProcess::spawn(&mut cmd, Some(lease.clone()), &tracker).unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while !marker.exists() {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -113,7 +113,7 @@ async fn fixture(
         client: build_loopback_client().unwrap(),
         scheduler: s.clone(),
         cancel: flag(),
-        request_gate: tokio::sync::Mutex::new(()),
+        request_gate: fileid_rt::sync::Mutex::new(()),
     });
     (server, tracker, s, listener)
 }
@@ -132,11 +132,11 @@ fn normal(listener: std::net::TcpListener) -> std::thread::JoinHandle<()> {
 fn held(
     listener: std::net::TcpListener,
 ) -> (
-    tokio::sync::oneshot::Receiver<()>,
+    fileid_rt::sync::oneshot::Receiver<()>,
     std::sync::mpsc::Sender<bool>,
     std::thread::JoinHandle<()>,
 ) {
-    let (ready, rx) = tokio::sync::oneshot::channel();
+    let (ready, rx) = fileid_rt::sync::oneshot::channel();
     let (tx, release) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
@@ -148,7 +148,7 @@ fn held(
     });
     (rx, tx, worker)
 }
-#[tokio::test]
+#[fileid_rt::test]
 #[ignore = "own executable child only, not inference runtime"]
 async fn generated_independent_request_child() {
     std::fs::write(
@@ -156,9 +156,9 @@ async fn generated_independent_request_child() {
         std::process::id().to_string(),
     )
     .unwrap();
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    fileid_rt::time::sleep(Duration::from_secs(60)).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn independent_request_precancel_preserves_idle_native_for_next_request() {
     let root = root();
     let (server, tracker, s, listener) = fixture(&root).await;
@@ -183,23 +183,23 @@ async fn independent_request_precancel_preserves_idle_native_for_next_request() 
     );
     finish(server, &tracker, &s).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn independent_request_waiting_turn_cancel_does_not_cancel_other_request() {
     let root = root();
     let (server, tracker, s, listener) = fixture(&root).await;
     let (ready, release, worker) = held(listener);
     let a = server.clone();
     let image = root.join("image.png");
-    let first = tokio::spawn(async move { a.complete_with_cancel(&image, "first", 1, flag()).await });
+    let first = fileid_rt::spawn(async move { a.complete_with_cancel(&image, "first", 1, flag()).await });
     ready.await.unwrap();
     let cancelled = flag();
     let a = server.clone();
     let image = root.join("image.png");
     let c = cancelled.clone();
-    let second = tokio::spawn(async move { a.complete_with_cancel(&image, "waiting", 1, c).await });
-    tokio::task::yield_now().await;
+    let second = fileid_rt::spawn(async move { a.complete_with_cancel(&image, "waiting", 1, c).await });
+    fileid_rt::task::yield_now().await;
     cancelled.store(true, Ordering::Relaxed);
-    let error = tokio::time::timeout(Duration::from_secs(5), second)
+    let error = fileid_rt::time::timeout(Duration::from_secs(5), second)
         .await
         .unwrap()
         .unwrap()
@@ -233,10 +233,10 @@ async fn queued(server: &Arc<VlmServer>, root: &Path, s: &ResourceScheduler, sto
     let a = server.clone();
     let image = root.join("image.png");
     let c = cancel.clone();
-    let request = tokio::spawn(async move { a.complete_with_cancel(&image, "queued", 1, c).await });
-    tokio::time::timeout(Duration::from_secs(5), async {
+    let request = fileid_rt::spawn(async move { a.complete_with_cancel(&image, "queued", 1, c).await });
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while s.snapshot().waiting != 1 {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -246,7 +246,7 @@ async fn queued(server: &Arc<VlmServer>, root: &Path, s: &ResourceScheduler, sto
     } else {
         cancel.store(true, Ordering::Relaxed);
     }
-    let error = tokio::time::timeout(Duration::from_secs(5), request)
+    let error = fileid_rt::time::timeout(Duration::from_secs(5), request)
         .await
         .unwrap()
         .unwrap()
@@ -257,7 +257,7 @@ async fn queued(server: &Arc<VlmServer>, root: &Path, s: &ResourceScheduler, sto
     assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     drop(blocker);
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn independent_request_queued_cancel_does_not_poison_server_lifetime() {
     let root = root();
     let (server, tracker, s, listener) = fixture(&root).await;
@@ -275,7 +275,7 @@ async fn independent_request_queued_cancel_does_not_poison_server_lifetime() {
     );
     finish(server, &tracker, &s).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn independent_request_lifetime_stop_also_cancels_queued_admission() {
     let root = root();
     let (server, tracker, s, listener) = fixture(&root).await;
@@ -288,7 +288,7 @@ async fn independent_request_lifetime_stop_also_cancels_queued_admission() {
     );
     finish(server, &tracker, &s).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn independent_request_dispatched_cancel_returns_only_after_confirmed_reap() {
     let root = root();
     let (server, tracker, s, listener) = fixture(&root).await;
@@ -297,11 +297,11 @@ async fn independent_request_dispatched_cancel_returns_only_after_confirmed_reap
     let c = cancel.clone();
     let a = server.clone();
     let image = root.join("image.png");
-    let request = tokio::spawn(async move { a.complete_with_cancel(&image, "active", 1, c).await });
+    let request = fileid_rt::spawn(async move { a.complete_with_cancel(&image, "active", 1, c).await });
     ready.await.unwrap();
     assert_eq!(snapshot(&s), (576, 1, 1, 2));
     cancel.store(true, Ordering::Relaxed);
-    let error = tokio::time::timeout(Duration::from_secs(7), request)
+    let error = fileid_rt::time::timeout(Duration::from_secs(7), request)
         .await
         .unwrap()
         .unwrap()
@@ -320,7 +320,7 @@ async fn independent_request_dispatched_cancel_returns_only_after_confirmed_reap
     finish(server, &tracker, &s).await;
 }
 #[cfg(unix)]
-#[tokio::test]
+#[fileid_rt::test]
 async fn independent_request_predispatch_fifo_cancel_preserves_native_and_live_reader_charge() {
     use std::os::{fd::FromRawFd, unix::ffi::OsStrExt};
     let root = root();
@@ -332,22 +332,22 @@ async fn independent_request_predispatch_fifo_cancel_preserves_native_and_live_r
     let c = cancel.clone();
     let a = server.clone();
     let image = fifo.clone();
-    let request = tokio::spawn(async move { a.complete_with_cancel(&image, "before dispatch", 1, c).await });
-    let writer = tokio::time::timeout(Duration::from_secs(5), async {
+    let request = fileid_rt::spawn(async move { a.complete_with_cancel(&image, "before dispatch", 1, c).await });
+    let writer = fileid_rt::time::timeout(Duration::from_secs(5), async {
         loop {
             let fd = unsafe { libc::open(name.as_ptr(), libc::O_WRONLY | libc::O_NONBLOCK) };
             if fd >= 0 {
                 break unsafe { std::fs::File::from_raw_fd(fd) };
             }
             assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ENXIO));
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
     .unwrap();
     assert_eq!(snapshot(&s), (576, 1, 1, 2));
     cancel.store(true, Ordering::Relaxed);
-    let error = tokio::time::timeout(Duration::from_secs(5), request)
+    let error = fileid_rt::time::timeout(Duration::from_secs(5), request)
         .await
         .unwrap()
         .unwrap()
@@ -356,9 +356,9 @@ async fn independent_request_predispatch_fifo_cancel_preserves_native_and_live_r
     assert!(server.process.as_ref().unwrap().poll_exit().unwrap().is_none());
     assert_eq!(snapshot(&s), (576, 1, 1, 2));
     drop(writer);
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while snapshot(&s) != (64, 0, 0, 1) {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -375,14 +375,14 @@ async fn independent_request_predispatch_fifo_cancel_preserves_native_and_live_r
     );
     finish(server, &tracker, &s).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn independent_request_abandoned_dispatch_is_retained_by_shared_shutdown() {
     let root = root();
     let (server, tracker, s, listener) = fixture(&root).await;
     let (ready, release, worker) = held(listener);
     let a = server.clone();
     let image = root.join("image.png");
-    let request = tokio::spawn(async move { a.complete_with_cancel(&image, "abandoned", 1, flag()).await });
+    let request = fileid_rt::spawn(async move { a.complete_with_cancel(&image, "abandoned", 1, flag()).await });
     ready.await.unwrap();
     request.abort();
     assert!(request.await.unwrap_err().is_cancelled());
@@ -407,7 +407,7 @@ fn independent_request_actual_startup_and_pipeline_do_not_retain_old_job_cancel_
     let pipeline = include_str!("../pipeline/deep_analyze.rs");
     let start = pipeline.find("async fn complete_cancellable(").unwrap();
     let end = pipeline[start..].find("/// Analyze one file").unwrap() + start;
-    assert!(!pipeline[start..end].contains("tokio::select!"));
+    assert!(!pipeline[start..end].contains("fileid_rt::select!"));
     assert!(pipeline[start..end].contains("complete_with_cancel"));
     assert!(pipeline.contains("server.complete_with_cancel(&test_img"));
     let command = include_str!("../commands/deep_analyze.rs");

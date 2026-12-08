@@ -26,7 +26,8 @@ civil_time = ["dep:chrono"]
 locks = ["dep:parking_lot"]
 parallel = ["dep:rayon"]
 json = ["dep:serde_json", "dep:serde"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "json"]
+nn = ["dep:tract-onnx", "dep:tract-linalg"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn", "json"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -52,6 +53,8 @@ async-channel = { version = "=2.5.0", optional = true }
 chrono = { version = "=0.4.45", optional = true }
 parking_lot = { version = "=0.13.0", optional = true }
 serde_json = { version = "=1.0.157", optional = true }
+tract-onnx = { version = "=0.23.11", optional = true }
+tract-linalg = { version = "=0.23.11", features = ["multithread-mm"], optional = true }
 
 [[bin]]
 name = "old_http"
@@ -147,3 +150,8 @@ required-features = ["parallel"]
 name = "old_json"
 path = "src/bin/old_json.rs"
 required-features = ["json"]
+
+[[bin]]
+name = "old_nn"
+path = "src/bin/old_nn.rs"
+required-features = ["nn"]

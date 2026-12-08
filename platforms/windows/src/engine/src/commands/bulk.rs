@@ -258,7 +258,7 @@ pub(crate) async fn handle_apply_tags(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::ApplyTagsPayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
+    let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
         // Bound the request so a pathological payload can't make the handler do quadratic work (tags × files) under the DB lock or balloon the messages Vec; the IPC peer is the trusted app, but a bug there must not wedge the engine.
         const MAX_TAGS: usize = 2000;
         const MAX_FILES: usize = 100_000;
@@ -851,7 +851,7 @@ pub(crate) async fn handle_rename_files(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::RenameFilesPayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
+    let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
         Ok(rename_files_blocking(&db, &payload, &no_clobber_rename_bound))
     })
     .await;
@@ -1328,7 +1328,7 @@ pub(crate) async fn handle_trash_files(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::TrashFilesPayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
+    let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
         let mut succeeded = 0u32;
         let mut failed = 0u32;
         let mut messages = Vec::new();
@@ -1807,7 +1807,7 @@ pub(crate) async fn handle_merge_clusters(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::MergeClustersPayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || {
+    let result = fileid_rt::task::spawn_blocking(move || {
         merge_clusters(&db.lock(), payload.source_person_id, payload.destination_person_id)
     })
     .await;
@@ -1929,7 +1929,7 @@ pub(crate) fn merge_clusters(conn: &rusqlite::Connection, src: i64, dst: i64) ->
 pub(crate) async fn emit_bulk_result(
     sink: &Sink,
     action: &str,
-    result: Result<crate::util::error::Result<BulkActionResult>, tokio::task::JoinError>,
+    result: Result<crate::util::error::Result<BulkActionResult>, fileid_rt::task::JoinError>,
 ) {
     match result {
         Ok(Ok(r)) => {
@@ -2043,7 +2043,7 @@ pub(crate) async fn handle_rename_person(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::RenamePersonPayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || save_person_name(&db.lock(), &payload)).await;
+    let result = fileid_rt::task::spawn_blocking(move || save_person_name(&db.lock(), &payload)).await;
     emit_bulk_result(&sink, "renamePerson", result).await;
 }
 
@@ -2103,7 +2103,7 @@ pub(crate) async fn handle_reassign_face(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::ReassignFacePayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
+    let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
         let conn = db.lock();
         let tx = conn.unchecked_transaction()?;
         let previous_row: Option<Option<i64>> = tx
@@ -2286,7 +2286,7 @@ pub(crate) async fn handle_mark_persons_as_unknown(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::MarkPersonsAsUnknownPayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || mark_persons_unknown(&db.lock(), &payload)).await;
+    let result = fileid_rt::task::spawn_blocking(move || mark_persons_unknown(&db.lock(), &payload)).await;
     emit_bulk_result(&sink, "markPersonsAsUnknown", result).await;
 }
 
@@ -2352,7 +2352,7 @@ pub(crate) async fn handle_mark_persons_different(
     db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     payload: ipc::MarkPersonsDifferentPayload,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
+    let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
         let (pa, pb) = if payload.source_person_id <= payload.destination_person_id {
             (payload.source_person_id, payload.destination_person_id)
         } else {
@@ -2588,7 +2588,7 @@ pub(crate) async fn handle_find_merge_suggestions(
     sink: Sink,
     db_path: std::path::PathBuf,
 ) {
-    let result = tokio::task::spawn_blocking(move || -> crate::util::error::Result<MergeSuggestions> {
+    let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<MergeSuggestions> {
         // Read-only connection so this never contends on the single writer mutex (clustering can hold it for seconds on a large over-split library).
         let conn = crate::db::open_read(&db_path)?;
         // One row per person via a JOIN to the representative face (anchor embedding + id) plus a COUNT JOIN for member size. representative_face_id is the cluster anchor (highest-quality embedded face), kept current by clustering + handle_merge_clusters. The prepared statement is scoped so its borrow of `conn` ends before the writer lock is released for the cosine sweep.
@@ -3725,9 +3725,9 @@ mod tests {
             .any(|message| message.contains("Undo batch batch-123")));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn bulk_join_failure_still_emits_terminal_result() {
-        let joined = tokio::task::spawn_blocking(|| -> crate::util::error::Result<BulkActionResult> {
+        let joined = fileid_rt::task::spawn_blocking(|| -> crate::util::error::Result<BulkActionResult> {
             panic!("injected worker panic")
         })
         .await;
@@ -3750,7 +3750,7 @@ mod tests {
         }));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn rename_updates_the_lowercased_extension() {
         let directory = std::env::temp_dir().join(format!(
             "fileid-rename-extension-{}-{}",
@@ -3796,7 +3796,7 @@ mod tests {
     }
 
     #[cfg(not(windows))]
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn rename_accepts_a_colon_and_refuses_a_slash_with_a_plain_message() {
         let directory = std::env::temp_dir().join(format!("fileid-rename-colon-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
@@ -3844,7 +3844,7 @@ mod tests {
         assert!(applies_proposed_name("README notes", "README notes", ""));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn rename_allows_case_only_and_clears_the_applied_suggestion() {
         let directory = std::env::temp_dir().join(format!(
             "fileid-rename-case-{}-{}",
@@ -3911,7 +3911,7 @@ mod tests {
         std::fs::remove_dir_all(&directory).unwrap();
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn rename_batch_persists_each_file_independently() {
         let directory = std::env::temp_dir().join(format!(
             "fileid-rename-batch-{}-{}",
@@ -4118,7 +4118,7 @@ mod tests {
         std::fs::remove_dir_all(&directory).unwrap();
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn merge_suggestion_failure_emits_command_terminal_error() {
         let (sink, mut events) = Sink::channel_for_test(1);
         handle_find_merge_suggestions(
@@ -4143,7 +4143,7 @@ mod tests {
         ));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn mark_persons_different_failure_emits_awaited_bulk_result() {
         let db = std::sync::Arc::new(crate::util::sync::Mutex::new(
             rusqlite::Connection::open_in_memory().unwrap(),
@@ -4171,7 +4171,7 @@ mod tests {
         assert!(result.inner.messages.iter().all(|item| !item.ok));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn mark_persons_different_clears_the_pair_from_the_merges_queue() {
         let conn = crate::db::test_support::memory_db();
         for (id, file) in [(1, 10), (2, 20), (3, 30)] {
@@ -4268,7 +4268,7 @@ mod tests {
         result.inner
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn reassign_face_reconciles_counts_and_representatives() {
         let db = reassign_face_db();
         db.lock()
@@ -4312,7 +4312,7 @@ mod tests {
         assert_eq!(destination, (2, Some(2)));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn reassigning_a_face_away_and_back_keeps_the_representative() {
         let db = reassign_face_db();
         db.lock()
@@ -4341,7 +4341,7 @@ mod tests {
         assert_eq!(representative(&db), Some(1));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn reassign_face_assigns_a_previously_unowned_face() {
         let db = reassign_face_db();
         db.lock()
@@ -4376,7 +4376,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn reassign_face_rejects_missing_face_and_stale_destination() {
         let db = reassign_face_db();
         db.lock()
@@ -4415,7 +4415,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn reassign_face_same_person_is_a_true_no_op() {
         let db = reassign_face_db();
         db.lock()
@@ -4450,7 +4450,7 @@ mod tests {
         assert_eq!(values, (vec![1, 2], 0.4, 9.0));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn reassign_face_new_person_uses_numeric_timestamp() {
         let db = reassign_face_db();
         db.lock()
@@ -4481,7 +4481,7 @@ mod tests {
         assert_eq!(file_count, 1);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn reassign_face_cleans_empty_unnamed_source_but_preserves_anchored_verdicts() {
         let db = reassign_face_db();
         db.lock()
@@ -4522,7 +4522,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn reassign_face_preserves_an_empty_named_source() {
         let db = reassign_face_db();
         db.lock()
@@ -4551,7 +4551,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn reassign_face_rejects_conflicting_destination_payload() {
         let db = reassign_face_db();
         db.lock()

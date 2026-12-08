@@ -1,5 +1,5 @@
 ﻿// Shared install-sentinel probe. The engine writes one sentinel per model bundle under `%LOCALAPPDATA%\FileID\Models\.sentinels\`, either flat `{id}.installed` or content-hashed `{id}-{hash}.installed`.
-// Every app-side "is it installed?" check must match both forms, or an installed pack re-dispatches its prewarm on every Settings load.
+// Every app-side "is it installed?" check must match both forms, or an installed model re-dispatches its prewarm on every Settings load.
 
 using System;
 using System.IO;
@@ -69,18 +69,6 @@ internal static class SentinelProbe
             "llama_runtime_x64" => TreeContains("llama.cpp", 20_000, "llama-server.exe")
                 && TreeContains("llama.cpp", 20_000, "llama-mtmd-cli.exe")
                 && TreeContains("llama.cpp", 20_000, "mtmd.dll"),
-            // cudnn64_9.dll is a small dispatch shim (~260 KB); a 1 MB floor would report an installed pack as missing.
-            "cudnn_runtime_x64" => TreeContains("cudnn", 100_000, "cudnn64_9.dll"),
-            // The CUDA pack also ships the runtime the CUDA EP hard-imports (cudart, cublas + cublasLt, cuFFT, NVRTC), matching registry.rs's runtime_required_names. Require all five so a half-extracted pack doesn't read as installed. The 100 KB floor rejects truncated stubs without rejecting cudart64_12.dll (~540 KB).
-            "ort_cuda_x64" => TreeContains(Path.Combine("packs", "cuda"), 1_000_000, "onnxruntime.dll")
-                && TreeContains(Path.Combine("packs", "cuda"), 1_000_000, "onnxruntime_providers_cuda.dll")
-                && TreeContains(Path.Combine("packs", "cuda"), 100_000, "cudart64_12.dll")
-                && TreeContains(Path.Combine("packs", "cuda"), 100_000, "cublas64_12.dll")
-                && TreeContains(Path.Combine("packs", "cuda"), 100_000, "cublasLt64_12.dll")
-                && TreeContains(Path.Combine("packs", "cuda"), 100_000, "cufft64_11.dll")
-                && TreeContains(Path.Combine("packs", "cuda"), 100_000, "nvrtc64_120_0.dll"),
-            "ort_openvino_x64" => TreeContains(Path.Combine("packs", "openvino"), 1_000_000, "onnxruntime.dll")
-                && TreeContains(Path.Combine("packs", "openvino"), 1_000_000, "onnxruntime_providers_openvino.dll"),
             "face_mesh" => FilePresent(Path.Combine("face_mesh", "face_landmarks.onnx"), 1_000_000),
             "bge_text" => FilePresent(Path.Combine("bge_text", "bge_small.onnx"), 1_000_000)
                 && FilePresent(Path.Combine("bge_text", "vocab.txt"), 1_000),

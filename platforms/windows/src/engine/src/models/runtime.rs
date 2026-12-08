@@ -1,11 +1,11 @@
-// Inference runs on tract (CPU) through the seam in `inference.rs`, the same on
+// Inference runs on fileid-nn (CPU) through the seam in `inference.rs`, the same on
 // every platform. This module holds what is left around it: the GPU adapter
 // probe the Hardware card shows, the device-removed marker the llama.cpp path
 // and the pipeline consult, and the user's "force CPU" setting.
 
 use crate::util::error::bail;
 
-pub const TRACT_CPU: &str = "tract-cpu";
+pub const NN_CPU: &str = "fileid-nn-cpu";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -48,7 +48,7 @@ pub fn error_has_device_removed_marker(err: &crate::util::error::Error) -> bool 
 }
 
 pub fn inference_backend() -> &'static str {
-    TRACT_CPU
+    NN_CPU
 }
 
 /// True when the user pinned the GPU execution provider to CPU via
@@ -140,8 +140,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_model_runs_on_tract_cpu() {
-        assert_eq!(inference_backend(), "tract-cpu");
+    fn every_model_runs_on_the_in_house_cpu_runtime() {
+        assert_eq!(inference_backend(), "fileid-nn-cpu");
     }
 
     #[test]

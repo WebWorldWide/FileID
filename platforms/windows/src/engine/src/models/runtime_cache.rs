@@ -16,7 +16,7 @@ pub(crate) async fn capture(cancel:Arc<AtomicBool>)->Result<RuntimeInputs> {
 pub(crate) async fn capture_paths(paths:Vec<PathBuf>,cancel:Arc<AtomicBool>)->Result<RuntimeInputs> {
     let resources=reserve_host(ResourceScheduler::shared(),Demand{memory_mb:16,cpu:1,io:1},cancel.clone()).await?;
     let abandoned=Arc::new(AtomicBool::new(false));let _guard=Abandoned(abandoned.clone());
-    tokio::task::spawn_blocking(move || {
+    fileid_rt::task::spawn_blocking(move || {
         let _resources=resources;let cancelled=||cancel.load(Ordering::Relaxed)||abandoned.load(Ordering::Relaxed);let mut inputs=Vec::new();
         for path in paths {
             if cancelled(){bail!("Runtime fingerprint cancelled");}

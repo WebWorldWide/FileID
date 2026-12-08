@@ -25,9 +25,9 @@ fn scheduler() -> Arc<ResourceScheduler> {
     ResourceScheduler::new(|| (16384, 12000), 1, 1)
 }
 async fn wait_active(s: &ResourceScheduler, active: usize, waiting: usize) {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while s.snapshot().active != active || s.snapshot().waiting != waiting {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -69,9 +69,9 @@ async fn fixture(
         .stderr(Stdio::null());
     let tracker = Arc::new(ProcessTracker::default());
     let process = OwnedProcess::spawn(&mut command, Some(lease.clone()), &tracker).unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while !marker.exists() {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -91,12 +91,12 @@ async fn fixture(
             client: build_loopback_client().unwrap(),
             scheduler: s,
             cancel: Arc::new(AtomicBool::new(false)),
-            request_gate: tokio::sync::Mutex::new(()),
+            request_gate: fileid_rt::sync::Mutex::new(()),
         }),
         tracker,
     )
 }
-#[tokio::test]
+#[fileid_rt::test]
 #[ignore = "new generated admitted child; not an installed inference runtime"]
 async fn generated_admitted_server_child() {
     std::fs::write(
@@ -104,7 +104,7 @@ async fn generated_admitted_server_child() {
         std::process::id().to_string(),
     )
     .unwrap();
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    fileid_rt::time::sleep(Duration::from_secs(60)).await;
 }
 fn request(stream: &mut std::net::TcpStream) {
     stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -142,7 +142,7 @@ fn reply(stream: &mut std::net::TcpStream) {
     );
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn host_admission_weight_estimate_is_owned_until_actual_child_reap() {
     let root = root();
     let weights = root.join("generated.gguf");
@@ -163,7 +163,7 @@ async fn host_admission_weight_estimate_is_owned_until_actual_child_reap() {
     assert_eq!(s.snapshot().memory_mb, 0);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn host_admission_real_complete_serializes_requests_and_releases_only_work() {
     let root = root();
     let (listen, url) = listener();
@@ -182,9 +182,9 @@ async fn host_admission_real_complete_serializes_requests_and_releases_only_work
     let first = server.clone();
     let image = root.join("image.png");
     let image2 = image.clone();
-    let a = tokio::spawn(async move { first.complete(&image, "generated", 1).await });
+    let a = fileid_rt::spawn(async move { first.complete(&image, "generated", 1).await });
     let second = server.clone();
-    let b = tokio::spawn(async move { second.complete(&image2, "generated", 1).await });
+    let b = fileid_rt::spawn(async move { second.complete(&image2, "generated", 1).await });
     assert_eq!(a.await.unwrap().unwrap(), "generated response, not inference");
     assert!(b.await.unwrap().is_ok());
     worker.join().unwrap();
@@ -202,7 +202,7 @@ async fn host_admission_real_complete_serializes_requests_and_releases_only_work
     tracker.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn host_admission_abandoned_pending_complete_cleans_queue_without_dispatch() {
     let root = root();
     let (listen, url) = listener();
@@ -222,7 +222,7 @@ async fn host_admission_abandoned_pending_complete_cleans_queue_without_dispatch
         .unwrap();
     let target = server.clone();
     let image = root.join("image.png");
-    let task = tokio::spawn(async move { target.complete(&image, "generated", 1).await });
+    let task = fileid_rt::spawn(async move { target.complete(&image, "generated", 1).await });
     wait_active(&s, 2, 1).await;
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
@@ -235,13 +235,13 @@ async fn host_admission_abandoned_pending_complete_cleans_queue_without_dispatch
     tracker.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn host_admission_abandoned_dispatched_complete_stops_actual_native_owner() {
     let root = root();
     let (listen, url) = listener();
     let s = scheduler();
     let (server, tracker) = fixture(&root, url, s.clone(), 64).await;
-    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+    let (entered_tx, entered_rx) = fileid_rt::sync::oneshot::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel();
     let observed = s.clone();
     let worker = std::thread::spawn(move || {
@@ -254,8 +254,8 @@ async fn host_admission_abandoned_dispatched_complete_stops_actual_native_owner(
     });
     let target = server.clone();
     let image = root.join("image.png");
-    let task = tokio::spawn(async move { target.complete(&image, "generated", 1).await });
-    tokio::time::timeout(Duration::from_secs(5), entered_rx)
+    let task = fileid_rt::spawn(async move { target.complete(&image, "generated", 1).await });
+    fileid_rt::time::timeout(Duration::from_secs(5), entered_rx)
         .await
         .unwrap()
         .unwrap();
@@ -269,7 +269,7 @@ async fn host_admission_abandoned_dispatched_complete_stops_actual_native_owner(
     tracker.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn host_admission_invalid_prompt_never_allocates_work_or_dispatches() {
     let root = root();
     let (listen, url) = listener();
@@ -290,7 +290,7 @@ async fn host_admission_invalid_prompt_never_allocates_work_or_dispatches() {
     tracker.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn host_admission_abandoned_reservation_stays_cancellable_before_spawn() {
     let s = scheduler();
     let holder = s
@@ -304,7 +304,7 @@ async fn host_admission_abandoned_reservation_stays_cancellable_before_spawn() {
             || false,
         )
         .unwrap();
-    let task = tokio::spawn(reserve_host(
+    let task = fileid_rt::spawn(reserve_host(
         s.clone(),
         Demand {
             memory_mb: 1034,
@@ -322,7 +322,7 @@ async fn host_admission_abandoned_reservation_stays_cancellable_before_spawn() {
     assert_eq!(s.snapshot().active, 0);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn host_admission_failure_is_typed_and_original_fallback_is_closed() {
     let s = ResourceScheduler::new(|| (16384, 500), 1, 1);
     let error = reserve_host(

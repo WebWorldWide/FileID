@@ -53,7 +53,7 @@ swift test                                                   # Shared + AppleKit
 - **Swift 6 strict concurrency.** `@MainActor` for UI, `actor` for shared mutable services, `@unchecked Sendable` only with explicit lock coverage.
 - Engine surfaces failures as `IPCEvent.error(EngineError(kind:message:))`; app-side non-critical paths `try?`-swallow.
 - Wrap user paths in `redactPathForLog(_:)` before logging — paths leak PII.
-- **No new third-party packages without asking.** In already: swift-transformers, MLX.
+- **No new third-party packages without asking.** In already: MLX (mlx-swift, mlx-swift-lm). SQLite (`SQLiteReadDB`) and tokenizers (`FileIDTokenizer`) are in-house.
 - **Default to no comments** — only a non-obvious *why*.
 - **No telemetry.** Local-only logs. See `../../shared/docs/PRIVACY.md`.
 

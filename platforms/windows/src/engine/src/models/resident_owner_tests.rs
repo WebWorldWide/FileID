@@ -98,9 +98,9 @@ async fn load(f: &Fixture) -> Result<VlmServer> {
     .stdout(Stdio::null())
     .stderr(Stdio::null());
     let process = OwnedProcess::spawn(&mut cmd, Some(lease.clone()), &f.tracker)?;
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while !marker.exists() {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -115,7 +115,7 @@ async fn load(f: &Fixture) -> Result<VlmServer> {
         client: build_loopback_client().unwrap(),
         scheduler: f.s.clone(),
         cancel: flag(),
-        request_gate: tokio::sync::Mutex::new(()),
+        request_gate: fileid_rt::sync::Mutex::new(()),
     })
 }
 async fn acquire(
@@ -198,7 +198,7 @@ async fn request(lease: &ResidentLease, f: &Fixture) {
     assert!(text.starts_with("generated resident"));
     worker.join().unwrap();
 }
-#[tokio::test]
+#[fileid_rt::test]
 #[ignore = "own executable only, not native inference/model residency"]
 async fn generated_resident_owner_child() {
     std::fs::write(
@@ -206,9 +206,9 @@ async fn generated_resident_owner_child() {
         std::process::id().to_string(),
     )
     .unwrap();
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    fileid_rt::time::sleep(Duration::from_secs(60)).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_two_jobs_reuse_same_owned_process_and_model_proof() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
@@ -230,7 +230,7 @@ async fn resident_owner_two_jobs_reuse_same_owned_process_and_model_proof() {
     );
     finish(&o, &f).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_changed_runtime_reaps_before_new_process() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
@@ -247,7 +247,7 @@ async fn resident_owner_changed_runtime_reaps_before_new_process() {
     );
     finish(&o, &f).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_changed_weight_source_refuses_and_retires_cache() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
@@ -263,7 +263,7 @@ async fn resident_owner_changed_weight_source_refuses_and_retires_cache() {
     );
     finish(&o, &f).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_non_cpu_policy_does_not_enable_unaccounted_gpu_retention() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
@@ -281,7 +281,7 @@ async fn resident_owner_non_cpu_policy_does_not_enable_unaccounted_gpu_retention
     );
     finish(&o, &f).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_real_scheduler_pressure_reaps_idle_cache() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
@@ -295,7 +295,7 @@ async fn resident_owner_real_scheduler_pressure_reaps_idle_cache() {
     );
     finish(&o, &f).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_idle_expiry_reaps_without_engine_shutdown() {
     let f = fixture();
     let o = owner(&f, Duration::ZERO);
@@ -306,7 +306,7 @@ async fn resident_owner_idle_expiry_reaps_without_engine_shutdown() {
     receipt(&f, fileid_json::json!({"idleExpiryReaped":true,"trackerStillOpen":true}));
     finish(&o, &f).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_closed_owner_refuses_new_load() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
@@ -322,23 +322,23 @@ async fn resident_owner_closed_owner_refuses_new_load() {
     );
     finish(&o, &f).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_reports_a_queued_job_so_a_batch_can_hand_over() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
     let held = acquire(&o, &f, true, flag()).await.unwrap();
     assert!(!o.has_waiters());
     let (other, owner) = (f.clone(), o.clone());
-    let waiting = tokio::spawn(async move { acquire(&owner, &other, true, flag()).await.map(|lease| lease.reusable_idle()) });
-    tokio::time::timeout(Duration::from_secs(5), async {
+    let waiting = fileid_rt::spawn(async move { acquire(&owner, &other, true, flag()).await.map(|lease| lease.reusable_idle()) });
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while !o.has_waiters() {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
     .unwrap();
     drop(held);
-    let reused = tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap().unwrap().unwrap();
+    let reused = fileid_rt::time::timeout(Duration::from_secs(5), waiting).await.unwrap().unwrap().unwrap();
     assert!(reused, "the queued job gets the warm model");
     assert!(!o.has_waiters());
     assert_eq!(f.loads.load(Ordering::Relaxed), 1, "handing over does not reload the model");
@@ -347,21 +347,21 @@ async fn resident_owner_reports_a_queued_job_so_a_batch_can_hand_over() {
     finish(&o, &f).await;
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_waiting_checkout_cancel_preserves_current_job() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
     let a = acquire(&o, &f, true, flag()).await.unwrap();
     let c = flag();
     let (other, owner, token) = (f.clone(), o.clone(), c.clone());
-    let waiting = tokio::spawn(async move { acquire(&owner, &other, true, token).await });
-    tokio::task::yield_now().await;
+    let waiting = fileid_rt::spawn(async move { acquire(&owner, &other, true, token).await });
+    fileid_rt::task::yield_now().await;
     f.available.store(1, Ordering::Relaxed);
     o.sweep().await.unwrap();
     assert_eq!(f.s.snapshot().memory_mb, 64);
     f.available.store(12000, Ordering::Relaxed);
     c.store(true, Ordering::Relaxed);
-    let error = tokio::time::timeout(Duration::from_secs(5), waiting)
+    let error = fileid_rt::time::timeout(Duration::from_secs(5), waiting)
         .await
         .unwrap()
         .unwrap()
@@ -378,7 +378,7 @@ async fn resident_owner_waiting_checkout_cancel_preserves_current_job() {
     finish(&o, &f).await;
 }
 #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), ignore = "the Mac app registers MLX models, not GGUF bundles")]
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_actual_missing_registered_weights_refuse_before_runtime() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
@@ -392,13 +392,13 @@ async fn resident_owner_actual_missing_registered_weights_refuse_before_runtime(
     );
     finish(&o, &f).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_close_during_awaited_proof_denies_load() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
-    let (tx, rx) = tokio::sync::oneshot::channel();
+    let (tx, rx) = fileid_rt::sync::oneshot::channel();
     let (other_f, other_o) = (f.clone(), o.clone());
-    let checkout = tokio::spawn(async move {
+    let checkout = fileid_rt::spawn(async move {
         other_o
             .acquire_with(
                 "qwen3_vl_4b",
@@ -406,7 +406,7 @@ async fn resident_owner_close_during_awaited_proof_denies_load() {
                 flag(),
                 || async {
                     let _ = tx.send(());
-                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    fileid_rt::time::sleep(Duration::from_millis(50)).await;
                     proof(&other_f)
                 },
                 || async {
@@ -430,14 +430,14 @@ async fn resident_owner_close_during_awaited_proof_denies_load() {
     );
     finish(&o, &f).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_cancel_during_awaited_proof_denies_load() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
     let c = flag();
-    let (tx, rx) = tokio::sync::oneshot::channel();
+    let (tx, rx) = fileid_rt::sync::oneshot::channel();
     let (other_f, other_o, other_c) = (f.clone(), o.clone(), c.clone());
-    let checkout = tokio::spawn(async move {
+    let checkout = fileid_rt::spawn(async move {
         other_o
             .acquire_with(
                 "qwen3_vl_4b",
@@ -445,7 +445,7 @@ async fn resident_owner_cancel_during_awaited_proof_denies_load() {
                 other_c,
                 || async {
                     let _ = tx.send(());
-                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    fileid_rt::time::sleep(Duration::from_millis(50)).await;
                     proof(&other_f)
                 },
                 || async {
@@ -469,13 +469,13 @@ async fn resident_owner_cancel_during_awaited_proof_denies_load() {
     );
     finish(&o, &f).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_close_during_awaited_load_shuts_down_process_without_commit() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
-    let (tx, rx) = tokio::sync::oneshot::channel();
+    let (tx, rx) = fileid_rt::sync::oneshot::channel();
     let (other_f, other_o) = (f.clone(), o.clone());
-    let checkout = tokio::spawn(async move {
+    let checkout = fileid_rt::spawn(async move {
         other_o
             .acquire_with(
                 "qwen3_vl_4b",
@@ -491,14 +491,14 @@ async fn resident_owner_close_during_awaited_load_shuts_down_process_without_com
                 |_| async {
                     let s = load(&other_f).await?;
                     let _ = tx.send(());
-                    tokio::time::sleep(Duration::from_millis(60)).await;
+                    fileid_rt::time::sleep(Duration::from_millis(60)).await;
                     Ok(s)
                 },
             )
             .await
     });
     rx.await.unwrap();
-    let shut = tokio::spawn({
+    let shut = fileid_rt::spawn({
         let o = o.clone();
         async move { o.shutdown().await }
     });
@@ -513,14 +513,14 @@ async fn resident_owner_close_during_awaited_load_shuts_down_process_without_com
     );
     finish(&o, &f).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_cancel_during_awaited_load_shuts_down_process_without_commit() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));
     let c = flag();
-    let (tx, rx) = tokio::sync::oneshot::channel();
+    let (tx, rx) = fileid_rt::sync::oneshot::channel();
     let (other_f, other_o, other_c) = (f.clone(), o.clone(), c.clone());
-    let checkout = tokio::spawn(async move {
+    let checkout = fileid_rt::spawn(async move {
         other_o
             .acquire_with(
                 "qwen3_vl_4b",
@@ -536,7 +536,7 @@ async fn resident_owner_cancel_during_awaited_load_shuts_down_process_without_co
                 |_| async {
                     let s = load(&other_f).await?;
                     let _ = tx.send(());
-                    tokio::time::sleep(Duration::from_millis(60)).await;
+                    fileid_rt::time::sleep(Duration::from_millis(60)).await;
                     Ok(s)
                 },
             )
@@ -554,7 +554,7 @@ async fn resident_owner_cancel_during_awaited_load_shuts_down_process_without_co
     );
     finish(&o, &f).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn resident_owner_policy_change_during_startup_reaps_process_and_refuses() {
     let f = fixture();
     let o = owner(&f, Duration::from_secs(120));

@@ -41,7 +41,7 @@ async fn verify(files: Vec<registry::FileEntry>, s: Arc<ResourceScheduler>) -> R
     })
     .await
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn model_provenance_matching_pinned_pair_returns_canonical_paths_without_loading() {
     let root = root();
     let entries = files(&root);
@@ -62,7 +62,7 @@ async fn model_provenance_matching_pinned_pair_returns_canonical_paths_without_l
         fileid_json::json!({"pinnedPairMatched":true,"nativeLoaded":false,"activeModel":false,"resourcesBeforeModelAdmission":0}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn model_provenance_pin_mismatch_is_typed_and_never_fallback_permission() {
     let root = root();
     let mut entries = files(&root);
@@ -165,7 +165,7 @@ fn model_provenance_path_replacement_with_same_bytes_is_detected_during_hash() {
         fileid_json::json!({"sameContentDifferentFileDetected":true,"postVerificationLoaderRaceAccepted":false}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn model_provenance_predispatch_cancel_has_no_verification_side_effects() {
     let root = root();
     let s = scheduler();
@@ -184,7 +184,7 @@ async fn model_provenance_predispatch_cancel_has_no_verification_side_effects() 
         fileid_json::json!({"cancelledBeforeWork":true,"nativeLoaded":false}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn model_provenance_queued_cancel_releases_waiter_without_hash_or_native_work() {
     let root = root();
     let s = scheduler();
@@ -203,16 +203,16 @@ async fn model_provenance_queued_cancel_releases_waiter_without_hash_or_native_w
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
     let marker = root.join("should-not-run");
-    let task = tokio::spawn(async move {
+    let task = fileid_rt::spawn(async move {
         run_verification(worker, flag, move |_| {
             std::fs::write(marker, b"unexpected").unwrap();
             bail!("unexpected verification")
         })
         .await
     });
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while s.snapshot().waiting == 0 {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -229,7 +229,7 @@ async fn model_provenance_queued_cancel_releases_waiter_without_hash_or_native_w
         fileid_json::json!({"queuedCancelNoWork":true,"remainingWaiters":0}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn model_provenance_abandoned_worker_retains_actual_host_charge_until_end() {
     let root = root();
     let s = scheduler();
@@ -240,7 +240,7 @@ async fn model_provenance_abandoned_worker_retains_actual_host_charge_until_end(
     let gate = release.clone();
     let abandoned = Arc::new(AtomicBool::new(false));
     let observed = abandoned.clone();
-    let task = tokio::spawn(async move {
+    let task = fileid_rt::spawn(async move {
         run_verification(worker, Arc::new(AtomicBool::new(false)), move |cancelled| {
             started.store(true, Ordering::Relaxed);
             gate.wait();
@@ -249,9 +249,9 @@ async fn model_provenance_abandoned_worker_retains_actual_host_charge_until_end(
         })
         .await
     });
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while !entered.load(Ordering::Relaxed) {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -261,9 +261,9 @@ async fn model_provenance_abandoned_worker_retains_actual_host_charge_until_end(
     assert!(task.await.unwrap_err().is_cancelled());
     assert_eq!(s.snapshot().memory_mb, 16);
     release.wait();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while s.snapshot().memory_mb > 0 {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -274,7 +274,7 @@ async fn model_provenance_abandoned_worker_retains_actual_host_charge_until_end(
         fileid_json::json!({"callerAbandoned":true,"one16MiBChargeHeldThroughActualBlockingWork":true,"workerObservedAbandonment":true,"nativeLoaded":false}),
     );
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn model_provenance_actual_registry_rejects_non_vlm_without_loading_or_download() {
     let error = super::super::vlm_server::VlmServer::start_verified("bge_text", &Arc::new(AtomicBool::new(false)))
         .await
@@ -283,7 +283,7 @@ async fn model_provenance_actual_registry_rejects_non_vlm_without_loading_or_dow
     assert!(error.downcast_ref::<HostAdmissionError>().is_some());
     assert!(format!("{error:#}").contains("Unknown caption/text"));
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn model_provenance_missing_generated_weights_stops_before_runtime_probe() {
     let root = root();
     let mut entries = files(&root);

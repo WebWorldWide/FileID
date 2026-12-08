@@ -95,7 +95,7 @@ pub type LoadFuture = Pin<Box<dyn Future<Output = Result<Arc<ModelStack>, ModelL
 type Loader = Box<dyn FnOnce() -> LoadFuture + Send>;
 
 pub struct ModelSource {
-    cell: tokio::sync::OnceCell<Option<Arc<ModelStack>>>,
+    cell: fileid_rt::sync::OnceCell<Option<Arc<ModelStack>>>,
     loader: Mutex<Option<Loader>>,
     failure: Mutex<Option<ModelLoadFailure>>,
 }
@@ -103,7 +103,7 @@ pub struct ModelSource {
 impl ModelSource {
     pub fn ready(stack: Arc<ModelStack>) -> Arc<Self> {
         Arc::new(Self {
-            cell: tokio::sync::OnceCell::new_with(Some(Some(stack))),
+            cell: fileid_rt::sync::OnceCell::new_with(Some(Some(stack))),
             loader: Mutex::new(None),
             failure: Mutex::new(None),
         })
@@ -111,7 +111,7 @@ impl ModelSource {
 
     pub fn lazy(loader: impl FnOnce() -> LoadFuture + Send + 'static) -> Arc<Self> {
         Arc::new(Self {
-            cell: tokio::sync::OnceCell::new(),
+            cell: fileid_rt::sync::OnceCell::new(),
             loader: Mutex::new(Some(Box::new(loader))),
             failure: Mutex::new(None),
         })
@@ -179,7 +179,7 @@ impl StackKey {
     }
 
     fn of(worker_count: usize, apple_scan: bool, paths: Vec<PathBuf>) -> Self {
-        let tuning = ["FILEID_MODEL_POOL_SIZE", "FILEID_CLIP_USE_BATCH", "FILEID_RAMPLUS_BATCH_SIZE"]
+        let tuning = ["FILEID_MODEL_POOL_SIZE", "FILEID_CLIP_USE_BATCH", "FILEID_RAMPLUS_BATCH_SIZE", "FILEID_BGE_SESSIONS"]
             .into_iter()
             .map(|name| std::env::var(name).ok())
             .collect();
@@ -273,7 +273,7 @@ mod tests {
         assert!(resident_in(&SLOT, &cpu).is_none());
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn models_load_once_on_first_use_and_never_without_one() {
         static LOADS: AtomicUsize = AtomicUsize::new(0);
         let source = ModelSource::lazy(|| {
@@ -284,13 +284,13 @@ mod tests {
         });
         assert!(source.loaded().is_none());
         assert_eq!(LOADS.load(Ordering::SeqCst), 0);
-        let (a, b) = tokio::join!(source.get(), source.get());
+        let (a, b) = fileid_rt::join!(source.get(), source.get());
         assert!(Arc::ptr_eq(&a.unwrap(), &b.unwrap()));
         assert_eq!(LOADS.load(Ordering::SeqCst), 1);
         assert!(source.loaded().is_some() && source.failure().is_none());
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_failed_load_is_reported_once_and_remembered() {
         let source = ModelSource::lazy(|| Box::pin(async { Err(ModelLoadFailure::new("model_load_timeout", "too slow")) }));
         assert!(source.get().await.is_none());

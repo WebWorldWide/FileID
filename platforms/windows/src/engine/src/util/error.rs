@@ -533,10 +533,3 @@ pub use crate::__error_format_err as format_err;
 pub use crate::__error_bail as bail;
 /// Return early with [`format_err!`] unless the condition holds.
 pub use crate::__error_ensure as ensure;
-
-/// Keeps `anyhow::`-qualified paths compiling in the model wrappers another branch is rewriting; delete once they
-/// import from this module directly.
-#[cfg(feature = "ml")]
-pub(crate) mod compat {
-    pub(crate) use super::{bail, ensure, format_err as anyhow};
-}

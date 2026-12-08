@@ -73,18 +73,6 @@
       ]
     },
     {
-      "name": "anymap3",
-      "version": "1.1.0",
-      "license": "BlueOak-1.0.0 OR MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/reivilibre/anymap3",
-      "copyright": [
-        "Copyright \u00a9 2014\u20132022 Chris Morgan"
-      ]
-    },
-    {
       "name": "approx",
       "version": "0.5.1",
       "license": "Apache-2.0",
@@ -145,30 +133,6 @@
       ]
     },
     {
-      "name": "bit-set",
-      "version": "0.11.1",
-      "license": "Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/contain-rs/bit-vec",
-      "copyright": [
-        "Copyright (c) 2023 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "bit-vec",
-      "version": "0.10.2",
-      "license": "Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/contain-rs/bit-vec",
-      "copyright": [
-        "Copyright (c) 2023 The Rust Project Developers"
-      ]
-    },
-    {
       "name": "bitflags",
       "version": "2.11.1",
       "license": "MIT OR Apache-2.0",
@@ -205,30 +169,6 @@
       ]
     },
     {
-      "name": "borsh",
-      "version": "1.8.1",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/near/borsh-rs",
-      "copyright": [
-        "Copyright 2019 Near"
-      ]
-    },
-    {
-      "name": "borsh-derive",
-      "version": "1.8.1",
-      "license": "Apache-2.0",
-      "elected": [
-        "Apache-2.0"
-      ],
-      "repository": "https://github.com/near/borsh-rs",
-      "copyright": [
-        "Copyright 2019 Near"
-      ]
-    },
-    {
       "name": "by_address",
       "version": "1.2.1",
       "license": "MIT OR Apache-2.0",
@@ -238,42 +178,6 @@
       "repository": "https://github.com/mbrubeck/by_address",
       "copyright": [
         "Copyright (c) 2017 Matt Brubeck"
-      ]
-    },
-    {
-      "name": "byteorder",
-      "version": "1.5.0",
-      "license": "Unlicense OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/BurntSushi/byteorder",
-      "copyright": [
-        "Copyright (c) 2015 Andrew Gallant"
-      ]
-    },
-    {
-      "name": "bytes",
-      "version": "1.11.1",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/tokio-rs/bytes",
-      "copyright": [
-        "Copyright (c) 2018 Carl Lerche"
-      ]
-    },
-    {
-      "name": "bytes",
-      "version": "1.12.1",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/tokio-rs/bytes",
-      "copyright": [
-        "Copyright (c) 2018 Carl Lerche"
       ]
     },
     {
@@ -370,42 +274,6 @@
       "repository": "https://github.com/rust-lang/cfg-if",
       "copyright": [
         "Copyright (c) 2014 Alex Crichton"
-      ]
-    },
-    {
-      "name": "cfg_aliases",
-      "version": "0.2.1",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/katharostech/cfg_aliases",
-      "copyright": [
-        "Copyright (c) 2020 Katharos Technology"
-      ]
-    },
-    {
-      "name": "cfg_aliases",
-      "version": "0.2.2",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/katharostech/cfg_aliases",
-      "copyright": [
-        "Copyright (c) 2020 Katharos Technology"
-      ]
-    },
-    {
-      "name": "chacha20",
-      "version": "0.10.1",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/RustCrypto/stream-ciphers",
-      "copyright": [
-        "Copyright (c) 2019-2026 The RustCrypto Project Developers"
       ]
     },
     {
@@ -613,66 +481,6 @@
       ]
     },
     {
-      "name": "crossbeam-deque",
-      "version": "0.8.6",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/crossbeam-rs/crossbeam",
-      "copyright": [
-        "Copyright (c) 2019 The Crossbeam Project Developers"
-      ]
-    },
-    {
-      "name": "crossbeam-deque",
-      "version": "0.8.7",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/crossbeam-rs/crossbeam",
-      "copyright": [
-        "Copyright (c) 2019 The Crossbeam Project Developers"
-      ]
-    },
-    {
-      "name": "crossbeam-epoch",
-      "version": "0.9.20",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/crossbeam-rs/crossbeam",
-      "copyright": [
-        "Copyright (c) 2019 The Crossbeam Project Developers"
-      ]
-    },
-    {
-      "name": "crossbeam-utils",
-      "version": "0.8.21",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/crossbeam-rs/crossbeam",
-      "copyright": [
-        "Copyright (c) 2019 The Crossbeam Project Developers"
-      ]
-    },
-    {
-      "name": "crossbeam-utils",
-      "version": "0.8.22",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/crossbeam-rs/crossbeam",
-      "copyright": [
-        "Copyright (c) 2019 The Crossbeam Project Developers"
-      ]
-    },
-    {
       "name": "crossterm",
       "version": "0.29.0",
       "license": "MIT",
@@ -758,18 +566,6 @@
       ]
     },
     {
-      "name": "derive-new",
-      "version": "0.7.0",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/nrc/derive-new",
-      "copyright": [
-        "Copyright (c) 2017-2021 nrc (Nick Cameron) and the derive-new contributors"
-      ]
-    },
-    {
       "name": "derive_more",
       "version": "2.1.1",
       "license": "MIT",
@@ -806,42 +602,6 @@
       ]
     },
     {
-      "name": "downcast-rs",
-      "version": "2.0.2",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/marcianx/downcast-rs",
-      "copyright": [
-        "Copyright (c) 2020 Ashish Myles and contributors"
-      ]
-    },
-    {
-      "name": "dyn-clone",
-      "version": "1.0.20",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/dyn-clone",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
-      "name": "dyn-hash",
-      "version": "1.0.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/dyn-hash",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
       "name": "either",
       "version": "1.15.0",
       "license": "MIT OR Apache-2.0",
@@ -875,18 +635,6 @@
       "repository": "https://github.com/indexmap-rs/equivalent",
       "copyright": [
         "Copyright (c) 2016--2023"
-      ]
-    },
-    {
-      "name": "erased-serde",
-      "version": "0.4.11",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/erased-serde",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
       ]
     },
     {
@@ -938,30 +686,6 @@
       ]
     },
     {
-      "name": "filetime",
-      "version": "0.2.27",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/alexcrichton/filetime",
-      "copyright": [
-        "Copyright (c) 2014 Alex Crichton"
-      ]
-    },
-    {
-      "name": "filetime",
-      "version": "0.2.29",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/alexcrichton/filetime",
-      "copyright": [
-        "Copyright (c) 2014 Alex Crichton"
-      ]
-    },
-    {
       "name": "find-msvc-tools",
       "version": "0.1.10",
       "license": "MIT OR Apache-2.0",
@@ -983,18 +707,6 @@
       "repository": "https://github.com/rust-lang/cc-rs",
       "copyright": [
         "Copyright (c) 2014 Alex Crichton"
-      ]
-    },
-    {
-      "name": "float-ord",
-      "version": "0.3.2",
-      "license": "MIT / Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/notriddle/rust-float-ord",
-      "copyright": [
-        "Copyright (c) 2015 The rust-float-ord Developers"
       ]
     },
     {
@@ -1176,19 +888,6 @@
     {
       "name": "getrandom",
       "version": "0.4.2",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-random/getrandom",
-      "copyright": [
-        "Copyright (c) 2018-2026 The rust-random Project Developers",
-        "Copyright (c) 2014 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "getrandom",
-      "version": "0.4.3",
       "license": "MIT OR Apache-2.0",
       "elected": [
         "MIT"
@@ -1499,18 +1198,6 @@
       ]
     },
     {
-      "name": "inventory",
-      "version": "0.3.25",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/inventory",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
       "name": "itertools",
       "version": "0.13.0",
       "license": "MIT OR Apache-2.0",
@@ -1525,18 +1212,6 @@
     {
       "name": "itertools",
       "version": "0.14.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-itertools/itertools",
-      "copyright": [
-        "Copyright (c) 2015"
-      ]
-    },
-    {
-      "name": "itertools",
-      "version": "0.15.0",
       "license": "MIT OR Apache-2.0",
       "elected": [
         "MIT"
@@ -1569,18 +1244,6 @@
       "copyright": [
         "Copyright (c) 2016 Dylan Ede",
         "Copyright (c) 2024 Josh McKinney"
-      ]
-    },
-    {
-      "name": "lazy_static",
-      "version": "1.5.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-lang-nursery/lazy-static.rs",
-      "copyright": [
-        "Copyright (c) 2010 The Rust Project Developers"
       ]
     },
     {
@@ -1642,19 +1305,7 @@
       "copyright": [
         "Copyright (c) 2018 Jorge Aparicio",
         "copyright:",
-        "Copyright \u00a9 2005-2020 Rich Felker, et al."
-      ]
-    },
-    {
-      "name": "libredox",
-      "version": "0.1.16",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://gitlab.redox-os.org/redox-os/libredox.git",
-      "copyright": [
-        "Copyright (c) 2023 4lDO2"
+        "Copyright © 2005-2020 Rich Felker, et al."
       ]
     },
     {
@@ -1719,18 +1370,6 @@
       ]
     },
     {
-      "name": "lock_api",
-      "version": "0.5.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/Amanieu/parking_lot",
-      "copyright": [
-        "Copyright (c) 2016 The Rust Project Developers"
-      ]
-    },
-    {
       "name": "log",
       "version": "0.4.29",
       "license": "MIT OR Apache-2.0",
@@ -1767,44 +1406,6 @@
       ]
     },
     {
-      "name": "maplit",
-      "version": "1.0.2",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bluss/maplit",
-      "copyright": [
-        "Copyright (c) 2015"
-      ]
-    },
-    {
-      "name": "matrixmultiply",
-      "version": "0.3.10",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bluss/matrixmultiply/",
-      "copyright": [
-        "Copyright (c) 2016 - 2023 Ulrik Sverdrup \"bluss\"",
-        "Copyright (c) 2021 DutchGhost [constparse.rs]"
-      ]
-    },
-    {
-      "name": "matrixmultiply",
-      "version": "0.3.11",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bluss/matrixmultiply/",
-      "copyright": [
-        "Copyright (c) 2016 - 2023 Ulrik Sverdrup \"bluss\"",
-        "Copyright (c) 2021 DutchGhost [constparse.rs]"
-      ]
-    },
-    {
       "name": "memchr",
       "version": "2.8.0",
       "license": "Unlicense OR MIT",
@@ -1829,20 +1430,6 @@
       ]
     },
     {
-      "name": "memmap2",
-      "version": "0.9.11",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/RazrFalcon/memmap2-rs",
-      "copyright": [
-        "Copyright [2015] [Dan Burkert]",
-        "Copyright (c) 2020 Yevhenii Reizner",
-        "Copyright (c) 2015 Dan Burkert"
-      ]
-    },
-    {
       "name": "memoffset",
       "version": "0.9.1",
       "license": "MIT",
@@ -1852,42 +1439,6 @@
       "repository": "https://github.com/Gilnaa/memoffset",
       "copyright": [
         "Copyright (c) 2017 Gilad Naaman"
-      ]
-    },
-    {
-      "name": "metrics",
-      "version": "0.24.6",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/metrics-rs/metrics",
-      "copyright": [
-        "Copyright (c) 2021 Metrics Contributors"
-      ]
-    },
-    {
-      "name": "minijinja",
-      "version": "3.1.0",
-      "license": "Apache-2.0",
-      "elected": [
-        "Apache-2.0"
-      ],
-      "repository": "https://github.com/mitsuhiko/minijinja",
-      "copyright": [
-        "Authors: Armin Ronacher <armin.ronacher@active-4.com>"
-      ]
-    },
-    {
-      "name": "mio",
-      "version": "1.2.0",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/tokio-rs/mio",
-      "copyright": [
-        "Copyright (c) 2014 Carl Lerche and other MIO contributors"
       ]
     },
     {
@@ -1903,66 +1454,6 @@
       ]
     },
     {
-      "name": "ndarray",
-      "version": "0.17.2",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-ndarray/ndarray",
-      "copyright": [
-        "Copyright (c) 2015 - 2021 Ulrik Sverdrup \"bluss\","
-      ]
-    },
-    {
-      "name": "nom",
-      "version": "8.0.0",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-bakery/nom",
-      "copyright": [
-        "Copyright (c) 2014-2019 Geoffroy Couprie"
-      ]
-    },
-    {
-      "name": "nom-language",
-      "version": "0.1.0",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-bakery/nom",
-      "copyright": [
-        "Authors: contact@geoffroycouprie.com"
-      ]
-    },
-    {
-      "name": "num-bigint",
-      "version": "0.4.8",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-num/num-bigint",
-      "copyright": [
-        "Copyright (c) 2014 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "num-complex",
-      "version": "0.4.6",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-num/num-complex",
-      "copyright": [
-        "Copyright (c) 2014 The Rust Project Developers"
-      ]
-    },
-    {
       "name": "num-conv",
       "version": "0.2.2",
       "license": "MIT OR Apache-2.0",
@@ -1972,30 +1463,6 @@
       "repository": "https://github.com/jhpratt/num-conv",
       "copyright": [
         "Copyright (c) Jacob Pratt"
-      ]
-    },
-    {
-      "name": "num-integer",
-      "version": "0.1.46",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-num/num-integer",
-      "copyright": [
-        "Copyright (c) 2014 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "num-rational",
-      "version": "0.4.2",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-num/num-rational",
-      "copyright": [
-        "Copyright (c) 2014 The Rust Project Developers"
       ]
     },
     {
@@ -2144,30 +1611,6 @@
       ]
     },
     {
-      "name": "parking_lot",
-      "version": "0.13.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/Amanieu/parking_lot",
-      "copyright": [
-        "Copyright (c) 2016 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "parking_lot_core",
-      "version": "0.10.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/Amanieu/parking_lot",
-      "copyright": [
-        "Copyright (c) 2016 The Rust Project Developers"
-      ]
-    },
-    {
       "name": "parking_lot_core",
       "version": "0.9.12",
       "license": "MIT OR Apache-2.0",
@@ -2177,18 +1620,6 @@
       "repository": "https://github.com/Amanieu/parking_lot",
       "copyright": [
         "Copyright (c) 2016 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "pastey",
-      "version": "0.2.3",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/as1100k/pastey",
-      "copyright": [
-        "Authors: Aditya Kumar <git@adityais.dev>, David Tolnay <dtolnay@gmail.com>"
       ]
     },
     {
@@ -2214,28 +1645,6 @@
       ]
     },
     {
-      "name": "plain",
-      "version": "0.2.3",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/randomites/plain",
-      "copyright": [
-        "Copyright (c) 2017 Plain contributors"
-      ]
-    },
-    {
-      "name": "portable-atomic",
-      "version": "1.13.1",
-      "license": "Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/taiki-e/portable-atomic",
-      "copyright": []
-    },
-    {
       "name": "portable-atomic",
       "version": "1.15.0",
       "license": "Apache-2.0 OR MIT",
@@ -2243,16 +1652,6 @@
         "MIT"
       ],
       "repository": "https://github.com/taiki-e/portable-atomic",
-      "copyright": []
-    },
-    {
-      "name": "portable-atomic-util",
-      "version": "0.2.7",
-      "license": "Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/taiki-e/portable-atomic-util",
       "copyright": []
     },
     {
@@ -2281,18 +1680,6 @@
       ]
     },
     {
-      "name": "primal-check",
-      "version": "0.3.4",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/huonw/primal",
-      "copyright": [
-        "Copyright (c) 2014 Huon Wilson"
-      ]
-    },
-    {
       "name": "proc-macro-crate",
       "version": "3.5.0",
       "license": "MIT OR Apache-2.0",
@@ -2301,7 +1688,7 @@
       ],
       "repository": "https://github.com/bkchr/proc-macro-crate",
       "copyright": [
-        "Authors: Bastian K\u00f6cher <git@kchr.de>"
+        "Authors: Bastian Köcher <git@kchr.de>"
       ]
     },
     {
@@ -2341,30 +1728,6 @@
       ]
     },
     {
-      "name": "prost",
-      "version": "0.14.6",
-      "license": "Apache-2.0",
-      "elected": [
-        "Apache-2.0"
-      ],
-      "repository": "https://github.com/tokio-rs/prost",
-      "copyright": [
-        "Authors: Dan Burkert <dan@danburkert.com>, Lucio Franco <luciofranco14@gmail.com>, Casper Meijn <casper@meijn.net>, Tokio Contributors <team@tokio.rs>"
-      ]
-    },
-    {
-      "name": "prost-derive",
-      "version": "0.14.6",
-      "license": "Apache-2.0",
-      "elected": [
-        "Apache-2.0"
-      ],
-      "repository": "https://github.com/tokio-rs/prost",
-      "copyright": [
-        "Authors: Dan Burkert <dan@danburkert.com>, Lucio Franco <luciofranco14@gmail.com>, Casper Meijn <casper@meijn.net>, Tokio Contributors <team@tokio.rs>"
-      ]
-    },
-    {
       "name": "quote",
       "version": "1.0.45",
       "license": "MIT OR Apache-2.0",
@@ -2400,19 +1763,6 @@
     },
     {
       "name": "rand",
-      "version": "0.10.2",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-random/rand",
-      "copyright": [
-        "Copyright 2018 Developers of the Rand project",
-        "Copyright (c) 2014 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "rand",
       "version": "0.10.3",
       "license": "MIT OR Apache-2.0",
       "elected": [
@@ -2437,18 +1787,6 @@
       ]
     },
     {
-      "name": "rand_distr",
-      "version": "0.6.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-random/rand_distr",
-      "copyright": [
-        "Copyright 2018 Developers of the Rand project"
-      ]
-    },
-    {
       "name": "rand_xorshift",
       "version": "0.5.0",
       "license": "MIT OR Apache-2.0",
@@ -2459,19 +1797,6 @@
       "copyright": [
         "Copyright 2018 Developers of the Rand project",
         "Copyright (c) 2014 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "rapidhash",
-      "version": "4.5.1",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/hoxxep/rapidhash",
-      "copyright": [
-        "Copyright 2024 Liam Gray <gmail@liamg.me>",
-        "Copyright (c) 2024 Liam Gray <gmail@liamg.me>"
       ]
     },
     {
@@ -2527,42 +1852,6 @@
       ]
     },
     {
-      "name": "rawpointer",
-      "version": "0.2.1",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bluss/rawpointer/",
-      "copyright": [
-        "Copyright (c) 2015"
-      ]
-    },
-    {
-      "name": "rayon",
-      "version": "1.12.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rayon-rs/rayon",
-      "copyright": [
-        "Copyright (c) 2010 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "rayon-core",
-      "version": "1.13.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rayon-rs/rayon",
-      "copyright": [
-        "Copyright (c) 2010 The Rust Project Developers"
-      ]
-    },
-    {
       "copyright": [
         "Copyright (c) 2017 Redox OS Developers"
       ],
@@ -2573,30 +1862,6 @@
       "name": "redox_syscall",
       "repository": "https://gitlab.redox-os.org/redox-os/syscall",
       "version": "0.5.18"
-    },
-    {
-      "name": "redox_syscall",
-      "version": "0.7.4",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://gitlab.redox-os.org/redox-os/syscall",
-      "copyright": [
-        "Copyright (c) 2017 Redox OS Developers"
-      ]
-    },
-    {
-      "name": "redox_syscall",
-      "version": "0.9.5",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://gitlab.redox-os.org/redox-os/kernel",
-      "copyright": [
-        "Copyright (c) 2017 Redox OS Developers"
-      ]
     },
     {
       "name": "regex",
@@ -2681,18 +1946,6 @@
       "repository": "https://github.com/djc/rustc-version-rs",
       "copyright": [
         "Copyright (c) 2016 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "rustfft",
-      "version": "6.4.1",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/ejmahler/RustFFT",
-      "copyright": [
-        "Copyright (c) 2015 The RustFFT Developers"
       ]
     },
     {
@@ -3013,30 +2266,6 @@
       ]
     },
     {
-      "name": "simd-adler32",
-      "version": "0.3.10",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/mcountryman/simd-adler32",
-      "copyright": [
-        "Copyright (c) [2021] [Marvin Countryman]"
-      ]
-    },
-    {
-      "name": "simd-adler32",
-      "version": "0.3.9",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/mcountryman/simd-adler32",
-      "copyright": [
-        "Copyright (c) [2021] [Marvin Countryman]"
-      ]
-    },
-    {
       "name": "slab",
       "version": "0.4.12",
       "license": "MIT",
@@ -3073,30 +2302,6 @@
       ]
     },
     {
-      "name": "socket2",
-      "version": "0.6.3",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-lang/socket2",
-      "copyright": [
-        "Copyright (c) 2014 Alex Crichton"
-      ]
-    },
-    {
-      "name": "socket2",
-      "version": "0.6.5",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-lang/socket2",
-      "copyright": [
-        "Copyright (c) 2014 Alex Crichton"
-      ]
-    },
-    {
       "name": "sqlite-wasm-rs",
       "version": "0.6.3",
       "license": "MIT",
@@ -3118,31 +2323,6 @@
       "repository": "https://github.com/nvzqz/static-assertions-rs",
       "copyright": [
         "Copyright (c) 2017 Nikolai Vazquez"
-      ]
-    },
-    {
-      "name": "strength_reduce",
-      "version": "0.2.4",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "http://github.com/ejmahler/strength_reduce",
-      "copyright": [
-        "Copyright (c) 2015 The RustFFT Developers"
-      ]
-    },
-    {
-      "name": "string-interner",
-      "version": "0.20.0",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/robbepop/string-interner",
-      "copyright": [
-        "Copyright 2020 Robin Freyler",
-        "Copyright (c) 2020 by Robin Freyler"
       ]
     },
     {
@@ -3257,18 +2437,6 @@
       ]
     },
     {
-      "name": "tar",
-      "version": "0.4.46",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/composefs/tar-rs",
-      "copyright": [
-        "Copyright (c) The tar-rs Project Contributors"
-      ]
-    },
-    {
       "name": "target-lexicon",
       "version": "0.13.5",
       "license": "Apache-2.0 WITH LLVM-exception",
@@ -3365,57 +2533,6 @@
       ]
     },
     {
-      "name": "tokio",
-      "version": "1.54.1",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/tokio-rs/tokio",
-      "copyright": [
-        "Copyright (c) Tokio Contributors"
-      ]
-    },
-    {
-      "name": "tokio-macros",
-      "version": "2.7.0",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/tokio-rs/tokio",
-      "copyright": [
-        "Copyright (c) 2019 Yoshua Wuyts",
-        "Copyright (c) Tokio Contributors"
-      ]
-    },
-    {
-      "name": "tokio-macros",
-      "version": "2.7.2",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/tokio-rs/tokio",
-      "copyright": [
-        "Copyright (c) 2019 Yoshua Wuyts",
-        "Copyright (c) Tokio Contributors"
-      ]
-    },
-    {
-      "name": "tokio-rustls",
-      "version": "0.26.4",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rustls/tokio-rustls",
-      "copyright": [
-        "Copyright 2017 quininer kel",
-        "Copyright (c) 2017 quininer kel"
-      ]
-    },
-    {
       "name": "toml",
       "version": "1.1.4+spec-1.1.0",
       "license": "MIT OR Apache-2.0",
@@ -3440,19 +2557,6 @@
       ]
     },
     {
-      "name": "toml_datetime",
-      "version": "1.1.3+spec-1.1.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/toml-rs/toml",
-      "copyright": [
-        "Copyright Individual contributors",
-        "Copyright (c) Individual contributors"
-      ]
-    },
-    {
       "name": "toml_edit",
       "version": "0.25.13+spec-1.1.0",
       "license": "MIT OR Apache-2.0",
@@ -3465,19 +2569,6 @@
       ]
     },
     {
-      "name": "toml_edit",
-      "version": "0.25.19+spec-1.1.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/toml-rs/toml",
-      "copyright": [
-        "Copyright Individual contributors",
-        "Copyright (c) Individual contributors"
-      ]
-    },
-    {
       "name": "toml_parser",
       "version": "1.1.3+spec-1.1.0",
       "license": "MIT OR Apache-2.0",
@@ -3486,19 +2577,6 @@
       ],
       "repository": "https://github.com/toml-rs/toml",
       "copyright": [
-        "Copyright (c) Individual contributors"
-      ]
-    },
-    {
-      "name": "toml_parser",
-      "version": "1.1.5+spec-1.1.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/toml-rs/toml",
-      "copyright": [
-        "Copyright Individual contributors",
         "Copyright (c) Individual contributors"
       ]
     },
@@ -3512,139 +2590,6 @@
       "repository": "https://github.com/toml-rs/toml",
       "copyright": [
         "Copyright (c) Individual contributors"
-      ]
-    },
-    {
-      "name": "tract-core",
-      "version": "0.23.11",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/sonos/tract",
-      "copyright": [
-        "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-      ]
-    },
-    {
-      "name": "tract-data",
-      "version": "0.23.11",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/sonos/tract",
-      "copyright": [
-        "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-      ]
-    },
-    {
-      "name": "tract-extra",
-      "version": "0.23.11",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/sonos/tract",
-      "copyright": [
-        "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-      ]
-    },
-    {
-      "name": "tract-hir",
-      "version": "0.23.11",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/sonos/tract",
-      "copyright": [
-        "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-      ]
-    },
-    {
-      "name": "tract-linalg",
-      "version": "0.23.11",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/sonos/tract",
-      "copyright": [
-        "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-      ]
-    },
-    {
-      "name": "tract-nnef",
-      "version": "0.23.11",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/sonos/tract",
-      "copyright": [
-        "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-      ]
-    },
-    {
-      "name": "tract-onnx",
-      "version": "0.23.11",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/sonos/tract",
-      "copyright": [
-        "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-      ]
-    },
-    {
-      "name": "tract-onnx-opl",
-      "version": "0.23.11",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/sonos/tract",
-      "copyright": [
-        "Authors: Mathieu Poumeyrol <kali@zoy.org>"
-      ]
-    },
-    {
-      "name": "tract-transformers",
-      "version": "0.23.11",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/sonos/tract",
-      "copyright": [
-        "Authors: Mathieu Poumeyrol <kali@zoy.org>, Louis Chouraki <louis.chouraki@sonos.com>"
-      ]
-    },
-    {
-      "name": "transpose",
-      "version": "0.2.3",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/ejmahler/transpose",
-      "copyright": [
-        "Copyright 2022 The transpose developers",
-        "Copyright (c) 2022 The transpose Developers"
-      ]
-    },
-    {
-      "name": "typeid",
-      "version": "1.0.3",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/typeid",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
       ]
     },
     {
@@ -3670,7 +2615,7 @@
       "repository": "https://github.com/dtolnay/unicode-ident",
       "copyright": [
         "COPYRIGHT AND PERMISSION NOTICE",
-        "Copyright \u00a9 1991-2023 Unicode, Inc."
+        "Copyright © 1991-2023 Unicode, Inc."
       ]
     },
     {
@@ -3754,7 +2699,7 @@
       ],
       "repository": "https://gitlab.com/timvisee/version-compare",
       "copyright": [
-        "Copyright (c) 2017 Tim Vis\u00e9e"
+        "Copyright (c) 2017 Tim Visée"
       ]
     },
     {
@@ -4026,16 +2971,16 @@
       ]
     },
     {
-      "copyright": [
-        "Copyright (c) Microsoft Corporation."
-      ],
+      "name": "windows-sys",
+      "version": "0.59.0",
+      "license": "MIT OR Apache-2.0",
       "elected": [
         "MIT"
       ],
-      "license": "MIT OR Apache-2.0",
-      "name": "windows-sys",
       "repository": "https://github.com/microsoft/windows-rs",
-      "version": "0.59.0"
+      "copyright": [
+        "Copyright (c) Microsoft Corporation."
+      ]
     },
     {
       "name": "windows-sys",
@@ -4180,16 +3125,6 @@
       "copyright": []
     },
     {
-      "name": "winnow",
-      "version": "1.0.5",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/winnow-rs/winnow",
-      "copyright": []
-    },
-    {
       "name": "wit-bindgen",
       "version": "0.51.0",
       "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
@@ -4274,18 +3209,6 @@
       ]
     },
     {
-      "name": "xattr",
-      "version": "1.6.1",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/Stebalien/xattr",
-      "copyright": [
-        "Copyright (c) 2015 Steven Allen"
-      ]
-    },
-    {
       "name": "zerocopy",
       "version": "0.8.48",
       "license": "BSD-2-Clause OR Apache-2.0 OR MIT",
@@ -4299,34 +3222,8 @@
       ]
     },
     {
-      "name": "zerocopy",
-      "version": "0.8.56",
-      "license": "BSD-2-Clause OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/google/zerocopy",
-      "copyright": [
-        "Copyright 2023 The Fuchsia Authors",
-        "Copyright 2019 The Fuchsia Authors."
-      ]
-    },
-    {
       "name": "zerocopy-derive",
       "version": "0.8.48",
-      "license": "BSD-2-Clause OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/google/zerocopy",
-      "copyright": [
-        "Copyright 2023 The Fuchsia Authors",
-        "Copyright 2019 The Fuchsia Authors."
-      ]
-    },
-    {
-      "name": "zerocopy-derive",
-      "version": "0.8.56",
       "license": "BSD-2-Clause OR Apache-2.0 OR MIT",
       "elected": [
         "MIT"
@@ -4364,18 +3261,6 @@
     {
       "name": "zmij",
       "version": "1.0.21",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/zmij",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
-      "name": "zmij",
-      "version": "1.0.23",
       "license": "MIT",
       "elected": [
         "MIT"

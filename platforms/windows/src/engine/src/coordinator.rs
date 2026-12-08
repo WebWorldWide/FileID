@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use tokio::sync::Notify;
+use fileid_rt::sync::Notify;
 
 #[derive(Default)]
 struct GpuFailureLatch {
@@ -136,7 +136,7 @@ impl ScanCoordinator {
     pub async fn wait_cancelled(&self) {
         loop {
             let notified = self.inner.resume_notify.notified();
-            tokio::pin!(notified);
+            fileid_rt::pin!(notified);
             notified.as_mut().enable();
             if self.is_cancelled() {
                 return;
@@ -152,15 +152,15 @@ impl ScanCoordinator {
         }
         let resumed = self.inner.resume_notify.notified();
         let gpu_failed = self.inner.gpu_failure_latch.changed.notified();
-        tokio::pin!(resumed);
-        tokio::pin!(gpu_failed);
+        fileid_rt::pin!(resumed);
+        fileid_rt::pin!(gpu_failed);
         resumed.as_mut().enable();
         gpu_failed.as_mut().enable();
         while self.is_paused() {
             if self.is_cancelled() {
                 return Err(ScanCancelled);
             }
-            tokio::select! {
+            fileid_rt::select! {
                 _ = resumed.as_mut() => {
                     resumed.set(self.inner.resume_notify.notified());
                     resumed.as_mut().enable();
@@ -223,39 +223,39 @@ mod tests {
         assert!(!coordinator.mark_gpu_dead());
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn cancellation_wakes_receivers_waiting_for_work() {
         let coordinator =
             ScanCoordinator::with_gpu_failure_latch(Arc::new(GpuFailureLatch::default()));
-        let waiting = tokio::spawn({
+        let waiting = fileid_rt::spawn({
             let coordinator = coordinator.clone();
             async move { coordinator.wait_cancelled().await }
         });
-        tokio::task::yield_now().await;
+        fileid_rt::task::yield_now().await;
 
         coordinator.request_cancel();
 
-        tokio::time::timeout(std::time::Duration::from_secs(1), waiting)
+        fileid_rt::time::timeout(std::time::Duration::from_secs(1), waiting)
             .await
             .expect("cancel waiter must wake")
             .expect("cancel waiter must not panic");
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn shared_gpu_failure_wakes_a_paused_scan() {
         let latch = Arc::new(GpuFailureLatch::default());
         let paused = ScanCoordinator::with_gpu_failure_latch(latch.clone());
         let reporter = ScanCoordinator::with_gpu_failure_latch(latch);
         paused.request_pause();
-        let waiting = tokio::spawn({
+        let waiting = fileid_rt::spawn({
             let paused = paused.clone();
             async move { paused.check().await }
         });
-        tokio::task::yield_now().await;
+        fileid_rt::task::yield_now().await;
 
         reporter.mark_gpu_dead();
 
-        let outcome = tokio::time::timeout(std::time::Duration::from_secs(1), waiting)
+        let outcome = fileid_rt::time::timeout(std::time::Duration::from_secs(1), waiting)
             .await
             .expect("paused worker must wake")
             .expect("check task must not panic");

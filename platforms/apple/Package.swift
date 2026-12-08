@@ -32,8 +32,7 @@ let package = Package(
     dependencies: [
         // VLM inference for Deep Analyze + AI face clustering.
         .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.33.0"),
-        .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.33.0"),
-        .package(url: "https://github.com/huggingface/swift-transformers", exact: "1.4.0")
+        .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.33.0")
     ],
     targets: [
         // Model kinds, the MLX model catalog, model paths and file kinds:
@@ -63,6 +62,14 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
+        // Byte-pair tokenizers and chat templates for the MLX catalog's models,
+        // read from the installed model folder. Foundation and CryptoKit only.
+        .target(
+            name: "FileIDTokenizer",
+            path: "shared/Sources/FileIDTokenizer",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
         // MLX vision-language code (Deep Analyze, chat, selection checks,
         // benchmarks, timeline captions), run by FileIDAppleVLM. Host services
         // come in through VLMCoreHost hooks; no FileIDShared, so no download
@@ -73,12 +80,12 @@ let package = Package(
             dependencies: [
                 "FileIDModelInfo",
                 "FileIDImaging",
+                "FileIDTokenizer",
                 .product(name: "MLX",                  package: "mlx-swift"),
                 .product(name: "MLXNN",                package: "mlx-swift"),
                 .product(name: "MLXLMCommon",          package: "mlx-swift-lm"),
                 .product(name: "MLXVLM",               package: "mlx-swift-lm"),
-                .product(name: "MLXLLM",               package: "mlx-swift-lm"),
-                .product(name: "Tokenizers",           package: "swift-transformers")
+                .product(name: "MLXLLM",               package: "mlx-swift-lm")
             ],
             path: "shared/Sources/FileIDVLMCore",
             swiftSettings: [.swiftLanguageMode(.v6)]
@@ -132,6 +139,13 @@ let package = Package(
                 "FileIDAppleKit", "FileIDAppleVLM", "FileIDVLMCore", "FileIDImaging", "FileIDModelInfo", "FileIDShared"
             ],
             path: "Tests/AppleKitTests",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+        .testTarget(
+            name: "FileIDTokenizerTests",
+            dependencies: ["FileIDTokenizer"],
+            path: "Tests/FileIDTokenizerTests",
+            resources: [.copy("Fixtures")],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
         .testTarget(

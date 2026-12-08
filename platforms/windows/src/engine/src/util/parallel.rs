@@ -25,7 +25,10 @@ unsafe impl Sync for JobCell {}
 struct Shared {
     /// High 32 bits: monotonic epoch (0 = idle/shutdown). Low 32 bits: active worker limit (0..workers).
     state: AtomicU64,
-    next_worker: AtomicUsize,
+    /// High 32 bits: the epoch these slots belong to. Low 32 bits: the next unclaimed slot. A worker
+    /// that read an older `state` cannot claim a slot of a newer job, so it never pairs one job's
+    /// limit with another job's slots.
+    claim: AtomicU64,
     done: AtomicUsize,
     job: JobCell,
     sleepers: AtomicU32,
@@ -45,7 +48,7 @@ fn global_pool() -> &'static Pool {
         let workers = available_threads().saturating_sub(1);
         let shared: &'static Shared = Box::leak(Box::new(Shared {
             state: AtomicU64::new(0),
-            next_worker: AtomicUsize::new(0),
+            claim: AtomicU64::new(0),
             done: AtomicUsize::new(0),
             job: JobCell(UnsafeCell::new(None)),
             sleepers: AtomicU32::new(0),
@@ -87,15 +90,43 @@ fn worker_loop(shared: &'static Shared) {
             }
             shared.sleepers.fetch_sub(1, Ordering::Relaxed);
         }
+        let slot = match claim_slot(shared, epoch, word & COUNT_MASK) {
+            Claim::Stale => continue,
+            Claim::Full => None,
+            Claim::Slot(slot) => Some(slot),
+        };
         seen_epoch = epoch;
-        let limit = (word & COUNT_MASK) as usize;
-        let slot = shared.next_worker.fetch_add(1, Ordering::Relaxed);
-        if slot < limit {
-            // SAFETY: `job` was written before `state` advanced to `epoch` and stays valid until `done == limit`.
+        if let Some(slot) = slot {
+            // SAFETY: `job` was written before `claim` advanced to `epoch` and stays valid until `done == limit`.
             if let Some(job) = unsafe { *shared.job.0.get() } {
                 job(slot);
             }
             shared.done.fetch_add(1, Ordering::Release);
+        }
+    }
+}
+
+enum Claim {
+    /// `epoch` is no longer the current job.
+    Stale,
+    /// Every slot of `epoch` is taken.
+    Full,
+    Slot(usize),
+}
+
+fn claim_slot(shared: &Shared, epoch: u32, limit: u64) -> Claim {
+    let mut current = shared.claim.load(Ordering::Acquire);
+    loop {
+        if (current >> INDEX_BITS) as u32 != epoch {
+            return Claim::Stale;
+        }
+        let slot = current & COUNT_MASK;
+        if slot >= limit {
+            return Claim::Full;
+        }
+        match shared.claim.compare_exchange_weak(current, current + 1, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return Claim::Slot(slot as usize),
+            Err(actual) => current = actual,
         }
     }
 }
@@ -127,10 +158,10 @@ fn run_on_pool(threads: usize, f: &(dyn Fn() + Sync)) {
     let static_ref: &'static (dyn Fn(usize) + Sync) = unsafe { std::mem::transmute(dyn_ref) };
     // SAFETY: `busy` mutex guarantees no prior job is running (`done == previous workers`).
     unsafe { *pool.shared.job.0.get() = Some(static_ref) };
-    pool.shared.next_worker.store(0, Ordering::Relaxed);
-    pool.shared.done.store(0, Ordering::Release);
+    pool.shared.done.store(0, Ordering::Relaxed);
     let prev_epoch = (pool.shared.state.load(Ordering::Relaxed) >> INDEX_BITS) as u32;
     let next_epoch = prev_epoch.wrapping_add(1).max(1);
+    pool.shared.claim.store(u64::from(next_epoch) << INDEX_BITS, Ordering::Release);
     let word = (u64::from(next_epoch) << INDEX_BITS) | (workers as u64);
     pool.shared.state.store(word, Ordering::SeqCst);
     if pool.shared.sleepers.load(Ordering::SeqCst) > 0 {
@@ -285,6 +316,17 @@ mod tests {
                 let out = map("test-par", n, threads, |i| i * 3 + 1);
                 assert_eq!(out, (0..n).map(|i| i * 3 + 1).collect::<Vec<_>>(), "n={n} threads={threads}");
             }
+        }
+    }
+
+    #[test]
+    fn back_to_back_jobs_with_changing_widths_finish_and_stay_in_order() {
+        let widest = available_threads().max(2);
+        for round in 0..20_000 {
+            let threads = [2, widest, 3, widest, 1, widest - 1][round % 6].max(1);
+            let n = 17 + round % 50;
+            let out = map("test-par-widths", n, threads, |i| i ^ round);
+            assert_eq!(out, (0..n).map(|i| i ^ round).collect::<Vec<_>>(), "round={round} threads={threads}");
         }
     }
 

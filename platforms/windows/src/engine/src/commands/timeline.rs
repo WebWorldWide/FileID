@@ -88,7 +88,7 @@ pub(crate) trait FrameModel: Sync {
 
 /// MLX scene captions and moment sequences, which build their own prompts.
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
-pub(crate) struct MlxFrames(tokio::sync::Mutex<crate::apple::vlm::MlxLease>);
+pub(crate) struct MlxFrames(fileid_rt::sync::Mutex<crate::apple::vlm::MlxLease>);
 
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
 impl FrameModel for MlxFrames {
@@ -157,7 +157,7 @@ fn unreadable() -> Error {
 struct Worker {
     scheduled: Mutex<HashSet<String>>,
     running: Mutex<Option<(String, Arc<AtomicBool>)>>,
-    gate: tokio::sync::Mutex<()>,
+    gate: fileid_rt::sync::Mutex<()>,
 }
 
 fn worker() -> &'static Worker {
@@ -325,7 +325,7 @@ pub(crate) fn schedule(job_id: String, sink: Sink, database: Arc<Mutex<Connectio
     if !worker().scheduled.lock().insert(job_id.clone()) {
         return;
     }
-    tokio::spawn(async move {
+    fileid_rt::spawn(async move {
         let _turn = worker().gate.lock().await;
         let requeue = run(&job_id, &sink, &database).await;
         worker().scheduled.lock().remove(&job_id);
@@ -467,7 +467,7 @@ async fn run(id: &str, sink: &Sink, database: &Arc<Mutex<Connection>>) -> bool {
             .await;
             let lease = lease?;
             use_loaded_model_if_smaller(id, sink, database, &mut job, &candidates, loaded).await?;
-            let model = MlxFrames(tokio::sync::Mutex::new(lease));
+            let model = MlxFrames(fileid_rt::sync::Mutex::new(lease));
             skipped_videos = process(id, &job, &model, &frames, &cancel, sink, database, visual_share).await?;
             drop(model);
             if apple_speech {
@@ -656,7 +656,7 @@ pub(crate) async fn with_db<T: Send + 'static>(
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(work)
+    fileid_rt::task::spawn_blocking(work)
         .await
         .map_err(|error| format_err!(error))?
 }
@@ -1089,7 +1089,7 @@ async fn scene_captions<M: FrameModel>(
 
 /// Decodes in the background for the job's next video so its hardware decode overlaps this video's captions.
 struct PoolTask {
-    handle: tokio::task::JoinHandle<Result<timeline_media::Pool>>,
+    handle: fileid_rt::task::JoinHandle<Result<timeline_media::Pool>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -1123,17 +1123,17 @@ fn spawn_stoppable(
 ) -> PoolTask {
     let stop = Arc::new(AtomicBool::new(false));
     let (flag, job_cancel) = (stop.clone(), cancel.clone());
-    tokio::spawn(async move {
+    fileid_rt::spawn(async move {
         while !flag.load(Ordering::Acquire) {
             if job_cancel.load(Ordering::Acquire) {
                 flag.store(true, Ordering::Release);
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            fileid_rt::time::sleep(Duration::from_millis(50)).await;
         }
     });
     let flag = stop.clone();
-    let handle = tokio::task::spawn_blocking(move || {
+    let handle = fileid_rt::task::spawn_blocking(move || {
         let result = work(&flag);
         flag.store(true, Ordering::Release);
         result
@@ -1367,7 +1367,7 @@ async fn analyze_moments<M: FrameModel>(
 struct Prefetch {
     window: usize,
     stop: Arc<AtomicBool>,
-    task: tokio::task::JoinHandle<Result<Vec<PathBuf>>>,
+    task: fileid_rt::task::JoinHandle<Result<Vec<PathBuf>>>,
 }
 
 impl Prefetch {
@@ -1381,13 +1381,13 @@ impl Prefetch {
         let stop = Arc::new(AtomicBool::new(false));
         let (source, cancel, flag) = (source.to_owned(), cancel.clone(), stop.clone());
         let task =
-            tokio::task::spawn_blocking(move || decode_window(&decoder, &source, &plan, size, &cancel, Some(&flag)));
+            fileid_rt::task::spawn_blocking(move || decode_window(&decoder, &source, &plan, size, &cancel, Some(&flag)));
         Self { window, stop, task }
     }
 
     fn discard(self) {
         self.stop.store(true, Ordering::Release);
-        tokio::spawn(async move {
+        fileid_rt::spawn(async move {
             if let Ok(Ok(paths)) = self.task.await {
                 remove_all(&paths);
             }

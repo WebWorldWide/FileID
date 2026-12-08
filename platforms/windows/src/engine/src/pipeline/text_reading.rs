@@ -359,7 +359,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     #[ignore = "loads a real vision model: set FILEID_OCR_VLM_MODEL to an installed kind, with llama-server available"]
     async fn the_installed_vision_model_reads_generated_text() {
         let Ok(model) = std::env::var("FILEID_OCR_VLM_MODEL") else { return };

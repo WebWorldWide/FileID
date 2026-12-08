@@ -5569,3 +5569,125 @@ The owner asked for `fileid-llm` to be faster than vLLM and TensorFold and to ta
 - **Cold constructors.** Every constructor and the `Context` error paths are `#[cold]`, as in anyhow. Without it LLVM inlined the allocation into the call sites and the stripped engine grew 82,624 bytes; with it the engine is 49,568 bytes smaller than on anyhow, and the CLI, TUI and GTK app 33–50 KB smaller. Against anyhow 1.0.105 (median of 7): three context layers plus `{:#}` 233 ns vs 243, `{:?}` 391 vs 415, construct and drop 69 vs 80, the `Ok` path 4.6 vs 4.6.
 - **Not covered.** `downcast` by value, `downcast_mut`, `root_cause`, `Error::from_boxed` and `ensure!` without a message: nothing used them.
 - **tract.** tract returns `anyhow::Error`, and a `From<anyhow::Error>` impl would overlap the blanket `From<E: std::error::Error>` (E0119: anyhow could add the trait impl upstream). So `models/inference.rs` stays on anyhow, `models/inference_shim.rs` hands its sessions to the model wrappers with engine errors (the anyhow chain kept as the source, so text is unchanged), and `util::error::compat` lets the wrappers keep `anyhow::`-qualified macro paths while another branch rewrites them. anyhow stays an optional dependency of the `ml` feature, already in the graph through tract. When tract goes: delete the shim, `compat`, the optional dependency and the `dep:anyhow` in `ml`.
+
+## 2026-12-08 — The Mac's tokenizer is ours; swift-transformers leaves (`agent/owned-tokenizer`)
+
+- **What changed.**
+  - `FileIDTokenizer` (Foundation + CryptoKit) replaces swift-transformers 1.4.0, which FileID used only for `AutoTokenizer.from(modelFolder:)`.
+  - FileIDVLMCore's `ModelFolderTokenizerLoader` adapts it to `MLXLMCommon.Tokenizer`.
+  - Pins go from 12 to 4: swift-transformers, swift-huggingface, swift-jinja, EventSource, swift-collections, swift-crypto, swift-asn1 and yyjson are gone.
+- **Exactness is the gate.**
+  - Goldens were recorded from swift-transformers and swift-jinja over all 220 MLX catalog repos: 26 distinct `tokenizer.json` files and 41 chat templates.
+  - The in-house tokenizer matches all of them byte for byte. That includes quirks:
+    - a split regex ignores its `behavior` and `invert`;
+    - Metaspace always splits;
+    - a leading U+FEFF survives;
+    - unknown ids are dropped on decode.
+- **Chat templates are Swift, not Jinja.**
+  - A template is recognised by the SHA-256 of its text and rendered by one of 13 family renderers.
+  - These cover the conversations FileID sends: an optional system message, then one user message (text, or text with image parts), with `enable_thinking` false.
+  - Anything else throws a clear error rather than a guess: an unknown template, another role, tools, other context keys, or `enable_thinking` true where the template would change.
+  - A model added to the catalog with a new template needs its hash and renderer added, plus a golden. That is the price of not shipping a template engine.
+- **Known upstream bug kept.** The Mistral Small 3.x template (`d99c…`) concatenates list content into a string. swift-jinja prints that list as Python-style text, so image prompts reach the model as `[{'type': image}, …]` text, not `[IMG]`. FileID's renderer reproduces this, so outputs stay identical. Fixing it is a separate, measured change.
+- **Speed and size had to win, not tie.** Measured against swift-transformers on six tokenizer families: a 3 MB corpus of repo docs and code in 4 KB chunks, medians of 7 alternating runs.
+  - Encode is 7–13× faster.
+  - Decode is 7–20× faster.
+  - Loading the tokenizer from the model folder is 2.1–3.6× faster.
+  - Peak footprint after load is 3–4× lower; Gemma 3 drops from 311 MB to 78 MB.
+  - Token ids match on all 5.0 M corpus tokens.
+  - `libFileIDAppleKit.dylib` shrinks from 59.3 MB to 51.9 MB (`strip -x`: 31.5 MB to 27.9 MB).
+  - A clean release build of FileIDAppleKit uses about 17% less CPU time. Its wall time is too noisy on the shared machine to claim.
+
+## 2026-12-08 — tokio leaves; the engine runs on `fileid-rt`, and fileid-http does blocking I/O (`agent/owned-rt`)
+
+- **What the engine needed from tokio.** A survey of every use (before the change):
+  - 285 `#[tokio::test]`, 108 `spawn_blocking`, 94 `time::timeout`, 72 `spawn`, 59 `sleep`, 42 `yield_now`, 21 `select!`;
+  - the sync primitives (Mutex, oneshot, mpsc, watch, Notify, Semaphore, OnceCell), `interval`, `block_in_place`, `Handle::block_on` from std threads;
+  - `fs` and `io` helpers over files and stdin, and `process::Command` for llama-server and the probe children.
+  - The only sockets were inside fileid-http. Every file, stdin and pipe operation already ran on tokio's blocking pool, because tokio has no async file I/O. So the reactor (mio, socket2) served one crate.
+- **Design.**
+  - `shared/crates/fileid-rt` keeps tokio's call shapes (`fileid_rt::spawn`, `fileid_rt::time::timeout`, `fileid_rt::select!`, `#[fileid_rt::test]`), so the port was a rename.
+  - Executor: one shared queue; workers start on demand up to the CPU count; each worker has a wake slot for the task it just woke. Runtimes come in multi-thread and current-thread flavours.
+  - One timer thread, an elastic blocking pool (512 threads, 10 s keep-alive), and safe-code sync primitives. `select!`, `join!` and `try_join!` are `macro_rules`. `#[fileid_rt::test]` and `#[fileid_rt::main]` come from a dependency-free proc-macro crate.
+  - There is no reactor. Stdin, files and child pipes go through a blocking adapter, as they did under tokio.
+  - Child exit is watched by a thread per child: `waitid(WNOWAIT)` on Unix, `WaitForSingleObject` on Windows. These and `pre_exec` are the only `unsafe`.
+- **fileid-http.**
+  - Sockets are `std::net::TcpStream`, with `rustls::StreamOwned` for TLS.
+  - Timeouts become per-operation socket timeouts. Name lookup runs on a helper thread bounded by the connect timeout.
+  - `send()` and `chunk()` stay async and run on the blocking pool. Dropping either future shuts the socket down, so the blocked thread returns at once; cancellation behaves as before.
+  - The downloader's range loop streams each part on one blocking thread through `chunk_blocking()`.
+- **Measured so far** (M1 Pro, shared machine, load 14–127 during these builds):
+  - Stripped release binaries (`strip-release.sh`):
+
+    | Binary | tokio | fileid-rt |
+    |---|---|---|
+    | engine | 38.37 MB | 37.33 MB (−2.7%) |
+    | CLI | 6.40 MB | 6.25 MB |
+    | TUI | 5.89 MB | 5.77 MB |
+    | GTK | 7.804 MB | 7.804 MB (+16 B) |
+
+  - Normal-edge crate counts:
+
+    | Crate | tokio | fileid-rt |
+    |---|---|---|
+    | engine | 133 | 128 |
+    | CLI | 59 | 52 |
+    | TUI | 105 | 101 |
+    | GTK | 100 | 94 |
+    | fileid-http | 25 | 21 |
+
+  - Future sizes are smaller than tokio's: `sleep` 24 B vs 112 B, `timeout` 48 B plus the boxed future vs the future plus 112 B, `Mutex::lock` 56 B vs 120 B.
+  - Shutdown on stdin EOF, on a `shutdown` command and on parent death matches the old engine: 60–70 ms, and parent death at the next 1 s watchdog tick.
+  - The IPC, idle, startup, RSS, scan-event and TLS download medians were not taken in this session: load never fell below 6. They are a follow-up, and the lane report holds whatever runs land.
+- **Kept on purpose.**
+  - The TUI's `mio` and `signal-hook-registry` come from crossterm, not tokio.
+  - `shared/bench` keeps tokio as the comparison runtime.
+
+## 2026-12-08 — Mac scan speed: four BGE sessions; three other ideas measured and dropped (`agent/scan-speed`)
+
+Measured on an M1 Pro (16 GB) with the app-hosted engine (`apple-adapters`) on read-only folders of a USB SSD, page cache evicted before each run, medians of alternating runs. The machine was shared with other work (1-minute load 8 to 30 for most runs), so single runs vary by 20% or more.
+
+- **Where the time goes.**
+  - Photo folders: the main pass is decode-bound (983 JPEGs in 12 to 15 s; the decoder threads spend about 90% of their time in ImageIO). The RAM++ pass after it is 85 to 90% of the scan and GPU-bound: its time equals the sum of the MLX batch times, about 60% of the GPU's fp16 peak.
+  - Document folders: BGE. A 5,156-file folder took 110 s with BGE installed and 12 s without it, on one BGE session.
+- **Adopted: four BGE sessions in the Mac scan.** One on the Low memory tier, and one in the portable scan, whose CPU also runs CLIP and RAM++. The folder above went from 110 s to 76 s (medians of 7 and 12 runs). Embeddings are bit-identical and tags identical. Costs:
+  - peak RSS on that folder rose from 2.2–3.4 GB to 3.6–5.5 GB;
+  - the time varies more with outside load, but one session suffers more: two pairs taken at load 19 to 47 with other builds running gave 170 and 225 s against 492 and 319 s.
+- **Measured and dropped.**
+  - 8, 10 or 12 decoder threads on a USB SSD photo folder: medians 63.0, 62.0 and 62.9 s. The 8-thread clamp for removable solid-state volumes stays.
+  - Tagging owed RAM++ rows while the main pass runs: scan totals 192.6 s against 193.6 s (medians of 3). The main pass became three times slower because CLIP and RAM++ share the GPU, so the photo count climbs slower for no gain.
+  - 4, 8 or 16 catch-up workers, and an MLX cache of 256 or 2048 MB: no difference beyond noise.
+- **Left for the owned runtime.** BGE runs on tract's shared matmul pool, which spins between small matmuls. Each concurrent run holds a few hundred MB of scratch. A runtime that runs each BGE session on one thread with reused buffers should keep the speed-up without the memory. Not measured.
+
+## 2026-12-08 — fileid-nn replaces tract and ndarray in the engine (`agent/owned-nn`)
+
+- **What.** `shared/crates/fileid-nn` is FileID's own ONNX runtime: no dependencies, Apache-2.0. It runs the seven engine models (CLIP image and text, BGE-small, RAM++, YuNet, SFace, face mesh) through the unchanged `models/inference.rs` seam. `tract-onnx`, `tract-linalg`, `ndarray` and `log` (with `logging/log_bridge.rs`) leave the engine. tract survives only in `shared/bench/old`, which never ships.
+- **Correctness gates, recorded with tract before the switch** (24 real photos read-only, 36 faces, 24 texts; `models/nn_parity_tests.rs`, ignored, env-gated):
+  - CLIP image, CLIP text and BGE: cosine 1.000000000.
+  - SFace: cosine ≥ 0.999998.
+  - RAM++: tag sets identical on 24/24; logits cosine ≥ 0.99999995.
+  - YuNet: identical detections after NMS on 24/24.
+  - Face mesh: eye-ratio deviation 5e-6.
+  - The ONNX Runtime 1.22.0 goldens pass unchanged (not rebased).
+- **Why the AMX kernel.** On Apple silicon the f32 GEMM micro-kernel drives the undocumented AMX coprocessor, the same way tract-linalg's `apple_amx_mmm_f32_32x32` does. It carries CLIP image and RAM++. Accelerate's `cblas_sgemm` was measured and was slower than our kernel on the cold, packed weights the models use, so it is not linked. `FILEID_NN_NO_AMX=1` falls back to NEON.
+- **f16 weights stay f16.** RAM++'s f16 weights stay half-precision in memory. They are widened exactly into f32 per GEMM block, with f32 accumulation. This is why peak RSS for RAM++ is below tract's f32-widened graph.
+- **Threads.** `FILEID_NN_THREADS` is the new name; `FILEID_TRACT_THREADS` is still read. `inference::single_threaded` replaces `tract_linalg`'s `SingleThread` executor scope in `apple/faces.rs`.
+- **Backend label.** It is now `fileid-nn-cpu`, renamed everywhere `tract-cpu` was: the IPC conformance fixture, Hardware, the Windows Settings mapping, and `real_data_validation.py`.
+- **Concurrent sessions.** Sessions loaded from one file share one model, so a pool of N sessions costs N sets of scratch buffers (a few MB each for BGE), not N copies of the weights. A plan for a new input shape is built outside the plan-cache lock. The worker pool has 8 job slots: sessions running at once each publish their own ops, and idle workers, plus owners waiting on their own ops, serve any slot. When several BGE sessions are alive, BgeText runs single-threaded. For short texts, four single-threaded sessions embed 476-499 docs/s, against 306-344 when sharing the workers (tract: 395-426 and 351-391).
+- **Measurements** (M1 Pro, 8 threads, 7 alternating rounds, 75 of 98 runs started at 1-minute load < 6, the rest at 6-16). fileid-nn's median latency beat tract's in all 7 rounds for every model:
+
+  | Model | tract | fileid-nn |
+  |---|---|---|
+  | YuNet | 13.0 ms | 6.9 ms |
+  | SFace | 12.3 ms | 4.1 ms |
+  | Face mesh | 12.6 ms | 4.9 ms |
+  | CLIP image | 22.8 ms | 18.0 ms |
+  | CLIP text | 23.9 ms | 13.2 ms |
+  | BGE | 7.2 ms | 5.2 ms |
+  | RAM++ | 705 ms | 388 ms |
+
+  - Model load: 2-195 ms, against tract's 30-1402 ms.
+  - Peak RSS for RAM++: 2.2 GB, against 4.2 GB.
+  - BGE document pool, 4 single-threaded sessions: 62 docs/s at 240 MB, against tract's 62 docs/s at 767 MB.
+  - Stripped engine: 38.4 MB to 17.3 MB. Normal-dependency crates: 133 to 62. Clean release build at `-j 4`: 608 s to 324 s.
+  - Still behind tract: single-threaded YuNet uses about 10% more CPU. Four multi-threaded BGE sessions on short texts are about 11% slower, which is why the engine runs pooled BGE single-threaded.

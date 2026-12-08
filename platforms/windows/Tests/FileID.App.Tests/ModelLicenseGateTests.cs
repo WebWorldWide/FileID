@@ -23,7 +23,6 @@ public sealed class ModelLicenseGateTests
     [InlineData("qwen3_vl_4b")]
     [InlineData("qwen3_vl_8b")]
     [InlineData("mistral_small_3_2")]
-    [InlineData("ort_openvino_x64")]
     [InlineData("mobileclip_s2")]
     public void PermissiveModelKindsDoNotRequireAcceptance(string modelKind)
     {

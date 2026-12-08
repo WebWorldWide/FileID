@@ -194,7 +194,7 @@ pub(crate) async fn rank(database: Arc<Mutex<Connection>>, goal: String, order: 
     };
     let candidates: Vec<i64> = order.iter().copied().take(GOAL_TILES).collect();
     let picked = candidates.clone();
-    let sheet = tokio::task::spawn_blocking(move || {
+    let sheet = fileid_rt::task::spawn_blocking(move || {
         let paths = image_paths(&database.lock(), &picked)?;
         write_sheet(&paths)
     })

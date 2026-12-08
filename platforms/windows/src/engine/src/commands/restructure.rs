@@ -986,7 +986,7 @@ pub(crate) async fn handle_plan_restructure(
         let count_db = std::sync::Arc::clone(&db);
         let count_root = library_root.clone();
         let count_cancel = std::sync::Arc::clone(&cancel);
-        let scoped_count = tokio::task::spawn_blocking(move || -> crate::util::error::Result<i64> {
+        let scoped_count = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<i64> {
             ensure!(
                 !count_cancel.load(std::sync::atomic::Ordering::Relaxed),
                 "restructure planning cancelled"
@@ -1008,7 +1008,7 @@ pub(crate) async fn handle_plan_restructure(
                 let plan_db = std::sync::Arc::clone(&db);
                 let plan_root = library_root.clone();
                 let plan_cancel = std::sync::Arc::clone(&cancel);
-                let planned = tokio::task::spawn_blocking(move || {
+                let planned = fileid_rt::task::spawn_blocking(move || {
                     plan_large_library(&plan_db, &plan_root, &plan_cancel)
                 })
                 .await;
@@ -1060,7 +1060,7 @@ pub(crate) async fn handle_plan_restructure(
     }
     let query_cancel = std::sync::Arc::clone(&cancel);
     let files: Vec<FileForClassify> =
-        match tokio::task::spawn_blocking(move || -> crate::util::error::Result<Vec<FileForClassify>> {
+        match fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<Vec<FileForClassify>> {
             let conn = db.lock();
             let mut stmt = conn.prepare(PLAN_FILES_SQL)?;
             let (root, prefix, upper) = plan_root_bounds(&query_root);
@@ -1112,7 +1112,7 @@ pub(crate) async fn handle_plan_restructure(
     let embedding_cap = embedding_load_cap(crate::platform::memory_tier());
     let signal_bounds = plan_root_bounds(&library_root);
     let signal_cancel = std::sync::Arc::clone(&cancel);
-    let signals = tokio::task::spawn_blocking(
+    let signals = fileid_rt::task::spawn_blocking(
         move || -> crate::util::error::Result<(
             std::collections::HashMap<i64, Vec<f32>>,
             std::collections::HashMap<i64, Vec<String>>,
@@ -1357,7 +1357,7 @@ pub(crate) async fn handle_plan_restructure(
     let total_moves = proposed.len();
     let library_root_for_spool = library_root.clone();
     let encode_cancel = std::sync::Arc::clone(&cancel);
-    let encoded = tokio::task::spawn_blocking(move || {
+    let encoded = fileid_rt::task::spawn_blocking(move || {
         let moves = proposed.into_iter().map(|m| {
                 let tier = m
                     .source
@@ -1479,7 +1479,7 @@ pub(crate) async fn handle_undo_restructure(
     payload: ipc::UndoRestructurePayload,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
-    let result = tokio::task::spawn_blocking(
+    let result = fileid_rt::task::spawn_blocking(
         move || -> crate::util::error::Result<ipc::RestructureApplyResult> {
             let apply = RestructureApply::new(
                 db,
@@ -1578,7 +1578,7 @@ pub(crate) async fn handle_apply_restructure(
         send_read_only_apply_refusal(&sink, &crate::util::error::Error::from(error), requested).await;
         return;
     }
-    let (payload, refusal) = match tokio::task::spawn_blocking(move || {
+    let (payload, refusal) = match fileid_rt::task::spawn_blocking(move || {
         let refusal = read_only_moves(&payload.moves);
         (payload, refusal)
     })
@@ -1597,7 +1597,7 @@ pub(crate) async fn handle_apply_restructure(
         sink.send(EngineError::event("location_read_only", format!("{} Nothing was moved.", refusal.sentence()))).await;
         return;
     }
-    let result = tokio::task::spawn_blocking(
+    let result = fileid_rt::task::spawn_blocking(
         move || -> crate::util::error::Result<(ipc::RestructureApplyResult, UnusableNames)> {
             // Inject the operation token the CancelRestructure dispatch arm sets so a long apply is actually stoppable (the flag is reset to false in the ApplyRestructure arm so a stale cancel can't pre-stop a fresh apply).
             let ipc::ApplyRestructurePayload {
@@ -2254,7 +2254,7 @@ mod tests {
     }
 
     /// `handle_apply_restructure` must honor the cancel flag the CancelScan arm sets; calls the dispatch entry with a pre-set flag and asserts NOTHING moves.
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn apply_dispatch_honors_preset_cancel() {
         use std::sync::atomic::AtomicBool;
         use std::sync::Arc;
@@ -2306,7 +2306,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn apply_refuses_the_whole_plan_when_a_move_leaves_a_read_only_drive() {
         use std::sync::atomic::AtomicBool;
         use std::sync::Arc;
@@ -2363,7 +2363,7 @@ mod tests {
     /// One file with a name FileID can't use must not refuse the whole inline plan: the rest move, the odd one stays, and a plain notice says why.
     // Windows cannot create a file whose name holds a newline, so the fixture exists only on Unix.
     #[cfg(unix)]
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn apply_dispatch_skips_one_unusable_name_and_says_why() {
         use std::sync::atomic::AtomicBool;
         use std::sync::Arc;
@@ -3174,7 +3174,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn respect_moves_survive_the_plan_and_their_folders_are_not_kept() {
         let root = std::env::temp_dir().join(format!("fileid-respect-plan-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
@@ -3233,7 +3233,7 @@ mod tests {
 
     // On a case-insensitive volume `misc/` and `Misc/` are one folder, so the
     // move is a no-op; on a case-sensitive one they are two and the move is real.
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn both_planners_follow_the_volumes_case_rules_for_a_case_only_destination() {
         let root = std::env::temp_dir().join(format!("fileid-case-planner-{}", crate::util::uuid::Uuid::new_v4()));
         let source = root.join("misc").join("a.bin");

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use crate::util::error::{bail, format_err, Result};
 use fileid_json::{json, Value};
-use tokio::sync::mpsc;
+use fileid_rt::sync::mpsc;
 
 use super::ffi;
 use crate::resource_scheduler::{Demand, Lease, Priority, ResourceScheduler};
@@ -112,9 +112,9 @@ async fn drive(
             forward_cancel();
             forwarded = true;
         }
-        let message = tokio::select! {
+        let message = fileid_rt::select! {
             message = receiver.recv() => message,
-            () = tokio::time::sleep(Duration::from_millis(25)), if !forwarded => continue,
+            () = fileid_rt::time::sleep(Duration::from_millis(25)), if !forwarded => continue,
         };
         match message {
             Some(Message::Event(event)) => on_event(event),
@@ -298,7 +298,7 @@ pub enum Image<'a> {
 }
 
 pub struct Resident {
-    state: Arc<tokio::sync::Mutex<State>>,
+    state: Arc<fileid_rt::sync::Mutex<State>>,
     waiters: AtomicUsize,
     scheduler: Arc<ResourceScheduler>,
 }
@@ -311,7 +311,7 @@ struct State {
 
 pub struct MlxLease {
     kind: String,
-    state: tokio::sync::OwnedMutexGuard<State>,
+    state: fileid_rt::sync::OwnedMutexGuard<State>,
     scheduler: Arc<ResourceScheduler>,
 }
 
@@ -328,13 +328,13 @@ impl Resident {
         static SHARED: OnceLock<Arc<Resident>> = OnceLock::new();
         SHARED.get_or_init(|| {
             let resident = Arc::new(Resident {
-                state: Arc::new(tokio::sync::Mutex::new(State::default())),
+                state: Arc::new(fileid_rt::sync::Mutex::new(State::default())),
                 waiters: AtomicUsize::new(0),
                 scheduler: ResourceScheduler::shared(),
             });
             let watcher = resident.clone();
-            tokio::spawn(async move {
-                let mut tick = tokio::time::interval(Duration::from_secs(5));
+            fileid_rt::spawn(async move {
+                let mut tick = fileid_rt::time::interval(Duration::from_secs(5));
                 loop {
                     tick.tick().await;
                     watcher.sweep().await;
@@ -355,7 +355,7 @@ impl Resident {
         }
         self.waiters.fetch_add(1, Ordering::AcqRel);
         let waiting = Waiting(&self.waiters);
-        let mut state = tokio::select! {
+        let mut state = fileid_rt::select! {
             biased;
             () = wait_cancelled(cancel) => return Err(Cancelled.into()),
             state = self.state.clone().lock_owned() => state,
@@ -369,7 +369,7 @@ impl Resident {
             let memory_mb = budget_mb(kind).unwrap_or(4096);
             let scheduler = self.scheduler.clone();
             let flag = cancel.clone();
-            let lease = tokio::task::spawn_blocking(move || {
+            let lease = fileid_rt::task::spawn_blocking(move || {
                 scheduler.reserve(Demand { memory_mb, cpu: 0, io: 0 }, Priority::Interactive, || flag.load(Ordering::Acquire))
             })
             .await
@@ -415,7 +415,7 @@ impl Resident {
 
 async fn wait_cancelled(cancel: &AtomicBool) {
     while !cancel.load(Ordering::Acquire) {
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        fileid_rt::time::sleep(Duration::from_millis(25)).await;
     }
 }
 
@@ -433,7 +433,7 @@ impl MlxLease {
         let memory_mb = budget_mb(&self.kind).unwrap_or(4096);
         let scheduler = self.scheduler.clone();
         let flag = cancel.clone();
-        let lease = tokio::task::spawn_blocking(move || {
+        let lease = fileid_rt::task::spawn_blocking(move || {
             scheduler.reserve(Demand { memory_mb, cpu: 0, io: 0 }, Priority::Interactive, || flag.load(Ordering::Acquire))
         })
         .await
@@ -535,7 +535,7 @@ impl MlxLease {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn stop_reaches_the_model_while_tokens_keep_streaming() {
         let (sender, receiver) = mpsc::unbounded_channel();
         for index in 0..50 {
@@ -595,7 +595,7 @@ mod tests {
         assert!(model_spec("not_a_model").is_err());
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn adapter_answers_status_and_refuses_bad_requests() {
         let current = status().await.unwrap();
         assert_eq!(current.loaded, None);
@@ -615,7 +615,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn loading_a_missing_model_fails_without_a_download() {
         let spec = model_spec("qwen3_vl_2b").unwrap();
         let folder = model_dir("qwen3_vl_2b").unwrap();
@@ -630,7 +630,7 @@ mod tests {
         assert_eq!(folder.exists(), existed, "a failed load must not create the model folder");
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn cancelling_before_the_reply_reports_cancelled() {
         let cancel = AtomicBool::new(true);
         let mut spec = model_spec("qwen3_vl_2b").unwrap();
@@ -640,7 +640,7 @@ mod tests {
     }
 
     /// Needs a copied model: `FILEID_HF_CACHE_ROOT=<copy> cargo test … -- --ignored`.
-    #[tokio::test]
+    #[fileid_rt::test]
     #[ignore = "loads a real MLX model"]
     async fn real_model_answers_loads_parks_and_cancels() {
         let root = std::env::var_os("FILEID_HF_CACHE_ROOT").map(PathBuf::from).expect("set FILEID_HF_CACHE_ROOT to a scratch copy of the model");
@@ -659,8 +659,8 @@ mod tests {
         assert!(!chunks.is_empty());
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(300)).await;
+        fileid_rt::spawn(async move {
+            fileid_rt::time::sleep(Duration::from_millis(300)).await;
             flag.store(true, Ordering::Release);
         });
         let started = std::time::Instant::now();

@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 pub mod logbench;
+pub mod nn;
 
 unsafe extern "C" {
     fn getloadavg(averages: *mut f64, count: i32) -> i32;

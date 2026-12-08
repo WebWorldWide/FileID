@@ -1,4 +1,4 @@
-//! Hardened zip extraction for `.zip` downloads (llama.cpp runtime, Performance Packs).
+//! Hardened zip extraction for `.zip` downloads (the llama.cpp runtime).
 //!
 //! - **Zip slip**: `enclosed_name()` blocks `..`; the destination is also canonicalized and `starts_with`-checked
 //!   against the parent to catch junction/symlink traversal.

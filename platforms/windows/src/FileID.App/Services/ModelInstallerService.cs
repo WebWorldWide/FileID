@@ -18,8 +18,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
     private static readonly string[] DeepVlmSentinelIds = { "qwen2_5_vl_7b", "qwen3_vl_4b", "qwen3_vl_8b", "gemma_3_4b", "mistral_small_3_2" };
     private static readonly string[] RamPlusSentinelIds = { "ram_plus" };
     private static readonly string[] FaceMeshSentinelIds = { "face_mesh" };
-    // Legacy GPU-pack ids, kept so old installs still read as installed.
-    private static readonly string[] AcceleratorSentinelIds = { "ort_cuda_x64", "ort_openvino_x64" };
 
     // Cold-start model loading on slow disks or ARM64 can take well past 30 s, and failing earlier only produced an immediate repeat failure on Retry.
     private static readonly TimeSpan WaitForReadyTimeout = TimeSpan.FromSeconds(75);
@@ -36,14 +34,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
     /// <summary>Never installed by Install all and never a gate on AllInstalled.</summary>
     public ModelSlot FaceMesh { get; }
     public ModelSlot DeepVlm { get; }
-    public ModelSlot Accelerator { get; }
-
-    public bool AcceleratorIsRealInstall
-    {
-        get => _acceleratorIsRealInstall;
-        private set => Set(ref _acceleratorIsRealInstall, value);
-    }
-    private bool _acceleratorIsRealInstall;
 
     private int _installAllInFlight; // 0 = idle, 1 = in flight
 
@@ -98,35 +88,15 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
                 PersistSelectedVlmModelKind(_deepVlmModelKind);
                 await PrewarmAsync(_deepVlmModelKind).ConfigureAwait(false);
             }, uiDispatcher: _ui);
-        // Until then, the row shows "Detecting GPU…" so the user knows it's waiting.
-        Accelerator = new ModelSlot(
-            displayLabel: "Bundled GPU acceleration",
-            approxBytes: 0,
-            installAction: () => Task.CompletedTask,
-            uiDispatcher: _ui);
-        Accelerator.Message = "Scan models run on the CPU with tract, the same on every platform.";
 
         Clip.PropertyChanged += OnSlotPropertyChanged;
         Arcface.PropertyChanged += OnSlotPropertyChanged;
         RamPlus.PropertyChanged += OnSlotPropertyChanged;
         FaceMesh.PropertyChanged += OnSlotPropertyChanged;
         DeepVlm.PropertyChanged += OnSlotPropertyChanged;
-        Accelerator.PropertyChanged += OnSlotPropertyChanged;
 
         SeedFromSentinels();
         EngineClient.Instance.PropertyChanged += OnEngineClientChanged;
-        UpdateAcceleratorForVendor(EngineClient.Instance.Info?.Hardware?.GpuVendor);
-    }
-
-    private void UpdateAcceleratorForVendor(string? gpuVendor)
-    {
-        var vendor = (gpuVendor ?? string.Empty).ToLowerInvariant();
-        Accelerator.DisplayLabel = string.IsNullOrEmpty(vendor)
-            ? "Bundled GPU acceleration"
-            : $"Bundled acceleration ({vendor})";
-        Accelerator.Message = "Scan models run on the CPU with tract, the same on every platform. Describe Files uses Vulkan.";
-        Accelerator.Status = ModelInstallStatus.Installed;
-        Accelerator.Fraction = 1.0;
     }
 
     public void Reset()
@@ -134,13 +104,12 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
         EngineClient.Instance.PropertyChanged -= OnEngineClientChanged;
         EngineClient.Instance.PropertyChanged += OnEngineClientChanged;
 
-        // Re-attached on each engine spawn. A download owned by the dead engine can never finish, so flip it to Failed (Retry instead of a permanent spinner), including RamPlus and Accelerator, which would otherwise block Install all and onboarding auto-dismiss.
+        // Re-attached on each engine spawn. A download owned by the dead engine can never finish, so flip it to Failed (Retry instead of a permanent spinner), including RamPlus, which would otherwise block Install all and onboarding auto-dismiss.
         FailIfDownloading(Clip, "Engine restarted — please retry.");
         FailIfDownloading(Arcface, "Engine restarted — please retry.");
         FailIfDownloading(RamPlus, "Engine restarted — please retry.");
         FailIfDownloading(FaceMesh, "Engine restarted — please retry.");
         FailIfDownloading(DeepVlm, "Engine restarted — please retry.");
-        FailIfDownloading(Accelerator, "Engine restarted — please retry.");
 
         SeedFromSentinels();
     }
@@ -168,11 +137,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
             // Pre-stamp every slot to Downloading before awaiting so all rows flip together regardless of which IPC write wins the _writeLock race; LastProgressAt resets so the watchdog doesn't fire while a row waits its turn.
             var now = DateTime.UtcNow;
             var slotsToInstall = new List<ModelSlot> { Clip, RamPlus, DeepVlm };
-            // The Accelerator is only a candidate on NVIDIA when NotInstalled/Failed.
-            if (IncludeAcceleratorInInstallAll())
-            {
-                slotsToInstall.Add(Accelerator);
-            }
             // A slot's progress and cancel tracking holds one model kind, so never reset an active slot.
             slotsToInstall.RemoveAll(slot => slot.Status is ModelInstallStatus.Installed or ModelInstallStatus.Downloading);
             foreach (var slot in slotsToInstall)
@@ -212,15 +176,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
         }
     }
 
-    /// <summary>True only for an NVIDIA machine whose Accelerator slot is NotInstalled or Failed; elsewhere the row is a pseudo-Installed placeholder.</summary>
-    private bool IncludeAcceleratorInInstallAll()
-    {
-        var vendor = (EngineClient.Instance.Info?.Hardware?.GpuVendor ?? string.Empty).ToLowerInvariant();
-        if (vendor != "nvidia") return false;
-        return Accelerator.Status is ModelInstallStatus.NotInstalled
-                                 or ModelInstallStatus.Failed;
-    }
-
     public Task CancelAllAsync() => EngineClient.Instance.CancelPrewarmAsync();
 
     // The note is confirmed once for both models; a declined note resets the slot, so the eye model is not offered again.
@@ -244,8 +199,7 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
     // Kinds installed by one UI slot. A per-row Cancel must cancel all of them, since slot.CurrentModelKind holds only the latest of two concurrent prewarms.
     private static readonly string[][] SlotKindGroups =
     {
-        new[] { "mobileclip_s2", "clip_text" },        // CLIP slot
-        new[] { "cudnn_runtime_x64", "ort_cuda_x64" }, // Accelerator (GPU pack) slot
+        new[] { "mobileclip_s2", "clip_text" },
     };
 
     /// <summary>InstallAllAsync's pre-stamp uses this so a Downloading row is never kind-less; for a multi-kind slot CancelModelAsync expands it back to the full SlotKindGroups group, so the first kind cancels the whole slot.</summary>
@@ -256,7 +210,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
         if (ReferenceEquals(slot, RamPlus)) return "ram_plus";
         if (ReferenceEquals(slot, FaceMesh)) return "face_mesh";
         if (ReferenceEquals(slot, DeepVlm)) return _deepVlmModelKind;
-        if (ReferenceEquals(slot, Accelerator)) return "cudnn_runtime_x64";
         return null;
     }
 
@@ -541,10 +494,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
                 return RamPlus;
             case "face_mesh":
                 return FaceMesh;
-            case "ort_cuda_x64":
-            case "cudnn_runtime_x64":
-            case "ort_openvino_x64":
-                return Accelerator;
             default:
                 return null;
         }
@@ -601,7 +550,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
                         info.PhysicalMemoryGB,
                         info.Hardware?.VramMb ?? 0,
                         info.Hardware?.GpuVendor);
-                    UpdateAcceleratorForVendor(info.Hardware?.GpuVendor);
                 }
                 return;
             }
@@ -644,7 +592,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
             || kind == "model_download_disk_full"
             || kind == "download_tls_pin_failed"
             || kind == "zip_extract_failed"
-            || kind == "pack_not_available"
             // A stale engine that doesn't know a model_kind, or can't resolve its models dir, stamps the originating model id on the error.
             || kind == "unknown_model"
             || kind == "models_dir_unavailable"
@@ -671,15 +618,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
             DebugLog.Warn($"[INSTALL] engine error '{kind}' has no routable slot (modelKind={error.ModelKind ?? "<null>"}, path={PathRedactor.Redact(error.Path)})");
             return;
         }
-        if (string.Equals(error.ModelKind, "ort_openvino_x64", StringComparison.OrdinalIgnoreCase))
-        {
-            DebugLog.Info($"[INSTALL] OpenVINO pack unavailable ({kind}); staying on DirectML. {error.Message}");
-            if (Accelerator.Status == ModelInstallStatus.Downloading)
-            {
-                UpdateAcceleratorForVendor("intel");
-            }
-            return;
-        }
         DebugLog.Info($"[INSTALL] engine error → {slot.DisplayLabel}.Fail(): {error.Message}");
         slot.Fail(EngineErrorText.Plain(error.Message, "The download didn't finish. Check your internet connection and try again."));
     }
@@ -691,7 +629,6 @@ internal sealed class ModelInstallerService : INotifyPropertyChanged
         if (ReferenceEquals(slot, Instance.RamPlus)) return RamPlusSentinelIds;
         if (ReferenceEquals(slot, Instance.FaceMesh)) return FaceMeshSentinelIds;
         if (ReferenceEquals(slot, Instance.DeepVlm)) return DeepVlmSentinelIds;
-        if (ReferenceEquals(slot, Instance.Accelerator)) return AcceleratorSentinelIds;
         return Array.Empty<string>();
     }
 

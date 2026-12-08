@@ -1,12 +1,12 @@
 use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
 use crate::util::error::{bail, format_err, Context, Result};
-use tokio::{io::{AsyncBufReadExt, AsyncReadExt, BufReader}, process::Command};
+use fileid_rt::{io::{AsyncBufReadExt, AsyncReadExt, BufReader}, process::Command};
 use crate::resource_scheduler::Lease;
 use super::super::native_process::{OwnedProcess, ProcessTracker};
 
 const MAX_STDOUT: u64 = 1024 * 1024;
 const MAX_STDERR: u64 = 256 * 1024;
-struct Drain { task: tokio::task::JoinHandle<Result<()>>, done: bool }
+struct Drain { task: fileid_rt::task::JoinHandle<Result<()>>, done: bool }
 impl Drop for Drain { fn drop(&mut self) { self.task.abort(); } }
 
 pub(super) async fn run_caption_command(
@@ -23,7 +23,7 @@ pub(super) async fn run_caption_command(
     let image_raw = image.to_string_lossy().into_owned();
     let image_redacted = crate::platform::redact_path_for_log(image);
     let host = resources.clone();
-    let mut drain = Drain { task: tokio::spawn(async move {
+    let mut drain = Drain { task: fileid_rt::spawn(async move {
         let _host = host;
         let mut bytes = Vec::new();
         stderr.take(MAX_STDERR + 1).read_to_end(&mut bytes).await.context("read VLM CLI stderr")?;
@@ -33,14 +33,14 @@ pub(super) async fn run_caption_command(
         }
         Ok(())
     }), done: false };
-    let result = tokio::select! {
+    let result = fileid_rt::select! {
         biased;
         _ = wait_cancelled(&cancel) => Err(format_err!("cancelled")),
         result = async {
             let mut reader = BufReader::new(stdout.take(MAX_STDOUT + 1)).lines();
             let mut text = String::new(); let mut consumed = 0_u64;
             loop {
-                tokio::select! {
+                fileid_rt::select! {
                     biased;
                     result = &mut drain.task, if !drain.done => {
                         drain.done = true; result.context("VLM CLI stderr task")??;
@@ -80,7 +80,7 @@ pub(super) async fn run_caption_command(
     }
 }
 async fn wait_cancelled(cancel: &AtomicBool) {
-    while !cancel.load(Ordering::Relaxed) { tokio::time::sleep(Duration::from_millis(50)).await; }
+    while !cancel.load(Ordering::Relaxed) { fileid_rt::time::sleep(Duration::from_millis(50)).await; }
 }
 
 #[cfg(test)]

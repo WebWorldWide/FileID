@@ -403,7 +403,8 @@ public struct EngineInfo: Codable, Sendable {
     }
 }
 
-/// CPU/GPU/NPU detection snapshot. Every field is optional or defaulted so older engines still decode.
+/// CPU/GPU/NPU detection snapshot. Every field is optional or defaulted so older engines still decode; the
+/// `cudaPackPresent`, `openvinoPackPresent` and `qnnPackPresent` keys engines sent before IPC 1.33 are ignored.
 public struct HardwareInfo: Codable, Sendable {
     /// "nvidia" / "amd" / "intel" / "qualcomm" / "other" / "none".
     public let gpuVendor: String
@@ -413,9 +414,6 @@ public struct HardwareInfo: Codable, Sendable {
     /// / "qnn" / "cpu" (mac: "coreml").
     public let executionProvider: String
     public let physicalCpuCores: Int
-    public let cudaPackPresent: Bool
-    public let openvinoPackPresent: Bool
-    public let qnnPackPresent: Bool
     /// Contextual recommendation; empty when already on the optimal path.
     public let recommendation: String
     public let pCores: Int
@@ -436,9 +434,6 @@ public struct HardwareInfo: Codable, Sendable {
         adapterName: String? = nil,
         executionProvider: String = "cpu",
         physicalCpuCores: Int = 0,
-        cudaPackPresent: Bool = false,
-        openvinoPackPresent: Bool = false,
-        qnnPackPresent: Bool = false,
         recommendation: String = "",
         pCores: Int = 0,
         eCores: Int = 0,
@@ -457,9 +452,6 @@ public struct HardwareInfo: Codable, Sendable {
         self.adapterName = adapterName
         self.executionProvider = executionProvider
         self.physicalCpuCores = physicalCpuCores
-        self.cudaPackPresent = cudaPackPresent
-        self.openvinoPackPresent = openvinoPackPresent
-        self.qnnPackPresent = qnnPackPresent
         self.recommendation = recommendation
         self.pCores = pCores
         self.eCores = eCores
@@ -481,9 +473,6 @@ public struct HardwareInfo: Codable, Sendable {
         adapterName = try c.decodeIfPresent(String.self, forKey: .adapterName)
         executionProvider = try c.decodeIfPresent(String.self, forKey: .executionProvider) ?? "cpu"
         physicalCpuCores = try c.decodeIfPresent(Int.self, forKey: .physicalCpuCores) ?? 0
-        cudaPackPresent = try c.decodeIfPresent(Bool.self, forKey: .cudaPackPresent) ?? false
-        openvinoPackPresent = try c.decodeIfPresent(Bool.self, forKey: .openvinoPackPresent) ?? false
-        qnnPackPresent = try c.decodeIfPresent(Bool.self, forKey: .qnnPackPresent) ?? false
         recommendation = try c.decodeIfPresent(String.self, forKey: .recommendation) ?? ""
         pCores = try c.decodeIfPresent(Int.self, forKey: .pCores) ?? 0
         eCores = try c.decodeIfPresent(Int.self, forKey: .eCores) ?? 0
@@ -756,9 +745,9 @@ public struct ModelDownloadProgress: Codable, Sendable {
     public let modelKind: String
     public let fraction: Double           // 0..1
     public let message: String
-    /// Bytes downloaded so far (swift-transformers `Progress.completedUnitCount`). Optional: some progress callbacks have no meaningful byte counts.
+    /// Bytes downloaded so far (`Progress.completedUnitCount`). Optional: some progress callbacks have no meaningful byte counts.
     public let bytesDone: Int64?
-    /// Total bytes (swift-transformers `Progress.totalUnitCount`). The welcome sheet's ETA uses this rather than the `AIModelKind.approxBytes` estimate.
+    /// Total bytes (`Progress.totalUnitCount`). The welcome sheet's ETA uses this rather than the `AIModelKind.approxBytes` estimate.
     public let totalBytes: Int64?
 
     public init(modelKind: String, fraction: Double, message: String,
@@ -928,7 +917,7 @@ public struct EngineError: Codable, Sendable, Error {
     public let kind: String        // discovery_failed | vision_failed | db_failed | unknown
     public let message: String
     public let path: String?       // file path if applicable
-    /// For model or pack install errors (e.g. `mobileclip_s2`, `cuda_pack_x64`): the model id, so the app routes the error to the right install slot. nil when absent.
+    /// For model install errors (e.g. `mobileclip_s2`): the model id, so the app routes the error to the right install slot. nil when absent.
     public let modelKind: String?
 
     public init(kind: String, message: String, path: String? = nil, modelKind: String? = nil) {

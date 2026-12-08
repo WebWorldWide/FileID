@@ -2,7 +2,7 @@
 //! first, so a hostile no-newline blob could OOM the engine before any cap fires; this reads in BufReader-buffer chunks
 //! and rejects as soon as the line crosses `max_bytes`.
 
-use tokio::io::{AsyncBufRead, AsyncBufReadExt};
+use fileid_rt::io::{AsyncBufRead, AsyncBufReadExt};
 
 pub(crate) enum BoundedRead {
     Line(String),
@@ -91,13 +91,13 @@ pub(crate) async fn drain_to_newline<R: AsyncBufRead + Unpin>(reader: &mut R) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::BufReader;
+    use fileid_rt::io::BufReader;
 
     fn br(bytes: &'static [u8]) -> BufReader<&'static [u8]> {
         BufReader::new(bytes)
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn reads_a_simple_line() {
         let mut r = br(b"hello\nworld\n");
         let mut buf = Vec::new();
@@ -108,7 +108,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn strips_trailing_cr_before_lf() {
         let mut r = br(b"hello\r\n");
         let mut buf = Vec::new();
@@ -119,7 +119,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn returns_eof_on_clean_close() {
         let mut r = br(b"");
         let mut buf = Vec::new();
@@ -127,7 +127,7 @@ mod tests {
         assert!(matches!(out, BoundedRead::Eof));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn trailing_partial_line_becomes_line_at_eof() {
         let mut r = br(b"no-terminator");
         let mut buf = Vec::new();
@@ -138,7 +138,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn rejects_oversized_frame() {
         static BIG: &[u8] = &[b'a'; 65536];
         let mut r = br(BIG);
@@ -150,7 +150,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn drains_to_newline_resyncs_after_oversize() {
         let mut r = br(b"junkjunkjunk\nsecond\n");
         drain_to_newline(&mut r).await;

@@ -3,7 +3,7 @@
 //! `FILEID_TEST_MODELS_DIR` points at a models folder in the engine layout; otherwise they print a skip line and pass.
 //!
 //! The goldens came from ONNX Runtime 1.22.0 (CPU), recorded in each file's `generator`. `FILEID_GOLDEN_WRITE=1`
-//! creates a missing one; overwriting also needs `FILEID_GOLDEN_REBASE=1`, which marks it rebased onto tract and so no
+//! creates a missing one; overwriting also needs `FILEID_GOLDEN_REBASE=1`, which marks it rebased onto fileid-nn and so no
 //! longer an independent check: do that only for a deliberate model or runtime change.
 
 use std::path::PathBuf;
@@ -118,7 +118,7 @@ pub fn check(name: &str, model: &str, input: &str, tolerance: Tolerance, probes:
             "{} already exists; FILEID_GOLDEN_WRITE=1 will not overwrite it without FILEID_GOLDEN_REBASE=1",
             path.display()
         );
-        let generator = if rebase { "tract-onnx 0.23.11 cpu (rebased)" } else { "tract-onnx 0.23.11 cpu" };
+        let generator = if rebase { "fileid-nn 0.1.0 cpu (rebased)" } else { "fileid-nn 0.1.0 cpu" };
         let golden = Golden { model: model.to_owned(), generator: generator.to_owned(), input: input.to_owned(), tolerance, outputs: actual };
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, fileid_json::to_string_pretty(&golden).unwrap() + "\n").unwrap();

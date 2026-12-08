@@ -24,20 +24,20 @@ async fn original_start_refuses(gguf: &Path, projection: &Path) {
     let after = scheduler.snapshot();
     assert_eq!((before.memory_mb,before.cpu,before.io,before.active,before.waiting),(after.memory_mb,after.cpu,after.io,after.active,after.waiting));
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn preflight_typing_actual_start_missing_weights_never_falls_through() {
     let root = root();
     std::fs::write(root.join("projection.gguf"), b"generated fixture, not weights").unwrap();
     original_start_refuses(&root.join("missing.gguf"), &root.join("projection.gguf")).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn preflight_typing_actual_start_empty_model_never_falls_through() {
     let root = root();
     std::fs::write(root.join("empty.gguf"), b"").unwrap();
     std::fs::write(root.join("projection.gguf"), b"generated fixture, not weights").unwrap();
     original_start_refuses(&root.join("empty.gguf"), &root.join("projection.gguf")).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn preflight_typing_actual_start_directory_projection_never_falls_through() {
     let root = root();
     std::fs::write(root.join("generated.gguf"), b"generated fixture, not weights").unwrap();

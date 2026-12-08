@@ -1,40 +1,38 @@
-//! The inference seam every ONNX wrapper runs through (tract, pure-Rust CPU, same on every platform). Sessions loaded
-//! from the same file and input contract share one compiled model; each owns only its scratch buffers.
+//! The inference seam every ONNX wrapper runs through (fileid-nn, the in-house CPU runtime, the same on every
+//! platform). Sessions loaded from the same file share one compiled model; each owns only its scratch buffers.
 
 use std::collections::HashMap;
+use std::ops::{Index, IndexMut};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
-use anyhow::{Context, Result};
-use ndarray::ArrayD;
-use tract_onnx::prelude::{
-    tvec, f16, Datum, Framework, InferenceFact, InferenceModelExt, IntoRunnable, TDim, TValue, Tensor, TypedModel, TypedRunnableModel, TypedSimpleState,
-};
-use tract_onnx::tract_hir::infer::Factoid;
+use crate::util::error::{Context, Result, ensure};
 
-pub use super::runtime::TRACT_CPU;
+pub use super::runtime::NN_CPU;
 
 const MAX_DEFAULT_MATMUL_THREADS: usize = 16;
 
-/// `FILEID_TRACT_THREADS` when set (`1` = single-threaded), else the performance cores, capped at the CPUs this process
-/// may use (cgroup quotas included) and 16. Applied once before the first compile so every entry point runs the same
-/// configuration.
+/// `FILEID_NN_THREADS` (or the older `FILEID_TRACT_THREADS`) when set (`1` = single-threaded), else the performance
+/// cores, capped at the CPUs this process may use (cgroup quotas included) and 16. Applied once before the first load
+/// so every entry point runs the same configuration.
 pub fn matmul_threads() -> usize {
     static THREADS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *THREADS.get_or_init(|| {
-        let threads = std::env::var("FILEID_TRACT_THREADS")
-            .ok()
-            .and_then(|value| value.trim().parse::<usize>().ok())
+        let threads = ["FILEID_NN_THREADS", "FILEID_TRACT_THREADS"]
+            .iter()
+            .find_map(|name| std::env::var(name).ok().and_then(|value| value.trim().parse::<usize>().ok()))
             .unwrap_or_else(|| {
                 let allowed = std::thread::available_parallelism().map_or(usize::MAX, usize::from);
                 crate::platform::performance_core_count().min(allowed).min(MAX_DEFAULT_MATMUL_THREADS)
             })
             .max(1);
-        if threads > 1 {
-            tract_linalg::multithread::set_default_executor(tract_linalg::multithread::Executor::multithread_with_name(threads, "fileid-tract"));
-        }
-        threads
+        fileid_nn::set_threads(threads)
     })
+}
+
+/// Runs `f` with this thread's model runs kept on the calling thread, for callers that already fill the cores.
+pub fn single_threaded<R>(f: impl FnOnce() -> R) -> R {
+    fileid_nn::single_threaded(f)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,20 +70,74 @@ impl InputSpec {
     }
 }
 
-pub enum Input {
-    F32(ArrayD<f32>),
-    I64(ArrayD<i64>),
+/// A dense row-major array of rank `R`, the input tensors the wrappers fill.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Array<T, const R: usize> {
+    shape: [usize; R],
+    data: Vec<T>,
 }
 
-impl<D: ndarray::Dimension> From<ndarray::Array<f32, D>> for Input {
-    fn from(array: ndarray::Array<f32, D>) -> Self {
-        Self::F32(array.into_dyn())
+pub type Array2<T> = Array<T, 2>;
+pub type Array4<T> = Array<T, 4>;
+
+impl<T: Copy + Default, const R: usize> Array<T, R> {
+    pub fn zeros(shape: [usize; R]) -> Self {
+        Self { shape, data: vec![T::default(); shape.iter().product()] }
+    }
+
+    pub fn from_shape_vec(shape: [usize; R], data: Vec<T>) -> Result<Self> {
+        ensure!(shape.iter().product::<usize>() == data.len(), "{} values do not fill shape {shape:?}", data.len());
+        Ok(Self { shape, data })
+    }
+
+    pub fn shape(&self) -> [usize; R] {
+        self.shape
+    }
+
+    pub fn as_slice(&self) -> &[T] {
+        &self.data
+    }
+
+    pub fn as_slice_mut(&mut self) -> &mut [T] {
+        &mut self.data
+    }
+
+    fn offset(&self, index: [usize; R]) -> usize {
+        let mut offset = 0;
+        for (axis, (i, n)) in index.iter().zip(self.shape).enumerate() {
+            assert!(*i < n, "index {index:?} out of bounds for shape {:?} on axis {axis}", self.shape);
+            offset = offset * n + i;
+        }
+        offset
     }
 }
 
-impl<D: ndarray::Dimension> From<ndarray::Array<i64, D>> for Input {
-    fn from(array: ndarray::Array<i64, D>) -> Self {
-        Self::I64(array.into_dyn())
+impl<T: Copy + Default, const R: usize> Index<[usize; R]> for Array<T, R> {
+    type Output = T;
+
+    fn index(&self, index: [usize; R]) -> &T {
+        &self.data[self.offset(index)]
+    }
+}
+
+impl<T: Copy + Default, const R: usize> IndexMut<[usize; R]> for Array<T, R> {
+    fn index_mut(&mut self, index: [usize; R]) -> &mut T {
+        let offset = self.offset(index);
+        &mut self.data[offset]
+    }
+}
+
+pub struct Input(fileid_nn::Tensor);
+
+impl<const R: usize> From<Array<f32, R>> for Input {
+    fn from(array: Array<f32, R>) -> Self {
+        Self(fileid_nn::Tensor::f32(array.shape.to_vec(), array.data))
+    }
+}
+
+impl<const R: usize> From<Array<i64, R>> for Input {
+    fn from(array: Array<i64, R>) -> Self {
+        Self(fileid_nn::Tensor::i64(array.shape.to_vec(), array.data))
     }
 }
 
@@ -96,7 +148,7 @@ pub struct Output {
 }
 
 struct CompiledModel {
-    plan: Arc<TypedRunnableModel>,
+    model: Arc<fileid_nn::Model>,
     input_names: Vec<String>,
     output_names: Vec<String>,
     first_input_shape: Vec<i64>,
@@ -104,7 +156,7 @@ struct CompiledModel {
 
 pub struct InferenceSession {
     model: Arc<CompiledModel>,
-    state: Box<TypedSimpleState>,
+    session: fileid_nn::Session,
 }
 
 type CacheKey = (PathBuf, u64, Option<std::time::SystemTime>, String);
@@ -128,15 +180,26 @@ impl InferenceSession {
             Some(model) => model,
             None => {
                 let started = std::time::Instant::now();
-                let model = Arc::new(compile(path, specs).with_context(|| format!("tract model load ({label})"))?);
-                fileid_log::info!(model = label, backend = TRACT_CPU, load_ms = started.elapsed().as_millis() as u64, "model compiled");
+                let model = Arc::new(compile(path, specs).with_context(|| format!("model load ({label})"))?);
+                fileid_log::info!(model = label, backend = NN_CPU, load_ms = started.elapsed().as_millis() as u64, "model compiled");
                 *held = Arc::downgrade(&model);
                 model
             }
         };
         drop(held);
-        let state = Box::new(model.plan.spawn().with_context(|| format!("tract run state ({label})"))?);
-        Ok(Self { model, state })
+        let session = fileid_nn::Session::new(model.model.clone());
+        Ok(Self { model, session })
+    }
+
+    /// Whether both sessions run one loaded copy of the weights.
+    #[cfg(test)]
+    pub fn shares_weights_with(&self, other: &InferenceSession) -> bool {
+        Arc::ptr_eq(&self.model, &other.model)
+    }
+
+    /// Live sessions running this session's loaded model, itself included.
+    pub fn sessions_of_model(&self) -> usize {
+        Arc::strong_count(&self.model)
     }
 
     pub fn input_names(&self) -> &[String] {
@@ -151,8 +214,21 @@ impl InferenceSession {
         self.model.first_input_shape.clone()
     }
 
-    pub fn run(&mut self, inputs: Vec<(&str, Input)>) -> Result<Vec<Output>> {
-        run_tract(&self.model, &mut self.state, inputs)
+    pub fn run(&mut self, mut inputs: Vec<(&str, Input)>) -> Result<Vec<Output>> {
+        let mut tensors = Vec::with_capacity(self.model.input_names.len());
+        for name in &self.model.input_names {
+            let position = inputs
+                .iter()
+                .position(|(given, _)| given == name)
+                .with_context(|| format!("no tensor supplied for ONNX input {name:?}"))?;
+            tensors.push(inputs.swap_remove(position).1 .0);
+        }
+        let outputs = self.session.run(tensors)?;
+        Ok(outputs
+            .into_iter()
+            .zip(&self.model.output_names)
+            .map(|(tensor, name)| Output { name: name.clone(), shape: tensor.shape.clone(), data: tensor.to_f32_vec() })
+            .collect())
     }
 }
 
@@ -162,91 +238,53 @@ pub fn load_session(label: &str, path: &Path, specs: &[InputSpec]) -> Result<(In
     Ok((session, input_name))
 }
 
+/// Loads the model and checks every input against its contract; shapes are specialized per run, so `Symbol` and
+/// `Batch` axes accept any size.
 fn compile(path: &Path, specs: &[InputSpec]) -> Result<CompiledModel> {
-    let mut model = tract_onnx::onnx().model_for_path(path)?;
-    let outlets = model.input_outlets()?.to_vec();
-    let mut input_names = Vec::with_capacity(outlets.len());
+    let model = Arc::new(fileid_nn::Model::load(path)?);
+    let ports = model.inputs();
+    let mut input_names = Vec::with_capacity(ports.len());
     let mut first_input_shape = Vec::new();
-    for (index, outlet) in outlets.iter().enumerate() {
-        let name = model.outlet_label(*outlet).map_or_else(|| model.node(outlet.node).name.clone(), str::to_owned);
+    for (index, port) in ports.iter().enumerate() {
+        let name = port.name.clone();
         let spec = specs
             .iter()
             .find(|spec| spec.name == Some(name.as_str()))
-            .or_else(|| specs.iter().find(|spec| spec.name.is_none()).filter(|_| outlets.len() == 1))
+            .or_else(|| specs.iter().find(|spec| spec.name.is_none()).filter(|_| ports.len() == 1))
             .with_context(|| format!("no input contract for ONNX input {name:?}"))?;
-        let original = model.input_fact(index)?.shape.clone();
-        anyhow::ensure!(
-            original.rank().concretize().is_none_or(|rank| rank as usize == spec.dims.len()),
-            "ONNX input {name:?} has rank {:?}, expected {}",
-            original.rank(),
+        ensure!(
+            port.dims.is_empty() || port.dims.len() == spec.dims.len(),
+            "ONNX input {name:?} has rank {}, expected {}",
+            port.dims.len(),
             spec.dims.len()
         );
-        let mut dims = Vec::with_capacity(spec.dims.len());
+        let dtype = match spec.dtype {
+            Dtype::F32 => fileid_nn::DType::F32,
+            Dtype::I64 => fileid_nn::DType::I64,
+        };
+        ensure!(port.dtype == dtype, "ONNX input {name:?} is {:?}, expected {dtype:?}", port.dtype);
+        let declared = |axis: usize| port.dims.get(axis).copied().flatten();
         for (axis, dim) in spec.dims.iter().enumerate() {
-            dims.push(match dim {
-                Dim::Fixed(size) => TDim::from(*size),
-                Dim::Symbol(symbol) => model.sym(symbol).into(),
-                Dim::Batch => match original.dim(axis).and_then(|fact| fact.concretize()).and_then(|dim| dim.to_i64().ok()) {
-                    Some(size) => TDim::from(size as usize),
-                    None => model.sym("B").into(),
-                },
-            });
+            if let (Dim::Fixed(size), Some(model_size)) = (dim, declared(axis)) {
+                ensure!(*size == model_size, "ONNX input {name:?} axis {axis} is {model_size}, expected {size}");
+            }
         }
         if index == 0 {
-            first_input_shape = dims.iter().map(|dim| dim.to_i64().unwrap_or(-1)).collect();
+            first_input_shape = spec
+                .dims
+                .iter()
+                .enumerate()
+                .map(|(axis, dim)| match dim {
+                    Dim::Fixed(size) => *size as i64,
+                    Dim::Batch => declared(axis).map_or(-1, |size| size as i64),
+                    Dim::Symbol(_) => -1,
+                })
+                .collect();
         }
-        let datum = match spec.dtype {
-            Dtype::F32 => f32::datum_type(),
-            Dtype::I64 => i64::datum_type(),
-        };
-        model.set_input_fact(index, InferenceFact::dt_shape(datum, dims))?;
         input_names.push(name);
     }
-    let typed = model.into_typed()?.into_decluttered()?;
-    let typed = widen_half_precision(typed)?;
-    let output_names = typed
-        .output_outlets()?
-        .iter()
-        .map(|outlet| typed.outlet_label(*outlet).map_or_else(|| typed.node(outlet.node).name.clone(), str::to_owned))
-        .collect();
-    let plan = typed.into_optimized()?.into_runnable()?;
-    Ok(CompiledModel { plan, input_names, output_names, first_input_shape })
-}
-
-/// RAM++ ships as f16. tract's CPU f16 kernels round more than ONNX Runtime's (near-threshold tags flip), so f16 graphs
-/// run in f32.
-fn widen_half_precision(typed: TypedModel) -> Result<TypedModel> {
-    let half = f16::datum_type();
-    let has_half = typed.nodes().iter().any(|node| node.outputs.iter().any(|output| output.fact.datum_type == half));
-    if !has_half {
-        return Ok(typed);
-    }
-    let widen = tract_onnx::tract_core::transform::get_transform("f16_to_f32")?.context("tract has no f16_to_f32 transform")?;
-    widen.transform_into(typed)
-}
-
-fn run_tract(model: &CompiledModel, state: &mut TypedSimpleState, mut inputs: Vec<(&str, Input)>) -> Result<Vec<Output>> {
-    let mut values = tvec!();
-    for name in &model.input_names {
-        let position = inputs
-            .iter()
-            .position(|(given, _)| given == name)
-            .with_context(|| format!("no tensor supplied for ONNX input {name:?}"))?;
-        let tensor = match inputs.swap_remove(position).1 {
-            Input::F32(array) => Tensor::from_shape(array.shape(), array.as_standard_layout().as_slice().context("contiguous f32 input")?)?,
-            Input::I64(array) => Tensor::from_shape(array.shape(), array.as_standard_layout().as_slice().context("contiguous i64 input")?)?,
-        };
-        values.push(TValue::from(tensor));
-    }
-    let outputs = state.run(values)?;
-    outputs
-        .iter()
-        .zip(&model.output_names)
-        .map(|(value, name)| {
-            let view = value.to_plain_array_view::<f32>().with_context(|| format!("ONNX output {name:?} as f32"))?;
-            Ok(Output { name: name.clone(), shape: value.shape().to_vec(), data: view.iter().copied().collect() })
-        })
-        .collect()
+    let output_names = model.outputs().iter().map(|port| port.name.clone()).collect();
+    Ok(CompiledModel { model, input_names, output_names, first_input_shape })
 }
 
 #[cfg(test)]
@@ -257,5 +295,25 @@ mod tests {
     fn a_missing_file_is_a_load_error_not_a_panic() {
         let error = InferenceSession::load("test", Path::new("/nonexistent/model.onnx"), &[InputSpec::f32(&[Dim::Fixed(1)])]).err().unwrap();
         assert!(format!("{error:#}").contains("test weights"));
+    }
+
+    #[test]
+    fn a_corrupt_file_is_a_load_error_not_a_panic() {
+        let dir = std::env::temp_dir().join(format!("fileid-inference-corrupt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("model.onnx");
+        std::fs::write(&path, [0x3a, 0xff, 0xff, 0xff, 0x0f, 1, 2, 3]).unwrap();
+        let error = InferenceSession::load("corrupt", &path, &[InputSpec::f32(&[Dim::Fixed(1)])]).err().unwrap();
+        assert!(format!("{error:#}").contains("model load (corrupt)"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn arrays_index_row_major() {
+        let mut array = Array4::<f32>::zeros([1, 2, 3, 4]);
+        array[[0, 1, 2, 3]] = 7.0;
+        assert_eq!(array.as_slice()[23], 7.0);
+        assert_eq!(array.shape(), [1, 2, 3, 4]);
+        assert!(Array2::<i64>::from_shape_vec([2, 2], vec![1, 2, 3]).is_err());
     }
 }

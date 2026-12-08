@@ -45,7 +45,7 @@ mod enabled {
     use fileid_llm::vision::RgbImage;
     use fileid_llm::vlm::{Description, ImagePlacement, VlmOptions};
     use fileid_llm::LlmError;
-    use tokio::sync::oneshot;
+    use fileid_rt::sync::oneshot;
 
     use super::super::native_admission::{reserve_host, HostAdmissionError};
     use super::super::vlm_server::{is_wav, read_image_bounded_sync, Timings, VlmServer};
@@ -70,7 +70,7 @@ mod enabled {
         worker: std::thread::JoinHandle<()>,
         gguf: PathBuf,
         mmproj: PathBuf,
-        fallback: tokio::sync::OnceCell<Box<VlmServer>>,
+        fallback: fileid_rt::sync::OnceCell<Box<VlmServer>>,
     }
 
     fn threads() -> usize {
@@ -100,7 +100,7 @@ mod enabled {
             let memory = reserve_host(ResourceScheduler::shared(), Demand { memory_mb, cpu: 1, io: 1 }, cancel.clone()).await?;
             memory.retain_memory();
             let (gguf, mmproj) = (gguf.to_path_buf(), mmproj.to_path_buf());
-            tokio::task::spawn_blocking(move || {
+            fileid_rt::task::spawn_blocking(move || {
                 let flag = |name: &str| std::env::var_os(name).is_some_and(|v| v == "1");
                 let defaults = VlmOptions::default();
                 let llama_attention = !flag("FILEID_OWN_LLM_FAST_ATTENTION") && (flag("FILEID_OWN_LLM_LLAMA_ATTENTION") || defaults.llama_attention);
@@ -115,14 +115,14 @@ mod enabled {
                 fileid_log::info!(limit, "[OWN-LLM] concurrent descriptions decode together");
                 let (jobs, queue) = mpsc::channel();
                 let worker = std::thread::Builder::new().name("fileid-own-llm".into()).spawn(move || work(vlm, queue, limit, memory)).context("start the in-process model thread")?;
-                Ok(Some(Self { jobs, worker, gguf, mmproj, fallback: tokio::sync::OnceCell::new() }))
+                Ok(Some(Self { jobs, worker, gguf, mmproj, fallback: fileid_rt::sync::OnceCell::new() }))
             }).await.context("join in-process model load")?
         }
 
         /// `None` when this request needs llama-server: audio, or bytes this decoder cannot read.
         pub(crate) async fn serve(&self, images: &[&Path], prompt: &str, max_tokens: u32, cancelled: impl Fn() -> bool + Send + Sync + 'static, host: Arc<Lease>) -> Result<Option<Served>> {
             let images: Vec<PathBuf> = images.iter().map(|path| path.to_path_buf()).collect();
-            let pictures = tokio::task::spawn_blocking(move || -> Result<Option<Vec<RgbImage>>> {
+            let pictures = fileid_rt::task::spawn_blocking(move || -> Result<Option<Vec<RgbImage>>> {
                 let mut pictures = Vec::with_capacity(images.len());
                 for path in &images {
                     let bytes = read_image_bounded_sync(path, MAX_IMAGE_BYTES)?;
@@ -171,7 +171,7 @@ mod enabled {
         pub(crate) async fn shutdown(self) -> Result<()> {
             let Self { jobs, worker, fallback, .. } = self;
             drop(jobs);
-            tokio::task::spawn_blocking(move || worker.join()).await.context("join in-process model thread")?.map_err(|_| format_err!("in-process model thread panicked"))?;
+            fileid_rt::task::spawn_blocking(move || worker.join()).await.context("join in-process model thread")?.map_err(|_| format_err!("in-process model thread panicked"))?;
             match fallback.into_inner() { Some(server) => Box::pin(server.shutdown()).await, None => Ok(()) }
         }
     }
