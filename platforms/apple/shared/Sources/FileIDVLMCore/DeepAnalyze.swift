@@ -443,6 +443,7 @@ public actor DeepAnalyze {
             if kind == .qwen3VL4B || kind == .qwen3VL8B {
                 await installQwen3VLWeightAdapter()
             }
+            if kind.supportsVision { await Mistral3PromptProcessor.register() }
             let documentsHF = ModelCachePaths.huggingFaceRoot
 
             try ReadOnlyLocations.requireWritable(documentsHF)
@@ -605,6 +606,7 @@ public actor DeepAnalyze {
     }
 
     package var loadedModelKind: AIModelKind? { loadedKind }
+    package var loadedContainer: ModelContainer? { container }
 
     /// One fixed-prompt generation for ModelBenchmarkRunner: greedy decoding
     /// so runs are comparable, throughput from MLX's own completion info.

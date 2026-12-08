@@ -1,6 +1,6 @@
 # FileID — Apple platform (macOS)
 
-macOS 15+ SwiftUI app that tags, dedupes, restructures, and renames local file libraries on-device (Apple Neural Engine, the shared Rust engine's tract inference runtime, and MLX VLMs). The app links no ONNX Runtime and the Swift engine is gone: the app runs only the shared Rust engine (`fileidd`). The visual + behavioral reference the Windows port mirrors.
+macOS 15+ SwiftUI app that tags, dedupes, restructures, and renames local file libraries on-device (Apple Neural Engine, the shared Rust engine's fileid-nn inference runtime, and MLX VLMs). The app links no ONNX Runtime and the Swift engine is gone: the app runs only the shared Rust engine (`fileidd`). The visual + behavioral reference the Windows port mirrors.
 
 Covers `platforms/apple/`. For the Windows build see `platforms/windows/CLAUDE.md`; for cross-platform contracts + principles see the root `CLAUDE.md` and `shared/`.
 
@@ -30,7 +30,7 @@ Storage: SQLite WAL written only by the Rust engine (migrations in `../windows/s
 ## AI models (commercial-clean target)
 
 Under `~/Library/Application Support/FileID/Models/`; VLMs go under `Models/huggingface`; the engine (`models/mlx.rs` `cache_root`) and `ModelCachePaths.swift` apply one rule: an existing non-empty `~/Documents/huggingface/models` from older Developer ID installs stays in use, every new install lands in Application Support. Factory reset keeps that folder. The project is **Apache-2.0**; every default weight is Apache/MIT (see `shared/docs/MODELS.md`):
-- **Faces** — SFace embedder (Apache, 128-d ONNX run by the shared Rust engine on tract, CPU) + 5-point alignment; detection stays Apple Vision.
+- **Faces** — SFace embedder (Apache, 128-d ONNX run by the shared Rust engine on fileid-nn, CPU) + 5-point alignment; detection stays Apple Vision.
 - **CLIP** — OpenAI/OpenCLIP ViT-B/32 (MIT) image + text, 512-d.
 - **Tagging** — RAM++ primary, CLIP zero-shot scene tags as fallback.
 - **Deep Analyze** — Qwen3-VL 4B is the measured recommendation for 8 GB Macs and Qwen3-VL 8B for 16 GB Macs; Qwen2.5-VL 7B, Gemma 3, and Mistral-Small-3.2 remain curated alternatives.

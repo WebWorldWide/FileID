@@ -5750,6 +5750,36 @@ Rejected: approximations that are faster but move numbers. A plain fp16 LayerNor
 
 Caveat: the bit-identity rests on MLX internals at mlx-swift 0.33.0 (steel GEMM's k order, the softmax and LayerNorm kernels' lane layout). An MLX upgrade that changes them leaves these kernels correct but no longer bit-identical to the MLX-op graph; `RamPlusKernelTests` checks both kernels against the MLX ops bit for bit when `mlx.metallib` sits beside the test binary (CI has none, so it skips there); run it locally when upgrading MLX.
 
+## 2026-12-08 — fileid-nn follows ONNX Runtime's rounding order; the pool's sharing policy stays
+
+- **Rounding order.** fileid-nn now adds in the same order as ONNX Runtime 1.22's CPU kernels where the two differed:
+  - **Depthwise 3x3:** a fused multiply-add chain over the taps in row-major order, with the bias added last.
+  - **`Conv → Add`:** fused, like ORT's `FusedConv`. The output starts as the other addend, and the product accumulates onto it before the bias and activation, giving `((Z + Σ) + b) → act` instead of `((Σ + b) + Z) → act`.
+- **Why:** deep conv nets amplify a one-ulp difference. With every residual conv output exposed, which blocks ORT's fusion, fileid-nn already matched ORT bit for bit on all 223 face-mesh tensors. With fusion, face mesh's RMS distance from ORT over 24 inputs drops from 7.0e-5 to 7.2e-10, and YuNet's from 2.3e-7 to 9.1e-9. Neither change costs speed.
+- **RAM++ is not chased further.** ORT runs RAM++'s Cast-to-f16 regions in f16: its intermediates are f16-representable. fileid-nn, like tract, computes in f32. Rounding at each Cast moved the RMS distance from 4.5e-4 to 5.8e-4 and slowed the model, because ORT's f16 kernels also accumulate differently. fileid-nn's f32 result is already closer to ORT than tract's (RMS 4.46e-4 against 4.56e-4).
+- **The pool keeps sharing ops across concurrent inferences.** Four multi-threaded BGE sessions on short texts still trail tract. Every automatic rule that kept ops on the calling thread made another case slower, measured at the engine's 2 sessions per model and at 4:
+  - **Whole inference inline when another is running:** RAM++ at 4 sessions 25% slower.
+  - **Steps under 16M or 128M multiply-adds inline:**
+    - YuNet 17-36% slower at 2 sessions;
+    - SFace 26-31% slower;
+    - face mesh 34% slower;
+    - RAM++ 36% slower.
+  - **Op splits scaled by each inference's share of the threads:** no consistent gain.
+- **Why this is harmless:** the engine already runs pooled BGE sessions single-threaded (`BgeText`, 2026-12-08). In that configuration fileid-nn embeds 423-513 short docs/s against tract's 366-380.
+
+## 2026-12-08 — Mistral3 image prompts: FileID renders `[IMG]` and builds the prompt token IDs itself (`agent/vlm-verify`)
+
+Two faults put an image prompt for a Mistral3-architecture model in the wrong shape. Both predate the in-house tokenizer: the swift-transformers build produced the same tokens.
+
+- **Template.** The pinned Mistral Small 3.x template (d99c…) is text-only. Image parts came out as Python-style text (`[{'type': image}, …]`), so mlx-swift-lm's `Mistral3VLMProcessor` found no `[IMG]` and put the image tokens straight after BOS, ahead of the system prompt. `ChatTemplate` now renders parts as Mistral's own template does: text as written, each image as `[IMG]`, in message order. `Mistral3MessageGenerator` puts images first. The output equals what the Devstral Small 2 template (4045…) renders for the same messages, and the golden tests check that.
+- **Processor.** With `[IMG]` present, the processor decodes the prompt and re-encodes the text on each side of it with special tokens. That gives `<s><s>[SYSTEM_PROMPT]…[INST][IMG]×n<s>text[/INST]`: two BOS at the start and a third after the image. This hits Devstral Small 2 too, whose template already rendered `[IMG]`. `Mistral3PromptProcessor` is registered for `Mistral3Processor` before each vision load. It keeps the upstream image preprocessing and builds the tokens from the chat template's own IDs, with the single `[IMG]` repeated once per patch.
+
+Rejected:
+- Patching mlx-swift-lm. FileID pins it exactly and does not fork it.
+- Making `encode(text:)` skip BOS when the text already starts with one. Every other caller relies on `encode` matching Hugging Face tokenizers, and the encode goldens check that.
+
+Not changed: mlx-swift-lm's Mistral3 path never inserts `[IMG_BREAK]`/`[IMG_END]` between rows, unlike Hugging Face's Pixtral processor. Changing that is a model-side decision and needs a Mistral3 vision model that fits the test Mac.
+
 ## 2026-12-08 — serde and serde_json replaced by `fileid-json` (`agent/owned-json`)
 
 - **What.** `shared/crates/fileid-json` (zero dependencies, `unsafe_code = "forbid"`): a `Value` tree whose objects are `BTreeMap`s (sorted keys, the order the engine's serde_json already produced, since it never enabled `preserve_order`); a strict RFC 8259 pull parser (nesting capped at 127 like serde_json, every byte checked, no panics: mutation, random-byte and depth-bomb tests); a writer with serde_json's exact bytes (escapes, integers, Ryu shortest round-trip floats with ties to even and serde_json's `e+NN` layout); `json!`; `ToJson`/`FromJson`; and the serde_json function names (`from_str`, `to_string`, `to_writer`, `from_value`, ...) so call sites changed only their crate path. The engine, CLI, TUI and GTK app use it.

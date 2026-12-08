@@ -353,6 +353,7 @@ impl Client {
                     proxy,
                     &self.inner.tls,
                     self.inner.connect_timeout,
+                    limits.deadline,
                     abort,
                 )?,
             };

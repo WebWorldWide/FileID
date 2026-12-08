@@ -563,6 +563,15 @@ impl Op {
                 *out.last_mut().unwrap() = w.n;
                 Ok(vec![(DType::F32, out)])
             }
+            Op::Conv(w) if w.residual => {
+                let shape = w.output_shape(x.shape(), None)?;
+                let z = get(1)?.shape();
+                ensure!(
+                    broadcast::shape(&shape, z)? == shape,
+                    "Conv residual {z:?} does not broadcast to its output {shape:?}"
+                );
+                Ok(vec![(DType::F32, shape)])
+            }
             Op::Conv(w) => Ok(vec![(
                 DType::F32,
                 w.output_shape(x.shape(), get(1).ok().map(Known::shape))?,
@@ -743,10 +752,22 @@ impl Op {
                 )?)
             }
             Op::Linear(w) => single(w.run(ctx, arg!(0), shape())?),
+            Op::Conv(w) if w.residual => {
+                take(&mut args, 1)?;
+                let mut z = args[1].take();
+                if let Some(r) = z.as_ref().filter(|r| r.t().shape != out[0].1) {
+                    let mut zeros = ctx.alloc(crate::tensor::numel(&out[0].1));
+                    zeros.fill(0.0);
+                    let zeros = Tensor::f32(out[0].1.clone(), zeros);
+                    let full = elementwise::binary(ctx, Bin::Add, Arg::Own(zeros), Arg::Ref(r.t()), &out[0].1)?;
+                    z = Some(Arg::Own(full));
+                }
+                single(w.run(ctx, arg!(0), None, None, z, shape())?)
+            }
             Op::Conv(w) => {
                 let weight = args.get(1).and_then(|a| a.as_ref()).map(Arg::t);
                 let bias = args.get(2).and_then(|a| a.as_ref()).map(Arg::t);
-                single(w.run(ctx, arg!(0), weight, bias, shape())?)
+                single(w.run(ctx, arg!(0), weight, bias, None, shape())?)
             }
             Op::MaxPool { attrs, .. } => single(nn::max_pool(ctx, arg!(0), attrs, shape())?),
             Op::GlobalAveragePool => single(nn::global_average_pool(ctx, arg!(0), shape())?),

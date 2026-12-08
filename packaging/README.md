@@ -84,8 +84,8 @@ at release cut because the commit cannot be pinned before it exists.
 
 ## Inference runtime
 
-Every channel builds the same engine: it runs its models on tract, a pure-Rust
-runtime compiled in from the vendored crates, so nothing is downloaded or
+Every channel builds the same engine: it runs its models on fileid-nn, FileID's own pure-Rust
+runtime compiled into the engine, so nothing is downloaded or
 linked at build time for inference and no AppRun loader hook is needed.
 
 ## No telemetry

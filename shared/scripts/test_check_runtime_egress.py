@@ -365,6 +365,9 @@ class RuntimeEgressTests(unittest.TestCase):
             "platforms/windows/src/FileID.App/ViewModels/EngineClient.cs",
             "platforms/windows/src/FileID.App/Views/Settings/SettingsView.xaml.cs",
             "platforms/windows/src/FileID.App/Views/Sidebar/SidebarProcessingControl.xaml.cs",
+            # The Windows app's SQLite binding: LibraryImport declarations
+            # for e_sqlite3 only, no network or process API.
+            "platforms/windows/src/FileID.Sqlite/NativeMethods.cs",
             "platforms/windows/src/FileID.App/App.xaml.cs",
             "platforms/windows/src/FileID.App/MainWindow.xaml.cs",
             "platforms/windows/src/FileID.App/Services/FolderPickerService.cs",

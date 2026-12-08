@@ -101,6 +101,18 @@ private func digest(_ parts: [String]) -> String {
 
 private func idList(_ ids: [Int]) -> String { ids.map(String.init).joined(separator: ",") }
 
+/// The pinned Mistral Small 3.x template (d99c…) is text-only, so swift-jinja printed image parts as a
+/// Python list and the fixtures record that. FileID renders them the way Mistral's own template does,
+/// which is exactly what the Devstral Small 2 template (4045…) renders for the same messages.
+private let mistralSmall3Template = "d99c0a28fd4eebd7ba2cc0309651f6d7c5486024989bc42f6bb4cc558d553689"
+private let devstralTemplate = "4045652eb06390165d37ca4bfb5c88c4b021b74c516a043557d70db9522659e0"
+
+private func expectedRenders(_ render: ChatGolden.Render, in golden: ChatGolden) -> [String: String?] {
+    guard render.template == mistralSmall3Template, render.style == "mistral3Parts",
+          let devstral = golden.renders.first(where: { $0.template == devstralTemplate && $0.style == render.style }) else { return render.renders }
+    return devstral.renders
+}
+
 @Suite struct ChatTemplateGoldenTests {
     @Test func everyCatalogTemplateRendersLikeSwiftJinja() throws {
         let golden = try fixture("chat-golden", as: ChatGolden.self)
@@ -112,8 +124,9 @@ private func idList(_ ids: [Int]) -> String { ids.map(String.init).joined(separa
                 Issue.record("template \(render.template) is not in the catalog table")
                 continue
             }
+            let renders = expectedRenders(render, in: golden)
             for (shape, list) in try #require(golden.messages[render.style]) {
-                guard let expected = render.renders[shape] else { continue }
+                guard let expected = renders[shape] else { continue }
                 let context: [String: any Sendable]? = shape == "probe" ? nil : ["enable_thinking": false]
                 do {
                     let rendered = try template.render(messages: messages(list), tools: nil, context: context, tokens: render.tokens, now: now)
@@ -261,6 +274,15 @@ private func idList(_ ids: [Int]) -> String { ids.map(String.init).joined(separa
         for entry in golden.chatIds {
             let tokenizer = try ModelTokenizer(folder: folder(entry.repo))
             let shapes = try #require(chat.messages[entry.style])
+            if entry.template == mistralSmall3Template, entry.style == "mistral3Parts" {
+                let devstral = try #require(chat.renders.first { $0.template == devstralTemplate && $0.style == entry.style })
+                for shape in shapes.keys.sorted() {
+                    let ids = try tokenizer.applyChatTemplate(messages: messages(shapes[shape]!), context: shape == "probe" ? nil : ["enable_thinking": false], now: now)
+                    let rendered = try #require(devstral.renders[shape] ?? nil)
+                    #expect(ids == tokenizer.encode(rendered, addSpecialTokens: false), "\(entry.repo) \(shape)")
+                }
+                continue
+            }
             let parts = shapes.keys.sorted().map { shape -> String in
                 let context: [String: any Sendable]? = shape == "probe" ? nil : ["enable_thinking": false]
                 guard let ids = try? tokenizer.applyChatTemplate(messages: messages(shapes[shape]!), context: context, now: now) else {
@@ -281,5 +303,30 @@ private func idList(_ ids: [Int]) -> String { ids.map(String.init).joined(separa
                 if case .known = tokenizer.chat {} else { Issue.record("\(model.repo): chat template not recognised") }
             }
         }
+    }
+}
+
+@Suite struct MistralImagePromptTests {
+    @Test(.enabled(if: TokenizerGoldenTests.models != nil)) func mistralSmall3ImagePromptUsesMistralLayout() throws {
+        let folder = TokenizerGoldenTests.models!.appending(path: "mlx-community__Mistral-Small-3.2-24B-Instruct-2506-4bit")
+        let tokenizer = try ModelTokenizer(folder: folder)
+        let system = "Describe files for an organizer."
+        let prompt = "Describe this image and propose a filename."
+        let messages: [[String: any Sendable]] = [
+            ["role": "system", "content": [["type": "text", "text": system]]],
+            ["role": "user", "content": [["type": "image"], ["type": "text", "text": prompt]]],
+        ]
+        let ids = try tokenizer.applyChatTemplate(messages: messages, context: ["enable_thinking": false])
+        let bos = try #require(tokenizer.bosTokenID)
+        let (systemOpen, systemClose, inst, instClose, image) = (17, 18, 3, 4, 10)
+        #expect([tokenizer.id(for: "[SYSTEM_PROMPT]"), tokenizer.id(for: "[/SYSTEM_PROMPT]"), tokenizer.id(for: "[INST]"),
+                 tokenizer.id(for: "[/INST]"), tokenizer.id(for: "[IMG]")] == [systemOpen, systemClose, inst, instClose, image])
+        let expected = [bos, systemOpen] + tokenizer.encode(system, addSpecialTokens: false) + [systemClose, inst, image]
+            + tokenizer.encode(prompt, addSpecialTokens: false) + [instClose]
+        #expect(ids == expected)
+        #expect(ids.filter { $0 == bos }.count == 1)
+
+        let imageInSystem: [[String: any Sendable]] = [["role": "system", "content": [["type": "image"]]]]
+        #expect(throws: ChatTemplateError.self) { try tokenizer.applyChatTemplate(messages: imageInSystem) }
     }
 }
