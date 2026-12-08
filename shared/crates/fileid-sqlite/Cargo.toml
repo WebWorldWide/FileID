@@ -1,0 +1,19 @@
+[package]
+name = "fileid-sqlite"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "FileID's SQLite binding: the bundled SQLite amalgamation behind a small rusqlite-shaped API, with no dependencies."
+license = "Apache-2.0"
+publish = false
+# One copy of SQLite per binary: cargo refuses to link a second crate that also builds `sqlite3`.
+links = "sqlite3"
+exclude = ["tests/golden/*"]
+
+[build-dependencies]
+cc = "1"
+
+[workspace]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

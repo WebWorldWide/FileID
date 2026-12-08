@@ -28,6 +28,7 @@ parallel = ["dep:rayon"]
 json = ["dep:serde_json", "dep:serde"]
 tui = ["dep:ratatui", "dep:unicode-width", "dep:unicode-segmentation"]
 nn = ["dep:tract-onnx", "dep:tract-linalg"]
+sqlite = ["dep:rusqlite"]
 all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn", "json"]
 
 [dependencies]
@@ -59,6 +60,8 @@ unicode-width = { version = "=0.2.2", optional = true }
 unicode-segmentation = { version = "=1.13.3", optional = true }
 tract-onnx = { version = "=0.23.11", optional = true }
 tract-linalg = { version = "=0.23.11", features = ["multithread-mm"], optional = true }
+# The engine's pinned rusqlite and feature set before fileid-sqlite (agent/owned-json).
+rusqlite = { version = "=0.43.0", features = ["bundled", "blob", "limits", "fallible_uint"], optional = true }
 
 [[bin]]
 name = "old_http"
@@ -169,3 +172,8 @@ required-features = ["tui"]
 name = "old_nn"
 path = "src/bin/old_nn.rs"
 required-features = ["nn"]
+
+[[bin]]
+name = "old_sqlite_parity"
+path = "src/bin/old_sqlite_parity.rs"
+required-features = ["sqlite"]
