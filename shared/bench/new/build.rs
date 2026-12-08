@@ -23,6 +23,7 @@ fn main() {
 
     for (source, target) in [
         ("util/hex.rs", "hex.rs"),
+        ("util/sha256.rs", "sha256.rs"),
         ("util/hnsw_index.rs", "hnsw_index.rs"),
         ("util/vector_math.rs", "vector_math.rs"),
         ("catalog_index_snapshot.rs", "catalog_index_snapshot.rs"),

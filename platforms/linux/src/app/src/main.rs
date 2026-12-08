@@ -14,6 +14,7 @@ mod job_replay;
 mod lavalamp;
 mod model_license;
 mod motion;
+mod read_only_gate;
 mod shell;
 mod spring;
 mod tabs;

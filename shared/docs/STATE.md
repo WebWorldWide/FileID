@@ -1,5 +1,18 @@
 # FileID — State
 
+## 2026-12-08 — integrate-4: inflate/PNG decode speedup, ANN scratch reuse, GTK ReadOnlyGate (`agent/integrate-4`)
+
+- **`fileid-zip` (`inflate.rs`) & `fileid-image` (`png.rs`)**:
+  - Raised `LIT_FAST_SIZE` (`1<<10` -> `1<<11`), `DIST_FAST_SIZE` (`1<<8` -> `1<<9`), tagged fast literal entries (`FAST_LIT_BIT`), batched up to 4 fast literals per loop via `refill_fast` without discarding the following peeked entry, and unrolled the first 16/8-byte `copy_match` step. Paired `shared/bench` medians (`load < 6`, 7 reps): `text_whole_mb_s` `1180.16 -> 1277.11 MB/s` (`+8.2%`), `text_stream_mb_s` `1177.78 -> 1270.16 MB/s` (`+7.8%`), `inflate_whole_mb_s` `1618.44 -> 1684.57 MB/s` (`+4.1%`), `docx_read_ops_s` `3446.00 -> 3571.06 ops/s` (`+3.6%`). (`1<<11` beat `1<<12` across the zip benchmarks.)
+  - Added SWAR `add4`/`avg4` (`u32`) specializations for PNG Sub (`bpp=4`) and Avg (`bpp=3, 4`) unfiltering plus exhaustive tests. Paired `photo.png` medians: decode `30.79 -> 29.50 ms` (`-4.2%`), triangle `31.28 -> 29.91 ms` (`-4.4%`), lanczos `35.89 -> 34.60 ms` (`-3.6%`).
+- **`fileid-ann` (`search.rs`, `lib.rs`) & `shared/bench/new`**:
+  - Added `Scratch::found: Vec<u64>` reuse in `search_layer` and reused `query`, `nearest`, `chosen`, `candidates`, and `kept` buffers across nodes/layers in `Index::insert_all`, preserving determinism and recall. Wired `util/sha256.rs` + `dep:ring` into `shared/bench/new` so `--features ann` builds again.
+  - Paired `ann-small` medians (`load <= 6.0`, 7 reps): build times improved across all 4 sizes (`1000x128`: `0.0261 -> 0.0258 s`, `1000x512`: `0.0584 -> 0.0572 s`, `10000x128`: `0.4792 -> 0.4668 s`, `10000x512`: `1.3789 -> 1.3743 s`), and `10000x512` query p50 improved `-7.3%` at `ef=32` (`66.7 -> 61.8 us`), `-18.9%` at `ef=64` (`113.9 -> 92.3 us`), `-7.1%` at `ef=100` (`149.9 -> 139.2 us`), and `-19.1%` at `ef=200` (`353.4 -> 285.9 us`).
+- **GTK `ReadOnlyGate` (`platforms/linux/src/app/src/read_only_gate.rs`)**:
+  - Ported prefix `ReadOnlyGate` with headless unit tests and wired Move/Trash control disabling + reason tooltips into Restructure, Cleanup, and Best Takes via `RootsList` (`359 passed; 0 failed; 12 ignored`, `engine_client.rs` untouched).
+- **Adlon read-only CLI check**:
+  - Rebuilt release `fileid` CLI and scanned `/Volumes/Adlon/Camera` (`4,832` files indexed in `459 ms`, `0` failed, `diff == 0` across `195,314` `stat` entries).
+
 ## 2026-12-07 — integrate-3, part 3: owned crates, GRDB & clap removed, fat LTO, prefill speedup, Adlon read-only acceptance (`agent/integrate-3`, PR #390)
 
 - **Owned replacements & dependency cuts:**

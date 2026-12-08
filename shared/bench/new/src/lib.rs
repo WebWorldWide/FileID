@@ -6,6 +6,9 @@ pub mod util {
     pub mod hex {
         include!(concat!(env!("OUT_DIR"), "/hex.rs"));
     }
+    pub mod sha256 {
+        include!(concat!(env!("OUT_DIR"), "/sha256.rs"));
+    }
     pub mod hnsw_index {
         include!(concat!(env!("OUT_DIR"), "/hnsw_index.rs"));
     }

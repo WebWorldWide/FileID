@@ -55,6 +55,7 @@ pub(super) struct Ui {
     zoomed: Cell<bool>,
     pending_decision: RefCell<Option<(CatalogTakeAutoGroup, String)>>,
     pending_trash: RefCell<Option<PendingTrash>>,
+    read_only_gate: RefCell<crate::read_only_gate::ReadOnlyGate>,
     restoring: RefCell<Option<Option<(CatalogTakeAutoGroup, Vec<i64>)>>>,
     restore_entry: Cell<Option<u64>>,
     tile_token: RefCell<CancelToken>,
@@ -331,6 +332,7 @@ fn build(engine: Engine, candidates: Vec<CatalogHit>, keep_alive: bool) -> (gtk:
         zoomed: Cell::new(false),
         pending_decision: RefCell::new(None),
         pending_trash: RefCell::new(None),
+        read_only_gate: RefCell::new(Default::default()),
         restoring: RefCell::new(None),
         restore_entry: Cell::new(None),
         tile_token: RefCell::new(CancelToken::default()),
@@ -914,10 +916,18 @@ impl Ui {
         self.proposals.render_header(&group, trashing);
         self.skip.set_sensitive(model::is_open(&group) && !trashing);
         self.keep_all.set_sensitive(!trashing);
-        let button = model::trash_button(&group, &self.qualities.borrow(), &self.keep.borrow());
+        let qualities = self.qualities.borrow();
+        let keep = self.keep.borrow();
+        let button = model::trash_button(&group, &qualities, &keep);
+        let ro_reason = self
+            .read_only_gate
+            .borrow()
+            .reason_if_all(model::victims(&qualities, &keep).map(|q| q.path.as_str()));
         self.trash_button.set_label(&button.label);
-        self.trash_button.set_sensitive(button.enabled && !trashing);
-        self.trash_button.set_tooltip_text(Some(&button.tooltip));
+        self.trash_button
+            .set_sensitive(button.enabled && !trashing && ro_reason.is_none());
+        self.trash_button
+            .set_tooltip_text(Some(ro_reason.as_deref().unwrap_or(&button.tooltip)));
     }
 
     fn refresh(self: &Rc<Self>) {
@@ -1422,6 +1432,7 @@ fn date_text(seconds: f64) -> String {
 /// The page in the main window lives as long as the app (`keep_alive`); the
 /// dialog copy stops listening once the dialog lets go of it.
 fn subscribe(ui: &Rc<Ui>, keep_alive: bool) {
+    crate::read_only_gate::request_roots(&ui.engine, "read-only-takes");
     let rx = ui.engine.borrow_mut().subscribe();
     let strong = keep_alive.then(|| ui.clone());
     let weak = Rc::downgrade(ui);
@@ -1478,13 +1489,22 @@ fn subscribe(ui: &Rc<Ui>, keep_alive: bool) {
                     ui.finish_restore(result.clone())
                 }
                 EngineState::Ready => {
+                    crate::read_only_gate::request_roots(&ui.engine, "read-only-takes");
                     ui.request_groups();
                     ui.proposals.request(&ui);
                     if ui.root.is_mapped() && !ui.requests.borrow().busy("manual") {
                         ui.manual.send(&ui, "listEvents", |_| {});
                     }
                 }
-                EngineState::ScanComplete(_) => ui.request_groups(),
+                EngineState::ScanComplete(_) => {
+                    crate::read_only_gate::request_roots(&ui.engine, "read-only-takes");
+                    ui.request_groups();
+                }
+                EngineState::RootsList(list) => {
+                    *ui.read_only_gate.borrow_mut() =
+                        crate::read_only_gate::ReadOnlyGate::from_roots(&list.roots);
+                    ui.refresh_header();
+                }
                 EngineState::Failed(message) => {
                     ui.requests.borrow_mut().clear();
                     ui.manual.request_failed();
