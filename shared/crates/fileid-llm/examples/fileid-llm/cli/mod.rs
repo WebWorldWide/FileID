@@ -23,6 +23,7 @@ pub fn run(args: &[String]) -> Result<String> {
             "llama-attention",
             "fast-attention",
             "vulkan",
+            "metal",
         ],
     )?;
     match command.as_str() {

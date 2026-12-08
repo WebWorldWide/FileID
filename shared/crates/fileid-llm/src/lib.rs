@@ -11,6 +11,8 @@ pub mod gguf;
 pub mod json;
 pub mod kernel;
 pub mod kv_cache;
+#[cfg(all(feature = "metal", target_os = "macos"))]
+pub mod metal;
 pub mod model;
 pub mod quant;
 pub mod rng;

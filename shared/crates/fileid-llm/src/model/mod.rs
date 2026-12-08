@@ -5,6 +5,7 @@ mod attention;
 mod attention_half;
 mod config;
 mod decoder;
+mod gpu;
 mod ops;
 mod weights;
 
@@ -16,6 +17,8 @@ pub use decoder::{Model, ModelOptions, text_position};
 pub(crate) use ops::{rms_norm, silu};
 pub use weights::Weights;
 
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+pub(crate) use ops::Rope;
 #[cfg(test)]
 pub(crate) use ops::rms_norm as rms_norm_for_tests;
 

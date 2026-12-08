@@ -9,12 +9,8 @@ description = "Lab prototype: FileID-owned transformer runtime (GGUF, quantised 
 [workspace]
 
 [features]
-gpu-experimental = []
-
-[[example]]
-name = "fileid-llm-gpubench"
-path = "examples/fileid-llm-gpubench/main.rs"
-required-features = ["gpu-experimental"]
+# Language model on the Metal GPU (macOS only; no effect elsewhere).
+metal = []
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
