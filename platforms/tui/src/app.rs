@@ -1,11 +1,11 @@
-//! Backend-agnostic app state and key handling: a state machine over [`ratatui::crossterm::event::KeyCode`], unit-testable without a terminal. `ui.rs` renders a `&App`; `main.rs` feeds it keys and load messages. Errors stay inline and never escape into the render loop.
+//! Backend-agnostic app state and key handling: a state machine over [`crate::term::input::KeyCode`], unit-testable without a terminal. `ui.rs` renders a `&App`; `main.rs` feeds it keys and load messages. Errors stay inline and never escape into the render loop.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+use crate::term::input::{KeyCode, KeyModifiers};
 
 use fileid_engine::pipeline::discovery::FileKind;
 
@@ -717,6 +717,29 @@ pub struct Browser {
     /// `RefCell` because rendering takes `&Browser`; the cache is per-`cwd` and
     /// cleared on navigation, so it stays bounded.
     counts: RefCell<HashMap<PathBuf, Option<DirCounts>>>,
+}
+
+#[cfg(test)]
+impl Browser {
+    /// A browser over a fixed listing with preset per-row counts, for render goldens that must not depend on the disk.
+    pub fn fixture(
+        cwd: PathBuf,
+        rows: Vec<BrowseRow>,
+        counts: Vec<(PathBuf, Option<DirCounts>)>,
+    ) -> Browser {
+        Browser {
+            cwd,
+            rows,
+            selected: 0,
+            notice: None,
+            here: DirCounts::default(),
+            files: Vec::new(),
+            files_total: 0,
+            show_hidden: false,
+            virtual_drives: false,
+            counts: RefCell::new(counts.into_iter().collect()),
+        }
+    }
 }
 
 impl Browser {

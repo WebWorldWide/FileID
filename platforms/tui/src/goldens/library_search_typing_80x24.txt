@@ -1,0 +1,71 @@
+|FileID   1 Lib   2 Ppl   3 Clean   4 Analyze   5 Tidy   6 Set                   |
+|────────────────────────────────────────────────────────────────────────────────|
+|⌕ photos█                                                              4 matches|
+|┌ Files ───────────────────────────────────┐┌ Preview ─────────────────────────┐|
+|│▌ IMG  IMG_0001.jpg                 3.5 MB││▦  no inline preview in the       │|
+|│  IMG  東 京 タ ワ ー _夜 景 .jpg                ││terminal                          │|
+|│  IMG  📷  holiday.png                2.2 M││                                  │|
+|│  IMG  👨‍👩‍👧  family.heic            1.0 MB   ││IMG_0001.jpg                      │|
+|│                                          ││/library/Photos/IMG_0001.jpg      │|
+|│                                          ││                                  │|
+|│                                          ││Kind            Photo · JPG       │|
+|│                                          ││Size            3.5 MB            │|
+|│                                          ││Modified        —                 │|
+|│                                          ││                                  │|
+|│                                          ││TAGS                              │|
+|│                                          ││none yet                          │|
+|│                                          ││                                  │|
+|│                                          ││                                  │|
+|│                                          ││                                  │|
+|│                                          ││                                  │|
+|│                                          ││                                  │|
+|└──────────────────────────────────────────┘└──────────────────────────────────┘|
+|✓ Ready · 12 files                                                              |
+| a-z  filter  Enter  done  Esc  clear                                           |
+--
+AAAAAABBBAAAAABBBCCCCCBBBCCCCCCCBBBCCCCCCCCCBBBCCCCCCBBBCCCCCBBBBBBBBBBBBBBBBBBB
+DDDDDDDDDAAAAADDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+EEBBBBBBFBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBGGGGGGGGG
+HAAAAAAAHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHIJJJJJJJJJIIIIIIIIIIIIIIIIIIIIIIIIII
+HKLMMMMMNNNNNNNNNNNNLLLLLLLLLLLLLLLLLOOOOOOHIPPPPPPPPPPPPPPPPPPPPPPPPPPPBBBBBBBI
+HBBEEEEEQRQRQRQRQRQQRQRQQQQBBBBBBBBBBBBBBBBHIPPPPPPPPBBBBBBBBBBBBBBBBBBBBBBBBBBI
+HBBEEEEEQRQQQQQQQQQQQQBBBBBBBBBBBBBBBBGGGGGHIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBI
+HBBEEEEEQRQQQQQQQQQQQQBBBBBBBBBBBBGGGGGGBBBHIAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHIPPPPPPPPPPPPPPPPPPPPPPPPPPPPBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHIGGGGGGGGGGGGGGGGBBBBBBBBBBBBBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHIGGGGGGGGGGGGGGGGBBBBBBBBBBBBBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHIGGGGGGGGGGGGGGGGBBBBBBBBBBBBBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHISSSSBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHIPPPPPPPPBBBBBBBBBBBBBBBBBBBBBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBI
+HBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBHIBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBI
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII
+TTGGGGGGGGGGGGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+UUUUUGGGGGGGBUUUUUUUGGGGGBUUUUUGGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+--
+A #ffcc00 #141417 b
+B #e6e6ea #141417
+C #91919a #141417
+D #25252c #141417
+E #a0e2ea #141417
+F #ffcc00 #141417
+G #9a9aa4 #141417
+H #5b4c15 #141417
+I #2a2a32 #141417
+J #a0e2ea #141417 b
+K #ffcc00 #352e14 b
+L #e6e6ea #352e14 b
+M #a0e2ea #352e14 b
+N #cfcfd6 #352e14 b
+O #9a9aa4 #352e14 b
+P #84848e #141417
+Q #cfcfd6 #141417
+R - -
+S #84848e #141417 b
+T #86d9a4 #141417
+U #ffcc00 #23232b b

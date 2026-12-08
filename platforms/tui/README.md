@@ -7,7 +7,9 @@ network action is a model download the user explicitly starts.
 
 The TUI links the shared Rust engine and uses its schema, migrations, file-kind
 classification, restructure rules, and IPC types. It runs natively on macOS,
-Linux, and Windows with ratatui and crossterm—no web view or telemetry.
+Linux, and Windows on its own small terminal layer (`src/term`: raw mode, key
+decoding, a diffed cell buffer, layout and widgets over libc or the Windows
+console API)—no web view, no terminal library, no telemetry.
 
 ## Install and run
 
@@ -154,4 +156,10 @@ cargo test
 
 Tests cover the state machine, DB loading and caps, scan/face-clustering IPC
 sequence, cancellation, model progress, small-terminal safety, responsive
-headers, modal behavior, and full-frame TestBackend rendering.
+headers, modal behavior, key decoding, diffed flushing, and full-frame rendering.
+`src/goldens` holds every screen at six terminal sizes, plus the width, grapheme
+and layout tables, captured from ratatui before this crate replaced it; a pass
+means the screens are cell-for-cell identical. `FILEID_TUI_BLESS=1 cargo test
+golden` rewrites them. `shared/bench/old` has `tui_parity` (every code point and
+random strings against unicode-width / unicode-segmentation, layouts against
+ratatui) and `tui_unicode_gen`, which regenerates `src/term/unicode_tables.rs`.

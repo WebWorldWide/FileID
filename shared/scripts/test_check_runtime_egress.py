@@ -385,6 +385,10 @@ class RuntimeEgressTests(unittest.TestCase):
             "platforms/windows/src/engine/src/util/content_hash.rs",
             "platforms/windows/src/engine/src/util/path_safety.rs",
             "platforms/windows/src/engine/src/util/civil_time.rs",
+            # The TUI's terminal layer: termios raw mode, the window size and a SIGWINCH
+            # handler (Unix), console modes and input records (Windows); no sockets or processes.
+            "platforms/tui/src/term/sys_unix.rs",
+            "platforms/tui/src/term/sys_windows.rs",
             # fileid-rt's child processes: std::process::Command plus the waitid / WaitForSingleObject exit watchers; no sockets.
             "shared/crates/fileid-rt/src/process.rs",
         })
