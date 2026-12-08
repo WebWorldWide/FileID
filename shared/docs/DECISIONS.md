@@ -5766,3 +5766,16 @@ Caveat: the bit-identity rests on MLX internals at mlx-swift 0.33.0 (steel GEMM'
     - RAM++ 36% slower.
   - **Op splits scaled by each inference's share of the threads:** no consistent gain.
 - **Why this is harmless:** the engine already runs pooled BGE sessions single-threaded (`BgeText`, 2026-12-08). In that configuration fileid-nn embeds 423-513 short docs/s against tract's 366-380.
+
+## 2026-12-08 — Mistral3 image prompts: FileID renders `[IMG]` and builds the prompt token IDs itself (`agent/vlm-verify`)
+
+Two faults put an image prompt for a Mistral3-architecture model in the wrong shape. Both predate the in-house tokenizer: the swift-transformers build produced the same tokens.
+
+- **Template.** The pinned Mistral Small 3.x template (d99c…) is text-only. Image parts came out as Python-style text (`[{'type': image}, …]`), so mlx-swift-lm's `Mistral3VLMProcessor` found no `[IMG]` and put the image tokens straight after BOS, ahead of the system prompt. `ChatTemplate` now renders parts as Mistral's own template does: text as written, each image as `[IMG]`, in message order. `Mistral3MessageGenerator` puts images first. The output equals what the Devstral Small 2 template (4045…) renders for the same messages, and the golden tests check that.
+- **Processor.** With `[IMG]` present, the processor decodes the prompt and re-encodes the text on each side of it with special tokens. That gives `<s><s>[SYSTEM_PROMPT]…[INST][IMG]×n<s>text[/INST]`: two BOS at the start and a third after the image. This hits Devstral Small 2 too, whose template already rendered `[IMG]`. `Mistral3PromptProcessor` is registered for `Mistral3Processor` before each vision load. It keeps the upstream image preprocessing and builds the tokens from the chat template's own IDs, with the single `[IMG]` repeated once per patch.
+
+Rejected:
+- Patching mlx-swift-lm. FileID pins it exactly and does not fork it.
+- Making `encode(text:)` skip BOS when the text already starts with one. Every other caller relies on `encode` matching Hugging Face tokenizers, and the encode goldens check that.
+
+Not changed: mlx-swift-lm's Mistral3 path never inserts `[IMG_BREAK]`/`[IMG_END]` between rows, unlike Hugging Face's Pixtral processor. Changing that is a model-side decision and needs a Mistral3 vision model that fits the test Mac.
