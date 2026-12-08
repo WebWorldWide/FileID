@@ -10,6 +10,7 @@ pub struct Scratch {
     epoch: u32,
     frontier: MinHeap,
     best: BinaryHeap<u64>,
+    found: Vec<u64>,
 }
 
 impl Scratch {
@@ -76,8 +77,9 @@ impl Index {
             }
         }
         nearest.clear();
-        let mut found: Vec<u64> = scratch.best.drain().collect();
-        found.sort_unstable();
-        nearest.extend(found.into_iter().map(unpack));
+        scratch.found.clear();
+        scratch.found.extend(scratch.best.drain());
+        scratch.found.sort_unstable();
+        nearest.extend(scratch.found.iter().copied().map(unpack));
     }
 }

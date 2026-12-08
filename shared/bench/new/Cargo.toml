@@ -8,7 +8,7 @@ description = "Benchmark binaries for the in-house components. One feature per c
 
 [features]
 http = ["dep:fileid-http", "dep:tokio"]
-ann = ["dep:fileid-ann", "dep:sha2", "dep:anyhow"]
+ann = ["dep:fileid-ann", "dep:sha2", "dep:ring", "dep:anyhow"]
 walk = []
 log = ["dep:libc", "dep:fileid-log"]
 mem = ["dep:libc"]

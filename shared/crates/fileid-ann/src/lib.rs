@@ -114,7 +114,8 @@ impl Index {
         if self.entry == NONE || k == 0 || query.len() != self.dimension {
             return Vec::new();
         }
-        let mut nearest = self.descend(query, 1, scratch);
+        let mut nearest = Vec::with_capacity(ef.max(k));
+        self.descend_into(query, 1, scratch, &mut nearest);
         self.search_layer(query, &mut nearest, ef.max(k), 0, scratch);
         nearest.truncate(k);
         nearest.into_iter().map(|(distance, id)| (id, distance)).collect()
@@ -150,19 +151,25 @@ impl Index {
 
     fn insert_all(&mut self, ef_construction: usize) {
         let mut scratch = Scratch::default();
+        let mut query = Vec::with_capacity(self.dimension);
+        let mut nearest = Vec::with_capacity(ef_construction.max(1));
+        let mut chosen = Vec::with_capacity(self.m);
+        let mut candidates = Vec::with_capacity(2 * self.m + 1);
+        let mut kept = Vec::with_capacity(2 * self.m);
         for node in 0..self.len() as u32 {
             if self.entry == NONE {
                 self.entry = node;
                 continue;
             }
             let level = self.levels[node as usize] as usize;
-            let query = self.vector(node as usize).to_vec();
+            query.clear();
+            query.extend_from_slice(self.vector(node as usize));
             let top = self.top_level();
-            let mut nearest = self.descend(&query, level + 1, &mut scratch);
+            self.descend_into(&query, level + 1, &mut scratch, &mut nearest);
             for layer in (0..=level.min(top)).rev() {
                 self.search_layer(&query, &mut nearest, ef_construction, layer, &mut scratch);
-                let chosen = self.select(&nearest, self.m);
-                self.connect(node, layer, &chosen);
+                self.select_into(&nearest, self.m, &mut chosen);
+                self.connect(node, layer, &chosen, &mut candidates, &mut kept);
             }
             if level > top {
                 self.entry = node;
@@ -170,14 +177,14 @@ impl Index {
         }
     }
 
-    /// Greedy walk from the entry point down to layer `stop`, returning the best node found there.
-    fn descend(&self, query: &[f32], stop: usize, scratch: &mut Scratch) -> Vec<(f32, u32)> {
+    /// Greedy walk from the entry point down to layer `stop`, writing the best node found there into `nearest`.
+    fn descend_into(&self, query: &[f32], stop: usize, scratch: &mut Scratch, nearest: &mut Vec<(f32, u32)>) {
         let entry = self.entry;
-        let mut nearest = vec![(self.distance_to(query, entry), entry)];
+        nearest.clear();
+        nearest.push((self.distance_to(query, entry), entry));
         for layer in (stop..=self.top_level()).rev() {
-            self.search_layer(query, &mut nearest, 1, layer, scratch);
+            self.search_layer(query, nearest, 1, layer, scratch);
         }
-        nearest
     }
 
     fn distance_to(&self, query: &[f32], node: u32) -> f32 {
@@ -186,8 +193,8 @@ impl Index {
 
     /// The diversity heuristic: walking candidates nearest first, keep one only if it is closer to the new point than to
     /// every neighbour already kept, so edges fan out in different directions instead of all pointing into one cluster.
-    fn select(&self, candidates: &[(f32, u32)], limit: usize) -> Vec<(f32, u32)> {
-        let mut kept: Vec<(f32, u32)> = Vec::with_capacity(limit);
+    fn select_into(&self, candidates: &[(f32, u32)], limit: usize, kept: &mut Vec<(f32, u32)>) {
+        kept.clear();
         for &(distance, id) in candidates {
             if kept.len() == limit {
                 break;
@@ -200,21 +207,35 @@ impl Index {
                 kept.push((distance, id));
             }
         }
-        kept
     }
 
-    fn connect(&mut self, node: u32, layer: usize, chosen: &[(f32, u32)]) {
+    fn connect(
+        &mut self,
+        node: u32,
+        layer: usize,
+        chosen: &[(f32, u32)],
+        candidates: &mut Vec<(f32, u32)>,
+        kept: &mut Vec<(f32, u32)>,
+    ) {
         let slots = self.neighbours_mut(node, layer);
         for (slot, &(_, id)) in slots.iter_mut().zip(chosen) {
             *slot = id;
         }
         for &(distance, id) in chosen {
-            self.link(id, layer, node, distance);
+            self.link(id, layer, node, distance, candidates, kept);
         }
     }
 
     /// Adds `node` to `owner`'s list; a full list is re-selected from its members plus the newcomer.
-    fn link(&mut self, owner: u32, layer: usize, node: u32, distance: f32) {
+    fn link(
+        &mut self,
+        owner: u32,
+        layer: usize,
+        node: u32,
+        distance: f32,
+        candidates: &mut Vec<(f32, u32)>,
+        kept: &mut Vec<(f32, u32)>,
+    ) {
         let capacity = self.capacity(layer);
         let list = self.neighbours(owner, layer);
         if let Some(free) = list.iter().position(|&id| id == NONE) {
@@ -222,16 +243,17 @@ impl Index {
             return;
         }
         let from = self.vector(owner as usize);
-        let mut candidates: Vec<(f32, u32)> = list
-            .iter()
-            .map(|&id| (distance::squared_l2(from, self.vector(id as usize)), id))
-            .collect();
+        candidates.clear();
+        candidates.extend(
+            list.iter()
+                .map(|&id| (distance::squared_l2(from, self.vector(id as usize)), id)),
+        );
         candidates.push((distance, node));
         candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let kept = self.select(&candidates, capacity);
+        self.select_into(candidates, capacity, kept);
         let slots = self.neighbours_mut(owner, layer);
         slots.fill(NONE);
-        for (slot, &(_, id)) in slots.iter_mut().zip(&kept) {
+        for (slot, &(_, id)) in slots.iter_mut().zip(kept.iter()) {
             *slot = id;
         }
     }
