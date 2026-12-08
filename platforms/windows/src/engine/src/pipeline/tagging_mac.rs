@@ -47,6 +47,24 @@ pub(crate) fn unload_adapters() {
     scan::unload_models();
 }
 
+/// BGE sessions for the Mac scan, whose other models run on the GPU and the Neural Engine, leaving the CPU to BGE. One
+/// session serialized a 5,156-file document folder on its embeddings (110 s, 12 s without BGE); four took it to 76 s
+/// (medians, M1 Pro, DECISIONS 2026-12-08). The portable scan keeps one: its CPU also runs CLIP and RAM++.
+/// `FILEID_BGE_SESSIONS` overrides it.
+const BGE_SESSIONS: usize = 4;
+
+fn bge_sessions(worker_count: usize) -> usize {
+    std::env::var("FILEID_BGE_SESSIONS")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|sessions| (1..=16).contains(sessions))
+        .unwrap_or_else(|| {
+            // Each concurrent run holds its own scratch buffers, a few hundred MB at the longest documents.
+            let cap = if crate::platform::memory_tier() == crate::platform::MemoryTier::Low { 1 } else { BGE_SESSIONS };
+            cap.min(worker_count.max(1))
+        })
+}
+
 /// The models this path runs: CLIP and RAM++ on MLX through the adapter (both
 /// fall back to the shared ONNX engine when MLX cannot load, RAM++ only when the
 /// installed memory allows it), BGE through the shared ONNX engine.
@@ -84,7 +102,7 @@ pub(super) fn model_stack(worker_count: usize) -> ModelStack {
         .flatten();
     let ram_plus_pool = (!ram_plus).then(cpu_ram_plus_pool).flatten();
     ModelStack {
-        bge_text: load_bge_text(),
+        bge_text: load_bge_text(bge_sessions(worker_count)),
         mobileclip_pool,
         ram_plus: ram_plus_pool,
         pool_size,
@@ -398,7 +416,7 @@ async fn document_text(row: &mut TaggedFile, text: Option<String>, models: &Arc<
     }
     if models.bge_text.is_some() {
         let (models, input) = (models.clone(), text.chars().take(EMBEDDING_CHARS).collect::<String>());
-        row.text_embedding = blocking(move || models.bge_text.as_ref().and_then(|bge| bge.lock().embed(&input).ok())).await.flatten();
+        row.text_embedding = blocking(move || models.bge_text.as_ref().and_then(|bge| crate::models::checkout(bge, 0).embed(&input).ok())).await.flatten();
     }
     row.doc_text = Some(text);
 }
@@ -623,6 +641,17 @@ impl catch_up::Analyzer for CatchUp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn documents_get_several_bge_sessions_but_never_more_than_the_workers() {
+        if std::env::var_os("FILEID_BGE_SESSIONS").is_some() {
+            return;
+        }
+        let cap = if crate::platform::memory_tier() == crate::platform::MemoryTier::Low { 1 } else { BGE_SESSIONS };
+        assert_eq!(bge_sessions(0), 1);
+        assert_eq!(bge_sessions(2), cap.min(2));
+        assert_eq!(bge_sessions(16), cap);
+    }
+
     use super::*;
 
     #[test]

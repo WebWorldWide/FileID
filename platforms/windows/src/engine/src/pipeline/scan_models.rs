@@ -179,7 +179,7 @@ impl StackKey {
     }
 
     fn of(worker_count: usize, apple_scan: bool, paths: Vec<PathBuf>) -> Self {
-        let tuning = ["FILEID_MODEL_POOL_SIZE", "FILEID_CLIP_USE_BATCH", "FILEID_RAMPLUS_BATCH_SIZE"]
+        let tuning = ["FILEID_MODEL_POOL_SIZE", "FILEID_CLIP_USE_BATCH", "FILEID_RAMPLUS_BATCH_SIZE", "FILEID_BGE_SESSIONS"]
             .into_iter()
             .map(|name| std::env::var(name).ok())
             .collect();

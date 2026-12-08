@@ -157,7 +157,8 @@ pub struct ModelStack {
     pub mobileclip_batch: Option<Arc<ClipBatchCoordinator>>,
     /// CLIP zero-shot scene labeler, scored against the per-file MobileCLIP embedding; without the text model `tags` carries only enriched extras.
     pub scene_labeler: Option<Arc<SceneLabeler>>,
-    pub bge_text: Option<Mutex<BgeText>>,
+    /// Sessions share one compiled graph, so each extra one costs only its run state. The Mac scan loads several, the portable scan one.
+    pub bge_text: Option<Vec<Mutex<BgeText>>>,
     /// RAM++ tagger pool, the primary in-scan tagger; when missing, tagging falls back to the CLIP `scene_labeler`.
     pub ram_plus: Option<Vec<Mutex<crate::models::ram_plus::RamPlusTagger>>>,
     /// RAM++ batch-coordinator path (one Session driven with batched (N,3,384,384) tensors); spawned only when `FILEID_RAMPLUS_BATCH_SIZE > 1` AND a dynamic-batch ONNX is installed. When `Some`, `ram_plus` is `None`.
@@ -343,7 +344,7 @@ impl ModelStack {
             mobileclip_pool,
             mobileclip_batch,
             scene_labeler,
-            bge_text: load_bge_text(),
+            bge_text: load_bge_text(1),
             ram_plus,
             ram_plus_batch,
             pool_size,
@@ -381,21 +382,28 @@ impl ModelStack {
     }
 }
 
-fn load_bge_text() -> Option<Mutex<BgeText>> {
+fn load_bge_text(sessions: usize) -> Option<Vec<Mutex<BgeText>>> {
     match (
         crate::models::bge_text::default_weights_path(),
         crate::models::bge_text::default_vocab_path(),
     ) {
-        (Ok(wp), Ok(vp)) if wp.exists() && vp.exists() => match BgeText::load(wp.clone(), vp) {
-            Ok(m) => {
-                fileid_log::info!(model = "BGE-small", path = %crate::platform::redact_path_for_log(&wp), "model loaded");
-                Some(Mutex::new(m))
+        (Ok(wp), Ok(vp)) if wp.exists() && vp.exists() => {
+            let mut pool = Vec::with_capacity(sessions);
+            for slot in 0..sessions.max(1) {
+                match BgeText::load(wp.clone(), vp.clone()) {
+                    Ok(m) => pool.push(Mutex::new(m)),
+                    Err(err) => {
+                        fileid_log::warn!(model = "BGE-small", slot, ?err, "model load failed; stage will skip if no session loaded");
+                        break;
+                    }
+                }
             }
-            Err(err) => {
-                fileid_log::warn!(model = "BGE-small", ?err, "model load failed; stage will skip");
-                None
+            if pool.is_empty() {
+                return None;
             }
-        },
+            fileid_log::info!(model = "BGE-small", sessions = pool.len(), path = %crate::platform::redact_path_for_log(&wp), "model loaded");
+            Some(pool)
+        }
         (Ok(wp), _) => {
             fileid_log::info!(model = "BGE-small", path = %crate::platform::redact_path_for_log(&wp), "model not installed; stage will skip");
             None
@@ -1558,11 +1566,11 @@ async fn process_file_predecoded(
             for (label, score) in keywords {
                 tagged.tags.push((label, Some(score)));
             }
-            // BGE-small embedding is sync inference under a single-Session Mutex, so it runs on the blocking pool: on an async worker each waiting doc would pin a runtime thread and starve IPC. Skipped when BGE isn't installed.
+            // BGE-small embedding is sync inference on a session pool, so it runs on the blocking pool: on an async worker each waiting doc would pin a runtime thread and starve IPC. Skipped when BGE isn't installed.
             if !coord.is_gpu_dead() && models.bge_text.is_some() && file.kind != FileKind::Other {
                 let (embed_models, embed_text) = (models.clone(), text.clone());
                 let embedded = fileid_rt::task::spawn_blocking(move || {
-                    embed_models.bge_text.as_ref().map(|bge| bge.lock().embed(&embed_text))
+                    embed_models.bge_text.as_ref().map(|bge| crate::models::checkout(bge, 0).embed(&embed_text))
                 })
                 .await
                 .unwrap_or_else(|join| Some(Err(format_err!("BGE embedding task failed: {join}"))));
