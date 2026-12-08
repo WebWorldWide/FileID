@@ -113,37 +113,43 @@ pub fn write_f32(out: &mut Vec<u8>, value: f32) {
 /// Lays out `mantissa * 10^exponent` as serde_json does: plain decimals while the decimal point falls within
 /// `(min_exp, max_digits]` digits of the start, scientific (`1.2345e-7`, `1e+30`) outside.
 ///
-/// The text is built in a stack buffer pre-filled with `'0'` (so zero padding costs nothing) and appended with one
-/// fixed-size copy; small variable-length copies were a sixth of the time spent formatting a float.
+/// All twenty digits are written in three independent blocks and the text is assembled with fixed-size copies from
+/// buffers padded with `'0'`: a digit-by-digit loop and small variable-length copies cost more than Ryu itself.
 fn layout(out: &mut Vec<u8>, mantissa: u64, exponent: i32, max_digits: isize, min_exp: isize) {
-    let mut text = [b'0'; 48];
+    let mut digits = [b'0'; 48];
+    let low = (mantissa % 100_000_000) as u32;
+    let rest = mantissa / 100_000_000;
+    if rest != 0 {
+        write4(&mut digits, 0, (rest / 100_000_000) as u32);
+        write8(&mut digits, 4, (rest % 100_000_000) as u32);
+    }
+    write8(&mut digits, 12, low);
     let length = decimal_length(mantissa) as isize;
+    let first = 20 - length as usize;
     let kk = length + exponent as isize;
+    let mut text = [b'0'; 64];
     let used = if 0 <= exponent && kk <= max_digits {
-        digits_ending_at(&mut text, length as usize, mantissa);
-        let point = kk as usize;
-        text[point] = b'.';
-        point + 2
-    } else if 0 < kk && kk <= max_digits {
-        let fraction = (-exponent) as usize;
-        let scale = POW10[fraction];
-        digits_ending_at(&mut text, kk as usize, mantissa / scale);
+        text[..24].copy_from_slice(&digits[first..first + 24]);
         text[kk as usize] = b'.';
-        digits_ending_at(&mut text, kk as usize + 1 + fraction, mantissa % scale);
-        kk as usize + 1 + fraction
+        kk as usize + 2
+    } else if 0 < kk && kk <= max_digits {
+        let point = kk as usize;
+        text[..24].copy_from_slice(&digits[first..first + 24]);
+        text[point] = b'.';
+        text[point + 1..point + 25].copy_from_slice(&digits[first + point..first + point + 24]);
+        length as usize + 1
     } else if min_exp < kk && kk <= 0 {
+        let start = 2 + (-kk) as usize;
         text[1] = b'.';
-        let end = 2 + (-kk) as usize + length as usize;
-        digits_ending_at(&mut text, end, mantissa);
-        end
+        text[start..start + 24].copy_from_slice(&digits[first..first + 24]);
+        start + length as usize
     } else {
-        let scale = POW10[length as usize - 1];
-        text[0] = b'0' + (mantissa / scale) as u8;
+        text[0] = digits[first];
         let mut end = 1;
         if length > 1 {
             text[1] = b'.';
-            end = 1 + length as usize;
-            digits_ending_at(&mut text, end, mantissa % scale);
+            text[2..26].copy_from_slice(&digits[first + 1..first + 25]);
+            end = length as usize + 1;
         }
         text[end] = b'e';
         end += 1;
@@ -155,46 +161,42 @@ fn layout(out: &mut Vec<u8>, mantissa: u64, exponent: i32, max_digits: isize, mi
             text[end] = b'-';
             end += 1;
         }
-        let power = power.unsigned_abs() as u64;
-        let width = decimal_length(power) as usize;
-        digits_ending_at(&mut text, end + width, power);
-        end + width
+        let power = power.unsigned_abs();
+        if power >= 100 {
+            text[end] = b'0' + (power / 100) as u8;
+            end += 1;
+        }
+        if power >= 10 {
+            let pair = (power % 100) * 2;
+            text[end..end + 2].copy_from_slice(&PAIRS[pair..pair + 2]);
+            end += 2;
+        } else {
+            text[end] = b'0' + power as u8;
+            end += 1;
+        }
+        end
     };
     let at = out.len();
     out.extend_from_slice(&text);
     out.truncate(at + used);
 }
 
-const POW10: [u64; 20] = {
-    let mut table = [1u64; 20];
-    let mut i = 1;
-    while i < 20 {
-        table[i] = table[i - 1] * 10;
-        i += 1;
-    }
-    table
-};
-
 #[inline]
 fn decimal_length(n: u64) -> u32 {
     if n == 0 { 1 } else { n.ilog10() + 1 }
 }
 
-/// Writes the significant digits of `n` so they end just before `end`; the leading positions keep what they held.
 #[inline]
-fn digits_ending_at(text: &mut [u8; 48], mut end: usize, mut n: u64) {
-    while n >= 100 {
-        let pair = (n % 100) as usize * 2;
-        n /= 100;
-        end -= 2;
-        text[end..end + 2].copy_from_slice(&PAIRS[pair..pair + 2]);
-    }
-    if n >= 10 {
-        let pair = n as usize * 2;
-        text[end - 2..end].copy_from_slice(&PAIRS[pair..pair + 2]);
-    } else if n > 0 {
-        text[end - 1] = b'0' + n as u8;
-    }
+fn write4(buf: &mut [u8; 48], at: usize, n: u32) {
+    let (high, low) = ((n / 100) as usize * 2, (n % 100) as usize * 2);
+    buf[at..at + 2].copy_from_slice(&PAIRS[high..high + 2]);
+    buf[at + 2..at + 4].copy_from_slice(&PAIRS[low..low + 2]);
+}
+
+#[inline]
+fn write8(buf: &mut [u8; 48], at: usize, n: u32) {
+    write4(buf, at, n / 10_000);
+    write4(buf, at + 4, n % 10_000);
 }
 
 /// Re-indents compact JSON the way serde_json's pretty printer lays it out: two spaces, `"key": value`, and `[]` / `{}`
