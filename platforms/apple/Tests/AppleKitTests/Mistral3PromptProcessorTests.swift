@@ -53,8 +53,10 @@ struct Mistral3PromptProcessorTests {
         let tokens = prepared.text.tokens.asArray(Int.self)
 
         let patches = (84 / 14 / 2) * (56 / 14 / 2)
-        let expected = [1, 17] + tokenizer.encode(text: system, addSpecialTokens: false) + [18, 3]
-            + Array(repeating: 10, count: patches) + tokenizer.encode(text: prompt, addSpecialTokens: false) + [4]
+        let systemIDs: [Int] = tokenizer.encode(text: system, addSpecialTokens: false)
+        let promptIDs: [Int] = tokenizer.encode(text: prompt, addSpecialTokens: false)
+        let head: [Int] = [1, 17] + systemIDs + [18, 3]
+        let expected: [Int] = head + Array(repeating: 10, count: patches) + promptIDs + [4]
         #expect(tokens == expected)
         #expect(prepared.text.mask?.shape == prepared.text.tokens.shape)
 
@@ -67,7 +69,7 @@ struct Mistral3PromptProcessorTests {
 
         let textOnly = try await processor.prepare(input: UserInput(chat: [.system(system), .user(prompt, images: [], videos: [])],
                                                                     additionalContext: ["enable_thinking": false]))
-        #expect(textOnly.text.tokens.asArray(Int.self) == [1, 17] + tokenizer.encode(text: system, addSpecialTokens: false) + [18, 3]
-            + tokenizer.encode(text: prompt, addSpecialTokens: false) + [4])
+        let textOnlyExpected: [Int] = head + promptIDs + [4]
+        #expect(textOnly.text.tokens.asArray(Int.self) == textOnlyExpected)
     }
 }
