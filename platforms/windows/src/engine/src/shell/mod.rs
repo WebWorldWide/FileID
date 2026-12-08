@@ -2471,11 +2471,10 @@ pub mod heic {
             max_pixels: MAX_HEIC_PIXELS,
             ..fileid_image::Limits::default()
         };
-        let rgb = fileid_image::decode(&bytes, &limits)
-            .context("decode converted heic png")?
-            .into_rgb();
-        let (w, h) = (rgb.width(), rgb.height());
-        Ok((rgb.into_data(), w, h))
+        let img = fileid_image::decode(&bytes, &limits)
+            .context("decode converted heic png")?;
+        let (w, h) = img.dimensions();
+        Ok((img.into_rgb(), w, h))
     }
 
     struct TempOutputDir(PathBuf);
