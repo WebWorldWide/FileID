@@ -52,6 +52,32 @@ pub fn isa() -> Isa {
     })
 }
 
+/// The kernel for an A operand of `m` rows: AMX tiles are 32 rows tall, so shorter operands
+/// run on the vector unit instead of filling half-empty tiles.
+pub fn isa_for_rows(m: usize) -> Isa {
+    let isa = isa();
+    #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+    if isa == Isa::Amx && m < amx::MR {
+        return Isa::Neon;
+    }
+    let _ = m;
+    isa
+}
+
+/// Columns per B panel that pair with the packed A operand `a`.
+pub fn b_panel_for(a: &Packed) -> usize {
+    isa_with(Some(a.panel), None).nr()
+}
+
+/// The kernel whose panels have `mr` rows (A) or `nr` columns (B), among those this CPU runs.
+fn isa_with(mr: Option<usize>, nr: Option<usize>) -> Isa {
+    let fits = |isa: Isa| mr.is_none_or(|mr| mr == isa.mr()) && nr.is_none_or(|nr| nr == isa.nr());
+    [isa(), isa_for_rows(0)]
+        .into_iter()
+        .find(|isa| fits(*isa))
+        .expect("operands packed for a kernel this CPU does not run")
+}
+
 impl Isa {
     pub fn mr(self) -> usize {
         match self {
@@ -161,6 +187,35 @@ impl Packed {
     }
 
     /// The panels, `panels · depth · panel` floats.
+    /// Panels laid out in `buffer` (a recycled allocation whose contents do not matter), so a
+    /// per-run operand does not fault in fresh pages each time.
+    pub fn in_buffer(mut buffer: Vec<f32>, len: usize, depth: usize, panel: usize) -> Packed {
+        let size = Self::buffer_len(len, depth, panel);
+        if buffer.len() < size {
+            buffer.resize(size, 0.0);
+        }
+        let start = buffer.as_ptr().align_offset(ALIGN).min(ALIGN / 4);
+        Packed {
+            len,
+            depth,
+            panel,
+            store: Store::F32 { data: buffer, start },
+        }
+    }
+
+    /// Floats [`Packed::in_buffer`] needs for these panels.
+    pub fn buffer_len(len: usize, depth: usize, panel: usize) -> usize {
+        len.div_ceil(panel) * depth * panel + ALIGN / 4
+    }
+
+    /// The allocation behind f32 panels, for reuse.
+    pub fn into_buffer(self) -> Option<Vec<f32>> {
+        match self.store {
+            Store::F32 { data, .. } => Some(data),
+            Store::F16(_) => None,
+        }
+    }
+
     pub fn panels_mut(&mut self) -> &mut [f32] {
         let size = self.len.div_ceil(self.panel) * self.depth * self.panel;
         match &mut self.store {
@@ -205,6 +260,17 @@ pub fn pack_b_half(data: &[u16], k: usize, n: usize, rs: usize, cs: usize) -> Pa
 
 impl Packed {}
 
+/// A full panel of `N` contiguous source columns per depth step, copied with a fixed size so the
+/// copies inline instead of calling `memmove` for every few bytes.
+fn copy_columns<T: Copy, const N: usize>(src: Strided<'_, T>, i0: usize, depth: usize, chunk: &mut [T]) -> bool {
+    let (panels, _) = chunk.as_chunks_mut::<N>();
+    for (p, dst) in panels[..depth].iter_mut().enumerate() {
+        let start = p * src.cs + i0;
+        *dst = src.data[start..start + N].try_into().expect("a full panel of columns");
+    }
+    true
+}
+
 pub fn pack_into<T: Copy + Default + Send + Sync>(
     src: Strided<'_, T>,
     len: usize,
@@ -232,9 +298,19 @@ pub fn pack_into<T: Copy + Default + Send + Sync>(
                 }
             }
         } else if src.rs == 1 {
-            for p in 0..depth {
-                let col = &src.data[p * src.cs + i0..p * src.cs + i0 + rows];
-                chunk[p * panel..p * panel + rows].copy_from_slice(col);
+            let copied = rows == panel
+                && match panel {
+                    8 => copy_columns::<T, 8>(src, i0, depth, chunk),
+                    12 => copy_columns::<T, 12>(src, i0, depth, chunk),
+                    16 => copy_columns::<T, 16>(src, i0, depth, chunk),
+                    32 => copy_columns::<T, 32>(src, i0, depth, chunk),
+                    _ => false,
+                };
+            if !copied {
+                for p in 0..depth {
+                    let col = &src.data[p * src.cs + i0..p * src.cs + i0 + rows];
+                    chunk[p * panel..p * panel + rows].copy_from_slice(col);
+                }
             }
         } else {
             for p in 0..depth {
@@ -324,6 +400,8 @@ impl Epilogue<'_> {
 }
 
 const KC: usize = 512;
+/// Column panels finished before the epilogue runs over them, so it sweeps long rows still in cache.
+const EPILOGUE_PANELS: usize = 16;
 
 struct OutPtr(*mut f32);
 // SAFETY: tasks write disjoint tiles of the output.
@@ -338,13 +416,9 @@ impl OutPtr {
 /// `C (m×n, rows ldc apart) = A·B`, then the epilogue. `a` is packed in `MR` panels and `b` in
 /// `NR` panels of the current ISA, both of depth `k`.
 pub fn gemm(a: &Packed, b: &Packed, c: &mut [f32], ldc: usize, epilogue: &Epilogue<'_>) {
-    let isa = isa();
+    let isa = isa_with(Some(a.panel), Some(b.panel));
     let (m, n, k) = (a.len, b.len, a.depth);
     assert_eq!(b.depth, k, "operand depths differ");
-    assert!(
-        a.panel == isa.mr() && b.panel == isa.nr(),
-        "operands packed for another kernel"
-    );
     assert!(!a.is_half(), "the A operand is never half precision");
     if m == 0 || n == 0 {
         return;
@@ -361,7 +435,10 @@ pub fn gemm(a: &Packed, b: &Packed, c: &mut [f32], ldc: usize, epilogue: &Epilog
     let (pm, pn) = (a.panels(), b.panels());
     let threads = pool::width();
     let flops = m * n * k;
-    let m_block = pm.min((128 / mr).max(1));
+    // Half-precision B panels are widened once per task, so tasks over half weights take more rows
+    // each to spread that cost over more products.
+    let block_rows = if b.is_half() { 1024 } else { 128 };
+    let m_block = pm.min((block_rows / mr).max(1));
     let tm = pm.div_ceil(m_block);
     let wanted = if flops < 1 << 16 { 1 } else { threads * 3 };
     let tn = wanted.div_ceil(tm).clamp(1, pn);
@@ -382,55 +459,58 @@ pub fn gemm(a: &Packed, b: &Packed, c: &mut [f32], ldc: usize, epilogue: &Epilog
         while k0 < k {
             let kc = KC.min(k - k0);
             let first = k0 == 0;
-            for jp in pn0..pn1 {
-                let j0 = jp * nr;
-                let cols = nr.min(n - j0);
-                let bp = match &b.store {
-                    // SAFETY: panel `jp` exists and holds `k · nr` floats; `k0 + kc <= k`.
-                    Store::F32 { .. } => unsafe { b.panel_ptr(jp).add(k0 * nr) },
-                    Store::F16(half) => {
-                        let from = (jp * k + k0) * nr;
-                        let (buf, start) = &mut wide;
-                        let dst = &mut buf[*start..*start + kc * nr];
-                        crate::tensor::widen_f16(&half[from..from + kc * nr], dst);
-                        dst.as_ptr()
-                    }
-                };
-                for ip in pm0..pm1 {
-                    let i0 = ip * mr;
-                    let rows = mr.min(m - i0);
-                    // SAFETY: as for `bp`, with `mr`.
-                    let ap = unsafe { a.panel_ptr(ip).add(k0 * mr) };
-                    if rows == mr && cols == nr {
-                        // SAFETY: the tile `i0..i0+mr × j0..j0+nr` lies inside `c` (checked
-                        // above) and no other task writes it.
-                        unsafe { isa.kernel(kc, ap, bp, out.get().add(i0 * ldc + j0), ldc, first) };
-                    } else {
-                        if !first {
-                            for r in 0..rows {
-                                for q in 0..cols {
-                                    // SAFETY: inside this task's tile of `c`.
-                                    edge[r * nr + q] = unsafe { *out.get().add((i0 + r) * ldc + j0 + q) };
+            for g0 in (pn0..pn1).step_by(EPILOGUE_PANELS) {
+                let g1 = (g0 + EPILOGUE_PANELS).min(pn1);
+                for jp in g0..g1 {
+                    let j0 = jp * nr;
+                    let cols = nr.min(n - j0);
+                    let bp = match &b.store {
+                        // SAFETY: panel `jp` exists and holds `k · nr` floats; `k0 + kc <= k`.
+                        Store::F32 { .. } => unsafe { b.panel_ptr(jp).add(k0 * nr) },
+                        Store::F16(half) => {
+                            let from = (jp * k + k0) * nr;
+                            let (buf, start) = &mut wide;
+                            let dst = &mut buf[*start..*start + kc * nr];
+                            crate::tensor::widen_f16(&half[from..from + kc * nr], dst);
+                            dst.as_ptr()
+                        }
+                    };
+                    for ip in pm0..pm1 {
+                        let i0 = ip * mr;
+                        let rows = mr.min(m - i0);
+                        // SAFETY: as for `bp`, with `mr`.
+                        let ap = unsafe { a.panel_ptr(ip).add(k0 * mr) };
+                        if rows == mr && cols == nr {
+                            // SAFETY: the tile `i0..i0+mr × j0..j0+nr` lies inside `c` (checked
+                            // above) and no other task writes it.
+                            unsafe { isa.kernel(kc, ap, bp, out.get().add(i0 * ldc + j0), ldc, first) };
+                        } else {
+                            // SAFETY: row `r < rows` of this task's tile, `cols` floats inside `c`.
+                            let line = |r: usize| unsafe {
+                                std::slice::from_raw_parts_mut(out.get().add((i0 + r) * ldc + j0), cols)
+                            };
+                            if !first {
+                                for r in 0..rows {
+                                    edge[r * nr..r * nr + cols].copy_from_slice(line(r));
                                 }
                             }
-                        }
-                        // SAFETY: `edge` holds `mr × nr` floats with rows `nr` apart.
-                        unsafe { isa.kernel(kc, ap, bp, edge.as_mut_ptr(), nr, first) };
-                        for r in 0..rows {
-                            for q in 0..cols {
-                                // SAFETY: inside this task's tile of `c`.
-                                unsafe { *out.get().add((i0 + r) * ldc + j0 + q) = edge[r * nr + q] };
+                            // SAFETY: `edge` holds `mr × nr` floats with rows `nr` apart.
+                            unsafe { isa.kernel(kc, ap, bp, edge.as_mut_ptr(), nr, first) };
+                            for r in 0..rows {
+                                line(r).copy_from_slice(&edge[r * nr..r * nr + cols]);
                             }
                         }
                     }
-                    if k0 + kc == k {
-                        let start = i0 * ldc + j0;
-                        let span = (rows - 1) * ldc + cols;
-                        debug_assert!(start + span <= c_len);
-                        // SAFETY: the tile is this task's alone and lies inside `c`.
-                        let tile = unsafe { std::slice::from_raw_parts_mut(out.get().add(start), span) };
-                        epilogue.apply(tile, ldc, i0, rows, j0, cols);
-                    }
+                }
+                if k0 + kc == k {
+                    let (i0, j0) = (pm0 * mr, g0 * nr);
+                    let (rows, cols) = ((pm1 * mr).min(m) - i0, (g1 * nr).min(n) - j0);
+                    let start = i0 * ldc + j0;
+                    let span = (rows - 1) * ldc + cols;
+                    debug_assert!(start + span <= c_len);
+                    // SAFETY: the block is this task's alone and lies inside `c`.
+                    let block = unsafe { std::slice::from_raw_parts_mut(out.get().add(start), span) };
+                    epilogue.apply(block, ldc, i0, rows, j0, cols);
                 }
             }
             k0 += kc;
@@ -441,26 +521,50 @@ pub fn gemm(a: &Packed, b: &Packed, c: &mut [f32], ldc: usize, epilogue: &Epilog
 
 /// `C (m×n) = A (m×k, strided) · B`, packing `A` on the way.
 pub fn gemm_a(a: Strided<'_>, m: usize, b: &Packed, c: &mut [f32], ldc: usize, epilogue: &Epilogue<'_>) {
-    let packed = pack(a, m, b.depth, isa().mr());
-    gemm(&packed, b, c, ldc, epilogue);
+    let mr = isa_with(None, Some(b.panel)).mr();
+    with_scratch(&SCRATCH_A, a, m, b.depth, mr, |packed| {
+        gemm(packed, b, c, ldc, epilogue)
+    });
+}
+
+thread_local! {
+    /// Per-call packed operands, kept so each product does not allocate (and fault in) new panels.
+    static SCRATCH_A: std::cell::Cell<Vec<f32>> = const { std::cell::Cell::new(Vec::new()) };
+    static SCRATCH_B: std::cell::Cell<Vec<f32>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// Packs `src` into this thread's `slot` buffer for the duration of `f`.
+fn with_scratch<R>(
+    slot: &'static std::thread::LocalKey<std::cell::Cell<Vec<f32>>>,
+    src: Strided<'_>,
+    len: usize,
+    depth: usize,
+    panel: usize,
+    f: impl FnOnce(&Packed) -> R,
+) -> R {
+    let mut packed = Packed::in_buffer(slot.take(), len, depth, panel);
+    pack_into(src, len, depth, panel, packed.panels_mut());
+    let result = f(&packed);
+    if let Some(buffer) = packed.into_buffer() {
+        slot.set(buffer);
+    }
+    result
 }
 
 /// `C = A · B` with both operands strided (`A[i][p] = a[i·rs + p·cs]`, `B[p][j] = b[p·rs + j·cs]`),
 /// packing both.
 pub fn gemm_ab(a: Strided<'_>, b: Strided<'_>, m: usize, n: usize, k: usize, c: &mut [f32], ldc: usize) {
-    let isa = isa();
-    let pa = pack(a, m, k, isa.mr());
-    let pb = pack(
-        Strided {
-            data: b.data,
-            rs: b.cs,
-            cs: b.rs,
-        },
-        n,
-        k,
-        isa.nr(),
-    );
-    gemm(&pa, &pb, c, ldc, &Epilogue::NONE);
+    let isa = isa_for_rows(m);
+    let bt = Strided {
+        data: b.data,
+        rs: b.cs,
+        cs: b.rs,
+    };
+    with_scratch(&SCRATCH_A, a, m, k, isa.mr(), |pa| {
+        with_scratch(&SCRATCH_B, bt, n, k, isa.nr(), |pb| {
+            gemm(pa, pb, c, ldc, &Epilogue::NONE)
+        })
+    });
 }
 
 /// Packs a `k × n` weight (element `(p, j)` at `data[p·rs + j·cs]`) for the B role.
@@ -470,7 +574,7 @@ pub fn pack_b(data: &[f32], k: usize, n: usize, rs: usize, cs: usize) -> Packed 
 
 /// Packs an `m × k` weight for the A role.
 pub fn pack_a(data: &[f32], m: usize, k: usize, rs: usize, cs: usize) -> Packed {
-    pack(Strided { data, rs, cs }, m, k, isa().mr())
+    pack(Strided { data, rs, cs }, m, k, isa_for_rows(m).mr())
 }
 
 #[cfg(test)]

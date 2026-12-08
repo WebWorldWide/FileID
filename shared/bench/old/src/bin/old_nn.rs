@@ -1,4 +1,4 @@
-//! tract 0.23.11, compiled the way the engine's `models/inference.rs` did before fileid-nn: fixed input facts,
+//! tract 0.23.11, compiled the way the engine's `models/inference.rs` did before fileid-nn: fixed input facts (a symbolic sequence for BGE),
 //! decluttered, f16 graphs widened to f32, optimized, on tract's named multithread executor.
 use std::sync::Arc;
 
@@ -13,16 +13,24 @@ impl Runtime for Tract {
 
     fn load(&self, path: &str, inputs: &[Input]) -> Self::Model {
         let mut model = tract_onnx::onnx().model_for_path(path).unwrap();
+        let sequence: TDim = model.sym("S").into();
         for (index, input) in inputs.iter().enumerate() {
+            let dims = |shape: &[usize]| -> Vec<TDim> {
+                shape
+                    .iter()
+                    .enumerate()
+                    .map(|(axis, d)| {
+                        if path.contains("bge") && axis == 1 {
+                            sequence.clone()
+                        } else {
+                            TDim::from(*d)
+                        }
+                    })
+                    .collect()
+            };
             let fact = match input {
-                Input::F32(shape, _) => InferenceFact::dt_shape(
-                    f32::datum_type(),
-                    shape.iter().map(|d| TDim::from(*d)).collect::<Vec<_>>(),
-                ),
-                Input::I64(shape, _) => InferenceFact::dt_shape(
-                    i64::datum_type(),
-                    shape.iter().map(|d| TDim::from(*d)).collect::<Vec<_>>(),
-                ),
+                Input::F32(shape, _) => InferenceFact::dt_shape(f32::datum_type(), dims(shape)),
+                Input::I64(shape, _) => InferenceFact::dt_shape(i64::datum_type(), dims(shape)),
             };
             model.set_input_fact(index, fact).unwrap();
         }

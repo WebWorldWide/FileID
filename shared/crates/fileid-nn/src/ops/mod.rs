@@ -110,6 +110,13 @@ impl Ctx {
         }
     }
 
+    /// Returns a scratch buffer for later `alloc`s.
+    pub fn give_back(&mut self, buffer: Vec<f32>) {
+        if buffer.capacity() >= 1024 {
+            self.free.push(buffer);
+        }
+    }
+
     pub fn recycle(&mut self, tensor: Tensor) {
         if let Data::F32(v) = tensor.data
             && v.capacity() >= 1024

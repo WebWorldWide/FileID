@@ -13,8 +13,8 @@ Everything here is written from the ONNX operator specification and published al
 | `src/graph.rs` | Dtype inference, constant folding, pruning, no-op cast removal, fusions (LayerNorm, GELU and QuickGELU, MatMul/Gemm + bias + ReLU, Conv + BatchNorm + ReLU/PReLU, BatchNorm as affine, Mul + ReduceSum as a weighted sum) |
 | `src/plan.rs` | Per-input-shape plans: resolved shapes, last-use buffer release, in-place reuse, per-operator profiling |
 | `src/ops` | Operators: elementwise and broadcast, layout, reductions, normalization, softmax, convolution (im2col, pointwise, depthwise), pooling, resize, pad |
-| `src/gemm` | Packed GEMM with fused bias and activation epilogues; scalar (4x8), NEON (8x12), AVX2+FMA (6x16, runtime-detected) and Apple AMX (32x32) micro-kernels |
-| `src/pool.rs` | Persistent worker pool shared by every session; a caller that finds it busy runs its work itself |
+| `src/gemm` | Packed GEMM with fused bias and activation epilogues; scalar (4x8), NEON (8x12), AVX2+FMA (6x16, runtime-detected) and Apple AMX (32x32) micro-kernels, AMX for operands of 32 rows or more and NEON below |
+| `src/pool.rs` | Persistent worker pool shared by every session: concurrent sessions publish their work in slots of their own and idle threads serve any of them |
 | `tests/robustness.rs` | Hand-encoded model, every truncation, 20,000 random mutations and huge declared sizes: errors, never panics |
 | `examples/dump.rs` | Prints a model's operators, attributes and initializer types |
 

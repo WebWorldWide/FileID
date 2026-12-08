@@ -1,7 +1,8 @@
 //! A persistent worker pool (the design of `fileid-llm`'s): workers spin briefly for new work,
 //! then sleep, so an inference's hundreds of small operators do not pay thread wake-up latency
-//! each time. One process-wide pool serves every session; a caller that finds it busy runs its
-//! chunks itself, so concurrent sessions share the cores instead of queueing.
+//! each time. One process-wide pool serves every session: each concurrent caller publishes its
+//! job in a slot of its own and idle workers take chunks from any open slot, so sessions running
+//! at once share the cores. A caller that finds every slot taken runs its chunks itself.
 
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -11,10 +12,11 @@ use std::thread::JoinHandle;
 type Task = &'static (dyn Fn(usize) + Sync);
 
 const SPINS_BEFORE_SLEEP: u32 = 20_000;
+const SLOTS: usize = 8;
 
 /// The claim word packs a job generation, its chunk count and the next unclaimed chunk, so one
 /// compare-and-swap both validates and takes a chunk and a late worker can never pair one job's
-/// chunk count with another's index. 24 generation bits wrap after 16 million jobs.
+/// chunk count with another's index. 24 generation bits wrap after 16 million jobs per slot.
 const INDEX_BITS: u32 = 20;
 const INDEX_MASK: u64 = (1 << INDEX_BITS) - 1;
 const GENERATION_SHIFT: u32 = 2 * INDEX_BITS;
@@ -23,72 +25,78 @@ fn claim_word(generation: u32, chunks: u64) -> u64 {
     (u64::from(generation) << GENERATION_SHIFT) | (chunks << INDEX_BITS)
 }
 
-fn generation_of(word: u64) -> u64 {
-    word >> GENERATION_SHIFT
-}
-
 /// Keeps a hot atomic alone on its cache line (128 bytes on Apple silicon) so workers claiming
-/// chunks do not invalidate the line the caller spins on.
+/// chunks do not invalidate the line a caller spins on.
 #[repr(align(128))]
 struct Padded<T>(T);
 
-/// The current job's closure, written only by `run` before it publishes a claim word.
+/// A slot's current closure, written only by the slot's owner before it publishes a claim word.
 struct TaskCell(UnsafeCell<Option<Task>>);
 
-// SAFETY: `run` writes the cell only while no chunk of the previous job is unfinished, and a
-// worker reads it only after winning a chunk of the job whose closure it holds.
+// SAFETY: an owner writes the cell only while no chunk of the slot's previous job is unfinished,
+// and a worker reads it only after winning a chunk of the job whose closure it holds.
 unsafe impl Sync for TaskCell {}
 
-struct Shared {
+struct Slot {
     claim: Padded<AtomicU64>,
     done: Padded<AtomicU64>,
     task: TaskCell,
+    /// Held by the caller whose job the slot carries.
+    owned: AtomicBool,
+    /// Bumped by each owner; only the owner touches it.
+    generation: AtomicU32,
+    /// Set when a task panicked; the owner re-raises it once every chunk has finished.
+    panicked: AtomicBool,
+}
+
+struct Shared {
+    slots: [Slot; SLOTS],
+    /// Bumped after every publish so a worker that found nothing to do knows to look again.
+    epoch: Padded<AtomicU64>,
     sleepers: AtomicU32,
     sleep: Mutex<()>,
     wake: Condvar,
     shutdown: AtomicBool,
-    /// Set when a task panicked; `run` re-raises it once every chunk has finished.
-    panicked: AtomicBool,
 }
 
 pub struct Pool {
     shared: Arc<Shared>,
     handles: Vec<JoinHandle<()>>,
-    generation: Mutex<u32>,
 }
 
 impl Pool {
     /// `threads` counts the caller; `threads - 1` workers are spawned.
     pub fn new(threads: usize) -> Self {
         let shared = Arc::new(Shared {
-            claim: Padded(AtomicU64::new(0)),
-            done: Padded(AtomicU64::new(0)),
-            task: TaskCell(UnsafeCell::new(None)),
+            slots: std::array::from_fn(|_| Slot {
+                claim: Padded(AtomicU64::new(0)),
+                done: Padded(AtomicU64::new(0)),
+                task: TaskCell(UnsafeCell::new(None)),
+                owned: AtomicBool::new(false),
+                generation: AtomicU32::new(0),
+                panicked: AtomicBool::new(false),
+            }),
+            epoch: Padded(AtomicU64::new(0)),
             sleepers: AtomicU32::new(0),
             sleep: Mutex::new(()),
             wake: Condvar::new(),
             shutdown: AtomicBool::new(false),
-            panicked: AtomicBool::new(false),
         });
         let handles = (1..threads.max(1))
-            .map(|_| {
+            .map(|id| {
                 let shared = Arc::clone(&shared);
-                std::thread::spawn(move || worker(&shared))
+                std::thread::spawn(move || worker(&shared, id))
             })
             .collect();
-        Self {
-            shared,
-            handles,
-            generation: Mutex::new(0),
-        }
+        Self { shared, handles }
     }
 
     pub fn threads(&self) -> usize {
         self.handles.len() + 1
     }
 
-    /// Runs `f(0..chunks)` across the pool and returns once every chunk has finished. When another
-    /// caller holds the pool the chunks run on this thread instead of waiting for it.
+    /// Runs `f(0..chunks)` across the pool and returns once every chunk has finished. When every
+    /// slot carries another caller's job the chunks run on this thread instead.
     pub fn run(&self, chunks: usize, f: &(dyn Fn(usize) + Sync)) {
         if chunks == 0 {
             return;
@@ -98,33 +106,45 @@ impl Pool {
             return;
         }
         assert!((chunks as u64) <= INDEX_MASK, "{chunks} chunks exceed the pool's limit");
-        let mut generation = match self.generation.try_lock() {
-            Ok(guard) => guard,
-            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => {
-                (0..chunks).for_each(f);
-                return;
-            }
+        let Some(slot) = self.shared.slots.iter().find(|slot| {
+            slot.owned
+                .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+                .is_ok()
+        }) else {
+            (0..chunks).for_each(f);
+            return;
         };
-        *generation = (generation.wrapping_add(1) & 0x00ff_ffff).max(1);
+        let generation = (slot.generation.load(Ordering::Relaxed).wrapping_add(1) & 0x00ff_ffff).max(1);
+        slot.generation.store(generation, Ordering::Relaxed);
         // SAFETY: the lifetime is erased only so workers can hold the reference. `run` does not
         // return until `done == chunks`, and a worker dereferences the task only after winning a
         // chunk of this job, so no worker touches `f` after this function returns.
         let task: Task = unsafe { std::mem::transmute::<&(dyn Fn(usize) + Sync), Task>(f) };
-        // SAFETY: the previous job finished (`done == chunks`) before its `run` returned and
-        // `generation` serialises callers, so no worker holds a chunk that reads the cell.
-        unsafe { *self.shared.task.0.get() = Some(task) };
-        self.shared.done.0.store(0, Ordering::Relaxed);
-        let word = claim_word(*generation, chunks as u64);
-        self.shared.claim.0.store(word, Ordering::SeqCst);
+        // SAFETY: owning the slot means its previous job finished (`done == chunks`) before that
+        // owner released it, so no worker holds a chunk that reads the cell.
+        unsafe { *slot.task.0.get() = Some(task) };
+        slot.done.0.store(0, Ordering::Relaxed);
+        slot.claim
+            .0
+            .store(claim_word(generation, chunks as u64), Ordering::SeqCst);
+        self.shared.epoch.0.fetch_add(1, Ordering::SeqCst);
         if self.shared.sleepers.load(Ordering::SeqCst) > 0 {
             drop(self.shared.sleep.lock().unwrap_or_else(|e| e.into_inner()));
             self.shared.wake.notify_all();
         }
 
-        claim_loop(&self.shared);
+        claim_loop(slot);
         let mut spins = 0u32;
-        while self.shared.done.0.load(Ordering::Acquire) < chunks as u64 {
+        while slot.done.0.load(Ordering::Acquire) < chunks as u64 {
+            if self
+                .shared
+                .slots
+                .iter()
+                .any(|other| !std::ptr::eq(other, slot) && claim_loop(other))
+            {
+                spins = 0;
+                continue;
+            }
             spins += 1;
             if spins > 4000 {
                 std::thread::yield_now();
@@ -132,7 +152,9 @@ impl Pool {
                 std::hint::spin_loop();
             }
         }
-        if self.shared.panicked.swap(false, Ordering::AcqRel) {
+        let panicked = slot.panicked.swap(false, Ordering::AcqRel);
+        slot.owned.store(false, Ordering::Release);
+        if panicked {
             panic!("a pool task panicked");
         }
     }
@@ -149,15 +171,17 @@ impl<T> SendPtr<T> {
     }
 }
 
-/// Takes and runs chunks of whatever job the claim word currently describes until none is left.
-fn claim_loop(shared: &Shared) {
+/// Takes and runs chunks of whatever job the slot's claim word currently describes until none is
+/// left; returns whether it ran any.
+fn claim_loop(slot: &Slot) -> bool {
+    let mut ran = false;
     loop {
-        let current = shared.claim.0.load(Ordering::Acquire);
+        let current = slot.claim.0.load(Ordering::Acquire);
         let index = current & INDEX_MASK;
         if index >= (current >> INDEX_BITS) & INDEX_MASK {
-            return;
+            return ran;
         }
-        if shared
+        if slot
             .claim
             .0
             .compare_exchange_weak(current, current + 1, Ordering::AcqRel, Ordering::Relaxed)
@@ -165,28 +189,35 @@ fn claim_loop(shared: &Shared) {
         {
             // SAFETY: winning a chunk means the job is unfinished, so its closure is still
             // the one in the cell and the cell is not being rewritten.
-            let task = unsafe { *shared.task.0.get() }.expect("a claimed chunk has a task");
+            let task = unsafe { *slot.task.0.get() }.expect("a claimed chunk has a task");
             // A panic must not unwind out of `run` while workers still hold `f`, nor kill a
             // worker before it counts its chunk, so it is recorded and re-raised by `run`.
             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| task(index as usize))).is_err() {
-                shared.panicked.store(true, Ordering::Release);
+                slot.panicked.store(true, Ordering::Release);
             }
-            shared.done.0.fetch_add(1, Ordering::Release);
+            slot.done.0.fetch_add(1, Ordering::Release);
+            ran = true;
         }
     }
 }
 
-fn worker(shared: &Shared) {
-    let mut seen = 0u64;
+fn worker(shared: &Shared, id: usize) {
     loop {
+        let seen = shared.epoch.0.load(Ordering::SeqCst);
+        let mut ran = false;
+        for offset in 0..SLOTS {
+            ran |= claim_loop(&shared.slots[(id + offset) % SLOTS]);
+        }
+        if ran {
+            continue;
+        }
         let mut spins = 0u32;
-        let current = loop {
+        loop {
             if shared.shutdown.load(Ordering::Acquire) {
                 return;
             }
-            let current = generation_of(shared.claim.0.load(Ordering::Acquire));
-            if current != seen {
-                break current;
+            if shared.epoch.0.load(Ordering::Acquire) != seen {
+                break;
             }
             spins += 1;
             if spins < SPINS_BEFORE_SLEEP {
@@ -195,17 +226,14 @@ fn worker(shared: &Shared) {
             }
             let guard = shared.sleep.lock().unwrap_or_else(|e| e.into_inner());
             shared.sleepers.fetch_add(1, Ordering::SeqCst);
-            if generation_of(shared.claim.0.load(Ordering::SeqCst)) == seen && !shared.shutdown.load(Ordering::Acquire)
-            {
+            if shared.epoch.0.load(Ordering::SeqCst) == seen && !shared.shutdown.load(Ordering::Acquire) {
                 drop(shared.wake.wait(guard).unwrap_or_else(|e| e.into_inner()));
             } else {
                 drop(guard);
             }
             shared.sleepers.fetch_sub(1, Ordering::SeqCst);
             spins = 0;
-        };
-        seen = current;
-        claim_loop(shared);
+        }
     }
 }
 
@@ -325,13 +353,13 @@ mod tests {
     }
 
     #[test]
-    fn a_busy_pool_runs_a_second_caller_on_its_own_thread() {
+    fn concurrent_callers_each_finish_every_chunk() {
         let pool = std::sync::Arc::new(Pool::new(4));
         let total = AtomicUsize::new(0);
         std::thread::scope(|scope| {
-            for _ in 0..4 {
+            for _ in 0..12 {
                 scope.spawn(|| {
-                    for _ in 0..200 {
+                    for _ in 0..2000 {
                         pool.run(16, &|_| {
                             total.fetch_add(1, Ordering::Relaxed);
                         });
@@ -339,7 +367,7 @@ mod tests {
                 });
             }
         });
-        assert_eq!(total.load(Ordering::Relaxed), 4 * 200 * 16);
+        assert_eq!(total.load(Ordering::Relaxed), 12 * 2000 * 16);
     }
 
     #[test]
