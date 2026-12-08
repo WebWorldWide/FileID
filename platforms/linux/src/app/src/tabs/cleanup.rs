@@ -169,6 +169,7 @@ struct Cleanup {
     last_warning: RefCell<Option<String>>,
     last_refresh_error: RefCell<Option<String>>,
     gate: super::reload_gate::ReloadGate,
+    read_only_gate: RefCell<crate::read_only_gate::ReadOnlyGate>,
     shown_groups: Cell<usize>,
     more_groups: RefCell<Option<gtk::Button>>,
     scroll_restore: RefCell<Option<glib::SignalHandlerId>>,
@@ -358,6 +359,7 @@ pub fn build_cleanup_tab(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
         restoring: Cell::new(false),
         last_refresh_error: RefCell::new(None),
         gate: super::reload_gate::ReloadGate::default(),
+        read_only_gate: RefCell::new(Default::default()),
         shown_groups: Cell::new(0),
         more_groups: RefCell::new(None),
         scroll_restore: RefCell::new(None),
@@ -423,6 +425,7 @@ pub fn build_cleanup_tab(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
         });
     }
 
+    crate::read_only_gate::request_roots(&this.engine, "read-only-cleanup");
     let ev_rx = this.engine.borrow_mut().subscribe();
     {
         let this = this.clone();
@@ -430,7 +433,15 @@ pub fn build_cleanup_tab(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
             while let Ok(ev) = ev_rx.recv().await {
                 match &*ev {
                     EngineEvent::BatchLanded(_) => this.gate.mark_stale(),
-                    EngineEvent::Ready | EngineEvent::ScanComplete(_) => this.library_changed(),
+                    EngineEvent::Ready | EngineEvent::ScanComplete(_) => {
+                        crate::read_only_gate::request_roots(&this.engine, "read-only-cleanup");
+                        this.library_changed();
+                    }
+                    EngineEvent::RootsList(list) => {
+                        *this.read_only_gate.borrow_mut() =
+                            crate::read_only_gate::ReadOnlyGate::from_roots(&list.roots);
+                        this.update_global_summary();
+                    }
                     EngineEvent::BulkActionResult(result) if is_trash_result(&result.action) => {
                         this.finish_trash(result.clone());
                     }
@@ -1279,8 +1290,19 @@ impl Cleanup {
                 "Move the chosen copies to Trash. You can put them back from Trash.",
             ));
         }
-        self.delete_btn
-            .set_sensitive(total_sel > 0 && !self.deleting.get() && !self.restoring.get());
+        let ro_reason = self.read_only_gate.borrow().reason_if_all(
+            visible
+                .iter()
+                .flat_map(|g| g.members.iter())
+                .filter(|m| sel.contains(&m.id))
+                .map(|m| m.path.as_str()),
+        );
+        self.delete_btn.set_sensitive(
+            total_sel > 0 && !self.deleting.get() && !self.restoring.get() && ro_reason.is_none(),
+        );
+        if let Some(reason) = ro_reason {
+            self.delete_btn.set_tooltip_text(Some(&reason));
+        }
         self.clear_btn.set_sensitive(total_sel > 0);
         self.clear_btn.set_tooltip_text(Some(if total_sel == 0 {
             "Nothing is chosen"

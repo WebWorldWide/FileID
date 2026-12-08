@@ -83,6 +83,7 @@ struct Ui {
     operation: Cell<Option<Operation>>,
     stopping: Cell<bool>,
     refused_apply: Cell<bool>,
+    read_only_gate: RefCell<crate::read_only_gate::ReadOnlyGate>,
     moved: Cell<bool>,
     /// Recent changes lines: the last move that can be put back, and the one being put back.
     apply_entry: Cell<Option<u64>>,
@@ -326,6 +327,7 @@ pub fn build_restructure_tab(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
         operation: Cell::new(None),
         stopping: Cell::new(false),
         refused_apply: Cell::new(false),
+        read_only_gate: RefCell::new(Default::default()),
         moved: Cell::new(false),
         apply_entry: Cell::new(None),
         undoing_entry: Cell::new(None),
@@ -516,16 +518,31 @@ impl Ui {
         self.planning_bar.set_visible(progress.planning);
         self.review_button.set_sensitive(progress.has_plan && !busy);
         let count = progress.selected;
+        let chosen = self.chosen();
+        let root_borrow = self.root.borrow();
+        let ro_reason = {
+            let gate = self.read_only_gate.borrow();
+            if !chosen.is_empty() {
+                gate.reason_if_all(chosen.iter().map(|m| m.source.as_str()))
+            } else {
+                root_borrow
+                    .as_deref()
+                    .and_then(|root| gate.reason_if_all([root]))
+            }
+        };
+        drop(root_borrow);
         self.move_button
             .set_label(&format!("Move {}", plural(count, "file")));
         self.move_button
             .set_visible(!progress.moving && !self.moved.get());
-        self.move_button.set_sensitive(count > 0 && !busy);
-        self.move_button.set_tooltip_text(Some(if count == 0 {
-            "Choose at least one file to move first"
-        } else {
-            "Move the chosen files into their new folders. You confirm first, and you can undo."
-        }));
+        self.move_button
+            .set_sensitive(count > 0 && !busy && ro_reason.is_none());
+        self.move_button
+            .set_tooltip_text(Some(ro_reason.as_deref().unwrap_or(if count == 0 {
+                "Choose at least one file to move first"
+            } else {
+                "Move the chosen files into their new folders. You confirm first, and you can undo."
+            })));
         self.moving_bar.set_visible(progress.moving);
         self.cancel_button.set_visible(progress.moving);
         self.cancel_button.set_label(if self.stopping.get() {
@@ -1343,11 +1360,20 @@ fn wire(ui: &Rc<Ui>, change_folder: &gtk::Button) {
         header.update_state(&[gtk::accessible::State::Expanded(Some(open))]);
     });
 
+    crate::read_only_gate::request_roots(&ui.engine, "read-only-restructure");
     let events = ui.engine.borrow_mut().subscribe();
     let ui = ui.clone();
     glib::MainContext::default().spawn_local(async move {
         while let Ok(event) = events.recv().await {
             match &*event {
+                EngineState::Ready | EngineState::ScanComplete(_) => {
+                    crate::read_only_gate::request_roots(&ui.engine, "read-only-restructure");
+                }
+                EngineState::RootsList(list) => {
+                    *ui.read_only_gate.borrow_mut() =
+                        crate::read_only_gate::ReadOnlyGate::from_roots(&list.roots);
+                    ui.refresh();
+                }
                 EngineState::RestructurePlan(plan) => ui.show_plan(plan.clone()),
                 EngineState::RestructureApplyResult(result) => ui.finish(result.clone()),
                 EngineState::Error { kind, message, .. }
