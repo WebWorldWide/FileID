@@ -143,7 +143,7 @@ mod tests {
         assert!(page.pixel(5, 5).iter().all(|c| *c > 240), "page margin is white: {:?}", page.pixel(5, 5));
         let (x, y) = (page.width() * 200 / 612, page.height() * (792 - 300) / 792);
         assert!(page.pixel(x, y).iter().all(|c| *c < 40), "the filled rectangle is black: {:?}", page.pixel(x, y));
-        let dark = page.data().chunks_exact(3).filter(|p| p.iter().all(|c| *c < 40)).count();
+        let dark = page.data().as_chunks::<3>().0.iter().filter(|p| p.iter().all(|c| *c < 40)).count();
         let share = dark as f64 / f64::from(page.width() * page.height());
         assert!((0.10..0.25).contains(&share), "about 16% of the page is the rectangle: {share}");
     }
