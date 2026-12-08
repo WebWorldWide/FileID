@@ -302,11 +302,8 @@ public class SchemaConformanceTests
     private static HardwareInfo ExampleHardware() => new(
         GpuVendor: "nvidia",
         AdapterName: "NVIDIA GeForce RTX 2060",
-        ExecutionProvider: "cuda",
+        ExecutionProvider: "tract-cpu",
         PhysicalCpuCores: 8,
-        CudaPackPresent: true,
-        OpenvinoPackPresent: false,
-        QnnPackPresent: false,
         Recommendation: "");
 
     private static void AssertExemplarsCoverUnion(Type unionBase, IEnumerable<Type> exemplarTypes)

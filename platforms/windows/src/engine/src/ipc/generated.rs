@@ -1427,16 +1427,16 @@ pub struct EngineError {
     /// strings. Canonical kinds: location_read_only (a command was refused because its targets sit
     /// on a read-only volume; the message is the plain sentence to show) | discovery_failed |
     /// vision_failed | db_failed | model_load_failed | model_download_failed |
-    /// download_tls_pin_failed | pack_not_available | face_clustering_failed | unknown_model |
-    /// unknown | … . `face_clustering_failed` (Windows form) is the canonical face-clustering
-    /// failure kind on BOTH engines — the macOS legacy `face_cluster_failed` was renamed to it.
-    /// `unknown_model` is the canonical 'engine doesn't recognize this model id' kind on BOTH
-    /// engines — the macOS legacy `prewarm_invalid_kind` was renamed to it. Scan-discovery notices
-    /// (rescan_no_changes | empty_folder | discovery_partial) are emitted by the Windows engine;
-    /// the macOS engine emits rescan_no_changes too and surfaces the other conditions through its
-    /// scan-completion flow rather than as distinct error kinds. `ocr_accurate_disabled` (Swift
-    /// engine, macOS only) reports that accurate text recognition failed repeatedly and the engine
-    /// fell back to fast recognition.
+    /// download_tls_pin_failed | face_clustering_failed | unknown_model | unknown | … .
+    /// `face_clustering_failed` (Windows form) is the canonical face-clustering failure kind on
+    /// BOTH engines — the macOS legacy `face_cluster_failed` was renamed to it. `unknown_model` is
+    /// the canonical 'engine doesn't recognize this model id' kind on BOTH engines — the macOS
+    /// legacy `prewarm_invalid_kind` was renamed to it. Scan-discovery notices (rescan_no_changes |
+    /// empty_folder | discovery_partial) are emitted by the Windows engine; the macOS engine emits
+    /// rescan_no_changes too and surfaces the other conditions through its scan-completion flow
+    /// rather than as distinct error kinds. `ocr_accurate_disabled` (Swift engine, macOS only)
+    /// reports that accurate text recognition failed repeatedly and the engine fell back to fast
+    /// recognition.
     pub kind: String,
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
