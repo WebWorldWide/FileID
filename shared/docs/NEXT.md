@@ -51,7 +51,7 @@ Goal: a user downloads only models, and every in-house replacement beats what it
 - [ ] **fileid-nn, four multi-threaded BGE sessions on short texts** stay about 6% behind tract (371 vs 394 docs/s). The engine runs pooled BGE single-threaded, where fileid-nn is ahead; every policy that closed it slowed other models 17 to 36% (`DECISIONS.md` 2026-12-08).
 - [ ] **rusqlite** is the largest remaining Rust dependency (about 900 uses in 105 files). Replace it with a thin binding over the bundled SQLite only if it beats rusqlite on speed and size, after the serde lane lands.
 - [ ] **mlx-swift-lm (owner decision).** Every Mac catalog VLM loads through it (it also brings swift-syntax and swift-numerics). Replacing it means porting each model architecture to MLX directly; weeks of work, not started.
-- [ ] **Mistral Small 3.x image prompts.** The pinned chat template is text-only, so image prompts render as Python-style text and mlx-swift-lm inserts the image after BOS. A fix lane (`agent/vlm-verify`) is open; real output needs a 32 GB Mac.
+- [ ] **A Mistral vision model for the Mac (owner decision).** Image prompts for Mistral3-family models now follow Mistral's layout (one BOS, `[IMG]` per patch inside `[INST]`; token-level tests, 2026-12-08), which already helps Devstral Small 2. But the pinned `mlx-community/Mistral-Small-3.2-24B-Instruct-2506-4bit` has no vision weights, so it is now Chat-only and no longer offered for Describe Files; 32 GB+ Macs default to Qwen3-VL 8B. To offer Mistral for descriptions again, pick an MLX conversion with `vision_config` and the vision tower, then run a real describe on a 32 GB Mac. mlx-swift-lm also never inserts Pixtral's `[IMG_BREAK]` / `[IMG_END]` tokens; check that against such a model.
 
 
 ## Older open items
