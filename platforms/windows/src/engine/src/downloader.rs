@@ -270,7 +270,7 @@ where
             req_builder = req_builder.header("Range", &format!("bytes={existing_len}-"));
         }
 
-        let mut resp = match req_builder.send().await {
+        let resp = match req_builder.send().await {
             Ok(r) => r,
             Err(e) => {
                 last_err = Some(Error::new(e).context("issuing GET"));
@@ -319,83 +319,50 @@ where
             total = resp.content_length().map(|n| if resumed { n + existing_len } else { n });
         }
 
-        let mut file = if resumed {
+        if resumed {
             bytes_done.store(existing_len, Ordering::Relaxed);
-            fileid_rt::fs::OpenOptions::new()
-                .create(true).append(true).open(&tmp).await
-                .with_context(|| format!("opening {}", tmp.display()))?
-        } else {
-            fileid_rt::fs::File::create(&tmp).await
-                .with_context(|| format!("creating {}", tmp.display()))?
-        };
+        }
 
         // Per-attempt hasher: SHA256 can only be verified on a single-attempt download (resumes invalidate the running hash); otherwise the post-download verifier re-hashes the file from disk.
-        let mut hasher = request
+        let hasher = request
             .expected_sha256
             .as_ref()
             .filter(|_| !resumed)
             .map(|_| Sha256::new());
 
-        let hard_limit = stream_hard_limit(total, request.expected_bytes);
-        let mut last_report = bytes_done.load(Ordering::Relaxed);
-        // Time floor alongside the byte gate: on a fast connection 1 MB intervals alone still fire tens of events per second (see PROGRESS_THROTTLE_MS).
-        let mut last_report_at = Instant::now();
-        let mut chunk_err: Option<Error> = None;
-
-        loop {
-            let chunk = match resp.chunk().await {
-                Ok(Some(c)) => c,
-                Ok(None) => break,
-                Err(e) => {
-                    chunk_err = Some(Error::new(e).context("reading chunk"));
-                    break;
-                }
-            };
-            if cancel.load(Ordering::Relaxed) {
-                bail!("download cancelled mid-chunk");
-            }
-            let current = bytes_done.load(Ordering::Relaxed);
-            let next = current
-                .checked_add(chunk.len() as u64)
-                .ok_or_else(|| format_err!("download byte count overflow for {}", request.url))?;
-            if next > hard_limit {
-                drop(file);
-                let _ = fileid_rt::fs::remove_file(&tmp).await;
-                bail!(
-                    "download exceeded hard byte limit for {}: next chunk would reach {} bytes (limit {})",
-                    request.url,
-                    next,
-                    hard_limit
-                );
-            }
-            if let Some(h) = hasher.as_mut() {
-                h.update(&chunk);
-            }
-            if let Err(e) = fileid_rt::io::AsyncWriteExt::write_all(&mut file, &chunk).await {
-                return Err(Error::new(e).context("writing chunk"));
-            }
-            let cur = bytes_done.fetch_add(chunk.len() as u64, Ordering::Relaxed) + chunk.len() as u64;
-            if cur - last_report >= PROGRESS_REPORT_INTERVAL_BYTES
-                && last_report_at.elapsed().as_millis() >= PROGRESS_THROTTLE_MS as u128
-            {
-                let elapsed = started.elapsed().as_secs_f64().max(0.001);
-                progress(DownloadProgress {
-                    url: request.url.clone(),
-                    bytes_done: cur,
-                    bytes_total: total,
-                    bytes_per_second: cur as f64 / elapsed,
-                });
-                last_report = cur;
-                last_report_at = Instant::now();
-            }
+        // The body streams on one blocking-pool thread, as the ranged path does: a runtime hop per TLS record cost
+        // 40% of single-stream throughput. Throttled progress comes back over `rx` and is reported here.
+        let (tx, mut rx) = fileid_rt::sync::mpsc::channel::<u64>(16);
+        let abandoned = Arc::new(AtomicBool::new(false));
+        let _abandon_on_drop = SetOnDrop(abandoned.clone());
+        let body = SimpleBody {
+            tmp: tmp.clone(),
+            resumed,
+            hasher,
+            hard_limit: stream_hard_limit(total, request.expected_bytes),
+            bytes_done: bytes_done.clone(),
+            url: request.url.clone(),
+        };
+        let streaming = {
+            let (cancel, abandoned) = (cancel.clone(), abandoned.clone());
+            fileid_rt::task::spawn_blocking(move || stream_simple_blocking(resp, body, &cancel, &abandoned, &tx))
+        };
+        while let Some(cur) = rx.recv().await {
+            let elapsed = started.elapsed().as_secs_f64().max(0.001);
+            progress(DownloadProgress {
+                url: request.url.clone(),
+                bytes_done: cur,
+                bytes_total: total,
+                bytes_per_second: cur as f64 / elapsed,
+            });
         }
-        fileid_rt::io::AsyncWriteExt::flush(&mut file).await.context("final flush")?;
-        drop(file);
-
-        if let Some(e) = chunk_err {
-            last_err = Some(e);
-            continue 'attempts;
-        }
+        let hasher = match streaming.await.map_err(|e| format_err!(e))?? {
+            SimpleStream::Done(hasher) => hasher,
+            SimpleStream::Retry(e) => {
+                last_err = Some(Error::new(e).context("reading chunk"));
+                continue 'attempts;
+            }
+        };
 
         // Stream completed cleanly. Verify SHA256, re-reading the part file from disk if we resumed (the running hasher only saw the latest attempt).
         if let Some(expected) = request.expected_sha256.as_ref() {
@@ -980,6 +947,82 @@ fn stream_range_blocking(
     Ok(RangeStream::Done)
 }
 
+struct SimpleBody {
+    tmp: PathBuf,
+    resumed: bool,
+    hasher: Option<Sha256>,
+    hard_limit: u64,
+    bytes_done: Arc<AtomicU64>,
+    url: String,
+}
+
+enum SimpleStream {
+    Done(Option<Sha256>),
+    Retry(fileid_http::Error),
+}
+
+fn stream_simple_blocking(
+    mut resp: fileid_http::Response,
+    mut body: SimpleBody,
+    cancel: &AtomicBool,
+    abandoned: &AtomicBool,
+    tx: &fileid_rt::sync::mpsc::Sender<u64>,
+) -> Result<SimpleStream> {
+    use std::io::Write;
+    let file = if body.resumed {
+        std::fs::OpenOptions::new().create(true).append(true).open(&body.tmp)
+    } else {
+        std::fs::File::create(&body.tmp)
+    }
+    .with_context(|| format!("opening {}", body.tmp.display()))?;
+    let mut file = std::io::BufWriter::with_capacity(PART_WRITE_BUFFER, file);
+    let mut last_report = body.bytes_done.load(Ordering::Relaxed);
+    // Time floor alongside the byte gate: on a fast connection 1 MB intervals alone still fire tens of events per second (see PROGRESS_THROTTLE_MS).
+    let mut last_report_at = Instant::now();
+    loop {
+        let chunk = match resp.chunk_blocking() {
+            Ok(Some(c)) => c,
+            Ok(None) => break,
+            Err(e) => {
+                file.flush().context("final flush")?;
+                return Ok(SimpleStream::Retry(e));
+            }
+        };
+        if cancel.load(Ordering::Relaxed) || abandoned.load(Ordering::Relaxed) {
+            file.flush().ok();
+            bail!("download cancelled mid-chunk");
+        }
+        let current = body.bytes_done.load(Ordering::Relaxed);
+        let next = current
+            .checked_add(chunk.len() as u64)
+            .ok_or_else(|| format_err!("download byte count overflow for {}", body.url))?;
+        if next > body.hard_limit {
+            drop(file);
+            let _ = std::fs::remove_file(&body.tmp);
+            bail!(
+                "download exceeded hard byte limit for {}: next chunk would reach {} bytes (limit {})",
+                body.url,
+                next,
+                body.hard_limit
+            );
+        }
+        if let Some(h) = body.hasher.as_mut() {
+            h.update(&chunk);
+        }
+        file.write_all(&chunk).context("writing chunk")?;
+        let cur = body.bytes_done.fetch_add(chunk.len() as u64, Ordering::Relaxed) + chunk.len() as u64;
+        if cur - last_report >= PROGRESS_REPORT_INTERVAL_BYTES
+            && last_report_at.elapsed().as_millis() >= PROGRESS_THROTTLE_MS as u128
+        {
+            let _ = tx.blocking_send(cur);
+            last_report = cur;
+            last_report_at = Instant::now();
+        }
+    }
+    file.flush().context("final flush")?;
+    Ok(SimpleStream::Done(body.hasher))
+}
+
 /// The file listing of one pinned Hugging Face repo revision (the Mac app's MLX models), fetched through [`download_simple`] (same allowlisted, CA-pinned, redirect-checked path as model files) into `scratch`, read back and removed. The caller verifies every listed file it then downloads.
 pub async fn fetch_repo_listing(
     client: Client,
@@ -1142,6 +1185,73 @@ mod tests {
     use crate::util::hex;
     use fileid_http::{Client, ProxyConfig, TrustRoots};
     use std::time::Duration;
+
+    /// Serves `body` once over plain HTTP on 127.0.0.1 and returns its URL.
+    fn serve_once(body: Vec<u8>) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file.bin", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request);
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&body);
+        });
+        url
+    }
+
+    fn simple_body(dir: &std::path::Path, resumed: bool, already: u64, hard_limit: u64, hash: bool) -> super::SimpleBody {
+        super::SimpleBody {
+            tmp: dir.join("file.bin.part"),
+            resumed,
+            hasher: hash.then(crate::util::sha256::Sha256::new),
+            hard_limit,
+            bytes_done: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(already)),
+            url: "test".into(),
+        }
+    }
+
+    #[test]
+    fn simple_download_streams_the_body_on_one_thread_with_hash_resume_limit_and_cancel() {
+        use std::sync::atomic::AtomicBool;
+        let dir = std::env::temp_dir().join(format!("fileid-simple-stream-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let body: Vec<u8> = (0..3_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        let client = Client::builder().build().unwrap();
+        let (no, (tx, mut rx)) = (AtomicBool::new(false), fileid_rt::sync::mpsc::channel::<u64>(1024));
+
+        let resp = client.get(&serve_once(body.clone())).send_blocking().unwrap();
+        let out = super::stream_simple_blocking(resp, simple_body(&dir, false, 0, body.len() as u64, true), &no, &no, &tx).unwrap();
+        let super::SimpleStream::Done(Some(hasher)) = out else { panic!("expected a finished, hashed stream") };
+        assert_eq!(std::fs::read(dir.join("file.bin.part")).unwrap(), body);
+        let mut want = crate::util::sha256::Sha256::new();
+        want.update(&body);
+        assert_eq!(hex::encode(hasher.finalize()), hex::encode(want.finalize()));
+        while let Ok(cur) = rx.try_recv() {
+            assert!(cur <= body.len() as u64);
+        }
+
+        let (head, tail) = body.split_at(1_000_000);
+        std::fs::write(dir.join("file.bin.part"), head).unwrap();
+        let resp = client.get(&serve_once(tail.to_vec())).send_blocking().unwrap();
+        let out = super::stream_simple_blocking(resp, simple_body(&dir, true, head.len() as u64, body.len() as u64, false), &no, &no, &tx).unwrap();
+        assert!(matches!(out, super::SimpleStream::Done(None)));
+        assert_eq!(std::fs::read(dir.join("file.bin.part")).unwrap(), body, "a resumed body appends");
+
+        let resp = client.get(&serve_once(body.clone())).send_blocking().unwrap();
+        let err = super::stream_simple_blocking(resp, simple_body(&dir, false, 0, 1000, false), &no, &no, &tx).err().unwrap();
+        assert!(format!("{err:#}").contains("hard byte limit"), "{err:#}");
+        assert!(!dir.join("file.bin.part").exists(), "an oversized body leaves no part file");
+
+        let cancelled = AtomicBool::new(true);
+        let resp = client.get(&serve_once(body.clone())).send_blocking().unwrap();
+        let err = super::stream_simple_blocking(resp, simple_body(&dir, false, 0, body.len() as u64, false), &cancelled, &no, &tx).err().unwrap();
+        assert!(format!("{err:#}").contains("cancelled"), "{err:#}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn every_pinned_root_pem_parses_as_certificate() {
