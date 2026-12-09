@@ -1,7 +1,7 @@
 //! Content-identity hashing for rename/move detection.
 //!
 //! A path is not a stable identity: a rename or move orphans the catalog row (tags, embeddings, faces). A content hash survives moves, so a moved file re-binds to its existing row. Large files hash head + interior samples + tail + size rather than the whole file; catalogs written by the retired Swift engine use the same SHA-256 recipe.
-use crate::util::hex;
+use crate::util::{blake3, hex};
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -311,7 +311,7 @@ pub struct LegacyHashes {
 
 impl LegacyHashes {
     pub(crate) fn of_full_bytes(bytes: &[u8]) -> Self {
-        Self { v2: *blake3::hash(bytes).as_bytes(), v1: None }
+        Self { v2: blake3::hash(bytes), v1: None }
     }
 }
 
@@ -352,7 +352,7 @@ fn hash_with_threshold(
                 v2.update(&buf[..n]);
             }
         }
-        let legacy = v2.map(|v2| LegacyHashes { v2: *v2.finalize().as_bytes(), v1: None });
+        let legacy = v2.map(|v2| LegacyHashes { v2: v2.finalize(), v1: None });
         return Ok((sha.finalize(), legacy));
     }
     let mut v1 = legacy.then(blake3::Hasher::new);
@@ -386,8 +386,8 @@ fn hash_with_threshold(
 
     feed(&size.to_le_bytes(), false);
     let legacy = v2.zip(v1).map(|(v2, v1)| LegacyHashes {
-        v2: *v2.finalize().as_bytes(),
-        v1: Some(*v1.finalize().as_bytes()),
+        v2: v2.finalize(),
+        v1: Some(v1.finalize()),
     });
     Ok((sha.finalize(), legacy))
 }
@@ -645,7 +645,7 @@ mod tests {
         let body: Vec<u8> = (0..64 * 1024u32).map(|i| (i % 251) as u8).collect();
         let p = tmp_with(&body);
         let size = body.len() as u64;
-        let stamped_by_v001 = *blake3::hash(&body).as_bytes();
+        let stamped_by_v001 = blake3::hash(&body);
 
         let legacy = legacy_content_hashes(&p, size).unwrap();
         assert_eq!(
@@ -685,7 +685,7 @@ mod tests {
         }
         h.update(&body[body.len() - MB..]);
         h.update(&size.to_le_bytes());
-        let stamped_by_v001 = *h.finalize().as_bytes();
+        let stamped_by_v001 = h.finalize();
 
         let mut sha = crate::util::sha256::Sha256::new();
         sha.update(&body[..MB]);
@@ -729,7 +729,7 @@ mod tests {
         h.update(&body[..MB]);
         h.update(&body[body.len() - MB..]);
         h.update(&size.to_le_bytes());
-        let stamped_by_old_build = *h.finalize().as_bytes();
+        let stamped_by_old_build = h.finalize();
 
         assert_eq!(
             legacy_content_hashes(&p, size).unwrap().v1,

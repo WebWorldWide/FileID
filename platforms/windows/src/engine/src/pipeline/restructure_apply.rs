@@ -1362,9 +1362,9 @@ impl Iterator for ReverseUndoIter {
 
 fn claimed_destination_key(path: &Path) -> ClaimedDestination {
     let folded = path.to_string_lossy().to_lowercase();
-    let digest = blake3::hash(folded.as_bytes());
+    let digest = crate::util::blake3::hash(folded.as_bytes());
     let mut key = [0_u8; 16];
-    key.copy_from_slice(&digest.as_bytes()[..16]);
+    key.copy_from_slice(&digest[..16]);
     key
 }
 

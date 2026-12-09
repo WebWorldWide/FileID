@@ -11,7 +11,7 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
 - **What stays third party:**
   - OS frameworks and their bindings: Apple frameworks, the `windows` crate, `libc`, GTK4/libadwaita;
   - model runtimes, until ours beat them: llama.cpp and MLX (tract left on 2026-12-08 for `fileid-nn`);
-  - vetted crypto and TLS: `ring`, `rustls` and `blake3`;
+  - vetted crypto and TLS: `ring` and `rustls`;
   - SQLite: `rusqlite`, bundled;
   - toolchains.
 - **What a replacement must show:** it beats the crate it replaces on speed and stripped size. That means `shared/bench`, medians of 7 runs, sides alternating, every run started at a one-minute load average under 6. It must also match the old behaviour exactly, pinned by golden or differential tests captured from the old crate before the switch.
@@ -47,6 +47,7 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
 | rusqlite, libsqlite3-sys (+ hashlink, fallible-iterator, pkg-config, vcpkg, …) | `fileid-sqlite` over vendored SQLite 3.54.1 (same amalgamation and flags) | parity battery byte-identical; Adlon scan DB identical (70,434 rows); execute 2.14x, point read 1.91x; engine −33 KB; resolved crates engine 85 → 71 | engine, CLI, TUI, GTK |
 | Microsoft.Data.Sqlite + 3 SQLitePCLRaw managed DLLs | `FileID.Sqlite` (LibraryImport over the same e_sqlite3) | x64 R2R 663,552 → 86,016 B; point lookup 4.1 → 1.9 µs; 63.8 → 1.9 MB allocated per semantic search | Windows app |
 | SQLitePCLRaw.lib.e_sqlite3 (prebuilt SQLite 3.53.3 DLL) | `e_sqlite3.dll` built by `FileID.Sqlite.Native.targets` from the vendored SQLite 3.54.1 with the engine's flags | x64 1,978,880 → 1,821,184 B, arm64 1,814,528 → 1,656,320 B; app x64 and arm64, Store MSIX CI green; version and flags test | Windows app |
+| blake3 (+ arrayvec, constant_time_eq, cpufeatures, rustversion) | `util::blake3` (NEON 4- and 8-way, SSE4.1, AVX2) | official vectors + SIMD-vs-portable property; 1.02x to 1.92x faster, 4 KiB even (1.00x); bulk 1.50x; engine stripped −128 B; x86 kernels compiled only, run first in CI | engine, CLI, TUI, GTK |
 
 Unique normal-closure crates (`cargo tree -e normal --prefix none | awk '{print $1}' | sort -u | wc -l`):
 
@@ -71,7 +72,8 @@ The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift pa
 - Completed in `agent/own-e-sqlite3`: the Windows app's prebuilt `SQLitePCLRaw.lib.e_sqlite3` replaced by an `e_sqlite3.dll` compiled from the same vendored SQLite as the engine; the app and engine now ship one SQLite version.
 - Completed in `agent/proptest`: the `proptest` test dev-dependency replaced by the test-only `util::prop` (engine lockfile 117 → 72 crates; serde, rand, regex-syntax and the wasip2/wit-bindgen chain are gone; same case counts and test times). Failures are no longer shrunk.
 - Completed in `agent/integrate-7`: rusqlite replaced by `fileid-sqlite`; SQLite 3.54.1 is vendored (public domain), so a SQLite upgrade means replacing `sqlite3.c`/`sqlite3.h` and re-running the parity battery.
-- Remaining: speed medians for fileid-rt against tokio; `mlx-swift-lm` (owner decision, weeks). Kept by rule: `ring`, `rustls`, `blake3`, OS bindings, MLX, llama.cpp.
+- Completed in `agent/own-blake3`: the `blake3` crate replaced by `util::blake3` (byte-identical; arrayvec, constant_time_eq, cpufeatures and rustversion left every lockfile with it).
+- Remaining: speed medians for fileid-rt against tokio; `mlx-swift-lm` (owner decision, weeks). Kept by rule: `ring`, `rustls`, OS bindings, MLX, llama.cpp.
 
 ## Speed plan for `fileid-llm` (vLLM / TensorFold inspiration)
 

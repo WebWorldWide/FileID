@@ -29,7 +29,8 @@ sqlite = ["dep:fileid-sqlite"]
 meta = ["dep:fileid-meta"]
 audio = ["dep:fileid-audio"]
 uuid = ["dep:libc"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn", "json", "sqlite", "meta", "audio", "uuid"]
+blake3 = []
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn", "json", "sqlite", "meta", "audio", "uuid", "blake3"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -159,3 +160,8 @@ required-features = ["audio"]
 name = "new_uuid"
 path = "src/bin/new_uuid.rs"
 required-features = ["uuid"]
+
+[[bin]]
+name = "new_blake3"
+path = "src/bin/new_blake3.rs"
+required-features = ["blake3"]

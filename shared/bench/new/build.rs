@@ -1,5 +1,5 @@
-//! Copies the `mem` module and the Unix `fill_random` out of the engine's platform.rs, and the UUID, HNSW wrapper and
-//! snapshot sources, into OUT_DIR,
+//! Copies the `mem` module and the Unix `fill_random` out of the engine's platform.rs, and the UUID, BLAKE3, HNSW
+//! wrapper and snapshot sources, into OUT_DIR,
 //! widening `pub(crate)`/`pub(super)` to `pub` so the benchmark binaries can call them. Nothing else is changed.
 use std::{env, fs, path::PathBuf};
 
@@ -29,6 +29,7 @@ fn main() {
 
     for (source, target) in [
         ("util/uuid.rs", "uuid.rs"),
+        ("util/blake3.rs", "blake3.rs"),
         ("util/hex.rs", "hex.rs"),
         ("util/sha256.rs", "sha256.rs"),
         ("util/hnsw_index.rs", "hnsw_index.rs"),

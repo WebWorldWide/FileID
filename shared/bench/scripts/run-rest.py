@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs the EXIF, audio-tag and UUID benchmarks under a strict load gate and appends one JSON line per result.
+"""Runs the EXIF, audio-tag, UUID and BLAKE3 benchmarks under a strict load gate and appends one JSON line per result.
 
 Unlike run-micro.py, a run is never kept when it started at a one-minute load of 6 or more: the runner waits (polling
 every 10 s, up to WAIT_SECONDS in all) and retries a run whose own start reading was busy. Every job runs REPS times;
@@ -7,7 +7,7 @@ the in-house and old sides alternate which goes first. Audio adds `old-noguard`:
 container_guard pre-flight.
 
 usage: run-rest.py <results.jsonl> <lists dir> <job> [job ...]
-jobs: uuid meta-mix meta-adlon meta-rss audio-corpus audio-adlon audio-rss
+jobs: uuid blake3 meta-mix meta-adlon meta-rss audio-corpus audio-adlon audio-rss
 <lists dir> holds mix.list, adlon-images.list, audio-corpus.list and adlon-audio.list (one path per line).
 """
 import json, os, subprocess, sys, time
@@ -81,6 +81,8 @@ def sides(binary, *args, audio=False):
 for job in jobs:
     if job == "uuid":
         reps("uuid", sides("uuid") + [("getrandom-proxy", [f"{target}/old_uuid_rng"])])
+    elif job == "blake3":
+        reps("blake3", sides("blake3"))
     elif job == "meta-mix":
         reps("meta-mix", sides("meta", "run", path("mix.list"), "5"))
     elif job == "meta-adlon":

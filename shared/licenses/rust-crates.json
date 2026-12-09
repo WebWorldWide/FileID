@@ -1,30 +1,6 @@
 {
   "crates": [
     {
-      "name": "arrayvec",
-      "version": "0.7.6",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bluss/arrayvec",
-      "copyright": [
-        "Copyright (c) Ulrik Sverdrup \"bluss\" 2015-2023"
-      ]
-    },
-    {
-      "name": "arrayvec",
-      "version": "0.7.8",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bluss/arrayvec",
-      "copyright": [
-        "Copyright (c) Ulrik Sverdrup \"bluss\" 2015-2023"
-      ]
-    },
-    {
       "name": "autocfg",
       "version": "1.5.1",
       "license": "Apache-2.0 OR MIT",
@@ -58,18 +34,6 @@
       "repository": "https://github.com/bitflags/bitflags",
       "copyright": [
         "Copyright (c) 2014 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "blake3",
-      "version": "1.8.8",
-      "license": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
-      "elected": [
-        "Apache-2.0"
-      ],
-      "repository": "https://github.com/BLAKE3-team/BLAKE3",
-      "copyright": [
-        "Copyright 2019 Jack O'Connor and Samuel Neves"
       ]
     },
     {
@@ -145,18 +109,6 @@
       ]
     },
     {
-      "name": "constant_time_eq",
-      "version": "0.6.2",
-      "license": "CC0-1.0 OR MIT-0 OR Apache-2.0",
-      "elected": [
-        "Apache-2.0"
-      ],
-      "repository": "https://codeberg.org/cesarb/constant_time_eq",
-      "copyright": [
-        "Authors: Cesar Eduardo Barros <cesarb@cesarb.eti.br>"
-      ]
-    },
-    {
       "name": "core-foundation",
       "version": "0.10.1",
       "license": "MIT OR Apache-2.0",
@@ -178,18 +130,6 @@
       "repository": "https://github.com/servo/core-foundation-rs",
       "copyright": [
         "Copyright (c) 2012-2013 Mozilla Foundation"
-      ]
-    },
-    {
-      "name": "cpufeatures",
-      "version": "0.3.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/RustCrypto/utils",
-      "copyright": [
-        "Copyright (c) 2020-2025 The RustCrypto Project Developers"
       ]
     },
     {
@@ -876,30 +816,6 @@
       "repository": "https://github.com/rustls/webpki",
       "copyright": [
         "Copyright 2015 Brian Smith."
-      ]
-    },
-    {
-      "name": "rustversion",
-      "version": "1.0.22",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/rustversion",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
-      "name": "rustversion",
-      "version": "1.0.23",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/rustversion",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
       ]
     },
     {

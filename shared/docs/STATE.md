@@ -1,5 +1,36 @@
 # FileID — State
 
+## 2026-12-09 — The `blake3` crate replaced by `util::blake3` (`agent/own-blake3`)
+
+- `platforms/windows/src/engine/src/util/blake3.rs` implements BLAKE3 `hash` and an incremental `Hasher` (the reference tree algorithm, ported from the CC0 reference and the crate's own layout). Kernels: portable; NEON 4-way and two interleaved 4-way groups (8 inputs) on aarch64; SSE4.1 (single block and 4-way) and AVX2 8-way on x86_64, picked once by `is_x86_feature_detected!` and cached (AVX2 is chosen at compile time where `+avx2` is a target feature, as in the Windows x64 build). The four call sites (`content_hash`, `discovery`, `restructure_apply`, `dbwriter` test) switched; `blake3 = "1"` is gone.
+- Identical output: the 25 official test vectors (0 to 102,400 bytes) one-shot and in 1,000-byte pieces on every available backend, a 300-case `util::prop` property (lengths 0 to 70,000, up to 6 random `update` splits, SIMD against portable), and a legacy sampled-recipe test. Every bench case's digest agreed with the crate.
+- Speed (M1 Pro, `shared/bench` `old_blake3`/`new_blake3` against blake3 1.8.8, medians of 9 alternating runs, load 2 to 3.5; ns per call, old/new; "faster" counts the paired rounds ours won; every digest matched):
+
+  | Case | crate | ours | old/new | faster |
+  |---|---:|---:|---:|---:|
+  | 0 B | 74.5 | 72.8 | 1.02 | 9/9 |
+  | 32 B | 77.2 | 74.4 | 1.04 | 9/9 |
+  | 100 B | 152.1 | 143.5 | 1.06 | 9/9 |
+  | 300 B | 368.9 | 353.2 | 1.04 | 9/9 |
+  | 1 KiB | 1,178.7 | 1,132.4 | 1.04 | 9/9 |
+  | 2 KiB | 2,422.5 | 2,142.3 | 1.13 | 9/9 |
+  | 3 KiB | 3,670.1 | 2,225.3 | 1.65 | 9/9 |
+  | **4 KiB** | **2,300.0** | **2,297.2** | **1.00** | **8/9** |
+  | 6 KiB | 4,799.3 | 3,070.3 | 1.56 | 9/9 |
+  | 7 KiB | 6,043.9 | 3,143.4 | 1.92 | 9/9 |
+  | 64 KiB | 35,552 | 23,883 | 1.49 | 9/9 |
+  | 1 MiB | 567,897 | 379,812 | 1.50 | 9/9 |
+  | 16 MiB | 9,084,281 | 6,065,271 | 1.50 | 9/9 |
+  | 30 paths of 30 to 300 B | 236.6 | 230.5 | 1.03 | 9/9 |
+  | 4 KiB in 1,000 B `update`s | 4,930.2 | 4,833.6 | 1.02 | 9/9 |
+  | 1 MiB in 1,000 B `update`s | 1,273,583 | 1,247,094 | 1.02 | 9/9 |
+  | legacy head 1 MiB + 4 × 64 KiB + tail 1 MiB | 1,276,910 | 850,697 | 1.50 | 9/9 |
+
+- **Exactly 4 KiB is even** (1.001x, range 0.998 to 1.003). Four chunks fill one 4-way NEON pass. That pass was 2% slower until the message loads stopped bounds-checking each 16-byte row (one length check per block instead of 16), which also took bulk from 1.33x to 1.44x. The 8-input kernel's rolled round loop now permutes the message in place between rounds (constant indices, words kept in registers) instead of indexing a schedule row chosen at run time: bulk 1.44x to 1.50x, and 384 B less code. The rest of the gap to the crate's clang-compiled C is the rotate form LLVM picks from Rust intrinsics (`ushr`+`sli` for 12 and 7). Tried and dropped: inlining the message transpose (no change), shift-xor rotations (0.94).
+- Size (aarch64 release, stripped, against `main` at ed36e0d0 built the same way): engine 19,016,016 → 19,015,632 B (−384 B). `__text` is +3,136 B: the 8-input NEON kernel (3.3 KB) that gives the bulk speed has no counterpart in the crate, and the four-lane and scalar kernels stay unrolled because rolled they lost 3% to 10% to the crate; the crates that left take more than that with them. A stripped Mach-O grows in 16 KB pages, so a few bytes can move the file size by a page either way.
+- Lockfiles: arrayvec, blake3, constant_time_eq, cpufeatures and rustversion are gone from the engine (72 → 67 crates), CLI, TUI and GTK lockfiles (5 each); `cargo tree -i` finds none. Notices 127 → 120 crates; Flatpak sources regenerated (220 entries).
+- Not verified here: the SSE4.1 and AVX2 kernels compile and pass clippy for `x86_64-pc-windows-msvc` (with and without `+avx2`) and `x86_64-apple-darwin`, but have not run: Rosetta hung on every x86_64 binary on this machine, so the x86 test vectors run first in CI. There is no AVX-512 kernel (the crate has one), so AVX-512 hosts likely hash bulk data slower than with the crate.
+- Checks: fmt, clippy `-D warnings`, 2,212 lib tests, the policy scripts, Flatpak sources, notices, docs gate. The egress digests of `content_hash.rs` and `restructure_apply.rs` were refreshed after review: their only change is the hash call, no network change.
 ## 2026-12-09 — SQLite built without the features FileID never uses, and with memory statistics off (`agent/sqlite-trim`)
 
 - `fileid-sqlite` (engine, CLI, TUI, GTK) and the Windows app's `e_sqlite3.dll` no longer compile in FTS3/4, R*Tree, dbstat, soundex, column metadata or extension loading. Nothing in the engine, the apps or their SQL uses any of them; full-text search is FTS5, which stays. `SQLITE_DEFAULT_MEMSTATUS=0` drops SQLite's global memory counters, which nothing reads, and the lock taken on every allocation to keep them.

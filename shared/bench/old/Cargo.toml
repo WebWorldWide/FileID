@@ -32,6 +32,7 @@ uuid-rng = ["dep:getrandom"]
 meta = ["dep:kamadak-exif"]
 audio = ["dep:symphonia"]
 uuid = ["dep:uuid"]
+blake3 = ["dep:blake3"]
 all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn", "json"]
 
 [dependencies]
@@ -67,6 +68,7 @@ unicode-segmentation = { version = "=1.13.3", optional = true }
 tract-onnx = { version = "=0.23.11", optional = true }
 tract-linalg = { version = "=0.23.11", features = ["multithread-mm"], optional = true }
 getrandom = { version = "=0.4.2", optional = true }
+blake3 = { version = "=1.8.8", optional = true }
 
 [[bin]]
 name = "old_http"
@@ -197,3 +199,8 @@ required-features = ["audio"]
 name = "old_uuid"
 path = "src/bin/old_uuid.rs"
 required-features = ["uuid"]
+
+[[bin]]
+name = "old_blake3"
+path = "src/bin/old_blake3.rs"
+required-features = ["blake3"]
