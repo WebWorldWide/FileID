@@ -1,5 +1,9 @@
 # FileID — State
 
+## 2026-12-09 — `compute_dhash` without the temporary image (`agent/dhash-stack`)
+
+- `compute_dhash` samples the 9x8 grid straight from the source rows (same `f32` index math as `resize_rgb_nearest`) instead of allocating a 216-byte `Vec` per call. 260 → 100 ns per hash at every size (2.6x, alternating runs, load 6). A new test checks it bit for bit against the resize-then-compare definition on 210 sizes from 1x1 to 4032x3024, with random pixels and trailing bytes.
+
 ## 2026-12-09 — criterion replaced by an in-tree bench timer (`agent/criterion`)
 
 - `platforms/windows/src/engine/benches/harness/mod.rs` (about 80 lines) replaces the `criterion` dev-dependency for the two engine benches. `cargo bench` measures (300 ms warm-up, about 3 s of samples, median and range per call); `cargo test --benches` runs each case once.

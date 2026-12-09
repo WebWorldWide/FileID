@@ -768,13 +768,16 @@ pub fn compute_dhash(rgb: &[u8], width: usize, height: usize) -> i64 {
     if width == 0 || height == 0 || rgb.len() < width * height * 3 {
         return 0;
     }
-    let small = resize_rgb_nearest(rgb, width, height, 9, 8);
+    // Samples the same pixels as `resize_rgb_nearest(rgb, width, height, 9, 8)` without allocating.
+    let column = |dx: usize| (((dx as f32 + 0.5) * (width as f32 / 9.0)) as usize).min(width - 1);
+    let columns: [usize; 9] = std::array::from_fn(column);
     let mut bits: u64 = 0;
     for y in 0..8 {
+        let sy = (((y as f32 + 0.5) * (height as f32 / 8.0)) as usize).min(height - 1);
+        let row = &rgb[sy * width * 3..];
+        let luma: [u8; 9] = std::array::from_fn(|x| grayscale(row, 0, columns[x], 0));
         for x in 0..8 {
-            let l = grayscale(&small, 9, x, y);
-            let r = grayscale(&small, 9, x + 1, y);
-            if l > r {
+            if luma[x] > luma[x + 1] {
                 bits |= 1u64 << (y * 8 + x);
             }
         }
@@ -1076,6 +1079,43 @@ pub(crate) mod tests {
         }
         let h = compute_dhash(&rgb, 64, 64);
         assert_ne!(h, 0);
+    }
+
+    #[test]
+    fn dhash_matches_the_resize_then_compare_definition() {
+        fn reference(rgb: &[u8], width: usize, height: usize) -> i64 {
+            let small = resize_rgb_nearest(rgb, width, height, 9, 8);
+            let mut bits = 0u64;
+            for y in 0..8 {
+                for x in 0..8 {
+                    if grayscale(&small, 9, x, y) > grayscale(&small, 9, x + 1, y) {
+                        bits |= 1 << (y * 8 + x);
+                    }
+                }
+            }
+            bits as i64
+        }
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let sizes = [(1, 1), (1, 9), (9, 1), (8, 7), (9, 8), (10, 9), (17, 3), (63, 65), (640, 427), (4032, 3024)];
+        let random: Vec<(usize, usize)> = (0..200)
+            .map(|_| {
+                let n = next();
+                (1 + (n % 700) as usize, 1 + ((n >> 20) % 700) as usize)
+            })
+            .collect();
+        for (width, height) in sizes.into_iter().chain(random) {
+            let mut rgb = vec![0u8; width * height * 3 + (next() % 4) as usize];
+            for b in &mut rgb {
+                *b = next() as u8;
+            }
+            assert_eq!(compute_dhash(&rgb, width, height), reference(&rgb, width, height), "{width}x{height}");
+        }
     }
 
     #[test]
