@@ -2922,15 +2922,25 @@ mod tests {
             paused: Arc::new(|| false),
         });
         let heartbeat = report.clone().spawn_heartbeat(Duration::from_millis(20));
+        let mut seen = Vec::new();
+        // Waits for ticks rather than sleeping a fixed time: a loaded CI runner delivers fewer per second.
+        let mut collect_until = async |count: usize, seen: &mut Vec<ScanProgress>| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while seen.len() < count && Instant::now() < deadline {
+                while let Ok(event) = events.try_recv() {
+                    seen.push(post_scan_progress(event));
+                }
+                fileid_rt::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
         report.report(crate::pipeline::catch_up::Progress::Total(30));
-        fileid_rt::time::sleep(Duration::from_millis(300)).await;
+        collect_until(5, &mut seen).await;
         report.report(crate::pipeline::catch_up::Progress::Advance(10));
         report.report(crate::pipeline::catch_up::Progress::Total(25));
-        fileid_rt::time::sleep(Duration::from_millis(100)).await;
+        let before = seen.len();
+        collect_until(before + 4, &mut seen).await;
         heartbeat.abort();
         let _ = heartbeat.await;
-
-        let mut seen = Vec::new();
         while let Ok(event) = events.try_recv() {
             seen.push(post_scan_progress(event));
         }
