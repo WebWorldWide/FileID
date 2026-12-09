@@ -25,9 +25,9 @@
     <OutputType>Package</OutputType>
     <OutputName Condition="'$(Platform)' == 'x64'">FileID-x64</OutputName>
     <OutputName Condition="'$(Platform)' == 'arm64'">FileID-arm64</OutputName>
-    <!-- ICE60: fires on versioned, language-neutral NATIVE DLLs (e_sqlite3.dll
-         from SQLitePCLRaw.lib.e_sqlite3, which the app's own FileID.Sqlite
-         binding loads) because they carry a version resource but no Language column
+    <!-- ICE60: fires on versioned, language-neutral NATIVE DLLs (such as
+         e_sqlite3.dll, which src/FileID.Sqlite builds from the vendored SQLite
+         amalgamation) because they carry a version resource but no Language column
          and are not fonts. This is the documented ICE60 false-positive for
          native libraries — Windows' own installers suppress it. Safe because
          these are single-binary, culture-invariant native DLLs with no

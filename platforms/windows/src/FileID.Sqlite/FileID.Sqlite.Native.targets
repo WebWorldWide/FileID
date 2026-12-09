@@ -1,0 +1,80 @@
+<Project>
+  <!--
+    Builds the native SQLite library the binding loads from the amalgamation
+    fileid-sqlite vendors, with that crate's build.rs flags, so the app and the
+    engine run one SQLite. Windows: e_sqlite3.dll with MSVC (static CRT,
+    exports via SQLITE_API). Elsewhere: libe_sqlite3 with cc, for test runs.
+  -->
+  <PropertyGroup>
+    <FileIDSqliteSourceDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..', '..', 'shared', 'crates', 'fileid-sqlite', 'sqlite3'))</FileIDSqliteSourceDir>
+
+    <!-- Platform flows from the app build; RuntimeIdentifier does not reach a RID-less library. -->
+    <FileIDSqliteArch Condition="'$(FileIDSqliteArch)' == '' and '$(Platform)' == 'arm64'">arm64</FileIDSqliteArch>
+    <FileIDSqliteArch Condition="'$(FileIDSqliteArch)' == '' and '$(Platform)' == 'x64'">x64</FileIDSqliteArch>
+    <FileIDSqliteArch Condition="'$(FileIDSqliteArch)' == '' and '$(RuntimeIdentifier)' == 'win-arm64'">arm64</FileIDSqliteArch>
+    <FileIDSqliteArch Condition="'$(FileIDSqliteArch)' == '' and '$(RuntimeIdentifier)' == 'win-x64'">x64</FileIDSqliteArch>
+    <FileIDSqliteArch Condition="'$(FileIDSqliteArch)' == '' and $(NETCoreSdkRuntimeIdentifier.EndsWith('-arm64'))">arm64</FileIDSqliteArch>
+    <FileIDSqliteArch Condition="'$(FileIDSqliteArch)' == ''">x64</FileIDSqliteArch>
+
+    <FileIDSqliteNativeName Condition="'$(OS)' == 'Windows_NT'">e_sqlite3.dll</FileIDSqliteNativeName>
+    <FileIDSqliteNativeName Condition="'$(OS)' != 'Windows_NT' and $([MSBuild]::IsOSPlatform('OSX'))">libe_sqlite3.dylib</FileIDSqliteNativeName>
+    <FileIDSqliteNativeName Condition="'$(FileIDSqliteNativeName)' == ''">libe_sqlite3.so</FileIDSqliteNativeName>
+    <FileIDSqliteNativeDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'native', '$(FileIDSqliteArch)'))</FileIDSqliteNativeDir>
+    <FileIDSqliteNative>$(FileIDSqliteNativeDir)$(FileIDSqliteNativeName)</FileIDSqliteNative>
+
+    <!-- shared/crates/fileid-sqlite/build.rs, minus HAVE_LOCALTIME_R on Windows as there. -->
+    <FileIDSqliteDefines>-DSQLITE_CORE -DSQLITE_DEFAULT_FOREIGN_KEYS=1 -DSQLITE_ENABLE_API_ARMOR -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_JSON1 -DSQLITE_ENABLE_LOAD_EXTENSION=1 -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_STAT4 -DSQLITE_SOUNDEX -DSQLITE_THREADSAFE=1 -DSQLITE_USE_URI -DHAVE_USLEEP=1 -DHAVE_ISNAN -D_POSIX_THREAD_SAFE_FUNCTIONS</FileIDSqliteDefines>
+    <FileIDSqliteCC Condition="'$(FileIDSqliteCC)' == ''">cc</FileIDSqliteCC>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(FileIDSqliteNative)" Link="$(FileIDSqliteNativeName)" Visible="false"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="FileIDBuildSqliteNative" BeforeTargets="CopyFilesToOutputDirectory"
+          Inputs="$(FileIDSqliteSourceDir)sqlite3.c;$(FileIDSqliteSourceDir)sqlite3.h;$(MSBuildThisFileFullPath)"
+          Outputs="$(FileIDSqliteNative)">
+    <PropertyGroup>
+      <_FileIDSqliteVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(FileIDSqliteSourceDir)sqlite3.h')), '(?&lt;=#define SQLITE_VERSION\s+")[0-9]+\.[0-9]+\.[0-9]+'))</_FileIDSqliteVersion>
+      <_FileIDSqliteHostArm64>false</_FileIDSqliteHostArm64>
+      <_FileIDSqliteHostArm64 Condition="'$(PROCESSOR_ARCHITECTURE)' == 'ARM64'">true</_FileIDSqliteHostArm64>
+      <_FileIDSqliteVcVarsArch Condition="'$(FileIDSqliteArch)' == 'x64' and !$(_FileIDSqliteHostArm64)">x64</_FileIDSqliteVcVarsArch>
+      <_FileIDSqliteVcVarsArch Condition="'$(FileIDSqliteArch)' == 'arm64' and !$(_FileIDSqliteHostArm64)">x64_arm64</_FileIDSqliteVcVarsArch>
+      <_FileIDSqliteVcVarsArch Condition="'$(FileIDSqliteArch)' == 'arm64' and $(_FileIDSqliteHostArm64)">arm64</_FileIDSqliteVcVarsArch>
+      <_FileIDSqliteVcVarsArch Condition="'$(FileIDSqliteArch)' == 'x64' and $(_FileIDSqliteHostArm64)">arm64_x64</_FileIDSqliteVcVarsArch>
+      <_FileIDSqliteVcComponent>Microsoft.VisualStudio.Component.VC.Tools.x86.x64</_FileIDSqliteVcComponent>
+      <_FileIDSqliteVcComponent Condition="'$(FileIDSqliteArch)' == 'arm64'">Microsoft.VisualStudio.Component.VC.Tools.ARM64</_FileIDSqliteVcComponent>
+      <_FileIDSqliteLinkArch Condition="'$(FileIDSqliteArch)' == 'x64'">/CETCOMPAT</_FileIDSqliteLinkArch>
+      <_FileIDSqliteRc>1 VERSIONINFO;FILEVERSION $(_FileIDSqliteVersion.Replace('.', ',')),0;PRODUCTVERSION $(_FileIDSqliteVersion.Replace('.', ',')),0;FILEOS 0x40004;FILETYPE 0x2;BEGIN;BLOCK "StringFileInfo";BEGIN;BLOCK "040904b0";BEGIN;VALUE "FileDescription", "SQLite";VALUE "FileVersion", "$(_FileIDSqliteVersion)";VALUE "InternalName", "e_sqlite3";VALUE "LegalCopyright", "Public domain";VALUE "OriginalFilename", "e_sqlite3.dll";VALUE "ProductName", "SQLite";VALUE "ProductVersion", "$(_FileIDSqliteVersion)";END;END;BLOCK "VarFileInfo";BEGIN;VALUE "Translation", 0x409, 1200;END;END</_FileIDSqliteRc>
+      <_FileIDSqliteMsvc>
+call "$(_FileIDSqliteVsPath)\VC\Auxiliary\Build\vcvarsall.bat" $(_FileIDSqliteVcVarsArch) &gt;NUL
+cl /nologo /c /O2 /Gy /Gw /MT /guard:cf /Brepro $(FileIDSqliteDefines) "-DSQLITE_API=__declspec(dllexport)" /Fosqlite3.obj "$(FileIDSqliteSourceDir)sqlite3.c"
+if errorlevel 1 exit /b 1
+rc /nologo /fo e_sqlite3.res e_sqlite3.rc
+if errorlevel 1 exit /b 1
+link /nologo /DLL /OUT:e_sqlite3.dll /OPT:REF /OPT:ICF /INCREMENTAL:NO /guard:cf /Brepro $(_FileIDSqliteLinkArch) sqlite3.obj e_sqlite3.res
+      </_FileIDSqliteMsvc>
+      <_FileIDSqliteUnixLibs Condition="'$(OS)' != 'Windows_NT' and !$([MSBuild]::IsOSPlatform('OSX'))">-lpthread -ldl -lm</_FileIDSqliteUnixLibs>
+    </PropertyGroup>
+
+    <Error Condition="'$(_FileIDSqliteVersion)' == ''" Text="SQLITE_VERSION was not found in $(FileIDSqliteSourceDir)sqlite3.h." />
+    <MakeDir Directories="$(FileIDSqliteNativeDir)" />
+
+    <Exec Condition="'$(OS)' == 'Windows_NT'" EchoOff="true" IgnoreExitCode="true" ConsoleToMSBuild="true" StandardOutputImportance="low"
+          Command="&quot;$(MSBuildProgramFiles32)\Microsoft Visual Studio\Installer\vswhere.exe&quot; -latest -products * -requires $(_FileIDSqliteVcComponent) -property installationPath">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_FileIDSqliteVsPath" />
+    </Exec>
+    <Error Condition="'$(OS)' == 'Windows_NT' and !Exists('$(_FileIDSqliteVsPath)\VC\Auxiliary\Build\vcvarsall.bat')"
+           Text="Building e_sqlite3.dll for $(FileIDSqliteArch) needs Visual Studio 2022 or later with the C++ build tools for $(FileIDSqliteArch) ($(_FileIDSqliteVcComponent)), as the Rust engine does." />
+    <WriteLinesToFile Condition="'$(OS)' == 'Windows_NT'" File="$(FileIDSqliteNativeDir)e_sqlite3.rc" Lines="$(_FileIDSqliteRc)" Overwrite="true" />
+    <Exec Condition="'$(OS)' == 'Windows_NT'" WorkingDirectory="$(FileIDSqliteNativeDir)" Command="$(_FileIDSqliteMsvc)" />
+
+    <Exec Condition="'$(OS)' != 'Windows_NT'"
+          Command="$(FileIDSqliteCC) -O2 -fPIC -shared -w $(FileIDSqliteDefines) -DHAVE_LOCALTIME_R -o &quot;$(FileIDSqliteNative)&quot; &quot;$(FileIDSqliteSourceDir)sqlite3.c&quot; $(_FileIDSqliteUnixLibs)" />
+
+    <ItemGroup>
+      <FileWrites Include="$(FileIDSqliteNativeDir)*" />
+    </ItemGroup>
+  </Target>
+</Project>
