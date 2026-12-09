@@ -4,10 +4,13 @@
 //! window size whenever a wait times out.
 
 use std::io;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
 use windows::Win32::System::Console::{
     CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT,
     ENABLE_PROCESSED_INPUT, ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_INPUT,
@@ -35,17 +38,53 @@ static STATE: Mutex<State> = Mutex::new(State {
     high_surrogate: None,
 });
 
+/// The console's own input and output buffers, so raw mode, key reads and the size still reach the console
+/// when stdin or stdout is redirected. Falls back to the std handles when the process has no console.
 fn handles() -> io::Result<(HANDLE, HANDLE)> {
-    // SAFETY: GetStdHandle has no preconditions; the handles are owned by the process.
-    let input = unsafe { GetStdHandle(STD_INPUT_HANDLE) }.map_err(io::Error::other)?;
-    // SAFETY: as above.
-    let output = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) }.map_err(io::Error::other)?;
+    static CONSOLE: OnceLock<(isize, isize)> = OnceLock::new();
+    let &(input, output) = CONSOLE.get_or_init(|| {
+        (
+            open_console(windows::core::w!("CONIN$")).unwrap_or(0),
+            open_console(windows::core::w!("CONOUT$")).unwrap_or(0),
+        )
+    });
+    let input = match input {
+        0 => std_handle(STD_INPUT_HANDLE)?,
+        raw => HANDLE(raw as *mut _),
+    };
+    let output = match output {
+        0 => std_handle(STD_OUTPUT_HANDLE)?,
+        raw => HANDLE(raw as *mut _),
+    };
     Ok((input, output))
+}
+
+fn open_console(name: windows::core::PCWSTR) -> Option<isize> {
+    // SAFETY: `name` is a static NUL-terminated wide string; no security attributes or template are passed. The
+    // handle is kept for the life of the process and never closed.
+    let handle = unsafe {
+        CreateFileW(
+            name,
+            GENERIC_READ.0 | GENERIC_WRITE.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        )
+    }
+    .ok()?;
+    (!handle.is_invalid()).then_some(handle.0 as isize)
+}
+
+fn std_handle(which: windows::Win32::System::Console::STD_HANDLE) -> io::Result<HANDLE> {
+    // SAFETY: GetStdHandle has no preconditions; the handles are owned by the process.
+    unsafe { GetStdHandle(which) }.map_err(io::Error::other)
 }
 
 fn mode(handle: HANDLE) -> io::Result<CONSOLE_MODE> {
     let mut mode = CONSOLE_MODE(0);
-    // SAFETY: handle is a std handle and `mode` a valid out-pointer.
+    // SAFETY: handle is a console or std handle and `mode` a valid out-pointer.
     unsafe { GetConsoleMode(handle, &mut mode) }.map_err(io::Error::other)?;
     Ok(mode)
 }
