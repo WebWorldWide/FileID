@@ -31,6 +31,10 @@ pub struct Move {
     pub modified_at: f64,
 }
 
+pub fn append<T: serde::Serialize + ?Sized>(buf: &mut Vec<u8>, value: &T) {
+    serde_json::to_writer(buf, value).unwrap();
+}
+
 fn main() {
     cases::main("serde_json");
 }

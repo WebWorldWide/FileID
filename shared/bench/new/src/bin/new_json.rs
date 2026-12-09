@@ -41,6 +41,10 @@ fileid_json::object!(Move {
     modified_at: "modifiedAt",
 });
 
+pub fn append<T: fileid_json::ToJson + ?Sized>(buf: &mut Vec<u8>, value: &T) {
+    value.write_json(buf);
+}
+
 fn main() {
     cases::main("in-house");
 }

@@ -1,11 +1,12 @@
-// Shared by new_json.rs and old_json.rs: each defines `json` (the crate under test) and the `Plan`/`Move` mirror of the
-// engine's `restructurePlan` payload, so both sides run identical cases.
+// Shared by new_json.rs and old_json.rs: each defines `json` (the crate under test), `append` (its direct
+// append-to-a-caller's-Vec call) and the `Plan`/`Move` mirror of the engine's `restructurePlan` payload, so both
+// sides run identical cases.
 
 use bench_util::{CountingAlloc, load_average, quantile, record};
 use std::hint::black_box;
 use std::time::Instant;
 
-use crate::{Move, Plan, json};
+use crate::{Move, Plan, append, json};
 
 const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-corpus/json-wire");
 
@@ -55,8 +56,72 @@ fn rate(bytes: usize, mut work: impl FnMut() -> usize) -> f64 {
     quantile(&rates, 0.5)
 }
 
+fn floats64(kind: &str) -> Vec<f64> {
+    let mut rng = bench_util::Rng(11);
+    (1..=100_000)
+        .map(|i| match kind {
+            "f64_sin" => (f64::from(i)).sin() * 1000.0,
+            "f64_stamps" => 1_796_748_428.0 + f64::from(i) * 0.123_456_7,
+            "f64_scores" => (rng.next_u64() % 1_000_000) as f64 / 1e6,
+            _ => loop {
+                let v = f64::from_bits(rng.next_u64());
+                if v.is_finite() {
+                    break v;
+                }
+            },
+        })
+        .collect()
+}
+
+fn floats32(kind: &str) -> Vec<f32> {
+    let mut rng = bench_util::Rng(13);
+    (1..=100_000)
+        .map(|i| match kind {
+            "f32_embedding" => ((i as f32) * 0.7).sin() * 0.08,
+            _ => loop {
+                let v = f32::from_bits(rng.next_u64() as u32);
+                if v.is_finite() {
+                    break v;
+                }
+            },
+        })
+        .collect()
+}
+
+fn ns_per_float(count: usize, mut work: impl FnMut() -> usize) -> f64 {
+    let mut times = Vec::new();
+    for _ in 0..11 {
+        let start = Instant::now();
+        for _ in 0..10 {
+            black_box(work());
+        }
+        times.push(start.elapsed().as_secs_f64() * 1e9 / (10 * count) as f64);
+    }
+    quantile(&times, 0.5)
+}
+
 pub fn main(impl_name: &str) {
     let load = load_average();
+    let mut buf = Vec::with_capacity(4 << 20);
+    for kind in ["f64_mixed", "f64_sin", "f64_stamps", "f64_scores"] {
+        let values = floats64(kind);
+        let ns = ns_per_float(values.len(), || {
+            buf.clear();
+            append(&mut buf, &values);
+            buf.len()
+        });
+        record!("impl" => impl_name, "case" => kind, "ns_per_float" => ns, "bytes" => buf.len(), "runs" => 11, "load_start" => load, "load_end" => load_average());
+    }
+    for kind in ["f32_mixed", "f32_embedding"] {
+        let values = floats32(kind);
+        let ns = ns_per_float(values.len(), || {
+            buf.clear();
+            append(&mut buf, &values);
+            buf.len()
+        });
+        record!("impl" => impl_name, "case" => kind, "ns_per_float" => ns, "bytes" => buf.len(), "runs" => 11, "load_start" => load, "load_end" => load_average());
+    }
+    drop(buf);
     for (name, file, target) in [("events", "events", 16 << 20), ("stored", "stored", 8 << 20), ("commands", "commands", 8 << 20)] {
         let lines = corpus(file, target);
         let bytes: usize = lines.iter().map(|line| line.len() + 1).sum();
