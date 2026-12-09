@@ -44,6 +44,7 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
 | tract, ndarray, log | `fileid-nn` | faster on every model (e.g. RAM++ 698 → 361 ms, face mesh 12.3 → 2.49 ms), lower RSS (RAM++ 4.2 → 2.2 GB), engine stripped 38.4 → 17.35 MB, build 608 → 324 s; face mesh bit-exact with ORT 1.22 | engine |
 | ratatui, crossterm | `platforms/tui/src/term` | 34 screens x 6 sizes golden; frame 699 → 358 µs; −182 KB stripped; build −21% | TUI |
 | serde, serde_derive, serde_json (+ ryu, itoa) | `fileid-json` (macro_rules, no proc macros; Żmij float port) | byte-identical wire goldens (224 commands, 212 events, 655 malformed, 199 stored files); f32 all 2^32 + 243M f64/f32 patterns identical; events encode 1.83x, decode 1.18x; engine stripped 16.31 → 15.96 MB | engine, CLI, TUI, GTK |
+| rusqlite, libsqlite3-sys (+ hashlink, fallible-iterator, pkg-config, vcpkg, …) | `fileid-sqlite` over vendored SQLite 3.54.1 (same amalgamation and flags) | parity battery byte-identical; Adlon scan DB identical (70,434 rows); execute 2.14x, point read 1.91x; engine −33 KB; resolved crates engine 85 → 71 | engine, CLI, TUI, GTK |
 | Microsoft.Data.Sqlite + 3 SQLitePCLRaw managed DLLs | `FileID.Sqlite` (LibraryImport over the same e_sqlite3) | x64 R2R 663,552 → 86,016 B; point lookup 4.1 → 1.9 µs; 63.8 → 1.9 MB allocated per semantic search | Windows app |
 
 Unique normal-closure crates (`cargo tree -e normal --prefix none | awk '{print $1}' | sort -u | wc -l`):
@@ -54,7 +55,8 @@ Unique normal-closure crates (`cargo tree -e normal --prefix none | awk '{print 
 | `agent/integrate` (PR #388) | 235 | 236 | 279 | 293 |
 | `agent/integrate-3` | 133 | 60 | 106 | 101 |
 | `agent/integrate-5` (PR #394) | 54 | 52 | 52 | 94 |
-| `agent/integrate-6`, current | 44 | 42 | 42 | 89 |
+| `agent/integrate-6` | 44 | 42 | 42 | 89 |
+| `agent/integrate-7`, current (resolved crates, `cargo tree`) | 71 resolved | 69 resolved | 69 resolved | 126 resolved |
 
 The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift packages in `platforms/apple/Package.resolved` (mlx-swift, mlx-swift-lm, and swift-numerics and swift-syntax through them). `THIRD_PARTY_NOTICES.txt` lists 211 Rust crates, from 363 before `agent/integrate-5`.
 
@@ -64,7 +66,8 @@ The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift pa
 - Completed in `agent/integrate-4`: `fileid-zip::inflate` fast-literal/table optimization (`+8.2%` text, `+4.1%` whole inflate), SWAR `add4`/`avg4` in `fileid-image::png::unfilter` (`-4.2%` PNG decode), `fileid-ann` `Scratch::found` and build vector reuse (`-7%` to `-19%` on 10kx512 queries), and GTK `ReadOnlyGate`.
 - Completed in `agent/integrate-5`: anyhow, swift-transformers, tokio, tract/ndarray/log, ratatui/crossterm and Microsoft.Data.Sqlite replaced; fileid-nn parity pass; fused RAM++ Metal kernels (+14.5%, bit-identical); pooled BGE sessions in the Mac scan; a race in `util::parallel` fixed.
 - Completed in `agent/integrate-6`: serde, serde_derive and serde_json replaced by `fileid-json`; no shipped binary compiles serde (it stays in the engine lockfile only through the `criterion` bench dev-dependency, and in the Linux lockfile as an unused optional dependency of `toml`).
-- Remaining: speed medians for fileid-rt against tokio; `rusqlite` (largest left; only if a thin binding beats it); `mlx-swift-lm` (owner decision, weeks). Kept by rule: `ring`, `rustls`, `blake3`, OS bindings, MLX, llama.cpp.
+- Completed in `agent/integrate-7`: rusqlite replaced by `fileid-sqlite`; SQLite 3.54.1 is vendored (public domain), so a SQLite upgrade means replacing `sqlite3.c`/`sqlite3.h` and re-running the parity battery.
+- Remaining: speed medians for fileid-rt against tokio; `mlx-swift-lm` (owner decision, weeks). Kept by rule: `ring`, `rustls`, `blake3`, OS bindings, MLX, llama.cpp.
 
 ## Speed plan for `fileid-llm` (vLLM / TensorFold inspiration)
 
