@@ -126,34 +126,40 @@ mod tests {
         assert!(!constant_time_eq_str("abc", "abd"));
     }
 
-    proptest::proptest! {
-        /// Catches the inner-block padding truncating the message at a SHA block boundary.
-        #[test]
-        fn appending_byte_to_msg_changes_mac(
-            key in proptest::collection::vec(proptest::num::u8::ANY, 1..96),
-            msg in proptest::collection::vec(proptest::num::u8::ANY, 0..200),
-            extra in proptest::num::u8::ANY,
-        ) {
-            let base = hmac_sha256(&key, &msg);
+    /// Catches the inner-block padding truncating the message at a SHA block boundary.
+    #[test]
+    fn appending_byte_to_msg_changes_mac() {
+        let property = |(key, msg, extra): &(Vec<u8>, Vec<u8>, u8)| {
+            let base = hmac_sha256(key, msg);
             let mut extended = msg.clone();
-            extended.push(extra);
-            let with_extra = hmac_sha256(&key, &extended);
-            proptest::prop_assert_ne!(base, with_extra);
-        }
+            extended.push(*extra);
+            let with_extra = hmac_sha256(key, &extended);
+            assert_ne!(base, with_extra);
+        };
+        property(&(vec![0], vec![], 0));
+        crate::util::prop::check(
+            "appending_byte_to_msg_changes_mac",
+            256,
+            |g| (g.bytes(1..=95), g.bytes(0..=199), g.u8()),
+            property,
+        );
+    }
 
-        /// Appending a NON-ZERO byte to the key must change the MAC (zero-pad makes appending 0 a true no-op); catches
-        /// a key truncated at the 64-byte block boundary instead of pre-hashed.
-        #[test]
-        fn appending_nonzero_byte_to_key_changes_mac(
-            key in proptest::collection::vec(proptest::num::u8::ANY, 1..96),
-            msg in proptest::collection::vec(proptest::num::u8::ANY, 0..200),
-            extra in 1u8..=255,
-        ) {
-            let base = hmac_sha256(&key, &msg);
-            let mut extended_key = key.clone();
-            extended_key.push(extra);
-            let with_extra = hmac_sha256(&extended_key, &msg);
-            proptest::prop_assert_ne!(base, with_extra);
-        }
+    /// Appending a NON-ZERO byte to the key must change the MAC (zero-pad makes appending 0 a true no-op); catches
+    /// a key truncated at the 64-byte block boundary instead of pre-hashed.
+    #[test]
+    fn appending_nonzero_byte_to_key_changes_mac() {
+        crate::util::prop::check(
+            "appending_nonzero_byte_to_key_changes_mac",
+            256,
+            |g| (g.bytes(1..=95), g.bytes(0..=199), g.range(1..=255) as u8),
+            |(key, msg, extra)| {
+                let base = hmac_sha256(key, msg);
+                let mut extended_key = key.clone();
+                extended_key.push(*extra);
+                let with_extra = hmac_sha256(&extended_key, msg);
+                assert_ne!(base, with_extra);
+            },
+        );
     }
 }
