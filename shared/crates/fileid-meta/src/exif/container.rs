@@ -48,7 +48,7 @@ fn jpeg(data: &[u8]) -> Result<&[u8], Error> {
     let mut cursor = Cursor { data, pos: 2 };
     loop {
         let rest = data.get(cursor.pos..).ok_or(BROKEN)?;
-        cursor.pos += rest.iter().position(|&b| b == 0xff).ok_or(BROKEN)? + 1;
+        cursor.pos += find_ff(rest).ok_or(BROKEN)? + 1;
         let code = loop {
             let byte = cursor.take(1)?[0];
             if byte != 0xff {
@@ -69,6 +69,23 @@ fn jpeg(data: &[u8]) -> Result<&[u8], Error> {
             return Ok(&segment[6..]);
         }
     }
+}
+
+/// Index of the first 0xFF byte, eight bytes per step: a JPEG without EXIF is walked to its EOI through the whole
+/// entropy-coded scan.
+fn find_ff(data: &[u8]) -> Option<usize> {
+    const ONES: u64 = u64::from_le_bytes([0x01; 8]);
+    const HIGHS: u64 = u64::from_le_bytes([0x80; 8]);
+    let (chunks, _) = data.as_chunks::<8>();
+    for (i, chunk) in chunks.iter().enumerate() {
+        let inverted = !u64::from_le_bytes(*chunk);
+        let zero_bytes = inverted.wrapping_sub(ONES) & !inverted & HIGHS;
+        if zero_bytes != 0 {
+            return Some(i * 8 + (zero_bytes.trailing_zeros() / 8) as usize);
+        }
+    }
+    let done = chunks.len() * 8;
+    data[done..].iter().position(|&b| b == 0xff).map(|p| done + p)
 }
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -418,4 +435,27 @@ fn heif_iloc(mut iloc: Boxes<'_>, item: u32) -> Result<Option<Location>, Error> 
         }
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod find_ff_tests {
+    use super::find_ff;
+
+    #[test]
+    fn finds_the_first_ff_like_a_byte_scan() {
+        let mut x = 0x2545_F491_4F6C_DD1Du64;
+        for len in 0..80 {
+            for _ in 0..200 {
+                let data: Vec<u8> = (0..len)
+                    .map(|_| {
+                        x ^= x << 13;
+                        x ^= x >> 7;
+                        x ^= x << 17;
+                        [0xff, 0xfe, 0x7f, 0x00, 0x80, 0x01, x as u8][(x >> 40) as usize % 7]
+                    })
+                    .collect();
+                assert_eq!(find_ff(&data), data.iter().position(|&b| b == 0xff), "{data:x?}");
+            }
+        }
+    }
 }

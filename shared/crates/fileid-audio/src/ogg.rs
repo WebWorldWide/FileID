@@ -25,29 +25,53 @@ pub(crate) fn vorbis_comment(s: &str) -> Option<Tag> {
     Some(Tag::text(field, value.to_owned()))
 }
 
-fn crc_table() -> &'static [u32; 256] {
-    static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
-    TABLE.get_or_init(|| {
-        let mut t = [0u32; 256];
-        for (i, e) in t.iter_mut().enumerate() {
-            let mut crc = (i as u32) << 24;
-            for _ in 0..8 {
-                crc = if crc & 0x8000_0000 != 0 {
-                    (crc << 1) ^ 0x04c1_1db7
-                } else {
-                    crc << 1
-                };
-            }
-            *e = crc;
+/// `CRC[k][b]` is the CRC (polynomial 0x04c11db7, MSB first, no reflection) of byte `b` followed by `k` zero bytes,
+/// so eight bytes fold in one step.
+static CRC: [[u32; 256]; 8] = {
+    let mut t = [[0u32; 256]; 8];
+    let mut i = 0;
+    while i < 256 {
+        let mut crc = (i as u32) << 24;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = if crc & 0x8000_0000 != 0 {
+                (crc << 1) ^ 0x04c1_1db7
+            } else {
+                crc << 1
+            };
+            bit += 1;
         }
-        t
-    })
-}
+        t[0][i] = crc;
+        i += 1;
+    }
+    let mut k = 1;
+    while k < 8 {
+        let mut i = 0;
+        while i < 256 {
+            let prev = t[k - 1][i];
+            t[k][i] = (prev << 8) ^ t[0][(prev >> 24) as usize];
+            i += 1;
+        }
+        k += 1;
+    }
+    t
+};
 
-fn crc32(crc: u32, data: &[u8]) -> u32 {
-    let t = crc_table();
-    data.iter()
-        .fold(crc, |c, b| (c << 8) ^ t[(((c >> 24) as u8) ^ b) as usize])
+fn crc32(mut crc: u32, data: &[u8]) -> u32 {
+    let (chunks, rest) = data.as_chunks::<8>();
+    for b in chunks {
+        let c = crc ^ u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+        crc = CRC[7][(c >> 24) as usize]
+            ^ CRC[6][((c >> 16) & 0xff) as usize]
+            ^ CRC[5][((c >> 8) & 0xff) as usize]
+            ^ CRC[4][(c & 0xff) as usize]
+            ^ CRC[3][usize::from(b[4])]
+            ^ CRC[2][usize::from(b[5])]
+            ^ CRC[1][usize::from(b[6])]
+            ^ CRC[0][usize::from(b[7])];
+    }
+    rest.iter()
+        .fold(crc, |c, &b| (c << 8) ^ CRC[0][usize::from((c >> 24) as u8 ^ b)])
 }
 
 enum PageErr {
@@ -93,9 +117,9 @@ fn try_next_page<R: Read + Seek>(c: &mut Cur<'_, R>, budget: &mut u64) -> Result
     let mut body_len = 0usize;
     let mut packet_len = 0u16;
     let mut lens = Vec::new();
-    for _ in 0..n_segments {
-        let seg = c.u8().map_err(io)?;
-        calc = crc32(calc, &[seg]);
+    let segments = c.bytes(n_segments as u64).map_err(io)?;
+    calc = crc32(calc, &segments);
+    for seg in segments {
         body_len += usize::from(seg);
         packet_len += u16::from(seg);
         if seg < 255 {
@@ -434,4 +458,45 @@ fn probe_stream_end<R: Read + Seek>(
     }
     let _ = found;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::crc32;
+
+    fn bitwise(mut crc: u32, data: &[u8]) -> u32 {
+        for &byte in data {
+            crc ^= u32::from(byte) << 24;
+            for _ in 0..8 {
+                crc = if crc & 0x8000_0000 != 0 {
+                    (crc << 1) ^ 0x04c1_1db7
+                } else {
+                    crc << 1
+                };
+            }
+        }
+        crc
+    }
+
+    #[test]
+    fn eight_byte_crc_matches_the_bitwise_definition() {
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let data: Vec<u8> = (0..4099)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x as u8
+            })
+            .collect();
+        for len in (0..64).chain([255, 1000, 4099]) {
+            for start in [0, 1, 3, 7] {
+                let slice = &data[start..start + len.min(data.len() - start)];
+                for seed in [0, 0xFFFF_FFFF, 0x1234_5678] {
+                    assert_eq!(crc32(seed, slice), bitwise(seed, slice), "len {len} start {start}");
+                }
+            }
+        }
+        assert_eq!(crc32(0, b"OggS"), bitwise(0, b"OggS"));
+    }
 }

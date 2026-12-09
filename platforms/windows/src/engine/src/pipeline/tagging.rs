@@ -39,7 +39,7 @@ pub(crate) use super::tagged::{perf_trace_enabled, BUSY_MESSAGE, TIMED_OUT_MESSA
 pub use super::tagged::{DetectedFace, TaggedFile, VisionFace};
 use super::decode::{
     STATS_MPF_PREVIEWS, compute_dhash, crop_and_resize_face, decode_image_sync, decode_image_sync_with, decode_video_keyframe_sync,
-    exif_from_head, open_image_file, probe_image_decode_reservation_bytes, read_primary_exif, resize_rgb_quality,
+    exif_from_head, heif_decode_reservation_for, open_image_file, probe_image_decode_reservation_bytes, read_primary_exif, resize_rgb_quality,
     scaled_jpeg_reservation_for, video_capture_fields, ExifFields,
 };
 use crate::models::runtime::error_has_device_removed_marker;
@@ -1345,7 +1345,7 @@ fn predecode_one(
             }
         }
 
-        // Reserve before every full-frame allocation. Header-probeable images charge source buffer plus final RGB; large/path-backed or unsupported images (incl. HEIC) and videos take the whole budget exclusively, bounding the unaccounted BGRA/RGB peak to one decoder. The guard shrinks to retained RGB after success.
+        // Reserve before every full-frame allocation. Header-probeable images charge source buffer plus final RGB and HEIC/HEIF its `ispe` extent times the OS fallback's peak; large/path-backed or unsupported images (incl. HEIC without a readable `ispe`) and videos take the whole budget exclusively, bounding the unaccounted BGRA/RGB peak to one decoder. The guard shrinks to retained RGB after success.
         let mut budget_guard = None;
 
         // Only a full SHA-256 of an image is a shareable identity; a ready twin needs no frame.
@@ -1370,6 +1370,7 @@ fn predecode_one(
                 FileKind::Image => {
                     let reservation = scaled_jpeg_reservation_for(&file.path, file_bytes.as_deref())
                         .or_else(|| file_bytes.as_deref().and_then(probe_image_decode_reservation_bytes))
+                        .or_else(|| heif_decode_reservation_for(&file.path, file_bytes.as_deref()))
                         .unwrap_or_else(|| budget.capacity());
                     let (result, guard) = decode_reserved(
                         budget,
