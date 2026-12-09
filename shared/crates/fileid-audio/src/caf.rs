@@ -9,13 +9,15 @@ const MAX_CHUNKS: usize = 64;
 const MAX_INFO: u64 = 1024 * 1024;
 
 fn field_of(key: &[u8]) -> Option<Field> {
-    match key.to_ascii_lowercase().as_slice() {
-        b"title" => Some(Field::Title),
-        b"artist" => Some(Field::Artist),
-        b"album" => Some(Field::Album),
-        b"album_artist" | b"album artist" => Some(Field::AlbumArtist),
-        _ => None,
-    }
+    [
+        (&b"title"[..], Field::Title),
+        (b"artist", Field::Artist),
+        (b"album", Field::Album),
+        (b"album_artist", Field::AlbumArtist),
+        (b"album artist", Field::AlbumArtist),
+    ]
+    .into_iter()
+    .find_map(|(name, field)| key.eq_ignore_ascii_case(name).then_some(field))
 }
 
 /// The `info` chunk: a big-endian entry count, then NUL-terminated UTF-8 key/value pairs. An

@@ -5848,3 +5848,29 @@ The 2026-05-15 entry adopted `proptest` (dev-only) for randomized invariant test
 **What is lost: shrinking.** proptest shrank a failing input to a minimal one, and that is how it found `"A\"` in `is_safe_filename` (2026-05-15). `util::prop` does not shrink. To make up for it, a failure prints the test name, case number, seed and the full `Debug` input, and `FILEID_PROP_SEED=<seed>` replays exactly that input as case 0, so a failure is always reproducible and can be cut down by hand. Counterexamples worth keeping become explicit calls of the property before `check`, as the four saved proptest regressions now are.
 
 **Why the generators are biased.** proptest picked a "special" character (`/`, `\`, `.`, quotes, `$`, BOM, RTL override, an astral emoji) half the time and chose character ranges before characters, so separators were far more common than uniform sampling gives. Uniform sampling would make the path and JSON properties much weaker, so alphabet strings take a third of their characters from the alphabet's punctuation and non-control text takes a fifth from a list of characters that break escaping, the rest spread evenly over 1-, 2-, 3- and 4-byte UTF-8. The non-control generator excludes only `char::is_control`, so it also produces format, private-use and unassigned characters that proptest's `\PC` left out. That is a wider input set, not a narrower one.
+
+## 2026-12-09 — The Windows app compiles `e_sqlite3.dll` from the engine's vendored SQLite
+
+`SQLitePCLRaw.lib.e_sqlite3` was the app's last third-party binary from NuGet that is not Microsoft's: a prebuilt SQLite 3.53.3 whose version resource said 3.52.0.0. The engine already vendors and audits the SQLite 3.54.1 amalgamation (`fileid-sqlite`), so the app now compiles the same source with the same flags during its build. The two halves of the product read and write the catalog with one SQLite, a SQLite security release is one update instead of two, and the DLL is 8% smaller.
+
+**Why the engine's flags and not the package's.** The engine writes the catalog and the app only reads it; matching the writer matters more than matching an old reader build. The package's extras (geopoly, session, preupdate hooks, snapshot, math functions) are unused by the app's SQL, and `DQS=0` would only reject SQL the engine itself accepts.
+
+**Why MSBuild and `cl`, not a Rust cdylib.** The app build already runs on Visual Studio; a `.targets` file with `vswhere`/`vcvarsall` keeps one toolchain per build and needs no cargo in the .NET jobs. It costs 12–28 s per CI job (SQLite compiles once and Release reuses it) and requires the VS C++ tools, which a FileID Windows developer already has for the engine.
+
+## 2026-12-09 — HEIC decodes reserve their `ispe` extent, and the plain Mac engine converts HEIC to BMP (`agent/phone-scan`)
+
+On every path without `apple-adapters` (Windows WIC, Linux libheif tools, the plain macOS engine the CLI and TUI spawn), a HEIC was charged the whole 768 MB decode budget because no header probe knew its size, so the decoder pool ran one HEIC at a time. HEIC now reserves the largest `ispe` in its `meta/iprp/ipco` box times 12 bytes per pixel (WIC's BGRA buffer, its copy and the RGB frame are 11). Taking the largest `ispe` over-reserves at most by a thumbnail; anything unparseable, or over the 50 MP cap, keeps the whole-budget reservation. Memory used by the `sips`/`heif-dec` child processes stays outside the budget, bounded by the decoder count. On the plain Mac engine `sips` now writes BMP instead of PNG: about a third of the time (PNG compression dominated), and the BMP carries the HEIC's rotation and its colour converted to sRGB, whereas the PNG kept both as an `eXIf` tag and an ICC profile that `fileid-image` never applied, so portrait iPhone photos reached faces, CLIP and dHash sideways. This matches what WIC already returns. Considered and not done: `sips -Z 2048` to shrink the frame (saves little in `sips`, changes pixels beyond the validated JPEG floor policy) and TIFF (keeps the profile and the rotation tag, so it would need its own rotation code).
+
+## 2026-12-09 — No custom global allocator for scan footprint; read less instead
+
+**Context.** macOS's malloc keeps freed large blocks (4 MiB head reads, 40–54 MB whole RAW reads, 23 MiB decode outputs) in its large-allocation cache, which counts toward the engine's footprint: about 750 MB on Adlon's ARW folder against about 200 MB with `MallocLargeCache=0`.
+
+**Measured (723-file ARW folder, M1 Pro, alternating runs).**
+- Blocks ≥ 2 MiB mapped from the OS and unmapped on free: footprint 184 MB, wall +2% (51.4 against 50.4 s), minor faults 3.3 M against 0.54 M.
+- The same with an exact-size reuse cache (64 MB): no faster; sizes vary per file, so only 22 of 417 large decode outputs were reused.
+- Best-fit reuse with free pages marked `MADV_FREE_REUSABLE`: faults back to 0.7 M, but system time still +2 s from the `madvise` calls; wall +3%.
+- A 128 MB hot tier without `madvise` and reclaimable pages beyond it: wall +2.4%.
+- `malloc_zone_pressure_relief` every 500 ms: footprint unchanged.
+
+**Decision.** No allocator ships: each variant traded scan time for footprint, and replacements here must win on every measured metric. Instead the scan stops making the big allocations: RAW previews are read by range (−31% wall, lower RSS and footprint, same results). Next: the decoder's zero-filled output and the duplicated head read (`NEXT.md`).
+

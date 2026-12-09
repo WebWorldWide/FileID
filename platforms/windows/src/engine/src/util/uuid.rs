@@ -58,50 +58,81 @@ impl Uuid {
     }
 }
 
-const HYPHEN_POSITIONS: [usize; 4] = [8, 13, 18, 23];
-
 fn parse_digits(text: &[u8], hyphenated: bool) -> Result<Uuid, ParseError> {
-    let mut out = [0u8; 16];
-    let mut nibbles = 0usize;
-    for (i, &c) in text.iter().enumerate() {
-        if hyphenated && HYPHEN_POSITIONS.contains(&i) {
-            if c != b'-' {
-                return Err(ParseError);
-            }
-            continue;
+    let mut digits = [0u8; 32];
+    if hyphenated {
+        let text: &[u8; 36] = text.try_into().map_err(|_| ParseError)?;
+        if [text[8], text[13], text[18], text[23]] != [b'-'; 4] {
+            return Err(ParseError);
         }
-        let value = hex_value(c).ok_or(ParseError)?;
-        let slot = out.get_mut(nibbles / 2).ok_or(ParseError)?;
-        *slot |= if nibbles % 2 == 0 { value << 4 } else { value };
-        nibbles += 1;
+        digits[..8].copy_from_slice(&text[..8]);
+        digits[8..12].copy_from_slice(&text[9..13]);
+        digits[12..16].copy_from_slice(&text[14..18]);
+        digits[16..20].copy_from_slice(&text[19..23]);
+        digits[20..].copy_from_slice(&text[24..]);
+    } else {
+        digits = text.try_into().map_err(|_| ParseError)?;
     }
-    if nibbles == 32 { Ok(Uuid(out)) } else { Err(ParseError) }
+    decode(&digits).map(Uuid).ok_or(ParseError)
 }
 
-fn hex_value(c: u8) -> Option<u8> {
-    match c {
-        b'0'..=b'9' => Some(c - b'0'),
-        b'a'..=b'f' => Some(c - b'a' + 10),
-        b'A'..=b'F' => Some(c - b'A' + 10),
-        _ => None,
+/// Branch-free per digit so the compiler can decode all 32 at once with vector instructions.
+fn decode(digits: &[u8; 32]) -> Option<[u8; 16]> {
+    let mut values = [0u8; 32];
+    let mut invalid = 0u8;
+    for (value, &c) in values.iter_mut().zip(digits) {
+        let decimal = c.wrapping_sub(b'0');
+        let letter = (c | 0x20).wrapping_sub(b'a');
+        *value = if decimal < 10 { decimal } else { letter.wrapping_add(10) };
+        invalid |= u8::from(decimal >= 10 && letter >= 6);
+    }
+    if invalid != 0 {
+        return None;
+    }
+    let mut out = [0u8; 16];
+    for (byte, pair) in out.iter_mut().zip(values.as_chunks::<2>().0) {
+        *byte = (pair[0] << 4) | pair[1];
+    }
+    Some(out)
+}
+
+impl Uuid {
+    fn simple_digits(&self) -> [u8; 32] {
+        let mut out = [0u8; 32];
+        for (pair, byte) in out.as_chunks_mut::<2>().0.iter_mut().zip(self.0) {
+            *pair = [hex_digit(byte >> 4), hex_digit(byte & 0x0f)];
+        }
+        out
+    }
+
+    /// The 36-byte lower-case hyphenated form.
+    fn hyphenated(&self) -> [u8; 36] {
+        let digits = self.simple_digits();
+        let mut out = [b'-'; 36];
+        out[..8].copy_from_slice(&digits[..8]);
+        out[9..13].copy_from_slice(&digits[8..12]);
+        out[14..18].copy_from_slice(&digits[12..16]);
+        out[19..23].copy_from_slice(&digits[16..20]);
+        out[24..].copy_from_slice(&digits[20..]);
+        out
     }
 }
 
-fn write_hex(f: &mut fmt::Formatter<'_>, bytes: &[u8]) -> fmt::Result {
-    bytes.iter().try_for_each(|b| write!(f, "{b:02x}"))
+/// Lower-case hex digit for a nibble; a select, not a table, so all 32 digits encode with vector instructions.
+fn hex_digit(nibble: u8) -> u8 {
+    nibble + if nibble > 9 { b'a' - 10 } else { b'0' }
+}
+
+fn write_ascii(f: &mut fmt::Formatter<'_>, bytes: &[u8]) -> fmt::Result {
+    debug_assert!(bytes.is_ascii());
+    // SAFETY: callers pass only `hex_digit` output and b'-', all ASCII.
+    let text = unsafe { std::str::from_utf8_unchecked(bytes) };
+    f.write_str(text)
 }
 
 impl fmt::Display for Uuid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write_hex(f, &self.0[..4])?;
-        f.write_str("-")?;
-        write_hex(f, &self.0[4..6])?;
-        f.write_str("-")?;
-        write_hex(f, &self.0[6..8])?;
-        f.write_str("-")?;
-        write_hex(f, &self.0[8..10])?;
-        f.write_str("-")?;
-        write_hex(f, &self.0[10..])
+        write_ascii(f, &self.hyphenated())
     }
 }
 
@@ -113,7 +144,7 @@ impl fmt::Debug for Uuid {
 
 impl fmt::Display for Simple<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write_hex(f, &self.0.0)
+        write_ascii(f, &self.0.simple_digits())
     }
 }
 
@@ -231,6 +262,51 @@ mod tests {
         let valid = "67e55044-10b1-426f-9247-bb680e5fe0c8";
         for cut in 0..valid.len() {
             assert!(Uuid::parse_str(&valid[..cut]).is_err(), "prefix of {cut} bytes");
+        }
+    }
+
+    #[test]
+    fn table_parse_and_format_agree_with_the_digit_by_digit_definition() {
+        fn reference(text: &[u8], hyphenated: bool) -> Option<[u8; 16]> {
+            let mut out = [0u8; 16];
+            let mut nibbles = 0usize;
+            for (i, &c) in text.iter().enumerate() {
+                if hyphenated && [8, 13, 18, 23].contains(&i) {
+                    if c != b'-' {
+                        return None;
+                    }
+                    continue;
+                }
+                let value = (c as char).to_digit(16)? as u8;
+                *out.get_mut(nibbles / 2)? |= if nibbles % 2 == 0 { value << 4 } else { value };
+                nibbles += 1;
+            }
+            (nibbles == 32).then_some(out)
+        }
+        let valid = *b"67e55044-10b1-426f-9247-bb680e5fe0c8";
+        for position in 0..valid.len() {
+            for byte in 0u8..=127 {
+                let mut mutant = valid;
+                mutant[position] = byte;
+                let text = std::str::from_utf8(&mutant).unwrap();
+                assert_eq!(Uuid::parse_str(text).ok().map(|id| id.0), reference(&mutant, true), "{text:?}");
+                let simple: Vec<u8> = mutant.iter().copied().filter(|&b| b != b'-').collect();
+                if simple.len() == 32 {
+                    let text = std::str::from_utf8(&simple).unwrap();
+                    assert_eq!(Uuid::parse_str(text).ok().map(|id| id.0), reference(&simple, false), "{text:?}");
+                }
+            }
+        }
+        for _ in 0..1000 {
+            let id = Uuid::new_v4();
+            let hex = id.0.iter().fold(String::new(), |mut hex, b| {
+                use std::fmt::Write;
+                write!(hex, "{b:02x}").unwrap();
+                hex
+            });
+            let hyphenated = format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]);
+            assert_eq!(id.simple().to_string(), hex);
+            assert_eq!(id.to_string(), hyphenated);
         }
     }
 

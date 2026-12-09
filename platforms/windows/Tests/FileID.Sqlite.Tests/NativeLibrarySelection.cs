@@ -1,17 +1,29 @@
 ﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Xunit;
 
 namespace FileID.Sqlite.Tests;
 
 internal static class NativeLibrarySelection
 {
+    internal static string? OverridePath =>
+        Environment.GetEnvironmentVariable("FILEID_SQLITE_NATIVE") is { Length: > 0 } path ? path : null;
+
     [ModuleInitializer]
     internal static void Install()
     {
-        var path = Environment.GetEnvironmentVariable("FILEID_SQLITE_NATIVE");
-        if (string.IsNullOrEmpty(path)) return;
+        var path = OverridePath;
+        if (path is null) return;
         NativeLibrary.SetDllImportResolver(typeof(SqliteConnection).Assembly, (name, _, _) =>
             name == "e_sqlite3" ? NativeLibrary.Load(path) : 0);
+    }
+}
+
+public sealed class BundledSqliteFactAttribute : FactAttribute
+{
+    public BundledSqliteFactAttribute()
+    {
+        if (NativeLibrarySelection.OverridePath is not null) Skip = "FILEID_SQLITE_NATIVE selects another SQLite build.";
     }
 }
 

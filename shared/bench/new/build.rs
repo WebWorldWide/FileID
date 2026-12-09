@@ -1,4 +1,5 @@
-//! Copies the `mem` module out of the engine's platform.rs and the HNSW wrapper and snapshot sources into OUT_DIR,
+//! Copies the `mem` module and the Unix `fill_random` out of the engine's platform.rs, and the UUID, HNSW wrapper and
+//! snapshot sources, into OUT_DIR,
 //! widening `pub(crate)`/`pub(super)` to `pub` so the benchmark binaries can call them. Nothing else is changed.
 use std::{env, fs, path::PathBuf};
 
@@ -21,7 +22,13 @@ fn main() {
     let end = body.find("\n}\n").expect("end of mem module") + 3;
     fs::write(out.join("mem.rs"), &body[..end]).unwrap();
 
+    let start = platform.find("#[cfg(unix)]\npub(crate) fn fill_random").expect("fill_random");
+    let body = &platform[start..];
+    let end = body.find("\n}\n").expect("end of fill_random") + 3;
+    fs::write(out.join("fill_random.rs"), widen(&body[..end])).unwrap();
+
     for (source, target) in [
+        ("util/uuid.rs", "uuid.rs"),
         ("util/hex.rs", "hex.rs"),
         ("util/sha256.rs", "sha256.rs"),
         ("util/hnsw_index.rs", "hnsw_index.rs"),

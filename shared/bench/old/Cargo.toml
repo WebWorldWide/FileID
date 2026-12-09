@@ -28,10 +28,17 @@ parallel = ["dep:rayon"]
 json = ["dep:serde_json", "dep:serde"]
 tui = ["dep:ratatui", "dep:unicode-width", "dep:unicode-segmentation"]
 nn = ["dep:tract-onnx", "dep:tract-linalg"]
+uuid-rng = ["dep:getrandom"]
+meta = ["dep:kamadak-exif"]
+audio = ["dep:symphonia"]
+uuid = ["dep:uuid"]
 all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn", "json"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
+kamadak-exif = { version = "=0.6.2", optional = true }
+symphonia = { version = "=0.5.5", default-features = false, features = ["aac", "flac", "mpa", "isomp4", "mkv", "ogg", "caf", "aiff", "wav"], optional = true }
+uuid = { version = "=1.29.3", features = ["v4"], optional = true }
 reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "stream", "http2"], optional = true }
 instant-distance = { version = "=0.6.1", features = ["with-serde"], optional = true }
 rayon = { version = "=1.12.0", optional = true }
@@ -59,6 +66,7 @@ unicode-width = { version = "=0.2.2", optional = true }
 unicode-segmentation = { version = "=1.13.3", optional = true }
 tract-onnx = { version = "=0.23.11", optional = true }
 tract-linalg = { version = "=0.23.11", features = ["multithread-mm"], optional = true }
+getrandom = { version = "=0.4.2", optional = true }
 
 [[bin]]
 name = "old_http"
@@ -169,3 +177,23 @@ required-features = ["tui"]
 name = "old_nn"
 path = "src/bin/old_nn.rs"
 required-features = ["nn"]
+
+[[bin]]
+name = "old_uuid_rng"
+path = "src/bin/old_uuid_rng.rs"
+required-features = ["uuid-rng"]
+
+[[bin]]
+name = "old_meta"
+path = "src/bin/old_meta.rs"
+required-features = ["meta"]
+
+[[bin]]
+name = "old_audio"
+path = "src/bin/old_audio.rs"
+required-features = ["audio"]
+
+[[bin]]
+name = "old_uuid"
+path = "src/bin/old_uuid.rs"
+required-features = ["uuid"]

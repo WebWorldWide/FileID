@@ -408,6 +408,16 @@ jobs:
           # Log a count of the published dlls.
           $allDlls = Get-ChildItem -Path $publishDir -Filter "*.dll"
           Write-Host ("publish dir contains {0} dll(s)" -f $allDlls.Count)
+          $sqlite = Join-Path $publishDir 'e_sqlite3.dll'
+          if (-not (Test-Path $sqlite -PathType Leaf)) { throw "e_sqlite3.dll not found in publish output ($publishDir)" }
+          $bytes = [IO.File]::ReadAllBytes($sqlite)
+          $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3c) + 4)
+          $expectedMachine = @{ x64 = 0x8664; arm64 = 0xAA64 }['${{ matrix.arch }}']
+          if ($machine -ne $expectedMachine) { throw ("e_sqlite3.dll machine is 0x{0:X4}, expected 0x{1:X4}" -f $machine, $expectedMachine) }
+          $vendoredVersion = [regex]::Match((Get-Content -Raw ../../shared/crates/fileid-sqlite/sqlite3/sqlite3.h), '#define SQLITE_VERSION\s+"([0-9.]+)"').Groups[1].Value
+          $sqliteVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($sqlite).ProductVersion
+          if (-not $vendoredVersion -or $sqliteVersion -ne $vendoredVersion) { throw "e_sqlite3.dll version is '$sqliteVersion', expected the vendored '$vendoredVersion'" }
+          Write-Host ("e_sqlite3.dll: {0} bytes, machine 0x{1:X4}, SQLite {2}" -f $bytes.Length, $machine, $sqliteVersion)
 
       # The forbidden-strings list must stay in sync across macos.yml, windows-engine.yml,
       # this workflow and platforms/windows/build/publish-bundle.ps1. A failure blocks the release.

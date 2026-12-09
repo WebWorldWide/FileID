@@ -29,11 +29,8 @@
     <!-- Win2D for hardware-accelerated 2D — LavaLamp, Sankey, IridescentBorder. -->
     <PackageVersion Include="Microsoft.Graphics.Win2D" Version="1.3.0" />
 
-    <!-- Native SQLite for the app's own binding (src/FileID.Sqlite): the
-         e_sqlite3 library per architecture, no managed code. 3.53.3 ships
-         SQLite 3.53.x, clear of GHSA-2m69-gcr7-jv3q (SQLite < 3.50.2). The
-         engine keeps its own bundled SQLite (shared/crates/fileid-sqlite). -->
-    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
+    <!-- No SQLite package: src/FileID.Sqlite builds e_sqlite3.dll from the
+         amalgamation the engine vendors (shared/crates/fileid-sqlite). -->
 
     <!-- Test stack: xUnit + Microsoft.NET.Test.Sdk. -->
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.2" />
