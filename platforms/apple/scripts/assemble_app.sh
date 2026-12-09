@@ -89,6 +89,7 @@ if ! otool -l "$CONTENTS/MacOS/FileID" | grep -F 'path @executable_path/../Frame
     install_name_tool -add_rpath '@executable_path/../Frameworks' "$CONTENTS/MacOS/FileID"
 fi
 strip_foreign_rpaths "$CONTENTS/MacOS/FileID"
+[ "$BUILD_CONFIGURATION" = "release" ] && sh "$PROJECT_DIR/../../shared/scripts/strip-release.sh" "$CONTENTS/MacOS/FileID"
 
 SWIFT_SCRATCH="$(dirname "$BUILD_DIR")"
 APPLE_KIT="$BUILD_DIR/libFileIDAppleKit.dylib"

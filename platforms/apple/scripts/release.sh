@@ -116,10 +116,7 @@ fi
 # No Swift engine ships.
 bash "$PROJECT_DIR/scripts/assemble_app.sh" "$PROJECT_DIR/$APP" "$VERSION" "$BUILD_NUM"
 
-# ── Strip + scrub (must precede signing — both invalidate the cdhash) ────────
-echo "🧹 Stripping debug symbols…"
-strip -S "$APP/Contents/MacOS/FileID"
-
+# ── Scrub (must precede signing — it invalidates the cdhash; assemble_app.sh already stripped) ──
 # MLX's vendored C++ bakes __FILE__ into __cstring; strip doesn't touch it.
 # Same-length byte rewrite keeps the binary valid.
 echo "🧹 Rewriting embedded source paths…"
