@@ -25,7 +25,10 @@ locks = []
 parallel = []
 json = ["dep:fileid-json"]
 nn = ["dep:fileid-nn"]
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn", "json"]
+meta = ["dep:fileid-meta"]
+audio = ["dep:fileid-audio"]
+uuid = ["dep:libc"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn", "json", "meta", "audio", "uuid"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
@@ -42,6 +45,8 @@ libc = { version = "0.2", optional = true }
 sha2 = { version = "0.11", optional = true }
 ring = { version = "0.17", default-features = false, optional = true }
 fileid-json = { path = "../../crates/fileid-json", optional = true }
+fileid-meta = { path = "../../crates/fileid-meta", optional = true }
+fileid-audio = { path = "../../crates/fileid-audio", optional = true }
 
 [[bin]]
 name = "new_http"
@@ -132,3 +137,18 @@ required-features = ["json"]
 name = "new_nn"
 path = "src/bin/new_nn.rs"
 required-features = ["nn"]
+
+[[bin]]
+name = "new_meta"
+path = "src/bin/new_meta.rs"
+required-features = ["meta"]
+
+[[bin]]
+name = "new_audio"
+path = "src/bin/new_audio.rs"
+required-features = ["audio"]
+
+[[bin]]
+name = "new_uuid"
+path = "src/bin/new_uuid.rs"
+required-features = ["uuid"]

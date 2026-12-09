@@ -95,11 +95,13 @@ version = "0.0.0"
 dependencies = [
  "bench-util",
  "fileid-ann",
+ "fileid-audio",
  "fileid-http",
  "fileid-image",
  "fileid-jpeg",
  "fileid-json",
  "fileid-log",
+ "fileid-meta",
  "fileid-nn",
  "fileid-rt",
  "fileid-zip",
@@ -118,6 +120,7 @@ dependencies = [
  "base64 0.23.1",
  "bench-util",
  "chrono",
+ "getrandom 0.4.2",
  "hex",
  "image",
  "instant-distance",
@@ -629,6 +632,10 @@ name = "fileid-ann"
 version = "0.1.0"
 
 [[package]]
+name = "fileid-audio"
+version = "0.1.0"
+
+[[package]]
 name = "fileid-http"
 version = "0.1.0"
 dependencies = [
@@ -658,6 +665,10 @@ version = "0.1.0"
 
 [[package]]
 name = "fileid-log"
+version = "0.1.0"
+
+[[package]]
+name = "fileid-meta"
 version = "0.1.0"
 
 [[package]]
