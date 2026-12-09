@@ -182,3 +182,18 @@ required-features = ["nn"]
 name = "old_uuid_rng"
 path = "src/bin/old_uuid_rng.rs"
 required-features = ["uuid-rng"]
+
+[[bin]]
+name = "old_meta"
+path = "src/bin/old_meta.rs"
+required-features = ["meta"]
+
+[[bin]]
+name = "old_audio"
+path = "src/bin/old_audio.rs"
+required-features = ["audio"]
+
+[[bin]]
+name = "old_uuid"
+path = "src/bin/old_uuid.rs"
+required-features = ["uuid"]

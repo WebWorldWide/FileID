@@ -6,7 +6,7 @@
 // usage: <bin> file <list> <passes>
 //        <bin> slice <list> <passes> [max_mb chunk_mb]
 //        <bin> engine-rss <list>
-//        <bin> dump <list> <output>
+//        <bin> dump <list> <output>  (a "=== path<TAB>count" line, then "field<TAB>{value:?}" per tag)
 // `file` makes one untimed warm pass, then times <passes> passes per format, so per-file time includes open and reads
 // served from the page cache. `slice` loads files of at most max_mb (16, the engine's FULL_HASH_MAX_BYTES) in chunks
 // of chunk_mb, untimed, then times passes over each chunk. `engine-rss` reads each file the way the engine does
@@ -171,7 +171,11 @@ pub fn main(impl_name: &str) {
         "dump" => {
             let mut out = std::io::BufWriter::new(std::fs::File::create(&args[2]).unwrap());
             for path in list(&args[1]) {
-                writeln!(out, "{path}\t{:?}", read_file(&path)).unwrap();
+                let tags = read_file(&path);
+                writeln!(out, "=== {path}\t{}", tags.len()).unwrap();
+                for (field, value) in tags {
+                    writeln!(out, "{field}\t{value:?}").unwrap();
+                }
             }
         }
         other => panic!("unknown mode {other}"),

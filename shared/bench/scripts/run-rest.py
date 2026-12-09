@@ -3,7 +3,8 @@
 
 Unlike run-micro.py, a run is never kept when it started at a one-minute load of 6 or more: the runner waits (polling
 every 10 s, up to WAIT_SECONDS in all) and retries a run whose own start reading was busy. Every job runs REPS times;
-when a job has two sides they alternate which goes first.
+the in-house and old sides alternate which goes first. Audio adds `old-noguard`: symphonia without the engine's
+container_guard pre-flight.
 
 usage: run-rest.py <results.jsonl> <lists dir> <job> [job ...]
 jobs: uuid meta-mix meta-adlon meta-rss audio-corpus audio-adlon audio-rss
@@ -39,7 +40,11 @@ def run(tag, command, **extra):
         wait_quiet()
         start_load = load()
         started = time.time()
-        done = subprocess.run(command, capture_output=True, text=True)
+        env = dict(os.environ)
+        if command[0] == "env":
+            env.update(item.split("=", 1) for item in command[1:] if "=" in item)
+            command = [c for c in command[1:] if "=" not in c]
+        done = subprocess.run(command, capture_output=True, text=True, env=env)
         if done.returncode:
             raise SystemExit(f"FAILED {tag}: {done.stderr[-600:]}")
         records = [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
@@ -66,22 +71,29 @@ def path(name):
     return os.path.join(lists, name)
 
 
+def sides(binary, *args, audio=False):
+    found = [("new", [f"{target}/new_{binary}", *args]), ("old", [f"{target}/old_{binary}", *args])]
+    if audio:
+        found.append(("old-noguard", ["env", "OLD_AUDIO_GUARD=0", f"{target}/old_{binary}", *args]))
+    return found
+
+
 for job in jobs:
     if job == "uuid":
-        reps("uuid", [("new", [f"{target}/new_uuid"]), ("getrandom-proxy", [f"{target}/old_uuid_rng"])])
+        reps("uuid", sides("uuid") + [("getrandom-proxy", [f"{target}/old_uuid_rng"])])
     elif job == "meta-mix":
-        reps("meta-mix", [("new", [f"{target}/new_meta", "run", path("mix.list"), "5"])])
+        reps("meta-mix", sides("meta", "run", path("mix.list"), "5"))
     elif job == "meta-adlon":
-        reps("meta-adlon", [("new", [f"{target}/new_meta", "run", path("adlon-images.list"), "5"])])
+        reps("meta-adlon", sides("meta", "run", path("adlon-images.list"), "5"))
     elif job == "meta-rss":
-        reps("meta-rss", [("new", [f"{target}/new_meta", "rss", path("adlon-images.list")])])
+        reps("meta-rss", sides("meta", "rss", path("adlon-images.list")))
     elif job == "audio-corpus":
-        reps("audio-corpus-slice", [("new", [f"{target}/new_audio", "slice", path("audio-corpus.list"), "21"])])
-        reps("audio-corpus-file", [("new", [f"{target}/new_audio", "file", path("audio-corpus.list"), "21"])])
+        reps("audio-corpus-slice", sides("audio", "slice", path("audio-corpus.list"), "21", audio=True))
+        reps("audio-corpus-file", sides("audio", "file", path("audio-corpus.list"), "21", audio=True))
     elif job == "audio-adlon":
-        reps("audio-adlon-file", [("new", [f"{target}/new_audio", "file", path("adlon-audio.list"), "5"])])
-        reps("audio-adlon-slice", [("new", [f"{target}/new_audio", "slice", path("adlon-audio.list"), "5"])])
+        reps("audio-adlon-file", sides("audio", "file", path("adlon-audio.list"), "5", audio=True))
+        reps("audio-adlon-slice", sides("audio", "slice", path("adlon-audio.list"), "5", audio=True))
     elif job == "audio-rss":
-        reps("audio-rss", [("new", [f"{target}/new_audio", "engine-rss", path("adlon-audio.list")])])
+        reps("audio-rss", sides("audio", "engine-rss", path("adlon-audio.list"), audio=True))
     else:
         raise SystemExit(f"unknown job {job}")
