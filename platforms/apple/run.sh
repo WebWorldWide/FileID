@@ -72,12 +72,9 @@ else
 fi
 
 # MLX requires a precompiled GPU kernel library; use FileID's Xcode-compatible builder.
+# A no-op when the cache matches the checked-out MLX and kernel set; otherwise it rebuilds (Xcode needed).
 METALLIB_CACHE="$PROJECT_DIR/.build/cache/mlx.metallib"
-if [ ! -s "$METALLIB_CACHE" ]; then
-    DEVELOPER_DIR="$XCODE_DEV_DIR" \
-        FILEID_METALLIB_CACHE="$METALLIB_CACHE" \
-        "$PROJECT_DIR/scripts/ensure_mlx_metallib.sh"
-fi
+DEVELOPER_DIR="$XCODE_DEV_DIR" FILEID_METALLIB_CACHE="$METALLIB_CACHE" bash "$PROJECT_DIR/scripts/ensure_mlx_metallib.sh"
 
 echo "🛑 Quitting any running FileID processes..."
 # Stop the running app + engine BEFORE we touch the DB. If we wipe the

@@ -7,7 +7,8 @@
 #
 # Works without Xcode: CommandLineTools ship codesign, notarytool, stapler,
 # and hdiutil. The only Xcode-dependent artifact is the cached mlx.metallib
-# (built once by run.sh); this script requires the cache, never rebuilds it.
+# (built once by run.sh); this script rebuilds it only when the cache is for
+# another MLX revision or kernel set.
 #
 # One-time setup for real releases:
 #   1. Apple Developer Program membership.
@@ -70,12 +71,6 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # ── Preconditions ────────────────────────────────────────────────────────────
-if [ ! -f "$METALLIB_CACHE" ]; then
-    echo "❌ $METALLIB_CACHE missing — Deep Analyze would be broken in the shipped app." >&2
-    echo "   Build it with: bash scripts/ensure_mlx_metallib.sh (needs Xcode + Metal Toolchain), then re-run." >&2
-    exit 1
-fi
-
 IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
     | grep "Developer ID Application" | head -1 \
     | sed -E 's/^[^"]*"([^"]+)".*$/\1/' || true)"
@@ -109,6 +104,13 @@ if [ -d "$XCODE_DEV_DIR" ]; then
     DEVELOPER_DIR="$XCODE_DEV_DIR" swift build -c release --product FileID
 else
     swift build -c release --product FileID
+fi
+
+# A cache built for another MLX revision or the full kernel set is rebuilt, never shipped.
+if [ -d "$XCODE_DEV_DIR" ]; then
+    DEVELOPER_DIR="$XCODE_DEV_DIR" FILEID_METALLIB_CACHE="$METALLIB_CACHE" bash "$PROJECT_DIR/scripts/ensure_mlx_metallib.sh"
+else
+    FILEID_METALLIB_CACHE="$METALLIB_CACHE" bash "$PROJECT_DIR/scripts/ensure_mlx_metallib.sh"
 fi
 
 # The bundle's only engine is the shared Rust engine (Contents/MacOS/fileidd),
