@@ -1,5 +1,13 @@
 # FileID — State
 
+## 2026-12-09 — SQLite built without the features FileID never uses, and with memory statistics off (`agent/sqlite-trim`)
+
+- `fileid-sqlite` (engine, CLI, TUI, GTK) and the Windows app's `e_sqlite3.dll` no longer compile in FTS3/4, R*Tree, dbstat, soundex, column metadata or extension loading. Nothing in the engine, the apps or their SQL uses any of them; full-text search is FTS5, which stays. `SQLITE_DEFAULT_MEMSTATUS=0` drops SQLite's global memory counters, which nothing reads, and the lock taken on every allocation to keep them.
+- Size: engine release binary 19.02 → 18.79 MB (−225 KB); the SQLite bench binary 2.39 → 2.15 MB (−10%).
+- Speed, `shared/bench` `new_sqlite`, 12 alternating rounds against the old flags, paired medians (M1 Pro): bulk insert +6.3% (12/12 rounds faster), insert +13.4% (12/12), open +6.7% (12/12), duplicate groups +5.9% (11/12), update +2.3%, point query +1.9%, prepared lookup +1.6%, path lookup +1.2%; library page −0.0% (6/12) and restructure scan −0.2% (4/12) are even within noise. Peak RSS +0.5% better.
+- Tried and not kept: `SQLITE_OMIT_DEPRECATED`, `SQLITE_OMIT_SHARED_CACHE` and `SQLITE_USE_ALLOCA` on top: 18 KB smaller still, but the sorted reads (library page, restructure scan) were 2.3–2.5% slower in 10 of 12 rounds.
+- The parity battery against rusqlite's golden output still matches on every line except the compile-option names removed on purpose (`tests/parity.rs` `DROPPED`). The Windows `FileID.Sqlite` test now also asserts the dropped features are absent.
+
 ## 2026-12-09 — Camera previews read without the whole file and decoded in parallel: Sony folder scans 8x faster (`agent/raw-ranged`)
 
 - Large camera JPEGs (over the 16 MiB pre-read cap) were read whole even when the scan decodes only their MPF preview. `decode_jpeg_mpf_preview_in_part` reads 256 KiB; when every segment through the frame header lies inside it, it finds the MPF preview there (`mpf_preview::largest_preview_range`), reads only that and decodes it through the same checks (`decode_found_mpf_preview`). Anything else reads the whole file and decides as before. All 1,871 JPEGs over 16 MiB on Adlon: 1,815 decode the identical frame read in part, 56 read the whole file (ignored test `a_jpeg_preview_read_in_part_matches_the_whole_file`).

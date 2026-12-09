@@ -5874,3 +5874,12 @@ On every path without `apple-adapters` (Windows WIC, Linux libheif tools, the pl
 
 **Decision.** No allocator ships: each variant traded scan time for footprint, and replacements here must win on every measured metric. Instead the scan stops making the big allocations: RAW previews are read by range (−31% wall, lower RSS and footprint, same results). Next: the decoder's zero-filled output and the duplicated head read (`NEXT.md`).
 
+## 2026-12-09 — SQLite drops FTS3/4, R*Tree, dbstat, soundex, column metadata and extension loading, and turns memory statistics off
+
+**Context.** `fileid-sqlite` copied rusqlite 0.43's `bundled` flags exactly so the swap from rusqlite changed nothing, and the Windows `e_sqlite3.dll` copied the engine's flags. Several of those features have no user in FileID: a search of the engine, CLI, TUI, GTK app, Windows app and every SQL string finds no FTS3/4 or R*Tree table, no `dbstat`, `soundex()`, `sqlite3_column_table_name`/`origin_name`/`database_name` or `load_extension`. Full-text search is FTS5.
+
+**Decision.** Build without them, and with `SQLITE_DEFAULT_MEMSTATUS=0` (SQLite's own recommended option; it removes the global counters behind `sqlite3_memory_used`/`sqlite3_status`, which nothing calls, and the mutex taken on every SQLite allocation to update them). Engine binary −225 KB; inserts +6–13%, opens +7%, no case slower beyond noise (measurements in `STATE.md`). Loading extensions is also attack surface the app does not need.
+
+**Not taken.** `SQLITE_OMIT_DEPRECATED`, `SQLITE_OMIT_SHARED_CACHE` and `SQLITE_USE_ALLOCA` saved another 18 KB but made the sorted library page and restructure reads 2.3–2.5% slower in 10 of 12 paired rounds. Behaviour-changing options (`SQLITE_DQS=0`, `SQLITE_LIKE_DOESNT_MATCH_BLOBS`) were not tried: they can change results for existing queries and catalogs.
+
+**If a feature is needed later** (for example R*Tree for map bounds), add its flag back in `build.rs`, `FileID.Sqlite.Native.targets` and both tests together.

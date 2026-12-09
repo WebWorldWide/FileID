@@ -32,11 +32,16 @@ public sealed class BindingAndReadingTests
         }
         HashSet<string> engineFlags =
         [
-            "DEFAULT_FOREIGN_KEYS", "ENABLE_API_ARMOR", "ENABLE_COLUMN_METADATA", "ENABLE_DBSTAT_VTAB",
-            "ENABLE_FTS3", "ENABLE_FTS3_PARENTHESIS", "ENABLE_FTS5", "ENABLE_LOAD_EXTENSION", "ENABLE_RTREE",
-            "ENABLE_STAT4", "HAVE_ISNAN", "SOUNDEX", "THREADSAFE=1", "USE_URI",
+            "DEFAULT_FOREIGN_KEYS", "DEFAULT_MEMSTATUS=0", "ENABLE_API_ARMOR", "ENABLE_FTS5", "ENABLE_STAT4",
+            "HAVE_ISNAN", "THREADSAFE=1", "USE_URI",
         ];
         Assert.Subset(options, engineFlags);
+        string[] dropped =
+        [
+            "ENABLE_COLUMN_METADATA", "ENABLE_DBSTAT_VTAB", "ENABLE_FTS3", "ENABLE_FTS3_PARENTHESIS",
+            "ENABLE_LOAD_EXTENSION", "ENABLE_RTREE", "SOUNDEX",
+        ];
+        Assert.Empty(options.Intersect(dropped));
         if (OperatingSystem.IsWindows())
         {
             Assert.Contains(options, option => option.StartsWith("COMPILER=msvc-", StringComparison.Ordinal));
