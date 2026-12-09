@@ -127,6 +127,27 @@ mod tests {
     }
 
     #[test]
+    fn aiff_caf_matroska_and_id3v1_tags_reach_the_library_and_renaming() {
+        let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../shared/crates/fileid-audio/tests/corpus");
+        for (file, title, artist) in [
+            ("ffmpeg_tags.aiff", "Sunrise Over Quiet Hills", None),
+            ("aiff_text_chunks.aiff", "Café Ünïcode 日本語 \u{1f3b5}", Some("Björk Guðmundsdóttir")),
+            ("ffmpeg.caf", "Sunrise Over Quiet Hills", Some("Ada Marlowe")),
+            ("ffmpeg_opus.mka", "Sunrise Over Quiet Hills", Some("Ada Marlowe")),
+            ("mkv_targets.mka", "Café Ünïcode 日本語 \u{1f3b5}", Some("Marlowe & The Hills")),
+            ("id3v1_1_latin1.mp3", "Café del Mar", Some("Ada Marlowe")),
+        ] {
+            let path = corpus.join(file);
+            let bytes = std::fs::read(&path).unwrap();
+            let chips = extract(&path, Some(&bytes));
+            assert!(chips.iter().any(|(label, _)| label == title), "{file}: {chips:?}");
+            let structured = extract_structured(&path);
+            assert_eq!(structured.title.as_deref(), Some(title), "{file}");
+            assert_eq!(structured.artist.as_deref(), artist, "{file}");
+        }
+    }
+
+    #[test]
     fn tag_text_strips_nul_padding() {
         assert_eq!(tag_text("Test Tone\0"), "Test Tone");
         assert_eq!(tag_text(" FileID QA\0\0 "), "FileID QA");
