@@ -1,5 +1,16 @@
 # FileID — State
 
+## 2026-12-09 — Old-against-new benchmarks for fileid-meta, fileid-audio and util::uuid, and the gaps closed (`agent/slow-paths`)
+
+- `shared/bench` gains `old_meta`/`new_meta`, `old_audio`/`new_audio` and `old_uuid`/`new_uuid` (kamadak-exif 0.6.2, symphonia 0.5.5 behind the engine's frozen `container_guard`, uuid 1.29.3), bench-only. Full report: `~/FileIDDev/briefs/i5/bench-rest.md`; Adlon stayed read-only (stat manifests of 16,663 files identical before and after every pass).
+- On Adlon: fileid-meta 8.0x faster per image (1.89 against 15.17 µs, 14,647 images, 0 output differences), heap peak per read 12 KB against 4.2 MB; fileid-audio 3.8x faster through the file (36.6 against 139.0 µs, 2,016 files; 2,014 identical, the other 2 are voice memos the old guard refused and now get tags), peak RSS 116.8 against 232.7 MB.
+- Gaps found and closed here (medians, alternating runs):
+  - `util::uuid`: parse 125 → 5.0 ns (uuid 5.4), invalid text 124 → 4.0 ns (uuid 65), hyphenated format 189 → 8.6 ns (uuid 8.6), simple 179 → 6.3 ns (uuid 6.3), `new_v4().to_string()` 1,242 → 1,012 ns (uuid 1,010). Digits decode and encode with branch-free arithmetic the compiler vectorises; a differential test checks every single-byte substitution against the digit-by-digit definition.
+  - fileid-audio Ogg: `.ogg` 28.4 → 9.1 µs (old path 17.2), `.oga` 23.3 → 6.9 (9.5), Opus 6.2 → 3.1 (5.6). The page CRC folds eight bytes per step from a static slice-by-8 table, and the segment table is one read.
+  - fileid-meta JPEG on the 5,237-file mix: 6.54 → 1.85 per JPEG (kamadak 6.34), from finding the next 0xFF eight bytes at a time.
+  - fileid-audio CAF: 1.01 → 0.98 µs (old path 1.01), from matching keys without a lower-cased copy.
+- Left worse: one 290-byte AIFC with an ID3 chunk after `SSND`, 1.83 against 1.06 µs, because it now reads that tag (symphonia returned none). Scan RSS from malloc's large cache is a NEXT item.
+
 ## 2026-12-09 — proptest replaced by an in-tree property-test helper (`agent/proptest`)
 
 - `platforms/windows/src/engine/src/util/prop.rs` (202 lines, 50 of them its own tests; compiled only for tests) replaces the `proptest` dev-dependency in the 15 property tests in `ipc`, `pipeline::dbwriter`, `pipeline::face_clustering`, `util::hmac`, `util::path_safety` and `util::zip`. It has a splitmix64 generator, integer, byte, `Vec`, alphabet-string and non-control-character generators, and `check(name, cases, generate, property)`.
