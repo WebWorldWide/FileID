@@ -163,9 +163,6 @@ own-llm = ["dep:fileid-llm"]
 [dev-dependencies]
 fileid-http = { version = "0.1.0", path = "../../../../shared/crates/fileid-http", features = ["test-server"] }
 fileid-zip = { version = "0.1.0", path = "../../../../shared/crates/fileid-zip", features = ["writer"] }
-# Property-based tests for pure-function invariants (path safety, dHash
-# determinism, HMAC roundtrip, zip extraction safety). Dev-only.
-proptest = { version = "1", default-features = false, features = ["std"] }
 # Distance-evaluation counts for the tests that assert how much graph work a build does.
 fileid-ann = { version = "0.1.0", path = "../../../../shared/crates/fileid-ann", features = ["count-evaluations"] }
 
