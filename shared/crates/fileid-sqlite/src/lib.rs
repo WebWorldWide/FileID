@@ -4,7 +4,8 @@
 //!
 //! Two things are faster than rusqlite by design:
 //! - [`Connection::execute`] and [`Connection::query_row`] reuse prepared statements for SELECT, INSERT, UPDATE,
-//!   DELETE, REPLACE, WITH and VALUES text instead of preparing on every call. When a reused statement fails with
+//!   DELETE, REPLACE, WITH and VALUES text instead of preparing on every call, from the second time the same text
+//!   runs (the first run prepares, runs and finalizes exactly as rusqlite did). When a reused statement fails with
 //!   `SQLITE_ERROR` or cannot bind, the SQL is prepared afresh and a failure there is reported instead, so the caller
 //!   sees exactly the error a fresh prepare gives (SQLite re-prepares a statement whose schema changed, but reports
 //!   that failure without the offset a fresh prepare carries). Everything else (PRAGMA, DDL, transaction control)
@@ -20,6 +21,7 @@ mod statement;
 pub mod types;
 
 pub use cache::CachedStatement;
+use cache::fingerprint;
 pub use error::{Error, Result};
 pub use ffi::ErrorCode;
 pub use statement::{
@@ -78,6 +80,9 @@ pub const MAIN_DB: &CStr = c"main";
 
 const STATEMENT_CACHE_DEFAULT_CAPACITY: usize = 16;
 const IMPLICIT_CACHE_CAPACITY: usize = 16;
+/// Slots of a direct-mapped set of recently run cacheable SQL fingerprints; text is kept prepared from its second
+/// run on.
+const SEEN_CAPACITY: usize = 64;
 /// Longer SQL, or a statement with more parameters, is generated text (IN lists) that seldom repeats, so it is
 /// prepared per call rather than allowed to fill the cache with large statements.
 const IMPLICIT_MAX_SQL: usize = 4096;
@@ -167,6 +172,7 @@ pub struct Connection {
     interrupt: OnceCell<Arc<Mutex<SharedHandle>>>,
     cache: StatementCache,
     implicit: StatementCache,
+    seen: [Cell<u32>; SEEN_CAPACITY],
     fixed: [Cell<*mut ffi::sqlite3_stmt>; 3],
     closed: Cell<bool>,
 }
@@ -220,37 +226,42 @@ fn implicit_cacheable(sql: &str) -> bool {
     }
     let bytes = sql.as_bytes();
     let mut i = 0;
-    loop {
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+    while bytes.get(i).is_some_and(|b| !b.is_ascii_alphabetic()) {
+        if bytes[i].is_ascii_whitespace() {
             i += 1;
-        }
-        if bytes[i..].starts_with(b"--") {
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
-            }
+        } else if bytes[i..].starts_with(b"--") {
+            i += bytes[i..].iter().position(|&b| b == b'\n').unwrap_or(bytes.len() - i);
         } else if bytes[i..].starts_with(b"/*") {
             match sql[i + 2..].find("*/") {
                 Some(end) => i += end + 4,
                 None => return false,
             }
         } else {
-            break;
+            return false;
         }
     }
-    let word_end = bytes[i..]
-        .iter()
-        .position(|b| !b.is_ascii_alphabetic())
-        .map_or(bytes.len(), |n| i + n);
-    let word = &bytes[i..word_end];
-    ["SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH", "VALUES"]
-        .iter()
-        .any(|k| word.eq_ignore_ascii_case(k.as_bytes()))
+    let rest = &bytes[i..];
+    // Lowercasing by setting bit 5 is exact for comparing against letters.
+    let keyword: &[u8] = match rest.first().map(|b| b | 0x20) {
+        Some(b's') => b"select",
+        Some(b'i') => b"insert",
+        Some(b'u') => b"update",
+        Some(b'd') => b"delete",
+        Some(b'r') => b"replace",
+        Some(b'w') => b"with",
+        Some(b'v') => b"values",
+        _ => return false,
+    };
+    rest.len() >= keyword.len()
+        && rest.iter().zip(keyword).all(|(b, k)| b | 0x20 == *k)
+        && !rest.get(keyword.len()).is_some_and(u8::is_ascii_alphabetic)
 }
 
 /// A statement borrowed from the implicit cache (or prepared to join it); returned, reset, when dropped.
 struct Implicit<'c, 's> {
     conn: &'c Connection,
     sql: &'s str,
+    hash: u64,
     key: Option<Box<str>>,
     stmt: Option<Statement<'c>>,
     cached: bool,
@@ -324,7 +335,7 @@ impl Drop for Implicit<'_, '_> {
         }
         stmt.raw_reset();
         let key = self.key.take().unwrap_or_else(|| self.sql.into());
-        self.conn.implicit.put(key, stmt.into_raw());
+        self.conn.implicit.put(self.hash, key, stmt.into_raw());
     }
 }
 
@@ -383,6 +394,7 @@ impl Connection {
             interrupt: OnceCell::new(),
             cache: StatementCache::new(STATEMENT_CACHE_DEFAULT_CAPACITY),
             implicit: StatementCache::new(IMPLICIT_CACHE_CAPACITY),
+            seen: [const { Cell::new(0) }; SEEN_CAPACITY],
             fixed: [const { Cell::new(ptr::null_mut()) }; 3],
             closed: Cell::new(false),
         })
@@ -454,11 +466,12 @@ impl Connection {
     /// Like [`Connection::prepare`], but keeps the statement for the next call with the same (trimmed) SQL.
     pub fn prepare_cached(&self, sql: &str) -> Result<CachedStatement<'_>> {
         let trimmed = sql.trim();
-        if let Some((key, raw)) = self.cache.take(trimmed) {
-            return Ok(CachedStatement::new(Statement::new(self, raw), key, &self.cache));
+        let hash = fingerprint(trimmed);
+        if let Some((key, raw)) = self.cache.take(hash, trimmed) {
+            return Ok(CachedStatement::new(Statement::new(self, raw), hash, key, &self.cache));
         }
         let stmt = self.prepare_with_flags(trimmed, ffi::SQLITE_PREPARE_PERSISTENT)?;
-        Ok(CachedStatement::new(stmt, trimmed.into(), &self.cache))
+        Ok(CachedStatement::new(stmt, hash, trimmed.into(), &self.cache))
     }
 
     pub fn set_prepared_statement_cache_capacity(&self, capacity: usize) {
@@ -485,24 +498,43 @@ impl Connection {
         Ok(())
     }
 
-    fn checkout<'s>(&self, sql: &'s str) -> Result<Implicit<'_, 's>> {
-        if let Some((key, raw)) = self.implicit.take(sql) {
-            return Ok(Implicit {
+    /// The kept statement for `sql`, or a new one to keep when the text ran recently. `None` the first time:
+    /// such SQL is prepared, run and finalized exactly as rusqlite did, so one-off statements (migrations,
+    /// generated SQL) never pay for caching.
+    fn checkout<'s>(&self, sql: &'s str) -> Result<Option<Implicit<'_, 's>>> {
+        // Only cacheable text is ever kept, so a hit needs no classification, and text is classified only once it
+        // repeats.
+        let hash = fingerprint(sql);
+        if let Some((key, raw)) = self.implicit.take(hash, sql) {
+            let stmt = Some(Statement::new(self, raw));
+            return Ok(Some(Implicit {
                 conn: self,
                 sql,
+                hash,
                 key: Some(key),
-                stmt: Some(Statement::new(self, raw)),
+                stmt,
                 cached: true,
-            });
+            }));
+        }
+        if !self.seen_before(hash) || !implicit_cacheable(sql) {
+            return Ok(None);
         }
         let stmt = self.prepare_with_flags(sql, ffi::SQLITE_PREPARE_PERSISTENT)?;
-        Ok(Implicit {
+        Ok(Some(Implicit {
             conn: self,
             sql,
+            hash,
             key: None,
             stmt: Some(stmt),
             cached: false,
-        })
+        }))
+    }
+
+    /// Whether SQL with this fingerprint ran recently; records it if not.
+    fn seen_before(&self, hash: u64) -> bool {
+        let slot = &self.seen[(hash as usize) % SEEN_CAPACITY];
+        let tag = (hash >> 32) as u32;
+        slot.replace(tag) == tag
     }
 
     /// Runs one statement that returns no rows and reports how many rows it changed.
@@ -515,12 +547,11 @@ impl Connection {
     // every call site's instantiation.
     #[inline(never)]
     fn execute_dyn(&self, sql: &str, bind: &mut dyn FnMut(&mut Statement<'_>) -> Result<()>) -> Result<usize> {
-        if !implicit_cacheable(sql) {
+        let Some(mut implicit) = self.checkout(sql)? else {
             let mut stmt = self.prepare(sql)?;
             bind(&mut stmt)?;
             return stmt.execute_with_bound_parameters();
-        }
-        let mut implicit = self.checkout(sql)?;
+        };
         if let Err(e) = bind(implicit.stmt_mut()) {
             return Err(implicit.bind_failed(e));
         }
@@ -559,8 +590,7 @@ impl Connection {
         sql: &'s str,
         bind: &mut dyn FnMut(&mut Statement<'_>) -> Result<()>,
     ) -> Result<Held<'_, 's>> {
-        let (held, r) = if implicit_cacheable(sql) {
-            let mut implicit = self.checkout(sql)?;
+        let (held, r) = if let Some(mut implicit) = self.checkout(sql)? {
             if let Err(e) = bind(implicit.stmt_mut()) {
                 return Err(implicit.bind_failed(e));
             }
@@ -921,6 +951,23 @@ mod tests {
         assert_eq!(
             keys,
             ["INSERT INTO t(b) VALUES (?1)", "SELECT count(*) FROM t WHERE a <= ?1"]
+        );
+    }
+
+    #[test]
+    fn statements_are_kept_from_their_second_run() {
+        let c = conn();
+        c.execute("INSERT INTO t(b) VALUES ('once')", []).unwrap();
+        let _: i64 = c.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).unwrap();
+        assert!(c.implicit.keys().is_empty());
+        let _: i64 = c.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).unwrap();
+        assert_eq!(c.implicit.keys(), ["SELECT count(*) FROM t"]);
+        c.execute("PRAGMA user_version = 1", []).unwrap();
+        c.execute("PRAGMA user_version = 1", []).unwrap();
+        assert_eq!(
+            c.implicit.keys(),
+            ["SELECT count(*) FROM t"],
+            "only cacheable text is kept"
         );
     }
 

@@ -157,6 +157,9 @@ pub fn main(impl_name: &str) {
     if std::env::args().nth(2).as_deref() == Some("open") {
         return open_only(impl_name, &dir, load);
     }
+    if std::env::args().nth(2).as_deref() == Some("oneshot") {
+        return one_shot(impl_name, &dir, load);
+    }
     let mut rng = bench_util::Rng(11);
 
     // Bulk insert through the dbwriter's pattern: cached INSERT, 500-row transactions.
@@ -361,4 +364,44 @@ fn open_only(impl_name: &str, dir: &Path, load: f64) {
             .sum()
     });
     record!("impl" => impl_name, "case" => "open_query_close", "ns_per_op" => queried, "ops" => opens, "load" => load);
+}
+
+/// Statements run once each (migration checks, generated SQL): the cost of preparing through `execute` and
+/// `query_row` when nothing is reused.
+fn one_shot(impl_name: &str, dir: &Path, load: f64) {
+    let (_, mut conn) = fresh(dir, "oneshot.sqlite");
+    insert_rows(&mut conn, 0, 1000, &mut bench_util::Rng(5));
+    let n = 20_000;
+    let mut round = 0;
+    let q = per_op_ns(n, || {
+        round += 1;
+        (0..n)
+            .map(|i| {
+                let sql = format!("SELECT count(*) + {i} + {round} FROM files WHERE kind = ?1");
+                conn.query_row(&sql, ["image"], |r| r.get::<_, i64>(0)).unwrap() as usize
+            })
+            .sum()
+    });
+    record!("impl" => impl_name, "case" => "one_shot_query_row", "ns_per_op" => q, "ops" => n, "load" => load);
+    let e = per_op_ns(n, || {
+        round += 1;
+        let tx = conn.unchecked_transaction().unwrap();
+        for i in 0..n {
+            let sql = format!("UPDATE files SET aesthetic = {i}.{round} WHERE id = ?1");
+            tx.execute(&sql, [1 + (i % 1000) as i64]).unwrap();
+        }
+        tx.commit().unwrap();
+        n
+    });
+    record!("impl" => impl_name, "case" => "one_shot_execute", "ns_per_op" => e, "ops" => n, "load" => load);
+    let p = per_op_ns(n, || {
+        round += 1;
+        (0..n)
+            .map(|i| {
+                let sql = format!("SELECT count(*) + {i} + {round} FROM files WHERE kind = ?1");
+                conn.prepare(&sql).unwrap().parameter_count()
+            })
+            .sum()
+    });
+    record!("impl" => impl_name, "case" => "one_shot_prepare", "ns_per_op" => p, "ops" => n, "load" => load);
 }
