@@ -23,9 +23,22 @@ const OS_DEPENDENT: &[&str] = &[
     "path.",
 ];
 
+/// Options that differ from rusqlite's build on purpose (`build.rs`): features FileID does not compile in, and
+/// memory statistics turned off. The golden still has rusqlite's set.
+const DROPPED: &[&str] = &[
+    "ENABLE_COLUMN_METADATA",
+    "ENABLE_DBSTAT_VTAB",
+    "ENABLE_FTS3",
+    "ENABLE_FTS3_PARENTHESIS",
+    "ENABLE_LOAD_EXTENSION",
+    "ENABLE_RTREE",
+    "SOUNDEX",
+    "DEFAULT_MEMSTATUS=0",
+];
+
 /// SQLite's compile options include three it derives from the platform rather than from our `-D` flags: the C
 /// compiler, whether it has GCC-style atomic builtins (MSVC does not), and the OS mutex implementation. Those are
-/// reduced to their names so only the build flags are compared.
+/// reduced to their names so only the build flags are compared, and the `DROPPED` ones are left out on both sides.
 fn platform_neutral(line: &str) -> String {
     if !line.starts_with("compile_options: ") {
         return line.to_owned();
@@ -49,9 +62,14 @@ fn platform_neutral(line: &str) -> String {
         } else {
             option
         };
+        rest = &after[close + 1..];
+        if DROPPED.contains(&neutral) {
+            out.pop();
+            rest = rest.strip_prefix(", ").unwrap_or(rest);
+            continue;
+        }
         out.push_str(neutral);
         out.push('"');
-        rest = &after[close + 1..];
     }
     out.push_str(rest);
     out
