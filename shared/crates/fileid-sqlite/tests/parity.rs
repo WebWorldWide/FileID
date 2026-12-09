@@ -23,15 +23,38 @@ const OS_DEPENDENT: &[&str] = &[
     "path.",
 ];
 
-/// SQLite lists the C compiler that built it among its compile options; only the build flags are compared.
-fn without_compiler(line: &str) -> String {
-    match line.find("\"COMPILER=") {
-        Some(start) => match line[start + 1..].find('"') {
-            Some(len) => format!("{}\"COMPILER\"{}", &line[..start], &line[start + len + 2..]),
-            None => line.to_owned(),
-        },
-        None => line.to_owned(),
+/// SQLite's compile options include three it derives from the platform rather than from our `-D` flags: the C
+/// compiler, whether it has GCC-style atomic builtins (MSVC does not), and the OS mutex implementation. Those are
+/// reduced to their names so only the build flags are compared.
+fn platform_neutral(line: &str) -> String {
+    if !line.starts_with("compile_options: ") {
+        return line.to_owned();
     }
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(open) = rest.find('"') {
+        out.push_str(&rest[..=open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('"') else {
+            out.push_str(after);
+            return out;
+        };
+        let option = &after[..close];
+        let neutral = if option.starts_with("COMPILER=") {
+            "COMPILER"
+        } else if option.starts_with("ATOMIC_INTRINSICS=") {
+            "ATOMIC_INTRINSICS"
+        } else if option.starts_with("MUTEX_") {
+            "MUTEX"
+        } else {
+            option
+        };
+        out.push_str(neutral);
+        out.push('"');
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn compared(text: &str) -> String {
@@ -47,7 +70,7 @@ fn compared(text: &str) -> String {
                 true
             }
         })
-        .map(|line| format!("{}\n", without_compiler(line)))
+        .map(|line| format!("{}\n", platform_neutral(line)))
         .collect()
 }
 
