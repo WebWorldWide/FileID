@@ -157,7 +157,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/tui/src/term/sys_unix.rs": "f93a38c5bc50a61299dfea32758916f04f0783b6ecc16da5c75d152dc89037bc",
   "platforms/tui/src/term/sys_windows.rs": "f1571c418fe278483ebe5666ddfc0b951fafc84dba6e3281018d99dd776ca00c",
   "shared/crates/fileid-rt/src/process.rs": "d3d0cd8f855765694ea64190abe20595efc15be6a8ad5fd61450074a57a4bf5c",
-  "shared/crates/fileid-sqlite/src/ffi.rs": "6f40baab4ed755565e5573f9197226b852bf5d48758ff9e96d69bb78fe3fbfb3",
+  "shared/crates/fileid-sqlite/src/ffi.rs": "026b14596ac1a80055be8e8c94cfa931f30ebb4e50a81e68d8efc05458d1a963",
 }
 SAFE_NETWORK_CALLER_FILES = {
     "platforms/windows/src/engine/src/downloader.rs",

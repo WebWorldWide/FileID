@@ -4,10 +4,11 @@
 //!
 //! Two things are faster than rusqlite by design:
 //! - [`Connection::execute`] and [`Connection::query_row`] reuse prepared statements for SELECT, INSERT, UPDATE,
-//!   DELETE, REPLACE, WITH and VALUES text instead of preparing on every call. A reused statement whose first step
-//!   fails with `SQLITE_ERROR` (the schema changed under it) is prepared afresh and run once more, so the caller sees
-//!   exactly the error, or the result, a fresh prepare gives. Everything else (PRAGMA, DDL, transaction control) is
-//!   prepared every time, because some of it acts while being prepared.
+//!   DELETE, REPLACE, WITH and VALUES text instead of preparing on every call. When a reused statement fails with
+//!   `SQLITE_ERROR` or cannot bind, the SQL is prepared afresh and a failure there is reported instead, so the caller
+//!   sees exactly the error a fresh prepare gives (SQLite re-prepares a statement whose schema changed, but reports
+//!   that failure without the offset a fresh prepare carries). Everything else (PRAGMA, DDL, transaction control)
+//!   is prepared every time, because some of it acts while being prepared.
 //! - [`Connection::prepare_cached`] finds a statement without hashing or allocating.
 //!
 //! All `unsafe` is FFI into SQLite; each block states the invariant it relies on.
@@ -276,26 +277,27 @@ impl<'c> Implicit<'c, '_> {
         error
     }
 
-    /// The first step's result code, after re-running a reused statement afresh if it failed with `SQLITE_ERROR`.
+    /// The first step's result code. A reused statement that fails with `SQLITE_ERROR` may have failed to
+    /// re-prepare against a changed schema; then the error a fresh prepare reports wins, as it would have without the
+    /// cache. Otherwise the error came from running it, which a fresh statement would hit the same way, so it is
+    /// returned without running the statement again.
     fn first_step(&mut self) -> Result<c_int> {
         let r = self.stmt().raw_step();
         if !self.cached || r & 0xff != ffi::SQLITE_ERROR {
             return Ok(r);
         }
+        let original = self.stmt().decode_result(r).unwrap_err();
         self.stmt().raw_reset();
-        let fresh = match self.conn.prepare_with_flags(self.sql, ffi::SQLITE_PREPARE_PERSISTENT) {
-            Ok(fresh) => fresh,
+        match self.conn.prepare_with_flags(self.sql, ffi::SQLITE_PREPARE_PERSISTENT) {
+            Ok(fresh) => {
+                self.stmt = Some(fresh);
+                Err(original)
+            }
             Err(e) => {
                 self.stmt = None;
-                return Err(e);
+                Err(e)
             }
-        };
-        // SAFETY: both statements are live and belong to this connection; they were prepared from the same SQL text,
-        // so they have the same parameters, which is all sqlite3_transfer_bindings requires.
-        let rc = unsafe { ffi::sqlite3_transfer_bindings(self.stmt().ptr(), fresh.ptr()) };
-        debug_assert_eq!(rc, ffi::SQLITE_OK);
-        self.stmt = Some(fresh);
-        Ok(self.stmt().raw_step())
+        }
     }
 }
 

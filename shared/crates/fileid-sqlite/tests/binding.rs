@@ -281,3 +281,28 @@ fn rows_and_value_refs() {
     assert!(rows.next().unwrap().is_none());
     assert!(rows.next().unwrap().is_none());
 }
+
+#[test]
+fn runtime_errors_from_reused_statements_match_fresh_ones() {
+    let c = mem();
+    c.execute_batch("CREATE TABLE t(a)").unwrap();
+    let sql = "INSERT INTO t VALUES (abs(?1))";
+    assert_eq!(c.execute(sql, [5]).unwrap(), 1);
+    for _ in 0..2 {
+        let err = c.execute(sql, [i64::MIN]).unwrap_err();
+        assert_eq!(err.to_string(), "integer overflow");
+        assert_eq!(err.sqlite_error_code(), Some(ErrorCode::Unknown));
+    }
+    assert_eq!(c.execute(sql, [6]).unwrap(), 1);
+    let rows: i64 = c.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).unwrap();
+    assert_eq!(rows, 2);
+    let q = "SELECT abs(?1)";
+    assert_eq!(c.query_row(q, [-3], |r| r.get::<_, i64>(0)).unwrap(), 3);
+    assert_eq!(
+        c.query_row(q, [i64::MIN], |r| r.get::<_, i64>(0))
+            .unwrap_err()
+            .to_string(),
+        "integer overflow"
+    );
+    assert_eq!(c.query_row(q, [-4], |r| r.get::<_, i64>(0)).unwrap(), 4);
+}

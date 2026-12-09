@@ -109,7 +109,6 @@ unsafe extern "C" {
     pub fn sqlite3_reset(stmt: *mut sqlite3_stmt) -> c_int;
     pub fn sqlite3_finalize(stmt: *mut sqlite3_stmt) -> c_int;
     pub fn sqlite3_clear_bindings(stmt: *mut sqlite3_stmt) -> c_int;
-    pub fn sqlite3_transfer_bindings(from: *mut sqlite3_stmt, to: *mut sqlite3_stmt) -> c_int;
 
     pub fn sqlite3_bind_parameter_count(stmt: *mut sqlite3_stmt) -> c_int;
     pub fn sqlite3_bind_parameter_index(stmt: *mut sqlite3_stmt, name: *const c_char) -> c_int;
