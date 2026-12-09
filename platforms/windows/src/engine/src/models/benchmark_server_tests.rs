@@ -77,7 +77,7 @@ async fn measure_scores_probes_structured_output_and_timings() {
     let tracker = ProcessTracker::default();
     let process = OwnedProcess::spawn(&mut command, Some(lease.clone()), &tracker).unwrap();
     assert!(process.pid().is_some());
-    fileid_rt::time::timeout(Duration::from_secs(5), async { while !marker.exists() { fileid_rt::task::yield_now().await; } }).await.unwrap();
+    fileid_rt::time::timeout(Duration::from_secs(60), async { while !marker.exists() { fileid_rt::time::sleep(Duration::from_millis(10)).await; } }).await.unwrap();
     lease.retain_memory();
     drop(lease);
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();

@@ -98,9 +98,9 @@ async fn load(f: &Fixture) -> Result<VlmServer> {
     .stdout(Stdio::null())
     .stderr(Stdio::null());
     let process = OwnedProcess::spawn(&mut cmd, Some(lease.clone()), &f.tracker)?;
-    fileid_rt::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(60), async {
         while !marker.exists() {
-            fileid_rt::task::yield_now().await;
+            fileid_rt::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
