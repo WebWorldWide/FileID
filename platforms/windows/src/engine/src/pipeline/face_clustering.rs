@@ -2221,7 +2221,7 @@ mod tests {
         assert!(assignments.iter().all(|assignment| assignment.cluster_id == 7));
     }
 
-    // Deterministic LCG spreads vectors over the unit sphere so proptest can shrink to reproducible counterexamples.
+    // Deterministic LCG spreads vectors over the unit sphere, so a (count, seed) pair always rebuilds the same faces.
     fn random_faces(seed: u64, count: usize) -> Vec<FaceRow> {
         let mut state = seed | 1;
         (0..count)
@@ -2238,62 +2238,66 @@ mod tests {
             .collect()
     }
 
+    // Counterexamples proptest once found; they run before the generated cases.
+    const FACE_REGRESSIONS: [(usize, u64); 2] = [(2, 5_904_708_287_371_372_422), (6, 12_512_422_107_795_115_428)];
+
     // Property tests for bookkeeping invariants on randomized embeddings. The density algorithm doesn't guarantee every member is close to its anchor (clusters can chain transitively).
-    proptest::proptest! {
-        #[test]
-        fn each_face_assigned_exactly_once(
-            count in 2usize..15,
-            seed in proptest::num::u64::ANY,
-        ) {
+    fn check_random_faces(name: &str, property: impl Fn(&(usize, u64))) {
+        for case in FACE_REGRESSIONS {
+            property(&case);
+        }
+        crate::util::prop::check(name, 256, |g| (g.usize(2..=14), g.u64()), property);
+    }
+
+    #[test]
+    fn each_face_assigned_exactly_once() {
+        check_random_faces("each_face_assigned_exactly_once", |&(count, seed)| {
             let faces = random_faces(seed, count);
             let (assignments, _) = cluster(&faces);
-            proptest::prop_assert_eq!(assignments.len(), faces.len());
+            assert_eq!(assignments.len(), faces.len());
             let mut ids: Vec<i64> = assignments.iter().map(|a| a.face_id).collect();
             ids.sort_unstable();
             ids.dedup();
-            proptest::prop_assert_eq!(ids.len(), faces.len());
-        }
+            assert_eq!(ids.len(), faces.len());
+        });
+    }
 
-        // Clustering is deterministic: the People tab can't have clusters that shuffle on every scan.
-        #[test]
-        fn clustering_is_deterministic(
-            count in 2usize..15,
-            seed in proptest::num::u64::ANY,
-        ) {
+    // Clustering is deterministic: the People tab can't have clusters that shuffle on every scan.
+    #[test]
+    fn clustering_is_deterministic() {
+        check_random_faces("clustering_is_deterministic", |&(count, seed)| {
             let faces = random_faces(seed, count);
             let (a1, anchors1) = cluster(&faces);
             let (a2, anchors2) = cluster(&faces);
-            proptest::prop_assert_eq!(a1.len(), a2.len());
+            assert_eq!(a1.len(), a2.len());
             for (x, y) in a1.iter().zip(a2.iter()) {
-                proptest::prop_assert_eq!(x.face_id, y.face_id);
-                proptest::prop_assert_eq!(x.cluster_id, y.cluster_id);
+                assert_eq!(x.face_id, y.face_id);
+                assert_eq!(x.cluster_id, y.cluster_id);
             }
-            proptest::prop_assert_eq!(anchors1.len(), anchors2.len());
-        }
+            assert_eq!(anchors1.len(), anchors2.len());
+        });
+    }
 
-        #[test]
-        fn anchor_member_counts_sum_to_input(
-            count in 2usize..15,
-            seed in proptest::num::u64::ANY,
-        ) {
+    #[test]
+    fn anchor_member_counts_sum_to_input() {
+        check_random_faces("anchor_member_counts_sum_to_input", |&(count, seed)| {
             let faces = random_faces(seed, count);
             let (_, anchors) = cluster(&faces);
             let total: u32 = anchors.iter().map(|a| a.member_count).sum();
-            proptest::prop_assert_eq!(total as usize, faces.len());
-        }
+            assert_eq!(total as usize, faces.len());
+        });
+    }
 
-        #[test]
-        fn anchor_cluster_ids_are_unique(
-            count in 2usize..15,
-            seed in proptest::num::u64::ANY,
-        ) {
+    #[test]
+    fn anchor_cluster_ids_are_unique() {
+        check_random_faces("anchor_cluster_ids_are_unique", |&(count, seed)| {
             let faces = random_faces(seed, count);
             let (_, anchors) = cluster(&faces);
             let mut ids: Vec<i32> = anchors.iter().map(|a| a.cluster_id).collect();
             ids.sort_unstable();
             ids.dedup();
-            proptest::prop_assert_eq!(ids.len(), anchors.len());
-        }
+            assert_eq!(ids.len(), anchors.len());
+        });
     }
 
     #[test]
