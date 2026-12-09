@@ -31,7 +31,9 @@ if [ ! -d "$MLX_SOURCE" ]; then
     echo "   Run swift package resolve, then retry." >&2
     exit 1
 fi
-MLX_REVISION="$(git -C "$MLX_SOURCE" rev-parse HEAD)"
+# The key names the kernel set too: FileID builds MLX's JIT-mode library (see the cmake call), and a cache of the full
+# library from before must not pass for it.
+MLX_REVISION="$(git -C "$MLX_SOURCE" rev-parse HEAD) metal-jit"
 if [ -s "$METALLIB_CACHE" ] && [ -f "$METALLIB_REVISION_FILE" ] &&
    [ "$(cat "$METALLIB_REVISION_FILE")" = "$MLX_REVISION" ]; then
     echo "✅ mlx.metallib ready for $MLX_REVISION ($(du -sh "$METALLIB_CACHE" | cut -f1))"
@@ -85,13 +87,14 @@ PATCH_METAL
 fi
 
 mkdir -p "$(dirname "$LOG")"
-echo "⚙️  Building mlx.metallib (one-time, 1–3 min)…"
+echo "⚙️  Building mlx.metallib (one-time, under a minute)…"
 echo "   Streaming output to $LOG"
 
 if ! TOOLCHAINS=Metal DEVELOPER_DIR="$XCODE_DEV_DIR" cmake \
     "$BUILD_SOURCE" \
     -B "$BUILD_DIR/build" \
     -DMLX_BUILD_METAL=ON \
+    -DMLX_METAL_JIT=ON \
     -DMLX_BUILD_TESTS=OFF \
     -DMLX_BUILD_EXAMPLES=OFF \
     -DMLX_BUILD_BENCHMARKS=OFF \

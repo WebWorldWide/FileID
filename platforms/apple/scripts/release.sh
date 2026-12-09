@@ -123,7 +123,7 @@ strip -S "$APP/Contents/MacOS/FileID"
 # MLX's vendored C++ bakes __FILE__ into __cstring; strip doesn't touch it.
 # Same-length byte rewrite keeps the binary valid.
 echo "🧹 Rewriting embedded source paths…"
-REWRITE_BINARIES=("$APP/Contents/MacOS/FileID" "$APP/Contents/MacOS/fileidd")
+REWRITE_BINARIES=("$APP/Contents/MacOS/FileID" "$APP/Contents/MacOS/fileidd" "$APP/Contents/Frameworks/libFileIDAppleKit.dylib")
 python3 - "${REWRITE_BINARIES[@]}" <<'PY'
 import sys, os
 real = os.path.expanduser("~").encode()

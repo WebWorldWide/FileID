@@ -69,11 +69,17 @@ mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 cp "$BUILD_DIR/FileID"       "$CONTENTS/MacOS/FileID"
 chmod +x "$CONTENTS/MacOS/FileID"
 
-shopt -s nullglob
-for resource_bundle in "$BUILD_DIR/"*.bundle; do
-    cp -R "$resource_bundle" "$CONTENTS/Resources/"
-done
-shopt -u nullglob
+# MLX's own SwiftPM bundle holds a second Metal library that MLX never reads once mlx.metallib sits beside FileIDAppleKit.
+copy_resource_bundles() {
+    local resource_bundle
+    shopt -s nullglob
+    for resource_bundle in "$BUILD_DIR/"*.bundle; do
+        case "$(basename "$resource_bundle")" in mlx-swift_Cmlx.bundle) continue ;; esac
+        [ -e "$CONTENTS/Resources/$(basename "$resource_bundle")" ] || cp -R "$resource_bundle" "$CONTENTS/Resources/"
+    done
+    shopt -u nullglob
+}
+copy_resource_bundles
 
 mkdir -p "$CONTENTS/Frameworks"
 xcrun swift-stdlib-tool --copy --platform macosx \
@@ -89,9 +95,13 @@ APPLE_KIT="$BUILD_DIR/libFileIDAppleKit.dylib"
 read -r -a SWIFT_EXTRA_ARGS <<< "${FILEID_SWIFT_BUILD_ARGS:-}"
 # The App Store variant builds every module with the same flag (testflight.sh builds the app so).
 [ "${FILEID_APP_STORE:-0}" = "1" ] && SWIFT_EXTRA_ARGS+=(-Xswiftc -DFILEID_APP_STORE)
+# fileidd calls only the @_cdecl fileid_* functions; exporting nothing else lets the linker drop what they never reach.
 swift build --package-path "$PROJECT_DIR" --scratch-path "$SWIFT_SCRATCH" \
-    -c "$BUILD_CONFIGURATION" --product FileIDAppleKit ${SWIFT_EXTRA_ARGS[@]+"${SWIFT_EXTRA_ARGS[@]}"}
+    -c "$BUILD_CONFIGURATION" --product FileIDAppleKit -Xlinker -exported_symbol -Xlinker '_fileid_*' \
+    ${SWIFT_EXTRA_ARGS[@]+"${SWIFT_EXTRA_ARGS[@]}"}
 [ -f "$APPLE_KIT" ] || { echo "❌ $APPLE_KIT missing after build"; exit 1; }
+# FileIDAppleKit's resource bundles exist only once it is built.
+copy_resource_bundles
 RUST_ENGINE="${FILEID_RUST_ENGINE_BINARY:-}"
 if [ -z "$RUST_ENGINE" ]; then
     RUST_TARGET_DIR="${FILEID_RUST_TARGET_DIR:-$SWIFT_SCRATCH/rust-engine}"
@@ -114,6 +124,7 @@ cp "$RUST_ENGINE" "$CONTENTS/MacOS/fileidd"
 chmod +x "$CONTENTS/MacOS/fileidd"
 [ "$BUILD_CONFIGURATION" = "release" ] && sh "$PROJECT_DIR/../../shared/scripts/strip-release.sh" "$CONTENTS/MacOS/fileidd"
 cp "$APPLE_KIT" "$CONTENTS/Frameworks/libFileIDAppleKit.dylib"
+[ "$BUILD_CONFIGURATION" = "release" ] && sh "$PROJECT_DIR/../../shared/scripts/strip-release.sh" "$CONTENTS/Frameworks/libFileIDAppleKit.dylib"
 xcrun swift-stdlib-tool --copy --platform macosx \
     --scan-executable "$CONTENTS/Frameworks/libFileIDAppleKit.dylib" \
     --destination "$CONTENTS/Frameworks"
