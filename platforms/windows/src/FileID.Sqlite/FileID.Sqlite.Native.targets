@@ -47,14 +47,6 @@
       <_FileIDSqliteVcComponent Condition="'$(FileIDSqliteArch)' == 'arm64'">Microsoft.VisualStudio.Component.VC.Tools.ARM64</_FileIDSqliteVcComponent>
       <_FileIDSqliteLinkArch Condition="'$(FileIDSqliteArch)' == 'x64'">/CETCOMPAT</_FileIDSqliteLinkArch>
       <_FileIDSqliteRc>1 VERSIONINFO;FILEVERSION $(_FileIDSqliteVersion.Replace('.', ',')),0;PRODUCTVERSION $(_FileIDSqliteVersion.Replace('.', ',')),0;FILEOS 0x40004;FILETYPE 0x2;BEGIN;BLOCK "StringFileInfo";BEGIN;BLOCK "040904b0";BEGIN;VALUE "FileDescription", "SQLite";VALUE "FileVersion", "$(_FileIDSqliteVersion)";VALUE "InternalName", "e_sqlite3";VALUE "LegalCopyright", "Public domain";VALUE "OriginalFilename", "e_sqlite3.dll";VALUE "ProductName", "SQLite";VALUE "ProductVersion", "$(_FileIDSqliteVersion)";END;END;BLOCK "VarFileInfo";BEGIN;VALUE "Translation", 0x409, 1200;END;END</_FileIDSqliteRc>
-      <_FileIDSqliteMsvc>
-call "$(_FileIDSqliteVsPath)\VC\Auxiliary\Build\vcvarsall.bat" $(_FileIDSqliteVcVarsArch) &gt;NUL
-cl /nologo /c /O2 /Gy /Gw /MT /guard:cf /Brepro $(FileIDSqliteDefines) "-DSQLITE_API=__declspec(dllexport)" /Fosqlite3.obj "$(FileIDSqliteSourceDir)sqlite3.c"
-if errorlevel 1 exit /b 1
-rc /nologo /fo e_sqlite3.res e_sqlite3.rc
-if errorlevel 1 exit /b 1
-link /nologo /DLL /OUT:e_sqlite3.dll /OPT:REF /OPT:ICF /INCREMENTAL:NO /guard:cf /Brepro $(_FileIDSqliteLinkArch) sqlite3.obj e_sqlite3.res
-      </_FileIDSqliteMsvc>
       <_FileIDSqliteUnixLibs Condition="'$(OS)' != 'Windows_NT' and !$([MSBuild]::IsOSPlatform('OSX'))">-lpthread -ldl -lm</_FileIDSqliteUnixLibs>
     </PropertyGroup>
 
@@ -67,6 +59,16 @@ link /nologo /DLL /OUT:e_sqlite3.dll /OPT:REF /OPT:ICF /INCREMENTAL:NO /guard:cf
     </Exec>
     <Error Condition="'$(OS)' == 'Windows_NT' and !Exists('$(_FileIDSqliteVsPath)\VC\Auxiliary\Build\vcvarsall.bat')"
            Text="Building e_sqlite3.dll for $(FileIDSqliteArch) needs Visual Studio 2022 or later with the C++ build tools for $(FileIDSqliteArch) ($(_FileIDSqliteVcComponent)), as the Rust engine does." />
+    <PropertyGroup>
+      <_FileIDSqliteMsvc>
+call "$(_FileIDSqliteVsPath)\VC\Auxiliary\Build\vcvarsall.bat" $(_FileIDSqliteVcVarsArch) &gt;NUL
+cl /nologo /c /O2 /Gy /Gw /MT /guard:cf /Brepro $(FileIDSqliteDefines) "-DSQLITE_API=__declspec(dllexport)" /Fosqlite3.obj "$(FileIDSqliteSourceDir)sqlite3.c"
+if errorlevel 1 exit /b 1
+rc /nologo /fo e_sqlite3.res e_sqlite3.rc
+if errorlevel 1 exit /b 1
+link /nologo /DLL /OUT:e_sqlite3.dll /OPT:REF /OPT:ICF /INCREMENTAL:NO /guard:cf /Brepro $(_FileIDSqliteLinkArch) sqlite3.obj e_sqlite3.res
+      </_FileIDSqliteMsvc>
+    </PropertyGroup>
     <WriteLinesToFile Condition="'$(OS)' == 'Windows_NT'" File="$(FileIDSqliteNativeDir)e_sqlite3.rc" Lines="$(_FileIDSqliteRc)" Overwrite="true" />
     <Exec Condition="'$(OS)' == 'Windows_NT'" WorkingDirectory="$(FileIDSqliteNativeDir)" Command="$(_FileIDSqliteMsvc)" />
 
