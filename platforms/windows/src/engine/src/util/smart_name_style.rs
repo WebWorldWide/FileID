@@ -381,44 +381,51 @@ struct Pick {
 mod tests {
     use super::*;
 
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
     struct Case {
         name: String,
         style: String,
         max_length: usize,
-        #[serde(default)]
         include_people: bool,
-        #[serde(default)]
         include_event: bool,
-        #[serde(default)]
         include_date: bool,
         original: String,
-        #[serde(default)]
         chapter: Option<String>,
-        #[serde(default)]
         stored_name: Option<String>,
-        #[serde(default)]
         description: Option<String>,
-        #[serde(default)]
         tags: Vec<String>,
-        #[serde(default)]
         person_names: Vec<String>,
-        #[serde(default)]
         people: Vec<String>,
-        #[serde(default)]
         event: Option<String>,
-        #[serde(default)]
         date: Option<String>,
         expected: Option<String>,
         reason: String,
     }
 
+    fileid_json::object!(de Case {
+        name: "name",
+        style: "style",
+        max_length: "maxLength",
+        include_people: "includePeople" [default],
+        include_event: "includeEvent" [default],
+        include_date: "includeDate" [default],
+        original: "original",
+        chapter: "chapter" [default],
+        stored_name: "storedName" [default],
+        description: "description" [default],
+        tags: "tags" [default],
+        person_names: "personNames" [default],
+        people: "people" [default],
+        event: "event" [default],
+        date: "date" [default],
+        expected: "expected",
+        reason: "reason",
+    });
+
     #[test]
     fn shared_style_cases() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../../shared/test-corpus/naming/style-cases.json");
-        let cases: Vec<Case> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let cases: Vec<Case> = fileid_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert!(cases.len() >= 10);
         for case in cases {
             let mut person_words = HashSet::new();

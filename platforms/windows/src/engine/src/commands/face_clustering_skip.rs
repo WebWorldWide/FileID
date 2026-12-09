@@ -31,11 +31,15 @@ const TABLES: [&str; 9] = [
     "SELECT * FROM face_split_suggestions ORDER BY person_id",
 ];
 
-#[derive(serde::Serialize, serde::Deserialize)]
 struct Remembered {
     fingerprint: String,
     result: FaceClusteringResult,
 }
+
+fileid_json::object!(Remembered {
+    fingerprint: "fingerprint",
+    result: "result",
+});
 
 fn put(hasher: &mut Sha256, bytes: &[u8]) {
     hasher.update((bytes.len() as u64).to_le_bytes());
@@ -120,7 +124,7 @@ pub(super) fn unchanged(conn: &Connection) -> Option<FaceClusteringResult> {
     if !metadata.is_file() || metadata.len() > 65_536 {
         return None;
     }
-    let remembered: Remembered = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+    let remembered: Remembered = fileid_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
     (fingerprint(conn).ok()? == remembered.fingerprint).then_some(remembered.result)
         .map(|mut result| {
             // A summary an older engine stored may count people another way than the People page does.
@@ -143,7 +147,7 @@ pub(super) fn remember(conn: &Connection, result: &FaceClusteringResult) {
         crate::util::read_only::require_writable(&path)?;
         let remembered = Remembered { fingerprint: fingerprint(conn)?, result: result.clone() };
         let staging = path.with_extension(format!("tmp-{}", crate::util::uuid::Uuid::new_v4()));
-        std::fs::write(&staging, serde_json::to_vec(&remembered)?)?;
+        std::fs::write(&staging, fileid_json::to_vec(&remembered)?)?;
         if let Err(error) = std::fs::rename(&staging, &path) {
             let _ = std::fs::remove_file(&staging);
             return Err(error.into());

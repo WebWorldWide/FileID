@@ -62,12 +62,12 @@ pub fn user_forced_cpu() -> bool {
     let Ok(raw) = std::fs::read_to_string(&path) else {
         return false;
     };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+    let Ok(value) = fileid_json::from_str::<fileid_json::Value>(&raw) else {
         return false;
     };
     value
         .get("gpuExecutionProviderOverride")
-        .and_then(serde_json::Value::as_str)
+        .and_then(fileid_json::Value::as_str)
         .is_some_and(|choice| choice.eq_ignore_ascii_case("cpu"))
 }
 

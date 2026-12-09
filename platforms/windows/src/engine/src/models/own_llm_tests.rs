@@ -40,22 +40,22 @@ async fn compare_in_process_runtime_with_llama_server() {
         let pair: Vec<&std::path::Path> = files.iter().take(2).map(PathBuf::as_path).collect();
         let started = Instant::now();
         let text = server.complete_sequence_with_cancel(&pair, "Say what changed between the two pictures.", max_tokens, cancel.clone()).await.expect("fallback answers");
-        rows.push(serde_json::json!({"case": "two-images", "seconds": started.elapsed().as_secs_f64(), "text": text}));
+        rows.push(fileid_json::json!({"case": "two-images", "seconds": started.elapsed().as_secs_f64(), "text": text}));
     } else {
         for file in &files {
             let started = Instant::now();
             let text = server.complete_with_cancel(file, &prompt, max_tokens, cancel.clone()).await.expect("describe");
             let seconds = started.elapsed().as_secs_f64();
-            let timings = server.last_timings().map(|t| serde_json::json!({"prompt_tokens": t.prompt_tokens, "prompt_per_second": t.prompt_per_second, "predicted_tokens": t.predicted_tokens, "predicted_per_second": t.predicted_per_second}));
-            rows.push(serde_json::json!({"case": file.file_name().unwrap().to_string_lossy(), "seconds": seconds, "text": text, "timings": timings}));
+            let timings = server.last_timings().map(|t| fileid_json::json!({"prompt_tokens": t.prompt_tokens, "prompt_per_second": t.prompt_per_second, "predicted_tokens": t.predicted_tokens, "predicted_per_second": t.predicted_per_second}));
+            rows.push(fileid_json::json!({"case": file.file_name().unwrap().to_string_lossy(), "seconds": seconds, "text": text, "timings": timings}));
         }
         let started = Instant::now();
         let text = server.complete_text_with_cancel("Name three colours of the rainbow.", 40, cancel.clone()).await.expect("chat");
-        rows.push(serde_json::json!({"case": "text-chat", "seconds": started.elapsed().as_secs_f64(), "text": text}));
+        rows.push(fileid_json::json!({"case": "text-chat", "seconds": started.elapsed().as_secs_f64(), "text": text}));
     }
     let rss_kb = server.pid().and_then(|pid| std::process::Command::new("ps").args(["-o", "rss=", "-p", &pid.to_string()]).output().ok()).and_then(|o| String::from_utf8(o.stdout).ok()).and_then(|s| s.trim().parse::<u64>().ok());
     let load_average = std::process::Command::new("sysctl").args(["-n", "vm.loadavg"]).output().ok().and_then(|o| String::from_utf8(o.stdout).ok()).unwrap_or_default();
-    std::fs::write(&out, serde_json::to_vec_pretty(&serde_json::json!({"mode": mode, "threads": threads, "load_seconds": load_seconds, "server_rss_kb": rss_kb, "load_average": load_average.trim(), "rows": rows})).unwrap()).unwrap();
+    std::fs::write(&out, fileid_json::to_vec_pretty(&fileid_json::json!({"mode": mode, "threads": threads, "load_seconds": load_seconds, "server_rss_kb": rss_kb, "load_average": load_average.trim(), "rows": rows})).unwrap()).unwrap();
     server.shutdown().await.unwrap();
 }
 

@@ -209,10 +209,10 @@ pub fn resolve_file_id(conn: &rusqlite::Connection, target: &str) -> Option<i64>
     .flatten()
 }
 
-pub fn print_json(value: &serde_json::Value) {
+pub fn print_json(value: &fileid_json::Value) {
     println!(
         "{}",
-        serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
+        fileid_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
     );
 }
 

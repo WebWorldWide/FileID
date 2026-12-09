@@ -5,8 +5,7 @@
 use super::ffi;
 use crate::models::native_process::self_worker::{self, Worker};
 use crate::util::error::{bail, ensure, Context, Error, Result};
-use serde::Deserialize;
-use serde_json::Value;
+use fileid_json::Value;
 use std::ffi::{CStr, CString, OsStr, OsString, c_char};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -32,15 +31,14 @@ fn reply(pointer: *mut c_char) -> Result<Value> {
     let text = unsafe { CStr::from_ptr(pointer) }.to_string_lossy().into_owned();
     // SAFETY: released exactly once, with the adapter's allocator.
     unsafe { ffi::fileid_apple_free(pointer.cast()) };
-    let value: Value = serde_json::from_str(&text).context("Reading this video didn’t work. Try again.")?;
+    let value: Value = fileid_json::from_str(&text).context("Reading this video didn’t work. Try again.")?;
     if let Some(error) = value.get("error").and_then(Value::as_str) {
         bail!("{error}")
     }
     Ok(value)
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Probe {
     pub(crate) duration: f64,
     pub(crate) video_count: usize,
@@ -55,9 +53,25 @@ pub(crate) struct Probe {
     pub(crate) audio_start: Option<f64>,
     pub(crate) audio_duration: Option<f64>,
     pub(crate) hdr: bool,
-    #[serde(default)]
     pub(crate) frame_rate: Option<f64>,
 }
+
+fileid_json::object!(de Probe {
+    duration: "duration",
+    video_count: "videoCount",
+    audio_count: "audioCount",
+    other_count: "otherCount",
+    width: "width",
+    height: "height",
+    rotation: "rotation",
+    video_codec: "videoCodec",
+    audio_codec: "audioCodec",
+    video_start: "videoStart",
+    audio_start: "audioStart",
+    audio_duration: "audioDuration",
+    hdr: "hdr",
+    frame_rate: "frameRate" [default],
+});
 
 /// `strict` applies the media tools' refusals; `mime_type` types a staged `.part` file.
 pub(crate) fn probe(path: &Path, mime_type: Option<&str>, strict: bool) -> Result<Probe> {
@@ -66,11 +80,11 @@ pub(crate) fn probe(path: &Path, mime_type: Option<&str>, strict: bool) -> Resul
     let mime_pointer = mime.as_ref().map_or(std::ptr::null(), |mime| mime.as_ptr());
     // SAFETY: both strings outlive the call; the reply is owned by `reply`.
     let value = reply(unsafe { ffi::fileid_apple_media_probe(path.as_ptr(), mime_pointer, strict) })?;
-    serde_json::from_value(value).context("Reading this video didn’t work. Try again.")
+    fileid_json::from_value(value).context("Reading this video didn’t work. Try again.")
 }
 
 pub(crate) fn export_common(recipe: &crate::ipc::ToolRecipe, source: &Path, output: &Path, cancel: &AtomicBool) -> Result<Probe> {
-    let request = serde_json::json!({
+    let request = fileid_json::json!({
         "recipe": recipe,
         "source": source.to_str().context("Invalid media path")?,
         "output": output.to_str().context("Invalid media path")?,
@@ -78,18 +92,21 @@ pub(crate) fn export_common(recipe: &crate::ipc::ToolRecipe, source: &Path, outp
     let request = CString::new(request.to_string())?;
     // SAFETY: the request and the flag outlive the synchronous call.
     let value = reply(unsafe { ffi::fileid_apple_media_export(request.as_ptr(), flag(cancel)) })?;
-    serde_json::from_value(value["probe"].clone()).context("Reading this video didn’t work. Try again.")
+    fileid_json::from_value(value["probe"].clone()).context("Reading this video didn’t work. Try again.")
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone)]
 pub(crate) struct Converted {
-    #[serde(default)]
     pub(crate) summary: String,
 }
 
+fileid_json::object!(de Converted {
+    summary: "summary" [default],
+});
+
 /// `output == None` plans without writing.
 pub(crate) fn convert_video(recipe: &crate::ipc::ToolRecipe, source: &Path, output: Option<&Path>, cancel: &AtomicBool) -> Result<Converted> {
-    let mut request = serde_json::json!({ "recipe": recipe, "source": source.to_str().context("Invalid media path")? });
+    let mut request = fileid_json::json!({ "recipe": recipe, "source": source.to_str().context("Invalid media path")? });
     if let Some(output) = output {
         request["output"] = Value::from(output.to_str().context("Invalid media path")?);
     }
@@ -97,12 +114,12 @@ pub(crate) fn convert_video(recipe: &crate::ipc::ToolRecipe, source: &Path, outp
     let timeout = Duration::from_secs(if planning { 30 } else { 3_600 });
     let request = request.to_string();
     let result = self_worker::run(Worker::ConvertVideo, &[OsStr::new(&request)], timeout, REPLY_LIMIT, cancel)?;
-    let value: Value = serde_json::from_slice(&result.stdout).context("The native video worker did not return a valid result")?;
+    let value: Value = fileid_json::from_slice(&result.stdout).context("The native video worker did not return a valid result")?;
     if let Some(error) = value.get("error").and_then(Value::as_str) {
         bail!("{error}")
     }
     ensure!(result.status == 0, "Native video export failed");
-    serde_json::from_value(value).context("The native video worker did not return a valid result")
+    fileid_json::from_value(value).context("The native video worker did not return a valid result")
 }
 
 pub(crate) fn sample_frame(source: &Path, seconds: f64, (width, height): (u32, u32), output: &Path, cancel: &AtomicBool) -> Result<f64> {
@@ -113,23 +130,33 @@ pub(crate) fn sample_frame(source: &Path, seconds: f64, (width, height): (u32, u
         let _ = std::fs::remove_file(output);
         bail!("The video worker could not decode a frame at {seconds} seconds")
     }
-    let value: Value = serde_json::from_slice(&result.stdout).context("The video worker returned an invalid reply")?;
+    let value: Value = fileid_json::from_slice(&result.stdout).context("The video worker returned an invalid reply")?;
     value["seconds"].as_f64().filter(|seconds| seconds.is_finite()).context("The video worker returned an invalid reply")
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PoolFrame {
     pub(crate) seconds: f64,
     pub(crate) file: String,
     pub(crate) signature: Vec<u8>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(de PoolFrame {
+    seconds: "seconds",
+    file: "file",
+    signature: "signature",
+});
+
+#[derive(Debug, Clone)]
 pub(crate) struct PoolManifest {
     pub(crate) duration: f64,
     pub(crate) frames: Vec<PoolFrame>,
 }
+
+fileid_json::object!(de PoolManifest {
+    duration: "duration",
+    frames: "frames",
+});
 
 pub(crate) fn sample_pool(source: &Path, interval: f64, max_side: u32, directory: &Path, duration_hint: f64, cancel: &AtomicBool) -> Result<PoolManifest> {
     std::fs::create_dir_all(directory)?;
@@ -142,7 +169,7 @@ pub(crate) fn sample_pool(source: &Path, interval: f64, max_side: u32, directory
         EXIT_SOURCE_CHANGED => bail!("The source changed during analysis. Rescan it before continuing."),
         _ => bail!("The video worker could not decode a stable source frame."),
     }
-    let manifest: PoolManifest = serde_json::from_slice(&std::fs::read(directory.join("manifest.json"))?)
+    let manifest: PoolManifest = fileid_json::from_slice(&std::fs::read(directory.join("manifest.json"))?)
         .context("The video worker wrote an invalid frame manifest")?;
     ensure!(
         manifest.duration.is_finite()
@@ -195,7 +222,7 @@ pub(crate) fn transcribe(source: &Path, start: f64, end: f64, cancel: &AtomicBoo
     let path = c_path(source)?;
     // SAFETY: the path and the flag outlive the synchronous call.
     let value = reply(unsafe { ffi::fileid_apple_speech_transcribe(path.as_ptr(), start, end, flag(cancel)) })?;
-    serde_json::from_value(value["segments"].clone()).context("The transcript couldn’t be read. Try again.")
+    fileid_json::from_value(value["segments"].clone()).context("The transcript couldn’t be read. Try again.")
 }
 
 pub(crate) fn is_worker(args: &[OsString]) -> bool {
@@ -267,7 +294,7 @@ fn frame_worker(args: &[OsString]) -> i32 {
         let _ = std::fs::remove_file(&output);
         return EXIT_FAILED;
     }
-    print(&serde_json::json!({ "seconds": actual }));
+    print(&fileid_json::json!({ "seconds": actual }));
     0
 }
 
@@ -297,7 +324,7 @@ fn convert_worker(args: &[OsString]) -> i32 {
     let text = unsafe { CStr::from_ptr(pointer) }.to_string_lossy().into_owned();
     // SAFETY: released exactly once, with the adapter's allocator.
     unsafe { ffi::fileid_apple_free(pointer.cast()) };
-    let value: Value = serde_json::from_str(&text).unwrap_or_else(|_| serde_json::json!({ "error": "Native video export failed." }));
+    let value: Value = fileid_json::from_str(&text).unwrap_or_else(|_| fileid_json::json!({ "error": "Native video export failed." }));
     print(&value);
     if value.get("error").is_some() { EXIT_FAILED } else { 0 }
 }

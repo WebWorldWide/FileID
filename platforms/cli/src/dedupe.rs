@@ -46,7 +46,7 @@ pub fn run(
     }
 
     let conn = fileid_engine::db::open_read(&ctx.db)?;
-    let mut json_sections = serde_json::Map::new();
+    let mut json_sections = fileid_json::Map::<String, fileid_json::Value>::new();
 
     if do_exact {
         let (groups, skipped, partial) = exact_groups(&conn)?;
@@ -66,7 +66,7 @@ pub fn run(
     }
 
     if ctx.json {
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "dedupe",
             "groups": json_sections,
         }));
@@ -184,15 +184,19 @@ fn render_exact(ctx: &Ctx, groups: &[ExactGroup], skipped: usize, partial: Listi
     }
 }
 
-fn exact_json(groups: &[ExactGroup], skipped: usize, partial: ListingPartial) -> serde_json::Value {
-    serde_json::json!({
+fn exact_json(
+    groups: &[ExactGroup],
+    skipped: usize,
+    partial: ListingPartial,
+) -> fileid_json::Value {
+    fileid_json::json!({
             "available": true,
             "complete": skipped == 0 && !partial.is_partial(),
             "skipped": skipped,
             "skippedCandidates": partial.skipped_candidates,
             "skippedBytes": partial.skipped_bytes,
             "count": groups.len(),
-            "groups": groups.iter().map(|g| serde_json::json!({
+            "groups": groups.iter().map(|g| fileid_json::json!({
                 "contentHash": g.hash,
                 "copies": g.files.len(),
                 "sizeBytes": g.files[0].1,
@@ -286,16 +290,16 @@ fn render_similar(ctx: &Ctx, groups: &Option<Vec<SimilarGroup>>, threshold: u32)
     }
 }
 
-fn similar_json(groups: &Option<Vec<SimilarGroup>>, threshold: u32) -> serde_json::Value {
+fn similar_json(groups: &Option<Vec<SimilarGroup>>, threshold: u32) -> fileid_json::Value {
     match groups {
-        None => serde_json::json!({ "available": false, "threshold": threshold }),
-        Some(groups) => serde_json::json!({
+        None => fileid_json::json!({ "available": false, "threshold": threshold }),
+        Some(groups) => fileid_json::json!({
             "available": true,
             "threshold": threshold,
             "count": groups.len(),
-            "groups": groups.iter().map(|g| serde_json::json!({
+            "groups": groups.iter().map(|g| fileid_json::json!({
                 "size": g.files.len(),
-                "files": g.files.iter().map(|(id, p, _)| serde_json::json!({"id": id, "path": p})).collect::<Vec<_>>(),
+                "files": g.files.iter().map(|(id, p, _)| fileid_json::json!({"id": id, "path": p})).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
         }),
     }
@@ -364,7 +368,7 @@ fn apply_run(
 
     if !set.available {
         if ctx.json {
-            print_json(&serde_json::json!({
+            print_json(&fileid_json::json!({
                 "command": "dedupe", "mode": "apply", "available": false,
                 "message": format!("no {signal} in this library"),
                 "hint": "run `fileid scan --models` (or a desktop scan) to compute the dedupe signal",
@@ -387,7 +391,7 @@ fn apply_run(
 
     if victims.is_empty() {
         if ctx.json {
-            print_json(&serde_json::json!({
+            print_json(&fileid_json::json!({
                 "command": "dedupe", "mode": "apply", "available": true,
                 "removeCount": 0, "reclaimBytes": 0, "dryRun": dry_run,
             }));
@@ -414,13 +418,13 @@ fn apply_run(
         "move to Trash/Recycle Bin"
     };
     if ctx.json && dry_run {
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "dedupe", "mode": "apply", "dryRun": true, "available": true,
             "method": if delete { "delete" } else { "trash" },
             "applyRefused": trash_refused.then_some(TRASH_UNAVAILABLE),
             "removeCount": victims.len(),
             "reclaimBytes": total_bytes,
-            "remove": victims.iter().map(|v| serde_json::json!({
+            "remove": victims.iter().map(|v| fileid_json::json!({
                 "id": v.id, "path": v.path, "sizeBytes": v.size,
             })).collect::<Vec<_>>(),
         }));
@@ -483,7 +487,7 @@ fn apply_run(
         }
         if !yes {
             if ctx.json {
-                print_json(&serde_json::json!({
+                print_json(&fileid_json::json!({
                     "command": "dedupe", "mode": "apply", "aborted": true,
                     "reason": "similar_apply_requires_yes",
                     "warning": "visually-similar groups are transitively chained — members are \
@@ -502,7 +506,7 @@ fn apply_run(
 
     if trash_refused {
         if ctx.json {
-            print_json(&serde_json::json!({
+            print_json(&fileid_json::json!({
                 "command": "dedupe", "mode": "apply", "aborted": true,
                 "reason": "trash_unavailable_on_platform",
                 "message": TRASH_UNAVAILABLE,
@@ -528,7 +532,7 @@ fn apply_run(
     );
     if !ctx.confirm(&prompt, yes) {
         if ctx.json {
-            print_json(&serde_json::json!({
+            print_json(&fileid_json::json!({
                 "command": "dedupe", "mode": "apply", "aborted": true,
                 "reason": "not_confirmed",
             }));
@@ -546,7 +550,7 @@ fn apply_run(
     let result = remove_victim_groups(&mut wconn, &set.groups, delete)?;
 
     if ctx.json {
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "dedupe", "mode": "apply", "dryRun": false,
             "method": if delete { "delete" } else { "trash" },
             "removed": result.removed,

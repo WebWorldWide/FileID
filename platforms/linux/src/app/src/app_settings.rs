@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
+use fileid_json::{Map, Value};
 
 fn settings_path() -> Option<PathBuf> {
     fileid_engine::paths::app_settings_path().ok()
@@ -12,7 +12,7 @@ fn settings_path() -> Option<PathBuf> {
 fn load_map(path: &Path) -> Map<String, Value> {
     std::fs::read(path)
         .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|bytes| fileid_json::from_slice::<Value>(&bytes).ok())
         .and_then(|value| match value {
             Value::Object(map) => Some(map),
             _ => None,
@@ -21,7 +21,7 @@ fn load_map(path: &Path) -> Map<String, Value> {
 }
 
 fn save_map(path: &Path, map: &Map<String, Value>) {
-    let Ok(bytes) = serde_json::to_vec_pretty(&Value::Object(map.clone())) else {
+    let Ok(bytes) = fileid_json::to_vec_pretty(&Value::Object(map.clone())) else {
         return;
     };
     if let Some(dir) = path.parent() {
@@ -415,7 +415,7 @@ mod tests {
     #[test]
     fn naming_settings_default_and_sanitize_like_windows() {
         assert_eq!(naming_from_map(&Map::new()), NamingSettings::default());
-        let Value::Object(map) = serde_json::json!({
+        let Value::Object(map) = fileid_json::json!({
             "namingStyle": "dateFirst", "namingMaxLength": 64, "namingIncludePeople": false,
             "namingIncludeEvent": false, "namingIncludeDate": true, "namingLearn": false
         }) else {
@@ -432,7 +432,8 @@ mod tests {
                 learn: false
             }
         );
-        let Value::Object(bad) = serde_json::json!({"namingStyle": "loud", "namingMaxLength": 900})
+        let Value::Object(bad) =
+            fileid_json::json!({"namingStyle": "loud", "namingMaxLength": 900})
         else {
             unreachable!()
         };
@@ -445,7 +446,7 @@ mod tests {
 
     #[test]
     fn appearance_and_granularity_choices_fall_back_to_defaults() {
-        let Value::Object(map) = serde_json::json!({"textSize": "huge", "lavaMode": "off", "restructureGranularity": "tight"})
+        let Value::Object(map) = fileid_json::json!({"textSize": "huge", "lavaMode": "off", "restructureGranularity": "tight"})
         else {
             unreachable!()
         };

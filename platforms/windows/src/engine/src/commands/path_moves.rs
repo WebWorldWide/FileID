@@ -12,24 +12,31 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const FILE_NAME: &str = "path-moves.ndjson";
 
-#[derive(serde::Serialize, serde::Deserialize)]
 struct Intent {
     id: String,
-    #[serde(rename = "fileID")]
     file_id: i64,
     from: String,
     to: String,
-    #[serde(rename = "fileRef", default, skip_serializing_if = "Option::is_none")]
     file_ref: Option<i64>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+fileid_json::object!(Intent {
+    id: "id",
+    file_id: "fileID",
+    from: "from",
+    to: "to",
+    file_ref: "fileRef" [opt],
+});
+
 struct Line {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     intent: Option<Intent>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     done: Option<String>,
 }
+
+fileid_json::object!(Line {
+    intent: "intent" [opt],
+    done: "done" [opt],
+});
 
 static LOCK: crate::util::sync::Mutex<()> = crate::util::sync::Mutex::new(());
 
@@ -38,7 +45,7 @@ pub(crate) fn journal_path() -> Option<PathBuf> {
 }
 
 fn append(path: &Path, line: &Line, sync: bool) -> std::io::Result<()> {
-    let mut text = serde_json::to_string(line).map_err(std::io::Error::other)?;
+    let mut text = fileid_json::to_string(line).map_err(std::io::Error::other)?;
     text.push('\n');
     let _guard = LOCK.lock();
     if let Some(parent) = path.parent() {
@@ -106,7 +113,7 @@ pub(crate) fn repair(journal: &Path, conn: &rusqlite::Connection) -> usize {
     let mut intents = Vec::new();
     let mut done = std::collections::HashSet::new();
     for raw_line in raw.split(|byte| *byte == b'\n') {
-        let Ok(line) = serde_json::from_slice::<Line>(raw_line) else {
+        let Ok(line) = fileid_json::from_slice::<Line>(raw_line) else {
             continue;
         };
         if let Some(intent) = line.intent {
@@ -200,10 +207,10 @@ mod tests {
         crate::db::test_support::insert_file(&conn, 2, &stale.to_string_lossy(), "photo");
         let journal = root.join(FILE_NAME);
         let written = std::fs::read_to_string(crate::db::test_support::swift_written("journals/path-moves.ndjson")).unwrap();
-        let swift: Vec<serde_json::Value> = written.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        let swift: Vec<fileid_json::Value> = written.lines().map(|line| fileid_json::from_str(line).unwrap()).collect();
         let (first, second, second_done) = (&swift[0], &swift[2], &swift[3]);
         assert_eq!(second["intent"]["id"], second_done["done"], "the fixture pairs each intent with its done line");
-        let patched = |line: &serde_json::Value, file_id: i64, from: &Path| {
+        let patched = |line: &fileid_json::Value, file_id: i64, from: &Path| {
             let mut line = line.clone();
             line["intent"]["fileID"] = file_id.into();
             line["intent"]["from"] = from.to_string_lossy().into_owned().into();
@@ -307,8 +314,8 @@ mod tests {
         begin_at(&journal, 2, &never_from, &never_to, never_inode).unwrap();
         let settled = begin_at(&journal, 2, &never_from, &never_to, never_inode).unwrap();
         finish_at(&journal, &settled);
-        let first: serde_json::Value =
-            serde_json::from_str(std::fs::read_to_string(&journal).unwrap().lines().next().unwrap()).unwrap();
+        let first: fileid_json::Value =
+            fileid_json::from_str(std::fs::read_to_string(&journal).unwrap().lines().next().unwrap()).unwrap();
         assert_eq!(first["intent"]["fileID"], 1);
         assert_eq!(first["intent"]["fileRef"], killed_inode as i64);
 

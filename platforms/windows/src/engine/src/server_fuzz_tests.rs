@@ -4,7 +4,7 @@
 //! long run, `FILEID_FUZZ_SEED` to replay one.
 
 use super::*;
-use serde_json::{json, Value};
+use fileid_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 
@@ -86,13 +86,13 @@ fn request(kind: &str, step: &Value, extra: Value) -> Value {
 fn seeds(root: &str) -> Vec<Value> {
     let mut out: Vec<Value> = crate::ipc::conformance::command_exemplars()
         .into_iter()
-        .map(|payload| serde_json::to_value(payload).expect("exemplar serializes"))
+        .map(|payload| fileid_json::to_value(payload).expect("exemplar serializes"))
         .collect();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../shared/test-corpus/conformance");
     let mut files: Vec<_> = std::fs::read_dir(&dir).expect("conformance cases").flatten().map(|e| e.path()).filter(|path| path.extension().is_some_and(|extension| extension == "json")).collect();
     files.sort();
     for file in files {
-        let cases: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let cases: Value = fileid_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         for step in cases.as_array().into_iter().flatten().filter_map(|c| c["steps"].as_array()).flatten() {
             if let Some(command) = step.get("command") {
                 out.push(command.clone());
@@ -201,7 +201,7 @@ fn mutate(value: &mut Value, rng: &mut Rng, tags: &[String], depth: usize) {
 /// memory long before the 64 MiB frame limit rejects it; keep each growth near 8 MiB.
 fn bounded_copies(copy: &Value, wanted: usize) -> usize {
     const BUDGET: usize = 8 << 20;
-    let size = serde_json::to_string(copy).map(|text| text.len()).unwrap_or(1).max(1);
+    let size = fileid_json::to_string(copy).map(|text| text.len()).unwrap_or(1).max(1);
     wanted.min(BUDGET / size).max(usize::from(wanted > 0))
 }
 
@@ -302,7 +302,7 @@ fn frame(seeds: &[Value], tags: &[String], rng: &mut Rng) -> String {
     if rng.chance(5) {
         mutate(&mut envelope, rng, tags, 0);
     }
-    let text = serde_json::to_string(&envelope).unwrap_or_default();
+    let text = fileid_json::to_string(&envelope).unwrap_or_default();
     if rng.chance(25) { mutate_text(text, rng) } else { text }
 }
 
@@ -450,9 +450,9 @@ fn ipc_fuzzer_never_panics_hangs_or_drops_an_error() {
             }
             *stats.entry("lines").or_default() += 1;
             let parse_started = std::time::Instant::now();
-            let mut decoded: Option<IpcCommand> = serde_json::from_str(trimmed).ok();
+            let mut decoded: Option<IpcCommand> = fileid_json::from_str(trimmed).ok();
             let parse_cost = parse_started.elapsed() * 3;
-            let tag = decoded.as_ref().and_then(|c| serde_json::to_value(&c.payload).ok()).and_then(|v| v.as_object()?.keys().next().cloned());
+            let tag = decoded.as_ref().and_then(|c| fileid_json::to_value(&c.payload).ok()).and_then(|v| v.as_object()?.keys().next().cloned());
             let valid = decoded.as_mut().map(|c| ipc::normalize_and_validate_command(&mut c.payload).is_ok());
             match (&tag, valid) {
                 (None, _) => *stats.entry("decode_failed").or_default() += 1,
@@ -571,7 +571,7 @@ fn gap_dispatcher(db: Option<Writer>, sink: Sink) -> Dispatcher {
 async fn start_scan_with_no_database_answers_db_unavailable_then_a_terminal_phase() {
     let (sink, mut events) = Sink::channel_for_test(8);
     let d = gap_dispatcher(None, sink);
-    let line = serde_json::json!({
+    let line = fileid_json::json!({
         "id": "scan-1",
         "payload": { "startScan": { "rootPath": "/tmp/does-not-matter", "rescan": false } }
     })

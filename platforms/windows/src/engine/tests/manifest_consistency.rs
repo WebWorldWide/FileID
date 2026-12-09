@@ -26,12 +26,12 @@ fn platform() -> &'static str {
     if fileid_engine::paths::APP_HOSTED { "macos" } else { "windows" }
 }
 
-fn manifest() -> serde_json::Value {
+fn manifest() -> fileid_json::Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../../shared/models/manifest.json");
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
-    serde_json::from_str(&raw).expect("manifest.json must parse")
+    fileid_json::from_str(&raw).expect("manifest.json must parse")
 }
 
 fn manifest_windows_artifacts() -> BTreeMap<String, (String, u64)> {

@@ -11,10 +11,10 @@ pub fn run(ctx: &Ctx) -> Result<()> {
     let people = active_people(&conn, None)?;
 
     if ctx.json {
-        let arr: Vec<serde_json::Value> = people
+        let arr: Vec<fileid_json::Value> = people
             .iter()
             .map(|p| {
-                serde_json::json!({
+                fileid_json::json!({
                     "id": p.id,
                     "name": p.name,
                     "isUnknown": p.is_unknown,
@@ -23,7 +23,7 @@ pub fn run(ctx: &Ctx) -> Result<()> {
                 })
             })
             .collect();
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "people",
             "count": arr.len(),
             "people": arr,

@@ -316,11 +316,11 @@ mod tests {
 
     #[test]
     fn shared_alignment_fixtures() {
-        #[derive(serde::Deserialize)]
         struct Fixture { template: [[f32; 2]; 5], cases: Vec<Case> }
-        #[derive(serde::Deserialize)]
+        fileid_json::object!(de Fixture { template: "template", cases: "cases" });
         struct Case { source: [[f32; 2]; 5], expected: Option<[f32; 4]> }
-        let fixture: Fixture = serde_json::from_str(include_str!("../../../../../../shared/test-corpus/face-alignment.json")).unwrap();
+        fileid_json::object!(de Case { source: "source", expected: "expected" });
+        let fixture: Fixture = fileid_json::from_str(include_str!("../../../../../../shared/test-corpus/face-alignment.json")).unwrap();
         assert_eq!(fixture.template, TEMPLATE);
         for case in fixture.cases {
             let fit = fit_similarity(&case.source, &TEMPLATE);
@@ -341,21 +341,28 @@ mod tests {
         out
     }
 
-    #[derive(serde::Deserialize)]
     struct Aligned {
         name: String,
         width: u32,
         height: u32,
         landmarks: [[f32; 2]; 5],
-        #[serde(rename = "fitBits")]
         fit_bits: Option<[String; 4]>,
         sha256: Option<String>,
     }
 
+    fileid_json::object!(de Aligned {
+        name: "name",
+        width: "width",
+        height: "height",
+        landmarks: "landmarks",
+        fit_bits: "fitBits",
+        sha256: "sha256",
+    });
+
     fn aligned_fixtures() -> Vec<Aligned> {
-        #[derive(serde::Deserialize)]
         struct Fixture { aligned: Vec<Aligned> }
-        let fixture: Fixture = serde_json::from_str(include_str!("../../../../../../shared/test-corpus/face-alignment.json")).unwrap();
+        fileid_json::object!(de Fixture { aligned: "aligned" });
+        let fixture: Fixture = fileid_json::from_str(include_str!("../../../../../../shared/test-corpus/face-alignment.json")).unwrap();
         fixture.aligned
     }
 

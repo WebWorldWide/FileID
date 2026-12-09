@@ -2,14 +2,12 @@
 //! Every file is pinned to an immutable revision and SHA256 and goes through the verified downloader; curated
 //! `registry.rs` entries always win.
 
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 const CATALOG_JSON: &str = include_str!("../../../../../../shared/models/catalog.json");
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CatalogFile {
     pub role: String,
     pub path: String,
@@ -18,8 +16,15 @@ pub struct CatalogFile {
     pub url: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(CatalogFile {
+    role: "role",
+    path: "path",
+    sha256: "sha256",
+    bytes: "bytes",
+    url: "url",
+});
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct CatalogEntry {
     pub id: String,
     pub name: String,
@@ -35,7 +40,6 @@ pub struct CatalogEntry {
     pub parameters_billion: Option<f64>,
     pub active_parameters_billion: Option<f64>,
     pub download_bytes: u64,
-    #[serde(rename = "estimatedResidentGB")]
     pub estimated_resident_gb: f64,
     pub tier: String,
     pub platforms: Vec<String>,
@@ -43,12 +47,37 @@ pub struct CatalogEntry {
     pub status: String,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(CatalogEntry {
+    id: "id",
+    name: "name",
+    family: "family",
+    upstream: "upstream",
+    repo: "repo",
+    revision: "revision",
+    format: "format",
+    role: "role",
+    quantization: "quantization",
+    license: "license",
+    terms_required: "termsRequired",
+    parameters_billion: "parametersBillion",
+    active_parameters_billion: "activeParametersBillion",
+    download_bytes: "downloadBytes",
+    estimated_resident_gb: "estimatedResidentGB",
+    tier: "tier",
+    platforms: "platforms",
+    files: "files",
+    status: "status",
+});
+
 struct CatalogDocument {
     schema_version: u32,
     entries: Vec<CatalogEntry>,
 }
+
+fileid_json::object!(de CatalogDocument {
+    schema_version: "schemaVersion",
+    entries: "entries",
+});
 
 struct Catalog {
     entries: Vec<CatalogEntry>,
@@ -58,7 +87,7 @@ struct Catalog {
 fn catalog() -> &'static Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        let document: CatalogDocument = serde_json::from_str(CATALOG_JSON).unwrap_or(CatalogDocument { schema_version: 1, entries: vec![] });
+        let document: CatalogDocument = fileid_json::from_str(CATALOG_JSON).unwrap_or(CatalogDocument { schema_version: 1, entries: vec![] });
         let entries: Vec<CatalogEntry> = if document.schema_version == 1 { document.entries.into_iter().filter(valid).collect() } else { vec![] };
         // Leaked once so the registry can hand out `&'static str` keys for catalog models.
         let directories = entries

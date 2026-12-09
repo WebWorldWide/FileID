@@ -93,30 +93,30 @@ pub(crate) fn merge(
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn request(value: serde_json::Value) -> CatalogRequest {
-        serde_json::from_value(value).unwrap()
+    fn request(value: fileid_json::Value) -> CatalogRequest {
+        fileid_json::from_value(value).unwrap()
     }
     #[test]
     fn strict_vector_model_seed_modes_limits_and_scope() {
         let mut v = vec![0.0; 512];
         v[0] = 1.0;
-        let valid = serde_json::json!({"requestID":"r","action":"search","searchMode":"hybrid","query":"birthday","queryVector":v,"embeddingModel":clip_space::model_id(),"resultScope":"files"});
+        let valid = fileid_json::json!({"requestID":"r","action":"search","searchMode":"hybrid","query":"birthday","queryVector":v,"embeddingModel":clip_space::model_id(),"resultScope":"files"});
         assert!(validate(&request(valid.clone())).is_ok());
         for (field, value) in [
-            ("embeddingModel", serde_json::json!("mobileclip_s2")),
-            ("queryVector", serde_json::json!([1.0])),
-            ("queryVector", serde_json::json!(vec![0.0; 512])),
-            ("fileID", serde_json::json!(1)),
-            ("query", serde_json::json!("")),
-            ("limit", serde_json::json!(101)),
-            ("resultScope", serde_json::json!("unknown")),
-            ("searchMode", serde_json::json!("unknown")),
+            ("embeddingModel", fileid_json::json!("mobileclip_s2")),
+            ("queryVector", fileid_json::json!([1.0])),
+            ("queryVector", fileid_json::json!(vec![0.0; 512])),
+            ("fileID", fileid_json::json!(1)),
+            ("query", fileid_json::json!("")),
+            ("limit", fileid_json::json!(101)),
+            ("resultScope", fileid_json::json!("unknown")),
+            ("searchMode", fileid_json::json!("unknown")),
         ] {
             let mut invalid = valid.clone();
             invalid[field] = value;
             assert!(validate(&request(invalid)).is_err(), "{field}");
         }
-        assert!(validate(&request(serde_json::json!({"requestID":"r","action":"search","searchMode":"semantic","fileID":1}))).is_ok());
+        assert!(validate(&request(fileid_json::json!({"requestID":"r","action":"search","searchMode":"semantic","fileID":1}))).is_ok());
     }
     fn hit(file_id: i64, evidence: Option<&str>) -> CatalogHit {
         CatalogHit {

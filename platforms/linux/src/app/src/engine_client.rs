@@ -1,5 +1,5 @@
 // Engine client: the app side of the two-binary IPC design (`shared/docs/ARCHITECTURE.md`). Spawns the shared
-// Rust engine and exchanges `IpcCommand`/`IpcEvent` NDJSON with it, reusing the engine crate's serde types so the
+// Rust engine and exchanges `IpcCommand`/`IpcEvent` NDJSON with it, reusing the engine crate's JSON types so the
 // wire contract cannot drift. Events are parsed on a reader thread and fanned out to UI subscribers on the GTK main
 // context, each with its own queue. Commands go through one ordered writer thread, never the GTK thread. Readiness
 // is proven by a per-spawn health-check nonce, and the engine respawns with capped backoff.
@@ -656,7 +656,7 @@ impl EngineClient {
             id: format!("linux-{}", self.next_id),
             payload,
         };
-        let line = serde_json::to_string(&command)? + "\n";
+        let line = fileid_json::to_string(&command)? + "\n";
         self.stdin
             .as_ref()
             .context("engine not spawned")?
@@ -1585,8 +1585,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("fileid-ipc-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let root = root.to_str().unwrap();
-        let legacy = serde_json::json!({"cmd": "startScan", "id": "scan-1", "rootPath": root});
-        assert!(serde_json::from_value::<IpcCommand>(legacy).is_err());
+        let legacy = fileid_json::json!({"cmd": "startScan", "id": "scan-1", "rootPath": root});
+        assert!(fileid_json::from_value::<IpcCommand>(legacy).is_err());
 
         let mut child = Command::new("cat")
             .stdin(Stdio::piped())
@@ -1602,7 +1602,7 @@ mod tests {
         let mut lines = BufReader::new(stdout).lines();
         let frame = lines.next().unwrap().unwrap();
         assert!(lines.next().is_none());
-        let command: IpcCommand = serde_json::from_str(&frame).unwrap();
+        let command: IpcCommand = fileid_json::from_str(&frame).unwrap();
         let CommandPayload::StartScan(scan) = command.payload else {
             panic!("engine did not receive a startScan command");
         };
@@ -1651,11 +1651,11 @@ mod tests {
         })));
         let stream = format!(
             "{{\"t\":\"2026-01-01T00:00:00Z\",\"payload\":{{\"futureEvent\":{{\"message\":\"ready\"}}}}}}\n\n{}\n{}\n{}\n{}\n{}\n",
-            serde_json::to_string(&ready).unwrap(),
-            serde_json::to_string(&done).unwrap(),
-            serde_json::to_string(&progress).unwrap(),
-            serde_json::to_string(&error).unwrap(),
-            serde_json::to_string(&busy).unwrap(),
+            fileid_json::to_string(&ready).unwrap(),
+            fileid_json::to_string(&done).unwrap(),
+            fileid_json::to_string(&progress).unwrap(),
+            fileid_json::to_string(&error).unwrap(),
+            fileid_json::to_string(&busy).unwrap(),
         );
         let events = drain(stream);
         assert!(matches!(events[0], RawEvent::Announced));
@@ -1686,7 +1686,7 @@ mod tests {
             path: None,
             model_kind: None,
         })));
-        let events = drain(format!("{}\n", serde_json::to_string(&cancelled).unwrap()));
+        let events = drain(format!("{}\n", fileid_json::to_string(&cancelled).unwrap()));
         assert!(
             matches!(&events[0], RawEvent::State(EngineState::FaceClusteringCancelled(m))
             if m == "FileID will finish grouping faces after the scan.")
@@ -1734,7 +1734,7 @@ mod tests {
         ];
         let stream = events
             .iter()
-            .map(|e| serde_json::to_string(e).unwrap())
+            .map(|e| fileid_json::to_string(e).unwrap())
             .collect::<Vec<_>>()
             .join("\n");
         let events = drain(stream);
@@ -1759,7 +1759,7 @@ mod tests {
                 roots: vec![],
             },
         )));
-        let events = drain(serde_json::to_string(&list).unwrap());
+        let events = drain(fileid_json::to_string(&list).unwrap());
         assert!(
             matches!(&events[0], RawEvent::State(EngineState::RootsList(r)) if r.request_id == "locations-4")
         );
@@ -1773,7 +1773,7 @@ mod tests {
                 pid: 77,
             },
         )));
-        let events = drain(serde_json::to_string(&answer).unwrap());
+        let events = drain(fileid_json::to_string(&answer).unwrap());
         assert!(
             matches!(&events[0], RawEvent::Health { request_id, pid } if request_id == "health-1-2" && *pid == 77)
         );

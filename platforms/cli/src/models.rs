@@ -51,7 +51,7 @@ fn ensure_license_acceptance(ctx: &Ctx, pending: &[&Resolved]) -> Result<()> {
             continue;
         }
         if ctx.json {
-            print_json(&serde_json::json!({
+            print_json(&fileid_json::json!({
                 "command": "models",
                 "action": "download",
                 "error": "license_acceptance_required",
@@ -304,7 +304,7 @@ pub fn list(ctx: &Ctx) -> Result<()> {
         let arr: Vec<_> = resolved
             .iter()
             .map(|r| {
-                serde_json::json!({
+                fileid_json::json!({
                     "name": r.cat.name,
                     "kind": r.model.id,
                     "installed": r.installed,
@@ -318,7 +318,7 @@ pub fn list(ctx: &Ctx) -> Result<()> {
                     "externalRuntimeRequired": cfg!(target_os = "linux") && is_vlm_kind(r.cat.kind),
                     "category": r.cat.category,
                     "repo": r.repo,
-                    "files": r.model.files.iter().map(|f| serde_json::json!({
+                    "files": r.model.files.iter().map(|f| fileid_json::json!({
                         "name": f.dest.file_name().and_then(|n| n.to_str()),
                         "url": f.url,
                         "sha256": f.sha256,
@@ -329,7 +329,7 @@ pub fn list(ctx: &Ctx) -> Result<()> {
                 })
             })
             .collect();
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "models",
             "action": "list",
             "modelsDir": models_dir.map(|p| p.display().to_string()),
@@ -497,7 +497,7 @@ pub fn download(ctx: &Ctx, all: bool, dry_run: bool, yes: bool, names: &[String]
             let arr: Vec<_> = resolved
                 .iter()
                 .map(|r| {
-                    serde_json::json!({
+                    fileid_json::json!({
                         "name": r.cat.name,
                         "kind": r.model.id,
                         "installed": r.installed,
@@ -512,7 +512,7 @@ pub fn download(ctx: &Ctx, all: bool, dry_run: bool, yes: bool, names: &[String]
                     })
                 })
                 .collect();
-            print_json(&serde_json::json!({
+            print_json(&fileid_json::json!({
                 "command": "models",
                 "action": "download",
                 "dryRun": true,
@@ -543,7 +543,7 @@ pub fn download(ctx: &Ctx, all: bool, dry_run: bool, yes: bool, names: &[String]
 
     if pending.is_empty() {
         if ctx.json {
-            print_json(&serde_json::json!({
+            print_json(&fileid_json::json!({
                 "command": "models",
                 "action": "download",
                 "installed": [],
@@ -570,7 +570,7 @@ pub fn download(ctx: &Ctx, all: bool, dry_run: bool, yes: bool, names: &[String]
         )
     {
         if ctx.json {
-            print_json(&serde_json::json!({
+            print_json(&fileid_json::json!({
                 "command": "models",
                 "action": "download",
                 "installed": [],
@@ -615,7 +615,7 @@ pub fn download(ctx: &Ctx, all: bool, dry_run: bool, yes: bool, names: &[String]
     }
 
     if ctx.json {
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "models",
             "action": "download",
             "installed": installed_now,

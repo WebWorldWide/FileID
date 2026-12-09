@@ -20,7 +20,7 @@ impl NormalizedFaceBBox {
             }
             return Self::validated(values[0], 1.0 - values[1] - values[3], values[2], values[3]);
         }
-        let value: serde_json::Value = serde_json::from_str(bbox).ok()?;
+        let value: fileid_json::Value = fileid_json::from_str(bbox).ok()?;
         let number = |key: &str| value.get(key)?.as_f64();
         let (source_width, source_height) = if value.get("sourceWidth").is_some() || value.get("sourceHeight").is_some() {
             if value.get("coordinateSpace")?.as_str()? != "pixel-top-left" {

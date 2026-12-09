@@ -146,7 +146,7 @@ async fn delayed(cancelled: bool, failed: u64, failure: Option<ScopeFailure>) {
     assert!(rx.recv().await.is_none());
     assert!(tracker.allows_fallback());
     tracker.shutdown().await.unwrap();
-    std::fs::write(root.join("receipt.json"), serde_json::to_vec(&serde_json::json!({"terminalAndFutureReturnBeforeReap": false, "residentHeldWhilePending": true, "cancelled": cancelled, "failedFiles": failed, "batchReason": failure.map(|failure| failure.detail), "cleanedBeforeTerminal": true})).unwrap()).unwrap();
+    std::fs::write(root.join("receipt.json"), fileid_json::to_vec(&fileid_json::json!({"terminalAndFutureReturnBeforeReap": false, "residentHeldWhilePending": true, "cancelled": cancelled, "failedFiles": failed, "batchReason": failure.map(|failure| failure.detail), "cleanedBeforeTerminal": true})).unwrap()).unwrap();
 }
 #[fileid_rt::test]
 async fn batch_cleanup_success_terminal_and_future_return_wait_for_confirmed_reap() {
@@ -215,7 +215,7 @@ async fn fault(cancelled: bool, message: Option<&str>) {
     .unwrap();
     assert_eq!(s.snapshot().memory_mb, 0);
     assert!(tracker.shutdown().await.is_err());
-    std::fs::write(root.join("receipt.json"), serde_json::to_vec(&serde_json::json!({"ownedCleanupErrorBeforeCompletion": true, "fabricatedFailedFile": false, "cancelled": cancelled, "unconfirmedResidencyRetainedUntilReap": true, "stickyFailureReportedAtShutdown": true})).unwrap()).unwrap();
+    std::fs::write(root.join("receipt.json"), fileid_json::to_vec(&fileid_json::json!({"ownedCleanupErrorBeforeCompletion": true, "fabricatedFailedFile": false, "cancelled": cancelled, "unconfirmedResidencyRetainedUntilReap": true, "stickyFailureReportedAtShutdown": true})).unwrap()).unwrap();
 }
 #[fileid_rt::test]
 async fn batch_cleanup_failure_after_success_emits_owned_error_without_fabricating_failed_file() {

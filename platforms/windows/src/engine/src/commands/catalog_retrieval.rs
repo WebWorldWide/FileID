@@ -35,17 +35,17 @@ pub(super) fn search(
     let kinds = if kinds.is_empty() {
         None
     } else {
-        Some(serde_json::to_string(kinds)?)
+        Some(fileid_json::to_string(kinds)?)
     };
     let people = if people.is_empty() {
         None
     } else {
-        Some(serde_json::to_string(people)?)
+        Some(fileid_json::to_string(people)?)
     };
     let events = if events.is_empty() {
         None
     } else {
-        Some(serde_json::to_string(events)?)
+        Some(fileid_json::to_string(events)?)
     };
     let quoted = crate::db::read::text::fts_phrase_query(query);
     if quoted.is_empty() && kinds.is_none() && people.is_none() && events.is_none() && time.is_none() {
@@ -74,7 +74,7 @@ pub(super) fn search(
         // name or description has a word starting with each term, after the exact ones (none when the exact ones already fill the page).
         let prefixed = crate::db::read::text::fts_prefix_query(query);
         if !prefixed.is_empty() && hits.len() < 100 {
-            let exact = serde_json::to_string(&hits.iter().map(|h| h.file_id).collect::<Vec<_>>())?;
+            let exact = fileid_json::to_string(&hits.iter().map(|h| h.file_id).collect::<Vec<_>>())?;
             let sql = format!("SELECT f.id,f.path_text,f.kind,COALESCE(f.vlm_description,''),NULL,NULL,NULL FROM catalog_file_fts JOIN files f ON f.id=catalog_file_fts.rowid WHERE {filters} AND catalog_file_fts MATCH ?1 AND f.id NOT IN (SELECT value FROM json_each(?7)) ORDER BY bm25(catalog_file_fts),f.id LIMIT 100");
             hits.extend(
                 conn.prepare_cached(&sql)?
@@ -178,7 +178,7 @@ fn tag_hits(
     let sql = "SELECT f.id,f.path_text,f.kind,'Tags: ' || COALESCE((SELECT GROUP_CONCAT(tag,', ') FROM (SELECT DISTINCT REPLACE(TRIM(tag),'_',' ') AS tag FROM tags WHERE file_id=f.id AND source IN ('auto','user','vlm') ORDER BY CASE source WHEN 'user' THEN 0 WHEN 'vlm' THEN 1 ELSE 2 END,COALESCE(score,0) DESC LIMIT 8)),''),NULL,NULL,NULL FROM files f WHERE f.id IN (SELECT value FROM json_each(?1)) ORDER BY f.id DESC";
     Ok(conn
         .prepare_cached(sql)?
-        .query_map([serde_json::to_string(&ids)?], hit)?
+        .query_map([fileid_json::to_string(&ids)?], hit)?
         .collect::<rusqlite::Result<Vec<_>>>()?)
 }
 

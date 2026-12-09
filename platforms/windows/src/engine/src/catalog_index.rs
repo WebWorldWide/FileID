@@ -8,7 +8,6 @@ use crate::{
 use crate::util::error::{bail, ensure, format_err, Result};
 use crate::util::sync::{Condvar, Mutex};
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     io::{Read, Write},
@@ -38,28 +37,45 @@ const SAVE_RETRY: std::time::Duration = std::time::Duration::from_secs(60);
 /// A catalog this small answers a search with no graph yet by comparing every vector (the graph builds in the
 /// background), so the first search after a scan ranks exactly.
 const EXACT_SEARCH_MAX: usize = 50_000;
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Revision {
     instance: String,
     pub(crate) generation: i64,
     nonce: String,
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
+
+fileid_json::object!(Revision {
+    instance: "instance",
+    generation: "generation",
+    nonce: "nonce",
+});
+#[derive(Clone, Debug)]
 struct Entry {
     file_id: i64,
     fingerprint: String,
 }
-#[derive(Deserialize, Serialize)]
+
+fileid_json::object!(Entry {
+    file_id: "file_id",
+    fingerprint: "fingerprint",
+});
 struct Manifest {
     model: String,
     dimension: usize,
     revision: Revision,
     graph_hash: String,
-    #[serde(default)]
     format: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     delta_hash: Option<String>,
 }
+
+fileid_json::object!(Manifest {
+    model: "model",
+    dimension: "dimension",
+    revision: "revision",
+    graph_hash: "graph_hash",
+    format: "format" [default],
+    delta_hash: "delta_hash" [opt],
+});
 struct Cache {
     graph: Arc<Graph<Entry>>,
     added: Vec<(Vec<f32>, Entry)>,
@@ -325,7 +341,7 @@ impl CatalogIndex {
         {
             {
                 let seen: std::collections::HashSet<i64> = response.hits.iter().map(|hit| hit.file_id).collect();
-                let wanted = serde_json::to_string(&subject)?;
+                let wanted = fileid_json::to_string(&subject)?;
                 let mut more = conn.prepare(
                     &"SELECT f.id,f.path_text,f.kind,COALESCE(f.vlm_description,'') FROM files f
                      WHERE f.failed=0 AND f.id IN (SELECT value FROM json_each(?1)) AND {taken} BETWEEN ?2 AND ?3 AND {roots}
@@ -560,7 +576,7 @@ impl CatalogIndex {
         {
             let conn = self.writer.lock();
             let id = Self::job_id();
-            let recipe = serde_json::json!({"model":clip_space::model_id()}).to_string();
+            let recipe = fileid_json::json!({"model":clip_space::model_id()}).to_string();
             conn.execute("INSERT OR IGNORE INTO catalog_jobs(id,kind,file_ids_json,recipe_json,state,priority,created_at,updated_at) VALUES(?1,'catalogIndex','[]',?2,'queued',1,?3,?3)",params![id,recipe,now()])?;
             let (current, error): (String, Option<String>) =
                 conn.query_row("SELECT state,error FROM catalog_jobs WHERE id=?1", [&id], |row| Ok((row.get(0)?, row.get(1)?)))?;
@@ -626,7 +642,7 @@ impl CatalogIndex {
     fn checkpoint(&self, revision: &Revision, processed: usize, total: usize, cancel: &AtomicBool) -> Result<()> {
         check(cancel)?;
         let checkpoint =
-            serde_json::json!({"model":clip_space::model_id(),"revision":revision,"processed":processed,"total":total})
+            fileid_json::json!({"model":clip_space::model_id(),"revision":revision,"processed":processed,"total":total})
                 .to_string();
         let changed = self.writer.lock().execute(
             "UPDATE catalog_jobs SET checkpoint_json=?1,progress=?2,updated_at=?3 WHERE id=?4 AND state='running'",
@@ -852,7 +868,7 @@ impl CatalogIndex {
         std::fs::create_dir_all(&self.directory)?;
         let old_manifest = bounded_read(&self.manifest_path(), 65536)
             .ok()
-            .and_then(|bytes| serde_json::from_slice::<Manifest>(&bytes).ok());
+            .and_then(|bytes| fileid_json::from_slice::<Manifest>(&bytes).ok());
         self.sweep_staging();
         let stop = || cancel.load(Ordering::Relaxed);
         let on_disk = cache.saved.lock().graph_hash.clone().filter(|hash| self.directory.join(format!("{hash}.graph")).is_file());
@@ -883,7 +899,7 @@ impl CatalogIndex {
             format: snapshot::VERSION,
             delta_hash,
         };
-        atomic_write(&self.manifest_path(), &serde_json::to_vec(&manifest)?)?;
+        atomic_write(&self.manifest_path(), &fileid_json::to_vec(&manifest)?)?;
         {
             let mut saved = cache.saved.lock();
             saved.graph_hash = Some(manifest.graph_hash.clone());
@@ -917,7 +933,7 @@ impl CatalogIndex {
         }
     }
     fn cache_candidate(&self, conn: &Connection, latest: &Revision) -> Result<(Manifest, u64)> {
-        let manifest: Manifest = serde_json::from_slice(&bounded_read(&self.manifest_path(), 65536)?)?;
+        let manifest: Manifest = fileid_json::from_slice(&bounded_read(&self.manifest_path(), 65536)?)?;
         ensure!(
             manifest.model == clip_space::model_id()
                 && manifest.dimension == clip_space::DIMENSION

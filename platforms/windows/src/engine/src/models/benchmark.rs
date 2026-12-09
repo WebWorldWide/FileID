@@ -271,17 +271,25 @@ where
 type Store = BTreeMap<String, ModelBenchmark>;
 
 /// The `results` list the Swift engine wrote; `import_legacy` converts it.
-#[derive(serde::Deserialize)]
 struct LegacyStore {
     results: Vec<LegacyEntry>,
 }
 
-#[derive(serde::Deserialize)]
+fileid_json::object!(de LegacyStore {
+    results: "results",
+});
+
 struct LegacyEntry {
     model: String,
     hardware: String,
     benchmark: ModelBenchmark,
 }
+
+fileid_json::object!(de LegacyEntry {
+    model: "model",
+    hardware: "hardware",
+    benchmark: "benchmark",
+});
 
 static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -337,13 +345,13 @@ fn write_store(path: &Path, store: &Store) -> Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let staged = path.with_extension("json.tmp");
-    std::fs::write(&staged, serde_json::to_vec_pretty(store)?)?;
+    std::fs::write(&staged, fileid_json::to_vec_pretty(store)?)?;
     std::fs::rename(staged, path)?;
     Ok(())
 }
 
 fn import_legacy(path: &Path, bytes: &[u8], hardware: &str) -> Option<Store> {
-    let legacy: LegacyStore = serde_json::from_slice(bytes).ok()?;
+    let legacy: LegacyStore = fileid_json::from_slice(bytes).ok()?;
     let mut store = Store::new();
     for entry in legacy.results {
         let mut benchmark = entry.benchmark;
@@ -364,7 +372,7 @@ fn import_legacy(path: &Path, bytes: &[u8], hardware: &str) -> Option<Store> {
 
 fn load_all(path: &Path, hardware: &str) -> Store {
     let Ok(bytes) = std::fs::read(path) else { return Store::new() };
-    serde_json::from_slice(&bytes).ok().or_else(|| import_legacy(path, &bytes, hardware)).unwrap_or_default()
+    fileid_json::from_slice(&bytes).ok().or_else(|| import_legacy(path, &bytes, hardware)).unwrap_or_default()
 }
 
 pub fn load_in(path: &Path, hardware: &str) -> BTreeMap<String, ModelBenchmark> {

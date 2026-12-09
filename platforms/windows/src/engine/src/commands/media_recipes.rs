@@ -1,6 +1,6 @@
 use crate::ipc::ToolRecipe;
 use crate::util::error::{bail, ensure, Context, Result};
-use serde_json::Value;
+use fileid_json::Value;
 use std::{
     fs::File,
     path::Path,
@@ -143,7 +143,7 @@ fn number(value: &Value) -> Option<f64> {
 
 #[cfg_attr(all(target_os = "macos", feature = "apple-adapters"), allow(dead_code))]
 pub(super) fn parse_probe(data: &[u8]) -> Result<MediaProbe> {
-    let document: Value = serde_json::from_slice(data).context("Invalid media metadata")?;
+    let document: Value = fileid_json::from_slice(data).context("Invalid media metadata")?;
     let streams = document["streams"].as_array().context("Missing media streams")?;
     let duration = number(&document["format"]["duration"]).context("Missing media duration")?;
     ensure!(duration > 0.0 && duration <= 21_600.0, message::LIMITS);

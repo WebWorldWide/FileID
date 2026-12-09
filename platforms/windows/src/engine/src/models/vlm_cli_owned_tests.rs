@@ -111,7 +111,7 @@ async fn terminal(mode: &str, expected: Option<&str>) {
     assert_eq!((s.snapshot().memory_mb, s.snapshot().cpu, s.snapshot().io), (0, 0, 0));
     assert!(tracker.allows_fallback());
     tracker.shutdown().await.unwrap();
-    std::fs::write(root.join("receipt.json"), serde_json::to_vec(&serde_json::json!({"mode":mode,"notInference":true,"confirmedCleanupBeforeReturn":true,"resourcesAtReturn":[0,0,0],"streamCallbackInvoked":!tokens.is_empty()})).unwrap()).unwrap();
+    std::fs::write(root.join("receipt.json"), fileid_json::to_vec(&fileid_json::json!({"mode":mode,"notInference":true,"confirmedCleanupBeforeReturn":true,"resourcesAtReturn":[0,0,0],"streamCallbackInvoked":!tokens.is_empty()})).unwrap()).unwrap();
 }
 #[fileid_rt::test]
 async fn cli_owned_success_streams_and_holds_host_lease_through_callback_then_reaps() {

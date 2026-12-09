@@ -142,7 +142,7 @@ mod tests {
         assert!(!accepted(&root));
         accept(&root).unwrap();
         assert!(accepted(&root));
-        let stored: Vec<String> = serde_json::from_slice(&std::fs::read(license::store_path(&root)).unwrap()).unwrap();
+        let stored: Vec<String> = fileid_json::from_slice(&std::fs::read(license::store_path(&root)).unwrap()).unwrap();
         assert_eq!(stored, ["ModelLicenseAccepted:FaceGrouping:2026-12-02"]);
         std::fs::remove_dir_all(root).ok();
     }

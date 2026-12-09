@@ -8,23 +8,23 @@ fn database() -> Connection {
     conn
 }
 
-fn request(value: serde_json::Value) -> CatalogRequest {
-    serde_json::from_value(value).unwrap()
+fn request(value: fileid_json::Value) -> CatalogRequest {
+    fileid_json::from_value(value).unwrap()
 }
 
 #[test]
 fn a_timeline_model_refused_for_memory_hands_the_job_to_the_smaller_one_that_ran() {
     let mut conn = database();
-    let queued = request(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1],"timelineMode":"moments"}));
+    let queued = request(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1],"timelineMode":"moments"}));
     let (id, _) = enqueue(&mut conn, &queued, Some("qwen3_vl_4b"), true).unwrap();
-    let mut recipe: Recipe = serde_json::from_str(
+    let mut recipe: Recipe = fileid_json::from_str(
         &conn.query_row("SELECT recipe_json FROM catalog_jobs WHERE id=?1", [&id], |r| r.get::<_, String>(0)).unwrap(),
     )
     .unwrap();
     let note = adopt_smaller_model(&conn, &id, &mut recipe, "qwen3_vl_2b").unwrap();
     assert!(note.contains(&model_label("qwen3_vl_4b")) && note.contains(&model_label("qwen3_vl_2b")), "{note}");
     assert!(note.starts_with("Not enough memory is free for"));
-    let stored: Recipe = serde_json::from_str(
+    let stored: Recipe = fileid_json::from_str(
         &conn.query_row("SELECT recipe_json FROM catalog_jobs WHERE id=?1", [&id], |r| r.get::<_, String>(0)).unwrap(),
     )
     .unwrap();
@@ -39,7 +39,7 @@ fn a_timeline_model_refused_for_memory_hands_the_job_to_the_smaller_one_that_ran
 fn enqueue_records_portable_recipe_and_rejects_unusable_requests() {
     let mut conn = database();
     let ok = request(
-        serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1,1],"timelineMode":"moments"}),
+        fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1,1],"timelineMode":"moments"}),
     );
     let (id, response) = enqueue(&mut conn, &ok, Some("qwen3_vl_4b"), true).unwrap();
     assert_eq!(response.status, "ok");
@@ -61,7 +61,7 @@ fn enqueue_records_portable_recipe_and_rejects_unusable_requests() {
         (kind.as_str(), ids.as_str(), state.as_str()),
         (JOB_KIND, "[1]", "queued")
     );
-    let recipe: Recipe = serde_json::from_str(&recipe).unwrap();
+    let recipe: Recipe = fileid_json::from_str(&recipe).unwrap();
     assert_eq!(recipe.model_kind, "qwen3_vl_4b");
     assert_eq!(recipe.timeline_mode.as_deref(), Some("moments"));
     if cfg!(all(target_os = "macos", feature = "apple-adapters")) {
@@ -71,12 +71,12 @@ fn enqueue_records_portable_recipe_and_rejects_unusable_requests() {
         assert_eq!(recipe.model_version, "timeline-frame-v2/qwen3_vl_4b@portable");
     }
 
-    let photo = request(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[2]}));
+    let photo = request(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[2]}));
     assert!(enqueue(&mut conn, &photo, Some("qwen3_vl_4b"), true).is_err());
-    let empty = request(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[]}));
+    let empty = request(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[]}));
     assert!(enqueue(&mut conn, &empty, Some("qwen3_vl_4b"), true).is_err());
     let mode =
-        request(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1],"timelineMode":"dense"}));
+        request(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1],"timelineMode":"dense"}));
     assert!(enqueue(&mut conn, &mode, Some("qwen3_vl_4b"), true).is_err());
     let no_model = enqueue(&mut conn, &ok, None, true).unwrap_err().to_string();
     assert!(no_model.contains("FileID won't download one by itself"));
@@ -120,7 +120,7 @@ fn start_claims_only_queued_jobs_and_resumes_from_checkpoint() {
     let mut conn = database();
     let (id, _) = enqueue(
         &mut conn,
-        &request(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1]})),
+        &request(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1]})),
         Some("qwen3_vl_4b"),
         true,
     )
@@ -141,23 +141,23 @@ fn resume_is_allowed_for_timeline_jobs_through_catalog_actions() {
     let mut conn = database();
     let (id, _) = enqueue(
         &mut conn,
-        &request(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1]})),
+        &request(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1]})),
         Some("qwen3_vl_4b"),
         true,
     )
     .unwrap();
-    let pause = request(serde_json::json!({"requestID":"p","action":"pauseJob","jobID":id}));
+    let pause = request(fileid_json::json!({"requestID":"p","action":"pauseJob","jobID":id}));
     assert_eq!(
         super::super::catalog::execute(&mut conn, &pause).unwrap().jobs[0].state,
         "paused"
     );
-    let resume = request(serde_json::json!({"requestID":"p","action":"resumeJob","jobID":id}));
+    let resume = request(fileid_json::json!({"requestID":"p","action":"resumeJob","jobID":id}));
     assert_eq!(
         super::super::catalog::execute(&mut conn, &resume).unwrap().jobs[0].state,
         "queued"
     );
     conn.execute("INSERT INTO catalog_jobs(id,kind,file_ids_json,recipe_json,state,created_at,updated_at) VALUES('other','unknownKind','[]','{}','paused',0,0)", []).unwrap();
-    let foreign = request(serde_json::json!({"requestID":"p","action":"resumeJob","jobID":"other"}));
+    let foreign = request(fileid_json::json!({"requestID":"p","action":"resumeJob","jobID":"other"}));
     assert!(super::super::catalog::execute(&mut conn, &foreign).is_err());
 }
 
@@ -422,7 +422,7 @@ async fn worker_samples_captions_drafts_chapters_and_resumes_after_pause() {
     };
     let (id, _) = enqueue(
         &mut database.lock(),
-        &request(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1]})),
+        &request(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1]})),
         Some("qwen3_vl_4b"),
         true,
     )
@@ -524,7 +524,7 @@ async fn one_unreadable_video_is_skipped_and_the_rest_are_analysed() {
     }
     let (id, _) = enqueue(
         &mut database.lock(),
-        &request(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1,2,3]})),
+        &request(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1,2,3]})),
         Some("qwen3_vl_4b"),
         true,
     )
@@ -558,7 +558,7 @@ async fn every_video_is_tried_even_when_the_first_cannot_be_read() {
     let database = Arc::new(Mutex::new(conn));
     let (id, _) = enqueue(
         &mut database.lock(),
-        &request(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1,2,3]})),
+        &request(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1,2,3]})),
         Some("qwen3_vl_4b"),
         true,
     )
@@ -699,7 +699,7 @@ async fn worker_moment_windows_keep_user_edits_and_refuse_changed_sources() {
     let (id, _) = enqueue(
         &mut database.lock(),
         &request(
-            serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1],"timelineMode":"moments"}),
+            fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1],"timelineMode":"moments"}),
         ),
         Some("qwen3_vl_4b"),
         true,
@@ -820,7 +820,7 @@ async fn speech_pass_transcribes_audio_chunks_and_resumes_by_chunk() {
     let database = Arc::new(Mutex::new(conn));
     let (id, _) = enqueue(
         &mut database.lock(),
-        &request(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1]})),
+        &request(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1]})),
         Some("qwen3_vl_4b"),
         true,
     )
@@ -975,7 +975,7 @@ async fn next_moment_window_decodes_while_the_model_runs() {
     .unwrap();
     let (id, _) = enqueue(
         &mut conn,
-        &request(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1],"timelineMode":"moments"})),
+        &request(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1],"timelineMode":"moments"})),
         Some("qwen3_vl_4b"),
         true,
     )
@@ -1053,7 +1053,7 @@ async fn a_malformed_moment_reply_leaves_only_its_window_incomplete() {
     .unwrap();
     let (id, _) = enqueue(
         &mut conn,
-        &request(serde_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1],"timelineMode":"moments"})),
+        &request(fileid_json::json!({"requestID":"r","action":"enqueueTimeline","fileIDs":[1],"timelineMode":"moments"})),
         Some("qwen3_vl_4b"),
         true,
     )

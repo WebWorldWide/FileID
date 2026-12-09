@@ -1,0 +1,655 @@
+error: EOF while parsing a value at line 1 column 160
+error: unknown variant `toolRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 70
+error: expected value at line 1 column 56
+error: expected value at line 1 column 307
+{"id":"eec3f320-68ec-47b7-8006-0ae2a272057b","payload":{"toolRequest":{"request":{"requestID":"cccbd6c6-4412-47ad-a141-72c503cb2111","action":"execute","destination":"/private/tmp/fileid-conformance-fixture/swift-written-tools-png-enlarge-preview/tree","operationID":"0DF2BEB0-6E4C-449A-B9FC-0E5A3376D822"}}}}
+error: missing field `request` at line 1 column 72
+error: invalid type: null, expected struct ToolRequest at line 1 column 85
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
+{"id":"eec3f320-68ec-47b7-8006-0ae2a272057b","payload":{"toolRequest":{"request":{"requestID":"cccbd6c6-4412-47ad-a141-72c503cb2111","action":"execute","destination":"/private/tmp/fileid-conformance-fixture/swift-written-tools-png-enlarge-preview/tree","operationID":"0DF2BEB0-6E4C-449A-B9FC-0E5A3376D822"}}}}
+error: trailing characters at line 1 column 323
+{"id":"eec3f320-68ec-47b7-8006-0ae2a272057b","payload":{"toolRequest":{"request":{"requestID":"cccbd6c6-4412-47ad-a141-72c503cb2111","action":"execute","destination":"/private/tmp/fileid-conformance-fixture/swift-written-tools-png-enlarge-preview/tree","operationID":"0DF2BEB0-6E4C-449A-B9FC-0E5A3376D822"}}}}
+error: EOF while parsing a string at line 1 column 37
+error: unknown variant `shutdownX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 67
+error: expected value at line 1 column 56
+error: expected value at line 1 column 69
+{"id":"bda92b66-c12d-4c3c-b8d0-5a4bb694ef21","payload":{"shutdown":{}}}
+{"id":"bda92b66-c12d-4c3c-b8d0-5a4bb694ef21","payload":{"shutdown":{}}}
+error: trailing characters at line 1 column 77
+{"id":"bda92b66-c12d-4c3c-b8d0-5a4bb694ef21","payload":{"shutdown":{}}}
+error: EOF while parsing a string at line 1 column 81
+error: unknown variant `toolRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 70
+error: expected value at line 1 column 56
+error: expected value at line 1 column 153
+{"id":"f3203477-8190-47b7-9c62-795faeae569d","payload":{"toolRequest":{"request":{"requestID":"b578ba96-ebd5-4089-8894-ad902b349be5","action":"history"}}}}
+error: missing field `request` at line 1 column 72
+error: invalid type: null, expected struct ToolRequest at line 1 column 85
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
+{"id":"f3203477-8190-47b7-9c62-795faeae569d","payload":{"toolRequest":{"request":{"requestID":"b578ba96-ebd5-4089-8894-ad902b349be5","action":"history"}}}}
+error: trailing characters at line 1 column 165
+{"id":"f3203477-8190-47b7-9c62-795faeae569d","payload":{"toolRequest":{"request":{"requestID":"b578ba96-ebd5-4089-8894-ad902b349be5","action":"history"}}}}
+error: EOF while parsing a string at line 1 column 159
+error: unknown variant `toolRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 70
+error: expected value at line 1 column 56
+error: expected value at line 1 column 304
+{"id":"f355518d-d30d-499a-816c-869e935c5b58","payload":{"toolRequest":{"request":{"requestID":"65f4398e-e2d8-4cae-9e44-572a332dabb7","action":"undo","destination":"/private/tmp/fileid-conformance-fixture/swift-written-tools-png-enlarge-preview/tree","operationID":"0DF2BEB0-6E4C-449A-B9FC-0E5A3376D822"}}}}
+error: missing field `request` at line 1 column 72
+error: invalid type: null, expected struct ToolRequest at line 1 column 85
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
+{"id":"f355518d-d30d-499a-816c-869e935c5b58","payload":{"toolRequest":{"request":{"requestID":"65f4398e-e2d8-4cae-9e44-572a332dabb7","action":"undo","destination":"/private/tmp/fileid-conformance-fixture/swift-written-tools-png-enlarge-preview/tree","operationID":"0DF2BEB0-6E4C-449A-B9FC-0E5A3376D822"}}}}
+error: trailing characters at line 1 column 320
+{"id":"f355518d-d30d-499a-816c-869e935c5b58","payload":{"toolRequest":{"request":{"requestID":"65f4398e-e2d8-4cae-9e44-572a332dabb7","action":"undo","destination":"/private/tmp/fileid-conformance-fixture/swift-written-tools-png-enlarge-preview/tree","operationID":"0DF2BEB0-6E4C-449A-B9FC-0E5A3376D822"}}}}
+error: EOF while parsing a string at line 1 column 81
+error: unknown variant `toolRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 70
+error: expected value at line 1 column 56
+error: expected value at line 1 column 153
+{"id":"dbb36429-e0cd-46b1-bac2-f8b054077a21","payload":{"toolRequest":{"request":{"requestID":"c3b3ad1c-9aba-4804-807d-9ca44c5d2daa","action":"history"}}}}
+error: missing field `request` at line 1 column 72
+error: invalid type: null, expected struct ToolRequest at line 1 column 85
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
+{"id":"dbb36429-e0cd-46b1-bac2-f8b054077a21","payload":{"toolRequest":{"request":{"requestID":"c3b3ad1c-9aba-4804-807d-9ca44c5d2daa","action":"history"}}}}
+error: trailing characters at line 1 column 165
+{"id":"dbb36429-e0cd-46b1-bac2-f8b054077a21","payload":{"toolRequest":{"request":{"requestID":"c3b3ad1c-9aba-4804-807d-9ca44c5d2daa","action":"history"}}}}
+error: EOF while parsing a string at line 1 column 37
+error: unknown variant `shutdownX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 67
+error: expected value at line 1 column 56
+error: expected value at line 1 column 69
+{"id":"d08bc5bb-b6fb-41c1-aa87-2b741308cb12","payload":{"shutdown":{}}}
+{"id":"d08bc5bb-b6fb-41c1-aa87-2b741308cb12","payload":{"shutdown":{}}}
+error: trailing characters at line 1 column 77
+{"id":"d08bc5bb-b6fb-41c1-aa87-2b741308cb12","payload":{"shutdown":{}}}
+error: EOF while parsing a string at line 1 column 37
+error: unknown variant `shutdownX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 67
+error: expected value at line 1 column 56
+error: expected value at line 1 column 69
+{"id":"deb54629-5e15-4fc6-8c29-c9e087bc691e","payload":{"shutdown":{}}}
+{"id":"deb54629-5e15-4fc6-8c29-c9e087bc691e","payload":{"shutdown":{}}}
+error: trailing characters at line 1 column 77
+{"id":"deb54629-5e15-4fc6-8c29-c9e087bc691e","payload":{"shutdown":{}}}
+error: EOF while parsing an object at line 1 column 84
+error: unknown variant `toolRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 70
+error: expected value at line 1 column 56
+error: expected value at line 1 column 158
+{"id":"53f7de52-df30-4210-9e04-4a7fa20c3bbc","payload":{"toolRequest":{"request":{"requestID":"0c9d1a7d-b1a8-4b3f-9aa0-da3caefbe277","action":"capabilities"}}}}
+error: missing field `request` at line 1 column 72
+error: invalid type: null, expected struct ToolRequest at line 1 column 85
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
+{"id":"53f7de52-df30-4210-9e04-4a7fa20c3bbc","payload":{"toolRequest":{"request":{"requestID":"0c9d1a7d-b1a8-4b3f-9aa0-da3caefbe277","action":"capabilities"}}}}
+error: trailing characters at line 1 column 170
+{"id":"53f7de52-df30-4210-9e04-4a7fa20c3bbc","payload":{"toolRequest":{"request":{"requestID":"0c9d1a7d-b1a8-4b3f-9aa0-da3caefbe277","action":"capabilities"}}}}
+error: EOF while parsing an object at line 1 column 159
+error: unknown variant `toolRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 70
+error: expected value at line 1 column 56
+error: expected value at line 1 column 295
+{"id":"5b80315d-4962-4dbd-9e57-b8494dffff10","payload":{"toolRequest":{"request":{"requestID":"511f3b00-61c5-43cd-82e8-ff05b6905078","action":"preview","fileIDs":[1],"destination":"/tmp/FileIDConformance-case/tree","recipe":{"kind":"photo","format":"png","maxDimension":64,"allowUpscale":true}}}}}
+error: missing field `request` at line 1 column 72
+error: invalid type: null, expected struct ToolRequest at line 1 column 85
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
+{"id":"5b80315d-4962-4dbd-9e57-b8494dffff10","payload":{"toolRequest":{"request":{"requestID":"511f3b00-61c5-43cd-82e8-ff05b6905078","action":"preview","fileIDs":[1],"destination":"/tmp/FileIDConformance-case/tree","recipe":{"kind":"photo","format":"png","maxDimension":64,"allowUpscale":true}}}}}
+error: trailing characters at line 1 column 320
+{"id":"5b80315d-4962-4dbd-9e57-b8494dffff10","payload":{"toolRequest":{"request":{"requestID":"511f3b00-61c5-43cd-82e8-ff05b6905078","action":"preview","fileIDs":[1],"destination":"/tmp/FileIDConformance-case/tree","recipe":{"kind":"photo","format":"png","maxDimension":64,"allowUpscale":true}}}}}
+error: EOF while parsing a string at line 1 column 37
+error: unknown variant `shutdownX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 67
+error: expected value at line 1 column 56
+error: expected value at line 1 column 69
+{"id":"cf0edaf7-5b7f-4071-bee6-aecb9895bf83","payload":{"shutdown":{}}}
+{"id":"cf0edaf7-5b7f-4071-bee6-aecb9895bf83","payload":{"shutdown":{}}}
+error: trailing characters at line 1 column 77
+{"id":"cf0edaf7-5b7f-4071-bee6-aecb9895bf83","payload":{"shutdown":{}}}
+error: EOF while parsing a string at line 1 column 134
+error: unknown variant `toolRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 70
+error: expected value at line 1 column 56
+error: expected value at line 1 column 255
+{"id":"b424e21e-69d0-49ad-bf24-0b3b38643189","payload":{"toolRequest":{"request":{"requestID":"9ae263cc-e3ae-46fb-bd93-80044fc1f452","action":"execute","destination":"/tmp/FileIDConformance-case/tree","operationID":"bbc11e9b-94ed-4dfa-8513-aa8706c32765"}}}}
+error: missing field `request` at line 1 column 72
+error: invalid type: null, expected struct ToolRequest at line 1 column 85
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
+{"id":"b424e21e-69d0-49ad-bf24-0b3b38643189","payload":{"toolRequest":{"request":{"requestID":"9ae263cc-e3ae-46fb-bd93-80044fc1f452","action":"execute","destination":"/tmp/FileIDConformance-case/tree","operationID":"bbc11e9b-94ed-4dfa-8513-aa8706c32765"}}}}
+error: trailing characters at line 1 column 271
+{"id":"b424e21e-69d0-49ad-bf24-0b3b38643189","payload":{"toolRequest":{"request":{"requestID":"9ae263cc-e3ae-46fb-bd93-80044fc1f452","action":"execute","destination":"/tmp/FileIDConformance-case/tree","operationID":"bbc11e9b-94ed-4dfa-8513-aa8706c32765"}}}}
+error: EOF while parsing a string at line 1 column 81
+error: unknown variant `toolRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 70
+error: expected value at line 1 column 56
+error: expected value at line 1 column 153
+{"id":"ba999865-3e70-4ec4-a1f1-3d945df2462d","payload":{"toolRequest":{"request":{"requestID":"b84684b6-450e-4b8b-8ab6-f55ef2da6a78","action":"history"}}}}
+error: missing field `request` at line 1 column 72
+error: invalid type: null, expected struct ToolRequest at line 1 column 85
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
+{"id":"ba999865-3e70-4ec4-a1f1-3d945df2462d","payload":{"toolRequest":{"request":{"requestID":"b84684b6-450e-4b8b-8ab6-f55ef2da6a78","action":"history"}}}}
+error: trailing characters at line 1 column 165
+{"id":"ba999865-3e70-4ec4-a1f1-3d945df2462d","payload":{"toolRequest":{"request":{"requestID":"b84684b6-450e-4b8b-8ab6-f55ef2da6a78","action":"history"}}}}
+error: EOF while parsing a string at line 1 column 133
+error: unknown variant `toolRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 70
+error: expected value at line 1 column 56
+error: expected value at line 1 column 252
+{"id":"92dec556-b73c-48e0-b286-944417a10fc8","payload":{"toolRequest":{"request":{"requestID":"778940f6-d30d-48ef-81fd-968f2dea0a64","action":"undo","destination":"/tmp/FileIDConformance-case/tree","operationID":"bbc11e9b-94ed-4dfa-8513-aa8706c32765"}}}}
+error: missing field `request` at line 1 column 72
+error: invalid type: null, expected struct ToolRequest at line 1 column 85
+error: invalid type: sequence, expected struct ToolRequest at line 1 column 81
+{"id":"92dec556-b73c-48e0-b286-944417a10fc8","payload":{"toolRequest":{"request":{"requestID":"778940f6-d30d-48ef-81fd-968f2dea0a64","action":"undo","destination":"/tmp/FileIDConformance-case/tree","operationID":"bbc11e9b-94ed-4dfa-8513-aa8706c32765"}}}}
+error: trailing characters at line 1 column 268
+{"id":"92dec556-b73c-48e0-b286-944417a10fc8","payload":{"toolRequest":{"request":{"requestID":"778940f6-d30d-48ef-81fd-968f2dea0a64","action":"undo","destination":"/tmp/FileIDConformance-case/tree","operationID":"bbc11e9b-94ed-4dfa-8513-aa8706c32765"}}}}
+error: EOF while parsing a value at line 1 column 88
+error: unknown variant `catalogRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 167
+error: unknown field `zzUnknown`, expected `request` at line 1 column 178
+error: missing field `request` at line 1 column 75
+error: invalid type: null, expected struct CatalogRequest at line 1 column 88
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
+{"id":"041e3c3c-190a-4b6b-b94c-bb58948bb0d6","payload":{"catalogRequest":{"request":{"requestID":"2772f74d-95f6-4b20-8fa2-b4744dc7f242","action":"takeGroupProposals"}}}}
+error: trailing characters at line 1 column 179
+{"id":"041e3c3c-190a-4b6b-b94c-bb58948bb0d6","payload":{"catalogRequest":{"request":{"requestID":"2772f74d-95f6-4b20-8fa2-b4744dc7f242","action":"takeGroupProposals"}}}}
+error: EOF while parsing a value at line 1 column 89
+error: unknown variant `catalogRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 168
+error: unknown field `zzUnknown`, expected `request` at line 1 column 179
+error: missing field `request` at line 1 column 75
+error: invalid type: null, expected struct CatalogRequest at line 1 column 88
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
+{"id":"49a5c350-421d-41bc-8518-45ffe7bc075a","payload":{"catalogRequest":{"request":{"requestID":"a3b0c2f7-cf72-4a3e-8612-ba03f8b425fd","action":"enqueueTakeGrouping"}}}}
+error: trailing characters at line 1 column 180
+{"id":"49a5c350-421d-41bc-8518-45ffe7bc075a","payload":{"catalogRequest":{"request":{"requestID":"a3b0c2f7-cf72-4a3e-8612-ba03f8b425fd","action":"enqueueTakeGrouping"}}}}
+error: EOF while parsing a value at line 1 column 88
+error: unknown variant `catalogRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 167
+error: unknown field `zzUnknown`, expected `request` at line 1 column 178
+error: missing field `request` at line 1 column 75
+error: invalid type: null, expected struct CatalogRequest at line 1 column 88
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
+{"id":"d47fbe90-b77a-44f9-9ebf-642665c05ce5","payload":{"catalogRequest":{"request":{"requestID":"b053d4ad-bbe0-42a4-aa1d-b2c791a1b51b","action":"takeGroupProposals"}}}}
+error: trailing characters at line 1 column 179
+{"id":"d47fbe90-b77a-44f9-9ebf-642665c05ce5","payload":{"catalogRequest":{"request":{"requestID":"b053d4ad-bbe0-42a4-aa1d-b2c791a1b51b","action":"takeGroupProposals"}}}}
+error: EOF while parsing a value at line 1 column 88
+error: unknown variant `catalogRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 167
+error: unknown field `zzUnknown`, expected `request` at line 1 column 178
+error: missing field `request` at line 1 column 75
+error: invalid type: null, expected struct CatalogRequest at line 1 column 88
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
+{"id":"30cb617b-fb71-414a-96af-0db03cb9b4df","payload":{"catalogRequest":{"request":{"requestID":"4a49116f-085b-479f-98d0-b9b95e975654","action":"takeGroupProposals"}}}}
+error: trailing characters at line 1 column 179
+{"id":"30cb617b-fb71-414a-96af-0db03cb9b4df","payload":{"catalogRequest":{"request":{"requestID":"4a49116f-085b-479f-98d0-b9b95e975654","action":"takeGroupProposals"}}}}
+error: EOF while parsing an object at line 1 column 151
+error: unknown variant `catalogRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 280
+error: unknown field `zzUnknown`, expected `request` at line 1 column 291
+error: missing field `request` at line 1 column 75
+error: invalid type: null, expected struct CatalogRequest at line 1 column 88
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
+{"id":"a36a0297-0be2-4838-86a4-a3c63a0d286d","payload":{"catalogRequest":{"request":{"requestID":"9e8e32ae-d8b0-4d0e-910e-67f3f8973059","action":"learnNames","naming":{"style":"short","maxLength":40},"nameEdits":[{"fileID":53,"proposed":"snow-day.jpg","applied":"Snow_Day.jpg"}]}}}}
+error: trailing characters at line 1 column 304
+{"id":"a36a0297-0be2-4838-86a4-a3c63a0d286d","payload":{"catalogRequest":{"request":{"requestID":"9e8e32ae-d8b0-4d0e-910e-67f3f8973059","action":"learnNames","naming":{"style":"short","maxLength":40},"nameEdits":[{"fileID":53,"proposed":"snow-day.jpg","applied":"Snow_Day.jpg"}]}}}}
+error: EOF while parsing a string at line 1 column 125
+error: unknown variant `catalogRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 231
+error: unknown field `zzUnknown`, expected `request` at line 1 column 242
+error: missing field `request` at line 1 column 75
+error: invalid type: null, expected struct CatalogRequest at line 1 column 88
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
+{"id":"e665ed89-e7b1-476f-8a8a-518ad175167a","payload":{"catalogRequest":{"request":{"requestID":"40a7e9b0-fa12-4123-badc-128f6f03aab6","action":"proposeNames","fileIDs":[54],"naming":{"style":"short","maxLength":40,"learn":true}}}}}
+error: trailing characters at line 1 column 252
+{"id":"e665ed89-e7b1-476f-8a8a-518ad175167a","payload":{"catalogRequest":{"request":{"requestID":"40a7e9b0-fa12-4123-badc-128f6f03aab6","action":"proposeNames","fileIDs":[54],"naming":{"style":"short","maxLength":40,"learn":true}}}}}
+error: EOF while parsing a string at line 1 column 125
+error: unknown variant `catalogRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 231
+error: unknown field `zzUnknown`, expected `request` at line 1 column 242
+error: missing field `request` at line 1 column 75
+error: invalid type: null, expected struct CatalogRequest at line 1 column 88
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
+{"id":"ca802e27-a152-45b5-a279-f8a97391f13e","payload":{"catalogRequest":{"request":{"requestID":"65f91708-a31f-4328-843e-7de2b35bacce","action":"proposeNames","fileIDs":[54],"naming":{"style":"short","maxLength":40,"learn":true}}}}}
+error: trailing characters at line 1 column 252
+{"id":"ca802e27-a152-45b5-a279-f8a97391f13e","payload":{"catalogRequest":{"request":{"requestID":"65f91708-a31f-4328-843e-7de2b35bacce","action":"proposeNames","fileIDs":[54],"naming":{"style":"short","maxLength":40,"learn":true}}}}}
+error: EOF while parsing a string at line 1 column 93
+error: unknown variant `startScanX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 68
+error: expected value at line 1 column 56
+error: expected value at line 1 column 179
+{"id":"70b8d6ef-4e61-4bbc-927d-3bf6722a3bc1","payload":{"startScan":{"rootPath":"/private/tmp/fileid-conformance-fixture/swift-written-scan-modified-times-and-reviewed-rows/tree","rescan":false}}}
+error: missing field `rootPath` at line 1 column 70
+error: invalid type: null, expected a string at line 1 column 84
+error: invalid type: integer `5`, expected a string at line 1 column 81
+{"id":"70b8d6ef-4e61-4bbc-927d-3bf6722a3bc1","payload":{"startScan":{"rootPath":"/private/tmp/fileid-conformance-fixture/swift-written-scan-modified-times-and-reviewed-rows/tree","rescan":false}}}
+error: trailing characters at line 1 column 188
+{"id":"70b8d6ef-4e61-4bbc-927d-3bf6722a3bc1","payload":{"startScan":{"rootPath":"/private/tmp/fileid-conformance-fixture/swift-written-scan-modified-times-and-reviewed-rows/tree","rescan":false}}}
+error: EOF while parsing a string at line 1 column 101
+error: unknown variant `startScanX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 68
+error: expected value at line 1 column 56
+error: expected value at line 1 column 193
+{"id":"976ce7bc-be7c-43f2-9d3c-65aae1317bcc","payload":{"startScan":{"rootPath":"/private/tmp/fileid-conformance-fixture/swift-written-scan-modified-times-and-reviewed-rows/tree","rescan":true}}}
+error: missing field `rootPath` at line 1 column 83
+error: invalid type: null, expected a string at line 1 column 84
+error: invalid type: integer `5`, expected a string at line 1 column 81
+{"id":"976ce7bc-be7c-43f2-9d3c-65aae1317bcc","payload":{"startScan":{"rootPath":"/private/tmp/fileid-conformance-fixture/swift-written-scan-modified-times-and-reviewed-rows/tree","rescan":false}}}
+error: invalid type: null, expected a boolean at line 1 column 192
+error: invalid type: string "x", expected a boolean at line 1 column 191
+{"id":"976ce7bc-be7c-43f2-9d3c-65aae1317bcc","payload":{"startScan":{"rootPath":"/private/tmp/fileid-conformance-fixture/swift-written-scan-modified-times-and-reviewed-rows/tree","rescan":true}}}
+error: trailing characters at line 1 column 204
+{"id":"976ce7bc-be7c-43f2-9d3c-65aae1317bcc","payload":{"startScan":{"rootPath":"/private/tmp/fileid-conformance-fixture/swift-written-scan-modified-times-and-reviewed-rows/tree","rescan":true}}}
+error: EOF while parsing a string at line 1 column 61
+error: unknown variant `startScanX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 68
+error: expected value at line 1 column 56
+error: expected value at line 1 column 115
+{"id":"9dd997de-69fe-4ecd-8fb3-1f57a9a1720a","payload":{"startScan":{"rootPath":"/tmp/FileIDConformance-case/tree","rescan":false}}}
+error: missing field `rootPath` at line 1 column 70
+error: invalid type: null, expected a string at line 1 column 84
+error: invalid type: integer `5`, expected a string at line 1 column 81
+{"id":"9dd997de-69fe-4ecd-8fb3-1f57a9a1720a","payload":{"startScan":{"rootPath":"/tmp/FileIDConformance-case/tree","rescan":false}}}
+error: trailing characters at line 1 column 124
+{"id":"9dd997de-69fe-4ecd-8fb3-1f57a9a1720a","payload":{"startScan":{"rootPath":"/tmp/FileIDConformance-case/tree","rescan":false}}}
+error: EOF while parsing an object at line 1 column 202
+error: unknown variant `catalogRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 372
+error: unknown field `zzUnknown`, expected `request` at line 1 column 383
+error: missing field `request` at line 1 column 75
+error: invalid type: null, expected struct CatalogRequest at line 1 column 88
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
+{"id":"94a78f48-7d6d-4152-8e84-ffc3f15d34b7","payload":{"catalogRequest":{"request":{"requestID":"9ee01f76-bee7-4a6b-a972-e36d033c451f","action":"saveChapter","chapter":{"id":"kept","fileID":3,"startSeconds":0.0,"endSeconds":1.0,"title":"Kept chapter","summary":"","sourceRevision":"untrusted","modelVersion":"untrusted","confidence":0.0,"userEdited":false,"stale":true}}}}}
+error: trailing characters at line 1 column 407
+{"id":"94a78f48-7d6d-4152-8e84-ffc3f15d34b7","payload":{"catalogRequest":{"request":{"requestID":"9ee01f76-bee7-4a6b-a972-e36d033c451f","action":"saveChapter","chapter":{"id":"kept","fileID":3,"startSeconds":0.0,"endSeconds":1.0,"title":"Kept chapter","summary":"","sourceRevision":"untrusted","modelVersion":"untrusted","confidence":0.0,"userEdited":false,"stale":true}}}}}
+error: EOF while parsing a string at line 1 column 61
+error: unknown variant `startScanX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 68
+error: expected value at line 1 column 56
+error: expected value at line 1 column 115
+{"id":"aac9aaf0-5f63-40cc-83b3-2814a8d6a282","payload":{"startScan":{"rootPath":"/tmp/FileIDConformance-case/tree","rescan":false}}}
+error: missing field `rootPath` at line 1 column 70
+error: invalid type: null, expected a string at line 1 column 84
+error: invalid type: integer `5`, expected a string at line 1 column 81
+{"id":"aac9aaf0-5f63-40cc-83b3-2814a8d6a282","payload":{"startScan":{"rootPath":"/tmp/FileIDConformance-case/tree","rescan":false}}}
+error: trailing characters at line 1 column 124
+{"id":"aac9aaf0-5f63-40cc-83b3-2814a8d6a282","payload":{"startScan":{"rootPath":"/tmp/FileIDConformance-case/tree","rescan":false}}}
+error: EOF while parsing a string at line 1 column 69
+error: unknown variant `startScanX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 68
+error: expected value at line 1 column 56
+error: expected value at line 1 column 129
+{"id":"048026cb-779e-4e36-b7ab-1305e96f8ff0","payload":{"startScan":{"rootPath":"/tmp/FileIDConformance-case/tree","rescan":true}}}
+error: missing field `rootPath` at line 1 column 83
+error: invalid type: null, expected a string at line 1 column 84
+error: invalid type: integer `5`, expected a string at line 1 column 81
+{"id":"048026cb-779e-4e36-b7ab-1305e96f8ff0","payload":{"startScan":{"rootPath":"/tmp/FileIDConformance-case/tree","rescan":false}}}
+error: invalid type: null, expected a boolean at line 1 column 128
+error: invalid type: string "x", expected a boolean at line 1 column 127
+{"id":"048026cb-779e-4e36-b7ab-1305e96f8ff0","payload":{"startScan":{"rootPath":"/tmp/FileIDConformance-case/tree","rescan":true}}}
+error: trailing characters at line 1 column 140
+{"id":"048026cb-779e-4e36-b7ab-1305e96f8ff0","payload":{"startScan":{"rootPath":"/tmp/FileIDConformance-case/tree","rescan":true}}}
+error: EOF while parsing a string at line 1 column 72
+error: unknown variant `resolveFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 76
+error: expected value at line 1 column 56
+error: expected value at line 1 column 133
+{"id":"52614f33-e732-40aa-9931-874ccf4860e0","payload":{"resolveFaceReview":{"requestID":"a-1","personID":2,"resolution":"acceptAll"}}}
+error: missing field `requestID` at line 1 column 115
+error: invalid type: null, expected a string at line 1 column 93
+error: invalid type: integer `5`, expected a string at line 1 column 90
+error: missing field `personID` at line 1 column 120
+error: invalid type: null, expected i64 at line 1 column 110
+error: invalid type: string "x", expected i64 at line 1 column 109
+error: missing field `resolution` at line 1 column 108
+error: invalid type: null, expected a string at line 1 column 125
+error: invalid type: integer `5`, expected a string at line 1 column 122
+{"id":"52614f33-e732-40aa-9931-874ccf4860e0","payload":{"resolveFaceReview":{"requestID":"a-1","personID":2,"resolution":"acceptAll"}}}
+error: trailing characters at line 1 column 146
+{"id":"52614f33-e732-40aa-9931-874ccf4860e0","payload":{"resolveFaceReview":{"requestID":"a-1","personID":2,"resolution":"acceptAll"}}}
+error: EOF while parsing a string at line 1 column 72
+error: unknown variant `resolveFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 76
+error: expected value at line 1 column 56
+error: expected value at line 1 column 133
+{"id":"b4a3851f-eae2-4bdd-bfc4-3fcbb19be897","payload":{"resolveFaceReview":{"requestID":"a-2","personID":1,"resolution":"acceptAll"}}}
+error: missing field `requestID` at line 1 column 115
+error: invalid type: null, expected a string at line 1 column 93
+error: invalid type: integer `5`, expected a string at line 1 column 90
+error: missing field `personID` at line 1 column 120
+error: invalid type: null, expected i64 at line 1 column 110
+error: invalid type: string "x", expected i64 at line 1 column 109
+error: missing field `resolution` at line 1 column 108
+error: invalid type: null, expected a string at line 1 column 125
+error: invalid type: integer `5`, expected a string at line 1 column 122
+{"id":"b4a3851f-eae2-4bdd-bfc4-3fcbb19be897","payload":{"resolveFaceReview":{"requestID":"a-2","personID":1,"resolution":"acceptAll"}}}
+error: trailing characters at line 1 column 146
+{"id":"b4a3851f-eae2-4bdd-bfc4-3fcbb19be897","payload":{"resolveFaceReview":{"requestID":"a-2","personID":1,"resolution":"acceptAll"}}}
+error: EOF while parsing a value at line 1 column 77
+error: unknown variant `undoFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 145
+{"id":"a6a3f383-a324-4c93-a72c-059a18df78ed","payload":{"undoFaceReview":{"requestID":"a-3","operationID":"3e32fd6b-b3ec-4c56-8537-59318bee1a6b"}}}
+error: missing field `requestID` at line 1 column 127
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+error: missing field `operationID` at line 1 column 92
+error: invalid type: null, expected a string at line 1 column 110
+error: invalid type: integer `5`, expected a string at line 1 column 107
+{"id":"a6a3f383-a324-4c93-a72c-059a18df78ed","payload":{"undoFaceReview":{"requestID":"a-3","operationID":"3e32fd6b-b3ec-4c56-8537-59318bee1a6b"}}}
+error: trailing characters at line 1 column 156
+{"id":"a6a3f383-a324-4c93-a72c-059a18df78ed","payload":{"undoFaceReview":{"requestID":"a-3","operationID":"3e32fd6b-b3ec-4c56-8537-59318bee1a6b"}}}
+error: EOF while parsing a value at line 1 column 77
+error: unknown variant `undoFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 145
+{"id":"dccc294d-cf9c-4fca-9f5c-ac77ca3db1a9","payload":{"undoFaceReview":{"requestID":"a-4","operationID":"3e32fd6b-b3ec-4c56-8537-59318bee1a6b"}}}
+error: missing field `requestID` at line 1 column 127
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+error: missing field `operationID` at line 1 column 92
+error: invalid type: null, expected a string at line 1 column 110
+error: invalid type: integer `5`, expected a string at line 1 column 107
+{"id":"dccc294d-cf9c-4fca-9f5c-ac77ca3db1a9","payload":{"undoFaceReview":{"requestID":"a-4","operationID":"3e32fd6b-b3ec-4c56-8537-59318bee1a6b"}}}
+error: trailing characters at line 1 column 156
+{"id":"dccc294d-cf9c-4fca-9f5c-ac77ca3db1a9","payload":{"undoFaceReview":{"requestID":"a-4","operationID":"3e32fd6b-b3ec-4c56-8537-59318bee1a6b"}}}
+error: EOF while parsing an object at line 1 column 59
+error: unknown variant `listFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 109
+{"id":"fe704a41-0871-41e6-a254-c6bbe01c29dc","payload":{"listFaceReview":{"requestID":"m-1","queue":"merges"}}}
+error: missing field `requestID` at line 1 column 91
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+{"id":"fe704a41-0871-41e6-a254-c6bbe01c29dc","payload":{"listFaceReview":{"requestID":"m-1"}}}
+{"id":"fe704a41-0871-41e6-a254-c6bbe01c29dc","payload":{"listFaceReview":{"requestID":"m-1"}}}
+error: invalid type: integer `5`, expected a string at line 1 column 101
+{"id":"fe704a41-0871-41e6-a254-c6bbe01c29dc","payload":{"listFaceReview":{"requestID":"m-1","queue":"merges"}}}
+error: trailing characters at line 1 column 120
+{"id":"fe704a41-0871-41e6-a254-c6bbe01c29dc","payload":{"listFaceReview":{"requestID":"m-1","queue":"merges"}}}
+error: EOF while parsing a value at line 1 column 80
+error: unknown variant `resolveFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 76
+error: expected value at line 1 column 56
+error: expected value at line 1 column 147
+{"id":"87357127-9f63-44f5-8578-c56e6bf2b9b4","payload":{"resolveFaceReview":{"requestID":"m-2","personID":1,"otherPersonID":2,"resolution":"merge"}}}
+error: missing field `requestID` at line 1 column 129
+error: invalid type: null, expected a string at line 1 column 93
+error: invalid type: integer `5`, expected a string at line 1 column 90
+error: missing field `personID` at line 1 column 134
+error: invalid type: null, expected i64 at line 1 column 110
+error: invalid type: string "x", expected i64 at line 1 column 109
+error: missing field `resolution` at line 1 column 126
+error: invalid type: null, expected a string at line 1 column 125
+error: invalid type: integer `5`, expected a string at line 1 column 122
+{"id":"87357127-9f63-44f5-8578-c56e6bf2b9b4","payload":{"resolveFaceReview":{"requestID":"m-2","personID":1,"otherPersonID":2,"resolution":"merge"}}}
+error: trailing characters at line 1 column 162
+{"id":"87357127-9f63-44f5-8578-c56e6bf2b9b4","payload":{"resolveFaceReview":{"requestID":"m-2","personID":1,"otherPersonID":2,"resolution":"merge"}}}
+error: EOF while parsing a string at line 1 column 70
+error: unknown variant `resolveFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 76
+error: expected value at line 1 column 56
+error: expected value at line 1 column 129
+{"id":"fe0ad8e7-f914-4d79-bd0b-7101a6645503","payload":{"resolveFaceReview":{"requestID":"m-3","personID":2,"resolution":"merge"}}}
+error: missing field `requestID` at line 1 column 111
+error: invalid type: null, expected a string at line 1 column 93
+error: invalid type: integer `5`, expected a string at line 1 column 90
+error: missing field `personID` at line 1 column 116
+error: invalid type: null, expected i64 at line 1 column 110
+error: invalid type: string "x", expected i64 at line 1 column 109
+error: missing field `resolution` at line 1 column 108
+error: invalid type: null, expected a string at line 1 column 125
+error: invalid type: integer `5`, expected a string at line 1 column 122
+{"id":"fe0ad8e7-f914-4d79-bd0b-7101a6645503","payload":{"resolveFaceReview":{"requestID":"m-3","personID":2,"resolution":"merge"}}}
+error: trailing characters at line 1 column 142
+{"id":"fe0ad8e7-f914-4d79-bd0b-7101a6645503","payload":{"resolveFaceReview":{"requestID":"m-3","personID":2,"resolution":"merge"}}}
+error: EOF while parsing a value at line 1 column 80
+error: unknown variant `resolveFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 76
+error: expected value at line 1 column 56
+error: expected value at line 1 column 147
+{"id":"75515c55-0892-400b-8b67-17be00de4e41","payload":{"resolveFaceReview":{"requestID":"m-4","personID":2,"otherPersonID":1,"resolution":"merge"}}}
+error: missing field `requestID` at line 1 column 129
+error: invalid type: null, expected a string at line 1 column 93
+error: invalid type: integer `5`, expected a string at line 1 column 90
+error: missing field `personID` at line 1 column 134
+error: invalid type: null, expected i64 at line 1 column 110
+error: invalid type: string "x", expected i64 at line 1 column 109
+error: missing field `resolution` at line 1 column 126
+error: invalid type: null, expected a string at line 1 column 125
+error: invalid type: integer `5`, expected a string at line 1 column 122
+{"id":"75515c55-0892-400b-8b67-17be00de4e41","payload":{"resolveFaceReview":{"requestID":"m-4","personID":2,"otherPersonID":1,"resolution":"merge"}}}
+error: trailing characters at line 1 column 162
+{"id":"75515c55-0892-400b-8b67-17be00de4e41","payload":{"resolveFaceReview":{"requestID":"m-4","personID":2,"otherPersonID":1,"resolution":"merge"}}}
+error: EOF while parsing a value at line 1 column 77
+error: unknown variant `undoFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 145
+{"id":"b2b2c4fe-29e3-44e7-933f-afef2fc86162","payload":{"undoFaceReview":{"requestID":"m-5","operationID":"23296a59-02b8-465d-ba5b-9458bfe565d5"}}}
+error: missing field `requestID` at line 1 column 127
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+error: missing field `operationID` at line 1 column 92
+error: invalid type: null, expected a string at line 1 column 110
+error: invalid type: integer `5`, expected a string at line 1 column 107
+{"id":"b2b2c4fe-29e3-44e7-933f-afef2fc86162","payload":{"undoFaceReview":{"requestID":"m-5","operationID":"23296a59-02b8-465d-ba5b-9458bfe565d5"}}}
+error: trailing characters at line 1 column 156
+{"id":"b2b2c4fe-29e3-44e7-933f-afef2fc86162","payload":{"undoFaceReview":{"requestID":"m-5","operationID":"23296a59-02b8-465d-ba5b-9458bfe565d5"}}}
+error: EOF while parsing a string at line 1 column 84
+error: unknown variant `resolveFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 76
+error: expected value at line 1 column 56
+error: expected value at line 1 column 155
+{"id":"ddfd20eb-82ff-4b59-a7f9-a5f3540233d7","payload":{"resolveFaceReview":{"requestID":"m-6","personID":2,"otherPersonID":1,"resolution":"notSamePerson"}}}
+error: missing field `requestID` at line 1 column 137
+error: invalid type: null, expected a string at line 1 column 93
+error: invalid type: integer `5`, expected a string at line 1 column 90
+error: missing field `personID` at line 1 column 142
+error: invalid type: null, expected i64 at line 1 column 110
+error: invalid type: string "x", expected i64 at line 1 column 109
+error: missing field `resolution` at line 1 column 126
+error: invalid type: null, expected a string at line 1 column 125
+error: invalid type: integer `5`, expected a string at line 1 column 122
+{"id":"ddfd20eb-82ff-4b59-a7f9-a5f3540233d7","payload":{"resolveFaceReview":{"requestID":"m-6","personID":2,"otherPersonID":1,"resolution":"notSamePerson"}}}
+error: trailing characters at line 1 column 170
+{"id":"ddfd20eb-82ff-4b59-a7f9-a5f3540233d7","payload":{"resolveFaceReview":{"requestID":"m-6","personID":2,"otherPersonID":1,"resolution":"notSamePerson"}}}
+error: EOF while parsing a value at line 1 column 77
+error: unknown variant `undoFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 145
+{"id":"3af26a8f-bbae-4004-8b3b-d21a745583d2","payload":{"undoFaceReview":{"requestID":"m-7","operationID":"0d3b1e05-78ef-40c2-a664-df39b2198ee2"}}}
+error: missing field `requestID` at line 1 column 127
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+error: missing field `operationID` at line 1 column 92
+error: invalid type: null, expected a string at line 1 column 110
+error: invalid type: integer `5`, expected a string at line 1 column 107
+{"id":"3af26a8f-bbae-4004-8b3b-d21a745583d2","payload":{"undoFaceReview":{"requestID":"m-7","operationID":"0d3b1e05-78ef-40c2-a664-df39b2198ee2"}}}
+error: trailing characters at line 1 column 156
+{"id":"3af26a8f-bbae-4004-8b3b-d21a745583d2","payload":{"undoFaceReview":{"requestID":"m-7","operationID":"0d3b1e05-78ef-40c2-a664-df39b2198ee2"}}}
+error: EOF while parsing an object at line 1 column 81
+error: unknown variant `resolveFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 76
+error: expected value at line 1 column 56
+error: expected value at line 1 column 149
+{"id":"36af45a8-a17e-4874-b379-8c9b50468b4e","payload":{"resolveFaceReview":{"requestID":"m-8","personID":2,"otherPersonID":1,"resolution":"dismiss"}}}
+error: missing field `requestID` at line 1 column 131
+error: invalid type: null, expected a string at line 1 column 93
+error: invalid type: integer `5`, expected a string at line 1 column 90
+error: missing field `personID` at line 1 column 136
+error: invalid type: null, expected i64 at line 1 column 110
+error: invalid type: string "x", expected i64 at line 1 column 109
+error: missing field `resolution` at line 1 column 126
+error: invalid type: null, expected a string at line 1 column 125
+error: invalid type: integer `5`, expected a string at line 1 column 122
+{"id":"36af45a8-a17e-4874-b379-8c9b50468b4e","payload":{"resolveFaceReview":{"requestID":"m-8","personID":2,"otherPersonID":1,"resolution":"dismiss"}}}
+error: trailing characters at line 1 column 164
+{"id":"36af45a8-a17e-4874-b379-8c9b50468b4e","payload":{"resolveFaceReview":{"requestID":"m-8","personID":2,"otherPersonID":1,"resolution":"dismiss"}}}
+error: EOF while parsing an object at line 1 column 59
+error: unknown variant `listFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 109
+{"id":"79902cce-6404-4fb7-9b32-6522031e742f","payload":{"listFaceReview":{"requestID":"s-1","queue":"splits"}}}
+error: missing field `requestID` at line 1 column 91
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+{"id":"79902cce-6404-4fb7-9b32-6522031e742f","payload":{"listFaceReview":{"requestID":"s-1"}}}
+{"id":"79902cce-6404-4fb7-9b32-6522031e742f","payload":{"listFaceReview":{"requestID":"s-1"}}}
+error: invalid type: integer `5`, expected a string at line 1 column 101
+{"id":"79902cce-6404-4fb7-9b32-6522031e742f","payload":{"listFaceReview":{"requestID":"s-1","queue":"splits"}}}
+error: trailing characters at line 1 column 120
+{"id":"79902cce-6404-4fb7-9b32-6522031e742f","payload":{"listFaceReview":{"requestID":"s-1","queue":"splits"}}}
+error: EOF while parsing a string at line 1 column 70
+error: unknown variant `resolveFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 76
+error: expected value at line 1 column 56
+error: expected value at line 1 column 129
+{"id":"a08d19a5-26ec-459d-99c2-adfa92d80011","payload":{"resolveFaceReview":{"requestID":"s-2","personID":5,"resolution":"split"}}}
+error: missing field `requestID` at line 1 column 111
+error: invalid type: null, expected a string at line 1 column 93
+error: invalid type: integer `5`, expected a string at line 1 column 90
+error: missing field `personID` at line 1 column 116
+error: invalid type: null, expected i64 at line 1 column 110
+error: invalid type: string "x", expected i64 at line 1 column 109
+error: missing field `resolution` at line 1 column 108
+error: invalid type: null, expected a string at line 1 column 125
+error: invalid type: integer `5`, expected a string at line 1 column 122
+{"id":"a08d19a5-26ec-459d-99c2-adfa92d80011","payload":{"resolveFaceReview":{"requestID":"s-2","personID":5,"resolution":"split"}}}
+error: trailing characters at line 1 column 142
+{"id":"a08d19a5-26ec-459d-99c2-adfa92d80011","payload":{"resolveFaceReview":{"requestID":"s-2","personID":5,"resolution":"split"}}}
+error: EOF while parsing a string at line 1 column 66
+error: unknown variant `listFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 122
+{"id":"bccc68a8-811e-4ee6-ae2c-6ef99d7ede41","payload":{"listFaceReview":{"requestID":"s-6","personID":9,"queue":"splits"}}}
+error: missing field `requestID` at line 1 column 104
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+{"id":"bccc68a8-811e-4ee6-ae2c-6ef99d7ede41","payload":{"listFaceReview":{"requestID":"s-6","personID":9}}}
+{"id":"bccc68a8-811e-4ee6-ae2c-6ef99d7ede41","payload":{"listFaceReview":{"requestID":"s-6","personID":9}}}
+error: invalid type: integer `5`, expected a string at line 1 column 101
+{"id":"bccc68a8-811e-4ee6-ae2c-6ef99d7ede41","payload":{"listFaceReview":{"requestID":"s-6","queue":"splits"}}}
+{"id":"bccc68a8-811e-4ee6-ae2c-6ef99d7ede41","payload":{"listFaceReview":{"requestID":"s-6","queue":"splits"}}}
+error: invalid type: string "x", expected i64 at line 1 column 123
+{"id":"bccc68a8-811e-4ee6-ae2c-6ef99d7ede41","payload":{"listFaceReview":{"requestID":"s-6","personID":9,"queue":"splits"}}}
+error: trailing characters at line 1 column 135
+{"id":"bccc68a8-811e-4ee6-ae2c-6ef99d7ede41","payload":{"listFaceReview":{"requestID":"s-6","personID":9,"queue":"splits"}}}
+error: EOF while parsing an object at line 1 column 59
+error: unknown variant `listFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 110
+{"id":"f788f318-e71a-40c3-88f1-8ecdb612d64e","payload":{"listFaceReview":{"requestID":"f-1","queue":"refresh"}}}
+error: missing field `requestID` at line 1 column 92
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+{"id":"f788f318-e71a-40c3-88f1-8ecdb612d64e","payload":{"listFaceReview":{"requestID":"f-1"}}}
+{"id":"f788f318-e71a-40c3-88f1-8ecdb612d64e","payload":{"listFaceReview":{"requestID":"f-1"}}}
+error: invalid type: integer `5`, expected a string at line 1 column 101
+{"id":"f788f318-e71a-40c3-88f1-8ecdb612d64e","payload":{"listFaceReview":{"requestID":"f-1","queue":"refresh"}}}
+error: trailing characters at line 1 column 121
+{"id":"f788f318-e71a-40c3-88f1-8ecdb612d64e","payload":{"listFaceReview":{"requestID":"f-1","queue":"refresh"}}}
+error: EOF while parsing a string at line 1 column 96
+error: unknown variant `catalogRequestX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 181
+error: unknown field `zzUnknown`, expected `request` at line 1 column 192
+error: missing field `request` at line 1 column 75
+error: invalid type: null, expected struct CatalogRequest at line 1 column 88
+error: invalid type: sequence, expected struct CatalogRequest at line 1 column 84
+{"id":"8fffcb0e-6e4f-4e71-b076-00445d6c876e","payload":{"catalogRequest":{"request":{"requestID":"000b03d9-2845-4fbf-9672-043059267ae4","action":"resumeJob","jobID":"face-refresh"}}}}
+error: trailing characters at line 1 column 195
+{"id":"8fffcb0e-6e4f-4e71-b076-00445d6c876e","payload":{"catalogRequest":{"request":{"requestID":"000b03d9-2845-4fbf-9672-043059267ae4","action":"resumeJob","jobID":"face-refresh"}}}}
+error: EOF while parsing a value at line 1 column 57
+error: unknown variant `listFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 105
+{"id":"801e5ab5-4709-417b-afc6-c6fc945095c3","payload":{"listFaceReview":{"requestID":"list-1","limit":2}}}
+error: missing field `requestID` at line 1 column 84
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+{"id":"801e5ab5-4709-417b-afc6-c6fc945095c3","payload":{"listFaceReview":{"requestID":"list-1"}}}
+{"id":"801e5ab5-4709-417b-afc6-c6fc945095c3","payload":{"listFaceReview":{"requestID":"list-1"}}}
+error: invalid type: string "x", expected i64 at line 1 column 106
+{"id":"801e5ab5-4709-417b-afc6-c6fc945095c3","payload":{"listFaceReview":{"requestID":"list-1","limit":2}}}
+error: trailing characters at line 1 column 116
+{"id":"801e5ab5-4709-417b-afc6-c6fc945095c3","payload":{"listFaceReview":{"requestID":"list-1","limit":2}}}
+error: EOF while parsing a string at line 1 column 63
+error: unknown variant `listFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 116
+{"id":"6ed3c67f-74dd-49b6-9847-d7116cf829bc","payload":{"listFaceReview":{"requestID":"list-2","offset":2,"limit":2}}}
+error: missing field `requestID` at line 1 column 95
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+{"id":"6ed3c67f-74dd-49b6-9847-d7116cf829bc","payload":{"listFaceReview":{"requestID":"list-2","limit":2}}}
+{"id":"6ed3c67f-74dd-49b6-9847-d7116cf829bc","payload":{"listFaceReview":{"requestID":"list-2","limit":2}}}
+error: invalid type: string "x", expected i64 at line 1 column 107
+{"id":"6ed3c67f-74dd-49b6-9847-d7116cf829bc","payload":{"listFaceReview":{"requestID":"list-2","offset":2}}}
+{"id":"6ed3c67f-74dd-49b6-9847-d7116cf829bc","payload":{"listFaceReview":{"requestID":"list-2","offset":2}}}
+error: invalid type: string "x", expected i64 at line 1 column 117
+{"id":"6ed3c67f-74dd-49b6-9847-d7116cf829bc","payload":{"listFaceReview":{"requestID":"list-2","offset":2,"limit":2}}}
+error: trailing characters at line 1 column 129
+{"id":"6ed3c67f-74dd-49b6-9847-d7116cf829bc","payload":{"listFaceReview":{"requestID":"list-2","offset":2,"limit":2}}}
+error: EOF while parsing a value at line 1 column 58
+error: unknown variant `listFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 108
+{"id":"b74d49c2-afa2-4e27-83da-19e87d90207a","payload":{"listFaceReview":{"requestID":"list-3","personID":2}}}
+error: missing field `requestID` at line 1 column 87
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+{"id":"b74d49c2-afa2-4e27-83da-19e87d90207a","payload":{"listFaceReview":{"requestID":"list-3"}}}
+{"id":"b74d49c2-afa2-4e27-83da-19e87d90207a","payload":{"listFaceReview":{"requestID":"list-3"}}}
+error: invalid type: string "x", expected i64 at line 1 column 109
+{"id":"b74d49c2-afa2-4e27-83da-19e87d90207a","payload":{"listFaceReview":{"requestID":"list-3","personID":2}}}
+error: trailing characters at line 1 column 119
+{"id":"b74d49c2-afa2-4e27-83da-19e87d90207a","payload":{"listFaceReview":{"requestID":"list-3","personID":2}}}
+error: EOF while parsing a value at line 1 column 58
+error: unknown variant `listFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 108
+{"id":"7f343030-7477-47da-996c-e98ab2e7e609","payload":{"listFaceReview":{"requestID":"list-4","personID":2}}}
+error: missing field `requestID` at line 1 column 87
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+{"id":"7f343030-7477-47da-996c-e98ab2e7e609","payload":{"listFaceReview":{"requestID":"list-4"}}}
+{"id":"7f343030-7477-47da-996c-e98ab2e7e609","payload":{"listFaceReview":{"requestID":"list-4"}}}
+error: invalid type: string "x", expected i64 at line 1 column 109
+{"id":"7f343030-7477-47da-996c-e98ab2e7e609","payload":{"listFaceReview":{"requestID":"list-4","personID":2}}}
+error: trailing characters at line 1 column 119
+{"id":"7f343030-7477-47da-996c-e98ab2e7e609","payload":{"listFaceReview":{"requestID":"list-4","personID":2}}}
+error: EOF while parsing a value at line 1 column 57
+error: unknown variant `listFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 105
+{"id":"ac50508a-3e45-4ef3-8a8b-f81e7eb79284","payload":{"listFaceReview":{"requestID":"list-5","limit":0}}}
+error: missing field `requestID` at line 1 column 84
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+{"id":"ac50508a-3e45-4ef3-8a8b-f81e7eb79284","payload":{"listFaceReview":{"requestID":"list-5"}}}
+{"id":"ac50508a-3e45-4ef3-8a8b-f81e7eb79284","payload":{"listFaceReview":{"requestID":"list-5"}}}
+error: invalid type: string "x", expected i64 at line 1 column 106
+{"id":"ac50508a-3e45-4ef3-8a8b-f81e7eb79284","payload":{"listFaceReview":{"requestID":"list-5","limit":0}}}
+error: trailing characters at line 1 column 116
+{"id":"ac50508a-3e45-4ef3-8a8b-f81e7eb79284","payload":{"listFaceReview":{"requestID":"list-5","limit":0}}}
+error: EOF while parsing a value at line 1 column 58
+error: unknown variant `listFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 107
+{"id":"409af2f6-211d-470f-9a6f-d9cd43551828","payload":{"listFaceReview":{"requestID":"list-6","limit":201}}}
+error: missing field `requestID` at line 1 column 86
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+{"id":"409af2f6-211d-470f-9a6f-d9cd43551828","payload":{"listFaceReview":{"requestID":"list-6"}}}
+{"id":"409af2f6-211d-470f-9a6f-d9cd43551828","payload":{"listFaceReview":{"requestID":"list-6"}}}
+error: invalid type: string "x", expected i64 at line 1 column 106
+{"id":"409af2f6-211d-470f-9a6f-d9cd43551828","payload":{"listFaceReview":{"requestID":"list-6","limit":201}}}
+error: trailing characters at line 1 column 118
+{"id":"409af2f6-211d-470f-9a6f-d9cd43551828","payload":{"listFaceReview":{"requestID":"list-6","limit":201}}}
+error: EOF while parsing a string at line 1 column 51
+error: unknown variant `listFaceReviewX`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 73
+error: expected value at line 1 column 56
+error: expected value at line 1 column 95
+{"id":"93499218-5288-4cff-9a20-b242e5d9b54e","payload":{"listFaceReview":{"requestID":"bad id"}}}
+error: missing field `requestID` at line 1 column 75
+error: invalid type: null, expected a string at line 1 column 90
+error: invalid type: integer `5`, expected a string at line 1 column 87
+{"id":"93499218-5288-4cff-9a20-b242e5d9b54e","payload":{"listFaceReview":{"requestID":"bad id"}}}
+error: trailing characters at line 1 column 104
+{"id":"93499218-5288-4cff-9a20-b242e5d9b54e","payload":{"listFaceReview":{"requestID":"bad id"}}}
+error: EOF while parsing a value at line 1 column 0
+error: EOF while parsing a value at line 1 column 1
+error: expected value at line 1 column 1
+error: expected value at line 1 column 13
+error: unknown variant `ping`, expected one of `toolRequest`, `grantFolderAccess`, `startScan`, `pauseScan`, `resumeScan`, `cancelScan`, `healthCheck`, `listRoots`, `listModels`, `benchmarkModel`, `cancelBenchmark`, `requestStatus`, `shutdown`, `runFaceClustering`, `deepAnalyzeFile`, `deepAnalyzeFolder`, `deepAnalyzeAll`, `deepAnalyzeCancel`, `prewarmModel`, `cancelPrewarm`, `planRestructure`, `applyRestructure`, `undoRestructure`, `applyTags`, `renameFiles`, `trashFiles`, `mergeClusters`, `embedTextQuery`, `renamePerson`, `markPersonsAsUnknown`, `findMergeSuggestions`, `markPersonsDifferent`, `embedImageQuery`, `generateVideoThumbnail`, `restoreFromTrash`, `revertMerge`, `wipeLibrary`, `catalogRequest`, `chatRequest`, `cancelRestructure`, `reassignFace`, `purgeExcluded`, `listFaceReview`, `resolveFaceReview`, `undoFaceReview` at line 1 column 17
+error: expected value at line 1 column 12
+error: invalid type: sequence, expected struct IpcCommand at line 1 column 0
+error: EOF while parsing an object at line 1 column 26
+error: missing field `id` at line 1 column 27
+error: invalid type: string "yes", expected a boolean at line 1 column 55
+error: unexpected end of hex escape at line 1 column 44
+error: invalid escape at line 1 column 44
+error: missing field `id` at line 1 column 38
+error: invalid type: integer `1`, expected a string at line 1 column 59
+error: expected value at line 1 column 59

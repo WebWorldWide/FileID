@@ -9,39 +9,50 @@ use std::io::Write;
 use crate::paths;
 use crate::util::hmac;
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub(crate) struct TrashLogEntry {
     pub(crate) batch_id: String,
     pub(crate) timestamp: f64,
     pub(crate) items: Vec<TrashLogItem>,
 }
 
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+fileid_json::object!(TrashLogEntry {
+    batch_id: "batch_id",
+    timestamp: "timestamp",
+    items: "items",
+});
+
+#[derive(Debug, Clone, Default)]
 pub(crate) struct TrashLogItem {
     pub(crate) file_id: i64,
     pub(crate) original_path: String,
     /// So a put back still finds its anchor after the catalog (and its scan sessions) was wiped.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) library_root: Option<String>,
     /// Identity-bound deletion first claims a file under a unique sibling name; Windows restore looks up that claimed
     /// path, then renames it back to `original_path`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) recycle_bin_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) recycle_physical_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) source_identity: Option<crate::platform::FileIdentity>,
     /// A write-ahead entry has none; restore and startup recovery then find the item by its inode.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) trashed_path: Option<String>,
     /// Put back on restore so tags, CLIP vector and take signals return at once.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) rows: Vec<SnapshotRow>,
     /// Set by the closing line of a batch that finished without moving this item, so startup recovery never reads a
     /// finished batch's write-ahead line as an interrupted one.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) settled: bool,
 }
+
+fileid_json::object!(TrashLogItem {
+    file_id: "file_id",
+    original_path: "original_path",
+    library_root: "library_root" [opt],
+    recycle_bin_id: "recycle_bin_id" [opt],
+    recycle_physical_path: "recycle_physical_path" [opt],
+    source_identity: "source_identity" [opt],
+    trashed_path: "trashed_path" [opt],
+    rows: "rows" [default, skip = Vec::is_empty],
+    settled: "settled" [default, skip = std::ops::Not::not],
+});
 
 impl TrashLogItem {
     pub(crate) fn expected_inode(&self) -> Option<u64> {
@@ -66,23 +77,31 @@ pub(crate) const SNAPSHOT_TABLES: [(&str, &str); 5] = [
 ];
 
 /// Same JSON shape as the Swift `TrashJournal.Value` (null is `{}`, blobs standard base64), so imported journals decode.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct SnapshotValue {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) int: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) real: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) text: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) blob: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+fileid_json::object!(SnapshotValue {
+    int: "int" [opt],
+    real: "real" [opt],
+    text: "text" [opt],
+    blob: "blob" [opt],
+});
+
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SnapshotRow {
     pub(crate) table: String,
     pub(crate) columns: BTreeMap<String, SnapshotValue>,
 }
+
+fileid_json::object!(SnapshotRow {
+    table: "table",
+    columns: "columns",
+});
 
 impl SnapshotValue {
     fn from_sql(value: rusqlite::types::ValueRef<'_>) -> Self {
@@ -261,7 +280,7 @@ pub(crate) fn append_at(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).ok();
     }
-    let json = serde_json::to_string(entry)?;
+    let json = fileid_json::to_string(entry)?;
     // Each entry is HMAC-signed (`{json}\t{hex_hmac}`) so a local attacker's forged append is not accepted by
     // restoreFromTrash.
     let mac = hmac::hmac_sha256_hex(key, json.as_bytes());
@@ -295,7 +314,7 @@ pub(crate) fn latest_entries(raw: &[u8], key: &[u8]) -> Vec<TrashLogEntry> {
         if !hmac::constant_time_eq_str(&hmac::hmac_sha256_hex(key, payload.as_bytes()), mac) {
             continue;
         }
-        let Ok(entry) = serde_json::from_str::<TrashLogEntry>(payload) else {
+        let Ok(entry) = fileid_json::from_str::<TrashLogEntry>(payload) else {
             continue;
         };
         order.retain(|id| id != &entry.batch_id);
@@ -370,7 +389,7 @@ fn find_batch_in(raw: &[u8], key: &[u8], batch_id: &str) -> Option<TrashLogEntry
             fileid_log::warn!("trash_log entry HMAC mismatch -- rejecting forged entry");
             continue;
         }
-        if let Ok(entry) = serde_json::from_str::<TrashLogEntry>(payload)
+        if let Ok(entry) = fileid_json::from_str::<TrashLogEntry>(payload)
             && entry.batch_id == batch_id {
                 return Some(entry);
             }
@@ -557,7 +576,7 @@ fn recover_claims_in(raw: &[u8], key: &[u8]) -> usize {
         if !hmac::constant_time_eq_str(&hmac::hmac_sha256_hex(key, payload.as_bytes()), mac) {
             continue;
         }
-        let Ok(entry) = serde_json::from_str::<TrashLogEntry>(payload) else {
+        let Ok(entry) = fileid_json::from_str::<TrashLogEntry>(payload) else {
             continue;
         };
         for item in entry.items {
@@ -594,7 +613,7 @@ mod tests {
         entry.items[0].original_path = original.to_string_lossy().into_owned();
         entry.items[0].recycle_bin_id = Some(claim.to_string_lossy().into_owned());
         entry.items[0].source_identity = Some(identity);
-        let json = serde_json::to_string(&entry).unwrap();
+        let json = fileid_json::to_string(&entry).unwrap();
         let mac = hmac_sha256_hex(&log_hmac_key().unwrap(), json.as_bytes());
         (dir, original, claim, format!("{json}\t{mac}\n"))
     }
@@ -785,24 +804,24 @@ mod tests {
     #[test]
     fn the_recorded_library_root_round_trips_and_older_entries_have_none() {
         let mut entry = make_entry("batch-root");
-        let without = serde_json::to_string(&entry).unwrap();
+        let without = fileid_json::to_string(&entry).unwrap();
         assert!(!without.contains("library_root"));
-        assert_eq!(serde_json::from_str::<TrashLogEntry>(&without).unwrap().items[0].library_root, None);
+        assert_eq!(fileid_json::from_str::<TrashLogEntry>(&without).unwrap().items[0].library_root, None);
         entry.items[0].library_root = Some("/lib".into());
-        let decoded: TrashLogEntry = serde_json::from_str(&serde_json::to_string(&entry).unwrap()).unwrap();
+        let decoded: TrashLogEntry = fileid_json::from_str(&fileid_json::to_string(&entry).unwrap()).unwrap();
         assert_eq!(decoded.items[0].library_root.as_deref(), Some("/lib"));
     }
 
     #[test]
-    fn entry_serde_round_trip() {
+    fn entry_json_round_trip() {
         let mut entry = make_entry("batch-1");
         entry.items[0].recycle_physical_path = Some(r"C:\$Recycle.Bin\$Rcat.jpg".into());
         entry.items[0].source_identity = Some(crate::platform::FileIdentity {
             volume: 7,
             file: 42,
         });
-        let json = serde_json::to_string(&entry).unwrap();
-        let decoded: TrashLogEntry = serde_json::from_str(&json).unwrap();
+        let json = fileid_json::to_string(&entry).unwrap();
+        let decoded: TrashLogEntry = fileid_json::from_str(&json).unwrap();
         assert_eq!(decoded.batch_id, "batch-1");
         assert_eq!(decoded.items.len(), 1);
         assert_eq!(decoded.items[0].file_id, 42);
@@ -816,7 +835,7 @@ mod tests {
             ",\"source_identity\":{\"volume\":7,\"file\":42}",
             "",
         );
-        let decoded: TrashLogEntry = serde_json::from_str(&legacy).unwrap();
+        let decoded: TrashLogEntry = fileid_json::from_str(&legacy).unwrap();
         assert_eq!(decoded.items[0].source_identity, None);
     }
 
@@ -826,11 +845,11 @@ mod tests {
         let key = log_hmac_key().expect("hmac key");
 
         let real_entry = make_entry("real-batch");
-        let real_json = serde_json::to_string(&real_entry).unwrap();
+        let real_json = fileid_json::to_string(&real_entry).unwrap();
         let real_mac = hmac_sha256_hex(&key, real_json.as_bytes());
 
         let forged_entry = make_entry("forged-batch");
-        let forged_json = serde_json::to_string(&forged_entry).unwrap();
+        let forged_json = fileid_json::to_string(&forged_entry).unwrap();
         let wrong_mac = hmac_sha256_hex(b"different-key", forged_json.as_bytes());
 
         let lines = vec![
@@ -846,7 +865,7 @@ mod tests {
                 if !crate::util::hmac::constant_time_eq_str(&actual, mac_hex) {
                     continue;
                 }
-                let entry: TrashLogEntry = serde_json::from_str(payload).unwrap();
+                let entry: TrashLogEntry = fileid_json::from_str(payload).unwrap();
                 accepted_batches.push(entry.batch_id);
             }
         }
@@ -862,7 +881,7 @@ mod tests {
         let mut receipt = first.clone();
         receipt.items[0].recycle_physical_path = Some(r"C:\$Recycle.Bin\$Rabc.jpg".into());
         let signed = |entry: &TrashLogEntry| {
-            let json = serde_json::to_string(entry).unwrap();
+            let json = fileid_json::to_string(entry).unwrap();
             let mac = hmac_sha256_hex(&key, json.as_bytes());
             format!("{json}\t{mac}\n")
         };
@@ -880,7 +899,7 @@ mod tests {
     fn appended_entry_is_findable_by_batch_id() {
         let key = log_hmac_key().expect("hmac key");
         let entry = make_entry("undo-1");
-        let json = serde_json::to_string(&entry).unwrap();
+        let json = fileid_json::to_string(&entry).unwrap();
         let mac = hmac_sha256_hex(&key, json.as_bytes());
         let raw = format!("{json}\t{mac}\n");
 
@@ -1058,7 +1077,7 @@ mod reconcile_tests {
     }
 
     fn append_raw_signed_by(path: &std::path::Path, key: &[u8], entry: &TrashLogEntry) {
-        let json = serde_json::to_string(entry).unwrap();
+        let json = fileid_json::to_string(entry).unwrap();
         let line = format!("{json}\t{}\n", hmac_sha256_hex(key, json.as_bytes()));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();

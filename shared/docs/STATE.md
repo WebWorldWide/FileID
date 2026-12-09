@@ -1,5 +1,14 @@
 # FileID — State
 
+## 2026-12-08 — integrate-6: serde and serde_json replaced by fileid-json (`agent/integrate-6`)
+
+- `fileid-json` (zero dependencies, no unsafe): a `Value` with sorted-key objects, a strict RFC 8259 parser (no panics, depth limit 127, no input-sized allocations), a writer byte-identical to serde_json, and `object!` / `string_enum!` / `tagged_union!` macros in place of serde derive. `gen_ipc_dtos.py` emits the macros.
+- Wire goldens recorded with serde first (`shared/test-corpus/json-wire`): 224 commands, 212 events, 655 malformed commands, 199 stored files. Two recorded differences: five 17-digit floats now re-encode exactly as sent (serde was 1 ULP off), and 19 malformed commands that send a struct as an array get "invalid type: sequence" instead of "invalid length".
+- Floats use a safe-Rust port of Żmij (MIT, the algorithm serde_json 1.0.157 uses): zero differences over all 2^32 f32, 100M random f64 and f32, and 42.9M edge f64 patterns. f64 1.00 to 1.25x and f32 1.11 to 2.47x faster than serde_json.
+- Measured (medians of 7, load under 6): typed events encode 1.83x and decode 1.18x faster, commands decode 1.08x faster, a 50k-move restructure plan writes 1.57x faster; stripped engine 16.31 → 15.96 MB, CLI 6.25 → 6.00, TUI 5.57 → 5.33, GTK 7.80 → 7.52 MB.
+- Unique normal-closure crates: engine 54 → 44, CLI 52 → 42, TUI 52 → 42, GTK 94 → 89. The only thing worse: commands parsed into a `Value` use 30 KB more peak memory (of 73.5 MB, 0.04%).
+- Tests: engine 2199 (default) and 2236 (`apple-adapters,test-trash-root`), CLI 79, TUI 120, GTK 359; conformance 127/127 plain and 162/162 hosted.
+
 ## 2026-12-08 — integrate-5: tokio, tract, ratatui, Microsoft.Data.Sqlite, anyhow and swift-transformers replaced; RAM++ +14.5%; five bugs fixed (`agent/integrate-5`, PR #394)
 
 - **Replaced (every lane captured goldens or differential outputs from the old dependency before switching):**

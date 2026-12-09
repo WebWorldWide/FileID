@@ -66,7 +66,7 @@ pub fn spawn(engine: &Path, envs: &[(&str, &OsStr)], stderr: Stdio) -> std::io::
 }
 
 pub fn send_command<W: Write>(writer: &mut W, command: &IpcCommand) -> Result<()> {
-    let mut line = serde_json::to_vec(command).context("serializing engine command")?;
+    let mut line = fileid_json::to_vec(command).context("serializing engine command")?;
     line.push(b'\n');
     writer
         .write_all(&line)
@@ -144,7 +144,7 @@ pub fn read_frames<R: BufRead>(mut reader: R, max_bytes: usize, mut on_frame: im
         let frame = match read_bounded_line(&mut reader, &mut line, max_bytes)? {
             BoundedLine::Eof => return Ok(()),
             BoundedLine::Oversize => Frame::Oversize,
-            BoundedLine::Line => match serde_json::from_slice::<IpcEvent>(&line) {
+            BoundedLine::Line => match fileid_json::from_slice::<IpcEvent>(&line) {
                 Ok(event) => Frame::Event(Box::new(event)),
                 Err(_) => continue,
             },
@@ -253,7 +253,7 @@ mod tests {
     fn stream(events: &[EventPayload]) -> String {
         events
             .iter()
-            .map(|payload| serde_json::to_string(&IpcEvent::now(payload.clone())).unwrap())
+            .map(|payload| fileid_json::to_string(&IpcEvent::now(payload.clone())).unwrap())
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -289,7 +289,7 @@ mod tests {
             panic!("scan must finish after clustering");
         };
         assert_eq!((scan.processed_files, clustering.person_count, seen), (11, 3, 2));
-        let command: IpcCommand = serde_json::from_slice(&commands).unwrap();
+        let command: IpcCommand = fileid_json::from_slice(&commands).unwrap();
         assert_eq!(command.id, "cli-scan-face-clustering");
         assert!(matches!(command.payload, CommandPayload::RunFaceClustering(_)));
     }

@@ -405,7 +405,7 @@ mod tests {
                 fileid_engine::ipc::CatalogRequestPayload { request },
             )),
         };
-        let encoded = serde_json::to_value(&command).unwrap();
+        let encoded = fileid_json::to_value(&command).unwrap();
         assert_eq!(
             encoded["payload"]["catalogRequest"]["request"]["queryVector"]
                 .as_array()
@@ -417,7 +417,7 @@ mod tests {
             encoded["payload"]["catalogRequest"]["request"]["searchMode"],
             "hybrid"
         );
-        let decoded: fileid_engine::ipc::IpcCommand = serde_json::from_value(encoded).unwrap();
+        let decoded: fileid_engine::ipc::IpcCommand = fileid_json::from_value(encoded).unwrap();
         let fileid_engine::ipc::CommandPayload::CatalogRequest(payload) = decoded.payload else {
             panic!("Wrong typed hybrid command");
         };

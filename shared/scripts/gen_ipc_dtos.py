@@ -218,11 +218,6 @@ def snake(wire: str) -> str:
     return re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", text).lower()
 
 
-def serde_camel(snake_name: str) -> str:
-    head, *rest = snake_name.split("_")
-    return head + "".join(part[:1].upper() + part[1:] for part in rest)
-
-
 def doc_lines(text: str, indent: str, prefix: str, width: int = 100) -> list[str]:
     if not text:
         return []
@@ -231,7 +226,7 @@ def doc_lines(text: str, indent: str, prefix: str, width: int = 100) -> list[str
 
 
 
-RUST_DERIVE_ORDER = ["Debug", "Clone", "Copy", "Default", "PartialEq", "Eq", "Serialize", "Deserialize"]
+RUST_DERIVE_ORDER = ["Debug", "Clone", "Copy", "Default", "PartialEq", "Eq"]
 RUST_MODES = {"required", "option", "option_keep_null", "default", "default_true", "skip_false", "skip_empty"}
 
 
@@ -319,16 +314,15 @@ class RustGen:
         by_wire = {f.wire: f for f in obj.fields}
 
         lines = doc_lines(obj.description, "", "///")
-        derives = {"Debug", "Clone", "Serialize", "Deserialize", *spec.get("derive", [])}
+        derives = {"Debug", "Clone", *spec.get("derive", [])}
         lines.append("#[derive(" + ", ".join(d for d in RUST_DERIVE_ORDER if d in derives) + ")]")
-        container = ['rename_all = "camelCase"']
-        if spec.get("deny_unknown_fields"):
-            container.append("deny_unknown_fields")
-        lines.append(f"#[serde({', '.join(container)})]")
+        flags = " [deny_unknown_fields]" if spec.get("deny_unknown_fields") else ""
         if not obj.fields:
             lines.append(f"pub struct {name} {{}}")
+            lines += ["", f"fileid_json::object!({name}{flags} {{}});"]
             return lines
         lines.append(f"pub struct {name} {{")
+        mapping = []
         for wire in order:
             f = by_wire[wire]
             fspec = field_specs.get(wire, {})
@@ -340,11 +334,9 @@ class RustGen:
             base = fspec.get("type") or self.value_type(f"{obj.key}.{wire}", f.node)
             rust_field = fspec.get("name", snake(wire))
             attrs = []
-            if serde_camel(rust_field) != wire:
-                attrs.append(f'rename = "{wire}"')
             if mode == "option":
                 ty = f"Option<{base}>"
-                attrs += ["default", 'skip_serializing_if = "Option::is_none"']
+                attrs.append("opt")
             elif mode == "option_keep_null":
                 ty = f"Option<{base}>"
                 attrs.append("default")
@@ -353,21 +345,21 @@ class RustGen:
                 attrs.append("default")
             elif mode == "default_true":
                 ty = base
-                attrs.append('default = "default_true"')
+                attrs.append("default = default_true")
             elif mode == "skip_false":
                 ty = base
-                attrs += ["default", 'skip_serializing_if = "is_false"']
+                attrs += ["default", "skip = is_false"]
             elif mode == "skip_empty":
                 ty = base
                 kind = "Vec" if base.startswith("Vec<") else base
-                attrs += ["default", f'skip_serializing_if = "{kind}::is_empty"']
+                attrs += ["default", f"skip = {kind}::is_empty"]
             else:
                 ty = base
             lines += doc_lines(f.description, "    ", "///")
-            if attrs:
-                lines.append(f"    #[serde({', '.join(attrs)})]")
             lines.append(f"    pub {rust_field}: {ty},")
+            mapping.append(f'    {rust_field}: "{wire}"' + (f" [{', '.join(attrs)}]" if attrs else "") + ",")
         lines.append("}")
+        lines += ["", f"fileid_json::object!({name}{flags} {{", *mapping, "});"]
         return lines
 
     def render_enum(self, name: str, spec: dict) -> list[str]:
@@ -379,18 +371,18 @@ class RustGen:
             if values is not None and found != values:
                 raise GenError(f"rust: enum {name} keys disagree: {values} vs {found}")
             values = found
-        derives = {"Debug", "Clone", "Serialize", "Deserialize", *spec.get("derive", [])}
+        derives = {"Debug", "Clone", *spec.get("derive", [])}
         lines = ["#[derive(" + ", ".join(d for d in RUST_DERIVE_ORDER if d in derives) + ")]",
-                 '#[serde(rename_all = "camelCase")]',
                  f"pub enum {name} {{"]
+        mapping = []
         for value in values:
             variant = pascal(value)
-            if serde_camel(snake(variant)) != value and variant[:1].lower() + variant[1:] != value:
-                raise GenError(f"rust: enum value {value!r} does not round-trip as a camelCase variant")
             if spec.get("default") == value:
                 lines.append("    #[default]")
             lines.append(f"    {variant},")
+            mapping.append(f'    {variant} = "{value}",')
         lines.append("}")
+        lines += ["", f"fileid_json::string_enum!({name} {{", *mapping, "});"]
         return lines
 
     def variant_payload(self, union: str, variant: Variant) -> str:
@@ -411,12 +403,14 @@ class RustGen:
         return ty
 
     def render_union(self, name: str, union: str, variants: list[Variant]) -> list[str]:
-        lines = ["#[derive(Debug, Clone, Serialize, Deserialize)]", f"pub enum {name} {{"]
+        lines = ["#[derive(Debug, Clone)]", f"pub enum {name} {{"]
         for variant in variants:
             lines += doc_lines(variant.description, "    ", "///")
-            lines.append(f'    #[serde(rename = "{variant.tag}")]')
             lines.append(f"    {pascal(variant.tag)}({self.variant_payload(union, variant)}),")
         lines.append("}")
+        lines += ["", f"fileid_json::tagged_union!({name} {{"]
+        lines += [f'    {pascal(variant.tag)} = "{variant.tag}",' for variant in variants]
+        lines.append("});")
         return lines
 
     def render(self) -> str:
@@ -442,7 +436,7 @@ class RustGen:
             name for name in self.config.get("helpers", [])
             if re.search(rf"\b{name}\b", text) and name not in defined
         )
-        header = [f"// {HEADER}", "", "use serde::{Deserialize, Serialize};", ""]
+        header = [f"// {HEADER}", ""]
         if helpers:
             header += [f"use super::{{{', '.join(helpers)}}};", ""]
         return ("\n".join(header + out)).rstrip() + "\n"

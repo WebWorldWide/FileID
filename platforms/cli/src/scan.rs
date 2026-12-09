@@ -636,7 +636,7 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
 
     let elapsed = started.elapsed();
     if ctx.json {
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "scan",
             "root": root_abs.to_string_lossy(),
             "discovered": discovered,

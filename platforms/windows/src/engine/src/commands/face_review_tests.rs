@@ -413,7 +413,7 @@ fn manual_reassignment_records_a_constraint_and_settles_the_face() {
         .query_row("SELECT kind, after_json FROM catalog_corrections", [], |r| Ok((r.get(0)?, r.get(1)?)))
         .unwrap();
     assert_eq!(kind, "face_reassign");
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&after).unwrap()["personID"], 2);
+    assert_eq!(fileid_json::from_str::<fileid_json::Value>(&after).unwrap()["personID"], 2);
     assert_eq!(outcome(&conn, 3).as_deref(), Some("manual"));
 }
 

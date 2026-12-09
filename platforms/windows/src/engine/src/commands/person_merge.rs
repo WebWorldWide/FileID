@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use rusqlite::{params, Connection};
-use serde_json::{json, Value};
+use fileid_json::{json, Value};
 
 use super::face_queues::{anchor, blank, id_list, journal, names, ordered, person_exists, person_json, queue_page, queue_refused};
 use super::face_review::{recount, restore_candidate};
@@ -175,7 +175,7 @@ fn movable(conn: &Connection, faces: &[i64], keep: i64) -> rusqlite::Result<Vec<
     let mut statement =
         conn.prepare("SELECT id FROM face_prints WHERE person_id=?1 AND id IN (SELECT value FROM json_each(?2)) ORDER BY id")?;
     statement
-        .query_map(params![keep, serde_json::to_string(faces).unwrap_or_else(|_| "[]".into())], |row| row.get(0))?
+        .query_map(params![keep, fileid_json::to_string(faces).unwrap_or_else(|_| "[]".into())], |row| row.get(0))?
         .collect()
 }
 
@@ -201,7 +201,7 @@ pub(crate) fn latest(conn: &Connection, at: f64) -> rusqlite::Result<Option<(Str
         statement.query_map(params![KIND, at - WINDOW], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?
     };
     for (id, after) in rows {
-        let Ok(after) = serde_json::from_str::<Value>(&after) else { continue };
+        let Ok(after) = fileid_json::from_str::<Value>(&after) else { continue };
         if let Some((keep, other, _)) = undoable(conn, &after)? {
             return Ok(Some((id, keep, other)));
         }
@@ -281,7 +281,7 @@ pub(crate) fn undo(conn: &Connection, request: &str, before: &Value, after: &Val
     )?;
     conn.execute(
         "UPDATE face_prints SET person_id=?1 WHERE person_id=?2 AND id IN (SELECT value FROM json_each(?3))",
-        params![other, keep, serde_json::to_string(&faces).unwrap_or_else(|_| "[]".into())],
+        params![other, keep, fileid_json::to_string(&faces).unwrap_or_else(|_| "[]".into())],
     )?;
     let kept: Vec<Option<String>> = before["keepNames"].as_array().into_iter().flatten().map(|name| name.as_str().map(str::to_string)).collect();
     if blank(&kept)

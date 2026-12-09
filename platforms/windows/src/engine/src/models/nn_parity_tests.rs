@@ -8,8 +8,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-
 use super::bge_text::BgeText;
 use super::clip_text::ClipText;
 use super::clip_tokenizer::ClipTokenizer;
@@ -50,7 +48,7 @@ const TEXTS: [&str; 24] = [
     "school photo of a smiling child",
 ];
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default)]
 struct Recording {
     clip_image: BTreeMap<String, Vec<f32>>,
     ram_plus_logits: BTreeMap<String, Vec<f32>>,
@@ -61,6 +59,17 @@ struct Recording {
     clip_text: BTreeMap<String, Vec<f32>>,
     bge: BTreeMap<String, Vec<f32>>,
 }
+
+fileid_json::object!(Recording {
+    clip_image: "clip_image",
+    ram_plus_logits: "ram_plus_logits",
+    ram_plus_tags: "ram_plus_tags",
+    yunet: "yunet",
+    sface: "sface",
+    face_mesh: "face_mesh",
+    clip_text: "clip_text",
+    bge: "bge",
+});
 
 fn photos(root: &Path) -> Vec<PathBuf> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -236,9 +245,9 @@ fn record_and_compare_backends() {
         rec.sface.len(),
         rec.clip_text.len()
     );
-    std::fs::write(&out, serde_json::to_vec(&rec).unwrap()).unwrap();
+    std::fs::write(&out, fileid_json::to_vec(&rec).unwrap()).unwrap();
     if let Some(base) = std::env::var_os("FILEID_NN_PARITY_BASELINE") {
-        let base: Recording = serde_json::from_slice(&std::fs::read(base).unwrap()).unwrap();
+        let base: Recording = fileid_json::from_slice(&std::fs::read(base).unwrap()).unwrap();
         let failures = compare(&rec, &base);
         assert!(failures.is_empty(), "{failures:?}");
     }

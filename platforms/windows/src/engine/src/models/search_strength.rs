@@ -4,20 +4,23 @@
 
 use std::sync::OnceLock;
 
-use serde::Deserialize;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct Baseline {
     model: String,
     strong_margin: f32,
     baseline: Vec<f32>,
 }
 
+fileid_json::object!(de Baseline {
+    model: "model",
+    strong_margin: "strongMargin",
+    baseline: "baseline",
+});
+
 fn baseline() -> &'static Baseline {
     static BASELINE: OnceLock<Baseline> = OnceLock::new();
     BASELINE.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../../../../shared/models/clip-search-baseline.json"))
+        fileid_json::from_str(include_str!("../../../../../../shared/models/clip-search-baseline.json"))
             .expect("shared/models/clip-search-baseline.json is valid")
     })
 }
@@ -84,13 +87,17 @@ pub fn wants_similar(text: &str) -> bool {
 mod tests {
     use super::*;
 
-    #[derive(Deserialize)]
     struct Fixture {
         cases: Vec<Case>,
         summaries: Vec<SummaryCase>,
         similar: Vec<SimilarCase>,
     }
-    #[derive(Deserialize)]
+
+    fileid_json::object!(de Fixture {
+        cases: "cases",
+        summaries: "summaries",
+        similar: "similar",
+    });
     struct Case {
         name: String,
         query: std::collections::BTreeMap<usize, f32>,
@@ -98,24 +105,47 @@ mod tests {
         order: Vec<i64>,
         strong: Vec<i64>,
     }
-    #[derive(Deserialize)]
+
+    fileid_json::object!(de Case {
+        name: "name",
+        query: "query",
+        photos: "photos",
+        order: "order",
+        strong: "strong",
+    });
     struct Photo {
         id: i64,
         vector: std::collections::BTreeMap<usize, f32>,
         margin: f32,
     }
-    #[derive(Deserialize)]
+
+    fileid_json::object!(de Photo {
+        id: "id",
+        vector: "vector",
+        margin: "margin",
+    });
     struct SummaryCase {
         good: usize,
         strong: usize,
         weak: usize,
         text: String,
     }
-    #[derive(Deserialize)]
+
+    fileid_json::object!(de SummaryCase {
+        good: "good",
+        strong: "strong",
+        weak: "weak",
+        text: "text",
+    });
     struct SimilarCase {
         text: String,
         similar: bool,
     }
+
+    fileid_json::object!(de SimilarCase {
+        text: "text",
+        similar: "similar",
+    });
 
     fn dense(sparse: &std::collections::BTreeMap<usize, f32>) -> Vec<f32> {
         let mut vector = vec![0f32; super::super::clip_space::DIMENSION];
@@ -126,7 +156,7 @@ mod tests {
     }
 
     fn fixture() -> Fixture {
-        serde_json::from_str(include_str!("../../../../../../shared/test-corpus/search-strength.json")).unwrap()
+        fileid_json::from_str(include_str!("../../../../../../shared/test-corpus/search-strength.json")).unwrap()
     }
 
     #[test]

@@ -60,7 +60,7 @@ fn report_failure(json: bool, level: &str, kind: &str, e: &fileid_engine::util::
     if json {
         eprintln!(
             "{}",
-            serde_json::json!({ "level": level, "kind": kind, "message": format!("{e:#}") })
+            fileid_json::json!({ "level": level, "kind": kind, "message": format!("{e:#}") })
         );
     } else {
         eprintln!("{level}: {}", terminal_text(&format!("{e:#}")));

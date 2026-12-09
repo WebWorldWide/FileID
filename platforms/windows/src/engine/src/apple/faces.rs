@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 
 use crate::util::error::{Result, ensure};
 use crate::util::sync::Mutex;
-use serde::Deserialize;
 
 use super::{c_path, ffi, take_string};
 use crate::models::face_align;
@@ -25,7 +24,6 @@ pub struct Landmarks {
     pub points: [[f32; 2]; 5],
 }
 
-#[derive(Deserialize)]
 struct OpenedJson {
     width: u32,
     height: u32,
@@ -33,11 +31,22 @@ struct OpenedJson {
     faces: Vec<LandmarksJson>,
 }
 
-#[derive(Deserialize)]
+fileid_json::object!(de OpenedJson {
+    width: "width",
+    height: "height",
+    orientation: "orientation",
+    faces: "faces",
+});
+
 struct LandmarksJson {
     bounds: [u64; 4],
     points: [u32; 10],
 }
+
+fileid_json::object!(de LandmarksJson {
+    bounds: "bounds",
+    points: "points",
+});
 
 pub struct FaceImage {
     handle: u64,
@@ -58,7 +67,7 @@ impl FaceImage {
         if handle == 0 {
             return None;
         }
-        let opened: Option<OpenedJson> = text.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let opened: Option<OpenedJson> = text.and_then(|bytes| fileid_json::from_slice(&bytes).ok());
         let Some(opened) = opened else {
             // SAFETY: the handle came from fileid_apple_faces_open and is closed once.
             unsafe { ffi::fileid_apple_faces_close(handle) };
@@ -394,34 +403,49 @@ pub fn take_decode(path: &Path, kind: TakeDecode, long_side: u32) -> Option<Take
     (ok && rgb.len() == width as usize * height as usize * 3).then_some(TakeImage { rgb, width, height, source_long_side: source })
 }
 
-#[derive(Deserialize)]
 struct MeshJson {
     bits: [u32; 10],
 }
 
-#[derive(Deserialize)]
+fileid_json::object!(de MeshJson {
+    bits: "bits",
+});
+
 struct TakeFaceJson {
-    #[serde(rename = "box")]
     bounds: [u64; 4],
-    #[serde(rename = "minSide")]
     min_side: u64,
     quality: Option<u64>,
     eyes: Option<u64>,
     mesh: MeshJson,
 }
 
-#[derive(Deserialize)]
+fileid_json::object!(de TakeFaceJson {
+    bounds: "box",
+    min_side: "minSide",
+    quality: "quality",
+    eyes: "eyes",
+    mesh: "mesh",
+});
+
 struct TakePersonJson {
-    #[serde(rename = "box")]
     bounds: [u64; 4],
 }
 
-#[derive(Deserialize)]
+fileid_json::object!(de TakePersonJson {
+    bounds: "box",
+});
+
 struct TakeAnalysisJson {
     complete: bool,
     faces: Vec<TakeFaceJson>,
     people: Option<Vec<TakePersonJson>>,
 }
+
+fileid_json::object!(de TakeAnalysisJson {
+    complete: "complete",
+    faces: "faces",
+    people: "people",
+});
 
 struct KeptFaces(u64);
 
@@ -429,7 +453,7 @@ impl KeptFaces {
     fn mesh(&self, width: u32, height: u32) -> Option<Vec<MeshJson>> {
         // SAFETY: the id came from fileid_apple_take_faces and is still kept.
         let json = take_string(unsafe { ffi::fileid_apple_take_mesh(self.0, width, height) })?;
-        serde_json::from_slice(&json).ok()
+        fileid_json::from_slice(&json).ok()
     }
 }
 
@@ -466,7 +490,7 @@ impl TakeTiles {
         };
         let kept = KeptFaces(kept);
         let rgb = AdapterBytes::new(rgb, length);
-        let analysis = serde_json::from_slice(&take_string(json)?).ok()?;
+        let analysis = fileid_json::from_slice(&take_string(json)?).ok()?;
         if pixels && rgb.as_ref().is_none_or(|rgb| rgb.len() != tile.width * tile.height * 3) {
             return None;
         }
@@ -489,7 +513,7 @@ fn take_faces(rgb: &[u8], width: u32, height: u32, people: bool) -> Option<(Take
     // SAFETY: `rgb` holds width·height·3 bytes; `kept` is a local.
     let json = unsafe { ffi::fileid_apple_take_faces(rgb.as_ptr(), width, height, people, &raw mut kept) };
     let kept = KeptFaces(kept);
-    let analysis = serde_json::from_slice(&take_string(json)?).ok()?;
+    let analysis = fileid_json::from_slice(&take_string(json)?).ok()?;
     Some((analysis, kept))
 }
 

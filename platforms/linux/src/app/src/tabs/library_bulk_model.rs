@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use serde_json::{Value, json};
+use fileid_json::{Value, json};
 
 /// Above this many chosen files the rename asks first (macOS `largeBatchThreshold`).
 pub(super) const LARGE_BATCH: usize = 50;
@@ -274,7 +274,7 @@ pub(super) fn save_rename_batch(path: &Path, entries: &[RenameOutcome], now: f64
 }
 
 pub(super) fn load_rename_batch(path: &Path, now: f64) -> Option<Vec<RenameOutcome>> {
-    let value: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let value: Value = fileid_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     if now - value.get("savedAt")?.as_f64()? >= JOURNAL_MAX_AGE_SECS {
         return None;
     }
@@ -313,7 +313,7 @@ pub(super) fn record_tag_batch(path: &Path, outcomes: &[TagOutcome], failed: usi
 }
 
 pub(super) fn load_tag_batch(path: &Path) -> Option<Vec<TagOutcome>> {
-    let value: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let value: Value = fileid_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     let entries: Vec<TagOutcome> = value
         .get("entries")?
         .as_array()?
