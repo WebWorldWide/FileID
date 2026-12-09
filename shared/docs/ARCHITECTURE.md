@@ -76,7 +76,7 @@ In-house libraries live in `shared/crates/<name>`, outside any platform folder, 
 | `fileid-ann` | Deterministic HNSW index over f32 vectors with a bounds-checked snapshot format; used for visual search and face grouping | instant-distance |
 | `fileid-pdf` | Reads PDF page count, metadata, text (CJK, right-to-left, `/ActualText`) and the main page image; never renders. The engine tries it first and falls back to PDFKit on the Mac on any error; elsewhere it is the only PDF text reader | all pdfium calls |
 | `fileid-video` | MP4/MOV, Matroska/WebM, AVI and MPEG-TS demuxers, Motion-JPEG and VP8 key-frame decoders, NAL re-packaging for OS decoders, container date readers | `video_container_dates.rs`, many ffprobe and ffmpeg spawns |
-| `fileid-audio` | Title, artist, album artist and album tags of MP3, FLAC, MP4, Ogg, WAV and ADTS files, with the same results as the library it replaced | symphonia |
+| `fileid-audio` | Title, artist, album artist and album tags of MP3, FLAC, MP4, Ogg, WAV, AIFF, CAF, Matroska/WebM and ADTS files, with the same results as the library it replaced plus the AIFF, CAF, Matroska and ID3v1 tags it did not read | symphonia |
 | `fileid-meta` | Bounded EXIF reader for JPEG, TIFF, PNG, WebP and HEIF, and a small XML tokenizer | kamadak-exif, quick-xml |
 
 Smaller replacements live inside the engine: `util::walk` (parallel directory walk), `platform::mem` (memory totals and process size from OS calls), `logging::rolling` and `logging::json_lines` (daily log file, JSON lines), `util::hex` and `util::uuid`. `shared/bench` compares each with the code it replaced. Release binaries are stripped by `shared/scripts/strip-release.sh` and checked by `check_binary_stripped.py`.
