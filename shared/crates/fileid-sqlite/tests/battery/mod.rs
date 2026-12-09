@@ -1,4 +1,4 @@
-// Differential battery: the same source compiles against rusqlite 0.43 (shared/bench/old `old_sqlite_parity`, which
+// Differential battery: the same source compiles against rusqlite 0.43 (shared/bench/sqlite-old `old_sqlite_parity`, which
 // recorded tests/golden/rusqlite-0.43.0.txt) and against fileid-sqlite (tests/parity.rs). Every observable result,
 // value and error (Display, Debug, source) is written as one line, so the two outputs must match byte for byte.
 // Borrowed arrays and vecs are deliberate: they exercise the parameter forms call sites use.

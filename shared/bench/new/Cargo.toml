@@ -25,6 +25,7 @@ locks = []
 parallel = []
 json = ["dep:fileid-json"]
 nn = ["dep:fileid-nn"]
+sqlite = ["dep:fileid-sqlite"]
 all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn", "json"]
 
 [dependencies]
@@ -42,6 +43,7 @@ libc = { version = "0.2", optional = true }
 sha2 = { version = "0.11", optional = true }
 ring = { version = "0.17", default-features = false, optional = true }
 fileid-json = { path = "../../crates/fileid-json", optional = true }
+fileid-sqlite = { path = "../../crates/fileid-sqlite", optional = true }
 
 [[bin]]
 name = "new_http"
@@ -132,3 +134,8 @@ required-features = ["json"]
 name = "new_nn"
 path = "src/bin/new_nn.rs"
 required-features = ["nn"]
+
+[[bin]]
+name = "new_sqlite"
+path = "src/bin/new_sqlite.rs"
+required-features = ["sqlite"]
