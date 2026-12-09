@@ -663,11 +663,11 @@ pub mod thumbnail {
     fn decode_upright(path: &Path, dim: u32) -> Result<fileid_image::Image> {
         use crate::pipeline::{decode, raw_preview};
         let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
-        let bytes = decode::read_image_bytes(path).context("reading thumbnail source")?;
         if raw_preview::is_raw_extension(&ext)
-            && let Some((rgb, w, h)) = decode::decode_raw_preview_at_least(path, Some(&bytes), 1, dim) {
+            && let Some((rgb, w, h)) = decode::decode_raw_preview_at_least(path, None, 1, dim) {
                 return rgb_image(rgb, w, h);
             }
+        let bytes = decode::read_image_bytes(path).context("reading thumbnail source")?;
         match decode_with_orientation(&bytes, dim) {
             Ok(image) => Ok(image),
             Err(err) if ext == "heic" || ext == "heif" => {

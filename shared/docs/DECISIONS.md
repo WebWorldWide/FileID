@@ -5860,3 +5860,17 @@ The 2026-05-15 entry adopted `proptest` (dev-only) for randomized invariant test
 ## 2026-12-09 — HEIC decodes reserve their `ispe` extent, and the plain Mac engine converts HEIC to BMP (`agent/phone-scan`)
 
 On every path without `apple-adapters` (Windows WIC, Linux libheif tools, the plain macOS engine the CLI and TUI spawn), a HEIC was charged the whole 768 MB decode budget because no header probe knew its size, so the decoder pool ran one HEIC at a time. HEIC now reserves the largest `ispe` in its `meta/iprp/ipco` box times 12 bytes per pixel (WIC's BGRA buffer, its copy and the RGB frame are 11). Taking the largest `ispe` over-reserves at most by a thumbnail; anything unparseable, or over the 50 MP cap, keeps the whole-budget reservation. Memory used by the `sips`/`heif-dec` child processes stays outside the budget, bounded by the decoder count. On the plain Mac engine `sips` now writes BMP instead of PNG: about a third of the time (PNG compression dominated), and the BMP carries the HEIC's rotation and its colour converted to sRGB, whereas the PNG kept both as an `eXIf` tag and an ICC profile that `fileid-image` never applied, so portrait iPhone photos reached faces, CLIP and dHash sideways. This matches what WIC already returns. Considered and not done: `sips -Z 2048` to shrink the frame (saves little in `sips`, changes pixels beyond the validated JPEG floor policy) and TIFF (keeps the profile and the rotation tag, so it would need its own rotation code).
+
+## 2026-12-09 — No custom global allocator for scan footprint; read less instead
+
+**Context.** macOS's malloc keeps freed large blocks (4 MiB head reads, 40–54 MB whole RAW reads, 23 MiB decode outputs) in its large-allocation cache, which counts toward the engine's footprint: about 750 MB on Adlon's ARW folder against about 200 MB with `MallocLargeCache=0`.
+
+**Measured (723-file ARW folder, M1 Pro, alternating runs).**
+- Blocks ≥ 2 MiB mapped from the OS and unmapped on free: footprint 184 MB, wall +2% (51.4 against 50.4 s), minor faults 3.3 M against 0.54 M.
+- The same with an exact-size reuse cache (64 MB): no faster; sizes vary per file, so only 22 of 417 large decode outputs were reused.
+- Best-fit reuse with free pages marked `MADV_FREE_REUSABLE`: faults back to 0.7 M, but system time still +2 s from the `madvise` calls; wall +3%.
+- A 128 MB hot tier without `madvise` and reclaimable pages beyond it: wall +2.4%.
+- `malloc_zone_pressure_relief` every 500 ms: footprint unchanged.
+
+**Decision.** No allocator ships: each variant traded scan time for footprint, and replacements here must win on every measured metric. Instead the scan stops making the big allocations: RAW previews are read by range (−31% wall, lower RSS and footprint, same results). Next: the decoder's zero-filled output and the duplicated head read (`NEXT.md`).
+

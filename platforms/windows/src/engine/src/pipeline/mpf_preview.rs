@@ -4,6 +4,14 @@ const LARGE_THUMBNAIL_TYPES: [u32; 2] = [0x0001_0001, 0x0001_0002];
 pub const MAX_PREVIEW_BYTES: usize = 8 << 20;
 
 pub fn largest_preview(bytes: &[u8]) -> Option<&[u8]> {
+    let (offset, size) = largest_preview_range(bytes, bytes.len() as u64)?;
+    Some(&bytes[offset..offset + size]).filter(|jpeg| jpeg.starts_with(&[0xFF, 0xD8]))
+}
+
+/// `(offset, size)` of the largest MPF preview of a `file_len`-byte JPEG whose first bytes are `head`; `None` also when
+/// the segments it needs run past the head. The caller checks the preview starts with SOI.
+pub fn largest_preview_range(head: &[u8], file_len: u64) -> Option<(usize, usize)> {
+    let bytes = head;
     if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
         return None;
     }
@@ -27,11 +35,9 @@ pub fn largest_preview(bytes: &[u8]) -> Option<&[u8]> {
                 return entries
                     .into_iter()
                     .filter(|(offset, size)| {
-                        *offset > 0 && *size > 0 && *size <= MAX_PREVIEW_BYTES && offset + size <= bytes.len()
+                        *offset > 0 && *size > 0 && *size <= MAX_PREVIEW_BYTES && (offset + size) as u64 <= file_len
                     })
-                    .max_by_key(|(_, size)| *size)
-                    .map(|(offset, size)| &bytes[offset..offset + size])
-                    .filter(|jpeg| jpeg.starts_with(&[0xFF, 0xD8]));
+                    .max_by_key(|(_, size)| *size);
             }
         }
         position += 2 + length;

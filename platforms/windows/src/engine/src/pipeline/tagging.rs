@@ -39,7 +39,7 @@ pub(crate) use super::tagged::{perf_trace_enabled, BUSY_MESSAGE, TIMED_OUT_MESSA
 pub use super::tagged::{DetectedFace, TaggedFile, VisionFace};
 use super::decode::{
     STATS_MPF_PREVIEWS, compute_dhash, crop_and_resize_face, decode_image_sync, decode_image_sync_with, decode_video_keyframe_sync,
-    exif_from_head, heif_decode_reservation_for, open_image_file, probe_image_decode_reservation_bytes, read_primary_exif, resize_rgb_quality,
+    exif_from_head, heif_decode_reservation_for, open_image_file, raw_preview_reservation_for, probe_image_decode_reservation_bytes, read_primary_exif, resize_rgb_quality,
     scaled_jpeg_reservation_for, video_capture_fields, ExifFields,
 };
 use crate::models::runtime::error_has_device_removed_marker;
@@ -1368,7 +1368,8 @@ fn predecode_one(
         } else {
             match file.kind {
                 FileKind::Image => {
-                    let reservation = scaled_jpeg_reservation_for(&file.path, file_bytes.as_deref())
+                    let reservation = raw_preview_reservation_for(&file.path, file_bytes.as_deref())
+                        .or_else(|| scaled_jpeg_reservation_for(&file.path, file_bytes.as_deref()))
                         .or_else(|| file_bytes.as_deref().and_then(probe_image_decode_reservation_bytes))
                         .or_else(|| heif_decode_reservation_for(&file.path, file_bytes.as_deref()))
                         .unwrap_or_else(|| budget.capacity());
