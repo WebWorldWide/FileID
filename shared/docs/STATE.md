@@ -1,5 +1,9 @@
 # FileID — State
 
+## 2026-12-09 — Mac app icon 2 MB smaller (`agent/icns-8bit`)
+
+- `platforms/apple/Resources/FileID.icns` (copied into every Mac bundle by `assemble_app.sh`) held its 1024 px entry (`ic10`) as a 16-bit-per-channel PNG, 3.0 MB, while every other size was already 8-bit. That entry is now 8-bit, rounded to the nearest level (largest channel difference 0.498/255), with its Display P3 `iCCP`, `cICP` and `eXIf` chunks kept and every other entry byte-identical. The icns went from 3,901,956 to 1,851,657 bytes (−53%); `iconutil` round-trips it and all ten sizes extract.
+- `platforms/apple/FileID.icon` (the 19 MB, 3000 px Icon Composer source) is not shipped and was left alone.
 ## 2026-12-09 — fileid-http no longer behind reqwest on parallel ranged downloads (`agent/http-tls-readbuf`)
 
 - **Cause.** Each body read zero-filled a 64 KiB buffer (32 KiB for heads and chunked bodies), but over TLS rustls hands out at most one 16 KiB record per read, so three quarters of every fill was wasted. `Conn::read_into` and `Conn::fill` now cap the room they prepare at one record on TLS connections; plain HTTP is unchanged.
