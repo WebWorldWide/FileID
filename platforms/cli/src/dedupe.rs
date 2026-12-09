@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use fileid_engine::util::error::{Result, bail, format_err};
 use fileid_engine::util::hex;
-use rusqlite::params;
+use fileid_sqlite::params;
 
 use fileid_engine::util::content_hash::{
     ExactDuplicateGroup, exact_file_sha256, group_exact_duplicates,
@@ -99,7 +99,7 @@ impl ListingPartial {
     }
 }
 
-fn exact_buckets(conn: &rusqlite::Connection) -> Result<Vec<ExactDuplicateGroup>> {
+fn exact_buckets(conn: &fileid_sqlite::Connection) -> Result<Vec<ExactDuplicateGroup>> {
     let selected = dupes::exact_candidates(conn, EXACT_CAPS)?;
     if selected.is_partial() {
         bail!(
@@ -113,7 +113,9 @@ fn exact_buckets(conn: &rusqlite::Connection) -> Result<Vec<ExactDuplicateGroup>
     Ok(group_exact_duplicates(selected.candidates).groups)
 }
 
-fn exact_groups(conn: &rusqlite::Connection) -> Result<(Vec<ExactGroup>, usize, ListingPartial)> {
+fn exact_groups(
+    conn: &fileid_sqlite::Connection,
+) -> Result<(Vec<ExactGroup>, usize, ListingPartial)> {
     let listing = dupes::exact_groups(conn, EXACT_CAPS, || false)?;
     let groups = listing
         .groups
@@ -210,7 +212,7 @@ struct SimilarGroup {
 }
 
 fn similar_groups(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     threshold: u32,
 ) -> Result<Option<Vec<SimilarGroup>>> {
     let Some(components) = dupes::similar_groups(conn, threshold, || false)? else {
@@ -231,7 +233,7 @@ fn similar_groups(
 }
 
 fn load_file_metadata(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     ids: &[i64],
 ) -> Result<HashMap<i64, (String, i64)>> {
     let mut metadata = HashMap::with_capacity(ids.len());
@@ -244,7 +246,7 @@ fn load_file_metadata(
         );
         let mut stmt = conn.prepare(&sql)?;
         for (id, path, size) in stmt
-            .query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+            .query_map(fileid_sqlite::params_from_iter(chunk.iter()), |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
                     r.get::<_, String>(1)?,
@@ -632,7 +634,7 @@ fn trash_unavailable_on_this_platform() -> bool {
 /// row removed only for the ones that actually left disk). FTS / embedding rows
 /// cascade via the schema's triggers + `ON DELETE CASCADE`.
 fn remove_victim_groups(
-    conn: &mut rusqlite::Connection,
+    conn: &mut fileid_sqlite::Connection,
     groups: &[VictimGroup],
     delete: bool,
 ) -> Result<ApplyResult> {
@@ -679,7 +681,7 @@ fn remove_victim_groups(
     Ok(result)
 }
 
-fn forget_removed_rows(conn: &mut rusqlite::Connection, removed_ids: Vec<i64>) -> Result<()> {
+fn forget_removed_rows(conn: &mut fileid_sqlite::Connection, removed_ids: Vec<i64>) -> Result<()> {
     let tx = conn.transaction()?;
     let persons = fileid_engine::db::person_counts::persons_of_files(&tx, &removed_ids)?;
     for id in removed_ids {
@@ -957,7 +959,7 @@ fn exact_group_still_matches(guard: &ExactGroupGuard, victims: &[Victim]) -> boo
 }
 
 /// Exact-duplicate victims: every byte-identical copy except the original, which stays.
-fn exact_victims(conn: &rusqlite::Connection) -> Result<VictimSet> {
+fn exact_victims(conn: &fileid_sqlite::Connection) -> Result<VictimSet> {
     let mut buckets = exact_buckets(conn)?;
     dupes::put_originals_first(conn, &mut buckets)?;
     let groups = buckets
@@ -991,7 +993,7 @@ fn exact_victims(conn: &rusqlite::Connection) -> Result<VictimSet> {
 
 /// Near-duplicate victims: every member of each phash-connected component
 /// beyond the first (kept). Keeper = lowest file id in the component.
-fn similar_victims(conn: &rusqlite::Connection, threshold: u32) -> Result<VictimSet> {
+fn similar_victims(conn: &fileid_sqlite::Connection, threshold: u32) -> Result<VictimSet> {
     let set = similar_groups(conn, threshold)?;
     let Some(groups) = set else {
         return Ok(VictimSet {
@@ -1002,7 +1004,7 @@ fn similar_victims(conn: &rusqlite::Connection, threshold: u32) -> Result<Victim
     let phashes: HashMap<i64, i64> = {
         let mut stmt = conn.prepare("SELECT id, phash FROM files WHERE phash IS NOT NULL")?;
         let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        rows.collect::<rusqlite::Result<_>>()?
+        rows.collect::<fileid_sqlite::Result<_>>()?
     };
     let groups = groups
         .into_iter()
@@ -1147,7 +1149,7 @@ mod tests {
     fn catalog_failure_after_removal_is_reported_not_propagated() {
         let keeper = temp_file("dbfail-keeper", b"original");
         let victim_path = temp_file("dbfail-victim", b"original");
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         let group = VictimGroup {
             exact_guard: Some(ExactGroupGuard {
                 keeper_path: keeper.to_string_lossy().into_owned(),
@@ -1256,7 +1258,7 @@ mod tests {
         let keeper = temp_file("apply-keeper", b"original");
         let victim_path = temp_file("apply-victim", b"original");
         let hash = exact_file_sha256(&keeper, 8).unwrap();
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         conn.execute(
             "INSERT INTO files \
@@ -1300,7 +1302,7 @@ mod tests {
         let keeper = temp_file("recount-keeper", b"original");
         let victim_path = temp_file("recount-victim", b"original");
         let hash = exact_file_sha256(&keeper, 8).unwrap();
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         conn.execute(
             "INSERT INTO files \
@@ -1351,7 +1353,7 @@ mod tests {
         let victim_path = temp_file("similar-apply-victim", &bytes);
         let planned_phash =
             fileid_engine::pipeline::decode::compute_dhash_for_path(&keeper).unwrap();
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         conn.execute(
             "INSERT INTO files \
@@ -1394,7 +1396,7 @@ mod tests {
     fn exact_buckets_merge_different_stored_hash_recipes() {
         let a = temp_file("mixed-a", b"same bytes");
         let b = temp_file("mixed-b", b"same bytes");
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         for (id, path, stored) in [(1, &a, vec![1u8; 32]), (2, &b, vec![2u8; 32])] {
             conn.execute(
@@ -1414,7 +1416,7 @@ mod tests {
 
     #[test]
     fn exact_buckets_fail_closed_above_read_budget() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         for id in [1i64, 2] {
             conn.execute(

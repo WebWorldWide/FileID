@@ -156,7 +156,7 @@ tens of thousands of files locally. Three desktop apps, plus a CLI and a TUI:
 
 App and engine talk newline-delimited JSON over stdio (IPC 1.33.0); the engine owns
 a SQLite WAL catalog (schema v42, written by the
-shared Rust engine through rusqlite).
+shared Rust engine through fileid-sqlite).
 
 ## Non-negotiables
 

@@ -5,7 +5,7 @@ use super::chat_actions::{self, Context, Resolution};
 use super::chat_facts::{totals, Filter, ANALYZABLE};
 use super::chat_intent::{count_label, imperative_words, noun, parse_intent, Intent};
 use crate::util::error::Result;
-use rusqlite::{params, Connection};
+use fileid_sqlite::{params, Connection};
 
 const CONFIRM_VERBS: [&str; 10] = ["apply", "accept", "confirm", "approve", "proceed", "execute", "yes", "yeah", "yep", "sure"];
 const CONFIRM_FILLER: [&str; 17] = [
@@ -133,7 +133,7 @@ fn rename_question(conn: &Connection, text: &str, words: &[String], context: &Co
         let pattern = format!("%{}.%", stem.to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
         let found: Vec<(i64, String)> = statement
             .query_map(params![pattern, context.root.map(super::roots::RootScope::param)], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
+            .collect::<fileid_sqlite::Result<_>>()?;
         let ids: Vec<i64> = found
             .iter()
             .filter(|(_, path)| path.rsplit(['/', '\\']).next().and_then(|name| name.rsplit_once('.')).is_some_and(|(file_stem, _)| file_stem.eq_ignore_ascii_case(stem)))

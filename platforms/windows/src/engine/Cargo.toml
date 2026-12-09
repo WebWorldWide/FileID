@@ -30,9 +30,9 @@ fileid-rt = { version = "0.1.0", path = "../../../../shared/crates/fileid-rt" }
 # JSON for the IPC protocol, settings and structured logs (shared/crates/fileid-json, zero dependencies).
 fileid-json = { version = "0.1.0", path = "../../../../shared/crates/fileid-json" }
 
-# SQLite. Bundled libsqlite3 + FTS5 for byte-faithful schema parity.
-rusqlite = { version = "0.43", features = ["bundled", "blob", "limits", "fallible_uint"] }
-# FTS5 ships in `bundled` since rusqlite 0.31; explicit feature flag isn't needed but documented here.
+# SQLite: the bundled 3.54.1 amalgamation (FTS5, JSON, R-tree, STAT4) behind a rusqlite-shaped binding
+# (shared/crates/fileid-sqlite, no Rust dependencies).
+fileid-sqlite = { version = "0.1.0", path = "../../../../shared/crates/fileid-sqlite" }
 
 # Logs — zero-dependency structured local-only logging. NEVER goes off-device.
 # The facade is shared/crates/fileid-log; the subscriber, its filter and formats live in src/logging/.

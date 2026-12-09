@@ -11,7 +11,7 @@ use crate::pipeline::near_duplicate_grouping::{self as ndg, Item, Thresholds, CL
 use crate::util::content_hash::FULL_HASH_MAX_BYTES;
 use crate::pipeline::take_scoring::{self, Box2, Face, Luma, Shot, Signals};
 use crate::util::error::{ensure, format_err, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 use crate::util::sha256::Sha256;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -82,7 +82,7 @@ pub fn discover(conn: &Connection, offset: usize, limit: usize) -> Result<Vec<Ca
                 content: content_identity(r.get(5)?, r.get(6)?),
             })
         })?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<fileid_sqlite::Result<_>>()?;
     let contents: HashMap<i64, (Vec<u8>, i64)> =
         rows.iter().filter_map(|r| r.content.clone().map(|c| (r.id, c))).collect();
     let mut groups = Vec::new();
@@ -257,7 +257,7 @@ pub fn decide(conn: &Connection, decision: &CatalogTakeDecision) -> Result<()> {
         let ids: HashSet<i64> = decision.file_ids.iter().copied().collect();
         let mut statement = conn.prepare("SELECT group_key,file_ids_json FROM take_group_decisions")?;
         let stored: Vec<(String, String)> =
-            statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+            statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<fileid_sqlite::Result<_>>()?;
         for (key, json) in stored {
             if fileid_json::from_str::<Vec<i64>>(&json).is_ok_and(|s| ids.is_subset(&s.into_iter().collect())) {
                 conn.execute("DELETE FROM take_group_decisions WHERE group_key=?1", [key])?;
@@ -902,7 +902,7 @@ mod tests {
             .unwrap()
             .query_map([], |row| row.get::<_, String>(3))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert!(plan.iter().all(|line| !line.contains("CORRELATED")), "{plan:?}");
     }

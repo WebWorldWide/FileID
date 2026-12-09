@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::util::error::Result;
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection};
+use fileid_sqlite::{params, Connection};
 
 use crate::scan_roots::{prefix_upper_bound, root_descendant_prefix};
 
@@ -187,11 +187,11 @@ fn query_photos(conn: &Connection, root: &Path) -> Result<Vec<(i64, String, Opti
     )?;
     let rows = statement
         .query_map(params![lo, hi], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
 
-fn write_chunk(conn: &mut Connection, chunk: &[(i64, f64)]) -> rusqlite::Result<()> {
+fn write_chunk(conn: &mut Connection, chunk: &[(i64, f64)]) -> fileid_sqlite::Result<()> {
     let tx = conn.transaction()?;
     {
         let mut update = tx.prepare_cached("UPDATE files SET created_at = ?1 WHERE id = ?2")?;
@@ -350,7 +350,7 @@ mod tests {
         let stored: Vec<f64> = {
             let conn = database.lock();
             let mut statement = conn.prepare("SELECT created_at FROM files ORDER BY id").unwrap();
-            statement.query_map([], |row| row.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+            statement.query_map([], |row| row.get(0)).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
         };
         assert_eq!(stored, [1_562_241_600.25, 1_700_000_000.0, 1_562_241_600.5, 1_700_000_000.0, 1_791_128_655.0]);
         assert!(marker(&state, &root).exists());

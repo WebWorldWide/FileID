@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 use crate::util::sha256::Sha256;
 
 use crate::pipeline::face_adapter::{self, Adapter, Config, TrainingSet};
@@ -68,7 +68,7 @@ impl Builder<'_> {
     }
 
     /// One face as its own unconfirmed group, so a verdict about it is a negative and never a positive.
-    fn lone_face(&mut self, file: Option<i64>, bbox: Option<String>, face: Option<i64>) -> rusqlite::Result<Option<u32>> {
+    fn lone_face(&mut self, file: Option<i64>, bbox: Option<String>, face: Option<i64>) -> fileid_sqlite::Result<Option<u32>> {
         let columns = "SELECT id, arcface_embedding FROM face_prints WHERE COALESCE(excluded,0)=0 \
                        AND embedding_model=?1 AND processing_version=?2 AND length(arcface_embedding)>0";
         let by_location = match (file, bbox) {
@@ -122,7 +122,7 @@ fn person_key(name: Option<String>, first: Option<String>, middle: Option<String
     (!parts.is_empty()).then(|| format!("name:{}", parts.join(" ")))
 }
 
-fn load_evidence(conn: &Connection, model: &str, processing: &str, min_quality: f64) -> rusqlite::Result<Evidence> {
+fn load_evidence(conn: &Connection, model: &str, processing: &str, min_quality: f64) -> fileid_sqlite::Result<Evidence> {
     let mut builder = Builder {
         conn,
         model,
@@ -171,7 +171,7 @@ fn load_evidence(conn: &Connection, model: &str, processing: &str, min_quality: 
     )?;
     let verdicts: Vec<(Side, Side)> = statement
         .query_map([], |r| Ok(((r.get(0)?, r.get(1)?, r.get(2)?), (r.get(3)?, r.get(4)?, r.get(5)?))))?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<fileid_sqlite::Result<_>>()?;
     drop(statement);
     for ((face_a, file_a, bbox_a), (face_b, file_b, bbox_b)) in verdicts {
         let a = builder.lone_face(file_a, bbox_a, face_a)?;
@@ -180,7 +180,7 @@ fn load_evidence(conn: &Connection, model: &str, processing: &str, min_quality: 
     }
     let mut statement = conn.prepare("SELECT file_id, bbox, anchor_file_id, anchor_bbox FROM face_identity_constraints ORDER BY id")?;
     let constraints: Vec<(i64, String, i64, String)> =
-        statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
+        statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<fileid_sqlite::Result<_>>()?;
     drop(statement);
     for (file, bbox, anchor_file, anchor_bbox) in constraints {
         let a = builder.lone_face(Some(file), Some(bbox), None)?;

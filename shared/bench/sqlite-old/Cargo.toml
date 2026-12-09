@@ -1,0 +1,27 @@
+[package]
+name = "bench-sqlite-old"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+description = "The rusqlite 0.43 side of the fileid-sqlite comparison: the parity golden recorder and the benchmark. Its own workspace because rusqlite's libsqlite3-sys and fileid-sqlite both link `sqlite3`, which cargo allows once per dependency graph."
+
+[workspace]
+
+[dependencies]
+bench-util = { path = "../bench-util" }
+rusqlite = { version = "=0.43.0", features = ["bundled", "blob", "limits", "fallible_uint"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "none"
+
+[[bin]]
+name = "old_sqlite"
+path = "src/bin/old_sqlite.rs"
+
+[[bin]]
+name = "old_sqlite_parity"
+path = "src/bin/old_sqlite_parity.rs"

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::util::error::{bail, Result};
-use rusqlite::Connection;
+use fileid_sqlite::Connection;
 
 use crate::util::content_hash::{group_exact_duplicates_until, ExactDuplicateCandidate, ExactDuplicateGroup};
 
@@ -79,7 +79,7 @@ pub fn exact_candidates(conn: &Connection, caps: ExactCaps) -> Result<ExactCandi
                 row.get::<_, String>(4)?,
             ))
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
 
     let mut out = ExactCandidates::default();
     let (mut admitted, mut budget) = (0u64, 0u64);
@@ -160,7 +160,7 @@ fn modified_times(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64, f64>> {
             .join(",");
         let sql = format!("SELECT id, modified_at FROM files WHERE id IN ({placeholders})");
         let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+        let rows = stmt.query_map(fileid_sqlite::params_from_iter(chunk.iter()), |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, Option<f64>>(1)?))
         })?;
         for row in rows {
@@ -198,7 +198,7 @@ pub fn similar_groups(conn: &Connection, threshold: u32, cancel: impl Fn() -> bo
                 (id, phash)
             })
         })
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<fileid_sqlite::Result<_>>()?;
     if rows.is_empty() {
         return Ok(None);
     }
@@ -409,7 +409,7 @@ fn union(parent: &mut [usize], a: usize, b: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusqlite::params;
+    use fileid_sqlite::params;
 
     fn candidate(id: i64, path: &str) -> ExactDuplicateCandidate {
         ExactDuplicateCandidate { id, path: PathBuf::from(path), indexed_size: 1 }

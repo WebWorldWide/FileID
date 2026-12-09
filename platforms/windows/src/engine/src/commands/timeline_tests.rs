@@ -216,7 +216,7 @@ fn chapter_suggestions_replace_drafts_but_keep_user_edits() {
         statement
             .query_map([], |r| r.get(0))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap()
     };
     assert_eq!(titles(&conn), ["Old", "Soccer (renamed)"]);
@@ -478,7 +478,7 @@ async fn worker_samples_captions_drafts_chapters_and_resumes_after_pause() {
         statement
             .query_map([], |r| r.get(0))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap()
     };
     assert_eq!(samples.len(), 4);

@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Label {
@@ -119,7 +119,7 @@ fn usable_labels(values: &[String]) -> Vec<String> {
     labels
 }
 
-fn titles(conn: &Connection, sql: &str, args: impl rusqlite::Params) -> rusqlite::Result<Vec<String>> {
+fn titles(conn: &Connection, sql: &str, args: impl fileid_sqlite::Params) -> fileid_sqlite::Result<Vec<String>> {
     let mut statement = conn.prepare(sql)?;
     let rows = statement.query_map(args, |r| r.get::<_, String>(0))?;
     rows.collect()
@@ -189,7 +189,7 @@ pub(crate) fn load(
             if !current {
                 continue;
             }
-            let part = |index: usize| -> rusqlite::Result<String> {
+            let part = |index: usize| -> fileid_sqlite::Result<String> {
                 Ok(row.get::<_, Option<String>>(index)?.unwrap_or_default().trim().to_string())
             };
             let (title, first, legacy) = (part(0)?, part(1)?, part(2)?);
@@ -253,7 +253,7 @@ pub(crate) fn apply_reviewed_names(conn: &Connection, files: &mut [crate::pipeli
 fn labelled_files(
     conn: &Connection,
     files: &[crate::pipeline::restructure::FileForClassify],
-) -> rusqlite::Result<std::collections::HashSet<i64>> {
+) -> fileid_sqlite::Result<std::collections::HashSet<i64>> {
     let ids = || files.iter().map(|file| file.file_id);
     let (Some(first), Some(last)) = (ids().min(), ids().max()) else { return Ok(std::collections::HashSet::new()) };
     conn.prepare_cached(

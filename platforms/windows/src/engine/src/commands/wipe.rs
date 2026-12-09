@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use crate::util::sync::Mutex;
-use rusqlite::Connection;
+use fileid_sqlite::Connection;
 
 use crate::ipc::{sink::Sink, EventPayload, IpcEvent, LibraryWiped, Wrap};
 use crate::{db, paths};

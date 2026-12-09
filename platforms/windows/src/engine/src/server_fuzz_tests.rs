@@ -379,7 +379,7 @@ pub(crate) fn iterations(var: &str, default: usize) -> usize {
     std::env::var(var).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
 }
 
-fn seed_catalog(db: &rusqlite::Connection, root: &str) {
+fn seed_catalog(db: &fileid_sqlite::Connection, root: &str) {
     let _ = db.execute_batch(&format!(
         "INSERT OR IGNORE INTO files(id,path_text,path_hash,size_bytes,modified_at,scanned_at,kind,extension) VALUES \
            (1,'{root}/missing/a.jpg',1,100,10,0,'image','jpg'),(2,'{root}/missing/b.txt',2,100,10,0,'doc','txt'),\

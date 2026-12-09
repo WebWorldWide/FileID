@@ -36,7 +36,7 @@ fn stored(conn: &Connection) -> Vec<(String, String, String)> {
     statement
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .unwrap()
-        .collect::<rusqlite::Result<_>>()
+        .collect::<fileid_sqlite::Result<_>>()
         .unwrap()
 }
 
@@ -85,7 +85,7 @@ fn reruns_are_idempotent_and_only_touch_changed_sessions() {
         .unwrap()
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
         .unwrap()
-        .collect::<rusqlite::Result<_>>()
+        .collect::<fileid_sqlite::Result<_>>()
         .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(5));
     rerun(&mut conn);
@@ -94,7 +94,7 @@ fn reruns_are_idempotent_and_only_touch_changed_sessions() {
         .unwrap()
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
         .unwrap()
-        .collect::<rusqlite::Result<_>>()
+        .collect::<fileid_sqlite::Result<_>>()
         .unwrap();
     assert_eq!(before, after);
     file(&conn, 8, "/shoot/a4.jpg", 1090.0, Some("Phone A"), (0.98, 0.2));

@@ -67,7 +67,7 @@ llama.cpp (llama-server) b12774
   https://github.com/ggml-org/llama.cpp
   distribution: Linux: built from the pinned source with the outbound-HTTP patch; Windows: SHA-256-pinned Vulkan build (x64 and ARM64 archives) staged by fetch-store-runtimes.ps1 in the Store package, the MSI and the setup bundle (ggml is part of the same release). Its THIRD-PARTY-NOTICES.txt (cpp-httplib, nlohmann/json, stb_image, miniaudio, subprocess.h) is staged with it
 
-SQLite (bundled by rusqlite / libsqlite3-sys) bundled
+SQLite (bundled by fileid-sqlite) bundled
   Runtime / asset; licence: LicenseRef-Public-Domain
   https://www.sqlite.org/copyright.html
   distribution: compiled into the engine
@@ -236,7 +236,7 @@ Gemma 3 and PaliGemma (opt-in)  [Gemma Terms of Use]
 
 
 ==============================================================================
-4. Rust crates (210)
+4. Rust crates (196)
 ==============================================================================
 
 aho-corasick 1.1.4  [Unlicense OR MIT]
@@ -347,12 +347,6 @@ either 1.15.0  [MIT OR Apache-2.0]
 equivalent 1.0.2  [Apache-2.0 OR MIT]
   Copyright (c) 2016--2023
   https://github.com/indexmap-rs/equivalent
-fallible-iterator 0.3.0  [MIT/Apache-2.0]
-  Copyright (c) 2015 The rust-openssl-verify Developers
-  https://github.com/sfackler/rust-fallible-iterator
-fallible-streaming-iterator 0.1.9  [MIT/Apache-2.0]
-  Copyright (c) 2016 The fallible-streaming-iterator Developers
-  https://github.com/sfackler/fallible-streaming-iterator
 field-offset 0.3.6  [MIT OR Apache-2.0]
   Copyright (c) 2016-2021 Diggory Blake, and other contributors.
   https://github.com/Diggsey/rust-field-offset
@@ -363,9 +357,6 @@ find-msvc-tools 0.1.9  [MIT OR Apache-2.0]
   Copyright (c) 2014 Alex Crichton
   https://github.com/rust-lang/cc-rs
 foldhash 0.1.5  [Zlib]
-  Copyright (c) 2024 Orson Peters
-  https://github.com/orlp/foldhash
-foldhash 0.2.0  [Zlib]
   Copyright (c) 2024 Orson Peters
   https://github.com/orlp/foldhash
 futures-channel 0.3.33  [MIT OR Apache-2.0]
@@ -467,8 +458,6 @@ hashbrown 0.17.0  [MIT OR Apache-2.0]
 hashbrown 0.17.1  [MIT OR Apache-2.0]
   Copyright (c) 2016 Amanieu d'Antras
   https://github.com/rust-lang/hashbrown
-hashlink 0.12.2  [MIT OR Apache-2.0]
-  https://github.com/djc/hashlink
 heck 0.5.0  [MIT OR Apache-2.0]
   Copyright (c) 2015 The Rust Project Developers
   https://github.com/withoutboats/heck
@@ -496,9 +485,6 @@ libadwaita-sys 0.7.2  [MIT]
 libc 0.2.191  [MIT OR Apache-2.0]
   Copyright (c) The Rust Project Developers
   https://github.com/rust-lang/libc
-libsqlite3-sys 0.40.0  [MIT]
-  Copyright (c) 2014 The rusqlite developers
-  https://github.com/rusqlite/rusqlite
 log 0.4.29  [MIT OR Apache-2.0]
   Copyright (c) 2014 The Rust Project Developers
   https://github.com/rust-lang/log
@@ -585,11 +571,6 @@ ring 0.17.14  [Apache-2.0 AND ISC]
   Copyright 2015 The Chromium Authors. All rights reserved.
   Copyright 2015-2025 Brian Smith.
   https://github.com/briansmith/ring
-rsqlite-vfs 0.2.0  [MIT]
-  https://github.com/Spxg/sqlite-wasm-rs
-rusqlite 0.43.0  [MIT]
-  Copyright (c) 2014 The rusqlite developers
-  https://github.com/rusqlite/rusqlite
 rustc_version 0.4.1  [MIT OR Apache-2.0]
   Copyright (c) 2016 The Rust Project Developers
   https://github.com/djc/rustc-version-rs
@@ -665,12 +646,6 @@ slab 0.4.12  [MIT]
 smallvec 1.15.2  [MIT OR Apache-2.0]
   Copyright (c) 2018 The Servo Project Developers
   https://github.com/servo/rust-smallvec
-smallvec 1.16.6  [MIT OR Apache-2.0]
-  Copyright (c) 2018 The Servo Project Developers
-  https://github.com/smallvec/smallvec
-sqlite-wasm-rs 0.6.3  [MIT]
-  Copyright (c) 2024 Spxg
-  https://github.com/Spxg/sqlite-wasm-rs
 subtle 2.6.1  [BSD-3-Clause]
   Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
   Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.
@@ -693,18 +668,6 @@ system-deps 7.0.8  [MIT OR Apache-2.0]
 target-lexicon 0.13.5  [Apache-2.0 WITH LLVM-exception]
   Authors: Dan Gohman <sunfish@mozilla.com>
   https://github.com/bytecodealliance/target-lexicon
-thiserror 2.0.20  [MIT OR Apache-2.0]
-  Authors: David Tolnay <dtolnay@gmail.com>
-  https://github.com/dtolnay/thiserror
-thiserror 2.0.21  [MIT OR Apache-2.0]
-  Authors: David Tolnay <dtolnay@gmail.com>
-  https://github.com/dtolnay/thiserror
-thiserror-impl 2.0.20  [MIT OR Apache-2.0]
-  Authors: David Tolnay <dtolnay@gmail.com>
-  https://github.com/dtolnay/thiserror
-thiserror-impl 2.0.21  [MIT OR Apache-2.0]
-  Authors: David Tolnay <dtolnay@gmail.com>
-  https://github.com/dtolnay/thiserror
 tinytemplate 1.2.1  [Apache-2.0 OR MIT]
   Copyright (c) 2019 Brook Heisler
   https://github.com/bheisler/TinyTemplate
@@ -736,9 +699,6 @@ unicode-xid 0.2.6  [MIT OR Apache-2.0]
 untrusted 0.9.0  [ISC]
   Authors: Brian Smith <brian@briansmith.org>
   https://github.com/briansmith/untrusted
-vcpkg 0.2.15  [MIT/Apache-2.0]
-  Copyright (c) 2017 Jim McGrath
-  https://github.com/mcgoo/vcpkg-rs
 version-compare 0.2.1  [MIT]
   Copyright (c) 2017 Tim Visée
   https://gitlab.com/timvisee/version-compare

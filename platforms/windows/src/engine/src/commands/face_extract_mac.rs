@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 
 pub const MAX_PER_BATCH: usize = 5000;
 
@@ -64,7 +64,7 @@ fn normalized(blob: Option<&[u8]>) -> bool {
     (0.95..=1.05).contains(&sum)
 }
 
-pub fn pending(conn: &Connection, model: &str, processing: &str, limit: usize, after: i64, now: f64) -> rusqlite::Result<Vec<Input>> {
+pub fn pending(conn: &Connection, model: &str, processing: &str, limit: usize, after: i64, now: f64) -> fileid_sqlite::Result<Vec<Input>> {
     let mut statement = conn.prepare_cached(
         "SELECT fp.id,fp.file_id,fp.bbox,f.path_text,f.size_bytes,f.modified_at,fp.arcface_embedding,fp.embedding_model,
                 fp.processing_version,fp.source_revision,r.revision
@@ -107,7 +107,7 @@ pub fn pending(conn: &Connection, model: &str, processing: &str, limit: usize, a
 }
 
 /// True when the row was updated.
-pub fn persist(conn: &Connection, input: &Input, embedding: &[f32], model: &str, processing: &str, now: f64) -> rusqlite::Result<bool> {
+pub fn persist(conn: &Connection, input: &Input, embedding: &[f32], model: &str, processing: &str, now: f64) -> fileid_sqlite::Result<bool> {
     let blob: Vec<u8> = embedding.iter().flat_map(|v| v.to_le_bytes()).collect();
     if model.is_empty() || model.chars().count() > 150 || !normalized(Some(&blob)) {
         return Ok(false);
@@ -145,7 +145,7 @@ pub fn persist(conn: &Connection, input: &Input, embedding: &[f32], model: &str,
 }
 
 /// Retry after 1 min, doubling per attempt up to 1 h, while the photo and box stay the same.
-pub fn record_failure(conn: &Connection, input: &Input, model: &str, processing: &str, reason: &str, now: f64) -> rusqlite::Result<()> {
+pub fn record_failure(conn: &Connection, input: &Input, model: &str, processing: &str, reason: &str, now: f64) -> fileid_sqlite::Result<()> {
     if !now.is_finite() || model.is_empty() || model.chars().count() > 150 || !["source_unavailable_or_changed", "no_embedding"].contains(&reason) {
         return Ok(());
     }
@@ -244,7 +244,7 @@ pub fn extract_pending<S: std::hash::BuildHasher + Sync>(
     crops: Option<&Path>,
     cancelled: &(dyn Fn() -> bool + Sync),
     progress: Progress,
-) -> rusqlite::Result<Summary> {
+) -> fileid_sqlite::Result<Summary> {
     let model = extractor.model().to_string();
     let mut total = Summary::default();
     let mut cursor = 0i64;

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::util::error::{Context, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 
 pub const ZERO_BYTE_REASON: &str = "File is zero bytes and has no indexable content.";
 
@@ -136,7 +136,7 @@ pub fn apply_validated_zero_byte_files(
             .query_map(params![file_id], |row| {
                 Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?))
             })?
-            .collect::<rusqlite::Result<Vec<_>>>()
+            .collect::<fileid_sqlite::Result<Vec<_>>>()
             .context("reading zero-byte face ownership")?;
         let mut affected_people = BTreeSet::new();
         for (face_id, person_id) in faces {
@@ -307,7 +307,7 @@ mod tests {
             .unwrap()
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert_eq!(surviving_tags, vec![("keep-me".to_string(), "user".to_string())]);
         for table in ["face_prints", "ocr_text", "doc_text", "clip_embeddings", "text_embeddings"] {

@@ -136,18 +136,18 @@ fn load_failure_message(display: &str, error: &crate::util::error::Error) -> Str
     }
 }
 
-fn already_done(db: &Mutex<rusqlite::Connection>, file_id: i64, model_kind: &str, tags_only: bool) -> bool {
+fn already_done(db: &Mutex<fileid_sqlite::Connection>, file_id: i64, model_kind: &str, tags_only: bool) -> bool {
     let sql = if tags_only {
         "SELECT EXISTS(SELECT 1 FROM files WHERE id=?1 AND vlm_model=?2)"
     } else {
         "SELECT EXISTS(SELECT 1 FROM files WHERE id=?1 AND vlm_full_model=?2)"
     };
-    db.lock().query_row(sql, rusqlite::params![file_id, model_kind], |row| row.get::<_, bool>(0)).unwrap_or(false)
+    db.lock().query_row(sql, fileid_sqlite::params![file_id, model_kind], |row| row.get::<_, bool>(0)).unwrap_or(false)
 }
 
 /// Drops what `model_kind` already described, in a few queries, so a finished library neither loads the model nor
 /// walks every file.
-fn not_yet_described(db: &Mutex<rusqlite::Connection>, file_ids: Vec<i64>, model_kind: &str, tags_only: bool) -> Vec<i64> {
+fn not_yet_described(db: &Mutex<fileid_sqlite::Connection>, file_ids: Vec<i64>, model_kind: &str, tags_only: bool) -> Vec<i64> {
     let column = if tags_only { "vlm_model" } else { "vlm_full_model" };
     let mut done = std::collections::HashSet::new();
     for chunk in file_ids.chunks(500) {
@@ -155,16 +155,16 @@ fn not_yet_described(db: &Mutex<rusqlite::Connection>, file_ids: Vec<i64>, model
         let sql = format!("SELECT id FROM files WHERE {column} = ? AND id IN ({marks})");
         let conn = db.lock();
         let Ok(mut statement) = conn.prepare(&sql) else { continue };
-        let params = std::iter::once(rusqlite::types::Value::Text(model_kind.to_owned()))
-            .chain(chunk.iter().map(|id| rusqlite::types::Value::Integer(*id)));
-        if let Ok(rows) = statement.query_map(rusqlite::params_from_iter(params), |row| row.get::<_, i64>(0)) {
+        let params = std::iter::once(fileid_sqlite::types::Value::Text(model_kind.to_owned()))
+            .chain(chunk.iter().map(|id| fileid_sqlite::types::Value::Integer(*id)));
+        if let Ok(rows) = statement.query_map(fileid_sqlite::params_from_iter(params), |row| row.get::<_, i64>(0)) {
             done.extend(rows.flatten());
         }
     }
     file_ids.into_iter().filter(|id| !done.contains(id)).collect()
 }
 
-fn image_path(db: &Mutex<rusqlite::Connection>, file_id: i64) -> Option<std::path::PathBuf> {
+fn image_path(db: &Mutex<fileid_sqlite::Connection>, file_id: i64) -> Option<std::path::PathBuf> {
     db.lock()
         .query_row("SELECT path_text FROM files WHERE id=?1 AND kind='image'", [file_id], |row| row.get::<_, String>(0))
         .ok()
@@ -196,7 +196,7 @@ fn caption_stream(sink: &Sink, model_kind: &str, processed: u64, total: u64, eta
 
 /// Keeps proposed names unique per folder.
 fn reserve_name(
-    db: &Arc<Mutex<rusqlite::Connection>>,
+    db: &Arc<Mutex<fileid_sqlite::Connection>>,
     file_id: i64,
     name: Option<String>,
     reserved: &mut std::collections::HashSet<String>,
@@ -209,7 +209,7 @@ fn reserve_name(
     let path: String = conn.query_row("SELECT path_text FROM files WHERE id=?1", [file_id], |row| row.get(0)).unwrap_or_default();
     let unique = reserve_proposed_name(name.clone(), &path, reserved);
     if unique != name
-        && let Err(error) = conn.execute("UPDATE files SET vlm_proposed_name=?1 WHERE id=?2", rusqlite::params![unique, file_id])
+        && let Err(error) = conn.execute("UPDATE files SET vlm_proposed_name=?1 WHERE id=?2", fileid_sqlite::params![unique, file_id])
     {
         fileid_log::warn!(?error, file_id, "storing the reserved proposed name failed");
         return name;
@@ -220,7 +220,7 @@ fn reserve_name(
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_batch(
     sink: Sink,
-    db: Arc<Mutex<rusqlite::Connection>>,
+    db: Arc<Mutex<fileid_sqlite::Connection>>,
     model_kind: &str,
     mut file_ids: Vec<i64>,
     cancel: Arc<AtomicBool>,
@@ -386,7 +386,7 @@ pub(crate) async fn run_batch(
                 let base_name = out.proposed_name.clone();
                 if let Some(name) = base_name.as_deref().filter(|_| !suffix.is_empty()) {
                     let named = crate::pipeline::near_duplicate_grouping::appending_sequence(name, &suffix);
-                    if db.lock().execute("UPDATE files SET vlm_proposed_name=?1 WHERE id=?2", rusqlite::params![named, file_id]).is_ok() {
+                    if db.lock().execute("UPDATE files SET vlm_proposed_name=?1 WHERE id=?2", fileid_sqlite::params![named, file_id]).is_ok() {
                         out.proposed_name = Some(named);
                     }
                 }
@@ -427,13 +427,13 @@ mod tests {
     use crate::util::error::format_err;
     use super::*;
 
-    fn library_with(rows: &[(&str, &str, i64, Option<&str>)]) -> Arc<Mutex<rusqlite::Connection>> {
+    fn library_with(rows: &[(&str, &str, i64, Option<&str>)]) -> Arc<Mutex<fileid_sqlite::Connection>> {
         let db = Arc::new(Mutex::new(crate::db::test_support::memory_db()));
         for (path, kind, failed, full_model) in rows {
             db.lock()
                 .execute(
                     "INSERT INTO files (path_text, path_hash, size_bytes, scanned_at, kind, extension, failed, vlm_full_model) VALUES (?1, 0, 1, 0.0, ?2, '', ?3, ?4)",
-                    rusqlite::params![path, kind, failed, full_model],
+                    fileid_sqlite::params![path, kind, failed, full_model],
                 )
                 .unwrap();
         }

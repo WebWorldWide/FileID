@@ -45,7 +45,7 @@ struct Snapshot {
 fn snapshot(conn: &Connection, id: i64) -> Option<Snapshot> {
     let faces = {
         let mut statement = conn.prepare("SELECT id FROM face_prints WHERE person_id=?1 ORDER BY id").unwrap();
-        statement.query_map([id], |row| row.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+        statement.query_map([id], |row| row.get(0)).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
     };
     conn.query_row(
         "SELECT first_name, title, COALESCE(is_unknown,0), file_count, representative_face_id FROM persons WHERE id=?1",
@@ -405,7 +405,7 @@ fn undo_brings_back_the_merge_suggestions_the_merge_removed() {
     .unwrap();
     let pairs = |conn: &Connection| -> Vec<(i64, i64, f64, f64)> {
         let mut statement = conn.prepare("SELECT person_id, other_person_id, score, created_at FROM face_merge_suggestions ORDER BY person_id, other_person_id").unwrap();
-        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
     };
     let splits = |conn: &Connection| -> i64 { conn.query_row("SELECT COUNT(*) FROM face_split_suggestions", [], |row| row.get(0)).unwrap() };
     let before = pairs(&conn);

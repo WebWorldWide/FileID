@@ -10,7 +10,7 @@ use crate::ipc::{
 use crate::commands::face_review;
 use crate::platform::SleepGuard;
 use crate::pipeline::face_clustering::{cluster, ClusterAnchor, ClusterAssignment, FaceRow};
-use rusqlite::OptionalExtension;
+use fileid_sqlite::OptionalExtension;
 
 #[path = "face_clustering_skip.rs"]
 mod skip;
@@ -58,7 +58,7 @@ fn decode_centroid(blob: Option<Vec<u8>>) -> Option<Vec<f32>> {
 }
 
 fn resolve_verdict_face(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     legacy: Option<i64>,
     file_id: Option<i64>,
     bbox: Option<String>,
@@ -68,8 +68,8 @@ fn resolve_verdict_face(
             "SELECT id FROM face_prints WHERE file_id = ?1 AND bbox = ?2 ORDER BY id LIMIT 2",
         )?;
         let ids = statement
-            .query_map(rusqlite::params![file_id, bbox], |row| row.get::<_, i64>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .query_map(fileid_sqlite::params![file_id, bbox], |row| row.get::<_, i64>(0))?
+            .collect::<fileid_sqlite::Result<Vec<_>>>()?;
         match ids.as_slice() {
             [id] => return Ok(Some(*id)),
             [_, _, ..] => bail!("different-people verdict anchor is ambiguous"),
@@ -91,7 +91,7 @@ fn resolve_verdict_face(
 const MAX_DIFFERENT_VERDICTS: usize = 100_000;
 
 fn load_different_verdict_pairs(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
 ) -> crate::util::error::Result<HashSet<(i64, i64)>> {
     let mut statement = conn.prepare(
         "SELECT face_a, face_b, file_a, bbox_a, file_b, bbox_b \
@@ -114,7 +114,7 @@ fn load_different_verdict_pairs(
                 row.get::<_, Option<String>>(5)?,
             ))
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     if rows.len() > MAX_DIFFERENT_VERDICTS {
         bail!("different-people verdict count exceeds the protected clustering limit");
     }
@@ -143,7 +143,7 @@ struct ManualMergeConstraint {
 }
 
 fn load_manual_merge_constraints(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
 ) -> crate::util::error::Result<Vec<ManualMergeConstraint>> {
     let mut statement = conn.prepare(
         "SELECT person_a, person_b, face_a, face_b, file_a, bbox_a, file_b, bbox_b \
@@ -168,7 +168,7 @@ fn load_manual_merge_constraints(
                 row.get::<_, Option<String>>(7)?,
             ))
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     if rows.len() > MAX_DIFFERENT_VERDICTS {
         bail!("manual-merge constraint count exceeds protected clustering limit");
     }
@@ -293,7 +293,7 @@ fn manual_merge_owner_map(
 }
 
 fn validate_persist_plan(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     assignments: &[ClusterAssignment],
     anchors: &[ClusterAnchor],
 ) -> crate::util::error::Result<()> {
@@ -328,7 +328,7 @@ fn validate_persist_plan(
         let sql = format!("SELECT COUNT(*) FROM face_prints WHERE id IN ({placeholders})");
         current_count += conn.query_row(
             &sql,
-            rusqlite::params_from_iter(chunk.iter().map(|assignment| assignment.face_id)),
+            fileid_sqlite::params_from_iter(chunk.iter().map(|assignment| assignment.face_id)),
             |row| row.get::<_, i64>(0),
         )?;
     }
@@ -485,13 +485,13 @@ fn match_prior_identities(
 }
 
 fn insert_cluster_person(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     inherited: Option<&PriorIdentity>,
     anchor: &ClusterAnchor,
     identity_anchor: &crate::pipeline::face_clustering::IdentityAnchor,
     file_count: i64,
     now: f64,
-) -> rusqlite::Result<i64> {
+) -> fileid_sqlite::Result<i64> {
     let centroid_blob: Vec<u8> = identity_anchor
         .centroid
         .iter()
@@ -504,7 +504,7 @@ fn insert_cluster_person(
             representative_face_id, file_count, created_at, centroid, anchor_radius, \
             last_clustered_at) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-        rusqlite::params![
+        fileid_sqlite::params![
             inherited.and_then(|identity| identity.name.clone()),
             inherited.and_then(|identity| identity.title.clone()),
             inherited.and_then(|identity| identity.first_name.clone()),
@@ -573,7 +573,7 @@ struct PersistPlan<'a> {
 
 /// People outside the pass stay byte-for-byte intact; others are rewritten in place or removed, and only faces whose
 /// person changes are updated (each fires a trigger).
-fn persist_clusters(tx: &rusqlite::Connection, plan: &PersistPlan<'_>, now: f64) -> crate::util::error::Result<HashMap<i32, i64>> {
+fn persist_clusters(tx: &fileid_sqlite::Connection, plan: &PersistPlan<'_>, now: f64) -> crate::util::error::Result<HashMap<i32, i64>> {
     tx.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS face_cluster_preserve (id INTEGER PRIMARY KEY);\
          DELETE FROM face_cluster_preserve;\
@@ -658,7 +658,7 @@ fn persist_clusters(tx: &rusqlite::Connection, plan: &PersistPlan<'_>, now: f64)
     {
         let mut update = tx.prepare("UPDATE face_prints SET person_id = ?1 WHERE id = ?2")?;
         for (face_id, person_id) in &changes {
-            update.execute(rusqlite::params![person_id, face_id])?;
+            update.execute(fileid_sqlite::params![person_id, face_id])?;
         }
     }
     fileid_log::info!(changed = changes.len(), assigned = target_by_face.len(), "[CLUSTER] updated faces whose person changed");
@@ -668,7 +668,7 @@ fn persist_clusters(tx: &rusqlite::Connection, plan: &PersistPlan<'_>, now: f64)
 }
 
 fn write_cluster_person(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     reuse: Option<i64>,
     inherited: Option<&PriorIdentity>,
     anchor: &ClusterAnchor,
@@ -684,7 +684,7 @@ fn write_cluster_person(
         "UPDATE persons SET name=?1, title=?2, first_name=?3, middle_name=?4, last_name=?5, suffix=?6, is_unknown=?7, \
             representative_face_id=?8, file_count=?9, created_at=?10, centroid=?11, anchor_radius=?12, last_clustered_at=?13 \
          WHERE id=?14",
-        rusqlite::params![
+        fileid_sqlite::params![
             inherited.and_then(|identity| identity.name.clone()),
             inherited.and_then(|identity| identity.title.clone()),
             inherited.and_then(|identity| identity.first_name.clone()),
@@ -748,7 +748,7 @@ impl FaceSpaceCheck {
 
 /// Refuses to recluster unless every face cache shares one current model and processing space with valid unit vectors,
 /// so incompatible embeddings never reshape existing People.
-pub(crate) fn ensure_compatible_face_space(conn: &rusqlite::Connection) -> crate::util::error::Result<Option<(String, String)>> {
+pub(crate) fn ensure_compatible_face_space(conn: &fileid_sqlite::Connection) -> crate::util::error::Result<Option<(String, String)>> {
     let mut stmt = conn.prepare(
         "SELECT fp.arcface_embedding, fp.embedding_model, fp.processing_version, fp.source_revision, r.revision \
          FROM face_prints fp LEFT JOIN catalog_revisions r ON r.file_id=fp.file_id \
@@ -765,7 +765,7 @@ pub(crate) fn ensure_compatible_face_space(conn: &rusqlite::Connection) -> crate
     Ok(check.space)
 }
 
-fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> crate::util::error::Result<FaceClusteringResult> {
+fn run_portable(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> crate::util::error::Result<FaceClusteringResult> {
         let started = Instant::now();
         let count: u64 = db.lock().query_row("SELECT COUNT(*) FROM face_prints WHERE arcface_embedding IS NOT NULL AND COALESCE(excluded,0)=0", [], |row| row.get(0))?;
         let _lease = crate::resource_scheduler::ResourceScheduler::shared().reserve(
@@ -948,7 +948,7 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> crate::u
                     
                     statement
                         .query_map([], |row| row.get::<_, i64>(0))?
-                        .collect::<rusqlite::Result<_>>()?
+                        .collect::<fileid_sqlite::Result<_>>()?
                 };
                 let (manual_owner_by_face, manual_owner_ids) = manual_merge_owner_map(
                     &manual_constraints,
@@ -1343,7 +1343,7 @@ fn run_portable(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> crate::u
 /// Faces wait for a person and the catalog is not exactly as the last
 /// finished pass left it, so a rescan that found nothing new starts nothing.
 #[cfg(any(test, all(target_os = "macos", feature = "apple-adapters")))]
-pub(crate) fn needed_after_scan(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> bool {
+pub(crate) fn needed_after_scan(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> bool {
     skip::with_reader(db, |conn| {
         let waiting: bool = conn
             .query_row("SELECT EXISTS(SELECT 1 FROM face_prints WHERE person_id IS NULL)", [], |row| row.get(0))
@@ -1355,7 +1355,7 @@ pub(crate) fn needed_after_scan(db: &crate::util::sync::Mutex<rusqlite::Connecti
 /// Marks a pass accepted, before it waits behind a scan, so a quit while it waits still resumes it. If the pass is
 /// dropped without ever starting (a paused scan refused it), the marker is cleared.
 pub(crate) struct PendingPass {
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     waiting: bool,
 }
 
@@ -1373,7 +1373,7 @@ impl Drop for PendingPass {
     }
 }
 
-pub(crate) fn mark_pending(db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>) -> PendingPass {
+pub(crate) fn mark_pending(db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>) -> PendingPass {
     skip::with_reader(db, skip::mark_running);
     PendingPass { db: db.clone(), waiting: true }
 }
@@ -1381,7 +1381,7 @@ pub(crate) fn mark_pending(db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite
 /// A pass the app or engine cut off (quit mid-grouping) left its marker: faces still wait and nothing changed them
 /// since, so grouping resumes at launch, finishing only what is left. A marker with nothing waiting is cleared.
 #[cfg(any(test, all(target_os = "macos", feature = "apple-adapters")))]
-pub(crate) fn interrupted_pass_to_resume(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> bool {
+pub(crate) fn interrupted_pass_to_resume(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> bool {
     skip::with_reader(db, |conn| {
         if !skip::was_interrupted(conn) {
             return false;
@@ -1400,7 +1400,7 @@ pub(crate) fn interrupted_pass_to_resume(db: &crate::util::sync::Mutex<rusqlite:
 /// The answer to a pass that cannot embed faces: the model is not installed or does not start. Only said
 /// while some face still has no vector (a fully embedded catalog clusters without the model).
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
-fn embedder_problem(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> Option<(&'static str, String)> {
+fn embedder_problem(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> Option<(&'static str, String)> {
     let unembedded: bool = db
         .lock()
         .query_row("SELECT EXISTS(SELECT 1 FROM face_prints WHERE arcface_embedding IS NULL AND COALESCE(excluded,0)=0)", [], |row| row.get(0))
@@ -1452,7 +1452,7 @@ fn stopped_for_shutdown(cancel: &AtomicBool, active: &AtomicBool) -> bool {
 
 pub(crate) async fn handle_run_face_clustering(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     active: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
     #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(unused_variables))] finding: FindingFaces,
@@ -1598,7 +1598,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
     }
 
-    fn catalog_with_waiting_face() -> (std::path::PathBuf, std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>) {
+    fn catalog_with_waiting_face() -> (std::path::PathBuf, std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>) {
         let directory = std::env::temp_dir().join(format!("fileid-resume-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let db = std::sync::Arc::new(crate::util::sync::Mutex::new(crate::db::open_writer(&directory.join("catalog.sqlite")).unwrap()));
@@ -1670,8 +1670,8 @@ mod tests {
         assert!(!active.load(Ordering::Acquire));
     }
 
-    fn verdict_db() -> rusqlite::Connection {
-        let connection = rusqlite::Connection::open_in_memory().unwrap();
+    fn verdict_db() -> fileid_sqlite::Connection {
+        let connection = fileid_sqlite::Connection::open_in_memory().unwrap();
         connection
             .execute_batch(
                 "CREATE TABLE face_prints (id INTEGER PRIMARY KEY, file_id INTEGER, bbox TEXT);\
@@ -1911,7 +1911,7 @@ mod tests {
                 .unwrap();
             for index in 0..=MAX_DIFFERENT_VERDICTS {
                 insert
-                    .execute(rusqlite::params![index as i64, index as i64 + 200_000])
+                    .execute(fileid_sqlite::params![index as i64, index as i64 + 200_000])
                     .unwrap();
             }
         }
@@ -2112,7 +2112,7 @@ mod tests {
 
     #[test]
     fn destructive_persistence_sql_rolls_back_atomically() {
-        let mut connection = rusqlite::Connection::open_in_memory().unwrap();
+        let mut connection = fileid_sqlite::Connection::open_in_memory().unwrap();
         connection
             .execute_batch(
                 "PRAGMA foreign_keys = ON;\
@@ -2156,7 +2156,7 @@ mod tests {
 
     #[test]
     fn identity_anchor_persistence_round_trips_all_fields() {
-        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        let connection = fileid_sqlite::Connection::open_in_memory().unwrap();
         connection
             .execute_batch(
                 "CREATE TABLE persons (\
@@ -2260,7 +2260,7 @@ mod tests {
         assert!(load_different_verdict_pairs(&connection).is_err());
     }
 
-    fn persist_fixture() -> rusqlite::Connection {
+    fn persist_fixture() -> fileid_sqlite::Connection {
         let conn = crate::db::test_support::memory_db();
         conn.execute_batch(
             "INSERT INTO files(id,path_text,path_hash,size_bytes,modified_at,scanned_at,kind,extension) VALUES
@@ -2287,7 +2287,7 @@ mod tests {
         conn
     }
 
-    fn persist_fixture_plan(conn: &rusqlite::Connection) -> (HashMap<i32, i64>, Vec<i64>) {
+    fn persist_fixture_plan(conn: &fileid_sqlite::Connection) -> (HashMap<i32, i64>, Vec<i64>) {
         let assignments = vec![
             ClusterAssignment { face_id: 10, cluster_id: 1 },
             ClusterAssignment { face_id: 11, cluster_id: 1 },
@@ -2464,7 +2464,7 @@ mod tests {
         );
     }
 
-    fn add_face(conn: &rusqlite::Connection, id: i64, axis: usize, tilt: f32) {
+    fn add_face(conn: &fileid_sqlite::Connection, id: i64, axis: usize, tilt: f32) {
         let mut vector = vec![0f32; 128];
         vector[axis] = 1.0;
         vector[100 + (id as usize % 20)] = tilt;
@@ -2472,14 +2472,14 @@ mod tests {
         let blob: Vec<u8> = vector.iter().flat_map(|v| (v / norm).to_le_bytes()).collect();
         conn.execute(
             "INSERT INTO files(id,path_text,path_hash,size_bytes,modified_at,scanned_at,kind,extension) VALUES(?1,?2,?1,1,1,0,'image','jpg')",
-            rusqlite::params![id, format!("/{id}.jpg")],
+            fileid_sqlite::params![id, format!("/{id}.jpg")],
         )
         .unwrap();
         conn.execute("INSERT INTO catalog_revisions(file_id,revision,processing_version,updated_at) VALUES(?1,'r','p',0)", [id]).unwrap();
         conn.execute(
             "INSERT INTO face_prints(id,file_id,print_data,bbox,arcface_embedding,face_quality,embedding_model,processing_version,source_revision) \
              VALUES(?1,?1,x'00','0.1,0.1,0.2,0.2',?2,0.9,'m','p','r')",
-            rusqlite::params![id, blob],
+            fileid_sqlite::params![id, blob],
         )
         .unwrap();
     }
@@ -2499,12 +2499,12 @@ mod tests {
         )
         .unwrap();
         let db = crate::util::sync::Mutex::new(conn);
-        let owners = |db: &crate::util::sync::Mutex<rusqlite::Connection>| -> Vec<(i64, Option<i64>)> {
+        let owners = |db: &crate::util::sync::Mutex<fileid_sqlite::Connection>| -> Vec<(i64, Option<i64>)> {
             let conn = db.lock();
             let mut statement = conn.prepare("SELECT id, person_id FROM face_prints ORDER BY id").unwrap();
             statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().flatten().collect()
         };
-        let writes = |db: &crate::util::sync::Mutex<rusqlite::Connection>| -> i64 {
+        let writes = |db: &crate::util::sync::Mutex<fileid_sqlite::Connection>| -> i64 {
             let conn = db.lock();
             let count = conn.query_row("SELECT COUNT(*) FROM face_writes", [], |row| row.get(0)).unwrap();
             conn.execute("DELETE FROM face_writes", []).unwrap();

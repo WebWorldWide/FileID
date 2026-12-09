@@ -88,7 +88,7 @@ fn wait(mut predicate: impl FnMut() -> bool) {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
-fn count(conn: &rusqlite::Connection, table: &str) -> i64 {
+fn count(conn: &fileid_sqlite::Connection, table: &str) -> i64 {
     conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
         .unwrap()
 }
@@ -120,7 +120,7 @@ fn native_workbenches_round_trip_real_engine_in_disposable_xdg_state() {
     let db_path = fileid_engine::paths::db_path().unwrap();
     {
         let conn = fileid_engine::db::open_writer(&db_path).unwrap();
-        conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,vlm_description) VALUES(1,?1,1,?2,0,'image','png','Previously indexed gold square fixture caption')",rusqlite::params![source.to_str().unwrap(),png.len()]).unwrap();
+        conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,vlm_description) VALUES(1,?1,1,?2,0,'image','png','Previously indexed gold square fixture caption')",fileid_sqlite::params![source.to_str().unwrap(),png.len()]).unwrap();
         conn.execute("INSERT INTO catalog_jobs(id,kind,file_ids_json,recipe_json,state,progress,error,created_at,updated_at) VALUES('fixture-job','timelineSample','[1]','{}','completed',1,'Synthetic completed record; no timeline inference ran',0,0)",[]).unwrap();
     }
     let engine = Rc::new(RefCell::new(EngineClient::new()));

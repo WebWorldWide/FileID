@@ -203,13 +203,13 @@ pub struct DiscoveredFile {
 /// Successfully scanned rows by volume-local file id, for spotting a file that only moved. Holds 32 bytes per row; paths are read from the catalog only for a candidate.
 pub(crate) struct MoveIndex {
     rows: Vec<(u64, i64, f64, i64)>,
-    conn: Arc<Mutex<rusqlite::Connection>>,
+    conn: Arc<Mutex<fileid_sqlite::Connection>>,
 }
 
 impl MoveIndex {
     const CANDIDATE_LIMIT: usize = 8;
 
-    pub(crate) fn load(conn: &Arc<Mutex<rusqlite::Connection>>) -> Option<Arc<Self>> {
+    pub(crate) fn load(conn: &Arc<Mutex<fileid_sqlite::Connection>>) -> Option<Arc<Self>> {
         let mut rows: Vec<(u64, i64, f64, i64)> = {
             let db = conn.lock();
             let mut stmt = db
@@ -265,7 +265,7 @@ impl MoveIndex {
             };
             ids.iter()
                 .filter_map(|id| {
-                    stmt.query_row(rusqlite::params![id, file_ref as i64, size as i64, path], |r| r.get(0)).ok()
+                    stmt.query_row(fileid_sqlite::params![id, file_ref as i64, size as i64, path], |r| r.get(0)).ok()
                 })
                 .collect()
         };
@@ -979,8 +979,8 @@ mod tests {
         assert_eq!(FileKind::from_extension("png"), FileKind::Image);
     }
 
-    fn move_catalog() -> Arc<Mutex<rusqlite::Connection>> {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+    fn move_catalog() -> Arc<Mutex<fileid_sqlite::Connection>> {
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT UNIQUE, size_bytes INTEGER, \
              modified_at DOUBLE, failed INTEGER NOT NULL DEFAULT 0, file_ref INTEGER);",
@@ -989,11 +989,11 @@ mod tests {
         Arc::new(Mutex::new(conn))
     }
 
-    fn insert_row(conn: &Arc<Mutex<rusqlite::Connection>>, path: &str, size: i64, modified: f64, failed: i64, file_ref: u64) {
+    fn insert_row(conn: &Arc<Mutex<fileid_sqlite::Connection>>, path: &str, size: i64, modified: f64, failed: i64, file_ref: u64) {
         conn.lock()
             .execute(
                 "INSERT INTO files (path_text, size_bytes, modified_at, failed, file_ref) VALUES (?1, ?2, ?3, ?4, ?5)",
-                rusqlite::params![path, size, modified, failed, file_ref as i64],
+                fileid_sqlite::params![path, size, modified, failed, file_ref as i64],
             )
             .unwrap();
     }
@@ -1099,7 +1099,7 @@ mod tests {
 
     #[test]
     fn known_placeholder_rows_are_metadata_only_content_kinds() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (path_text TEXT, kind TEXT, size_bytes INTEGER, modified_at DOUBLE, failed INTEGER, content_hash BLOB);
              INSERT INTO files VALUES ('/c/placeholder.jpg', 'image', 5, 1.0, 0, NULL);
@@ -1113,7 +1113,7 @@ mod tests {
             .unwrap()
             .query_map([], |r| r.get(0))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert_eq!(rows, vec!["/c/placeholder.jpg".to_string()]);
     }

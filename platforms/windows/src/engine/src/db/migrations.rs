@@ -5,7 +5,7 @@
 //! once committed, add vN+1.
 
 use crate::util::error::{Context, Result};
-use rusqlite::Connection;
+use fileid_sqlite::Connection;
 
 const MIGRATION_TABLE_DDL: &str = r#"
     CREATE TABLE IF NOT EXISTS grdb_migrations (
@@ -399,17 +399,17 @@ CREATE INDEX IF NOT EXISTS idx_files_file_ref
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusqlite::Connection;
+    use fileid_sqlite::Connection;
 
     #[test]
     fn library_roots_are_upserted_once_per_path_and_stamped_on_finish() {
         let conn = Connection::open_in_memory().unwrap();
         apply(&conn).unwrap();
         for (session, started) in [("s1", 10.0), ("s2", 20.0)] {
-            conn.execute("INSERT INTO scan_sessions (id, root_path, started_at, status) VALUES (?1, '/Volumes/Adlon', ?2, 'running')", rusqlite::params![session, started]).unwrap();
-            conn.execute("INSERT INTO library_roots(path,display,kind,added_at,last_status) VALUES(?1,?1,'external',?2,'running') ON CONFLICT(path) DO UPDATE SET last_status='running'", rusqlite::params!["/Volumes/Adlon", started]).unwrap();
+            conn.execute("INSERT INTO scan_sessions (id, root_path, started_at, status) VALUES (?1, '/Volumes/Adlon', ?2, 'running')", fileid_sqlite::params![session, started]).unwrap();
+            conn.execute("INSERT INTO library_roots(path,display,kind,added_at,last_status) VALUES(?1,?1,'external',?2,'running') ON CONFLICT(path) DO UPDATE SET last_status='running'", fileid_sqlite::params!["/Volumes/Adlon", started]).unwrap();
         }
-        conn.execute("UPDATE library_roots SET last_scan_at=?1,last_status=?2 WHERE path=(SELECT root_path FROM scan_sessions WHERE id=?3)", rusqlite::params![30.0, "completed", "s2"]).unwrap();
+        conn.execute("UPDATE library_roots SET last_scan_at=?1,last_status=?2 WHERE path=(SELECT root_path FROM scan_sessions WHERE id=?3)", fileid_sqlite::params![30.0, "completed", "s2"]).unwrap();
         let (count, added, status): (i64, f64, String) = conn
             .query_row("SELECT COUNT(*), MIN(added_at), MIN(last_status) FROM library_roots", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .unwrap();
@@ -427,7 +427,7 @@ mod tests {
         for id in 1..=12_000_i64 {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension) VALUES(?1,?2,?1,1,0,'image','jpg')",
-                rusqlite::params![id, format!("/Photos/IMG_{id}.jpg")],
+                fileid_sqlite::params![id, format!("/Photos/IMG_{id}.jpg")],
             )
             .unwrap();
         }
@@ -443,7 +443,7 @@ mod tests {
             .unwrap()
             .query_map([], |r| r.get::<_, String>(3))
             .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
+            .collect::<fileid_sqlite::Result<Vec<_>>>()
             .unwrap()
             .join(" | ");
         assert!(!plan.contains("TEMP B-TREE"), "{plan}");
@@ -460,7 +460,7 @@ mod tests {
         let add = |id: i64, path: &str, description: Option<&str>| {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_search,path_hash,size_bytes,scanned_at,kind,extension,vlm_description) VALUES(?1,?2,?2,?1,1,0,'image','jpg',?3)",
-                rusqlite::params![id, path, description],
+                fileid_sqlite::params![id, path, description],
             )
             .unwrap();
         };
@@ -472,7 +472,7 @@ mod tests {
                 .unwrap()
                 .query_map([format!("\"{needle}\"")], |r| r.get(0))
                 .unwrap()
-                .collect::<rusqlite::Result<_>>()
+                .collect::<fileid_sqlite::Result<_>>()
                 .unwrap()
         };
         assert_eq!(hits("beach"), vec![1, 2], "a partial name and a description both match, whatever the case");
@@ -504,7 +504,7 @@ mod tests {
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert_eq!(rows, vec![(1, "sface|macos-v3".into(), "baseline".into()), (2, "|".into(), "baseline".into())]);
         conn.execute("INSERT INTO face_prints(id,file_id,print_data,bbox) VALUES(3,1,X'00','0,0,.2,.2')", []).unwrap();
@@ -731,7 +731,7 @@ mod tests {
         let swift = crate::db::test_support::swift_catalog("swift-written-chat-history");
         let names = |conn: &Connection, sql: &str| -> Vec<String> {
             let mut statement = conn.prepare(sql).unwrap();
-            statement.query_map([], |row| row.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+            statement.query_map([], |row| row.get(0)).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
         };
         let swift_migrations = names(&swift.conn, "SELECT identifier FROM grdb_migrations ORDER BY rowid");
         let ids: Vec<String> = registry().iter().map(|(id, _)| (*id).to_string()).collect();
@@ -750,7 +750,7 @@ mod tests {
         let plan = |sql: &str| -> String {
             let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
             let details: Vec<String> =
-                statement.query_map([], |row| row.get::<_, String>(3)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+                statement.query_map([], |row| row.get::<_, String>(3)).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap();
             details.join(" | ")
         };
         let sorted = plan("SELECT id FROM files WHERE failed = 0 ORDER BY size_bytes DESC, id DESC LIMIT 200");
@@ -1115,7 +1115,7 @@ mod tests {
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert_eq!(
             failures,
@@ -1129,7 +1129,7 @@ mod tests {
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert_eq!(owed, vec![(2, 1), (4, 6)], "owed rows stay exactly as they were");
         conn.execute("DELETE FROM files WHERE id = 1", []).unwrap();
@@ -1155,9 +1155,9 @@ mod tests {
         let plan: Vec<String> = conn
             .prepare(sql)
             .unwrap()
-            .query_map(rusqlite::params![5i64, vec![0u8; 32], "/x", vec![1u8; 32], 5i64, Option::<Vec<u8>>::None], |r| r.get::<_, String>(3))
+            .query_map(fileid_sqlite::params![5i64, vec![0u8; 32], "/x", vec![1u8; 32], 5i64, Option::<Vec<u8>>::None], |r| r.get::<_, String>(3))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         let plan = plan.join(" | ");
         assert!(plan.contains("USING INDEX") && !plan.contains("SCAN files"), "{plan}");

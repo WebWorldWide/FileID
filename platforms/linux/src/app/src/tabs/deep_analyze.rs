@@ -1573,7 +1573,7 @@ fn query_status(active: String) -> crate::channel::Receiver<StatusCounts> {
     crate::engine_client::read_db(move |conn| status_counts(conn, &active))
 }
 
-fn status_counts(conn: &rusqlite::Connection, active: &str) -> StatusCounts {
+fn status_counts(conn: &fileid_sqlite::Connection, active: &str) -> StatusCounts {
     let total_files: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM files WHERE kind IN ('image','video','pdf','doc','audio','model') \
@@ -1587,7 +1587,7 @@ fn status_counts(conn: &rusqlite::Connection, active: &str) -> StatusCounts {
             "SELECT COUNT(*) FROM files WHERE kind IN ('image','video','pdf','doc','audio','model') \
              AND failed = 0 AND (kind != 'model' OR lower(path_text) LIKE '%.obj') \
              AND (vlm_full_model IS NULL OR vlm_full_model <> ?1)",
-            rusqlite::params![active],
+            fileid_sqlite::params![active],
             |r| r.get(0),
         )
         .unwrap_or(0);
@@ -1626,7 +1626,7 @@ fn query_proposed() -> crate::channel::Receiver<Vec<ProposedRow>> {
             Ok(s) => s,
             Err(_) => return Vec::new(),
         };
-        let mapped = stmt.query_map(rusqlite::params![PROPOSED_LIMIT], |r| {
+        let mapped = stmt.query_map(fileid_sqlite::params![PROPOSED_LIMIT], |r| {
             let path: String = r.get(1)?;
             let name = std::path::Path::new(&path)
                 .file_name()
@@ -1642,7 +1642,7 @@ fn query_proposed() -> crate::channel::Receiver<Vec<ProposedRow>> {
         });
         match mapped {
             Ok(iter) => iter
-                .collect::<rusqlite::Result<Vec<_>>>()
+                .collect::<fileid_sqlite::Result<Vec<_>>>()
                 .unwrap_or_default(),
             Err(_) => Vec::new(),
         }
@@ -2185,7 +2185,7 @@ mod recommendation_tests {
 
     #[test]
     fn status_pending_uses_full_completion_model() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (
                 id INTEGER PRIMARY KEY,

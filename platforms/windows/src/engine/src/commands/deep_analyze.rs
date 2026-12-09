@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::util::sync::Mutex;
-use rusqlite::OptionalExtension;
+use fileid_sqlite::OptionalExtension;
 use super::deep_scope::{DeepScope, ScopeError};
 
 use crate::ipc::{
@@ -42,7 +42,7 @@ pub(super) fn batch_eta_seconds(rolling_fps: f64, completed: u64, total: u64) ->
 }
 
 /// Read live in the engine's selected face space; fails when the source changed or is gone.
-pub(super) fn fetch_naming(conn: &rusqlite::Connection, file_id: i64) -> Result<NamingContext> {
+pub(super) fn fetch_naming(conn: &fileid_sqlite::Connection, file_id: i64) -> Result<NamingContext> {
     let (model, processing) = naming_context::selected_space();
     naming_context::load(conn, file_id, model.as_deref(), processing)
 }
@@ -98,7 +98,7 @@ async fn single_file_backend(model_kind: &str, cancel: &Arc<AtomicBool>) -> Resu
 
 pub(crate) async fn handle_deep_analyze_file(
     sink: Sink,
-    db: Arc<Mutex<rusqlite::Connection>>,
+    db: Arc<Mutex<fileid_sqlite::Connection>>,
     payload: ipc::DeepAnalyzeFilePayload,
     cancel: Arc<AtomicBool>,
 ) {
@@ -271,7 +271,7 @@ pub(crate) async fn handle_deep_analyze_file(
 
 /// An empty folder means the whole library. Otherwise the range is the folder's children (separator-terminated, so
 /// "Takeout" never matches "Takeout - Unzipped") plus the folder path itself.
-fn folder_file_ids(db: &Arc<Mutex<rusqlite::Connection>>, folder: &str) -> rusqlite::Result<Vec<i64>> {
+fn folder_file_ids(db: &Arc<Mutex<fileid_sqlite::Connection>>, folder: &str) -> fileid_sqlite::Result<Vec<i64>> {
     let filter = deep_analyze_target_filter();
     if folder.is_empty() {
         return collect_file_ids(db, &format!("WHERE {filter}"), &[]);
@@ -291,7 +291,7 @@ fn folder_file_ids(db: &Arc<Mutex<rusqlite::Connection>>, folder: &str) -> rusql
 
 pub(crate) async fn handle_deep_analyze_folder(
     sink: Sink,
-    db: Arc<Mutex<rusqlite::Connection>>,
+    db: Arc<Mutex<fileid_sqlite::Connection>>,
     payload: ipc::DeepAnalyzeFolderPayload,
     cancel: Arc<AtomicBool>,
 ) {
@@ -303,7 +303,7 @@ pub(crate) async fn handle_deep_analyze_folder(
     let query_db = db.clone();
     let ids_result = fileid_rt::task::spawn_blocking(move || folder_file_ids(&query_db, &folder))
     .await
-    .unwrap_or_else(|join| Err(rusqlite::Error::ToSqlConversionFailure(Box::new(join))));
+    .unwrap_or_else(|join| Err(fileid_sqlite::Error::ToSqlConversionFailure(Box::new(join))));
     let ids = match ids_result {
         Ok(v) => v,
         Err(err) => {
@@ -328,7 +328,7 @@ pub(crate) async fn handle_deep_analyze_folder(
 
 pub(crate) async fn handle_deep_analyze_all(
     sink: Sink,
-    db: Arc<Mutex<rusqlite::Connection>>,
+    db: Arc<Mutex<fileid_sqlite::Connection>>,
     mut payload: ipc::DeepAnalyzeAllPayload,
     cancel: Arc<AtomicBool>,
 ) {
@@ -400,14 +400,14 @@ pub(crate) fn deep_analyze_target_filter() -> &'static str {
 }
 
 fn collect_file_ids(
-    db: &Arc<Mutex<rusqlite::Connection>>,
+    db: &Arc<Mutex<fileid_sqlite::Connection>>,
     where_clause: &str,
-    params: &[&dyn rusqlite::ToSql],
-) -> rusqlite::Result<Vec<i64>> {
+    params: &[&dyn fileid_sqlite::ToSql],
+) -> fileid_sqlite::Result<Vec<i64>> {
     let conn = db.lock();
     let sql = format!("SELECT id FROM files {} ORDER BY id", where_clause);
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(rusqlite::params_from_iter(params), |r| r.get::<_, i64>(0))?;
+    let rows = stmt.query_map(fileid_sqlite::params_from_iter(params), |r| r.get::<_, i64>(0))?;
     rows.collect()
 }
 
@@ -439,14 +439,14 @@ async fn admitted_scope_plan<T: Send + 'static>(
 
 #[cfg(test)]
 fn collect_scoped_file_ids(
-    db: &Arc<Mutex<rusqlite::Connection>>,
+    db: &Arc<Mutex<fileid_sqlite::Connection>>,
     scope: &DeepScope,
 ) -> Result<Vec<i64>> {
     collect_scoped_file_ids_cancelable(db, scope, &|| false)
 }
 
 fn collect_scoped_file_ids_cancelable(
-    db: &Arc<Mutex<rusqlite::Connection>>,
+    db: &Arc<Mutex<fileid_sqlite::Connection>>,
     scope: &DeepScope,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<i64>> {
@@ -467,7 +467,7 @@ fn collect_scoped_file_ids_cancelable(
             if cancelled() { return Err(ScopeError::Cancelled.into()); }
             let target = db.lock().query_row(&format!("SELECT id, path_text, length(CAST(path_text AS BLOB)) FROM files WHERE id = ?1 AND {filter}"), [id], |r| {
                 if r.get::<_, i64>(2)? > 131_072 {
-                    return Err(rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(ScopeError::InvalidFilePath)));
+                    return Err(fileid_sqlite::Error::FromSqlConversionFailure(1, fileid_sqlite::types::Type::Text, Box::new(ScopeError::InvalidFilePath)));
                 }
                 Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
             }).optional()?;
@@ -504,7 +504,7 @@ pub(super) fn file_left_the_scope(error: &Error) -> bool {
 }
 
 pub(super) fn scoped_catalog_path(
-    db: &Arc<Mutex<rusqlite::Connection>>,
+    db: &Arc<Mutex<fileid_sqlite::Connection>>,
     scope: &DeepScope,
     id: i64,
 ) -> Result<std::path::PathBuf> {
@@ -594,7 +594,7 @@ fn model_display_name(kind: &str) -> String {
 
 async fn run_deep_analyze_batch(
     sink: Sink,
-    db: Arc<Mutex<rusqlite::Connection>>,
+    db: Arc<Mutex<fileid_sqlite::Connection>>,
     model_kind: &str,
     file_ids: Vec<i64>,
     cancel: Arc<AtomicBool>,
@@ -816,7 +816,7 @@ async fn run_deep_analyze_batch(
                     // tag survives filtering, so keying on a source='vlm' tag row re-analyzed such files every run.
                     conn.query_row(
                         "SELECT EXISTS(SELECT 1 FROM files WHERE id=?1 AND vlm_model=?2)",
-                        rusqlite::params![file_id, model_kind],
+                        fileid_sqlite::params![file_id, model_kind],
                         |r| r.get::<_, bool>(0),
                     )
                     .unwrap_or(false)
@@ -826,7 +826,7 @@ async fn run_deep_analyze_batch(
                     conn.query_row(
                         "SELECT EXISTS(SELECT 1 FROM files \
                          WHERE id=?1 AND vlm_full_model = ?2)",
-                        rusqlite::params![file_id, model_kind],
+                        fileid_sqlite::params![file_id, model_kind],
                         |r| r.get::<_, bool>(0),
                     )
                     .unwrap_or(false)
@@ -886,7 +886,7 @@ async fn run_deep_analyze_batch(
             let conn = db.lock();
             conn.query_row(
                 "SELECT path_text FROM files WHERE id = ?1",
-                rusqlite::params![file_id],
+                fileid_sqlite::params![file_id],
                 |r| r.get::<_, String>(0),
             )
             .ok()
@@ -1025,7 +1025,7 @@ async fn run_deep_analyze_batch(
                     let named = crate::pipeline::near_duplicate_grouping::appending_sequence(name, &suffix);
                     let conn = db.lock();
                     if conn
-                        .execute("UPDATE files SET vlm_proposed_name=?1 WHERE id=?2", rusqlite::params![named, file_id])
+                        .execute("UPDATE files SET vlm_proposed_name=?1 WHERE id=?2", fileid_sqlite::params![named, file_id])
                         .is_ok()
                     {
                         out.proposed_name = Some(named);
@@ -1180,13 +1180,13 @@ mod tests {
         assert_eq!(out, "A dog sits on a couch");
     }
 
-    fn in_memory_db() -> Arc<Mutex<rusqlite::Connection>> {
+    fn in_memory_db() -> Arc<Mutex<fileid_sqlite::Connection>> {
         let conn = crate::db::test_support::memory_db();
         Arc::new(Mutex::new(conn))
     }
 
     fn insert_file(
-        db: &Arc<Mutex<rusqlite::Connection>>,
+        db: &Arc<Mutex<fileid_sqlite::Connection>>,
         path: &str,
         kind: &str,
         failed: i64,
@@ -1198,7 +1198,7 @@ mod tests {
             "INSERT INTO files \
              (path_text, path_hash, size_bytes, scanned_at, kind, extension, failed, vlm_model, vlm_description) \
              VALUES (?1, 0, 1, 0.0, ?2, '', ?3, ?4, ?5)",
-            rusqlite::params![path, kind, failed, vlm_model, vlm_description],
+            fileid_sqlite::params![path, kind, failed, vlm_model, vlm_description],
         )
         .unwrap();
         conn.last_insert_rowid()
@@ -1261,7 +1261,7 @@ mod tests {
             conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM files \
                  WHERE id=?1 AND vlm_model=?2 AND vlm_description IS NOT NULL)",
-                rusqlite::params![fid, model],
+                fileid_sqlite::params![fid, model],
                 |r| r.get::<_, bool>(0),
             )
             .unwrap_or(false)

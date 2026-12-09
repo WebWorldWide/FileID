@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use crate::util::error::{bail, ensure, format_err, Context, Result};
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -3770,7 +3770,7 @@ pub fn reconcile_pending_path_updates(db: &Arc<Mutex<Connection>>) -> usize {
             let conn = db.lock();
             conn.query_row(
                 "SELECT path_text, file_ref FROM files WHERE id = ?1",
-                rusqlite::params![file_id],
+                fileid_sqlite::params![file_id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .ok()
@@ -5560,7 +5560,7 @@ mod tests {
             .unwrap()
             .query_map([], |row| row.get(0))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert!(refs[0].is_some() && refs[1].is_none());
         let _ = std::fs::remove_dir_all(&root);

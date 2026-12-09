@@ -3,7 +3,7 @@ use crate::{
     models::clip_space,
 };
 use crate::util::error::{bail, format_err, Result};
-use rusqlite::{params, Connection};
+use fileid_sqlite::{params, Connection};
 use std::collections::{HashMap, HashSet};
 
 pub(crate) fn validate(request: &CatalogRequest) -> Result<(&str, &str, usize, bool)> {

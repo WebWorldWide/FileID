@@ -394,6 +394,8 @@ class RuntimeEgressTests(unittest.TestCase):
             "platforms/tui/src/term/sys_windows.rs",
             # fileid-rt's child processes: std::process::Command plus the waitid / WaitForSingleObject exit watchers; no sockets.
             "shared/crates/fileid-rt/src/process.rs",
+            # fileid-sqlite's hand-written declarations of the bundled SQLite C API; file I/O only, no sockets.
+            "shared/crates/fileid-sqlite/src/ffi.rs",
         })
         self.assertEqual(set(REVIEWED_NETWORK_SOURCE_SHA256), RAW_NETWORK_FILES)
         self.assertTrue(all(len(digest) == 64 for digest in REVIEWED_NETWORK_SOURCE_SHA256.values()))

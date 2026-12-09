@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use crate::util::error::{bail, format_err, Result};
 use crate::util::sync::Mutex;
-use rusqlite::Connection;
+use fileid_sqlite::Connection;
 
 use super::catalog_retrieval::KnownPeople;
 use super::chat;
@@ -460,7 +460,7 @@ pub(crate) fn load(conn: &Connection, scope: &[i64], root: Option<&super::roots:
     let mut rows: Vec<(i64, String, String, String)> = conn
         .prepare("SELECT id,path_text,kind,COALESCE(vlm_description,'') FROM files WHERE failed=0 AND kind IN ('image','video') AND id IN (SELECT value FROM json_each(?1))")?
         .query_map([&ids], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<fileid_sqlite::Result<_>>()?;
     rows.retain(|row| root.is_none_or(|root| root.contains(&row.1)));
     rows.sort_by_key(|row| order[&row.0]);
     let mut tags: HashMap<i64, Vec<String>> = HashMap::new();
@@ -478,7 +478,7 @@ pub(crate) fn load(conn: &Connection, scope: &[i64], root: Option<&super::roots:
     let mut clip: HashMap<i64, f64> = HashMap::new();
     if let Some((vector, model)) = query {
         let mut statement = conn.prepare("SELECT file_id,embedding FROM clip_embeddings WHERE model=?2 AND file_id IN (SELECT value FROM json_each(?1))")?;
-        for row in statement.query_map(rusqlite::params![&ids, model], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?)))? {
+        for row in statement.query_map(fileid_sqlite::params![&ids, model], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?)))? {
             let (id, blob) = row?;
             if let Some(cosine) = crate::models::clip_space::decode(&blob).and_then(|image| cosine(vector, &image)) {
                 clip.insert(id, cosine);

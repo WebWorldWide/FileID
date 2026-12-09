@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crate::util::error::{bail, format_err, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 
 use crate::ipc::{CatalogHit, CatalogRequest};
 use crate::ipc::CatalogNameEdit;
@@ -509,10 +509,10 @@ fn load(conn: &Connection, id: i64) -> Result<Option<Loaded>> {
     Ok(Some(Loaded { path, name, extension, evidence }))
 }
 
-fn strings(conn: &Connection, sql: &str, args: impl rusqlite::Params) -> Result<Vec<String>> {
+fn strings(conn: &Connection, sql: &str, args: impl fileid_sqlite::Params) -> Result<Vec<String>> {
     let mut statement = conn.prepare(sql)?;
     let rows = statement.query_map(args, |r| r.get::<_, String>(0))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    Ok(rows.collect::<fileid_sqlite::Result<_>>()?)
 }
 
 fn confirmed_people(conn: &Connection, id: i64, revision: &str, failed: bool) -> Result<Vec<String>> {
@@ -822,7 +822,7 @@ mod tests {
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert!(left.iter().all(|(rowid, _, _)| *rowid != newest));
         let kept: Vec<(i64, &str)> = left.iter().map(|(_, file, applied)| (*file, applied.as_str())).collect();

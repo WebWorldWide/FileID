@@ -1,6 +1,6 @@
 //! Decides when a file's text deserves a careful read. This engine's OCR has no handwriting tier, so the VLM transcription is its handwriting path.
 
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 
 pub(crate) const MINIMUM_READABLE_CHARACTERS: usize = 24;
 const GARBLED_SHARE_THRESHOLD: f64 = 0.3;
@@ -183,7 +183,7 @@ pub(crate) async fn read_text_with_model(
     Ok(parse_transcription(&reply?).map(|(text, _)| text).unwrap_or_default())
 }
 
-pub(crate) fn transcription_candidate(conn: &Connection, file_id: i64) -> rusqlite::Result<bool> {
+pub(crate) fn transcription_candidate(conn: &Connection, file_id: i64) -> fileid_sqlite::Result<bool> {
     let row: Option<(String, Option<String>, Option<String>, bool, String, bool)> = conn
         .query_row(
             "SELECT f.kind,o.text,o.source,EXISTS(SELECT 1 FROM doc_text d WHERE d.file_id=f.id AND length(trim(d.text))>0),f.path_text,f.camera_model IS NOT NULL \
@@ -198,12 +198,12 @@ pub(crate) fn transcription_candidate(conn: &Connection, file_id: i64) -> rusqli
     let tags: Vec<String> = conn
         .prepare_cached("SELECT tag FROM tags WHERE file_id=?1 AND source IN ('auto','user','vlm')")?
         .query_map(params![file_id], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<fileid_sqlite::Result<_>>()?;
     let looks_like_text = VLM_IS_THE_ONLY_TEXT_READER && path_suggests_text(std::path::Path::new(&path), has_camera);
     Ok(needs_transcription(&kind, &tags, text.as_deref(), source.as_deref(), has_doc, looks_like_text))
 }
 
-pub(crate) fn store_transcription(conn: &Connection, file_id: i64, text: &str, handwritten: bool) -> rusqlite::Result<()> {
+pub(crate) fn store_transcription(conn: &Connection, file_id: i64, text: &str, handwritten: bool) -> fileid_sqlite::Result<()> {
     conn.execute("DELETE FROM ocr_text WHERE file_id=?1", params![file_id])?;
     conn.execute(
         "INSERT INTO ocr_text (file_id, text, source, handwritten) VALUES (?1, ?2, 'vlm', ?3)",

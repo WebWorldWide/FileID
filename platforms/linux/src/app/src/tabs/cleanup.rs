@@ -2052,11 +2052,11 @@ struct RawRow {
 }
 
 #[cfg(test)]
-fn load_exact(conn: &rusqlite::Connection) -> LoadResult {
+fn load_exact(conn: &fileid_sqlite::Connection) -> LoadResult {
     load_exact_until(conn, || false).expect("exact cleanup query")
 }
 
-fn count_active(conn: &rusqlite::Connection, filter: &str) -> rusqlite::Result<usize> {
+fn count_active(conn: &fileid_sqlite::Connection, filter: &str) -> fileid_sqlite::Result<usize> {
     conn.query_row(
         &format!("SELECT COUNT(*) FROM files WHERE failed=0{filter}"),
         [],
@@ -2065,7 +2065,7 @@ fn count_active(conn: &rusqlite::Connection, filter: &str) -> rusqlite::Result<u
     .map(|count| count.max(0) as usize)
 }
 
-fn load_rows(conn: &rusqlite::Connection, ids: &[i64]) -> Result<Vec<RawRow>, String> {
+fn load_rows(conn: &fileid_sqlite::Connection, ids: &[i64]) -> Result<Vec<RawRow>, String> {
     let mut by_id = HashMap::with_capacity(ids.len());
     for chunk in ids.chunks(500) {
         let sql = format!(
@@ -2077,7 +2077,7 @@ fn load_rows(conn: &rusqlite::Connection, ids: &[i64]) -> Result<Vec<RawRow>, St
             .prepare(&sql)
             .map_err(|error| format!("Could not prepare the cleanup row query: {error}"))?;
         let rows = stmt
-            .query_map(rusqlite::params_from_iter(chunk), |row| {
+            .query_map(fileid_sqlite::params_from_iter(chunk), |row| {
                 Ok(RawRow {
                     id: row.get(0)?,
                     path: row.get(1)?,
@@ -2121,7 +2121,10 @@ fn ranked_group(
     group
 }
 
-fn load_exact_until(conn: &rusqlite::Connection, should_cancel: impl Fn() -> bool) -> LoadOutcome {
+fn load_exact_until(
+    conn: &fileid_sqlite::Connection,
+    should_cancel: impl Fn() -> bool,
+) -> LoadOutcome {
     let candidate_count = count_active(conn, "")
         .map_err(|error| format!("Could not count indexed files: {error}"))?;
     let caps = ExactCaps {
@@ -2168,12 +2171,12 @@ fn load_exact_until(conn: &rusqlite::Connection, should_cancel: impl Fn() -> boo
 }
 
 #[cfg(test)]
-fn load_similar(conn: &rusqlite::Connection) -> LoadResult {
+fn load_similar(conn: &fileid_sqlite::Connection) -> LoadResult {
     load_similar_until(conn, || false).expect("similar cleanup query")
 }
 
 fn load_similar_until(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     should_cancel: impl Fn() -> bool,
 ) -> LoadOutcome {
     let candidate_count = count_active(conn, " AND phash IS NOT NULL AND phash!=0")
@@ -2415,8 +2418,8 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
-    fn database() -> rusqlite::Connection {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+    fn database() -> fileid_sqlite::Connection {
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         conn
     }
@@ -2500,7 +2503,7 @@ mod tests {
 
     #[test]
     fn cleanup_loaders_surface_schema_and_row_failures() {
-        let missing_schema = rusqlite::Connection::open_in_memory().unwrap();
+        let missing_schema = fileid_sqlite::Connection::open_in_memory().unwrap();
         assert!(
             load_exact_until(&missing_schema, || false)
                 .err()
@@ -2514,7 +2517,7 @@ mod tests {
                 .contains("Could not count similar-image candidates")
         );
 
-        let malformed_row = rusqlite::Connection::open_in_memory().unwrap();
+        let malformed_row = fileid_sqlite::Connection::open_in_memory().unwrap();
         malformed_row
             .execute_batch(
                 "CREATE TABLE files(\
@@ -2549,7 +2552,7 @@ mod tests {
             tx.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,failed,content_hash) \
                  VALUES (?1,?2,?1,4,1,'image','jpg',0,x'0102')",
-                rusqlite::params![id, path.to_string_lossy().as_ref()],
+                fileid_sqlite::params![id, path.to_string_lossy().as_ref()],
             )
             .unwrap();
         }
@@ -2607,7 +2610,7 @@ mod tests {
                 tx.execute(
                     "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,failed,content_hash) \
                      VALUES (?1,?2,?1,8,1,'other','bin',0,x'0102')",
-                    rusqlite::params![id, path.to_string_lossy().as_ref()],
+                    fileid_sqlite::params![id, path.to_string_lossy().as_ref()],
                 )
                 .unwrap();
             }
@@ -2641,7 +2644,7 @@ mod tests {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,failed,content_hash) \
                  VALUES (?1,?2,?1,4,1,'other','bin',0,NULL)",
-                rusqlite::params![id, path.to_string_lossy().as_ref()],
+                fileid_sqlite::params![id, path.to_string_lossy().as_ref()],
             )
             .unwrap();
         }
@@ -2666,7 +2669,7 @@ mod tests {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,failed,content_hash) \
                  VALUES (?1,?2,?1,4,1,'other','bin',0,x'0102')",
-                rusqlite::params![id, path.to_string_lossy().as_ref()],
+                fileid_sqlite::params![id, path.to_string_lossy().as_ref()],
             )
             .unwrap();
         }
@@ -2789,7 +2792,7 @@ mod tests {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,failed,phash) \
                  VALUES (?1,?2,?1,4,1,'image','jpg',0,7)",
-                rusqlite::params![id, path.to_string_lossy().as_ref()],
+                fileid_sqlite::params![id, path.to_string_lossy().as_ref()],
             ).unwrap();
         }
         assert_eq!(load_similar(&conn).groups[0].total_members, 3);

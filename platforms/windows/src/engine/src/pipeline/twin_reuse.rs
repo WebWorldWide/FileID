@@ -15,7 +15,7 @@ pub const COMPLETE_IMAGE_SQL: &str = "kind = 'image' AND failed = 0 AND content_
           OR EXISTS (SELECT 1 FROM clip_embeddings c WHERE c.file_id = files.id))";
 
 /// Hashes of every image row a copy may take over. When the scan can embed (`needs_vector`), a row without a vector is not complete (scanned before CLIP was installed or lost its vector); treating it as done would skip the decode that gives it one, on every later scan.
-pub fn known_image_hashes(conn: &rusqlite::Connection, needs_vector: bool) -> rusqlite::Result<Vec<ContentHash>> {
+pub fn known_image_hashes(conn: &fileid_sqlite::Connection, needs_vector: bool) -> fileid_sqlite::Result<Vec<ContentHash>> {
     let vector = if needs_vector { " AND EXISTS (SELECT 1 FROM clip_embeddings c WHERE c.file_id = files.id)" } else { "" };
     let mut stmt = conn.prepare(&format!("SELECT content_hash FROM files WHERE {COMPLETE_IMAGE_SQL}{vector}"))?;
     let rows = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))?;

@@ -203,7 +203,7 @@ mod tests {
             .unwrap()
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert_eq!(faces, vec![(1, Some(1), vec![0, 0, 128, 63]), (3, Some(2), vec![0, 0, 128, 63])]);
         std::fs::remove_dir_all(root).ok();

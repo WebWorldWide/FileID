@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::util::error::{ensure, Context, Result};
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 use fileid_rt::sync::mpsc;
 
 use crate::coordinator::ScanCoordinator;
@@ -216,7 +216,7 @@ impl DbWriter {
                         ],
                         |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
                     )
-                    .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())
+                    .and_then(|rows| rows.collect::<fileid_sqlite::Result<Vec<_>>>())
                     .with_context(|| {
                         format!("rename-heal lookup for {}", crate::platform::redact_path_for_log(&f.path))
                     })?;
@@ -427,8 +427,8 @@ impl DbWriter {
                             );
                         }
                         // A content-identical COPY already occupies the new path: skip the heal rather than OR REPLACE-delete that row, which would orphan its FTS5 external-content index (ocr_fts/doc_fts have no delete triggers). The moved-away orphan keeps its old path for orphan-pruning; the INSERT ON CONFLICT updates the existing row.
-                        Err(rusqlite::Error::SqliteFailure(sf, _))
-                            if sf.code == rusqlite::ErrorCode::ConstraintViolation =>
+                        Err(fileid_sqlite::Error::SqliteFailure(sf, _))
+                            if sf.code == fileid_sqlite::ErrorCode::ConstraintViolation =>
                         {
                             fileid_log::debug!(
                                 id,
@@ -565,7 +565,7 @@ impl DbWriter {
                     // Capture the replaced face ids (DELETE ... RETURNING, one statement under the writer lock) so their orphaned crop JPEGs can be pruned: re-inserted faces get fresh AUTOINCREMENT ids, so otherwise face_crops/ grows unbounded across re-scans.
                     let stale_face_ids: Vec<i64> = face_delete
                         .query_map(params![file_id], |r| r.get::<_, i64>(0))?
-                        .collect::<rusqlite::Result<Vec<_>>>()
+                        .collect::<fileid_sqlite::Result<Vec<_>>>()
                         .with_context(|| format!("face delete for {}", crate::platform::redact_path_for_log(&f.path)))?;
                     let source_revision = format!("{}:{}", f.size_bytes, modified_unix.to_bits());
                     // The Mac face pipeline records its own file revision when it
@@ -686,7 +686,7 @@ impl DbWriter {
                     if let Some(twin_id) = twin {
                         let stale_face_ids: Vec<i64> = face_delete
                             .query_map(params![file_id], |r| r.get::<_, i64>(0))?
-                            .collect::<rusqlite::Result<Vec<_>>>()
+                            .collect::<fileid_sqlite::Result<Vec<_>>>()
                             .with_context(|| format!("twin face delete for {}", redacted()))?;
                         crop_ids_to_prune.extend(stale_face_ids);
                         tag_delete.execute(params![file_id]).with_context(|| format!("twin tag delete for {}", redacted()))?;
@@ -721,7 +721,7 @@ impl DbWriter {
                                     processing: r.get(7)?,
                                 })
                             })?
-                            .collect::<rusqlite::Result<Vec<_>>>()
+                            .collect::<fileid_sqlite::Result<Vec<_>>>()
                             .with_context(|| format!("twin faces read for {}", redacted()))?;
                         for face in faces {
                             let face = if mac_scan { face.without_vector() } else { face };
@@ -1277,7 +1277,7 @@ mod tests {
     use crate::db::name_sort::name_sort_key;
     use crate::pipeline::discovery::FileKind;
     use crate::pipeline::tagged::DetectedFace;
-    use rusqlite::OptionalExtension;
+    use fileid_sqlite::OptionalExtension;
     use std::path::PathBuf;
 
     #[test]
@@ -1790,8 +1790,8 @@ mod tests {
                         params![path_text, path_hash, id, path_search, crate::db::name_sort::name_sort_key(&path_text)],
                     ) {
                         Ok(_) => {}
-                        Err(rusqlite::Error::SqliteFailure(e, _))
-                            if e.code == rusqlite::ErrorCode::ConstraintViolation => {}
+                        Err(fileid_sqlite::Error::SqliteFailure(e, _))
+                            if e.code == fileid_sqlite::ErrorCode::ConstraintViolation => {}
                         Err(e) => panic!("unexpected heal error: {e}"),
                     }
                 }
@@ -1906,7 +1906,7 @@ mod tests {
                 |r| r.get::<_, String>(3),
             )
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         let plan = plan.join(" | ");
         assert!(plan.contains("USING INDEX") && !plan.contains("SCAN files"), "{plan}");
@@ -2051,7 +2051,7 @@ mod tests {
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0], (seed_id, dir.join("a.jpg").to_string_lossy().into_owned()));
@@ -2183,7 +2183,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// An NTFS `file_ref` with the high bit set exceeds `i64::MAX`, which rusqlite's `ToSql for u64` rejects, aborting the whole flush batch. Values are bitcast u64 → i64 at every bind site; the insert must succeed and still round-trip through the heal lookup.
+    /// An NTFS `file_ref` with the high bit set exceeds `i64::MAX`, which fileid-sqlite's `ToSql for u64` rejects (as rusqlite's did), aborting the whole flush batch. Values are bitcast u64 → i64 at every bind site; the insert must succeed and still round-trip through the heal lookup.
     #[test]
     fn high_bit_file_ref_does_not_abort_insert() {
         let dir = unique_tmp_dir("eng18_ref");
@@ -2397,7 +2397,7 @@ mod tests {
             .unwrap()
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert_eq!(
             faces,
@@ -2796,7 +2796,7 @@ mod twin_reuse_tests {
         let mut tags: Vec<String> = db
             .prepare("SELECT tag FROM tags WHERE file_id = ?1 ORDER BY tag").unwrap()
             .query_map(params![copy_id], |r| r.get(0)).unwrap()
-            .collect::<rusqlite::Result<_>>().unwrap();
+            .collect::<fileid_sqlite::Result<_>>().unwrap();
         tags.sort();
         assert_eq!(tags, vec!["Year_2021", "dog", "park"]);
         let clip: Vec<u8> = db.query_row("SELECT embedding FROM clip_embeddings WHERE file_id = ?1", params![copy_id], |r| r.get(0)).unwrap();
@@ -3010,7 +3010,7 @@ mod twin_reuse_tests {
             .unwrap()
             .query_map(params![path], |r| r.get(0))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap()
     }
 
@@ -3159,7 +3159,7 @@ mod heal_only_tests {
         let mut stmt = db
             .prepare("SELECT f.id, f.path_text, f.scanned_at, (SELECT count(*) FROM tags WHERE file_id = f.id) FROM files f WHERE f.path_text != '/seed' ORDER BY f.id")
             .unwrap();
-        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
     }
 
     #[test]
@@ -3261,7 +3261,7 @@ mod failure_memory_tests {
     fn given_up(conn: &Arc<Mutex<Connection>>) -> Vec<String> {
         let db = conn.lock();
         let mut stmt = db.prepare(catch_up::GIVEN_UP_SQL).unwrap();
-        stmt.query_map([catch_up::failure_context()], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+        stmt.query_map([catch_up::failure_context()], |r| r.get(0)).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
     }
 
     #[test]
@@ -3460,21 +3460,21 @@ mod rescan_preservation_tests {
             .unwrap()
             .query_map([], |r| r.get(0))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         let people = db
             .prepare("SELECT person_id FROM face_prints ORDER BY id")
             .unwrap()
             .query_map([], |r| r.get(0))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         let text = db
             .prepare("SELECT text FROM ocr_text ORDER BY file_id")
             .unwrap()
             .query_map([], |r| r.get(0))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         let failed = db.query_row("SELECT failed FROM files WHERE path_text = ?1", [PATH], |r| r.get(0)).unwrap();
         (id, tags, people, text, failed)
@@ -3569,7 +3569,7 @@ mod rescan_preservation_tests {
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         let tags: i64 = conn.lock().query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0)).unwrap();
         std::fs::remove_dir_all(&dir).ok();
@@ -3592,7 +3592,7 @@ mod rescan_preservation_tests {
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap()
     }
 

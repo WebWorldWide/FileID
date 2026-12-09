@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{params, Connection};
+use fileid_sqlite::{params, Connection};
 use fileid_json::{json, Value};
 
 use super::face_queues::{anchor, blank, id_list, journal, names, ordered, person_exists, person_json, queue_page, queue_refused};
@@ -21,7 +21,7 @@ const VERDICT_COLUMNS: &str = "person_a, person_b, same_person, confidence, vlm_
 
 type Verdicts = BTreeMap<(i64, i64), Value>;
 
-fn verdicts(conn: &Connection, pair: (i64, i64), source: i64) -> rusqlite::Result<Verdicts> {
+fn verdicts(conn: &Connection, pair: (i64, i64), source: i64) -> fileid_sqlite::Result<Verdicts> {
     let mut statement = conn.prepare(&format!(
         "SELECT {VERDICT_COLUMNS} FROM face_verifications \
          WHERE same_person=0 OR (person_a=?1 AND person_b=?2) OR person_a=?3 OR person_b=?3"
@@ -65,7 +65,7 @@ pub(crate) struct Pending {
     splits: Vec<Value>,
 }
 
-fn pending_candidates(conn: &Connection, source: i64) -> rusqlite::Result<Vec<Value>> {
+fn pending_candidates(conn: &Connection, source: i64) -> fileid_sqlite::Result<Vec<Value>> {
     let mut statement = conn.prepare(
         "SELECT face_id,person_id,score,reason,runner_up_person_id,runner_up_score,namespace,created_at \
          FROM face_review_candidates WHERE person_id=?1 ORDER BY face_id",
@@ -86,7 +86,7 @@ fn pending_candidates(conn: &Connection, source: i64) -> rusqlite::Result<Vec<Va
         .collect()
 }
 
-pub(super) fn pending_suggestions(conn: &Connection, source: i64) -> rusqlite::Result<Vec<Value>> {
+pub(super) fn pending_suggestions(conn: &Connection, source: i64) -> fileid_sqlite::Result<Vec<Value>> {
     let mut statement = conn.prepare(
         "SELECT person_id,other_person_id,score,namespace,created_at FROM face_merge_suggestions \
          WHERE person_id=?1 OR other_person_id=?1 ORDER BY person_id,other_person_id",
@@ -104,7 +104,7 @@ pub(super) fn pending_suggestions(conn: &Connection, source: i64) -> rusqlite::R
         .collect()
 }
 
-pub(super) fn pending_splits(conn: &Connection, source: i64) -> rusqlite::Result<Vec<Value>> {
+pub(super) fn pending_splits(conn: &Connection, source: i64) -> fileid_sqlite::Result<Vec<Value>> {
     let mut statement =
         conn.prepare("SELECT person_id,score,keep_json,split_json,namespace,created_at FROM face_split_suggestions WHERE person_id=?1")?;
     statement
@@ -121,16 +121,16 @@ pub(super) fn pending_splits(conn: &Connection, source: i64) -> rusqlite::Result
         .collect()
 }
 
-fn runner_up_faces(conn: &Connection, source: i64) -> rusqlite::Result<Vec<i64>> {
+fn runner_up_faces(conn: &Connection, source: i64) -> fileid_sqlite::Result<Vec<i64>> {
     let mut statement = conn.prepare("SELECT face_id FROM face_review_candidates WHERE runner_up_person_id=?1 ORDER BY face_id")?;
     statement.query_map([source], |row| row.get(0))?.collect()
 }
 
-pub(crate) fn begin(conn: &Connection, target: i64, source: i64) -> rusqlite::Result<Option<Pending>> {
+pub(crate) fn begin(conn: &Connection, target: i64, source: i64) -> fileid_sqlite::Result<Option<Pending>> {
     let (Some(keep), Some(other)) = (person_json(conn, target)?, person_json(conn, source)?) else { return Ok(None) };
     let faces = {
         let mut statement = conn.prepare("SELECT id FROM face_prints WHERE person_id=?1 ORDER BY id")?;
-        statement.query_map([source], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
+        statement.query_map([source], |row| row.get(0))?.collect::<fileid_sqlite::Result<_>>()?
     };
     Ok(Some(Pending {
         target,
@@ -148,7 +148,7 @@ pub(crate) fn begin(conn: &Connection, target: i64, source: i64) -> rusqlite::Re
 }
 
 impl Pending {
-    pub(crate) fn record(self, conn: &Connection, at: f64) -> rusqlite::Result<String> {
+    pub(crate) fn record(self, conn: &Connection, at: f64) -> fileid_sqlite::Result<String> {
         let now = verdicts(conn, ordered(self.target, self.source), self.source)?;
         let replaced: Vec<Value> =
             self.verdicts.into_iter().filter(|(key, verdict)| now.get(key) != Some(verdict)).map(|(_, verdict)| verdict).collect();
@@ -171,7 +171,7 @@ impl Pending {
     }
 }
 
-fn movable(conn: &Connection, faces: &[i64], keep: i64) -> rusqlite::Result<Vec<i64>> {
+fn movable(conn: &Connection, faces: &[i64], keep: i64) -> fileid_sqlite::Result<Vec<i64>> {
     let mut statement =
         conn.prepare("SELECT id FROM face_prints WHERE person_id=?1 AND id IN (SELECT value FROM json_each(?2)) ORDER BY id")?;
     statement
@@ -179,7 +179,7 @@ fn movable(conn: &Connection, faces: &[i64], keep: i64) -> rusqlite::Result<Vec<
         .collect()
 }
 
-fn undoable(conn: &Connection, after: &Value) -> rusqlite::Result<Option<(i64, i64, Vec<i64>)>> {
+fn undoable(conn: &Connection, after: &Value) -> fileid_sqlite::Result<Option<(i64, i64, Vec<i64>)>> {
     let (Some(keep), Some(other)) = (after["personID"].as_i64(), after["otherPersonID"].as_i64()) else { return Ok(None) };
     if person_exists(conn, other)? {
         return Ok(None);
@@ -192,13 +192,13 @@ fn undoable(conn: &Connection, after: &Value) -> rusqlite::Result<Option<(i64, i
     Ok(Some((keep, other, back)))
 }
 
-pub(crate) fn latest(conn: &Connection, at: f64) -> rusqlite::Result<Option<(String, i64, i64)>> {
+pub(crate) fn latest(conn: &Connection, at: f64) -> fileid_sqlite::Result<Option<(String, i64, i64)>> {
     let rows: Vec<(String, String)> = {
         let mut statement = conn.prepare(
             "SELECT o.id, c.after_json FROM catalog_operations o JOIN catalog_corrections c ON c.id=o.id \
              WHERE o.state='completed' AND c.kind=?1 AND o.created_at>=?2 ORDER BY o.created_at DESC, o.rowid DESC LIMIT 50",
         )?;
-        statement.query_map(params![KIND, at - WINDOW], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+        statement.query_map(params![KIND, at - WINDOW], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<fileid_sqlite::Result<_>>()?
     };
     for (id, after) in rows {
         let Ok(after) = fileid_json::from_str::<Value>(&after) else { continue };
@@ -209,11 +209,11 @@ pub(crate) fn latest(conn: &Connection, at: f64) -> rusqlite::Result<Option<(Str
     Ok(None)
 }
 
-pub(crate) fn offered(conn: &Connection, at: f64) -> rusqlite::Result<i64> {
+pub(crate) fn offered(conn: &Connection, at: f64) -> fileid_sqlite::Result<i64> {
     Ok(latest(conn, at)?.is_some() as i64)
 }
 
-pub(crate) fn list(conn: &Connection, request: &str, at: f64) -> rusqlite::Result<FaceReviewPage> {
+pub(crate) fn list(conn: &Connection, request: &str, at: f64) -> fileid_sqlite::Result<FaceReviewPage> {
     let found = latest(conn, at)?;
     Ok(FaceReviewPage {
         total: found.is_some() as i64,
@@ -225,7 +225,7 @@ pub(crate) fn list(conn: &Connection, request: &str, at: f64) -> rusqlite::Resul
 }
 
 /// Puts back the merge and split suggestions the merge cascaded away with `other`.
-pub(super) fn restore_pending(conn: &Connection, other: i64, before: &Value, at: f64) -> rusqlite::Result<()> {
+pub(super) fn restore_pending(conn: &Connection, other: i64, before: &Value, at: f64) -> fileid_sqlite::Result<()> {
     for suggestion in before["suggestions"].as_array().into_iter().flatten() {
         let (Some(a), Some(b)) = (suggestion["personID"].as_i64(), suggestion["otherPersonID"].as_i64()) else { continue };
         let both_exist: bool = conn.query_row(
@@ -256,7 +256,7 @@ pub(super) fn restore_pending(conn: &Connection, other: i64, before: &Value, at:
     Ok(())
 }
 
-pub(crate) fn undo(conn: &Connection, request: &str, before: &Value, after: &Value, at: f64) -> rusqlite::Result<FaceReviewPage> {
+pub(crate) fn undo(conn: &Connection, request: &str, before: &Value, after: &Value, at: f64) -> fileid_sqlite::Result<FaceReviewPage> {
     let Some((keep, other, faces)) = undoable(conn, after)? else {
         return Ok(FaceReviewPage { total: offered(conn, at)?, ..queue_refused(request, "undo", QUEUE, CHANGED) });
     };

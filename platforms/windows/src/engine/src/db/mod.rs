@@ -11,7 +11,7 @@ pub mod zero_byte;
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use rusqlite::{params, Connection};
+    use fileid_sqlite::{params, Connection};
 
     pub(crate) fn memory_db() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
@@ -75,7 +75,7 @@ pub(crate) mod test_support {
 use std::path::Path;
 
 use crate::util::error::{bail, format_err, Context, Result};
-use rusqlite::Connection;
+use fileid_sqlite::Connection;
 
 /// Applied at every connection open: WAL + NORMAL sync + 256 MB mmap + 64 MB cache.
 pub const SETUP_PRAGMAS: &[&str] = &[
@@ -113,7 +113,7 @@ pub fn open_writer(db_path: &Path) -> Result<Connection> {
     let conn = Connection::open(db_path)
         .with_context(|| format!("opening db at {}", db_path.display()))?;
     conn.busy_timeout(BUSY_TIMEOUT).context("setting busy timeout")?;
-    if conn.is_readonly(rusqlite::MAIN_DB).unwrap_or(false) {
+    if conn.is_readonly(fileid_sqlite::MAIN_DB).unwrap_or(false) {
         return Err(ReadOnlyDatabase.into());
     }
     for pragma in SETUP_PRAGMAS {
@@ -168,13 +168,13 @@ fn rehash_case_sensitive_paths(conn: &Connection) -> Result<()> {
     let rows: Vec<(i64, String, i64)> = tx
         .prepare("SELECT id, path_text, path_hash FROM files")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<fileid_sqlite::Result<_>>()?;
     let mut update = tx.prepare("UPDATE files SET path_hash = ?2 WHERE id = ?1")?;
     let mut changed = 0usize;
     for (id, path_text, old) in rows {
         let new = crate::util::path_safety::stable_path_hash(&path_text);
         if new != old {
-            update.execute(rusqlite::params![id, new])?;
+            update.execute(fileid_sqlite::params![id, new])?;
             changed += 1;
         }
     }
@@ -195,7 +195,7 @@ pub static UNCLEAN_PRIOR_SHUTDOWN: std::sync::atomic::AtomicBool =
 /// Ephemeral READ-ONLY connection so query handlers never contend on the writer mutex. `NO_MUTEX` is safe because each
 /// connection stays on the task that opened it; `journal_mode`/`synchronous` can't be set on a RO conn.
 pub fn open_read(db_path: &Path) -> Result<Connection> {
-    use rusqlite::OpenFlags;
+    use fileid_sqlite::OpenFlags;
     let conn = Connection::open_with_flags(
         db_path,
         OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -315,7 +315,7 @@ pub struct IntegrityCheck {
 struct IntegrityCheckState {
     cancelled: bool,
     finished: bool,
-    interrupt: Option<rusqlite::InterruptHandle>,
+    interrupt: Option<fileid_sqlite::InterruptHandle>,
 }
 
 impl IntegrityCheck {
@@ -375,8 +375,8 @@ pub fn checkpoint_truncate(conn: &Connection) -> Result<()> {
         // `execute_batch` would discard it.
         let busy = match conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get::<_, i64>(0)) {
             Ok(busy) => busy,
-            Err(rusqlite::Error::SqliteFailure(err, _))
-                if err.code == rusqlite::ErrorCode::DatabaseBusy
+            Err(fileid_sqlite::Error::SqliteFailure(err, _))
+                if err.code == fileid_sqlite::ErrorCode::DatabaseBusy
                     && attempt < MAX_ATTEMPTS =>
             {
                 std::thread::sleep(std::time::Duration::from_millis(RETRY_DELAY_MS));
@@ -671,7 +671,7 @@ mod tests {
         conn.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, body TEXT);").unwrap();
         let tx = conn.unchecked_transaction().unwrap();
         for id in 0..4000 {
-            tx.execute("INSERT INTO t VALUES(?1, ?2)", rusqlite::params![id, "x".repeat(200)]).unwrap();
+            tx.execute("INSERT INTO t VALUES(?1, ?2)", fileid_sqlite::params![id, "x".repeat(200)]).unwrap();
         }
         tx.commit().unwrap();
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
@@ -865,7 +865,7 @@ mod tests {
             .unwrap()
             .query_map([], |r| r.get(0))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert!(tables.len() > 10, "the catalog has many data tables");
         for table in tables.iter().filter(|name| !name.contains("_fts_")) {
@@ -901,10 +901,10 @@ mod tests {
         let _guard = TempDb(path.clone());
         let writer = open_writer(&path).expect("open_writer");
         let pragma = |conn: &Connection, name: &str| -> i64 {
-            conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, rusqlite::types::Value>(0))
+            conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, fileid_sqlite::types::Value>(0))
                 .map(|v| match v {
-                    rusqlite::types::Value::Integer(i) => i,
-                    rusqlite::types::Value::Text(t) if t.eq_ignore_ascii_case("wal") => 100,
+                    fileid_sqlite::types::Value::Integer(i) => i,
+                    fileid_sqlite::types::Value::Text(t) if t.eq_ignore_ascii_case("wal") => 100,
                     other => panic!("{name}: {other:?}"),
                 })
                 .unwrap()
