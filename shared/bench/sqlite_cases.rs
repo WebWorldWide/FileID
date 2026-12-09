@@ -160,6 +160,9 @@ pub fn main(impl_name: &str) {
     if std::env::args().nth(2).as_deref() == Some("oneshot") {
         return one_shot(impl_name, &dir, load);
     }
+    if std::env::args().nth(2).as_deref() == Some("rows") {
+        return row_reads(impl_name, &dir, load);
+    }
     let mut rng = bench_util::Rng(11);
 
     // Bulk insert through the dbwriter's pattern: cached INSERT, 500-row transactions.
@@ -368,6 +371,32 @@ fn open_only(impl_name: &str, dir: &Path, load: f64) {
 
 /// Statements run once each (migration checks, generated SQL): the cost of preparing through `execute` and
 /// `query_row` when nothing is reused.
+/// Separates per-row binding cost (an unsorted scan read through `query_map`) from work done entirely inside
+/// SQLite (a sort that returns one row).
+fn row_reads(impl_name: &str, dir: &Path, load: f64) {
+    let (_, mut conn) = fresh(dir, "rows.sqlite");
+    insert_rows(&mut conn, 0, ROWS, &mut bench_util::Rng(7));
+    let mut samples = Vec::new();
+    for _ in 0..RUNS {
+        let start = Instant::now();
+        let mut stmt = conn.prepare("SELECT id, path_text, size_bytes, modified_at, kind, aesthetic FROM files").unwrap();
+        let n = stmt.query_map([], list_row).unwrap().fold(0, |n, r| n + usize::from(!r.unwrap().path.is_empty()));
+        assert_eq!(n, ROWS);
+        samples.push(start.elapsed().as_nanos() as f64 / ROWS as f64);
+    }
+    record!("impl" => impl_name, "case" => "scan_rows_unsorted", "ns_per_row" => median(samples), "rows" => ROWS, "load" => load);
+    let mut samples = Vec::new();
+    for _ in 0..RUNS {
+        let start = Instant::now();
+        let n: i64 = conn
+            .query_row("SELECT count(*) FROM (SELECT path_text FROM files ORDER BY path_text DESC)", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n as usize, ROWS);
+        samples.push(start.elapsed().as_nanos() as f64 / ROWS as f64);
+    }
+    record!("impl" => impl_name, "case" => "sort_inside_sqlite", "ns_per_row" => median(samples), "rows" => ROWS, "load" => load);
+}
+
 fn one_shot(impl_name: &str, dir: &Path, load: f64) {
     let (_, mut conn) = fresh(dir, "oneshot.sqlite");
     insert_rows(&mut conn, 0, 1000, &mut bench_util::Rng(5));
