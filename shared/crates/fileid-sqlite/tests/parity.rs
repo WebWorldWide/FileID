@@ -23,18 +23,32 @@ const OS_DEPENDENT: &[&str] = &[
     "path.",
 ];
 
+/// SQLite lists the C compiler that built it among its compile options; only the build flags are compared.
+fn without_compiler(line: &str) -> String {
+    match line.find("\"COMPILER=") {
+        Some(start) => match line[start + 1..].find('"') {
+            Some(len) => format!("{}\"COMPILER\"{}", &line[..start], &line[start + len + 2..]),
+            None => line.to_owned(),
+        },
+        None => line.to_owned(),
+    }
+}
+
 fn compared(text: &str) -> String {
-    #[cfg(not(target_os = "macos"))]
-    {
-        text.lines()
-            .filter(|line| !OS_DEPENDENT.iter().any(|prefix| line.starts_with(prefix)))
-            .map(|line| format!("{line}\n"))
-            .collect()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        text.to_owned()
-    }
+    text.lines()
+        .filter(|line| {
+            #[cfg(not(target_os = "macos"))]
+            {
+                !OS_DEPENDENT.iter().any(|prefix| line.starts_with(prefix))
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let _ = line;
+                true
+            }
+        })
+        .map(|line| format!("{}\n", without_compiler(line)))
+        .collect()
 }
 
 #[test]
