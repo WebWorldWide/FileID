@@ -70,7 +70,7 @@ Invoke-Checked 'pwsh' @(
     '-CacheDir', (Join-Path $platformRoot 'dist/runtime-cache')
 )
 foreach ($required in @(
-    'FileID.exe', 'FileIDEngine.exe', 'FileID.pri',
+    'FileID.exe', 'FileIDEngine.exe', 'FileID.pri', 'e_sqlite3.dll',
     'RuntimeBundles/llama.cpp/llama-server.exe',
     'RuntimeBundles/llama.cpp/llama-mtmd-cli.exe',
     'RuntimeBundles/THIRD-PARTY-NOTICES.txt'

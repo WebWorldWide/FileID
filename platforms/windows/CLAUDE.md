@@ -32,6 +32,7 @@ platforms/windows/
 │   ├── FileID.App/        # WinUI 3 desktop app (C# + XAML)
 │   ├── FileID.Theme/      # GlassCard, LavaLamp, Sankey, motion primitives
 │   ├── FileID.IpcSchema/  # C# DTOs mirroring shared/ipc-schema/ipc.schema.json
+│   ├── FileID.Sqlite/     # the app's SQLite binding; builds e_sqlite3.dll from the engine's vendored amalgamation
 │   └── engine/            # Rust crate
 │       └── src/
 │           ├── main.rs        # stdio loop + parent-PID watchdog + WAL checkpoint
@@ -43,7 +44,7 @@ platforms/windows/
 │           └── shell/         # IFileOperation, Windows.Media.Ocr, IThumbnailProvider, …
 ├── installer/    # WiX v4 MSI + Burn bundle
 ├── build/        # build-all.ps1, publish-bundle.ps1, iterate.ps1 (+ scan_assertions.py)
-└── Tests/        # xUnit: FileID.App.Tests, FileID.IpcSchema.Tests
+└── Tests/        # xUnit: FileID.App.Tests, FileID.IpcSchema.Tests, FileID.Sqlite.Tests
 ```
 
 ## Build
@@ -86,6 +87,7 @@ In progress / not done: butler restructure P2–P4 (VLM group naming, confidence
 
 ## Conventions — WinUI 3 app
 
+- **Locked NuGet set** in `Directory.Packages.props`: Windows App SDK, Windows SDK BuildTools and Win2D ship; xUnit, the test SDK and WiX are build/test only. New packages need a `DECISIONS.md` justification. SQLite is not a package: `src/FileID.Sqlite/FileID.Sqlite.Native.targets` compiles `e_sqlite3.dll` with MSVC (x64 and ARM64) from `shared/crates/fileid-sqlite/sqlite3` with that crate's `build.rs` flags, so building the app needs the Visual Studio C++ tools for the target architecture, as the engine does.
 - **Native desktop app.** MSI/dev builds are unpackaged. Store builds wrap the same WinUI app and engine in MSIX using `store/AppxManifest.xml` and `FileIDStoreBuild=true`; Store framework dependencies replace the unpackaged bootstrapper. Self-contained .NET publish.
 - **Forced dark mode** (`RequestedTheme = Dark` + `DwmSetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE)`). **Mica window backdrop** (`MicaController`, falling back to `DesktopAcrylicController` when Mica is unsupported); GlassCard surfaces render a XAML `AcrylicBrush` in their template — real DWM materials, not a fake.
 - **Springs via `SpringScalarNaturalMotionAnimation`** — map SwiftUI `.spring(response:dampingFraction:)` 1:1 (`Period = response`, `DampingRatio = dampingFraction`).
