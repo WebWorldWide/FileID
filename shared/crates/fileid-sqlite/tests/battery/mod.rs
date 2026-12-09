@@ -996,7 +996,7 @@ fn files(o: &mut Out, dir: &Path) {
     o.res("query_only.write", q.execute("DELETE FROM g", []));
     o.val("path.file", q.path().map(|p| p.replace(&o.dir, "<dir>")));
     o.res("close", q.close().map_err(|(_, e)| e));
-    let uri = format!("file:{}?mode=ro", good.display());
+    let uri = format!("file:{}?mode=ro", uri_path(&good));
     let u = Connection::open(&uri).unwrap();
     o.res("uri.ro.write", u.execute("DELETE FROM g", []));
     o.res("uri.ro.readonly", u.is_readonly(sql::MAIN_DB));
@@ -1178,4 +1178,19 @@ fn interrupt(o: &mut Out) {
     drop(c);
     handle.interrupt();
     o.put("interrupt.after_close", "no crash");
+}
+
+/// A path as the path part of a SQLite `file:` URI: forward slashes, and on Windows no verbatim `\\?\` prefix and
+/// a leading `/` before the drive letter.
+fn uri_path(path: &Path) -> String {
+    let text = path.display().to_string();
+    if !cfg!(windows) {
+        return text;
+    }
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text).replace('\\', "/");
+    if text.as_bytes().get(1) == Some(&b':') {
+        format!("/{text}")
+    } else {
+        text
+    }
 }
