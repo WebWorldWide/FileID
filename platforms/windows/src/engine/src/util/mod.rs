@@ -34,6 +34,7 @@ pub mod sync;
 pub(crate) mod work_queue;
 pub(crate) mod zip;
 pub mod sha256;
+pub(crate) mod blake3;
 
 pub mod smart_name;
 pub(crate) mod smart_name_companions;

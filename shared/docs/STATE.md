@@ -1,5 +1,36 @@
 # FileID — State
 
+## 2026-12-09 — The `blake3` crate replaced by `util::blake3` (`agent/own-blake3`)
+
+- `platforms/windows/src/engine/src/util/blake3.rs` implements BLAKE3 `hash` and an incremental `Hasher` (the reference tree algorithm, ported from the CC0 reference and the crate's own layout). Kernels: portable; NEON 4-way and two interleaved 4-way groups (8 inputs) on aarch64; SSE4.1 (single block and 4-way) and AVX2 8-way on x86_64, picked once by `is_x86_feature_detected!` and cached (AVX2 is chosen at compile time where `+avx2` is a target feature, as in the Windows x64 build). The four call sites (`content_hash`, `discovery`, `restructure_apply`, `dbwriter` test) switched; `blake3 = "1"` is gone.
+- Identical output: the 25 official test vectors (0 to 102,400 bytes) one-shot and in 1,000-byte pieces on every available backend, a 300-case `util::prop` property (lengths 0 to 70,000, up to 6 random `update` splits, SIMD against portable), and a legacy sampled-recipe test. Every bench case's digest agreed with the crate.
+- Speed (M1 Pro, `shared/bench` `old_blake3`/`new_blake3` against blake3 1.8.8, medians of 7 alternating runs, load 4 to 9; ns per call, old/new):
+
+  | Case | crate | ours | old/new |
+  |---|---:|---:|---:|
+  | 0 B | 75.0 | 73.0 | 1.03 |
+  | 32 B | 77.5 | 74.9 | 1.04 |
+  | 100 B | 153.7 | 144.1 | 1.07 |
+  | 300 B | 369.4 | 353.5 | 1.04 |
+  | 1 KiB | 1,178.9 | 1,133.8 | 1.04 |
+  | 2 KiB | 2,422.6 | 2,188.4 | 1.11 |
+  | 3 KiB | 3,669.3 | 2,271.5 | 1.62 |
+  | **4 KiB** | **2,299.7** | **2,347.5** | **0.98** |
+  | 6 KiB | 4,804.0 | 3,364.9 | 1.43 |
+  | 7 KiB | 6,037.9 | 3,459.6 | 1.75 |
+  | 64 KiB | 35,516 | 26,551 | 1.34 |
+  | 1 MiB | 566,972 | 425,793 | 1.33 |
+  | 16 MiB | 9,068,208 | 6,826,240 | 1.33 |
+  | 30 paths of 30 to 300 B | 242.7 | 234.5 | 1.04 |
+  | 4 KiB in 1,000 B `update`s | 4,952.6 | 4,843.6 | 1.02 |
+  | 1 MiB in 1,000 B `update`s | 1,273,429 | 1,246,914 | 1.02 |
+  | legacy head 1 MiB + 4 × 64 KiB + tail 1 MiB | 1,276,732 | 945,203 | 1.35 |
+
+- **Slower: exactly 4 KiB, by 2%** (0.98 in every run). Four chunks fill one 4-way NEON pass, and that pass runs about 2% slower per block than the crate's C kernel (same instruction count; clang emits `shl`+`sri` where Rust's LLVM turns that form into the slower `shl`+`usra`, so ours uses `ushr`+`sli`). Tried and dropped: inlining the message transpose (no change), shift-xor rotations (0.94).
+- Size: stripped engine 19,012,640 → 19,012,512 B (−128 B); `__text` +3,648 B. On aarch64 the new code is 17.9 KB against the crate's 13.7 KB; the crates that left with it make up the rest. The 8-input NEON kernel keeps its rounds in a loop (3 KB instead of 10 KB, about 10% of bulk speed); unrolled it was 1.53x on bulk and +66.8 KB on the engine.
+- Lockfiles: arrayvec, blake3, constant_time_eq, cpufeatures and rustversion are gone from the engine (72 → 67 crates), CLI, TUI and GTK lockfiles (5 each); `cargo tree -i` finds none. Notices 127 → 120 crates; Flatpak sources regenerated (220 entries).
+- Not verified here: the SSE4.1 and AVX2 kernels compile and pass clippy for `x86_64-pc-windows-msvc` (with and without `+avx2`) and `x86_64-apple-darwin`, but have not run: Rosetta hung on every x86_64 binary on this machine, so the x86 test vectors run first in CI. There is no AVX-512 kernel (the crate has one), so AVX-512 hosts likely hash bulk data slower than with the crate.
+- Checks: fmt, clippy `-D warnings`, 2,212 lib tests, the policy scripts, Flatpak sources, notices, docs gate. The egress digests of `content_hash.rs` and `restructure_apply.rs` were refreshed after review: their only change is the hash call, no network change.
 ## 2026-12-09 — SQLite built without the features FileID never uses, and with memory statistics off (`agent/sqlite-trim`)
 
 - `fileid-sqlite` (engine, CLI, TUI, GTK) and the Windows app's `e_sqlite3.dll` no longer compile in FTS3/4, R*Tree, dbstat, soundex, column metadata or extension loading. Nothing in the engine, the apps or their SQL uses any of them; full-text search is FTS5, which stays. `SQLITE_DEFAULT_MEMSTATUS=0` drops SQLite's global memory counters, which nothing reads, and the lock taken on every allocation to keep them.

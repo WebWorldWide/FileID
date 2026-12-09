@@ -2578,7 +2578,7 @@ mod tests {
         let size = content.len() as u64;
         std::fs::write(&new_path, &content).unwrap();
 
-        let v001_digest = *blake3::hash(&content).as_bytes();
+        let v001_digest = crate::util::blake3::hash(&content);
 
         let conn = Arc::new(Mutex::new(crate::db::test_support::memory_db()));
         let old_path = dir.join("was_here.bin"); // never written → gone from disk

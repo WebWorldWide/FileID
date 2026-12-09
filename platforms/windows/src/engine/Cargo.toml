@@ -46,7 +46,6 @@ ring = { version = "0.17", default-features = false }
 # BLAKE3 content hashing for rename/move detection (Phase 3 identity). Faster
 # than SHA-256 on commodity CPUs, pure-Rust + SIMD (no C/C++ build dep). See
 # shared/docs/DECISIONS.md.
-blake3 = "1"
 
 # Image pipeline. fileid-image covers JPEG/PNG/GIF/BMP/WebP/TIFF; HEIC goes to
 # the OS decoder (shell/heic.rs).

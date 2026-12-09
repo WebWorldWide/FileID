@@ -22,9 +22,9 @@ pub(crate) fn path_fingerprint(path: &std::path::Path) -> SkipFingerprint {
 }
 
 pub(crate) fn path_fingerprint_text(path: &str) -> SkipFingerprint {
-    let digest = blake3::hash(path.as_bytes());
+    let digest = crate::util::blake3::hash(path.as_bytes());
     let mut fingerprint = [0_u8; 16];
-    fingerprint.copy_from_slice(&digest.as_bytes()[..16]);
+    fingerprint.copy_from_slice(&digest[..16]);
     fingerprint
 }
 

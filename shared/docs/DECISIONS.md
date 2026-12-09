@@ -5883,3 +5883,14 @@ On every path without `apple-adapters` (Windows WIC, Linux libheif tools, the pl
 **Not taken.** `SQLITE_OMIT_DEPRECATED`, `SQLITE_OMIT_SHARED_CACHE` and `SQLITE_USE_ALLOCA` saved another 18 KB but made the sorted library page and restructure reads 2.3–2.5% slower in 10 of 12 paired rounds. Behaviour-changing options (`SQLITE_DQS=0`, `SQLITE_LIKE_DOESNT_MATCH_BLOBS`) were not tried: they can change results for existing queries and catalogs.
 
 **If a feature is needed later** (for example R*Tree for map bounds), add its flag back in `build.rs`, `FileID.Sqlite.Native.targets` and both tests together.
+## 2026-12-09 — `blake3` replaced by `util::blake3`; one 2% gap at 4 KiB accepted (`agent/own-blake3`)
+
+`OWNED-STACK.md` kept `blake3` as vetted crypto. That fit `ring` and `rustls`, but FileID uses BLAKE3 only as a content fingerprint: no keys, MACs or secrets, and nothing whose timing matters. So it is a hash function like any other replaceable crate, held to the same rule. The algorithm is small and fully specified, the official test vectors pin it, and the reference implementation is CC0. The crate pulled arrayvec, constant_time_eq, cpufeatures and rustversion into all four lockfiles and compiled C (NEON) or assembly (x86) through `cc`.
+
+**What it gives.** Identical digests; 1.02x to 1.75x faster on every case but one; the stripped engine 128 B smaller; five crates out of every lockfile (`STATE.md` 2026-12-09). Bulk hashing is 1.33x faster because the NEON path interleaves two independent 4-lane groups, which hides the NEON add/rotate latency that limits a single 4-way pass on Apple cores.
+
+**The one slower case.** Exactly four chunks (4 KiB) is 2% slower: that input is one 4-way pass, and our 4-way kernel is about 2% slower per block than the crate's clang-compiled C. The difference is the rotate form LLVM picks from Rust intrinsics; matching clang would need inline assembly, which is not worth adding for 47 ns on one size. Every other size, including all the sizes the scan hashes in bulk, is faster.
+
+**Size against speed.** Unrolled, the 8-input kernel was 1.53x on bulk but added 66.8 KB to the engine. Rolling its rounds into a loop costs about 10% of bulk speed and brings the engine below the crate's size. The 4-way, SSE4.1 and AVX2 kernels stay unrolled, because rolling them cost 10% to 20%.
+
+**Known risk.** The x86 kernels (SSE4.1, AVX2) were compiled and linted here but first run in CI; Rosetta could not run x86_64 binaries on the dev Mac. There is no AVX-512 kernel, which the crate had, so bulk hashing on AVX-512 machines is probably slower than before. Adding one is a measured follow-up if Windows profiling shows hashing matters there.
