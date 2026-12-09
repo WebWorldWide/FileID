@@ -326,7 +326,70 @@ fn aiff_pcm(bits: u16, n_channels: u16) -> Res<()> {
     channel_count_ok(n_channels)
 }
 
-/// `at` is the offset of `FORM`. AIFF carries no tags the reader looks at.
+/// AIFF text chunks are meant to be ASCII; UTF-8 is kept, anything else is read as Latin-1.
+fn aiff_text(raw: &[u8]) -> String {
+    match std::str::from_utf8(raw) {
+        Ok(s) => s.to_owned(),
+        Err(_) => raw.iter().map(|b| char::from(*b)).collect(),
+    }
+}
+
+/// A larger `NAME` or `AUTH` chunk is skipped rather than read.
+const MAX_AIFF_TEXT: u32 = 64 * 1024;
+/// Chunks walked after `SSND` looking for tags.
+const MAX_AIFF_TRAILING: usize = 64;
+
+fn is_aiff_tag(kind: &[u8; 4]) -> bool {
+    matches!(kind, b"NAME" | b"AUTH" | b"ID3 " | b"id3 ")
+}
+
+/// Reads the tag chunk of `len` bytes at the cursor and leaves the cursor where it was. A malformed
+/// chunk, or an ID3v2 tag that runs past its chunk, adds nothing.
+fn aiff_tag_chunk<R: Read + Seek>(c: &mut Cur<'_, R>, kind: &[u8; 4], len: u32, tags: &mut Vec<Tag>) {
+    let start = c.pos;
+    match kind {
+        b"NAME" | b"AUTH" => {
+            if len <= MAX_AIFF_TEXT
+                && let Ok(raw) = c.bytes(u64::from(len))
+            {
+                let field = if kind == b"NAME" { Field::Title } else { Field::Artist };
+                crate::keep(tags, Tag::text(field, aiff_text(&raw)));
+            }
+        }
+        _ => {
+            if let Ok((found, end)) = crate::id3v2::read(c.inp, start)
+                && end <= start + u64::from(len)
+            {
+                for t in found {
+                    crate::keep(tags, t);
+                }
+            }
+        }
+    }
+    c.pos = start;
+}
+
+/// Tag chunks after `SSND` (where ffmpeg puts its `ID3 ` chunk). They never decide whether the file
+/// is read: any malformed chunk just ends the walk.
+fn aiff_trailing_tags<R: Read + Seek>(c: &mut Cur<'_, R>, chunks: &mut Chunks, ssnd_len: u32, tags: &mut Vec<Tag>) {
+    if ssnd_len < 8 || c.skip(u64::from(ssnd_len - 8)).is_err() {
+        return;
+    }
+    for _ in 0..MAX_AIFF_TRAILING {
+        let Ok(Some((kind, len))) = chunks.next(c, |_| true) else {
+            return;
+        };
+        if is_aiff_tag(&kind) {
+            aiff_tag_chunk(c, &kind, len, tags);
+        }
+        if c.skip(u64::from(len)).is_err() {
+            return;
+        }
+    }
+}
+
+/// `at` is the offset of `FORM`. Tags come from `NAME` (title), `AUTH` (artist) and ID3v2 tags in
+/// `ID3 `/`id3 ` chunks, in chunk order; `ANNO` and `(c) ` have no key.
 pub(crate) fn read_aiff<R: Read + Seek>(inp: &mut Input<R>, at: u64) -> Res<Vec<Tag>> {
     let mut c = Cur::new(inp, at);
     if &c.arr::<4>()? != b"FORM" {
@@ -335,8 +398,9 @@ pub(crate) fn read_aiff<R: Read + Seek>(inp: &mut Input<R>, at: u64) -> Res<Vec<
     let riff_len = c.be32()?;
     let form = c.arr::<4>()?;
     let mut chunks = Chunks::new(riff_len, Order::Big);
+    let mut tags = Vec::new();
     loop {
-        let Some((tag, _len)) = chunks.next(&mut c, |t| matches!(t, b"COMM" | b"SSND"))? else {
+        let Some((tag, len)) = chunks.next(&mut c, |t| matches!(t, b"COMM" | b"SSND") || is_aiff_tag(t))? else {
             return Err(Bad);
         };
         match &tag {
@@ -378,13 +442,18 @@ pub(crate) fn read_aiff<R: Read + Seek>(inp: &mut Input<R>, at: u64) -> Res<Vec<
                     return Err(Bad);
                 }
             }
-            _ => {
+            b"SSND" => {
                 let offset = c.be32()?;
                 let block = c.be32()?;
                 if offset != 0 || block != 0 {
                     return Err(Bad);
                 }
-                return Ok(Vec::new());
+                aiff_trailing_tags(&mut c, &mut chunks, len, &mut tags);
+                return Ok(tags);
+            }
+            _ => {
+                aiff_tag_chunk(&mut c, &tag, len, &mut tags);
+                c.skip(u64::from(len))?;
             }
         }
     }

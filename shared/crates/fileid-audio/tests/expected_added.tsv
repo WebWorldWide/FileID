@@ -1,0 +1,149 @@
+adts_id3v1.aac	3
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings
+aifc_id3_after_ssnd.aifc	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+aiff_bad_id3_chunk.aiff	1
+title	text	Kept Title
+aiff_empty_fields.aiff	1
+artist	text	Ada Marlowe
+aiff_huge_name.aiff	0
+aiff_id3_prefix.aiff	2
+title	text	Prefix
+title	text	Sunrise Over Quiet Hills
+aiff_text_chunks.aiff	2
+title	text	Café Ünïcode 日本語 🎵
+artist	text	Björk Guðmundsdóttir
+aiff_truncated_trailing.aiff	1
+title	text	Kept Title
+caf_info_after_data.caf	1
+title	text	Sunrise Over Quiet Hills
+caf_info_cut.caf	2
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+caf_info_empty.caf	1
+artist	text	Ada Marlowe
+caf_info_huge_size.caf	0
+caf_info_truncated.caf	2
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+caf_info_unicode.caf	3
+title	text	Café Ünïcode 日本語 🎵
+artist	text	Björk Guðmundsdóttir
+album	text	Всё время
+ffmpeg.caf	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+ffmpeg_aac.mka	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+ffmpeg_alac.caf	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+ffmpeg_flac_unicode.mka	4
+title	text	Café Ünïcode 日本語 🎵
+artist	text	Björk Guðmundsdóttir
+album	text	Всё время
+album_artist	text	Björk Guðmundsdóttir
+ffmpeg_id3.aiff	5
+title	text	Sunrise Over Quiet Hills
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+ffmpeg_mp3.mka	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+ffmpeg_opus.mka	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+ffmpeg_opus.webm	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+ffmpeg_tags.aiff	1
+title	text	Sunrise Over Quiet Hills
+ffmpeg_video.mkv	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+id3v1_1_latin1.mp3	3
+title	text	Café del Mar
+artist	text	Ada Marlowe
+album	text	Field Recordings
+id3v1_empty_title.mp3	1
+artist	text	Ada Marlowe
+id3v2_title_id3v1_rest.mp3	3
+title	text	V2 Title
+artist	text	V1 Artist
+album	text	V1 Album
+mkv_empty_values.webm	1
+title	text	Second Title
+mkv_huge_tagstring.mka	1
+title	text	Before Huge
+mkv_no_targets.mka	4
+title	text	Segment Title
+album	text	Album Without Targets
+album_artist	text	First Artist
+album_artist	text	Second Artist
+mkv_scoped_targets.mka	1
+title	text	Track Title
+mkv_second_seekhead.mka	2
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+mkv_seekhead_bad_pos.mka	1
+title	text	Only Segment Title
+mkv_targets.mka	4
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+title	text	Café Ünïcode 日本語 🎵
+artist	text	Björk Guðmundsdóttir
+mkv_truncated_tags.mka	1
+title	text	Complete Tag
+trunc_ffmpeg_20.caf	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+trunc_ffmpeg_50.caf	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+trunc_ffmpeg_90.caf	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+trunc_ffmpeg_opus_50.mka	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+trunc_ffmpeg_opus_90.mka	4
+title	text	Sunrise Over Quiet Hills
+artist	text	Ada Marlowe
+album	text	Field Recordings, Vol. 2
+album_artist	text	Marlowe & The Hills
+trunc_ffmpeg_tags_20.aiff	1
+title	text	Sunrise Over Quiet Hills
+trunc_ffmpeg_tags_50.aiff	1
+title	text	Sunrise Over Quiet Hills
+trunc_ffmpeg_tags_90.aiff	1
+title	text	Sunrise Over Quiet Hills
