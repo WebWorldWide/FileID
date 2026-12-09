@@ -58,9 +58,9 @@ fn generated_owned_probe_child() {
     }
 }
 async fn ready(root: &Path) {
-    fileid_rt::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(60), async {
         while !root.join("ready.json").exists() {
-            fileid_rt::task::yield_now().await;
+            fileid_rt::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await

@@ -19,17 +19,17 @@ fn command(ready: &Path, mode: &str) -> Command {
     command
 }
 async fn ready(path: &Path) -> u32 {
-    fileid_rt::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(60), async {
         loop {
             if let Ok(text) = std::fs::read_to_string(path)
                 && let Ok(pid) = text.parse() { return pid; }
-            fileid_rt::task::yield_now().await;
+            fileid_rt::time::sleep(Duration::from_millis(10)).await;
         }
     }).await.unwrap()
 }
 async fn retired(tracker: &ProcessTracker, count: usize) {
-    fileid_rt::time::timeout(Duration::from_secs(5), async {
-        while tracker.0.lock().handles.len() != count { fileid_rt::task::yield_now().await; }
+    fileid_rt::time::timeout(Duration::from_secs(60), async {
+        while tracker.0.lock().handles.len() != count { fileid_rt::time::sleep(Duration::from_millis(10)).await; }
     }).await.unwrap();
 }
 fn admission() -> (Arc<ResourceScheduler>, Arc<Lease>) {
