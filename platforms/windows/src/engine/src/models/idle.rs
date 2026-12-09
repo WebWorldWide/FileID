@@ -118,6 +118,7 @@ mod tests {
 
     #[test]
     fn parks_after_the_idle_period_and_reloads_on_next_use() {
+        let _sweeps = SWEEPS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         static LOADS: AtomicUsize = AtomicUsize::new(0);
         static DROPS: AtomicUsize = AtomicUsize::new(0);
         static SLOT: IdleSlot<Model> = IdleSlot::new("test-model", Duration::from_secs(60));
@@ -141,17 +142,21 @@ mod tests {
         assert!(!SLOT.is_loaded());
     }
 
+    /// Held by tests that sweep every registered slot, and by tests a sweep would disturb.
+    static SWEEPS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn using_a_model_restarts_its_idle_period() {
-        static SLOT: IdleSlot<u32> = IdleSlot::new("test-restart", Duration::from_millis(400));
+        let _sweeps = SWEEPS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // A minute's idle period and explicit instants: the background sweeper never parks it mid-test.
+        static SLOT: IdleSlot<u32> = IdleSlot::new("test-restart", Duration::from_secs(60));
         SLOT.with(|| Ok(1), |_| ()).unwrap();
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(200));
         SLOT.with(|| Ok(1), |_| ()).unwrap();
-        std::thread::sleep(Duration::from_millis(250));
-        assert!(!SLOT.park_idle(Instant::now()), "500 ms since the load but only 250 ms since the last use");
+        let used = Instant::now();
+        assert!(!SLOT.park_idle(used + Duration::from_millis(59_900)), "60.1 s since the load but 59.9 s since the last use");
         assert!(SLOT.is_loaded());
-        std::thread::sleep(Duration::from_millis(250));
-        assert!(SLOT.park_idle(Instant::now()), "500 ms since the last use parks it");
+        assert!(SLOT.park_idle(used + Duration::from_secs(60)), "60 s since the last use parks it");
     }
 
     #[test]
