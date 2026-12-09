@@ -243,6 +243,13 @@ jobs:
           for crate in fileid-rt fileid-http; do
             (cd "$GITHUB_WORKSPACE/shared/crates/$crate" && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
           done
+      - name: SQLite binding crate — clippy and tests
+        if: matrix.cross == false
+        working-directory: shared/crates/fileid-sqlite
+        # The amalgamation compiles with MSVC only here; the parity test replays the rusqlite 0.43 golden on Windows.
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
 
       - name: Verify binary exists
         shell: pwsh
