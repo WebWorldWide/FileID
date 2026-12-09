@@ -89,22 +89,13 @@
         }
       },
       "fileid.sqlite": {
-        "type": "Project",
-        "dependencies": {
-          "SQLitePCLRaw.lib.e_sqlite3": "[3.53.3, )"
-        }
+        "type": "Project"
       },
       "Microsoft.CodeCoverage": {
         "type": "CentralTransitive",
         "requested": "[17.14.2, )",
         "resolved": "17.14.2",
         "contentHash": "ClUZus3UFavgM3ut4t0cfH7WHgrhc9RP1VCduJpmEGdt8Qn8NsF1IxP3GaUb2rnPck1HIO+IYSmIMZxeftCfhA=="
-      },
-      "SQLitePCLRaw.lib.e_sqlite3": {
-        "type": "CentralTransitive",
-        "requested": "[3.53.3, )",
-        "resolved": "3.53.3",
-        "contentHash": "ZXiSbBkrlw2Of/dBqny/qtQol7dlThrUD8zH/jkQicCFm2yn2BbhKsQW0+YHAzhANWz4ZJCz7gvo88BwluVhkA=="
       }
     }
   }

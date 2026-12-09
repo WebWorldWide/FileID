@@ -9,6 +9,13 @@
 - **Who hits it.** The reservation applied on Windows (WIC), Linux (`heif-dec`) and the plain Mac engine that the CLI and TUI spawn. The Mac app's engine (`apple-adapters`) decodes through ImageIO and never took this path. The BMP change is Mac-plain only. Windows and Linux HEIC throughput is still unmeasured.
 - Checks: fmt, clippy `-D warnings`, 2,204 lib tests, egress gate (the `shell/mod.rs` digest was refreshed after review: no network change) and docs gate. Adlon was mounted read-only throughout; the folder's stat manifest (1,241 entries) was the same before and after.
 
+## 2026-12-09 — Windows app builds its own `e_sqlite3.dll` (`agent/own-e-sqlite3`)
+
+- `platforms/windows/src/FileID.Sqlite/FileID.Sqlite.Native.targets` compiles `e_sqlite3.dll` with MSVC from the vendored SQLite 3.54.1 in `shared/crates/fileid-sqlite` during the normal MSBuild build (x64 and arm64, `/O2 /Gy /Gw /MT /guard:cf /Brepro`, `/CETCOMPAT` on x64, the engine's `-D` flags plus `SQLITE_API=__declspec(dllexport)`). `SQLitePCLRaw.lib.e_sqlite3` (a prebuilt SQLite 3.53.3) is gone; the app and the engine now ship one SQLite version.
+- Measured: DLL x64 1,978,880 → 1,821,184 B (−8.0%), arm64 1,814,528 → 1,656,320 B (−8.7%). Hosted CI jobs 8:38 (x64) and 4:31 (arm64), inside the 8:32–11:03 and 4:21–4:54 of the five previous runs; the Debug step grows by 12–28 s because SQLite compiles once per job.
+- Checks: app x64 and arm64 (build, publish, `FileID.Sqlite.Tests` with a new version-and-flags test, App and IPC tests, smoke) and the Store MSIX pass; `windows-app.yml` now checks the published DLL's presence, machine type and version, and `publish-store.ps1` requires it in the MSIX.
+- Differences from the package's build: the engine's flags, so double-quoted string literals are accepted (the package had `DQS=0`); no geopoly, session, preupdate hook, snapshot or math functions (the app's SQL uses none); DBSTAT, STAT4, SOUNDEX, API_ARMOR and LOAD_EXTENSION compiled in, with extension loading still off at run time. A developer building the app now needs the VS C++ tools for the target architecture, which the engine already needed. The MSI is built only in release runs and was not exercised here.
+
 ## 2026-12-09 — proptest replaced by an in-tree property-test helper (`agent/proptest`)
 
 - `platforms/windows/src/engine/src/util/prop.rs` (202 lines, 50 of them its own tests; compiled only for tests) replaces the `proptest` dev-dependency in the 15 property tests in `ipc`, `pipeline::dbwriter`, `pipeline::face_clustering`, `util::hmac`, `util::path_safety` and `util::zip`. It has a splitmix64 generator, integer, byte, `Vec`, alphabet-string and non-control-character generators, and `check(name, cases, generate, property)`.

@@ -2,7 +2,8 @@
   <!--
     xUnit tests for FileID.Sqlite. Plain net10.0, so they run on macOS and
     Linux as well as Windows. FILEID_SQLITE_NATIVE=<path> runs them against
-    another SQLite build (for example the OS library) instead of e_sqlite3.
+    another SQLite build (for example the OS library) instead of the e_sqlite3
+    FileID.Sqlite builds, and skips the test that pins that build.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
