@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::util::error::{bail, format_err, Result};
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 
 use super::face_review::page;
 use crate::ipc::sink::Sink;
@@ -116,9 +116,9 @@ fn crop_space(faces_dir: &Path, model: &str, processing: &str) -> CropSpace {
     (faces_dir.to_path_buf(), model.to_string(), processing.to_string())
 }
 
-fn scan_old_crops(conn: &Connection, model: &str, processing: &str, faces_dir: &Path) -> rusqlite::Result<Vec<i64>> {
+fn scan_old_crops(conn: &Connection, model: &str, processing: &str, faces_dir: &Path) -> fileid_sqlite::Result<Vec<i64>> {
     let mut statement = conn.prepare(&format!("SELECT fp.id {ELIGIBLE_FACES} ORDER BY fp.id"))?;
-    let faces: Vec<i64> = statement.query_map(params![model, processing], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let faces: Vec<i64> = statement.query_map(params![model, processing], |row| row.get(0))?.collect::<fileid_sqlite::Result<_>>()?;
     Ok(faces
         .into_iter()
         .filter(|face| {
@@ -134,7 +134,7 @@ fn json_ids(ids: &[i64]) -> String {
 
 /// Faces whose refresh failed because the photo no longer matches the catalog. Updating cannot help until a rescan
 /// reads the photo again, so they are not counted as outdated meanwhile.
-fn unrefreshable_faces(conn: &Connection, model: &str, processing: &str) -> rusqlite::Result<Vec<i64>> {
+fn unrefreshable_faces(conn: &Connection, model: &str, processing: &str) -> fileid_sqlite::Result<Vec<i64>> {
     let mut statement = conn.prepare(
         "SELECT b.face_id, f.path_text, f.size_bytes, f.modified_at FROM face_refresh_backlog b \
          JOIN face_prints fp ON fp.id=b.face_id JOIN files f ON f.id=fp.file_id \
@@ -155,7 +155,7 @@ fn unrefreshable_faces(conn: &Connection, model: &str, processing: &str) -> rusq
 
 /// Mac crops without the upright stamp may be sideways, and their vectors were embedded from those crops. Refreshing a
 /// face rewrites its crop with the stamp, which takes it out of this set.
-fn stale_crops(conn: &Connection, model: &str, processing: &str, faces_dir: &Path) -> rusqlite::Result<Vec<i64>> {
+fn stale_crops(conn: &Connection, model: &str, processing: &str, faces_dir: &Path) -> fileid_sqlite::Result<Vec<i64>> {
     if !processing.starts_with(super::face_clustering_mac::MAC_PREFIX) || faces_dir.join(CROPS_VERIFIED).exists() {
         return Ok(Vec::new());
     }
@@ -187,7 +187,7 @@ fn stale_crops(conn: &Connection, model: &str, processing: &str, faces_dir: &Pat
     Ok(stale)
 }
 
-fn outdated_in(conn: &Connection, model: &str, processing: &str, faces_dir: Option<&Path>) -> rusqlite::Result<i64> {
+fn outdated_in(conn: &Connection, model: &str, processing: &str, faces_dir: Option<&Path>) -> fileid_sqlite::Result<i64> {
     let stale = match faces_dir {
         Some(dir) => stale_crops(conn, model, processing, dir)?.len() as i64,
         None => 0,
@@ -201,11 +201,11 @@ fn outdated_in(conn: &Connection, model: &str, processing: &str, faces_dir: Opti
     Ok(counted + stale)
 }
 
-pub(crate) fn outdated(conn: &Connection, model: &str, processing: &str) -> rusqlite::Result<i64> {
+pub(crate) fn outdated(conn: &Connection, model: &str, processing: &str) -> fileid_sqlite::Result<i64> {
     outdated_in(conn, model, processing, crate::paths::faces_dir().ok().as_deref())
 }
 
-pub(crate) fn status(conn: &Connection, model: Option<&str>, processing: &str) -> rusqlite::Result<FaceRefreshStatus> {
+pub(crate) fn status(conn: &Connection, model: Option<&str>, processing: &str) -> fileid_sqlite::Result<FaceRefreshStatus> {
     let job: Option<(String, f64, String)> = conn
         .query_row("SELECT state, progress, recipe_json FROM catalog_jobs WHERE id=?1 AND kind=?2", params![JOB_ID, JOB_KIND], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get::<_, Option<String>>(2)?.unwrap_or_default()))
@@ -246,7 +246,7 @@ pub(crate) fn status(conn: &Connection, model: Option<&str>, processing: &str) -
     })
 }
 
-pub(crate) fn status_page(conn: &Connection, request: &str) -> rusqlite::Result<FaceReviewPage> {
+pub(crate) fn status_page(conn: &Connection, request: &str) -> fileid_sqlite::Result<FaceReviewPage> {
     let refresh = status(conn, current_model().as_deref(), processing())?;
     Ok(FaceReviewPage {
         total: refresh.pending,
@@ -269,11 +269,11 @@ pub fn recover(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn seed(conn: &Connection, model: &str, processing: &str, at: f64) -> rusqlite::Result<()> {
+pub(crate) fn seed(conn: &Connection, model: &str, processing: &str, at: f64) -> fileid_sqlite::Result<()> {
     seed_in(conn, model, processing, at, crate::paths::faces_dir().ok().as_deref())
 }
 
-fn seed_in(conn: &Connection, model: &str, processing: &str, at: f64, faces_dir: Option<&Path>) -> rusqlite::Result<()> {
+fn seed_in(conn: &Connection, model: &str, processing: &str, at: f64, faces_dir: Option<&Path>) -> fileid_sqlite::Result<()> {
     if let Some(dir) = faces_dir {
         OLD_CROPS.lock().remove(&crop_space(dir, model, processing));
         let stale = json_ids(&stale_crops(conn, model, processing, dir)?);
@@ -366,7 +366,7 @@ pub(crate) fn classify(path: &Path, roots: &[PathBuf]) -> Source {
     Source::Missing
 }
 
-pub(crate) fn roots(conn: &Connection) -> rusqlite::Result<Vec<PathBuf>> {
+pub(crate) fn roots(conn: &Connection) -> fileid_sqlite::Result<Vec<PathBuf>> {
     let mut statement = conn.prepare("SELECT path FROM library_roots")?;
     statement.query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?.collect()
 }
@@ -389,7 +389,7 @@ pub(crate) struct Pending {
     pub modified: Option<f64>,
 }
 
-pub(crate) fn next_batch(conn: &Connection, model: &str, processing: &str, limit: usize) -> rusqlite::Result<Vec<Pending>> {
+pub(crate) fn next_batch(conn: &Connection, model: &str, processing: &str, limit: usize) -> fileid_sqlite::Result<Vec<Pending>> {
     let mut statement = conn.prepare(
         "SELECT b.face_id, fp.file_id, fp.bbox, f.path_text, f.size_bytes, f.modified_at FROM face_refresh_backlog b \
          JOIN face_prints fp ON fp.id=b.face_id JOIN files f ON f.id=fp.file_id \
@@ -481,7 +481,7 @@ fn valid(vector: &[f32]) -> bool {
     vector.len() == 128 && vector.iter().all(|value| value.is_finite()) && (0.95..=1.05).contains(&norm)
 }
 
-pub(crate) fn persist(conn: &Connection, model: &str, processing: &str, batch: &[Pending], outcomes: &[(i64, Outcome)], at: f64) -> rusqlite::Result<Vec<i64>> {
+pub(crate) fn persist(conn: &Connection, model: &str, processing: &str, batch: &[Pending], outcomes: &[(i64, Outcome)], at: f64) -> fileid_sqlite::Result<Vec<i64>> {
     let tx = conn.unchecked_transaction()?;
     let mut saved = Vec::new();
     for (face, outcome) in outcomes {

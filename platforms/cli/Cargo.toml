@@ -36,9 +36,8 @@ fileid-engine = { path = "../windows/src/engine", default-features = false }
 
 # All of the following are already engine dependencies; declaring them here at
 # the same versions means Cargo unifies them (no new crates in the lock graph).
-# rusqlite for the read/write SQL the CLI runs against the engine's DB; the
-# engine's wider feature set (blob/limits/fallible_uint) is unified in.
-rusqlite   = { version = "0.43", features = ["bundled"] }
+# The engine's SQLite binding, for the read/write SQL the CLI runs against the engine's DB.
+fileid-sqlite = { version = "0.1.0", path = "../../shared/crates/fileid-sqlite" }
 fileid-json = { version = "0.1.0", path = "../../shared/crates/fileid-json" }
 
 [profile.release]

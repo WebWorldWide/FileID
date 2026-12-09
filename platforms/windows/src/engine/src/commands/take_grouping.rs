@@ -10,7 +10,7 @@ use crate::pipeline::take_scoring::round4;
 use crate::util::smart_name_style as style;
 use crate::util::error::Result;
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 use crate::util::sha256::Sha256;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -218,7 +218,7 @@ pub(crate) fn proposals(conn: &Connection, request: &CatalogRequest) -> Result<C
                 r.get::<_, f64>(6)?,
             ))
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     let mut file = conn.prepare_cached("SELECT path_text,created_at FROM files WHERE id=?1 AND failed=0")?;
     let mut groups = Vec::new();
     for (key, media, relation, members, evidence, similarity, captured_at) in rows {
@@ -265,7 +265,7 @@ pub(crate) fn proposals(conn: &Connection, request: &CatalogRequest) -> Result<C
 fn ids(conn: &Connection, sql: &str) -> Result<HashSet<i64>> {
     let mut statement = conn.prepare(sql)?;
     let rows = statement.query_map([], |r| r.get::<_, i64>(0))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    Ok(rows.collect::<fileid_sqlite::Result<_>>()?)
 }
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);

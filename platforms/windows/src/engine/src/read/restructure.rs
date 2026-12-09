@@ -1,7 +1,7 @@
 use crate::util::hex;
 use std::path::{Path, PathBuf};
 
-use rusqlite::Connection;
+use fileid_sqlite::Connection;
 
 use crate::pipeline::discovery::FileKind;
 use crate::pipeline::restructure::{FileForClassify, PlannedIdentity};
@@ -105,7 +105,7 @@ pub fn unambiguous_person_name(
         .flatten()
 }
 
-pub fn plan_row_to_file(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileForClassify> {
+pub fn plan_row_to_file(row: &fileid_sqlite::Row<'_>) -> fileid_sqlite::Result<FileForClassify> {
     let kind: String = row.get(2)?;
     let names: Option<String> = row.get(8)?;
     let person_name = unambiguous_person_name(
@@ -137,12 +137,12 @@ pub fn plan_row_to_file(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileForClas
 /// `None` when the library is empty. The component prefix of a sorted set's first and last members bounds every member,
 /// so only two rows are read. When that shared folder sits inside a scanned library root, the root is the answer, so a
 /// library already organized under its root plans no moves.
-pub fn library_root(conn: &Connection) -> rusqlite::Result<Option<(PathBuf, i64)>> {
+pub fn library_root(conn: &Connection) -> fileid_sqlite::Result<Option<(PathBuf, i64)>> {
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM files WHERE failed = 0", [], |row| row.get(0))?;
     if count == 0 {
         return Ok(None);
     }
-    let edge = |order: &str| -> rusqlite::Result<PathBuf> {
+    let edge = |order: &str| -> fileid_sqlite::Result<PathBuf> {
         conn.query_row(
             &format!("SELECT path_text FROM files WHERE failed = 0 ORDER BY path_text {order} LIMIT 1"),
             [],
@@ -156,9 +156,9 @@ pub fn library_root(conn: &Connection) -> rusqlite::Result<Option<(PathBuf, i64)
     Ok(Some((enclosing_scan_root(conn, &shared_folder)?.unwrap_or(shared_folder), count)))
 }
 
-fn enclosing_scan_root(conn: &Connection, folder: &Path) -> rusqlite::Result<Option<PathBuf>> {
+fn enclosing_scan_root(conn: &Connection, folder: &Path) -> fileid_sqlite::Result<Option<PathBuf>> {
     let mut stmt = conn.prepare("SELECT path FROM library_roots WHERE enabled = 1")?;
-    let roots = stmt.query_map([], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let roots = stmt.query_map([], |row| row.get::<_, String>(0))?.collect::<fileid_sqlite::Result<Vec<_>>>()?;
     Ok(roots
         .into_iter()
         .map(PathBuf::from)
@@ -215,9 +215,9 @@ mod tests {
         let files = conn
             .prepare(PLAN_FILES_SQL)
             .unwrap()
-            .query_map(rusqlite::params![root, prefix, upper], plan_row_to_file)
+            .query_map(fileid_sqlite::params![root, prefix, upper], plan_row_to_file)
             .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
+            .collect::<fileid_sqlite::Result<Vec<_>>>()
             .unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].kind, FileKind::Image);

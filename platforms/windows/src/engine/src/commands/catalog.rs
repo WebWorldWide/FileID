@@ -4,7 +4,7 @@ use crate::ipc::{
 };
 use crate::util::error::{bail, format_err, Result};
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 use std::sync::Arc;
 
 pub async fn handle(
@@ -423,7 +423,7 @@ pub(crate) fn chapters(conn: &Connection, file: i64) -> Result<Vec<CatalogChapte
                 stale: r.get(10)?,
             })
         })?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<fileid_sqlite::Result<_>>()?;
     Ok(rows)
 }
 
@@ -444,7 +444,7 @@ pub(crate) fn jobs(conn: &Connection) -> Result<Vec<CatalogJob>> {
                 updated_at: r.get(7)?,
             })
         })?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<fileid_sqlite::Result<_>>()?;
     Ok(rows)
 }
 

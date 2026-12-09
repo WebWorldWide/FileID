@@ -98,7 +98,7 @@ struct FileFacts {
     proposed: Option<String>,
 }
 
-fn file_facts(conn: &rusqlite::Connection, ids: &[i64]) -> HashMap<i64, FileFacts> {
+fn file_facts(conn: &fileid_sqlite::Connection, ids: &[i64]) -> HashMap<i64, FileFacts> {
     let Ok(mut statement) = conn.prepare(
         "SELECT path_text, size_bytes, vlm_proposed_name FROM files WHERE id = ?1 AND failed = 0",
     ) else {
@@ -120,7 +120,7 @@ fn file_facts(conn: &rusqlite::Connection, ids: &[i64]) -> HashMap<i64, FileFact
         .collect()
 }
 
-fn person_name(conn: &rusqlite::Connection, id: i64) -> Option<PersonName> {
+fn person_name(conn: &fileid_sqlite::Connection, id: i64) -> Option<PersonName> {
     conn.query_row(
         "SELECT title, first_name, middle_name, last_name, suffix, name, COALESCE(is_unknown, 0) FROM persons WHERE id = ?1",
         [id],

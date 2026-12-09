@@ -6,19 +6,19 @@ use std::path::Path;
 pub(crate) const HIDDEN_ROW_MESSAGE: &str = "File is no longer present under the completed scan root.";
 
 /// Lists `root` among the library's scanned locations and marks its scan as running.
-pub fn record_library_root_started(conn: &rusqlite::Connection, root: &Path, started_unix: f64, display: Option<&str>) -> rusqlite::Result<()> {
+pub fn record_library_root_started(conn: &fileid_sqlite::Connection, root: &Path, started_unix: f64, display: Option<&str>) -> fileid_sqlite::Result<()> {
     conn.execute(
         "INSERT INTO library_roots(path,display,kind,added_at,last_status) VALUES(?1,COALESCE(?4,?1),?2,?3,'running') \
          ON CONFLICT(path) DO UPDATE SET last_status='running', display=COALESCE(?4,display)",
-        rusqlite::params![root.to_string_lossy(), library_root_kind(root), started_unix, display],
+        fileid_sqlite::params![root.to_string_lossy(), library_root_kind(root), started_unix, display],
     )
     .map(|_| ())
 }
 
-pub fn record_library_root_finished(conn: &rusqlite::Connection, root: &Path, completed_unix: f64, status: &str) -> rusqlite::Result<()> {
+pub fn record_library_root_finished(conn: &fileid_sqlite::Connection, root: &Path, completed_unix: f64, status: &str) -> fileid_sqlite::Result<()> {
     conn.execute(
         "UPDATE library_roots SET last_scan_at=?1,last_status=?2 WHERE path=?3",
-        rusqlite::params![completed_unix, status, root.to_string_lossy()],
+        fileid_sqlite::params![completed_unix, status, root.to_string_lossy()],
     )
     .map(|_| ())
 }

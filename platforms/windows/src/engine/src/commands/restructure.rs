@@ -537,7 +537,7 @@ fn folder_tier(
 }
 
 fn persist_rule_chunk(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &fileid_sqlite::Transaction<'_>,
     chunk: &mut Vec<FileForClassify>,
     library_root: &Path,
     sequence: &mut i64,
@@ -566,11 +566,11 @@ fn persist_rule_chunk(
             .unwrap_or_else(|| Path::new(""))
             .to_string_lossy()
             .into_owned();
-        insert_stat.execute(rusqlite::params![source_folder, move_.category])?;
+        insert_stat.execute(fileid_sqlite::params![source_folder, move_.category])?;
         if move_.is_noop() {
             continue;
         }
-        insert_move.execute(rusqlite::params![
+        insert_move.execute(fileid_sqlite::params![
             *sequence,
             move_.file_id,
             move_.source.to_string_lossy(),
@@ -607,7 +607,7 @@ fn sweep_stale_planning_scratch(dir: &Path) {
 }
 
 fn plan_large_library(
-    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     library_root: &str,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> crate::util::error::Result<RestructurePlan> {
@@ -617,7 +617,7 @@ fn plan_large_library(
 
 #[cfg(test)]
 fn plan_large_library_in(
-    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     library_root: &str,
     dir: &Path,
 ) -> crate::util::error::Result<RestructurePlan> {
@@ -626,7 +626,7 @@ fn plan_large_library_in(
 }
 
 fn plan_large_library_in_with_cancel(
-    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     library_root: &str,
     dir: &Path,
     cancel: &std::sync::atomic::AtomicBool,
@@ -635,7 +635,7 @@ fn plan_large_library_in_with_cancel(
     sweep_stale_planning_scratch(dir);
     let planning_path = dir.join(format!("{}.planning.sqlite", crate::util::uuid::Uuid::new_v4()));
     let result = (|| -> crate::util::error::Result<RestructurePlan> {
-        let mut plan_db = rusqlite::Connection::open(&planning_path)?;
+        let mut plan_db = fileid_sqlite::Connection::open(&planning_path)?;
         plan_db.execute_batch(
             "PRAGMA journal_mode=OFF;
              PRAGMA synchronous=OFF;
@@ -677,7 +677,7 @@ fn plan_large_library_in_with_cancel(
                 let source = db.lock();
                 let mut stmt = source.prepare(PLAN_FILES_PAGE_SQL)?;
                 let rows = stmt.query_map(
-                    rusqlite::params![
+                    fileid_sqlite::params![
                         &bounds.0,
                         &bounds.1,
                         &bounds.2,
@@ -686,7 +686,7 @@ fn plan_large_library_in_with_cancel(
                     ],
                     plan_row_to_file,
                 )?;
-                let mut chunk = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+                let mut chunk = rows.collect::<fileid_sqlite::Result<Vec<_>>>()?;
                 crate::pipeline::naming_context::apply_reviewed_names(&source, &mut chunk);
                 chunk
             };
@@ -733,7 +733,7 @@ fn plan_large_library_in_with_cancel(
                     "Mixed" => mixed = mixed.saturating_add(1),
                     _ => junk = junk.saturating_add(1),
                 }
-                insert.execute(rusqlite::params![folder, tier])?;
+                insert.execute(fileid_sqlite::params![folder, tier])?;
             }
         }
 
@@ -752,7 +752,7 @@ fn plan_large_library_in_with_cancel(
                     count: count.clamp(0, u32::MAX as i64) as u32,
                 })
             })?
-            .collect::<rusqlite::Result<Vec<_>>>()?
+            .collect::<fileid_sqlite::Result<Vec<_>>>()?
         };
         let total_moves: i64 = plan_db.query_row(
             "SELECT COUNT(*) FROM raw_moves r
@@ -862,10 +862,10 @@ fn embedding_load_cap(tier: crate::platform::MemoryTier) -> usize {
 
 /// Streams the image CLIP embeddings into a map, stopping at `cap` so the heavy blob transient never exceeds the memory-tier budget (row-by-row, so at most `cap` decoded vectors are resident).
 fn load_capped_embeddings(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     cap: usize,
     bounds: &(String, String, String),
-) -> rusqlite::Result<std::collections::HashMap<i64, Vec<f32>>> {
+) -> fileid_sqlite::Result<std::collections::HashMap<i64, Vec<f32>>> {
     let mut embeddings = std::collections::HashMap::new();
     if cap == 0 {
         return Ok(embeddings);
@@ -878,7 +878,7 @@ fn load_capped_embeddings(
                 OR (f.path_text COLLATE NOCASE >= ?2
                     AND f.path_text COLLATE NOCASE < ?3))",
     )?;
-    let rows = stmt.query_map(rusqlite::params![bounds.0, bounds.1, bounds.2], |row| {
+    let rows = stmt.query_map(fileid_sqlite::params![bounds.0, bounds.1, bounds.2], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
     })?;
     for r in rows {
@@ -899,10 +899,10 @@ fn load_capped_embeddings(
 
 /// Loads BGE document text embeddings (file_id → 384-d vector) for the doc-content pass; uncapped since documents are a small fraction and the vectors are small.
 fn load_text_embeddings(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     cap: usize,
     bounds: &(String, String, String),
-) -> rusqlite::Result<std::collections::HashMap<i64, Vec<f32>>> {
+) -> fileid_sqlite::Result<std::collections::HashMap<i64, Vec<f32>>> {
     let mut out = std::collections::HashMap::new();
     let mut stmt = conn.prepare(
         "SELECT te.file_id, te.embedding FROM text_embeddings te
@@ -912,7 +912,7 @@ fn load_text_embeddings(
                 OR (f.path_text COLLATE NOCASE >= ?2
                     AND f.path_text COLLATE NOCASE < ?3))",
     )?;
-    let rows = stmt.query_map(rusqlite::params![bounds.0, bounds.1, bounds.2], |row| {
+    let rows = stmt.query_map(fileid_sqlite::params![bounds.0, bounds.1, bounds.2], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
     })?;
     for r in rows {
@@ -960,7 +960,7 @@ async fn stop_cancelled_plan(
 /// Walks the `files` table for the picked library root, classifies each file, and emits a `restructurePlan` event with the proposed moves and per-category counts for the Restructure tab's Sankey + tree-diff.
 pub(crate) async fn handle_plan_restructure(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::PlanRestructurePayload,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
@@ -998,7 +998,7 @@ pub(crate) async fn handle_plan_restructure(
                  AND (?1='' OR f.path_text COLLATE NOCASE=?1
                       OR (f.path_text COLLATE NOCASE>=?2
                           AND f.path_text COLLATE NOCASE<?3))",
-                rusqlite::params![bounds.0, bounds.1, bounds.2],
+                fileid_sqlite::params![bounds.0, bounds.1, bounds.2],
                 |row| row.get(0),
             )?)
         })
@@ -1065,7 +1065,7 @@ pub(crate) async fn handle_plan_restructure(
             let mut stmt = conn.prepare(PLAN_FILES_SQL)?;
             let (root, prefix, upper) = plan_root_bounds(&query_root);
             let rows = stmt.query_map(
-                rusqlite::params![root, prefix, upper],
+                fileid_sqlite::params![root, prefix, upper],
                 plan_row_to_file,
             )?;
             let mut files = Vec::new();
@@ -1140,7 +1140,7 @@ pub(crate) async fn handle_plan_restructure(
             )?;
             let tag_cap = embedding_cap.saturating_mul(8).min(i64::MAX as usize) as i64;
             let trows = tstmt.query_map(
-                rusqlite::params![
+                fileid_sqlite::params![
                     signal_bounds.0,
                     signal_bounds.1,
                     signal_bounds.2,
@@ -1475,7 +1475,7 @@ pub(crate) async fn handle_plan_restructure(
 /// Applies a previously-planned set of moves on disk and updates DB rows. Path-traversal safe (every destination must canonicalize inside the library root); supports symlink mode for non-destructive preview.
 pub(crate) async fn handle_undo_restructure(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::UndoRestructurePayload,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
@@ -1569,7 +1569,7 @@ async fn send_read_only_apply_refusal(sink: &Sink, error: &crate::util::error::E
 
 pub(crate) async fn handle_apply_restructure(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::ApplyRestructurePayload,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
@@ -1687,7 +1687,7 @@ pub(crate) async fn handle_apply_restructure(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusqlite::Connection;
+    use fileid_sqlite::Connection;
 
     /// A Windows drive-root library ("C:\") must produce a backslash-based range that brackets backslash-stored paths; trimming the trailing '\' first left "C:" with no separator, chose '/', and matched ZERO files.
     #[test]
@@ -1728,7 +1728,7 @@ mod tests {
 
         let mut stmt = conn.prepare(PLAN_FILES_SQL).expect("planner SQL prepares");
         let mut rows: Vec<(i64, Option<String>, Option<String>)> = stmt
-            .query_map(rusqlite::params!["", "", ""], |r| {
+            .query_map(fileid_sqlite::params!["", "", ""], |r| {
                 Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(8)?, r.get::<_, Option<String>>(12)?))
             })
             .unwrap()
@@ -1770,7 +1770,7 @@ mod tests {
         let ids: Vec<i64> = conn
             .prepare(PLAN_FILES_SQL)
             .unwrap()
-            .query_map(rusqlite::params![root, prefix, upper], |row| row.get(0))
+            .query_map(fileid_sqlite::params![root, prefix, upper], |row| row.get(0))
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
@@ -1801,7 +1801,7 @@ mod tests {
             .prepare(PLAN_FILES_SQL)
             .unwrap()
             .query_map(
-                rusqlite::params![root.clone(), prefix.clone(), upper.clone()],
+                fileid_sqlite::params![root.clone(), prefix.clone(), upper.clone()],
                 |row| row.get(0),
             )
             .unwrap()
@@ -1811,7 +1811,7 @@ mod tests {
             .prepare(PLAN_FILES_PAGE_SQL)
             .unwrap()
             .query_map(
-                rusqlite::params![root, prefix, upper, i64::MIN, 10],
+                fileid_sqlite::params![root, prefix, upper, i64::MIN, 10],
                 |row| row.get(0),
             )
             .unwrap()
@@ -1848,12 +1848,12 @@ mod tests {
         for id in 1..=100i64 {
             conn.execute(
                 "INSERT INTO files(id,path_text,kind,failed) VALUES (?1,?2,'image',0)",
-                rusqlite::params![id, format!("/library/{id}.jpg")],
+                fileid_sqlite::params![id, format!("/library/{id}.jpg")],
             )
                 .unwrap();
             conn.execute(
                 "INSERT INTO clip_embeddings(file_id,embedding) VALUES (?1,?2)",
-                rusqlite::params![id, blob],
+                fileid_sqlite::params![id, blob],
             )
             .unwrap();
         }
@@ -1990,7 +1990,7 @@ mod tests {
                 "INSERT INTO files
                     (id,path_text,path_hash,size_bytes,scanned_at,kind,extension,failed,file_ref)
                  VALUES (?1,?2,?3,10,1.0,'image','jpg',0,?4)",
-                rusqlite::params![index as i64 + 1, source_text, index as i64 + 1, file_ref],
+                fileid_sqlite::params![index as i64 + 1, source_text, index as i64 + 1, file_ref],
             )
             .unwrap();
             moves.push(IpcMove {
@@ -2063,7 +2063,7 @@ mod tests {
                 "INSERT INTO files
                     (id,path_text,path_hash,size_bytes,scanned_at,kind,extension,failed,file_ref)
                  VALUES (?1,?2,?3,10,1.0,'image','jpg',0,?4)",
-                rusqlite::params![index as i64 + 1, source_text, index as i64 + 1, file_ref],
+                fileid_sqlite::params![index as i64 + 1, source_text, index as i64 + 1, file_ref],
             )
             .unwrap();
             moves.push(IpcMove {
@@ -2143,7 +2143,7 @@ mod tests {
                     (id,path_text,path_hash,size_bytes,scanned_at,kind,extension,failed)
                  SELECT x, printf('/library/downloads/%d.jpg',x), x, 1, 1.0,
                         'image','jpg',0 FROM ids",
-                rusqlite::params![start, end],
+                fileid_sqlite::params![start, end],
             )
             .unwrap();
         }
@@ -2269,7 +2269,7 @@ mod tests {
         conn.execute(
             "INSERT INTO files (id, path_text, path_hash, size_bytes, scanned_at, kind, extension, failed) \
              VALUES (1, ?1, 0, 4, 0.0, 'image', 'jpg', 0)",
-            rusqlite::params![src.to_string_lossy()],
+            fileid_sqlite::params![src.to_string_lossy()],
         )
         .unwrap();
         let db = Arc::new(crate::util::sync::Mutex::new(conn));
@@ -2322,7 +2322,7 @@ mod tests {
             std::fs::write(&source, b"data").unwrap();
             conn.execute(
                 "INSERT INTO files (id, path_text, path_hash, size_bytes, scanned_at, kind, extension, failed) VALUES (?1, ?2, 0, 4, 0.0, 'image', 'jpg', 0)",
-                rusqlite::params![id, source.to_string_lossy()],
+                fileid_sqlite::params![id, source.to_string_lossy()],
             )
             .unwrap();
             moves.push(ipc::RestructureMove {
@@ -2378,7 +2378,7 @@ mod tests {
             conn.execute(
                 "INSERT INTO files (id, path_text, path_hash, size_bytes, scanned_at, kind, extension, failed, file_ref) \
                  VALUES (?1, ?2, 0, 4, 0.0, 'image', 'jpg', 0, ?3)",
-                rusqlite::params![file_id, source.to_string_lossy(), crate::platform::file_ref(&source).map(|v| v as i64)],
+                fileid_sqlite::params![file_id, source.to_string_lossy(), crate::platform::file_ref(&source).map(|v| v as i64)],
             )
             .unwrap();
             moves.push(ipc::RestructureMove {
@@ -2450,7 +2450,7 @@ mod tests {
             "INSERT INTO files
                 (id,path_text,path_hash,size_bytes,scanned_at,kind,extension,failed,file_ref)
              VALUES (1,?1,1,4,1.0,'image','jpg',0,?2)",
-            rusqlite::params![
+            fileid_sqlite::params![
                 source_text,
                 crate::platform::file_ref(&source).unwrap() as i64
             ],
@@ -2534,7 +2534,7 @@ mod tests {
                 "INSERT INTO files
                     (id,path_text,path_hash,size_bytes,scanned_at,kind,extension,failed,file_ref)
                  VALUES (?1,?2,?1,7,1.0,'image','jpg',0,?3)",
-                rusqlite::params![id, path.to_string_lossy(), crate::platform::file_ref(path).unwrap() as i64],
+                fileid_sqlite::params![id, path.to_string_lossy(), crate::platform::file_ref(path).unwrap() as i64],
             )
             .unwrap();
         }
@@ -2709,9 +2709,9 @@ mod tests {
 
         let mut stmt = conn.prepare(PLAN_FILES_SQL).unwrap();
         let files = stmt
-            .query_map(rusqlite::params!["", "", ""], plan_row_to_file)
+            .query_map(fileid_sqlite::params!["", "", ""], plan_row_to_file)
             .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
+            .collect::<fileid_sqlite::Result<Vec<_>>>()
             .unwrap();
 
         assert_eq!(files.len(), 3);
@@ -2779,7 +2779,7 @@ mod tests {
                 "INSERT INTO files
                     (id,path_text,path_hash,size_bytes,modified_at,scanned_at,kind,extension,failed)
                  VALUES (?1,?2,?3,1,1710504000.0,1.0,'image','jpg',0)",
-                rusqlite::params![id, path.to_string_lossy(), id],
+                fileid_sqlite::params![id, path.to_string_lossy(), id],
             )
             .unwrap();
         }
@@ -2898,7 +2898,7 @@ mod tests {
                 "INSERT INTO files
                     (id,path_text,path_hash,size_bytes,scanned_at,kind,extension,failed,file_ref)
                  VALUES (?1,?2,?3,10,1.0,'image','jpg',0,?4)",
-                rusqlite::params![index + 1, source_text, index + 1, file_ref],
+                fileid_sqlite::params![index + 1, source_text, index + 1, file_ref],
             )
             .unwrap();
             moves.push(IpcMove {
@@ -3194,7 +3194,7 @@ mod tests {
                 "INSERT INTO files(id, path_text, path_hash, size_bytes, created_at, modified_at,
                                    scanned_at, kind, extension)
                  VALUES (?1, ?2, ?1, 1000, ?3, ?3, ?3, 'image', ?4)",
-                rusqlite::params![index as i64 + 1, path.to_string_lossy(), time, extension],
+                fileid_sqlite::params![index as i64 + 1, path.to_string_lossy(), time, extension],
             )
             .unwrap();
         }
@@ -3245,7 +3245,7 @@ mod tests {
         conn.execute(
             "INSERT INTO files (id, path_text, path_hash, size_bytes, created_at, modified_at, scanned_at, kind, extension, failed)
              VALUES (1, ?1, 1, 5, 1710504000.0, 1710504000.0, 1710504000.0, 'other', 'bin', 0)",
-            rusqlite::params![source.to_string_lossy()],
+            fileid_sqlite::params![source.to_string_lossy()],
         )
         .unwrap();
         let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));

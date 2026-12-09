@@ -36,7 +36,7 @@ platforms/windows/
 │       └── src/
 │           ├── main.rs        # stdio loop + parent-PID watchdog + WAL checkpoint
 │           ├── ipc/           # IpcCommand / IpcEvent + newline-JSON sink
-│           ├── db/            # rusqlite + bundled SQLite + FTS5; append-only migrations shared by every platform
+│           ├── db/            # fileid-sqlite (bundled SQLite + FTS5); append-only migrations shared by every platform
 │           ├── pipeline/      # discovery, tagging, dbwriter, face/identity clustering,
 │           │                  #   deep_analyze, restructure (+ restructure_semantic = butler)
 │           ├── models/        # inference seam (tract), RAM++, CLIP ViT-B/32 + text, YuNet + SFace, llama.cpp

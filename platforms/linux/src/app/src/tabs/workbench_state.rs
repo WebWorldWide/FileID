@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn chat_defers_clear_until_send_persistence_finishes_even_when_display_is_replaced() {
         let mut state = ChatState::default();
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         let send = chat_request("send", "a", "send");
         let clear = chat_request("clear", "a", "clear");
@@ -340,7 +340,7 @@ mod tests {
     #[test]
     fn chat_stop_history_and_conversation_changes_never_release_outstanding_send() {
         let mut state = ChatState::default();
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         let send = chat_request("send", "a", "send");
         assert!(state.begin(&send).unwrap());

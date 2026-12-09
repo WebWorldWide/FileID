@@ -1,5 +1,5 @@
 use fileid_engine::util::error::{Result, bail};
-use rusqlite::{OptionalExtension, params};
+use fileid_sqlite::{OptionalExtension, params};
 
 use fileid_engine::util::display::fmt_date;
 
@@ -145,7 +145,7 @@ pub fn run(ctx: &Ctx, target: &str) -> Result<()> {
     Ok(())
 }
 
-fn lookup(conn: &rusqlite::Connection, target: &str) -> Result<Option<FileRow>> {
+fn lookup(conn: &fileid_sqlite::Connection, target: &str) -> Result<Option<FileRow>> {
     let Some(id) = crate::context::resolve_file_id(conn, target) else {
         return Ok(None);
     };
@@ -175,7 +175,7 @@ fn lookup(conn: &rusqlite::Connection, target: &str) -> Result<Option<FileRow>> 
         .optional()?)
 }
 
-fn load_tags(conn: &rusqlite::Connection, file_id: i64) -> Vec<(String, String, Option<f64>)> {
+fn load_tags(conn: &fileid_sqlite::Connection, file_id: i64) -> Vec<(String, String, Option<f64>)> {
     let Ok(mut stmt) = conn.prepare(
         "SELECT tag, source, score FROM tags WHERE file_id = ?1 ORDER BY source, score DESC",
     ) else {
@@ -188,7 +188,7 @@ fn load_tags(conn: &rusqlite::Connection, file_id: i64) -> Vec<(String, String, 
     .unwrap_or_default()
 }
 
-fn load_people(conn: &rusqlite::Connection, file_id: i64) -> Vec<(i64, Option<String>)> {
+fn load_people(conn: &fileid_sqlite::Connection, file_id: i64) -> Vec<(i64, Option<String>)> {
     let Ok(mut stmt) = conn.prepare(
         "SELECT DISTINCT p.id, p.name FROM face_prints fp \
          JOIN persons p ON p.id = fp.person_id WHERE fp.file_id = ?1",

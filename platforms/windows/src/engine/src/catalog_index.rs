@@ -7,7 +7,7 @@ use crate::{
 };
 use crate::util::error::{bail, ensure, format_err, Result};
 use crate::util::sync::{Condvar, Mutex};
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     io::{Read, Write},
@@ -325,7 +325,7 @@ impl CatalogIndex {
             if inside.contains(&hit.file_id) {
                 continue;
             }
-            if statement.exists(rusqlite::params![hit.file_id, from, to])? {
+            if statement.exists(fileid_sqlite::params![hit.file_id, from, to])? {
                 inside.insert(hit.file_id);
             }
         }
@@ -349,7 +349,7 @@ impl CatalogIndex {
                         .replace("{taken}", crate::util::SQL_TAKEN_DATE)
                         .replace("{roots}", &crate::commands::roots::clause("f.path_text", "?5")),
                 )?;
-                let rows = more.query_map(rusqlite::params![wanted, from, to, (limit + seen.len()) as i64, root.as_ref().map(|root| root.param())], |row| {
+                let rows = more.query_map(fileid_sqlite::params![wanted, from, to, (limit + seen.len()) as i64, root.as_ref().map(|root| root.param())], |row| {
                     Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?))
                 })?;
                 for row in rows {
@@ -725,7 +725,7 @@ impl CatalogIndex {
         let mut added: BTreeMap<i64, (Vec<f32>, Entry)> =
             cache.added.iter().map(|(vector, entry)| (entry.file_id, (vector.clone(), entry.clone()))).collect();
         let mut removed = cache.removed.clone();
-        let ids = tx.prepare("SELECT DISTINCT file_id FROM catalog_vector_changes WHERE namespace='clip' AND generation>?1 AND generation<=?2 ORDER BY file_id")?.query_map(params![cache.revision.generation,latest.generation], |row| row.get::<_,i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let ids = tx.prepare("SELECT DISTINCT file_id FROM catalog_vector_changes WHERE namespace='clip' AND generation>?1 AND generation<=?2 ORDER BY file_id")?.query_map(params![cache.revision.generation,latest.generation], |row| row.get::<_,i64>(0))?.collect::<fileid_sqlite::Result<Vec<_>>>()?;
         let mut current = tx.prepare("SELECT e.embedding FROM clip_embeddings e JOIN files f ON f.id=e.file_id WHERE e.file_id=?1 AND e.model=?2 AND f.failed=0")?;
         for (processed, id) in ids.iter().enumerate() {
             check(cancel)?;

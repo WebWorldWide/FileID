@@ -1,7 +1,7 @@
 use super::chat::execute;
 use super::chat_actions::model_proposals;
 use crate::ipc::{ChatRequest, ChatResponse};
-use rusqlite::Connection;
+use fileid_sqlite::Connection;
 
 fn ask_in(conn: &mut Connection, conversation: &str, text: &str) -> ChatResponse {
     let request = ChatRequest {

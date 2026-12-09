@@ -8,7 +8,7 @@ use crate::ipc::{
 
 pub(crate) async fn handle_embed_image_query(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::EmbedImageQueryPayload,
 ) {
     let query_id = payload.query_id.clone();
@@ -18,7 +18,7 @@ pub(crate) async fn handle_embed_image_query(
         let blob: Option<Vec<u8>> = conn
             .query_row(
                 "SELECT embedding FROM clip_embeddings WHERE file_id = ?1",
-                rusqlite::params![payload.file_id],
+                fileid_sqlite::params![payload.file_id],
                 |r| r.get::<_, Vec<u8>>(0),
             )
             .ok();
@@ -198,7 +198,7 @@ pub(crate) fn embed_text_blocking(query: &str) -> crate::util::error::Result<Vec
 
 /// A catalog with picture vectors can be searched by meaning, and the text model is installed, on a machine with room to
 /// hold it before anyone searches.
-fn clip_text_prewarm_wanted(conn: &rusqlite::Connection, installed: bool, tier: crate::platform::MemoryTier) -> bool {
+fn clip_text_prewarm_wanted(conn: &fileid_sqlite::Connection, installed: bool, tier: crate::platform::MemoryTier) -> bool {
     installed
         && tier != crate::platform::MemoryTier::Low
         && conn.query_row("SELECT EXISTS(SELECT 1 FROM clip_embeddings)", [], |row| row.get(0)).unwrap_or(false)
@@ -206,7 +206,7 @@ fn clip_text_prewarm_wanted(conn: &rusqlite::Connection, installed: bool, tier: 
 
 /// Loads the CLIP text model so the first search after launch or a scan does not wait for it (479 ms quiet, over a second
 /// on a busy Mac); it parks again after `PARK_AFTER` of no searches. Returns whether the model is loaded.
-pub(crate) fn prewarm_clip_text(db: &crate::util::sync::Mutex<rusqlite::Connection>) -> bool {
+pub(crate) fn prewarm_clip_text(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> bool {
     let installed = crate::models::clip_text::default_weights_path().is_ok_and(|path| path.is_file());
     if !clip_text_prewarm_wanted(&db.lock(), installed, crate::platform::memory_tier()) {
         return false;

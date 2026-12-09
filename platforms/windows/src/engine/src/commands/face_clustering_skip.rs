@@ -7,7 +7,7 @@
 
 use crate::util::hex;
 use crate::ipc::FaceClusteringResult;
-use rusqlite::{types::ValueRef, Connection};
+use fileid_sqlite::{types::ValueRef, Connection};
 use crate::util::sha256::Sha256;
 use std::path::PathBuf;
 
@@ -46,11 +46,11 @@ fn put(hasher: &mut Sha256, bytes: &[u8]) {
     hasher.update(bytes);
 }
 
-pub(super) fn fingerprint(conn: &Connection) -> rusqlite::Result<String> {
+pub(super) fn fingerprint(conn: &Connection) -> fileid_sqlite::Result<String> {
     fingerprint_under(conn, GROUPING_RULES)
 }
 
-fn fingerprint_under(conn: &Connection, rules: &str) -> rusqlite::Result<String> {
+fn fingerprint_under(conn: &Connection, rules: &str) -> fileid_sqlite::Result<String> {
     let tx = conn.unchecked_transaction()?;
     let mut hasher = Sha256::new();
     put(&mut hasher, VERSION.as_bytes());

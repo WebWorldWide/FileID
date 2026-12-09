@@ -116,7 +116,11 @@ pub struct Library {
 
 /// Indexed files under `root`, photos without CLIP, and the folders that keep
 /// all of their files (no source of a planned move).
-pub fn library_under(conn: &rusqlite::Connection, root: &str, moved_from: &[String]) -> Library {
+pub fn library_under(
+    conn: &fileid_sqlite::Connection,
+    root: &str,
+    moved_from: &[String],
+) -> Library {
     let prefix = format!("{}/", root.trim_end_matches('/'));
     let (indexed, images_without_clip) = conn
         .query_row(
@@ -124,7 +128,7 @@ pub fn library_under(conn: &rusqlite::Connection, root: &str, moved_from: &[Stri
              COALESCE(SUM(CASE WHEN f.kind = 'image' \
                  AND NOT EXISTS (SELECT 1 FROM clip_embeddings c WHERE c.file_id = f.id) THEN 1 ELSE 0 END), 0) \
              FROM files f WHERE f.failed = 0 AND substr(f.path_text, 1, length(?1)) = ?1",
-            rusqlite::params![prefix],
+            fileid_sqlite::params![prefix],
             |row| Ok((row.get::<_, i64>(0)?.max(0) as u64, row.get::<_, i64>(1)?.max(0) as u64)),
         )
         .unwrap_or((0, 0));
@@ -255,7 +259,7 @@ mod tests {
 
     #[test]
     fn library_counts_this_root_and_lists_untouched_folders() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT, kind TEXT, failed INTEGER);
              CREATE TABLE clip_embeddings (file_id INTEGER PRIMARY KEY);

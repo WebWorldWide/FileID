@@ -1,8 +1,8 @@
 use crate::ipc::CatalogHit;
 use crate::util::error::{bail, Result};
-use rusqlite::{params, Connection, Row};
+use fileid_sqlite::{params, Connection, Row};
 
-fn hit(row: &Row<'_>) -> rusqlite::Result<CatalogHit> {
+fn hit(row: &Row<'_>) -> fileid_sqlite::Result<CatalogHit> {
     Ok(CatalogHit {
         file_id: row.get(0)?,
         path: row.get(1)?,
@@ -68,7 +68,7 @@ pub(super) fn search(
         hits.extend(
             conn.prepare_cached(&sql)?
                 .query_map(params![quoted, kinds, people, events, time, root], hit)?
-                .collect::<rusqlite::Result<Vec<_>>>()?,
+                .collect::<fileid_sqlite::Result<Vec<_>>>()?,
         );
         // Names are typed from the start ("IMG_41" for "IMG_4181"): add files whose
         // name or description has a word starting with each term, after the exact ones (none when the exact ones already fill the page).
@@ -79,7 +79,7 @@ pub(super) fn search(
             hits.extend(
                 conn.prepare_cached(&sql)?
                     .query_map(params![prefixed, kinds, people, events, time, root, exact], hit)?
-                    .collect::<rusqlite::Result<Vec<_>>>()?,
+                    .collect::<fileid_sqlite::Result<Vec<_>>>()?,
             );
         }
     }
@@ -103,7 +103,7 @@ pub(super) fn search(
         hits.extend(
             conn.prepare_cached(&sql)?
                 .query_map(params![quoted, kinds, people, events, time, root], hit)?
-                .collect::<rusqlite::Result<Vec<_>>>()?,
+                .collect::<fileid_sqlite::Result<Vec<_>>>()?,
         );
     }
     if people.is_some() || time.is_some() {
@@ -111,7 +111,7 @@ pub(super) fn search(
         hits.extend(
             conn.prepare_cached(&sql.replace("{}", &super::roots::clause("f.path_text", "?5")))?
                 .query_map(params![people, events, time, kinds, root], hit)?
-                .collect::<rusqlite::Result<Vec<_>>>()?,
+                .collect::<fileid_sqlite::Result<Vec<_>>>()?,
         );
     }
     if !quoted.is_empty() && time.is_none() {
@@ -127,7 +127,7 @@ pub(super) fn search(
             hits.extend(
                 conn.prepare_cached(&sql)?
                     .query_map(params![quoted, kinds, people, events, time, root], hit)?
-                    .collect::<rusqlite::Result<Vec<_>>>()?,
+                    .collect::<fileid_sqlite::Result<Vec<_>>>()?,
             );
         }
     }
@@ -156,14 +156,14 @@ fn tag_hits(
     }
     // One statement counts matched words per file and keeps the hundred newest best matches, so a word matching most of
     // the library never returns every id.
-    let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(query.to_owned()), Box::new(kinds.clone()), Box::new(people.clone()), Box::new(events.clone()), Box::new(None::<f64>), Box::new(root.map(str::to_owned))];
+    let mut args: Vec<Box<dyn fileid_sqlite::ToSql>> = vec![Box::new(query.to_owned()), Box::new(kinds.clone()), Box::new(people.clone()), Box::new(events.clone()), Box::new(None::<f64>), Box::new(root.map(str::to_owned))];
     let mut per_word = Vec::with_capacity(words.len());
     for word in &words {
         let forms = word_forms(word);
         let first = args.len() + 1;
         let likes = (0..forms.len()).map(|index| format!("(' ' || REPLACE(LOWER(tag),'_',' ')) LIKE ?{}", first + index)).collect::<Vec<_>>().join(" OR ");
         per_word.push(format!("SELECT DISTINCT f.id AS id FROM tags t JOIN files f ON f.id=t.file_id WHERE {filters} AND ?1 IS NOT NULL AND t.source IN ('auto','user','vlm') AND t.tag IN (SELECT tag FROM catalog_tag_vocab WHERE {likes})"));
-        args.extend(forms.iter().map(|form| Box::new(format!("% {form}%")) as Box<dyn rusqlite::ToSql>));
+        args.extend(forms.iter().map(|form| Box::new(format!("% {form}%")) as Box<dyn fileid_sqlite::ToSql>));
     }
     let sql = format!(
         "SELECT id, COUNT(*) AS words FROM ({}) GROUP BY id ORDER BY words DESC, id DESC LIMIT 100",
@@ -171,15 +171,15 @@ fn tag_hits(
     );
     let ranked: Vec<(i64, i64)> = conn
         .prepare_cached(&sql)?
-        .query_map(rusqlite::params_from_iter(args.iter().map(|arg| arg.as_ref())), |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
+        .query_map(fileid_sqlite::params_from_iter(args.iter().map(|arg| arg.as_ref())), |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<fileid_sqlite::Result<_>>()?;
     let Some(best) = ranked.first().map(|(_, words)| *words) else { return Ok(vec![]) };
     let ids: Vec<i64> = ranked.into_iter().filter(|(_, words)| *words == best).map(|(id, _)| id).collect();
     let sql = "SELECT f.id,f.path_text,f.kind,'Tags: ' || COALESCE((SELECT GROUP_CONCAT(tag,', ') FROM (SELECT DISTINCT REPLACE(TRIM(tag),'_',' ') AS tag FROM tags WHERE file_id=f.id AND source IN ('auto','user','vlm') ORDER BY CASE source WHEN 'user' THEN 0 WHEN 'vlm' THEN 1 ELSE 2 END,COALESCE(score,0) DESC LIMIT 8)),''),NULL,NULL,NULL FROM files f WHERE f.id IN (SELECT value FROM json_each(?1)) ORDER BY f.id DESC";
     Ok(conn
         .prepare_cached(sql)?
         .query_map([fileid_json::to_string(&ids)?], hit)?
-        .collect::<rusqlite::Result<Vec<_>>>()?)
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?)
 }
 
 /// The word plus its singular stems, so "dogs" and "beaches" reach singular scan tags.
@@ -203,13 +203,13 @@ pub(super) type KnownPeople = Vec<(i64, Vec<String>)>;
 pub(super) type KnownEvents = Vec<(String, Vec<String>)>;
 pub(super) fn known(conn: &Connection) -> Result<(KnownPeople, KnownEvents)> {
     let people = conn.prepare("SELECT id,name,title,first_name,middle_name,last_name,suffix FROM persons WHERE COALESCE(is_unknown,0)=0 ORDER BY id")?.query_map([], |row| {
-        let fields = (2..7).map(|index| row.get::<_,Option<String>>(index)).collect::<rusqlite::Result<Vec<_>>>()?;
+        let fields = (2..7).map(|index| row.get::<_,Option<String>>(index)).collect::<fileid_sqlite::Result<Vec<_>>>()?;
         let structured = fields.into_iter().flatten().filter(|value| !value.trim().is_empty()).collect::<Vec<_>>().join(" ");
         let first: Option<String> = row.get(3)?;
         let legacy: Option<String> = row.get(1)?;
         Ok((row.get(0)?, [Some(structured),first,legacy].into_iter().flatten().filter(|value| !value.trim().is_empty()).collect()))
-    })?.collect::<rusqlite::Result<_>>()?;
-    let events = conn.prepare("SELECT id,title FROM catalog_events WHERE user_edited=1 AND length(trim(title))>0 ORDER BY title LIMIT 200")?.query_map([], |row| Ok((row.get(0)?,vec![row.get(1)?])))?.collect::<rusqlite::Result<_>>()?;
+    })?.collect::<fileid_sqlite::Result<_>>()?;
+    let events = conn.prepare("SELECT id,title FROM catalog_events WHERE user_edited=1 AND length(trim(title))>0 ORDER BY title LIMIT 200")?.query_map([], |row| Ok((row.get(0)?,vec![row.get(1)?])))?.collect::<fileid_sqlite::Result<_>>()?;
     Ok((people, events))
 }
 

@@ -2,7 +2,7 @@
 //! suggestions about them, and the jobs that refresh them. Files, tags, text and picture search are untouched.
 
 use crate::util::error::{Context as _, Result};
-use rusqlite::Connection;
+use fileid_sqlite::Connection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Removed {

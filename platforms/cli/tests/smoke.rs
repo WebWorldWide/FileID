@@ -237,7 +237,7 @@ fn scan_then_search_then_info_model_free() {
     assert!(ends_with(v["path"].as_str().unwrap_or(""), "alpha.txt"));
 
     {
-        let conn = rusqlite::Connection::open(&db).unwrap();
+        let conn = fileid_sqlite::Connection::open(&db).unwrap();
         conn.execute(
             "UPDATE files SET scanned_at = 999999999999.0 WHERE id = ?1",
             [id],
@@ -250,7 +250,7 @@ fn scan_then_search_then_info_model_free() {
     let scan = json(&out);
     assert_eq!(scan["indexed"].as_u64(), Some(1));
     {
-        let conn = rusqlite::Connection::open(&db).unwrap();
+        let conn = fileid_sqlite::Connection::open(&db).unwrap();
         let (has_text, docs): (i64, i64) = conn
             .query_row(
                 "SELECT has_text, (SELECT COUNT(*) FROM doc_text WHERE file_id = files.id) \
@@ -859,7 +859,7 @@ fn dedupe_apply_json_real_emits_pure_json() {
 /// Stamp identical `content_hash` blobs on two files so the exact-dedupe path
 /// (which the model-free CLI scan never populates) has a group to act on.
 fn seed_content_hash(db: &Path, a: &str, b: &str) {
-    let conn = rusqlite::Connection::open(db).expect("open db for seeding");
+    let conn = fileid_sqlite::Connection::open(db).expect("open db for seeding");
     let path: String = conn
         .query_row(
             "SELECT path_text FROM files WHERE path_text LIKE ?1",
@@ -873,14 +873,14 @@ fn seed_content_hash(db: &Path, a: &str, b: &str) {
     for name in [a, b] {
         conn.execute(
             "UPDATE files SET content_hash = ?1 WHERE path_text LIKE ?2",
-            rusqlite::params![blob, format!("%{name}")],
+            fileid_sqlite::params![blob, format!("%{name}")],
         )
         .expect("seed content_hash");
     }
 }
 
 fn file_count(db: &Path) -> i64 {
-    let conn = rusqlite::Connection::open(db).expect("open db for count");
+    let conn = fileid_sqlite::Connection::open(db).expect("open db for count");
     conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))
         .expect("count files")
 }
@@ -888,12 +888,12 @@ fn file_count(db: &Path) -> i64 {
 /// Stamp an identical `phash` on the named files so the near-duplicate path
 /// (which the model-free CLI scan never populates) has a group to act on.
 fn seed_phash(db: &Path, names: &[&str]) {
-    let conn = rusqlite::Connection::open(db).expect("open db for seeding");
+    let conn = fileid_sqlite::Connection::open(db).expect("open db for seeding");
     let phash: i64 = 0x0F0F_0F0F_0F0F_0F0F;
     for name in names {
         conn.execute(
             "UPDATE files SET phash = ?1 WHERE path_text LIKE ?2",
-            rusqlite::params![phash, format!("%{name}")],
+            fileid_sqlite::params![phash, format!("%{name}")],
         )
         .expect("seed phash");
     }
@@ -1389,7 +1389,7 @@ fn restructuring_a_folder_with_no_scanned_files_says_so() {
 fn applying_on_a_read_only_drive_refuses_before_listing_any_move() {
     let (corpus, dbdir, db) = scanned_text_library("readonly-apply");
     let db_s = db.to_str().unwrap();
-    let conn = rusqlite::Connection::open(&db).unwrap();
+    let conn = fileid_sqlite::Connection::open(&db).unwrap();
     conn.execute(
         "UPDATE files SET path_text = '/Volumes/Adlon/' || replace(path_text, '/', '_')",
         [],
@@ -1420,7 +1420,7 @@ fn applying_on_a_read_only_drive_refuses_before_listing_any_move() {
 fn a_dry_run_on_a_read_only_drive_says_apply_would_be_refused() {
     let (corpus, dbdir, db) = scanned_text_library("readonly-preview");
     let db_s = db.to_str().unwrap();
-    let conn = rusqlite::Connection::open(&db).unwrap();
+    let conn = fileid_sqlite::Connection::open(&db).unwrap();
     conn.execute(
         "UPDATE files SET path_text = '/Volumes/Adlon/' || replace(path_text, '/', '_')",
         [],

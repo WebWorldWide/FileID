@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 
 use super::face_review::{
     dot, now, owner_of, page, page_bounds, recount, refused, round4, unit_vector, DISPLAY_P, NOTHING_TO_UNDO, NO_ANCHOR,
@@ -110,7 +110,7 @@ fn centroid<'a>(vectors: impl IntoIterator<Item = &'a [f32]>) -> Option<Vec<f32>
     normalize(sum?)
 }
 
-fn people(conn: &Connection, model: &str, processing: &str, only: Option<&[i64]>) -> rusqlite::Result<Vec<Person>> {
+fn people(conn: &Connection, model: &str, processing: &str, only: Option<&[i64]>) -> fileid_sqlite::Result<Vec<Person>> {
     let mut out: Vec<Person> = Vec::new();
     let mut statement = conn.prepare(&format!(
         "WITH sizes AS (SELECT person_id, COUNT(*) AS faces FROM face_prints WHERE person_id IS NOT NULL GROUP BY person_id) \
@@ -146,11 +146,11 @@ pub(super) fn ordered(a: i64, b: i64) -> (i64, i64) {
     if a < b { (a, b) } else { (b, a) }
 }
 
-fn owner_at(conn: &Connection, file: Option<i64>, bbox: Option<&str>) -> rusqlite::Result<Option<i64>> {
+fn owner_at(conn: &Connection, file: Option<i64>, bbox: Option<&str>) -> fileid_sqlite::Result<Option<i64>> {
     owner_of(conn, None, file, bbox)
 }
 
-fn blocked_pairs(conn: &Connection) -> rusqlite::Result<HashSet<(i64, i64)>> {
+fn blocked_pairs(conn: &Connection) -> fileid_sqlite::Result<HashSet<(i64, i64)>> {
     type Side = (Option<i64>, Option<i64>, Option<String>);
     let mut blocked = HashSet::new();
     let verdicts: Vec<(Side, Side)> = {
@@ -159,7 +159,7 @@ fn blocked_pairs(conn: &Connection) -> rusqlite::Result<HashSet<(i64, i64)>> {
         )?;
         statement
             .query_map([], |row| Ok(((row.get(0)?, row.get(1)?, row.get(2)?), (row.get(3)?, row.get(4)?, row.get(5)?))))?
-            .collect::<rusqlite::Result<_>>()?
+            .collect::<fileid_sqlite::Result<_>>()?
     };
     for (a, b) in verdicts {
         let first = owner_of(conn, a.0, a.1, a.2.as_deref())?;
@@ -175,7 +175,7 @@ fn blocked_pairs(conn: &Connection) -> rusqlite::Result<HashSet<(i64, i64)>> {
             "SELECT file_id, bbox, anchor_file_id, anchor_bbox FROM face_identity_constraints \
              UNION ALL SELECT file_id, bbox, other_file_id, other_bbox FROM face_queue_dismissals WHERE kind='merge'",
         )?;
-        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?.collect::<rusqlite::Result<_>>()?
+        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?.collect::<fileid_sqlite::Result<_>>()?
     };
     for (file, bbox, other_file, other_bbox) in pairs {
         let first = owner_at(conn, Some(file), Some(&bbox))?;
@@ -189,7 +189,7 @@ fn blocked_pairs(conn: &Connection) -> rusqlite::Result<HashSet<(i64, i64)>> {
     Ok(blocked)
 }
 
-fn files_by_person(conn: &Connection) -> rusqlite::Result<HashMap<i64, HashSet<i64>>> {
+fn files_by_person(conn: &Connection) -> fileid_sqlite::Result<HashMap<i64, HashSet<i64>>> {
     let mut out: HashMap<i64, HashSet<i64>> = HashMap::new();
     let mut statement = conn.prepare("SELECT DISTINCT person_id, file_id FROM face_prints WHERE person_id IS NOT NULL")?;
     let mut rows = statement.query([])?;
@@ -411,7 +411,7 @@ fn split_of(person: &Person, big: bool, settings: &QueueSettings) -> Option<Spli
     Some(SplitRow { person: person.id, score: round4(between), keep: ids(&parts[keep_index]), split: ids(&parts[1 - keep_index]) })
 }
 
-fn resolve_face(conn: &Connection, legacy: Option<i64>, file: Option<i64>, bbox: Option<&str>) -> rusqlite::Result<Option<i64>> {
+fn resolve_face(conn: &Connection, legacy: Option<i64>, file: Option<i64>, bbox: Option<&str>) -> fileid_sqlite::Result<Option<i64>> {
     if let (Some(file), Some(bbox)) = (file, bbox)
         && let Some(id) = conn
             .query_row("SELECT id FROM face_prints WHERE file_id=?1 AND bbox=?2 ORDER BY id LIMIT 1", params![file, bbox], |row| {
@@ -425,7 +425,7 @@ fn resolve_face(conn: &Connection, legacy: Option<i64>, file: Option<i64>, bbox:
     conn.query_row("SELECT id FROM face_prints WHERE id=?1", [legacy], |row| row.get(0)).optional()
 }
 
-fn split_blocks(conn: &Connection) -> rusqlite::Result<(Vec<(i64, i64)>, HashSet<i64>)> {
+fn split_blocks(conn: &Connection) -> fileid_sqlite::Result<(Vec<(i64, i64)>, HashSet<i64>)> {
     type Side = (Option<i64>, Option<i64>, Option<String>);
     let rows: Vec<(Side, Side)> = {
         let mut statement = conn.prepare(
@@ -433,7 +433,7 @@ fn split_blocks(conn: &Connection) -> rusqlite::Result<(Vec<(i64, i64)>, HashSet
         )?;
         statement
             .query_map([], |row| Ok(((row.get(0)?, row.get(1)?, row.get(2)?), (row.get(3)?, row.get(4)?, row.get(5)?))))?
-            .collect::<rusqlite::Result<_>>()?
+            .collect::<fileid_sqlite::Result<_>>()?
     };
     let mut linked = Vec::new();
     for (a, b) in rows {
@@ -445,7 +445,7 @@ fn split_blocks(conn: &Connection) -> rusqlite::Result<(Vec<(i64, i64)>, HashSet
     }
     let anchors: Vec<(i64, String)> = {
         let mut statement = conn.prepare("SELECT file_id, bbox FROM face_queue_dismissals WHERE kind='split'")?;
-        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<fileid_sqlite::Result<_>>()?
     };
     let mut dismissed = HashSet::new();
     for (file, bbox) in anchors {
@@ -461,7 +461,7 @@ fn offerable_splits<'a>(
     people: impl Iterator<Item = &'a Person>,
     total_faces: usize,
     settings: &QueueSettings,
-) -> rusqlite::Result<Vec<SplitRow>> {
+) -> fileid_sqlite::Result<Vec<SplitRow>> {
     let (linked, dismissed) = split_blocks(conn)?;
     Ok(people
         .filter(|person| !dismissed.contains(&person.id))
@@ -474,7 +474,7 @@ fn offerable_splits<'a>(
         .collect())
 }
 
-fn store_split(conn: &Connection, row: &SplitRow, namespace: &str, created_at: f64) -> rusqlite::Result<()> {
+fn store_split(conn: &Connection, row: &SplitRow, namespace: &str, created_at: f64) -> fileid_sqlite::Result<()> {
     conn.execute(
         "INSERT OR REPLACE INTO face_split_suggestions(person_id,score,keep_json,split_json,namespace,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
         params![
@@ -491,7 +491,7 @@ fn store_split(conn: &Connection, row: &SplitRow, namespace: &str, created_at: f
 
 /// After a split is confirmed, a person that is still oversized is offered its next group right away instead of
 /// waiting for the next grouping run.
-fn offer_next_splits(conn: &Connection, namespace: &str, persons: &[i64], at: f64) -> rusqlite::Result<()> {
+fn offer_next_splits(conn: &Connection, namespace: &str, persons: &[i64], at: f64) -> fileid_sqlite::Result<()> {
     let Some((model, processing)) = namespace.split_once('|') else { return Ok(()) };
     let total_faces: usize = conn.query_row(
         "SELECT COUNT(*) FROM face_prints fp JOIN persons p ON p.id=fp.person_id WHERE COALESCE(p.is_unknown,0)=0 AND COALESCE(fp.excluded,0)=0 \
@@ -507,15 +507,15 @@ fn offer_next_splits(conn: &Connection, namespace: &str, persons: &[i64], at: f6
 }
 
 /// Called by runFaceClustering after the review assessment, inside its transaction.
-pub(crate) fn refresh(conn: &Connection, model: &str, processing: &str, settings: &QueueSettings, at: f64) -> rusqlite::Result<(usize, usize)> {
+pub(crate) fn refresh(conn: &Connection, model: &str, processing: &str, settings: &QueueSettings, at: f64) -> fileid_sqlite::Result<(usize, usize)> {
     let namespace = format!("{model}|{processing}");
     let created: HashMap<(i64, i64), f64> = {
         let mut statement = conn.prepare("SELECT person_id, other_person_id, created_at FROM face_merge_suggestions")?;
-        statement.query_map([], |row| Ok(((row.get(0)?, row.get(1)?), row.get(2)?)))?.collect::<rusqlite::Result<_>>()?
+        statement.query_map([], |row| Ok(((row.get(0)?, row.get(1)?), row.get(2)?)))?.collect::<fileid_sqlite::Result<_>>()?
     };
     let split_created: HashMap<i64, f64> = {
         let mut statement = conn.prepare("SELECT person_id, created_at FROM face_split_suggestions")?;
-        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<fileid_sqlite::Result<_>>()?
     };
     conn.execute("DELETE FROM face_merge_suggestions", [])?;
     conn.execute("DELETE FROM face_split_suggestions", [])?;
@@ -542,11 +542,11 @@ const MERGE_FROM: &str = "FROM face_merge_suggestions s JOIN persons p ON p.id=s
 const SPLIT_FROM: &str =
     "FROM face_split_suggestions s JOIN persons p ON p.id=s.person_id WHERE COALESCE(p.is_unknown,0)=0 AND (?1 IS NULL OR s.person_id=?1)";
 
-pub(crate) fn merge_count(conn: &Connection) -> rusqlite::Result<i64> {
+pub(crate) fn merge_count(conn: &Connection) -> fileid_sqlite::Result<i64> {
     conn.query_row(&format!("SELECT COUNT(*) {MERGE_FROM}"), [None::<i64>], |row| row.get(0))
 }
 
-pub(crate) fn split_count(conn: &Connection) -> rusqlite::Result<i64> {
+pub(crate) fn split_count(conn: &Connection) -> fileid_sqlite::Result<i64> {
     conn.query_row(&format!("SELECT COUNT(*) {SPLIT_FROM}"), [None::<i64>], |row| row.get(0))
 }
 
@@ -558,7 +558,7 @@ pub(super) fn queue_refused(request: &str, action: &str, queue: &str, message: &
     FaceReviewPage { queue: Some(queue.to_string()), ..refused(request, action, message) }
 }
 
-pub(crate) fn list_merges(conn: &Connection, payload: &ListFaceReviewPayload) -> rusqlite::Result<FaceReviewPage> {
+pub(crate) fn list_merges(conn: &Connection, payload: &ListFaceReviewPayload) -> fileid_sqlite::Result<FaceReviewPage> {
     let (offset, limit) = match page_bounds(payload) {
         Ok(bounds) => bounds,
         Err(reply) => return Ok(FaceReviewPage { queue: Some("merges".into()), ..reply }),
@@ -584,7 +584,7 @@ pub(crate) fn list_merges(conn: &Connection, payload: &ListFaceReviewPayload) ->
                 created_at: row.get(9)?,
             })
         })?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<fileid_sqlite::Result<_>>()?;
     Ok(FaceReviewPage { total, offset, merges: Some(merges), ..queue_page(&payload.request_id, "list", "ok", "merges") })
 }
 
@@ -592,7 +592,7 @@ fn ids(json: &str) -> Vec<i64> {
     fileid_json::from_str(json).unwrap_or_default()
 }
 
-pub(crate) fn list_splits(conn: &Connection, payload: &ListFaceReviewPayload) -> rusqlite::Result<FaceReviewPage> {
+pub(crate) fn list_splits(conn: &Connection, payload: &ListFaceReviewPayload) -> fileid_sqlite::Result<FaceReviewPage> {
     let (offset, limit) = match page_bounds(payload) {
         Ok(bounds) => bounds,
         Err(reply) => return Ok(FaceReviewPage { queue: Some("splits".into()), ..reply }),
@@ -618,7 +618,7 @@ pub(crate) fn list_splits(conn: &Connection, payload: &ListFaceReviewPayload) ->
                 created_at: row.get(6)?,
             })
         })?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<fileid_sqlite::Result<_>>()?;
     Ok(FaceReviewPage { total, offset, splits: Some(splits), ..queue_page(&payload.request_id, "list", "ok", "splits") })
 }
 
@@ -628,7 +628,7 @@ pub(super) struct Anchor {
     bbox: String,
 }
 
-pub(super) fn anchor(conn: &Connection, person: i64) -> rusqlite::Result<Option<Anchor>> {
+pub(super) fn anchor(conn: &Connection, person: i64) -> fileid_sqlite::Result<Option<Anchor>> {
     conn.query_row(
         "SELECT fp.id, fp.file_id, fp.bbox FROM face_prints fp WHERE fp.person_id=?1 \
          ORDER BY (fp.id=(SELECT representative_face_id FROM persons WHERE id=?1)) DESC, (fp.arcface_embedding IS NOT NULL) DESC, \
@@ -639,7 +639,7 @@ pub(super) fn anchor(conn: &Connection, person: i64) -> rusqlite::Result<Option<
     .optional()
 }
 
-fn verification(conn: &Connection, pair: (i64, i64)) -> rusqlite::Result<fileid_json::Value> {
+fn verification(conn: &Connection, pair: (i64, i64)) -> fileid_sqlite::Result<fileid_json::Value> {
     Ok(conn
         .query_row(
             "SELECT same_person, confidence, vlm_model, verified_at, face_a, face_b, file_a, bbox_a, file_b, bbox_b \
@@ -664,7 +664,7 @@ fn verification(conn: &Connection, pair: (i64, i64)) -> rusqlite::Result<fileid_
         .unwrap_or(fileid_json::Value::Null))
 }
 
-fn restore_verification(conn: &Connection, pair: (i64, i64), same: i64, model: &str, previous: &fileid_json::Value) -> rusqlite::Result<()> {
+fn restore_verification(conn: &Connection, pair: (i64, i64), same: i64, model: &str, previous: &fileid_json::Value) -> fileid_sqlite::Result<()> {
     conn.execute(
         "DELETE FROM face_verifications WHERE person_a=?1 AND person_b=?2 AND same_person=?3 AND vlm_model=?4",
         params![pair.0, pair.1, same, model],
@@ -693,7 +693,7 @@ fn restore_verification(conn: &Connection, pair: (i64, i64), same: i64, model: &
 }
 
 /// Stored as markPersonsDifferent and mergeClusters store theirs: persons ordered, faces ordered by face ID.
-fn write_verification(conn: &Connection, people: (i64, i64), anchors: (&Anchor, &Anchor), same: i64, model: &str, at: f64) -> rusqlite::Result<()> {
+fn write_verification(conn: &Connection, people: (i64, i64), anchors: (&Anchor, &Anchor), same: i64, model: &str, at: f64) -> fileid_sqlite::Result<()> {
     let pair = ordered(people.0, people.1);
     let (first, second) = if same == 1 {
         if people.0 < people.1 { anchors } else { (anchors.1, anchors.0) }
@@ -710,7 +710,7 @@ fn write_verification(conn: &Connection, people: (i64, i64), anchors: (&Anchor, 
     Ok(())
 }
 
-pub(super) fn journal(conn: &Connection, kind: &str, file: Option<i64>, before: &fileid_json::Value, after: &fileid_json::Value, at: f64) -> rusqlite::Result<String> {
+pub(super) fn journal(conn: &Connection, kind: &str, file: Option<i64>, before: &fileid_json::Value, after: &fileid_json::Value, at: f64) -> fileid_sqlite::Result<String> {
     let id = crate::util::uuid::Uuid::new_v4().to_string();
     let before = before.to_string();
     let plan = fileid_json::json!({"type": kind, "resolution": after["resolution"], "personID": after["personID"]}).to_string();
@@ -727,7 +727,7 @@ pub(super) fn journal(conn: &Connection, kind: &str, file: Option<i64>, before: 
 
 const NAME_FIELDS: [&str; 6] = ["name", "title", "first_name", "middle_name", "last_name", "suffix"];
 
-pub(super) fn person_json(conn: &Connection, person: i64) -> rusqlite::Result<Option<fileid_json::Value>> {
+pub(super) fn person_json(conn: &Connection, person: i64) -> fileid_sqlite::Result<Option<fileid_json::Value>> {
     conn.query_row(
         "SELECT name,title,first_name,middle_name,last_name,suffix,COALESCE(is_unknown,0),created_at,representative_face_id,anchor_radius,last_clustered_at \
          FROM persons WHERE id=?1",
@@ -756,8 +756,8 @@ pub(super) fn blank(fields: &[Option<String>]) -> bool {
     fields.iter().all(|field| field.as_deref().is_none_or(|text| text.trim().is_empty()))
 }
 
-fn shares_too_many_photos(conn: &Connection, a: i64, b: i64) -> rusqlite::Result<bool> {
-    let photos = |person: i64| -> rusqlite::Result<usize> {
+fn shares_too_many_photos(conn: &Connection, a: i64, b: i64) -> fileid_sqlite::Result<bool> {
+    let photos = |person: i64| -> fileid_sqlite::Result<usize> {
         conn.query_row("SELECT COUNT(DISTINCT file_id) FROM face_prints WHERE person_id=?1", [person], |row| row.get(0))
     };
     let shared: usize = conn.query_row(
@@ -768,7 +768,7 @@ fn shares_too_many_photos(conn: &Connection, a: i64, b: i64) -> rusqlite::Result
     Ok(shared_photos_rule_out_merge(shared, photos(a)?, photos(b)?))
 }
 
-pub(crate) fn resolve_in(conn: &Connection, payload: &ResolveFaceReviewPayload) -> rusqlite::Result<FaceReviewPage> {
+pub(crate) fn resolve_in(conn: &Connection, payload: &ResolveFaceReviewPayload) -> fileid_sqlite::Result<FaceReviewPage> {
     let request = payload.request_id.as_str();
     let resolution = payload.resolution.as_str();
     match (resolution, payload.other_person_id) {
@@ -779,7 +779,7 @@ pub(crate) fn resolve_in(conn: &Connection, payload: &ResolveFaceReviewPayload) 
     }
 }
 
-fn merge_in(conn: &Connection, request: &str, resolution: &str, keep: i64, other: i64) -> rusqlite::Result<FaceReviewPage> {
+fn merge_in(conn: &Connection, request: &str, resolution: &str, keep: i64, other: i64) -> fileid_sqlite::Result<FaceReviewPage> {
     let refuse = |message: &str| Ok(queue_refused(request, "resolve", "merges", message));
     let suggestion: Option<(f64, String, f64)> = conn
         .query_row(
@@ -807,7 +807,7 @@ fn merge_in(conn: &Connection, request: &str, resolution: &str, keep: i64, other
             let Some(keep_row) = person_json(conn, keep)? else { return refuse(STALE) };
             let faces: Vec<i64> = {
                 let mut statement = conn.prepare("SELECT id FROM face_prints WHERE person_id=?1 ORDER BY id")?;
-                statement.query_map([other], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
+                statement.query_map([other], |row| row.get(0))?.collect::<fileid_sqlite::Result<_>>()?
             };
             before["verification"] = verification(conn, pair)?;
             before["other"] = other_row;
@@ -858,7 +858,7 @@ fn merge_in(conn: &Connection, request: &str, resolution: &str, keep: i64, other
     })
 }
 
-fn split_row(conn: &Connection, person: i64) -> rusqlite::Result<Option<(f64, Vec<i64>, Vec<i64>, String, f64)>> {
+fn split_row(conn: &Connection, person: i64) -> fileid_sqlite::Result<Option<(f64, Vec<i64>, Vec<i64>, String, f64)>> {
     conn.query_row(
         &format!("SELECT s.score, s.keep_json, s.split_json, s.namespace, s.created_at {SPLIT_FROM}"),
         [Some(person)],
@@ -867,7 +867,7 @@ fn split_row(conn: &Connection, person: i64) -> rusqlite::Result<Option<(f64, Ve
     .optional()
 }
 
-fn owned_by(conn: &Connection, faces: &[i64], person: i64) -> rusqlite::Result<bool> {
+fn owned_by(conn: &Connection, faces: &[i64], person: i64) -> fileid_sqlite::Result<bool> {
     let count: i64 = conn.query_row(
         "SELECT COUNT(*) FROM face_prints WHERE person_id=?1 AND id IN (SELECT value FROM json_each(?2))",
         params![person, fileid_json::to_string(faces).unwrap_or_else(|_| "[]".into())],
@@ -876,14 +876,14 @@ fn owned_by(conn: &Connection, faces: &[i64], person: i64) -> rusqlite::Result<b
     Ok(count == faces.len() as i64)
 }
 
-fn face_anchor(conn: &Connection, face: i64) -> rusqlite::Result<Option<Anchor>> {
+fn face_anchor(conn: &Connection, face: i64) -> fileid_sqlite::Result<Option<Anchor>> {
     conn.query_row("SELECT id, file_id, bbox FROM face_prints WHERE id=?1", [face], |row| {
         Ok(Anchor { face: row.get(0)?, file: row.get(1)?, bbox: row.get(2)? })
     })
     .optional()
 }
 
-fn split_in(conn: &Connection, request: &str, person: i64) -> rusqlite::Result<FaceReviewPage> {
+fn split_in(conn: &Connection, request: &str, person: i64) -> fileid_sqlite::Result<FaceReviewPage> {
     let refuse = |message: &str| Ok(queue_refused(request, "resolve", "splits", message));
     let Some((score, keep, split, namespace, created)) = split_row(conn, person)? else { return refuse(STALE) };
     if keep.is_empty() || split.is_empty() || !owned_by(conn, &keep, person)? || !owned_by(conn, &split, person)? {
@@ -929,7 +929,7 @@ fn split_in(conn: &Connection, request: &str, person: i64) -> rusqlite::Result<F
     })
 }
 
-fn dismiss_split_in(conn: &Connection, request: &str, person: i64) -> rusqlite::Result<FaceReviewPage> {
+fn dismiss_split_in(conn: &Connection, request: &str, person: i64) -> fileid_sqlite::Result<FaceReviewPage> {
     let refuse = |message: &str| Ok(queue_refused(request, "resolve", "splits", message));
     let Some((score, keep, split, namespace, created)) = split_row(conn, person)? else { return refuse(STALE) };
     let Some(anchor) = anchor(conn, person)? else { return refuse(NO_ANCHOR) };
@@ -959,11 +959,11 @@ fn dismiss_split_in(conn: &Connection, request: &str, person: i64) -> rusqlite::
     })
 }
 
-pub(super) fn person_exists(conn: &Connection, person: i64) -> rusqlite::Result<bool> {
+pub(super) fn person_exists(conn: &Connection, person: i64) -> fileid_sqlite::Result<bool> {
     conn.query_row("SELECT EXISTS(SELECT 1 FROM persons WHERE id=?1)", [person], |row| row.get(0))
 }
 
-fn restore_merge_row(conn: &Connection, keep: i64, other: i64, suggestion: &fileid_json::Value) -> rusqlite::Result<()> {
+fn restore_merge_row(conn: &Connection, keep: i64, other: i64, suggestion: &fileid_json::Value) -> fileid_sqlite::Result<()> {
     if person_exists(conn, keep)? && person_exists(conn, other)? {
         conn.execute(
             "INSERT OR REPLACE INTO face_merge_suggestions(person_id,other_person_id,score,namespace,created_at) VALUES(?1,?2,?3,?4,?5)",
@@ -979,7 +979,7 @@ fn restore_merge_row(conn: &Connection, keep: i64, other: i64, suggestion: &file
     Ok(())
 }
 
-fn restore_split_row(conn: &Connection, person: i64, suggestion: &fileid_json::Value) -> rusqlite::Result<()> {
+fn restore_split_row(conn: &Connection, person: i64, suggestion: &fileid_json::Value) -> fileid_sqlite::Result<()> {
     if person_exists(conn, person)? {
         conn.execute(
             "INSERT OR REPLACE INTO face_split_suggestions(person_id,score,keep_json,split_json,namespace,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
@@ -1000,7 +1000,7 @@ pub(super) fn id_list(value: &fileid_json::Value) -> Vec<i64> {
     value.as_array().into_iter().flatten().filter_map(fileid_json::Value::as_i64).collect()
 }
 
-pub(crate) fn undo_in(conn: &Connection, request: &str, before: &fileid_json::Value, after: &fileid_json::Value) -> rusqlite::Result<FaceReviewPage> {
+pub(crate) fn undo_in(conn: &Connection, request: &str, before: &fileid_json::Value, after: &fileid_json::Value) -> fileid_sqlite::Result<FaceReviewPage> {
     let refuse = |queue: &str, message: &str| Ok(queue_refused(request, "undo", queue, message));
     let Some(person) = after["personID"].as_i64() else { return refuse("merges", NOTHING_TO_UNDO) };
     let resolution = after["resolution"].as_str().unwrap_or_default();

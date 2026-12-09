@@ -102,7 +102,7 @@ pub(crate) fn finish(id: &str) {
 
 /// Startup repair: an intent without "done", source gone, destination holding the same
 /// inode, row still naming the source → point the row at the destination. Returns rows repaired.
-pub(crate) fn repair(journal: &Path, conn: &rusqlite::Connection) -> usize {
+pub(crate) fn repair(journal: &Path, conn: &fileid_sqlite::Connection) -> usize {
     let raw = {
         let _guard = LOCK.lock();
         match std::fs::read(journal) {
@@ -145,7 +145,7 @@ pub(crate) fn repair(journal: &Path, conn: &rusqlite::Connection) -> usize {
         let updated = conn.execute(
             "UPDATE OR ABORT files SET path_text = ?1, path_hash = ?2, path_search = ?3, extension = ?4, name_sort = ?7 \
              WHERE id = ?5 AND path_text = ?6",
-            rusqlite::params![
+            fileid_sqlite::params![
                 intent.to,
                 crate::util::path_safety::stable_path_hash(&intent.to),
                 crate::pipeline::dbwriter::nfc_path_search(&intent.to),
@@ -157,8 +157,8 @@ pub(crate) fn repair(journal: &Path, conn: &rusqlite::Connection) -> usize {
         );
         match updated {
             Ok(1) => repaired += 1,
-            Err(rusqlite::Error::SqliteFailure(error, _))
-                if matches!(error.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) =>
+            Err(fileid_sqlite::Error::SqliteFailure(error, _))
+                if matches!(error.code, fileid_sqlite::ErrorCode::DatabaseBusy | fileid_sqlite::ErrorCode::DatabaseLocked) =>
             {
                 kept.push(raw_line);
             }
@@ -266,7 +266,7 @@ mod tests {
         crate::db::test_support::insert_file(&conn, 1, &from.to_string_lossy(), "photo");
         let journal = root.join(FILE_NAME);
         assert!(begin_at(&journal, 1, &from, &to, inode).is_some());
-        let holder = rusqlite::Connection::open(&db_path).unwrap();
+        let holder = fileid_sqlite::Connection::open(&db_path).unwrap();
         holder.execute_batch("BEGIN IMMEDIATE").unwrap();
         assert_eq!(repair(&journal, &conn), 0);
         assert!(journal.exists(), "a busy catalog must not discard the intent");

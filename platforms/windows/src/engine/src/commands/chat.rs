@@ -8,7 +8,7 @@ use crate::util::error::{bail, format_err, Result};
 use crate::util::sync::Mutex;
 use crate::catalog_index::Revision;
 use crate::models::idle::{IdleSlot, PARK_AFTER};
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -444,7 +444,7 @@ fn recent_turns(conn: &Connection, conversation_id: &str) -> Result<Vec<(String,
     let mut statement = conn.prepare("SELECT role,text FROM (SELECT rowid,role,text FROM catalog_chat WHERE conversation_id=?1 ORDER BY rowid DESC LIMIT 4) ORDER BY rowid")?;
     let rows = statement
         .query_map([conversation_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
 
@@ -841,7 +841,7 @@ impl DocumentMatrix {
         let changed = conn
             .prepare("SELECT DISTINCT file_id FROM catalog_vector_changes WHERE namespace='text' AND generation>?1 AND generation<=?2 AND file_id IS NOT NULL")?
             .query_map(params![self.revision.generation, latest.generation], |row| row.get::<_, i64>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .collect::<fileid_sqlite::Result<Vec<_>>>()?;
         if changed.len() > self.ids.len() / 4 + 1024 {
             return Ok(false);
         }
@@ -1140,7 +1140,7 @@ fn left_nothing_to_follow(reply: &str) -> bool {
 
 fn user_history(conn: &Connection, conversation_id: &str) -> Result<Vec<String>> {
     let mut statement = conn.prepare("SELECT role,text FROM (SELECT rowid,role,text FROM catalog_chat WHERE conversation_id=?1 ORDER BY rowid DESC LIMIT 40) ORDER BY rowid")?;
-    let turns = statement.query_map([conversation_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let turns = statement.query_map([conversation_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<fileid_sqlite::Result<Vec<_>>>()?;
     let mut messages = Vec::new();
     let mut waiting: Option<String> = None;
     for (role, text) in turns {
@@ -1541,7 +1541,7 @@ pub(super) fn respond(
                 created_at: r.get(3)?,
             })
         })?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<fileid_sqlite::Result<_>>()?;
     let actions: Vec<ChatAction> = actions.into_iter().filter(chat_actions::valid).collect();
     Ok(ChatResponse {
         request_id: request.request_id.clone(),
@@ -1746,7 +1746,7 @@ mod tests {
         for (id, kind, ext) in [(1, "video", "mp4"), (2, "video", "mov"), (3, "image", "jpg"), (4, "image", "jpg"), (5, "image", "jpg")] {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension) VALUES(?1,?2,?1,10,0,?3,?4)",
-                rusqlite::params![id, format!("/p/{id}.{ext}"), kind, ext],
+                fileid_sqlite::params![id, format!("/p/{id}.{ext}"), kind, ext],
             )
             .unwrap();
         }
@@ -1859,7 +1859,7 @@ mod tests {
         for (id, taken) in [(1, 1_718_452_800_i64), (2, 1_749_988_800), (3, 1_752_580_800), (4, 1_781_524_800), (5, 1_781_524_900), (6, 1_781_525_000)] {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,created_at) VALUES(?1,?2,?1,10,0,'image','jpg',?3)",
-                rusqlite::params![id, format!("/p/{id}.jpg"), taken],
+                fileid_sqlite::params![id, format!("/p/{id}.jpg"), taken],
             )
             .unwrap();
         }
@@ -2156,7 +2156,7 @@ mod tests {
         let request = ChatRequest { request_id: "r".into(), conversation_id: "c".into(), action: "send".into(), text: Some("dog".into()), ..Default::default() };
         let semantic = |conn: &Connection, _: &ChatRequest, _: &str| {
             assert!(!database.is_locked(), "semantic scoring ran under the writer lock");
-            assert!(conn.is_readonly(rusqlite::MAIN_DB).unwrap());
+            assert!(conn.is_readonly(fileid_sqlite::MAIN_DB).unwrap());
             CALLED.store(true, Ordering::SeqCst);
             Found::default()
         };
@@ -2690,7 +2690,7 @@ mod tests {
         ] {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension) VALUES(?1,?2,?1,10,0,?3,?4)",
-                rusqlite::params![id, format!("/lib/{name}"), kind, ext],
+                fileid_sqlite::params![id, format!("/lib/{name}"), kind, ext],
             )
             .unwrap();
         }

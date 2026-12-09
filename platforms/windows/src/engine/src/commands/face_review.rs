@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 
 use crate::ipc::{
     sink::Sink, EngineError, EventPayload, FaceReviewItem, FaceReviewPage, IpcEvent, ListFaceReviewPayload,
@@ -93,7 +93,7 @@ pub(crate) fn dot(a: &[f32], b: &[f32]) -> f64 {
     f64::from(a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>())
 }
 
-pub(crate) fn holdout(conn: &Connection, model: &str, processing: &str, min_quality: f64) -> rusqlite::Result<HashSet<i64>> {
+pub(crate) fn holdout(conn: &Connection, model: &str, processing: &str, min_quality: f64) -> fileid_sqlite::Result<HashSet<i64>> {
     let incremental: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM face_prints WHERE person_id IS NOT NULL AND embedding_model=?1 AND processing_version=?2)",
         params![model, processing],
@@ -113,7 +113,7 @@ pub(crate) fn holdout(conn: &Connection, model: &str, processing: &str, min_qual
         .collect()
 }
 
-pub(crate) fn mark_pool<'a>(conn: &Connection, pool: impl IntoIterator<Item = &'a i64>, at: f64) -> rusqlite::Result<usize> {
+pub(crate) fn mark_pool<'a>(conn: &Connection, pool: impl IntoIterator<Item = &'a i64>, at: f64) -> fileid_sqlite::Result<usize> {
     conn.execute(
         "INSERT OR IGNORE INTO face_assignment_assessed(face_id,namespace,outcome,assessed_at) \
          SELECT id, COALESCE(embedding_model,'') || '|' || COALESCE(processing_version,''), \
@@ -123,7 +123,7 @@ pub(crate) fn mark_pool<'a>(conn: &Connection, pool: impl IntoIterator<Item = &'
     )
 }
 
-pub(crate) fn pending_count(conn: &Connection) -> rusqlite::Result<i64> {
+pub(crate) fn pending_count(conn: &Connection) -> fileid_sqlite::Result<i64> {
     conn.query_row(
         &format!("SELECT COUNT(*) FROM face_review_candidates c JOIN face_prints fp ON fp.id=c.face_id JOIN persons p ON p.id=c.person_id WHERE {PENDING_WHERE}"),
         [],
@@ -177,7 +177,7 @@ struct Receiver {
     centroid: Vec<f32>,
 }
 
-fn receivers(conn: &Connection, model: &str, processing: &str) -> rusqlite::Result<Vec<Receiver>> {
+fn receivers(conn: &Connection, model: &str, processing: &str) -> fileid_sqlite::Result<Vec<Receiver>> {
     let mut statement = conn.prepare(
         "SELECT fp.person_id, COALESCE(p.is_unknown,0), fp.arcface_embedding FROM face_prints fp JOIN persons p ON p.id=fp.person_id \
          WHERE COALESCE(fp.excluded,0)=0 AND length(fp.arcface_embedding)=512 AND fp.embedding_model=?1 AND fp.processing_version=?2 \
@@ -220,14 +220,14 @@ struct Candidate {
     barred: HashSet<i64>,
 }
 
-fn same_file_owners(conn: &Connection, face: i64, file: i64) -> rusqlite::Result<Vec<i64>> {
+fn same_file_owners(conn: &Connection, face: i64, file: i64) -> fileid_sqlite::Result<Vec<i64>> {
     let mut statement = conn.prepare_cached(
         "SELECT DISTINCT person_id FROM face_prints WHERE file_id=?1 AND id<>?2 AND person_id IS NOT NULL",
     )?;
     statement.query_map(params![file, face], |row| row.get(0))?.collect()
 }
 
-fn constraint_owners(conn: &Connection, file: i64, bbox: &str) -> rusqlite::Result<Vec<i64>> {
+fn constraint_owners(conn: &Connection, file: i64, bbox: &str) -> fileid_sqlite::Result<Vec<i64>> {
     let mut statement = conn.prepare_cached(
         "SELECT a.person_id FROM face_identity_constraints k JOIN face_prints a ON a.file_id=k.anchor_file_id AND a.bbox=k.anchor_bbox \
          WHERE k.file_id=?1 AND k.bbox=?2 AND a.person_id IS NOT NULL",
@@ -235,7 +235,7 @@ fn constraint_owners(conn: &Connection, file: i64, bbox: &str) -> rusqlite::Resu
     statement.query_map(params![file, bbox], |row| row.get(0))?.collect()
 }
 
-pub(crate) fn owner_of(conn: &Connection, legacy: Option<i64>, file: Option<i64>, bbox: Option<&str>) -> rusqlite::Result<Option<i64>> {
+pub(crate) fn owner_of(conn: &Connection, legacy: Option<i64>, file: Option<i64>, bbox: Option<&str>) -> fileid_sqlite::Result<Option<i64>> {
     if let (Some(file), Some(bbox)) = (file, bbox) {
         let found: Option<Option<i64>> = conn
             .query_row(
@@ -265,13 +265,13 @@ struct Verdicts {
 }
 
 impl Verdicts {
-    fn load(conn: &Connection) -> rusqlite::Result<Self> {
+    fn load(conn: &Connection) -> fileid_sqlite::Result<Self> {
         let mut statement = conn.prepare_cached(
             "SELECT face_a, file_a, bbox_a, face_b, file_b, bbox_b FROM face_verifications WHERE same_person=0 ORDER BY rowid",
         )?;
         let rows: Vec<(VerdictSide, VerdictSide)> = statement
             .query_map([], |row| Ok(((row.get(0)?, row.get(1)?, row.get(2)?), (row.get(3)?, row.get(4)?, row.get(5)?))))?
-            .collect::<rusqlite::Result<_>>()?;
+            .collect::<fileid_sqlite::Result<_>>()?;
         let (mut by_face, mut by_spot): (HashMap<i64, Vec<usize>>, HashMap<(i64, String), Vec<usize>>) = Default::default();
         for (index, (a, b)) in rows.iter().enumerate() {
             for side in [a, b] {
@@ -286,7 +286,7 @@ impl Verdicts {
         Ok(Self { rows, by_face, by_spot })
     }
 
-    fn owners(&self, conn: &Connection, face: i64, file: i64, bbox: &str) -> rusqlite::Result<Vec<i64>> {
+    fn owners(&self, conn: &Connection, face: i64, file: i64, bbox: &str) -> fileid_sqlite::Result<Vec<i64>> {
         let mut hits: Vec<usize> = self.by_face.get(&face).into_iter().flatten().copied().collect();
         hits.extend(self.by_spot.get(&(file, bbox.to_owned())).into_iter().flatten().copied());
         hits.sort_unstable();
@@ -323,7 +323,7 @@ pub(crate) fn assess(
     processing: &str,
     settings: &Settings,
     at: f64,
-) -> rusqlite::Result<AssessStats> {
+) -> fileid_sqlite::Result<AssessStats> {
     let mut stats = AssessStats::default();
     if held.is_empty() {
         return Ok(stats);
@@ -343,7 +343,7 @@ pub(crate) fn assess(
             .query_map(params![json_ids(held), model, processing], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
             })?
-            .collect::<rusqlite::Result<_>>()?;
+            .collect::<fileid_sqlite::Result<_>>()?;
         for (face, file, bbox, blob, previous) in rows {
             let Some(vector) = unit_vector(&blob) else { continue };
             let mut scored: Vec<Scored> = people
@@ -436,7 +436,7 @@ pub(crate) fn assess(
     Ok(stats)
 }
 
-pub(crate) fn upsert_outcome(conn: &Connection, face: i64, namespace: &str, outcome: &str, at: f64) -> rusqlite::Result<()> {
+pub(crate) fn upsert_outcome(conn: &Connection, face: i64, namespace: &str, outcome: &str, at: f64) -> fileid_sqlite::Result<()> {
     conn.execute(
         "INSERT INTO face_assignment_assessed(face_id,namespace,outcome,assessed_at) VALUES(?1,?2,?3,?4) \
          ON CONFLICT(face_id) DO UPDATE SET namespace=excluded.namespace,outcome=excluded.outcome,assessed_at=excluded.assessed_at",
@@ -445,7 +445,7 @@ pub(crate) fn upsert_outcome(conn: &Connection, face: i64, namespace: &str, outc
     Ok(())
 }
 
-pub(crate) fn face_namespace(conn: &Connection, face: i64) -> rusqlite::Result<String> {
+pub(crate) fn face_namespace(conn: &Connection, face: i64) -> fileid_sqlite::Result<String> {
     conn.query_row(
         "SELECT COALESCE(embedding_model,'') || '|' || COALESCE(processing_version,'') FROM face_prints WHERE id=?1",
         [face],
@@ -453,7 +453,7 @@ pub(crate) fn face_namespace(conn: &Connection, face: i64) -> rusqlite::Result<S
     )
 }
 
-pub(crate) fn record_reassignment(conn: &Connection, face: i64, previous: Option<i64>, destination: Option<i64>) -> rusqlite::Result<()> {
+pub(crate) fn record_reassignment(conn: &Connection, face: i64, previous: Option<i64>, destination: Option<i64>) -> fileid_sqlite::Result<()> {
     let at = now();
     let (file, bbox): (i64, String) = conn.query_row("SELECT file_id, bbox FROM face_prints WHERE id=?1", [face], |row| Ok((row.get(0)?, row.get(1)?)))?;
     if let Some(person) = previous {
@@ -525,7 +525,7 @@ pub(crate) fn page_bounds(payload: &ListFaceReviewPayload) -> Result<(i64, i64),
     Ok((offset, limit))
 }
 
-pub(crate) fn list(conn: &Connection, payload: &ListFaceReviewPayload) -> rusqlite::Result<FaceReviewPage> {
+pub(crate) fn list(conn: &Connection, payload: &ListFaceReviewPayload) -> fileid_sqlite::Result<FaceReviewPage> {
     match payload.queue.as_deref() {
         None | Some("faces") => list_faces(conn, payload),
         Some("merges") => super::face_queues::list_merges(conn, payload),
@@ -536,7 +536,7 @@ pub(crate) fn list(conn: &Connection, payload: &ListFaceReviewPayload) -> rusqli
     }
 }
 
-fn list_faces(conn: &Connection, payload: &ListFaceReviewPayload) -> rusqlite::Result<FaceReviewPage> {
+fn list_faces(conn: &Connection, payload: &ListFaceReviewPayload) -> fileid_sqlite::Result<FaceReviewPage> {
     let (offset, limit) = match page_bounds(payload) {
         Ok(bounds) => bounds,
         Err(reply) => return Ok(reply),
@@ -574,7 +574,7 @@ fn list_faces(conn: &Connection, payload: &ListFaceReviewPayload) -> rusqlite::R
                 low_quality: (row.get::<_, i64>(13)? != 0).then_some(true),
             })
         })?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<fileid_sqlite::Result<_>>()?;
     Ok(FaceReviewPage { total, offset, items, ..page(&payload.request_id, "list", "ok") })
 }
 
@@ -588,7 +588,7 @@ struct Pending {
     created: f64,
 }
 
-pub(crate) fn recount(conn: &Connection, person: i64) -> rusqlite::Result<()> {
+pub(crate) fn recount(conn: &Connection, person: i64) -> fileid_sqlite::Result<()> {
     conn.execute(
         "UPDATE persons SET file_count=(SELECT COUNT(DISTINCT file_id) FROM face_prints WHERE person_id=?1 AND COALESCE(excluded,0)=0), \
          representative_face_id=CASE WHEN representative_face_id IS NOT NULL AND EXISTS(SELECT 1 FROM face_prints WHERE id=persons.representative_face_id AND person_id=?1) \
@@ -601,7 +601,7 @@ pub(crate) fn recount(conn: &Connection, person: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn resolve_in(conn: &Connection, payload: &ResolveFaceReviewPayload) -> rusqlite::Result<FaceReviewPage> {
+fn resolve_in(conn: &Connection, payload: &ResolveFaceReviewPayload) -> fileid_sqlite::Result<FaceReviewPage> {
     let request = payload.request_id.as_str();
     match payload.resolution.as_str() {
         "accept" | "reject" | "ignore" => match payload.face_id {
@@ -614,7 +614,7 @@ fn resolve_in(conn: &Connection, payload: &ResolveFaceReviewPayload) -> rusqlite
     }
 }
 
-fn resolve_face_in(conn: &Connection, request: &str, face_id: i64, person_id: i64, resolution: &str) -> rusqlite::Result<FaceReviewPage> {
+fn resolve_face_in(conn: &Connection, request: &str, face_id: i64, person_id: i64, resolution: &str) -> fileid_sqlite::Result<FaceReviewPage> {
     let row: Option<(Pending, i64, String, Option<i64>, Option<String>)> = conn
         .query_row(
             "SELECT c.person_id, c.score, c.reason, c.runner_up_person_id, c.runner_up_score, c.namespace, c.created_at, \
@@ -751,7 +751,7 @@ fn resolve_face_in(conn: &Connection, request: &str, face_id: i64, person_id: i6
     })
 }
 
-fn undo_in(conn: &Connection, payload: &UndoFaceReviewPayload) -> rusqlite::Result<FaceReviewPage> {
+fn undo_in(conn: &Connection, payload: &UndoFaceReviewPayload) -> fileid_sqlite::Result<FaceReviewPage> {
     let request = payload.request_id.as_str();
     let at = now();
     let operation = if payload.operation_id == super::person_merge::LAST_TOKEN {
@@ -789,7 +789,7 @@ fn undo_in(conn: &Connection, payload: &UndoFaceReviewPayload) -> rusqlite::Resu
     Ok(reply)
 }
 
-fn undo_face_in(conn: &Connection, request: &str, before: &fileid_json::Value, after: &fileid_json::Value) -> rusqlite::Result<FaceReviewPage> {
+fn undo_face_in(conn: &Connection, request: &str, before: &fileid_json::Value, after: &fileid_json::Value) -> fileid_sqlite::Result<FaceReviewPage> {
     let nothing = NOTHING_TO_UNDO;
     let Some(face) = after["faceID"].as_i64() else { return Ok(refused(request, "undo", nothing)) };
     let owner: Option<Option<i64>> = conn
@@ -834,7 +834,7 @@ fn undo_face_in(conn: &Connection, request: &str, before: &fileid_json::Value, a
     Ok(FaceReviewPage { face_id: Some(face), total: pending_count(conn)?, ..page(request, "undo", "ok") })
 }
 
-pub(super) fn restore_candidate(conn: &Connection, face: i64, candidate: &fileid_json::Value) -> rusqlite::Result<()> {
+pub(super) fn restore_candidate(conn: &Connection, face: i64, candidate: &fileid_json::Value) -> fileid_sqlite::Result<()> {
     let reason = candidate["reason"].as_str().unwrap_or("suggested");
     let namespace = candidate["namespace"].as_str().unwrap_or_default();
     if let Some(person) = candidate["personID"].as_i64() {
@@ -862,7 +862,7 @@ pub(super) fn restore_candidate(conn: &Connection, face: i64, candidate: &fileid
     upsert_outcome(conn, face, namespace, reason, now())
 }
 
-fn candidate_json(conn: &Connection, face: i64) -> rusqlite::Result<Option<(i64, fileid_json::Value)>> {
+fn candidate_json(conn: &Connection, face: i64) -> fileid_sqlite::Result<Option<(i64, fileid_json::Value)>> {
     conn.query_row(
         "SELECT fp.file_id, c.person_id, c.score, c.reason, c.runner_up_person_id, c.runner_up_score, c.namespace, c.created_at, a.outcome \
          FROM face_review_candidates c JOIN face_prints fp ON fp.id=c.face_id \
@@ -893,14 +893,14 @@ fn candidate_json(conn: &Connection, face: i64) -> rusqlite::Result<Option<(i64,
 const NOTHING_TO_ACCEPT: &str = "Nothing to accept for this person.";
 const ALL_IN_PHOTO: &str = "Every suggested face is in a photo that already has this person, so nothing changed.";
 
-fn accept_all_in(conn: &Connection, request: &str, person: i64) -> rusqlite::Result<FaceReviewPage> {
+fn accept_all_in(conn: &Connection, request: &str, person: i64) -> fileid_sqlite::Result<FaceReviewPage> {
     let faces: Vec<(i64, i64)> = {
         let mut statement = conn.prepare(&format!(
             "SELECT c.face_id, fp.file_id FROM face_review_candidates c JOIN face_prints fp ON fp.id=c.face_id \
              JOIN persons p ON p.id=c.person_id WHERE {PENDING_WHERE} AND c.person_id=?1 AND c.reason='suggested' \
              ORDER BY c.score DESC, c.face_id ASC"
         ))?;
-        statement.query_map([person], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+        statement.query_map([person], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<fileid_sqlite::Result<_>>()?
     };
     if faces.is_empty() {
         return Ok(FaceReviewPage { person_id: Some(person), ..refused(request, "resolve", NOTHING_TO_ACCEPT) });
@@ -971,7 +971,7 @@ fn accept_all_in(conn: &Connection, request: &str, person: i64) -> rusqlite::Res
     })
 }
 
-fn undo_accept_all_in(conn: &Connection, request: &str, before: &fileid_json::Value, after: &fileid_json::Value) -> rusqlite::Result<FaceReviewPage> {
+fn undo_accept_all_in(conn: &Connection, request: &str, before: &fileid_json::Value, after: &fileid_json::Value) -> fileid_sqlite::Result<FaceReviewPage> {
     let (Some(person), Some(accepted)) = (after["personID"].as_i64(), after["acceptedFaceIDs"].as_array()) else {
         return Ok(refused(request, "undo", NOTHING_TO_UNDO));
     };
@@ -1000,7 +1000,7 @@ fn undo_accept_all_in(conn: &Connection, request: &str, before: &fileid_json::Va
     })
 }
 
-fn settle(tx: rusqlite::Transaction<'_>, reply: FaceReviewPage) -> rusqlite::Result<FaceReviewPage> {
+fn settle(tx: fileid_sqlite::Transaction<'_>, reply: FaceReviewPage) -> fileid_sqlite::Result<FaceReviewPage> {
     if reply.status == "ok" {
         tx.commit()?;
         return Ok(reply);
@@ -1009,21 +1009,21 @@ fn settle(tx: rusqlite::Transaction<'_>, reply: FaceReviewPage) -> rusqlite::Res
     Ok(FaceReviewPage { total: 0, ..reply })
 }
 
-pub(crate) fn resolve(conn: &Connection, payload: &ResolveFaceReviewPayload) -> rusqlite::Result<FaceReviewPage> {
+pub(crate) fn resolve(conn: &Connection, payload: &ResolveFaceReviewPayload) -> fileid_sqlite::Result<FaceReviewPage> {
     let tx = conn.unchecked_transaction()?;
     let reply = resolve_in(&tx, payload)?;
     let reply = settle(tx, reply)?;
     with_pending_total(conn, reply)
 }
 
-pub(crate) fn undo(conn: &Connection, payload: &UndoFaceReviewPayload) -> rusqlite::Result<FaceReviewPage> {
+pub(crate) fn undo(conn: &Connection, payload: &UndoFaceReviewPayload) -> fileid_sqlite::Result<FaceReviewPage> {
     let tx = conn.unchecked_transaction()?;
     let reply = undo_in(&tx, payload)?;
     let reply = settle(tx, reply)?;
     with_pending_total(conn, reply)
 }
 
-fn with_pending_total(conn: &Connection, reply: FaceReviewPage) -> rusqlite::Result<FaceReviewPage> {
+fn with_pending_total(conn: &Connection, reply: FaceReviewPage) -> fileid_sqlite::Result<FaceReviewPage> {
     if reply.status == "ok" {
         return Ok(reply);
     }
@@ -1054,7 +1054,7 @@ async fn invalid(sink: &Sink) {
 
 async fn run<F>(sink: Sink, db: Option<Writer>, request_id: String, action: &'static str, failure: &'static str, work: F)
 where
-    F: FnOnce(&Connection) -> rusqlite::Result<FaceReviewPage> + Send + 'static,
+    F: FnOnce(&Connection) -> fileid_sqlite::Result<FaceReviewPage> + Send + 'static,
 {
     if !valid_request_id(&request_id) {
         invalid(&sink).await;
@@ -1090,7 +1090,7 @@ pub(crate) async fn handle_list(sink: Sink, db: Option<Writer>, payload: ListFac
         sink.send(reply_event(failed(&request_id, "list", "FileID couldn't open its library. Quit and reopen FileID."))).await;
         return;
     };
-    let result = fileid_rt::task::spawn_blocking(move || -> rusqlite::Result<FaceReviewPage> {
+    let result = fileid_rt::task::spawn_blocking(move || -> fileid_sqlite::Result<FaceReviewPage> {
         match crate::db::reader_for(&db) {
             Ok(Some(reader)) => list(&reader, &payload),
             _ => list(&db.lock(), &payload),

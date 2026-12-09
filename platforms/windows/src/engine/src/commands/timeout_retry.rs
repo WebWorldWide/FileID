@@ -10,7 +10,7 @@ use crate::util::sync::Mutex;
 pub(crate) const IDLE_POLL: Duration = Duration::from_secs(5);
 pub(crate) const IDLE_ATTEMPTS: usize = 120;
 
-pub(crate) fn owed(conn: &rusqlite::Connection, root: &std::path::Path) -> bool {
+pub(crate) fn owed(conn: &fileid_sqlite::Connection, root: &std::path::Path) -> bool {
     crate::scan_session::count_retryable_timeouts(conn, root, 0.0) > 0
 }
 

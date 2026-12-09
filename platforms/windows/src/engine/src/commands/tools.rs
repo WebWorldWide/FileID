@@ -8,7 +8,7 @@ use crate::util::{path_safety::stable_path_hash, read_only};
 use crate::util::error::{bail, Context, Result};
 use fileid_image::{Filter, Format, Image, Layout, Limits};
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 use crate::util::sha256::Sha256;
 use std::{
     collections::{HashMap, HashSet},
@@ -144,9 +144,9 @@ fn user_message(error: &crate::util::error::Error) -> String {
                 _ => "FileID couldn’t read that file. Check that its disk is connected, then try again.".into(),
             };
         }
-        if let Some(database) = cause.downcast_ref::<rusqlite::Error>() {
+        if let Some(database) = cause.downcast_ref::<fileid_sqlite::Error>() {
             return match database {
-                rusqlite::Error::QueryReturnedNoRows => "That file is no longer in your library.".into(),
+                fileid_sqlite::Error::QueryReturnedNoRows => "That file is no longer in your library.".into(),
                 _ => "FileID couldn’t read its library. Quit and reopen FileID.".into(),
             };
         }
@@ -478,10 +478,10 @@ fn execute_with_move(
 }
 
 /// An export is catalogued only when it lands inside a library location; one written elsewhere is not the library's file.
-fn output_in_library(conn: &Connection, output: &Path) -> rusqlite::Result<bool> {
+fn output_in_library(conn: &Connection, output: &Path) -> fileid_sqlite::Result<bool> {
     let output = fs::canonicalize(output).unwrap_or_else(|_| output.to_path_buf());
     let mut statement = conn.prepare("SELECT path FROM library_roots")?;
-    let roots = statement.query_map([], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let roots = statement.query_map([], |row| row.get::<_, String>(0))?.collect::<fileid_sqlite::Result<Vec<_>>>()?;
     Ok(roots.iter().any(|root| {
         let root = Path::new(root);
         output.starts_with(fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()))
@@ -2668,7 +2668,7 @@ pub(crate) fn recover(conn: &Connection) -> Result<()> {
     )?;
     let plans = statement
         .query_map([], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?
         .into_iter()
         .filter_map(|j| fileid_json::from_str::<Plan>(&j).ok())
         .collect::<Vec<_>>();

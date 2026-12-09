@@ -40,14 +40,14 @@ pub(super) fn read_details(file_id: i64) -> crate::channel::Receiver<FileDetails
     crate::engine_client::read_db(move |conn| details_from(conn, file_id))
 }
 
-fn details_from(conn: &rusqlite::Connection, file_id: i64) -> FileDetails {
+fn details_from(conn: &fileid_sqlite::Connection, file_id: i64) -> FileDetails {
     let strings = |sql: &str, limit: i64| -> Vec<String> {
         conn.prepare(sql)
             .and_then(|mut stmt| {
-                stmt.query_map(rusqlite::params![file_id, limit], |row| {
+                stmt.query_map(fileid_sqlite::params![file_id, limit], |row| {
                     row.get::<_, String>(0)
                 })?
-                .collect::<rusqlite::Result<Vec<_>>>()
+                .collect::<fileid_sqlite::Result<Vec<_>>>()
             })
             .unwrap_or_default()
     };
@@ -575,7 +575,7 @@ mod tests {
 
     #[test]
     fn details_list_named_people_and_top_tags_once() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE tags (file_id INTEGER, tag TEXT, source TEXT, score DOUBLE);
              CREATE TABLE persons (id INTEGER PRIMARY KEY, name TEXT);

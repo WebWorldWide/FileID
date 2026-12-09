@@ -53,7 +53,7 @@ fn candidates(conn: &Connection) -> Vec<Row> {
     statement
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
         .unwrap()
-        .collect::<rusqlite::Result<_>>()
+        .collect::<fileid_sqlite::Result<_>>()
         .unwrap()
 }
 

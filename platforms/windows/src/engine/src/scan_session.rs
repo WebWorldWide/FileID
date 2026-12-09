@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::util::error::{format_err, Context, Result};
 use crate::util::sync::Mutex;
-use rusqlite::Connection;
+use fileid_sqlite::Connection;
 use fileid_rt::sync::mpsc;
 use crate::util::uuid::Uuid;
 
@@ -246,7 +246,7 @@ impl ScanSession {
                 "INSERT OR REPLACE INTO scan_sessions \
                  (id, root_path, started_at, completed_at, last_file_index, total_files, status) \
                  VALUES (?1, ?2, ?3, NULL, NULL, NULL, 'running')",
-                rusqlite::params![
+                fileid_sqlite::params![
                     session_id,
                     root.to_string_lossy(),
                     started_unix,
@@ -296,7 +296,7 @@ impl ScanSession {
                 match &hi {
                     Some(hi) => conn.query_row(
                         "SELECT COUNT(*) FROM files WHERE path_text >= ?1 AND path_text < ?2",
-                        rusqlite::params![lo, hi],
+                        fileid_sqlite::params![lo, hi],
                         |r| r.get(0),
                     ),
                     None => conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0)),
@@ -335,7 +335,7 @@ impl ScanSession {
             };
             if let Ok(mut stmt) = conn.prepare(&select_sql) {
                 // One closure literal shared by both arms: separate closures are distinct types and `match` cannot unify them.
-                let row_to_entry = |r: &rusqlite::Row| {
+                let row_to_entry = |r: &fileid_sqlite::Row| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, i64>(1)?,
@@ -343,7 +343,7 @@ impl ScanSession {
                     ))
                 };
                 let rows = match &hi {
-                    Some(hi) => stmt.query_map(rusqlite::params![lo, hi], row_to_entry),
+                    Some(hi) => stmt.query_map(fileid_sqlite::params![lo, hi], row_to_entry),
                     None => stmt.query_map([], row_to_entry),
                 };
                 if let Ok(rows) = rows {
@@ -655,7 +655,7 @@ impl ScanSession {
                     .unwrap_or(0.0);
                 let _ = conn.execute(
                     "UPDATE scan_sessions SET completed_at = ?1, status = 'failed' WHERE id = ?2",
-                    rusqlite::params![completed_unix, session_id],
+                    fileid_sqlite::params![completed_unix, session_id],
                 );
                 return Err(err);
             }
@@ -736,7 +736,7 @@ impl ScanSession {
             let _ = self
                 .db_conn
                 .lock()
-                .execute("DELETE FROM scan_sessions WHERE id = ?1", rusqlite::params![session_id]);
+                .execute("DELETE FROM scan_sessions WHERE id = ?1", fileid_sqlite::params![session_id]);
             fileid_log::info!(processed = total, files_changed, timed_out, "[SCAN] running a follow-up pass");
             return Ok(SessionResult {
                 processed: total + self.carried.0,
@@ -948,7 +948,7 @@ impl ScanSession {
             record_skipped(&conn, &session_id, discovered_skipped.summary_json(discovered_cloud_only.load(std::sync::atomic::Ordering::Relaxed)));
             let _ = conn.execute(
                 "UPDATE library_roots SET last_scan_at=?1,last_status=?2 WHERE path=(SELECT root_path FROM scan_sessions WHERE id=?3)",
-                rusqlite::params![completed_unix, final_status, session_id],
+                fileid_sqlite::params![completed_unix, final_status, session_id],
             );
         }
 
@@ -1066,10 +1066,10 @@ pub(crate) fn count_retryable_timeouts(conn: &Connection, root: &Path, since: f6
     let count = match &hi {
         Some(hi) => conn.query_row(
             &format!("{base} AND f.path_text < ?7"),
-            rusqlite::params![current, per_file, vision, since, lo, limit, hi],
+            fileid_sqlite::params![current, per_file, vision, since, lo, limit, hi],
             |row| row.get::<_, i64>(0),
         ),
-        None => conn.query_row(base, rusqlite::params![current, per_file, vision, since, lo, limit], |row| row.get::<_, i64>(0)),
+        None => conn.query_row(base, fileid_sqlite::params![current, per_file, vision, since, lo, limit], |row| row.get::<_, i64>(0)),
     };
     count.unwrap_or(0).max(0) as u64
 }
@@ -1410,7 +1410,7 @@ fn mark_heal_done(healed: &Mutex<std::collections::HashSet<String>>, root_prefix
 /// leave `face_prints` rows with no crop on disk, and the unchanged file would stay in the skip set forever. This pulls every file with a face missing its
 /// `<face_id>.jpg` back out of `set`, bounded to the scan root, and returns how many were reopened. Best-effort: a query or filesystem error leaves the set as is.
 fn reconcile_missing_face_crops(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     set: &mut std::collections::HashMap<SkipFingerprint, (i64, Option<f64>)>,
     lo: &str,
     hi: Option<&str>,
@@ -1422,7 +1422,7 @@ fn reconcile_missing_face_crops(
 }
 
 fn reconcile_missing_face_crops_in(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     set: &mut std::collections::HashMap<SkipFingerprint, (i64, Option<f64>)>,
     lo: &str,
     hi: Option<&str>,
@@ -1439,9 +1439,9 @@ fn reconcile_missing_face_crops_in(
     let Ok(mut stmt) = conn.prepare(sql) else {
         return 0;
     };
-    let row = |r: &rusqlite::Row| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?));
+    let row = |r: &fileid_sqlite::Row| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?));
     let rows = match hi {
-        Some(hi) => stmt.query_map(rusqlite::params![lo, hi], row),
+        Some(hi) => stmt.query_map(fileid_sqlite::params![lo, hi], row),
         None => stmt.query_map([], row),
     };
     let Ok(rows) = rows else { return 0 };
@@ -1507,11 +1507,11 @@ fn add_given_up_failures(
     let base = crate::pipeline::catch_up::GIVEN_UP_SQL;
     let context = crate::pipeline::catch_up::failure_context();
     let sql = if hi.is_some() { format!("{base} AND f.path_text >= ?2 AND f.path_text < ?3") } else { base.to_string() };
-    let row = |r: &rusqlite::Row| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<f64>>(2)?));
+    let row = |r: &fileid_sqlite::Row| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<f64>>(2)?));
     let Ok(mut stmt) = conn.prepare(&sql) else { return 0 };
     let rows = match hi {
-        Some(hi) => stmt.query_map(rusqlite::params![context, lo, hi], row),
-        None => stmt.query_map(rusqlite::params![context], row),
+        Some(hi) => stmt.query_map(fileid_sqlite::params![context, lo, hi], row),
+        None => stmt.query_map(fileid_sqlite::params![context], row),
     };
     let mut added = 0;
     if let Ok(rows) = rows {
@@ -1533,11 +1533,11 @@ fn known_placeholders(
     let hi = prefix_upper_bound(&lo);
     let base = crate::pipeline::discovery::KNOWN_PLACEHOLDER_SQL;
     let sql = if hi.is_some() { format!("{base} AND path_text >= ?1 AND path_text < ?2") } else { base.to_string() };
-    let row = |r: &rusqlite::Row| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<f64>>(2)?));
+    let row = |r: &fileid_sqlite::Row| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<f64>>(2)?));
     let mut set = std::collections::HashMap::new();
     if let Ok(mut stmt) = conn.prepare(&sql) {
         let rows = match &hi {
-            Some(hi) => stmt.query_map(rusqlite::params![lo, hi], row),
+            Some(hi) => stmt.query_map(fileid_sqlite::params![lo, hi], row),
             None => stmt.query_map([], row),
         };
         if let Ok(rows) = rows {
@@ -1623,7 +1623,7 @@ fn text_embed_gate(installed: bool) -> &'static str {
 fn record_scan_cursor(conn: &Connection, session_id: &str, files_written: u64) {
     let _ = conn.execute(
         "UPDATE scan_sessions SET last_file_index = ?1 WHERE id = ?2",
-        rusqlite::params![files_written as i64, session_id],
+        fileid_sqlite::params![files_written as i64, session_id],
     );
 }
 
@@ -1632,13 +1632,13 @@ fn record_scan_cursor(conn: &Connection, session_id: &str, files_written: u64) {
 fn stamp_scan_session_end(conn: &Connection, session_id: &str, completed_unix: f64, files_written: u64, status: &str) {
     let _ = conn.execute(
         "UPDATE scan_sessions SET completed_at = ?1, total_files = ?2, last_file_index = ?2, status = ?3 WHERE id = ?4",
-        rusqlite::params![completed_unix, files_written as i64, status, session_id],
+        fileid_sqlite::params![completed_unix, files_written as i64, status, session_id],
     );
 }
 
 /// What the walk left out and why, as the JSON `Discovery` summarizes it, for Settings > Recent scans.
 fn record_skipped(conn: &Connection, session_id: &str, skipped: Option<String>) {
-    let _ = conn.execute("UPDATE scan_sessions SET skipped = ?1 WHERE id = ?2", rusqlite::params![skipped, session_id]);
+    let _ = conn.execute("UPDATE scan_sessions SET skipped = ?1 WHERE id = ?2", fileid_sqlite::params![skipped, session_id]);
 }
 
 fn should_reconcile_missing_rows(
@@ -1655,7 +1655,7 @@ fn soft_hide_missing_rows(
     conn: &mut Connection,
     root: &Path,
     seen: &mut Vec<i64>,
-) -> rusqlite::Result<usize> {
+) -> fileid_sqlite::Result<usize> {
     seen.sort_unstable();
     seen.dedup();
     let lo = root_descendant_prefix(root);
@@ -1686,7 +1686,7 @@ fn soft_hide_missing_rows(
                SELECT 1 FROM fileid_seen_path_hashes seen
                WHERE seen.path_hash = files.path_hash
            )",
-        rusqlite::params![lo, hi, unix_now()],
+        fileid_sqlite::params![lo, hi, unix_now()],
     )?;
     tx.execute("DELETE FROM fileid_seen_path_hashes", [])?;
     tx.commit()?;
@@ -1723,10 +1723,10 @@ fn careful_reading_notice(paused: bool) -> Option<IpcEvent> {
 }
 
 /// A catalog scanned before dates in the future were refused still holds them (a drive that stamps 2040).
-fn clear_future_capture_dates(conn: &Connection, now: f64) -> rusqlite::Result<usize> {
+fn clear_future_capture_dates(conn: &Connection, now: f64) -> fileid_sqlite::Result<usize> {
     conn.execute(
         "UPDATE files SET created_at = NULL WHERE created_at > ?1",
-        rusqlite::params![now + crate::util::FUTURE_DATE_SLACK_SECONDS],
+        fileid_sqlite::params![now + crate::util::FUTURE_DATE_SLACK_SECONDS],
     )
 }
 
@@ -1762,9 +1762,9 @@ pub(crate) fn purge_expired_hidden_rows(
     let cutoff = now - retention_days * 86_400.0;
     {
         let conn = db.lock();
-        let future: rusqlite::Result<bool> = conn.query_row(
+        let future: fileid_sqlite::Result<bool> = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM files WHERE path_text >= ?1 AND path_text < ?2 AND scanned_at > ?3)",
-            rusqlite::params![lo, hi, now + 300.0],
+            fileid_sqlite::params![lo, hi, now + 300.0],
             |r| r.get(0),
         );
         match future {
@@ -1781,14 +1781,14 @@ pub(crate) fn purge_expired_hidden_rows(
     }
     while !cancelled() {
         let mut conn = db.lock();
-        let batch = (|| -> rusqlite::Result<usize> {
+        let batch = (|| -> fileid_sqlite::Result<usize> {
             let ids: Vec<i64> = conn
                 .prepare_cached(
                     "SELECT id FROM files WHERE path_text >= ?1 AND path_text < ?2 \
                      AND failed = 1 AND error_message = ?3 AND scanned_at <= ?4 ORDER BY id LIMIT ?5",
                 )?
-                .query_map(rusqlite::params![lo, hi, HIDDEN_ROW_MESSAGE, cutoff, HIDDEN_PURGE_BATCH as i64], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
+                .query_map(fileid_sqlite::params![lo, hi, HIDDEN_ROW_MESSAGE, cutoff, HIDDEN_PURGE_BATCH as i64], |r| r.get(0))?
+                .collect::<fileid_sqlite::Result<_>>()?;
             if ids.is_empty() {
                 return Ok(0);
             }
@@ -1797,11 +1797,11 @@ pub(crate) fn purge_expired_hidden_rows(
             let persons: Vec<i64> = tx
                 .prepare(&format!("SELECT DISTINCT person_id FROM face_prints WHERE person_id IS NOT NULL AND file_id IN ({list})"))?
                 .query_map([], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
+                .collect::<fileid_sqlite::Result<_>>()?;
             let crops: Vec<i64> = tx
                 .prepare(&format!("SELECT id FROM face_prints WHERE file_id IN ({list})"))?
                 .query_map([], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
+                .collect::<fileid_sqlite::Result<_>>()?;
             tx.execute(&format!("DELETE FROM files WHERE id IN ({list}) AND failed = 1 AND error_message = ?1"), [HIDDEN_ROW_MESSAGE])?;
             for pid in persons {
                 tx.execute(
@@ -1854,7 +1854,7 @@ pub(crate) fn purge_excluded_rows(
                  (SELECT id FROM files WHERE path_text >= ?1 AND path_text < ?2)",
             )
             .and_then(|mut st| {
-                st.query_map(rusqlite::params![lo, hi], |r| r.get(0))
+                st.query_map(fileid_sqlite::params![lo, hi], |r| r.get(0))
                     .map(|rows| rows.filter_map(Result::ok).collect())
             })
             .unwrap_or_default();
@@ -1864,13 +1864,13 @@ pub(crate) fn purge_excluded_rows(
                  (SELECT id FROM files WHERE path_text >= ?1 AND path_text < ?2)",
             )
             .and_then(|mut st| {
-                st.query_map(rusqlite::params![lo, hi], |r| r.get(0))
+                st.query_map(fileid_sqlite::params![lo, hi], |r| r.get(0))
                     .map(|rows| rows.filter_map(Result::ok).collect())
             })
             .unwrap_or_default();
         match conn.execute(
             "DELETE FROM files WHERE path_text >= ?1 AND path_text < ?2",
-            rusqlite::params![lo, hi],
+            fileid_sqlite::params![lo, hi],
         ) {
             Ok(n) => {
                 purged += n as u64;
@@ -2066,13 +2066,13 @@ mod tests {
             crate::db::test_support::insert_file(&conn, id, &path(name), "image");
             conn.execute(
                 "UPDATE files SET failed = 1, error_message = ?2, scanned_at = ?3 WHERE id = ?1",
-                rusqlite::params![id, message, scanned_at],
+                fileid_sqlite::params![id, message, scanned_at],
             )
             .unwrap();
             if let Some(attempts) = attempts {
                 conn.execute(
                     "INSERT INTO scan_failures (file_id, size_bytes, modified_at, engine_build, attempts, failed_at) VALUES (?1, 100, 10, 'build', ?2, 0)",
-                    rusqlite::params![id, attempts],
+                    fileid_sqlite::params![id, attempts],
                 )
                 .unwrap();
             }
@@ -2267,7 +2267,7 @@ mod tests {
 
     #[test]
     fn known_placeholders_are_scoped_to_the_root() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (path_text TEXT, kind TEXT, size_bytes INTEGER, modified_at DOUBLE, failed INTEGER, content_hash BLOB);",
         )
@@ -2335,7 +2335,7 @@ mod tests {
 
     #[test]
     fn completed_walk_soft_hides_only_unseen_active_rows_and_preserves_metadata() {
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         for pragma in crate::db::SETUP_PRAGMAS {
             let _ = conn.execute_batch(pragma);
         }
@@ -2350,7 +2350,7 @@ mod tests {
                 "INSERT INTO files \
                  (path_text, path_hash, size_bytes, scanned_at, kind, extension, failed, error_message) \
                  VALUES (?1, ?2, 10, 100.0, 'image', 'jpg', ?3, ?4)",
-                rusqlite::params![
+                fileid_sqlite::params![
                     value,
                     crate::util::path_safety::stable_path_hash(value),
                     failed,
@@ -2414,7 +2414,7 @@ mod tests {
         conn.execute(
             "INSERT INTO files (path_text, path_hash, size_bytes, scanned_at, kind, extension, failed, error_message) \
              VALUES (?1, ?2, 10, ?3, 'image', 'jpg', ?4, ?5)",
-            rusqlite::params![path, crate::util::path_safety::stable_path_hash(&path), NOW - seen_days_ago * DAY, hidden as i64, message],
+            fileid_sqlite::params![path, crate::util::path_safety::stable_path_hash(&path), NOW - seen_days_ago * DAY, hidden as i64, message],
         )
         .unwrap();
         conn.last_insert_rowid()
@@ -2447,7 +2447,7 @@ mod tests {
         let path = format!("{}{}back.jpg", root.display(), std::path::MAIN_SEPARATOR);
         conn.execute(
             "INSERT INTO files (path_text, path_hash, size_bytes, scanned_at, kind, extension) VALUES (?1, ?2, 10, ?3, 'image', 'jpg')",
-            rusqlite::params![path, crate::util::path_safety::stable_path_hash(&path), unix_now() - 5.0 * DAY],
+            fileid_sqlite::params![path, crate::util::path_safety::stable_path_hash(&path), unix_now() - 5.0 * DAY],
         )
         .unwrap();
         let id = conn.last_insert_rowid();
@@ -2484,7 +2484,7 @@ mod tests {
     #[test]
     #[ignore = "manual 1M-row performance gate"]
     fn million_row_reconciliation_uses_set_based_update() {
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (
                  id INTEGER PRIMARY KEY,
@@ -2518,7 +2518,7 @@ mod tests {
     /// a sibling folder sharing the excluded name as a prefix survives.
     #[test]
     fn purge_excluded_rows_deletes_subtree_and_cascades() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         for pragma in crate::db::SETUP_PRAGMAS {
             let _ = conn.execute_batch(pragma);
         }
@@ -2528,7 +2528,7 @@ mod tests {
             conn.execute(
                 "INSERT INTO files (path_text, path_hash, size_bytes, scanned_at, kind, extension) \
                  VALUES (?1, 1, 10, 100.0, 'image', 'jpg')",
-                rusqlite::params![path],
+                fileid_sqlite::params![path],
             )
             .unwrap();
             conn.last_insert_rowid()
@@ -2548,13 +2548,13 @@ mod tests {
         let keeper = insert(&j("/keep/four.jpg"));
         conn.execute(
             "INSERT INTO tags (file_id, tag, source) VALUES (?1, 'cat', 'test')",
-            rusqlite::params![in_a],
+            fileid_sqlite::params![in_a],
         )
         .unwrap();
         conn.execute("INSERT INTO persons (id, created_at, file_count) VALUES (5, 0, 2)", []).unwrap();
         conn.execute(
             "INSERT INTO face_prints (file_id, print_data, bbox, person_id) VALUES (?1, X'00', '[]', 5), (?2, X'00', '[]', 5)",
-            rusqlite::params![in_b, keeper],
+            fileid_sqlite::params![in_b, keeper],
         )
         .unwrap();
 
@@ -2620,7 +2620,7 @@ mod tests {
     /// while keeping fully-scanned files in it.
     #[test]
     fn skip_set_excludes_hydrated_placeholder_keeps_scanned_file() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (
                  path_text    TEXT NOT NULL UNIQUE,
@@ -2687,7 +2687,7 @@ mod tests {
     /// while leaving docs that already have one, and non-doc kinds, in the skip set.
     #[test]
     fn text_embed_gate_reprocesses_embeddingless_docs_only() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (
                  id              INTEGER PRIMARY KEY,
@@ -2765,7 +2765,7 @@ mod tests {
     /// while leaving an embedded `.obj`, a non-`.obj` 3D format (not renderable), and non-model kinds in the skip set.
     #[test]
     fn model_clip_gate_reprocesses_embeddingless_obj_only() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (
                  id              INTEGER PRIMARY KEY,
@@ -2840,7 +2840,7 @@ mod tests {
 
     #[test]
     fn video_clip_gate_reprocesses_frameless_videos_only() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
                  failed INTEGER NOT NULL DEFAULT 0, content_hash BLOB, text_stage_done INTEGER NOT NULL DEFAULT 0);
@@ -2864,7 +2864,7 @@ mod tests {
 
     #[test]
     fn image_clip_gate_keeps_embeddingless_images_out_of_the_skip_set_only() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
                  failed INTEGER NOT NULL DEFAULT 0, content_hash BLOB);
@@ -2890,7 +2890,7 @@ mod tests {
         for (id, created) in [(1, 1_600_000_000.0), (2, 2_212_000_000.0)] {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,created_at,modified_at,scanned_at,kind,extension) VALUES(?1,?2,?1,1,?3,?3,0,'image','jpg')",
-                rusqlite::params![id, format!("/p/{id}.jpg"), created],
+                fileid_sqlite::params![id, format!("/p/{id}.jpg"), created],
             )
             .unwrap();
         }
@@ -3101,13 +3101,13 @@ mod tests {
         let context = crate::pipeline::catch_up::failure_context();
         let add = |id: i64, name: &str, failed: i64, owes: bool, attempts: i64, build: &str| {
             crate::db::test_support::insert_file(&conn, id, &path(name), "image");
-            conn.execute("UPDATE files SET failed = ?2 WHERE id = ?1", rusqlite::params![id, failed]).unwrap();
+            conn.execute("UPDATE files SET failed = ?2 WHERE id = ?1", fileid_sqlite::params![id, failed]).unwrap();
             let sql = if owes {
                 "INSERT INTO scan_catchup (file_id, stages, size_bytes, modified_at, vision, face_count, attempts, created_at) VALUES (?1, 1, 100, 10, ?3, 0, ?2, 0)"
             } else {
                 "INSERT INTO scan_failures (file_id, size_bytes, modified_at, engine_build, attempts, failed_at) VALUES (?1, 100, 10, ?3, ?2, 0)"
             };
-            conn.execute(sql, rusqlite::params![id, attempts, build]).unwrap();
+            conn.execute(sql, fileid_sqlite::params![id, attempts, build]).unwrap();
         };
         add(1, "given-up.jpg", 1, false, 3, context);
         add(2, "two-tries.jpg", 1, false, 2, context);
@@ -3225,7 +3225,7 @@ mod tests {
     /// (so it reprocesses), while a file whose crops all exist stays in it.
     #[test]
     fn reconcile_missing_face_crops_reopens_only_crop_missing_files() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL UNIQUE);
              CREATE TABLE face_prints (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL);",
@@ -3239,7 +3239,7 @@ mod tests {
         for (fid, file) in [(10, 1), (11, 1), (20, 2)] {
             conn.execute(
                 "INSERT INTO face_prints (id, file_id) VALUES (?1, ?2)",
-                rusqlite::params![fid, file],
+                fileid_sqlite::params![fid, file],
             )
             .unwrap();
         }

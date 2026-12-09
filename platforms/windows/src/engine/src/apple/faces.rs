@@ -342,7 +342,7 @@ pub fn shared_sface() -> Option<Result<std::sync::Arc<MacSFace>>> {
 /// Embeds every pending face except those of people marked Unknown. Without
 /// weights nothing runs.
 pub fn extract_before_clustering(
-    database: &std::sync::Arc<Mutex<rusqlite::Connection>>,
+    database: &std::sync::Arc<Mutex<fileid_sqlite::Connection>>,
     cancelled: &(dyn Fn() -> bool + Sync),
     progress: crate::commands::face_extract_mac::Progress,
 ) {
@@ -360,7 +360,7 @@ pub fn extract_before_clustering(
     };
     let unknown: std::collections::HashSet<i64> = {
         let conn = database.lock();
-        let found: rusqlite::Result<std::collections::HashSet<i64>> = conn
+        let found: fileid_sqlite::Result<std::collections::HashSet<i64>> = conn
             .prepare("SELECT fp.id FROM face_prints fp JOIN persons p ON p.id=fp.person_id WHERE COALESCE(p.is_unknown,0)<>0")
             .and_then(|mut statement| statement.query_map([], |row| row.get(0))?.collect());
         match found {

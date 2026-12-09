@@ -104,8 +104,8 @@ fileid_json::object!(SnapshotRow {
 });
 
 impl SnapshotValue {
-    fn from_sql(value: rusqlite::types::ValueRef<'_>) -> Self {
-        use rusqlite::types::ValueRef;
+    fn from_sql(value: fileid_sqlite::types::ValueRef<'_>) -> Self {
+        use fileid_sqlite::types::ValueRef;
         match value {
             ValueRef::Null => Self::default(),
             ValueRef::Integer(int) => Self { int: Some(int), ..Self::default() },
@@ -121,8 +121,8 @@ impl SnapshotValue {
         }
     }
 
-    fn to_sql(&self) -> crate::util::error::Result<rusqlite::types::Value> {
-        use rusqlite::types::Value;
+    fn to_sql(&self) -> crate::util::error::Result<fileid_sqlite::types::Value> {
+        use fileid_sqlite::types::Value;
         Ok(if let Some(int) = self.int {
             Value::Integer(int)
         } else if let Some(real) = self.real {
@@ -137,16 +137,16 @@ impl SnapshotValue {
     }
 }
 
-fn table_columns(conn: &rusqlite::Connection, table: &str) -> rusqlite::Result<Vec<String>> {
+fn table_columns(conn: &fileid_sqlite::Connection, table: &str) -> fileid_sqlite::Result<Vec<String>> {
     let mut stmt = conn.prepare_cached("SELECT name FROM pragma_table_info(?1)")?;
     let names = stmt.query_map([table], |row| row.get::<_, String>(0))?;
     names.collect()
 }
 
 pub(crate) fn snapshot_rows(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     file_id: i64,
-) -> rusqlite::Result<Vec<SnapshotRow>> {
+) -> fileid_sqlite::Result<Vec<SnapshotRow>> {
     let mut out = Vec::new();
     for (table, key) in SNAPSHOT_TABLES {
         if table_columns(conn, table)?.is_empty() {
@@ -169,7 +169,7 @@ pub(crate) fn snapshot_rows(
 /// Restores only when neither the id nor the path is taken; every row is `INSERT OR IGNORE`, with only the columns this
 /// catalog still has. Returns whether the `files` row was inserted.
 pub(crate) fn restore_snapshot(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     file_id: i64,
     original_path: &str,
     rows: &[SnapshotRow],
@@ -179,7 +179,7 @@ pub(crate) fn restore_snapshot(
     }
     let taken: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM files WHERE id = ?1 OR path_text = ?2)",
-        rusqlite::params![file_id, original_path],
+        fileid_sqlite::params![file_id, original_path],
         |row| row.get(0),
     )?;
     if taken {
@@ -206,7 +206,7 @@ pub(crate) fn restore_snapshot(
         let mut face_person = None;
         if *table == "face_prints"
             && let Some(slot) = names.iter().position(|name| name.as_str() == "person_id")
-            && let rusqlite::types::Value::Integer(person) = values[slot]
+            && let fileid_sqlite::types::Value::Integer(person) = values[slot]
         {
             let person_exists: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM persons WHERE id = ?1)",
@@ -216,14 +216,14 @@ pub(crate) fn restore_snapshot(
             if person_exists {
                 face_person = Some(person);
             } else {
-                values[slot] = rusqlite::types::Value::Null;
+                values[slot] = fileid_sqlite::types::Value::Null;
             }
         }
         let columns = names.iter().map(|name| format!("\"{name}\"")).collect::<Vec<_>>().join(",");
         let marks = vec!["?"; names.len()].join(",");
         let changed = conn.execute(
             &format!("INSERT OR IGNORE INTO \"{table}\"({columns}) VALUES({marks})"),
-            rusqlite::params_from_iter(values),
+            fileid_sqlite::params_from_iter(values),
         )?;
         if *table == "files" {
             inserted_file = changed == 1;
@@ -411,7 +411,7 @@ pub(crate) fn recover_stranded_claims() -> usize {
 /// done, imports the Swift Trash journal when the Mac app hosts this engine, and (macOS) repairs catalog rows of files
 /// a kill left in the Trash. Returns how many claims were put back.
 pub(crate) fn recover_at_startup(
-    db: Option<&std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>>,
+    db: Option<&std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>>,
 ) -> usize {
     let reclaimed = recover_stranded_claims();
     if let Some(db) = db {
@@ -450,7 +450,7 @@ pub(crate) fn recover_at_startup(
 pub(crate) fn put_back_interrupted_batch(
     path: &std::path::Path,
     key: &[u8],
-    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     restore: impl Fn(&str) -> crate::util::error::Result<crate::ipc::BulkActionResult>,
 ) -> usize {
     let Ok(raw) = std::fs::read(path) else {
@@ -474,7 +474,7 @@ pub(crate) fn put_back_interrupted_batch(
                     .lock()
                     .query_row(
                         "SELECT EXISTS(SELECT 1 FROM files WHERE id = ?1 AND path_text = ?2)",
-                        rusqlite::params![item.file_id, item.original_path],
+                        fileid_sqlite::params![item.file_id, item.original_path],
                         |row| row.get::<_, bool>(0),
                     )
                     .unwrap_or(false)
@@ -501,7 +501,7 @@ const RECONCILE_BATCHES: usize = 50;
 /// journals a found location the write-ahead entry lacked.
 #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
 pub(crate) fn reconcile_trashed_rows(
-    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     locate: impl Fn(&TrashLogItem) -> Option<std::path::PathBuf>,
 ) -> usize {
     let (Ok(path), Ok(key)) = (paths::trash_log_path(), hmac::log_hmac_key()) else {
@@ -514,7 +514,7 @@ pub(crate) fn reconcile_trashed_rows(
 fn reconcile_trashed_rows_in(
     path: &std::path::Path,
     key: &[u8],
-    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     locate: impl Fn(&TrashLogItem) -> Option<std::path::PathBuf>,
 ) -> usize {
     let Ok(raw) = std::fs::read(path) else {
@@ -529,7 +529,7 @@ fn reconcile_trashed_rows_in(
                 .lock()
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM files WHERE id = ?1 AND path_text = ?2)",
-                    rusqlite::params![item.file_id, item.original_path],
+                    fileid_sqlite::params![item.file_id, item.original_path],
                     |row| row.get::<_, bool>(0),
                 )
                 .unwrap_or(false)
@@ -549,7 +549,7 @@ fn reconcile_trashed_rows_in(
             let persons = crate::db::person_counts::persons_of_files(&conn, &[item.file_id]).unwrap_or_default();
             if let Ok(1) = conn.execute(
                 "DELETE FROM files WHERE id = ?1 AND path_text = ?2",
-                rusqlite::params![item.file_id, item.original_path],
+                fileid_sqlite::params![item.file_id, item.original_path],
             ) {
                 dropped += 1;
                 if let Err(error) = crate::db::person_counts::reconcile(&conn, &persons) {
@@ -714,7 +714,7 @@ mod tests {
     fn interrupted_batch_fixture(
         items: usize,
         in_trash: usize,
-    ) -> (std::path::PathBuf, std::path::PathBuf, Vec<std::path::PathBuf>, TrashLogEntry, std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>) {
+    ) -> (std::path::PathBuf, std::path::PathBuf, Vec<std::path::PathBuf>, TrashLogEntry, std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>) {
         let dir = std::env::temp_dir().join(format!("fileid-interrupted-trash-{}", crate::util::uuid::Uuid::new_v4()));
         let trash = dir.join("Trash");
         std::fs::create_dir_all(&trash).unwrap();
@@ -936,7 +936,7 @@ mod tests {
         std::fs::remove_dir_all(log.parent().unwrap()).ok();
     }
 
-    fn trashed_faces_catalog() -> rusqlite::Connection {
+    fn trashed_faces_catalog() -> fileid_sqlite::Connection {
         let conn = crate::db::test_support::memory_db();
         conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
         crate::db::test_support::insert_file(&conn, 1, "/photos/a.jpg", "image");
@@ -951,7 +951,7 @@ mod tests {
         conn
     }
 
-    fn face_rows(conn: &rusqlite::Connection) -> Vec<(i64, i64, Option<i64>, Option<f64>, i64)> {
+    fn face_rows(conn: &fileid_sqlite::Connection) -> Vec<(i64, i64, Option<i64>, Option<f64>, i64)> {
         let mut stmt = conn
             .prepare("SELECT id,file_id,person_id,face_quality,COALESCE(excluded,0) FROM face_prints ORDER BY id")
             .unwrap();
@@ -961,7 +961,7 @@ mod tests {
             .collect()
     }
 
-    fn person_counts(conn: &rusqlite::Connection) -> Vec<(i64, i64, Option<i64>)> {
+    fn person_counts(conn: &fileid_sqlite::Connection) -> Vec<(i64, i64, Option<i64>)> {
         let mut stmt = conn.prepare("SELECT id,file_count,representative_face_id FROM persons ORDER BY id").unwrap();
         stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
     }
@@ -1084,10 +1084,10 @@ mod reconcile_tests {
         file.write_all(line.as_bytes()).unwrap();
     }
 
-    fn rows(db: &Arc<crate::util::sync::Mutex<rusqlite::Connection>>) -> Vec<i64> {
+    fn rows(db: &Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>) -> Vec<i64> {
         let conn = db.lock();
         let mut stmt = conn.prepare("SELECT id FROM files ORDER BY id").unwrap();
-        stmt.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+        stmt.query_map([], |r| r.get(0)).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
     }
 
     // A kill between the Trash move and the catalog commit leaves a row for a file that is now in the Trash.

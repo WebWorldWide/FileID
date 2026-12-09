@@ -219,7 +219,7 @@ fn is_usable_scan_root(path: &str) -> bool {
 
 pub(crate) async fn handle_start_scan(
     sink: Sink,
-    db: Arc<Mutex<rusqlite::Connection>>,
+    db: Arc<Mutex<fileid_sqlite::Connection>>,
     scan_state: Arc<Mutex<Option<ScanCoordinator>>>,
     payload: ipc::StartScanPayload,
     cancel_requested: Arc<std::sync::atomic::AtomicBool>,
@@ -581,7 +581,7 @@ mod tests {
 
     #[fileid_rt::test]
     async fn preset_pending_cancel_stops_scan_before_model_loading() {
-        let db = Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
+        let db = Arc::new(Mutex::new(fileid_sqlite::Connection::open_in_memory().unwrap()));
         let scan_state = Arc::new(Mutex::new(None));
         let cancel_requested = Arc::new(AtomicBool::new(true));
         let (sink, mut events) = Sink::channel_for_test(2);
@@ -755,7 +755,7 @@ mod tests {
 /// Removes cataloged rows under the excluded folders; files on disk are untouched. Sent when the user adds an exclusion, and the same purge runs at every scan start as the durable backstop.
 pub(crate) async fn handle_purge_excluded(
     sink: Sink,
-    db: Arc<Mutex<rusqlite::Connection>>,
+    db: Arc<Mutex<fileid_sqlite::Connection>>,
     payload: ipc::PurgeExcludedPayload,
 ) {
     let result = fileid_rt::task::spawn_blocking(

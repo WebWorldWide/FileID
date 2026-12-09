@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
 use fileid_engine::util::error::{Result, bail};
-use rusqlite::params;
+use fileid_sqlite::params;
 
 use crate::context::{Ctx, display_path, escape_like, file_size_i64, print_json, resolve_file_id};
 
@@ -134,7 +134,7 @@ pub fn run(ctx: &Ctx, terms: &[String], similar: Option<&str>, limit: usize) -> 
 }
 
 fn collect_fts(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     table: &str,
     expr: &str,
     limit: usize,
@@ -168,7 +168,7 @@ fn collect_fts(
 }
 
 fn collect_filename(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     raw: &str,
     limit: usize,
     out: &mut BTreeMap<i64, Hit>,
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn missing_search_tables_are_reported_as_errors() {
-        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        let connection = fileid_sqlite::Connection::open_in_memory().unwrap();
         let mut hits = BTreeMap::new();
         assert!(collect_filename(&connection, "x", 10, &mut hits).is_err());
         assert!(collect_fts(&connection, "doc_fts", "x", 10, "content", &mut hits).is_err());
@@ -408,7 +408,7 @@ mod tests {
 
     #[test]
     fn filename_search_treats_underscore_as_literal() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, \
              kind TEXT NOT NULL DEFAULT 'other', size_bytes INTEGER NOT NULL DEFAULT 0, \

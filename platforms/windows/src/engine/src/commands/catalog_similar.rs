@@ -2,7 +2,7 @@ use super::catalog::response;
 use crate::ipc::{CatalogRequest, CatalogResponse, CatalogSimilarGroup};
 use crate::read::dupes::{self, DEFAULT_SIMILAR_THRESHOLD, MAX_SIMILAR_THRESHOLD};
 use crate::util::error::{bail, Result};
-use rusqlite::Connection;
+use fileid_sqlite::Connection;
 use std::collections::HashMap;
 
 const DEFAULT_PAGE: usize = 50;
@@ -62,7 +62,7 @@ fn drop_byte_identical(conn: &Connection, groups: &mut Vec<Vec<i64>>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusqlite::params;
+    use fileid_sqlite::params;
 
     fn library() -> Connection {
         let conn = Connection::open_in_memory().unwrap();

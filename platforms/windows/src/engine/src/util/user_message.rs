@@ -42,8 +42,8 @@ pub fn io_cause(error: &crate::util::error::Error) -> Option<IoCause> {
         if let Some(io) = layer.downcast_ref::<std::io::Error>() {
             return io_error_cause(io);
         }
-        if let Some(rusqlite::Error::SqliteFailure(failure, _)) = layer.downcast_ref::<rusqlite::Error>()
-            && failure.code == rusqlite::ErrorCode::DiskFull
+        if let Some(fileid_sqlite::Error::SqliteFailure(failure, _)) = layer.downcast_ref::<fileid_sqlite::Error>()
+            && failure.code == fileid_sqlite::ErrorCode::DiskFull
         {
             return Some(IoCause::DiskFull);
         }
@@ -94,14 +94,14 @@ mod tests {
 
     #[test]
     fn sqlite_disk_full_is_disk_full() {
-        let failure = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(13), None);
+        let failure = fileid_sqlite::Error::SqliteFailure(fileid_sqlite::ffi::Error::new(13), None);
         assert_eq!(io_cause(&crate::util::error::Error::from(failure)), Some(IoCause::DiskFull));
         assert_eq!(io_cause(&format_err!("something else")), None);
     }
 
     #[test]
     fn a_full_disk_job_failure_reads_in_plain_words() {
-        let failure = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(13), Some("database or disk is full".into()));
+        let failure = fileid_sqlite::Error::SqliteFailure(fileid_sqlite::ffi::Error::new(13), Some("database or disk is full".into()));
         assert_eq!(job_failure_text(&crate::util::error::Error::from(failure).context("writing takes")), DISK_ALMOST_FULL);
         assert_eq!(job_failure_text(&format_err!("worker interrupted")), "worker interrupted");
     }
