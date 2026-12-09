@@ -47,7 +47,7 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
 | rusqlite, libsqlite3-sys (+ hashlink, fallible-iterator, pkg-config, vcpkg, …) | `fileid-sqlite` over vendored SQLite 3.54.1 (same amalgamation and flags) | parity battery byte-identical; Adlon scan DB identical (70,434 rows); execute 2.14x, point read 1.91x; engine −33 KB; resolved crates engine 85 → 71 | engine, CLI, TUI, GTK |
 | Microsoft.Data.Sqlite + 3 SQLitePCLRaw managed DLLs | `FileID.Sqlite` (LibraryImport over the same e_sqlite3) | x64 R2R 663,552 → 86,016 B; point lookup 4.1 → 1.9 µs; 63.8 → 1.9 MB allocated per semantic search | Windows app |
 | SQLitePCLRaw.lib.e_sqlite3 (prebuilt SQLite 3.53.3 DLL) | `e_sqlite3.dll` built by `FileID.Sqlite.Native.targets` from the vendored SQLite 3.54.1 with the engine's flags | x64 1,978,880 → 1,821,184 B, arm64 1,814,528 → 1,656,320 B; app x64 and arm64, Store MSIX CI green; version and flags test | Windows app |
-| blake3 (+ arrayvec, constant_time_eq, cpufeatures, rustversion) | `util::blake3` (NEON 4- and 8-way, SSE4.1, AVX2) | official vectors + SIMD-vs-portable property; 1.02x to 1.75x faster except 4 KiB (0.98x); bulk 1.33x; engine stripped −128 B; x86 kernels compiled only, run first in CI | engine, CLI, TUI, GTK |
+| blake3 (+ arrayvec, constant_time_eq, cpufeatures, rustversion) | `util::blake3` (NEON 4- and 8-way, SSE4.1, AVX2) | official vectors + SIMD-vs-portable property; 1.02x to 1.85x faster, 4 KiB even (1.00x); bulk 1.44x; engine stripped −128 B; x86 kernels compiled only, run first in CI | engine, CLI, TUI, GTK |
 
 Unique normal-closure crates (`cargo tree -e normal --prefix none | awk '{print $1}' | sort -u | wc -l`):
 

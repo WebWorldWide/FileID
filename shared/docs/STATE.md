@@ -4,29 +4,29 @@
 
 - `platforms/windows/src/engine/src/util/blake3.rs` implements BLAKE3 `hash` and an incremental `Hasher` (the reference tree algorithm, ported from the CC0 reference and the crate's own layout). Kernels: portable; NEON 4-way and two interleaved 4-way groups (8 inputs) on aarch64; SSE4.1 (single block and 4-way) and AVX2 8-way on x86_64, picked once by `is_x86_feature_detected!` and cached (AVX2 is chosen at compile time where `+avx2` is a target feature, as in the Windows x64 build). The four call sites (`content_hash`, `discovery`, `restructure_apply`, `dbwriter` test) switched; `blake3 = "1"` is gone.
 - Identical output: the 25 official test vectors (0 to 102,400 bytes) one-shot and in 1,000-byte pieces on every available backend, a 300-case `util::prop` property (lengths 0 to 70,000, up to 6 random `update` splits, SIMD against portable), and a legacy sampled-recipe test. Every bench case's digest agreed with the crate.
-- Speed (M1 Pro, `shared/bench` `old_blake3`/`new_blake3` against blake3 1.8.8, medians of 7 alternating runs, load 4 to 9; ns per call, old/new):
+- Speed (M1 Pro, `shared/bench` `old_blake3`/`new_blake3` against blake3 1.8.8, medians of 9 alternating runs, load 2 to 3.5; ns per call, old/new; "faster" counts the paired rounds ours won):
 
-  | Case | crate | ours | old/new |
-  |---|---:|---:|---:|
-  | 0 B | 75.0 | 73.0 | 1.03 |
-  | 32 B | 77.5 | 74.9 | 1.04 |
-  | 100 B | 153.7 | 144.1 | 1.07 |
-  | 300 B | 369.4 | 353.5 | 1.04 |
-  | 1 KiB | 1,178.9 | 1,133.8 | 1.04 |
-  | 2 KiB | 2,422.6 | 2,188.4 | 1.11 |
-  | 3 KiB | 3,669.3 | 2,271.5 | 1.62 |
-  | **4 KiB** | **2,299.7** | **2,347.5** | **0.98** |
-  | 6 KiB | 4,804.0 | 3,364.9 | 1.43 |
-  | 7 KiB | 6,037.9 | 3,459.6 | 1.75 |
-  | 64 KiB | 35,516 | 26,551 | 1.34 |
-  | 1 MiB | 566,972 | 425,793 | 1.33 |
-  | 16 MiB | 9,068,208 | 6,826,240 | 1.33 |
-  | 30 paths of 30 to 300 B | 242.7 | 234.5 | 1.04 |
-  | 4 KiB in 1,000 B `update`s | 4,952.6 | 4,843.6 | 1.02 |
-  | 1 MiB in 1,000 B `update`s | 1,273,429 | 1,246,914 | 1.02 |
-  | legacy head 1 MiB + 4 × 64 KiB + tail 1 MiB | 1,276,732 | 945,203 | 1.35 |
+  | Case | crate | ours | old/new | faster |
+  |---|---:|---:|---:|---:|
+  | 0 B | 74.5 | 72.8 | 1.02 | 9/9 |
+  | 32 B | 77.1 | 74.5 | 1.04 | 9/9 |
+  | 100 B | 152.4 | 143.7 | 1.06 | 9/9 |
+  | 300 B | 369.0 | 353.1 | 1.05 | 9/9 |
+  | 1 KiB | 1,179.1 | 1,132.4 | 1.04 | 9/9 |
+  | 2 KiB | 2,423.2 | 2,142.9 | 1.13 | 9/9 |
+  | 3 KiB | 3,670.5 | 2,224.4 | 1.65 | 9/9 |
+  | **4 KiB** | **2,300.3** | **2,298.5** | **1.00** | **6/9** |
+  | 6 KiB | 4,799.5 | 3,183.9 | 1.51 | 9/9 |
+  | 7 KiB | 6,041.5 | 3,258.7 | 1.85 | 9/9 |
+  | 64 KiB | 35,552 | 24,846 | 1.43 | 9/9 |
+  | 1 MiB | 568,128 | 394,460 | 1.44 | 9/9 |
+  | 16 MiB | 9,083,688 | 6,308,479 | 1.44 | 9/9 |
+  | 30 paths of 30 to 300 B | 236.7 | 230.3 | 1.03 | 9/9 |
+  | 4 KiB in 1,000 B `update`s | 4,932.8 | 4,831.3 | 1.02 | 9/9 |
+  | 1 MiB in 1,000 B `update`s | 1,273,550 | 1,247,185 | 1.02 | 9/9 |
+  | legacy head 1 MiB + 4 × 64 KiB + tail 1 MiB | 1,276,759 | 885,540 | 1.44 | 9/9 |
 
-- **Slower: exactly 4 KiB, by 2%** (0.98 in every run). Four chunks fill one 4-way NEON pass, and that pass runs about 2% slower per block than the crate's C kernel (same instruction count; clang emits `shl`+`sri` where Rust's LLVM turns that form into the slower `shl`+`usra`, so ours uses `ushr`+`sli`). Tried and dropped: inlining the message transpose (no change), shift-xor rotations (0.94).
+- **Exactly 4 KiB is even** (1.001x, range 0.992 to 1.005). Four chunks fill one 4-way NEON pass. That pass was 2% slower until the message loads stopped bounds-checking each 16-byte row (one length check per block instead of 16), which also took bulk from 1.33x to 1.44x. The rest of the gap to the crate's clang-compiled C is the rotate form LLVM picks from Rust intrinsics (`ushr`+`sli` for 12 and 7). Tried and dropped: inlining the message transpose (no change), shift-xor rotations (0.94).
 - Size: stripped engine 19,012,640 → 19,012,512 B (−128 B); `__text` +3,648 B. On aarch64 the new code is 17.9 KB against the crate's 13.7 KB; the crates that left with it make up the rest. The 8-input NEON kernel keeps its rounds in a loop (3 KB instead of 10 KB, about 10% of bulk speed); unrolled it was 1.53x on bulk and +66.8 KB on the engine.
 - Lockfiles: arrayvec, blake3, constant_time_eq, cpufeatures and rustversion are gone from the engine (72 → 67 crates), CLI, TUI and GTK lockfiles (5 each); `cargo tree -i` finds none. Notices 127 → 120 crates; Flatpak sources regenerated (220 entries).
 - Not verified here: the SSE4.1 and AVX2 kernels compile and pass clippy for `x86_64-pc-windows-msvc` (with and without `+avx2`) and `x86_64-apple-darwin`, but have not run: Rosetta hung on every x86_64 binary on this machine, so the x86 test vectors run first in CI. There is no AVX-512 kernel (the crate has one), so AVX-512 hosts likely hash bulk data slower than with the crate.

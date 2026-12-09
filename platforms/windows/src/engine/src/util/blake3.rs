@@ -243,14 +243,6 @@ mod neon {
 
     #[inline]
     #[target_feature(enable = "neon")]
-    fn load(bytes: &[u8]) -> uint32x4_t {
-        let bytes: &[u8; 16] = bytes.try_into().unwrap();
-        // SAFETY: reads exactly the 16 bytes of `bytes`; vld1q has no alignment requirement.
-        vreinterpretq_u32_u8(unsafe { vld1q_u8(bytes.as_ptr()) })
-    }
-
-    #[inline]
-    #[target_feature(enable = "neon")]
     fn store(v: uint32x4_t, out: &mut [u8]) {
         let out: &mut [u8; 16] = out.try_into().unwrap();
         // SAFETY: writes exactly the 16 bytes of `out`; vst1q has no alignment requirement.
@@ -283,15 +275,15 @@ mod neon {
     #[inline]
     #[target_feature(enable = "neon")]
     fn message(inputs: &[&[u8]], block: usize) -> [uint32x4_t; 16] {
+        let end = (block + 1) * BLOCK_LEN;
+        let rows: [&[u8; BLOCK_LEN]; 4] =
+            std::array::from_fn(|i| inputs[i][end - BLOCK_LEN..end].try_into().unwrap());
         let mut m = [vdupq_n_u32(0); 16];
         for quarter in 0..4 {
-            let at = block * BLOCK_LEN + 16 * quarter;
-            let t = transpose(
-                load(&inputs[0][at..at + 16]),
-                load(&inputs[1][at..at + 16]),
-                load(&inputs[2][at..at + 16]),
-                load(&inputs[3][at..at + 16]),
-            );
+            let at = 16 * quarter;
+            // SAFETY: `at + 16 <= BLOCK_LEN`, so each read stays inside its row; vld1q has no alignment requirement.
+            let row = |i: usize| vreinterpretq_u32_u8(unsafe { vld1q_u8(rows[i].as_ptr().add(at)) });
+            let t = transpose(row(0), row(1), row(2), row(3));
             m[4 * quarter..4 * quarter + 4].copy_from_slice(&t);
         }
         m
