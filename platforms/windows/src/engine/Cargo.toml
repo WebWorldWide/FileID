@@ -169,10 +169,6 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 # Distance-evaluation counts for the tests that assert how much graph work a build does.
 fileid-ann = { version = "0.1.0", path = "../../../../shared/crates/fileid-ann", features = ["count-evaluations"] }
 
-# Criterion micro-benchmarks. Dev-only. Bench targets under `benches/*.rs`
-# depend on the `fileid_engine` lib. default-features off keeps the build
-# minimal — no plotters/HTML report machinery in CI.
-criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 
 [[bench]]
 name = "tagging_hashes"

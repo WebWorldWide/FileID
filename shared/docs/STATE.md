@@ -1,5 +1,13 @@
 # FileID — State
 
+## 2026-12-09 — criterion replaced by an in-tree bench timer (`agent/criterion`)
+
+- `platforms/windows/src/engine/benches/harness/mod.rs` (about 80 lines) replaces the `criterion` dev-dependency for the two engine benches. `cargo bench` measures (300 ms warm-up, about 3 s of samples, median and range per call); `cargo test --benches` runs each case once.
+- The timer calls the measured closure out of line. Inlined into the timing loop, LLVM removed the per-call `Vec` allocation in `compute_dhash` and reported 160 ns where criterion, a plain loop and the app all pay 260 ns.
+- Measured against criterion on the same machine: `dhash/256x256` 260.0 vs 263.3 ns, `resize_rgb_nearest` 122.5 vs 121.1 ns, 5K-face clustering 772–811 vs 780–830 ms (alternating runs, same within noise). Bench binaries 2.53 MB → 0.45 MB and 2.65 MB → 0.59 MB; rebuilding the bench targets 19 s → 8 s; a full bench run 48 s → 12 s and 14 s → 9 s. A clean build of everything is 389 vs 395 s (load 8–16), dominated by the engine's fat LTO.
+- Engine lockfile 147 → 117 crates; notices 196 → 166 crates. serde stays in the engine lockfile only under proptest → rand → getrandom 0.4's wasm-only `wit-bindgen` path, which no FileID target compiles.
+- `gen_third_party_notices.py --refresh` now drops crates that no lockfile lists and writes the committed two-space format (it never pruned, and rewrote the whole file with one-space indent); `--check` fails on a crate in no lockfile.
+
 ## 2026-12-08 — integrate-7: rusqlite replaced by fileid-sqlite (`agent/integrate-7`)
 
 - `shared/crates/fileid-sqlite` binds the subset of the SQLite API FileID uses. Every unsafe block documents its invariant. It vendors the SQLite 3.54.1 amalgamation, byte-identical to libsqlite3-sys 0.40.0's with the same `-D` flags (the object disassembles identically), compiled with `cc`. This also drops pkg-config, vcpkg, rsqlite-vfs and sqlite-wasm-rs. The vendored C is about 10 MB in the repo.
