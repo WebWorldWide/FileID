@@ -174,6 +174,7 @@ pub(crate) fn to_extended_length(path: &Path) -> PathBuf {
     if !path.is_absolute() {
         return path.to_path_buf();
     }
+    let path = lexically_normalized(path);
     const BS: u16 = b'\\' as u16;
     const FS: u16 = b'/' as u16;
     let mut wide: Vec<u16> = path
@@ -195,6 +196,29 @@ pub(crate) fn to_extended_length(path: &Path) -> PathBuf {
         v
     };
     PathBuf::from(OsString::from_wide(&out))
+}
+
+/// Resolves `.` and `..` by text, as Win32 does for a normal path before it reaches the file system. A verbatim
+/// (`\\?\`) path skips that step, so `C:\a\..\b` would otherwise name a folder called `..`.
+#[cfg(any(windows, test))]
+fn lexically_normalized(path: &Path) -> std::borrow::Cow<'_, Path> {
+    use std::path::Component;
+    if !path.components().any(|c| matches!(c, Component::CurDir | Component::ParentDir)) {
+        return std::borrow::Cow::Borrowed(path);
+    }
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
+                    out.pop();
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    std::borrow::Cow::Owned(out)
 }
 
 #[cfg(not(windows))]
@@ -633,6 +657,20 @@ pub(crate) fn open_windows_directory_lock(path: &std::path::Path) -> crate::util
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn lexical_normalization_resolves_dot_and_dot_dot_without_leaving_the_root() {
+        for (input, want) in [
+            ("/a/b/../c", "/a/c"),
+            ("/a/./b/./c", "/a/b/c"),
+            ("/a/b/../../../c", "/c"),
+            ("/a/b/c", "/a/b/c"),
+            ("/../a", "/a"),
+        ] {
+            assert_eq!(lexically_normalized(Path::new(input)).as_ref(), Path::new(want), "{input}");
+        }
+        assert!(matches!(lexically_normalized(Path::new("/a/b")), std::borrow::Cow::Borrowed(_)));
+    }
     use super::*;
 
     #[test]

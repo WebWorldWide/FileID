@@ -151,7 +151,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "shared/crates/fileid-llm/src/vulkan/ffi.rs": "7a681dc9e652c0a983c78801ca9b94ec67868ee290c019e630b9a53fc6270759",
   "shared/crates/fileid-llm/src/metal/ffi.rs": "8f2189f9737e1815f72d78a09ee7d17b3e360fe136045da05c9149e95006d50a",
   "platforms/windows/src/engine/src/util/content_hash.rs": "3439fc30c6902a106aec84b7667f2a4d6199bd412d6864d04ff1ce73223bcf21",
-  "platforms/windows/src/engine/src/util/path_safety.rs": "c404948970734c1ee812b9b287baa2a7ad6389ea37f854199464c5524a2a41ea",
+  "platforms/windows/src/engine/src/util/path_safety.rs": "5f51ea92cd44de04380aaec95895379bd5e1385f60184b1d4b3189c91d405590",
   "platforms/windows/src/engine/src/apple/ffi.rs": "a50476fef9f79ca0485dfcde614eb6f4c7ed52834c0d8f209e6fd490d6f1095e",
   "platforms/windows/src/engine/src/util/civil_time.rs": "040a678871b0de99eaca81e9135131b5fbb563bb1d08ed7b266749d7b08ec3eb",
   "platforms/tui/src/term/sys_unix.rs": "f93a38c5bc50a61299dfea32758916f04f0783b6ecc16da5c75d152dc89037bc",
