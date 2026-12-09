@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const READ_RESERVE: usize = 32 * 1024;
+/// rustls hands out at most one record's plaintext per read, and a TLS record carries at most 16 KiB.
+const TLS_RECORD_PLAINTEXT: usize = 16 * 1024;
 const PER_ADDRESS_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Time limits for one request: each read or write may take at most `read_timeout`, and the whole request at most until `deadline`.
@@ -222,11 +224,21 @@ impl Conn {
             self.buf.drain(..self.start);
             self.start = 0;
         }
-        read_appending(&mut self.io, &mut self.buf, READ_RESERVE)
+        let at_most = self.read_size(READ_RESERVE);
+        read_appending(&mut self.io, &mut self.buf, at_most)
     }
 
     pub fn read_into(&mut self, out: &mut Vec<u8>, at_most: usize) -> io::Result<usize> {
+        let at_most = self.read_size(at_most);
         read_appending(&mut self.io, out, at_most)
+    }
+
+    /// Over TLS one read never returns more than a record, so the room zero-filled for it is capped at one record.
+    fn read_size(&self, at_most: usize) -> usize {
+        match self.io {
+            Io::Tls(_) => at_most.min(TLS_RECORD_PLAINTEXT),
+            Io::Plain(_) => at_most,
+        }
     }
 
     pub fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
