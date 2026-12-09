@@ -151,9 +151,12 @@ fn list_row(row: &sql::Row<'_>) -> sql::Result<ListRow> {
 }
 
 pub fn main(impl_name: &str) {
-    let dir = PathBuf::from(std::env::args().nth(1).expect("usage: <bin> <scratch dir>"));
+    let dir = PathBuf::from(std::env::args().nth(1).expect("usage: <bin> <scratch dir> [open]"));
     std::fs::create_dir_all(&dir).unwrap();
     let load = load_average();
+    if std::env::args().nth(2).as_deref() == Some("open") {
+        return open_only(impl_name, &dir, load);
+    }
     let mut rng = bench_util::Rng(11);
 
     // Bulk insert through the dbwriter's pattern: cached INSERT, 500-row transactions.
@@ -338,4 +341,24 @@ pub fn main(impl_name: &str) {
     });
     record!("impl" => impl_name, "case" => "open_existing", "ns_per_op" => startup, "ops" => opens, "load" => load);
     record!("impl" => impl_name, "case" => "peak_rss", "bytes" => peak_rss_bytes(), "load_end" => load_average());
+}
+
+/// Startup alone, with enough opens to resolve differences of a few microseconds.
+fn open_only(impl_name: &str, dir: &Path, load: f64) {
+    let (path, mut conn) = fresh(dir, "open.sqlite");
+    insert_rows(&mut conn, 0, 1000, &mut bench_util::Rng(3));
+    drop(conn);
+    let opens = 2000;
+    let bare = per_op_ns(opens, || (0..opens).map(|_| open(&path).is_autocommit() as usize).sum());
+    record!("impl" => impl_name, "case" => "open_pragmas_close", "ns_per_op" => bare, "ops" => opens, "load" => load);
+    let queried = per_op_ns(opens, || {
+        (0..opens)
+            .map(|_| {
+                let conn = open(&path);
+                conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap() as usize
+                    + conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)).unwrap() as usize
+            })
+            .sum()
+    });
+    record!("impl" => impl_name, "case" => "open_query_close", "ns_per_op" => queried, "ops" => opens, "load" => load);
 }
