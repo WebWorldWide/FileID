@@ -155,14 +155,18 @@ pub(crate) fn decode_raw_preview_at_least(
     scale_floor: u32,
 ) -> Option<(Vec<u8>, u32, u32)> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let owned;
-        let bytes: &[u8] = if let Some(pre_read) = bytes {
-            pre_read
-        } else {
-            owned = read_image_bytes(path).ok()?;
-            &owned
+        let head = if bytes.is_none() { RawHead::read(path) } else { None };
+        let preview = head.as_ref().and_then(RawHead::preview);
+        let whole;
+        let (bytes, jpeg): (&[u8], &[u8]) = match (bytes, &head, &preview) {
+            (Some(pre_read), _, _) => (pre_read, super::raw_preview::largest_embedded_jpeg(pre_read)?),
+            (None, Some(head), Some(preview)) => (&head.head, preview),
+            // Nothing found from the head (a CR3 preview box that runs past it): the whole file, as before.
+            (None, _, _) => {
+                whole = read_image_bytes(path).ok()?;
+                (&whole, super::raw_preview::largest_embedded_jpeg(&whole)?)
+            }
         };
-        let jpeg = super::raw_preview::largest_embedded_jpeg(bytes)?;
         let info = fileid_image::info(jpeg).ok()?;
         let (w, h) = (info.width, info.height);
         if w.max(h) < min_edge {
@@ -183,6 +187,56 @@ pub(crate) fn decode_raw_preview_at_least(
     }))
     .ok()
     .flatten()
+}
+
+/// The front of a RAW file, enough for its IFDs or boxes; the preview itself is read on its own, not with the whole file.
+struct RawHead {
+    file: std::fs::File,
+    len: u64,
+    head: Vec<u8>,
+}
+
+impl RawHead {
+    /// Most RAWs keep every IFD in the first few KB; a walk that reaches past this reads the larger head.
+    const FIRST_BYTES: u64 = 256 * 1024;
+    const BYTES: u64 = 4 * 1024 * 1024;
+
+    fn read(path: &std::path::Path) -> Option<Self> {
+        let file = open_image_file(path).ok()?;
+        let len = Len::len(&file).ok()?;
+        if len > MAX_IMAGE_FILE_BYTES {
+            return None;
+        }
+        let mut head = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(&file, Self::FIRST_BYTES), &mut head).ok()?;
+        if super::raw_preview::head_is_cut_short(&head, len) {
+            std::io::Read::read_to_end(&mut std::io::Read::take(&file, Self::BYTES - Self::FIRST_BYTES), &mut head).ok()?;
+        }
+        Some(Self { file, len, head })
+    }
+
+    fn preview(&self) -> Option<std::borrow::Cow<'_, [u8]>> {
+        super::raw_preview::largest_embedded_jpeg_ranged(&self.head, self.len, |offset, len| read_range(&self.file, offset, len))
+    }
+}
+
+fn read_range(file: &std::fs::File, offset: u64, len: usize) -> Option<Vec<u8>> {
+    let mut buf = Vec::new();
+    buf.try_reserve_exact(len).ok()?;
+    buf.resize(len, 0);
+    #[cfg(unix)]
+    std::os::unix::fs::FileExt::read_exact_at(file, &mut buf, offset).ok()?;
+    #[cfg(windows)]
+    {
+        let mut done = 0;
+        while done < len {
+            match std::os::windows::fs::FileExt::seek_read(file, &mut buf[done..], offset + done as u64) {
+                Ok(0) | Err(_) => return None,
+                Ok(n) => done += n,
+            }
+        }
+    }
+    Some(buf)
 }
 
 /// Conservative reservation for an image decoded from pre-read bytes: decoder output plus a possible RGB8 conversion. Only headers are read, so admission precedes allocation.
@@ -984,6 +1038,35 @@ pub(crate) mod tests {
         assert_eq!(scaled_jpeg_reservation(&jpeg_with_orientation(4000, 3000, None)), None, "long edge below twice the floor");
         assert_eq!(scaled_jpeg_reservation(&[0x89, b'P', b'N', b'G']), None);
         assert_eq!(scaled_jpeg_reservation(&[]), None);
+    }
+
+    /// FILEID_RAW_EQUIVALENCE_LIST names one RAW per line; each must give the same preview and orientation read in part.
+    #[test]
+    #[ignore = "needs a list of real camera RAW files in FILEID_RAW_EQUIVALENCE_LIST"]
+    fn a_raw_read_in_part_matches_the_whole_file() {
+        let list = std::fs::read_to_string(std::env::var("FILEID_RAW_EQUIVALENCE_LIST").unwrap()).unwrap();
+        let (mut same, mut whole_file, mut none) = (0, 0, 0);
+        let (mut read_in_part, mut read_whole) = (0u64, 0u64);
+        for path in list.lines().filter(|l| !l.is_empty()).map(std::path::Path::new) {
+            let bytes = read_image_bytes(path).unwrap();
+            let expected = super::super::raw_preview::largest_embedded_jpeg(&bytes);
+            let head = RawHead::read(path).unwrap();
+            match (expected, head.preview()) {
+                (Some(e), Some(got)) => {
+                    assert_eq!(e, &*got, "{}", path.display());
+                    assert_eq!(raw_orientation(&bytes, e), raw_orientation(&head.head, &got), "{}", path.display());
+                    same += 1;
+                    read_in_part += (head.head.len() + got.len()) as u64;
+                }
+                (_, None) => {
+                    if expected.is_some() { whole_file += 1 } else { none += 1 }
+                    read_in_part += bytes.len() as u64;
+                }
+                (None, Some(_)) => panic!("{}: a preview the whole file does not have", path.display()),
+            }
+            read_whole += bytes.len() as u64;
+        }
+        println!("same {same}, back to the whole file {whole_file}, no preview {none}; read {read_in_part} of {read_whole} bytes");
     }
 
     #[test]

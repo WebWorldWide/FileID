@@ -34,17 +34,80 @@ pub fn embedded_jpeg_head(bytes: &[u8]) -> Option<&[u8]> {
         .map(|(_, jpeg)| jpeg)
 }
 
+/// `largest_embedded_jpeg` for a file read in part: `head` is the start of a `file_len`-byte file and `read(offset, len)`
+/// returns those bytes. A candidate past the head has its JPEG headers checked on a short prefix before it is read whole,
+/// so a RAW's lossless sensor strip is never read just to be rejected.
+pub fn largest_embedded_jpeg_ranged(
+    head: &[u8],
+    file_len: u64,
+    mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>,
+) -> Option<std::borrow::Cow<'_, [u8]>> {
+    use std::borrow::Cow;
+    const PROBE: usize = 256 * 1024;
+    let (candidates, cut_short) = candidates_and_whether_cut_short(head);
+    if cut_short && (head.len() as u64) < file_len {
+        return None;
+    }
+    let mut found: Vec<(usize, usize, usize)> = candidates
+        .into_iter()
+        .enumerate()
+        .filter(|&(_, (offset, length))| {
+            length > 2 && offset.checked_add(length).is_some_and(|end| end as u64 <= file_len)
+        })
+        .map(|(index, (offset, length))| (length, index, offset))
+        .collect();
+    // Longest first, and the later of equal lengths first: the one `largest_embedded_jpeg`'s max_by_key keeps.
+    found.sort_unstable_by(|a, b| b.cmp(a));
+    for (length, _, offset) in found {
+        if let Some(jpeg) = head.get(offset..offset + length) {
+            if is_viewable_jpeg(jpeg) {
+                return Some(Cow::Borrowed(jpeg));
+            }
+            continue;
+        }
+        let probe = length.min(PROBE);
+        let prefix = match head.get(offset..offset + probe) {
+            Some(prefix) => Cow::Borrowed(prefix),
+            None => match read(offset as u64, probe) {
+                Some(prefix) => Cow::Owned(prefix),
+                None => continue,
+            },
+        };
+        match viewable(&prefix) {
+            Some(false) => continue,
+            None if probe == length => continue,
+            _ => {}
+        }
+        if let Some(jpeg) = read(offset as u64, length).filter(|jpeg| is_viewable_jpeg(jpeg)) {
+            return Some(Cow::Owned(jpeg));
+        }
+    }
+    None
+}
+
+/// Whether finding the previews in `head`, the start of a `file_len`-byte file, needs bytes past it.
+pub fn head_is_cut_short(head: &[u8], file_len: u64) -> bool {
+    (head.len() as u64) < file_len && candidates_and_whether_cut_short(head).1
+}
+
 fn candidates(bytes: &[u8]) -> Vec<(usize, usize)> {
+    candidates_and_whether_cut_short(bytes).0
+}
+
+/// The candidates, and whether the walk looked past the end of `bytes`: true for a head read that may miss some.
+fn candidates_and_whether_cut_short(bytes: &[u8]) -> (Vec<(usize, usize)>, bool) {
     let mut candidates: Vec<(usize, usize)> = Vec::new();
+    let short = std::cell::Cell::new(false);
     if bytes.starts_with(b"FUJIFILMCCD-RAW") && bytes.len() >= 92 {
         let be32 = |at: usize| u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
         candidates.push((be32(84), be32(88)));
     } else if is_bmff(bytes) {
-        Bmff { bytes }.walk(0, bytes.len(), 0, &mut candidates, &mut [None; 4]);
+        Bmff::new(bytes, &short).walk(0, bytes.len(), 0, &mut candidates, &mut [None; 4]);
     } else if let Some(tiff) = Tiff::new(bytes) {
+        let tiff = Tiff { short: Some(&short), ..tiff };
         tiff.collect(&mut candidates);
     }
-    candidates
+    (candidates, short.get())
 }
 
 /// EXIF orientation (1-8) the RAW container records in IFD0, or None. Reads
@@ -53,7 +116,7 @@ fn candidates(bytes: &[u8]) -> Vec<(usize, usize)> {
 pub fn orientation(bytes: &[u8]) -> Option<u16> {
     let value = if is_bmff(bytes) {
         let mut cmt = [None; 4];
-        Bmff { bytes }.walk(0, bytes.len(), 0, &mut Vec::new(), &mut cmt);
+        Bmff::new(bytes, &std::cell::Cell::new(false)).walk(0, bytes.len(), 0, &mut Vec::new(), &mut cmt);
         let (start, end) = cmt[0]?;
         Tiff::new(&bytes[start..end])?.ifd0_value(0x0112)?
     } else {
@@ -73,7 +136,7 @@ const EXIF_WINDOW: usize = 4 * 1024 * 1024;
 pub fn exif_blocks(bytes: &[u8]) -> Option<RawExif<'_>> {
     if is_bmff(bytes) {
         let mut cmt = [None; 4];
-        Bmff { bytes }.walk(0, bytes.len(), 0, &mut Vec::new(), &mut cmt);
+        Bmff::new(bytes, &std::cell::Cell::new(false)).walk(0, bytes.len(), 0, &mut Vec::new(), &mut cmt);
         let block = |i: usize| cmt[i].and_then(|(start, end): (usize, usize)| bytes.get(start..end));
         return cmt.iter().any(Option::is_some).then(|| RawExif::Cr3 { ifd0: block(0), exif: block(1), gps: block(3) });
     }
@@ -99,29 +162,47 @@ fn is_bmff(bytes: &[u8]) -> bool {
 
 struct Bmff<'a> {
     bytes: &'a [u8],
+    short: &'a std::cell::Cell<bool>,
 }
 
-impl Bmff<'_> {
+impl<'a> Bmff<'a> {
+    fn new(bytes: &'a [u8], short: &'a std::cell::Cell<bool>) -> Self {
+        Self { bytes, short }
+    }
+
+    fn get(&self, at: usize, len: usize) -> Option<&'a [u8]> {
+        let got = self.bytes.get(at..at.checked_add(len)?);
+        if got.is_none() {
+            self.short.set(true);
+        }
+        got
+    }
+
     fn be32(&self, at: usize) -> Option<usize> {
-        Some(u32::from_be_bytes(self.bytes.get(at..at + 4)?.try_into().ok()?) as usize)
+        Some(u32::from_be_bytes(self.get(at, 4)?.try_into().ok()?) as usize)
     }
 
     fn boxes(&self, start: usize, end: usize) -> Vec<(usize, usize, [u8; 4])> {
         let mut out = Vec::new();
         let mut at = start;
         while at + 8 <= end && out.len() < 256 {
-            let (Some(size), Some(name)) = (self.be32(at), self.bytes.get(at + 4..at + 8)) else { break };
+            let (Some(size), Some(name)) = (self.be32(at), self.get(at + 4, 4)) else { break };
             let name: [u8; 4] = name.try_into().unwrap_or_default();
             let (header, size) = match size {
                 0 => (8, end - at),
                 1 => {
-                    let Some(large) = self.bytes.get(at + 8..at + 16) else { break };
+                    let Some(large) = self.get(at + 8, 8) else { break };
                     let large = u64::from_be_bytes(large.try_into().unwrap_or_default());
                     (16, usize::try_from(large).unwrap_or(usize::MAX))
                 }
                 n => (8, n),
             };
-            let Some(box_end) = at.checked_add(size).filter(|e| size >= header && *e <= end) else { break };
+            let Some(box_end) = at.checked_add(size).filter(|e| size >= header && *e <= end) else {
+                if at.saturating_add(size) > self.bytes.len() {
+                    self.short.set(true);
+                }
+                break;
+            };
             out.push((at + header, box_end, name));
             at = box_end;
         }
@@ -161,18 +242,23 @@ impl Bmff<'_> {
 
 /// Baseline or progressive JPEG. Raw sensor data is often lossless JPEG (SOF3), which starts with the same marker but isn't a picture an ordinary decoder can show.
 fn is_viewable_jpeg(jpeg: &[u8]) -> bool {
+    viewable(jpeg) == Some(true)
+}
+
+/// `None` when `jpeg` ends before its frame header says either way.
+fn viewable(jpeg: &[u8]) -> Option<bool> {
     if jpeg.get(0..2) != Some(&[0xFF, 0xD8]) {
-        return false;
+        return Some(false);
     }
     let mut at = 2;
     while at + 4 <= jpeg.len() {
         if jpeg[at] != 0xFF {
-            return false;
+            return Some(false);
         }
         let marker = jpeg[at + 1];
         match marker {
-            0xC0..=0xC2 => return true,
-            0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF | 0xDA | 0xD9 => return false,
+            0xC0..=0xC2 => return Some(true),
+            0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF | 0xDA | 0xD9 => return Some(false),
             0xFF => {
                 at += 1;
                 continue;
@@ -182,12 +268,14 @@ fn is_viewable_jpeg(jpeg: &[u8]) -> bool {
         let length = u16::from_be_bytes([jpeg[at + 2], jpeg[at + 3]]) as usize;
         at += 2 + length;
     }
-    false
+    None
 }
 
 struct Tiff<'a> {
     bytes: &'a [u8],
     little: bool,
+    /// Set when a read falls past the end of `bytes`; only the head-read candidate walk asks.
+    short: Option<&'a std::cell::Cell<bool>>,
 }
 
 impl<'a> Tiff<'a> {
@@ -197,18 +285,28 @@ impl<'a> Tiff<'a> {
             b"MM" => false,
             _ => return None,
         };
-        let tiff = Self { bytes, little };
+        let tiff = Self { bytes, little, short: None };
         let magic = tiff.u16(2)?;
         matches!(magic, 42 | 0x4F52 | 0x5352 | 0x55).then_some(tiff)
     }
 
+    fn get(&self, at: usize, len: usize) -> Option<&'a [u8]> {
+        let got = self.bytes.get(at..at.checked_add(len)?);
+        if got.is_none()
+            && let Some(short) = self.short
+        {
+            short.set(true);
+        }
+        got
+    }
+
     fn u16(&self, at: usize) -> Option<u16> {
-        let b: [u8; 2] = self.bytes.get(at..at + 2)?.try_into().ok()?;
+        let b: [u8; 2] = self.get(at, 2)?.try_into().ok()?;
         Some(if self.little { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) })
     }
 
     fn u32(&self, at: usize) -> Option<u32> {
-        let b: [u8; 4] = self.bytes.get(at..at + 4)?.try_into().ok()?;
+        let b: [u8; 4] = self.get(at, 4)?.try_into().ok()?;
         Some(if self.little { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) })
     }
 
@@ -355,6 +453,62 @@ mod tests {
         assert_eq!(found.len(), large.len());
         let img = fileid_image::decode_as(found, fileid_image::Format::Jpeg, &fileid_image::Limits::default()).unwrap();
         assert_eq!((img.width(), img.height()), (1616, 1080));
+    }
+
+    fn ranged(file: &[u8], head: usize, reads: &mut Vec<(u64, usize)>) -> Option<Vec<u8>> {
+        largest_embedded_jpeg_ranged(&file[..head.min(file.len())], file.len() as u64, |offset, len| {
+            reads.push((offset, len));
+            file.get(offset as usize..offset as usize + len).map(<[u8]>::to_vec)
+        })
+        .map(|jpeg| jpeg.into_owned())
+    }
+
+    #[test]
+    fn a_ranged_read_finds_what_the_whole_file_finds_at_every_head_length() {
+        let (small, large) = (jpeg(160, 120), jpeg(1616, 1080));
+        let mut truncated = fake_raw(&small, &large);
+        truncated.truncate(truncated.len() - 10);
+        let mut raf = b"FUJIFILMCCD-RAW 0201FF383501".to_vec();
+        raf.resize(100, 0);
+        raf[84..88].copy_from_slice(&100u32.to_be_bytes());
+        raf[88..92].copy_from_slice(&(large.len() as u32).to_be_bytes());
+        raf.extend_from_slice(&large);
+        let files = [
+            fake_raw(&small, &large),
+            truncated,
+            fake_cr3(&small, &large),
+            tiff_with(0x55, Some(&large)),
+            tiff_with(42, None),
+            raf,
+            b"not a raw file at all".to_vec(),
+        ];
+        for (i, file) in files.iter().enumerate() {
+            let whole = largest_embedded_jpeg(file).map(<[u8]>::to_vec);
+            let header_end = candidates(file).iter().map(|&(offset, _)| offset).min().unwrap_or(file.len());
+            assert_eq!(ranged(file, file.len(), &mut Vec::new()), whole, "file {i} whole");
+            for head in [header_end, header_end + 3, file.len() / 2] {
+                let found = ranged(file, head, &mut Vec::new());
+                // None sends the caller to the whole file; a different preview would be wrong.
+                assert!(found.is_none() || found == whole, "file {i}, head {head} of {}", file.len());
+                if !is_bmff(file) {
+                    assert_eq!(found, whole, "file {i}, head {head}: headers alone find the preview");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_lossless_strip_past_the_head_is_rejected_on_its_prefix() {
+        let preview = jpeg(320, 240);
+        let mut strip = vec![0xFF, 0xD8, 0xFF, 0xC3, 0x00, 0x0B, 8, 0, 16, 0, 16, 1, 1, 0x11, 0];
+        strip.resize(4 << 20, 0);
+        let mut file = fake_raw(&preview, &strip);
+        let mut reads = Vec::new();
+        assert_eq!(ranged(&file, 64 * 1024, &mut reads), Some(preview.clone()));
+        assert!(reads.iter().all(|&(_, len)| len <= 256 * 1024), "only a prefix of the strip is read: {reads:?}");
+        let header_end = file.len() - preview.len() - strip.len();
+        file.truncate(header_end + preview.len() + 100);
+        assert_eq!(ranged(&file, header_end, &mut Vec::new()), Some(preview), "a strip running past the end is not a candidate");
     }
 
     #[test]
