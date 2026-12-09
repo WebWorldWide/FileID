@@ -1,12 +1,15 @@
 //! Bounded reader for the tags the engine uses (title, artist, album artist, album) in audio files.
 //!
-//! It accepts and refuses the same files, and yields the same tags in the same order, as the
-//! symphonia 0.5.5 probe the engine used before, so catalogued data does not change. Values that are
-//! empty after trimming NUL padding and whitespace are left out, as the engine drops them anyway.
+//! It accepts and refuses the same files as the symphonia 0.5.5 probe the engine used before, and yields
+//! the same tags in the same order, so catalogued data does not change. It also reads the tags symphonia
+//! did not: AIFF `NAME`/`AUTH`/`ID3 ` chunks, the CAF `info` chunk, Matroska/WebM `Tags`, and the ID3v1
+//! trailer of MP3 and ADTS files (only for fields no other tag gave). Values that are empty after
+//! trimming NUL padding and whitespace are left out, as the engine drops them anyway.
 
 mod adts;
 mod caf;
 mod flac;
+mod id3v1;
 mod id3v2;
 mod input;
 mod mkv;
@@ -52,7 +55,8 @@ impl Tag {
     }
 }
 
-/// Tags in container order: the first leading ID3v2 tag, then the container's own metadata.
+/// Tags in container order: the first leading ID3v2 tag, then the container's own metadata, then any
+/// ID3v1 fields still missing.
 /// Returns nothing when the file is not a recognised, well-formed audio container.
 pub fn read_tags<R: Read + Seek>(source: R) -> Vec<Tag> {
     match input::Input::new(source) {
