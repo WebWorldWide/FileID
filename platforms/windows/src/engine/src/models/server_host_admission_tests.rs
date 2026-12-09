@@ -69,9 +69,10 @@ async fn fixture(
         .stderr(Stdio::null());
     let tracker = Arc::new(ProcessTracker::default());
     let process = OwnedProcess::spawn(&mut command, Some(lease.clone()), &tracker).unwrap();
-    fileid_rt::time::timeout(Duration::from_secs(5), async {
+    // Starting a second copy of the test binary takes seconds on a loaded Windows runner.
+    fileid_rt::time::timeout(Duration::from_secs(60), async {
         while !marker.exists() {
-            fileid_rt::task::yield_now().await;
+            fileid_rt::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
