@@ -1662,48 +1662,51 @@ mod tests {
         assert_eq!(read(&conn), (stored + 60.0, 1));
     }
 
-    proptest::proptest! {
-        /// Arbitrary inserts with duplicates: row count equals distinct paths (the resume cursor and People-tab dedup rely on path_text uniqueness).
-        #[test]
-        fn row_count_equals_distinct_paths(
-            paths in proptest::collection::vec(r"C:\\test\\[a-z0-9]{1,8}\\f\.jpg", 1..6),
-            order in proptest::collection::vec(0usize..6, 1..50),
-        ) {
-            let conn = crate::db::test_support::memory_db();
-            for idx in &order {
-                let path = &paths[idx % paths.len()];
-                insert_one(&conn, &fixture(path)).unwrap();
-            }
-            let distinct: std::collections::HashSet<&String> = order
-                .iter()
-                .map(|i| &paths[i % paths.len()])
-                .collect();
-            let n: i64 = conn
-                .query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))
-                .unwrap();
-            proptest::prop_assert_eq!(n as usize, distinct.len());
-        }
+    /// Arbitrary inserts with duplicates: row count equals distinct paths (the resume cursor and People-tab dedup rely on path_text uniqueness).
+    #[test]
+    fn row_count_equals_distinct_paths() {
+        use crate::util::prop::{DIGITS, LOWER};
+        let alphabet = format!("{LOWER}{DIGITS}");
+        crate::util::prop::check(
+            "row_count_equals_distinct_paths",
+            256,
+            |g| {
+                let paths = g.vec(1..=5, |g| format!(r"C:\test\{}\f.jpg", g.string(&alphabet, 1..=8)));
+                let order = g.vec(1..=49, |g| g.usize(0..=5));
+                (paths, order)
+            },
+            |(paths, order)| {
+                let conn = crate::db::test_support::memory_db();
+                for idx in order {
+                    let path = &paths[idx % paths.len()];
+                    insert_one(&conn, &fixture(path)).unwrap();
+                }
+                let distinct: std::collections::HashSet<&String> = order.iter().map(|i| &paths[i % paths.len()]).collect();
+                let n: i64 = conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0)).unwrap();
+                assert_eq!(n as usize, distinct.len());
+            },
+        );
+    }
 
-        /// Embedding BLOB round-trip must be byte-for-byte lossless and little-endian on every host (to_ne_bytes would corrupt DBs moved across architectures). Generated via f32::from_bits so NaN payloads are in scope; compared on bit patterns.
-        #[test]
-        fn embedding_le_bytes_round_trip(
-            bits in proptest::collection::vec(proptest::num::u32::ANY, 1..520),
-        ) {
-            let values: Vec<f32> = bits.iter().copied().map(f32::from_bits).collect();
-            let bytes = floats_to_le_bytes(&values);
-            proptest::prop_assert_eq!(bytes.len(), values.len() * 4);
-            let decoded: Vec<f32> = bytes
-                .as_chunks::<4>().0.iter()
-                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-                .collect();
-            proptest::prop_assert_eq!(decoded.len(), values.len());
-            for (i, (a, b)) in decoded.iter().zip(values.iter()).enumerate() {
-                proptest::prop_assert_eq!(
-                    a.to_bits(), b.to_bits(),
-                    "mismatch at index {}", i,
-                );
-            }
-        }
+    /// Embedding BLOB round-trip must be byte-for-byte lossless and little-endian on every host (to_ne_bytes would corrupt DBs moved across architectures). Generated via f32::from_bits so NaN payloads are in scope; compared on bit patterns.
+    #[test]
+    fn embedding_le_bytes_round_trip() {
+        crate::util::prop::check(
+            "embedding_le_bytes_round_trip",
+            256,
+            |g| g.vec(1..=519, crate::util::prop::Gen::u32),
+            |bits| {
+                let values: Vec<f32> = bits.iter().copied().map(f32::from_bits).collect();
+                let bytes = floats_to_le_bytes(&values);
+                assert_eq!(bytes.len(), values.len() * 4);
+                let decoded: Vec<f32> =
+                    bytes.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+                assert_eq!(decoded.len(), values.len());
+                for (i, (a, b)) in decoded.iter().zip(values.iter()).enumerate() {
+                    assert_eq!(a.to_bits(), b.to_bits(), "mismatch at index {i}");
+                }
+            },
+        );
     }
 
     /// A 512-d zero vector → 2048 zero bytes, guarding a Vec::with_capacity bug that allocates but doesn't write.

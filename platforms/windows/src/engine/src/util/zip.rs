@@ -519,50 +519,39 @@ mod tests {
         std::fs::remove_dir_all(&temp).ok();
     }
 
-    proptest::proptest! {
-        // Invariant: never panics, and every file lands under `parent` or the call returns Err.
-        #[test]
-        fn never_escapes_parent(
-            names in proptest::collection::vec(
-                "[a-zA-Z0-9_./\\\\-]{1,40}",
-                1..6,
-            ),
-        ) {
-            let temp = std::env::temp_dir().join(format!(
-                "fileid_zip_prop_{}",
-                crate::util::uuid::Uuid::new_v4()
-            ));
-            std::fs::create_dir_all(&temp).expect("temp dir");
-            // Dedupe names: duplicate names make an archive invalid, and generator collisions would fail the test for a
-            // reason unrelated to the property.
-            let mut seen = std::collections::HashSet::new();
-            let unique_names: Vec<&str> = names
-                .iter()
-                .filter(|n| seen.insert(n.as_str()))
-                .map(|s| s.as_str())
-                .collect();
-            if unique_names.is_empty() {
-                std::fs::remove_dir_all(&temp).ok();
-                return Ok(());
-            }
-            let entries: Vec<(&str, &[u8])> =
-                unique_names.iter().map(|n| (*n, b"x" as &[u8])).collect();
-            let zip = make_zip_with_entries(&temp, &entries);
-            let parent_canon = std::fs::canonicalize(&temp).unwrap_or(temp.clone());
-            let _ = extract_into_parent(&zip);
-            for (path, file_type) in crate::util::walk::entries(&temp, usize::MAX, false).unwrap_or_default() {
-                if file_type.is_file() {
-                    let real = std::fs::canonicalize(&path)
-                        .unwrap_or_else(|_| path.clone());
-                    proptest::prop_assert!(
-                        real.starts_with(&parent_canon),
-                        "file {} escaped parent {}",
-                        real.display(),
-                        parent_canon.display()
-                    );
+    // Invariant: never panics, and every file lands under `parent` or the call returns Err.
+    #[test]
+    fn never_escapes_parent() {
+        use crate::util::prop::ALNUM;
+        let alphabet = format!("{ALNUM}_./\\-");
+        crate::util::prop::check(
+            "never_escapes_parent",
+            256,
+            |g| g.vec(1..=5, |g| g.string(&alphabet, 1..=40)),
+            |names| {
+                let temp = std::env::temp_dir().join(format!("fileid_zip_prop_{}", crate::util::uuid::Uuid::new_v4()));
+                std::fs::create_dir_all(&temp).expect("temp dir");
+                // Dedupe names: duplicate names make an archive invalid, and generator collisions would fail the test for a
+                // reason unrelated to the property.
+                let mut seen = std::collections::HashSet::new();
+                let unique_names: Vec<&str> = names.iter().filter(|n| seen.insert(n.as_str())).map(|s| s.as_str()).collect();
+                let entries: Vec<(&str, &[u8])> = unique_names.iter().map(|n| (*n, b"x" as &[u8])).collect();
+                let zip = make_zip_with_entries(&temp, &entries);
+                let parent_canon = std::fs::canonicalize(&temp).unwrap_or(temp.clone());
+                let _ = extract_into_parent(&zip);
+                for (path, file_type) in crate::util::walk::entries(&temp, usize::MAX, false).unwrap_or_default() {
+                    if file_type.is_file() {
+                        let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+                        assert!(
+                            real.starts_with(&parent_canon),
+                            "file {} escaped parent {}",
+                            real.display(),
+                            parent_canon.display()
+                        );
+                    }
                 }
-            }
-            std::fs::remove_dir_all(&temp).ok();
-        }
+                std::fs::remove_dir_all(&temp).ok();
+            },
+        );
     }
 }

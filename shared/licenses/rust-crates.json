@@ -1,18 +1,6 @@
 {
   "crates": [
     {
-      "name": "anyhow",
-      "version": "1.0.105",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/anyhow",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
       "name": "arrayvec",
       "version": "0.7.6",
       "license": "MIT OR Apache-2.0",
@@ -34,18 +22,6 @@
       "repository": "https://github.com/bluss/arrayvec",
       "copyright": [
         "Copyright (c) Ulrik Sverdrup \"bluss\" 2015-2023"
-      ]
-    },
-    {
-      "name": "autocfg",
-      "version": "1.5.0",
-      "license": "Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/cuviper/autocfg",
-      "copyright": [
-        "Copyright (c) 2018 Josh Stone"
       ]
     },
     {
@@ -169,18 +145,6 @@
       ]
     },
     {
-      "name": "chacha20",
-      "version": "0.10.2",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/RustCrypto/stream-ciphers",
-      "copyright": [
-        "Copyright (c) 2019-2026 The RustCrypto Project Developers"
-      ]
-    },
-    {
       "name": "constant_time_eq",
       "version": "0.6.2",
       "license": "CC0-1.0 OR MIT-0 OR Apache-2.0",
@@ -214,18 +178,6 @@
       "repository": "https://github.com/servo/core-foundation-rs",
       "copyright": [
         "Copyright (c) 2012-2013 Mozilla Foundation"
-      ]
-    },
-    {
-      "name": "core_detect",
-      "version": "1.0.0",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/thomcc/core_detect",
-      "copyright": [
-        "Copyright (c) 2017-2020 The Rust Project Developers"
       ]
     },
     {
@@ -286,18 +238,6 @@
       "repository": "https://github.com/rust-lang/cc-rs",
       "copyright": [
         "Copyright (c) 2014 Alex Crichton"
-      ]
-    },
-    {
-      "name": "foldhash",
-      "version": "0.1.5",
-      "license": "Zlib",
-      "elected": [
-        "Zlib"
-      ],
-      "repository": "https://github.com/orlp/foldhash",
-      "copyright": [
-        "Copyright (c) 2024 Orson Peters"
       ]
     },
     {
@@ -449,19 +389,6 @@
       "repository": "https://github.com/rust-random/getrandom",
       "copyright": [
         "Copyright (c) 2018-2024 The rust-random Project Developers",
-        "Copyright (c) 2014 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "getrandom",
-      "version": "0.4.2",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-random/getrandom",
-      "copyright": [
-        "Copyright (c) 2018-2026 The rust-random Project Developers",
         "Copyright (c) 2014 The Rust Project Developers"
       ]
     },
@@ -623,30 +550,6 @@
     },
     {
       "name": "hashbrown",
-      "version": "0.15.5",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-lang/hashbrown",
-      "copyright": [
-        "Copyright (c) 2016 Amanieu d'Antras"
-      ]
-    },
-    {
-      "name": "hashbrown",
-      "version": "0.17.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-lang/hashbrown",
-      "copyright": [
-        "Copyright (c) 2016 Amanieu d'Antras"
-      ]
-    },
-    {
-      "name": "hashbrown",
       "version": "0.17.1",
       "license": "MIT OR Apache-2.0",
       "elected": [
@@ -670,18 +573,6 @@
       ]
     },
     {
-      "name": "id-arena",
-      "version": "2.3.0",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/fitzgen/id-arena",
-      "copyright": [
-        "Copyright (c) 2014 Alex Crichton"
-      ]
-    },
-    {
       "name": "indexmap",
       "version": "2.14.0",
       "license": "Apache-2.0 OR MIT",
@@ -691,30 +582,6 @@
       "repository": "https://github.com/indexmap-rs/indexmap",
       "copyright": [
         "Copyright (c) 2016--2017"
-      ]
-    },
-    {
-      "name": "itoa",
-      "version": "1.0.18",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/itoa",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
-      "name": "leb128fmt",
-      "version": "0.1.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bluk/leb128fmt",
-      "copyright": [
-        "Authors: Bryant Luk <code@bryantluk.com>"
       ]
     },
     {
@@ -754,30 +621,6 @@
       ]
     },
     {
-      "name": "log",
-      "version": "0.4.29",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-lang/log",
-      "copyright": [
-        "Copyright (c) 2014 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "memchr",
-      "version": "2.8.0",
-      "license": "Unlicense OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/BurntSushi/memchr",
-      "copyright": [
-        "Copyright (c) 2015 Andrew Gallant"
-      ]
-    },
-    {
       "name": "memchr",
       "version": "2.8.3",
       "license": "Unlicense OR MIT",
@@ -799,18 +642,6 @@
       "repository": "https://github.com/Gilnaa/memoffset",
       "copyright": [
         "Copyright (c) 2017 Gilad Naaman"
-      ]
-    },
-    {
-      "name": "num-traits",
-      "version": "0.2.19",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-num/num-traits",
-      "copyright": [
-        "Copyright (c) 2014 The Rust Project Developers"
       ]
     },
     {
@@ -884,18 +715,6 @@
       ]
     },
     {
-      "name": "prettyplease",
-      "version": "0.2.37",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/prettyplease",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
       "name": "proc-macro-crate",
       "version": "3.5.0",
       "license": "MIT OR Apache-2.0",
@@ -932,18 +751,6 @@
       ]
     },
     {
-      "name": "proptest",
-      "version": "1.12.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/proptest-rs/proptest",
-      "copyright": [
-        "Copyright (c) 2016 FullContact, Inc"
-      ]
-    },
-    {
       "name": "quote",
       "version": "1.0.45",
       "license": "MIT OR Apache-2.0",
@@ -965,66 +772,6 @@
       "repository": "https://github.com/dtolnay/quote",
       "copyright": [
         "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
-      "name": "r-efi",
-      "version": "6.0.0",
-      "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/r-efi/r-efi",
-      "copyright": []
-    },
-    {
-      "name": "rand",
-      "version": "0.10.3",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-random/rand",
-      "copyright": [
-        "Copyright 2018 Developers of the Rand project",
-        "Copyright (c) 2014 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "rand_core",
-      "version": "0.10.1",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-random/rand_core",
-      "copyright": [
-        "Copyright (c) 2018-2026 The Rand Project Developers"
-      ]
-    },
-    {
-      "name": "rand_xorshift",
-      "version": "0.5.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-random/rngs",
-      "copyright": [
-        "Copyright 2018 Developers of the Rand project",
-        "Copyright (c) 2014 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "regex-syntax",
-      "version": "0.8.10",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rust-lang/regex",
-      "copyright": [
-        "Copyright (c) 2014 The Rust Project Developers"
       ]
     },
     {
@@ -1204,18 +951,6 @@
       ]
     },
     {
-      "name": "serde",
-      "version": "1.0.229",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/serde-rs/serde",
-      "copyright": [
-        "Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
       "name": "serde_core",
       "version": "1.0.229",
       "license": "MIT OR Apache-2.0",
@@ -1238,16 +973,6 @@
       "copyright": [
         "Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>"
       ]
-    },
-    {
-      "name": "serde_json",
-      "version": "1.0.157",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/serde-rs/json",
-      "copyright": []
     },
     {
       "name": "serde_spanned",
@@ -1361,18 +1086,6 @@
       ]
     },
     {
-      "name": "syn",
-      "version": "3.0.9",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/syn",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
       "name": "system-deps",
       "version": "7.0.8",
       "license": "MIT OR Apache-2.0",
@@ -1457,18 +1170,6 @@
       ]
     },
     {
-      "name": "unarray",
-      "version": "0.1.4",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/cameron1024/unarray",
-      "copyright": [
-        "Copyright (c) [year] [fullname]"
-      ]
-    },
-    {
       "name": "unicode-ident",
       "version": "1.0.24",
       "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
@@ -1480,18 +1181,6 @@
       "copyright": [
         "COPYRIGHT AND PERMISSION NOTICE",
         "Copyright © 1991-2023 Unicode, Inc."
-      ]
-    },
-    {
-      "name": "unicode-xid",
-      "version": "0.2.6",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/unicode-rs/unicode-xid",
-      "copyright": [
-        "Copyright (c) 2015 The Rust Project Developers"
       ]
     },
     {
@@ -1528,60 +1217,6 @@
       "repository": "https://github.com/bytecodealliance/wasi",
       "copyright": [
         "Authors: The Cranelift Project Developers"
-      ]
-    },
-    {
-      "name": "wasip2",
-      "version": "1.0.3+wasi-0.2.9",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bytecodealliance/wasi-rs",
-      "copyright": []
-    },
-    {
-      "name": "wasip3",
-      "version": "0.4.0+wasi-0.3.0-rc-2026-01-06",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bytecodealliance/wasi-rs",
-      "copyright": []
-    },
-    {
-      "name": "wasm-encoder",
-      "version": "0.244.0",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-encoder",
-      "copyright": [
-        "Authors: Nick Fitzgerald <fitzgen@gmail.com>"
-      ]
-    },
-    {
-      "name": "wasm-metadata",
-      "version": "0.244.0",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-metadata",
-      "copyright": []
-    },
-    {
-      "name": "wasmparser",
-      "version": "0.244.0",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser",
-      "copyright": [
-        "Authors: Yury Delendik <ydelendik@mozilla.com>"
       ]
     },
     {
@@ -1881,90 +1516,6 @@
       "copyright": []
     },
     {
-      "name": "wit-bindgen",
-      "version": "0.51.0",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bytecodealliance/wit-bindgen",
-      "copyright": [
-        "Authors: Alex Crichton <alex@alexcrichton.com>"
-      ]
-    },
-    {
-      "name": "wit-bindgen",
-      "version": "0.57.1",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bytecodealliance/wit-bindgen",
-      "copyright": [
-        "Authors: Alex Crichton <alex@alexcrichton.com>"
-      ]
-    },
-    {
-      "name": "wit-bindgen-core",
-      "version": "0.51.0",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bytecodealliance/wit-bindgen",
-      "copyright": [
-        "Authors: Alex Crichton <alex@alexcrichton.com>"
-      ]
-    },
-    {
-      "name": "wit-bindgen-rust",
-      "version": "0.51.0",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bytecodealliance/wit-bindgen",
-      "copyright": [
-        "Authors: Alex Crichton <alex@alexcrichton.com>"
-      ]
-    },
-    {
-      "name": "wit-bindgen-rust-macro",
-      "version": "0.51.0",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bytecodealliance/wit-bindgen",
-      "copyright": [
-        "Authors: Alex Crichton <alex@alexcrichton.com>"
-      ]
-    },
-    {
-      "name": "wit-component",
-      "version": "0.244.0",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-component",
-      "copyright": [
-        "Authors: Peter Huene <peter@huene.dev>"
-      ]
-    },
-    {
-      "name": "wit-parser",
-      "version": "0.244.0",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-parser",
-      "copyright": [
-        "Authors: Alex Crichton <alex@alexcrichton.com>"
-      ]
-    },
-    {
       "name": "zeroize",
       "version": "1.8.2",
       "license": "Apache-2.0 OR MIT",
@@ -1986,18 +1537,6 @@
       "repository": "https://github.com/RustCrypto/utils",
       "copyright": [
         "Copyright (c) 2018-2026 The RustCrypto Project Developers"
-      ]
-    },
-    {
-      "name": "zmij",
-      "version": "1.0.21",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/zmij",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
       ]
     }
   ]

@@ -126,18 +126,16 @@ See `TESTING.md`. Short version:
 
 ### Adding a property test
 
-`proptest` is already a Rust dev-dep. Use the macro inside a `#[cfg(test)]` block:
+Use the in-tree `util::prop` helper (test-only) inside a `#[cfg(test)]` block:
 
 ```rust
-proptest::proptest! {
-    #[test]
-    fn my_invariant(input in "<strategy>") {
-        proptest::prop_assert!(predicate(&input));
-    }
+#[test]
+fn my_invariant() {
+    crate::util::prop::check("my_invariant", 256, |g| g.bytes(0..=64), |input| assert!(predicate(input)));
 }
 ```
 
-The strategy is a regex-like generator. See `util/path_safety.rs` for working examples. (C# property tests via `FsCheck` are planned but not yet wired — see `TESTING.md`.)
+`Gen` has integer ranges, byte and `Vec` generators, strings from an alphabet, and any non-control character. A failure prints the seed and input; `FILEID_PROP_SEED=<seed>` replays it. See `util/path_safety.rs` for working examples. (C# property tests via `FsCheck` are planned but not yet wired — see `TESTING.md`.)
 
 ### Adding a parity fixture
 

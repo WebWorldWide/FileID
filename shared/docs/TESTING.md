@@ -9,7 +9,7 @@ FileID is two binaries per platform — a Rust engine and a C#/Swift app — tal
 Three layers, in order of cost:
 
 1. **Unit / example tests** — fast, specific input → expected output. Most of the suite. Inline `#[cfg(test)]` (Rust), xUnit `[Fact]` (C#), `@Test` (Swift).
-2. **Property tests** — generate random inputs and assert invariants hold. `proptest` (Rust; a dev-dependency, used across `util::path_safety`, `util::zip`, `util::hmac`, `ipc`, `pipeline::dbwriter`, `pipeline::face_clustering`, and more). The layer that catches the bugs you'd never write a unit test for.
+2. **Property tests** — generate random inputs and assert invariants hold. `util::prop` (Rust; an in-tree, test-only helper used across `util::path_safety`, `util::zip`, `util::hmac`, `ipc`, `pipeline::dbwriter` and `pipeline::face_clustering`). It does not shrink a failure; it prints the seed, case and full input, and `FILEID_PROP_SEED=<seed>` replays that input as the first case. The layer that catches the bugs you'd never write a unit test for.
 3. **Integration tests** — slow (seconds-to-minutes), spawn the real engine, drive a real corpus, assert end-to-end behavior. `iterate.ps1` (Windows) + `iterate.sh` (macOS).
 
 Layers that are **planned but not yet implemented** (do not assume they run today):
@@ -146,13 +146,14 @@ bash scripts/iterate.sh   # same 0/1/2 exit-code semantics as iterate.ps1
 ### Property test (Rust)
 
 ```rust
-proptest::proptest! {
-    #[test]
-    fn my_invariant(s in "[a-z]{1,10}") {
-        proptest::prop_assert!(my_fn(&s));
-    }
+#[test]
+fn my_invariant() {
+    use crate::util::prop::LOWER;
+    crate::util::prop::check("my_invariant", 256, |g| g.string(LOWER, 1..=10), |s| assert!(my_fn(s)));
 }
 ```
+
+Keep a counterexample that once failed as an explicit call of the property before `check`.
 
 For Swift, prefer `@Test(arguments: [...])` parameterized cases — no new dependency. C# property tests are not wired up yet.
 
