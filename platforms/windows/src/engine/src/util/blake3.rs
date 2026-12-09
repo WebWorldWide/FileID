@@ -902,7 +902,7 @@ mod x86 {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Backend {
-    #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), allow(dead_code))]
     Portable,
     #[cfg(target_arch = "aarch64")]
     Neon,
