@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - 'platforms/windows/**'
+      - 'shared/crates/fileid-sqlite/sqlite3/**'
       - 'shared/scripts/check_binary_privacy.py'
       - '.github/workflows/windows-store.yml'
   push:
     branches: [main]
     paths:
       - 'platforms/windows/**'
+      - 'shared/crates/fileid-sqlite/sqlite3/**'
       - 'shared/scripts/check_binary_privacy.py'
       - '.github/workflows/windows-store.yml'
   workflow_dispatch:

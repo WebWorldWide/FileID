@@ -27,10 +27,7 @@
         "type": "Project"
       },
       "fileid.sqlite": {
-        "type": "Project",
-        "dependencies": {
-          "SQLitePCLRaw.lib.e_sqlite3": "[3.53.3, )"
-        }
+        "type": "Project"
       },
       "fileid.theme": {
         "type": "Project",
@@ -48,12 +45,6 @@
         "dependencies": {
           "Microsoft.WindowsAppSDK": "1.6.240923002"
         }
-      },
-      "SQLitePCLRaw.lib.e_sqlite3": {
-        "type": "CentralTransitive",
-        "requested": "[3.53.3, )",
-        "resolved": "3.53.3",
-        "contentHash": "ZXiSbBkrlw2Of/dBqny/qtQol7dlThrUD8zH/jkQicCFm2yn2BbhKsQW0+YHAzhANWz4ZJCz7gvo88BwluVhkA=="
       }
     },
     "net10.0-windows10.0.19041/win-x64": {
@@ -80,12 +71,6 @@
         "dependencies": {
           "Microsoft.WindowsAppSDK": "1.6.240923002"
         }
-      },
-      "SQLitePCLRaw.lib.e_sqlite3": {
-        "type": "CentralTransitive",
-        "requested": "[3.53.3, )",
-        "resolved": "3.53.3",
-        "contentHash": "ZXiSbBkrlw2Of/dBqny/qtQol7dlThrUD8zH/jkQicCFm2yn2BbhKsQW0+YHAzhANWz4ZJCz7gvo88BwluVhkA=="
       }
     }
   }

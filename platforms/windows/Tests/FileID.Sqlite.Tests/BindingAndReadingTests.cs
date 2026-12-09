@@ -17,6 +17,32 @@ public sealed class BindingAndReadingTests
         Assert.Matches(@"^3\.\d+\.\d+", SqliteConnection.NativeVersion);
     }
 
+    [BundledSqliteFact]
+    public void LinkedLibraryIsTheEnginesVendoredSqlite()
+    {
+        using var db = Db.Create(":memory:");
+        Assert.Equal("3.54.1", db.Scalar("SELECT sqlite_version()"));
+        Assert.Equal("3.54.1", SqliteConnection.NativeVersion);
+        var options = new HashSet<string>();
+        using (var command = db.CreateCommand())
+        {
+            command.CommandText = "PRAGMA compile_options";
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) options.Add(reader.GetString(0));
+        }
+        HashSet<string> engineFlags =
+        [
+            "DEFAULT_FOREIGN_KEYS", "ENABLE_API_ARMOR", "ENABLE_COLUMN_METADATA", "ENABLE_DBSTAT_VTAB",
+            "ENABLE_FTS3", "ENABLE_FTS3_PARENTHESIS", "ENABLE_FTS5", "ENABLE_LOAD_EXTENSION", "ENABLE_RTREE",
+            "ENABLE_STAT4", "HAVE_ISNAN", "SOUNDEX", "THREADSAFE=1", "USE_URI",
+        ];
+        Assert.Subset(options, engineFlags);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Contains(options, option => option.StartsWith("COMPILER=msvc-", StringComparison.Ordinal));
+        }
+    }
+
     [Fact]
     public void BindsEveryValueKindAndPrefix()
     {
