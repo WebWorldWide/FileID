@@ -46,6 +46,7 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
 | serde, serde_derive, serde_json (+ ryu, itoa) | `fileid-json` (macro_rules, no proc macros; Żmij float port) | byte-identical wire goldens (224 commands, 212 events, 655 malformed, 199 stored files); f32 all 2^32 + 243M f64/f32 patterns identical; events encode 1.83x, decode 1.18x; engine stripped 16.31 → 15.96 MB | engine, CLI, TUI, GTK |
 | rusqlite, libsqlite3-sys (+ hashlink, fallible-iterator, pkg-config, vcpkg, …) | `fileid-sqlite` over vendored SQLite 3.54.1 (same amalgamation and flags) | parity battery byte-identical; Adlon scan DB identical (70,434 rows); execute 2.14x, point read 1.91x; engine −33 KB; resolved crates engine 85 → 71 | engine, CLI, TUI, GTK |
 | Microsoft.Data.Sqlite + 3 SQLitePCLRaw managed DLLs | `FileID.Sqlite` (LibraryImport over the same e_sqlite3) | x64 R2R 663,552 → 86,016 B; point lookup 4.1 → 1.9 µs; 63.8 → 1.9 MB allocated per semantic search | Windows app |
+| SQLitePCLRaw.lib.e_sqlite3 (prebuilt SQLite 3.53.3 DLL) | `e_sqlite3.dll` built by `FileID.Sqlite.Native.targets` from the vendored SQLite 3.54.1 with the engine's flags | x64 1,978,880 → 1,821,184 B, arm64 1,814,528 → 1,656,320 B; app x64 and arm64, Store MSIX CI green; version and flags test | Windows app |
 
 Unique normal-closure crates (`cargo tree -e normal --prefix none | awk '{print $1}' | sort -u | wc -l`):
 
@@ -67,6 +68,7 @@ The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift pa
 - Completed in `agent/integrate-5`: anyhow, swift-transformers, tokio, tract/ndarray/log, ratatui/crossterm and Microsoft.Data.Sqlite replaced; fileid-nn parity pass; fused RAM++ Metal kernels (+14.5%, bit-identical); pooled BGE sessions in the Mac scan; a race in `util::parallel` fixed.
 - Completed in `agent/integrate-6`: serde, serde_derive and serde_json replaced by `fileid-json`; no shipped binary compiles serde (it stays in the Linux lockfile as an unused optional dependency of `toml`, and in the engine lockfile only on proptest's wasm-only getrandom path).
 - Completed in `agent/criterion`: the `criterion` bench dev-dependency replaced by `benches/harness` (engine lockfile 147 → 117 crates, bench binaries 5.6x smaller, same timings).
+- Completed in `agent/own-e-sqlite3`: the Windows app's prebuilt `SQLitePCLRaw.lib.e_sqlite3` replaced by an `e_sqlite3.dll` compiled from the same vendored SQLite as the engine; the app and engine now ship one SQLite version.
 - Completed in `agent/integrate-7`: rusqlite replaced by `fileid-sqlite`; SQLite 3.54.1 is vendored (public domain), so a SQLite upgrade means replacing `sqlite3.c`/`sqlite3.h` and re-running the parity battery.
 - Remaining: speed medians for fileid-rt against tokio; `mlx-swift-lm` (owner decision, weeks). Kept by rule: `ring`, `rustls`, `blake3`, OS bindings, MLX, llama.cpp.
 

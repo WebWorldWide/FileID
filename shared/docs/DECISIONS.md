@@ -5840,3 +5840,12 @@ The 2026-05-16 entry adopted `criterion` (dev-only) for two engine benches. It b
 **Why `call` is `#[inline(never)]`.** With the closure inlined into the sample loop, LLVM elided the `Vec` that `compute_dhash` allocates and frees per call, so the bench read 160 ns while the app pays 260 ns. A benchmark that is faster than the code it measures is wrong; one out-of-line call costs about a nanosecond and keeps every case honest.
 
 **Why no statistics beyond median and range.** The benches track regressions by eye on one machine. criterion's bootstrap intervals and change detection were never read in CI (benches do not run there), and its saved baselines live in `target/`, which CI discards.
+
+## 2026-12-09 — The Windows app compiles `e_sqlite3.dll` from the engine's vendored SQLite
+
+`SQLitePCLRaw.lib.e_sqlite3` was the app's last third-party binary from NuGet that is not Microsoft's: a prebuilt SQLite 3.53.3 whose version resource said 3.52.0.0. The engine already vendors and audits the SQLite 3.54.1 amalgamation (`fileid-sqlite`), so the app now compiles the same source with the same flags during its build. The two halves of the product read and write the catalog with one SQLite, a SQLite security release is one update instead of two, and the DLL is 8% smaller.
+
+**Why the engine's flags and not the package's.** The engine writes the catalog and the app only reads it; matching the writer matters more than matching an old reader build. The package's extras (geopoly, session, preupdate hooks, snapshot, math functions) are unused by the app's SQL, and `DQS=0` would only reject SQL the engine itself accepts.
+
+**Why MSBuild and `cl`, not a Rust cdylib.** The app build already runs on Visual Studio; a `.targets` file with `vswhere`/`vcvarsall` keeps one toolchain per build and needs no cargo in the .NET jobs. It costs 12–28 s per CI job (SQLite compiles once and Release reuses it) and requires the VS C++ tools, which a FileID Windows developer already has for the engine.
+

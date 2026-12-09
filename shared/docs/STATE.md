@@ -1,5 +1,12 @@
 # FileID — State
 
+## 2026-12-09 — Windows app builds its own `e_sqlite3.dll` (`agent/own-e-sqlite3`)
+
+- `platforms/windows/src/FileID.Sqlite/FileID.Sqlite.Native.targets` compiles `e_sqlite3.dll` with MSVC from the vendored SQLite 3.54.1 in `shared/crates/fileid-sqlite` during the normal MSBuild build (x64 and arm64, `/O2 /Gy /Gw /MT /guard:cf /Brepro`, `/CETCOMPAT` on x64, the engine's `-D` flags plus `SQLITE_API=__declspec(dllexport)`). `SQLitePCLRaw.lib.e_sqlite3` (a prebuilt SQLite 3.53.3) is gone; the app and the engine now ship one SQLite version.
+- Measured: DLL x64 1,978,880 → 1,821,184 B (−8.0%), arm64 1,814,528 → 1,656,320 B (−8.7%). Hosted CI jobs 8:38 (x64) and 4:31 (arm64), inside the 8:32–11:03 and 4:21–4:54 of the five previous runs; the Debug step grows by 12–28 s because SQLite compiles once per job.
+- Checks: app x64 and arm64 (build, publish, `FileID.Sqlite.Tests` with a new version-and-flags test, App and IPC tests, smoke) and the Store MSIX pass; `windows-app.yml` now checks the published DLL's presence, machine type and version, and `publish-store.ps1` requires it in the MSIX.
+- Differences from the package's build: the engine's flags, so double-quoted string literals are accepted (the package had `DQS=0`); no geopoly, session, preupdate hook, snapshot or math functions (the app's SQL uses none); DBSTAT, STAT4, SOUNDEX, API_ARMOR and LOAD_EXTENSION compiled in, with extension loading still off at run time. A developer building the app now needs the VS C++ tools for the target architecture, which the engine already needed. The MSI is built only in release runs and was not exercised here.
+
 ## 2026-12-09 — `compute_dhash` without the temporary image (`agent/dhash-stack`)
 
 - `compute_dhash` samples the 9x8 grid straight from the source rows (same `f32` index math as `resize_rgb_nearest`) instead of allocating a 216-byte `Vec` per call. 260 → 100 ns per hash at every size (2.6x, alternating runs, load 6). A new test checks it bit for bit against the resize-then-compare definition on 210 sizes from 1x1 to 4032x3024, with random pixels and trailing bytes.
