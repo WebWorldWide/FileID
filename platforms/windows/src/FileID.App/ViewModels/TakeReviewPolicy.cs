@@ -64,6 +64,10 @@ internal static class TakeReviewPolicy
         return (label, reason);
     }
 
+    /// <summary>Why the Trash button is off when every try it would move sits on a read-only drive; null when any can move.</summary>
+    public static string? ReadOnlyReason(IReadOnlyList<CatalogTakeQuality> qualities, HashSet<long> keep, ReadOnlyWritePolicy gate) =>
+        gate.ReasonIfAll(qualities.Where(q => !keep.Contains(q.PrimaryFileID)).Select(q => q.Path));
+
     public static string ConfirmHeading(CatalogTakeAutoGroup group, IReadOnlyList<CatalogTakeQuality> qualities, HashSet<long> keep)
     {
         var dropped = DroppedTries(qualities, keep);

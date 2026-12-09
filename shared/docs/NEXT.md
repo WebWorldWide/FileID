@@ -20,7 +20,6 @@ SFace (Apache-2.0, 128-d) cannot separate look-alike family members, so large pe
 ### 3. Follow-ups
 
 - [ ] **Live download timing.** `fileid-http` was tested against an in-process TLS server only. Time a real model download from the Hugging Face CDN (HTTP/1.1, one connection per range) and compare with the old reqwest numbers (HTTP/2 was not measured in `shared/bench`). Since 2026-12-08 fileid-http does blocking I/O on std sockets (no tokio); re-time against the 2026-12-02 numbers.
-- [ ] **WinUI write controls on a read-only drive.** GTK now pre-disables Move/Trash controls with the drive reason via `ReadOnlyGate` (2026-12-08); WinUI still shows the READ-ONLY badge and relies on the engine’s refusal. Pre-disable WinUI controls the same way.
 - [ ] **Split GGUF install** (a model whose weights come in several files).
 - [ ] **RAM++ on the Neural Engine (owner decision).** Fused Metal kernels made the MLX pass 14.5% faster with bit-identical logits (2026-12-08); its matrix multiplies are now at MLX's limit. The next lever is a Core ML conversion (estimated 1.5 to 2x on photo folders, RAM++ on the ANE beside CLIP and Vision on the GPU). Tags change, so it needs `tag_eval.py` labels, a coremltools step, a Swin rewrite to stay on the ANE, and a converted model hosted on the owner's Hugging Face account. Multi-day; needs a `DECISIONS.md` call.
 - [ ] **RAM++ kernel bit-identity on MLX upgrades.** `RamPlusKernelTests` skip in CI (they need `mlx.metallib` beside the test binary). Run them locally on any mlx-swift bump; copy the metallib in after building.

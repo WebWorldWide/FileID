@@ -15,4 +15,10 @@ internal static class CleanupSelectionPolicy
             : group.Members.Count(member => member.IsKeeper) == 1
                 ? group.Members.First(member => member.IsKeeper)
                 : null;
+
+    internal static string? ReadOnlyReason(DuplicateGroup group, ReadOnlyWritePolicy gate)
+        => gate.ReasonIfAll(SelectedVictims(group).Select(member => member.Path));
+
+    internal static string? ReadOnlyReason(IEnumerable<DuplicateGroup> groups, ReadOnlyWritePolicy gate)
+        => gate.ReasonIfAll(groups.Where(group => !group.IsSkipped).SelectMany(SelectedVictims).Select(member => member.Path));
 }

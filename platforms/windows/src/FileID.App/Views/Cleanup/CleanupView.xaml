@@ -144,7 +144,8 @@
                                         </MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutSeparator />
-                                    <MenuFlyoutItem Text="Move this group's extra copies to Recycle Bin"
+                                    <MenuFlyoutItem x:Name="GroupTrashNowItem"
+                                                    Text="Move this group's extra copies to Recycle Bin"
                                                     Click="OnGroupTrashNow"
                                                     ToolTipService.ToolTip="Move every copy in this group except KEEP to the Recycle Bin">
                                         <MenuFlyoutItem.Icon>
