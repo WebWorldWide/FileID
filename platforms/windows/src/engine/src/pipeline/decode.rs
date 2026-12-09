@@ -399,15 +399,15 @@ pub(crate) fn decode_mpf_preview_with(
     floor: u32,
     srgb: Option<bool>,
 ) -> Option<(Vec<u8>, u32, u32)> {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ENABLED.get_or_init(|| std::env::var("FILEID_JPEG_MPF_PREVIEW").map_or(true, |v| v.trim() != "0")) {
+    if !mpf_preview_wanted(primary_w, primary_h, floor) || !srgb.unwrap_or_else(|| exif_is_srgb(bytes)) {
         return None;
     }
+    decode_found_mpf_preview(super::mpf_preview::largest_preview(bytes)?, primary_w, primary_h, floor)
+}
+
+/// The rest of `decode_mpf_preview_with` once the preview is found and the primary has passed its size and colour checks.
+fn decode_found_mpf_preview(preview: &[u8], primary_w: u32, primary_h: u32, floor: u32) -> Option<(Vec<u8>, u32, u32)> {
     let cap = floor.saturating_mul(4) / 3;
-    if primary_w.max(primary_h) < cap || !srgb.unwrap_or_else(|| exif_is_srgb(bytes)) {
-        return None;
-    }
-    let preview = super::mpf_preview::largest_preview(bytes)?;
     let info = fileid_image::info(preview).ok()?;
     let (w, h) = (info.width, info.height);
     if !super::mpf_preview::same_shape(w, h, primary_w, primary_h) || w.max(h) * 3 < floor * 2 {
@@ -439,6 +439,74 @@ pub(crate) fn decode_mpf_preview_with(
     };
     STATS_MPF_PREVIEWS.fetch_add(1, Ordering::Relaxed);
     Some(decoded)
+}
+
+/// Whether a primary of this size may be decoded from its MPF preview: enabled, and larger than a third above `floor`.
+fn mpf_preview_wanted(primary_w: u32, primary_h: u32, floor: u32) -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("FILEID_JPEG_MPF_PREVIEW").map_or(true, |v| v.trim() != "0"))
+        && primary_w.max(primary_h) >= floor.saturating_mul(4) / 3
+}
+
+/// A large JPEG not read in advance, decoded from its MPF preview after reading only its headers and the preview.
+/// `None` whenever that does not apply (headers past the first 256 KiB, no usable preview, not sRGB, ...): the caller
+/// reads the whole file and decides as before.
+fn decode_jpeg_mpf_preview_in_part(
+    path: &std::path::Path,
+    exif: Option<&PrimaryExif>,
+) -> Option<crate::util::error::Result<(Vec<u8>, u32, u32)>> {
+    const HEAD_BYTES: u64 = 256 * 1024;
+    let file = open_image_file(path).ok()?;
+    let len = Len::len(&file).ok()?;
+    if len > MAX_IMAGE_FILE_BYTES {
+        return None;
+    }
+    let mut head = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(&file, HEAD_BYTES), &mut head).ok()?;
+    if !jpeg_headers_within(&head) {
+        return None;
+    }
+    let info = fileid_image::info(&head).ok()?;
+    let (pw, ph) = (info.width, info.height);
+    if info.format != fileid_image::Format::Jpeg || u64::from(pw) * u64::from(ph) > MAX_DECODED_PIXELS {
+        return None;
+    }
+    let floor = JPEG_SCALED_DECODE_FLOOR_EDGE;
+    let srgb = exif.map_or_else(|| exif_is_srgb(&head), |exif| exif.srgb);
+    if !mpf_preview_wanted(pw, ph, floor) || !srgb {
+        return None;
+    }
+    let (offset, size) = super::mpf_preview::largest_preview_range(&head, len)?;
+    let preview = read_range(&file, offset as u64, size)?;
+    if !preview.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let (buf, w, h) = decode_found_mpf_preview(&preview, pw, ph, floor)?;
+    let orientation = exif.map_or_else(|| exif_orientation(&head), |exif| exif.orientation);
+    Some(apply_exif_orientation(buf, w, h, orientation))
+}
+
+/// Every JPEG segment up to and including the frame header lies inside `head`, so header reads agree with the whole file.
+fn jpeg_headers_within(head: &[u8]) -> bool {
+    if !head.starts_with(&[0xFF, 0xD8]) {
+        return false;
+    }
+    let mut at = 2usize;
+    while let Some(&[0xFF, marker, hi, lo]) = head.get(at..at + 4) {
+        if marker == 0xFF {
+            at += 1;
+            continue;
+        }
+        let end = at + 2 + usize::from(u16::from_be_bytes([hi, lo]));
+        if end > head.len() || marker == 0xDA || marker == 0xD9 {
+            return false;
+        }
+        if matches!(marker, 0xC0..=0xCF) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            return true;
+        }
+        at = end;
+    }
+    false
 }
 
 /// EXIF ColorSpace == 1 (sRGB); false for Adobe RGB, uncalibrated files or no EXIF, whose preview colour may not match.
@@ -510,6 +578,9 @@ pub(crate) fn decode_image_sync_imagecrate(
         let bytes: &[u8] = if let Some(pre_read) = bytes {
             pre_read
         } else {
+            if let Some(decoded) = decode_jpeg_mpf_preview_in_part(path, exif) {
+                return decoded;
+            }
             owned = read_image_bytes(path).map_err(|e| format_err!("read: {e}"))?;
             &owned
         };
@@ -1027,6 +1098,37 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_large_jpeg_decodes_its_mpf_preview_from_a_read_in_part_like_the_whole_file() {
+        use crate::pipeline::mpf_preview::test_support::{jpeg_with_mpf_preview, solid_jpeg};
+        let primary = solid_jpeg(3000, 2000, [200, 30, 30]);
+        let preview = solid_jpeg(1500, 1000, [30, 200, 30]);
+        let dir = std::env::temp_dir().join(format!("fileid-mpf-in-part-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, srgb, used) in [("srgb.jpg", true, true), ("adobe.jpg", false, false)] {
+            let file = jpeg_with_mpf_preview(&primary, &preview, srgb);
+            let path = dir.join(name);
+            std::fs::write(&path, &file).unwrap();
+            let whole = decode_image_sync_imagecrate(&path, Some(&file), None).unwrap();
+            match decode_jpeg_mpf_preview_in_part(&path, None) {
+                Some(in_part) => {
+                    assert!(used, "{name}");
+                    assert_eq!(in_part.unwrap(), whole, "{name}");
+                    assert_eq!((whole.1, whole.2), (1500, 1000));
+                }
+                None => assert!(!used, "{name}"),
+            }
+            assert_eq!(decode_image_sync_imagecrate(&path, None, None).unwrap(), whole, "{name}: the scan's path-backed decode");
+        }
+        let file = jpeg_with_mpf_preview(&primary, &preview, true);
+        let sof = file.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+        assert!(jpeg_headers_within(&file[..sof + 20]));
+        assert!(!jpeg_headers_within(&file[..sof + 4]), "a frame header cut off");
+        assert!(!jpeg_headers_within(&file[..sof]));
+        assert!(!jpeg_headers_within(b"\x89PNG"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn exif_orientation_transforms_the_decoded_frame() {
         use fileid_image::Orientation;
 
@@ -1168,6 +1270,26 @@ pub(crate) mod tests {
         assert_eq!(raw_preview_reservation_for(&on_disk, None), Some(reserved), "read in part");
         assert_eq!(decode_raw_preview(&on_disk, None).map(|(_, w, h)| (w, h)), Some((2200, 1450)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// FILEID_JPEG_EQUIVALENCE_LIST names one large JPEG per line; each decodes to the same frame read in part.
+    #[test]
+    #[ignore = "needs a list of real camera JPEGs in FILEID_JPEG_EQUIVALENCE_LIST"]
+    fn a_jpeg_preview_read_in_part_matches_the_whole_file() {
+        let list = std::fs::read_to_string(std::env::var("FILEID_JPEG_EQUIVALENCE_LIST").unwrap()).unwrap();
+        let (mut in_part, mut whole_file) = (0, 0);
+        for path in list.lines().filter(|l| !l.is_empty()).map(std::path::Path::new) {
+            let bytes = read_image_bytes(path).unwrap();
+            match decode_jpeg_mpf_preview_in_part(path, None) {
+                Some(got) => {
+                    let expected = decode_image_sync_imagecrate(path, Some(&bytes), None).ok();
+                    assert_eq!(got.ok(), expected, "{}", path.display());
+                    in_part += 1;
+                }
+                None => whole_file += 1,
+            }
+        }
+        println!("read in part {in_part}, whole file {whole_file}");
     }
 
     /// FILEID_RAW_EQUIVALENCE_LIST names one RAW per line; each must give the same preview and orientation read in part.
