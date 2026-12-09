@@ -932,6 +932,10 @@ mod tests {
             suffix in " {0,3}",
         ) {
             let s = format!("{prefix}{inner}{suffix}");
+            let upper = inner.to_uppercase();
+            let device = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+                || (upper.len() == 4 && (upper.starts_with("COM") || upper.starts_with("LPT")) && upper.as_bytes()[3].is_ascii_digit());
+            proptest::prop_assume!(!device, "reserved device names are rejected by a separate rule");
             if !prefix.is_empty() || !suffix.is_empty() {
                 proptest::prop_assert!(!is_safe_windows_filename(&s));
             } else {
