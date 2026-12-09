@@ -1,11 +1,9 @@
 use crate::ipc::{CatalogEvent, CatalogRequest, CatalogResponse, CatalogTake, CatalogTakeRecommendation};
 use crate::util::error::{bail, ensure, format_err, Result};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq)]
 struct Score {
     event_id: String,
     file_id: i64,
@@ -19,11 +17,29 @@ struct Score {
     stale: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+fileid_json::object!(Score {
+    event_id: "eventId",
+    file_id: "fileId",
+    outcome_score: "outcomeScore",
+    quality_score: "qualityScore",
+    confidence: "confidence",
+    explanation: "explanation",
+    source_revision: "sourceRevision",
+    model_version: "modelVersion",
+    preferred: "preferred",
+    stale: "stale",
+});
+
+#[derive(Clone, Debug, PartialEq)]
 struct Snapshot {
     event: CatalogEvent,
     scores: Vec<Score>,
 }
+
+fileid_json::object!(Snapshot {
+    event: "event",
+    scores: "scores",
+});
 
 pub fn execute(conn: &mut Connection, request: &CatalogRequest, result: &mut CatalogResponse) -> Result<()> {
     match request.action.as_str() {
@@ -104,8 +120,8 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest, result: &mut Cat
             let id = event_id(request)?;
             let tx = conn.transaction()?;
             let (operation_id, before_json, after_json) = correction(&tx, "event", id, None)?;
-            let before: Option<Snapshot> = serde_json::from_str(&before_json)?;
-            let after: Option<Snapshot> = serde_json::from_str(&after_json)?;
+            let before: Option<Snapshot> = fileid_json::from_str(&before_json)?;
+            let after: Option<Snapshot> = fileid_json::from_str(&after_json)?;
             ensure!(snapshot(&tx, id)? == after, "Event changed since edit");
             tx.execute("DELETE FROM catalog_events WHERE id=?1", [id])?;
             if let Some(before) = before {
@@ -173,8 +189,8 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest, result: &mut Cat
             let file_id = request.file_id.ok_or_else(|| format_err!("File required"))?;
             let tx = conn.transaction()?;
             let (operation_id, before_json, after_json) = correction(&tx, "take", id, Some(file_id))?;
-            let before: Option<Score> = serde_json::from_str(&before_json)?;
-            let after: Option<Score> = serde_json::from_str(&after_json)?;
+            let before: Option<Score> = fileid_json::from_str(&before_json)?;
+            let after: Option<Score> = fileid_json::from_str(&after_json)?;
             ensure!(score(&tx, id, file_id)? == after, "Take changed since edit");
             tx.execute(
                 "DELETE FROM catalog_take_scores WHERE event_id=?1 AND file_id=?2",
@@ -410,7 +426,7 @@ fn upsert(conn: &Connection, score: &Score) -> Result<()> {
     Ok(())
 }
 
-fn journal<T: Serialize>(
+fn journal<T: fileid_json::ToJson>(
     conn: &Connection,
     kind: &str,
     event_id: &str,
@@ -420,9 +436,9 @@ fn journal<T: Serialize>(
 ) -> Result<()> {
     let id = crate::util::uuid::Uuid::new_v4().to_string();
     let now = crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0;
-    let before_json = serde_json::to_string(&before)?;
-    let after_json = serde_json::to_string(&after)?;
-    let plan = serde_json::json!({"eventID":event_id,"fileID":file_id.map(|id|id.to_string()).unwrap_or_default()})
+    let before_json = fileid_json::to_string(&before)?;
+    let after_json = fileid_json::to_string(&after)?;
+    let plan = fileid_json::json!({"eventID":event_id,"fileID":file_id.map(|id|id.to_string()).unwrap_or_default()})
         .to_string();
     conn.execute(
         "INSERT INTO catalog_corrections(id,file_id,kind,before_json,after_json,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
@@ -457,11 +473,11 @@ mod tests {
         conn
     }
 
-    fn request(value: serde_json::Value) -> CatalogRequest {
-        serde_json::from_value(value).unwrap()
+    fn request(value: fileid_json::Value) -> CatalogRequest {
+        fileid_json::from_value(value).unwrap()
     }
 
-    fn run(conn: &mut Connection, value: serde_json::Value) -> CatalogResponse {
+    fn run(conn: &mut Connection, value: fileid_json::Value) -> CatalogResponse {
         crate::commands::catalog::execute(conn, &request(value)).unwrap()
     }
 
@@ -470,29 +486,29 @@ mod tests {
         let mut conn = fixture();
         let save = run(
             &mut conn,
-            serde_json::json!({"requestID":"save","action":"saveEvent","event":{"id":"game","title":"Baseball","goal":"Alex gets a hit","fileIDs":[1,2],"userEdited":false}}),
+            fileid_json::json!({"requestID":"save","action":"saveEvent","event":{"id":"game","title":"Baseball","goal":"Alex gets a hit","fileIDs":[1,2],"userEdited":false}}),
         );
         assert_eq!(save.recommendation.unwrap().status, "insufficient");
         let source_revision = revision(&conn, 1).unwrap();
         conn.execute("INSERT INTO catalog_take_scores(event_id,file_id,outcome_score,quality_score,confidence,explanation,source_revision,model_version,preferred) VALUES('game',1,0.1,0.99,0.9,'miss',?1,'fixture',0)",[source_revision]).unwrap();
         let feedback = run(
             &mut conn,
-            serde_json::json!({"requestID":"review","action":"setTakeFeedback","takeFeedback":{"eventID":"game","fileID":2,"outcomeScore":1.0,"preferred":false}}),
+            fileid_json::json!({"requestID":"review","action":"setTakeFeedback","takeFeedback":{"eventID":"game","fileID":2,"outcomeScore":1.0,"preferred":false}}),
         );
         assert_eq!(feedback.recommendation.unwrap().file_ids, vec![2]);
         let undo = run(
             &mut conn,
-            serde_json::json!({"requestID":"undo","action":"undoTakeFeedback","eventID":"game","fileID":2}),
+            fileid_json::json!({"requestID":"undo","action":"undoTakeFeedback","eventID":"game","fileID":2}),
         );
         assert_eq!(undo.recommendation.unwrap().status, "insufficient");
         let delete = run(
             &mut conn,
-            serde_json::json!({"requestID":"delete","action":"deleteEvent","eventID":"game"}),
+            fileid_json::json!({"requestID":"delete","action":"deleteEvent","eventID":"game"}),
         );
         assert!(delete.events.unwrap().is_empty());
         let restored = run(
             &mut conn,
-            serde_json::json!({"requestID":"restore","action":"undoEventEdit","eventID":"game"}),
+            fileid_json::json!({"requestID":"restore","action":"undoEventEdit","eventID":"game"}),
         );
         assert_eq!(restored.events.unwrap()[0].file_ids, vec![1, 2]);
         conn.execute(
@@ -503,7 +519,7 @@ mod tests {
         conn.execute("UPDATE files SET size_bytes=200 WHERE id=1", []).unwrap();
         let reviewed_again = run(
             &mut conn,
-            serde_json::json!({"requestID":"recheck","action":"setTakeFeedback","takeFeedback":{"eventID":"game","fileID":1,"outcomeScore":0.0,"preferred":false}}),
+            fileid_json::json!({"requestID":"recheck","action":"setTakeFeedback","takeFeedback":{"eventID":"game","fileID":1,"outcomeScore":0.0,"preferred":false}}),
         );
         assert!(reviewed_again
             .takes
@@ -518,21 +534,21 @@ mod tests {
     #[test]
     fn changed_goal_invalidates_prior_outcomes_and_preference_until_review_or_undo() {
         let mut conn = fixture();
-        let saved = run(&mut conn, serde_json::json!({"requestID":"save","action":"saveEvent","event":{"id":"game","title":"Baseball","goal":"A batter gets a hit","fileIDs":[1,2],"userEdited":false}}));
+        let saved = run(&mut conn, fileid_json::json!({"requestID":"save","action":"saveEvent","event":{"id":"game","title":"Baseball","goal":"A batter gets a hit","fileIDs":[1,2],"userEdited":false}}));
         assert!(saved.takes.unwrap().iter().all(|take| take.outcome_score.is_none()));
-        run(&mut conn, serde_json::json!({"requestID":"miss","action":"setTakeFeedback","takeFeedback":{"eventID":"game","fileID":1,"outcomeScore":0.0,"preferred":false}}));
-        let reviewed = run(&mut conn, serde_json::json!({"requestID":"hit","action":"setTakeFeedback","takeFeedback":{"eventID":"game","fileID":2,"outcomeScore":1.0,"preferred":true}}));
+        run(&mut conn, fileid_json::json!({"requestID":"miss","action":"setTakeFeedback","takeFeedback":{"eventID":"game","fileID":1,"outcomeScore":0.0,"preferred":false}}));
+        let reviewed = run(&mut conn, fileid_json::json!({"requestID":"hit","action":"setTakeFeedback","takeFeedback":{"eventID":"game","fileID":2,"outcomeScore":1.0,"preferred":true}}));
         assert_eq!(reviewed.recommendation.unwrap().file_ids, vec![2]);
-        let renamed = run(&mut conn, serde_json::json!({"requestID":"title","action":"saveEvent","event":{"id":"game","title":"Practice","goal":"A batter gets a hit","fileIDs":[1,2],"userEdited":false}}));
+        let renamed = run(&mut conn, fileid_json::json!({"requestID":"title","action":"saveEvent","event":{"id":"game","title":"Practice","goal":"A batter gets a hit","fileIDs":[1,2],"userEdited":false}}));
         assert!(renamed.takes.unwrap().iter().all(|take| !take.stale));
-        let changed = run(&mut conn, serde_json::json!({"requestID":"goal","action":"saveEvent","event":{"id":"game","title":"Practice","goal":"A fielder completes a catch","fileIDs":[1,2],"userEdited":false}}));
+        let changed = run(&mut conn, fileid_json::json!({"requestID":"goal","action":"saveEvent","event":{"id":"game","title":"Practice","goal":"A fielder completes a catch","fileIDs":[1,2],"userEdited":false}}));
         assert_eq!(changed.recommendation.unwrap().status, "insufficient");
         let takes = changed.takes.unwrap();
         assert!(takes.iter().all(|take| take.stale));
         assert!(takes[1].preferred);
         assert_eq!(takes[1].outcome_score, Some(1.0));
-        run(&mut conn, serde_json::json!({"requestID":"undo","action":"undoEventEdit","eventID":"game"}));
-        let restored = run(&mut conn, serde_json::json!({"requestID":"read","action":"takeGroup","eventID":"game"}));
+        run(&mut conn, fileid_json::json!({"requestID":"undo","action":"undoEventEdit","eventID":"game"}));
+        let restored = run(&mut conn, fileid_json::json!({"requestID":"read","action":"takeGroup","eventID":"game"}));
         assert_eq!(restored.recommendation.unwrap().file_ids, vec![2]);
         assert!(restored.takes.unwrap().iter().all(|take| !take.stale));
     }
@@ -541,12 +557,12 @@ mod tests {
     async fn failed_take_group_edits_reply_with_a_message() {
         let db = std::sync::Arc::new(crate::util::sync::Mutex::new(fixture()));
         for value in [
-            serde_json::json!({"requestID":"a","action":"deleteEvent"}),
-            serde_json::json!({"requestID":"b","action":"deleteEvent","eventID":"missing"}),
-            serde_json::json!({"requestID":"c","action":"undoTakeFeedback","eventID":"missing","fileID":1}),
-            serde_json::json!({"requestID":"d","action":"undoTakeFeedback","eventID":"missing"}),
-            serde_json::json!({"requestID":"e","action":"setTakeFeedback"}),
-            serde_json::json!({"requestID":"f","action":"undoEventEdit","eventID":"missing"}),
+            fileid_json::json!({"requestID":"a","action":"deleteEvent"}),
+            fileid_json::json!({"requestID":"b","action":"deleteEvent","eventID":"missing"}),
+            fileid_json::json!({"requestID":"c","action":"undoTakeFeedback","eventID":"missing","fileID":1}),
+            fileid_json::json!({"requestID":"d","action":"undoTakeFeedback","eventID":"missing"}),
+            fileid_json::json!({"requestID":"e","action":"setTakeFeedback"}),
+            fileid_json::json!({"requestID":"f","action":"undoEventEdit","eventID":"missing"}),
         ] {
             let (sink, mut events) = crate::ipc::sink::Sink::channel_for_test(1);
             crate::commands::catalog::handle(sink, Some(db.clone()), None, request(value)).await;
@@ -561,11 +577,11 @@ mod tests {
     fn undoing_a_deleted_event_skips_photos_that_left_the_library() {
         let mut conn = fixture();
         crate::db::test_support::insert_file(&conn, 3, "/internal/3.mov", "video");
-        run(&mut conn, serde_json::json!({"requestID":"save","action":"saveEvent","event":{"id":"game","title":"Baseball","goal":"Alex gets a hit","fileIDs":[1,2,3],"userEdited":false}}));
+        run(&mut conn, fileid_json::json!({"requestID":"save","action":"saveEvent","event":{"id":"game","title":"Baseball","goal":"Alex gets a hit","fileIDs":[1,2,3],"userEdited":false}}));
         conn.execute("INSERT INTO catalog_take_scores(event_id,file_id,confidence,explanation,source_revision,model_version,preferred) VALUES('game',3,0.5,'x','r','m',1)", []).unwrap();
-        run(&mut conn, serde_json::json!({"requestID":"delete","action":"deleteEvent","eventID":"game"}));
+        run(&mut conn, fileid_json::json!({"requestID":"delete","action":"deleteEvent","eventID":"game"}));
         conn.execute("DELETE FROM files WHERE id=3", []).unwrap();
-        let restored = run(&mut conn, serde_json::json!({"requestID":"restore","action":"undoEventEdit","eventID":"game"}));
+        let restored = run(&mut conn, fileid_json::json!({"requestID":"restore","action":"undoEventEdit","eventID":"game"}));
         assert_eq!(restored.events.unwrap()[0].file_ids, vec![1, 2]);
         let scores: i64 = conn.query_row("SELECT COUNT(*) FROM catalog_take_scores WHERE event_id='game'", [], |row| row.get(0)).unwrap();
         assert_eq!(scores, 0);
@@ -574,10 +590,10 @@ mod tests {
     #[test]
     fn undoing_a_deleted_event_with_almost_no_photos_left_explains_in_words() {
         let mut conn = fixture();
-        run(&mut conn, serde_json::json!({"requestID":"save","action":"saveEvent","event":{"id":"game","title":"Baseball","goal":"Alex gets a hit","fileIDs":[1,2],"userEdited":false}}));
-        run(&mut conn, serde_json::json!({"requestID":"delete","action":"deleteEvent","eventID":"game"}));
+        run(&mut conn, fileid_json::json!({"requestID":"save","action":"saveEvent","event":{"id":"game","title":"Baseball","goal":"Alex gets a hit","fileIDs":[1,2],"userEdited":false}}));
+        run(&mut conn, fileid_json::json!({"requestID":"delete","action":"deleteEvent","eventID":"game"}));
         conn.execute("DELETE FROM files WHERE id=2", []).unwrap();
-        let error = crate::commands::catalog::execute(&mut conn, &request(serde_json::json!({"requestID":"restore","action":"undoEventEdit","eventID":"game"}))).unwrap_err();
+        let error = crate::commands::catalog::execute(&mut conn, &request(fileid_json::json!({"requestID":"restore","action":"undoEventEdit","eventID":"game"}))).unwrap_err();
         assert!(error.to_string().contains("no longer in your library"), "{error}");
     }
 }

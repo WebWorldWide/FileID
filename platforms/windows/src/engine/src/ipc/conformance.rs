@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use serde_json::Value;
+use fileid_json::Value;
 
 use super::{
     ApplyRestructurePayload, ApplyTagsPayload, BatchSummary, BenchmarkModelPayload, BenchmarkProgress, BenchmarkResult,
@@ -35,7 +35,7 @@ fn load_schema() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../shared/ipc-schema/ipc.schema.json");
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("cannot read ipc.schema.json at {}: {e}", path.display()));
-    serde_json::from_str(&text).expect("ipc.schema.json is not valid JSON")
+    fileid_json::from_str(&text).expect("ipc.schema.json is not valid JSON")
 }
 
 fn resolve<'a>(root: &'a Value, node: &'a Value) -> &'a Value {
@@ -157,7 +157,7 @@ fn assert_payload_conforms(root: &Value, union_def: &str, payload: &Value, expec
     let tag = wire_tag(payload);
     assert_eq!(
         tag, expected_tag,
-        "serde rename drifted from the variant's expected wire tag"
+        "wire tag drifted from the variant's expected tag"
     );
     let variant = variant_schema(root, union_def, &tag);
     assert_conforms(root, variant, payload, &format!("{union_def}.{tag}"));
@@ -309,9 +309,9 @@ fn restructure_move() -> RestructureMove {
 /// Optional fields are `Some(...)` so every serializable key is checked against the schema.
 pub(crate) fn command_exemplars() -> Vec<CommandPayload> {
     vec![
-        serde_json::from_value(serde_json::json!({"chatRequest":{"request":{"requestID":"chat","conversationID":"c","action":"send","text":"birthday","useModel":true}}})).unwrap(),
-        serde_json::from_value(serde_json::json!({"toolRequest":{"request":{"requestID":"tool","action":"preview","fileIDs":[1],"destination":"/internal","destinationBookmark":"AQID","recipe":{"kind":"photo","format":"png","maxDimension":64,"allowUpscale":true},"operationID":"plan"}}})).unwrap(),
-        serde_json::from_value(serde_json::json!({"catalogRequest":{"request":{"requestID":"r1","action":"search","query":"birthday"}}})).unwrap(),
+        fileid_json::from_value(fileid_json::json!({"chatRequest":{"request":{"requestID":"chat","conversationID":"c","action":"send","text":"birthday","useModel":true}}})).unwrap(),
+        fileid_json::from_value(fileid_json::json!({"toolRequest":{"request":{"requestID":"tool","action":"preview","fileIDs":[1],"destination":"/internal","destinationBookmark":"AQID","recipe":{"kind":"photo","format":"png","maxDimension":64,"allowUpscale":true},"operationID":"plan"}}})).unwrap(),
+        fileid_json::from_value(fileid_json::json!({"catalogRequest":{"request":{"requestID":"r1","action":"search","query":"birthday"}}})).unwrap(),
         CommandPayload::GrantFolderAccess(GrantFolderAccessPayload {
             root_path: r"C:\Photos".into(),
             root_bookmark: "AQID".into(),
@@ -466,9 +466,9 @@ pub(crate) fn command_exemplars() -> Vec<CommandPayload> {
 /// Optional fields are `Some(...)` so every serializable key is checked against the schema.
 fn event_exemplars() -> Vec<EventPayload> {
     vec![
-        serde_json::from_value(serde_json::json!({"chatResponse":{"_0":{"requestID":"chat","conversationID":"c","status":"completed","message":"Found","messages":[{"id":"m","role":"user","text":"birthday","createdAt":1}],"hits":[]}}})).unwrap(),
-        serde_json::from_value(serde_json::json!({"toolResponse":{"_0":{"requestID":"tool","status":"ok","message":"Exported","operationID":"plan","outputs":[{"fileID":1,"sourcePath":"/internal/a.png","outputPath":"/internal/b.png","state":"completed","message":"Original preserved"}],"capabilities":[{"id":"photo","available":true,"inputFormats":["png"],"outputFormats":["png"],"detail":"Conversion"}]}}})).unwrap(),
-        serde_json::from_value(serde_json::json!({"catalogResponse":{"_0":{"requestID":"r1","status":"ok","hits":[],"chapters":[],"jobs":[]}}})).unwrap(),
+        fileid_json::from_value(fileid_json::json!({"chatResponse":{"_0":{"requestID":"chat","conversationID":"c","status":"completed","message":"Found","messages":[{"id":"m","role":"user","text":"birthday","createdAt":1}],"hits":[]}}})).unwrap(),
+        fileid_json::from_value(fileid_json::json!({"toolResponse":{"_0":{"requestID":"tool","status":"ok","message":"Exported","operationID":"plan","outputs":[{"fileID":1,"sourcePath":"/internal/a.png","outputPath":"/internal/b.png","state":"completed","message":"Original preserved"}],"capabilities":[{"id":"photo","available":true,"inputFormats":["png"],"outputFormats":["png"],"detail":"Conversion"}]}}})).unwrap(),
+        fileid_json::from_value(fileid_json::json!({"catalogResponse":{"_0":{"requestID":"r1","status":"ok","hits":[],"chapters":[],"jobs":[]}}})).unwrap(),
         EventPayload::HealthCheckResult(Wrap::new(HealthCheckResult { request_id: "probe-1".into(), pid: 4242 })),
         EventPayload::BenchmarkProgress(Wrap::new(BenchmarkProgress { request_id: "bench-1".into(), model_kind: "qwen3_vl_4b".into(), phase: "measuring".into(), completed: 3, total: 12 })),
         EventPayload::BenchmarkResult(Wrap::new(BenchmarkResult { request_id: "bench-1".into(), model_kind: "qwen3_vl_4b".into(), status: "error".into(), message: Some("The model is not installed or failed verification".into()), benchmark: None })),
@@ -744,7 +744,7 @@ fn every_command_exemplar_matches_schema_shape() {
             id: "conf-1".into(),
             payload,
         };
-        let v = serde_json::to_value(&cmd).unwrap_or_else(|e| panic!("encode failed for {expected}: {e}"));
+        let v = fileid_json::to_value(&cmd).unwrap_or_else(|e| panic!("encode failed for {expected}: {e}"));
         assert_conforms(&root, &root["$defs"]["IPCCommand"], &v, "IPCCommand");
         assert_payload_conforms(&root, "CommandPayload", &v["payload"], expected);
     }
@@ -756,7 +756,7 @@ fn every_event_exemplar_matches_schema_shape() {
     for payload in event_exemplars() {
         let expected = event_tag(&payload);
         let evt = IpcEvent::now(payload);
-        let v = serde_json::to_value(&evt).unwrap_or_else(|e| panic!("encode failed for {expected}: {e}"));
+        let v = fileid_json::to_value(&evt).unwrap_or_else(|e| panic!("encode failed for {expected}: {e}"));
         assert_conforms(&root, &root["$defs"]["IPCEvent"], &v, "IPCEvent");
         assert_payload_conforms(&root, "EventPayload", &v["payload"], expected);
     }
@@ -780,7 +780,7 @@ fn mark_persons_different_bulk_result_matches_schema() {
             }],
         },
     )));
-    let value = serde_json::to_value(event).expect("encode markPersonsDifferent result");
+    let value = fileid_json::to_value(event).expect("encode markPersonsDifferent result");
     assert_conforms(&root, &root["$defs"]["IPCEvent"], &value, "IPCEvent");
     assert_payload_conforms(
         &root,
@@ -795,7 +795,7 @@ fn mark_persons_different_bulk_result_matches_schema() {
 #[should_panic(expected = "wire-format drift")]
 fn checker_rejects_wrong_cased_key() {
     let root = load_schema();
-    let bad = serde_json::json!({ "deepAnalyzeFile": { "fileId": 42, "modelKind": "m" } });
+    let bad = fileid_json::json!({ "deepAnalyzeFile": { "fileId": 42, "modelKind": "m" } });
     assert_payload_conforms(&root, "CommandPayload", &bad, "deepAnalyzeFile");
 }
 
@@ -803,7 +803,7 @@ fn checker_rejects_wrong_cased_key() {
 #[should_panic(expected = "schema-required key")]
 fn checker_rejects_missing_required_key() {
     let root = load_schema();
-    let bad = serde_json::json!({ "deepAnalyzeFile": { "fileID": 42 } });
+    let bad = fileid_json::json!({ "deepAnalyzeFile": { "fileID": 42 } });
     assert_payload_conforms(&root, "CommandPayload", &bad, "deepAnalyzeFile");
 }
 
@@ -837,13 +837,13 @@ fn event_tag_set_matches_schema() {
 
 #[test]
 fn face_coverage_retains_legacy_omission_and_current_count() {
-    let legacy = serde_json::json!({"personCount":1,"faceCount":2,"unmatchedFaces":0,"durationSeconds":1.0});
-    let decoded: FaceClusteringResult = serde_json::from_value(legacy.clone()).unwrap();
+    let legacy = fileid_json::json!({"personCount":1,"faceCount":2,"unmatchedFaces":0,"durationSeconds":1.0});
+    let decoded: FaceClusteringResult = fileid_json::from_value(legacy.clone()).unwrap();
     assert_eq!(decoded.deferred_faces,None);
-    assert_eq!(serde_json::to_value(decoded).unwrap(),legacy);
+    assert_eq!(fileid_json::to_value(decoded).unwrap(),legacy);
     let mut current = legacy;
-    current["deferredFaces"] = serde_json::json!(4);
-    let decoded: FaceClusteringResult = serde_json::from_value(current.clone()).unwrap();
+    current["deferredFaces"] = fileid_json::json!(4);
+    let decoded: FaceClusteringResult = fileid_json::from_value(current.clone()).unwrap();
     assert_eq!(decoded.deferred_faces,Some(4));
-    assert_eq!(serde_json::to_value(decoded).unwrap(),current);
+    assert_eq!(fileid_json::to_value(decoded).unwrap(),current);
 }

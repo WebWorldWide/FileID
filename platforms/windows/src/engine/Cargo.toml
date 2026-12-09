@@ -27,9 +27,8 @@ fileid-video = { version = "0.1.0", path = "../../../../shared/crates/fileid-vid
 # In-house async runtime: executor, timers, blocking pool, channels, child processes (shared/crates/fileid-rt).
 fileid-rt = { version = "0.1.0", path = "../../../../shared/crates/fileid-rt" }
 
-# Serialization — IPC protocol, settings, structured logs.
-serde      = { version = "1", features = ["derive"] }
-serde_json = "1"
+# JSON for the IPC protocol, settings and structured logs (shared/crates/fileid-json, zero dependencies).
+fileid-json = { version = "0.1.0", path = "../../../../shared/crates/fileid-json" }
 
 # SQLite. Bundled libsqlite3 + FTS5 for byte-faithful schema parity.
 rusqlite = { version = "0.43", features = ["bundled", "blob", "limits", "fallible_uint"] }
@@ -239,7 +238,7 @@ dead_code              = "warn"
 
 [lints.clippy]
 pedantic   = { level = "warn", priority = -1 }
-# Pragmatic exceptions — these fire constantly on idiomatic windows-rs / serde code.
+# Pragmatic exceptions — these fire constantly on idiomatic windows-rs code.
 module_name_repetitions = "allow"
 missing_errors_doc      = "allow"
 missing_panics_doc      = "allow"

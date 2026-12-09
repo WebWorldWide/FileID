@@ -3,8 +3,8 @@ use std::ffi::OsString;
 
 const FIXTURE: &str = include_str!("../../../../../../shared/test-corpus/mlx-verified-install.json");
 
-fn fixture() -> serde_json::Value {
-    serde_json::from_str(FIXTURE).unwrap()
+fn fixture() -> fileid_json::Value {
+    fileid_json::from_str(FIXTURE).unwrap()
 }
 
 struct Scratch {
@@ -73,7 +73,7 @@ fn write_fixture_files(repo: &Repo) -> PathBuf {
 
 #[cfg(unix)]
 fn fixture_listing() -> Vec<RepoFile> {
-    let manifest: serde_json::Value = serde_json::from_str(fixture()["rustManifest"].as_str().unwrap()).unwrap();
+    let manifest: fileid_json::Value = fileid_json::from_str(fixture()["rustManifest"].as_str().unwrap()).unwrap();
     let mut listing: Vec<RepoFile> = manifest["files"]
         .as_array()
         .unwrap()
@@ -94,7 +94,7 @@ fn fixture_listing() -> Vec<RepoFile> {
 #[cfg(target_os = "macos")]
 #[test]
 fn bundled_catalog_loads_like_the_swift_catalog() {
-    let raw: serde_json::Value = serde_json::from_str(MAC_CATALOG_JSON).unwrap();
+    let raw: fileid_json::Value = fileid_json::from_str(MAC_CATALOG_JSON).unwrap();
     let total = raw["entries"].as_array().unwrap().len();
     let entries = catalog_entries();
     assert_eq!(entries.len(), total - RUNTIME_INCOMPATIBLE.len());
@@ -103,25 +103,25 @@ fn bundled_catalog_loads_like_the_swift_catalog() {
 
 #[test]
 fn one_invalid_entry_rejects_the_catalog() {
-    let entry = serde_json::json!({
+    let entry = fileid_json::json!({
         "repo": "mlx-community/Some-Model-4bit", "revision": "a".repeat(40), "license": "apache-2.0",
         "architecture": "qwen3", "role": "text", "weightBytes": 10,
         "bases": [{"repo": "org/Some-Model", "revision": "b".repeat(40), "license": "apache-2.0"}],
         "files": [{"path": "model.safetensors", "sha256": "c".repeat(64), "size": 10}],
         "quantization": {"bits": 4, "groupSize": 64, "mode": "affine"}
     });
-    let document = |entries: Vec<serde_json::Value>| {
-        serde_json::json!({"formatVersion": 1, "auditedAt": "2026-10-10", "runtime": RUNTIME, "entries": entries}).to_string()
+    let document = |entries: Vec<fileid_json::Value>| {
+        fileid_json::json!({"formatVersion": 1, "auditedAt": "2026-10-10", "runtime": RUNTIME, "entries": entries}).to_string()
     };
     assert_eq!(parse_catalog(&document(vec![entry.clone()])).len(), 1);
     let mut bad = entry.clone();
-    bad["files"][0]["sha256"] = serde_json::json!("C".repeat(64));
+    bad["files"][0]["sha256"] = fileid_json::json!("C".repeat(64));
     assert!(parse_catalog(&document(vec![entry.clone(), bad])).is_empty());
     let mut wrong_total = entry.clone();
-    wrong_total["weightBytes"] = serde_json::json!(11);
+    wrong_total["weightBytes"] = fileid_json::json!(11);
     assert!(parse_catalog(&document(vec![wrong_total])).is_empty());
     let mut traversal = entry;
-    traversal["files"][0]["path"] = serde_json::json!("../model.safetensors");
+    traversal["files"][0]["path"] = fileid_json::json!("../model.safetensors");
     assert!(parse_catalog(&document(vec![traversal])).is_empty());
 }
 
@@ -257,7 +257,7 @@ fn plan_keeps_verified_files_and_finish_writes_the_rust_record() {
     finish(&plan).unwrap();
     let written = std::fs::read(verified_record_path(&dir, revision)).unwrap();
     assert_eq!(String::from_utf8(written).unwrap(), fixture["rustManifest"].as_str().unwrap());
-    let identity: serde_json::Value = serde_json::from_slice(&std::fs::read(identity_record_path(&dir, revision)).unwrap()).unwrap();
+    let identity: fileid_json::Value = fileid_json::from_slice(&std::fs::read(identity_record_path(&dir, revision)).unwrap()).unwrap();
     assert_eq!(identity["version"], 2);
     assert_eq!(identity["manifestSHA256"], fixture["rustManifestSHA256"]);
     assert_eq!(identity["files"].as_array().unwrap().len(), 2);
@@ -279,7 +279,7 @@ fn swift_record_is_accepted_and_gains_an_identity_record() {
     assert!(installed(repo));
     let paths = vec!["config.json".to_string(), "weights/model.safetensors".to_string()];
     let manifest = std::fs::read(verified_record_path(&dir, revision)).unwrap();
-    let identity: serde_json::Value = serde_json::from_slice(&std::fs::read(identity_record_path(&dir, revision)).unwrap()).unwrap();
+    let identity: fileid_json::Value = fileid_json::from_slice(&std::fs::read(identity_record_path(&dir, revision)).unwrap()).unwrap();
     assert_eq!(identity["manifestSHA256"], fixture["swiftManifestSHA256"]);
     assert!(identity_matches(&dir, revision, &manifest, &paths));
     assert!(installed(repo));

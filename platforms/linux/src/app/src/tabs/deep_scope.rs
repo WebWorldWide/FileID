@@ -12,8 +12,8 @@ fn exclusions_at(path: &Path) -> Result<Vec<PathBuf>, String> {
             ));
         }
     };
-    let map: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_slice(&bytes).map_err(|_| {
+    let map: fileid_json::Map<String, fileid_json::Value> = fileid_json::from_slice(&bytes)
+        .map_err(|_| {
             "Couldn't read the folders not to describe: the settings file is damaged.".to_owned()
         })?;
     let Some(value) = map.get("deepAnalyzeExcludedFolders") else {

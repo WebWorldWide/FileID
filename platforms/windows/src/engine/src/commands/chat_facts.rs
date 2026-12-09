@@ -46,8 +46,8 @@ pub(crate) struct Filter {
     pub with_faces: bool,
 }
 
-fn json<T: serde::Serialize>(value: &T) -> Value {
-    Value::Text(serde_json::to_string(value).unwrap_or_else(|_| "[]".into()))
+fn json<T: fileid_json::ToJson>(value: &T) -> Value {
+    Value::Text(fileid_json::to_string(value).unwrap_or_else(|_| "[]".into()))
 }
 
 pub(crate) fn like_escape(text: &str) -> String {

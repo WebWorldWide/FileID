@@ -122,7 +122,7 @@ async fn refused_probe(cancelled: bool) {
         (snap.memory_mb, snap.cpu, snap.io, snap.active, snap.waiting),
         (64, 0, 0, 1, 0)
     );
-    std::fs::write(root.join("refusal-receipt.json"), serde_json::to_vec(&serde_json::json!({"actualPayloadProbe": true, "typedRefusalRetainedThroughContext": true, "policyReturnedBatchErrorNotCliSelection": true, "httpDispatched": false, "cancelled": cancelled})).unwrap()).unwrap();
+    std::fs::write(root.join("refusal-receipt.json"), fileid_json::to_vec(&fileid_json::json!({"actualPayloadProbe": true, "typedRefusalRetainedThroughContext": true, "policyReturnedBatchErrorNotCliSelection": true, "httpDispatched": false, "cancelled": cancelled})).unwrap()).unwrap();
     finish(server, &tracker, &s).await;
 }
 #[fileid_rt::test]

@@ -284,7 +284,7 @@ fn an_interrupted_job_comes_back_paused() {
 #[test]
 fn enqueue_needs_a_face_model() {
     let library = library();
-    let request: CatalogRequest = serde_json::from_value(serde_json::json!({"requestID": "r", "action": "enqueueFaceRefresh"})).unwrap();
+    let request: CatalogRequest = fileid_json::from_value(fileid_json::json!({"requestID": "r", "action": "enqueueFaceRefresh"})).unwrap();
     assert_eq!(enqueue(&library.conn, &request, None).unwrap_err().to_string(), NO_MODEL);
     if !refresh_supported() {
         assert_eq!(enqueue(&library.conn, &request, Some("m")).unwrap_err().to_string(), REPORT_ONLY);

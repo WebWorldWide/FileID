@@ -104,12 +104,12 @@ fn report_missing_models(ctx: &Ctx, missing: &[MissingModel], models_dir: Option
                 "install the required models with `{install_command}` (downloads from huggingface.co); `fileid models list` shows optional models and licenses"
             )
         };
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "scan",
             "mode": "models",
             "error": "models_not_installed",
             "message": "the full ML pipeline requires installed AI models",
-            "missing": missing.iter().map(|m| serde_json::json!({"kind": m.kind, "name": m.display_name}))
+            "missing": missing.iter().map(|m| fileid_json::json!({"kind": m.kind, "name": m.display_name}))
                 .collect::<Vec<_>>(),
             "modelsDir": models_dir.map(|p| p.display().to_string()),
             "hint": hint,
@@ -159,7 +159,7 @@ fn report_missing_models(ctx: &Ctx, missing: &[MissingModel], models_dir: Option
 fn report_no_engine(ctx: &Ctx) {
     let exe = client::engine_exe_name();
     if ctx.json {
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "scan",
             "mode": "models",
             "error": "engine_not_found",
@@ -240,7 +240,7 @@ fn drive_scan(
                 clustering.duration_seconds,
             );
             if ctx.json {
-                print_json(&serde_json::json!({
+                print_json(&fileid_json::json!({
                     "command": "scan",
                     "mode": "models",
                     "root": root.to_string_lossy(),
@@ -300,7 +300,7 @@ fn drive_scan(
         ScanOutcome::Error { kind, message } => {
             // The engine did not scan; always exit non-zero so `scan --models && next` cannot proceed.
             if ctx.json {
-                print_json(&serde_json::json!({
+                print_json(&fileid_json::json!({
                     "command": "scan",
                     "mode": "models",
                     "error": kind,

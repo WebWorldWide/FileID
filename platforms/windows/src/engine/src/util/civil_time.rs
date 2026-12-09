@@ -784,7 +784,7 @@ mod tests {
 
     #[test]
     fn offset_date_times_parse_as_chrono_did() {
-        // (text, strict RFC 3339 then `%Y-%m-%dT%H:%M:%S%.f%z`, strict alone, the relaxed form serde read)
+        // (text, strict RFC 3339 then `%Y-%m-%dT%H:%M:%S%.f%z`, strict alone, the relaxed form IPC reads)
         for (text, either, strict, relaxed) in [
             ("2019-06-14T15:00:23-0700", Some(1560549623), None, Some(1560549623)),
             ("2019-06-14T22:00:23+00:00", Some(1560549623), Some(1560549623), Some(1560549623)),

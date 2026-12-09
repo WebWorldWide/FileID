@@ -103,16 +103,16 @@ fn parse_json(text: &str, image_width: u32, image_height: u32, orientation: u8) 
     if image_width == 0 || image_height == 0 {
         return None;
     }
-    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let value: fileid_json::Value = fileid_json::from_str(text).ok()?;
     let object = value.as_object()?;
-    let number = |key: &str| object.get(key).and_then(serde_json::Value::as_f64);
+    let number = |key: &str| object.get(key).and_then(fileid_json::Value::as_f64);
     let (px, py, pw, ph) = (number("x")?, number("y")?, number("w")?, number("h")?);
     if ![px, py, pw, ph].iter().all(|value| value.is_finite()) || pw <= 0.0 || ph <= 0.0 {
         return None;
     }
     let has_source = object.contains_key("sourceWidth") || object.contains_key("sourceHeight");
     let (source_width, source_height) = if has_source {
-        if object.get("coordinateSpace").and_then(serde_json::Value::as_str) != Some("pixel-top-left") {
+        if object.get("coordinateSpace").and_then(fileid_json::Value::as_str) != Some("pixel-top-left") {
             return None;
         }
         let (width, height) = (number("sourceWidth")?, number("sourceHeight")?);
@@ -238,7 +238,6 @@ mod tests {
         assert_eq!(parse_normalized(wrong_space, 100, 200, 1), None);
     }
 
-    #[derive(serde::Deserialize)]
     struct Padded {
         bbox: String,
         width: u32,
@@ -247,13 +246,23 @@ mod tests {
         expected: Option<[i64; 4]>,
     }
 
+    fileid_json::object!(de Padded {
+        bbox: "bbox",
+        width: "width",
+        height: "height",
+        orientation: "orientation",
+        expected: "expected",
+    });
+
     fn padded_fixtures() -> Vec<Padded> {
-        #[derive(serde::Deserialize)]
         struct Fixture {
-            #[serde(rename = "paddedCrops")]
             padded_crops: Vec<Padded>,
         }
-        let fixture: Fixture = serde_json::from_str(include_str!("../../../../../../shared/test-corpus/face-alignment.json")).unwrap();
+
+        fileid_json::object!(de Fixture {
+            padded_crops: "paddedCrops",
+        });
+        let fixture: Fixture = fileid_json::from_str(include_str!("../../../../../../shared/test-corpus/face-alignment.json")).unwrap();
         fixture.padded_crops
     }
 

@@ -129,7 +129,7 @@ fn scan_old_crops(conn: &Connection, model: &str, processing: &str, faces_dir: &
 }
 
 fn json_ids(ids: &[i64]) -> String {
-    serde_json::to_string(ids).unwrap_or_else(|_| "[]".into())
+    fileid_json::to_string(ids).unwrap_or_else(|_| "[]".into())
 }
 
 /// Faces whose refresh failed because the photo no longer matches the catalog. Updating cannot help until a rescan
@@ -257,7 +257,7 @@ pub(crate) fn status_page(conn: &Connection, request: &str) -> rusqlite::Result<
 }
 
 fn recipe_space(recipe: &str) -> Option<(String, String)> {
-    let value: serde_json::Value = serde_json::from_str(recipe).ok()?;
+    let value: fileid_json::Value = fileid_json::from_str(recipe).ok()?;
     Some((value["model"].as_str()?.to_string(), value["processing"].as_str()?.to_string()))
 }
 
@@ -303,7 +303,7 @@ fn seed_in(conn: &Connection, model: &str, processing: &str, at: f64, faces_dir:
         ),
         params![model, processing, at],
     )?;
-    let recipe = serde_json::json!({"model": model, "processing": processing}).to_string();
+    let recipe = fileid_json::json!({"model": model, "processing": processing}).to_string();
     conn.execute(
         "INSERT OR IGNORE INTO catalog_jobs(id,kind,file_ids_json,recipe_json,state,priority,created_at,updated_at) VALUES(?1,?2,'[]',?3,'queued',0,?4,?4)",
         params![JOB_ID, JOB_KIND, recipe, at],
@@ -694,7 +694,7 @@ fn save_crops_in(dir: &Path, crops: &[(i64, Vec<u8>)], saved: &[i64]) {
 pub(crate) fn pixel_box(bbox: &str, width: u32, height: u32) -> std::result::Result<[f32; 4], &'static str> {
     let text = bbox.trim();
     if text.starts_with('{') {
-        let value: serde_json::Value = serde_json::from_str(text).map_err(|_| "bad_box")?;
+        let value: fileid_json::Value = fileid_json::from_str(text).map_err(|_| "bad_box")?;
         if value["orientation"].as_i64().is_some_and(|orientation| orientation != 1) {
             return Err("rotated_box");
         }

@@ -130,7 +130,7 @@ fn the_rename_card_and_library_smart_names_use_one_style() {
     std::fs::create_dir_all(&dir).unwrap();
     crate::db::test_support::insert_file(&conn, 1, &dir.join("DSC02096.jpg").to_string_lossy(), "image");
     conn.execute("UPDATE files SET vlm_proposed_name='Person Pointing At Car Tire' WHERE id=1", []).unwrap();
-    let request: crate::ipc::CatalogRequest = serde_json::from_value(serde_json::json!({
+    let request: crate::ipc::CatalogRequest = fileid_json::from_value(fileid_json::json!({
         "requestID": "names", "action": "proposeNames", "fileIDs": [1],
         "naming": {"style": "short", "maxLength": 40, "includePeople": true, "includeEvent": true, "learn": true}
     }))

@@ -1190,7 +1190,7 @@
       ],
       "repository": "https://github.com/bkchr/proc-macro-crate",
       "copyright": [
-        "Authors: Bastian K\u00f6cher <git@kchr.de>"
+        "Authors: Bastian Köcher <git@kchr.de>"
       ]
     },
     {
@@ -1907,7 +1907,7 @@
       "repository": "https://github.com/dtolnay/unicode-ident",
       "copyright": [
         "COPYRIGHT AND PERMISSION NOTICE",
-        "Copyright \u00a9 1991-2023 Unicode, Inc."
+        "Copyright © 1991-2023 Unicode, Inc."
       ]
     },
     {
@@ -1955,7 +1955,7 @@
       ],
       "repository": "https://gitlab.com/timvisee/version-compare",
       "copyright": [
-        "Copyright (c) 2017 Tim Vis\u00e9e"
+        "Copyright (c) 2017 Tim Visée"
       ]
     },
     {
@@ -2517,18 +2517,6 @@
     {
       "name": "zmij",
       "version": "1.0.21",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/zmij",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
-      "name": "zmij",
-      "version": "1.0.23",
       "license": "MIT",
       "elected": [
         "MIT"

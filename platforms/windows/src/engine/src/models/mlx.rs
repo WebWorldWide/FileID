@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::util::error::{ensure, Context as _, Result};
-use serde::{Deserialize, Serialize};
 
 use super::registry::{FileEntry, Model};
 use crate::ipc::{ModelBenchmark, ModelCatalogItem};
@@ -54,30 +53,46 @@ const FAVORITES: [(&str, &str, f64); 10] = [
 
 const LICENSE_REVIEWED_AT: &str = "2026-07-16";
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Origin {
     pub repo: String,
     pub revision: String,
     pub license: String,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+fileid_json::object!(de Origin {
+    repo: "repo",
+    revision: "revision",
+    license: "license",
+});
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Weight {
     pub path: String,
     pub sha256: String,
     pub size: i64,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(de Weight {
+    path: "path",
+    sha256: "sha256",
+    size: "size",
+});
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Quantization {
     pub bits: i64,
     pub group_size: i64,
     pub mode: String,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(de Quantization {
+    bits: "bits",
+    group_size: "groupSize",
+    mode: "mode",
+});
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct CatalogModel {
     pub repo: String,
     pub revision: String,
@@ -90,15 +105,31 @@ pub struct CatalogModel {
     pub quantization: Quantization,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(de CatalogModel {
+    repo: "repo",
+    revision: "revision",
+    license: "license",
+    architecture: "architecture",
+    role: "role",
+    weight_bytes: "weightBytes",
+    bases: "bases",
+    files: "files",
+    quantization: "quantization",
+});
+
 struct CatalogDocument {
     format_version: i64,
-    #[serde(rename = "auditedAt")]
     _audited_at: String,
     runtime: String,
     entries: Vec<CatalogModel>,
 }
+
+fileid_json::object!(de CatalogDocument {
+    format_version: "formatVersion",
+    _audited_at: "auditedAt",
+    runtime: "runtime",
+    entries: "entries",
+});
 
 fn is_hex(value: &str, count: usize) -> bool {
     value.len() == count && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
@@ -138,7 +169,7 @@ fn entry_is_valid(model: &CatalogModel) -> bool {
 }
 
 pub(crate) fn parse_catalog(json: &str) -> Vec<CatalogModel> {
-    let Ok(document) = serde_json::from_str::<CatalogDocument>(json) else {
+    let Ok(document) = fileid_json::from_str::<CatalogDocument>(json) else {
         return Vec::new();
     };
     let unique = document.entries.iter().map(|entry| entry.repo.as_str()).collect::<HashSet<_>>().len() == document.entries.len();
@@ -371,22 +402,33 @@ pub fn license_name(repo: &Repo) -> &'static str {
 }
 
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VerifiedFile {
     pub path: String,
     pub sha256: String,
     pub size: i64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+fileid_json::object!(VerifiedFile {
+    path: "path",
+    sha256: "sha256",
+    size: "size",
+});
+
+#[derive(Debug)]
 struct VerifiedManifest {
     files: Vec<VerifiedFile>,
     revision: String,
     version: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(VerifiedManifest {
+    files: "files",
+    revision: "revision",
+    version: "version",
+});
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct FileIdentity {
     pub path: String,
     pub size: i64,
@@ -398,15 +440,31 @@ pub struct FileIdentity {
     pub changed_nanoseconds: i64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(FileIdentity {
+    path: "path",
+    size: "size",
+    device: "device",
+    inode: "inode",
+    modified_seconds: "modifiedSeconds",
+    modified_nanoseconds: "modifiedNanoseconds",
+    changed_seconds: "changedSeconds",
+    changed_nanoseconds: "changedNanoseconds",
+});
+
+#[derive(Debug)]
 struct IdentityRecord {
     version: i64,
     revision: String,
-    #[serde(rename = "manifestSHA256")]
     manifest_sha256: String,
     files: Vec<FileIdentity>,
 }
+
+fileid_json::object!(IdentityRecord {
+    version: "version",
+    revision: "revision",
+    manifest_sha256: "manifestSHA256",
+    files: "files",
+});
 
 pub fn verified_record_path(dir: &Path, revision: &str) -> PathBuf {
     dir.join(format!(".fileid-verified-{revision}"))
@@ -500,7 +558,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 fn write_identity(dir: &Path, revision: &str, manifest: &[u8], files: Vec<FileIdentity>) {
     let record = IdentityRecord { version: 2, revision: revision.to_string(), manifest_sha256: sha256_bytes(manifest), files };
-    if let Ok(bytes) = serde_json::to_vec(&record) {
+    if let Ok(bytes) = fileid_json::to_vec(&record) {
         let _ = write_atomic(&identity_record_path(dir, revision), &bytes);
     }
 }
@@ -509,7 +567,7 @@ fn identity_matches(dir: &Path, revision: &str, manifest: &[u8], paths: &[String
     let Some(bytes) = read_capped(&identity_record_path(dir, revision), 16 << 20) else {
         return false;
     };
-    let Ok(record) = serde_json::from_slice::<IdentityRecord>(&bytes) else {
+    let Ok(record) = fileid_json::from_slice::<IdentityRecord>(&bytes) else {
         return false;
     };
     record.version == 2
@@ -520,7 +578,7 @@ fn identity_matches(dir: &Path, revision: &str, manifest: &[u8], paths: &[String
 
 fn read_manifest(dir: &Path, revision: &str) -> Option<(Vec<u8>, VerifiedManifest)> {
     let bytes = read_capped(&verified_record_path(dir, revision), 16 << 20)?;
-    let manifest = serde_json::from_slice::<VerifiedManifest>(&bytes).ok()?;
+    let manifest = fileid_json::from_slice::<VerifiedManifest>(&bytes).ok()?;
     Some((bytes, manifest))
 }
 
@@ -599,23 +657,32 @@ pub struct RepoFile {
     pub sha256: Option<String>,
 }
 
-#[derive(Deserialize)]
 struct TreeEntry {
-    #[serde(rename = "type")]
     kind: String,
     path: String,
     size: Option<i64>,
     lfs: Option<TreeLfs>,
 }
 
-#[derive(Deserialize)]
+fileid_json::object!(de TreeEntry {
+    kind: "type",
+    path: "path",
+    size: "size",
+    lfs: "lfs",
+});
+
 struct TreeLfs {
     size: Option<i64>,
     oid: Option<String>,
 }
 
+fileid_json::object!(de TreeLfs {
+    size: "size",
+    oid: "oid",
+});
+
 pub fn parse_listing(bytes: &[u8]) -> Result<Vec<RepoFile>> {
-    let entries: Vec<TreeEntry> = serde_json::from_slice(bytes).context("the model file listing could not be read")?;
+    let entries: Vec<TreeEntry> = fileid_json::from_slice(bytes).context("the model file listing could not be read")?;
     Ok(entries
         .into_iter()
         .filter(|entry| entry.kind == "file")
@@ -708,7 +775,7 @@ pub fn finish(plan: &Plan) -> Result<()> {
         }
         entries.push(VerifiedFile { path: file.path.clone(), sha256: actual, size });
     }
-    let manifest = serde_json::to_vec(&VerifiedManifest { files: entries, revision: plan.repo.revision.to_string(), version: 1 })?;
+    let manifest = fileid_json::to_vec(&VerifiedManifest { files: entries, revision: plan.repo.revision.to_string(), version: 1 })?;
     let after = identities(&plan.dir, &paths);
     write_atomic(&verified_record_path(&plan.dir, plan.repo.revision), &manifest)?;
     if let Some(before) = before.filter(|before| Some(before) == after.as_ref()) {

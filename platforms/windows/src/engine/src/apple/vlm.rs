@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use crate::util::error::{bail, format_err, Result};
-use serde_json::{json, Value};
+use fileid_json::{json, Value};
 use fileid_rt::sync::mpsc;
 
 use super::ffi;
@@ -42,8 +42,8 @@ enum Message {
 fn message(event: u32, bytes: &[u8]) -> Message {
     match event {
         ffi::VLM_TOKEN => Message::Event(Event::Token(String::from_utf8_lossy(bytes).into_owned())),
-        ffi::VLM_PROGRESS => Message::Event(Event::Progress(serde_json::from_slice(bytes).unwrap_or(Value::Null))),
-        ffi::VLM_DONE => match serde_json::from_slice(bytes) {
+        ffi::VLM_PROGRESS => Message::Event(Event::Progress(fileid_json::from_slice(bytes).unwrap_or(Value::Null))),
+        ffi::VLM_DONE => match fileid_json::from_slice(bytes) {
             Ok(value) => Message::Done(value),
             Err(error) => {
                 fileid_log::warn!(%error, "description model reply could not be parsed");
@@ -51,7 +51,7 @@ fn message(event: u32, bytes: &[u8]) -> Message {
             }
         },
         ffi::VLM_FAILED => {
-            let value: Value = serde_json::from_slice(bytes).unwrap_or(Value::Null);
+            let value: Value = fileid_json::from_slice(bytes).unwrap_or(Value::Null);
             Message::Failed {
                 message: value["message"].as_str().unwrap_or("The model request failed.").to_owned(),
                 cancelled: value["cancelled"].as_bool().unwrap_or(false),
@@ -77,7 +77,7 @@ impl Drop for Submitted {
 
 /// `cancel` is checked before every event and at least every 25 ms, and forwarded once.
 pub async fn request(body: &Value, cancel: &AtomicBool, on_event: impl FnMut(Event)) -> Result<Value> {
-    let bytes = serde_json::to_vec(body)?;
+    let bytes = fileid_json::to_vec(body)?;
     let (sender, receiver) = mpsc::unbounded_channel();
     let forward = ffi::VlmReceiver(Box::new(move |event, bytes| {
         let _ = sender.send(message(event, bytes));

@@ -121,7 +121,7 @@ fn people(conn: &Connection, model: &str, processing: &str, only: Option<&[i64]>
            AND fp.embedding_model=?1 AND fp.processing_version=?2 AND (?3 IS NULL OR p.id IN (SELECT value FROM json_each(?3))) \
          ORDER BY p.id, fp.id"
     ))?;
-    let only = only.map(|ids| serde_json::to_string(ids).unwrap_or_else(|_| "[]".into()));
+    let only = only.map(|ids| fileid_json::to_string(ids).unwrap_or_else(|_| "[]".into()));
     let mut rows = statement.query(params![model, processing, only])?;
     while let Some(row) = rows.next()? {
         let id: i64 = row.get(0)?;
@@ -480,8 +480,8 @@ fn store_split(conn: &Connection, row: &SplitRow, namespace: &str, created_at: f
         params![
             row.person,
             row.score,
-            serde_json::to_string(&row.keep).unwrap_or_else(|_| "[]".into()),
-            serde_json::to_string(&row.split).unwrap_or_else(|_| "[]".into()),
+            fileid_json::to_string(&row.keep).unwrap_or_else(|_| "[]".into()),
+            fileid_json::to_string(&row.split).unwrap_or_else(|_| "[]".into()),
             namespace,
             created_at
         ],
@@ -589,7 +589,7 @@ pub(crate) fn list_merges(conn: &Connection, payload: &ListFaceReviewPayload) ->
 }
 
 fn ids(json: &str) -> Vec<i64> {
-    serde_json::from_str(json).unwrap_or_default()
+    fileid_json::from_str(json).unwrap_or_default()
 }
 
 pub(crate) fn list_splits(conn: &Connection, payload: &ListFaceReviewPayload) -> rusqlite::Result<FaceReviewPage> {
@@ -639,14 +639,14 @@ pub(super) fn anchor(conn: &Connection, person: i64) -> rusqlite::Result<Option<
     .optional()
 }
 
-fn verification(conn: &Connection, pair: (i64, i64)) -> rusqlite::Result<serde_json::Value> {
+fn verification(conn: &Connection, pair: (i64, i64)) -> rusqlite::Result<fileid_json::Value> {
     Ok(conn
         .query_row(
             "SELECT same_person, confidence, vlm_model, verified_at, face_a, face_b, file_a, bbox_a, file_b, bbox_b \
              FROM face_verifications WHERE person_a=?1 AND person_b=?2",
             params![pair.0, pair.1],
             |row| {
-                Ok(serde_json::json!({
+                Ok(fileid_json::json!({
                     "samePerson": row.get::<_, i64>(0)?,
                     "confidence": row.get::<_, f64>(1)?,
                     "model": row.get::<_, String>(2)?,
@@ -661,10 +661,10 @@ fn verification(conn: &Connection, pair: (i64, i64)) -> rusqlite::Result<serde_j
             },
         )
         .optional()?
-        .unwrap_or(serde_json::Value::Null))
+        .unwrap_or(fileid_json::Value::Null))
 }
 
-fn restore_verification(conn: &Connection, pair: (i64, i64), same: i64, model: &str, previous: &serde_json::Value) -> rusqlite::Result<()> {
+fn restore_verification(conn: &Connection, pair: (i64, i64), same: i64, model: &str, previous: &fileid_json::Value) -> rusqlite::Result<()> {
     conn.execute(
         "DELETE FROM face_verifications WHERE person_a=?1 AND person_b=?2 AND same_person=?3 AND vlm_model=?4",
         params![pair.0, pair.1, same, model],
@@ -710,10 +710,10 @@ fn write_verification(conn: &Connection, people: (i64, i64), anchors: (&Anchor, 
     Ok(())
 }
 
-pub(super) fn journal(conn: &Connection, kind: &str, file: Option<i64>, before: &serde_json::Value, after: &serde_json::Value, at: f64) -> rusqlite::Result<String> {
+pub(super) fn journal(conn: &Connection, kind: &str, file: Option<i64>, before: &fileid_json::Value, after: &fileid_json::Value, at: f64) -> rusqlite::Result<String> {
     let id = crate::util::uuid::Uuid::new_v4().to_string();
     let before = before.to_string();
-    let plan = serde_json::json!({"type": kind, "resolution": after["resolution"], "personID": after["personID"]}).to_string();
+    let plan = fileid_json::json!({"type": kind, "resolution": after["resolution"], "personID": after["personID"]}).to_string();
     conn.execute(
         "INSERT INTO catalog_corrections(id,file_id,kind,before_json,after_json,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
         params![id, file, kind, before, after.to_string(), at],
@@ -727,28 +727,28 @@ pub(super) fn journal(conn: &Connection, kind: &str, file: Option<i64>, before: 
 
 const NAME_FIELDS: [&str; 6] = ["name", "title", "first_name", "middle_name", "last_name", "suffix"];
 
-pub(super) fn person_json(conn: &Connection, person: i64) -> rusqlite::Result<Option<serde_json::Value>> {
+pub(super) fn person_json(conn: &Connection, person: i64) -> rusqlite::Result<Option<fileid_json::Value>> {
     conn.query_row(
         "SELECT name,title,first_name,middle_name,last_name,suffix,COALESCE(is_unknown,0),created_at,representative_face_id,anchor_radius,last_clustered_at \
          FROM persons WHERE id=?1",
         [person],
         |row| {
-            let mut value = serde_json::Map::new();
+            let mut value = fileid_json::Map::new();
             for (index, field) in NAME_FIELDS.iter().enumerate() {
-                value.insert((*field).into(), serde_json::json!(row.get::<_, Option<String>>(index)?));
+                value.insert((*field).into(), fileid_json::json!(row.get::<_, Option<String>>(index)?));
             }
-            value.insert("is_unknown".into(), serde_json::json!(row.get::<_, i64>(6)?));
-            value.insert("created_at".into(), serde_json::json!(row.get::<_, f64>(7)?));
-            value.insert("representative_face_id".into(), serde_json::json!(row.get::<_, Option<i64>>(8)?));
-            value.insert("anchor_radius".into(), serde_json::json!(row.get::<_, Option<f64>>(9)?));
-            value.insert("last_clustered_at".into(), serde_json::json!(row.get::<_, Option<f64>>(10)?));
-            Ok(serde_json::Value::Object(value))
+            value.insert("is_unknown".into(), fileid_json::json!(row.get::<_, i64>(6)?));
+            value.insert("created_at".into(), fileid_json::json!(row.get::<_, f64>(7)?));
+            value.insert("representative_face_id".into(), fileid_json::json!(row.get::<_, Option<i64>>(8)?));
+            value.insert("anchor_radius".into(), fileid_json::json!(row.get::<_, Option<f64>>(9)?));
+            value.insert("last_clustered_at".into(), fileid_json::json!(row.get::<_, Option<f64>>(10)?));
+            Ok(fileid_json::Value::Object(value))
         },
     )
     .optional()
 }
 
-pub(super) fn names(value: &serde_json::Value) -> Vec<Option<String>> {
+pub(super) fn names(value: &fileid_json::Value) -> Vec<Option<String>> {
     NAME_FIELDS.iter().map(|field| value[*field].as_str().map(str::to_string)).collect()
 }
 
@@ -792,9 +792,9 @@ fn merge_in(conn: &Connection, request: &str, resolution: &str, keep: i64, other
     let (Some(keep_anchor), Some(other_anchor)) = (anchor(conn, keep)?, anchor(conn, other)?) else { return refuse(NO_ANCHOR) };
     let pair = ordered(keep, other);
     let at = now();
-    let suggestion = serde_json::json!({"score": score, "namespace": namespace, "createdAt": created});
-    let mut before = serde_json::json!({"resolution": resolution, "personID": keep, "otherPersonID": other, "suggestion": suggestion});
-    let mut after = serde_json::json!({"resolution": resolution, "personID": keep, "otherPersonID": other});
+    let suggestion = fileid_json::json!({"score": score, "namespace": namespace, "createdAt": created});
+    let mut before = fileid_json::json!({"resolution": resolution, "personID": keep, "otherPersonID": other, "suggestion": suggestion});
+    let mut after = fileid_json::json!({"resolution": resolution, "personID": keep, "otherPersonID": other});
     match resolution {
         "merge" => {
             if shares_too_many_photos(conn, keep, other)? {
@@ -811,9 +811,9 @@ fn merge_in(conn: &Connection, request: &str, resolution: &str, keep: i64, other
             };
             before["verification"] = verification(conn, pair)?;
             before["other"] = other_row;
-            before["keepNames"] = serde_json::json!(names(&keep_row));
-            before["suggestions"] = serde_json::json!(super::person_merge::pending_suggestions(conn, other)?);
-            before["splits"] = serde_json::json!(super::person_merge::pending_splits(conn, other)?);
+            before["keepNames"] = fileid_json::json!(names(&keep_row));
+            before["suggestions"] = fileid_json::json!(super::person_merge::pending_suggestions(conn, other)?);
+            before["splits"] = fileid_json::json!(super::person_merge::pending_splits(conn, other)?);
             write_verification(conn, (keep, other), (&keep_anchor, &other_anchor), 1, "user-merged", at)?;
             conn.execute("UPDATE face_prints SET person_id=?1 WHERE person_id=?2", params![keep, other])?;
             conn.execute(
@@ -827,7 +827,7 @@ fn merge_in(conn: &Connection, request: &str, resolution: &str, keep: i64, other
                  (SELECT fp.id FROM face_prints fp WHERE fp.person_id=?1 ORDER BY COALESCE(fp.face_quality,0) DESC, fp.id LIMIT 1), representative_face_id) WHERE id=?1",
                 [keep],
             )?;
-            after["faceIDs"] = serde_json::json!(faces);
+            after["faceIDs"] = fileid_json::json!(faces);
         }
         "notSamePerson" => {
             before["verification"] = verification(conn, pair)?;
@@ -843,8 +843,8 @@ fn merge_in(conn: &Connection, request: &str, resolution: &str, keep: i64, other
                 params![keep_anchor.file, keep_anchor.bbox, other_anchor.file, other_anchor.bbox],
                 |row| row.get(0),
             )?;
-            after["dismissalID"] = serde_json::json!(id);
-            after["dismissalCreated"] = serde_json::json!(created);
+            after["dismissalID"] = fileid_json::json!(id);
+            after["dismissalCreated"] = fileid_json::json!(created);
         }
     }
     conn.execute("DELETE FROM face_merge_suggestions WHERE person_id=?1 AND other_person_id=?2", params![keep, other])?;
@@ -870,7 +870,7 @@ fn split_row(conn: &Connection, person: i64) -> rusqlite::Result<Option<(f64, Ve
 fn owned_by(conn: &Connection, faces: &[i64], person: i64) -> rusqlite::Result<bool> {
     let count: i64 = conn.query_row(
         "SELECT COUNT(*) FROM face_prints WHERE person_id=?1 AND id IN (SELECT value FROM json_each(?2))",
-        params![person, serde_json::to_string(faces).unwrap_or_else(|_| "[]".into())],
+        params![person, fileid_json::to_string(faces).unwrap_or_else(|_| "[]".into())],
         |row| row.get(0),
     )?;
     Ok(count == faces.len() as i64)
@@ -905,20 +905,20 @@ fn split_in(conn: &Connection, request: &str, person: i64) -> rusqlite::Result<F
     let previous = verification(conn, pair)?;
     conn.execute(
         "UPDATE face_prints SET person_id=?1 WHERE person_id=?2 AND id IN (SELECT value FROM json_each(?3))",
-        params![created_person, person, serde_json::to_string(&split).unwrap_or_else(|_| "[]".into())],
+        params![created_person, person, fileid_json::to_string(&split).unwrap_or_else(|_| "[]".into())],
     )?;
     recount(conn, person)?;
     recount(conn, created_person)?;
     write_verification(conn, (person, created_person), (&keep_anchor, &split_anchor), 0, "user-verified", at)?;
     conn.execute("DELETE FROM face_split_suggestions WHERE person_id=?1", [person])?;
     offer_next_splits(conn, &namespace, &[person, created_person], at)?;
-    let before = serde_json::json!({
+    let before = fileid_json::json!({
         "resolution": "split",
         "personID": person,
         "suggestion": {"score": score, "keep": keep, "split": split, "namespace": namespace, "createdAt": created},
         "verification": previous,
     });
-    let after = serde_json::json!({"resolution": "split", "personID": person, "newPersonID": created_person, "faceIDs": split});
+    let after = fileid_json::json!({"resolution": "split", "personID": person, "newPersonID": created_person, "faceIDs": split});
     let id = journal(conn, "face_split_review", Some(keep_anchor.file), &before, &after, at)?;
     Ok(FaceReviewPage {
         operation_id: Some(id),
@@ -944,12 +944,12 @@ fn dismiss_split_in(conn: &Connection, request: &str, person: i64) -> rusqlite::
         |row| row.get(0),
     )?;
     conn.execute("DELETE FROM face_split_suggestions WHERE person_id=?1", [person])?;
-    let before = serde_json::json!({
+    let before = fileid_json::json!({
         "resolution": "dismiss",
         "personID": person,
         "suggestion": {"score": score, "keep": keep, "split": split, "namespace": namespace, "createdAt": created},
     });
-    let after = serde_json::json!({"resolution": "dismiss", "personID": person, "dismissalID": dismissal, "dismissalCreated": inserted});
+    let after = fileid_json::json!({"resolution": "dismiss", "personID": person, "dismissalID": dismissal, "dismissalCreated": inserted});
     let id = journal(conn, "face_split_review", Some(anchor.file), &before, &after, at)?;
     Ok(FaceReviewPage {
         operation_id: Some(id),
@@ -963,7 +963,7 @@ pub(super) fn person_exists(conn: &Connection, person: i64) -> rusqlite::Result<
     conn.query_row("SELECT EXISTS(SELECT 1 FROM persons WHERE id=?1)", [person], |row| row.get(0))
 }
 
-fn restore_merge_row(conn: &Connection, keep: i64, other: i64, suggestion: &serde_json::Value) -> rusqlite::Result<()> {
+fn restore_merge_row(conn: &Connection, keep: i64, other: i64, suggestion: &fileid_json::Value) -> rusqlite::Result<()> {
     if person_exists(conn, keep)? && person_exists(conn, other)? {
         conn.execute(
             "INSERT OR REPLACE INTO face_merge_suggestions(person_id,other_person_id,score,namespace,created_at) VALUES(?1,?2,?3,?4,?5)",
@@ -979,7 +979,7 @@ fn restore_merge_row(conn: &Connection, keep: i64, other: i64, suggestion: &serd
     Ok(())
 }
 
-fn restore_split_row(conn: &Connection, person: i64, suggestion: &serde_json::Value) -> rusqlite::Result<()> {
+fn restore_split_row(conn: &Connection, person: i64, suggestion: &fileid_json::Value) -> rusqlite::Result<()> {
     if person_exists(conn, person)? {
         conn.execute(
             "INSERT OR REPLACE INTO face_split_suggestions(person_id,score,keep_json,split_json,namespace,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
@@ -996,11 +996,11 @@ fn restore_split_row(conn: &Connection, person: i64, suggestion: &serde_json::Va
     Ok(())
 }
 
-pub(super) fn id_list(value: &serde_json::Value) -> Vec<i64> {
-    value.as_array().into_iter().flatten().filter_map(serde_json::Value::as_i64).collect()
+pub(super) fn id_list(value: &fileid_json::Value) -> Vec<i64> {
+    value.as_array().into_iter().flatten().filter_map(fileid_json::Value::as_i64).collect()
 }
 
-pub(crate) fn undo_in(conn: &Connection, request: &str, before: &serde_json::Value, after: &serde_json::Value) -> rusqlite::Result<FaceReviewPage> {
+pub(crate) fn undo_in(conn: &Connection, request: &str, before: &fileid_json::Value, after: &fileid_json::Value) -> rusqlite::Result<FaceReviewPage> {
     let refuse = |queue: &str, message: &str| Ok(queue_refused(request, "undo", queue, message));
     let Some(person) = after["personID"].as_i64() else { return refuse("merges", NOTHING_TO_UNDO) };
     let resolution = after["resolution"].as_str().unwrap_or_default();
@@ -1033,7 +1033,7 @@ pub(crate) fn undo_in(conn: &Connection, request: &str, before: &serde_json::Val
                 )?;
                 conn.execute(
                     "UPDATE face_prints SET person_id=?1 WHERE person_id=?2 AND id IN (SELECT value FROM json_each(?3))",
-                    params![other, person, serde_json::to_string(&faces).unwrap_or_else(|_| "[]".into())],
+                    params![other, person, fileid_json::to_string(&faces).unwrap_or_else(|_| "[]".into())],
                 )?;
                 let kept: Vec<Option<String>> =
                     before["keepNames"].as_array().into_iter().flatten().map(|v| v.as_str().map(str::to_string)).collect();
@@ -1083,7 +1083,7 @@ pub(crate) fn undo_in(conn: &Connection, request: &str, before: &serde_json::Val
             }
             conn.execute(
                 "UPDATE face_prints SET person_id=?1 WHERE person_id=?2 AND id IN (SELECT value FROM json_each(?3))",
-                params![person, created, serde_json::to_string(&faces).unwrap_or_else(|_| "[]".into())],
+                params![person, created, fileid_json::to_string(&faces).unwrap_or_else(|_| "[]".into())],
             )?;
             restore_verification(conn, ordered(person, created), 0, "user-verified", &before["verification"])?;
             conn.execute("DELETE FROM persons WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM face_prints WHERE person_id=?1)", [created])?;

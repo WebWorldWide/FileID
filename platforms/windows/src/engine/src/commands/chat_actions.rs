@@ -631,7 +631,7 @@ pub(crate) fn resolve(conn: &Connection, intent: &Intent, context: &Context<'_>)
             let hits = person_files(conn, &sources)?;
             let files: i64 = conn.query_row(
                 "SELECT COUNT(DISTINCT file_id) FROM face_prints WHERE person_id IN (SELECT value FROM json_each(?1)) AND COALESCE(excluded,0)=0",
-                [serde_json::to_string(&sources)?],
+                [fileid_json::to_string(&sources)?],
                 |row| row.get(0),
             )?;
             let source_names: Vec<String> = sources.iter().map(|id| name_of(*id)).collect();
@@ -661,7 +661,7 @@ fn person_files(conn: &Connection, people: &[i64]) -> Result<Vec<CatalogHit>> {
     let mut statement = conn.prepare(
         "SELECT DISTINCT f.id,f.path_text,f.kind FROM face_prints p JOIN files f ON f.id=p.file_id WHERE p.person_id IN (SELECT value FROM json_each(?1)) AND COALESCE(p.excluded,0)=0 AND f.failed=0 ORDER BY f.id DESC LIMIT ?2",
     )?;
-    let rows = statement.query_map(params![serde_json::to_string(people)?, SHOWN as i64], |row| {
+    let rows = statement.query_map(params![fileid_json::to_string(people)?, SHOWN as i64], |row| {
         Ok(CatalogHit { file_id: row.get(0)?, path: row.get(1)?, kind: row.get(2)?, text: String::new(), evidence_id: None, start_seconds: None, page: None, selection_match: None })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -765,7 +765,7 @@ pub(crate) fn model_proposals(answer: &str) -> (String, Vec<Intent>) {
     let prose = without_no_action_sentence(&answer[..start]);
     let body = &answer[start + "<actions>".len()..];
     let Some(end) = body.find("</actions>") else { return (prose, vec![]) };
-    let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(body[..end].trim()) else { return (prose, vec![]) };
+    let Ok(fileid_json::Value::Array(items)) = fileid_json::from_str::<fileid_json::Value>(body[..end].trim()) else { return (prose, vec![]) };
     let allowed = ["kind", "folder", "scope", "query", "name", "people", "page", "job", "setting", "value"];
     let intents = items
         .into_iter()
@@ -775,7 +775,7 @@ pub(crate) fn model_proposals(answer: &str) -> (String, Vec<Intent>) {
             if object.keys().any(|key| !allowed.contains(&key.as_str())) {
                 return None;
             }
-            let intent: Intent = serde_json::from_value(item).ok()?;
+            let intent: Intent = fileid_json::from_value(item).ok()?;
             CHAT_ACTION_KINDS.contains(&intent.kind.as_str()).then_some(intent)
         })
         .collect();

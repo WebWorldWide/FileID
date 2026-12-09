@@ -287,7 +287,7 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest) -> Result<Catalo
                 .ok_or_else(|| format_err!("File selection required"))?;
             let tx = conn.transaction()?;
             let (id,inverse,after): (String,String,String) = tx.query_row("SELECT o.id,o.inverse_json,c.after_json FROM catalog_operations o JOIN catalog_corrections c ON c.id=o.id WHERE c.file_id=?1 AND c.kind='chapter' AND o.state='completed' ORDER BY o.rowid DESC LIMIT 1", [file], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
-            if let Some(mut before) = serde_json::from_str::<Option<CatalogChapter>>(&inverse)? {
+            if let Some(mut before) = fileid_json::from_str::<Option<CatalogChapter>>(&inverse)? {
                 let (size, modified): (i64, Option<f64>) =
                     tx.query_row("SELECT size_bytes,modified_at FROM files WHERE id=?1", [file], |r| {
                         Ok((r.get(0)?, r.get(1)?))
@@ -301,7 +301,7 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest) -> Result<Catalo
                 );
                 before.stale |= before.source_revision != revision;
                 tx.execute("INSERT INTO catalog_chapters(id,file_id,start_seconds,end_seconds,title,summary,source_revision,model_version,confidence,user_edited,stale) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(id) DO UPDATE SET start_seconds=excluded.start_seconds,end_seconds=excluded.end_seconds,title=excluded.title,summary=excluded.summary,source_revision=excluded.source_revision,model_version=excluded.model_version,confidence=excluded.confidence,user_edited=excluded.user_edited,stale=excluded.stale",params![before.id,file,before.start_seconds,before.end_seconds,before.title,before.summary,before.source_revision,before.model_version,before.confidence,before.user_edited,before.stale])?;
-            } else if let Some(after) = serde_json::from_str::<Option<CatalogChapter>>(&after)? {
+            } else if let Some(after) = fileid_json::from_str::<Option<CatalogChapter>>(&after)? {
                 tx.execute(
                     "DELETE FROM catalog_chapters WHERE id=?1 AND file_id=?2",
                     params![after.id, file],
@@ -394,9 +394,9 @@ fn journal_chapter(
 ) -> Result<()> {
     let id = crate::util::uuid::Uuid::new_v4().to_string();
     let now = crate::util::civil_time::Timestamp::now().unix_millis() as f64 / 1000.0;
-    let before_json = serde_json::to_string(&before)?;
-    let after_json = serde_json::to_string(&after)?;
-    let plan = serde_json::json!({"kind":"chapter","chapterID":chapter_id}).to_string();
+    let before_json = fileid_json::to_string(&before)?;
+    let after_json = fileid_json::to_string(&after)?;
+    let plan = fileid_json::json!({"kind":"chapter","chapterID":chapter_id}).to_string();
     conn.execute("INSERT INTO catalog_corrections(id,file_id,kind,before_json,after_json,created_at) VALUES(?1,?2,'chapter',?3,?4,?5)",params![id,file,before_json,after_json,now])?;
     conn.execute(
         "INSERT INTO catalog_operations(id,plan_json,inverse_json,state,created_at) VALUES(?1,?2,?3,'completed',?4)",
@@ -432,7 +432,7 @@ pub(crate) fn jobs(conn: &Connection) -> Result<Vec<CatalogJob>> {
     let rows = statement
         .query_map([], |r| {
             let json: Option<String> = r.get(2)?;
-            let ids = json.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default();
+            let ids = json.and_then(|json| fileid_json::from_str(&json).ok()).unwrap_or_default();
             Ok(CatalogJob {
                 id: r.get(0)?,
                 kind: r.get(1)?,
@@ -466,12 +466,12 @@ mod tests {
     fn chapter_evidence_is_searchable_and_stale_after_source_change() {
         let mut conn = crate::db::test_support::memory_db();
         crate::db::test_support::insert_file(&conn, 1, "/internal/Family Birthday.mov", "video");
-        let request:CatalogRequest=serde_json::from_value(serde_json::json!({"requestID":"save","action":"saveChapter","chapter":{"id":"gift","fileID":1,"startSeconds":12.5,"endSeconds":20.0,"title":"Gift Opening","summary":"Grandma opens presents","sourceRevision":"untrusted","modelVersion":"untrusted","confidence":0.0,"userEdited":false,"stale":true}})).unwrap();
+        let request:CatalogRequest=fileid_json::from_value(fileid_json::json!({"requestID":"save","action":"saveChapter","chapter":{"id":"gift","fileID":1,"startSeconds":12.5,"endSeconds":20.0,"title":"Gift Opening","summary":"Grandma opens presents","sourceRevision":"untrusted","modelVersion":"untrusted","confidence":0.0,"userEdited":false,"stale":true}})).unwrap();
         let saved = execute(&mut conn, &request).unwrap();
         assert_eq!(saved.chapters[0].model_version, "user");
         assert!(saved.chapters[0].user_edited);
-        let query: CatalogRequest = serde_json::from_value(
-            serde_json::json!({"requestID":"search","action":"search","query":"Grandma presents"}),
+        let query: CatalogRequest = fileid_json::from_value(
+            fileid_json::json!({"requestID":"search","action":"search","query":"Grandma presents"}),
         )
         .unwrap();
         let hits = execute(&mut conn, &query).unwrap().hits;
@@ -491,7 +491,7 @@ mod tests {
         assert!(take.0 && take.1);
         assert!(execute(&mut conn, &query).unwrap().hits.is_empty());
         let detail: CatalogRequest =
-            serde_json::from_value(serde_json::json!({"requestID":"detail","action":"detail","fileID":1})).unwrap();
+            fileid_json::from_value(fileid_json::json!({"requestID":"detail","action":"detail","fileID":1})).unwrap();
         let detail = execute(&mut conn, &detail).unwrap();
         assert_eq!(detail.chapters[0].title, "Gift Opening");
         assert!(detail.chapters[0].stale);
@@ -499,7 +499,7 @@ mod tests {
         assert!(!reopened.chapters[0].stale);
         conn.execute("UPDATE catalog_operations SET created_at=999999999999 WHERE rowid=(SELECT MIN(rowid) FROM catalog_operations)",[]).unwrap();
         let undo: CatalogRequest =
-            serde_json::from_value(serde_json::json!({"requestID":"undo","action":"undoChapterEdit","fileID":1}))
+            fileid_json::from_value(fileid_json::json!({"requestID":"undo","action":"undoChapterEdit","fileID":1}))
                 .unwrap();
         assert!(execute(&mut conn, &undo).unwrap().chapters[0].stale);
         assert!(execute(&mut conn, &undo).unwrap().chapters.is_empty());
@@ -507,7 +507,7 @@ mod tests {
     }
 
     fn save_chapter(conn: &mut Connection, chapter: CatalogChapter) -> Result<CatalogResponse> {
-        let mut request: CatalogRequest = serde_json::from_value(serde_json::json!({"requestID":"save","action":"saveChapter"})).unwrap();
+        let mut request: CatalogRequest = fileid_json::from_value(fileid_json::json!({"requestID":"save","action":"saveChapter"})).unwrap();
         request.chapter = Some(chapter);
         execute(conn, &request)
     }
@@ -579,7 +579,7 @@ mod tests {
             .unwrap();
         }
         let query: CatalogRequest =
-            serde_json::from_value(serde_json::json!({"requestID":"search","action":"search","query":"grandma birthday"})).unwrap();
+            fileid_json::from_value(fileid_json::json!({"requestID":"search","action":"search","query":"grandma birthday"})).unwrap();
         let state = |conn: &Connection, id: i64| -> (bool, String, bool) {
             conn.query_row(
                 "SELECT p.stale,c.status,o.stale FROM catalog_passages p JOIN catalog_coverage c ON c.file_id=p.file_id \
@@ -612,10 +612,10 @@ mod tests {
         crate::db::test_support::insert_file(&writer, 1, "/internal/IMG_0001.jpg", "image");
         let database = Arc::new(Mutex::new(writer));
         for value in [
-            serde_json::json!({"requestID":"names","action":"proposeNames","fileIDs":[1],"naming":{"style":"short","maxLength":40}}),
-            serde_json::json!({"requestID":"takes","action":"autoTakeGroups"}),
+            fileid_json::json!({"requestID":"names","action":"proposeNames","fileIDs":[1],"naming":{"style":"short","maxLength":40}}),
+            fileid_json::json!({"requestID":"takes","action":"autoTakeGroups"}),
         ] {
-            let request: CatalogRequest = serde_json::from_value(value).unwrap();
+            let request: CatalogRequest = fileid_json::from_value(value).unwrap();
             let reply = execute_with_index(Some(database.clone()), None, request).unwrap();
             assert_eq!(reply.status, "ok");
         }

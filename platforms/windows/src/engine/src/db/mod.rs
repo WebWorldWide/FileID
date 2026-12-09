@@ -40,11 +40,11 @@ pub(crate) mod test_support {
     /// Re-roots the paths in a Swift-written journal: the folder the fixture was
     /// captured in becomes `to`, in every string, so the journal names files the
     /// test made.
-    pub(crate) fn rebase_paths(value: &mut serde_json::Value, from: &str, to: &str) {
+    pub(crate) fn rebase_paths(value: &mut fileid_json::Value, from: &str, to: &str) {
         match value {
-            serde_json::Value::String(text) => *text = text.replace(from, to),
-            serde_json::Value::Array(items) => items.iter_mut().for_each(|item| rebase_paths(item, from, to)),
-            serde_json::Value::Object(map) => map.values_mut().for_each(|item| rebase_paths(item, from, to)),
+            fileid_json::Value::String(text) => *text = text.replace(from, to),
+            fileid_json::Value::Array(items) => items.iter_mut().for_each(|item| rebase_paths(item, from, to)),
+            fileid_json::Value::Object(map) => map.values_mut().for_each(|item| rebase_paths(item, from, to)),
             _ => {}
         }
     }

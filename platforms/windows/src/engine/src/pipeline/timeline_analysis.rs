@@ -2,7 +2,6 @@
 
 use crate::ipc::CatalogChapter;
 use crate::util::error::{format_err, Error, Result};
-use serde::Deserialize;
 use std::collections::HashSet;
 
 pub const SIGNAL_WIDTH: usize = 32;
@@ -36,21 +35,31 @@ pub struct Moment {
     pub last_frame: usize,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct RawMoment {
     title: String,
     summary: String,
-    start: Option<serde_json::Value>,
-    end: Option<serde_json::Value>,
+    start: Option<fileid_json::Value>,
+    end: Option<fileid_json::Value>,
     first_frame: Option<i64>,
     last_frame: Option<i64>,
 }
 
-#[derive(Deserialize)]
+fileid_json::object!(de RawMoment {
+    title: "title",
+    summary: "summary",
+    start: "start",
+    end: "end",
+    first_frame: "firstFrame",
+    last_frame: "lastFrame",
+});
+
 struct MomentResponse {
     moments: Vec<RawMoment>,
 }
+
+fileid_json::object!(de MomentResponse {
+    moments: "moments",
+});
 
 pub fn change_score(lhs: &[u8], rhs: &[u8]) -> f64 {
     if lhs.len() != rhs.len() || lhs.is_empty() {
@@ -171,7 +180,7 @@ pub fn parse_moments(raw: &str, times: &[f64]) -> Result<Vec<Moment>> {
     if begin > finish {
         return Err(invalid_response());
     }
-    let response: MomentResponse = serde_json::from_str(&raw[begin..=finish]).map_err(|_| invalid_response())?;
+    let response: MomentResponse = fileid_json::from_str(&raw[begin..=finish]).map_err(|_| invalid_response())?;
     if response.moments.len() > 3 {
         return Err(invalid_response());
     }
@@ -204,10 +213,10 @@ fn resolve_moment(raw: RawMoment, times: &[f64]) -> Option<Moment> {
     (last >= first && last < times.len()).then_some(Moment { title: raw.title, summary: raw.summary, first_frame: first, last_frame: last })
 }
 
-fn seconds_value(value: &serde_json::Value) -> Option<f64> {
+fn seconds_value(value: &fileid_json::Value) -> Option<f64> {
     match value {
-        serde_json::Value::Number(number) => number.as_f64(),
-        serde_json::Value::String(text) => leading_number(text),
+        fileid_json::Value::Number(number) => number.as_f64(),
+        fileid_json::Value::String(text) => leading_number(text),
         _ => None,
     }
 }

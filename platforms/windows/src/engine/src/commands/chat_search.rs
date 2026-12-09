@@ -92,14 +92,19 @@ mod tests {
 
     #[test]
     fn shared_plans_preserve_subjects_and_explicit_filters() {
-        #[derive(serde::Deserialize)]
         struct Fixture {
             messages: Vec<String>,
             query: String,
             kinds: Vec<String>,
         }
+
+        fileid_json::object!(de Fixture {
+            messages: "messages",
+            query: "query",
+            kinds: "kinds",
+        });
         let fixtures: Vec<Fixture> =
-            serde_json::from_str(include_str!("../../../../../../shared/test-corpus/chat-search.json")).unwrap();
+            fileid_json::from_str(include_str!("../../../../../../shared/test-corpus/chat-search.json")).unwrap();
         for fixture in fixtures {
             let plan = fixture
                 .messages

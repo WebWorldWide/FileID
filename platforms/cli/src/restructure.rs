@@ -14,8 +14,6 @@ use fileid_engine::pipeline::restructure_apply::RestructureApply;
 use fileid_engine::util::error::{Context, Result, bail};
 use fileid_engine::util::sync::Mutex;
 use rusqlite::params;
-use serde::ser::{Error as _, SerializeSeq};
-use serde::{Serialize, Serializer};
 
 use fileid_engine::read::restructure::{
     PLAN_FILES_SQL, library_root, plan_root_bounds, plan_row_to_file,
@@ -84,45 +82,21 @@ impl Iterator for SpoolMoveIter {
     fn next(&mut self) -> Option<Self::Item> {
         self.lines.next().map(|line| {
             let line = line.context("reading restructure spool")?;
-            serde_json::from_str(&line).context("decoding restructure spool row")
+            fileid_json::from_str(&line).context("decoding restructure spool row")
         })
     }
 }
 
-struct SpoolMoves<'a>(&'a PlanSpool);
-
-impl Serialize for SpoolMoves<'_> {
-    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let iter = self.0.iter().map_err(S::Error::custom)?;
-        let mut seq = serializer.serialize_seq(None)?;
-        for move_result in iter {
-            let m = move_result.map_err(S::Error::custom)?;
-            let item = serde_json::json!({
-                "fileId": m.file_id,
-                "source": m.source,
-                "destination": m.destination,
-                "category": m.category,
-                "confidence": m.confidence,
-                "reason": m.reason,
-            });
-            seq.serialize_element(&item)?;
-        }
-        seq.end()
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 struct CategoryReport {
     category: String,
     count: u64,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+fileid_json::object!(ser CategoryReport {
+    category: "category",
+    count: "count",
+});
+
 struct PlanReport<'a> {
     command: &'static str,
     plan: bool,
@@ -130,22 +104,36 @@ struct PlanReport<'a> {
     file_count: u64,
     move_count: u64,
     categories: &'a [CategoryReport],
-    moves: SpoolMoves<'a>,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DryRunReport<'a> {
+fileid_json::object!(ser PlanReport<'a> {
+    command: "command",
+    plan: "plan",
+    library_root: "libraryRoot",
+    file_count: "fileCount",
+    move_count: "moveCount",
+    categories: "categories",
+});
+
+struct DryRunReport {
     command: &'static str,
     mode: &'static str,
     dry_run: bool,
     use_symlinks: bool,
     library_root: String,
     move_count: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
     apply_refused: Option<String>,
-    moves: SpoolMoves<'a>,
 }
+
+fileid_json::object!(ser DryRunReport {
+    command: "command",
+    mode: "mode",
+    dry_run: "dryRun",
+    use_symlinks: "useSymlinks",
+    library_root: "libraryRoot",
+    move_count: "moveCount",
+    apply_refused: "applyRefused" [skip = Option::is_none],
+});
 
 #[derive(Clone, Copy)]
 struct ApplyOptions {
@@ -177,7 +165,7 @@ pub fn run(
         .max(0) as u64;
     if library_files == 0 {
         if ctx.json {
-            print_json(&serde_json::json!({
+            print_json(&fileid_json::json!({
                 "command": "restructure", "plan": true, "fileCount": 0, "moves": [],
             }));
         } else {
@@ -275,9 +263,11 @@ pub fn run(
             file_count,
             move_count,
             categories: &counts,
-            moves: SpoolMoves(spool.as_ref().expect("JSON plan always creates a spool")),
         };
-        write_json(&report)?;
+        write_report(
+            &report,
+            spool.as_ref().expect("JSON plan always creates a spool"),
+        )?;
         return Ok(());
     }
 
@@ -362,7 +352,7 @@ fn absorb_chunk(
             sample.push(proposed.clone());
         }
         if let Some(writer) = spool.as_mut() {
-            serde_json::to_writer(
+            fileid_json::to_writer(
                 &mut *writer,
                 &to_ipc_move(&proposed, identities.get(&proposed.file_id)),
             )
@@ -393,11 +383,37 @@ fn resolve_library_root(conn: &rusqlite::Connection, root: Option<PathBuf>) -> R
     Ok(common)
 }
 
-fn write_json(value: &impl Serialize) -> Result<()> {
+/// Writes `head` with a trailing `"moves"` array streamed from the spool, so a large plan is never held in memory.
+fn write_report(head: &impl fileid_json::ToJson, spool: &PlanSpool) -> Result<()> {
+    let moves = spool.iter()?;
     let stdout = std::io::stdout();
-    let mut lock = stdout.lock();
-    serde_json::to_writer(&mut lock, value).context("writing JSON output")?;
-    lock.write_all(b"\n").context("finishing JSON output")?;
+    let mut out = BufWriter::new(stdout.lock());
+    let mut buf = Vec::with_capacity(512);
+    head.write_json(&mut buf);
+    buf.pop();
+    buf.extend_from_slice(b",\"moves\":[");
+    for (index, move_result) in moves.enumerate() {
+        let m = move_result?;
+        if index > 0 {
+            buf.push(b',');
+        }
+        fileid_json::ToJson::write_json(
+            &fileid_json::json!({
+                "fileId": m.file_id,
+                "source": m.source,
+                "destination": m.destination,
+                "category": m.category,
+                "confidence": m.confidence,
+                "reason": m.reason,
+            }),
+            &mut buf,
+        );
+        out.write_all(&buf).context("writing JSON output")?;
+        buf.clear();
+    }
+    buf.extend_from_slice(b"]}\n");
+    out.write_all(&buf).context("writing JSON output")?;
+    out.flush().context("finishing JSON output")?;
     Ok(())
 }
 
@@ -423,7 +439,7 @@ fn apply_spooled(
     } = options;
     if move_count == 0 {
         if ctx.json {
-            print_json(&serde_json::json!({
+            print_json(&fileid_json::json!({
                 "command": "restructure", "mode": "apply", "moveCount": 0, "dryRun": dry_run,
             }));
         } else {
@@ -443,16 +459,18 @@ fn apply_spooled(
     let dry_run_notice = refusal.map(|sentence| format!("{sentence} Apply would be refused."));
 
     if ctx.json && dry_run {
-        write_json(&DryRunReport {
-            command: "restructure",
-            mode: "apply",
-            dry_run: true,
-            use_symlinks: symlinks,
-            library_root: library_root.to_string_lossy().into_owned(),
-            move_count,
-            apply_refused: dry_run_notice.clone(),
-            moves: SpoolMoves(spool),
-        })?;
+        write_report(
+            &DryRunReport {
+                command: "restructure",
+                mode: "apply",
+                dry_run: true,
+                use_symlinks: symlinks,
+                library_root: library_root.to_string_lossy().into_owned(),
+                move_count,
+                apply_refused: dry_run_notice.clone(),
+            },
+            spool,
+        )?;
         return Ok(());
     }
 
@@ -520,7 +538,7 @@ fn apply_spooled(
     );
     if !ctx.confirm(&prompt, yes) {
         if ctx.json {
-            print_json(&serde_json::json!({
+            print_json(&fileid_json::json!({
                 "command": "restructure", "mode": "apply", "aborted": true,
                 "reason": "not_confirmed",
             }));
@@ -546,7 +564,7 @@ fn apply_spooled(
     let first_failure = applier.take_first_failure();
 
     if ctx.json {
-        print_json(&serde_json::json!({
+        print_json(&fileid_json::json!({
             "command": "restructure", "mode": "apply", "dryRun": false,
             "useSymlinks": symlinks,
             "applied": result.applied,

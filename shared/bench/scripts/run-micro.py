@@ -9,7 +9,7 @@ job raises the load average itself. Runs alternate which side goes first so neit
 cache or thermal state.
 
 usage: run-micro.py <scratch dir> <results prefix> <component> [component ...]
-components: hash zip hex mem walk walk-system walk-cold log ann ann-small http pdf video jpeg base64 dirlist mpmc civil_time locks parallel
+components: hash zip hex mem walk walk-system walk-cold log ann ann-small http pdf video jpeg base64 dirlist mpmc civil_time locks parallel json
 """
 import json, os, subprocess, sys, time
 
@@ -190,5 +190,7 @@ for component in components:
         pair("locks", [f"{target}/new_locks"], [f"{target}/old_locks"])
     elif component == "parallel":
         pair("parallel", [f"{target}/new_parallel"], [f"{target}/old_parallel"])
+    elif component == "json":
+        pair("json", [f"{target}/new_json"], [f"{target}/old_json"])
     else:
         raise SystemExit(f"unknown component {component}")

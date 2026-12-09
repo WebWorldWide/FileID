@@ -35,14 +35,14 @@ fn vector(axis: usize) -> Vec<f32> {
     vector[axis] = 1.0;
     vector
 }
-fn request(value: serde_json::Value) -> CatalogRequest {
-    serde_json::from_value(value).unwrap()
+fn request(value: fileid_json::Value) -> CatalogRequest {
+    fileid_json::from_value(value).unwrap()
 }
 fn seed() -> CatalogRequest {
-    request(serde_json::json!({"requestID":"semantic","action":"search","searchMode":"semantic","fileID":1}))
+    request(fileid_json::json!({"requestID":"semantic","action":"search","searchMode":"semantic","fileID":1}))
 }
 fn control(action: &str) -> CatalogRequest {
-    request(serde_json::json!({"requestID":"control","action":action,"jobID":CatalogIndex::job_id()}))
+    request(fileid_json::json!({"requestID":"control","action":action,"jobID":CatalogIndex::job_id()}))
 }
 fn wait(index: &CatalogIndex) {
     // The Intel macOS runner needed more than 20 s under the full parallel suite.
@@ -85,7 +85,7 @@ fn semantic_hybrid_scope_exclusions_and_changed_sources_are_real() {
     );
     index.writer.lock().execute("INSERT INTO catalog_passages(id,file_id,text,source_revision,model_version,confidence) VALUES('chapter',2,'birthday gifts','fixture','user',1)",[]).unwrap();
     let mut hybrid = request(
-        serde_json::json!({"requestID":"hybrid","action":"search","query":"birthday","searchMode":"hybrid","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
+        fileid_json::json!({"requestID":"hybrid","action":"search","query":"birthday","searchMode":"hybrid","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
     );
     let hits = index.search(&hybrid).unwrap().hits;
     assert_eq!(hits[0].file_id, 2);
@@ -180,7 +180,7 @@ fn graph_roundtrip_is_restored_and_corruption_rebuilds() {
             .unwrap(),
         checkpoint
     );
-    let manifest: Manifest = serde_json::from_slice(&manifest).unwrap();
+    let manifest: Manifest = fileid_json::from_slice(&manifest).unwrap();
     let graph_path = index.directory.join(format!("{}.graph", manifest.graph_hash));
     std::fs::write(&graph_path, b"corrupt").unwrap();
     let rebuilding = CatalogIndex::with_scheduler(
@@ -216,19 +216,19 @@ fn incompatible_model_nonce_dimension_and_topology_never_restore() {
     let latest = revision(&conn).unwrap();
     let original = std::fs::read(index.manifest_path()).unwrap();
     for field in ["model", "dimension", "revision"] {
-        let mut value: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        let mut value: fileid_json::Value = fileid_json::from_slice(&original).unwrap();
         value[field] = match field {
-            "model" => serde_json::json!("mobileclip_s2"),
-            "dimension" => serde_json::json!(128),
+            "model" => fileid_json::json!("mobileclip_s2"),
+            "dimension" => fileid_json::json!(128),
             _ => {
-                serde_json::json!({"instance":latest.instance,"generation":latest.generation,"nonce":"wrong"})
+                fileid_json::json!({"instance":latest.instance,"generation":latest.generation,"nonce":"wrong"})
             }
         };
-        std::fs::write(index.manifest_path(), serde_json::to_vec(&value).unwrap()).unwrap();
+        std::fs::write(index.manifest_path(), fileid_json::to_vec(&value).unwrap()).unwrap();
         assert!(index.load(&conn, &latest).is_err());
     }
     std::fs::write(index.manifest_path(), &original).unwrap();
-    let manifest: Manifest = serde_json::from_slice(&original).unwrap();
+    let manifest: Manifest = fileid_json::from_slice(&original).unwrap();
     assert_eq!(manifest.format, snapshot::VERSION);
     let graph_path = index.directory.join(format!("{}.graph", manifest.graph_hash));
     let bytes = std::fs::read(graph_path).unwrap();
@@ -275,7 +275,7 @@ fn coalesced_jobs_pause_resume_cancel_and_restart_without_writer_lock() {
     assert_eq!(state(&index), "paused");
     assert!(index.search(&seed()).is_err());
     drop(lease);
-    let keyword = request(serde_json::json!({"requestID":"keyword","action":"search","query":"birthday"}));
+    let keyword = request(fileid_json::json!({"requestID":"keyword","action":"search","query":"birthday"}));
     assert_eq!(index.search(&keyword).unwrap().hits.len(), 1);
     let lease = index
         .scheduler
@@ -442,7 +442,7 @@ fn admission_defers_durably_without_false_completion_or_keyword_loss() {
     wait(&unavailable);
     assert_eq!(state(&unavailable), "paused");
     assert!(unavailable.state.lock().cache.is_none());
-    let keyword = request(serde_json::json!({"requestID":"keyword","action":"search","query":"birthday"}));
+    let keyword = request(fileid_json::json!({"requestID":"keyword","action":"search","query":"birthday"}));
     assert_eq!(unavailable.search(&keyword).unwrap().hits.len(), 1);
     assert!(!unavailable.manifest_path().exists());
     unavailable.shutdown();
@@ -453,7 +453,7 @@ fn admission_defers_durably_without_false_completion_or_keyword_loss() {
 fn cold_responses_match_schema_and_do_not_claim_similarity_completion() {
     let (_directory, index) = fixture();
     let hybrid = request(
-        serde_json::json!({"requestID":"hybrid","action":"search","searchMode":"hybrid","query":"birthday","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
+        fileid_json::json!({"requestID":"hybrid","action":"search","searchMode":"hybrid","query":"birthday","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
     );
     let response = index.search(&hybrid).unwrap();
     assert_eq!(response.status, "ok");
@@ -461,12 +461,12 @@ fn cold_responses_match_schema_and_do_not_claim_similarity_completion() {
     assert_eq!(response.hits[0].file_id, 2);
     assert!(response.message.as_deref().unwrap().contains("Keyword results only"));
     assert!(response.jobs.iter().any(|job| job.kind == "catalogIndex"));
-    let schema: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../../shared/ipc-schema/ipc.schema.json")).unwrap();
+    let schema: fileid_json::Value =
+        fileid_json::from_str(include_str!("../../../../../shared/ipc-schema/ipc.schema.json")).unwrap();
     let statuses = schema["$defs"]["CatalogResponse"]["properties"]["status"]["enum"]
         .as_array()
         .unwrap();
-    assert!(statuses.contains(&serde_json::to_value(&response).unwrap()["status"]));
+    assert!(statuses.contains(&fileid_json::to_value(&response).unwrap()["status"]));
     wait(&index);
     index.close();
     let (_directory, semantic) = fixture();
@@ -475,7 +475,7 @@ fn cold_responses_match_schema_and_do_not_claim_similarity_completion() {
     assert!(response.hits.is_empty());
     assert!(response.message.as_deref().unwrap().contains("not available yet"));
     assert!(!response.jobs.is_empty());
-    assert!(statuses.contains(&serde_json::to_value(&response).unwrap()["status"]));
+    assert!(statuses.contains(&fileid_json::to_value(&response).unwrap()["status"]));
     semantic.close();
 }
 #[test]
@@ -549,7 +549,7 @@ fn invalid_cache_candidates_are_rejected_before_constrained_memory_admission() {
     let (_directory, original) = fixture();
     ready(&original);
     for invalid in ["oversized", "model", "dimension", "revision"] {
-        let mut manifest: Manifest = serde_json::from_slice(&std::fs::read(original.manifest_path()).unwrap()).unwrap();
+        let mut manifest: Manifest = fileid_json::from_slice(&std::fs::read(original.manifest_path()).unwrap()).unwrap();
         let graph = original.directory.join(format!("{}.graph", manifest.graph_hash));
         std::fs::OpenOptions::new()
             .write(true)
@@ -567,7 +567,7 @@ fn invalid_cache_candidates_are_rejected_before_constrained_memory_admission() {
             "revision" => manifest.revision.nonce = "wrong".into(),
             _ => {}
         }
-        std::fs::write(original.manifest_path(), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        std::fs::write(original.manifest_path(), fileid_json::to_vec(&manifest).unwrap()).unwrap();
         let index = CatalogIndex::with_scheduler(
             original.writer.clone(),
             original.database.clone(),
@@ -600,7 +600,7 @@ fn invalid_cache_candidates_are_rejected_before_constrained_memory_admission() {
 fn bounded_corrupt_graph_with_compatible_manifest_rebuilds_under_constrained_memory() {
     let (_directory, original) = fixture();
     ready(&original);
-    let manifest: Manifest = serde_json::from_slice(&std::fs::read(original.manifest_path()).unwrap()).unwrap();
+    let manifest: Manifest = fileid_json::from_slice(&std::fs::read(original.manifest_path()).unwrap()).unwrap();
     let graph = original.directory.join(format!("{}.graph", manifest.graph_hash));
     std::fs::OpenOptions::new()
         .write(true)
@@ -642,19 +642,19 @@ fn capture_window_keeps_files_inside_it_and_rejects_backwards_ranges() {
         conn.execute("UPDATE files SET created_at=1000 WHERE id=1", []).unwrap();
         conn.execute("UPDATE files SET created_at=2000 WHERE id=3", []).unwrap();
     }
-    let ids = |extra: serde_json::Value| {
-        let mut body = serde_json::json!({"requestID":"window","action":"search","query":"fixture"});
+    let ids = |extra: fileid_json::Value| {
+        let mut body = fileid_json::json!({"requestID":"window","action":"search","query":"fixture"});
         body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         let mut hits = index.search(&request(body)).unwrap().hits.iter().map(|h| h.file_id).collect::<Vec<_>>();
         hits.sort_unstable();
         hits
     };
-    assert_eq!(ids(serde_json::json!({})), vec![1, 3, 5]);
-    assert_eq!(ids(serde_json::json!({"capturedFrom": 500, "capturedTo": 1500})), vec![1]);
-    assert_eq!(ids(serde_json::json!({"capturedTo": 1500})), vec![1, 5]);
-    assert_eq!(ids(serde_json::json!({"capturedFrom": 1500})), vec![3]);
-    assert_eq!(ids(serde_json::json!({"capturedFrom": 0, "capturedTo": 9999, "limit": 2})).len(), 2);
-    let backwards = request(serde_json::json!({"requestID":"bad","action":"search","query":"fixture","capturedFrom":5000,"capturedTo":1000}));
+    assert_eq!(ids(fileid_json::json!({})), vec![1, 3, 5]);
+    assert_eq!(ids(fileid_json::json!({"capturedFrom": 500, "capturedTo": 1500})), vec![1]);
+    assert_eq!(ids(fileid_json::json!({"capturedTo": 1500})), vec![1, 5]);
+    assert_eq!(ids(fileid_json::json!({"capturedFrom": 1500})), vec![3]);
+    assert_eq!(ids(fileid_json::json!({"capturedFrom": 0, "capturedTo": 9999, "limit": 2})).len(), 2);
+    let backwards = request(fileid_json::json!({"requestID":"bad","action":"search","query":"fixture","capturedFrom":5000,"capturedTo":1000}));
     assert!(index.search(&backwards).is_err());
 }
 #[test]
@@ -670,7 +670,7 @@ fn capture_window_reaches_files_beyond_the_ranked_hundred() {
             .unwrap();
         }
     }
-    let body = serde_json::json!({"requestID":"old","action":"search","query":"harbor","capturedTo":200});
+    let body = fileid_json::json!({"requestID":"old","action":"search","query":"harbor","capturedTo":200});
     let hits = index.search(&request(body)).unwrap().hits;
     assert_eq!(hits.len(), 20, "all 20 old harbor photos, not only those in the ranked hundred");
     assert!(hits.iter().all(|hit| hit.file_id >= 380));
@@ -682,9 +682,9 @@ fn text_search_puts_good_matches_first_and_keyword_evidence_makes_a_file_good_wi
     let path = directory.0.join("catalog.sqlite");
     let writer = Arc::new(Mutex::new(db::open_writer(&path).unwrap()));
     let index = CatalogIndex::with_scheduler(writer, path, directory.0.join("index"), ResourceScheduler::new(|| (16384, 12000), 1, 1));
-    let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../shared/test-corpus/search-strength.json")).unwrap();
+    let fixture: fileid_json::Value = fileid_json::from_str(include_str!("../../../../../shared/test-corpus/search-strength.json")).unwrap();
     let case = &fixture["cases"][0];
-    let dense = |sparse: &serde_json::Value| {
+    let dense = |sparse: &fileid_json::Value| {
         let mut vector = vec![0f32; 512];
         for (key, value) in sparse.as_object().unwrap() {
             vector[key.parse::<usize>().unwrap()] = value.as_f64().unwrap() as f32;
@@ -700,7 +700,7 @@ fn text_search_puts_good_matches_first_and_keyword_evidence_makes_a_file_good_wi
         conn.execute("INSERT INTO clip_embeddings(file_id,embedding,model) VALUES(?1,?2,?3)", params![id, blob, clip_space::model_id()]).unwrap();
     }
     let query = dense(&case["query"]);
-    let semantic = request(serde_json::json!({"requestID":"s","action":"search","query":"zebra","searchMode":"semantic","queryVector":query,"embeddingModel":clip_space::model_id(),"limit":10}));
+    let semantic = request(fileid_json::json!({"requestID":"s","action":"search","query":"zebra","searchMode":"semantic","queryVector":query,"embeddingModel":clip_space::model_id(),"limit":10}));
     assert_eq!(index.judged(&semantic, &|_| None).unwrap().response.status, "error");
     wait(&index);
     let found = index.judged(&semantic, &|_| None).unwrap();
@@ -709,11 +709,11 @@ fn text_search_puts_good_matches_first_and_keyword_evidence_makes_a_file_good_wi
     let weak: std::collections::HashSet<i64> = ids("order").into_iter().filter(|id| !strong.contains(id)).collect();
     assert_eq!(found.weak, Some(weak));
     assert_eq!(found.response.message.as_deref(), Some("3 matches (3 strong visual), 1 weaker."));
-    let hybrid = request(serde_json::json!({"requestID":"h","action":"search","query":"dog","searchMode":"hybrid","queryVector":query,"embeddingModel":clip_space::model_id(),"limit":10,"resultScope":"files"}));
+    let hybrid = request(fileid_json::json!({"requestID":"h","action":"search","query":"dog","searchMode":"hybrid","queryVector":query,"embeddingModel":clip_space::model_id(),"limit":10,"resultScope":"files"}));
     let mixed = index.judged(&hybrid, &|_| None).unwrap();
     assert_eq!(mixed.weak, Some(std::collections::HashSet::new()));
     assert_eq!(mixed.response.message.as_deref(), Some("4 matches (3 strong visual)."));
-    let seeded = index.judged(&request(serde_json::json!({"requestID":"f","action":"search","searchMode":"semantic","fileID":1})), &|_| None).unwrap();
+    let seeded = index.judged(&request(fileid_json::json!({"requestID":"f","action":"search","searchMode":"semantic","fileID":1})), &|_| None).unwrap();
     assert!(seeded.weak.is_none());
     assert_eq!(seeded.response.message.as_deref(), Some("Visual similarity results."));
 }
@@ -773,7 +773,7 @@ fn small_changes_ride_beside_the_graph_and_survive_a_restart() {
     assert_eq!(advanced.removed, HashSet::from([2]));
     assert_eq!(seeded_ids(&index), vec![50, 3]);
 
-    let manifest: Manifest = serde_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
+    let manifest: Manifest = fileid_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
     assert_eq!(Some(&manifest.graph_hash), built.saved.lock().graph_hash.as_ref(), "the graph file is not rewritten for a small change");
     let delta = manifest.delta_hash.clone().expect("changes are saved beside the graph");
     let files = |extension: &str| {
@@ -791,7 +791,7 @@ fn small_changes_ride_beside_the_graph_and_survive_a_restart() {
     assert_eq!(restored.added.len(), 1);
     assert_eq!(restored.removed, HashSet::from([2]));
     assert_eq!(seeded_ids(&restarted), vec![50, 3]);
-    assert_eq!(std::fs::read(index.manifest_path()).unwrap(), serde_json::to_vec(&manifest).unwrap(), "a restart at the same revision writes nothing");
+    assert_eq!(std::fs::read(index.manifest_path()).unwrap(), fileid_json::to_vec(&manifest).unwrap(), "a restart at the same revision writes nothing");
 
     let delta_path = index.directory.join(format!("{delta}.delta"));
     let mut bytes = std::fs::read(&delta_path).unwrap();
@@ -819,7 +819,7 @@ fn a_change_that_returns_to_the_indexed_vector_needs_no_extra_entry() {
     let cache = index.state.lock().cache.clone().unwrap();
     assert_eq!(cache.pending(), 0);
     assert_eq!(seeded_ids(&index), vec![2, 3]);
-    let manifest: Manifest = serde_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
+    let manifest: Manifest = fileid_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
     assert!(manifest.delta_hash.is_none());
     index.close();
 }
@@ -881,7 +881,7 @@ fn many_changes_rebuild_the_graph_once_and_fold_them_in() {
     assert!(!Arc::ptr_eq(&rebuilt.graph, &built.graph));
     assert_eq!(rebuilt.pending(), 0);
     assert_eq!(rebuilt.graph.values.len(), 3 + MIN_PENDING_BEFORE_REBUILD + 1);
-    let manifest: Manifest = serde_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
+    let manifest: Manifest = fileid_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
     assert!(manifest.delta_hash.is_none());
     assert_ne!(Some(&manifest.graph_hash), built.saved.lock().graph_hash.as_ref());
     let hits = seeded_ids(&index);
@@ -922,19 +922,19 @@ fn a_snapshot_from_an_older_engine_is_ignored_and_rebuilt_in_the_current_format(
     let (_directory, index) = fixture();
     ready(&index);
     let cache = index.state.lock().cache.clone().unwrap();
-    let current: Manifest = serde_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
+    let current: Manifest = fileid_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
     let older = b"a graph in an older layout";
     let older_hash = clip_space::digest(older);
     std::fs::remove_file(index.directory.join(format!("{}.graph", current.graph_hash))).unwrap();
     std::fs::write(index.directory.join(format!("{older_hash}.graph")), older).unwrap();
-    let manifest = serde_json::json!({"model": current.model, "dimension": current.dimension, "revision": current.revision, "graph_hash": older_hash, "format": snapshot::VERSION - 1});
-    std::fs::write(index.manifest_path(), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let manifest = fileid_json::json!({"model": current.model, "dimension": current.dimension, "revision": current.revision, "graph_hash": older_hash, "format": snapshot::VERSION - 1});
+    std::fs::write(index.manifest_path(), fileid_json::to_vec(&manifest).unwrap()).unwrap();
     index.close();
 
     let rebuilt = CatalogIndex::with_scheduler(index.writer.clone(), index.database.clone(), index.directory.clone(), index.scheduler.clone());
     ready(&rebuilt);
     assert_eq!(seeded_ids(&rebuilt), vec![2, 3]);
-    let manifest: Manifest = serde_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
+    let manifest: Manifest = fileid_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
     assert_eq!(manifest.format, snapshot::VERSION);
     assert_eq!(manifest.graph_hash, current.graph_hash, "the rebuilt graph is the one the first build wrote");
     assert!(!index.directory.join(format!("{older_hash}.graph")).exists(), "the older snapshot is removed once the new one is saved");
@@ -947,7 +947,7 @@ fn a_snapshot_from_an_older_engine_is_ignored_and_rebuilt_in_the_current_format(
 fn truncated_and_damaged_binary_snapshots_are_refused_without_panicking() {
     let (_directory, index) = fixture();
     ready(&index);
-    let manifest: Manifest = serde_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
+    let manifest: Manifest = fileid_json::from_slice(&std::fs::read(index.manifest_path()).unwrap()).unwrap();
     let bytes = std::fs::read(index.directory.join(format!("{}.graph", manifest.graph_hash))).unwrap();
     let shape = CatalogIndex::shape();
     assert!(snapshot::read_graph(&bytes[..], bytes.len() as u64, &manifest.graph_hash, &shape).is_ok());
@@ -1059,7 +1059,7 @@ fn a_small_catalog_is_ranked_exactly_before_its_graph_is_built() {
     assert_eq!(state(&index), "completed", "the graph is built behind the first answer");
     index.state.lock().cache = None;
     let hybrid = request(
-        serde_json::json!({"requestID":"hybrid","action":"search","searchMode":"hybrid","query":"birthday","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
+        fileid_json::json!({"requestID":"hybrid","action":"search","searchMode":"hybrid","query":"birthday","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
     );
     let response = index.search(&hybrid).unwrap();
     assert_eq!(response.status, "ok");
@@ -1080,7 +1080,7 @@ fn a_catalog_past_the_exact_limit_still_answers_with_keyword_rows_while_the_grap
     // Hold the build open so both searches see it in progress; a fast runner would otherwise finish it between them.
     index.state.lock().worker = Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
     let hybrid = request(
-        serde_json::json!({"requestID":"hybrid","action":"search","searchMode":"hybrid","query":"birthday","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
+        fileid_json::json!({"requestID":"hybrid","action":"search","searchMode":"hybrid","query":"birthday","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
     );
     let response = index.search(&hybrid).unwrap();
     assert_eq!(response.status, "ok");
@@ -1103,7 +1103,7 @@ fn a_paused_index_job_still_gives_hybrid_search_its_keyword_rows_on_a_catalog_pa
         )
         .unwrap();
     let hybrid = request(
-        serde_json::json!({"requestID":"hybrid","action":"search","searchMode":"hybrid","query":"birthday","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
+        fileid_json::json!({"requestID":"hybrid","action":"search","searchMode":"hybrid","query":"birthday","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
     );
     let response = index.search(&hybrid).unwrap();
     assert_eq!(response.status, "ok");
@@ -1141,7 +1141,7 @@ fn exact_scan_and_build_times() {
             tx.commit().unwrap();
         }
         let hybrid = request(
-            serde_json::json!({"requestID":"hybrid","action":"search","searchMode":"hybrid","query":"generated","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
+            fileid_json::json!({"requestID":"hybrid","action":"search","searchMode":"hybrid","query":"generated","queryVector":vector(0),"embeddingModel":clip_space::model_id()}),
         );
         let started = std::time::Instant::now();
         let cold = index.search(&hybrid).unwrap();

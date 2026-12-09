@@ -110,7 +110,7 @@ pub(crate) fn enqueue(conn: &Connection, request: &CatalogRequest) -> Result<Cat
 
 fn queue_job(conn: &Connection) -> Result<()> {
     let stamp = now();
-    let recipe = serde_json::json!({"version": VERSION, "model": model()}).to_string();
+    let recipe = fileid_json::json!({"version": VERSION, "model": model()}).to_string();
     conn.execute(
         "INSERT OR IGNORE INTO catalog_jobs(id,kind,file_ids_json,recipe_json,state,priority,created_at,updated_at) VALUES(?1,?2,'[]',?3,'queued',0,?4,?4)",
         params![JOB_ID, JOB_KIND, recipe, stamp],
@@ -223,7 +223,7 @@ pub(crate) fn proposals(conn: &Connection, request: &CatalogRequest) -> Result<C
     let mut groups = Vec::new();
     for (key, media, relation, members, evidence, similarity, captured_at) in rows {
         let (Ok(members), Ok(evidence)) =
-            (serde_json::from_str::<Vec<i64>>(&members), serde_json::from_str::<Vec<String>>(&evidence))
+            (fileid_json::from_str::<Vec<i64>>(&members), fileid_json::from_str::<Vec<String>>(&evidence))
         else {
             continue;
         };
@@ -508,7 +508,7 @@ fn process(conn: &mut Connection, session: &Session, processed: usize, total: us
     require_running(&tx)?;
     let proposals = cluster(&tx, session)?;
     let members =
-        serde_json::to_string(&session.files.iter().map(|f| f.id).collect::<Vec<_>>())?;
+        fileid_json::to_string(&session.files.iter().map(|f| f.id).collect::<Vec<_>>())?;
     tx.execute(
         "DELETE FROM take_proposals WHERE session=?1 OR session IN (SELECT session FROM take_proposal_files WHERE file_id IN (SELECT value FROM json_each(?2)))",
         params![session.key, members],
@@ -522,8 +522,8 @@ fn process(conn: &mut Connection, session: &Session, processed: usize, total: us
                 session.key,
                 session.media,
                 proposal.relation,
-                serde_json::to_string(&proposal.file_ids)?,
-                serde_json::to_string(&proposal.evidence)?,
+                fileid_json::to_string(&proposal.file_ids)?,
+                fileid_json::to_string(&proposal.evidence)?,
                 proposal.similarity,
                 proposal.captured_at,
                 stamp
@@ -536,7 +536,7 @@ fn process(conn: &mut Connection, session: &Session, processed: usize, total: us
             params![file.id, session.key, file.fingerprint],
         )?;
     }
-    let checkpoint = serde_json::json!({"processed": processed, "total": total}).to_string();
+    let checkpoint = fileid_json::json!({"processed": processed, "total": total}).to_string();
     tx.execute(
         "UPDATE catalog_jobs SET checkpoint_json=?1,progress=?2,updated_at=?3 WHERE id=?4 AND state='running'",
         params![checkpoint, (processed as f64 / total.max(1) as f64).min(0.99), stamp, JOB_ID],
@@ -548,7 +548,7 @@ fn process(conn: &mut Connection, session: &Session, processed: usize, total: us
 fn finish(conn: &mut Connection, keys: &[String]) -> Result<()> {
     let tx = conn.transaction()?;
     require_running(&tx)?;
-    let keys = serde_json::to_string(keys)?;
+    let keys = fileid_json::to_string(keys)?;
     tx.execute("DELETE FROM take_proposals WHERE session NOT IN (SELECT value FROM json_each(?1))", [&keys])?;
     tx.execute("DELETE FROM take_proposal_files WHERE session NOT IN (SELECT value FROM json_each(?1))", [&keys])?;
     tx.commit()?;

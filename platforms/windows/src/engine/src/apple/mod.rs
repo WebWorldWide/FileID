@@ -179,7 +179,7 @@ pub fn finder_tags(path: &Path) -> crate::util::error::Result<Vec<String>> {
         return Err(adapter_error(error, "could not read Finder tags"));
     };
     drop(take_string(error));
-    Ok(serde_json::from_slice(&json)?)
+    Ok(fileid_json::from_slice(&json)?)
 }
 
 pub fn set_finder_tags(path: &Path, tags: &[String]) -> crate::util::error::Result<()> {

@@ -32,10 +32,10 @@ async fn main() {
         })
         .await;
         let line = match result {
-            Ok(benchmark) => serde_json::json!({ "model": kind, "benchmark": benchmark }),
+            Ok(benchmark) => fileid_json::json!({ "model": kind, "benchmark": benchmark }),
             Err(error) => {
                 failures += 1;
-                serde_json::json!({ "model": kind, "error": format!("{error:#}") })
+                fileid_json::json!({ "model": kind, "error": format!("{error:#}") })
             }
         };
         println!("{line}");

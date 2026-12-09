@@ -305,75 +305,90 @@ mod tests {
     use super::*;
     use crate::util::smart_name_style::{add_person_words, propose, Evidence, Options, Style};
 
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
     struct SampleCase {
         base: String,
         applied: String,
-        #[serde(default)]
         people: Vec<String>,
     }
 
-    #[derive(serde::Deserialize, Default)]
-    #[serde(rename_all = "camelCase")]
+    fileid_json::object!(de SampleCase {
+        base: "base",
+        applied: "applied",
+        people: "people" [default],
+    });
+
+    #[derive(Default)]
     struct Expected {
-        #[serde(default)]
         separator: Option<String>,
-        #[serde(default)]
         case: Option<String>,
-        #[serde(default)]
         leading_date: Option<String>,
-        #[serde(default)]
         trailing_date: Option<String>,
-        #[serde(default)]
         date_format: Option<String>,
-        #[serde(default)]
         omit_people: bool,
-        #[serde(default)]
         words: Option<usize>,
-        #[serde(default)]
         drop_words: Vec<String>,
     }
 
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
+    fileid_json::object!(de Expected {
+        separator: "separator" [default],
+        case: "case" [default],
+        leading_date: "leadingDate" [default],
+        trailing_date: "trailingDate" [default],
+        date_format: "dateFormat" [default],
+        omit_people: "omitPeople" [default],
+        words: "words" [default],
+        drop_words: "dropWords" [default],
+    });
+
     struct Proposal {
         style: String,
         max_length: usize,
-        #[serde(default)]
         include_people: bool,
-        #[serde(default)]
         include_event: bool,
-        #[serde(default)]
         include_date: bool,
         original: String,
-        #[serde(default)]
         stored_name: Option<String>,
-        #[serde(default)]
         tags: Vec<String>,
-        #[serde(default)]
         person_names: Vec<String>,
-        #[serde(default)]
         people: Vec<String>,
-        #[serde(default)]
         event: Option<String>,
-        #[serde(default)]
         date: Option<String>,
         expected: Option<String>,
         reason: String,
-        #[serde(default)]
         learned: Vec<String>,
     }
 
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
+    fileid_json::object!(de Proposal {
+        style: "style",
+        max_length: "maxLength",
+        include_people: "includePeople" [default],
+        include_event: "includeEvent" [default],
+        include_date: "includeDate" [default],
+        original: "original",
+        stored_name: "storedName" [default],
+        tags: "tags" [default],
+        person_names: "personNames" [default],
+        people: "people" [default],
+        event: "event" [default],
+        date: "date" [default],
+        expected: "expected",
+        reason: "reason",
+        learned: "learned" [default],
+    });
+
     struct Case {
         name: String,
         samples: Vec<SampleCase>,
         learned: Expected,
-        #[serde(default)]
         proposals: Vec<Proposal>,
     }
+
+    fileid_json::object!(de Case {
+        name: "name",
+        samples: "samples",
+        learned: "learned",
+        proposals: "proposals" [default],
+    });
 
     fn learned_of(expected: &Expected) -> Learned {
         Learned {
@@ -392,7 +407,7 @@ mod tests {
     fn shared_learning_cases() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../../shared/test-corpus/naming/learning-cases.json");
-        let cases: Vec<Case> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let cases: Vec<Case> = fileid_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert!(cases.len() >= 8);
         for case in cases {
             let samples: Vec<Sample> = case

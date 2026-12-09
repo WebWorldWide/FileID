@@ -26,7 +26,7 @@ pub(super) fn discover(
         (2..=10_000).contains(&ids.len()) && ids.iter().all(|id| *id > 0) && (1..=100).contains(&limit),
         "Invalid take suggestion request"
     );
-    let scope = serde_json::to_string(&ids)?;
+    let scope = fileid_json::to_string(&ids)?;
     let mut statement = conn.prepare(
         "SELECT f.id, f.path_text, f.created_at, f.content_hash, f.size_bytes, e.embedding
          FROM files f
@@ -146,11 +146,11 @@ mod tests {
         assert!(groups[0].similarity <= 1.0);
         let count: i64 = conn.query_row("SELECT COUNT(*) FROM catalog_events", [], |row| row.get(0)).unwrap();
         assert_eq!(count, 0);
-        let request = serde_json::from_value(serde_json::json!({
+        let request = fileid_json::from_value(fileid_json::json!({
             "requestID": "suggest", "action": "suggestTakeGroups", "fileIDs": [1, 2, 3, 4, 5, 6, 7]
         })).unwrap();
         let response = crate::commands::catalog::execute(&mut conn, &request).unwrap();
-        let wire = serde_json::to_value(response).unwrap();
+        let wire = fileid_json::to_value(response).unwrap();
         assert_eq!(wire["suggestedTakeGroups"][0]["members"][1]["fileID"], 2);
     }
 

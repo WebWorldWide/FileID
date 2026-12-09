@@ -58,7 +58,7 @@ pub fn store_path(state_root: &Path) -> PathBuf {
 fn load(state_root: &Path) -> Result<BTreeSet<String>> {
     let path = store_path(state_root);
     match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice::<Vec<String>>(&bytes)
+        Ok(bytes) => fileid_json::from_slice::<Vec<String>>(&bytes)
             .map(|keys| keys.into_iter().collect())
             .with_context(|| format!("parsing {}", path.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeSet::new()),
@@ -83,7 +83,7 @@ fn write(state_root: &Path, accepted: &BTreeSet<String>) -> Result<()> {
     std::fs::create_dir_all(state_root).with_context(|| format!("creating {}", state_root.display()))?;
     let path = store_path(state_root);
     let temp = path.with_extension(format!("json.tmp-{}", std::process::id()));
-    std::fs::write(&temp, serde_json::to_vec(&accepted.iter().collect::<Vec<_>>())?)
+    std::fs::write(&temp, fileid_json::to_vec(&accepted.iter().collect::<Vec<_>>())?)
         .with_context(|| format!("writing {}", temp.display()))?;
     if let Err(error) = std::fs::rename(&temp, &path) {
         let _ = std::fs::remove_file(&temp);
@@ -153,7 +153,7 @@ mod tests {
         record(&root, &gemma).unwrap();
         record(&root, &gemma).unwrap();
         assert!(is_accepted(&root, &gemma));
-        let stored: Vec<String> = serde_json::from_slice(&std::fs::read(store_path(&root)).unwrap()).unwrap();
+        let stored: Vec<String> = fileid_json::from_slice(&std::fs::read(store_path(&root)).unwrap()).unwrap();
         assert_eq!(stored, ["ModelLicenseAccepted:Gemma:2026-07-16"]);
         let rereviewed = LicensePolicy { reviewed_at: "2099-01-01", ..gemma };
         assert!(!is_accepted(&root, &rereviewed));
