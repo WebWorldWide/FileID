@@ -155,7 +155,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/apple/ffi.rs": "a50476fef9f79ca0485dfcde614eb6f4c7ed52834c0d8f209e6fd490d6f1095e",
   "platforms/windows/src/engine/src/util/civil_time.rs": "040a678871b0de99eaca81e9135131b5fbb563bb1d08ed7b266749d7b08ec3eb",
   "platforms/tui/src/term/sys_unix.rs": "f93a38c5bc50a61299dfea32758916f04f0783b6ecc16da5c75d152dc89037bc",
-  "platforms/tui/src/term/sys_windows.rs": "f1571c418fe278483ebe5666ddfc0b951fafc84dba6e3281018d99dd776ca00c",
+  "platforms/tui/src/term/sys_windows.rs": "2790423c7191a4011d6918e8ebc3aa41ce5bfdd0b65ddd9f410e3bdafa11a730",
   "shared/crates/fileid-rt/src/process.rs": "d3d0cd8f855765694ea64190abe20595efc15be6a8ad5fd61450074a57a4bf5c",
 }
 SAFE_NETWORK_CALLER_FILES = {
