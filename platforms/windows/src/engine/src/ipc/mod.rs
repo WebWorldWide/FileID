@@ -1001,29 +1001,34 @@ mod tests {
     }
 
     // Non-ASCII bytes, backslashes and quotes must survive an encoder round trip.
-    proptest::proptest! {
-        #[test]
-        fn start_scan_root_path_round_trips(path in "[\\PC]{1,200}") {
-            let cmd = IpcCommand {
-                id: "p-1".into(),
-                payload: CommandPayload::StartScan(StartScanPayload {
-                    root_path: path.clone(),
-                    root_bookmark: None,
-                    root_display: None,
-                    rescan: false,
-                    excluded_paths: None,
-                }),
-            };
-            let json = fileid_json::to_string(&cmd).expect("encode");
-            let decoded: IpcCommand = fileid_json::from_str(&json).expect("decode");
-            match decoded.payload {
-                CommandPayload::StartScan(p) => {
-                    proptest::prop_assert_eq!(p.root_path, path);
-                    proptest::prop_assert_eq!(p.root_display, None);
-                    proptest::prop_assert!(!p.rescan);
+    #[test]
+    fn start_scan_root_path_round_trips() {
+        crate::util::prop::check(
+            "start_scan_root_path_round_trips",
+            256,
+            |g| g.non_control_string(1..=200),
+            |path| {
+                let cmd = IpcCommand {
+                    id: "p-1".into(),
+                    payload: CommandPayload::StartScan(StartScanPayload {
+                        root_path: path.clone(),
+                        root_bookmark: None,
+                        root_display: None,
+                        rescan: false,
+                        excluded_paths: None,
+                    }),
+                };
+                let json = fileid_json::to_string(&cmd).expect("encode");
+                let decoded: IpcCommand = fileid_json::from_str(&json).expect("decode");
+                match decoded.payload {
+                    CommandPayload::StartScan(p) => {
+                        assert_eq!(&p.root_path, path);
+                        assert_eq!(p.root_display, None);
+                        assert!(!p.rescan);
+                    }
+                    other => panic!("expected StartScan, got {other:?}"),
                 }
-                other => proptest::prop_assert!(false, "expected StartScan, got {:?}", other),
-            }
-        }
+            },
+        );
     }
 }

@@ -18,6 +18,8 @@ pub mod user_message;
 pub mod hex;
 pub(crate) mod hmac;
 pub(crate) mod panic_guard;
+#[cfg(test)]
+pub(crate) mod prop;
 pub(crate) mod icc;
 pub(crate) mod hnsw_index;
 pub(crate) mod file_move;

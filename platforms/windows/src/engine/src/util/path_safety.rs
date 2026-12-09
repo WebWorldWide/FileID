@@ -952,71 +952,110 @@ mod tests {
         assert!(is_safe_windows_filename("COM10.txt"));
     }
 
-    proptest::proptest! {
-        #[test]
-        fn any_string_with_slash_is_rejected(s in "[a-zA-Z0-9./\\\\]{1,40}") {
+    #[test]
+    fn any_string_with_slash_is_rejected() {
+        use crate::util::prop::ALNUM;
+        let property = |s: &String| {
             if s.contains('/') || s.contains('\\') {
-                proptest::prop_assert!(!is_safe_windows_filename(&s));
+                assert!(!is_safe_windows_filename(s));
             }
-        }
+        };
+        property(&"A\\".to_owned());
+        let alphabet = format!("{ALNUM}./\\");
+        crate::util::prop::check("any_string_with_slash_is_rejected", 256, |g| g.string(&alphabet, 1..=40), property);
+    }
 
-        // Any leading or trailing whitespace must be rejected: Windows
-        // resolves "name " vs. "name" to different paths and the trim
-        // mismatch is exactly the bait for filesystem-rename ambiguity.
-        #[test]
-        fn leading_or_trailing_whitespace_rejected(
-            inner in "[a-zA-Z0-9_]{1,20}",
-            prefix in " {0,3}",
-            suffix in " {0,3}",
-        ) {
-            let s = format!("{prefix}{inner}{suffix}");
+    // Any leading or trailing whitespace must be rejected: Windows
+    // resolves "name " vs. "name" to different paths and the trim
+    // mismatch is exactly the bait for filesystem-rename ambiguity.
+    #[test]
+    fn leading_or_trailing_whitespace_rejected() {
+        use crate::util::prop::ALNUM;
+        let alphabet = format!("{ALNUM}_");
+        // Reserved device names are rejected by a separate rule.
+        let is_device = |inner: &str| {
             let upper = inner.to_uppercase();
-            let device = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-                || (upper.len() == 4 && (upper.starts_with("COM") || upper.starts_with("LPT")) && upper.as_bytes()[3].is_ascii_digit());
-            proptest::prop_assume!(!device, "reserved device names are rejected by a separate rule");
-            if !prefix.is_empty() || !suffix.is_empty() {
-                proptest::prop_assert!(!is_safe_windows_filename(&s));
-            } else {
-                proptest::prop_assert!(is_safe_windows_filename(&s));
-            }
-        }
+            matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+                || (upper.len() == 4 && (upper.starts_with("COM") || upper.starts_with("LPT")) && upper.as_bytes()[3].is_ascii_digit())
+        };
+        crate::util::prop::check(
+            "leading_or_trailing_whitespace_rejected",
+            256,
+            |g| {
+                let inner = loop {
+                    let inner = g.string(&alphabet, 1..=20);
+                    if !is_device(&inner) {
+                        break inner;
+                    }
+                };
+                (g.string(" ", 0..=3), inner, g.string(" ", 0..=3))
+            },
+            |(prefix, inner, suffix)| {
+                let s = format!("{prefix}{inner}{suffix}");
+                if !prefix.is_empty() || !suffix.is_empty() {
+                    assert!(!is_safe_windows_filename(&s));
+                } else {
+                    assert!(is_safe_windows_filename(&s));
+                }
+            },
+        );
+    }
 
-        // Case folding follows the filesystem: on case-INSENSITIVE volumes `C:\Users\Foo` and `c:\users\foo` must hash equal (no duplicate row after an Explorer rename); on case-SENSITIVE Linux, case-distinct paths must hash differently (else one shadows the other on UPSERT).
-        #[test]
-        fn stable_path_hash_case_sensitivity(
-            s in "[a-zA-Z0-9_./\\\\]{1,80}",
-        ) {
-            let lower = s.to_ascii_lowercase();
-            let upper = s.to_ascii_uppercase();
-            if cfg!(target_os = "linux") {
-                proptest::prop_assert_eq!(
-                    stable_path_hash(&lower) == stable_path_hash(&upper),
-                    lower == upper
-                );
-            } else {
-                proptest::prop_assert_eq!(stable_path_hash(&lower), stable_path_hash(&upper));
-            }
-        }
+    // Case folding follows the filesystem: on case-INSENSITIVE volumes `C:\Users\Foo` and `c:\users\foo` must hash equal (no duplicate row after an Explorer rename); on case-SENSITIVE Linux, case-distinct paths must hash differently (else one shadows the other on UPSERT).
+    #[test]
+    fn stable_path_hash_case_sensitivity() {
+        use crate::util::prop::ALNUM;
+        let alphabet = format!("{ALNUM}_./\\");
+        crate::util::prop::check(
+            "stable_path_hash_case_sensitivity",
+            256,
+            |g| g.string(&alphabet, 1..=80),
+            |s| {
+                let lower = s.to_ascii_lowercase();
+                let upper = s.to_ascii_uppercase();
+                if cfg!(target_os = "linux") {
+                    assert_eq!(stable_path_hash(&lower) == stable_path_hash(&upper), lower == upper);
+                } else {
+                    assert_eq!(stable_path_hash(&lower), stable_path_hash(&upper));
+                }
+            },
+        );
+    }
 
-        #[test]
-        fn stable_path_hash_is_deterministic(s in "[\\PC]{1,200}") {
-            proptest::prop_assert_eq!(stable_path_hash(&s), stable_path_hash(&s));
-        }
+    #[test]
+    fn stable_path_hash_is_deterministic() {
+        crate::util::prop::check(
+            "stable_path_hash_is_deterministic",
+            256,
+            |g| g.non_control_string(1..=200),
+            |s| assert_eq!(stable_path_hash(s), stable_path_hash(s)),
+        );
+    }
 
-        #[test]
-        fn reserved_device_names_are_rejected(
-            stem in "(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])",
-            case in 0u8..4,
-            ext in proptest::option::of("[a-z]{1,4}"),
-        ) {
-            let normalized: String = match case {
-                0 => stem.to_ascii_lowercase(),
-                1 => stem.to_ascii_uppercase(),
-                _ => stem.chars().enumerate().map(|(i, c)| if i % 2 == 0 { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() }).collect(),
-            };
-            let name = if let Some(e) = ext { format!("{normalized}.{e}") } else { normalized };
-            proptest::prop_assert!(!is_safe_windows_filename(&name), "reserved name {name} must be rejected");
-        }
+    #[test]
+    fn reserved_device_names_are_rejected() {
+        use crate::util::prop::{DIGITS, LOWER};
+        crate::util::prop::check(
+            "reserved_device_names_are_rejected",
+            256,
+            |g| {
+                let mut stem = g.pick(&["CON", "PRN", "AUX", "NUL", "COM", "LPT"]).to_owned();
+                if stem == "COM" || stem == "LPT" {
+                    stem.push_str(&g.string(DIGITS, 1..=1));
+                }
+                let ext = g.bool().then(|| g.string(LOWER, 1..=4));
+                (stem, g.range(0..=3), ext)
+            },
+            |(stem, case, ext)| {
+                let normalized: String = match case {
+                    0 => stem.to_ascii_lowercase(),
+                    1 => stem.to_ascii_uppercase(),
+                    _ => stem.chars().enumerate().map(|(i, c)| if i % 2 == 0 { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() }).collect(),
+                };
+                let name = if let Some(e) = ext { format!("{normalized}.{e}") } else { normalized };
+                assert!(!is_safe_windows_filename(&name), "reserved name {name} must be rejected");
+            },
+        );
     }
 
     /// Pin: `files.path_hash` values already stored in users' catalogs depend on DefaultHasher's algorithm; this fails if it ever changes.
