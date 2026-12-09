@@ -88,7 +88,7 @@ Archivo (variable font) -
   Runtime / asset; licence: OFL-1.1
   Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
   https://github.com/Omnibus-Type/Archivo
-  distribution: Archivo-Variable.ttf bundled with the app, the website, the Flatpak and the AppImage; Archivo-OFL.txt sits beside it
+  distribution: Archivo-Variable.ttf bundled with the app, the website, the Flatpak and the AppImage; Archivo-OFL.txt sits beside it. The app copies are modified under the OFL: the width axis's glyph variations are removed (the apps only vary weight); the website copy is unmodified
 
 Instrument Serif -
   Runtime / asset; licence: OFL-1.1
