@@ -45,6 +45,13 @@ class RepositoryTests(unittest.TestCase):
             failures = notices.check()
         self.assertTrue(any("unlisted-crate" in failure or "not in rust-crates.json" in failure for failure in failures))
 
+    def test_crate_in_no_lock_fails(self):
+        real = notices.load_crates
+        extra = {"name": "gone-crate", "version": "1.0.0", "license": "MIT", "elected": ["MIT"],
+                 "repository": "", "copyright": []}
+        with mock.patch.object(notices, "load_crates", lambda: real() + [extra]):
+            self.assertTrue(any("gone-crate 1.0.0" in failure for failure in notices.check()))
+
     def test_unlisted_swift_package_fails(self):
         real = notices.resolved_swift
         with mock.patch.object(notices, "resolved_swift", lambda: {**real(), "new-package": "1.0.0"}):

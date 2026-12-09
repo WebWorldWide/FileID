@@ -5832,3 +5832,11 @@ Not changed: mlx-swift-lm's Mistral3 path never inserts `[IMG_BREAK]`/`[IMG_END]
 - **Matroska cost.** Acceptance is decided exactly as before. Tags come from a `Tags` element met on the way to `Info` and `Tracks`, else from the SeekHead entry (following one chained SeekHead), else, only when the file has no SeekHead, from the next 64 top-level element headers. A SeekHead that lists no `Tags` is trusted, so files without tags cost no extra reads.
 - **ID3v1** is read only for MP3/MP2 and ADTS (one 128-byte read at the end), as Latin-1, and fills only fields that no ID3v2 tag gave, after the other tags.
 - **Golden data.** `expected.tsv` stays symphonia's record. Files whose output changed, and the new hand-built fixtures, are listed in `expected_added.tsv`. A test checks that only the new formats appear there and that symphonia's tags remain a subsequence of each changed file's output.
+
+## 2026-12-09 — `criterion` replaced by `benches/harness`; the timer calls out of line
+
+The 2026-05-16 entry adopted `criterion` (dev-only) for two engine benches. It brought 30 crates into the engine lockfile, among them clap, regex, ciborium and serde_json, for a median and a range. The in-tree timer gives the same numbers (`STATE.md` 2026-12-09) with none of them.
+
+**Why `call` is `#[inline(never)]`.** With the closure inlined into the sample loop, LLVM elided the `Vec` that `compute_dhash` allocates and frees per call, so the bench read 160 ns while the app pays 260 ns. A benchmark that is faster than the code it measures is wrong; one out-of-line call costs about a nanosecond and keeps every case honest.
+
+**Why no statistics beyond median and range.** The benches track regressions by eye on one machine. criterion's bootstrap intervals and change detection were never read in CI (benches do not run there), and its saved baselines live in `target/`, which CI discards.

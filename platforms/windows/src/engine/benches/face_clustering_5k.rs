@@ -1,7 +1,8 @@
 //! Face clustering on a synthetic 5K-face corpus; the O(n²) similarity pass is the hot loop. `cargo bench -p
 //! fileid-engine --bench face_clustering_5k`.
 
-use criterion::{criterion_group, criterion_main, Criterion};
+mod harness;
+
 use std::hint::black_box;
 use fileid_engine::pipeline::face_clustering::{cluster, FaceRow};
 
@@ -49,20 +50,8 @@ fn synthetic_faces(n: usize, cluster_size: usize) -> Vec<FaceRow> {
         .collect()
 }
 
-fn bench_cluster_5k(c: &mut Criterion) {
+fn main() {
     let faces = synthetic_faces(5000, 50);
-    // Sample size LOW: clustering 5K faces takes seconds, so criterion's default 100 samples would take minutes; 10
-    // gives a stable median.
-    let mut group = c.benchmark_group("face_clustering");
-    group.sample_size(10);
-    group.bench_function("cluster_5000_faces", |b| {
-        b.iter(|| {
-            let (assigns, anchors) = cluster(black_box(&faces));
-            black_box((assigns, anchors));
-        });
-    });
-    group.finish();
+    // Clustering 5K faces takes seconds; 10 samples give a stable median.
+    harness::Bench::from_args().run("face_clustering/cluster_5000_faces", 10, || cluster(black_box(&faces)));
 }
-
-criterion_group!(benches, bench_cluster_5k);
-criterion_main!(benches);

@@ -163,12 +163,19 @@ def check() -> list[str]:
     failures: list[str] = []
     crates = load_crates()
     inventory = {crate_key(entry): entry for entry in crates}
+    every_locked: set[tuple[str, str]] = set()
     for label, directory in LOCKS.items():
+        every_locked |= lock_packages(directory)
         missing = sorted(lock_packages(directory) - set(inventory))
         if missing:
             shown = ", ".join(f"{name} {version}" for name, version in missing[:8])
             failures.append(f"{directory}/Cargo.lock: {len(missing)} crates not in rust-crates.json "
                             f"(run gen_third_party_notices.py --refresh): {shown}")
+    stale = sorted(set(inventory) - every_locked)
+    if stale:
+        shown = ", ".join(f"{name} {version}" for name, version in stale[:8])
+        failures.append(f"rust-crates.json: {len(stale)} crates in no Cargo.lock "
+                        f"(run gen_third_party_notices.py --refresh): {shown}")
     for entry in crates:
         name = f"{entry['name']} {entry['version']}"
         elected = elect(entry["license"]) if entry.get("license") else None
@@ -372,9 +379,11 @@ def refresh(roots: list[str]) -> int:
     existing = {crate_key(entry): entry for entry in read_json(path)["crates"]} if path.is_file() else {}
     merged = dict(existing)
     unresolved: set[tuple[str, str]] = set()
+    every_locked: set[tuple[str, str]] = set()
     for root in roots:
         for directory in LOCKS.values():
             locked = lock_packages_at(Path(root) / directory)
+            every_locked |= locked
             resolved: dict[tuple[str, str], dict] = {}
             for target in REFRESH_TARGETS:
                 metadata = cargo_metadata_at(Path(root) / directory, target)
@@ -404,8 +413,8 @@ def refresh(roots: list[str]) -> int:
                 }
     for key in sorted(unresolved):
         print(f"cannot resolve offline and not in rust-crates.json: {key[0]} {key[1]}", file=sys.stderr)
-    entries = [merged[key] for key in sorted(merged)]
-    path.write_text(json.dumps({"crates": entries}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    entries = [merged[key] for key in sorted(merged) if key in every_locked]
+    path.write_text(json.dumps({"crates": entries}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"rust-crates.json: {len(entries)} crates")
     return 1 if unresolved else 0
 

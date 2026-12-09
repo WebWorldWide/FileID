@@ -1,7 +1,8 @@
 //! `compute_dhash` and `resize_rgb_nearest` on fixed synthetic buffers: pure CPU functions run for every image during
 //! scan, so a regression hits throughput linearly. `cargo bench -p fileid-engine --bench tagging_hashes`.
 
-use criterion::{criterion_group, criterion_main, Criterion, Throughput};
+mod harness;
+
 use fileid_engine::pipeline::decode::{compute_dhash, resize_rgb_nearest};
 use std::hint::black_box;
 
@@ -18,33 +19,16 @@ fn synthetic_rgb(size: usize) -> Vec<u8> {
     buf
 }
 
-fn bench_dhash(c: &mut Criterion) {
-    let mut group = c.benchmark_group("dhash");
-    for &size in &[64usize, 128, 256, 512] {
+fn main() {
+    let bench = harness::Bench::from_args();
+    for size in [64usize, 128, 256, 512] {
         let rgb = synthetic_rgb(size);
-        group.throughput(Throughput::Bytes((size * size * 3) as u64));
-        group.bench_function(format!("{size}x{size}"), |b| {
-            b.iter(|| {
-                let h = compute_dhash(black_box(&rgb), black_box(size), black_box(size));
-                black_box(h);
-            });
+        bench.run(&format!("dhash/{size}x{size}"), 100, || {
+            compute_dhash(black_box(&rgb), black_box(size), black_box(size))
         });
     }
-    group.finish();
-}
-
-fn bench_resize_nearest(c: &mut Criterion) {
-    let mut group = c.benchmark_group("resize_rgb_nearest");
     let rgb = synthetic_rgb(256);
-    group.throughput(Throughput::Bytes((256 * 256 * 3) as u64));
-    group.bench_function("256x256_to_9x8", |b| {
-        b.iter(|| {
-            let out = resize_rgb_nearest(black_box(&rgb), 256, 256, 9, 8);
-            black_box(out);
-        });
+    bench.run("resize_rgb_nearest/256x256_to_9x8", 100, || {
+        resize_rgb_nearest(black_box(&rgb), 256, 256, 9, 8)
     });
-    group.finish();
 }
-
-criterion_group!(benches, bench_dhash, bench_resize_nearest);
-criterion_main!(benches);
