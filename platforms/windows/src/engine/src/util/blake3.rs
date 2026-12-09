@@ -25,8 +25,9 @@ const IV: [u32; 8] = [
     0x5BE0_CD19,
 ];
 
+const PERMUTATION: [usize; 16] = [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8];
+
 const MSG_SCHEDULE: [[usize; 16]; 7] = {
-    const PERMUTATION: [usize; 16] = [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8];
     let mut schedule = [[0; 16]; 7];
     let mut i = 0;
     while i < 16 {
@@ -102,13 +103,18 @@ macro_rules! compress_state {
     }};
 }
 
-/// `compress_state!` with the rounds in a loop. The eight-lane NEON kernel uses it: 3 KB of code instead of 10 KB,
-/// for about 10% of bulk throughput.
+/// `compress_state!` with the rounds in a loop, the message permuted in place between rounds so every index stays
+/// constant and the words stay in registers. The eight-lane NEON kernel uses it: 3 KB of code instead of 10 KB, and
+/// as fast as unrolled there. The four-lane and scalar kernels stay unrolled: rolled, they lose 3% to 10%.
 #[cfg(target_arch = "aarch64")]
 macro_rules! compress_state_rolled {
     ($v:ident, $m:ident) => {{
-        for s in &MSG_SCHEDULE {
-            round!($v, $m, s);
+        let mut m = $m;
+        for round in 0..7 {
+            round!($v, m, &MSG_SCHEDULE[0]);
+            if round < 6 {
+                m = PERMUTATION.map(|i| m[i]);
+            }
         }
         feed_forward!($v)
     }};
@@ -196,7 +202,7 @@ mod portable {
 
 #[cfg(target_arch = "aarch64")]
 mod neon {
-    use super::{BLOCK_LEN, Backend, IV, MSG_SCHEDULE, OUT_LEN, block_flags};
+    use super::{BLOCK_LEN, Backend, IV, MSG_SCHEDULE, OUT_LEN, PERMUTATION, block_flags};
     use std::arch::aarch64::{
         uint32x4_t, vaddq_u32, vdupq_n_u32, veorq_u32, vld1q_u8, vld1q_u32, vqtbl1q_u8, vreinterpretq_u8_u32,
         vreinterpretq_u16_u32, vreinterpretq_u32_u8, vreinterpretq_u32_u16, vreinterpretq_u32_u64, vreinterpretq_u64_u32,
@@ -335,7 +341,7 @@ mod neon {
     /// Two independent four-lane groups interleaved: one group alone leaves the vector pipes idle while each
     /// dependent add, xor and rotate waits out its latency.
     mod pair {
-        use super::{BLOCK_LEN, IV, MSG_SCHEDULE, OUT_LEN, block_flags, lanes, message, store_cvs};
+        use super::{BLOCK_LEN, IV, MSG_SCHEDULE, OUT_LEN, PERMUTATION, block_flags, lanes, message, store_cvs};
         use std::arch::aarch64::{uint32x4_t, vdupq_n_u32};
 
         type P = (uint32x4_t, uint32x4_t);
