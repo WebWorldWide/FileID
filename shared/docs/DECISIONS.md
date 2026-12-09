@@ -5899,6 +5899,7 @@ On every path without `apple-adapters` (Windows WIC, Linux libheif tools, the pl
 ## 2026-12-09 — The apps ship Archivo without its width-axis outlines
 
 The apps vary Archivo by weight only, never by width, and the width axis's glyph variations were 387 KB of the 658 KB font. The bundled copies keep every table except `gvar`, which loses each tuple whose peak moves along `wdth`. At the default width this is exact (outlines and advances match the original on every glyph at eight weights, checked through CoreText). The axis stays declared rather than being removed, because removing it would also mean rewriting `fvar`, `avar`, `HVAR` and the GDEF variation store, which Windows and Linux text stacks could only be checked against on their own hardware. A width request now draws default-width outlines. If a UI ever needs a condensed or expanded Archivo, restore the unmodified file (the website copy is the original).
+
 ## 2026-12-09 — The Mac app ships MLX's JIT-mode Metal library (`agent/jit-metallib`)
 
 `ensure_mlx_metallib.sh` built MLX's full precompiled kernel library: 216 MB, more than half the Mac app. mlx-swift 0.33.0 compiles its C++ in MLX's JIT mode (SwiftPM builds `jit_kernels.cpp`, not `nojit_kernels.cpp`), so MLX generates and compiles almost every kernel at run time from sources compiled into the dylib, and looks up only a handful of names in the library. `-DMLX_METAL_JIT=ON` builds exactly that handful: 3.5 MB, in 12 s rather than 1–3 min.
