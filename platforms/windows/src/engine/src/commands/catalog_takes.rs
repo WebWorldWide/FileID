@@ -1,6 +1,6 @@
 use crate::ipc::{CatalogEvent, CatalogRequest, CatalogResponse, CatalogTake, CatalogTakeRecommendation};
 use crate::util::error::{bail, ensure, format_err, Result};
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use fileid_sqlite::{params, Connection, OptionalExtension, Transaction};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -226,7 +226,7 @@ fn list(conn: &Connection, query: Option<&str>) -> Result<Vec<CatalogEvent>> {
     let mut stmt = conn.prepare("SELECT id FROM catalog_events WHERE ?1='' OR instr(lower(title),lower(?1))>0 OR instr(lower(goal),lower(?1))>0 ORDER BY title,id LIMIT 100")?;
     let ids = stmt
         .query_map([query], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     ids.iter()
         .map(|id| event(conn, id)?.ok_or_else(|| format_err!("Event disappeared")))
         .collect()
@@ -246,7 +246,7 @@ fn event(conn: &Connection, id: &str) -> Result<Option<CatalogEvent>> {
     let mut stmt = conn.prepare("SELECT file_id FROM catalog_event_files WHERE event_id=?1 ORDER BY file_id")?;
     let file_ids = stmt
         .query_map([id], |r| r.get(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     Ok(Some(CatalogEvent {
         id: id.into(),
         title,
@@ -279,7 +279,7 @@ fn group(conn: &Connection, id: &str, result: &mut CatalogResponse) -> Result<()
                 stale: stored_stale.unwrap_or(false) || source_revision.is_some_and(|s| Some(s) != current),
             })
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     result.recommendation = Some(recommend(&event, &takes));
     result.events = Some(vec![event]);
     result.takes = Some(takes);

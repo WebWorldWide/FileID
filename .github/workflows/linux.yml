@@ -108,6 +108,12 @@ jobs:
           for crate in fileid-rt fileid-http; do
             (cd "$GITHUB_WORKSPACE/shared/crates/$crate" && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
           done
+      - name: SQLite binding crate — clippy and tests
+        working-directory: shared/crates/fileid-sqlite
+        # The parity test replays the rusqlite 0.43 golden against the bundled SQLite built by this crate.
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
 
       - name: JPEG decoder crate — clippy and tests
         working-directory: shared/crates/fileid-jpeg

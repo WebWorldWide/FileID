@@ -102,7 +102,7 @@ async fn async_main() -> Result<()> {
 
     // Open the DB up front so migrations apply and any failure surfaces before the app is told the engine is ready. Handlers share it as Arc<Mutex<..>>; it is checkpointed and closed on shutdown.
     let db_path = paths::db_path()?;
-    let (db_conn, db_open_error): (Option<std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>>, _) =
+    let (db_conn, db_open_error): (Option<std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>>, _) =
         match db::open_writer(&db_path) {
             Ok(c) => (Some(std::sync::Arc::new(crate::util::sync::Mutex::new(c))), None),
             Err(err) => {
@@ -966,7 +966,7 @@ fn idle_deep_analyze_rejection_event(
         .then(|| deep_analyze_rejection_event(model_kind))
 }
 
-type Writer = Arc<crate::util::sync::Mutex<rusqlite::Connection>>;
+type Writer = Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>;
 type Flag = Arc<std::sync::atomic::AtomicBool>;
 
 #[derive(Clone)]

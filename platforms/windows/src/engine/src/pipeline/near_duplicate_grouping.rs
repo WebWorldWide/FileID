@@ -256,7 +256,7 @@ pub fn decode_embedding(blob: &[u8]) -> Option<Vec<f32>> {
     Some(blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
 }
 
-pub fn load_items(conn: &rusqlite::Connection, ids: &[i64]) -> rusqlite::Result<Vec<Item>> {
+pub fn load_items(conn: &fileid_sqlite::Connection, ids: &[i64]) -> fileid_sqlite::Result<Vec<Item>> {
     let mut meta: Vec<(i64, String, Option<f64>, Option<u64>)> = Vec::new();
     let mut stmt = conn.prepare_cached(
         "SELECT id, path_text, created_at, phash FROM files WHERE id = ?1 AND kind = 'image'",
@@ -313,7 +313,7 @@ pub fn grouping_enabled() -> bool {
     std::env::var("FILEID_DEEP_GROUPING").map(|v| v != "0").unwrap_or(true)
 }
 
-pub fn plan(conn: &rusqlite::Connection, ids: &[i64]) -> Plan {
+pub fn plan(conn: &fileid_sqlite::Connection, ids: &[i64]) -> Plan {
     let mut plan = Plan { ordered: ids.to_vec(), ..Plan::default() };
     if ids.len() < 2 || !grouping_enabled() {
         return plan;

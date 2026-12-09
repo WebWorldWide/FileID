@@ -23,7 +23,7 @@ async fn the_plan_publishes_confidence_counts_that_match_its_moves_and_sum_to_th
         conn.execute(
             "INSERT INTO files(id, path_text, path_hash, size_bytes, created_at, modified_at, scanned_at, kind, extension)
              VALUES (?1, ?2, ?1, 1000, ?3, ?3, ?3, ?5, ?4)",
-            rusqlite::params![index as i64 + 1, path.to_string_lossy(), time, extension, kind],
+            fileid_sqlite::params![index as i64 + 1, path.to_string_lossy(), time, extension, kind],
         )
         .unwrap();
     }

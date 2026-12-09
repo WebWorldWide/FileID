@@ -300,7 +300,7 @@ struct Session {
     total: Option<i64>,
 }
 
-fn read_overview(conn: &rusqlite::Connection) -> Overview {
+fn read_overview(conn: &fileid_sqlite::Connection) -> Overview {
     let count = |sql: &str| {
         conn.query_row(sql, [], |row| row.get::<_, i64>(0))
             .unwrap_or(0)

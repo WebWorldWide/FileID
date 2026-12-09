@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection};
+use fileid_sqlite::{params, Connection};
 
 use super::restructure::{Confidence, ProposedMove};
 use super::restructure_semantic::filename_tokens;

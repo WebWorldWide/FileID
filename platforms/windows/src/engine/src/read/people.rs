@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection};
+use fileid_sqlite::{params, Connection};
 
 #[derive(Clone, Debug)]
 pub struct Person {
@@ -34,7 +34,7 @@ pub fn display_name(
     }
 }
 
-pub fn active_people(conn: &Connection, limit: Option<usize>) -> rusqlite::Result<Vec<Person>> {
+pub fn active_people(conn: &Connection, limit: Option<usize>) -> fileid_sqlite::Result<Vec<Person>> {
     let mut stmt = conn.prepare(
         "SELECT p.id, p.name, p.first_name, p.last_name, p.is_unknown, \
             (SELECT COUNT(DISTINCT fp.file_id) FROM face_prints fp JOIN files f ON f.id = fp.file_id \
@@ -63,7 +63,7 @@ pub fn active_people(conn: &Connection, limit: Option<usize>) -> rusqlite::Resul
     rows.collect()
 }
 
-pub fn active_person_count(conn: &Connection) -> rusqlite::Result<u32> {
+pub fn active_person_count(conn: &Connection) -> fileid_sqlite::Result<u32> {
     conn.query_row(
         "SELECT COUNT(*) FROM persons p WHERE COALESCE(p.is_unknown, 0) = 0 AND EXISTS ( \
              SELECT 1 FROM face_prints fp JOIN files f ON f.id = fp.file_id \

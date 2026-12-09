@@ -5,7 +5,7 @@ use super::chat_intent::{bytes_label, count_label, count_noun, noun, DateFilter,
 use super::roots::RootScope;
 use crate::ipc::CatalogHit;
 use crate::util::error::Result;
-use rusqlite::{types::Value, Connection};
+use fileid_sqlite::{types::Value, Connection};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -286,7 +286,7 @@ pub(crate) fn camera_asked_about(conn: &Connection, text: &str) -> Result<Option
         return Ok(Some(CameraAsk { pick: CameraPick::Missing, rest }));
     }
     let mut statement = conn.prepare("SELECT DISTINCT trim(camera_model) FROM files WHERE failed=0 AND camera_model IS NOT NULL AND trim(camera_model)<>''")?;
-    let models = statement.query_map([], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let models = statement.query_map([], |row| row.get::<_, String>(0))?.collect::<fileid_sqlite::Result<Vec<_>>>()?;
     let mut best: Option<(&String, usize, usize)> = None;
     for model in &models {
         let wanted = alphanumerics(model);
@@ -353,7 +353,7 @@ pub(crate) fn totals(conn: &Connection, filter: &Filter) -> Result<(i64, i64)> {
     let clause = filter.clause(&mut args);
     Ok(conn.query_row(
         &format!("SELECT COUNT(*),COALESCE(SUM(f.size_bytes),0) FROM files f WHERE {clause}"),
-        rusqlite::params_from_iter(args),
+        fileid_sqlite::params_from_iter(args),
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?)
 }
@@ -370,7 +370,7 @@ pub(crate) fn listed(conn: &Connection, filter: &Filter, order: &str, limit: usi
     args.push(Value::Integer(limit as i64));
     let sql = format!("SELECT f.id,f.path_text,f.kind,f.size_bytes,strftime('%Y-%m-%d',{TAKEN},'unixepoch','localtime') FROM files f WHERE {clause} ORDER BY {order} LIMIT ?");
     let mut statement = conn.prepare(&sql)?;
-    let rows = statement.query_map(rusqlite::params_from_iter(args), |row| {
+    let rows = statement.query_map(fileid_sqlite::params_from_iter(args), |row| {
         let size: i64 = row.get(3)?;
         let date: Option<String> = row.get(4)?;
         Ok(CatalogHit {
@@ -387,7 +387,7 @@ pub(crate) fn listed(conn: &Connection, filter: &Filter, order: &str, limit: usi
             selection_match: None,
         })
     })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    Ok(rows.collect::<fileid_sqlite::Result<_>>()?)
 }
 
 /// Extra copies sharing a stored content hash and size, with the copy Cleanup would keep (best-looking, largest,
@@ -414,7 +414,7 @@ pub(crate) fn extras(conn: &Connection, filter: &Filter, limit: usize) -> Result
     let mut keepers = std::collections::HashSet::new();
     let (mut count, mut bytes) = (0i64, 0i64);
     let mut copies = Vec::new();
-    let mut rows = statement.query(rusqlite::params_from_iter(args))?;
+    let mut rows = statement.query(fileid_sqlite::params_from_iter(args))?;
     while let Some(row) = rows.next()? {
         let (keeper, size): (i64, i64) = (row.get(1)?, row.get(4)?);
         keepers.insert(keeper);
@@ -473,14 +473,14 @@ pub(crate) fn folders(conn: &Connection, by_size: bool, limit: i64, root: Option
     let within = super::roots::clause("f.path_text", "?2");
     let sql = format!("SELECT rtrim({path},replace({path},'/','')) AS dir,COUNT(*) AS c,COALESCE(SUM(f.size_bytes),0) AS b FROM files f WHERE f.failed=0 AND {within} GROUP BY dir ORDER BY {order},dir ASC LIMIT ?1");
     let mut statement = conn.prepare(&sql)?;
-    let rows = statement.query_map(rusqlite::params![limit, root.map(RootScope::param)], |row| {
+    let rows = statement.query_map(fileid_sqlite::params![limit, root.map(RootScope::param)], |row| {
         let mut dir: String = row.get(0)?;
         while dir.len() > 1 && dir.ends_with('/') {
             dir.pop();
         }
         Ok(FolderTotal { name: dir.rsplit('/').find(|part| !part.is_empty()).unwrap_or(&dir).to_owned(), path: dir, count: row.get(1)?, bytes: row.get(2)? })
     })?;
-    let mut found = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut found = rows.collect::<fileid_sqlite::Result<Vec<_>>>()?;
     for depth in 2..8 {
         let mut seen = std::collections::HashSet::new();
         let repeated: std::collections::HashSet<String> =
@@ -540,7 +540,7 @@ fn library_answer(conn: &Connection, question: &Question, root: Option<&RootScop
                 let (ext, n): (String, i64) = (row.get(0)?, row.get(1)?);
                 Ok(format!("{} {ext}", count_label(n)))
             })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .collect::<fileid_sqlite::Result<Vec<_>>>()?;
         let more = if formats.len() > 10 { format!(" and {} more", formats.len() - 10) } else { String::new() };
         return Ok((
             format!(
@@ -560,7 +560,7 @@ fn library_answer(conn: &Connection, question: &Question, root: Option<&RootScop
             let (kind, n): (String, i64) = (row.get(0)?, row.get(1)?);
             Ok(format!("{} {}", count_label(n), noun(&[kind], n)))
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     let mut message = format!(
         "Your library has {} {} using {}: {}.",
         count_label(count),
@@ -611,7 +611,7 @@ fn person_groups(conn: &Connection, root: Option<&RootScope>) -> Result<Vec<Pers
         let name = name.map(|name| name.trim().to_owned()).filter(|name| !name.is_empty()).or((!composed.is_empty()).then_some(composed));
         Ok(PersonGroup { id: row.get(0)?, name, files: row.get(4)? })
     })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    Ok(rows.collect::<fileid_sqlite::Result<_>>()?)
 }
 
 pub(crate) fn people_unnamed(conn: &Connection, root: Option<&RootScope>) -> Result<bool> {
@@ -723,11 +723,11 @@ pub(crate) fn folder_answer(conn: &Connection, name: &str, root: Option<&RootSco
     let clause = filter.clause(&mut args);
     let mut statement = conn.prepare(&format!("SELECT f.kind,COUNT(*) AS c FROM files f WHERE {clause} GROUP BY f.kind ORDER BY c DESC,f.kind ASC"))?;
     let kinds = statement
-        .query_map(rusqlite::params_from_iter(args), |row| {
+        .query_map(fileid_sqlite::params_from_iter(args), |row| {
             let (kind, n): (String, i64) = (row.get(0)?, row.get(1)?);
             Ok(format!("{} {}", count_label(n), noun(&[kind], n)))
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     let hits = listed(conn, &filter, "newest", SHOWN, count)?;
     let files = if count == 1 { "file" } else { "files" };
     Ok(Some((format!("“{name}” holds {} {files} ({}): {}.", count_label(count), bytes_label(bytes), kinds.join(", ")), hits)))
@@ -743,8 +743,8 @@ pub(crate) fn same_named_folders_note(conn: &Connection, folder: &str, root: Opt
         "SELECT substr(f.path_text,1,instr(lower(replace(f.path_text,char(92),'/')),lower(?))+length(?)-2) AS folder,COUNT(*) AS c FROM files f WHERE {clause} GROUP BY folder ORDER BY c DESC,folder ASC LIMIT 6"
     ))?;
     let found = statement
-        .query_map(rusqlite::params_from_iter(args), |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .query_map(fileid_sqlite::params_from_iter(args), |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     if found.len() < 2 {
         return Ok(None);
     }
@@ -778,8 +778,8 @@ fn unreadable_rows(conn: &Connection, root: Option<&RootScope>, kinds: &[String]
          AND COALESCE(f.error_message,'') NOT IN (?1,?2){within} ORDER BY f.path_text ASC,f.id ASC"
     ))?;
     let rows = statement
-        .query_map(rusqlite::params_from_iter(args), |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .query_map(fileid_sqlite::params_from_iter(args), |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     Ok(rows.into_iter().filter(|(_, _, kind, _)| kinds.is_empty() || kinds.contains(kind)).collect())
 }
 
@@ -841,7 +841,7 @@ pub(crate) fn containing_folders_note(conn: &Connection, folder: &str, root: Opt
         "SELECT f.path_text FROM files f WHERE f.failed=0 AND lower(f.path_text) LIKE ?1 ESCAPE '\\' AND {within}"
     ))?;
     let mut found: HashMap<String, i64> = HashMap::new();
-    let mut rows = statement.query(rusqlite::params![format!("%{}%", like_escape(&wanted)), root.map(RootScope::param)])?;
+    let mut rows = statement.query(fileid_sqlite::params![format!("%{}%", like_escape(&wanted)), root.map(RootScope::param)])?;
     while let Some(row) = rows.next()? {
         let path: String = row.get(0)?;
         let parts: Vec<&str> = path.split(['/', '\\']).filter(|part| !part.is_empty()).collect();
@@ -879,7 +879,7 @@ pub(crate) fn unreadable_files_note(conn: &Connection, root: Option<&RootScope>)
             "SELECT COUNT(*) FROM files f WHERE f.failed=1 \
              AND COALESCE(f.error_message,'') NOT IN (?1,?2){within}"
         ),
-        rusqlite::params_from_iter(args),
+        fileid_sqlite::params_from_iter(args),
         |row| row.get(0),
     )?;
     Ok((count > 0).then(|| {
@@ -927,7 +927,7 @@ pub(crate) fn places_answer(conn: &Connection, kinds: &[String], root: Option<&R
     let clause = filter.clause(&mut args);
     let located: i64 = conn.query_row(
         &format!("SELECT COUNT(*) FROM files f WHERE {clause} AND f.location_lat IS NOT NULL AND f.location_lon IS NOT NULL"),
-        rusqlite::params_from_iter(args),
+        fileid_sqlite::params_from_iter(args),
         |row| row.get(0),
     )?;
     let things = noun(kinds, 2);
@@ -960,8 +960,8 @@ pub(crate) fn file_location_answer(conn: &Connection, text: &str, root: Option<&
         }
         let pattern = format!("%{}.%", like_escape(&stem.to_lowercase()));
         let rows = statement
-            .query_map(rusqlite::params![pattern, root.map(RootScope::param)], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<f64>>(2)?, row.get::<_, Option<f64>>(3)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .query_map(fileid_sqlite::params![pattern, root.map(RootScope::param)], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<f64>>(2)?, row.get::<_, Option<f64>>(3)?)))?
+            .collect::<fileid_sqlite::Result<Vec<_>>>()?;
         let found: Vec<_> = rows.into_iter().filter(|(_, path, _, _)| file_name(path).rsplit_once('.').is_some_and(|(file_stem, _)| file_stem.eq_ignore_ascii_case(stem))).collect();
         let Some((_, path, _, _)) = found.first() else {
             missing.get_or_insert(stem);
@@ -1037,8 +1037,8 @@ pub(crate) fn answer(conn: &Connection, question: &Question, filter: &Filter) ->
             "SELECT {group} AS g,COUNT(*) AS c,COALESCE(SUM(f.size_bytes),0) AS b FROM files f WHERE {clause} GROUP BY g ORDER BY g IS NULL,{order}"
         ))?;
         let groups = statement
-            .query_map(rusqlite::params_from_iter(args), |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .query_map(fileid_sqlite::params_from_iter(args), |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?)))?
+            .collect::<fileid_sqlite::Result<Vec<_>>>()?;
         let parts: Vec<String> = groups
             .iter()
             .take(24)
@@ -1165,7 +1165,7 @@ fn files_matching(conn: &Connection, word: &str) -> Result<HashSet<i64>> {
     let mut ids = HashSet::new();
     let mut collect = |sql: &str, args: Vec<Value>| -> Result<()> {
         let mut statement = conn.prepare(sql)?;
-        for id in statement.query_map(rusqlite::params_from_iter(args), |row| row.get::<_, i64>(0))? {
+        for id in statement.query_map(fileid_sqlite::params_from_iter(args), |row| row.get::<_, i64>(0))? {
             ids.insert(id?);
         }
         Ok(())
@@ -1201,7 +1201,7 @@ pub(crate) fn restrict(conn: &Connection, hits: Vec<CatalogHit>, filter: &Filter
     let clause = scoped.clause(&mut args);
     let mut statement = conn.prepare(&format!("SELECT f.id FROM files f WHERE {clause}"))?;
     let keep: std::collections::HashSet<i64> =
-        statement.query_map(rusqlite::params_from_iter(args), |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        statement.query_map(fileid_sqlite::params_from_iter(args), |row| row.get(0))?.collect::<fileid_sqlite::Result<_>>()?;
     Ok(hits.into_iter().filter(|hit| keep.contains(&hit.file_id)).collect())
 }
 
@@ -1221,7 +1221,7 @@ mod tests {
     fn folders_with_the_same_name_are_told_apart_by_their_parent() {
         let conn = crate::db::test_support::memory_db();
         for (id, path) in [(1, "/a/Videos/Downloads/x.mov"), (2, "/a/Videos/Downloads/y.mov"), (3, "/a/Photos/Downloads/z.jpg"), (4, "/a/Docs/n.txt")] {
-            conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension) VALUES(?1,?2,?1,1000,0,'image','x')", rusqlite::params![id, path]).unwrap();
+            conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension) VALUES(?1,?2,?1,1000,0,'image','x')", fileid_sqlite::params![id, path]).unwrap();
         }
         let names: Vec<String> = folders(&conn, false, 5, None).unwrap().into_iter().map(|folder| folder.name).collect();
         assert_eq!(names, vec!["Videos/Downloads", "Docs", "Photos/Downloads"]);
@@ -1240,7 +1240,7 @@ mod tests {
             .unwrap()
             .query_map([], |row| row.get::<_, String>(3))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert!(plan.iter().any(|line| line.contains("catalog_files_dir")), "{plan:?}");
         assert!(!plan.iter().any(|line| line.contains("TEMP B-TREE FOR GROUP BY")), "{plan:?}");
@@ -1250,7 +1250,7 @@ mod tests {
     fn folders_that_still_collide_get_more_of_their_path() {
         let conn = crate::db::test_support::memory_db();
         for (id, path) in [(1, "/a/2019/Videos/Downloads/x.mov"), (2, "/a/2019/Videos/Downloads/y.mov"), (3, "/a/2020/Videos/Downloads/z.mov")] {
-            conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension) VALUES(?1,?2,?1,1000,0,'video','x')", rusqlite::params![id, path]).unwrap();
+            conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension) VALUES(?1,?2,?1,1000,0,'video','x')", fileid_sqlite::params![id, path]).unwrap();
         }
         let names: Vec<String> = folders(&conn, false, 5, None).unwrap().into_iter().map(|folder| folder.name).collect();
         assert_eq!(names, vec!["2019/Videos/Downloads", "2020/Videos/Downloads"]);
@@ -1287,7 +1287,7 @@ mod tests {
             (3, "/p/c.JPG", "image", 3_000, "JPG"),
             (4, "/p/d.png", "image", 1_000, "png"),
         ] {
-            conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,created_at,scanned_at,kind,extension) VALUES(?1,?2,?1,?3,1,0,?4,?5)", rusqlite::params![id, path, size, kind, ext]).unwrap();
+            conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,created_at,scanned_at,kind,extension) VALUES(?1,?2,?1,?3,1,0,?4,?5)", fileid_sqlite::params![id, path, size, kind, ext]).unwrap();
         }
         let ask = |text: &str| {
             let question = super::super::chat_intent::parse_question(text);
@@ -1310,7 +1310,7 @@ mod tests {
             (4, "/Volumes/Adlon/Cabinet/clip.mp4", "video", 50_000, 2_000_000.0),
             (5, "C:\\Users\\a\\Pictures\\d.png", "image", 1_000, 3_000_000.0),
         ] {
-            conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,created_at,scanned_at,kind,extension) VALUES(?1,?2,?1,?3,?4,0,?5,'x')", rusqlite::params![id, path, size, created, kind]).unwrap();
+            conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,created_at,scanned_at,kind,extension) VALUES(?1,?2,?1,?3,?4,0,?5,'x')", fileid_sqlite::params![id, path, size, created, kind]).unwrap();
         }
         let ask = |text: &str| {
             let question = super::super::chat_intent::parse_question(text);
@@ -1338,7 +1338,7 @@ mod tests {
         for (id, created, modified) in [(1, 2_212_000_000.0, 2_212_000_000.0), (2, 1_700_000_000.0, 1_700_000_000.0), (3, 2_212_000_000.0, 1_650_000_000.0)] {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,created_at,modified_at,scanned_at,kind,extension) VALUES(?1,?2,?1,1,?3,?4,0,'image','jpg')",
-                rusqlite::params![id, format!("/p/{id}.jpg"), created, modified],
+                fileid_sqlite::params![id, format!("/p/{id}.jpg"), created, modified],
             )
             .unwrap();
         }
@@ -1358,7 +1358,7 @@ mod tests {
     fn folder_filters_match_windows_separators() {
         let conn = crate::db::test_support::memory_db();
         for (id, path) in [(1, "C:\\Users\\a\\Downloads\\x.jpg"), (2, "C:\\Users\\a\\Downloads\\sub\\y.jpg"), (3, "C:\\Users\\a\\Pictures\\z.jpg"), (4, "/lib/Downloads/w.jpg")] {
-            conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension) VALUES(?1,?2,?1,1000,0,'image','jpg')", rusqlite::params![id, path]).unwrap();
+            conn.execute("INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension) VALUES(?1,?2,?1,1000,0,'image','jpg')", fileid_sqlite::params![id, path]).unwrap();
         }
         let count = |folder: &str| totals(&conn, &Filter { folder: Some(folder.into()), ..Filter::default() }).unwrap().0;
         assert_eq!(count("named:Downloads"), 3);

@@ -13,7 +13,7 @@ pub(super) async fn next_payload(rx: &mut fileid_rt::sync::mpsc::Receiver<crate:
 
 struct Fixture {
     root: PathBuf,
-    db: Arc<Mutex<rusqlite::Connection>>,
+    db: Arc<Mutex<fileid_sqlite::Connection>>,
 }
 impl Fixture {
     fn new() -> Self {
@@ -21,7 +21,7 @@ impl Fixture {
         let root = std::env::temp_dir().join(format!("fileid-deep-handler-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir(&root).unwrap();
-        let db = rusqlite::Connection::open_in_memory().unwrap();
+        let db = fileid_sqlite::Connection::open_in_memory().unwrap();
         db.execute_batch("CREATE TABLE files(id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, kind TEXT NOT NULL, failed INTEGER NOT NULL DEFAULT 0);").unwrap();
         println!("Generated Deep handler fixture retained: {}", root.display());
         Self { root, db: Arc::new(Mutex::new(db)) }
@@ -42,7 +42,7 @@ impl Fixture {
         path
     }
     fn row(&self, id: i64, path: &Path, kind: &str, failed: i64) {
-        self.db.lock().execute("INSERT INTO files(id,path_text,kind,failed) VALUES(?1,?2,?3,?4)", rusqlite::params![id, path.to_str().unwrap(), kind, failed]).unwrap();
+        self.db.lock().execute("INSERT INTO files(id,path_text,kind,failed) VALUES(?1,?2,?3,?4)", fileid_sqlite::params![id, path.to_str().unwrap(), kind, failed]).unwrap();
     }
 }
 fn payload(ids: Option<Vec<i64>>, folders: Option<Vec<String>>) -> ipc::DeepAnalyzeAllPayload {

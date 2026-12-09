@@ -6,7 +6,7 @@ use crate::util::error::{ensure, format_err};
 use std::sync::Arc;
 
 use crate::util::sync::Mutex;
-use rusqlite::Connection;
+use fileid_sqlite::Connection;
 
 use crate::ipc::sink::Sink;
 use crate::ipc::{EngineError, EventPayload, IpcEvent, LibraryRoot, ListRootsPayload, RootsList, Wrap};
@@ -74,7 +74,7 @@ impl RootScope {
         let paths: Vec<(i64, String)> = conn
             .prepare("SELECT id,path FROM library_roots")?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
+            .collect::<fileid_sqlite::Result<_>>()?;
         let root = paths
             .iter()
             .find(|(candidate, _)| *candidate == id)
@@ -104,7 +104,7 @@ pub fn clause(column: &str, param: &str) -> String {
     )
 }
 
-pub fn list(conn: &Connection) -> rusqlite::Result<Vec<LibraryRoot>> {
+pub fn list(conn: &Connection) -> fileid_sqlite::Result<Vec<LibraryRoot>> {
     let mut statement = conn.prepare("SELECT id,path,display,kind,enabled,last_scan_at,last_status FROM library_roots ORDER BY added_at,id")?;
     let rows = statement
         .query_map([], |row| {
@@ -118,7 +118,7 @@ pub fn list(conn: &Connection) -> rusqlite::Result<Vec<LibraryRoot>> {
                 row.get::<_, Option<String>>(6)?,
             ))
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     let mut roots = Vec::with_capacity(rows.len());
     let paths: Vec<(i64, String)> = rows.iter().map(|row| (row.0, row.1.clone())).collect();
     let totals = format!(
@@ -131,7 +131,7 @@ pub fn list(conn: &Connection) -> rusqlite::Result<Vec<LibraryRoot>> {
         let scope = RootScope::new(&path, &others);
         let (file_count, total_bytes): (i64, i64) = conn.query_row(
             &totals,
-            rusqlite::params![exact, low, high, scope.param(), crate::scan_roots::HIDDEN_ROW_MESSAGE, crate::db::zero_byte::ZERO_BYTE_REASON],
+            fileid_sqlite::params![exact, low, high, scope.param(), crate::scan_roots::HIDDEN_ROW_MESSAGE, crate::db::zero_byte::ZERO_BYTE_REASON],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         let online = is_online(&path);

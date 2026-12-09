@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::util::sync::Mutex;
-use rusqlite::params;
+use fileid_sqlite::params;
 
 use super::restructure_apply::RestructureApply;
 use crate::ipc::RestructureMove;
@@ -18,7 +18,7 @@ fn plan(file_id: i64, source: &Path, destination: &Path) -> RestructureMove {
     }
 }
 
-fn catalog_row(conn: &rusqlite::Connection, id: i64, path: &Path) {
+fn catalog_row(conn: &fileid_sqlite::Connection, id: i64, path: &Path) {
     let file_ref = crate::platform::file_ref(path).map(|value| value as i64);
     conn.execute(
         "INSERT INTO files (id, path_text, path_hash, size_bytes, scanned_at, kind, extension, failed, file_ref) \

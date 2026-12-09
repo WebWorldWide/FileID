@@ -1,5 +1,13 @@
 # FileID — State
 
+## 2026-12-08 — integrate-7: rusqlite replaced by fileid-sqlite (`agent/integrate-7`)
+
+- `shared/crates/fileid-sqlite` binds the subset of the SQLite API FileID uses. Every unsafe block documents its invariant. It vendors the SQLite 3.54.1 amalgamation, byte-identical to libsqlite3-sys 0.40.0's with the same `-D` flags (the object disassembles identically), compiled with `cc`. This also drops pkg-config, vcpkg, rsqlite-vfs and sqlite-wasm-rs. The vendored C is about 10 MB in the repo.
+- A first cut put every statement in the implicit cache, making one-shot statements 23 to 64% slower. Statements now enter the cache only on their second run.
+- Measured (medians, load under 6): execute insert 2.14x, point read 1.91x, update 1.94x, optional path lookup 1.58x faster; Adlon scan 4,171 → 4,202 files/s; stripped engine −33 KB; resolved crates engine 85 → 71, CLI and TUI 83 → 69, GTK 136 → 126; notices 210 → 196 crates.
+- Worse, all under 2% and consistent with code layout (a sort that runs no binding code moved +2% on identical SQLite code): sorted page +0.3%, duplicate grouping +0.5%, whole-process engine launch +1.3/+1.9/−1.8% across three sets, scan peak RSS +0.7% (−2.1% in the previous set).
+- Correctness: the 454-line parity battery is byte-identical to the rusqlite golden; databases open in either build; the Adlon scan DB is identical row for row (70,434 rows, 24 FTS queries); CLI output and IPC errors are unchanged; engine 2199/2236 tests and conformance 127/127 + 162/162 pass. Adlon was read-only (6,058-entry stat manifests unchanged).
+
 ## 2026-12-08 — integrate-6: serde and serde_json replaced by fileid-json (`agent/integrate-6`)
 
 - `fileid-json` (zero dependencies, no unsafe): a `Value` with sorted-key objects, a strict RFC 8259 parser (no panics, depth limit 127, no input-sized allocations), a writer byte-identical to serde_json, and `object!` / `string_enum!` / `tagged_union!` macros in place of serde derive. `gen_ipc_dtos.py` emits the macros.

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::util::error::{bail, format_err, Result};
 use fileid_image::{Filter, Image, Layout};
 use crate::util::sync::Mutex;
-use rusqlite::{Connection, OptionalExtension};
+use fileid_sqlite::{Connection, OptionalExtension};
 
 use crate::ipc::CatalogTakeGoalRanking;
 

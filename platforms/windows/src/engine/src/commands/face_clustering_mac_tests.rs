@@ -111,7 +111,7 @@ impl Catalog {
 
     fn assignments(&self) -> Vec<(i64, Option<i64>)> {
         let mut statement = self.conn.prepare("SELECT id, person_id FROM face_prints ORDER BY id").unwrap();
-        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
     }
 
     fn run(self) -> (Self, Outcome) {
@@ -409,7 +409,7 @@ fn people_already_kept_use_up_the_person_cap_and_an_overfull_protected_set_refus
 
 fn person_ids(catalog: &Catalog) -> Vec<i64> {
     let mut statement = catalog.conn.prepare("SELECT id FROM persons ORDER BY id").unwrap();
-    statement.query_map([], |row| row.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+    statement.query_map([], |row| row.get(0)).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
 }
 
 #[test]
@@ -464,7 +464,7 @@ fn a_bridge_face_cannot_chain_two_named_people_together() {
     let assignments = catalog.assignments();
     assert_eq!(&assignments[..2], &[(1, Some(10)), (2, Some(20))], "neither named person loses a face");
     assert!(matches!(assignments[2].1, Some(10 | 20)));
-    let names: Vec<String> = catalog.conn.prepare("SELECT name FROM persons WHERE name IS NOT NULL ORDER BY id").unwrap().query_map([], |row| row.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    let names: Vec<String> = catalog.conn.prepare("SELECT name FROM persons WHERE name IS NOT NULL ORDER BY id").unwrap().query_map([], |row| row.get(0)).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap();
     assert_eq!(names, vec!["Adam", "Bob"]);
 }
 
@@ -873,7 +873,7 @@ fn a_pass_stopped_at_any_point_leaves_the_catalog_untouched_or_fully_grouped() {
         let after: Vec<(i64, Option<i64>)> = {
             let conn = database.lock();
             let mut statement = conn.prepare("SELECT id, person_id FROM face_prints ORDER BY id").unwrap();
-            statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+            statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
         };
         if outcome.is_none() {
             let fully_grouped = after.iter().all(|(_, person)| person.is_some());

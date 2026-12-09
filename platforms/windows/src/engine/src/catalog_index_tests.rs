@@ -665,7 +665,7 @@ fn capture_window_reaches_files_beyond_the_ranked_hundred() {
         for id in 100..400 {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,created_at,vlm_description) VALUES(?1,?2,?1,1,0,'image','jpg',?3,'harbor boats')",
-                rusqlite::params![id, format!("/lib/harbor_{id}.jpg"), if id < 380 { 5_000.0 } else { 100.0 }],
+                fileid_sqlite::params![id, format!("/lib/harbor_{id}.jpg"), if id < 380 { 5_000.0 } else { 100.0 }],
             )
             .unwrap();
         }

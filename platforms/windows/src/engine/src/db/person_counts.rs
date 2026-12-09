@@ -1,12 +1,12 @@
 //! `persons.file_count`: distinct files holding a counted face (`excluded` unset).
 
-use rusqlite::{Connection, params};
+use fileid_sqlite::{Connection, params};
 
 const COUNT: &str = "(SELECT COUNT(DISTINCT file_id) FROM face_prints \
                       WHERE person_id = persons.id AND COALESCE(excluded,0)=0)";
 
 /// Corrects every stored count that differs from the live one, including a person left with no counted face. Returns the number of rows changed.
-pub fn recount_stale(conn: &Connection) -> rusqlite::Result<usize> {
+pub fn recount_stale(conn: &Connection) -> fileid_sqlite::Result<usize> {
     conn.execute(
         &format!("UPDATE persons SET file_count = {COUNT} WHERE file_count IS NOT {COUNT}"),
         [],
@@ -14,7 +14,7 @@ pub fn recount_stale(conn: &Connection) -> rusqlite::Result<usize> {
 }
 
 /// Read these before the files go.
-pub fn persons_of_files(conn: &Connection, file_ids: &[i64]) -> rusqlite::Result<Vec<i64>> {
+pub fn persons_of_files(conn: &Connection, file_ids: &[i64]) -> fileid_sqlite::Result<Vec<i64>> {
     let mut stmt = conn.prepare_cached(
         "SELECT DISTINCT person_id FROM face_prints WHERE file_id = ?1 AND person_id IS NOT NULL",
     )?;
@@ -29,7 +29,7 @@ pub fn persons_of_files(conn: &Connection, file_ids: &[i64]) -> rusqlite::Result
     Ok(out)
 }
 
-pub fn reconcile(conn: &Connection, person_ids: &[i64]) -> rusqlite::Result<()> {
+pub fn reconcile(conn: &Connection, person_ids: &[i64]) -> fileid_sqlite::Result<()> {
     for pid in person_ids {
         conn.execute(
             &format!("UPDATE persons SET file_count = {COUNT} WHERE id = ?1"),

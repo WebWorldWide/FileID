@@ -372,14 +372,14 @@ fn scope(root: Option<&std::path::Path>) -> Option<(String, String)> {
 
 /// `(tags owed, careful reads owed)` under `root` (everywhere when `None`). A row hidden as "no longer present" owes
 /// nothing: [`next_chunk`] never visits it, so counting it would leave the totals above zero for good.
-pub fn owed(conn: &rusqlite::Connection, root: Option<&std::path::Path>) -> (u64, u64) {
+pub fn owed(conn: &fileid_sqlite::Connection, root: Option<&std::path::Path>) -> (u64, u64) {
     let base = "SELECT COALESCE(SUM((c.stages & 1) != 0), 0), COALESCE(SUM((c.stages & 2) != 0), 0) \
                 FROM scan_catchup c JOIN files f ON f.id = c.file_id WHERE f.failed = 0";
-    let row = |r: &rusqlite::Row| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64));
+    let row = |r: &fileid_sqlite::Row| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64));
     match scope(root) {
         Some((lo, hi)) => conn.query_row(
             &format!("{base} AND f.path_text >= ?1 AND f.path_text < ?2"),
-            rusqlite::params![lo, hi],
+            fileid_sqlite::params![lo, hi],
             row,
         ),
         None => conn.query_row(base, [], row),
@@ -396,12 +396,12 @@ fn same_time(a: Option<f64>, b: Option<f64>) -> bool {
 }
 
 fn next_chunk(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     root: Option<&std::path::Path>,
     phase: Phase,
     after: i64,
     limit: usize,
-) -> rusqlite::Result<Vec<Pending>> {
+) -> fileid_sqlite::Result<Vec<Pending>> {
     let scope = scope(root);
     let sql = format!(
         "SELECT c.file_id, c.stages, c.size_bytes, c.modified_at, c.vision, c.face_count, \
@@ -412,7 +412,7 @@ fn next_chunk(
         if scope.is_some() { " AND f.path_text >= ?4 AND f.path_text < ?5" } else { "" }
     );
     let mut stmt = conn.prepare_cached(&sql)?;
-    let row = |r: &rusqlite::Row| {
+    let row = |r: &fileid_sqlite::Row| {
         Ok(Pending {
             file_id: r.get(0)?,
             stages: r.get(1)?,
@@ -431,8 +431,8 @@ fn next_chunk(
     };
     let limit = limit as i64;
     match &scope {
-        Some((lo, hi)) => stmt.query_map(rusqlite::params![after, phase.bit(), limit, lo, hi], row)?.collect(),
-        None => stmt.query_map(rusqlite::params![after, phase.bit(), limit], row)?.collect(),
+        Some((lo, hi)) => stmt.query_map(fileid_sqlite::params![after, phase.bit(), limit, lo, hi], row)?.collect(),
+        None => stmt.query_map(fileid_sqlite::params![after, phase.bit(), limit], row)?.collect(),
     }
 }
 
@@ -471,16 +471,16 @@ const SETTLED_TWIN_SQL: &str = "SELECT t.id FROM files t, files me WHERE me.id =
      ORDER BY t.id LIMIT 1";
 
 /// A copy of this file's bytes whose catch-up is finished, so its tags and text are this file's too.
-fn settled_twin(conn: &rusqlite::Connection, file: &Pending) -> Option<i64> {
-    use rusqlite::OptionalExtension;
+fn settled_twin(conn: &fileid_sqlite::Connection, file: &Pending) -> Option<i64> {
+    use fileid_sqlite::OptionalExtension;
     if !matches!(file.kind.as_str(), "image" | "pdf") || file.content_hash.as_ref().is_none_or(|hash| hash.len() != 32) {
         return None;
     }
     conn.prepare_cached(SETTLED_TWIN_SQL).ok()?.query_row([file.file_id], |r| r.get(0)).optional().ok().flatten()
 }
 
-fn take_twin_results(tx: &rusqlite::Connection, file: &Pending, twin: i64, phase: Phase, summary: &mut Summary) -> rusqlite::Result<()> {
-    use rusqlite::OptionalExtension;
+fn take_twin_results(tx: &fileid_sqlite::Connection, file: &Pending, twin: i64, phase: Phase, summary: &mut Summary) -> fileid_sqlite::Result<()> {
+    use fileid_sqlite::OptionalExtension;
     let still: Option<i64> = tx.prepare_cached(SETTLED_TWIN_SQL)?.query_row([file.file_id], |r| r.get(0)).optional()?;
     if still != Some(twin) {
         summary.left += 1;
@@ -509,8 +509,8 @@ fn take_twin_results(tx: &rusqlite::Connection, file: &Pending, twin: i64, phase
     Ok(())
 }
 
-fn apply(tx: &rusqlite::Connection, file: &Pending, phase: Phase, outcome: &Outcome, summary: &mut Summary) -> rusqlite::Result<()> {
-    use rusqlite::OptionalExtension;
+fn apply(tx: &fileid_sqlite::Connection, file: &Pending, phase: Phase, outcome: &Outcome, summary: &mut Summary) -> fileid_sqlite::Result<()> {
+    use fileid_sqlite::OptionalExtension;
     // The row or the file changed while it was being analysed: this result
     // describes something else.
     let current: Option<(i64, i64, Option<f64>)> = tx
@@ -535,7 +535,7 @@ fn apply(tx: &rusqlite::Connection, file: &Pending, phase: Phase, outcome: &Outc
         Outcome::Failed => {
             tx.prepare_cached("UPDATE scan_catchup SET attempts = attempts + 1 WHERE file_id = ?1")?.execute([file.file_id])?;
             tx.prepare_cached("DELETE FROM scan_catchup WHERE file_id = ?1 AND attempts >= ?2")?
-                .execute(rusqlite::params![file.file_id, MAX_ATTEMPTS])?;
+                .execute(fileid_sqlite::params![file.file_id, MAX_ATTEMPTS])?;
             summary.failed += 1;
         }
         Outcome::Done(update) => {
@@ -546,7 +546,7 @@ fn apply(tx: &rusqlite::Connection, file: &Pending, phase: Phase, outcome: &Outc
                 for (tag, score) in tags {
                     let trimmed = tag.trim();
                     if !trimmed.is_empty() {
-                        insert.execute(rusqlite::params![file.file_id, trimmed, score.map(f64::from)])?;
+                        insert.execute(fileid_sqlite::params![file.file_id, trimmed, score.map(f64::from)])?;
                     }
                 }
                 summary.tagged += 1;
@@ -558,7 +558,7 @@ fn apply(tx: &rusqlite::Connection, file: &Pending, phase: Phase, outcome: &Outc
                         "INSERT INTO ocr_text (file_id, text, handwritten) SELECT ?1, ?2, ?3 \
                          WHERE NOT EXISTS (SELECT 1 FROM ocr_text WHERE file_id = ?1)",
                     )?
-                    .execute(rusqlite::params![file.file_id, value, text.handwritten])?;
+                    .execute(fileid_sqlite::params![file.file_id, value, text.handwritten])?;
                 }
                 tx.prepare_cached("UPDATE files SET has_text = EXISTS(SELECT 1 FROM ocr_text WHERE file_id = ?1) WHERE id = ?1")?
                     .execute([file.file_id])?;
@@ -568,7 +568,7 @@ fn apply(tx: &rusqlite::Connection, file: &Pending, phase: Phase, outcome: &Outc
                 tx.prepare_cached("DELETE FROM scan_catchup WHERE file_id = ?1")?.execute([file.file_id])?;
             } else {
                 tx.prepare_cached("UPDATE scan_catchup SET stages = ?2, vision = ?3, attempts = 0 WHERE file_id = ?1")?
-                    .execute(rusqlite::params![file.file_id, update.stages, update.vision])?;
+                    .execute(fileid_sqlite::params![file.file_id, update.stages, update.vision])?;
             }
         }
     }
@@ -577,7 +577,7 @@ fn apply(tx: &rusqlite::Connection, file: &Pending, phase: Phase, outcome: &Outc
 
 /// Runs the tag pass, then the careful-read pass, over what files under `root` (everything when `None`) are owed. The `scan_catchup` row is the cursor, so a cancel or crash leaves the rest for the next scan.
 pub fn run(
-    conn: &Mutex<rusqlite::Connection>,
+    conn: &Mutex<fileid_sqlite::Connection>,
     root: Option<&std::path::Path>,
     analyzer: &dyn Analyzer,
     is_cancelled: &(dyn Fn() -> bool + Sync),
@@ -598,7 +598,7 @@ fn note_careful_pass(reader: &Mutex<ReaderHealth>, careful_pass: PassEnd) {
 /// Careful reads left owed because the reader was still warming up when the scan ended: waits for it, for up to
 /// twice its warm-up wait, then reads them without reporting progress. The scan never waits for this.
 pub fn finish_careful_when_ready(
-    conn: &Mutex<rusqlite::Connection>,
+    conn: &Mutex<fileid_sqlite::Connection>,
     root: Option<&std::path::Path>,
     analyzer: &dyn Analyzer,
     is_cancelled: &(dyn Fn() -> bool + Sync),
@@ -607,7 +607,7 @@ pub fn finish_careful_when_ready(
 }
 
 fn finish_careful_with_health(
-    conn: &Mutex<rusqlite::Connection>,
+    conn: &Mutex<fileid_sqlite::Connection>,
     root: Option<&std::path::Path>,
     analyzer: &dyn Analyzer,
     is_cancelled: &(dyn Fn() -> bool + Sync),
@@ -681,7 +681,7 @@ pub fn forget_careful_reader_failures() {
 }
 
 pub fn run_with_health(
-    conn: &Mutex<rusqlite::Connection>,
+    conn: &Mutex<fileid_sqlite::Connection>,
     root: Option<&std::path::Path>,
     analyzer: &dyn Analyzer,
     is_cancelled: &(dyn Fn() -> bool + Sync),
@@ -741,7 +741,7 @@ pub fn run_with_health(
 
 #[allow(clippy::too_many_arguments)]
 fn pass(
-    conn: &Mutex<rusqlite::Connection>,
+    conn: &Mutex<fileid_sqlite::Connection>,
     root: Option<&std::path::Path>,
     phase: Phase,
     analyzer: &dyn Analyzer,
@@ -827,7 +827,7 @@ fn pass(
             });
             let round_outcomes: Vec<Outcome> = slots.into_iter().map(|slot| slot.into_inner().unwrap_or(Outcome::Failed)).collect();
             cancelled_midway |= is_cancelled();
-            let written = (|| -> rusqlite::Result<Summary> {
+            let written = (|| -> fileid_sqlite::Result<Summary> {
                 let conn = conn.lock();
                 let tx = conn.unchecked_transaction()?;
                 let mut counts = Summary::default();
@@ -964,7 +964,7 @@ mod tests {
 
     struct Library {
         dir: PathBuf,
-        conn: Arc<Mutex<rusqlite::Connection>>,
+        conn: Arc<Mutex<fileid_sqlite::Connection>>,
     }
 
     impl Library {
@@ -1021,9 +1021,9 @@ mod tests {
                 .unwrap()
                 .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))
                 .unwrap()
-                .collect::<rusqlite::Result<_>>()
+                .collect::<fileid_sqlite::Result<_>>()
                 .unwrap();
-            use rusqlite::OptionalExtension;
+            use fileid_sqlite::OptionalExtension;
             let text: Option<(String, bool)> = conn
                 .query_row("SELECT text, handwritten FROM ocr_text WHERE file_id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
                 .optional()
@@ -1595,7 +1595,7 @@ mod tests {
         for attempt in 1..=3 {
             assert_eq!(library.run(&failing).failed, 1);
             let attempts: Option<i64> = {
-                use rusqlite::OptionalExtension;
+                use fileid_sqlite::OptionalExtension;
                 library.conn.lock().query_row("SELECT attempts FROM scan_catchup c JOIN files f ON f.id = c.file_id WHERE f.path_text LIKE '%broken.png'", [], |r| r.get(0)).optional().unwrap()
             };
             assert_eq!(attempts, (attempt < 3).then_some(attempt));

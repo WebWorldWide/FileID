@@ -433,30 +433,6 @@
       ]
     },
     {
-      "name": "fallible-iterator",
-      "version": "0.3.0",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/sfackler/rust-fallible-iterator",
-      "copyright": [
-        "Copyright (c) 2015 The rust-openssl-verify Developers"
-      ]
-    },
-    {
-      "name": "fallible-streaming-iterator",
-      "version": "0.1.9",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/sfackler/fallible-streaming-iterator",
-      "copyright": [
-        "Copyright (c) 2016 The fallible-streaming-iterator Developers"
-      ]
-    },
-    {
       "name": "field-offset",
       "version": "0.3.6",
       "license": "MIT OR Apache-2.0",
@@ -495,18 +471,6 @@
     {
       "name": "foldhash",
       "version": "0.1.5",
-      "license": "Zlib",
-      "elected": [
-        "Zlib"
-      ],
-      "repository": "https://github.com/orlp/foldhash",
-      "copyright": [
-        "Copyright (c) 2024 Orson Peters"
-      ]
-    },
-    {
-      "name": "foldhash",
-      "version": "0.2.0",
       "license": "Zlib",
       "elected": [
         "Zlib"
@@ -886,16 +850,6 @@
       ]
     },
     {
-      "name": "hashlink",
-      "version": "0.12.2",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/djc/hashlink",
-      "copyright": []
-    },
-    {
       "name": "heck",
       "version": "0.5.0",
       "license": "MIT OR Apache-2.0",
@@ -1001,18 +955,6 @@
       "repository": "https://github.com/rust-lang/libc",
       "copyright": [
         "Copyright (c) The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "libsqlite3-sys",
-      "version": "0.40.0",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rusqlite/rusqlite",
-      "copyright": [
-        "Copyright (c) 2014 The rusqlite developers"
       ]
     },
     {
@@ -1353,28 +1295,6 @@
       ]
     },
     {
-      "name": "rsqlite-vfs",
-      "version": "0.2.0",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/Spxg/sqlite-wasm-rs",
-      "copyright": []
-    },
-    {
-      "name": "rusqlite",
-      "version": "0.43.0",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rusqlite/rusqlite",
-      "copyright": [
-        "Copyright (c) 2014 The rusqlite developers"
-      ]
-    },
-    {
       "name": "rustc_version",
       "version": "0.4.1",
       "license": "MIT OR Apache-2.0",
@@ -1656,30 +1576,6 @@
       ]
     },
     {
-      "name": "smallvec",
-      "version": "1.16.6",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/smallvec/smallvec",
-      "copyright": [
-        "Copyright (c) 2018 The Servo Project Developers"
-      ]
-    },
-    {
-      "name": "sqlite-wasm-rs",
-      "version": "0.6.3",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/Spxg/sqlite-wasm-rs",
-      "copyright": [
-        "Copyright (c) 2024 Spxg"
-      ]
-    },
-    {
       "name": "subtle",
       "version": "2.6.1",
       "license": "BSD-3-Clause",
@@ -1762,54 +1658,6 @@
       "repository": "https://github.com/bytecodealliance/target-lexicon",
       "copyright": [
         "Authors: Dan Gohman <sunfish@mozilla.com>"
-      ]
-    },
-    {
-      "name": "thiserror",
-      "version": "2.0.20",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/thiserror",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
-      "name": "thiserror",
-      "version": "2.0.21",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/thiserror",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
-      "name": "thiserror-impl",
-      "version": "2.0.20",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/thiserror",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    {
-      "name": "thiserror-impl",
-      "version": "2.0.21",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/dtolnay/thiserror",
-      "copyright": [
-        "Authors: David Tolnay <dtolnay@gmail.com>"
       ]
     },
     {
@@ -1932,18 +1780,6 @@
       "repository": "https://github.com/briansmith/untrusted",
       "copyright": [
         "Authors: Brian Smith <brian@briansmith.org>"
-      ]
-    },
-    {
-      "name": "vcpkg",
-      "version": "0.2.15",
-      "license": "MIT/Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/mcgoo/vcpkg-rs",
-      "copyright": [
-        "Copyright (c) 2017 Jim McGrath"
       ]
     },
     {

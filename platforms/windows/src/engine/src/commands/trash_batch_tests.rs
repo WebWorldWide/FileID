@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::util::sync::Mutex;
-use rusqlite::Connection;
+use fileid_sqlite::Connection;
 
 use super::bulk::handle_trash_files;
 #[cfg(target_os = "macos")]
@@ -15,7 +15,7 @@ fn catalog_with(files: &[(i64, &std::path::Path)]) -> Arc<Mutex<Connection>> {
         conn.execute(
             "INSERT INTO files (id, path_text, path_hash, size_bytes, scanned_at, kind, extension, file_ref) \
              VALUES (?1, ?2, ?1, ?3, 0, 'image', 'jpg', ?4)",
-            rusqlite::params![id, path.to_string_lossy(), size as i64, crate::platform::file_ref(path).map(|value| value as i64)],
+            fileid_sqlite::params![id, path.to_string_lossy(), size as i64, crate::platform::file_ref(path).map(|value| value as i64)],
         )
         .unwrap();
     }

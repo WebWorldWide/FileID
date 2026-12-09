@@ -44,7 +44,7 @@ fn refresh_all(conn: &Connection) -> (usize, usize) {
 
 fn merge_pairs(conn: &Connection) -> Vec<(i64, i64)> {
     let mut statement = conn.prepare("SELECT person_id, other_person_id FROM face_merge_suggestions ORDER BY person_id, other_person_id").unwrap();
-    statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+    statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
 }
 
 fn owner(conn: &Connection, face: i64) -> Option<i64> {

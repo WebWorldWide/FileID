@@ -7,7 +7,7 @@ use super::chat_intent::{bytes_label, clean, count_label, count_noun, noun, pars
 use super::chat_search::SearchPlan;
 use crate::ipc::{CatalogHit, ChatAction, ChatContext, ChatRename, CHAT_ACTION_KINDS, CHAT_JOBS, CHAT_PAGES, CHAT_SETTINGS};
 use crate::util::error::Result;
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -509,12 +509,12 @@ pub(crate) fn resolve(conn: &Connection, intent: &Intent, context: &Context<'_>)
             let qualifiers = scope.filter.qualifiers();
             let mut args = Vec::new();
             let clause = scope.filter.clause(&mut args);
-            args.push(rusqlite::types::Value::Integer(MAX_IDS as i64));
+            args.push(fileid_sqlite::types::Value::Integer(MAX_IDS as i64));
             let mut statement = conn.prepare(&format!(
                 "SELECT f.id FROM files f WHERE {clause} AND f.vlm_proposed_name IS NOT NULL AND trim(f.vlm_proposed_name)<>'' ORDER BY {taken} IS NULL,{taken} DESC,f.id DESC LIMIT ?",
                 taken = crate::util::SQL_TAKEN_DATE
             ))?;
-            let ids: Vec<i64> = statement.query_map(rusqlite::params_from_iter(args), |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let ids: Vec<i64> = statement.query_map(fileid_sqlite::params_from_iter(args), |row| row.get(0))?.collect::<fileid_sqlite::Result<_>>()?;
             let renames: Vec<(i64, String, String)> =
                 super::catalog_names::default_names(conn, &ids)?.into_iter().filter(|(_, path, name)| name != &file_name(path) && valid_name(name)).collect();
             if renames.is_empty() {
@@ -664,7 +664,7 @@ fn person_files(conn: &Connection, people: &[i64]) -> Result<Vec<CatalogHit>> {
     let rows = statement.query_map(params![fileid_json::to_string(people)?, SHOWN as i64], |row| {
         Ok(CatalogHit { file_id: row.get(0)?, path: row.get(1)?, kind: row.get(2)?, text: String::new(), evidence_id: None, start_seconds: None, page: None, selection_match: None })
     })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    Ok(rows.collect::<fileid_sqlite::Result<_>>()?)
 }
 
 pub(crate) fn page_title(page: &str) -> &'static str {
@@ -1109,7 +1109,7 @@ mod tests {
         for (offset, suffix) in ["a", "b"].into_iter().enumerate() {
             let id = first + offset as i64;
             crate::db::test_support::insert_file(conn, id, &dir.join(format!("{name}_{suffix}.jpg")).to_string_lossy(), "image");
-            conn.execute("UPDATE files SET content_hash=?2, scanned_at=1 WHERE id=?1", rusqlite::params![id, name.as_bytes()]).unwrap();
+            conn.execute("UPDATE files SET content_hash=?2, scanned_at=1 WHERE id=?1", fileid_sqlite::params![id, name.as_bytes()]).unwrap();
         }
     }
 

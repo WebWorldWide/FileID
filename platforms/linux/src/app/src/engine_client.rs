@@ -1027,7 +1027,7 @@ const FILE_COLUMNS: &str = "f.id, f.path_text, f.kind, f.extension, f.size_bytes
      f.modified_at, f.has_faces, f.has_text, f.file_ref, f.content_hash, f.vlm_description, f.vlm_proposed_name, \
      f.vlm_inherited_from IS NOT NULL";
 
-fn file_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileRow> {
+fn file_row(row: &fileid_sqlite::Row<'_>) -> fileid_sqlite::Result<FileRow> {
     let path: String = row.get(1)?;
     let name = Path::new(&path)
         .file_name()
@@ -1052,8 +1052,8 @@ fn file_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FileRow> {
     })
 }
 
-fn file_row_on(conn: &rusqlite::Connection, id: i64) -> Result<Option<FileRow>> {
-    use rusqlite::OptionalExtension;
+fn file_row_on(conn: &fileid_sqlite::Connection, id: i64) -> Result<Option<FileRow>> {
+    use fileid_sqlite::OptionalExtension;
     Ok(conn
         .query_row(
             &format!("SELECT {FILE_COLUMNS} FROM files f WHERE f.id = ?1 AND f.failed = 0"),
@@ -1066,7 +1066,7 @@ fn file_row_on(conn: &rusqlite::Connection, id: i64) -> Result<Option<FileRow>> 
 pub fn read_db<T, F>(read: F) -> Receiver<T>
 where
     T: Default + Send + 'static,
-    F: FnOnce(&rusqlite::Connection) -> T + Send + 'static,
+    F: FnOnce(&fileid_sqlite::Connection) -> T + Send + 'static,
 {
     let (tx, rx) = crate::channel::bounded(1);
     thread::spawn(move || {
@@ -1089,7 +1089,10 @@ fn query_files_at_path(path: &Path, spec: &QuerySpec) -> Result<(Vec<FileRow>, i
     query_files_on(&fileid_engine::db::open_read(path)?, spec)
 }
 
-fn query_files_on(conn: &rusqlite::Connection, spec: &QuerySpec) -> Result<(Vec<FileRow>, i64)> {
+fn query_files_on(
+    conn: &fileid_sqlite::Connection,
+    spec: &QuerySpec,
+) -> Result<(Vec<FileRow>, i64)> {
     let search = spec.search.trim();
     let has_search = !search.is_empty();
     let like = format!("%{}%", escape_like(search));
@@ -1113,7 +1116,7 @@ fn query_files_on(conn: &rusqlite::Connection, spec: &QuerySpec) -> Result<(Vec<
     ))?;
     let rows = stmt
         .query_map(
-            rusqlite::named_params! {
+            fileid_sqlite::named_params! {
                 ":has_search": has_search,
                 ":like": like,
                 ":has_fts": has_fts,
@@ -1125,7 +1128,7 @@ fn query_files_on(conn: &rusqlite::Connection, spec: &QuerySpec) -> Result<(Vec<
             },
             file_row,
         )?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     // The common small-library reload never fills the limit, so it skips the
     // second scan for an exact count.
     let total = if spec.offset <= 0 && (rows.len() as i64) < limit {
@@ -1135,7 +1138,7 @@ fn query_files_on(conn: &rusqlite::Connection, spec: &QuerySpec) -> Result<(Vec<
     } else {
         conn.query_row(
             &format!("SELECT COUNT(*) FROM files f WHERE {QUERY_FILTER} AND {within}"),
-            rusqlite::named_params! {
+            fileid_sqlite::named_params! {
                 ":has_search": has_search,
                 ":like": like,
                 ":has_fts": has_fts,
@@ -2149,7 +2152,7 @@ mod tests {
 
     #[test]
     fn a_scoped_page_read_keeps_to_its_location_before_its_limit() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         conn.execute_batch(
             "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension) VALUES

@@ -10,7 +10,7 @@ use crate::ipc::sink::Sink;
 use crate::pipeline::speech_passages::{self, Chunk, Passage, Segment};
 use crate::util::error::Result;
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection};
+use fileid_sqlite::{params, Connection};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -254,7 +254,7 @@ mod tests {
     fn rows(database: &Arc<Mutex<Connection>>, sql: &str) -> Vec<(String, String)> {
         let conn = database.lock();
         let mut statement = conn.prepare(sql).unwrap();
-        statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+        statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
     }
 
     #[fileid_rt::test]

@@ -14,7 +14,7 @@ async fn wait_for(scheduler: &ResourceScheduler, active: usize, waiting: usize) 
         }
     }).await.unwrap();
 }
-fn generated_catalog() -> Arc<Mutex<rusqlite::Connection>> {
+fn generated_catalog() -> Arc<Mutex<fileid_sqlite::Connection>> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let root = std::env::temp_dir().join(format!("fileid-scope-admission-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&root);
@@ -22,10 +22,10 @@ fn generated_catalog() -> Arc<Mutex<rusqlite::Connection>> {
     let path = root.join("generated.png");
     std::fs::write(&path, b"generated scope planning only; not decoded").unwrap();
     println!("Generated scope admission state retained: {}", root.display());
-    let db = rusqlite::Connection::open_in_memory().unwrap();
+    let db = fileid_sqlite::Connection::open_in_memory().unwrap();
     db.execute_batch("CREATE TABLE files(id INTEGER PRIMARY KEY,path_text TEXT NOT NULL,kind TEXT NOT NULL,failed INTEGER NOT NULL DEFAULT 0)").unwrap();
     for id in 1..=513 {
-        db.execute("INSERT INTO files(id,path_text,kind) VALUES(?1,?2,'image')", rusqlite::params![id, path.to_str().unwrap()]).unwrap();
+        db.execute("INSERT INTO files(id,path_text,kind) VALUES(?1,?2,'image')", fileid_sqlite::params![id, path.to_str().unwrap()]).unwrap();
     }
     Arc::new(Mutex::new(db))
 }
@@ -125,7 +125,7 @@ async fn scope_admission_empty_request_bypasses_busy_scheduler_and_loader() {
     let s = ResourceScheduler::shared();
     let holder = s.reserve(Demand { cpu: crate::platform::cpu_count().saturating_sub(2).max(1), io: 2, ..Demand::default() }, Priority::Interactive, || false).unwrap();
     let (sink, mut rx) = Sink::channel_for_test(8);
-    let db = Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
+    let db = Arc::new(Mutex::new(fileid_sqlite::Connection::open_in_memory().unwrap()));
     let request = ipc::DeepAnalyzeAllPayload { model_kind: "qwen3_vl_2b".into(), skip_existing: false, tags_only: false, propose_renames: false, file_ids: Some(vec![]), excluded_folders: None };
     fileid_rt::time::timeout(Duration::from_secs(2), handle_deep_analyze_all(sink, db, request, Arc::new(AtomicBool::new(false)))).await.unwrap();
     match next_payload(&mut rx).await {
@@ -140,7 +140,7 @@ async fn scope_admission_empty_request_bypasses_busy_scheduler_and_loader() {
 #[fileid_rt::test]
 async fn scope_admission_precancelled_handler_emits_only_confirmed_planning_terminal() {
     let (sink, mut rx) = Sink::channel_for_test(8);
-    let db = Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
+    let db = Arc::new(Mutex::new(fileid_sqlite::Connection::open_in_memory().unwrap()));
     let request = ipc::DeepAnalyzeAllPayload { model_kind: "qwen3_vl_2b".into(), skip_existing: false, tags_only: false, propose_renames: false, file_ids: None, excluded_folders: None };
     handle_deep_analyze_all(sink, db, request, Arc::new(AtomicBool::new(true))).await;
     match next_payload(&mut rx).await {
@@ -152,7 +152,7 @@ async fn scope_admission_precancelled_handler_emits_only_confirmed_planning_term
 
 #[test]
 fn scope_admission_path_size_checked_before_selected_or_paged_allocation() {
-    let db = Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
+    let db = Arc::new(Mutex::new(fileid_sqlite::Connection::open_in_memory().unwrap()));
     db.lock().execute_batch("CREATE TABLE files(id INTEGER PRIMARY KEY,path_text TEXT,kind TEXT,failed INTEGER);INSERT INTO files VALUES(1,CAST(zeroblob(131073) AS TEXT),'image',0)").unwrap();
     for selected in [None, Some(vec![1])] {
         let scope = DeepScope::from_fields_cancelable(selected.as_deref(), None, &|| false).unwrap();

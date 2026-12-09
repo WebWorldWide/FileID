@@ -10,7 +10,7 @@ use fileid_engine::db::zero_byte::{
 };
 use fileid_engine::pipeline::discovery::FileKind;
 use fileid_engine::util::error::{Context as _, Result, bail};
-use rusqlite::{OptionalExtension as _, params};
+use fileid_sqlite::{OptionalExtension as _, params};
 
 use fileid_engine::pipeline::dbwriter::nfc_path_search;
 use fileid_engine::util::path_safety::{stable_path_hash, strip_extended_length};
@@ -167,7 +167,7 @@ fn keep_walk_entry(path: &Path, name: &str, file_type: std::fs::FileType) -> boo
 }
 
 fn mark_existing_row_failed(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     path: &Path,
     message: &str,
 ) -> Result<usize> {
@@ -180,7 +180,7 @@ fn mark_existing_row_failed(
 }
 
 fn soft_hide_missing_rows(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     root: &Path,
     scan_marker: f64,
 ) -> Result<u64> {
@@ -201,7 +201,7 @@ fn soft_hide_missing_rows(
 }
 
 fn commit_batch(
-    conn: &mut rusqlite::Connection,
+    conn: &mut fileid_sqlite::Connection,
     batch: &mut Vec<ScanRecord>,
     scan_marker: f64,
 ) -> Result<(u64, u64, u64)> {

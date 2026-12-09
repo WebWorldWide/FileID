@@ -1,6 +1,6 @@
 use crate::ipc::{CatalogTakeGroupMember, CatalogTakeGroupSuggestion};
 use crate::util::error::{ensure, Result};
-use rusqlite::{params, Connection};
+use fileid_sqlite::{params, Connection};
 use std::collections::{BTreeSet, HashSet};
 
 const MAXIMUM_GAP: f64 = 20.0 * 60.0;

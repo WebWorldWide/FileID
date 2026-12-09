@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use crate::util::error::{bail, ensure, Result};
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 
 use super::face_review;
 use crate::ipc::FaceClusteringResult;
@@ -137,7 +137,7 @@ pub(crate) struct Presence(HashMap<String, Option<String>>);
 
 impl Presence {
     #[cfg(test)]
-    pub(crate) fn of(conn: &Connection) -> rusqlite::Result<Self> {
+    pub(crate) fn of(conn: &Connection) -> fileid_sqlite::Result<Self> {
         let paths = Self::paths(conn)?;
         Ok(Self(paths.into_iter().map(|path| (path.clone(), current_source_revision(&path))).collect()))
     }
@@ -157,7 +157,7 @@ impl Presence {
         Ok(Self(revisions))
     }
 
-    fn paths(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    fn paths(conn: &Connection) -> fileid_sqlite::Result<Vec<String>> {
         conn.prepare("SELECT DISTINCT f.path_text FROM face_prints fp JOIN files f ON f.id=fp.file_id WHERE f.path_text IS NOT NULL AND f.path_text<>''")?
             .query_map([], |row| row.get(0))?
             .collect()
@@ -230,7 +230,7 @@ struct Partition {
     overflowed: bool,
 }
 
-fn load_partition(conn: &Connection, space: &Space, skip: &HashSet<i64>, min_quality: f64, limit: usize, presence: &Presence) -> rusqlite::Result<Partition> {
+fn load_partition(conn: &Connection, space: &Space, skip: &HashSet<i64>, min_quality: f64, limit: usize, presence: &Presence) -> fileid_sqlite::Result<Partition> {
     let mut statement = conn.prepare(
         "SELECT fp.id,fp.file_id,fp.person_id,fp.bbox,fp.face_quality,fp.excluded, \
                 CASE WHEN LENGTH(fp.arcface_embedding)=512 THEN fp.arcface_embedding END, \
@@ -357,7 +357,7 @@ impl Prior {
     }
 }
 
-fn priors(conn: &Connection) -> rusqlite::Result<Vec<Prior>> {
+fn priors(conn: &Connection) -> fileid_sqlite::Result<Vec<Prior>> {
     let mut faces: HashMap<i64, BTreeSet<i64>> = HashMap::new();
     {
         let mut statement = conn.prepare("SELECT id, person_id FROM face_prints WHERE person_id IS NOT NULL")?;
@@ -388,7 +388,7 @@ fn priors(conn: &Connection) -> rusqlite::Result<Vec<Prior>> {
             unknown: row.get::<_, Option<i64>>(8)?.unwrap_or(0) != 0,
         })
     })?;
-    let mut out: Vec<Prior> = rows.collect::<rusqlite::Result<_>>()?;
+    let mut out: Vec<Prior> = rows.collect::<fileid_sqlite::Result<_>>()?;
     for prior in &mut out {
         prior.faces = faces.remove(&prior.id).unwrap_or_default();
     }
@@ -422,13 +422,13 @@ fn verdicts(conn: &Connection, participants: Option<&HashSet<i64>>) -> Result<Ve
         )?;
         statement
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?)))?
-            .collect::<rusqlite::Result<_>>()?
+            .collect::<fileid_sqlite::Result<_>>()?
     };
     ensure!(rows.len() <= 100_000, "too many face verdicts");
     let resolve = |legacy: Option<i64>, file: Option<i64>, bbox: Option<&str>| -> Result<Option<i64>> {
         if let (Some(file), Some(bbox)) = (file, bbox) {
             let mut statement = conn.prepare_cached("SELECT id FROM face_prints WHERE file_id=?1 AND bbox=?2 ORDER BY id")?;
-            let ids: Vec<i64> = statement.query_map(params![file, bbox], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let ids: Vec<i64> = statement.query_map(params![file, bbox], |row| row.get(0))?.collect::<fileid_sqlite::Result<_>>()?;
             if ids.len() > 1 {
                 if participants.is_none_or(|set| ids.iter().any(|id| set.contains(id))) {
                     bail!("a face verdict matches more than one face");
@@ -1589,7 +1589,7 @@ fn auto_merge(conn: &mut Connection, space: &Space, presence: &Presence, cancell
     Ok(absorbed)
 }
 
-fn holdout(conn: &Connection, space: &Space, min_quality: f64) -> rusqlite::Result<HashSet<i64>> {
+fn holdout(conn: &Connection, space: &Space, min_quality: f64) -> fileid_sqlite::Result<HashSet<i64>> {
     let incremental: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM face_prints WHERE person_id IS NOT NULL AND embedding_model=?1 AND processing_version=?2)",
         params![space.model, space.processing],
@@ -1675,19 +1675,19 @@ fn decide(scored: &[Scored], barred: &HashSet<i64>, held: bool) -> Decision {
     Decision { outcome, person: Some(best.person), score: Some(best.score), runner }
 }
 
-fn persons_at(conn: &Connection, file: i64, bbox: &str) -> rusqlite::Result<Vec<i64>> {
+fn persons_at(conn: &Connection, file: i64, bbox: &str) -> fileid_sqlite::Result<Vec<i64>> {
     let mut statement = conn.prepare_cached("SELECT person_id FROM face_prints WHERE file_id=?1 AND bbox=?2 AND person_id IS NOT NULL")?;
     statement.query_map(params![file, bbox], |row| row.get(0))?.collect()
 }
 
-fn bars(conn: &Connection, face: i64, file: i64, bbox: &str) -> rusqlite::Result<HashSet<i64>> {
+fn bars(conn: &Connection, face: i64, file: i64, bbox: &str) -> fileid_sqlite::Result<HashSet<i64>> {
     let mut barred: HashSet<i64> = {
         let mut statement = conn.prepare_cached("SELECT person_id FROM face_prints WHERE file_id=?1 AND id<>?2 AND person_id IS NOT NULL")?;
-        statement.query_map(params![file, face], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
+        statement.query_map(params![file, face], |row| row.get(0))?.collect::<fileid_sqlite::Result<_>>()?
     };
     let anchors: Vec<(i64, String)> = {
         let mut statement = conn.prepare_cached("SELECT anchor_file_id, anchor_bbox FROM face_identity_constraints WHERE file_id=?1 AND bbox=?2")?;
-        statement.query_map(params![file, bbox], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+        statement.query_map(params![file, bbox], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<fileid_sqlite::Result<_>>()?
     };
     for (anchor_file, anchor_bbox) in anchors {
         barred.extend(persons_at(conn, anchor_file, &anchor_bbox)?);
@@ -1700,7 +1700,7 @@ fn bars(conn: &Connection, face: i64, file: i64, bbox: &str) -> rusqlite::Result
         )?;
         statement
             .query_map(params![face, file, bbox], |row| Ok(((row.get(0)?, row.get(1)?, row.get(2)?), (row.get(3)?, row.get(4)?, row.get(5)?))))?
-            .collect::<rusqlite::Result<_>>()?
+            .collect::<fileid_sqlite::Result<_>>()?
     };
     for (a, b) in rows {
         let is_a = a.0 == Some(face) || (a.1 == Some(file) && a.2.as_deref() == Some(bbox));
@@ -1718,13 +1718,13 @@ fn bars(conn: &Connection, face: i64, file: i64, bbox: &str) -> rusqlite::Result
         }
         if let Some(legacy) = other.0 {
             let mut statement = conn.prepare_cached("SELECT person_id FROM face_prints WHERE id=?1 AND person_id IS NOT NULL")?;
-            barred.extend(statement.query_map([legacy], |row| row.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
+            barred.extend(statement.query_map([legacy], |row| row.get::<_, i64>(0))?.collect::<fileid_sqlite::Result<Vec<_>>>()?);
         }
     }
     Ok(barred)
 }
 
-fn assess(conn: &Connection, held_ids: &HashSet<i64>, space: &Space, now: f64) -> rusqlite::Result<()> {
+fn assess(conn: &Connection, held_ids: &HashSet<i64>, space: &Space, now: f64) -> fileid_sqlite::Result<()> {
     if held_ids.is_empty() {
         return Ok(());
     }

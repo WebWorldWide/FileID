@@ -52,14 +52,14 @@ pub fn ruler_step(duration: f64) -> f64 {
         .unwrap_or(7200.0)
 }
 
-pub fn read_coverage(conn: &rusqlite::Connection, file_id: i64) -> Coverage {
+pub fn read_coverage(conn: &fileid_sqlite::Connection, file_id: i64) -> Coverage {
     let spans = |sql: &str| -> Vec<(f64, f64)> {
         conn.prepare(sql)
             .and_then(|mut stmt| {
                 stmt.query_map([file_id], |row| {
                     Ok((row.get::<_, f64>(0)?, row.get::<_, f64>(1)?))
                 })?
-                .collect::<rusqlite::Result<Vec<_>>>()
+                .collect::<fileid_sqlite::Result<Vec<_>>>()
             })
             .unwrap_or_default()
     };
@@ -79,7 +79,7 @@ pub fn read_coverage(conn: &rusqlite::Connection, file_id: i64) -> Coverage {
                     reviewed: row.get::<_, i64>(2)? == 1,
                 })
             })?
-            .collect::<rusqlite::Result<Vec<_>>>()
+            .collect::<fileid_sqlite::Result<Vec<_>>>()
         })
         .unwrap_or_default();
     Coverage {
@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn coverage_reads_examined_speech_and_people() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE catalog_coverage (id TEXT, file_id INTEGER, start_seconds REAL, end_seconds REAL, status TEXT);
              CREATE TABLE catalog_passages (id TEXT, file_id INTEGER, start_seconds REAL, end_seconds REAL, stale INTEGER);

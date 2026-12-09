@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use crate::util::sync::Mutex;
-use rusqlite::params;
+use fileid_sqlite::params;
 
 use crate::ipc::{self, sink::Sink, EventPayload, IpcEvent};
 
@@ -57,7 +57,7 @@ fn temp_root(label: &str) -> std::path::PathBuf {
     root
 }
 
-fn catalog_with(path: &Path) -> Arc<Mutex<rusqlite::Connection>> {
+fn catalog_with(path: &Path) -> Arc<Mutex<fileid_sqlite::Connection>> {
     let conn = crate::db::test_support::memory_db();
     let file_ref = crate::platform::file_ref(path).map(|value| value as i64);
     conn.execute(

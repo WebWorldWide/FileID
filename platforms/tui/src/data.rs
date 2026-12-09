@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender as Sender;
 
 use fileid_engine::util::error::Result;
-use rusqlite::params;
+use fileid_sqlite::params;
 
 use fileid_engine::pipeline::restructure;
 pub use fileid_engine::read::people::Person;
@@ -326,7 +326,7 @@ pub(crate) fn run_deferred_dupes(db: &Path, tx: &Sender<LoadMsg>, generation: u6
     }
 }
 
-fn load_files(conn: &rusqlite::Connection, query: &str) -> Result<(Vec<FileRow>, bool)> {
+fn load_files(conn: &fileid_sqlite::Connection, query: &str) -> Result<(Vec<FileRow>, bool)> {
     if !query.is_empty() {
         let mut ids = search_file_ids(conn, query, ROW_CAP + 1)?;
         let truncated = ids.len() > ROW_CAP;
@@ -340,13 +340,13 @@ fn load_files(conn: &rusqlite::Connection, query: &str) -> Result<(Vec<FileRow>,
     )?;
     let mut rows: Vec<FileRow> = stmt
         .query_map(params![(ROW_CAP + 1) as i64], file_row)?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     let truncated = rows.len() > ROW_CAP;
     rows.truncate(ROW_CAP);
     Ok((rows, truncated))
 }
 
-fn file_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<FileRow> {
+fn file_row(r: &fileid_sqlite::Row<'_>) -> fileid_sqlite::Result<FileRow> {
     Ok(FileRow {
         id: r.get(0)?,
         path: r.get(1)?,
@@ -359,7 +359,7 @@ fn file_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<FileRow> {
     })
 }
 
-fn search_file_ids(conn: &rusqlite::Connection, raw: &str, cap: usize) -> Result<Vec<i64>> {
+fn search_file_ids(conn: &fileid_sqlite::Connection, raw: &str, cap: usize) -> Result<Vec<i64>> {
     let mut ids = Vec::with_capacity(cap);
     let mut seen = HashSet::with_capacity(cap);
     let fts = fts_phrase_query(raw);
@@ -406,7 +406,7 @@ fn search_file_ids(conn: &rusqlite::Connection, raw: &str, cap: usize) -> Result
     Ok(ids)
 }
 
-fn load_file_rows(conn: &rusqlite::Connection, ids: &[i64]) -> Result<Vec<FileRow>> {
+fn load_file_rows(conn: &fileid_sqlite::Connection, ids: &[i64]) -> Result<Vec<FileRow>> {
     let mut by_id = HashMap::with_capacity(ids.len());
     for chunk in ids.chunks(500) {
         let placeholders = std::iter::repeat_n("?", chunk.len())
@@ -417,7 +417,7 @@ fn load_file_rows(conn: &rusqlite::Connection, ids: &[i64]) -> Result<Vec<FileRo
              FROM files WHERE failed = 0 AND id IN ({placeholders})"
         );
         let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), file_row)?;
+        let rows = stmt.query_map(fileid_sqlite::params_from_iter(chunk.iter()), file_row)?;
         for row in rows {
             let row = row?;
             by_id.insert(row.id, row);
@@ -426,7 +426,10 @@ fn load_file_rows(conn: &rusqlite::Connection, ids: &[i64]) -> Result<Vec<FileRo
     Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
 }
 
-fn load_tags(conn: &rusqlite::Connection, file_ids: &[i64]) -> Result<HashMap<i64, Vec<String>>> {
+fn load_tags(
+    conn: &fileid_sqlite::Connection,
+    file_ids: &[i64],
+) -> Result<HashMap<i64, Vec<String>>> {
     let mut out: HashMap<i64, Vec<String>> = HashMap::new();
     for chunk in file_ids.chunks(500) {
         let placeholders = std::iter::repeat_n("?", chunk.len())
@@ -437,7 +440,7 @@ fn load_tags(conn: &rusqlite::Connection, file_ids: &[i64]) -> Result<HashMap<i6
              ORDER BY file_id, source, score DESC"
         );
         let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+        let rows = stmt.query_map(fileid_sqlite::params_from_iter(chunk.iter()), |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
         })?;
         for row in rows {
@@ -451,7 +454,10 @@ fn load_tags(conn: &rusqlite::Connection, file_ids: &[i64]) -> Result<HashMap<i6
     Ok(out)
 }
 
-fn load_snippets(conn: &rusqlite::Connection, file_ids: &[i64]) -> Result<HashMap<i64, String>> {
+fn load_snippets(
+    conn: &fileid_sqlite::Connection,
+    file_ids: &[i64],
+) -> Result<HashMap<i64, String>> {
     let mut out = HashMap::new();
     for table in ["doc_text", "ocr_text"] {
         for chunk in file_ids.chunks(500) {
@@ -463,7 +469,7 @@ fn load_snippets(conn: &rusqlite::Connection, file_ids: &[i64]) -> Result<HashMa
                  WHERE file_id IN ({placeholders})"
             );
             let mut stmt = conn.prepare(&sql)?;
-            let rows = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+            let rows = stmt.query_map(fileid_sqlite::params_from_iter(chunk.iter()), |r| {
                 Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
             })?;
             for row in rows {
@@ -478,7 +484,7 @@ fn load_snippets(conn: &rusqlite::Connection, file_ids: &[i64]) -> Result<HashMa
     Ok(out)
 }
 
-fn load_analyses(conn: &rusqlite::Connection) -> Result<(Vec<AnalyzeRow>, bool, i64)> {
+fn load_analyses(conn: &fileid_sqlite::Connection) -> Result<(Vec<AnalyzeRow>, bool, i64)> {
     let filter = "failed = 0 AND (NULLIF(TRIM(vlm_description), '') IS NOT NULL OR NULLIF(TRIM(vlm_proposed_name), '') IS NOT NULL)";
     let total: i64 = conn.query_row(
         &format!("SELECT COUNT(*) FROM files WHERE {filter}"),
@@ -502,19 +508,19 @@ fn load_analyses(conn: &rusqlite::Connection) -> Result<(Vec<AnalyzeRow>, bool, 
                 analyzed_at: row.get(5)?,
             })
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     let truncated = rows.len() > ROW_CAP;
     rows.truncate(ROW_CAP);
     Ok((rows, truncated, total))
 }
 
 #[cfg(test)]
-fn load_dupes(conn: &rusqlite::Connection) -> Result<(Vec<DupGroup>, bool, i64)> {
+fn load_dupes(conn: &fileid_sqlite::Connection) -> Result<(Vec<DupGroup>, bool, i64)> {
     load_dupes_until(conn, || false)
 }
 
 fn load_dupes_until(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     should_cancel: impl Fn() -> bool,
 ) -> Result<(Vec<DupGroup>, bool, i64)> {
     let caps = ExactCaps {
@@ -548,7 +554,7 @@ fn load_dupes_until(
 /// Build a read-only restructure preview by feeding indexed file metadata into
 /// the engine's pure `restructure::classify` — the identical loader and rule
 /// cascade the desktop apps and CLI use. Read-only: nothing is moved.
-fn compute_plan(conn: &rusqlite::Connection) -> Result<(Vec<PlanRow>, bool, i64)> {
+fn compute_plan(conn: &fileid_sqlite::Connection) -> Result<(Vec<PlanRow>, bool, i64)> {
     let Some((root, candidate_count)) = library_root(conn)? else {
         return Ok((Vec::new(), false, 0));
     };
@@ -556,7 +562,7 @@ fn compute_plan(conn: &rusqlite::Connection) -> Result<(Vec<PlanRow>, bool, i64)
     let files = stmt
         .query_map(params!["", "", ""], plan_row_to_file)?
         .take(PLAN_CAP)
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     let plan = restructure::classify(&files, &root)
         .into_iter()
         .filter(|m| !m.is_noop())
@@ -621,7 +627,7 @@ mod tests {
         path
     }
 
-    fn insert_file(conn: &rusqlite::Connection, path: &str, scanned_at: f64) -> i64 {
+    fn insert_file(conn: &fileid_sqlite::Connection, path: &str, scanned_at: f64) -> i64 {
         conn.execute(
             "INSERT INTO files \
              (path_text, path_hash, size_bytes, modified_at, scanned_at, kind, extension, path_search) \
@@ -641,7 +647,7 @@ mod tests {
 
     #[test]
     fn search_reaches_content_outside_the_recent_snapshot() {
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         let target = insert_file(&conn, "/archive/old-report.txt", 0.0);
         conn.execute(
@@ -667,7 +673,7 @@ mod tests {
 
     #[test]
     fn deep_analyze_results_are_loaded_and_failed_rows_are_hidden() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         let active = insert_file(&conn, "/library/photo.jpg", 2.0);
         let failed = insert_file(&conn, "/library/failed.jpg", 1.0);
@@ -696,7 +702,7 @@ mod tests {
 
     #[test]
     fn failed_rows_are_hidden_from_library_search_and_planning() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         let active = insert_file(&conn, "/library/active.txt", 2.0);
         let missing = insert_file(&conn, "/library/missing.txt", 1.0);
@@ -745,7 +751,7 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        let conn = rusqlite::Connection::open(&path).unwrap();
+        let conn = fileid_sqlite::Connection::open(&path).unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         conn.execute_batch("DROP TABLE persons;").unwrap();
         drop(conn);
@@ -760,7 +766,7 @@ mod tests {
 
     #[test]
     fn restructure_preview_marks_cap_and_uses_full_library_root() {
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         let tx = conn.transaction().unwrap();
         for i in 0..5 {
@@ -782,7 +788,7 @@ mod tests {
 
     #[test]
     fn restructure_preview_shows_full_relative_destinations_and_skips_files_already_in_place() {
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         let tx = conn.transaction().unwrap();
         insert_file(&tx, "/library/a/x.txt", 1_700_000_000.0);
@@ -808,7 +814,7 @@ mod tests {
 
     #[test]
     fn restructure_preview_of_a_library_already_organized_under_its_scanned_folder_is_empty() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         let organized = "/library/Photos/2026/November";
         let november_2026 = 1_794_000_000.0;
@@ -836,7 +842,7 @@ mod tests {
 
     #[test]
     fn duplicate_snapshot_caps_paths_but_keeps_the_real_copy_count() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         let dir = temp_dir("duplicate-cap");
         for i in 0..(DUP_MEMBER_CAP + 25) {
@@ -860,7 +866,7 @@ mod tests {
 
     #[test]
     fn duplicate_snapshot_merges_different_stored_hash_recipes() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         let dir = temp_dir("mixed-recipes");
         for (i, stored) in [vec![1u8; 32], vec![2u8; 32]].into_iter().enumerate() {
@@ -883,7 +889,7 @@ mod tests {
 
     #[test]
     fn duplicate_snapshot_lists_the_original_first_as_the_cli_keeps_it() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         let dir = temp_dir("keeper-order");
         for (name, modified) in [
@@ -915,7 +921,7 @@ mod tests {
 
     #[test]
     fn duplicate_snapshot_bounds_full_file_hash_candidates() {
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         let tx = conn.transaction().unwrap();
         for i in 0..=DUP_CANDIDATE_CAP {
@@ -935,7 +941,7 @@ mod tests {
 
     #[test]
     fn duplicate_snapshot_bounds_full_file_hash_bytes() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         for id in [1i64, 2] {
             conn.execute(
@@ -955,7 +961,7 @@ mod tests {
     #[test]
     #[ignore = "million-row scale regression; run explicitly"]
     fn million_file_snapshot_is_bounded() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         fileid_engine::db::migrations::apply(&conn).unwrap();
         conn.execute_batch(
             "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM n WHERE x < 1000000) \

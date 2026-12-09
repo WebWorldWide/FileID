@@ -104,7 +104,7 @@ fn library() -> Library {
 
 fn states(conn: &Connection) -> Vec<(i64, String)> {
     let mut statement = conn.prepare("SELECT face_id, state FROM face_refresh_backlog ORDER BY face_id").unwrap();
-    statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+    statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
 }
 
 fn start(conn: &Connection) {

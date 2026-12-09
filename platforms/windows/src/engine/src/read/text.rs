@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn fts_query_is_always_valid_fts5() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE VIRTUAL TABLE t USING fts5(body); \
              INSERT INTO t(body) VALUES ('foo bar baz'), ('say \"hi\" there');",
@@ -93,7 +93,7 @@ mod tests {
         assert_eq!(escape_like("report_2023.pdf"), "report\\_2023.pdf");
         assert_eq!(escape_like("50%off.png"), "50\\%off.png");
         assert_eq!(escape_like("a\\b_c%"), "a\\\\b\\_c\\%");
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         let matched: bool = conn
             .query_row(
                 "SELECT 'reportX2023.pdf' LIKE ?1 ESCAPE '\\'",

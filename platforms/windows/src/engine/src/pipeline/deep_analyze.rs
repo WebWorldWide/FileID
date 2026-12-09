@@ -57,7 +57,7 @@ impl Drop for TempFileGuard {
 }
 
 pub(crate) async fn analyze_file(
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     runner: &crate::models::vlm::VlmRunner,
     file_id: i64,
     model_kind: &str,
@@ -70,7 +70,7 @@ pub(crate) async fn analyze_file(
 }
 
 pub(crate) async fn analyze_file_scoped(
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     runner: &crate::models::vlm::VlmRunner,
     file_id: i64,
     model_kind: &str,
@@ -210,7 +210,7 @@ fn ensure_available_offline(path: &std::path::Path, online_only: bool) -> crate:
 
 /// Resolves a file's on-disk path and rasterizes it for the VLM: images pass through, video → 25%-duration keyframe, PDF → page-1 render. Returns the image path plus an optional temp path the caller must clean up. Shared by the per-file CLI and the persistent-server path.
 pub(crate) async fn rasterize_for_vlm(
-    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     file_id: i64,
     scope: Option<&crate::commands::deep_scope::DeepScope>,
 ) -> crate::util::error::Result<(std::path::PathBuf, Option<std::path::PathBuf>)> {
@@ -218,7 +218,7 @@ pub(crate) async fn rasterize_for_vlm(
         let conn = db.lock();
         conn.query_row(
             "SELECT path_text, kind FROM files WHERE id = ?1",
-            rusqlite::params![file_id],
+            fileid_sqlite::params![file_id],
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
         )?
     };
@@ -370,7 +370,7 @@ async fn transcode_image_to_jpeg(
 
 /// Persists VLM enrichment: caption + proposed name into the v3 `files` columns, tags into `tags` as `source='vlm'` (replacing prior vlm tags). Shared by the CLI and server paths.
 fn persist_vlm_results(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     file_id: i64,
     model_kind: &str,
     mode: AnalyzeMode,
@@ -400,12 +400,12 @@ fn persist_vlm_results(
             "UPDATE files SET vlm_description=CASE WHEN ?6 THEN ?2 ELSE vlm_description END, \
                               vlm_proposed_name=CASE WHEN ?7 THEN ?3 ELSE vlm_proposed_name END, \
                               vlm_model=?1, vlm_full_model=?1, vlm_analyzed_at=?4, vlm_inherited_from=NULL WHERE id=?5",
-            rusqlite::params![model_kind, description, proposed_name, now, file_id, updates_description, updates_name],
+            fileid_sqlite::params![model_kind, description, proposed_name, now, file_id, updates_description, updates_name],
         )?;
     } else {
         let completed_with_model = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM files WHERE id=?1 AND vlm_full_model=?2)",
-            rusqlite::params![file_id, model_kind],
+            fileid_sqlite::params![file_id, model_kind],
             |row| row.get::<_, bool>(0),
         )?;
         if completed_with_model {
@@ -413,7 +413,7 @@ fn persist_vlm_results(
                 "UPDATE files SET vlm_description=CASE WHEN ?4 THEN ?1 ELSE vlm_description END, \
                                   vlm_proposed_name=CASE WHEN ?5 THEN ?2 ELSE vlm_proposed_name END, vlm_inherited_from=NULL \
                  WHERE id=?3",
-                rusqlite::params![description, proposed_name, file_id, updates_description, updates_name],
+                fileid_sqlite::params![description, proposed_name, file_id, updates_description, updates_name],
             )?;
         } else {
             tx.execute(
@@ -421,20 +421,20 @@ fn persist_vlm_results(
                                   vlm_proposed_name=CASE WHEN ?5 THEN ?2 ELSE vlm_proposed_name END, \
                                   vlm_model=NULL, vlm_full_model=NULL, vlm_analyzed_at=NULL, vlm_inherited_from=NULL \
                  WHERE id=?3",
-                rusqlite::params![description, proposed_name, file_id, updates_description, updates_name],
+                fileid_sqlite::params![description, proposed_name, file_id, updates_description, updates_name],
             )?;
         }
     }
     if mode.requests_tags() {
         tx.execute(
             "DELETE FROM tags WHERE file_id=?1 AND source='vlm'",
-            rusqlite::params![file_id],
+            fileid_sqlite::params![file_id],
         )?;
         let mut stmt = tx.prepare(
             "INSERT OR IGNORE INTO tags (file_id, tag, source, score) VALUES (?1, ?2, 'vlm', NULL)",
         )?;
         for t in tags.iter().map(|tag| tag.trim()).filter(|tag| !tag.is_empty()) {
-            stmt.execute(rusqlite::params![file_id, t])?;
+            stmt.execute(fileid_sqlite::params![file_id, t])?;
         }
     }
     tx.commit()?;
@@ -445,7 +445,7 @@ fn persist_vlm_results(
 /// with `vlm_inherited_from`, instead of running the model again (burst frames and
 /// RAW+JPEG pairs). `proposed_name` is the member's own sequence-suffixed name.
 pub(crate) fn inherit_vlm_results(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     file_id: i64,
     from_id: i64,
     model_kind: &str,
@@ -455,18 +455,18 @@ pub(crate) fn inherit_vlm_results(
 ) -> crate::util::error::Result<AnalyzeOutcome> {
     let (description, source_name): (Option<String>, Option<String>) = conn.query_row(
         "SELECT vlm_description, vlm_proposed_name FROM files WHERE id=?1",
-        rusqlite::params![from_id],
+        fileid_sqlite::params![from_id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let tags: Vec<String> = {
         let mut stmt = conn.prepare("SELECT tag FROM tags WHERE file_id=?1 AND source='vlm' ORDER BY rowid")?;
-        let rows = stmt.query_map(rusqlite::params![from_id], |r| r.get::<_, String>(0))?;
+        let rows = stmt.query_map(fileid_sqlite::params![from_id], |r| r.get::<_, String>(0))?;
         rows.collect::<Result<_, _>>()?
     };
     let description = if mode.requests_caption() { description } else { None };
     let proposed_name = if mode.requests_rename() { proposed_name.map(str::to_owned).or(source_name) } else { None };
     let proposed_name = persist_vlm_results(conn, file_id, model_kind, mode, description.as_deref(), proposed_name.as_deref(), &tags, context)?;
-    conn.execute("UPDATE files SET vlm_inherited_from=?1 WHERE id=?2", rusqlite::params![from_id, file_id])?;
+    conn.execute("UPDATE files SET vlm_inherited_from=?1 WHERE id=?2", fileid_sqlite::params![from_id, file_id])?;
     Ok(AnalyzeOutcome { file_id, description, proposed_name })
 }
 
@@ -491,13 +491,13 @@ const TRANSCRIPTION_MAX_TOKENS: u32 = 320;
 
 /// Text-bearing image (or image-only PDF) whose OCR is missing or mangled — see
 /// `text_reading::needs_transcription`.
-fn transcription_wanted(db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>, file_id: i64) -> bool {
+fn transcription_wanted(db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>, file_id: i64) -> bool {
     text_reading::transcription_candidate(&db.lock(), file_id).unwrap_or(false)
 }
 
 /// The caption already persisted, so a failed transcription only logs; the next
 /// Deep Analyze run retries it.
-fn store_transcription_output(db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>, file_id: i64, raw: &str) {
+fn store_transcription_output(db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>, file_id: i64, raw: &str) {
     if let Some((text, handwritten)) = text_reading::parse_transcription(raw)
         && let Err(error) = text_reading::store_transcription(&db.lock(), file_id, &text, handwritten) {
             fileid_log::warn!(?error, "[DEEP] transcription persist failed");
@@ -575,7 +575,7 @@ async fn visual_answers<A: VisualAsker>(
 
 /// Analyze one file through the PERSISTENT llama-server (model already loaded, no per-call reload). Documents are named from their text, audio from tags or a speech transcript, 3D models from a render (or embedded names when it fails); everything else takes the visual path. `Both` and `CaptionAndTags` ask for caption, tags and filename in ONE request, with separate prompts only as fallbacks. Results go to `on_token` in one shot (non-streaming).
 pub(crate) async fn analyze_file_via_server(
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     server: &crate::models::vlm_server::VlmServer,
     file_id: i64,
     model_kind: &str,
@@ -669,7 +669,7 @@ pub(crate) async fn analyze_file_via_server(
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn analyze_file_via_mlx(
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     lease: &mut crate::apple::vlm::MlxLease,
     file_id: i64,
     model_kind: &str,
@@ -761,7 +761,7 @@ async fn complete_text_cancellable(
 }
 
 fn analysis_source(
-    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     file_id: i64,
     scope: Option<&crate::commands::deep_scope::DeepScope>,
 ) -> crate::util::error::Result<(std::path::PathBuf, String)> {
@@ -785,7 +785,7 @@ fn analysis_source(
 
 #[allow(clippy::too_many_arguments)]
 async fn analyze_document_via_server(
-    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     server: &crate::models::vlm_server::VlmServer,
     file_id: i64,
     model_kind: &str,
@@ -864,7 +864,7 @@ async fn analyze_document_via_server(
 /// material names. 3D models prefer the visual path when `model_to_vlm`.
 /// Returns None for every other kind.
 async fn analyze_metadata_named_file(
-    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     file_id: i64,
     model_kind: &str,
     mode: AnalyzeMode,
@@ -1216,7 +1216,7 @@ mod tests {
     }
 
     struct Source {
-        conn: rusqlite::Connection,
+        conn: fileid_sqlite::Connection,
         dir: std::path::PathBuf,
         path: std::path::PathBuf,
         revision: String,
@@ -1240,7 +1240,7 @@ mod tests {
         let conn = crate::db::test_support::memory_db();
         conn.execute(
             "INSERT INTO files(id,path_text,path_hash,size_bytes,modified_at,kind,extension,scanned_at) VALUES(1,?1,1,1,?2,'image','jpg',1)",
-            rusqlite::params![path.to_string_lossy(), modified],
+            fileid_sqlite::params![path.to_string_lossy(), modified],
         )
         .unwrap();
         Source { conn, dir, path, revision }
@@ -1251,7 +1251,7 @@ mod tests {
             .conn
             .execute(
                 "INSERT INTO catalog_chapters(id,file_id,start_seconds,end_seconds,title,source_revision,model_version,confidence,user_edited,stale) VALUES('c',1,0,1,?1,?2,'user',1,1,0)",
-                rusqlite::params![title, source.revision],
+                fileid_sqlite::params![title, source.revision],
             )
             .unwrap();
     }
@@ -1328,7 +1328,7 @@ mod tests {
             })
             .unwrap();
         let mut statement = source.conn.prepare("SELECT source,tag FROM tags WHERE file_id=1 ORDER BY source,tag").unwrap();
-        let tags = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        let tags = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap();
         (description, name, model, full, tags)
     }
 

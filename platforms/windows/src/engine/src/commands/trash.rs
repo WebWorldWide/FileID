@@ -280,16 +280,16 @@ fn already_restored_outcome(
 
 /// A put back that crashed after moving the file leaves no catalog row, so a retry still finishes it. With the row
 /// already back the batch was put back before, and a second request must say so instead of succeeding again.
-fn catalog_holds(conn: &rusqlite::Connection, item: &trash_log::TrashLogItem) -> bool {
+fn catalog_holds(conn: &fileid_sqlite::Connection, item: &trash_log::TrashLogItem) -> bool {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM files WHERE id = ?1 AND path_text = ?2)",
-        rusqlite::params![item.file_id, item.original_path],
+        fileid_sqlite::params![item.file_id, item.original_path],
         |row| row.get(0),
     )
     .unwrap_or(false)
 }
 
-fn occupied_outcome(conn: &rusqlite::Connection, item: &trash_log::TrashLogItem, original: &std::path::Path) -> RestoreOutcome {
+fn occupied_outcome(conn: &fileid_sqlite::Connection, item: &trash_log::TrashLogItem, original: &std::path::Path) -> RestoreOutcome {
     match already_restored_outcome(item, original) {
         Some(_) if catalog_holds(conn, item) && item.trashed_path.is_none() => RestoreOutcome::NeverMoved,
         Some(_) if catalog_holds(conn, item) => RestoreOutcome::AlreadyPutBack,
@@ -301,7 +301,7 @@ fn occupied_outcome(conn: &rusqlite::Connection, item: &trash_log::TrashLogItem,
 /// One item's catalog changes are all-or-nothing, so a bad snapshot row can't leave a
 /// half-restored file behind while the rest of the batch commits.
 fn reconcile_restored_catalog(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &fileid_sqlite::Transaction<'_>,
     item: &trash_log::TrashLogItem,
     identity: crate::platform::FileIdentity,
 ) -> crate::util::error::Result<()> {
@@ -316,7 +316,7 @@ fn reconcile_restored_catalog(
 }
 
 fn reconcile_restored_catalog_rows(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &fileid_sqlite::Transaction<'_>,
     item: &trash_log::TrashLogItem,
     identity: crate::platform::FileIdentity,
 ) -> crate::util::error::Result<()> {
@@ -345,7 +345,7 @@ fn reconcile_restored_catalog_rows(
          (id, path_text, path_hash, path_search, size_bytes, scanned_at, kind, extension, \
           file_ref, has_faces, has_text, failed, name_sort) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, 0, 0, ?10)",
-        rusqlite::params![
+        fileid_sqlite::params![
             item.file_id,
             item.original_path,
             crate::util::path_safety::stable_path_hash(&item.original_path),
@@ -364,7 +364,7 @@ fn reconcile_restored_catalog_rows(
     let exact: i64 = tx.query_row(
         "SELECT COUNT(*) FROM files \
          WHERE id=?1 AND path_text=?2 AND size_bytes=?3 AND file_ref=?4",
-        rusqlite::params![item.file_id, item.original_path, size, file_ref],
+        fileid_sqlite::params![item.file_id, item.original_path, size, file_ref],
         |row| row.get(0),
     )?;
     if exact == 1 {
@@ -431,7 +431,7 @@ fn persist_windows_restore_receipts(
     Ok(())
 }
 
-pub(crate) fn library_roots(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<std::path::PathBuf>> {
+pub(crate) fn library_roots(conn: &fileid_sqlite::Connection) -> fileid_sqlite::Result<Vec<std::path::PathBuf>> {
     let mut stmt = conn.prepare("SELECT DISTINCT root_path FROM scan_sessions WHERE root_path IS NOT NULL")?;
     let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
     Ok(rows.filter_map(|root| root.ok()).filter_map(|root| std::fs::canonicalize(root).ok()).collect())
@@ -444,9 +444,9 @@ fn unreachable_roots(mut raw: Vec<String>, item: &trash_log::TrashLogItem) -> Ve
 }
 
 /// Read under the lock; the reachability checks of these roots must run after it is released.
-fn recorded_scan_roots(conn: &rusqlite::Connection) -> Vec<String> {
+fn recorded_scan_roots(conn: &fileid_sqlite::Connection) -> Vec<String> {
     conn.prepare("SELECT DISTINCT root_path FROM scan_sessions WHERE root_path IS NOT NULL")
-        .and_then(|mut stmt| stmt.query_map([], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>())
+        .and_then(|mut stmt| stmt.query_map([], |row| row.get::<_, String>(0))?.collect::<fileid_sqlite::Result<Vec<_>>>())
         .unwrap_or_default()
 }
 
@@ -482,7 +482,7 @@ fn restore_roots(library_roots: &[std::path::PathBuf], item: &trash_log::TrashLo
 
 pub(crate) async fn handle_restore_from_trash(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::RestoreFromTrashPayload,
 ) {
     let result = fileid_rt::task::spawn_blocking(move || restore_batch(&db, &payload.batch_id)).await;
@@ -492,7 +492,7 @@ pub(crate) async fn handle_restore_from_trash(
 
 /// Puts back every item of one journalled Trash batch. Items the journal never saw trashed and that are still in place count as fine, so a batch cut short by a crash restores without reporting its untouched files as failures.
 pub(crate) fn restore_batch(
-    db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: &std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     batch_id: &str,
 ) -> crate::util::error::Result<BulkActionResult> {
     {
@@ -1047,7 +1047,7 @@ struct RevertMergeOutcome {
 }
 
 fn apply_revert_merge(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     payload: &ipc::RevertMergePayload,
     now: f64,
 ) -> crate::util::error::Result<RevertMergeOutcome> {
@@ -1085,7 +1085,7 @@ fn apply_revert_merge(
     } else if !source_exists {
         tx.execute(
             "INSERT INTO persons (id, file_count, created_at) VALUES (?1, 0, ?2)",
-            rusqlite::params![payload.source_person_id, now],
+            fileid_sqlite::params![payload.source_person_id, now],
         )?;
         Some(payload.source_person_id)
     } else {
@@ -1110,7 +1110,7 @@ fn apply_revert_merge(
                 stale += 1;
                 continue;
             };
-            let changed = update.execute(rusqlite::params![
+            let changed = update.execute(fileid_sqlite::params![
                 new_pid,
                 face_id,
                 payload.destination_person_id
@@ -1136,7 +1136,7 @@ fn apply_revert_merge(
             "DELETE FROM face_verifications \
              WHERE person_a = ?1 AND person_b = ?2 \
                AND same_person = 1 AND vlm_model = 'user-merged'",
-            rusqlite::params![person_a, person_b],
+            fileid_sqlite::params![person_a, person_b],
         )?;
     }
     let mut affected_people = vec![payload.destination_person_id];
@@ -1157,7 +1157,7 @@ fn apply_revert_merge(
 
 pub(crate) async fn handle_revert_merge(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::RevertMergePayload,
 ) {
     let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
@@ -1205,8 +1205,8 @@ pub(crate) async fn handle_revert_merge(
 mod tests {
     use super::*;
 
-    fn revert_merge_test_db() -> rusqlite::Connection {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+    fn revert_merge_test_db() -> fileid_sqlite::Connection {
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE persons (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1234,7 +1234,7 @@ mod tests {
         conn
     }
 
-    fn add_person(conn: &rusqlite::Connection, person_id: i64) {
+    fn add_person(conn: &fileid_sqlite::Connection, person_id: i64) {
         conn.execute(
             "INSERT INTO persons (id, file_count, created_at) VALUES (?1, 0, 1.0)",
             [person_id],
@@ -1243,19 +1243,19 @@ mod tests {
     }
 
     fn add_face(
-        conn: &rusqlite::Connection,
+        conn: &fileid_sqlite::Connection,
         face_id: i64,
         file_id: i64,
         person_id: i64,
     ) {
         conn.execute(
             "INSERT INTO face_prints (id, file_id, person_id) VALUES (?1, ?2, ?3)",
-            rusqlite::params![face_id, file_id, person_id],
+            fileid_sqlite::params![face_id, file_id, person_id],
         )
         .unwrap();
     }
 
-    fn face_owner(conn: &rusqlite::Connection, face_id: i64) -> Option<i64> {
+    fn face_owner(conn: &fileid_sqlite::Connection, face_id: i64) -> Option<i64> {
         conn.query_row(
             "SELECT person_id FROM face_prints WHERE id = ?1",
             [face_id],
@@ -1265,7 +1265,7 @@ mod tests {
     }
 
     fn add_merge_verification(
-        conn: &rusqlite::Connection,
+        conn: &fileid_sqlite::Connection,
         person_a: i64,
         person_b: i64,
     ) {
@@ -1273,15 +1273,15 @@ mod tests {
             "INSERT INTO face_verifications (
                 person_a, person_b, same_person, confidence, vlm_model, verified_at
              ) VALUES (?1, ?2, 1, 1.0, 'user-merged', 1.0)",
-            rusqlite::params![person_a.min(person_b), person_a.max(person_b)],
+            fileid_sqlite::params![person_a.min(person_b), person_a.max(person_b)],
         )
         .unwrap();
     }
 
-    fn merge_verification_count(conn: &rusqlite::Connection, person_a: i64, person_b: i64) -> i64 {
+    fn merge_verification_count(conn: &fileid_sqlite::Connection, person_a: i64, person_b: i64) -> i64 {
         conn.query_row(
             "SELECT COUNT(*) FROM face_verifications WHERE person_a = ?1 AND person_b = ?2",
-            rusqlite::params![person_a.min(person_b), person_a.max(person_b)],
+            fileid_sqlite::params![person_a.min(person_b), person_a.max(person_b)],
             |row| row.get(0),
         )
         .unwrap()
@@ -1329,7 +1329,7 @@ mod tests {
         assert_eq!(merge_verification_count(&conn, 10, 30), 1);
     }
 
-    fn representative(conn: &rusqlite::Connection, person_id: i64) -> Option<i64> {
+    fn representative(conn: &fileid_sqlite::Connection, person_id: i64) -> Option<i64> {
         conn.query_row(
             "SELECT representative_face_id FROM persons WHERE id = ?1",
             [person_id],

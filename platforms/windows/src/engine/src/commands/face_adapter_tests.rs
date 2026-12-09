@@ -43,7 +43,7 @@ fn named_library(identities: u32, faces_each: usize, seed: u64) -> Connection {
 
 fn stored_rows(conn: &Connection) -> Vec<(String, usize, f64)> {
     let mut statement = conn.prepare("SELECT evidence, length(weights), trained_at FROM face_adapters").unwrap();
-    statement.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize, r.get(2)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+    statement.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize, r.get(2)?))).unwrap().collect::<fileid_sqlite::Result<_>>().unwrap()
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn adapter_evaluation_on_a_labelled_catalog() {
     let path = std::env::var("FILEID_ADAPTER_EVAL_DB").expect("FILEID_ADAPTER_EVAL_DB");
     let model = std::env::var("FILEID_ADAPTER_EVAL_MODEL").expect("FILEID_ADAPTER_EVAL_MODEL");
     let processing = std::env::var("FILEID_ADAPTER_EVAL_PROCESSING").expect("FILEID_ADAPTER_EVAL_PROCESSING");
-    let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let conn = Connection::open_with_flags(path, fileid_sqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let evidence = load_evidence(&conn, &model, &processing, 0.0).unwrap();
     let (validation, trained) = crate::pipeline::face_adapter::train_with_report(&evidence.set, &Config::default());
     println!("faces {} adopted {}", evidence.set.faces.len(), trained.is_some());

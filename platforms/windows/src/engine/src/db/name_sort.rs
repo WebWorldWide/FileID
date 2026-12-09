@@ -1,7 +1,7 @@
 //! `files.name_sort`: the key the Library sorts file names by (v38). Casefolded, diacritic-folded and numeric-aware, so a plain byte comparison of two keys reads like Finder's order and an index can serve the Name and Kind sorts. Written by the engine; `''` means "not computed yet" and sorts first until [`fill_missing`] runs.
 
 use crate::util::error::Result;
-use rusqlite::{params, Connection};
+use fileid_sqlite::{params, Connection};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::OnceLock;
@@ -73,7 +73,7 @@ pub fn fill_missing(conn: &Connection) -> Result<usize> {
         let rows: Vec<(i64, String)> = conn
             .prepare_cached("SELECT id, path_text FROM files WHERE name_sort = '' LIMIT ?1")?
             .query_map([BATCH as i64], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
+            .collect::<fileid_sqlite::Result<_>>()?;
         if rows.is_empty() {
             return Ok(total);
         }

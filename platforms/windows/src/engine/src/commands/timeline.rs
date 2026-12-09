@@ -10,7 +10,7 @@ use crate::pipeline::timeline_analysis as analysis;
 use crate::pipeline::video_scene_selection as scene_selection;
 use crate::util::error::{bail, format_err, Context, Error, Result};
 use crate::util::sync::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use fileid_sqlite::{params, Connection, OptionalExtension};
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -1703,7 +1703,7 @@ fn persist_chapter_suggestions(
                 text: r.get(1)?,
             })
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
     let suggestions = analysis::chapter_suggestions(file_id, &source.revision, frame_version, duration, &captions);
     if suggestions.is_empty() {
         return Ok(());

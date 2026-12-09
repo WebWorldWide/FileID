@@ -129,7 +129,7 @@ impl Ctx {
     }
 
     /// The DB file must exist for any read command. Gives a friendlier error
-    /// than rusqlite's raw "unable to open database file".
+    /// than SQLite's raw "unable to open database file".
     pub fn require_db_exists(&self) -> Result<()> {
         if self.db.exists() {
             Ok(())
@@ -164,8 +164,8 @@ fn macos_app_db() -> Option<PathBuf> {
 /// Resolve a `<path-or-id>` argument to a `files.id`. Mirrors the lookup
 /// order `info` uses (numeric id → exact canonical/raw path → basename suffix)
 /// so the same argument resolves identically across subcommands.
-pub fn resolve_file_id(conn: &rusqlite::Connection, target: &str) -> Option<i64> {
-    use rusqlite::{OptionalExtension, params};
+pub fn resolve_file_id(conn: &fileid_sqlite::Connection, target: &str) -> Option<i64> {
+    use fileid_sqlite::{OptionalExtension, params};
     if let Ok(id) = target.parse::<i64>()
         && let Ok(Some(id)) = conn
             .query_row(
@@ -303,7 +303,7 @@ mod tests {
     }
 
     use super::*;
-    use rusqlite::Connection;
+    use fileid_sqlite::Connection;
 
     fn db_with(rows: &[(i64, &str)]) -> Connection {
         let conn = Connection::open_in_memory().unwrap();
@@ -314,7 +314,7 @@ mod tests {
         for (id, p) in rows {
             conn.execute(
                 "INSERT INTO files (id, path_text) VALUES (?1, ?2)",
-                rusqlite::params![id, p],
+                fileid_sqlite::params![id, p],
             )
             .unwrap();
         }

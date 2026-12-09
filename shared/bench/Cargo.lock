@@ -102,6 +102,7 @@ dependencies = [
  "fileid-log",
  "fileid-nn",
  "fileid-rt",
+ "fileid-sqlite",
  "fileid-zip",
  "libc",
  "ring",
@@ -675,6 +676,13 @@ dependencies = [
 [[package]]
 name = "fileid-rt-macros"
 version = "0.1.0"
+
+[[package]]
+name = "fileid-sqlite"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
 
 [[package]]
 name = "fileid-video"

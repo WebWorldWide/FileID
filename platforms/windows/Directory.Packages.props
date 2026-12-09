@@ -32,7 +32,7 @@
     <!-- Native SQLite for the app's own binding (src/FileID.Sqlite): the
          e_sqlite3 library per architecture, no managed code. 3.53.3 ships
          SQLite 3.53.x, clear of GHSA-2m69-gcr7-jv3q (SQLite < 3.50.2). The
-         engine keeps its own bundled SQLite (rusqlite). -->
+         engine keeps its own bundled SQLite (shared/crates/fileid-sqlite). -->
     <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
 
     <!-- Test stack: xUnit + Microsoft.NET.Test.Sdk. -->

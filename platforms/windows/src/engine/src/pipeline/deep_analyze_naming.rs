@@ -421,7 +421,7 @@ pub(crate) fn is_acceptable_proposed_name(name: &str) -> bool {
 }
 
 pub(crate) fn vetted_proposed_name(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     file_id: i64,
     proposed_name: Option<String>,
 ) -> crate::util::error::Result<Option<String>> {
@@ -457,7 +457,7 @@ pub(crate) fn vetted_proposed_name(
 }
 
 pub(crate) fn vetted_generated_proposed_name(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     file_id: i64,
     proposed_name: Option<String>,
 ) -> crate::util::error::Result<Option<String>> {
@@ -551,7 +551,7 @@ mod tests {
     use super::*;
     use crate::pipeline::deep_analyze::VLM_TAG_STOPWORDS;
 
-    fn persistence_db() -> (rusqlite::Connection, i64) {
+    fn persistence_db() -> (fileid_sqlite::Connection, i64) {
         let conn = crate::db::test_support::memory_db();
         conn.execute(
             "INSERT INTO files \

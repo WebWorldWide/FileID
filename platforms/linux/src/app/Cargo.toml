@@ -33,10 +33,9 @@ fileid-json = { version = "0.1.0", path = "../../../../shared/crates/fileid-json
 
 # SQLite read path. There is NO file-listing IPC command — the engine is the
 # single DB *writer*; the app reads file rows directly from the same WAL DB,
-# mirroring macOS/Windows `ReadStore`. rusqlite is already a transitive dep via
-# `fileid-engine`; declaring it directly (with `bundled`) pins the same
-# libsqlite3 + FTS5 build the engine links. Justified in shared/docs/DECISIONS.md.
-rusqlite = { version = "0.43", features = ["bundled"] }
+# mirroring macOS/Windows `ReadStore`, through the engine's own SQLite binding
+# (shared/crates/fileid-sqlite), so it links the same SQLite build.
+fileid-sqlite = { version = "0.1.0", path = "../../../../shared/crates/fileid-sqlite" }
 
 # Structured local-only logging through the engine's in-house subscriber. NEVER transmits.
 fileid-log = { version = "0.1.0", path = "../../../../shared/crates/fileid-log" }

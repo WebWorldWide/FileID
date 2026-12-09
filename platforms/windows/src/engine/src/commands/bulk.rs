@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use crate::util::error::{bail, ensure, format_err, Context};
-use rusqlite::OptionalExtension;
+use fileid_sqlite::OptionalExtension;
 
 use crate::ipc::{
     self, sink::Sink, BulkActionItem, BulkActionResult, EngineError, EventPayload, IpcEvent,
@@ -144,26 +144,26 @@ fn write_rename_recovery_line(dir: &std::path::Path, line: &str) {
 }
 
 fn apply_tags_row(
-    tx: &mut rusqlite::Transaction<'_>,
+    tx: &mut fileid_sqlite::Transaction<'_>,
     file_id: i64,
     tags: &[String],
     mode: &TagMode,
-) -> rusqlite::Result<(Vec<String>, Vec<String>)> {
+) -> fileid_sqlite::Result<(Vec<String>, Vec<String>)> {
     let mut savepoint = tx.savepoint()?;
-    let result = (|| -> rusqlite::Result<(Vec<String>, Vec<String>)> {
+    let result = (|| -> fileid_sqlite::Result<(Vec<String>, Vec<String>)> {
         let previous = {
             let mut stmt = savepoint.prepare_cached(
                 "SELECT tag FROM tags WHERE file_id = ?1 AND source = 'user' ORDER BY tag",
             )?;
-            let rows = stmt.query_map(rusqlite::params![file_id], |row| {
+            let rows = stmt.query_map(fileid_sqlite::params![file_id], |row| {
                 row.get::<_, String>(0)
             })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
+            rows.collect::<fileid_sqlite::Result<Vec<_>>>()?
         };
         if matches!(mode, TagMode::Replace) {
             savepoint
                 .prepare_cached("DELETE FROM tags WHERE file_id = ?1 AND source = 'user'")?
-                .execute(rusqlite::params![file_id])?;
+                .execute(fileid_sqlite::params![file_id])?;
         }
         for tag in tags {
             let trimmed = tag.trim();
@@ -175,21 +175,21 @@ fn apply_tags_row(
                     .prepare_cached(
                         "DELETE FROM tags WHERE file_id = ?1 AND tag = ?2 AND source = 'user'",
                     )?
-                    .execute(rusqlite::params![file_id, trimmed])?,
+                    .execute(fileid_sqlite::params![file_id, trimmed])?,
                 _ => savepoint
                     .prepare_cached(
                         "INSERT OR REPLACE INTO tags (file_id, tag, source, score) VALUES (?1, ?2, 'user', NULL)",
                     )?
-                    .execute(rusqlite::params![file_id, trimmed])?,
+                    .execute(fileid_sqlite::params![file_id, trimmed])?,
             };
         }
         let mut stmt = savepoint.prepare_cached(
             "SELECT tag FROM tags WHERE file_id = ?1 AND source = 'user' ORDER BY tag",
         )?;
-        let rows = stmt.query_map(rusqlite::params![file_id], |row| row.get::<_, String>(0))?;
+        let rows = stmt.query_map(fileid_sqlite::params![file_id], |row| row.get::<_, String>(0))?;
         Ok((
             previous,
-            rows.collect::<rusqlite::Result<Vec<_>>>()?,
+            rows.collect::<fileid_sqlite::Result<Vec<_>>>()?,
         ))
     })();
     match result {
@@ -205,11 +205,11 @@ fn apply_tags_row(
 }
 
 /// Paths of the cataloged files for these ids; ids with no row are left to each handler's own "not found" report.
-fn cataloged_paths(db: &crate::util::sync::Mutex<rusqlite::Connection>, ids: &[i64]) -> Vec<PathBuf> {
+fn cataloged_paths(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>, ids: &[i64]) -> Vec<PathBuf> {
     let conn = db.lock();
     let Ok(mut statement) = conn.prepare_cached("SELECT path_text FROM files WHERE id = ?1") else { return Vec::new() };
     ids.iter()
-        .filter_map(|id| statement.query_row(rusqlite::params![id], |row| row.get::<_, String>(0)).ok())
+        .filter_map(|id| statement.query_row(fileid_sqlite::params![id], |row| row.get::<_, String>(0)).ok())
         .map(PathBuf::from)
         .collect()
 }
@@ -241,7 +241,7 @@ fn read_only_refusal(
 }
 
 fn check_batch_writable(
-    db: &crate::util::sync::Mutex<rusqlite::Connection>,
+    db: &crate::util::sync::Mutex<fileid_sqlite::Connection>,
     action: &str,
     ids: &[i64],
     protected_reason: bool,
@@ -255,7 +255,7 @@ fn check_batch_writable(
 /// Bulk-applies tags: updates the DB `tags` table and writes the sidecar JSON so Explorer and future scans see the same set.
 pub(crate) async fn handle_apply_tags(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::ApplyTagsPayload,
 ) {
     let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
@@ -296,7 +296,7 @@ pub(crate) async fn handle_apply_tags(
         for fid in &payload.file_ids {
             let path: Result<String, _> = tx
                 .prepare_cached("SELECT path_text FROM files WHERE id = ?1")?
-                .query_row(rusqlite::params![fid], |r| r.get::<_, String>(0));
+                .query_row(fileid_sqlite::params![fid], |r| r.get::<_, String>(0));
             let path = match path {
                 Ok(p) => p,
                 Err(err) => {
@@ -494,12 +494,12 @@ fn companion_key(path: &std::path::Path) -> Option<(CompanionKey, bool)> {
     Some((key, role != Role::Sidecar))
 }
 
-type RenameRow = rusqlite::Result<(PathBuf, Option<u64>, Option<String>)>;
+type RenameRow = fileid_sqlite::Result<(PathBuf, Option<u64>, Option<String>)>;
 
-fn rename_row(conn: &rusqlite::Connection, file_id: i64) -> RenameRow {
+fn rename_row(conn: &fileid_sqlite::Connection, file_id: i64) -> RenameRow {
     conn.query_row(
         "SELECT path_text, file_ref, vlm_proposed_name FROM files WHERE id = ?1",
-        rusqlite::params![file_id],
+        fileid_sqlite::params![file_id],
         |r| {
             Ok((
                 PathBuf::from(r.get::<_, String>(0)?),
@@ -566,7 +566,7 @@ fn plan_rename(
 }
 
 /// Uncatalogued `.xmp`/`.aae` sidecars that follow each planned rename (see `smart_name_companions::following_sidecars`); each folder is read once. The folder reads and stats run without the writer lock; it is taken once, briefly, to drop sidecars the catalog already knows.
-fn plan_following_sidecars(db: &crate::util::sync::Mutex<rusqlite::Connection>, planned: &mut [PlannedRename]) {
+fn plan_following_sidecars(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>, planned: &mut [PlannedRename]) {
     use crate::util::smart_name_companions::{self as companions, Role};
     let mut folders: Vec<(PathBuf, Vec<usize>)> = Vec::new();
     let mut folder_index: HashMap<PathBuf, usize> = HashMap::new();
@@ -635,7 +635,7 @@ fn move_following_sidecars(p: &PlannedRename) -> Vec<String> {
 
 /// Records a landed move: follows the tags sidecar (and, unless a group rollback left this file behind, the planned `.xmp`/`.aae` sidecars), then writes the row in its own autocommit statement holding the writer lock only for that UPDATE, so a kill mid-batch leaves at most the in-flight group out of step.
 fn commit_rename(
-    db: &crate::util::sync::Mutex<rusqlite::Connection>,
+    db: &crate::util::sync::Mutex<fileid_sqlite::Connection>,
     p: &PlannedRename,
     mut notes: Vec<String>,
     follow_sidecars: bool,
@@ -656,7 +656,7 @@ fn commit_rename(
         "UPDATE OR ABORT files SET path_text = ?1, path_hash = ?2, path_search = ?4, extension = ?5, name_sort = ?7, \
          vlm_proposed_name = CASE WHEN ?6 IS NOT NULL AND vlm_proposed_name IS ?6 THEN NULL ELSE vlm_proposed_name END \
          WHERE id = ?3",
-        rusqlite::params![
+        fileid_sqlite::params![
             dest_text,
             dest_hash,
             p.file_id,
@@ -707,7 +707,7 @@ fn failed_item(file_id: i64, message: String) -> Option<BulkActionItem> {
 }
 
 fn rename_files_blocking(
-    db: &crate::util::sync::Mutex<rusqlite::Connection>,
+    db: &crate::util::sync::Mutex<fileid_sqlite::Connection>,
     payload: &ipc::RenameFilesPayload,
     rename: RenameMove<'_>,
 ) -> BulkActionResult {
@@ -848,7 +848,7 @@ fn rename_files_blocking(
 
 pub(crate) async fn handle_rename_files(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::RenameFilesPayload,
 ) {
     let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
@@ -1325,7 +1325,7 @@ fn trash_commit_failure_result(
 
 pub(crate) async fn handle_trash_files(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::TrashFilesPayload,
 ) {
     let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
@@ -1354,7 +1354,7 @@ pub(crate) async fn handle_trash_files(
             for fid in &file_ids {
                 match conn.query_row(
                     "SELECT path_text,size_bytes,file_ref,content_hash FROM files WHERE id = ?1",
-                    rusqlite::params![fid],
+                    fileid_sqlite::params![fid],
                     |row| {
                         let indexed_size = row.get::<_, i64>(1)?;
                         Ok((
@@ -1488,7 +1488,7 @@ pub(crate) async fn handle_trash_files(
                          WHERE id=?1 AND path_text=?2 AND size_bytes=?3 \
                            AND ((file_ref IS NULL AND ?4 IS NULL) OR file_ref=?4) \
                            AND ((content_hash IS NULL AND ?5 IS NULL) OR content_hash=?5)",
-                        rusqlite::params![
+                        fileid_sqlite::params![
                             candidate.file_id,
                             candidate.path.to_string_lossy().as_ref(),
                             candidate.indexed_size as i64,
@@ -1611,7 +1611,7 @@ struct ManualMergeAnchor {
 }
 
 fn manual_merge_anchor(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &fileid_sqlite::Transaction<'_>,
     person_id: i64,
 ) -> crate::util::error::Result<Option<ManualMergeAnchor>> {
     tx.query_row(
@@ -1636,7 +1636,7 @@ fn manual_merge_anchor(
 }
 
 fn resolve_merge_verification_face(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &fileid_sqlite::Transaction<'_>,
     legacy: Option<i64>,
     file_id: Option<i64>,
     bbox: Option<String>,
@@ -1648,10 +1648,10 @@ fn resolve_merge_verification_face(
              ORDER BY id LIMIT 2",
         )?;
         let ids = statement
-            .query_map(rusqlite::params![file_id, bbox], |row| {
+            .query_map(fileid_sqlite::params![file_id, bbox], |row| {
                 row.get::<_, i64>(0)
             })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .collect::<fileid_sqlite::Result<Vec<_>>>()?;
         match ids.as_slice() {
             [id] => return Ok(Some(*id)),
             [_, _, ..] => bail!("manual merge found an ambiguous verification anchor"),
@@ -1671,7 +1671,7 @@ fn resolve_merge_verification_face(
 }
 
 fn persist_manual_merge_constraint(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &fileid_sqlite::Transaction<'_>,
     source_person_id: i64,
     destination_person_id: i64,
 ) -> crate::util::error::Result<()> {
@@ -1705,7 +1705,7 @@ fn persist_manual_merge_constraint(
                     row.get::<_, Option<String>>(7)?,
                 ))
             })?
-            .collect::<rusqlite::Result<Vec<_>>>()?
+            .collect::<fileid_sqlite::Result<Vec<_>>>()?
     };
     let expected_pair = if source_person_id < destination_person_id {
         (source_person_id, destination_person_id)
@@ -1758,7 +1758,7 @@ fn persist_manual_merge_constraint(
         tx.execute(
             "DELETE FROM face_verifications \
              WHERE person_a = ?1 AND person_b = ?2 AND same_person = 0",
-            rusqlite::params![person_a, person_b],
+            fileid_sqlite::params![person_a, person_b],
         )?;
     }
 
@@ -1787,7 +1787,7 @@ fn persist_manual_merge_constraint(
          (person_a, person_b, same_person, confidence, vlm_model, verified_at, \
           face_a, face_b, file_a, bbox_a, file_b, bbox_b) \
          VALUES (?1, ?2, 1, 1.0, 'user-merged', ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        rusqlite::params![
+        fileid_sqlite::params![
             person_a,
             person_b,
             verified_at,
@@ -1804,7 +1804,7 @@ fn persist_manual_merge_constraint(
 
 pub(crate) async fn handle_merge_clusters(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::MergeClustersPayload,
 ) {
     let result = fileid_rt::task::spawn_blocking(move || {
@@ -1815,17 +1815,17 @@ pub(crate) async fn handle_merge_clusters(
     emit_bulk_result(&sink, "mergeClusters", result).await;
 }
 
-pub(crate) fn merge_clusters(conn: &rusqlite::Connection, src: i64, dst: i64) -> crate::util::error::Result<BulkActionResult> {
+pub(crate) fn merge_clusters(conn: &fileid_sqlite::Connection, src: i64, dst: i64) -> crate::util::error::Result<BulkActionResult> {
     {
         let tx = conn.unchecked_transaction()?;
         let source_exists = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM persons WHERE id = ?1)",
-            rusqlite::params![src],
+            fileid_sqlite::params![src],
             |row| row.get::<_, bool>(0),
         )?;
         let destination_exists = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM persons WHERE id = ?1)",
-            rusqlite::params![dst],
+            fileid_sqlite::params![dst],
             |row| row.get::<_, bool>(0),
         )?;
         if !source_exists || !destination_exists {
@@ -1862,28 +1862,28 @@ pub(crate) fn merge_clusters(conn: &rusqlite::Connection, src: i64, dst: i64) ->
         persist_manual_merge_constraint(&tx, src, dst)?;
         let moved = tx.execute(
             "UPDATE face_prints SET person_id = ?1 WHERE person_id = ?2",
-            rusqlite::params![dst, src],
+            fileid_sqlite::params![dst, src],
         )? as u32;
         // A named source can merge into an unnamed destination (direction is arbitrary), so one complete identity is carried across only when every destination name field is blank; two named people keep the destination's.
         tx.execute(
             "UPDATE persons SET name=(SELECT name FROM persons WHERE id=?2), title=(SELECT title FROM persons WHERE id=?2), first_name=(SELECT first_name FROM persons WHERE id=?2), middle_name=(SELECT middle_name FROM persons WHERE id=?2), last_name=(SELECT last_name FROM persons WHERE id=?2), suffix=(SELECT suffix FROM persons WHERE id=?2), is_unknown=0 WHERE id=?1 AND length(trim(COALESCE(name,'') || COALESCE(title,'') || COALESCE(first_name,'') || COALESCE(middle_name,'') || COALESCE(last_name,'') || COALESCE(suffix,'')))=0 AND EXISTS(SELECT 1 FROM persons WHERE id=?2 AND length(trim(COALESCE(name,'') || COALESCE(title,'') || COALESCE(first_name,'') || COALESCE(middle_name,'') || COALESCE(last_name,'') || COALESCE(suffix,'')))>0)",
-            rusqlite::params![dst, src],
+            fileid_sqlite::params![dst, src],
         )?;
         ensure!(
-            tx.execute("DELETE FROM persons WHERE id = ?1", rusqlite::params![src])? == 1,
+            tx.execute("DELETE FROM persons WHERE id = ?1", fileid_sqlite::params![src])? == 1,
             "source person disappeared during merge"
         );
         // Clean up face-verification verdicts referencing the merged-away source person, else findMergeSuggestions JOINs on a deleted persons row and surfaces stale suggestions. Only GC legacy person-keyed rows that can't re-project (NULL anchors): a v13 face-anchored verdict (face_a/face_b set) must SURVIVE so its pair keeps re-projecting onto current cluster membership, since deleting it would let two user-confirmed-different people re-merge. A row whose faces now land in one cluster is auto-inert (`pa != pb`, `ca != cb`).
         tx.execute(
             "DELETE FROM face_verifications WHERE (person_a = ?1 OR person_b = ?1) \
              AND (face_a IS NULL OR face_b IS NULL)",
-            rusqlite::params![src],
+            fileid_sqlite::params![src],
         )?;
         // Recompute the destination's file_count AND representative_face_id (highest-quality embedded face now in the cluster, else any face) so the People card and suggestion anchor reflect the combined membership.
         ensure!(
             tx.execute(
                 "UPDATE persons SET file_count = (SELECT COUNT(DISTINCT file_id) FROM face_prints WHERE person_id = ?1 AND COALESCE(excluded,0)=0) WHERE id = ?1",
-                rusqlite::params![dst],
+                fileid_sqlite::params![dst],
             )? == 1,
             "destination person disappeared during merge"
         );
@@ -1901,7 +1901,7 @@ pub(crate) fn merge_clusters(conn: &rusqlite::Connection, src: i64, dst: i64) ->
                  anchor_radius = NULL,
                  last_clustered_at = NULL
              WHERE id = ?1",
-                rusqlite::params![dst],
+                fileid_sqlite::params![dst],
             )? == 1,
             "destination person disappeared during representative refresh"
         );
@@ -1979,7 +1979,7 @@ pub(crate) async fn emit_bulk_result(
 
 /// Stores a person's structured name: the display name joins every non-empty part, and naming a person clears the Unknown flag so they reappear in People.
 fn update_person_name(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &fileid_sqlite::Transaction<'_>,
     payload: &ipc::RenamePersonPayload,
 ) -> crate::util::error::Result<(Option<String>, usize)> {
     fn clean(value: Option<&String>) -> Option<&str> {
@@ -1996,13 +1996,13 @@ fn update_person_name(
     let display = (!parts.is_empty()).then(|| parts.join(" "));
     let changed = tx.execute(
         "UPDATE persons SET title=?1, first_name=?2, middle_name=?3, last_name=?4, suffix=?5, name=?6, is_unknown=0 WHERE id=?7",
-        rusqlite::params![title, first, middle, last, suffix, display, payload.person_id],
+        fileid_sqlite::params![title, first, middle, last, suffix, display, payload.person_id],
     )?;
     Ok((display, changed))
 }
 
 fn save_person_name(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     payload: &ipc::RenamePersonPayload,
 ) -> crate::util::error::Result<BulkActionResult> {
     let tx = conn.unchecked_transaction()?;
@@ -2040,7 +2040,7 @@ fn save_person_name(
 
 pub(crate) async fn handle_rename_person(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::RenamePersonPayload,
 ) {
     let result = fileid_rt::task::spawn_blocking(move || save_person_name(&db.lock(), &payload)).await;
@@ -2078,17 +2078,17 @@ fn append_bulk_failure_detail(
 }
 
 fn restore_tags_if_unchanged(
-    tx: &mut rusqlite::Transaction<'_>,
+    tx: &mut fileid_sqlite::Transaction<'_>,
     file_id: i64,
     expected: &[String],
     previous: &[String],
-) -> rusqlite::Result<bool> {
+) -> fileid_sqlite::Result<bool> {
     let current = {
         let mut stmt = tx.prepare_cached(
             "SELECT tag FROM tags WHERE file_id = ?1 AND source = 'user' ORDER BY tag",
         )?;
-        let rows = stmt.query_map(rusqlite::params![file_id], |row| row.get::<_, String>(0))?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()?
+        let rows = stmt.query_map(fileid_sqlite::params![file_id], |row| row.get::<_, String>(0))?;
+        rows.collect::<fileid_sqlite::Result<Vec<_>>>()?
     };
     if current != expected {
         return Ok(false);
@@ -2100,7 +2100,7 @@ fn restore_tags_if_unchanged(
 /// Reassigns one face through the engine-owned writer, so the People sheet doesn't race the scan writer with a second SQLite connection and remove/split/move are equally transactional.
 pub(crate) async fn handle_reassign_face(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::ReassignFacePayload,
 ) {
     let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
@@ -2109,7 +2109,7 @@ pub(crate) async fn handle_reassign_face(
         let previous_row: Option<Option<i64>> = tx
             .query_row(
                 "SELECT person_id FROM face_prints WHERE id=?1",
-                rusqlite::params![payload.face_id],
+                fileid_sqlite::params![payload.face_id],
                 |row| row.get(0),
             )
             .optional()?;
@@ -2160,7 +2160,7 @@ pub(crate) async fn handle_reassign_face(
         } else if let Some(person_id) = payload.destination_person_id {
             let target_exists: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM persons WHERE id=?1)",
-                rusqlite::params![person_id],
+                fileid_sqlite::params![person_id],
                 |row| row.get(0),
             )?;
             if !target_exists {
@@ -2201,7 +2201,7 @@ pub(crate) async fn handle_reassign_face(
 
         tx.execute(
             "UPDATE face_prints SET person_id=?1 WHERE id=?2",
-            rusqlite::params![destination, payload.face_id],
+            fileid_sqlite::params![destination, payload.face_id],
         )?;
 
         let mut affected_people = std::collections::BTreeSet::new();
@@ -2234,7 +2234,7 @@ pub(crate) async fn handle_reassign_face(
                      anchor_radius = NULL,
                      last_clustered_at = NULL
                  WHERE id = ?1",
-                rusqlite::params![person_id, payload.face_id],
+                fileid_sqlite::params![person_id, payload.face_id],
             )?;
         }
         crate::commands::face_review::record_reassignment(&tx, payload.face_id, previous_person_id, destination)?;
@@ -2283,7 +2283,7 @@ pub(crate) async fn handle_reassign_face(
 /// Bulk "Mark as unknown" for multi-select People: sets persons.is_unknown = 1 and clears the display name so a previously-named cluster becomes anonymous.
 pub(crate) async fn handle_mark_persons_as_unknown(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::MarkPersonsAsUnknownPayload,
 ) {
     let result = fileid_rt::task::spawn_blocking(move || mark_persons_unknown(&db.lock(), &payload)).await;
@@ -2291,7 +2291,7 @@ pub(crate) async fn handle_mark_persons_as_unknown(
 }
 
 fn mark_persons_unknown(
-    conn: &rusqlite::Connection,
+    conn: &fileid_sqlite::Connection,
     payload: &ipc::MarkPersonsAsUnknownPayload,
 ) -> crate::util::error::Result<BulkActionResult> {
     let tx = conn.unchecked_transaction()?;
@@ -2302,7 +2302,7 @@ fn mark_persons_unknown(
         match tx.execute(
             // Clear EVERY name-bearing column (name + all five structured fields): otherwise a title/middle_name/suffix survives, the re-cluster snapshot carries a stale partial identity, and the editor pre-fills it.
             "UPDATE persons SET is_unknown = 1, name = NULL, title = NULL, first_name = NULL, middle_name = NULL, last_name = NULL, suffix = NULL WHERE id = ?1",
-            rusqlite::params![id],
+            fileid_sqlite::params![id],
         ) {
             Ok(0) => {
                 failed += 1;
@@ -2349,7 +2349,7 @@ fn mark_persons_unknown(
 /// Records a user "different people" verdict for a suggested pair into face_verifications, keyed on BOTH the person pair (PK, for compat + the VLM path) and the stable (min,max) anchor face_print pair (v13), so findMergeSuggestions keeps suppressing it across re-clustering. Goes through the engine's single-writer connection, not a second app-side writer.
 pub(crate) async fn handle_mark_persons_different(
     sink: Sink,
-    db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+    db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
     payload: ipc::MarkPersonsDifferentPayload,
 ) {
     let result = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<BulkActionResult> {
@@ -2411,12 +2411,12 @@ pub(crate) async fn handle_mark_persons_different(
                 (person_a, person_b, same_person, confidence, vlm_model, verified_at,
                  face_a, face_b, file_a, bbox_a, file_b, bbox_b)
              VALUES (?1, ?2, 0, 1.0, 'user-verified', ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            rusqlite::params![pa, pb, now, fa, fb, file_a, bbox_a, file_b, bbox_b],
+            fileid_sqlite::params![pa, pb, now, fa, fb, file_a, bbox_a, file_b, bbox_b],
         )?;
         conn.execute(
             "DELETE FROM face_merge_suggestions \
              WHERE (person_id = ?1 AND other_person_id = ?2) OR (person_id = ?2 AND other_person_id = ?1)",
-            rusqlite::params![pa, pb],
+            fileid_sqlite::params![pa, pb],
         )?;
         Ok(BulkActionResult {
             command_id: None,
@@ -2645,13 +2645,13 @@ pub(crate) async fn handle_find_merge_suggestions(
                         r.get::<_, Option<String>>(7)?,
                     ))
                 })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
+                .collect::<fileid_sqlite::Result<Vec<_>>>()?;
             // Resolve each anchor by its churn-stable (file_id, bbox) key to the face id that CURRENTLY occupies that slot (legacy face-id fallback), so a verdict still suppresses the re-prompt after a faces_evaluated re-scan, mirroring the clustering-apply path.
             let resolve = |legacy: Option<i64>, file: Option<i64>, bbox: Option<String>| -> Option<i64> {
                 if let (Some(f), Some(b)) = (file, bbox)
                     && let Ok(id) = conn.query_row(
                         "SELECT id FROM face_prints WHERE file_id = ?1 AND bbox = ?2 LIMIT 1",
-                        rusqlite::params![f, b],
+                        fileid_sqlite::params![f, b],
                         |r| r.get::<_, i64>(0),
                     ) {
                         return Some(id);
@@ -2694,7 +2694,7 @@ pub(crate) async fn handle_find_merge_suggestions(
                         if let std::collections::hash_map::Entry::Vacant(slot) =
                             face_person.entry(fid)
                             && let Ok(Some(pid)) = fpstmt.query_row(
-                                rusqlite::params![fid],
+                                fileid_sqlite::params![fid],
                                 |r| r.get::<_, Option<i64>>(0),
                             ) {
                                 slot.insert(pid);
@@ -2808,7 +2808,7 @@ pub(crate) async fn handle_find_merge_suggestions(
             );
             let mut statement = conn.prepare(&sql)?;
             let rows = statement.query_map(
-                rusqlite::params_from_iter(person_chunk.iter().copied()),
+                fileid_sqlite::params_from_iter(person_chunk.iter().copied()),
                 |row| {
                     Ok((
                         row.get::<_, i64>(0)?,
@@ -2930,7 +2930,7 @@ mod tests {
 
     #[test]
     fn renaming_unknown_person_marks_them_known_and_clears_stale_name_on_blank() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE persons (
                 id INTEGER PRIMARY KEY,
@@ -3052,8 +3052,8 @@ mod tests {
         assert!(result.messages[0].message.as_deref().unwrap().contains("no longer exists"));
     }
 
-    fn manual_merge_db() -> rusqlite::Connection {
-        let connection = rusqlite::Connection::open_in_memory().unwrap();
+    fn manual_merge_db() -> fileid_sqlite::Connection {
+        let connection = fileid_sqlite::Connection::open_in_memory().unwrap();
         connection
             .execute_batch(
                 "CREATE TABLE persons (id INTEGER PRIMARY KEY, representative_face_id INTEGER);\
@@ -3165,7 +3165,7 @@ mod tests {
 
     #[test]
     fn tag_replace_rolls_back_the_entire_file_on_insert_failure() {
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE tags (
                  file_id INTEGER NOT NULL,
@@ -3190,7 +3190,7 @@ mod tests {
             .unwrap()
             .query_map([], |row| row.get(0))
             .unwrap()
-            .collect::<rusqlite::Result<_>>()
+            .collect::<fileid_sqlite::Result<_>>()
             .unwrap();
         assert_eq!(stored, ["original"]);
     }
@@ -3226,7 +3226,7 @@ mod tests {
 
     #[test]
     fn sidecar_failure_restores_prior_catalog_tags() {
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE tags (
                  file_id INTEGER NOT NULL,
@@ -3270,7 +3270,7 @@ mod tests {
 
     #[test]
     fn sidecar_failure_does_not_clobber_newer_catalog_tags() {
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE tags (
                  file_id INTEGER NOT NULL,
@@ -3764,12 +3764,12 @@ mod tests {
         let source = directory.join("notes.txt");
         std::fs::write(&source, b"notes").unwrap();
         let file_ref = crate::platform::file_identity(&source).unwrap().file as i64;
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         crate::db::migrations::apply(&conn).unwrap();
         conn.execute(
             "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,file_ref) \
              VALUES(1,?1,1,5,0,'doc','txt',?2)",
-            rusqlite::params![source.to_string_lossy(), file_ref],
+            fileid_sqlite::params![source.to_string_lossy(), file_ref],
         )
         .unwrap();
         let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
@@ -3803,12 +3803,12 @@ mod tests {
         let source = directory.join("IMG_1.jpg");
         std::fs::write(&source, b"photo").unwrap();
         let file_ref = crate::platform::file_identity(&source).unwrap().file as i64;
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         crate::db::migrations::apply(&conn).unwrap();
         conn.execute(
             "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,file_ref) \
              VALUES(1,?1,1,5,0,'image','jpg',?2)",
-            rusqlite::params![source.to_string_lossy(), file_ref],
+            fileid_sqlite::params![source.to_string_lossy(), file_ref],
         )
         .unwrap();
         let db = std::sync::Arc::new(crate::util::sync::Mutex::new(conn));
@@ -3855,7 +3855,7 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&directory).unwrap();
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         crate::db::migrations::apply(&conn).unwrap();
         for (id, name, proposed) in [
             (1, "beach.jpg", None),
@@ -3869,7 +3869,7 @@ mod tests {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,file_ref,vlm_proposed_name) \
                  VALUES(?1,?2,?1,5,0,'image','jpg',?3,?4)",
-                rusqlite::params![id, path.to_string_lossy(), file_ref, proposed],
+                fileid_sqlite::params![id, path.to_string_lossy(), file_ref, proposed],
             )
             .unwrap();
         }
@@ -3922,7 +3922,7 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&directory).unwrap();
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         crate::db::migrations::apply(&conn).unwrap();
         for (id, name) in [(1, "a.txt"), (2, "b.txt"), (3, "c.txt")] {
             let path = directory.join(name);
@@ -3931,7 +3931,7 @@ mod tests {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,file_ref) \
                  VALUES(?1,?2,?1,5,0,'doc','txt',?3)",
-                rusqlite::params![id, path.to_string_lossy(), file_ref],
+                fileid_sqlite::params![id, path.to_string_lossy(), file_ref],
             )
             .unwrap();
         }
@@ -3966,14 +3966,14 @@ mod tests {
         std::fs::remove_dir_all(&directory).unwrap();
     }
 
-    fn rename_fixture(tag: &str, files: &[(i64, &str)]) -> (PathBuf, crate::util::sync::Mutex<rusqlite::Connection>) {
+    fn rename_fixture(tag: &str, files: &[(i64, &str)]) -> (PathBuf, crate::util::sync::Mutex<fileid_sqlite::Connection>) {
         let directory = std::env::temp_dir().join(format!(
             "fileid-rename-{tag}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&directory).unwrap();
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
         crate::db::migrations::apply(&conn).unwrap();
         for (id, name) in files {
             let path = directory.join(name);
@@ -3982,7 +3982,7 @@ mod tests {
             conn.execute(
                 "INSERT INTO files(id,path_text,path_hash,size_bytes,scanned_at,kind,extension,file_ref) \
                  VALUES(?1,?2,?1,5,0,'image','jpg',?3)",
-                rusqlite::params![id, path.to_string_lossy(), file_ref],
+                fileid_sqlite::params![id, path.to_string_lossy(), file_ref],
             )
             .unwrap();
         }
@@ -4060,7 +4060,7 @@ mod tests {
     #[cfg(not(windows))]
     fn a_name_over_255_bytes_is_refused_before_the_move_with_the_byte_limit() {
         let entry = ipc::RenameEntry { file_id: 1, new_name: format!("{}.jpg", "あ".repeat(90)) };
-        let Err((message, _)) = plan_rename(0, &entry, Err(rusqlite::Error::QueryReturnedNoRows)) else { panic!("a 274-byte name was planned") };
+        let Err((message, _)) = plan_rename(0, &entry, Err(fileid_sqlite::Error::QueryReturnedNoRows)) else { panic!("a 274-byte name was planned") };
         assert!(message.contains("255 bytes"), "{message}");
         assert!(!message.contains("255 characters"));
     }
@@ -4146,7 +4146,7 @@ mod tests {
     #[fileid_rt::test]
     async fn mark_persons_different_failure_emits_awaited_bulk_result() {
         let db = std::sync::Arc::new(crate::util::sync::Mutex::new(
-            rusqlite::Connection::open_in_memory().unwrap(),
+            fileid_sqlite::Connection::open_in_memory().unwrap(),
         ));
         let (sink, mut events) = Sink::channel_for_test(1);
         handle_mark_persons_different(
@@ -4215,9 +4215,9 @@ mod tests {
         assert_eq!(pairs, vec![(3, 1)]);
     }
 
-    fn reassign_face_db() -> std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>> {
+    fn reassign_face_db() -> std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>> {
         let db = std::sync::Arc::new(crate::util::sync::Mutex::new(
-            rusqlite::Connection::open_in_memory().unwrap(),
+            fileid_sqlite::Connection::open_in_memory().unwrap(),
         ));
         db.lock()
             .execute_batch(
@@ -4256,7 +4256,7 @@ mod tests {
     }
 
     async fn run_reassign(
-        db: std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
+        db: std::sync::Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>,
         payload: ipc::ReassignFacePayload,
     ) -> BulkActionResult {
         let (sink, mut events) = Sink::channel_for_test(1);
@@ -4328,7 +4328,7 @@ mod tests {
         )
         .await;
         assert_eq!(away.succeeded, 1);
-        let representative = |db: &crate::util::sync::Mutex<rusqlite::Connection>| -> Option<i64> {
+        let representative = |db: &crate::util::sync::Mutex<fileid_sqlite::Connection>| -> Option<i64> {
             db.lock().query_row("SELECT representative_face_id FROM persons WHERE id=1", [], |row| row.get(0)).unwrap()
         };
         assert_eq!(representative(&db), Some(1), "a higher quality face that was already there does not replace it");

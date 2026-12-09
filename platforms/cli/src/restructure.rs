@@ -13,7 +13,7 @@ use fileid_engine::pipeline::restructure::{
 use fileid_engine::pipeline::restructure_apply::RestructureApply;
 use fileid_engine::util::error::{Context, Result, bail};
 use fileid_engine::util::sync::Mutex;
-use rusqlite::params;
+use fileid_sqlite::params;
 
 use fileid_engine::read::restructure::{
     PLAN_FILES_SQL, library_root, plan_root_bounds, plan_row_to_file,
@@ -366,7 +366,10 @@ fn absorb_chunk(
     Ok(())
 }
 
-fn resolve_library_root(conn: &rusqlite::Connection, root: Option<PathBuf>) -> Result<PathBuf> {
+fn resolve_library_root(
+    conn: &fileid_sqlite::Connection,
+    root: Option<PathBuf>,
+) -> Result<PathBuf> {
     if let Some(root) = root {
         return Ok(strip_extended_length(
             &std::fs::canonicalize(&root).unwrap_or(root),
