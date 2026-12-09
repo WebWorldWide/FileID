@@ -144,7 +144,35 @@ pub(crate) fn decode_image_sync_with(
 
 /// Camera RAW: largest embedded JPEG preview (≥ 1024 px) with the container's orientation; None falls back to the full decoders.
 pub(crate) fn decode_raw_preview(path: &std::path::Path, bytes: Option<&[u8]>) -> Option<(Vec<u8>, u32, u32)> {
-    decode_raw_preview_at_least(path, bytes, 1024, JPEG_SCALED_DECODE_FLOOR_EDGE)
+    decode_raw_preview_at_least(path, bytes, RAW_PREVIEW_MIN_EDGE, JPEG_SCALED_DECODE_FLOOR_EDGE)
+}
+
+const RAW_PREVIEW_MIN_EDGE: u32 = 1024;
+
+/// Decode budget for a RAW whose embedded preview the scan will decode, sized from the preview's JPEG header like a JPEG
+/// file's. `None` (not a RAW, no preview, or one too small to be used) keeps the whole-budget reservation, which made
+/// every large RAW decode alone.
+pub(crate) fn raw_preview_reservation_for(path: &std::path::Path, bytes: Option<&[u8]>) -> Option<usize> {
+    if !path.extension().and_then(|s| s.to_str()).is_some_and(super::raw_preview::is_raw_extension) {
+        return None;
+    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let head;
+        let header: std::borrow::Cow<'_, [u8]> = match bytes {
+            Some(bytes) => std::borrow::Cow::Borrowed(super::raw_preview::largest_embedded_jpeg(bytes)?),
+            None => {
+                head = RawHead::read(path)?;
+                super::raw_preview::largest_embedded_jpeg_header(&head.head, head.len, |offset, len| read_range(&head.file, offset, len))?
+            }
+        };
+        let info = fileid_image::info(&header).ok()?;
+        if info.width.max(info.height) < RAW_PREVIEW_MIN_EDGE {
+            return None;
+        }
+        scaled_jpeg_reservation(&header).or_else(|| probe_image_decode_reservation_bytes(&header))
+    }))
+    .ok()
+    .flatten()
 }
 
 /// Upright RGB of a RAW's largest embedded preview with long edge ≥ `min_edge`, DCT-scaled to no less than `scale_floor`; thumbnails accept smaller previews than the scan.
@@ -1105,6 +1133,43 @@ pub(crate) mod tests {
         assert_eq!(scaled_jpeg_reservation(&[]), None);
     }
 
+    #[test]
+    fn a_raw_reserves_its_preview_decode_not_the_whole_budget() {
+        let tiff_around = |preview: &[u8]| {
+            let mut raw = b"II*\0".to_vec();
+            raw.extend_from_slice(&8u32.to_le_bytes());
+            raw.extend_from_slice(&2u16.to_le_bytes());
+            let at = 8 + 2 + 2 * 12 + 4;
+            for (tag, value) in [(0x0201u16, at as u32), (0x0202, preview.len() as u32)] {
+                raw.extend_from_slice(&tag.to_le_bytes());
+                raw.extend_from_slice(&4u16.to_le_bytes());
+                raw.extend_from_slice(&1u32.to_le_bytes());
+                raw.extend_from_slice(&value.to_le_bytes());
+            }
+            raw.extend_from_slice(&0u32.to_le_bytes());
+            raw.extend_from_slice(preview);
+            raw
+        };
+        let preview = jpeg_with_orientation(4400, 2900, None);
+        let raw = tiff_around(&preview);
+        let path = std::path::Path::new("/photos/DSC0001.ARW");
+        let reserved = raw_preview_reservation_for(path, Some(&raw)).expect("preview header read");
+        assert_eq!(Some(reserved), scaled_jpeg_reservation(&preview), "sized like the preview as a JPEG file");
+        assert!(reserved < 64 << 20, "{reserved} bytes for a 13 MP preview decoded at half size");
+
+        assert_eq!(raw_preview_reservation_for(std::path::Path::new("/photos/a.tif"), Some(&raw)), None, "not a RAW");
+        assert_eq!(raw_preview_reservation_for(path, Some(&tiff_around(&jpeg_with_orientation(800, 600, None)))), None, "too small to be used");
+        assert_eq!(raw_preview_reservation_for(path, Some(b"II*\0")), None);
+
+        let dir = std::env::temp_dir().join(format!("fileid-raw-reservation-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let on_disk = dir.join("DSC0002.ARW");
+        std::fs::write(&on_disk, &raw).unwrap();
+        assert_eq!(raw_preview_reservation_for(&on_disk, None), Some(reserved), "read in part");
+        assert_eq!(decode_raw_preview(&on_disk, None).map(|(_, w, h)| (w, h)), Some((2200, 1450)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// FILEID_RAW_EQUIVALENCE_LIST names one RAW per line; each must give the same preview and orientation read in part.
     #[test]
     #[ignore = "needs a list of real camera RAW files in FILEID_RAW_EQUIVALENCE_LIST"]
@@ -1119,6 +1184,7 @@ pub(crate) mod tests {
             match (expected, head.preview()) {
                 (Some(e), Some(got)) => {
                     assert_eq!(e, &*got, "{}", path.display());
+                    assert_eq!(raw_preview_reservation_for(path, None), raw_preview_reservation_for(path, Some(&bytes)), "{}", path.display());
                     assert_eq!(raw_orientation(&bytes, e), raw_orientation(&head.head, &got), "{}", path.display());
                     same += 1;
                     read_in_part += (head.head.len() + got.len()) as u64;

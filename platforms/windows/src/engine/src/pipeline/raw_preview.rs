@@ -36,11 +36,30 @@ pub fn embedded_jpeg_head(bytes: &[u8]) -> Option<&[u8]> {
 
 /// `largest_embedded_jpeg` for a file read in part: `head` is the start of a `file_len`-byte file and `read(offset, len)`
 /// returns those bytes. A candidate past the head has its JPEG headers checked on a short prefix before it is read whole,
-/// so a RAW's lossless sensor strip is never read just to be rejected.
+/// so a RAW's lossless sensor strip is never read just to be rejected. `None` when the walk needs bytes past the head.
 pub fn largest_embedded_jpeg_ranged(
     head: &[u8],
     file_len: u64,
+    read: impl FnMut(u64, usize) -> Option<Vec<u8>>,
+) -> Option<std::borrow::Cow<'_, [u8]>> {
+    pick(head, file_len, read, true)
+}
+
+/// The start of the preview `largest_embedded_jpeg_ranged` returns, through its frame header: enough to size its
+/// decode without reading it.
+pub fn largest_embedded_jpeg_header(
+    head: &[u8],
+    file_len: u64,
+    read: impl FnMut(u64, usize) -> Option<Vec<u8>>,
+) -> Option<std::borrow::Cow<'_, [u8]>> {
+    pick(head, file_len, read, false)
+}
+
+fn pick(
+    head: &[u8],
+    file_len: u64,
     mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>,
+    whole: bool,
 ) -> Option<std::borrow::Cow<'_, [u8]>> {
     use std::borrow::Cow;
     const PROBE: usize = 256 * 1024;
@@ -75,6 +94,7 @@ pub fn largest_embedded_jpeg_ranged(
         };
         match viewable(&prefix) {
             Some(false) => continue,
+            Some(true) if !whole => return Some(prefix),
             None if probe == length => continue,
             _ => {}
         }
@@ -486,6 +506,17 @@ mod tests {
             let whole = largest_embedded_jpeg(file).map(<[u8]>::to_vec);
             let header_end = candidates(file).iter().map(|&(offset, _)| offset).min().unwrap_or(file.len());
             assert_eq!(ranged(file, file.len(), &mut Vec::new()), whole, "file {i} whole");
+            for head in [header_end, file.len()] {
+                let header = largest_embedded_jpeg_header(&file[..head.min(file.len())], file.len() as u64, |offset, len| {
+                    file.get(offset as usize..offset as usize + len).map(<[u8]>::to_vec)
+                });
+                if let (Some(header), Some(whole)) = (&header, &whole) {
+                    assert!(whole.starts_with(header), "file {i}: the header is the preview's start");
+                    assert_eq!(fileid_image::info(header).ok().map(|i| (i.width, i.height)), fileid_image::info(whole).ok().map(|i| (i.width, i.height)));
+                } else {
+                    assert!(header.is_none() && (whole.is_none() || is_bmff(file)), "file {i}, head {head}");
+                }
+            }
             for head in [header_end, header_end + 3, file.len() / 2] {
                 let found = ranged(file, head, &mut Vec::new());
                 // None sends the caller to the whole file; a different preview would be wrong.
