@@ -1,7 +1,7 @@
 use std::io::{Read, Seek};
 
 use crate::input::Input;
-use crate::{Res, Tag, adts, caf, flac, id3v2, mkv, mp4, mpa, ogg, riff};
+use crate::{Res, Tag, adts, caf, flac, id3v1, id3v2, mkv, mp4, mpa, ogg, riff};
 
 const SEARCH_LIMIT: u64 = 1024 * 1024;
 const FILTER_BITS: usize = 2 * 1024 * 8;
@@ -163,6 +163,9 @@ pub(crate) fn probe<R: Read + Seek>(inp: &mut Input<R>) -> Res<Vec<Tag>> {
         }
         let mut out = leading.unwrap_or_default();
         out.extend(run_format(inp, kind, at)?);
+        if matches!(kind, Kind::Mpa | Kind::Adts) {
+            id3v1::fill_missing(inp, &mut out);
+        }
         return Ok(out);
     }
 }

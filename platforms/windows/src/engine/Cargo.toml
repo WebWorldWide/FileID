@@ -74,7 +74,7 @@ fileid-ann = { version = "0.1.0", path = "../../../../shared/crates/fileid-ann" 
 # Zip reading for the llama.cpp runtime download and for OOXML, ODF and EPUB text extraction.
 fileid-zip = { version = "0.1.0", path = "../../../../shared/crates/fileid-zip" }
 
-# Title, artist and album tags of audio files (mp3, flac, m4a, ogg, wav, mkv, adts); in-house, bounded, no dependencies.
+# Title, artist and album tags of audio files (mp3, flac, m4a, ogg, wav, aiff, caf, mkv, adts); in-house, bounded, no dependencies.
 fileid-audio = { version = "0.1.0", path = "../../../../shared/crates/fileid-audio", optional = true }
 
 # Inference: the in-house ONNX runtime runs every model on the CPU on every platform; no dependencies
