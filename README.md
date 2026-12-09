@@ -147,7 +147,7 @@ FileID is two programs. The **app** is the window you use, written with each pla
 ```
 
 - **One contract.** Every command and event is defined once in [`shared/ipc-schema/ipc.schema.json`](shared/ipc-schema/ipc.schema.json) and mirrored as Swift, Rust and C# types. If they drift apart, the build fails.
-- **One engine everywhere.** The same Rust engine runs on macOS, Windows and Linux and behind the CLI and TUI. On the Mac it calls Apple's own frameworks through a small Swift library: ImageIO to decode photos, Vision to find faces and read text, and MLX to run the tagging, search and description models on the GPU. On Windows and Linux it runs those models on the CPU with [tract](https://github.com/sonos/tract), a pure-Rust inference library, and the description and Chat models with llama.cpp (Vulkan on Windows).
+- **One engine everywhere.** The same Rust engine runs on macOS, Windows and Linux and behind the CLI and TUI. On the Mac it calls Apple's own frameworks through a small Swift library: ImageIO to decode photos, Vision to find faces and read text, and MLX to run the tagging, search and description models on the GPU. On Windows and Linux it runs those models on the CPU with `fileid-nn`, FileID's own dependency-free ONNX runtime, and the description and Chat models with llama.cpp (Vulkan on Windows).
 - **One writer.** Only the engine writes to the database. The app reads through read-only connections, so scrolling never waits for a scan.
 
 ### AI models

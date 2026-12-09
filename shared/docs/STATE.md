@@ -1,5 +1,27 @@
 # FileID — State
 
+## 2026-12-08 — integrate-5: tokio, tract, ratatui, Microsoft.Data.Sqlite, anyhow and swift-transformers replaced; RAM++ +14.5%; five bugs fixed (`agent/integrate-5`, PR #394)
+
+- **Replaced (every lane captured goldens or differential outputs from the old dependency before switching):**
+  - anyhow → `util::error` (same error text byte for byte).
+  - swift-transformers → `FileIDTokenizer` (Swift pins 12 → 4).
+  - tokio → `fileid-rt`; `fileid-http` on std sockets and `rustls::StreamOwned`. Conformance 127/127 plain and 162/162 app-hosted; speed medians against tokio still to collect (`NEXT.md`).
+  - tract, ndarray and log → `fileid-nn`, a dependency-free ONNX runtime. Faster than tract on all seven models, lower peak RSS (RAM++ 4.2 → 2.2 GB), face mesh bit-exact with ONNX Runtime 1.22.
+  - ratatui and crossterm → `platforms/tui/src/term` (34 screens x 6 sizes unchanged; frame 699 → 358 µs).
+  - Microsoft.Data.Sqlite → `FileID.Sqlite` over the same e_sqlite3 (managed SQLite DLLs 663,552 → 86,016 B on x64).
+- **Size and closure:** unique normal-closure crates engine 133 → 54, CLI 60 → 52, TUI 106 → 52, GTK 101 → 94; `THIRD_PARTY_NOTICES.txt` 363 → 211 Rust crates. Stripped engine 38.4 → 17.35 MB (owned-nn lane measurement).
+- **Speed:**
+  - RAM++ on MLX: fused window-attention and LayerNorm Metal kernels, 9.95 → 11.39 img/s at batch 8, logits bit-identical on 786 photos; a 983-photo Adlon folder scans in about 116 s (was about 128 s).
+  - Mac documents pass: four BGE sessions sharing one weight copy, 47 → 68 files/s with identical embeddings (4 sessions 240 MB on fileid-nn vs 767 MB on tract).
+- **Bugs fixed, each with a test that fails without the fix:**
+  - `util::parallel`: a late worker could take a slot of the next job, hanging the caller or letting it return while the worker still wrote its stack (old pool: 5 hangs and 1 segfault in 6 runs).
+  - Scan: a refused (empty or relative) root sent `scanComplete` while still holding the scan slot, so an immediate restart was refused as already running (found by Windows conformance).
+  - Linux `run_output_bounded` dropped output already read when a child closed stdout before exiting.
+  - `fileid-http`: the total request timeout did not bound connecting (a stalled TLS handshake with a 150 ms limit waited 30 s).
+  - CI: `llm-vulkan.yml` never parsed (#392); the self-hosted Windows runner lost rustup (#393), which hid Windows engine results from 2026-12-02 to 2026-12-08.
+- **Adlon:** every lane mounted `/Volumes/Adlon` read-only and checked stat manifests before and after; no change.
+- **Not seen yet:** the AVX2 kernel, the TUI's Windows terminal code and fileid-rt's Windows child watcher run first on hosted x64 CI; nothing has run on Windows or Linux hardware.
+
 ## 2026-12-08 — integrate-4: inflate/PNG decode speedup, ANN scratch reuse, GTK ReadOnlyGate (`agent/integrate-4`)
 
 - **`fileid-zip` (`inflate.rs`) & `fileid-image` (`png.rs`)**:

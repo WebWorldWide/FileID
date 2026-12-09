@@ -5,17 +5,15 @@ pub const MR: usize = 4;
 pub const NR: usize = 8;
 
 /// # Safety
-/// `a` holds `k·4` and `b` `k·8` readable floats; `c` addresses a 4×8 tile with rows `ldc` apart.
-pub unsafe fn kernel(k: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: usize, first: bool) {
-    // SAFETY: the caller guarantees both panels hold `k` steps.
-    let (a, b) = unsafe {
-        (
-            std::slice::from_raw_parts(a, k * MR),
-            std::slice::from_raw_parts(b, k * NR),
-        )
-    };
+/// `a` holds `k·4` readable floats and `b` `k` rows of 8, `ldb` apart; `c` addresses a 4×8 tile
+/// with rows `ldc` apart.
+pub unsafe fn kernel(k: usize, a: *const f32, b: *const f32, ldb: usize, c: *mut f32, ldc: usize, first: bool) {
+    // SAFETY: the caller guarantees `k` steps of `a`.
+    let a = unsafe { std::slice::from_raw_parts(a, k * MR) };
     let mut acc = [[0f32; NR]; MR];
-    for (ap, bp) in a.as_chunks::<MR>().0.iter().zip(b.as_chunks::<NR>().0) {
+    for (p, ap) in a.as_chunks::<MR>().0.iter().enumerate() {
+        // SAFETY: row `p < k` of `b` holds `NR` readable floats.
+        let bp = unsafe { &*b.add(p * ldb).cast::<[f32; NR]>() };
         for r in 0..MR {
             for q in 0..NR {
                 acc[r][q] += ap[r] * bp[q];

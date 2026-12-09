@@ -162,7 +162,7 @@ End-to-end checklist (each must hold):
 - **`D`** shows the gold install **gauge** filling 0→100 (drives off the CLI's `--porcelain-progress`).
 - Launch is clean on a real terminal (macOS: `osascript -e 'tell application "Terminal" to do script "~/.cargo/bin/fileid-tui"'` — do NOT use `exec`, it closes the window on exit; kill stray `drive_tui.py`/`fileid-tui` first).
 
-Note: in a headless CI sandbox the alt-screen teardown can wipe the captured frame — rely on the crate's `ratatui` TestBackend full-frame tests + unit tests as the gate there; PTY-drive on a real box.
+Note: in a headless CI sandbox the alt-screen teardown can wipe the captured frame — rely on the TUI's golden full-frame tests (`term` cell buffer) + unit tests as the gate there; PTY-drive on a real box.
 
 ---
 

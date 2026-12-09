@@ -1,4 +1,4 @@
-//! Output is byte-identical to serde_json 1.x: the same escapes, integers in full, floats in ryu's layout and
+//! Output is byte-identical to serde_json 1.x: the same escapes, integers in full, floats in serde_json's shortest round-trip layout and
 //! `null` for NaN and the infinities.
 
 use crate::read::find_special;
@@ -81,122 +81,99 @@ pub fn write_i64(out: &mut Vec<u8>, n: i64) {
 pub fn write_f64(out: &mut Vec<u8>, value: f64) {
     if !value.is_finite() {
         out.extend_from_slice(b"null");
-        return;
+    } else if value == 0.0 {
+        out.extend_from_slice(if value.is_sign_negative() { b"-0.0" } else { b"0.0" });
+    } else {
+        layout(
+            out,
+            value.is_sign_negative(),
+            &crate::float::f64_digits(value.to_bits()),
+            16,
+            -5,
+        );
     }
-    if value.is_sign_negative() {
-        out.push(b'-');
-    }
-    if value == 0.0 {
-        out.extend_from_slice(b"0.0");
-        return;
-    }
-    let decimal = crate::ryu::f64_digits(value.to_bits());
-    layout(out, decimal.mantissa, decimal.exponent, 16, -5);
 }
 
 pub fn write_f32(out: &mut Vec<u8>, value: f32) {
     if !value.is_finite() {
         out.extend_from_slice(b"null");
-        return;
+    } else if value == 0.0 {
+        out.extend_from_slice(if value.is_sign_negative() { b"-0.0" } else { b"0.0" });
+    } else {
+        layout(
+            out,
+            value.is_sign_negative(),
+            &crate::float::f32_digits(value.to_bits()),
+            13,
+            -6,
+        );
     }
-    if value.is_sign_negative() {
-        out.push(b'-');
-    }
-    if value == 0.0 {
-        out.extend_from_slice(b"0.0");
-        return;
-    }
-    let decimal = crate::ryu::f32_digits(value.to_bits());
-    layout(out, decimal.mantissa, decimal.exponent, 13, -6);
 }
 
-/// Lays out `mantissa * 10^exponent` as serde_json does: plain decimals while the decimal point falls within
-/// `(min_exp, max_digits]` digits of the start, scientific (`1.2345e-7`, `1e+30`) outside.
-///
-/// All twenty digits are written in three independent blocks and the text is assembled with fixed-size copies from
-/// buffers padded with `'0'`: a digit-by-digit loop and small variable-length copies cost more than Ryu itself.
-fn layout(out: &mut Vec<u8>, mantissa: u64, exponent: i32, max_digits: isize, min_exp: isize) {
-    let mut digits = [b'0'; 48];
-    let low = (mantissa % 100_000_000) as u32;
-    let rest = mantissa / 100_000_000;
-    if rest != 0 {
-        write4(&mut digits, 0, (rest / 100_000_000) as u32);
-        write8(&mut digits, 4, (rest % 100_000_000) as u32);
-    }
-    write8(&mut digits, 12, low);
-    let length = decimal_length(mantissa) as isize;
-    let first = 20 - length as usize;
-    let kk = length + exponent as isize;
-    let mut text = [b'0'; 64];
-    let used = if 0 <= exponent && kk <= max_digits {
-        text[..24].copy_from_slice(&digits[first..first + 24]);
-        text[kk as usize] = b'.';
-        kk as usize + 2
-    } else if 0 < kk && kk <= max_digits {
+/// Lays out a float's digits as serde_json does: plain decimals while the decimal point falls within
+/// `(min_point, max_point]` digits of the first one, scientific (`1.2345e-7`, `1e+30`) outside. The text is built in
+/// a `'0'`-filled stack buffer with whole-word stores (the point is spliced into the 16-digit word with masks rather
+/// than by moving bytes) and appended in one fixed-size copy.
+#[inline]
+fn layout(out: &mut Vec<u8>, negative: bool, d: &crate::float::Digits, max_point: isize, min_point: isize) {
+    let (head, tail, length, kk) = (d.head, d.tail, d.len, d.point);
+    let mut buffer = [b'0'; 33];
+    buffer[0] = b'-';
+    let sign = usize::from(negative);
+    let text: &mut [u8; 32] = (&mut buffer[sign..sign + 32]).try_into().unwrap();
+    let used = if 0 < kk && kk <= max_point {
         let point = kk as usize;
-        text[..24].copy_from_slice(&digits[first..first + 24]);
-        text[point] = b'.';
-        text[point + 1..point + 25].copy_from_slice(&digits[first + point..first + point + 24]);
-        length as usize + 1
-    } else if min_exp < kk && kk <= 0 {
+        if length <= point {
+            text[..16].copy_from_slice(&head.to_be_bytes());
+            text[point] = b'.';
+            point + 2
+        } else if point < 16 {
+            let bits = 8 * point as u32;
+            let keep = !(u128::MAX >> bits);
+            let dot = 0xff_u128 << (120 - bits);
+            let spliced = (head & keep) | ((head >> 8) & !keep & !dot) | (u128::from(b'.') << (120 - bits));
+            text[..16].copy_from_slice(&spliced.to_be_bytes());
+            text[16] = head as u8;
+            text[17] = tail;
+            length + 1
+        } else {
+            text[..16].copy_from_slice(&head.to_be_bytes());
+            text[16] = b'.';
+            text[17] = tail;
+            length + 1
+        }
+    } else if min_point < kk && kk <= 0 {
         let start = 2 + (-kk) as usize;
+        text[0] = b'0';
         text[1] = b'.';
-        text[start..start + 24].copy_from_slice(&digits[first..first + 24]);
-        start + length as usize
+        text[start..start + 16].copy_from_slice(&head.to_be_bytes());
+        text[start + 16] = tail;
+        start + length
     } else {
-        text[0] = digits[first];
+        text[..16].copy_from_slice(&head.to_be_bytes());
         let mut end = 1;
         if length > 1 {
             text[1] = b'.';
-            text[2..26].copy_from_slice(&digits[first + 1..first + 25]);
-            end = length as usize + 1;
+            text[2..18].copy_from_slice(&((head << 8) | u128::from(tail)).to_be_bytes());
+            end = length + 1;
         }
         text[end] = b'e';
         end += 1;
         let power = kk - 1;
-        if power > 0 {
-            text[end] = b'+';
-            end += 1;
-        } else if power < 0 {
-            text[end] = b'-';
-            end += 1;
-        }
-        let power = power.unsigned_abs();
-        if power >= 100 {
-            text[end] = b'0' + (power / 100) as u8;
-            end += 1;
-        }
-        if power >= 10 {
-            let pair = (power % 100) * 2;
-            text[end..end + 2].copy_from_slice(&PAIRS[pair..pair + 2]);
-            end += 2;
-        } else {
-            text[end] = b'0' + power as u8;
-            end += 1;
-        }
+        text[end] = if power < 0 { b'-' } else { b'+' };
+        end += usize::from(power != 0);
+        // All three exponent digits in one word, then skip the leading zeros: no branch on the exponent's width.
+        let power = power.unsigned_abs() as u32;
+        let (hundreds, rest) = (power / 100, power % 100);
+        let word = (u32::from_le_bytes([b'0', b'0', b'0', 0]) + hundreds + ((rest / 10) << 8) + ((rest % 10) << 16))
+            >> (8 * (u32::from(power < 100) + u32::from(power < 10)));
+        text[end..end + 4].copy_from_slice(&word.to_le_bytes());
+        end += 1 + usize::from(power >= 10) + usize::from(power >= 100);
         end
     };
     let at = out.len();
-    out.extend_from_slice(&text);
-    out.truncate(at + used);
-}
-
-#[inline]
-fn decimal_length(n: u64) -> u32 {
-    if n == 0 { 1 } else { n.ilog10() + 1 }
-}
-
-#[inline]
-fn write4(buf: &mut [u8; 48], at: usize, n: u32) {
-    let (high, low) = ((n / 100) as usize * 2, (n % 100) as usize * 2);
-    buf[at..at + 2].copy_from_slice(&PAIRS[high..high + 2]);
-    buf[at + 2..at + 4].copy_from_slice(&PAIRS[low..low + 2]);
-}
-
-#[inline]
-fn write8(buf: &mut [u8; 48], at: usize, n: u32) {
-    write4(buf, at, n / 10_000);
-    write4(buf, at + 4, n % 10_000);
+    out.extend_from_slice(&buffer);
+    out.truncate(at + sign + used);
 }
 
 /// Re-indents compact JSON the way serde_json's pretty printer lays it out: two spaces, `"key": value`, and `[]` / `{}`
@@ -284,16 +261,52 @@ mod tests {
         (value, exp + 1 - digits_len)
     }
 
-    fn strip(mut d: crate::ryu::Decimal) -> (u64, i32) {
-        while d.mantissa.is_multiple_of(10) && d.mantissa != 0 {
-            d.mantissa /= 10;
-            d.exponent += 1;
-        }
-        (d.mantissa, d.exponent)
+    fn strip(d: crate::float::Digits) -> (u64, i32) {
+        let mut all = d.head.to_be_bytes().to_vec();
+        all.push(d.tail);
+        let text = std::str::from_utf8(&all[..d.len]).unwrap();
+        assert!(!text.ends_with('0') || d.len == 1, "{text}");
+        (text.parse().unwrap(), (d.point - d.len as isize) as i32)
     }
 
     #[test]
-    fn ryu_matches_std_shortest_digits() {
+    fn negative_floats_in_every_layout_match_serde_json() {
+        let cases64 = [
+            (-0.022399202, "-0.022399202"),
+            (-5.856209458300594e-6, "-5.856209458300594e-6"),
+            (-841.4709848078965, "-841.4709848078965"),
+            (-1e21, "-1e+21"),
+            (-1.5e-7, "-1.5e-7"),
+            (-1.2345678901234568e17, "-1.2345678901234568e+17"),
+            (-5e-324, "-5e-324"),
+            (-1.7976931348623157e308, "-1.7976931348623157e+308"),
+            (-1e16, "-1e+16"),
+            (-9007199254740992.0, "-9007199254740992.0"),
+            (-0.1, "-0.1"),
+        ];
+        for (value, text) in cases64 {
+            let mut out = Vec::new();
+            super::write_f64(&mut out, value);
+            assert_eq!(std::str::from_utf8(&out).unwrap(), text);
+        }
+        let cases32 = [
+            (-0.022399202f32, "-0.022399202"),
+            (-5.0667536e-6, "-0.0000050667536"),
+            (-0.80194813, "-0.80194813"),
+            (-1e13, "-1e+13"),
+            (-3.4028235e38, "-3.4028235e+38"),
+            (-1e-45, "-1e-45"),
+            (-16777216.0, "-16777216.0"),
+        ];
+        for (value, text) in cases32 {
+            let mut out = Vec::new();
+            super::write_f32(&mut out, value);
+            assert_eq!(std::str::from_utf8(&out).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn float_digits_match_std_shortest_digits() {
         let mut state = 0x1234_5678_9abc_def0u64;
         let mut next = || {
             state ^= state << 13;
@@ -319,7 +332,7 @@ mod tests {
                 } else {
                     (fraction | 1 << 52, biased - 1075)
                 };
-                assert_eq!(strip(crate::ryu::f64_digits(bits)), reference(&sci, m, e), "{sci}");
+                assert_eq!(strip(crate::float::f64_digits(bits)), reference(&sci, m, e), "{sci}");
             }
             let small = next() as u32;
             let value = f32::from_bits(small);
@@ -333,7 +346,7 @@ mod tests {
                 } else {
                     (fraction | 1 << 23, biased - 150)
                 };
-                assert_eq!(strip(crate::ryu::f32_digits(small)), reference(&sci, m, e), "{sci}");
+                assert_eq!(strip(crate::float::f32_digits(small)), reference(&sci, m, e), "{sci}");
             }
         }
     }

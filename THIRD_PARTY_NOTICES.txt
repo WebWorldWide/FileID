@@ -55,6 +55,12 @@ Opus reference decoder (fileid-video) xiph/opus 1.5.2, RFC 6716
   https://gitlab.xiph.org/xiph/opus
   distribution: the entropy-coding, SILK and CELT tables and the fixed-point and floating-point algorithms of the Opus reference decoder, transcribed by shared/crates/fileid-video/tools/make_opus_tables.py into shared/crates/fileid-video/src/audio/opus and compiled into the engine; Opus is subject to the royalty-free patent licences of Xiph.Org (IPR 1524), Microsoft (IPR 1914) and Broadcom (IPR 1526)
 
+Żmij float-to-text algorithm (fileid-json) vitaut/zmij and dtolnay/zmij 1.0.23
+  Runtime / asset; licence: MIT
+  Copyright (c) 2025 Victor Zverovich
+  https://github.com/vitaut/zmij
+  distribution: ported to safe Rust in the in-house JSON writer (shared/crates/fileid-json/src/float.rs) and compiled into the engine, CLI, TUI and GTK app
+
 llama.cpp (llama-server) b12774
   Runtime / asset; licence: MIT
   Copyright (c) The ggml authors

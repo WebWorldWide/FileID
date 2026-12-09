@@ -5750,6 +5750,36 @@ Rejected: approximations that are faster but move numbers. A plain fp16 LayerNor
 
 Caveat: the bit-identity rests on MLX internals at mlx-swift 0.33.0 (steel GEMM's k order, the softmax and LayerNorm kernels' lane layout). An MLX upgrade that changes them leaves these kernels correct but no longer bit-identical to the MLX-op graph; `RamPlusKernelTests` checks both kernels against the MLX ops bit for bit when `mlx.metallib` sits beside the test binary (CI has none, so it skips there); run it locally when upgrading MLX.
 
+## 2026-12-08 — fileid-nn follows ONNX Runtime's rounding order; the pool's sharing policy stays
+
+- **Rounding order.** fileid-nn now adds in the same order as ONNX Runtime 1.22's CPU kernels where the two differed:
+  - **Depthwise 3x3:** a fused multiply-add chain over the taps in row-major order, with the bias added last.
+  - **`Conv → Add`:** fused, like ORT's `FusedConv`. The output starts as the other addend, and the product accumulates onto it before the bias and activation, giving `((Z + Σ) + b) → act` instead of `((Σ + b) + Z) → act`.
+- **Why:** deep conv nets amplify a one-ulp difference. With every residual conv output exposed, which blocks ORT's fusion, fileid-nn already matched ORT bit for bit on all 223 face-mesh tensors. With fusion, face mesh's RMS distance from ORT over 24 inputs drops from 7.0e-5 to 7.2e-10, and YuNet's from 2.3e-7 to 9.1e-9. Neither change costs speed.
+- **RAM++ is not chased further.** ORT runs RAM++'s Cast-to-f16 regions in f16: its intermediates are f16-representable. fileid-nn, like tract, computes in f32. Rounding at each Cast moved the RMS distance from 4.5e-4 to 5.8e-4 and slowed the model, because ORT's f16 kernels also accumulate differently. fileid-nn's f32 result is already closer to ORT than tract's (RMS 4.46e-4 against 4.56e-4).
+- **The pool keeps sharing ops across concurrent inferences.** Four multi-threaded BGE sessions on short texts still trail tract. Every automatic rule that kept ops on the calling thread made another case slower, measured at the engine's 2 sessions per model and at 4:
+  - **Whole inference inline when another is running:** RAM++ at 4 sessions 25% slower.
+  - **Steps under 16M or 128M multiply-adds inline:**
+    - YuNet 17-36% slower at 2 sessions;
+    - SFace 26-31% slower;
+    - face mesh 34% slower;
+    - RAM++ 36% slower.
+  - **Op splits scaled by each inference's share of the threads:** no consistent gain.
+- **Why this is harmless:** the engine already runs pooled BGE sessions single-threaded (`BgeText`, 2026-12-08). In that configuration fileid-nn embeds 423-513 short docs/s against tract's 366-380.
+
+## 2026-12-08 — Mistral3 image prompts: FileID renders `[IMG]` and builds the prompt token IDs itself (`agent/vlm-verify`)
+
+Two faults put an image prompt for a Mistral3-architecture model in the wrong shape. Both predate the in-house tokenizer: the swift-transformers build produced the same tokens.
+
+- **Template.** The pinned Mistral Small 3.x template (d99c…) is text-only. Image parts came out as Python-style text (`[{'type': image}, …]`), so mlx-swift-lm's `Mistral3VLMProcessor` found no `[IMG]` and put the image tokens straight after BOS, ahead of the system prompt. `ChatTemplate` now renders parts as Mistral's own template does: text as written, each image as `[IMG]`, in message order. `Mistral3MessageGenerator` puts images first. The output equals what the Devstral Small 2 template (4045…) renders for the same messages, and the golden tests check that.
+- **Processor.** With `[IMG]` present, the processor decodes the prompt and re-encodes the text on each side of it with special tokens. That gives `<s><s>[SYSTEM_PROMPT]…[INST][IMG]×n<s>text[/INST]`: two BOS at the start and a third after the image. This hits Devstral Small 2 too, whose template already rendered `[IMG]`. `Mistral3PromptProcessor` is registered for `Mistral3Processor` before each vision load. It keeps the upstream image preprocessing and builds the tokens from the chat template's own IDs, with the single `[IMG]` repeated once per patch.
+
+Rejected:
+- Patching mlx-swift-lm. FileID pins it exactly and does not fork it.
+- Making `encode(text:)` skip BOS when the text already starts with one. Every other caller relies on `encode` matching Hugging Face tokenizers, and the encode goldens check that.
+
+Not changed: mlx-swift-lm's Mistral3 path never inserts `[IMG_BREAK]`/`[IMG_END]` between rows, unlike Hugging Face's Pixtral processor. Changing that is a model-side decision and needs a Mistral3 vision model that fits the test Mac.
+
 ## 2026-12-08 — serde and serde_json replaced by `fileid-json` (`agent/owned-json`)
 
 - **What.** `shared/crates/fileid-json` (zero dependencies, `unsafe_code = "forbid"`): a `Value` tree whose objects are `BTreeMap`s (sorted keys, the order the engine's serde_json already produced, since it never enabled `preserve_order`); a strict RFC 8259 pull parser (nesting capped at 127 like serde_json, every byte checked, no panics: mutation, random-byte and depth-bomb tests); a writer with serde_json's exact bytes (escapes, integers, Ryu shortest round-trip floats with ties to even and serde_json's `e+NN` layout); `json!`; `ToJson`/`FromJson`; and the serde_json function names (`from_str`, `to_string`, `to_writer`, `from_value`, ...) so call sites changed only their crate path. The engine, CLI, TUI and GTK app use it.
@@ -5764,3 +5794,18 @@ Caveat: the bit-identity rests on MLX internals at mlx-swift 0.33.0 (steel GEMM'
   Formatting f64 values on their own is the one slower path: Ryu here against the zmij algorithm serde_json now uses, 23.5 against 18.4 ns per float. f32 formatting is faster (9.5 against 13.6 µs per 512 floats). Floats are a small share of the wire, so every end-to-end stream above is still faster.
 - **Not covered.** Struct-as-array input, `#[serde(flatten/untagged/tag)]` (unused), `RawValue`, streaming deserializers, `preserve_order`. `ToJson for Path` writes a non-UTF-8 path lossily where serde_json would error.
 - **Still in the graph.** No shipped binary compiles serde any more (`cargo tree -e normal`, merged with integrate-5's tract and ratatui removals): engine 54 -> 44 crates, CLI 52 -> 42, TUI 52 -> 42, GTK 94 -> 89. The engine lockfile keeps serde and serde_json only through the `criterion` bench dev-dependency, and the Linux lockfile lists serde only as an inactive optional dependency of `toml` (used by the gtk system-deps build scripts). syn is gone from the engine, CLI and TUI (`fileid-rt-macros` does not use it); it remains only under the GTK app's glib and gtk4 macros.
+
+## 2026-12-08 — fileid-json formats floats with a port of Żmij (`agent/owned-json`)
+
+- **Why.** Ryu (previous entry) left f64 formatting the one path slower than serde_json, which now formats with zmij: 23.5 against 18.4 ns per float.
+- **What.** `shared/crates/fileid-json/src/float.rs` ports Żmij, a Schubfach/yy variant. One 192-bit multiplication (128-bit for f32) by a power of ten gives the 16-digit candidate (8 for f32), its rounding direction and the optional 17th digit. The digits become ASCII with SWAR arithmetic, and `write.rs` splices the decimal point in with masks and copies the text out in one fixed-size store. Source: Victor Zverovich's C++ (https://github.com/vitaut/zmij, MIT, Copyright (c) 2025 Victor Zverovich) through David Tolnay's Rust port (https://github.com/dtolnay/zmij, MIT), the version serde_json 1.0.157 pulls in. It is written from scratch in safe Rust, with no SIMD and no `unsafe` (the crate forbids it), and the file carries the MIT notice. `THIRD_PARTY_NOTICES.txt` lists it as a native component. The 618-entry pow10 table (`src/pow10.rs`, generated exactly with big integers by `tools/gen_pow10.py`, 9.9 KB) replaces Ryu's tables. It was cross-checked against zmij's compressed reconstruction with 0 differences. Ryu's files are deleted.
+- **Same bytes.** Compared with serde_json 1.0.157 (scratch oracle, release build, 8 threads), 0 differences over:
+  - every one of the 2^32 f32 bit patterns;
+  - 100 million random f64 and 100 million random f32 patterns;
+  - 42.9 million edge f64 patterns, each with both signs: powers of ten ±4 ulps; every binary exponent with boundary mantissas; the first and last 2 million subnormals and the first 2 million normals; integral floats ±1 million and ±100k ulps around 1e15, 1e16, 2^53, 1e17, 1e21, 1e22 and 1e23; and f64::MAX, MIN_POSITIVE, EPSILON, 5e-324, ±0 and 0.1 ±1000 ulps.
+  Every output parses back to the same bits. The crate's f64.tsv/f32.tsv goldens and its std-shortest-digits test still pass, and a new test covers negative numbers in every layout.
+- **Measured** against serde_json 1.0.157 (shared/bench `json`, which now has float cases, and the engine-type IPC bench). Medians of 7, sides alternating, 1-minute load 3.1-4.2, every run under the gate of 6, on this branch merged with integrate-5 at 6ad4e8a7. Per float, appending a 100k-element array:
+  - f64: sine series 18.3 against 20.3 ns (1.11x), random bit patterns 28.5 against 33.6 (1.18x), scores 16.7 against 20.9 (1.25x), timestamps 18.24 against 18.27 (parity);
+  - f32: embeddings 11.8 against 29.1 ns (2.47x), random bit patterns 27.3 against 30.3 (1.11x).
+  End to end nothing regressed: typed IPC events encode 1.83x faster (1.70x with Ryu), stored `Value` writes 1.07x and the corpus `Value` writes 1.11-1.16x, and the 50k-move plan writes 1.57x faster. The stripped engine is 15,961,840 bytes against 15,961,856 with Ryu (base 6ad4e8a7: 16,309,200), because the 9.9 KB pow10 table and a 2 KB shift table replace Ryu's 10.7 KB. `write_f64` stays out of line: inlining it into every generated `ToJson` added 33 KB for about 0.5 ns per float.
+- This supersedes the float part of the previous entry: f64 formatting is no longer slower than serde_json.

@@ -163,6 +163,26 @@ fn sessions_main<R: Runtime>(name: &str, runtime: &R, sessions: usize) {
     );
 }
 
+/// Input `i` of every run, back to back, in `<prefix>.<i>.bin`, for running the same inputs through another runtime.
+/// Variable-length inputs (BGE) are not dumped: their runs differ in shape.
+fn dump_inputs(prefix: &str, inputs: &[Vec<Input>]) {
+    for i in 0..inputs[0].len() {
+        let mut bytes = Vec::new();
+        let mut shape = None;
+        for run in inputs {
+            let (s, data) = match &run[i] {
+                Input::F32(s, d) => (s, d.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()),
+                Input::I64(s, d) => (s, d.iter().flat_map(|v| v.to_le_bytes()).collect()),
+            };
+            if shape.get_or_insert(s.clone()) != s {
+                return;
+            }
+            bytes.extend(data);
+        }
+        std::fs::write(format!("{prefix}.{i}.bin"), bytes).unwrap();
+    }
+}
+
 /// `<model> <models dir> <runs> <threads> [dump file]`: load time, latency over `runs` inputs, throughput of four
 /// concurrent sessions, peak RSS; the outputs of every input go to the dump file for an accuracy comparison.
 pub fn main<R: Runtime>(name: &str, runtime: &R) {
@@ -180,6 +200,9 @@ pub fn main<R: Runtime>(name: &str, runtime: &R) {
     let threads: usize = args[3].parse().unwrap();
     let load_start = load_average();
     let inputs: Vec<Vec<Input>> = (0..runs).map(|seed| inputs(model, seed)).collect();
+    if let Ok(prefix) = std::env::var("NN_DUMP_INPUTS") {
+        dump_inputs(&prefix, &inputs);
+    }
     let started = Instant::now();
     let compiled = runtime.load(&path, &inputs[0]);
     let load_ms = started.elapsed().as_secs_f64() * 1e3;

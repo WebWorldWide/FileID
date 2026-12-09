@@ -239,8 +239,8 @@ private struct ChatRenderer {
             return out + "<|assistant|>\n"
         case .mistralV7:
             var out = bos
-            if let system = turns.system { out += "[SYSTEM_PROMPT]" + pythonRepr(system) + "[/SYSTEM_PROMPT]" }
-            if let user = turns.user { out += "[INST]" + pythonRepr(user) + "[/INST]" }
+            if let system = turns.system { out += "[SYSTEM_PROMPT]" + (try mistralBlocks(system, images: false)) + "[/SYSTEM_PROMPT]" }
+            if let user = turns.user { out += "[INST]" + (try mistralBlocks(user, images: true)) + "[/INST]" }
             return out
         case .mistralWriter:
             let system = try turns.system.map(plain) ?? ChatDefaults.mistralSmall3Writer.replacingOccurrences(of: "{DATE}", with: strftime("yyyy-MM-dd"))
@@ -450,19 +450,18 @@ private struct ChatRenderer {
         return out
     }
 
-    /// The Mistral Small 3.x template concatenates content to a string, so swift-jinja prints a list of
-    /// parts as its Python-style description; the model sees that text, not image tokens.
-    private func pythonRepr(_ content: ChatContent) -> String {
-        switch content {
-        case .text(let text): return text
-        case .parts(let parts):
-            let items = parts.map { part -> String in
-                switch part {
-                case .text(let text): "{'text': \(text), 'type': text}"
-                case .image: "{'type': image}"
-                }
+    /// The pinned Mistral Small 3.x template is text-only: swift-jinja printed a list of parts as its
+    /// Python-style description, so the processor found no `[IMG]`. Parts follow Mistral's own template
+    /// instead: text as written, each image as `[IMG]`, in message order.
+    private func mistralBlocks(_ content: ChatContent, images: Bool) throws -> String {
+        guard case .parts(let parts) = content else { return try plain(content) }
+        return try parts.map { part in
+            switch part {
+            case .text(let text): return text
+            case .image:
+                guard images else { throw ChatTemplateError.unsupported("images in the system message are not supported") }
+                return "[IMG]"
             }
-            return "[" + items.joined(separator: ", ") + "]"
-        }
+        }.joined()
     }
 }

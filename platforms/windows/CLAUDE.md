@@ -19,7 +19,7 @@ Covers `platforms/windows/`. For the macOS reference see `platforms/apple/CLAUDE
 
 ## Stack
 
-- **Engine** — Rust (`fileid-engine`), single release `.exe` (LTO). Newline-delimited JSON over stdio; owns the SQLite WAL DB, scan pipeline, and ML inference (tract on every platform; llama.cpp for the VLMs).
+- **Engine** — Rust (`fileid-engine`), single release `.exe` (LTO). Newline-delimited JSON over stdio; owns the SQLite WAL DB, scan pipeline, and ML inference (fileid-nn on every platform; llama.cpp for the VLMs).
 - **App** — WinUI 3 (Windows App SDK 1.6+, .NET 10, C# 14/XAML), unpackaged desktop. Self-contained `dotnet publish` — users don't install .NET.
 - **Distribution** — WiX v4 → `FileID-x64.msi` / `FileID-arm64.msi`, wrapped in a Burn bundle (`FileIDSetup.exe`); Authenticode-signed. The reserved Store product uses the separate x64 MSIX path in `build/publish-store.ps1`; see `shared/docs/WINDOWS_STORE.md` for identity and release gates.
 
@@ -39,7 +39,7 @@ platforms/windows/
 │           ├── db/            # fileid-sqlite (bundled SQLite + FTS5); append-only migrations shared by every platform
 │           ├── pipeline/      # discovery, tagging, dbwriter, face/identity clustering,
 │           │                  #   deep_analyze, restructure (+ restructure_semantic = butler)
-│           ├── models/        # inference seam (tract), RAM++, CLIP ViT-B/32 + text, YuNet + SFace, llama.cpp
+│           ├── models/        # inference seam (fileid-nn), RAM++, CLIP ViT-B/32 + text, YuNet + SFace, llama.cpp
 │           └── shell/         # IFileOperation, Windows.Media.Ocr, IThumbnailProvider, …
 ├── installer/    # WiX v4 MSI + Burn bundle
 ├── build/        # build-all.ps1, publish-bundle.ps1, iterate.ps1 (+ scan_assertions.py)
@@ -56,9 +56,9 @@ platforms/windows/
 .\platforms\windows\build\publish-bundle.ps1 -SkipSign   # release MSIs + FileIDSetup.exe
 ```
 
-Windows builds use the default features: every ONNX model runs on tract (CPU), the same as macOS and Linux; no ONNX Runtime, DirectML or pdfium DLL ships; the packaging scripts and the MSI refuse `pdfium.dll`.
+Windows builds use the default features: every ONNX model runs on fileid-nn (CPU), the same as macOS and Linux; no ONNX Runtime, DirectML or pdfium DLL ships; the packaging scripts and the MSI refuse `pdfium.dll`.
 
-The `ml` feature (on by default) is the engine process: the command handlers, the IPC server, the scan session, the catalog index, the tract and ndarray model wrappers (`bge_text`, `clip_text`, `mobileclip`, `ram_plus`, `face_mesh`, `sface`, `yunet`) and the tagging pipeline. `FileIDEngine` requires it. The CLI, the TUI and the GTK app depend on the library with `default-features = false`, so they link the database, IPC types, paths, shell adapters, model registry and downloader but not tract or ndarray. Code a front-end calls must not live in an `ml` module: image decoding and EXIF are in `pipeline/decode.rs`, the scan result types in `pipeline/tagged.rs`, library-root bookkeeping in `scan_roots.rs`, model weight paths in `models/weights.rs`.
+The `ml` feature (on by default) is the engine process: the command handlers, the IPC server, the scan session, the catalog index, the fileid-nn model wrappers (`bge_text`, `clip_text`, `mobileclip`, `ram_plus`, `face_mesh`, `sface`, `yunet`) and the tagging pipeline. `FileIDEngine` requires it. The CLI, the TUI and the GTK app depend on the library with `default-features = false`, so they link the database, IPC types, paths, shell adapters, model registry and downloader but not fileid-nn. Code a front-end calls must not live in an `ml` module: image decoding and EXIF are in `pipeline/decode.rs`, the scan result types in `pipeline/tagged.rs`, library-root bookkeeping in `scan_roots.rs`, model weight paths in `models/weights.rs`.
 
 Self-verify headlessly (this is the dev-env loop): from `src/engine`, `cargo clippy --all-targets -- -D warnings` + `cargo test`; for the app, `dotnet build` / `dotnet test` / `dotnet format --verify-no-changes` on `FileID.sln`. Current dev hardware: AMD Ryzen 9 9900X (12 cores / 24 threads), 64 GB RAM, GeForce RTX 5080 (16 GB VRAM, driver 617.14), Windows 11 Pro build 26300. The former `G:\TrueNAS` corpus is not mounted; pass an available representative copy explicitly with `build\iterate.ps1 -Corpus <path>`. Earlier RTX 2060 / DirectML results are historical, not a baseline for this machine; the engine has no CUDA or DirectML path now.
 

@@ -98,11 +98,12 @@ RAW_NETWORK_FILES = {
     "platforms/windows/src/engine/src/util/civil_time.rs",
     "platforms/tui/src/term/sys_unix.rs",
     "platforms/tui/src/term/sys_windows.rs",
+    "platforms/windows/src/FileID.Sqlite/NativeMethods.cs",
     "shared/crates/fileid-rt/src/process.rs",
     "shared/crates/fileid-sqlite/src/ffi.rs",
 }
 REVIEWED_NETWORK_SOURCE_SHA256 = {
-  "shared/crates/fileid-http/src/conn.rs": "11c9803eaacb46801ce90966c850525d447512d1528a28aa88030039fcafecbf",
+  "shared/crates/fileid-http/src/conn.rs": "35ad2e82cf0b03f1df87e316d633335d10264d234bebdeca8042387cd499cdc2",
   "shared/crates/fileid-http/src/testing.rs": "d62e8b012e0c23713c82af1c91b73b19cbd59a90b5ca1dace5d88516f64374f5",
   "platforms/windows/src/engine/src/client.rs": "2cec0bc6d9ea0048f9420dfc4f732b620d6633dadae2dac93d6b053a7e1c46aa",
   "platforms/windows/src/engine/src/shell/thumbnail.rs": "4274d7d909ea5e8077c7e6004cc1399aea220380f94411eccc09f0f04480640b",
@@ -112,7 +113,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/apple/app/Sources/FileID/Database/ThumbnailService.swift": "1fca94724da8fc35e268e7d35b9df13c2ac57c85c608f8bcaf034da0c742394d",
   "platforms/apple/app/Sources/FileID/EngineClient.swift": "2e4a2aeb51f219281112befeb4c4b4fe6a3d9919a102bab76b7c0e527aad5f95",
   "platforms/apple/app/Sources/FileID/Services/CLIPModelInstaller.swift": "9151ff97915cc4b9e6bf6422b084ed111c007babf03626ac31f83f3ff1822774",
-  "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift": "f70b32f6c78923f9f15d793fe750ab8218cd55f998f32fc5439e3e24a6d85b8e",
+  "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift": "2f215917fa9b8ac093e599c621ebc0401b269eb176c7969d9d0920b5897d8dc4",
   "platforms/apple/shared/Sources/FileIDShared/CLIPTokenizer.swift": "cd8639c15375f192d89756dc509dcc8308c30e70e55926baa4c237c29e4d6d50",
   "platforms/apple/shared/Sources/FileIDModelInfo/ModelLicenseAcceptance.swift": "371c99d32a06dee16f7f80a1f3841fdf3307b8bce2f9112313a225448335329a",
   "platforms/linux/src/app/src/engine_client.rs": "c67025e3c0e3f707923b07d373356533a7022fbe4cae91827336c3caa7bf4834",

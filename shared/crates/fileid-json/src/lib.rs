@@ -15,11 +15,11 @@
 #![forbid(unsafe_code)]
 
 mod error;
+mod float;
 mod impls;
 mod macros;
+mod pow10;
 mod read;
-mod ryu;
-mod ryu_tables;
 mod value;
 mod write;
 
