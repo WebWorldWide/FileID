@@ -1,3 +1,4 @@
+use crate::util::error::format_err;
 use super::*;
 use crate::commands::deep_analyze::{emit_batch_terminal_after_cleanup, ScopeFailure, STOPPED_BY_HELPER};
 use crate::commands::deep_scope::ScopeError;
@@ -10,7 +11,7 @@ use std::os::windows::process::ExitStatusExt;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 struct GateChild {
-    gate: tokio::sync::watch::Receiver<bool>,
+    gate: fileid_rt::sync::watch::Receiver<bool>,
     killed: Arc<AtomicUsize>,
     kill_fails: bool,
 }
@@ -49,7 +50,7 @@ fn fixture(
 ) -> (
     OwnedProcess,
     ProcessTracker,
-    tokio::sync::watch::Sender<bool>,
+    fileid_rt::sync::watch::Sender<bool>,
     Arc<AtomicUsize>,
     Arc<ResourceScheduler>,
 ) {
@@ -68,7 +69,7 @@ fn fixture(
     );
     let tracker = ProcessTracker::default();
     let killed = Arc::new(AtomicUsize::new(0));
-    let (gate, receive) = tokio::sync::watch::channel(false);
+    let (gate, receive) = fileid_rt::sync::watch::channel(false);
     let mut registry = tracker.0.lock();
     let child = OwnedProcess::own(
         GateChild {
@@ -113,12 +114,12 @@ async fn delayed(cancelled: bool, failed: u64, failure: Option<ScopeFailure>) {
     let (child, tracker, gate, killed, s) = fixture(false);
     let (sink, mut rx) = Sink::channel_for_test(8);
     let reason = failure.clone();
-    let task = tokio::spawn(async move {
+    let task = fileid_rt::spawn(async move {
         emit_batch_terminal_after_cleanup(&sink, complete(cancelled, failed), reason, child.shutdown()).await
     });
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while killed.load(Ordering::Relaxed) == 0 {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -147,24 +148,24 @@ async fn delayed(cancelled: bool, failed: u64, failure: Option<ScopeFailure>) {
     tracker.shutdown().await.unwrap();
     std::fs::write(root.join("receipt.json"), serde_json::to_vec(&serde_json::json!({"terminalAndFutureReturnBeforeReap": false, "residentHeldWhilePending": true, "cancelled": cancelled, "failedFiles": failed, "batchReason": failure.map(|failure| failure.detail), "cleanedBeforeTerminal": true})).unwrap()).unwrap();
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn batch_cleanup_success_terminal_and_future_return_wait_for_confirmed_reap() {
     delayed(false, 0, None).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn batch_cleanup_cancel_terminal_preserves_counts_after_confirmed_reap() {
     delayed(true, 2, None).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn batch_cleanup_scope_error_terminal_preserves_reason_and_counts_after_reap() {
     let scope = ScopeFailure::from_error(&ScopeError::ExcludedTarget.into());
     assert_eq!(scope.message, ScopeError::ExcludedTarget.to_string());
     assert_eq!(scope.detail, scope.message);
     delayed(false, 3, Some(scope)).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn batch_cleanup_host_error_terminal_preserves_reason_and_cancel_after_reap() {
-    let host = ScopeFailure::from_error(&anyhow::Error::new(crate::models::native_admission::HostAdmissionError(anyhow::anyhow!(
+    let host = ScopeFailure::from_error(&crate::util::error::Error::new(crate::models::native_admission::HostAdmissionError(format_err!(
         "generated host admission refused"
     ))));
     assert_eq!(host.message, STOPPED_BY_HELPER);
@@ -205,9 +206,9 @@ async fn fault(cancelled: bool, message: Option<&str>) {
     assert!(!resources.lock().reaped);
     assert!(!tracker.allows_fallback());
     gate.send_replace(true);
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while state.borrow().exit.is_none() {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     })
     .await
@@ -216,15 +217,15 @@ async fn fault(cancelled: bool, message: Option<&str>) {
     assert!(tracker.shutdown().await.is_err());
     std::fs::write(root.join("receipt.json"), serde_json::to_vec(&serde_json::json!({"ownedCleanupErrorBeforeCompletion": true, "fabricatedFailedFile": false, "cancelled": cancelled, "unconfirmedResidencyRetainedUntilReap": true, "stickyFailureReportedAtShutdown": true})).unwrap()).unwrap();
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn batch_cleanup_failure_after_success_emits_owned_error_without_fabricating_failed_file() {
     fault(false, None).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn batch_cleanup_failure_preserves_original_reason_and_cancel_without_unconfirmed_release() {
     fault(true, Some("generated original batch error")).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn batch_cleanup_empty_owner_terminal_requires_no_native_side_effect() {
     let root = root();
     let (sink, mut rx) = Sink::channel_for_test(4);

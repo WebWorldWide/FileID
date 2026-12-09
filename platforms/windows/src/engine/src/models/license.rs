@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use crate::util::error::{Context as _, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LicensePolicy {

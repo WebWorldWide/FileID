@@ -8,7 +8,7 @@
 
 use super::{Buf, CopySpec, Container, FourCc, Kind, Movie, Sample, Track, IDENTITY, matrix_for};
 use crate::commands::mkv_copy;
-use anyhow::{bail, ensure, Context, Result};
+use crate::util::error::{bail, ensure, Context, Result};
 use fileid_video::demux::matroska::streams::{MatroskaFile, PacketRef, TrackInfo, TrackKind};
 
 const MOVIE_TIMESCALE: u32 = 1000;

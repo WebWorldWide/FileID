@@ -836,7 +836,7 @@ fn pass(
                 }
                 Err(error) => {
                     fileid_log::warn!(%error, "[CATCH-UP] could not store results; the rest stays owed");
-                    summary.disk_full = crate::util::user_message::io_cause(&anyhow::Error::from(error))
+                    summary.disk_full = crate::util::user_message::io_cause(&crate::util::error::Error::from(error))
                         == Some(crate::util::user_message::IoCause::DiskFull);
                     store_failed = true;
                     break;
@@ -983,7 +983,7 @@ mod tests {
         }
 
         async fn write(&self, rows: Vec<TaggedFile>) {
-            let (tx, rx) = tokio::sync::mpsc::channel(rows.len().max(1));
+            let (tx, rx) = fileid_rt::sync::mpsc::channel(rows.len().max(1));
             for row in rows {
                 tx.send(row).await.unwrap();
             }
@@ -1126,7 +1126,7 @@ mod tests {
         row
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn portable_tags_and_text_after_the_pass_equal_the_inline_scan() {
         let cases: [(&str, &[(&str, f32)], &[&str]); 3] = [
             ("receipt.png", &[("indoor", 0.4), ("receipt", 0.2)], &["Year_2021"]),
@@ -1159,7 +1159,7 @@ mod tests {
         (0..16).map(|index| (format!("{name}-a-long-tag-name-number-{index}-{}", "x".repeat(200)), 0.9 - index as f32 / 100.0)).collect()
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_full_disk_stops_the_pass_and_says_so() {
         let library = Library::new("portable-disk-full");
         let names: Vec<String> = (0..60).map(|index| format!("photo{index}.png")).collect();
@@ -1245,7 +1245,7 @@ mod tests {
         row
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn mac_tags_and_text_after_the_pass_equal_the_inline_scan() {
         let cases: [(&str, &[&str], &[&str]); 4] = [
             ("note.heic", &["outdoor"], &["Year_2024", "iPhone"]),
@@ -1271,7 +1271,7 @@ mod tests {
         assert_eq!(note.1.as_deref(), Some("note.heic read with outdoor+receipt+handwriting+Outdoor"));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_careful_read_the_swift_engine_left_owed_is_finished_and_its_tags_are_kept() {
         let library = Library::new("careful");
         let mut row = library.image("letter.heic");
@@ -1323,7 +1323,7 @@ mod tests {
     /// the pass leaves them owed while it stays cold (a reader that stops
     /// answering mid-pass blocks it), and a later pass with a warm reader
     /// settles them, whichever engine wrote the marker.
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn careful_reads_owed_by_a_cold_reader_are_kept_until_the_reader_is_warm() {
         let library = Library::new("cold");
         let rows: Vec<TaggedFile> = ["a.heic", "b.heic", "c.heic"]
@@ -1400,7 +1400,7 @@ mod tests {
         assert_eq!(update.stages, TEXT_READ_AT_SCAN);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn byte_identical_files_run_the_models_once_and_keep_their_own_year_tag() {
         let library = Library::new("twins");
         let same = |name: &str, year: &str| {
@@ -1428,7 +1428,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_hidden_row_owes_nothing() {
         let library = Library::new("hidden");
         library.write(vec![owing(&library, "kept.png"), owing(&library, "gone.png")]).await;
@@ -1501,7 +1501,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn one_slow_file_does_not_hold_back_the_workers_that_are_free() {
         // The shared scheduler admits cores minus two; with one CPU slot the second worker rightly waits.
         if crate::platform::cpu_count().saturating_sub(2) < 2 {
@@ -1517,7 +1517,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(4), "the free worker took the other files while the first one was slow: {:?}", started.elapsed());
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_cancelled_pass_keeps_the_rest_owed_and_the_next_one_finishes_it() {
         let library = Library::new("resume");
         library.write((0..7).map(|i| owing(&library, &format!("photo{i}.png"))).collect()).await;
@@ -1546,7 +1546,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn stale_changed_failing_and_out_of_scope_files_are_handled_without_touching_their_tags() {
         let library = Library::new("edge");
         let elsewhere = Library { dir: library.dir.with_file_name(format!("{}-elsewhere", library.dir.file_name().unwrap().to_string_lossy())), conn: library.conn.clone() };
@@ -1593,7 +1593,7 @@ mod tests {
         assert_eq!(failing.calls.load(Ordering::SeqCst), 3);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_pass_without_a_tagger_leaves_everything_owed() {
         struct NotReady;
         impl Analyzer for NotReady {
@@ -1663,7 +1663,7 @@ mod tests {
         row
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_scan_does_not_wait_for_a_reader_that_is_still_warming_up() {
         let library = Library::new("reader-warming");
         library.write(vec![owing_careful_text(&library, "a.png")]).await;
@@ -1703,7 +1703,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn careful_reads_a_warming_reader_left_owed_are_finished_once_it_is_ready() {
         let library = Library::new("reader-late");
         library.write(vec![owing_careful_text(&library, "a.png"), owing_careful_text(&library, "b.png")]).await;
@@ -1714,7 +1714,7 @@ mod tests {
         assert_eq!(owed(&library.conn.lock(), Some(&library.dir)), (0, 0));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn late_careful_reads_give_up_when_the_reader_never_warms_up_or_the_scan_is_cancelled() {
         let library = Library::new("reader-late-never");
         library.write(vec![owing_careful_text(&library, "a.png")]).await;
@@ -1769,7 +1769,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn the_progress_total_is_fixed_when_the_pass_starts_even_if_the_tag_pass_owes_more_reads() {
         let library = Library::new("fixed-total");
         let rows: Vec<TaggedFile> = ["a.png", "b.png", "c.png"]
@@ -1790,7 +1790,7 @@ mod tests {
         assert!(advanced >= 3);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn forgetting_the_reader_failures_asks_it_again_at_once() {
         let library = Library::new("reader-forgotten");
         library.write(vec![owing_careful_text(&library, "a.png")]).await;
@@ -1811,7 +1811,7 @@ mod tests {
         assert!(!careful_reader_deferred());
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_skipped_careful_pass_does_not_promise_its_files_in_the_progress_total() {
         let library = Library::new("reader-skipped-total");
         library.write(vec![owing_careful_text(&library, "a.png"), owing_careful_text(&library, "b.png")]).await;
@@ -1845,7 +1845,7 @@ mod tests {
         assert_eq!(*totals.lock(), vec![2]);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_reader_that_stopped_answering_mid_pass_is_not_tried_again_straight_away() {
         let library = Library::new("reader-blocked");
         library.write(vec![owing_careful_text(&library, "a.png")]).await;
@@ -1860,7 +1860,7 @@ mod tests {
         assert_eq!(silent.calls.load(Ordering::SeqCst), 1, "no read was attempted while the reader is backed off");
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_reader_that_answers_again_after_its_backoff_is_trusted_again() {
         let library = Library::new("reader-recovers");
         library.write(vec![owing_careful_text(&library, "a.png")]).await;

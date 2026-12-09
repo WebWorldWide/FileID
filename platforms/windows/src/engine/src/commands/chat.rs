@@ -4,7 +4,7 @@ use super::chat_intent::{asked_inside, asks_why, files_named, off_topic, parse_i
 use super::chat_search::SearchPlan;
 use crate::ipc::sink::Sink;
 use crate::ipc::{CatalogHit, ChatAction, ChatMessage, ChatRequest, ChatResponse, EventPayload, IpcEvent, Wrap};
-use anyhow::{anyhow, bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use crate::util::sync::Mutex;
 use crate::catalog_index::Revision;
 use crate::models::idle::{IdleSlot, PARK_AFTER};
@@ -111,7 +111,7 @@ pub async fn handle(sink: Sink, database: Option<Arc<Mutex<Connection>>>, reques
     }
     let summarizing = request.action == "history" && summary_running(&conversation);
     let action = request.action.clone();
-    let result = tokio::task::spawn_blocking(move || crate::util::qos::interactive(|| {
+    let result = fileid_rt::task::spawn_blocking(move || crate::util::qos::interactive(|| {
         let Some(database) = database else {
             bail!("FileID couldn't open its library. Quit and reopen FileID.")
         };
@@ -197,7 +197,7 @@ fn prepare_unlocked_with(database: &Mutex<Connection>, request: &ChatRequest, se
 }
 
 pub(super) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(move || crate::util::qos::interactive(work)).await.map_err(|error| anyhow!(error))?
+    fileid_rt::task::spawn_blocking(move || crate::util::qos::interactive(work)).await.map_err(|error| format_err!(error))?
 }
 
 async fn send_with_model(sink: &Sink, database: Arc<Mutex<Connection>>, request: ChatRequest, model: &str, requested: &str) -> Result<()> {
@@ -319,8 +319,8 @@ fn smaller_model_note(requested: &str, used: &str) -> String {
 const NOT_STARTED_NOTE: &str = " The local AI model couldn't be started, so these are the matching files. Nothing was downloaded.";
 
 enum Summary {
-    NotStarted(anyhow::Error),
-    Failed(anyhow::Error),
+    NotStarted(crate::util::error::Error),
+    Failed(crate::util::error::Error),
 }
 
 async fn summarize(model: &str, plain: &str, cancel: Arc<AtomicBool>) -> Result<String, Summary> {
@@ -366,13 +366,13 @@ async fn summarize_mlx(
             Err(error) => return Err(Summary::NotStarted(error)),
         }
     }
-    let Some((lease, used)) = loaded else { return Err(Summary::NotStarted(anyhow!("no model could be loaded"))) };
-    let lease = tokio::sync::Mutex::new(lease);
+    let Some((lease, used)) = loaded else { return Err(Summary::NotStarted(format_err!("no model could be loaded"))) };
+    let lease = fileid_rt::sync::Mutex::new(lease);
     let complete = |prompt: String| {
         let cancel = cancel.clone();
         let lease = &lease;
         async move {
-            let (chunks, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+            let (chunks, mut received) = fileid_rt::sync::mpsc::unbounded_channel::<String>();
             let generate = async move {
                 let mut lease = lease.lock().await;
                 lease.chat(&prompt, &cancel, |chunk| {
@@ -396,7 +396,7 @@ async fn summarize_mlx(
                     }
                 }
             };
-            let (answer, ()) = tokio::join!(generate, stream);
+            let (answer, ()) = fileid_rt::join!(generate, stream);
             answer.map(|text| text.trim().to_owned())
         }
     };
@@ -693,7 +693,7 @@ fn live_semantic(conn: &Connection, request: &ChatRequest, query: &str) -> Found
             "resultScope": "files",
             "rootID": request.context.as_ref().and_then(|chat| chat.root_id),
         }));
-        if let Ok(judged) = search.map_err(anyhow::Error::from).and_then(|search| index.judged(&search, &crate::models::search_strength::live_encoder))
+        if let Ok(judged) = search.map_err(crate::util::error::Error::from).and_then(|search| index.judged(&search, &crate::models::search_strength::live_encoder))
             && judged.response.status == "ok" {
                 found.lists.push(judged.response.hits);
                 found.weak = judged.weak.unwrap_or_default();
@@ -1565,12 +1565,12 @@ mod tests {
         let complete = move |prompt: String| {
             let mut log = log.lock();
             log.push(prompt);
-            std::future::ready(replies.get(log.len() - 1).cloned().ok_or_else(|| anyhow!("no more replies")))
+            std::future::ready(replies.get(log.len() - 1).cloned().ok_or_else(|| format_err!("no more replies")))
         };
         (prompts, complete)
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn an_actions_only_answer_is_asked_again_without_the_action_format() {
         let cancel = AtomicBool::new(false);
         let (prompts, complete) = scripted(&["<actions>[{\"kind\":\"findDuplicates\"}]</actions>", "Five files mention a schedule [1]."]);
@@ -1962,7 +1962,7 @@ mod tests {
         assert_eq!(line.chars().count(), "[1] IMG_1.jpg (passage, at 12 s, page 3): ".chars().count() + 400);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn cancel_stops_the_running_summary_for_its_conversation() {
         let conn = crate::db::test_support::memory_db();
         let database = Arc::new(Mutex::new(conn));

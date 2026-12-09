@@ -5,10 +5,9 @@
 use crate::util::vector_math::l2_normalize;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
-use ndarray::Array4;
+use crate::util::error::{Context, Result, bail, format_err};
 
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference::{load_session, Array4, Dim, InferenceSession, InputSpec};
 
 /// A model with another width is substituted or corrupt; rejecting it keeps off-dimension blobs out of clip_embeddings,
 /// where they would poison scene-tag dot products (`scene_vocab::dot` folds over min(len)) and semantic search.
@@ -31,7 +30,7 @@ impl MobileClipImage {
     pub fn load<P: AsRef<Path>>(weights: P) -> Result<Self> {
         let path = weights.as_ref();
         if !path.exists() {
-            anyhow::bail!("MobileCLIP weights missing at {}", path.display());
+            bail!("MobileCLIP weights missing at {}", path.display());
         }
         let (session, input_name) = super::clip_space::load_verified(&[(path, "mobileclip_s2", 0)], || {
             load_session(
@@ -55,13 +54,13 @@ impl MobileClipImage {
     pub fn embed(&mut self, rgb: &[u8]) -> Result<Vec<f32>> {
         let n = self.input_size as usize;
         if rgb.len() != 3 * n * n {
-            anyhow::bail!(
+            bail!(
                 "MobileCLIP embed expects {} RGB8 bytes, got {}",
                 3 * n * n,
                 rgb.len()
             );
         }
-        let mut chw = Array4::<f32>::zeros((1, 3, n, n));
+        let mut chw = Array4::<f32>::zeros([1, 3, n, n]);
         fill_clip_chw(&mut chw, 0, rgb, n);
 
         let input_name = self.input_name.clone();
@@ -71,21 +70,21 @@ impl MobileClipImage {
             .context("MobileCLIP session.run")?
             .into_iter()
             .next()
-            .ok_or_else(|| anyhow::anyhow!("MobileCLIP produced no outputs"))?;
+            .ok_or_else(|| format_err!("MobileCLIP produced no outputs"))?;
         let data = &output.data;
         if data.len() != CLIP_EMBED_DIM {
-            anyhow::bail!(
+            bail!(
                 "MobileCLIP produced a {}-d embedding, expected {CLIP_EMBED_DIM} (wrong or corrupt model?)",
                 data.len()
             );
         }
         let mut emb: Vec<f32> = output.data;
         l2_normalize(&mut emb);
-        if !super::clip_space::valid(&emb) { anyhow::bail!("Invalid CLIP image embedding") }
+        if !super::clip_space::valid(&emb) { bail!("Invalid CLIP image embedding") }
         Ok(emb)
     }
 
-    /// One `session.run` over N pre-resized 224×224 RGB8 buffers lets tract's multithreaded matmul split the batch
+    /// One `session.run` over N pre-resized 224×224 RGB8 buffers lets the runtime's multithreaded matmul split the batch
     /// across performance cores.
     pub fn embed_batch(
         &mut self,
@@ -98,7 +97,7 @@ impl MobileClipImage {
         }
         for (i, buf) in rgb_images.iter().enumerate() {
             if buf.len() != 3 * n * n {
-                anyhow::bail!(
+                bail!(
                     "MobileCLIP embed_batch[{}] expects {} RGB8 bytes, got {}",
                     i,
                     3 * n * n,
@@ -106,7 +105,7 @@ impl MobileClipImage {
                 );
             }
         }
-        let mut chw = Array4::<f32>::zeros((batch, 3, n, n));
+        let mut chw = Array4::<f32>::zeros([batch, 3, n, n]);
         for (b, rgb) in rgb_images.iter().enumerate() {
             fill_clip_chw(&mut chw, b, rgb, n);
         }
@@ -117,26 +116,26 @@ impl MobileClipImage {
             .context("MobileCLIP session.run (batch)")?
             .into_iter()
             .next()
-            .ok_or_else(|| anyhow::anyhow!("MobileCLIP produced no outputs"))?;
+            .ok_or_else(|| format_err!("MobileCLIP produced no outputs"))?;
         let (shape, data) = (&output.shape, &output.data);
         let total: usize = shape.iter().product();
         if total != data.len() {
-            anyhow::bail!(
+            bail!(
                 "MobileCLIP output shape product {} != data len {}",
                 total,
                 data.len()
             );
         }
         if batch == 0 || total % batch != 0 {
-            anyhow::bail!(
+            bail!(
                 "MobileCLIP output total {} not divisible by batch size {}; shape {:?}",
                 total, batch, shape
             );
         }
-        if total != batch * super::clip_space::DIMENSION { anyhow::bail!("Invalid CLIP image output dimension") }
+        if total != batch * super::clip_space::DIMENSION { bail!("Invalid CLIP image output dimension") }
         let embed_dim = total / batch;
         if embed_dim != CLIP_EMBED_DIM {
-            anyhow::bail!(
+            bail!(
                 "MobileCLIP produced {embed_dim}-d embeddings, expected {CLIP_EMBED_DIM} (wrong or corrupt model?)"
             );
         }
@@ -145,7 +144,7 @@ impl MobileClipImage {
             let start = b * embed_dim;
             let mut emb: Vec<f32> = data[start..start + embed_dim].to_vec();
             l2_normalize(&mut emb);
-            if !super::clip_space::valid(&emb) { anyhow::bail!("Invalid CLIP image embedding") }
+            if !super::clip_space::valid(&emb) { bail!("Invalid CLIP image embedding") }
             out.push(emb);
         }
         Ok(out)
@@ -155,9 +154,7 @@ impl MobileClipImage {
 fn fill_clip_chw(chw: &mut Array4<f32>, image_index: usize, rgb: &[u8], n: usize) {
     let plane = n * n;
     let base = image_index * 3 * plane;
-    let out = chw
-        .as_slice_mut()
-        .expect("fresh Array4 input tensor is contiguous");
+    let out = chw.as_slice_mut();
     let mut src = 0usize;
     for p in 0..plane {
         let r = rgb[src] as f32 * INV_255;
@@ -189,11 +186,11 @@ mod tests {
     #[test]
     fn fill_clip_chw_writes_contiguous_channel_planes() {
         let rgb = vec![10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
-        let mut chw = Array4::<f32>::zeros((1, 3, 2, 2));
+        let mut chw = Array4::<f32>::zeros([1, 3, 2, 2]);
 
         fill_clip_chw(&mut chw, 0, &rgb, 2);
 
-        let out = chw.as_slice().expect("test tensor is contiguous");
+        let out = chw.as_slice();
         assert_eq!(out.len(), 12);
         assert_close(out[0], norm(10, 0));
         assert_close(out[1], norm(40, 0));

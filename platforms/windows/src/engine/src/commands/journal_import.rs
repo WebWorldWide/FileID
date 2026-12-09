@@ -55,7 +55,7 @@ fn file_stamp(path: &Path) -> Option<String> {
 
 /// Appends every Swift batch not yet in the log (by batch id; batches the Swift engine dual-wrote are skipped), then
 /// records the journal's size and mtime so an unchanged file is not read again.
-pub(crate) fn import_swift_trash_journal(root: &Path, log: &Path, key: &[u8]) -> anyhow::Result<usize> {
+pub(crate) fn import_swift_trash_journal(root: &Path, log: &Path, key: &[u8]) -> crate::util::error::Result<usize> {
     let swift = root.join(SWIFT_TRASH_JOURNAL);
     let marker = root.join(IMPORT_MARKER);
     let Some(stamp) = file_stamp(&swift) else {

@@ -8,14 +8,13 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Data.Sqlite;
+using FileID.Sqlite;
 
 namespace FileID.Services;
 
 internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyPropertyChanged
 {
     private readonly string _dbPath;
-    private readonly string _connString;
     private SqliteConnection? _connection;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _disposed;
@@ -38,15 +37,9 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
     public ReadStore(string dbPath)
     {
         _dbPath = dbPath;
-        _connString = new SqliteConnectionStringBuilder
-        {
-            DataSource = dbPath,
-            Mode = SqliteOpenMode.ReadOnly,
-            Cache = SqliteCacheMode.Shared,
-        }.ToString();
     }
 
-    public bool IsOpen => _connection?.State == System.Data.ConnectionState.Open;
+    public bool IsOpen => _connection?.IsOpen == true;
 
     private volatile ViewModels.LibraryScope? _scope;
 
@@ -104,7 +97,7 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
             SqliteConnection? conn = null;
             try
             {
-                conn = new SqliteConnection(_connString);
+                conn = new SqliteConnection(_dbPath, SqliteOpenMode.ReadOnly);
                 await conn.OpenAsync(ct).ConfigureAwait(false);
                 // Same PRAGMA shape as the engine's connection (no-ops on read-only).
                 using (var cmd = conn.CreateCommand())
@@ -285,7 +278,7 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
             using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
-                var blob = (byte[])reader.GetValue(9);
+                var blob = reader.GetBlobSpan(9);
                 if (blob.Length != queryEmbedding.Length * 4) continue;
                 float score = DotProduct(queryEmbedding, blob);
                 // Column reads by index stay valid until the next ReadAsync, so a lazy materialize in the enqueue branches is safe.
@@ -329,7 +322,7 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
                 using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 if (await reader.ReadAsync(ct).ConfigureAwait(false))
                 {
-                    seedVec = BlobToFloats((byte[])reader.GetValue(0));
+                    seedVec = BlobToFloats(reader.GetBlobSpan(0));
                 }
             }
 
@@ -351,7 +344,7 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
                 while (await reader.ReadAsync(ct).ConfigureAwait(false))
                 {
                     var fid = reader.GetInt64(0);
-                    var blob = (byte[])reader.GetValue(1);
+                    var blob = reader.GetBlobSpan(1);
                     if (blob.Length != seedVec.Length * 4) continue;
                     float score = DotProduct(seedVec, blob);
 
@@ -834,13 +827,13 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
         return string.Join(' ', parts);
     }
 
-    private static float[] BlobToFloats(byte[] blob)
+    private static float[] BlobToFloats(ReadOnlySpan<byte> blob)
     {
         var span = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(blob);
         return span.ToArray();
     }
 
-    private static float DotProduct(float[] q, byte[] blob)
+    private static float DotProduct(float[] q, ReadOnlySpan<byte> blob)
     {
         if (blob.Length != q.Length * 4) return 0f;
         var qSpan = q.AsSpan();

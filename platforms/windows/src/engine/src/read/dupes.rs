@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Result};
+use crate::util::error::{bail, Result};
 use rusqlite::Connection;
 
 use crate::util::content_hash::{group_exact_duplicates_until, ExactDuplicateCandidate, ExactDuplicateGroup};

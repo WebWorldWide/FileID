@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::{Context as _, Result};
+use fileid_engine::util::error::{Context as _, Result};
 
 /// Resolved run context threaded into the app.
 pub struct Ctx {
@@ -180,7 +180,7 @@ pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Invocation {
 
 fn help_text() -> String {
     format!(
-        "fileid-tui {ver} — FileID terminal UI (ratatui) over the shared Rust engine\n\
+        "fileid-tui {ver} — FileID terminal UI over the shared Rust engine\n\
          \n\
          USAGE:\n    fileid-tui [--db <PATH>]\n\
          \n\

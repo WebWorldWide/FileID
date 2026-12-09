@@ -8,7 +8,7 @@ use crate::ipc::{CatalogRequest, CatalogResponse, CatalogTakeAutoGroup, EventPay
 use crate::pipeline::near_duplicate_grouping::Item;
 use crate::pipeline::take_scoring::round4;
 use crate::util::smart_name_style as style;
-use anyhow::Result;
+use crate::util::error::Result;
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use crate::util::sha256::Sha256;
@@ -157,7 +157,7 @@ pub(crate) fn start_after_scan(
     sink: Sink,
     database: Arc<Mutex<Connection>>,
     busy: Arc<dyn Fn() -> bool + Send + Sync>,
-) -> Option<tokio::task::JoinHandle<()>> {
+) -> Option<fileid_rt::task::JoinHandle<()>> {
     start_after_scan_with(sink, database, busy, IDLE_POLL, IDLE_ATTEMPTS)
 }
 
@@ -167,11 +167,11 @@ fn start_after_scan_with(
     busy: Arc<dyn Fn() -> bool + Send + Sync>,
     poll: Duration,
     attempts: usize,
-) -> Option<tokio::task::JoinHandle<()>> {
+) -> Option<fileid_rt::task::JoinHandle<()>> {
     if WAITING.swap(true, Ordering::AcqRel) {
         return None;
     }
-    Some(tokio::spawn(async move {
+    Some(fileid_rt::spawn(async move {
         let _waiting = WaitingGuard;
         let mut idle = false;
         for _ in 0..attempts {
@@ -180,7 +180,7 @@ fn start_after_scan_with(
                 idle = true;
                 break;
             }
-            tokio::time::sleep(poll).await;
+            fileid_rt::time::sleep(poll).await;
         }
         if !idle {
             return;
@@ -274,7 +274,7 @@ pub(crate) fn schedule(sink: Sink, database: Arc<Mutex<Connection>>) {
     if ACTIVE.swap(true, Ordering::AcqRel) {
         return;
     }
-    tokio::spawn(async move {
+    fileid_rt::spawn(async move {
         run(&sink, &database).await;
         ACTIVE.store(false, Ordering::Release);
         let queued = super::timeline::with_db(&database, |conn| {

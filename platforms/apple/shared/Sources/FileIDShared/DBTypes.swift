@@ -1,6 +1,6 @@
 // Shared DB-row types — used by the read side (FileID app) and exposed
 // over IPC where useful. The engine owns the schema and writes; the app
-// reads via GRDB.
+// reads through SQLite3.
 import Foundation
 
 public struct FileRow: Sendable, Hashable, Identifiable, Codable {

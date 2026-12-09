@@ -3375,7 +3375,7 @@ const PERSON_SNAPSHOT_SQL: &str = "\
            COALESCE(p.last_name,'') || COALESCE(p.name,'')) = '' THEN 1 ELSE 0 END, \
       active_file_count DESC, p.id ASC";
 
-fn read_snapshot() -> anyhow::Result<Snapshot> {
+fn read_snapshot() -> fileid_engine::util::error::Result<Snapshot> {
     let Ok(db_path) = fileid_engine::paths::db_path() else {
         return Ok(Snapshot::default());
     };
@@ -3385,7 +3385,9 @@ fn read_snapshot() -> anyhow::Result<Snapshot> {
     read_snapshot_at_path(&db_path)
 }
 
-fn read_snapshot_at_path(db_path: &std::path::Path) -> anyhow::Result<Snapshot> {
+fn read_snapshot_at_path(
+    db_path: &std::path::Path,
+) -> fileid_engine::util::error::Result<Snapshot> {
     let conn = fileid_engine::db::open_read(db_path)?;
     let total_faces: i64 = conn
         .query_row(
@@ -3433,7 +3435,7 @@ fn read_snapshot_at_path(db_path: &std::path::Path) -> anyhow::Result<Snapshot> 
         total_images,
     })
 }
-fn read_person_files(pid: i64) -> anyhow::Result<Vec<PersonFace>> {
+fn read_person_files(pid: i64) -> fileid_engine::util::error::Result<Vec<PersonFace>> {
     let Ok(db_path) = fileid_engine::paths::db_path() else {
         return Ok(Vec::new());
     };
@@ -3443,7 +3445,7 @@ fn read_person_files(pid: i64) -> anyhow::Result<Vec<PersonFace>> {
 fn read_person_files_at_path(
     db_path: &std::path::Path,
     pid: i64,
-) -> anyhow::Result<Vec<PersonFace>> {
+) -> fileid_engine::util::error::Result<Vec<PersonFace>> {
     if !db_path.exists() {
         return Ok(Vec::new());
     }

@@ -10,7 +10,7 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
 
 - **What stays third party:**
   - OS frameworks and their bindings: Apple frameworks, the `windows` crate, `libc`, GTK4/libadwaita;
-  - model runtimes, until ours beat them: llama.cpp, MLX and tract;
+  - model runtimes, until ours beat them: llama.cpp and MLX (tract left on 2026-12-08 for `fileid-nn`);
   - vetted crypto and TLS: `ring`, `rustls` and `blake3`;
   - SQLite: `rusqlite`, bundled;
   - toolchains.
@@ -38,6 +38,12 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
 | `GRDB.swift` | `SQLiteReadDB` (`import SQLite3`) | 455 AppTests + release + App Store build | Mac app |
 | pdfium-render + `pdfium.dll` (~15 MB per Windows arch) | `fileid-pdf` text; OS page rendering (PDFKit, `Windows.Data.Pdf`) | Windows render tests run only on Windows CI | engine, packaging |
 | FFmpeg codecs for MP3, Opus, Vorbis, VP8, VP9 key frames, MJPEG | `fileid-video` | differential tests against ffmpeg | engine |
+| anyhow | `util::error` | golden output byte for byte; stripped engine 49,568 B smaller; context `{:#}` 233 vs 243 ns | engine, CLI, TUI, GTK |
+| swift-transformers (+ 7 transitive pins) | `FileIDTokenizer` | goldens over 26 tokenizer.json and 41 chat templates byte for byte | Mac app |
+| tokio, tokio-rustls, mio, socket2 | `fileid-rt`; `fileid-http` on std sockets + `rustls::StreamOwned` | identical behaviour (conformance 127/127, 162/162); engine stripped 38.37 → 37.33 MB; speed medians pending | engine, CLI, TUI, GTK |
+| tract, ndarray, log | `fileid-nn` | faster on every model (e.g. RAM++ 698 → 361 ms, face mesh 12.3 → 2.49 ms), lower RSS (RAM++ 4.2 → 2.2 GB), engine stripped 38.4 → 17.35 MB, build 608 → 324 s; face mesh bit-exact with ORT 1.22 | engine |
+| ratatui, crossterm | `platforms/tui/src/term` | 34 screens x 6 sizes golden; frame 699 → 358 µs; −182 KB stripped; build −21% | TUI |
+| Microsoft.Data.Sqlite + 3 SQLitePCLRaw managed DLLs | `FileID.Sqlite` (LibraryImport over the same e_sqlite3) | x64 R2R 663,552 → 86,016 B; point lookup 4.1 → 1.9 µs; 63.8 → 1.9 MB allocated per semantic search | Windows app |
 
 Unique normal-closure crates (`cargo tree -e normal --prefix none | awk '{print $1}' | sort -u | wc -l`):
 
@@ -45,15 +51,17 @@ Unique normal-closure crates (`cargo tree -e normal --prefix none | awk '{print 
 |---|---|---|---|---|
 | `agent/modernize` | 387 | 396 | 434 | 442 |
 | `agent/integrate` (PR #388) | 235 | 236 | 279 | 293 |
-| `agent/integrate-3`, current | 133 | 60 | 106 | 101 |
+| `agent/integrate-3` | 133 | 60 | 106 | 101 |
+| `agent/integrate-5` (PR #394), current | 54 | 52 | 52 | 94 |
 
-The Mac app dropped `GRDB.swift`, leaving 12 Swift packages in `platforms/apple/Package.resolved`.
+The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift packages in `platforms/apple/Package.resolved` (mlx-swift, mlx-swift-lm, and swift-numerics and swift-syntax through them). `THIRD_PARTY_NOTICES.txt` lists 211 Rust crates, from 363 before `agent/integrate-5`.
 
 ## Completed & Remaining
 
 - Completed in `agent/integrate-3`: `owned-chrono`, `owned-sync`, `fileid-image`, `fileid-log`, `clap` removal + fat LTO in CLI/TUI, and `GRDB.swift` -> native `SQLite3` (`SQLiteReadDB`).
 - Completed in `agent/integrate-4`: `fileid-zip::inflate` fast-literal/table optimization (`+8.2%` text, `+4.1%` whole inflate), SWAR `add4`/`avg4` in `fileid-image::png::unfilter` (`-4.2%` PNG decode), `fileid-ann` `Scratch::found` and build vector reuse (`-7%` to `-19%` on 10kx512 queries), and GTK `ReadOnlyGate`.
-- Remaining optional dependency reductions (keep only with measured speed + size wins): `serde_json`, `swift-transformers`, and `ratatui` / `tokio` / Rules exceptions (`rusqlite`, `ring`, `rustls`, `blake3`, OS bindings).
+- Completed in `agent/integrate-5`: anyhow, swift-transformers, tokio, tract/ndarray/log, ratatui/crossterm and Microsoft.Data.Sqlite replaced; fileid-nn parity pass; fused RAM++ Metal kernels (+14.5%, bit-identical); pooled BGE sessions in the Mac scan; a race in `util::parallel` fixed.
+- Remaining: `serde` / `serde_json` (lane running); speed medians for fileid-rt against tokio; `rusqlite` (largest left; only if a thin binding beats it); `mlx-swift-lm` (owner decision, weeks). Kept by rule: `ring`, `rustls`, `blake3`, OS bindings, MLX, llama.cpp.
 
 ## Speed plan for `fileid-llm` (vLLM / TensorFold inspiration)
 

@@ -173,30 +173,4 @@ public sealed class VlmRecommendationTests
 
         Assert.Null(selected);
     }
-
-    [Fact]
-    public void InstalledNvidiaPackOnDirectMlRequiresRestart()
-    {
-        Assert.True(AcceleratorActivationPolicy.RestartRequired(
-            gpuVendor: "nvidia",
-            activeProvider: "directml",
-            architecture: Architecture.X64,
-            installComplete: true));
-        Assert.False(AcceleratorActivationPolicy.RestartRequired(
-            gpuVendor: "nvidia",
-            activeProvider: "cuda",
-            architecture: Architecture.X64,
-            installComplete: true));
-        Assert.False(AcceleratorActivationPolicy.RestartRequired(
-            gpuVendor: "nvidia",
-            activeProvider: "directml",
-            architecture: Architecture.X64,
-            installComplete: false));
-        Assert.False(AcceleratorActivationPolicy.RestartRequired(
-            gpuVendor: "nvidia",
-            activeProvider: "cpu",
-            architecture: Architecture.X64,
-            installComplete: true,
-            providerOverride: "cpu"));
-    }
 }

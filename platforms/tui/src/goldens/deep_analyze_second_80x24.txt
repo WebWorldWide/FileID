@@ -1,0 +1,70 @@
+|FileID   1 Lib   2 Ppl   3 Clean   4 Analyze   5 Tidy   6 Set                   |
+|────────────────────────────────────────────────────────────────────────────────|
+|Deep Analyze — captions and suggested names generated on-device.       2 results|
+|┌ Analyzed files ─────────────────┐┌ Review ───────────────────────────────────┐|
+|│  AI IMG_0007.j…  people-walking…││ORIGINAL                                   │|
+|│▌ AI 東 京 タ ワ ー _夜 景 .jpg    capti││東 京 タ ワ ー _夜 景 .jpg                        │|
+|│                                 ││/library/Photos/東 京 タ ワ ー _夜 景 .jpg        │|
+|│                                 ││                                           │|
+|│                                 ││DESCRIPTION                                │|
+|│                                 ││東 京 タ ワ ー の 夜 景 。 The tower is lit in      │|
+|│                                 ││orange against a dark blue sky.            │|
+|│                                 ││                                           │|
+|│                                 ││Model           —                          │|
+|│                                 ││Analyzed        —                          │|
+|│                                 ││                                           │|
+|│                                 ││Review-only — no filename is changed from  │|
+|│                                 ││the terminal.                              │|
+|│                                 ││                                           │|
+|│                                 ││                                           │|
+|│                                 ││                                           │|
+|│                                 ││                                           │|
+|└─────────────────────────────────┘└───────────────────────────────────────────┘|
+|✓ Ready · 12 files                                                              |
+| ↑↓  move  Tab  switch  s  scan  q  quit                  press  ?  for all keys|
+--
+AAAAAABBBCCCCCBBBCCCCCBBBCCCCCCCBBBAAAAAAAAABBBCCCCCCBBBCCCCCBBBBBBBBBBBBBBBBBBB
+DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDAAAAAAAAADDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEBBBBBBBEEEEEEEEE
+FAAAAAAAAAAAAAAAAFFFFFFFFFFFFFFFFFFGHHHHHHHHGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG
+FBBIIIJJJJJJJJJJJBBEEEEEEEEEEEEEEEFGKKKKKKKKBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FLMNNNOPOPOPOPOPOOPOPOOOOMMMMQQQQQFGAPAPAPAPAPAAPAPAAAABBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGRRRRRRRRRRRRRRRRRPRPRPRPRPRRPRPRRRRBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGKKKKKKKKKKKBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGBPBPBPBPBPBPBPBPBPBBBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGEEEEEEEEEEEEEEEEBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGEEEEEEEEEEEEEEEEBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGSSSSSSSSSSSSSBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBG
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG
+SSEEEEEEEEEEEEEEEEBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+TTTTEEEEEBTTTTTEEEEEEEBTTTEEEEEBTTTEEEEEBBBBBBBBBBBBBBBBBBRRRRRRTTTRRRRRRRRRRRRR
+--
+A #ffcc00 #141417 b
+B #e6e6ea #141417
+C #91919a #141417
+D #25252c #141417
+E #9a9aa4 #141417
+F #5b4c15 #141417
+G #2a2a32 #141417
+H #a0e2ea #141417 b
+I #b19bce #141417
+J #cfcfd6 #141417
+K #84848e #141417 b
+L #ffcc00 #352e14 b
+M #e6e6ea #352e14 b
+N #b19bce #352e14 b
+O #cfcfd6 #352e14 b
+P - -
+Q #9a9aa4 #352e14 b
+R #84848e #141417
+S #86d9a4 #141417
+T #ffcc00 #23232b b

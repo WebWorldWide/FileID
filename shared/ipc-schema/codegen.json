@@ -593,13 +593,6 @@
           }
         }
       },
-      "HardwareReprobed": {
-        "fields": {
-          "hardware": {
-            "type": "HardwareInfo"
-          }
-        }
-      },
       "CatalogResponse": {
         "deny_unknown_fields": true,
         "order": [
@@ -760,7 +753,6 @@
       "RestructurePlan.folderClassifications": "FolderClassificationCounts",
       "BulkActionResult.messages[]": "BulkActionItem",
       "ChatAction.renames[]": "ChatRename",
-      "event.hardwareReprobed._0": "HardwareReprobed",
       "MergeSuggestions.pairs[]": "MergeSuggestion",
       "IPCCommand": "IpcCommand",
       "IPCEvent": "IpcEvent"
@@ -788,7 +780,6 @@
       "RestructurePlan.folderClassifications": "FolderClassificationCounts",
       "BulkActionResult.messages[]": "BulkActionItem",
       "ChatAction.renames[]": "ChatRename",
-      "event.hardwareReprobed._0": "HardwareReprobed",
       "MergeSuggestions.pairs[]": "MergeSuggestionPair"
     },
     "known_drift": {}

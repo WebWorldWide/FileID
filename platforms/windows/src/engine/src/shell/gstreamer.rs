@@ -4,7 +4,7 @@
 //! only the plugins the distribution installed (typically `gst-libav` for H.264, HEVC and AAC). When the library
 //! or a needed plugin is missing every function says so in plain words and the caller reports the feature as unavailable.
 
-use anyhow::{bail, ensure, Context, Result};
+use crate::util::error::{bail, ensure, format_err, Context, Result};
 use std::{
     fmt::Write as _,
     ffi::{c_char, c_int, c_uint, c_void, CStr, CString},
@@ -143,7 +143,7 @@ fn ensure_ok(ok: bool) -> std::result::Result<(), String> {
 
 fn api() -> Result<&'static Api> {
     static API: OnceLock<std::result::Result<Api, String>> = OnceLock::new();
-    API.get_or_init(load).as_ref().map_err(|reason| anyhow::anyhow!("{reason}"))
+    API.get_or_init(load).as_ref().map_err(|reason| format_err!("{reason}"))
 }
 
 /// Why GStreamer cannot be used, or `None` when it loaded.

@@ -365,6 +365,9 @@ class RuntimeEgressTests(unittest.TestCase):
             "platforms/windows/src/FileID.App/ViewModels/EngineClient.cs",
             "platforms/windows/src/FileID.App/Views/Settings/SettingsView.xaml.cs",
             "platforms/windows/src/FileID.App/Views/Sidebar/SidebarProcessingControl.xaml.cs",
+            # The Windows app's SQLite binding: LibraryImport declarations
+            # for e_sqlite3 only, no network or process API.
+            "platforms/windows/src/FileID.Sqlite/NativeMethods.cs",
             "platforms/windows/src/FileID.App/App.xaml.cs",
             "platforms/windows/src/FileID.App/MainWindow.xaml.cs",
             "platforms/windows/src/FileID.App/Services/FolderPickerService.cs",
@@ -385,6 +388,12 @@ class RuntimeEgressTests(unittest.TestCase):
             "platforms/windows/src/engine/src/util/content_hash.rs",
             "platforms/windows/src/engine/src/util/path_safety.rs",
             "platforms/windows/src/engine/src/util/civil_time.rs",
+            # The TUI's terminal layer: termios raw mode, the window size and a SIGWINCH
+            # handler (Unix), console modes and input records (Windows); no sockets or processes.
+            "platforms/tui/src/term/sys_unix.rs",
+            "platforms/tui/src/term/sys_windows.rs",
+            # fileid-rt's child processes: std::process::Command plus the waitid / WaitForSingleObject exit watchers; no sockets.
+            "shared/crates/fileid-rt/src/process.rs",
         })
         self.assertEqual(set(REVIEWED_NETWORK_SOURCE_SHA256), RAW_NETWORK_FILES)
         self.assertTrue(all(len(digest) == 64 for digest in REVIEWED_NETWORK_SOURCE_SHA256.values()))

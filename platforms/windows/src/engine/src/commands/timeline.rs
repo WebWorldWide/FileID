@@ -8,7 +8,7 @@ use crate::ipc::{CatalogChapter, CatalogRequest, CatalogResponse, EventPayload, 
 use crate::models::resident_service::{ResidentLease, ResidentService};
 use crate::pipeline::timeline_analysis as analysis;
 use crate::pipeline::video_scene_selection as scene_selection;
-use anyhow::{anyhow, bail, Context, Result};
+use crate::util::error::{bail, format_err, Context, Error, Result};
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -84,7 +84,7 @@ pub(crate) trait FrameModel: Sync {
 
 /// MLX scene captions and moment sequences, which build their own prompts.
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
-pub(crate) struct MlxFrames(tokio::sync::Mutex<crate::apple::vlm::MlxLease>);
+pub(crate) struct MlxFrames(fileid_rt::sync::Mutex<crate::apple::vlm::MlxLease>);
 
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
 impl FrameModel for MlxFrames {
@@ -141,19 +141,19 @@ impl FrameModel for ResidentLease {
     }
 }
 
-fn source_changed() -> anyhow::Error {
-    anyhow!("The source changed during analysis. Rescan it before continuing.")
+fn source_changed() -> Error {
+    format_err!("The source changed during analysis. Rescan it before continuing.")
 }
 
-fn unreadable() -> anyhow::Error {
-    anyhow!("A video frame could not be read or analyzed. Partial coverage remains explicitly incomplete.")
+fn unreadable() -> Error {
+    format_err!("A video frame could not be read or analyzed. Partial coverage remains explicitly incomplete.")
 }
 
 #[derive(Default)]
 struct Worker {
     scheduled: Mutex<HashSet<String>>,
     running: Mutex<Option<(String, Arc<AtomicBool>)>>,
-    gate: tokio::sync::Mutex<()>,
+    gate: fileid_rt::sync::Mutex<()>,
 }
 
 fn worker() -> &'static Worker {
@@ -321,7 +321,7 @@ pub(crate) fn schedule(job_id: String, sink: Sink, database: Arc<Mutex<Connectio
     if !worker().scheduled.lock().insert(job_id.clone()) {
         return;
     }
-    tokio::spawn(async move {
+    fileid_rt::spawn(async move {
         let _turn = worker().gate.lock().await;
         let requeue = run(&job_id, &sink, &database).await;
         worker().scheduled.lock().remove(&job_id);
@@ -463,7 +463,7 @@ async fn run(id: &str, sink: &Sink, database: &Arc<Mutex<Connection>>) -> bool {
             .await;
             let lease = lease?;
             use_loaded_model_if_smaller(id, sink, database, &mut job, &candidates, loaded).await?;
-            let model = MlxFrames(tokio::sync::Mutex::new(lease));
+            let model = MlxFrames(fileid_rt::sync::Mutex::new(lease));
             skipped_videos = process(id, &job, &model, &frames, &cancel, sink, database, visual_share).await?;
             drop(model);
             if apple_speech {
@@ -501,7 +501,7 @@ async fn run(id: &str, sink: &Sink, database: &Arc<Mutex<Connection>>) -> bool {
             let cleanup = lease.finish(result.is_ok()).await;
             result.and(cleanup)?;
         }
-        Ok::<(), anyhow::Error>(())
+        Ok::<(), Error>(())
     }
     .await;
     let _ = std::fs::remove_dir_all(&frames);
@@ -652,12 +652,12 @@ pub(crate) async fn with_db<T: Send + 'static>(
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(work)
+    fileid_rt::task::spawn_blocking(work)
         .await
-        .map_err(|error| anyhow!(error))?
+        .map_err(|error| format_err!(error))?
 }
 
-fn interrupted_or(cancel: &AtomicBool, error: anyhow::Error) -> anyhow::Error {
+fn interrupted_or(cancel: &AtomicBool, error: Error) -> Error {
     if cancel.load(Ordering::Acquire) {
         Interrupted.into()
     } else {
@@ -749,12 +749,12 @@ impl std::error::Error for ModelFailed {}
 /// Consecutive videos that fail on the model before the job stops instead of grinding through the rest.
 const MODEL_FAILURE_LIMIT: usize = 3;
 
-fn model_stopped(error: &anyhow::Error) -> anyhow::Error {
+fn model_stopped(error: &Error) -> Error {
     fileid_log::warn!(error = %format!("{error:#}"), "timeline stopped: the description model kept failing");
-    anyhow!("The description model failed on {MODEL_FAILURE_LIMIT} videos in a row, so the job stopped. Check the model in Deep Analyze, then resume.")
+    format_err!("The description model failed on {MODEL_FAILURE_LIMIT} videos in a row, so the job stopped. Check the model in Deep Analyze, then resume.")
 }
 
-fn model_keeps_failing(streak: &mut usize, error: &anyhow::Error) -> bool {
+fn model_keeps_failing(streak: &mut usize, error: &Error) -> bool {
     *streak = if error.is::<ModelFailed>() { *streak + 1 } else { 0 };
     *streak >= MODEL_FAILURE_LIMIT
 }
@@ -790,13 +790,13 @@ fn frame_is_blank(frame: &Path) -> bool {
 }
 
 enum Failure {
-    Stop(anyhow::Error),
-    Interrupted(anyhow::Error),
-    Skip(anyhow::Error),
+    Stop(Error),
+    Interrupted(Error),
+    Skip(Error),
 }
 
 /// What the job does with a video's failure: interruptions pass through, a streak of model failures stops the job, anything else skips the video.
-fn judge_failure(error: anyhow::Error, cancelled: bool, streak: &mut usize) -> Failure {
+fn judge_failure(error: Error, cancelled: bool, streak: &mut usize) -> Failure {
     if error.is::<Interrupted>() || cancelled {
         return Failure::Interrupted(error);
     }
@@ -1085,13 +1085,13 @@ async fn scene_captions<M: FrameModel>(
 
 /// Decodes in the background for the job's next video so its hardware decode overlaps this video's captions.
 struct PoolTask {
-    handle: tokio::task::JoinHandle<Result<timeline_media::Pool>>,
+    handle: fileid_rt::task::JoinHandle<Result<timeline_media::Pool>>,
     stop: Arc<AtomicBool>,
 }
 
 impl PoolTask {
     async fn finish(mut self) -> Result<timeline_media::Pool> {
-        (&mut self.handle).await.map_err(|error| anyhow!(error)).and_then(|pool| pool)
+        (&mut self.handle).await.map_err(|error| format_err!(error)).and_then(|pool| pool)
     }
 }
 
@@ -1119,17 +1119,17 @@ fn spawn_stoppable(
 ) -> PoolTask {
     let stop = Arc::new(AtomicBool::new(false));
     let (flag, job_cancel) = (stop.clone(), cancel.clone());
-    tokio::spawn(async move {
+    fileid_rt::spawn(async move {
         while !flag.load(Ordering::Acquire) {
             if job_cancel.load(Ordering::Acquire) {
                 flag.store(true, Ordering::Release);
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            fileid_rt::time::sleep(Duration::from_millis(50)).await;
         }
     });
     let flag = stop.clone();
-    let handle = tokio::task::spawn_blocking(move || {
+    let handle = fileid_rt::task::spawn_blocking(move || {
         let result = work(&flag);
         flag.store(true, Ordering::Release);
         result
@@ -1363,7 +1363,7 @@ async fn analyze_moments<M: FrameModel>(
 struct Prefetch {
     window: usize,
     stop: Arc<AtomicBool>,
-    task: tokio::task::JoinHandle<Result<Vec<PathBuf>>>,
+    task: fileid_rt::task::JoinHandle<Result<Vec<PathBuf>>>,
 }
 
 impl Prefetch {
@@ -1377,13 +1377,13 @@ impl Prefetch {
         let stop = Arc::new(AtomicBool::new(false));
         let (source, cancel, flag) = (source.to_owned(), cancel.clone(), stop.clone());
         let task =
-            tokio::task::spawn_blocking(move || decode_window(&decoder, &source, &plan, size, &cancel, Some(&flag)));
+            fileid_rt::task::spawn_blocking(move || decode_window(&decoder, &source, &plan, size, &cancel, Some(&flag)));
         Self { window, stop, task }
     }
 
     fn discard(self) {
         self.stop.store(true, Ordering::Release);
-        tokio::spawn(async move {
+        fileid_rt::spawn(async move {
             if let Ok(Ok(paths)) = self.task.await {
                 remove_all(&paths);
             }
@@ -1418,7 +1418,7 @@ fn decode_window<D: FrameDecoder>(
     let mut paths = Vec::with_capacity(plan.len());
     for (seconds, output) in plan {
         let decoded = if stop.is_some_and(|s| s.load(Ordering::Acquire)) {
-            Err(anyhow!("frame prefetch discarded"))
+            Err(format_err!("frame prefetch discarded"))
         } else {
             decoder(source, *seconds, size, output, cancel)
         };
@@ -1493,7 +1493,7 @@ async fn moment_windows<M: FrameModel, D: FrameDecoder>(
             let pending = prefetched.take();
             let paths = match pending {
                 Some(pending) if pending.window == index => {
-                    pending.task.await.map_err(|error| anyhow!(error)).and_then(|decoded| decoded)
+                    pending.task.await.map_err(|error| format_err!(error)).and_then(|decoded| decoded)
                 }
                 other => {
                     if let Some(stale) = other {

@@ -5,10 +5,10 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
 use fileid_engine::client::{self, ScanOutcome};
 use fileid_engine::ipc::EventPayload;
 use fileid_engine::models::required::{MissingModel, missing_required};
+use fileid_engine::util::error::{Context as _, Result, bail};
 
 use crate::context::{Ctx, display_path, print_json};
 
@@ -16,7 +16,7 @@ pub fn run(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
     let root_abs = std::fs::canonicalize(root)
         .with_context(|| format!("resolving scan root {}", root.display()))?;
     if !root_abs.is_dir() {
-        anyhow::bail!("scan root is not a directory: {}", root_abs.display());
+        bail!("scan root is not a directory: {}", root_abs.display());
     }
 
     // Pin the engine's own models dir so the gate and the scan use what `fileid models download` installs to (macOS default is the read-only CoreML dir).
@@ -33,7 +33,7 @@ pub fn run(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
     let missing = missing_required();
     if !missing.is_empty() {
         report_missing_models(ctx, &missing, models_dir.as_deref());
-        anyhow::bail!("full-pipeline scan did not run: AI models not installed");
+        bail!("full-pipeline scan did not run: AI models not installed");
     }
 
     // Forward an explicit DB to the child. Otherwise the engine writes its XDG library, and on macOS reads may prefer the desktop app's library; surface that mismatch.
@@ -61,7 +61,7 @@ pub fn run(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
 
     let Some(engine_bin) = client::locate_engine() else {
         report_no_engine(ctx);
-        anyhow::bail!("full-pipeline scan did not run: engine binary not found");
+        bail!("full-pipeline scan did not run: engine binary not found");
     };
 
     drive_scan(ctx, &engine_bin, &root_abs, rescan, engine_db.as_deref())
@@ -308,12 +308,12 @@ fn drive_scan(
                 }));
             }
             if kind.starts_with("face_clustering") {
-                anyhow::bail!("scan completed, but face grouping failed: {message}")
+                bail!("scan completed, but face grouping failed: {message}")
             }
-            anyhow::bail!("engine scan failed [{kind}]: {message}")
+            bail!("engine scan failed [{kind}]: {message}")
         }
         ScanOutcome::Aborted => {
-            anyhow::bail!("engine exited before the scan completed (no scanComplete event)")
+            bail!("engine exited before the scan completed (no scanComplete event)")
         }
     }
 }

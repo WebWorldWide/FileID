@@ -6,11 +6,10 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
-use ndarray::Array4;
+use crate::util::error::{Context, Result, ensure, format_err};
 
 use super::face_geometry::Detection;
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference::{load_session, Array4, Dim, InferenceSession, InputSpec};
 
 const INPUT: usize = 256;
 const POINTS: usize = 478;
@@ -47,22 +46,22 @@ pub struct FaceMesh {
 impl FaceMesh {
     pub fn load<P: AsRef<Path>>(weights: P) -> Result<Self> {
         let path = weights.as_ref();
-        anyhow::ensure!(path.exists(), "Face mesh weights missing at {}", path.display());
+        ensure!(path.exists(), "Face mesh weights missing at {}", path.display());
         let (session, input_name) = load_session("FaceMesh", path, &input_contract())?;
         Self::checked(session, input_name)
     }
 
     pub fn load_cpu<P: AsRef<Path>>(weights: P) -> Result<Self> {
         let path = weights.as_ref();
-        anyhow::ensure!(path.exists(), "Face mesh weights missing at {}", path.display());
+        ensure!(path.exists(), "Face mesh weights missing at {}", path.display());
         let session = InferenceSession::load("FaceMesh", path, &input_contract())?;
-        let input_name = session.input_names().first().ok_or_else(|| anyhow::anyhow!("Face mesh ONNX has no inputs"))?.clone();
+        let input_name = session.input_names().first().ok_or_else(|| format_err!("Face mesh ONNX has no inputs"))?.clone();
         Self::checked(session, input_name)
     }
 
     fn checked(session: InferenceSession, input_name: String) -> Result<Self> {
         let names: Vec<&str> = session.output_names().iter().map(String::as_str).collect();
-        anyhow::ensure!(
+        ensure!(
             names.contains(&LANDMARKS) && names.contains(&PRESENCE),
             "Face mesh ONNX outputs {names:?} don't match the landmark contract"
         );
@@ -78,7 +77,7 @@ impl FaceMesh {
     }
 
     pub fn eye_ratio(&mut self, rgb: &[u8], width: u32, height: u32, face: &Detection) -> Result<Option<f64>> {
-        anyhow::ensure!(rgb.len() == width as usize * height as usize * 3, "Face mesh: rgb buffer/size mismatch");
+        ensure!(rgb.len() == width as usize * height as usize * 3, "Face mesh: rgb buffer/size mismatch");
         let Some(first) = self.run(rgb, width, height, &crop_from_detection(face))? else { return Ok(None) };
         let points = match crop_from_points(&first) {
             Some(refined) => self.run(rgb, width, height, &refined)?.unwrap_or(first),
@@ -100,7 +99,7 @@ impl FaceMesh {
         let outputs = self.session.run(vec![(input_name.as_str(), input.into())]).context("Face mesh session.run")?;
         let find = |name: &str| outputs.iter().find(|output| output.name == name).map(|output| &output.data).with_context(|| format!("Face mesh output {name}"));
         let (presence, landmarks) = (find(PRESENCE)?, find(LANDMARKS)?);
-        anyhow::ensure!(landmarks.len() == POINTS * 3, "Face mesh produced {} values, expected {}", landmarks.len(), POINTS * 3);
+        ensure!(landmarks.len() == POINTS * 3, "Face mesh produced {} values, expected {}", landmarks.len(), POINTS * 3);
         Ok((landmarks.clone(), presence.first().copied().unwrap_or(f32::NAN)))
     }
 }
@@ -110,7 +109,7 @@ fn input_contract() -> [InputSpec; 1] {
 }
 
 fn sample(rgb: &[u8], width: usize, height: usize, crop: &Crop) -> Array4<f32> {
-    let mut out = Array4::<f32>::zeros((1, INPUT, INPUT, 3));
+    let mut out = Array4::<f32>::zeros([1, INPUT, INPUT, 3]);
     let pixel = |x: usize, y: usize, c: usize| f32::from(rgb[(y * width + x) * 3 + c]);
     for v in 0..INPUT {
         for u in 0..INPUT {

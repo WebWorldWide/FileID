@@ -1,7 +1,7 @@
 //! Removing everything face grouping stored: the face vectors and boxes, the people built from them, the reviews and
 //! suggestions about them, and the jobs that refresh them. Files, tags, text and picture search are untouched.
 
-use anyhow::{Context as _, Result};
+use crate::util::error::{Context as _, Result};
 use rusqlite::Connection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

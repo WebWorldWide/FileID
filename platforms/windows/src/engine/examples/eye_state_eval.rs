@@ -6,12 +6,13 @@
 //! `{"id":…,"ratio":…}` per face (`null` when the mesh finds no face). The first crop is levelled from the box alone,
 //! then refined along the mesh's own eye line as after a YuNet detection.
 
+use fileid_engine::util::error::{ensure, Result};
 use fileid_engine::models::face_geometry::Detection;
 use fileid_engine::models::face_mesh::FaceMesh;
 
-fn main() -> anyhow::Result<()> {
+fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    anyhow::ensure!(args.len() == 2, "usage: eye_state_eval <face_landmarks.onnx> <jobs.jsonl>");
+    ensure!(args.len() == 2, "usage: eye_state_eval <face_landmarks.onnx> <jobs.jsonl>");
     let mut mesh = FaceMesh::load(&args[0])?;
     let mut loaded: Option<(String, fileid_image::Image)> = None;
     for line in std::fs::read_to_string(&args[1])?.lines().filter(|l| !l.trim().is_empty()) {
@@ -24,7 +25,7 @@ fn main() -> anyhow::Result<()> {
         }
         let (_, rgb) = loaded.as_ref().unwrap();
         let b: Vec<f32> = job["bbox"].as_array().into_iter().flatten().filter_map(|v| v.as_f64()).map(|v| v as f32).collect();
-        anyhow::ensure!(b.len() == 4, "bbox needs four numbers");
+        ensure!(b.len() == 4, "bbox needs four numbers");
         let (w, h) = (b[2] - b[0], b[3] - b[1]);
         let face = Detection {
             bbox: [b[0], b[1], b[2], b[3]],

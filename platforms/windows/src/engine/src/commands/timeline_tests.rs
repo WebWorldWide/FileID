@@ -335,7 +335,7 @@ impl FrameModel for ScriptedModel {
             return std::future::ready(if valid {
                 Ok("language English<asr_text>Happy birthday Sam".to_owned())
             } else {
-                Err(anyhow!("malformed WAV"))
+                Err(format_err!("malformed WAV"))
             });
         }
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
@@ -351,7 +351,7 @@ impl FrameModel for ScriptedModel {
         std::future::ready(if readable {
             Ok(text)
         } else {
-            Err(anyhow!("frame was not a decodable image"))
+            Err(format_err!("frame was not a decodable image"))
         })
     }
     fn sequence(
@@ -414,7 +414,7 @@ fn count(database: &Arc<Mutex<Connection>>, sql: &str) -> i64 {
     database.lock().query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn worker_samples_captions_drafts_chapters_and_resumes_after_pause() {
     // A still picture has no change peaks, so samples land on exact interval boundaries (0, 10, 20, 30 s).
     let Some((directory, database)) = media_fixture("color=c=gray:size=64x36:rate=5:duration=35") else {
@@ -501,7 +501,7 @@ async fn worker_samples_captions_drafts_chapters_and_resumes_after_pause() {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn one_unreadable_video_is_skipped_and_the_rest_are_analysed() {
     let Some((directory, database)) = media_fixture("color=c=gray:size=64x36:rate=5:duration=12") else {
         return;
@@ -545,7 +545,7 @@ async fn one_unreadable_video_is_skipped_and_the_rest_are_analysed() {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn every_video_is_tried_even_when_the_first_cannot_be_read() {
     let conn = crate::db::test_support::memory_db();
     for id in 1..=3 {
@@ -574,7 +574,7 @@ async fn every_video_is_tried_even_when_the_first_cannot_be_read() {
     let _ = std::fs::remove_dir_all(frames);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn the_job_stops_when_the_model_fails_on_several_videos_in_a_row() {
     let model = scripted(vec!["unused"], None);
     let cancel = Arc::new(AtomicBool::new(false));
@@ -588,20 +588,20 @@ async fn the_job_stops_when_the_model_fails_on_several_videos_in_a_row() {
 
 #[test]
 fn the_stopped_job_says_so_in_plain_words_without_the_models_raw_error() {
-    let raw = anyhow!("mlx failed at /Users/someone/Models/x.safetensors: tensor shape mismatch").context(ModelFailed);
+    let raw = format_err!("mlx failed at /Users/someone/Models/x.safetensors: tensor shape mismatch").context(ModelFailed);
     let text = crate::util::user_message::job_failure_text(&model_stopped(&raw));
     assert!(text.contains("job stopped"), "{text}");
     assert!(!text.contains("safetensors") && !text.contains("/Users"), "{text}");
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn an_unreadable_video_between_model_failures_does_not_count_against_the_model() {
     let model = scripted(vec!["unused"], None);
     let cancel = Arc::new(AtomicBool::new(false));
     let model_error = caption_frame(&model, Path::new("/no/such/frame.jpg"), "describe", &cancel).await.unwrap_err();
     let mut streak = 0;
     assert!(!model_keeps_failing(&mut streak, &model_error));
-    assert!(!model_keeps_failing(&mut streak, &anyhow!("decode failed")));
+    assert!(!model_keeps_failing(&mut streak, &format_err!("decode failed")));
     assert!(!model_keeps_failing(&mut streak, &model_error));
     assert!(!model_keeps_failing(&mut streak, &model_error));
 }
@@ -614,7 +614,7 @@ fn frame_file(pixel: impl Fn(u32, u32) -> u8) -> PathBuf {
     path
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn an_empty_caption_on_a_black_or_flat_frame_is_no_description_not_a_model_failure() {
     let model = scripted(vec![""], None);
     let cancel = Arc::new(AtomicBool::new(false));
@@ -632,11 +632,11 @@ async fn an_empty_caption_on_a_black_or_flat_frame_is_no_description_not_a_model
 
 #[test]
 fn judging_failures_stops_the_job_only_on_a_streak_of_model_failures() {
-    let model_failed = || anyhow!("mlx").context(ModelFailed);
+    let model_failed = || format_err!("mlx").context(ModelFailed);
     let mut streak = 0;
     assert!(matches!(judge_failure(model_failed(), false, &mut streak), Failure::Skip(_)));
     assert!(matches!(judge_failure(model_failed(), false, &mut streak), Failure::Skip(_)));
-    assert!(matches!(judge_failure(anyhow!("decode failed"), false, &mut streak), Failure::Skip(_)));
+    assert!(matches!(judge_failure(format_err!("decode failed"), false, &mut streak), Failure::Skip(_)));
     assert_eq!(streak, 0, "a video the model never saw ends the streak");
     for _ in 1..MODEL_FAILURE_LIMIT {
         assert!(matches!(judge_failure(model_failed(), false, &mut streak), Failure::Skip(_)));
@@ -646,7 +646,7 @@ fn judging_failures_stops_the_job_only_on_a_streak_of_model_failures() {
     assert!(matches!(judge_failure(model_failed(), true, &mut 0), Failure::Interrupted(_)), "a cancelled job is interrupted, not blamed on the model");
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn dropping_a_prefetched_pool_stops_its_decode() {
     let cancel = Arc::new(AtomicBool::new(false));
     let (started, stopped) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
@@ -660,19 +660,19 @@ async fn dropping_a_prefetched_pool_stops_its_decode() {
         bail!("stopped")
     });
     while !started.load(Ordering::SeqCst) {
-        tokio::time::sleep(Duration::from_millis(5)).await;
+        fileid_rt::time::sleep(Duration::from_millis(5)).await;
     }
     drop(task);
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while !stopped.load(Ordering::SeqCst) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            fileid_rt::time::sleep(Duration::from_millis(5)).await;
         }
     })
     .await
     .expect("the decode must stop once its task is dropped");
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_cancelled_job_stops_a_prefetched_pool_decode() {
     let cancel = Arc::new(AtomicBool::new(false));
     let stopped = Arc::new(AtomicBool::new(false));
@@ -685,11 +685,11 @@ async fn a_cancelled_job_stops_a_prefetched_pool_decode() {
         bail!("stopped")
     });
     cancel.store(true, Ordering::Release);
-    assert!(tokio::time::timeout(Duration::from_secs(5), task.finish()).await.expect("cancel must stop the decode").is_err());
+    assert!(fileid_rt::time::timeout(Duration::from_secs(5), task.finish()).await.expect("cancel must stop the decode").is_err());
     assert!(stopped.load(Ordering::SeqCst));
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn worker_moment_windows_keep_user_edits_and_refuse_changed_sources() {
     let Some((directory, database)) =
         media_fixture("color=c=black:size=64x36:rate=5:duration=6,geq=lum=if(lt(T\\,3)\\,40+T*60\\,16):cb=128:cr=128")
@@ -797,7 +797,7 @@ async fn worker_moment_windows_keep_user_edits_and_refuse_changed_sources() {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn speech_pass_transcribes_audio_chunks_and_resumes_by_chunk() {
     if !video_export::available() {
         eprintln!("vetted FFmpeg runtime not staged; skipping");
@@ -925,7 +925,7 @@ struct OrderedModel {
 
 impl FrameModel for OrderedModel {
     fn caption(&self, _: &Path, _: &str, _: u32, _: Arc<AtomicBool>) -> impl Future<Output = Result<String>> + Send {
-        std::future::ready(Err(anyhow!("captions are not used in moments mode")))
+        std::future::ready(Err(format_err!("captions are not used in moments mode")))
     }
     fn sequence(
         &self,
@@ -939,7 +939,7 @@ impl FrameModel for OrderedModel {
         let malformed_first = self.malformed_first;
         async move {
             log.lock().push(format!("infer-start {first}"));
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            fileid_rt::time::sleep(std::time::Duration::from_millis(250)).await;
             let malformed = {
                 let mut log = log.lock();
                 log.push(format!("infer-end {first}"));
@@ -953,7 +953,7 @@ impl FrameModel for OrderedModel {
     }
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn next_moment_window_decodes_while_the_model_runs() {
     let directory = std::env::temp_dir().join(format!("fileid-timeline-prefetch-{}", crate::util::uuid::Uuid::new_v4()));
     let frames = directory.join("frames");
@@ -1031,7 +1031,7 @@ async fn next_moment_window_decodes_while_the_model_runs() {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_malformed_moment_reply_leaves_only_its_window_incomplete() {
     let directory = std::env::temp_dir().join(format!("fileid-timeline-malformed-{}", crate::util::uuid::Uuid::new_v4()));
     let frames = directory.join("frames");

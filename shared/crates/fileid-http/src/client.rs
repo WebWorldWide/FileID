@@ -1,4 +1,4 @@
-use crate::conn::{self, Conn, Limits};
+use crate::conn::{self, Abort, Conn, Limits};
 use crate::error::{Error, Phase, Result};
 use crate::pool::{Key, Pool};
 use crate::proxy::{ProxyConfig, ProxyTarget};
@@ -7,7 +7,6 @@ use crate::tls::TrustRoots;
 use crate::url::{Scheme, Url};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio_rustls::TlsConnector;
 
 const REDIRECT_BODY_DISCARD_LIMIT: u64 = 64 * 1024;
 
@@ -52,7 +51,7 @@ struct Inner {
     timeout: Option<Duration>,
     redirect: RedirectPolicy,
     proxy: ProxyConfig,
-    tls: TlsConnector,
+    tls: Arc<rustls::ClientConfig>,
     pool: Arc<Pool>,
 }
 
@@ -173,7 +172,10 @@ impl ClientBuilder {
             Some(proxy) => proxy,
             None => ProxyConfig::from_env()?,
         };
-        let tls = self.roots.unwrap_or_else(TrustRoots::system).connector()?;
+        let tls = self
+            .roots
+            .unwrap_or_else(TrustRoots::system)
+            .client_config()?;
         Ok(Client {
             inner: Arc::new(Inner {
                 user_agent: self.user_agent,
@@ -223,7 +225,21 @@ impl RequestBuilder {
         self
     }
 
+    /// Sends the request on the blocking pool and waits for the response head. Dropping the future cancels the request and closes its connection.
     pub async fn send(self) -> Result<Response> {
+        let abort = Abort::default();
+        let on_drop = abort.on_drop();
+        let sent = fileid_rt::task::spawn_blocking(move || self.send_with(Some(&abort))).await;
+        on_drop.disarm();
+        sent.map_err(|e| Error::Io(e.into()))?
+    }
+
+    /// Sends the request on this thread and blocks until the response head arrives.
+    pub fn send_blocking(self) -> Result<Response> {
+        self.send_with(None)
+    }
+
+    fn send_with(self, abort: Option<&Abort>) -> Result<Response> {
         for (name, value) in &self.headers {
             validate_header(name, value)?;
         }
@@ -233,9 +249,14 @@ impl RequestBuilder {
             read_timeout: client.inner.read_timeout,
             deadline: timeout.map(|t| Instant::now() + t),
         };
-        client
-            .execute(self.method, self.url?, self.headers, self.body, limits)
-            .await
+        client.execute(
+            self.method,
+            self.url?,
+            self.headers,
+            self.body,
+            limits,
+            abort,
+        )
     }
 }
 
@@ -261,19 +282,18 @@ fn validate_header(name: &str, value: &str) -> Result<()> {
 }
 
 impl Client {
-    async fn execute(
+    fn execute(
         &self,
         mut method: Method,
         mut url: Url,
         mut headers: Vec<(String, String)>,
         mut body: Option<Vec<u8>>,
         limits: Limits,
+        abort: Option<&Abort>,
     ) -> Result<Response> {
         let mut redirects = 0;
         loop {
-            let response = self
-                .exchange(method, &url, &headers, body.as_deref(), limits)
-                .await?;
+            let response = self.exchange(method, &url, &headers, body.as_deref(), limits, abort)?;
             let Some((max, allow)) = &self.inner.redirect.0 else {
                 return Ok(response);
             };
@@ -287,7 +307,7 @@ impl Client {
             let Some(next) = next else {
                 return Ok(response);
             };
-            response.discard(REDIRECT_BODY_DISCARD_LIMIT).await;
+            response.discard(REDIRECT_BODY_DISCARD_LIMIT);
             if matches!(status, 301..=303) && method == Method::Post {
                 method = Method::Get;
                 body = None;
@@ -301,13 +321,14 @@ impl Client {
         }
     }
 
-    async fn exchange(
+    fn exchange(
         &self,
         method: Method,
         url: &Url,
         headers: &[(String, String)],
         body: Option<&[u8]>,
         limits: Limits,
+        abort: Option<&Abort>,
     ) -> Result<Response> {
         let proxy = self.inner.proxy.for_url(url);
         let key = Key {
@@ -321,12 +342,22 @@ impl Client {
             let reused = self.inner.pool.take(&key);
             let was_reused = reused.is_some();
             let mut conn = match reused {
-                Some(conn) => conn,
-                None => {
-                    conn::connect(url, proxy, &self.inner.tls, self.inner.connect_timeout).await?
+                Some(conn) => {
+                    if let Some(abort) = abort {
+                        abort.arm(&conn)?;
+                    }
+                    conn
                 }
+                None => conn::connect(
+                    url,
+                    proxy,
+                    &self.inner.tls,
+                    self.inner.connect_timeout,
+                    limits.deadline,
+                    abort,
+                )?,
             };
-            let outcome = send_and_read_head(&mut conn, &request, body, limits).await;
+            let outcome = send_and_read_head(&mut conn, &request, body, limits);
             match outcome {
                 Ok(head) => {
                     let reuse = self.inner.pool.enabled().then(|| Reuse {
@@ -388,16 +419,16 @@ impl Client {
     }
 }
 
-async fn send_and_read_head(
+fn send_and_read_head(
     conn: &mut Conn,
     request: &[u8],
     body: Option<&[u8]>,
     limits: Limits,
 ) -> Result<crate::head::Head> {
-    limits.run(Phase::Write, conn.write_all(request)).await?;
+    limits.run(conn, Phase::Write, |c| c.write_all(request))?;
     if let Some(body) = body {
-        limits.run(Phase::Write, conn.write_all(body)).await?;
+        limits.run(conn, Phase::Write, |c| c.write_all(body))?;
     }
-    limits.run(Phase::Write, conn.flush()).await?;
-    conn.read_head(&limits).await
+    limits.run(conn, Phase::Write, Conn::flush)?;
+    conn.read_head(&limits)
 }

@@ -1,5 +1,5 @@
 use crate::ipc::{CatalogEvent, CatalogRequest, CatalogResponse, CatalogTake, CatalogTakeRecommendation};
-use anyhow::{bail, ensure, Result};
+use crate::util::error::{bail, ensure, format_err, Result};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -32,7 +32,7 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest, result: &mut Cat
             let file_ids = request
                 .file_ids
                 .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("File IDs required"))?;
+                .ok_or_else(|| format_err!("File IDs required"))?;
             let groups = super::catalog_take_suggestions::discover(conn, file_ids, request.limit.unwrap_or(20))?;
             if groups.is_empty() {
                 result.message =
@@ -45,7 +45,7 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest, result: &mut Cat
             group(conn, id, result)?;
         }
         "saveEvent" => {
-            let mut event = request.event.clone().ok_or_else(|| anyhow::anyhow!("Event required"))?;
+            let mut event = request.event.clone().ok_or_else(|| format_err!("Event required"))?;
             event.title = event.title.trim().to_string();
             event.goal = event.goal.trim().to_string();
             event.file_ids = event
@@ -94,7 +94,7 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest, result: &mut Cat
         "deleteEvent" => {
             let id = event_id(request)?;
             let tx = conn.transaction()?;
-            let before = snapshot(&tx, id)?.ok_or_else(|| anyhow::anyhow!("Event no longer available"))?;
+            let before = snapshot(&tx, id)?.ok_or_else(|| format_err!("Event no longer available"))?;
             tx.execute("DELETE FROM catalog_events WHERE id=?1", [id])?;
             journal(&tx, "event", id, None, Some(&before), None)?;
             tx.commit()?;
@@ -122,7 +122,7 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest, result: &mut Cat
             let feedback = request
                 .take_feedback
                 .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("Feedback required"))?;
+                .ok_or_else(|| format_err!("Feedback required"))?;
             ensure!(
                 feedback.file_id > 0
                     && feedback
@@ -170,7 +170,7 @@ pub fn execute(conn: &mut Connection, request: &CatalogRequest, result: &mut Cat
         }
         "undoTakeFeedback" => {
             let id = event_id(request)?;
-            let file_id = request.file_id.ok_or_else(|| anyhow::anyhow!("File required"))?;
+            let file_id = request.file_id.ok_or_else(|| format_err!("File required"))?;
             let tx = conn.transaction()?;
             let (operation_id, before_json, after_json) = correction(&tx, "take", id, Some(file_id))?;
             let before: Option<Score> = serde_json::from_str(&before_json)?;
@@ -199,7 +199,7 @@ fn event_id(request: &CatalogRequest) -> Result<&str> {
     let id = request
         .event_id
         .as_deref()
-        .ok_or_else(|| anyhow::anyhow!("Event required"))?;
+        .ok_or_else(|| format_err!("Event required"))?;
     ensure!(!id.is_empty() && id.chars().count() <= 200, "Invalid event ID");
     Ok(id)
 }
@@ -212,7 +212,7 @@ fn list(conn: &Connection, query: Option<&str>) -> Result<Vec<CatalogEvent>> {
         .query_map([query], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     ids.iter()
-        .map(|id| event(conn, id)?.ok_or_else(|| anyhow::anyhow!("Event disappeared")))
+        .map(|id| event(conn, id)?.ok_or_else(|| format_err!("Event disappeared")))
         .collect()
 }
 
@@ -241,7 +241,7 @@ fn event(conn: &Connection, id: &str) -> Result<Option<CatalogEvent>> {
 }
 
 fn group(conn: &Connection, id: &str, result: &mut CatalogResponse) -> Result<()> {
-    let event = event(conn, id)?.ok_or_else(|| anyhow::anyhow!("Event no longer available"))?;
+    let event = event(conn, id)?.ok_or_else(|| format_err!("Event no longer available"))?;
     let mut stmt = conn.prepare("SELECT f.id,f.path_text,s.outcome_score,s.quality_score,s.confidence,s.explanation,s.source_revision,s.model_version,s.preferred,s.stale FROM catalog_event_files ef JOIN files f ON f.id=ef.file_id LEFT JOIN catalog_take_scores s ON s.event_id=ef.event_id AND s.file_id=ef.file_id WHERE ef.event_id=?1 ORDER BY f.id")?;
     let takes = stmt
         .query_map([id], |r| {
@@ -442,7 +442,7 @@ fn correction(
     file_id: Option<i64>,
 ) -> Result<(String, String, String)> {
     let file_id = file_id.map(|id| id.to_string()).unwrap_or_default();
-    conn.query_row("SELECT o.id,c.before_json,c.after_json FROM catalog_operations o JOIN catalog_corrections c ON c.id=o.id WHERE c.kind=?1 AND o.state='completed' AND json_extract(o.plan_json,'$.eventID')=?2 AND json_extract(o.plan_json,'$.fileID')=?3 ORDER BY o.rowid DESC LIMIT 1", params![kind,event_id,file_id], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?.ok_or_else(|| anyhow::anyhow!("Nothing to undo"))
+    conn.query_row("SELECT o.id,c.before_json,c.after_json FROM catalog_operations o JOIN catalog_corrections c ON c.id=o.id WHERE c.kind=?1 AND o.state='completed' AND json_extract(o.plan_json,'$.eventID')=?2 AND json_extract(o.plan_json,'$.fileID')=?3 ORDER BY o.rowid DESC LIMIT 1", params![kind,event_id,file_id], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?.ok_or_else(|| format_err!("Nothing to undo"))
 }
 
 #[cfg(test)]
@@ -537,7 +537,7 @@ mod tests {
         assert!(restored.takes.unwrap().iter().all(|take| !take.stale));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn failed_take_group_edits_reply_with_a_message() {
         let db = std::sync::Arc::new(crate::util::sync::Mutex::new(fixture()));
         for value in [

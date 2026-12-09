@@ -115,7 +115,6 @@ public class WelcomeSheetModelSizeTests
     [InlineData("gemma_3_4b", 3351)]    // 2500+851 MB
     [InlineData("mobileclip_s2", 352)]    // CLIP ViT-B/32 vision (~335 MB)
     [InlineData("clip_text", 256)]     // 254+1+1 MB
-    [InlineData("cudnn_runtime_x64", 430)]
     public void GetDisplaySizeMB_MatchesEngineRegistrySum(string modelKind, int expectedMB)
     {
         var displayed = ModelDisplaySize.GetDisplaySizeMB(modelKind);
@@ -235,34 +234,12 @@ public class HardwareInfoTests
         var hw = new HardwareInfo(
             GpuVendor: "nvidia",
             AdapterName: "NVIDIA GeForce RTX 2060",
-            ExecutionProvider: "cuda",
+            ExecutionProvider: "fileid-nn-cpu",
             PhysicalCpuCores: 8,
-            CudaPackPresent: true,
-            OpenvinoPackPresent: false,
-            QnnPackPresent: false,
             Recommendation: "");
         Assert.Equal("nvidia", hw.GpuVendor);
-        Assert.Equal("cuda", hw.ExecutionProvider);
-        Assert.True(hw.CudaPackPresent);
+        Assert.Equal("fileid-nn-cpu", hw.ExecutionProvider);
         Assert.Equal(8u, hw.PhysicalCpuCores);
-    }
-
-    [Fact]
-    public void HardwareReprobed_WrapsHardwareInfoAndOptionalDiagnostics()
-    {
-        var hw = new HardwareInfo("amd", "AMD Radeon", "directml", 12, false, false, false, "");
-        var evt = new HardwareReprobed(hw, Diagnostics: "no cuDNN installed");
-        Assert.Equal("amd", evt.Hardware.GpuVendor);
-        Assert.Equal("no cuDNN installed", evt.Diagnostics);
-    }
-
-    [Fact]
-    public void VerifyCudaPackCommand_HasNoPayloadFields()
-    {
-        var cmd = new VerifyCudaPackCommand();
-        Assert.NotNull(cmd);
-        Assert.IsType<VerifyCudaPackCommand>(cmd);
-        Assert.IsAssignableFrom<CommandPayload>(cmd);
     }
 }
 
@@ -835,14 +812,13 @@ public sealed class PersonRenameExistenceGuardTests : IDisposable
 
     public void Dispose()
     {
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        FileID.Sqlite.SqliteConnection.ClearAllPools();
         try { if (File.Exists(_dbPath)) File.Delete(_dbPath); } catch { /* best effort */ }
     }
 
     private void BuildDb(params long[] personIds)
     {
-        var cs = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = _dbPath }.ToString();
-        using var conn = new Microsoft.Data.Sqlite.SqliteConnection(cs);
+        using var conn = new FileID.Sqlite.SqliteConnection(_dbPath, FileID.Sqlite.SqliteOpenMode.ReadWriteCreate);
         conn.Open();
         using (var cmd = conn.CreateCommand())
         {

@@ -8,7 +8,6 @@
 // pixel buffers cross back to the main thread, where textures are built.
 
 use crate::channel::{Receiver, Sender};
-use anyhow::{Context, Result};
 use fileid_engine::client::{self, BoundedLine, Frame};
 use fileid_engine::commands::roots::clause;
 use fileid_engine::ipc::{
@@ -16,6 +15,7 @@ use fileid_engine::ipc::{
     ModelDownloadProgress, PrewarmModelPayload, StartScanPayload,
 };
 use fileid_engine::read::text::{escape_like, fts_phrase_query};
+use fileid_engine::util::error::{Context, Result, format_err};
 use gtk::prelude::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -661,7 +661,7 @@ impl EngineClient {
             .as_ref()
             .context("engine not spawned")?
             .send(line)
-            .map_err(|_| anyhow::anyhow!("engine is not accepting commands"))?;
+            .map_err(|_| format_err!("engine is not accepting commands"))?;
         if shutdown {
             self.shutting_down.store(true, Ordering::Release);
         }

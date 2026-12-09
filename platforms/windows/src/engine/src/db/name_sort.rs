@@ -1,6 +1,6 @@
 //! `files.name_sort`: the key the Library sorts file names by (v38). Casefolded, diacritic-folded and numeric-aware, so a plain byte comparison of two keys reads like Finder's order and an index can serve the Name and Kind sorts. Written by the engine; `''` means "not computed yet" and sorts first until [`fill_missing`] runs.
 
-use anyhow::Result;
+use crate::util::error::Result;
 use rusqlite::{params, Connection};
 use std::collections::HashMap;
 use std::fmt::Write;

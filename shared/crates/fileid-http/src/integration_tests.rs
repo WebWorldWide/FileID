@@ -31,7 +31,7 @@ async fn read_all(mut response: crate::Response) -> Result<Vec<u8>, Error> {
     Ok(body)
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn https_get_returns_status_headers_and_body() {
     let server = TestServer::https(|_| Reply::new(200, "hello").header("X-Test", "yes")).await;
     let client = trusting_test_ca().build().unwrap();
@@ -42,7 +42,7 @@ async fn https_get_returns_status_headers_and_body() {
     assert_eq!(read_all(response).await.unwrap(), b"hello");
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn sequential_requests_share_one_connection() {
     let server = TestServer::https(|_| Reply::new(200, "ok")).await;
     let client = trusting_test_ca().build().unwrap();
@@ -55,7 +55,7 @@ async fn sequential_requests_share_one_connection() {
     assert_eq!(server.stats.requests.load(Ordering::SeqCst), 4);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_connection_closed_by_the_server_is_not_reused() {
     let server = TestServer::https(|_| Reply::new(200, "ok").closing()).await;
     let client = trusting_test_ca().build().unwrap();
@@ -67,19 +67,19 @@ async fn a_connection_closed_by_the_server_is_not_reused() {
     assert_eq!(server.stats.connections.load(Ordering::SeqCst), 3);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_stale_pooled_connection_is_replaced_transparently() {
     let server = TestServer::https(|_| Reply::new(200, "ok").silently_closing()).await;
     let client = trusting_test_ca().build().unwrap();
     for _ in 0..3 {
         let response = client.get(&server.url("/")).send().await.unwrap();
         assert_eq!(read_all(response).await.unwrap(), b"ok");
-        tokio::time::sleep(Duration::from_millis(30)).await;
+        fileid_rt::time::sleep(Duration::from_millis(30)).await;
     }
     assert_eq!(server.stats.connections.load(Ordering::SeqCst), 3);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn pooling_can_be_disabled() {
     let server = TestServer::http(|_| Reply::new(200, "ok")).await;
     let client = Client::builder()
@@ -95,7 +95,7 @@ async fn pooling_can_be_disabled() {
     assert_eq!(server.stats.connections.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_body_dropped_early_does_not_poison_the_next_request() {
     let data = sample(2_000_000);
     let server = TestServer::https(file_handler(data.clone())).await;
@@ -112,7 +112,7 @@ async fn a_body_dropped_early_does_not_poison_the_next_request() {
     assert_eq!(read_all(second).await.unwrap(), &data[10..20]);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn chunked_bodies_are_reassembled() {
     let payload = sample(100_000);
     let body = payload.to_vec();
@@ -123,7 +123,7 @@ async fn chunked_bodies_are_reassembled() {
     assert_eq!(read_all(response).await.unwrap(), *payload);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn range_requests_return_partial_content_and_416_past_the_end() {
     let data = sample(10_000);
     let server = TestServer::https(file_handler(data.clone())).await;
@@ -150,7 +150,7 @@ async fn range_requests_return_partial_content_and_416_past_the_end() {
     assert!(read_all(beyond).await.unwrap().is_empty());
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn head_reports_the_resource_length_without_a_body() {
     let server = TestServer::https(file_handler(sample(54_321))).await;
     let client = trusting_test_ca().build().unwrap();
@@ -164,7 +164,7 @@ async fn head_reports_the_resource_length_without_a_body() {
     assert_eq!(server.stats.connections.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn twelve_parallel_ranges_reassemble_the_file() {
     let data = sample(3_000_000);
     let server = TestServer::https(file_handler(data.clone())).await;
@@ -181,7 +181,7 @@ async fn twelve_parallel_ranges_reassemble_the_file() {
                 (i + 1) * part - 1
             },
         );
-        tasks.push(tokio::spawn(async move {
+        tasks.push(fileid_rt::spawn(async move {
             let response = client
                 .get(&url)
                 .header("Range", &format!("bytes={start}-{end}"))
@@ -205,7 +205,7 @@ fn allow_port(port: u16) -> impl Fn(&Url) -> bool + Send + Sync + 'static {
     }
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn redirects_to_allowed_targets_are_followed() {
     let target =
         TestServer::https(|request| Reply::new(200, format!("landed {}", request.target))).await;
@@ -220,7 +220,7 @@ async fn redirects_to_allowed_targets_are_followed() {
     assert_eq!(read_all(response).await.unwrap(), b"landed /final");
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn redirects_off_the_allowlist_come_back_as_the_redirect_response() {
     let elsewhere = TestServer::https(|_| Reply::new(200, "should not be fetched")).await;
     let location = elsewhere.url("/");
@@ -236,7 +236,7 @@ async fn redirects_off_the_allowlist_come_back_as_the_redirect_response() {
     assert_eq!(elsewhere.stats.connections.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_redirect_downgrading_to_plain_http_is_refused_by_a_scheme_checking_policy() {
     let plain = TestServer::http(|_| Reply::new(200, "plaintext")).await;
     let location = plain.url("/");
@@ -253,7 +253,7 @@ async fn a_redirect_downgrading_to_plain_http_is_refused_by_a_scheme_checking_po
     assert_eq!(plain.stats.connections.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_redirect_loop_stops_at_the_limit() {
     let server =
         TestServer::https(|request| Reply::new(302, "").header("Location", &request.target)).await;
@@ -266,7 +266,7 @@ async fn a_redirect_loop_stops_at_the_limit() {
     assert_eq!(server.stats.requests.load(Ordering::SeqCst), 4);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn relative_locations_resolve_against_the_request_url() {
     let server = TestServer::https(|request| match request.target.as_str() {
         "/a/b" => Reply::new(302, "").header("Location", "c?x=1"),
@@ -281,7 +281,7 @@ async fn relative_locations_resolve_against_the_request_url() {
     assert_eq!(read_all(response).await.unwrap(), b"/a/c?x=1");
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn credentials_are_not_sent_across_origins_on_redirect() {
     let target = TestServer::https(|request| {
         Reply::new(
@@ -309,7 +309,7 @@ async fn credentials_are_not_sent_across_origins_on_redirect() {
     assert_eq!(read_all(response).await.unwrap(), b"none");
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_chain_that_does_not_end_at_a_trusted_root_fails_with_unknown_issuer() {
     let server = TestServer::https(|_| Reply::new(200, "never delivered")).await;
     let client = Client::builder()
@@ -327,7 +327,7 @@ async fn a_chain_that_does_not_end_at_a_trusted_root_fails_with_unknown_issuer()
     assert_eq!(server.stats.requests.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn trusting_no_roots_fails_every_https_request() {
     let server = TestServer::https(|_| Reply::new(200, "never delivered")).await;
     let client = Client::builder()
@@ -343,7 +343,7 @@ async fn trusting_no_roots_fails_every_https_request() {
     assert!(error_chain(&error).contains("UnknownIssuer"));
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_certificate_for_another_name_is_refused() {
     let server = TestServer::https(|_| Reply::new(200, "never delivered")).await;
     let client = trusting_test_ca().build().unwrap();
@@ -375,7 +375,7 @@ fn pem_without_a_certificate_is_a_configuration_error() {
     ));
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_silent_server_hits_the_read_timeout() {
     let server = TestServer::http(|_| Reply::stall()).await;
     let client = Client::builder()
@@ -391,7 +391,7 @@ async fn a_silent_server_hits_the_read_timeout() {
     assert!(error.is_timeout(), "{error}");
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn the_read_timeout_restarts_with_every_chunk_so_slow_but_steady_bodies_finish() {
     let data = sample(300_000);
     let server = TestServer::http(file_handler(data.clone())).await;
@@ -404,12 +404,38 @@ async fn the_read_timeout_restarts_with_every_chunk_so_slow_but_steady_bodies_fi
     let mut total = 0;
     while let Some(piece) = response.chunk().await.unwrap() {
         total += piece.len();
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        fileid_rt::time::sleep(Duration::from_millis(100)).await;
     }
     assert_eq!(total, data.len());
 }
 
-#[tokio::test]
+#[fileid_rt::test]
+async fn the_total_timeout_also_bounds_a_handshake_that_never_finishes() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let held = std::thread::spawn(move || listener.accept().map(|(socket, _)| socket));
+    let client = Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_millis(150))
+        .build()
+        .unwrap();
+    let started = std::time::Instant::now();
+    let error = client
+        .get(&format!("https://127.0.0.1:{port}/"))
+        .send()
+        .await
+        .expect_err("must time out");
+    assert!(error.is_timeout(), "{error}");
+    assert_eq!(error.to_string(), "request exceeded its time limit");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    drop(held.join());
+}
+
+#[fileid_rt::test]
 async fn the_total_timeout_caps_the_whole_request() {
     let server = TestServer::http(|_| Reply::stall()).await;
     let client = Client::builder()
@@ -427,7 +453,7 @@ async fn the_total_timeout_caps_the_whole_request() {
     assert!(started.elapsed() < Duration::from_secs(2));
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_per_request_timeout_overrides_the_client_default() {
     let server = TestServer::http(|_| Reply::stall()).await;
     let client = Client::builder()
@@ -445,7 +471,7 @@ async fn a_per_request_timeout_overrides_the_client_default() {
     assert!(error.is_timeout());
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_refused_connection_is_a_connect_error() {
     let port = {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -473,7 +499,7 @@ async fn failure_of(raw: &[u8]) -> Error {
     }
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn malformed_responses_are_rejected() {
     for raw in [
         &b"NOT HTTP\r\n\r\n"[..],
@@ -489,7 +515,7 @@ async fn malformed_responses_are_rejected() {
     }
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn an_oversized_head_is_rejected_without_buffering_it() {
     let mut raw = b"HTTP/1.1 200 OK\r\nX: ".to_vec();
     raw.extend(std::iter::repeat_n(b'a', 1_000_000));
@@ -499,7 +525,7 @@ async fn an_oversized_head_is_rejected_without_buffering_it() {
     ));
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_body_without_a_length_runs_to_the_end_of_the_connection() {
     let server = TestServer::http(|_| {
         Reply::raw(&b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nuntil close"[..])
@@ -510,7 +536,7 @@ async fn a_body_without_a_length_runs_to_the_end_of_the_connection() {
     assert_eq!(read_all(response).await.unwrap(), b"until close");
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn interim_responses_are_skipped() {
     let server = TestServer::http(|_| Reply::raw(&b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"[..])).await;
     let client = Client::builder().no_proxy().build().unwrap();
@@ -518,7 +544,7 @@ async fn interim_responses_are_skipped() {
     assert_eq!(read_all(response).await.unwrap(), b"ok");
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn request_headers_cannot_inject_lines_or_override_framing() {
     let client = Client::builder().no_proxy().build().unwrap();
     for (name, value) in [
@@ -542,7 +568,7 @@ async fn request_headers_cannot_inject_lines_or_override_framing() {
     }
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn post_sends_the_body_and_bearer_token_and_never_follows_redirects_by_default() {
     let server = TestServer::http(|request| {
         let reply = format!(
@@ -585,7 +611,7 @@ async fn post_sends_the_body_and_bearer_token_and_never_follows_redirects_by_def
     assert!(redirect.status().is_redirection());
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn post_following_a_303_becomes_a_get_without_a_body() {
     let server = TestServer::http(|request| match request.target.as_str() {
         "/submit" => Reply::new(303, "").header("Location", "/result"),
@@ -606,7 +632,7 @@ async fn post_following_a_303_becomes_a_get_without_a_body() {
     assert_eq!(read_all(response).await.unwrap(), b"GET 0");
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn https_goes_through_an_http_proxy_with_connect() {
     let origin = TestServer::https(|_| Reply::new(200, "via tunnel")).await;
     let proxy = connect_proxy(Some("Basic dXNlcjpwYXNz")).await;
@@ -622,7 +648,7 @@ async fn https_goes_through_an_http_proxy_with_connect() {
     assert_eq!(proxy.connects.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn a_proxy_refusing_connect_is_a_proxy_error() {
     let origin = TestServer::https(|_| Reply::new(200, "unreachable")).await;
     let proxy = connect_proxy(Some("Basic d3Jvbmc6d3Jvbmc=")).await;
@@ -638,7 +664,7 @@ async fn a_proxy_refusing_connect_is_a_proxy_error() {
     assert_eq!(origin.stats.connections.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn plain_http_through_a_proxy_uses_the_absolute_form() {
     let proxy = TestServer::http(|request| Reply::new(200, request.target.clone())).await;
     let config = ProxyConfig::all(&format!("http://127.0.0.1:{}", proxy.port()), None).unwrap();
@@ -654,7 +680,7 @@ async fn plain_http_through_a_proxy_uses_the_absolute_form() {
     );
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn bypassed_hosts_skip_the_proxy() {
     let origin = TestServer::http(|_| Reply::new(200, "direct")).await;
     let proxy = TestServer::http(|_| Reply::new(200, "proxied")).await;
@@ -669,7 +695,7 @@ async fn bypassed_hosts_skip_the_proxy() {
     assert_eq!(proxy.stats.requests.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn an_unreachable_proxy_fails_closed_instead_of_connecting_directly() {
     let origin = TestServer::https(|_| Reply::new(200, "should not be fetched")).await;
     let config = ProxyConfig::all("http://127.0.0.1:9", None).unwrap();
@@ -688,19 +714,20 @@ struct ConnectProxy {
 }
 
 async fn connect_proxy(expected_authorization: Option<&'static str>) -> ConnectProxy {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let connects = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counted = connects.clone();
-    tokio::spawn(async move {
-        while let Ok((mut client, _)) = listener.accept().await {
+    std::thread::spawn(move || {
+        for client in listener.incoming() {
+            let Ok(mut client) = client else { return };
             let counted = counted.clone();
-            tokio::spawn(async move {
+            std::thread::spawn(move || {
                 let mut head = Vec::new();
                 let mut byte = [0u8; 1];
                 while !head.ends_with(b"\r\n\r\n") {
-                    if client.read_exact(&mut byte).await.is_err() {
+                    if client.read_exact(&mut byte).is_err() {
                         return;
                     }
                     head.push(byte[0]);
@@ -713,21 +740,79 @@ async fn connect_proxy(expected_authorization: Option<&'static str>) -> ConnectP
                     .and_then(|t| t.split(' ').next())
                     .filter(|_| authorized)
                 else {
-                    let _ = client.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n").await;
+                    let _ = client.write_all(
+                        b"HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n",
+                    );
                     return;
                 };
-                let Ok(mut upstream) =
-                    tokio::net::TcpStream::connect(target.replace("localhost", "127.0.0.1")).await
+                let Ok(upstream) =
+                    std::net::TcpStream::connect(target.replace("localhost", "127.0.0.1"))
                 else {
                     return;
                 };
                 counted.fetch_add(1, Ordering::SeqCst);
-                let _ = client
-                    .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-                    .await;
-                let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+                let _ = client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n");
+                let (mut client_read, mut upstream_write) =
+                    (client.try_clone().unwrap(), upstream.try_clone().unwrap());
+                let forward = std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut client_read, &mut upstream_write);
+                    let _ = upstream_write.shutdown(std::net::Shutdown::Write);
+                });
+                let (mut upstream_read, mut client_write) = (upstream, client);
+                let _ = std::io::copy(&mut upstream_read, &mut client_write);
+                let _ = client_write.shutdown(std::net::Shutdown::Write);
+                let _ = forward.join();
             });
         }
     });
     ConnectProxy { port, connects }
+}
+
+#[fileid_rt::test]
+async fn dropping_a_pending_request_closes_its_connection() {
+    use std::io::Read;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (closed_tx, closed_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            socket.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
+        }
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let _ = closed_tx.send(socket.read(&mut byte).map(|n| n == 0).unwrap_or(true));
+    });
+    let client = Client::builder().no_proxy().build().unwrap();
+    let pending = client.get(&format!("http://127.0.0.1:{port}/")).send();
+    assert!(
+        fileid_rt::time::timeout(Duration::from_millis(100), pending)
+            .await
+            .is_err()
+    );
+    let closed = closed_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(closed, "the server must see the connection close");
+}
+
+#[test]
+fn blocking_requests_read_the_same_bodies() {
+    let data = sample(200_000);
+    let server = fileid_rt::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(TestServer::https(file_handler(data.clone())));
+    let client = trusting_test_ca().build().unwrap();
+    let mut response = client.get(&server.url("/")).send_blocking().unwrap();
+    let mut body = Vec::new();
+    while let Some(piece) = response.chunk_blocking().unwrap() {
+        body.extend_from_slice(&piece);
+    }
+    assert!(body == *data);
+    let response = client.get(&server.url("/")).send_blocking().unwrap();
+    assert!(response.status().is_success());
+    assert_eq!(server.stats.connections.load(Ordering::SeqCst), 1);
 }

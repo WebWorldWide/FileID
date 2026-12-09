@@ -334,7 +334,7 @@ public actor DeepAnalyze {
     }
 
     /// Idempotent. Progress callback receives (fraction, message,
-    /// bytesDone, totalBytes) — last two are swift-transformers'
+    /// bytesDone, totalBytes) — last two are the
     /// per-file Progress unit counts (see WelcomeSheet for the
     /// per-file vs aggregate caveat).
     public func ensureLoaded(
@@ -443,12 +443,13 @@ public actor DeepAnalyze {
             if kind == .qwen3VL4B || kind == .qwen3VL8B {
                 await installQwen3VLWeightAdapter()
             }
+            if kind.supportsVision { await Mistral3PromptProcessor.register() }
             let documentsHF = ModelCachePaths.huggingFaceRoot
 
             try ReadOnlyLocations.requireWritable(documentsHF)
         // 1. Pre-fetch every file in the repo via 12-way parallel
-            //    range GETs. swift-transformers' built-in Hub is
-            //    single-stream and dies at ~500 KB/s on per-IP-throttled
+            //    range GETs. A single-stream fetch
+            //    dies at ~500 KB/s on per-IP-throttled
             //    CDNs; doing it ourselves multiplies effective throughput.
             let throttle = ProgressThrottle()
             try await VLMDownloader.shared.fetchRepo(
@@ -605,6 +606,7 @@ public actor DeepAnalyze {
     }
 
     package var loadedModelKind: AIModelKind? { loadedKind }
+    package var loadedContainer: ModelContainer? { container }
 
     /// One fixed-prompt generation for ModelBenchmarkRunner: greedy decoding
     /// so runs are comparable, throughput from MLX's own completion info.

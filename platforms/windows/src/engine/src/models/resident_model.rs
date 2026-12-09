@@ -1,6 +1,8 @@
 //! Which resident vision-language model serves Deep Analyze, Chat, selection checks, goal ranking and timelines:
 //! llama.cpp GGUF weights, or in the Mac-hosted engine MLX sessions (`crate::apple::vlm`).
 
+use crate::util::error::Result;
+
 pub(crate) const MLX: bool = cfg!(all(target_os = "macos", feature = "apple-adapters"));
 
 pub(crate) fn installed(kind: &str) -> bool {
@@ -58,10 +60,10 @@ pub(crate) async fn load_until_one_fits<T, Attempt, Loading, Announce, Announced
     kinds: &[String],
     mut attempt: Attempt,
     mut announce: Announce,
-) -> (usize, anyhow::Result<T>)
+) -> (usize, Result<T>)
 where
     Attempt: FnMut(String) -> Loading,
-    Loading: std::future::Future<Output = anyhow::Result<T>>,
+    Loading: std::future::Future<Output = Result<T>>,
     Announce: FnMut(String, String) -> Announced,
     Announced: std::future::Future<Output = ()>,
 {
@@ -110,6 +112,7 @@ fn is_resident(_kind: &str) -> std::future::Ready<bool> {
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::{format_err, Error};
     use super::{load_until_one_fits, pick_runnable};
     use crate::models::native_admission::HostAdmissionError;
     use crate::util::model_memory::MemoryShortfall;
@@ -152,11 +155,11 @@ mod tests {
         names.iter().map(|name| (*name).to_owned()).collect()
     }
 
-    fn short_of_memory() -> anyhow::Error {
+    fn short_of_memory() -> Error {
         HostAdmissionError(MemoryShortfall("Available memory is too low".into()).into()).into()
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_load_refused_for_memory_walks_down_to_the_model_that_loads() {
         let tried = std::sync::Mutex::new(Vec::new());
         let said = std::sync::Mutex::new(Vec::new());
@@ -178,7 +181,7 @@ mod tests {
         assert_eq!(*said.lock().unwrap(), ["qwen3_vl_4b->qwen3_vl_2b_instruct_gguf_q8_0"]);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn the_smallest_model_refused_for_memory_reports_that_refusal() {
         let (index, result) = load_until_one_fits(&kinds(&["a", "b"]), |_| async { Err::<(), _>(short_of_memory()) }, |_, _| async {}).await;
         assert_eq!(index, 1);
@@ -187,14 +190,14 @@ mod tests {
         assert!(format!("{error:#}").contains("Available memory is too low"));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn only_a_memory_refusal_moves_on_to_a_smaller_model() {
         let tried = std::sync::Mutex::new(0);
         let (index, result) = load_until_one_fits(
             &kinds(&["a", "b"]),
             |_| {
                 *tried.lock().unwrap() += 1;
-                async { Err::<(), _>(HostAdmissionError(anyhow::anyhow!("Resident checkout cancelled")).into()) }
+                async { Err::<(), _>(HostAdmissionError(format_err!("Resident checkout cancelled")).into()) }
             },
             |_, _| async { panic!("no smaller model is announced for a non-memory failure") },
         )
@@ -206,7 +209,7 @@ mod tests {
     #[test]
     fn memory_shortfall_is_found_through_the_admission_wrapper() {
         assert!(crate::util::model_memory::is_memory_shortfall(&short_of_memory()));
-        assert!(crate::util::model_memory::is_memory_shortfall(&anyhow::Error::new(MemoryShortfall("x".into()))));
-        assert!(!crate::util::model_memory::is_memory_shortfall(&anyhow::anyhow!("Available memory is too low")));
+        assert!(crate::util::model_memory::is_memory_shortfall(&Error::new(MemoryShortfall("x".into()))));
+        assert!(!crate::util::model_memory::is_memory_shortfall(&format_err!("Available memory is too low")));
     }
 }

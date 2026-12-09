@@ -116,7 +116,6 @@ KNOWN_EVENT_KINDS = {
     "error",
     "faceClusteringComplete",
     "fileDone",
-    "hardwareReprobed",
     "healthCheckResult",
     "libraryWiped",
     "log",
@@ -5550,7 +5549,7 @@ def scan_state_logs(log_directory: Path) -> dict[str, Any]:
             with path.open("r", encoding="utf-8", errors="strict") as handle:
                 for line_number, line in enumerate(handle, 1):
                     if "inference backend" in line:
-                        backends.append("tract-cpu" if "tract-cpu" in line else line.strip()[:200])
+                        backends.append("fileid-nn-cpu" if "fileid-nn-cpu" in line else line.strip()[:200])
                     if BAD_LOG_MARKER.search(line) and len(bad_markers) < 100:
                         bad_markers.append(f"{path.name}:{line_number}: {line.rstrip()}")
     return {
@@ -5559,8 +5558,8 @@ def scan_state_logs(log_directory: Path) -> dict[str, Any]:
         "badMarkers": bad_markers,
         "checks": {
             "inferenceBackendObserved": bool(backends),
-            "inferenceBackendIsTract": bool(backends)
-            and all(backend == "tract-cpu" for backend in backends),
+            "inferenceBackendIsOwnRuntime": bool(backends)
+            and all(backend == "fileid-nn-cpu" for backend in backends),
             "noErrorOrPanicMarkers": not bad_markers,
         },
     }

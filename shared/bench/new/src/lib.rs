@@ -1,6 +1,6 @@
 //! The engine's own HNSW wrapper and snapshot code, built from the engine's sources (see build.rs).
 #![cfg(feature = "ann")]
-#![allow(dead_code, unused_imports)]
+#![allow(dead_code, unused_imports, unexpected_cfgs)]
 
 pub mod util {
     pub mod hex {
@@ -15,7 +15,12 @@ pub mod util {
     pub mod vector_math {
         include!(concat!(env!("OUT_DIR"), "/vector_math.rs"));
     }
+    pub use super::error;
 }
+
+// A path, not include!: the module's macros refer to each other through `$crate`.
+#[path = "../../../../platforms/windows/src/engine/src/util/error.rs"]
+pub mod error;
 
 pub mod catalog_index_snapshot {
     include!(concat!(env!("OUT_DIR"), "/catalog_index_snapshot.rs"));

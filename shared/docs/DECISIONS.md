@@ -5560,3 +5560,222 @@ The owner asked for `fileid-llm` to be faster than vLLM and TensorFold and to ta
   - Accepted cost: on Windows a PDF that `fileid-pdf` declines (over 64 MiB, encrypted, unmapped fonts) now gets no text. The fix is to extend `fileid-pdf`, not to bring pdfium back.
   - The Windows renderer's tests run only on hosted Windows CI.
 
+
+## 2026-12-08 — anyhow replaced by `util::error` (`agent/cleanup`)
+
+- **What.** `platforms/windows/src/engine/src/util/error.rs` provides `Error`, `Result`, `Context` (for `Result` and `Option`), `format_err!`, `bail!`, `ensure!`, `chain`, `downcast_ref` and `is`. The engine, CLI, TUI and GTK app use it through the engine library (they already depend on it), so there is one copy and no new crate.
+- **Same bytes.** Engine error strings travel over IPC and the apps show them. `{}`, `{:#}`, `{:?}` and `{:#?}` match anyhow 1.0.105 exactly; `util/error_tests.rs` holds golden output captured from anyhow before the switch (messages, format arguments, context on std and engine errors, `Option` context, multi-line causes, source chains, downcasts through context layers).
+- **Same shape, less work.** `Error` is one pointer, like anyhow's: the vtable lives at the head of the single allocation, which is the module's only `unsafe`. One allocation per error or context layer, none on the `Ok` path. No backtrace is captured; nothing in the repository reads one and no script sets `RUST_BACKTRACE`. With `RUST_BACKTRACE=1` set, anyhow appended a stack trace to `{:?}`; this does not.
+- **Cold constructors.** Every constructor and the `Context` error paths are `#[cold]`, as in anyhow. Without it LLVM inlined the allocation into the call sites and the stripped engine grew 82,624 bytes; with it the engine is 49,568 bytes smaller than on anyhow, and the CLI, TUI and GTK app 33–50 KB smaller. Against anyhow 1.0.105 (median of 7): three context layers plus `{:#}` 233 ns vs 243, `{:?}` 391 vs 415, construct and drop 69 vs 80, the `Ok` path 4.6 vs 4.6.
+- **Not covered.** `downcast` by value, `downcast_mut`, `root_cause`, `Error::from_boxed` and `ensure!` without a message: nothing used them.
+- **tract.** tract returns `anyhow::Error`, and a `From<anyhow::Error>` impl would overlap the blanket `From<E: std::error::Error>` (E0119: anyhow could add the trait impl upstream). So `models/inference.rs` stays on anyhow, `models/inference_shim.rs` hands its sessions to the model wrappers with engine errors (the anyhow chain kept as the source, so text is unchanged), and `util::error::compat` lets the wrappers keep `anyhow::`-qualified macro paths while another branch rewrites them. anyhow stays an optional dependency of the `ml` feature, already in the graph through tract. When tract goes: delete the shim, `compat`, the optional dependency and the `dep:anyhow` in `ml`.
+
+## 2026-12-08 — The Mac's tokenizer is ours; swift-transformers leaves (`agent/owned-tokenizer`)
+
+- **What changed.**
+  - `FileIDTokenizer` (Foundation + CryptoKit) replaces swift-transformers 1.4.0, which FileID used only for `AutoTokenizer.from(modelFolder:)`.
+  - FileIDVLMCore's `ModelFolderTokenizerLoader` adapts it to `MLXLMCommon.Tokenizer`.
+  - Pins go from 12 to 4: swift-transformers, swift-huggingface, swift-jinja, EventSource, swift-collections, swift-crypto, swift-asn1 and yyjson are gone.
+- **Exactness is the gate.**
+  - Goldens were recorded from swift-transformers and swift-jinja over all 220 MLX catalog repos: 26 distinct `tokenizer.json` files and 41 chat templates.
+  - The in-house tokenizer matches all of them byte for byte. That includes quirks:
+    - a split regex ignores its `behavior` and `invert`;
+    - Metaspace always splits;
+    - a leading U+FEFF survives;
+    - unknown ids are dropped on decode.
+- **Chat templates are Swift, not Jinja.**
+  - A template is recognised by the SHA-256 of its text and rendered by one of 13 family renderers.
+  - These cover the conversations FileID sends: an optional system message, then one user message (text, or text with image parts), with `enable_thinking` false.
+  - Anything else throws a clear error rather than a guess: an unknown template, another role, tools, other context keys, or `enable_thinking` true where the template would change.
+  - A model added to the catalog with a new template needs its hash and renderer added, plus a golden. That is the price of not shipping a template engine.
+- **Known upstream bug kept.** The Mistral Small 3.x template (`d99c…`) concatenates list content into a string. swift-jinja prints that list as Python-style text, so image prompts reach the model as `[{'type': image}, …]` text, not `[IMG]`. FileID's renderer reproduces this, so outputs stay identical. Fixing it is a separate, measured change.
+- **Speed and size had to win, not tie.** Measured against swift-transformers on six tokenizer families: a 3 MB corpus of repo docs and code in 4 KB chunks, medians of 7 alternating runs.
+  - Encode is 7–13× faster.
+  - Decode is 7–20× faster.
+  - Loading the tokenizer from the model folder is 2.1–3.6× faster.
+  - Peak footprint after load is 3–4× lower; Gemma 3 drops from 311 MB to 78 MB.
+  - Token ids match on all 5.0 M corpus tokens.
+  - `libFileIDAppleKit.dylib` shrinks from 59.3 MB to 51.9 MB (`strip -x`: 31.5 MB to 27.9 MB).
+  - A clean release build of FileIDAppleKit uses about 17% less CPU time. Its wall time is too noisy on the shared machine to claim.
+
+## 2026-12-08 — tokio leaves; the engine runs on `fileid-rt`, and fileid-http does blocking I/O (`agent/owned-rt`)
+
+- **What the engine needed from tokio.** A survey of every use (before the change):
+  - 285 `#[tokio::test]`, 108 `spawn_blocking`, 94 `time::timeout`, 72 `spawn`, 59 `sleep`, 42 `yield_now`, 21 `select!`;
+  - the sync primitives (Mutex, oneshot, mpsc, watch, Notify, Semaphore, OnceCell), `interval`, `block_in_place`, `Handle::block_on` from std threads;
+  - `fs` and `io` helpers over files and stdin, and `process::Command` for llama-server and the probe children.
+  - The only sockets were inside fileid-http. Every file, stdin and pipe operation already ran on tokio's blocking pool, because tokio has no async file I/O. So the reactor (mio, socket2) served one crate.
+- **Design.**
+  - `shared/crates/fileid-rt` keeps tokio's call shapes (`fileid_rt::spawn`, `fileid_rt::time::timeout`, `fileid_rt::select!`, `#[fileid_rt::test]`), so the port was a rename.
+  - Executor: one shared queue; workers start on demand up to the CPU count; each worker has a wake slot for the task it just woke. Runtimes come in multi-thread and current-thread flavours.
+  - One timer thread, an elastic blocking pool (512 threads, 10 s keep-alive), and safe-code sync primitives. `select!`, `join!` and `try_join!` are `macro_rules`. `#[fileid_rt::test]` and `#[fileid_rt::main]` come from a dependency-free proc-macro crate.
+  - There is no reactor. Stdin, files and child pipes go through a blocking adapter, as they did under tokio.
+  - Child exit is watched by a thread per child: `waitid(WNOWAIT)` on Unix, `WaitForSingleObject` on Windows. These and `pre_exec` are the only `unsafe`.
+- **fileid-http.**
+  - Sockets are `std::net::TcpStream`, with `rustls::StreamOwned` for TLS.
+  - Timeouts become per-operation socket timeouts. Name lookup runs on a helper thread bounded by the connect timeout.
+  - `send()` and `chunk()` stay async and run on the blocking pool. Dropping either future shuts the socket down, so the blocked thread returns at once; cancellation behaves as before.
+  - The downloader's range loop streams each part on one blocking thread through `chunk_blocking()`.
+- **Measured so far** (M1 Pro, shared machine, load 14–127 during these builds):
+  - Stripped release binaries (`strip-release.sh`):
+
+    | Binary | tokio | fileid-rt |
+    |---|---|---|
+    | engine | 38.37 MB | 37.33 MB (−2.7%) |
+    | CLI | 6.40 MB | 6.25 MB |
+    | TUI | 5.89 MB | 5.77 MB |
+    | GTK | 7.804 MB | 7.804 MB (+16 B) |
+
+  - Normal-edge crate counts:
+
+    | Crate | tokio | fileid-rt |
+    |---|---|---|
+    | engine | 133 | 128 |
+    | CLI | 59 | 52 |
+    | TUI | 105 | 101 |
+    | GTK | 100 | 94 |
+    | fileid-http | 25 | 21 |
+
+  - Future sizes are smaller than tokio's: `sleep` 24 B vs 112 B, `timeout` 48 B plus the boxed future vs the future plus 112 B, `Mutex::lock` 56 B vs 120 B.
+  - Shutdown on stdin EOF, on a `shutdown` command and on parent death matches the old engine: 60–70 ms, and parent death at the next 1 s watchdog tick.
+  - The IPC, idle, startup, RSS, scan-event and TLS download medians were not taken in this session: load never fell below 6. They are a follow-up, and the lane report holds whatever runs land.
+- **Kept on purpose.**
+  - The TUI's `mio` and `signal-hook-registry` come from crossterm, not tokio.
+  - `shared/bench` keeps tokio as the comparison runtime.
+
+## 2026-12-08 — Mac scan speed: four BGE sessions; three other ideas measured and dropped (`agent/scan-speed`)
+
+Measured on an M1 Pro (16 GB) with the app-hosted engine (`apple-adapters`) on read-only folders of a USB SSD, page cache evicted before each run, medians of alternating runs. The machine was shared with other work (1-minute load 8 to 30 for most runs), so single runs vary by 20% or more.
+
+- **Where the time goes.**
+  - Photo folders: the main pass is decode-bound (983 JPEGs in 12 to 15 s; the decoder threads spend about 90% of their time in ImageIO). The RAM++ pass after it is 85 to 90% of the scan and GPU-bound: its time equals the sum of the MLX batch times, about 60% of the GPU's fp16 peak.
+  - Document folders: BGE. A 5,156-file folder took 110 s with BGE installed and 12 s without it, on one BGE session.
+- **Adopted: four BGE sessions in the Mac scan.** One on the Low memory tier, and one in the portable scan, whose CPU also runs CLIP and RAM++. The folder above went from 110 s to 76 s (medians of 7 and 12 runs). Embeddings are bit-identical and tags identical. Costs:
+  - peak RSS on that folder rose from 2.2–3.4 GB to 3.6–5.5 GB;
+  - the time varies more with outside load, but one session suffers more: two pairs taken at load 19 to 47 with other builds running gave 170 and 225 s against 492 and 319 s.
+- **Measured and dropped.**
+  - 8, 10 or 12 decoder threads on a USB SSD photo folder: medians 63.0, 62.0 and 62.9 s. The 8-thread clamp for removable solid-state volumes stays.
+  - Tagging owed RAM++ rows while the main pass runs: scan totals 192.6 s against 193.6 s (medians of 3). The main pass became three times slower because CLIP and RAM++ share the GPU, so the photo count climbs slower for no gain.
+  - 4, 8 or 16 catch-up workers, and an MLX cache of 256 or 2048 MB: no difference beyond noise.
+- **Left for the owned runtime.** BGE runs on tract's shared matmul pool, which spins between small matmuls. Each concurrent run holds a few hundred MB of scratch. A runtime that runs each BGE session on one thread with reused buffers should keep the speed-up without the memory. Not measured.
+
+## 2026-12-08 — fileid-nn replaces tract and ndarray in the engine (`agent/owned-nn`)
+
+- **What.** `shared/crates/fileid-nn` is FileID's own ONNX runtime: no dependencies, Apache-2.0. It runs the seven engine models (CLIP image and text, BGE-small, RAM++, YuNet, SFace, face mesh) through the unchanged `models/inference.rs` seam. `tract-onnx`, `tract-linalg`, `ndarray` and `log` (with `logging/log_bridge.rs`) leave the engine. tract survives only in `shared/bench/old`, which never ships.
+- **Correctness gates, recorded with tract before the switch** (24 real photos read-only, 36 faces, 24 texts; `models/nn_parity_tests.rs`, ignored, env-gated):
+  - CLIP image, CLIP text and BGE: cosine 1.000000000.
+  - SFace: cosine ≥ 0.999998.
+  - RAM++: tag sets identical on 24/24; logits cosine ≥ 0.99999995.
+  - YuNet: identical detections after NMS on 24/24.
+  - Face mesh: eye-ratio deviation 5e-6.
+  - The ONNX Runtime 1.22.0 goldens pass unchanged (not rebased).
+- **Why the AMX kernel.** On Apple silicon the f32 GEMM micro-kernel drives the undocumented AMX coprocessor, the same way tract-linalg's `apple_amx_mmm_f32_32x32` does. It carries CLIP image and RAM++. Accelerate's `cblas_sgemm` was measured and was slower than our kernel on the cold, packed weights the models use, so it is not linked. `FILEID_NN_NO_AMX=1` falls back to NEON.
+- **f16 weights stay f16.** RAM++'s f16 weights stay half-precision in memory. They are widened exactly into f32 per GEMM block, with f32 accumulation. This is why peak RSS for RAM++ is below tract's f32-widened graph.
+- **Threads.** `FILEID_NN_THREADS` is the new name; `FILEID_TRACT_THREADS` is still read. `inference::single_threaded` replaces `tract_linalg`'s `SingleThread` executor scope in `apple/faces.rs`.
+- **Backend label.** It is now `fileid-nn-cpu`, renamed everywhere `tract-cpu` was: the IPC conformance fixture, Hardware, the Windows Settings mapping, and `real_data_validation.py`.
+- **Concurrent sessions.** Sessions loaded from one file share one model, so a pool of N sessions costs N sets of scratch buffers (a few MB each for BGE), not N copies of the weights. A plan for a new input shape is built outside the plan-cache lock. The worker pool has 8 job slots: sessions running at once each publish their own ops, and idle workers, plus owners waiting on their own ops, serve any slot. When several BGE sessions are alive, BgeText runs single-threaded. For short texts, four single-threaded sessions embed 476-499 docs/s, against 306-344 when sharing the workers (tract: 395-426 and 351-391).
+- **Measurements** (M1 Pro, 8 threads, 7 alternating rounds, 75 of 98 runs started at 1-minute load < 6, the rest at 6-16). fileid-nn's median latency beat tract's in all 7 rounds for every model:
+
+  | Model | tract | fileid-nn |
+  |---|---|---|
+  | YuNet | 13.0 ms | 6.9 ms |
+  | SFace | 12.3 ms | 4.1 ms |
+  | Face mesh | 12.6 ms | 4.9 ms |
+  | CLIP image | 22.8 ms | 18.0 ms |
+  | CLIP text | 23.9 ms | 13.2 ms |
+  | BGE | 7.2 ms | 5.2 ms |
+  | RAM++ | 705 ms | 388 ms |
+
+  - Model load: 2-195 ms, against tract's 30-1402 ms.
+  - Peak RSS for RAM++: 2.2 GB, against 4.2 GB.
+  - BGE document pool, 4 single-threaded sessions: 62 docs/s at 240 MB, against tract's 62 docs/s at 767 MB.
+  - Stripped engine: 38.4 MB to 17.3 MB. Normal-dependency crates: 133 to 62. Clean release build at `-j 4`: 608 s to 324 s.
+  - Still behind tract: single-threaded YuNet uses about 10% more CPU. Four multi-threaded BGE sessions on short texts are about 11% slower, which is why the engine runs pooled BGE single-threaded.
+
+## 2026-12-08 — The TUI's terminal stack is ours; ratatui and crossterm leave (`agent/owned-tui`)
+
+- **What changed.** `platforms/tui/src/term` (about 3,000 lines with tests, plus a 49 KB generated Unicode table) replaces ratatui 0.30 and crossterm 0.29: termios raw mode and SIGWINCH (libc) or console VT modes and input records (`windows`, gaining only its `Win32_System_Console` feature), alternate screen and cursor, a byte-level key decoder with crossterm's mapping, a double-buffered cell grid flushed by diff, the six-constraint layout the UI uses, and the seven widgets it draws (Block, Paragraph with truncation and word wrap, List, Gauge, Clear, Text/Line/Span). No new crate: libc and windows were already engine dependencies.
+- **Identical is the gate.** Before the switch, every screen (34 scenarios) was captured from ratatui's TestBackend at 80x24 in full and at five more sizes as digests, with a width/grapheme table and a layout table; after it, all match cell for cell (symbol, fg, bg, modifiers). The headless renderer replays the flush onto a blank screen, as TestBackend did, so columns under a wide grapheme keep the same blank cell. In a pty, a 26-step key script (tabs, help, folder browser with CJK/emoji/combining names, search, two resizes) reconstructs the same screen from old and new output at every step.
+- **Unicode is a port, checked exhaustively.** Widths follow unicode-width 0.2.2's right-to-left state machine (emoji ZWJ/VS16/keycap/flag/tag sequences, Arabic lam-alef, Khmer coeng, Tifinagh, Buginese, Lisu, Old Turkic, Kirat Rai), including its quirk that variation selectors inside a ligature accumulate (`|` binds looser than `&`). Graphemes are UAX #29 with GB9c. The tables are generated by black-box probing the old crates (`shared/bench/old` `tui_unicode_gen`); `tui_parity` checks every scalar value and 12 M random mixed-script strings against unicode-width, unicode-segmentation and ratatui's cell width: no mismatch.
+- **Layout matches where the answer is defined.** Splits are solved by priority (Min floors, Lengths, Percentages in hundredths of a cell rounded as kasuari does, then Min growth) instead of a constraint solver. Over every satisfiable split of the UI's lists and 3,000 random ones (about 600 K), results equal ratatui's. When Lengths do not fit (terminals a few rows tall), ratatui's answer depends on kasuari's hash seed and varies run to run; ours is deterministic and keeps every segment inside the area.
+- **Faster, smaller, fewer bytes.** Medians of 7 alternating runs at load < 6: frame render+flush at 200x60 699 to 358 µs (one-line change 508 to 332 µs), a one-line change sends about a third fewer bytes and an unchanged frame sends nothing (ratatui re-sent cursor-hide and three resets, 25 bytes), startup 29.3 to 13.6 ms, peak RSS 9,296 to 8,960 KB, clean dev build 38.1 to 30.1 s, the stripped binary 182 KB smaller, and the TUI's normal dependency graph drops from 101 to 52 crates (after integrate-5's tokio removal; lock 159 to 89 packages).
+- **Policy.** `sys_unix.rs` (a C-ABI signal handler) and `sys_windows.rs` (Win32 console calls) trip the runtime-egress gate's FFI patterns, so both are listed and digest-pinned in `check_runtime_egress.py` like the engine's platform files: no sockets, processes or loaders.
+- **Unverified here.** The Windows console path compiles only on Windows; hosted CI (tools-verify) builds and tests it.
+
+## 2026-12-08 — The Windows app's SQLite binding is ours; Microsoft.Data.Sqlite leaves (`agent/winui-sqlite`)
+
+- **What changed.**
+  - `platforms/windows/src/FileID.Sqlite` (net10.0, about 1,250 lines) replaces Microsoft.Data.Sqlite 9.0.23 and the managed SQLitePCLRaw packages (core, provider, batteries).
+  - It is source-generated `LibraryImport` P/Invoke into `e_sqlite3`, with SafeHandles and UTF-8 in both directions.
+  - Every app call site moved to it. The app still opens the catalog read-only and writes nothing.
+- **Native SQLite: option B, the pinned bundled build called directly.**
+  - Option A, the OS `winsqlite3.dll`, was rejected. Windows 10 19041 (the app's minimum) ships SQLite 3.29.0 (July 2019).
+    - JSON functions became built-in only in 3.38, and the app's scope filter uses `json_extract`/`json_each`.
+    - FTS5 is not guaranteed in winsqlite3; other projects report "no such module: fts5" with it. Library search uses `ocr_fts`/`doc_fts MATCH`.
+    - The OS copy cannot be patched by us, so a SQLite CVE would wait on Windows Update.
+  - Option C (OS SQLite when new enough, else bundled) still has to ship the DLL for 19041, so it saves no bytes and doubles the test matrix.
+  - `SQLitePCLRaw.lib.e_sqlite3` 3.53.3 stays as a native-only package: `e_sqlite3.dll` per architecture, with no managed code. It is clear of GHSA-2m69-gcr7-jv3q.
+- **Behaviour kept.**
+  - Error text keeps the `SQLite Error {rc}: '{msg}'.` shape that `SqliteErrorTranslator` reads.
+  - Getters still throw on NULL, and `GetInt32` is still checked.
+  - `ExecuteScalar` returns null for no row and DBNull for NULL.
+  - The missing-parameter message is the same.
+  - The 30 s busy wait is kept: `sqlite3_busy_timeout`, plus a retry of a BUSY/LOCKED first step or prepare until the deadline, as the old command timeout did.
+  - Cancellation calls `sqlite3_interrupt` from the token registration and surfaces as `OperationCanceledException`.
+- **Behaviour changed on purpose.**
+  - `ReadStore` no longer opens with shared cache: every connection uses `SQLITE_OPEN_PRIVATECACHE`. SQLite discourages shared cache, and with it the readers no longer contend on table locks.
+  - Pooling covers read-only connections only: 8 idle per file, 120 s idle lifetime, and `ClearAllPools()` before the sidebar wipe deletes the files.
+  - Each connection caches up to 32 prepared statements (LRU, single-statement SQL only).
+- **Measured on macOS, against the same `libe_sqlite3` 3.53.3.**
+  - Catalog: 53k files, 337k tags, 30k CLIP embeddings, 30k faces in 600 people.
+  - Method: medians of 9 and then 7 alternating process runs, 1-min load 5.1–5.9 at each start. Query results were identical on both sides.
+  - Wrapper-bound work is faster and allocates less:
+    - pooled open: 2.6 → 0.3 µs;
+    - point lookup: 4.1 → 1.9 µs;
+    - 53k-row scan: 45.7 → 30.9 ms;
+    - semantic search: 191 → 171 ms, with allocation 63.8 MB → 1.9 MB per query because the blob is read as a span;
+    - Library first page: 2.87 → 2.54 ms;
+    - peak RSS of the benchmark process: 89.7 → 79.8 MB.
+  - Queries whose time is spent inside SQLite are a tie. FTS/LIKE search, the People list and the deep-offset Library page fall within ±2% in a 40-round in-process interleaved A/B (paired medians 0.995–1.017), because the same native library executes them.
+  - Shipped managed size, win-x64 ReadyToRun: 663,552 → 86,016 bytes; arm64: 749,568 → 94,208 bytes. IL-only: 269,624 → 28,672 bytes. The native DLL is unchanged.
+  - Cost: one more project to compile, about 0.8 s clean with a warm compiler server.
+- **Known limit.** A cancellation that lands in the few instructions between preparing a statement and its first step can be cleared by SQLite's reset-on-step rule. The token is checked before and after the first step, so the caller still sees `OperationCanceledException`; the query merely finishes its first step.
+- **Not verified here.** The WinUI build, FileID.App.Tests on Windows, MSI/Store packaging and ARM64 runtime are checked by the hosted "Windows app (.NET)" workflow. On macOS the whole app compiled against XAML stubs, and its 1,046 tests gave the same 1,032 pass / 14 Windows-path failures before and after.
+
+## 2026-12-08 — RAM++ on MLX: custom Metal kernels that reproduce MLX's arithmetic bit for bit (`agent/ramplus-speed`)
+
+The Mac's RAM++ forward pass (`RamPlusMLX`) was 85–90% of a photo folder's scan and ran at ~60% of the M1 Pro's fp16 rate. Profiling showed its GEMMs already at 4.1–4.7 TFLOPS (MLX's ceiling here) and about a quarter of the time in everything else: each LayerNorm's float32 round trip (three passes over the activations) and the window attention's 144×144 score tensors going through five MLX kernels. Two custom kernels (`MLXFast.metalKernel`, so no new dependency) now do that work in one pass each — the LayerNorm and the Swin window attention (with the qkv bias folded in) — and each reproduces the arithmetic of the MLX kernels it replaces exactly: half operands widened to float and multiplied in 8×8 simdgroup products added in k order, as steel GEMM does; results rounded to half where MLX stores half; bias, mask and scale steps in half as the compiled graph types them; and the LayerNorm and precise-softmax reductions laid out lane for lane as MLX's kernels lay them out. Logits are bit-identical to the old graph on 786 real photos at batch 4 and 8, so tags cannot change.
+
+Rejected: approximations that are faster but move numbers. A plain fp16 LayerNorm changed 25 of 786 tag lists (max probability change 0.03), `addmm` bias fusion 21 (0.08), and MLX's fused SDPA with the 32-wide heads padded to 64 changed 16 (0.08) for no speed gain once the per-window mask had to be materialised — all beyond the batch-composition noise floor (batch 4 vs batch 8 of the same graph: 7 of 786, 0.0028). A window-order token permutation (no rolls or partitions) was exact but gave nothing; a kernel for the tagging head's class-query attention came out slower than MLX's GEMMs and not bit-identical, so it was dropped. Core ML / the Neural Engine is a separate, larger decision (different numerics, so it needs a tag-quality evaluation).
+
+Caveat: the bit-identity rests on MLX internals at mlx-swift 0.33.0 (steel GEMM's k order, the softmax and LayerNorm kernels' lane layout). An MLX upgrade that changes them leaves these kernels correct but no longer bit-identical to the MLX-op graph; `RamPlusKernelTests` checks both kernels against the MLX ops bit for bit when `mlx.metallib` sits beside the test binary (CI has none, so it skips there); run it locally when upgrading MLX.
+
+## 2026-12-08 — fileid-nn follows ONNX Runtime's rounding order; the pool's sharing policy stays
+
+- **Rounding order.** fileid-nn now adds in the same order as ONNX Runtime 1.22's CPU kernels where the two differed:
+  - **Depthwise 3x3:** a fused multiply-add chain over the taps in row-major order, with the bias added last.
+  - **`Conv → Add`:** fused, like ORT's `FusedConv`. The output starts as the other addend, and the product accumulates onto it before the bias and activation, giving `((Z + Σ) + b) → act` instead of `((Σ + b) + Z) → act`.
+- **Why:** deep conv nets amplify a one-ulp difference. With every residual conv output exposed, which blocks ORT's fusion, fileid-nn already matched ORT bit for bit on all 223 face-mesh tensors. With fusion, face mesh's RMS distance from ORT over 24 inputs drops from 7.0e-5 to 7.2e-10, and YuNet's from 2.3e-7 to 9.1e-9. Neither change costs speed.
+- **RAM++ is not chased further.** ORT runs RAM++'s Cast-to-f16 regions in f16: its intermediates are f16-representable. fileid-nn, like tract, computes in f32. Rounding at each Cast moved the RMS distance from 4.5e-4 to 5.8e-4 and slowed the model, because ORT's f16 kernels also accumulate differently. fileid-nn's f32 result is already closer to ORT than tract's (RMS 4.46e-4 against 4.56e-4).
+- **The pool keeps sharing ops across concurrent inferences.** Four multi-threaded BGE sessions on short texts still trail tract. Every automatic rule that kept ops on the calling thread made another case slower, measured at the engine's 2 sessions per model and at 4:
+  - **Whole inference inline when another is running:** RAM++ at 4 sessions 25% slower.
+  - **Steps under 16M or 128M multiply-adds inline:**
+    - YuNet 17-36% slower at 2 sessions;
+    - SFace 26-31% slower;
+    - face mesh 34% slower;
+    - RAM++ 36% slower.
+  - **Op splits scaled by each inference's share of the threads:** no consistent gain.
+- **Why this is harmless:** the engine already runs pooled BGE sessions single-threaded (`BgeText`, 2026-12-08). In that configuration fileid-nn embeds 423-513 short docs/s against tract's 366-380.
+
+## 2026-12-08 — Mistral3 image prompts: FileID renders `[IMG]` and builds the prompt token IDs itself (`agent/vlm-verify`)
+
+Two faults put an image prompt for a Mistral3-architecture model in the wrong shape. Both predate the in-house tokenizer: the swift-transformers build produced the same tokens.
+
+- **Template.** The pinned Mistral Small 3.x template (d99c…) is text-only. Image parts came out as Python-style text (`[{'type': image}, …]`), so mlx-swift-lm's `Mistral3VLMProcessor` found no `[IMG]` and put the image tokens straight after BOS, ahead of the system prompt. `ChatTemplate` now renders parts as Mistral's own template does: text as written, each image as `[IMG]`, in message order. `Mistral3MessageGenerator` puts images first. The output equals what the Devstral Small 2 template (4045…) renders for the same messages, and the golden tests check that.
+- **Processor.** With `[IMG]` present, the processor decodes the prompt and re-encodes the text on each side of it with special tokens. That gives `<s><s>[SYSTEM_PROMPT]…[INST][IMG]×n<s>text[/INST]`: two BOS at the start and a third after the image. This hits Devstral Small 2 too, whose template already rendered `[IMG]`. `Mistral3PromptProcessor` is registered for `Mistral3Processor` before each vision load. It keeps the upstream image preprocessing and builds the tokens from the chat template's own IDs, with the single `[IMG]` repeated once per patch.
+
+Rejected:
+- Patching mlx-swift-lm. FileID pins it exactly and does not fork it.
+- Making `encode(text:)` skip BOS when the text already starts with one. Every other caller relies on `encode` matching Hugging Face tokenizers, and the encode goldens check that.
+
+Not changed: mlx-swift-lm's Mistral3 path never inserts `[IMG_BREAK]`/`[IMG_END]` between rows, unlike Hugging Face's Pixtral processor. Changing that is a model-side decision and needs a Mistral3 vision model that fits the test Mac.

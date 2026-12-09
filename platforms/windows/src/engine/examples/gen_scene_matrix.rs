@@ -3,13 +3,14 @@
 //! canonical path; must run from the engine crate dir.
 //!   cargo run --example gen_scene_matrix --target x86_64-pc-windows-msvc
 
+use fileid_engine::util::error::Result;
 use std::fmt::Write as _;
 
 use fileid_engine::models::clip_text::{self, ClipText};
 use fileid_engine::models::scene_vocab::{SceneLabeler, SCENE_LABELS};
 use fileid_engine::models::ClipTokenizer;
 
-fn main() -> anyhow::Result<()> {
+fn main() -> Result<()> {
     use fileid_engine::logging::{self, Logger, Stdout};
     logging::install(Logger::new(logging::log_filter(Some("info"))).text(Stdout, fileid_log::level_filters::LevelFilter::TRACE, true))?;
 

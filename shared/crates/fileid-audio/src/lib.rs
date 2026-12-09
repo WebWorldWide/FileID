@@ -19,10 +19,6 @@ mod text;
 
 #[doc(hidden)]
 pub mod __text {
-    pub fn decode_shift_jis(data: &[u8]) -> String {
-        crate::text::decode(data, crate::text::Fallback::ShiftJis)
-    }
-
     pub fn decode_utf16(data: &[u8]) -> String {
         crate::text::decode(data, crate::text::Fallback::Utf16Be)
     }

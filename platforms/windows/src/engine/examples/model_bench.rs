@@ -6,7 +6,7 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-#[tokio::main]
+#[fileid_rt::main]
 async fn main() {
     let mut tune = false;
     let mut kinds = Vec::new();

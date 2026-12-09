@@ -1,3 +1,4 @@
+use crate::util::error::format_err;
 use super::*;
 
 #[test]
@@ -72,7 +73,7 @@ fn peak_memory_is_reported_in_decimal_gigabytes() {
     assert_eq!(summarize(&binary, "h", None).peak_resident_gb, Some(1.07));
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn tuning_keeps_fastest_identical_output_only() {
     let baseline = ("a caption".to_owned(), 20.0);
     let flags = |n: &str| vec!["-t".to_owned(), n.to_owned()];
@@ -80,7 +81,7 @@ async fn tuning_keeps_fastest_identical_output_only() {
         ("2", Ok(("a caption".to_owned(), 25.0))),
         ("4", Ok(("a different caption".to_owned(), 90.0))),
         ("8", Ok(("a caption".to_owned(), 30.0))),
-        ("16", Err(anyhow::anyhow!("did not start"))),
+        ("16", Err(format_err!("did not start"))),
     ]);
     let outcomes = std::sync::Mutex::new(outcomes);
     let launch = |args: Vec<String>| {

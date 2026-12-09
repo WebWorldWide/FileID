@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use anyhow::{bail, Context, Result};
+use crate::util::error::{bail, Context, Result};
 
 /// 512 is plenty for VLM recognition and keeps the blocking rasterize cheap (a few ms even for a ~100k-triangle model).
 const SIZE: u32 = 512;

@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use anyhow::{bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::ipc::{CatalogHit, CatalogRequest};
@@ -18,7 +18,7 @@ const MAX_EDIT_SCALARS: usize = 1000;
 const SAMPLE_KIND: &str = "nameStyle";
 
 fn options(request: &CatalogRequest) -> Result<Options> {
-    let invalid = || anyhow::anyhow!("Invalid naming request");
+    let invalid = || format_err!("Invalid naming request");
     let naming = request.naming.as_ref().ok_or_else(invalid)?;
     let style_kind = Style::parse(&naming.style).ok_or_else(invalid)?;
     let max_length = naming.max_length as usize;

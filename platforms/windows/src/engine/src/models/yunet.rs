@@ -6,10 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
-use ndarray::Array4;
+use crate::util::error::{Context, Result, bail};
 
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference::{load_session, Array4, Dim, InferenceSession, InputSpec};
 use super::face_geometry::{nms, resize_nearest, Detection};
 
 const INPUT: u32 = 640;
@@ -26,7 +25,7 @@ impl YuNet {
     pub fn load<P: AsRef<Path>>(weights: P) -> Result<Self> {
         let path = weights.as_ref();
         if !path.exists() {
-            anyhow::bail!("YuNet weights missing at {}", path.display());
+            bail!("YuNet weights missing at {}", path.display());
         }
         let (session, input_name) = load_session(
             "YuNet",
@@ -51,7 +50,7 @@ impl YuNet {
                 .collect();
             if !missing.is_empty() {
                 let got: Vec<&str> = session.output_names().iter().map(String::as_str).collect();
-                anyhow::bail!(
+                bail!(
                     "YuNet ONNX output names don't match the decode contract \
                      (missing {missing:?}; got {got:?}). The model is likely the \
                      wrong variant or a renamed re-export — reinstall faces from \
@@ -91,18 +90,18 @@ impl YuNet {
 
     fn prepare(rgb: &[u8], width: u32, height: u32) -> Result<Option<PreparedInput>> {
         if rgb.len() != (width as usize) * (height as usize) * 3 {
-            anyhow::bail!("YuNet detect: rgb buffer/size mismatch");
+            bail!("YuNet detect: rgb buffer/size mismatch");
         }
         if width == 0 || height == 0 {
             return Ok(None);
         }
-        // Fixed 640x640 (top-left, zero-pad): the export's only input shape, and a fixed shape lets tract compile once.
+        // Fixed 640x640 (top-left, zero-pad): the export's only input shape, and a fixed shape keeps one compiled plan.
         let scale = (INPUT as f32 / width as f32).min(INPUT as f32 / height as f32);
         let new_w = ((width as f32 * scale) as u32).max(1);
         let new_h = ((height as f32 * scale) as u32).max(1);
         let resized = resize_nearest(rgb, width, height, new_w, new_h);
         let n = INPUT as usize;
-        let mut chw = Array4::<f32>::zeros((1, 3, n, n));
+        let mut chw = Array4::<f32>::zeros([1, 3, n, n]);
         for y in 0..new_h as usize {
             for x in 0..new_w as usize {
                 let i = (y * new_w as usize + x) * 3;
@@ -233,7 +232,7 @@ mod tests {
         assert!(YuNet::prepare(&[], 0, 0).unwrap().is_none());
         let input = YuNet::prepare(&[255, 0, 0, 0, 0, 255], 2, 1).unwrap().unwrap();
         assert!((input.scale - 320.0).abs() < 1e-3);
-        assert_eq!(input.chw.dim(), (1, 3, 640, 640));
+        assert_eq!(input.chw.shape(), [1, 3, 640, 640]);
         let at = |channel: usize, y: usize, x: usize| input.chw[[0, channel, y, x]] as u8;
         assert_eq!((at(0, 0, 0), at(2, 0, 0)), (0, 255), "red lands in the R plane (BGR order)");
         assert_eq!((at(0, 0, 639), at(2, 0, 639)), (255, 0));

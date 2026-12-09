@@ -1,14 +1,12 @@
 //! Tracing subscriber + panic hook; both must be installed before any log call site fires.
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result};
 use fileid_log::level_filters::LevelFilter;
 
 mod filter;
 #[cfg(test)]
 mod golden_tests;
 mod json_lines;
-#[cfg(feature = "ml")]
-mod log_bridge;
 mod rolling;
 mod subscriber;
 mod text;
@@ -30,15 +28,9 @@ pub(crate) fn init() -> Result<()> {
     install(logger.text(Stderr, LevelFilter::WARN, true)).context("installing the logger")
 }
 
-/// Makes `logger` the process-wide subscriber and, when a dependency logs through the `log` crate, routes those records
-/// to it as well.
+/// Makes `logger` the process-wide subscriber.
 pub fn install(logger: Logger) -> Result<(), fileid_log::subscriber::SetGlobalDefaultError> {
-    #[cfg(feature = "ml")]
-    let max_level = logger.max_level();
-    fileid_log::subscriber::set_global_default(logger)?;
-    #[cfg(feature = "ml")]
-    log_bridge::install(max_level);
-    Ok(())
+    fileid_log::subscriber::set_global_default(logger)
 }
 
 /// Parses a `target=level,...` list (a bare level sets the default); a missing or unparsable spec means `info`.

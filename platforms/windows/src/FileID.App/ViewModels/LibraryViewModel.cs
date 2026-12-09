@@ -336,7 +336,7 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
             string? listedKind = null;
             if (string.IsNullOrWhiteSpace(_query))
             {
-                // Microsoft.Data.Sqlite is fake-async (the query runs inline on whatever thread acquires the gate).
+                // FileID.Sqlite's async methods run synchronously (the query runs inline on whatever thread acquires the gate).
                 listedKind = _kindFilter;
                 headOnly = liveScan && _listedKind == listedKind && Volatile.Read(ref _loadedRows) > 0;
                 int want = headOnly ? PageSize : RefreshWindow(_listedKind == listedKind, Volatile.Read(ref _loadedRows));
@@ -409,7 +409,7 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
                 IsLoading = true;
                 ErrorMessage = null;
             });
-            // Full clip_embeddings table scan + dot-product loop — and this VM is reached from an async-void context-menu handler on the UI thread, where Microsoft.Data.Sqlite's fake-async runs the scan inline.
+            // Full clip_embeddings table scan + dot-product loop — and this VM is reached from an async-void context-menu handler on the UI thread, where FileID.Sqlite's synchronous async methods would run the scan inline.
             var ranked = await Task.Run(() => _store.SemanticSearchAsync(seed, PageSize, token, _kindFilter == "all" ? null : _kindFilter), token).ConfigureAwait(false);
             if (_disposed || token.IsCancellationRequested) return;
             var filtered = new List<FileTile>(ranked.Count);
@@ -448,7 +448,7 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
                 IsLoading = true;
                 ErrorMessage = null;
             });
-            // Reached from an async-void context-menu handler on the UI thread; Microsoft.Data.Sqlite's fake-async would run the whole scan inline.
+            // Reached from an async-void context-menu handler on the UI thread; FileID.Sqlite's synchronous async methods would run the whole scan inline.
             var similar = await Task.Run(async () =>
             {
                 var request = EngineSimilarity.SeedRequest(fileId, _store.Scope?.Root.Id, EngineSimilarity.MaxResults);

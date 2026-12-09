@@ -1,6 +1,7 @@
 //! Prewarm and benchmark for the MLX models the Mac-hosted engine runs (`crate::apple::vlm`). MLX downloads are not
 //! served here yet: prewarm of an uninstalled model fails without touching the network.
 
+use crate::util::error::{bail, Result};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -69,9 +70,9 @@ pub(crate) async fn prewarm(sink: Sink, kind: String, cancel: Arc<AtomicBool>) {
 }
 
 /// Cold load, fixed prompts, test card and peak footprint, stored like the Rust benchmark.
-pub(crate) async fn benchmark(kind: &str, cancel: Arc<AtomicBool>, mut progress: impl FnMut(&str, usize, usize)) -> anyhow::Result<ModelBenchmark> {
+pub(crate) async fn benchmark(kind: &str, cancel: Arc<AtomicBool>, mut progress: impl FnMut(&str, usize, usize)) -> Result<ModelBenchmark> {
     if !vlm::installed(kind) {
-        anyhow::bail!("{} isn't downloaded. Benchmarks only run on installed models and never download.", display_name(kind));
+        bail!("{} isn't downloaded. Benchmarks only run on installed models and never download.", display_name(kind));
     }
     let mut lease = Resident::shared().acquire(kind, &cancel, |_| {}).await?;
     let value = lease

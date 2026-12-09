@@ -4,7 +4,7 @@
 use super::chat_intent::{bytes_label, count_label, count_noun, noun, DateFilter, Question, MONTH_NAMES};
 use super::roots::RootScope;
 use crate::ipc::CatalogHit;
-use anyhow::Result;
+use crate::util::error::Result;
 use rusqlite::{types::Value, Connection};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

@@ -3,7 +3,7 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using FileID.ViewModels;
-using Microsoft.Data.Sqlite;
+using FileID.Sqlite;
 using Xunit;
 
 namespace FileID.App.Tests;
@@ -37,7 +37,7 @@ public class CleanupModeSwitchTests
         var dbPath = Path.Combine(Path.GetTempPath(), $"fileid-cleanup-{Guid.NewGuid():N}.sqlite");
         try
         {
-            using (var connection = new SqliteConnection($"Data Source={dbPath}"))
+            using (var connection = new SqliteConnection(dbPath, SqliteOpenMode.ReadWriteCreate))
             {
                 connection.Open();
                 using var create = connection.CreateCommand();

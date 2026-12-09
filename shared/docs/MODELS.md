@@ -219,7 +219,7 @@ The explicitly approved Qwen3.5 2B evaluation download passed (1,749,080,975 byt
 
 The macOS picker now exposes opt-in `qwen3_5_2b`, pinned to `mlx-community/Qwen3.5-2B-MLX-4bit` revision `93760be4f1f69842a46bc13dbdc0f19e291392a3` (Apache-2.0, approximately 1.75 GB download). Its 3 GB resident-memory estimate and 3 seconds/image ETA are provisional; it is not a recommended default or an accuracy claim. The [upstream model](https://huggingface.co/Qwen/Qwen3.5-2B) and [MLX conversion](https://huggingface.co/mlx-community/Qwen3.5-2B-MLX-4bit) both declare Apache-2.0. No weights are bundled. A separate user-initiated download is required for measured inference and promotion against the same rights-cleared FileID fixtures as the incumbent model.
 
-The macOS runtime moved from `mlx-swift-examples` 2.29.1 to [mlx-swift-lm 3.33.0](https://github.com/ml-explore/mlx-swift-lm/releases/tag/3.33.0), which registers the Qwen3.5 VLM architecture. `swift-transformers` 1.4.0 provides only local tokenizer loading; FileID's existing pinned, integrity-checked `VLMDownloader` remains the sole VLM network path. A local-only factory adapter rejects any different repository and preserves the existing per-model prompt and stop-token configuration. Existing memory admission is unchanged. Runtime inference, latency, accuracy, and packaging regression still require on-device evaluation before changing the default or release claims.
+The macOS runtime moved from `mlx-swift-examples` 2.29.1 to [mlx-swift-lm 3.33.0](https://github.com/ml-explore/mlx-swift-lm/releases/tag/3.33.0), which registers the Qwen3.5 VLM architecture. Tokenizers and chat templates load from the installed model folder through FileID's own `FileIDTokenizer` (swift-transformers was removed on 2026-12-08); FileID's existing pinned, integrity-checked `VLMDownloader` remains the sole VLM network path. A local-only factory adapter rejects any different repository and preserves the existing per-model prompt and stop-token configuration. Existing memory admission is unchanged. Runtime inference, latency, accuracy, and packaging regression still require on-device evaluation before changing the default or release claims.
 
 IPC v1.11 related-take proposals reuse each platform's existing installed image/video CLIP embedding space (`CLIPEmbeddingSpace.modelID` on macOS, `mobileclip_s2` in the Rust engine). The same-model cosine is displayed as visual similarity, not an event-outcome probability. No weight, download, runtime, or license choice changed; threshold calibration remains a release task.
 
@@ -249,10 +249,10 @@ Both engines now implement RAM++, ViT-B/32 and SFace. Cross-platform face round 
 | Capability | macOS | Windows | Notes |
 |---|---|---|---|
 | In-scan image tagging (primary) | RAM++ Swin-L @384 (ONNX) | **RAM++ Swin-L @384 (ONNX, fp16)** | Recognize Anything Plus, 4585-tag multi-label tagger, Apache-2.0. Primary auto-tagger; CLIP zero-shot scene tags are the fallback when RAM++ isn't installed. |
-| Image semantic embedding (search) | CLIP ViT-B/32 (ONNX, tract CPU) | **CLIP ViT-B/32 (ONNX)** | OpenAI/OpenCLIP ViT-B/32, MIT. 512-d float32 LE, L2-normalized — embeddings byte-cross-compatible across platforms. |
+| Image semantic embedding (search) | CLIP ViT-B/32 (ONNX, fileid-nn CPU) | **CLIP ViT-B/32 (ONNX)** | OpenAI/OpenCLIP ViT-B/32, MIT. 512-d float32 LE, L2-normalized — embeddings byte-cross-compatible across platforms. |
 | Text semantic embedding (CLIP) | CLIP ViT-B/32 text (ONNX) + BPE vocab | **CLIP ViT-B/32 text (ONNX)** + BPE vocab | Same OpenAI BPE tokenizer port; embeddings cross-compatible. |
 | Face detection + 5-pt landmarks | Apple Vision (`VNDetectFaceRectanglesRequest`) | **YuNet (ONNX, OpenCV Zoo)** | YuNet is MIT. Different detectors → boxes aren't byte-identical, but 5-pt landmarks feed a shared alignment template so embeddings match. |
-| Face embedding | SFace (ONNX, tract CPU) | **SFace (ONNX, tract CPU)** | SFace (OpenCV Zoo) is Apache-2.0, **128-d** L2-normalized. Replaces 512-d ArcFace; person-clustering DBs round-trip once both platforms are on SFace. |
+| Face embedding | SFace (ONNX, fileid-nn CPU) | **SFace (ONNX, fileid-nn CPU)** | SFace (OpenCV Zoo) is Apache-2.0, **128-d** L2-normalized. Replaces 512-d ArcFace; person-clustering DBs round-trip once both platforms are on SFace. |
 | OCR | Apple Vision `VNRecognizeTextRequest` (fast tier) | Windows.Media.Ocr (built-in WinRT) | Built-in OCR is fast + free + multilingual on both. |
 | Vision-language models (Deep Analyze) | MLX: Qwen2.5-VL · Qwen3-VL · Gemma 3 · Mistral Small 3.2 · PaliGemma | llama.cpp: Qwen 2.5-VL 7B · optional Qwen3-VL 4B/8B · Gemma 3 · Mistral-Small-3.2 | MLX is Apple-Silicon-only. The pinned Windows llama.cpp runtimes are x64; Linux and Windows ARM64 VLM runners remain unverified. |
 
@@ -279,7 +279,7 @@ Files live under each platform's models directory. Downloads triggered by the we
 
 | Aspect | Value |
 |---|---|
-| Source (macOS) | Pinned ViT-B/32 ONNX, run by the shared Rust engine on tract (CPU) |
+| Source (macOS) | Pinned ViT-B/32 ONNX, run by the shared Rust engine on fileid-nn (CPU) |
 | Source (Windows) | [`Xenova/clip-vit-base-patch32`](https://huggingface.co/Xenova/clip-vit-base-patch32) — `onnx/vision_model.onnx` (community ONNX export of OpenAI's MIT CLIP) |
 | License | **MIT** (OpenAI CLIP) |
 | macOS layout | `~/Library/Application Support/FileID/Models/mobileclip_image/clip_vitb32_image.onnx` |
@@ -325,7 +325,7 @@ The non-commercial InsightFace stack (ArcFace `w600k_r50` + SCRFD, *"non-commerc
 | Input | letterboxed to 640×640, BGR raw [0,255], NCHW |
 | Output | per-stride (8/16/32) cls/obj/bbox/kps → score = √(cls·obj), center/exp box, 5-point landmarks remapped to the FileID order |
 
-### SFace face embedding (tract CPU on every platform)
+### SFace face embedding (fileid-nn CPU on every platform)
 
 | Aspect | Value |
 |---|---|
@@ -378,7 +378,7 @@ VLMs cache to:
 
 ## GPU runtimes
 
-There are no Performance Packs. Every ONNX model runs on tract on the CPU. The only
+There are no Performance Packs. Every ONNX model runs on fileid-nn on the CPU. The only
 optional GPU runtime is the CUDA llama.cpp build for Describe Files and Chat, which
 the user installs locally (FileID does not download vendor runtimes); Vulkan llama.cpp
 ships in the box.
@@ -414,7 +414,7 @@ Enhancement/conversion research: [Real-ESRGAN](https://github.com/xinntao/Real-E
 
 ## Initial exports do not add models
 
-The October 2026 photo/chapter export milestone uses system ImageIO/CoreGraphics on macOS and the existing locked image-rs/SHA-256 crates in Rust. Downsize and format conversion do not imply AI upscaling. No research candidate or enhancement weight was promoted or bundled; model benchmark, hash, and distribution gates above remain unchanged.
+The October 2026 photo/chapter export milestone uses system ImageIO/CoreGraphics on macOS and `fileid-image` and the locked SHA-256 crate in Rust. Downsize and format conversion do not imply AI upscaling. No research candidate or enhancement weight was promoted or bundled; model benchmark, hash, and distribution gates above remain unchanged.
 
 2026-10-01 face processing clarification: the historical `ArcFaceService` symbol loads OpenCV SFace, not InsightFace/Buffalo. SFace consumes raw RGB [0,255] Float32 NCHW. Shared geometry fixtures now verify template order and similarity transforms across Swift/Rust; no replacement face weights or measured identity-accuracy claim accompanies this change.
 

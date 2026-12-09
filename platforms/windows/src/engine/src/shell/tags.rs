@@ -4,7 +4,7 @@
 // 2. IPropertyStore: writes PKEY_Keywords through the system property handler; silently skipped when the file type has none (.swift / .md / unknown).
 // PKEY_Keywords is canonically a VT_VECTOR of VT_LPWSTR, but windows-rs 0.58 lacks `InitPropVariantFromStringVector`, so one VT_LPWSTR of tags joined by "; " is written (the shape Explorer writes).
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -101,7 +101,7 @@ fn read_sidecar(path: &Path) -> Result<Vec<String>> {
 
 #[cfg(target_os = "windows")]
 mod windows_ipropertystore {
-    use anyhow::{Context, Result};
+    use crate::util::error::{Context, Result};
     use std::os::windows::ffi::OsStrExt;
     use std::path::Path;
 

@@ -1,7 +1,7 @@
-// HEIC/HEIF fallback decode through Windows.Graphics.Imaging.BitmapDecoder; image-rs has no HEIC decoder.
+// HEIC/HEIF fallback decode through Windows.Graphics.Imaging.BitmapDecoder; fileid-image has no HEIC decoder.
 // Needs the HEIF Image Extensions codec; when it is missing the error says so. Output is tightly packed RGB8 plus (w, h).
 
-use anyhow::{Context, Result};
+use crate::util::error::{bail, format_err, Context, Error, Result};
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
@@ -50,15 +50,15 @@ fn heif_decoder_available() -> Result<bool> {
     Ok(false)
 }
 
-fn decoder_creation_error(error: windows::core::Error) -> anyhow::Error {
+fn decoder_creation_error(error: windows::core::Error) -> Error {
     match heif_decoder_available() {
-        Ok(true) => anyhow::anyhow!(
+        Ok(true) => format_err!(
             "HEIC/HEIF image is malformed or uses unsupported encoding features ({error})"
         ),
-        Ok(false) => anyhow::anyhow!(
+        Ok(false) => format_err!(
             "HEIF decoder unavailable — install HEIF Image Extensions from the Microsoft Store ({error})"
         ),
-        Err(probe_error) => anyhow::anyhow!(
+        Err(probe_error) => format_err!(
             "HEIC/HEIF decode failed ({error}); decoder availability check failed ({probe_error:#})"
         ),
     }
@@ -69,7 +69,7 @@ pub fn decode(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
     let _com = ComScope::enter();
     let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
     if wide.is_empty() {
-        anyhow::bail!("heic decode: empty path");
+        bail!("heic decode: empty path");
     }
     let hpath = HSTRING::from_wide(&wide);
 
@@ -91,12 +91,12 @@ pub fn decode(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
     let pw = decoder.PixelWidth().context("PixelWidth")?;
     let ph = decoder.PixelHeight().context("PixelHeight")?;
     if pw == 0 || ph == 0 {
-        anyhow::bail!("heic decode: zero-dimension image");
+        bail!("heic decode: zero-dimension image");
     }
     // Same per-worker decode budget as the rest of the pipeline (50 MP is about 150 MB of RGB8); HEIC's only size guard.
     const MAX_PIXELS: u64 = 50_000_000;
     if (pw as u64) * (ph as u64) > MAX_PIXELS {
-        anyhow::bail!(
+        bail!(
             "heic decode: dimensions {pw}x{ph} exceed cap of {MAX_PIXELS} pixels"
         );
     }
@@ -115,7 +115,7 @@ pub fn decode(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
 
     let expected = (pw as usize) * (ph as usize) * 4;
     if bgra.len() < expected {
-        anyhow::bail!(
+        bail!(
             "heic decode: short pixel buffer {} < expected {}",
             bgra.len(),
             expected

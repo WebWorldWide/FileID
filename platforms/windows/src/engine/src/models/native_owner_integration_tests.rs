@@ -19,17 +19,17 @@ fn command(ready: &Path, mode: &str) -> Command {
     command
 }
 async fn ready(path: &Path) -> u32 {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         loop {
             if let Ok(text) = std::fs::read_to_string(path)
                 && let Ok(pid) = text.parse() { return pid; }
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     }).await.unwrap()
 }
 async fn retired(tracker: &ProcessTracker, count: usize) {
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while tracker.0.lock().handles.len() != count { tokio::task::yield_now().await; }
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
+        while tracker.0.lock().handles.len() != count { fileid_rt::task::yield_now().await; }
     }).await.unwrap();
 }
 fn admission() -> (Arc<ResourceScheduler>, Arc<Lease>) {
@@ -38,7 +38,7 @@ fn admission() -> (Arc<ResourceScheduler>, Arc<Lease>) {
     (s, lease)
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 #[ignore = "new generated executable fixture; never a model or installed vendor runtime"]
 async fn generated_owned_child_fixture() {
     let ready = PathBuf::from(std::env::var_os("FILEID_GENERATED_OWNER_READY").unwrap());
@@ -51,10 +51,10 @@ async fn generated_owned_child_fixture() {
         let _ = self::ready(&grand).await;
         std::fs::write(ready.with_extension("parent-ready"), std::process::id().to_string()).unwrap();
     }
-    tokio::time::sleep(if mode == "exit" { Duration::from_millis(50) } else { Duration::from_secs(60) }).await;
+    fileid_rt::time::sleep(if mode == "exit" { Duration::from_millis(50) } else { Duration::from_secs(60) }).await;
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn shipping_owner_live_ordinary_exit_retires_registration_without_shutdown() {
     let root = root();
     let tracker = ProcessTracker::default();
@@ -69,7 +69,7 @@ async fn shipping_owner_live_ordinary_exit_retires_registration_without_shutdown
     }
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn shipping_owner_live_drop_reaps_and_retires_owned_work() {
     let root = root();
     let marker = root.join("hold");
@@ -87,7 +87,7 @@ async fn shipping_owner_live_drop_reaps_and_retires_owned_work() {
     assert_eq!((s.snapshot().memory_mb, s.snapshot().active), (0, 0));
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn shipping_owner_live_completed_work_release_does_not_release_resident() {
     let root = root();
     let marker = root.join("work");
@@ -106,7 +106,7 @@ async fn shipping_owner_live_completed_work_release_does_not_release_resident() 
     assert_eq!(s.snapshot().active, 0);
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn shipping_owner_shutdown_closes_spawn_before_native_side_effect() {
     let root = root();
     let marker = root.join("must-not-exist");
@@ -119,7 +119,7 @@ async fn shipping_owner_shutdown_closes_spawn_before_native_side_effect() {
     assert!(tracker.0.lock().handles.is_empty());
 }
 
-struct FaultChild { gate: tokio::sync::watch::Receiver<bool>, fail: bool }
+struct FaultChild { gate: fileid_rt::sync::watch::Receiver<bool>, fail: bool }
 impl NativeChild for FaultChild {
     fn start_kill(&mut self) -> std::io::Result<()> { Ok(()) }
     fn wait(&mut self) -> Pin<Box<dyn Future<Output = std::io::Result<std::process::ExitStatus>> + Send + '_>> {
@@ -134,12 +134,12 @@ impl NativeChild for FaultChild {
     }
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn shipping_owner_unconfirmed_fault_blocks_spawn_and_stays_charged_until_reap() {
     let root = root();
     let tracker = ProcessTracker::default();
     let (s, lease) = admission();
-    let (release, gate) = tokio::sync::watch::channel(false);
+    let (release, gate) = fileid_rt::sync::watch::channel(false);
     let process = {
         let mut registry = tracker.0.lock();
         OwnedProcess::own(FaultChild { gate, fail: true }, Some(lease), tracker.0.clone(), &mut registry.handles, None, None, Duration::from_secs(3))
@@ -150,8 +150,8 @@ async fn shipping_owner_unconfirmed_fault_blocks_spawn_and_stays_charged_until_r
     assert!(!root.join("blocked").exists());
     assert_eq!((s.snapshot().memory_mb, s.snapshot().active), (64, 1));
     release.send_replace(true);
-    tokio::time::timeout(Duration::from_secs(3), async {
-        while tracker.has_unreaped() { tokio::task::yield_now().await; }
+    fileid_rt::time::timeout(Duration::from_secs(3), async {
+        while tracker.has_unreaped() { fileid_rt::task::yield_now().await; }
     }).await.unwrap();
     assert_eq!(s.snapshot().active, 0);
     retired(&tracker, 1).await;
@@ -159,7 +159,7 @@ async fn shipping_owner_unconfirmed_fault_blocks_spawn_and_stays_charged_until_r
     retired(&tracker, 0).await;
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn shipping_owner_concurrent_spawn_and_shutdown_share_closed_registration_barrier() {
     let root = root();
     let tracker = Arc::new(ProcessTracker::default());
@@ -167,9 +167,9 @@ async fn shipping_owner_concurrent_spawn_and_shutdown_share_closed_registration_
     for i in 0..4 {
         let tracker = tracker.clone();
         let marker = root.join(format!("racer-{i}"));
-        tasks.push(tokio::spawn(async move { OwnedProcess::spawn(&mut command(&marker, "hold"), None, &tracker) }));
+        tasks.push(fileid_rt::spawn(async move { OwnedProcess::spawn(&mut command(&marker, "hold"), None, &tracker) }));
     }
-    tokio::task::yield_now().await;
+    fileid_rt::task::yield_now().await;
     tracker.shutdown().await.unwrap();
     for task in tasks {
         match task.await.unwrap() {
@@ -181,7 +181,7 @@ async fn shipping_owner_concurrent_spawn_and_shutdown_share_closed_registration_
 }
 
 #[cfg(target_os = "linux")]
-#[tokio::test]
+#[fileid_rt::test]
 async fn shipping_owner_linux_parent_death_kills_generated_grandchild_without_path_tools() {
     let root = root();
     let marker = root.join("parent");
@@ -190,9 +190,9 @@ async fn shipping_owner_linux_parent_death_kills_generated_grandchild_without_pa
     let _ = ready(&marker.with_extension("parent-ready")).await;
     let grand = ready(&marker.with_extension("grandchild")).await;
     process.shutdown().await.unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    fileid_rt::time::timeout(Duration::from_secs(5), async {
         while std::fs::read_to_string(format!("/proc/{grand}/stat")).is_ok_and(|stat| !stat.split(')').nth(1).unwrap_or("").trim_start().starts_with('Z')) {
-            tokio::task::yield_now().await;
+            fileid_rt::task::yield_now().await;
         }
     }).await.unwrap();
     retired(&tracker, 0).await;

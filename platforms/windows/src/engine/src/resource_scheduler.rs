@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use crate::util::error::{bail, Result};
 use crate::util::sync::{Condvar, Mutex};
 use std::{
     collections::BTreeMap,

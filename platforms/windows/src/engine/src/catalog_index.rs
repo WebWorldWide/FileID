@@ -5,7 +5,7 @@ use crate::{
     resource_scheduler::{Demand, Priority, ResourceScheduler},
     util::hnsw_index::{self, Graph, Searcher},
 };
-use anyhow::{bail, ensure, Result};
+use crate::util::error::{bail, ensure, format_err, Result};
 use crate::util::sync::{Condvar, Mutex};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -124,7 +124,7 @@ type KeywordJob = std::thread::JoinHandle<Result<Vec<CatalogHit>>>;
 
 fn finish_keyword(keyword: &mut Vec<CatalogHit>, job: &mut Option<KeywordJob>) -> Result<()> {
     if let Some(job) = job.take() {
-        *keyword = job.join().map_err(|_| anyhow::anyhow!("The keyword search stopped unexpectedly"))??;
+        *keyword = job.join().map_err(|_| format_err!("The keyword search stopped unexpectedly"))??;
     }
     Ok(())
 }
@@ -430,7 +430,7 @@ impl CatalogIndex {
                     drop(retrieval_lease);
                     let prepared = self.prepare();
                     if mode == "semantic" {
-                        prepared.as_ref().map_err(|error| anyhow::anyhow!("{error}"))?;
+                        prepared.as_ref().map_err(|error| format_err!("{error}"))?;
                     }
                     response.status = if mode == "semantic" { "error" } else { "ok" }.into();
                     response.message = Some(match (&prepared, mode) {
@@ -582,7 +582,7 @@ impl CatalogIndex {
         let started = std::thread::Builder::new().name("catalog-index".into()).spawn(move || {
             let result =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| owner.synchronize(previous, &cancel)))
-                    .unwrap_or_else(|_| Err(anyhow::anyhow!("Visual index worker interrupted")));
+                    .unwrap_or_else(|_| Err(format_err!("Visual index worker interrupted")));
             owner.finish(result, &cancel);
         });
         if let Err(error) = started {
@@ -681,7 +681,7 @@ impl CatalogIndex {
             }
             Err(error) => Err(error),
         }
-        .map_err(|error| anyhow::anyhow!("Resource admission deferred: {error}"))?;
+        .map_err(|error| format_err!("Resource admission deferred: {error}"))?;
         let disk = candidate.and_then(|(manifest, _)| self.load_graph(manifest).ok());
         if previous.is_none() && disk.as_ref().is_some_and(|cache| cache.revision == latest) {
             let mut cache = disk.expect("verified disk cache");

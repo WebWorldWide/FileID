@@ -61,14 +61,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             try
             {
                 if (!System.IO.File.Exists(AppPaths.DbPath)) return list;
-                using var conn = new Microsoft.Data.Sqlite.SqliteConnection(
-                    new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-                    {
-                        DataSource = AppPaths.DbPath,
-                        Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly,
-                        Pooling = false,
-                    }.ToString());
-                conn.Open();
+                using var conn = FileID.Sqlite.SqliteConnection.OpenReadOnly(AppPaths.DbPath, pooling: false);
                 using var cmd = conn.CreateCommand();
                 cmd.CommandText = """
                     SELECT started_at, completed_at, COALESCE(total_files, 0), COALESCE(root_path, ''), COALESCE(status, '')
@@ -363,7 +356,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             if (hw is null) return string.Empty;
             return hw.ExecutionProvider switch
             {
-                "tract-cpu" => "CPU — tract, the same on Windows, macOS and Linux",
+                "fileid-nn-cpu" => "CPU — FileID's own runtime, the same on Windows, macOS and Linux",
                 _ => hw.ExecutionProvider,
             };
         }

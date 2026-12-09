@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use std::path::Path;
 
 /// A load refused for memory alone: another, smaller model may still run.
@@ -14,7 +14,7 @@ impl std::fmt::Display for MemoryShortfall {
 impl std::error::Error for MemoryShortfall {}
 
 /// True when `error`, or anything it wraps (admission wrappers keep the cause as their source), is a memory shortfall.
-pub(crate) fn is_memory_shortfall(error: &anyhow::Error) -> bool {
+pub(crate) fn is_memory_shortfall(error: &crate::util::error::Error) -> bool {
     error.chain().any(|cause| cause.is::<MemoryShortfall>())
 }
 
@@ -63,8 +63,8 @@ pub(crate) fn recommend<'a>(ladder: &[(&'a str, u64)], total_mb: u64, available_
 }
 
 pub(crate) async fn require_model_headroom(gguf: &Path, projection: &Path) -> Result<u64> {
-    let weights = tokio::fs::metadata(gguf).await?;
-    let vision = tokio::fs::metadata(projection).await?;
+    let weights = fileid_rt::fs::metadata(gguf).await?;
+    let vision = fileid_rt::fs::metadata(projection).await?;
     if !weights.is_file() || !vision.is_file() || weights.len() == 0 || vision.len() == 0 { bail!("Model weights must be nonempty regular files") }
     admit(weights.len(), vision.len(), (crate::platform::physical_memory_gb() * 1024.0) as u64, crate::platform::available_memory_mb())
 }
@@ -78,9 +78,9 @@ fn admit(weights: u64, projection: u64, total_mb: u64, available_mb: u64) -> Res
 }
 
 fn estimate_mb(weights: u64, projection: u64) -> Result<u64> {
-    let bytes = weights.checked_add(projection).ok_or_else(||anyhow::anyhow!("Model size is too large"))?;
+    let bytes = weights.checked_add(projection).ok_or_else(||format_err!("Model size is too large"))?;
     let mb = bytes.div_ceil(1_048_576);
-    mb.checked_add(mb.div_ceil(4)).and_then(|size|size.checked_add(1024)).ok_or_else(||anyhow::anyhow!("Model memory estimate is too large"))
+    mb.checked_add(mb.div_ceil(4)).and_then(|size|size.checked_add(1024)).ok_or_else(||format_err!("Model memory estimate is too large"))
 }
 
 /// A GGUF model's admission estimate from its download size (weights plus projector).

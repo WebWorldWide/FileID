@@ -4,7 +4,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::Context;
+use crate::util::error::{bail, ensure, format_err, Context};
 use serde::{Deserialize, Serialize};
 
 use crate::ipc::{
@@ -60,7 +60,7 @@ struct StoredPlanMoveIter {
 }
 
 impl StoredPlanMoveIter {
-    fn rewind(&mut self) -> anyhow::Result<()> {
+    fn rewind(&mut self) -> crate::util::error::Result<()> {
         self.reader
             .seek(SeekFrom::Start(self.moves_offset))
             .context("rewinding validated restructure plan")?;
@@ -71,7 +71,7 @@ impl StoredPlanMoveIter {
 }
 
 impl Iterator for StoredPlanMoveIter {
-    type Item = anyhow::Result<IpcMove>;
+    type Item = crate::util::error::Result<IpcMove>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.finished {
@@ -82,7 +82,7 @@ impl Iterator for StoredPlanMoveIter {
             self.finished = true;
             return match self.reader.read_line(&mut line) {
                 Ok(0) => None,
-                Ok(_) => Some(Err(anyhow::anyhow!(
+                Ok(_) => Some(Err(format_err!(
                     "persisted restructure plan contains more moves than declared"
                 ))),
                 Err(error) => Some(Err(error).context("reading persisted restructure plan")),
@@ -93,7 +93,7 @@ impl Iterator for StoredPlanMoveIter {
                 let missing = self.remaining;
                 self.remaining = 0;
                 self.finished = true;
-                Some(Err(anyhow::anyhow!(
+                Some(Err(format_err!(
                     "persisted restructure plan ended early ({missing} moves missing)"
                 )))
             }
@@ -112,17 +112,17 @@ impl Iterator for StoredPlanMoveIter {
     }
 }
 
-fn plan_path_in(dir: &std::path::Path, plan_id: &str) -> anyhow::Result<PathBuf> {
+fn plan_path_in(dir: &std::path::Path, plan_id: &str) -> crate::util::error::Result<PathBuf> {
     let parsed = crate::util::uuid::Uuid::parse_str(plan_id).context("invalid restructure plan ID")?;
     Ok(dir.join(format!("{parsed}.ndjson")))
 }
 
 fn write_stored_plan(
     library_root: &str,
-    moves: impl IntoIterator<Item = anyhow::Result<IpcMove>>,
+    moves: impl IntoIterator<Item = crate::util::error::Result<IpcMove>>,
     total_moves: usize,
     cancel: &std::sync::atomic::AtomicBool,
-) -> anyhow::Result<(String, Vec<IpcMove>)> {
+) -> crate::util::error::Result<(String, Vec<IpcMove>)> {
     let dir = crate::paths::restructure_plans_dir()?;
     write_stored_plan_in_with_cancel(&dir, library_root, moves, total_moves, cancel)
 }
@@ -130,7 +130,7 @@ fn write_stored_plan(
 fn reserve_collision_free_destination(
     move_: &mut IpcMove,
     claims: &mut crate::pipeline::restructure_apply::DestinationClaims,
-) -> anyhow::Result<bool> {
+) -> crate::util::error::Result<bool> {
     if ipc_move_is_noop(move_) {
         return Ok(false);
     }
@@ -150,9 +150,9 @@ fn ipc_move_is_noop(move_: &IpcMove) -> bool {
 fn write_stored_plan_in(
     dir: &std::path::Path,
     library_root: &str,
-    moves: impl IntoIterator<Item = anyhow::Result<IpcMove>>,
+    moves: impl IntoIterator<Item = crate::util::error::Result<IpcMove>>,
     total_moves: usize,
-) -> anyhow::Result<(String, Vec<IpcMove>)> {
+) -> crate::util::error::Result<(String, Vec<IpcMove>)> {
     let cancel = std::sync::atomic::AtomicBool::new(false);
     write_stored_plan_in_with_cancel(dir, library_root, moves, total_moves, &cancel)
 }
@@ -160,11 +160,11 @@ fn write_stored_plan_in(
 fn write_stored_plan_in_with_cancel(
     dir: &std::path::Path,
     library_root: &str,
-    moves: impl IntoIterator<Item = anyhow::Result<IpcMove>>,
+    moves: impl IntoIterator<Item = crate::util::error::Result<IpcMove>>,
     total_moves: usize,
     cancel: &std::sync::atomic::AtomicBool,
-) -> anyhow::Result<(String, Vec<IpcMove>)> {
-    anyhow::ensure!(
+) -> crate::util::error::Result<(String, Vec<IpcMove>)> {
+    ensure!(
         !cancel.load(std::sync::atomic::Ordering::Relaxed),
         "restructure planning cancelled"
     );
@@ -199,13 +199,13 @@ fn write_stored_plan_in_with_cancel(
     )?;
     writer.write_all(b"\n")?;
     let mut preview = Vec::with_capacity(RESTRUCTURE_PREVIEW_CAP);
-    let write_result = (|| -> anyhow::Result<()> {
+    let write_result = (|| -> crate::util::error::Result<()> {
         let mut written = 0usize;
         let mut destination_claims =
             crate::pipeline::restructure_apply::DestinationClaims::default();
         let mut adjusted_destinations = 0usize;
         for move_ in moves {
-            anyhow::ensure!(
+            ensure!(
                 !cancel.load(std::sync::atomic::Ordering::Relaxed),
                 "restructure planning cancelled"
             );
@@ -223,11 +223,11 @@ fn write_stored_plan_in_with_cancel(
             writer.write_all(b"\n")?;
             written += 1;
         }
-        anyhow::ensure!(
+        ensure!(
             written == total_moves,
             "persisted restructure plan declared {total_moves} moves but produced {written}"
         );
-        anyhow::ensure!(
+        ensure!(
             !cancel.load(std::sync::atomic::Ordering::Relaxed),
             "restructure planning cancelled"
         );
@@ -257,7 +257,7 @@ fn write_stored_plan_in_with_cancel(
     })?;
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         let _ = std::fs::remove_file(&final_path);
-        anyhow::bail!("restructure planning cancelled");
+        bail!("restructure planning cancelled");
     }
     Ok((plan_id, preview))
 }
@@ -301,9 +301,9 @@ impl StoredPlanTiers {
 }
 
 fn inspect_stored_plan(
-    mut moves: impl Iterator<Item = anyhow::Result<IpcMove>>,
+    mut moves: impl Iterator<Item = crate::util::error::Result<IpcMove>>,
     preflight: &mut crate::pipeline::restructure_apply::ForwardBatchPreflight<'_>,
-) -> anyhow::Result<Option<StoredPlanTiers>> {
+) -> crate::util::error::Result<Option<StoredPlanTiers>> {
     let mut tiers = StoredPlanTiers::default();
     let mut index = 0usize;
     loop {
@@ -368,8 +368,8 @@ fn cancelled_apply_result() -> ipc::RestructureApplyResult {
 }
 
 fn auto_tier_only(
-    moves: impl Iterator<Item = anyhow::Result<IpcMove>>,
-) -> impl Iterator<Item = anyhow::Result<IpcMove>> {
+    moves: impl Iterator<Item = crate::util::error::Result<IpcMove>>,
+) -> impl Iterator<Item = crate::util::error::Result<IpcMove>> {
     moves.filter(|entry| match entry {
         Ok(move_) if move_.confidence.eq_ignore_ascii_case("auto") => true,
         Ok(_) => false,
@@ -381,7 +381,7 @@ fn open_stored_plan_in(
     dir: &std::path::Path,
     plan_id: &str,
     expected_root: &str,
-) -> anyhow::Result<(StoredPlanMoveIter, usize)> {
+) -> crate::util::error::Result<(StoredPlanMoveIter, usize)> {
     let path = plan_path_in(dir, plan_id)?;
     let mut options = OpenOptions::new();
     options.read(true);
@@ -396,7 +396,7 @@ fn open_stored_plan_in(
         .with_context(|| format!("opening restructure plan {}", path.display()))?;
     let mut reader = BufReader::new(file);
     let mut header_line = String::new();
-    anyhow::ensure!(
+    ensure!(
         reader
             .read_line(&mut header_line)
             .context("reading persisted restructure plan header")?
@@ -405,13 +405,13 @@ fn open_stored_plan_in(
     );
     let header: StoredPlanHeader =
         serde_json::from_str(&header_line).context("decoding restructure plan header")?;
-    anyhow::ensure!(
+    ensure!(
         header.version == STORED_PLAN_VERSION,
         "stored restructure plan version {} cannot be applied safely by engine version {}; re-plan before applying",
         header.version,
         STORED_PLAN_VERSION
     );
-    anyhow::ensure!(
+    ensure!(
         roots_equal(&header.library_root, expected_root),
         "restructure plan belongs to a different library root"
     );
@@ -434,7 +434,7 @@ fn apply_stored_plan(
     plan_id: &str,
     expected_root: &str,
     apply: &RestructureApply,
-) -> anyhow::Result<(ipc::RestructureApplyResult, StoredPlanTiers, usize)> {
+) -> crate::util::error::Result<(ipc::RestructureApplyResult, StoredPlanTiers, usize)> {
     let dir = crate::paths::restructure_plans_dir()?;
     apply_stored_plan_in(&dir, plan_id, expected_root, apply)
 }
@@ -444,13 +444,13 @@ fn validate_stored_plan_in(
     plan_id: &str,
     expected_root: &str,
     apply: &RestructureApply,
-) -> anyhow::Result<(Option<StoredPlanMoveIter>, StoredPlanTiers, usize)> {
+) -> crate::util::error::Result<(Option<StoredPlanMoveIter>, StoredPlanTiers, usize)> {
     let (mut stored_moves, total) = open_stored_plan_in(dir, plan_id, expected_root)?;
     let mut preflight = apply.begin_forward_preflight()?;
     let Some(tiers) = inspect_stored_plan(stored_moves.by_ref(), &mut preflight)? else {
         return Ok((None, StoredPlanTiers::default(), total));
     };
-    anyhow::ensure!(
+    ensure!(
         tiers.total() == total,
         "stored restructure plan tier count does not match its declared total"
     );
@@ -463,7 +463,7 @@ fn apply_stored_plan_in(
     plan_id: &str,
     expected_root: &str,
     apply: &RestructureApply,
-) -> anyhow::Result<(ipc::RestructureApplyResult, StoredPlanTiers, usize)> {
+) -> crate::util::error::Result<(ipc::RestructureApplyResult, StoredPlanTiers, usize)> {
     let (stored_moves, tiers, total) =
         validate_stored_plan_in(dir, plan_id, expected_root, apply)?;
     let Some(stored_moves) = stored_moves else {
@@ -476,7 +476,7 @@ fn apply_stored_plan_in(
 fn apply_inline_plan(
     apply: &RestructureApply,
     moves: Vec<IpcMove>,
-) -> anyhow::Result<ipc::RestructureApplyResult> {
+) -> crate::util::error::Result<ipc::RestructureApplyResult> {
     let mut preflight = apply.begin_forward_preflight()?;
     for (index, move_) in moves.iter().enumerate() {
         if preflight.is_cancelled() {
@@ -538,7 +538,7 @@ fn persist_rule_chunk(
     chunk: &mut Vec<FileForClassify>,
     library_root: &Path,
     sequence: &mut i64,
-) -> anyhow::Result<()> {
+) -> crate::util::error::Result<()> {
     if chunk.is_empty() {
         return Ok(());
     }
@@ -607,7 +607,7 @@ fn plan_large_library(
     db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     library_root: &str,
     cancel: &std::sync::atomic::AtomicBool,
-) -> anyhow::Result<RestructurePlan> {
+) -> crate::util::error::Result<RestructurePlan> {
     let dir = crate::paths::restructure_plans_dir()?;
     plan_large_library_in_with_cancel(db, library_root, &dir, cancel)
 }
@@ -617,7 +617,7 @@ fn plan_large_library_in(
     db: &std::sync::Arc<crate::util::sync::Mutex<rusqlite::Connection>>,
     library_root: &str,
     dir: &Path,
-) -> anyhow::Result<RestructurePlan> {
+) -> crate::util::error::Result<RestructurePlan> {
     let cancel = std::sync::atomic::AtomicBool::new(false);
     plan_large_library_in_with_cancel(db, library_root, dir, &cancel)
 }
@@ -627,11 +627,11 @@ fn plan_large_library_in_with_cancel(
     library_root: &str,
     dir: &Path,
     cancel: &std::sync::atomic::AtomicBool,
-) -> anyhow::Result<RestructurePlan> {
+) -> crate::util::error::Result<RestructurePlan> {
     std::fs::create_dir_all(dir)?;
     sweep_stale_planning_scratch(dir);
     let planning_path = dir.join(format!("{}.planning.sqlite", crate::util::uuid::Uuid::new_v4()));
-    let result = (|| -> anyhow::Result<RestructurePlan> {
+    let result = (|| -> crate::util::error::Result<RestructurePlan> {
         let mut plan_db = rusqlite::Connection::open(&planning_path)?;
         plan_db.execute_batch(
             "PRAGMA journal_mode=OFF;
@@ -665,7 +665,7 @@ fn plan_large_library_in_with_cancel(
         let mut sequence = 0_i64;
         let mut last_id = i64::MIN;
         loop {
-            anyhow::ensure!(
+            ensure!(
                 !cancel.load(std::sync::atomic::Ordering::Relaxed),
                 "restructure planning cancelled"
             );
@@ -702,7 +702,7 @@ fn plan_large_library_in_with_cancel(
                 break;
             }
         }
-        anyhow::ensure!(
+        ensure!(
             !cancel.load(std::sync::atomic::Ordering::Relaxed),
             "restructure planning cancelled"
         );
@@ -778,7 +778,7 @@ fn plan_large_library_in_with_cancel(
                 })
             },
         )?;
-        anyhow::ensure!(
+        ensure!(
             confidence_counts
                 .auto
                 .saturating_add(confidence_counts.review)
@@ -789,7 +789,7 @@ fn plan_large_library_in_with_cancel(
         );
 
         let (plan_id, preview) = {
-            anyhow::ensure!(
+            ensure!(
                 !cancel.load(std::sync::atomic::Ordering::Relaxed),
                 "restructure planning cancelled"
             );
@@ -818,7 +818,7 @@ fn plan_large_library_in_with_cancel(
             write_stored_plan_in_with_cancel(
                 dir,
                 library_root,
-                rows.map(|row| row.map_err(anyhow::Error::from)),
+                rows.map(|row| row.map_err(crate::util::error::Error::from)),
                 total_moves.max(0) as usize,
                 cancel,
             )?
@@ -983,8 +983,8 @@ pub(crate) async fn handle_plan_restructure(
         let count_db = std::sync::Arc::clone(&db);
         let count_root = library_root.clone();
         let count_cancel = std::sync::Arc::clone(&cancel);
-        let scoped_count = tokio::task::spawn_blocking(move || -> anyhow::Result<i64> {
-            anyhow::ensure!(
+        let scoped_count = fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<i64> {
+            ensure!(
                 !count_cancel.load(std::sync::atomic::Ordering::Relaxed),
                 "restructure planning cancelled"
             );
@@ -1005,7 +1005,7 @@ pub(crate) async fn handle_plan_restructure(
                 let plan_db = std::sync::Arc::clone(&db);
                 let plan_root = library_root.clone();
                 let plan_cancel = std::sync::Arc::clone(&cancel);
-                let planned = tokio::task::spawn_blocking(move || {
+                let planned = fileid_rt::task::spawn_blocking(move || {
                     plan_large_library(&plan_db, &plan_root, &plan_cancel)
                 })
                 .await;
@@ -1057,7 +1057,7 @@ pub(crate) async fn handle_plan_restructure(
     }
     let query_cancel = std::sync::Arc::clone(&cancel);
     let files: Vec<FileForClassify> =
-        match tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<FileForClassify>> {
+        match fileid_rt::task::spawn_blocking(move || -> crate::util::error::Result<Vec<FileForClassify>> {
             let conn = db.lock();
             let mut stmt = conn.prepare(PLAN_FILES_SQL)?;
             let (root, prefix, upper) = plan_root_bounds(&query_root);
@@ -1068,7 +1068,7 @@ pub(crate) async fn handle_plan_restructure(
             let mut files = Vec::new();
             for (index, row) in rows.enumerate() {
                 if index % LARGE_PLAN_CHUNK == 0 {
-                    anyhow::ensure!(
+                    ensure!(
                         !query_cancel.load(std::sync::atomic::Ordering::Relaxed),
                         "restructure planning cancelled"
                     );
@@ -1109,13 +1109,13 @@ pub(crate) async fn handle_plan_restructure(
     let embedding_cap = embedding_load_cap(crate::platform::memory_tier());
     let signal_bounds = plan_root_bounds(&library_root);
     let signal_cancel = std::sync::Arc::clone(&cancel);
-    let signals = tokio::task::spawn_blocking(
-        move || -> anyhow::Result<(
+    let signals = fileid_rt::task::spawn_blocking(
+        move || -> crate::util::error::Result<(
             std::collections::HashMap<i64, Vec<f32>>,
             std::collections::HashMap<i64, Vec<String>>,
             std::collections::HashMap<i64, Vec<f32>>,
         )> {
-            anyhow::ensure!(
+            ensure!(
                 !signal_cancel.load(std::sync::atomic::Ordering::Relaxed),
                 "restructure planning cancelled"
             );
@@ -1147,7 +1147,7 @@ pub(crate) async fn handle_plan_restructure(
             )?;
             for (index, r) in trows.enumerate() {
                 if index % LARGE_PLAN_CHUNK == 0 {
-                    anyhow::ensure!(
+                    ensure!(
                         !signal_cancel.load(std::sync::atomic::Ordering::Relaxed),
                         "restructure planning cancelled"
                     );
@@ -1354,7 +1354,7 @@ pub(crate) async fn handle_plan_restructure(
     let total_moves = proposed.len();
     let library_root_for_spool = library_root.clone();
     let encode_cancel = std::sync::Arc::clone(&cancel);
-    let encoded = tokio::task::spawn_blocking(move || {
+    let encoded = fileid_rt::task::spawn_blocking(move || {
         let moves = proposed.into_iter().map(|m| {
                 let tier = m
                     .source
@@ -1384,14 +1384,14 @@ pub(crate) async fn handle_plan_restructure(
                 total_moves,
                 &encode_cancel,
             )?;
-            Ok::<_, anyhow::Error>((Some(plan_id), preview, Some(total_moves as u64), true))
+            Ok::<_, crate::util::error::Error>((Some(plan_id), preview, Some(total_moves as u64), true))
         } else {
             let mut claims =
                 crate::pipeline::restructure_apply::DestinationClaims::default();
                 let mut adjusted_destinations = 0usize;
                 let moves = moves
-                    .map(|mut move_| -> anyhow::Result<IpcMove> {
-                        anyhow::ensure!(
+                    .map(|mut move_| -> crate::util::error::Result<IpcMove> {
+                        ensure!(
                             !encode_cancel.load(std::sync::atomic::Ordering::Relaxed),
                             "restructure planning cancelled"
                         );
@@ -1400,7 +1400,7 @@ pub(crate) async fn handle_plan_restructure(
                         }
                         Ok(move_)
                     })
-                    .collect::<anyhow::Result<Vec<_>>>()?;
+                    .collect::<crate::util::error::Result<Vec<_>>>()?;
             if adjusted_destinations > 0 {
                 fileid_log::info!(
                     adjusted_destinations,
@@ -1476,8 +1476,8 @@ pub(crate) async fn handle_undo_restructure(
     payload: ipc::UndoRestructurePayload,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
-    let result = tokio::task::spawn_blocking(
-        move || -> anyhow::Result<ipc::RestructureApplyResult> {
+    let result = fileid_rt::task::spawn_blocking(
+        move || -> crate::util::error::Result<ipc::RestructureApplyResult> {
             let apply = RestructureApply::new(
                 db,
                 PathBuf::from(payload.library_root),
@@ -1558,7 +1558,7 @@ fn read_only_moves(moves: &[ipc::RestructureMove]) -> Option<crate::util::read_o
     first.map(|name| crate::util::read_only::BatchRefusal { name, read_only: count, total: moves.len() })
 }
 
-async fn send_read_only_apply_refusal(sink: &Sink, error: &anyhow::Error, requested: usize) {
+async fn send_read_only_apply_refusal(sink: &Sink, error: &crate::util::error::Error, requested: usize) {
     let sentence = crate::util::user_message::read_only_sentence(error).unwrap_or_default();
     sink.send(IpcEvent::now(EventPayload::RestructureApplyResult(Wrap::new(refused_apply_result(requested))))).await;
     sink.send(EngineError::event("location_read_only", format!("{sentence} Nothing was moved."))).await;
@@ -1572,10 +1572,10 @@ pub(crate) async fn handle_apply_restructure(
 ) {
     let requested = payload.moves.len();
     if let Err(error) = crate::util::read_only::require_writable(std::path::Path::new(&payload.library_root)) {
-        send_read_only_apply_refusal(&sink, &anyhow::Error::from(error), requested).await;
+        send_read_only_apply_refusal(&sink, &crate::util::error::Error::from(error), requested).await;
         return;
     }
-    let (payload, refusal) = match tokio::task::spawn_blocking(move || {
+    let (payload, refusal) = match fileid_rt::task::spawn_blocking(move || {
         let refusal = read_only_moves(&payload.moves);
         (payload, refusal)
     })
@@ -1594,8 +1594,8 @@ pub(crate) async fn handle_apply_restructure(
         sink.send(EngineError::event("location_read_only", format!("{} Nothing was moved.", refusal.sentence()))).await;
         return;
     }
-    let result = tokio::task::spawn_blocking(
-        move || -> anyhow::Result<(ipc::RestructureApplyResult, UnusableNames)> {
+    let result = fileid_rt::task::spawn_blocking(
+        move || -> crate::util::error::Result<(ipc::RestructureApplyResult, UnusableNames)> {
             // Inject the operation token the CancelRestructure dispatch arm sets so a long apply is actually stoppable (the flag is reset to false in the ApplyRestructure arm so a stale cancel can't pre-stop a fresh apply).
             let ipc::ApplyRestructurePayload {
                 library_root,
@@ -1612,7 +1612,7 @@ pub(crate) async fn handle_apply_restructure(
             .with_cancel(cancel);
             if let Some(plan_id) = plan_id {
                 let apply = apply.with_strict_destinations();
-                anyhow::ensure!(moves.is_empty(), "paged plan apply must not also include moves");
+                ensure!(moves.is_empty(), "paged plan apply must not also include moves");
                 let (result, tiers, total) =
                     apply_stored_plan(&plan_id, &library_root, &apply)?;
                 if result.cancelled {
@@ -1918,7 +1918,7 @@ mod tests {
 
         let (stream, stored_total) = open_stored_plan_in(&dir, &plan_id, root).unwrap();
         assert_eq!(stored_total, total);
-        assert_eq!(stream.collect::<anyhow::Result<Vec<_>>>().unwrap().len(), total);
+        assert_eq!(stream.collect::<crate::util::error::Result<Vec<_>>>().unwrap().len(), total);
         assert!(
             open_stored_plan_in(&dir, &plan_id, "/different-library").is_err(),
             "an opaque plan cannot be replayed under a broader or different root"
@@ -1938,7 +1938,7 @@ mod tests {
         let (plan_id, _) = write_stored_plan_in(
             &dir,
             &root,
-            std::iter::empty::<anyhow::Result<IpcMove>>(),
+            std::iter::empty::<crate::util::error::Result<IpcMove>>(),
             0,
         )
         .unwrap();
@@ -2251,7 +2251,7 @@ mod tests {
     }
 
     /// `handle_apply_restructure` must honor the cancel flag the CancelScan arm sets; calls the dispatch entry with a pre-set flag and asserts NOTHING moves.
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn apply_dispatch_honors_preset_cancel() {
         use std::sync::atomic::AtomicBool;
         use std::sync::Arc;
@@ -2303,7 +2303,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn apply_refuses_the_whole_plan_when_a_move_leaves_a_read_only_drive() {
         use std::sync::atomic::AtomicBool;
         use std::sync::Arc;
@@ -2360,7 +2360,7 @@ mod tests {
     /// One file with a name FileID can't use must not refuse the whole inline plan: the rest move, the odd one stays, and a plain notice says why.
     // Windows cannot create a file whose name holds a newline, so the fixture exists only on Unix.
     #[cfg(unix)]
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn apply_dispatch_skips_one_unusable_name_and_says_why() {
         use std::sync::atomic::AtomicBool;
         use std::sync::Arc;
@@ -2858,7 +2858,7 @@ mod tests {
         );
         let (stream, total) =
             open_stored_plan_in(&plan_dir, &plan_id, &root_text).unwrap();
-        let stored = stream.collect::<anyhow::Result<Vec<_>>>().unwrap();
+        let stored = stream.collect::<crate::util::error::Result<Vec<_>>>().unwrap();
         assert_eq!(total, 33);
         let unique: std::collections::HashSet<_> = stored
             .iter()
@@ -3098,7 +3098,7 @@ mod tests {
         )
         .unwrap();
         let (stored, total) = open_stored_plan_in(&root, &plan_id, &root_text).unwrap();
-        let stored = stored.collect::<anyhow::Result<Vec<_>>>().unwrap();
+        let stored = stored.collect::<crate::util::error::Result<Vec<_>>>().unwrap();
 
         assert_eq!(total, 1);
         assert_eq!(preview.len(), 1);
@@ -3171,7 +3171,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn respect_moves_survive_the_plan_and_their_folders_are_not_kept() {
         let root = std::env::temp_dir().join(format!("fileid-respect-plan-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
@@ -3230,7 +3230,7 @@ mod tests {
 
     // On a case-insensitive volume `misc/` and `Misc/` are one folder, so the
     // move is a no-op; on a case-sensitive one they are two and the move is real.
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn both_planners_follow_the_volumes_case_rules_for_a_case_only_destination() {
         let root = std::env::temp_dir().join(format!("fileid-case-planner-{}", crate::util::uuid::Uuid::new_v4()));
         let source = root.join("misc").join("a.bin");

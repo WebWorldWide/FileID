@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use anyhow::{bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use fileid_image::{Filter, Image, Layout};
 use crate::util::sync::Mutex;
 use rusqlite::{Connection, OptionalExtension};
@@ -160,7 +160,7 @@ fn image_paths(conn: &Connection, ids: &[i64]) -> Result<Vec<PathBuf>> {
             conn.query_row("SELECT path_text FROM files WHERE id=?1 AND kind='image'", [id], |row| row.get::<_, String>(0))
                 .optional()?
                 .map(PathBuf::from)
-                .ok_or_else(|| anyhow::anyhow!("Goal ranking takes photos only"))
+                .ok_or_else(|| format_err!("Goal ranking takes photos only"))
         })
         .collect()
 }
@@ -189,7 +189,7 @@ pub(crate) async fn rank(database: Arc<Mutex<Connection>>, goal: String, order: 
     };
     let candidates: Vec<i64> = order.iter().copied().take(GOAL_TILES).collect();
     let picked = candidates.clone();
-    let sheet = tokio::task::spawn_blocking(move || {
+    let sheet = fileid_rt::task::spawn_blocking(move || {
         let paths = image_paths(&database.lock(), &picked)?;
         write_sheet(&paths)
     })

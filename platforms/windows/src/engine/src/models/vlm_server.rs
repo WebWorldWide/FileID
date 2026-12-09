@@ -9,8 +9,8 @@ use crate::resource_scheduler::{Demand, Lease, ResourceScheduler};
 use super::native_admission::{reserve_host, HostAdmissionError, RequestWork};
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail, Context, Result};
-use tokio::process::Command;
+use crate::util::error::{bail, ensure, format_err, Context, Result};
+use fileid_rt::process::Command;
 use super::native_process::{OwnedProcess, ProcessTracker};
 use super::own_llm::OwnBackend;
 
@@ -31,7 +31,7 @@ pub struct VlmServer {
     client: fileid_http::Client,
     scheduler: Arc<ResourceScheduler>,
     cancel: Arc<AtomicBool>,
-    request_gate: tokio::sync::Mutex<()>,
+    request_gate: fileid_rt::sync::Mutex<()>,
 }
 
 #[cfg(windows)]
@@ -83,7 +83,7 @@ impl VlmServer {
                 client: build_loopback_client()?,
                 scheduler: ResourceScheduler::shared(),
                 cancel: Arc::new(AtomicBool::new(false)),
-                request_gate: tokio::sync::Mutex::new(()),
+                request_gate: fileid_rt::sync::Mutex::new(()),
             });
         }
         Self::start_llama_server(gguf, mmproj, cancel, arguments).await
@@ -104,7 +104,7 @@ impl VlmServer {
                  Settings -> Performance -> 'Install llama.cpp runtime'."
             );
         }
-        let mut last_err: Option<anyhow::Error> = None;
+        let mut last_err: Option<crate::util::error::Error> = None;
         for bin in bins {
             crate::models::runtime::ensure_gpu_inference_alive()?;
             if cancel.load(Ordering::Relaxed) {
@@ -124,7 +124,7 @@ impl VlmServer {
                 }
             }
         }
-        Err(last_err.unwrap_or_else(|| anyhow!("no VLM server binary could start")))
+        Err(last_err.unwrap_or_else(|| format_err!("no VLM server binary could start")))
     }
 
     async fn start_with_binary(
@@ -204,7 +204,7 @@ impl VlmServer {
                 .send()
                 .await
                 && resp.status().is_success() {
-                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    fileid_rt::time::sleep(Duration::from_millis(100)).await;
                     if let Some(status) = child.poll_exit().context("poll VLM server after health")? {
                         bail!("llama-server exited after health check ({status})");
                     }
@@ -214,7 +214,7 @@ impl VlmServer {
                 child.shutdown().await?;
                 bail!("llama-server did not become healthy within 120s");
             }
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            fileid_rt::time::sleep(Duration::from_millis(300)).await;
         }
         fileid_log::info!(
             binary = %crate::platform::redact_path_for_log(bin),
@@ -231,7 +231,7 @@ impl VlmServer {
             client,
             scheduler: ResourceScheduler::shared(),
             cancel: Arc::new(AtomicBool::new(false)),
-            request_gate: tokio::sync::Mutex::new(()),
+            request_gate: fileid_rt::sync::Mutex::new(()),
         })
     }
 
@@ -254,8 +254,8 @@ impl VlmServer {
         self.dispatch(&[], prompt, max_tokens, cancel).await
     }
     async fn dispatch(&self, image_paths: &[&Path], prompt: &str, max_tokens: u32, cancel: Arc<AtomicBool>) -> Result<String> {
-        let turn = tokio::select! { biased;
-            _ = wait_request_cancelled(&cancel, &self.cancel) => return Err(HostAdmissionError(anyhow!("Native request cancelled before admission")).into()),
+        let turn = fileid_rt::select! { biased;
+            _ = wait_request_cancelled(&cancel, &self.cancel) => return Err(HostAdmissionError(format_err!("Native request cancelled before admission")).into()),
             turn = self.request_gate.lock() => turn,
         };
         let Some(process) = &self.process else {
@@ -266,10 +266,10 @@ impl VlmServer {
         let stop = self.cancel.clone(); let request = cancel.clone();
         let resources = super::native_admission::reserve_host_when(self.scheduler.clone(), Demand { memory_mb: 512, cpu: 1, io: 1 },
             move || stop.load(Ordering::Relaxed) || request.load(Ordering::Relaxed)).await?;
-        if cancel.load(Ordering::Relaxed) || self.cancel.load(Ordering::Relaxed) { return Err(HostAdmissionError(anyhow!("Native request cancelled before dispatch")).into()); }
+        if cancel.load(Ordering::Relaxed) || self.cancel.load(Ordering::Relaxed) { return Err(HostAdmissionError(format_err!("Native request cancelled before dispatch")).into()); }
         let mut work = RequestWork::new(process, resources)?;
-        let (result, cancelled) = tokio::select! { biased;
-            _ = wait_request_cancelled(&cancel, &self.cancel) => (Err(HostAdmissionError(anyhow!("Native request cancelled")).into()), true),
+        let (result, cancelled) = fileid_rt::select! { biased;
+            _ = wait_request_cancelled(&cancel, &self.cancel) => (Err(HostAdmissionError(format_err!("Native request cancelled")).into()), true),
             result = self.complete_owned(image_paths, prompt, max_tokens, &mut work) => (result, false),
         };
         let native_incomplete = work.native_incomplete();
@@ -279,13 +279,13 @@ impl VlmServer {
         result
     }
 
-    async fn dispatch_own(&self, own: &OwnBackend, turn: tokio::sync::MutexGuard<'_, ()>, image_paths: &[&Path], prompt: &str, max_tokens: u32, cancel: Arc<AtomicBool>) -> Result<String> {
+    async fn dispatch_own(&self, own: &OwnBackend, turn: fileid_rt::sync::MutexGuard<'_, ()>, image_paths: &[&Path], prompt: &str, max_tokens: u32, cancel: Arc<AtomicBool>) -> Result<String> {
         let (stop, request) = (self.cancel.clone(), cancel.clone());
         let cancelled = move || stop.load(Ordering::Relaxed) || request.load(Ordering::Relaxed);
         // The in-process model batches concurrent descriptions itself, so they need not wait for each other's turn.
         drop(turn);
         let resources = super::native_admission::reserve_host_when(self.scheduler.clone(), Demand { memory_mb: 512, cpu: 1, io: 1 }, cancelled.clone()).await?;
-        if cancelled() { return Err(HostAdmissionError(anyhow!("Native request cancelled before dispatch")).into()); }
+        if cancelled() { return Err(HostAdmissionError(format_err!("Native request cancelled before dispatch")).into()); }
         if let Some(served) = own.serve(image_paths, prompt, max_tokens, cancelled, resources).await? {
             *self.last_timings.lock() = served.timings;
             return Ok(served.text);
@@ -337,13 +337,13 @@ impl VlmServer {
         *self.last_timings.lock() = parse_timings(&json["timings"]);
         let content = json["choices"][0]["message"]["content"]
             .as_str()
-            .ok_or_else(|| anyhow!("VLM response missing choices[0].message.content: {text}"))?;
+            .ok_or_else(|| format_err!("VLM response missing choices[0].message.content: {text}"))?;
         Ok(content.trim().to_string())
     }
 }
 
 async fn wait_request_cancelled(request: &AtomicBool, stop: &AtomicBool) {
-    while !request.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) { tokio::time::sleep(Duration::from_millis(25)).await; }
+    while !request.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) { fileid_rt::time::sleep(Duration::from_millis(25)).await; }
 }
 
 fn parse_timings(value: &serde_json::Value) -> Option<Timings> {
@@ -372,7 +372,7 @@ fn build_loopback_client_with(builder: fileid_http::ClientBuilder) -> Result<fil
 
 async fn read_image_admitted(path: &Path, limit: u64, host: Arc<crate::resource_scheduler::Lease>) -> Result<Vec<u8>> {
     let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || {
+    fileid_rt::task::spawn_blocking(move || {
         let _host = host;
         read_image_bounded_sync(&path, limit)
     }).await.context("join admitted image read")?
@@ -381,7 +381,7 @@ async fn read_image_admitted(path: &Path, limit: u64, host: Arc<crate::resource_
 #[cfg(test)]
 async fn read_image_bounded(path: &Path) -> Result<Vec<u8>> {
     let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || read_image_bounded_sync(&path, MAX_VLM_ENCODED_BYTES)).await.context("join fixture image read")?
+    fileid_rt::task::spawn_blocking(move || read_image_bounded_sync(&path, MAX_VLM_ENCODED_BYTES)).await.context("join fixture image read")?
 }
 
 pub(super) fn read_image_bounded_sync(path: &Path, limit: u64) -> Result<Vec<u8>> {
@@ -399,11 +399,11 @@ pub(super) fn read_image_bounded_sync(path: &Path, limit: u64) -> Result<Vec<u8>
 }
 
 fn validate_prompt(prompt: &str, max_tokens: u32) -> Result<()> {
-    anyhow::ensure!(prompt.len() <= 32768 && (1..=4096).contains(&max_tokens), "Native request prompt/token bounds exceeded");
+    ensure!(prompt.len() <= 32768 && (1..=4096).contains(&max_tokens), "Native request prompt/token bounds exceeded");
     Ok(())
 }
 fn validate_sequence(image_paths: &[&Path], prompt: &str, max_tokens: u32) -> Result<()> {
-    anyhow::ensure!((1..=8).contains(&image_paths.len()), "Native request prompt/token bounds exceeded");
+    ensure!((1..=8).contains(&image_paths.len()), "Native request prompt/token bounds exceeded");
     validate_prompt(prompt, max_tokens)
 }
 
@@ -412,11 +412,11 @@ pub(super) fn is_wav(bytes: &[u8]) -> bool {
 }
 
 async fn multimodal_body_admitted(image_paths: &[&Path], prompt: &str, max_tokens: u32, host: Arc<crate::resource_scheduler::Lease>) -> Result<serde_json::Value> {
-    anyhow::ensure!(image_paths.len() <= 8, "Native request prompt/token bounds exceeded");
+    ensure!(image_paths.len() <= 8, "Native request prompt/token bounds exceeded");
     validate_prompt(prompt, max_tokens)?;
     let mut total = 0u64;
     for path in image_paths {
-        let metadata = tokio::fs::metadata(path).await.context("Read visual-frame size")?;
+        let metadata = fileid_rt::fs::metadata(path).await.context("Read visual-frame size")?;
         let len = metadata.len();
         total = total.checked_add(len).context("Visual-frame size overflow")?;
         if (len == 0 && metadata.is_file()) || total > MAX_VLM_ENCODED_BYTES { bail!("Visual frames are empty or exceed the aggregate encoded-input limit"); }
@@ -442,7 +442,7 @@ async fn multimodal_body(image_paths: &[&Path], prompt: &str, max_tokens: u32) -
     validate_sequence(image_paths, prompt, max_tokens)?;
     let mut total = 0u64;
     for path in image_paths {
-        let metadata = tokio::fs::metadata(path).await.context("Read visual-frame size")?;
+        let metadata = fileid_rt::fs::metadata(path).await.context("Read visual-frame size")?;
         let len = metadata.len();
         total = total.checked_add(len).context("Visual-frame size overflow")?;
         if (len == 0 && metadata.is_file()) || total > MAX_VLM_ENCODED_BYTES { bail!("Visual frames are empty or exceed the aggregate encoded-input limit"); }
@@ -451,7 +451,7 @@ async fn multimodal_body(image_paths: &[&Path], prompt: &str, max_tokens: u32) -
     let mut content = vec![serde_json::json!({"type": "text", "text": prompt})];
     for path in image_paths {
         let path = path.to_path_buf();
-        let bytes = tokio::task::spawn_blocking(move || read_image_bounded_sync(&path, remaining)).await.context("join fixture image read")??;
+        let bytes = fileid_rt::task::spawn_blocking(move || read_image_bounded_sync(&path, remaining)).await.context("join fixture image read")??;
         if bytes.is_empty() { bail!("A visual-model frame is empty"); }
         remaining -= bytes.len() as u64;
         content.push(serde_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), crate::util::base64::encode(&bytes))}}));
@@ -535,7 +535,7 @@ mod benchmark_server_tests;
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn sequence_body_preserves_frame_order_and_generation_bound() {
         let directory = std::env::temp_dir().join(format!("fileid-sequence-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
@@ -558,7 +558,7 @@ mod tests {
         assert_eq!(body["stream"], false);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn invalid_sequence_requests_fail_before_reading_files() {
         let missing = Path::new("missing-visual-frame.jpg");
         assert!(multimodal_body(&[], "frames", 512).await.is_err());
@@ -568,7 +568,7 @@ mod tests {
         assert!(multimodal_body(&[missing], "frames", 4097).await.is_err());
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn aggregate_sequence_limit_rejects_before_allocating_sparse_frames() {
         let directory = std::env::temp_dir().join(format!("fileid-sequence-budget-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
@@ -581,7 +581,7 @@ mod tests {
     }
 
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn bounded_image_reader_rejects_oversized_sparse_file() {
         let path = std::env::temp_dir().join(format!(
             "fileid-vlm-bound-{}-{}.jpg",
@@ -596,7 +596,7 @@ mod tests {
         assert!(result.is_err());
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn bounded_image_reader_accepts_small_file() {
         let path = std::env::temp_dir().join(format!(
             "fileid-vlm-small-{}-{}.jpg",
@@ -639,8 +639,7 @@ mod tests {
             )
             .unwrap();
         });
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
+        let runtime = fileid_rt::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
         let response = runtime
@@ -674,8 +673,7 @@ mod tests {
         let configured = fileid_http::Client::builder()
             .proxy(fileid_http::ProxyConfig::all(&proxy_url, None).unwrap());
         let client = build_loopback_client_with(configured).unwrap();
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
+        let runtime = fileid_rt::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
         let response = runtime

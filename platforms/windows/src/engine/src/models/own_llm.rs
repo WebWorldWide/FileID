@@ -1,6 +1,7 @@
 // In-process Qwen3-VL, Qwen2.5-VL, Mistral (Pixtral) and Gemma 3 backend for `VlmServer`, built on the in-house `fileid-llm` runtime (CPU).
 // Without the `own-llm` feature this is an empty type and every request goes to llama-server.
 
+use crate::util::error::Result;
 use super::vlm_server::Timings;
 
 pub(crate) struct Served {
@@ -13,16 +14,16 @@ pub(crate) enum OwnBackend {}
 
 #[cfg(not(feature = "own-llm"))]
 impl OwnBackend {
-    pub(crate) fn start(_gguf: &std::path::Path, _mmproj: &std::path::Path, _cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> std::future::Ready<anyhow::Result<Option<Self>>> {
+    pub(crate) fn start(_gguf: &std::path::Path, _mmproj: &std::path::Path, _cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> std::future::Ready<Result<Option<Self>>> {
         std::future::ready(Ok(None))
     }
-    pub(crate) fn serve(&self, _images: &[&std::path::Path], _prompt: &str, _max_tokens: u32, _cancelled: impl Fn() -> bool + Send + Sync + 'static, _host: std::sync::Arc<crate::resource_scheduler::Lease>) -> std::future::Ready<anyhow::Result<Option<Served>>> {
+    pub(crate) fn serve(&self, _images: &[&std::path::Path], _prompt: &str, _max_tokens: u32, _cancelled: impl Fn() -> bool + Send + Sync + 'static, _host: std::sync::Arc<crate::resource_scheduler::Lease>) -> std::future::Ready<Result<Option<Served>>> {
         match *self {}
     }
-    pub(crate) fn fallback(&self, _cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> std::future::Ready<anyhow::Result<&super::vlm_server::VlmServer>> {
+    pub(crate) fn fallback(&self, _cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> std::future::Ready<Result<&super::vlm_server::VlmServer>> {
         match *self {}
     }
-    pub(crate) fn shutdown(self) -> std::future::Ready<anyhow::Result<()>> {
+    pub(crate) fn shutdown(self) -> std::future::Ready<Result<()>> {
         match self {}
     }
 }
@@ -38,13 +39,13 @@ mod enabled {
     use std::sync::{mpsc, Arc};
     use std::time::Instant;
 
-    use anyhow::{anyhow, Context, Result};
+    use crate::util::error::{format_err, Context, Result};
     use fileid_llm::batch::{Batch, CancelCheck, DescribeRequest};
     use fileid_llm::runtime::Runtime;
     use fileid_llm::vision::RgbImage;
     use fileid_llm::vlm::{Description, ImagePlacement, VlmOptions};
     use fileid_llm::LlmError;
-    use tokio::sync::oneshot;
+    use fileid_rt::sync::oneshot;
 
     use super::super::native_admission::{reserve_host, HostAdmissionError};
     use super::super::vlm_server::{is_wav, read_image_bounded_sync, Timings, VlmServer};
@@ -69,7 +70,7 @@ mod enabled {
         worker: std::thread::JoinHandle<()>,
         gguf: PathBuf,
         mmproj: PathBuf,
-        fallback: tokio::sync::OnceCell<Box<VlmServer>>,
+        fallback: fileid_rt::sync::OnceCell<Box<VlmServer>>,
     }
 
     fn threads() -> usize {
@@ -99,7 +100,7 @@ mod enabled {
             let memory = reserve_host(ResourceScheduler::shared(), Demand { memory_mb, cpu: 1, io: 1 }, cancel.clone()).await?;
             memory.retain_memory();
             let (gguf, mmproj) = (gguf.to_path_buf(), mmproj.to_path_buf());
-            tokio::task::spawn_blocking(move || {
+            fileid_rt::task::spawn_blocking(move || {
                 let flag = |name: &str| std::env::var_os(name).is_some_and(|v| v == "1");
                 let defaults = VlmOptions::default();
                 let llama_attention = !flag("FILEID_OWN_LLM_FAST_ATTENTION") && (flag("FILEID_OWN_LLM_LLAMA_ATTENTION") || defaults.llama_attention);
@@ -109,19 +110,19 @@ mod enabled {
                     Some(Err(error)) => { fileid_log::info!(%error, "[OWN-LLM] Vulkan unavailable for this model, using the CPU"); None }
                     None => None,
                 };
-                let vlm = match gpu { Some(vlm) => vlm, None => load(false).map_err(|error| anyhow!("load model in-process: {error}"))? };
+                let vlm = match gpu { Some(vlm) => vlm, None => load(false).map_err(|error| format_err!("load model in-process: {error}"))? };
                 let limit = if vlm.supports_batch() { batch_limit(vlm.kv_bytes_per_token(), crate::platform::available_memory_mb(), std::env::var("FILEID_OWN_LLM_BATCH").ok().as_deref()) } else { 1 };
                 fileid_log::info!(limit, "[OWN-LLM] concurrent descriptions decode together");
                 let (jobs, queue) = mpsc::channel();
                 let worker = std::thread::Builder::new().name("fileid-own-llm".into()).spawn(move || work(vlm, queue, limit, memory)).context("start the in-process model thread")?;
-                Ok(Some(Self { jobs, worker, gguf, mmproj, fallback: tokio::sync::OnceCell::new() }))
+                Ok(Some(Self { jobs, worker, gguf, mmproj, fallback: fileid_rt::sync::OnceCell::new() }))
             }).await.context("join in-process model load")?
         }
 
         /// `None` when this request needs llama-server: audio, or bytes this decoder cannot read.
         pub(crate) async fn serve(&self, images: &[&Path], prompt: &str, max_tokens: u32, cancelled: impl Fn() -> bool + Send + Sync + 'static, host: Arc<Lease>) -> Result<Option<Served>> {
             let images: Vec<PathBuf> = images.iter().map(|path| path.to_path_buf()).collect();
-            let pictures = tokio::task::spawn_blocking(move || -> Result<Option<Vec<RgbImage>>> {
+            let pictures = fileid_rt::task::spawn_blocking(move || -> Result<Option<Vec<RgbImage>>> {
                 let mut pictures = Vec::with_capacity(images.len());
                 for path in &images {
                     let bytes = read_image_bounded_sync(path, MAX_IMAGE_BYTES)?;
@@ -142,13 +143,13 @@ mod enabled {
             } else {
                 Job::Whole { images: pictures, prompt, max_tokens, cancelled, reply }
             };
-            if self.jobs.send(job).is_err() { return Err(anyhow!("in-process model has stopped")); }
+            if self.jobs.send(job).is_err() { return Err(format_err!("in-process model has stopped")); }
             let started = Instant::now();
             let description = match answer.await {
                 Ok(Ok(description)) => description,
-                Ok(Err(LlmError::Cancelled)) => return Err(HostAdmissionError(anyhow!("Native request cancelled")).into()),
-                Ok(Err(error)) => return Err(anyhow!("in-process model request: {error}")),
-                Err(_) => return Err(anyhow!("in-process model stopped during the request")),
+                Ok(Err(LlmError::Cancelled)) => return Err(HostAdmissionError(format_err!("Native request cancelled")).into()),
+                Ok(Err(error)) => return Err(format_err!("in-process model request: {error}")),
+                Err(_) => return Err(format_err!("in-process model stopped during the request")),
             };
             let t = &description.timings;
             let prompt_seconds = (t.encode_seconds + t.prefill_seconds).max(f64::EPSILON);
@@ -170,7 +171,7 @@ mod enabled {
         pub(crate) async fn shutdown(self) -> Result<()> {
             let Self { jobs, worker, fallback, .. } = self;
             drop(jobs);
-            tokio::task::spawn_blocking(move || worker.join()).await.context("join in-process model thread")?.map_err(|_| anyhow!("in-process model thread panicked"))?;
+            fileid_rt::task::spawn_blocking(move || worker.join()).await.context("join in-process model thread")?.map_err(|_| format_err!("in-process model thread panicked"))?;
             match fallback.into_inner() { Some(server) => Box::pin(server.shutdown()).await, None => Ok(()) }
         }
     }

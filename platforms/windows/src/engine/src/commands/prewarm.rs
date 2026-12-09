@@ -2,6 +2,7 @@
 //!
 //! In-flight dedupe stops repeated "Install all" clicks racing on the .part file (one call's rename(.part → final) while another still streams into it).
 
+use crate::util::error::format_err;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -137,7 +138,7 @@ async fn prepare_repo_install(
         sink.send(EngineError::new("model_license_not_accepted", message).with_model(model_kind.to_string()).into_event()).await;
         return None;
     }
-    let verified = tokio::task::spawn_blocking(move || mlx::installed(repo) && mlx::mark_installed(repo).is_ok()).await.unwrap_or(false);
+    let verified = fileid_rt::task::spawn_blocking(move || mlx::installed(repo) && mlx::mark_installed(repo).is_ok()).await.unwrap_or(false);
     if verified {
         sink.send(IpcEvent::now(EventPayload::ModelDownloadProgress(Wrap::new(ModelDownloadProgress {
             model_kind: model_kind.to_string(),
@@ -173,7 +174,7 @@ async fn prepare_repo_install(
             return None;
         }
     };
-    match tokio::task::spawn_blocking(move || mlx::parse_listing(&listing).and_then(|files| mlx::plan(repo, files))).await {
+    match fileid_rt::task::spawn_blocking(move || mlx::parse_listing(&listing).and_then(|files| mlx::plan(repo, files))).await {
         Ok(Ok(plan)) => Some(plan),
         Ok(Err(err)) => {
             sink.send(failed(err.to_string())).await;
@@ -190,7 +191,7 @@ async fn prepare_repo_install(
 /// (`.fileid-verified-<revision>` + `-v2`) and drop `.fileid-installed`.
 async fn finish_repo_install(sink: &Sink, model_kind: &str, plan: mlx::Plan, total_bytes: u64) {
     let display_name = plan.repo.display_name;
-    match tokio::task::spawn_blocking(move || mlx::finish(&plan)).await {
+    match fileid_rt::task::spawn_blocking(move || mlx::finish(&plan)).await {
         Ok(Ok(())) => {
             sink.send(IpcEvent::now(EventPayload::ModelDownloadProgress(Wrap::new(ModelDownloadProgress {
                 model_kind: model_kind.to_string(),
@@ -218,7 +219,7 @@ async fn finish_repo_install(sink: &Sink, model_kind: &str, plan: mlx::Plan, tot
 async fn write_install_sentinel(model: &registry::Model, tmp: &std::path::Path) -> std::io::Result<()> {
     let body = registry::installation_attestation(model)
         .ok_or_else(|| std::io::Error::other("installed model files are missing or unreadable"))?;
-    tokio::fs::write(tmp, body).await
+    fileid_rt::fs::write(tmp, body).await
 }
 
 pub(crate) async fn handle_prewarm_model(
@@ -238,7 +239,7 @@ pub(crate) async fn handle_prewarm_model(
         let cancel = prewarm_cancel_flag(&model_kind);
         if let Some(repo) = mlx::repo(&model_kind) {
             install_model(sink.clone(), model_kind.clone(), http_client).await;
-            let installed = tokio::task::spawn_blocking(move || mlx::installed(repo)).await.unwrap_or(false);
+            let installed = fileid_rt::task::spawn_blocking(move || mlx::installed(repo)).await.unwrap_or(false);
             if !installed || cancel.load(Ordering::Relaxed) {
                 return;
             }
@@ -447,7 +448,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
     // semaphore caps total concurrent requests so this doesn't worsen
     // cross-model rate-limit pressure.
     let mut regular_handles: Vec<
-        tokio::task::JoinHandle<Result<(), (String, PathBuf, anyhow::Error)>>,
+        fileid_rt::task::JoinHandle<Result<(), (String, PathBuf, crate::util::error::Error)>>,
     > = Vec::with_capacity(regular_indices.len());
     for idx in regular_indices.iter().copied() {
         let file = model.files[idx].clone();
@@ -477,7 +478,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
         };
         let label_for_err = label.clone();
         let dest_for_err = file.dest.clone();
-        regular_handles.push(tokio::spawn(async move {
+        regular_handles.push(fileid_rt::spawn(async move {
             download_parallel(http_client, req, cancel, progress_cb)
                 .await
                 .map_err(|e| (label_for_err, dest_for_err, e))
@@ -487,13 +488,13 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
     // Collect EVERY failed file, not just the first — a multi-file or
     // multi-pack failure must not be masked by reporting only one. Each is
     // logged on its own, then surfaced as a single combined error.
-    let mut errs: Vec<(String, PathBuf, anyhow::Error)> = Vec::new();
+    let mut errs: Vec<(String, PathBuf, crate::util::error::Error)> = Vec::new();
     for h in regular_handles {
         match h.await {
             Ok(Ok(())) => {}
             Ok(Err(triple)) => errs.push(triple),
             Err(join_err) => {
-                errs.push(("(task)".into(), PathBuf::new(), anyhow::anyhow!(join_err)));
+                errs.push(("(task)".into(), PathBuf::new(), format_err!(join_err)));
             }
         }
     }
@@ -609,8 +610,8 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
         }
         let dest = file.dest.clone();
         let extract =
-            tokio::task::spawn_blocking(move || util::zip::extract_into_parent(&dest)).await;
-        if extract.unwrap_or(Err(anyhow::anyhow!("zip extract panicked"))).is_err() {
+            fileid_rt::task::spawn_blocking(move || util::zip::extract_into_parent(&dest)).await;
+        if extract.unwrap_or(Err(format_err!("zip extract panicked"))).is_err() {
             fileid_log::warn!(file = %label, "zip extract failed; path-bearing details suppressed");
             sink.send(EngineError::new(
                 "zip_extract_failed",
@@ -648,7 +649,7 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
     // sentinel that subsequent runs treat as "installed."
     if let Some(sentinel) = registry::sentinel_path(&model) {
         if let Some(parent) = sentinel.parent()
-            && let Err(err) = tokio::fs::create_dir_all(parent).await {
+            && let Err(err) = fileid_rt::fs::create_dir_all(parent).await {
                 fileid_log::error!(?err, dir = %crate::platform::redact_path_for_log(parent), "could not create .sentinels dir");
                 sink.send(EngineError::new(
                     "sentinel_dir_create_failed",
@@ -672,11 +673,11 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
             return;
         };
         let tmp = sentinel.with_extension("installed.tmp");
-        if let Err(err) = tokio::fs::write(&tmp, attestation.as_bytes()).await {
+        if let Err(err) = fileid_rt::fs::write(&tmp, attestation.as_bytes()).await {
             fileid_log::error!(?err, tmp = %crate::platform::redact_path_for_log(&tmp), "sentinel tmp write failed");
             // A failed write can leave a partial .tmp behind; remove it (mirroring
             // the rename path below) so a half-written marker isn't left on disk.
-            let _ = tokio::fs::remove_file(&tmp).await;
+            let _ = fileid_rt::fs::remove_file(&tmp).await;
             sink.send(EngineError::new(
                 "sentinel_write_failed",
                 format!("FileID downloaded {} but couldn't finish installing it. Try again.", model.display_name),
@@ -687,14 +688,14 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
             .await;
             return;
         }
-        if let Err(err) = tokio::fs::rename(&tmp, &sentinel).await {
+        if let Err(err) = fileid_rt::fs::rename(&tmp, &sentinel).await {
             fileid_log::error!(
                 ?err,
                 from = %crate::platform::redact_path_for_log(&tmp),
                 to = %crate::platform::redact_path_for_log(&sentinel),
                 "sentinel rename failed"
             );
-            let _ = tokio::fs::remove_file(&tmp).await;
+            let _ = fileid_rt::fs::remove_file(&tmp).await;
             sink.send(EngineError::new(
                 "sentinel_rename_failed",
                 format!("FileID downloaded {} but couldn't finish installing it. Try again.", model.display_name),
@@ -750,7 +751,7 @@ mod tests {
             "a cancel before first fetch must still be recorded"
         );
     }
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn prewarm_sentinel_accepts_extracted_runtime_and_pinned_weight() {
 
         let root = std::env::temp_dir().join(format!(

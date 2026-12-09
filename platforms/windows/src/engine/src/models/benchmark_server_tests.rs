@@ -12,11 +12,11 @@ fn root() -> PathBuf {
     path
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 #[ignore = "own executable generated child only, not inference runtime"]
 async fn generated_benchmark_child() {
     std::fs::write(std::env::var_os("FILEID_BENCH_CHILD_READY").unwrap(), std::process::id().to_string()).unwrap();
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    fileid_rt::time::sleep(Duration::from_secs(60)).await;
 }
 
 /// Request order: five probe answers, five captions, then two moment sequences (first valid JSON, second not).
@@ -65,7 +65,7 @@ fn serve(listener: std::net::TcpListener, requests: usize) -> std::thread::JoinH
     })
 }
 
-#[tokio::test]
+#[fileid_rt::test]
 async fn measure_scores_probes_structured_output_and_timings() {
     let root = root();
     let s = ResourceScheduler::new(|| (16384, 12000), 1, 1);
@@ -77,12 +77,12 @@ async fn measure_scores_probes_structured_output_and_timings() {
     let tracker = ProcessTracker::default();
     let process = OwnedProcess::spawn(&mut command, Some(lease.clone()), &tracker).unwrap();
     assert!(process.pid().is_some());
-    tokio::time::timeout(Duration::from_secs(5), async { while !marker.exists() { tokio::task::yield_now().await; } }).await.unwrap();
+    fileid_rt::time::timeout(Duration::from_secs(5), async { while !marker.exists() { fileid_rt::task::yield_now().await; } }).await.unwrap();
     lease.retain_memory();
     drop(lease);
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    let server = VlmServer { last_timings: crate::util::sync::Mutex::new(None), process: Some(process), own: None, base_url: url, api_key: "generated-auth".into(), client: build_loopback_client().unwrap(), scheduler: s.clone(), cancel: Arc::new(AtomicBool::new(false)), request_gate: tokio::sync::Mutex::new(()) };
+    let server = VlmServer { last_timings: crate::util::sync::Mutex::new(None), process: Some(process), own: None, base_url: url, api_key: "generated-auth".into(), client: build_loopback_client().unwrap(), scheduler: s.clone(), cancel: Arc::new(AtomicBool::new(false)), request_gate: fileid_rt::sync::Mutex::new(()) };
 
     let probes = write_probes(&root.join("probes")).unwrap();
     let worker = serve(listener, probes.len() * 2 + 2);

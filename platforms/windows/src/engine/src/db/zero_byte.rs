@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 
 pub const ZERO_BYTE_REASON: &str = "File is zero bytes and has no indexable content.";

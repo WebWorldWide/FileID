@@ -24,20 +24,20 @@ async fn original_start_refuses(gguf: &Path, projection: &Path) {
     let after = scheduler.snapshot();
     assert_eq!((before.memory_mb,before.cpu,before.io,before.active,before.waiting),(after.memory_mb,after.cpu,after.io,after.active,after.waiting));
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn preflight_typing_actual_start_missing_weights_never_falls_through() {
     let root = root();
     std::fs::write(root.join("projection.gguf"), b"generated fixture, not weights").unwrap();
     original_start_refuses(&root.join("missing.gguf"), &root.join("projection.gguf")).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn preflight_typing_actual_start_empty_model_never_falls_through() {
     let root = root();
     std::fs::write(root.join("empty.gguf"), b"").unwrap();
     std::fs::write(root.join("projection.gguf"), b"generated fixture, not weights").unwrap();
     original_start_refuses(&root.join("empty.gguf"), &root.join("projection.gguf")).await;
 }
-#[tokio::test]
+#[fileid_rt::test]
 async fn preflight_typing_actual_start_directory_projection_never_falls_through() {
     let root = root();
     std::fs::write(root.join("generated.gguf"), b"generated fixture, not weights").unwrap();
@@ -47,8 +47,8 @@ async fn preflight_typing_actual_start_directory_projection_never_falls_through(
 #[test]
 fn preflight_typing_classifier_keeps_runtime_fallback_distinct_from_host_refusal() {
     let tracker=ProcessTracker::default();
-    assert!(startup_allows_cli_fallback(&anyhow!("runtime binary unavailable"),&tracker));
-    let refused=anyhow::Error::new(HostAdmissionError(anyhow!("available host memory too low"))).context("startup model preflight");
+    assert!(startup_allows_cli_fallback(&format_err!("runtime binary unavailable"),&tracker));
+    let refused=crate::util::error::Error::new(HostAdmissionError(format_err!("available host memory too low"))).context("startup model preflight");
     assert!(!startup_allows_cli_fallback(&refused,&tracker));
     let commands=include_str!("../commands/deep_analyze.rs");
     assert!(commands.contains("if !crate::models::native_admission::startup_allows_cli_fallback("));

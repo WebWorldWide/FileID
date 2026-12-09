@@ -7,7 +7,7 @@
 use super::launch_tuning;
 use super::vlm_server::{Timings, VlmServer};
 use crate::ipc::ModelBenchmark;
-use anyhow::{bail, Context, Result};
+use crate::util::error::{bail, Context, Error, Result};
 use fileid_image::{Image, Layout};
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -213,7 +213,7 @@ pub async fn measure(server: &VlmServer, probes: &[Probe], cancel: &Arc<AtomicBo
             done += 1;
             progress(done, total);
         }
-        Ok::<(), anyhow::Error>(())
+        Ok::<(), Error>(())
     }
     .await;
     measurement.peak_resident_bytes = sampler.finish();

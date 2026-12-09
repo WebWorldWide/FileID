@@ -2,7 +2,7 @@ use crate::{
     ipc::{CatalogHit, CatalogRequest},
     models::clip_space,
 };
-use anyhow::{bail, Result};
+use crate::util::error::{bail, format_err, Result};
 use rusqlite::{params, Connection};
 use std::collections::{HashMap, HashSet};
 
@@ -46,7 +46,7 @@ pub(crate) fn vector(conn: &Connection, request: &CatalogRequest) -> Result<Vec<
     }
     let blob: Vec<u8> = conn.query_row("SELECT e.embedding FROM clip_embeddings e JOIN files f ON f.id=e.file_id WHERE e.file_id=?1 AND e.model=?2 AND f.failed=0", params![request.file_id,clip_space::model_id()], |r| r.get(0))?;
     clip_space::decode(&blob)
-        .ok_or_else(|| anyhow::anyhow!("Invalid or unavailable current-model seed embedding"))
+        .ok_or_else(|| format_err!("Invalid or unavailable current-model seed embedding"))
 }
 
 pub(crate) fn select(hits: Vec<CatalogHit>, limit: usize, files_only: bool) -> Vec<CatalogHit> {

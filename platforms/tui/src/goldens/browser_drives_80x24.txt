@@ -1,0 +1,72 @@
+|FileID   1 Lib   2 Ppl   3 Clean   4 Analyze   5 Tidy   6 Set                   |
+|─┌ Pick a folder to scan ─────────────────────────────────────────────────────┐─|
+|⌕│ → Open a drive   press  Enter                                              │s|
+|┌│This computer                                                               │┐|
+|││3 available location(s)                                                     ││|
+|││  //                                                            · unreadable││|
+|││▌ Backup/                                                       · unreadable││|
+|││  外 付 け /                                                          · unreada││|
+|││                                                                            ││|
+|││                                                                            ││|
+|││                                                                            ││|
+|││                                                                            ││|
+|││                                                                            ││|
+|││                                                                            ││|
+|││                                                                            ││|
+|││                                                                            ││|
+|││                                                                            ││|
+|││                                                                            ││|
+|││                                                                            ││|
+|││                                                                            ││|
+|││                                                                            ││|
+|└│↑↓ move · Enter open drive · Esc cancel                                     │┘|
+|✓└────────────────────────────────────────────────────────────────────────────┘ |
+| ↑↓  move  Bksp  up  d  drives  .  hidden off  s  scan  Esc  cancel             |
+--
+AAAAAABBBAAAAABBBCCCCCBBBCCCCCCCBBBCCCCCCCCCBBBCCCCCCBBBCCCCCBBBBBBBBBBBBBBBBBBB
+DEFFFFFFFFFFFFFFFFFFFFFFFEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEED
+GEHHHHHHHHHHHHHHHHIIIIIIIIJJJJJJJKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEL
+MENNNNNNNNNNNNNKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEIIIIIIIIIIIIIIIIIIIIIIIKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKPPKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKIIIIIIIIIIIIEO
+MEQRSSSSSSSRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRTTTTTTTTTTTTEO
+MEKKPUPUPUPKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKIIIIIIIIIEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+VEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEB
+JJJJLLLLLBJJJJJJLLLBJJJLLLLLLLBJJJLLLLLLLLLLLBJJJLLLLLBJJJJJLLLLLLLBBBBBBBBBBBBB
+--
+A #ffcc00 #141417 b
+B #e6e6ea #141417
+C #91919a #141417
+D #25252c #141417
+E #ffcc00 #1b1b21
+F #ffcc00 #1b1b21 b
+G #a0e2ea #141417
+H black #ffcc00 b
+I #9a9aa4 #1b1b21
+J #ffcc00 #23232b b
+K #e6e6ea #1b1b21
+L #9a9aa4 #141417
+M #5b4c15 #141417
+N #a0e2ea #1b1b21 b
+O #2a2a32 #141417
+P #cfcfd6 #1b1b21
+Q #ffcc00 #352e14 b
+R #e6e6ea #352e14 b
+S #cfcfd6 #352e14 b
+T #9a9aa4 #352e14 b
+U - -
+V #86d9a4 #141417

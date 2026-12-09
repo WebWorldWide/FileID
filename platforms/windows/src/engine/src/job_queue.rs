@@ -43,11 +43,11 @@ impl JobQueue {
     /// Sends every queue change to the app without ever dropping the last one: a full channel makes the forwarder wait, and
     /// bursts of changes collapse into the newest snapshot (each snapshot is the whole queue).
     pub fn forward_to(&self, sink: crate::ipc::sink::Sink) {
-        let (latest, mut changes) = tokio::sync::watch::channel(None::<QueueState>);
+        let (latest, mut changes) = fileid_rt::sync::watch::channel(None::<QueueState>);
         self.on_change(move |state| {
             latest.send_replace(Some(state));
         });
-        tokio::spawn(async move {
+        fileid_rt::spawn(async move {
             while changes.changed().await.is_ok() {
                 let Some(state) = changes.borrow_and_update().clone() else { continue };
                 sink.send(crate::ipc::IpcEvent::now(crate::ipc::EventPayload::QueueState(crate::ipc::Wrap::new(state)))).await;
@@ -185,7 +185,7 @@ mod tests {
         assert!(after_finish > announced);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn the_final_queue_state_survives_a_full_event_channel() {
         use crate::ipc::{EventPayload, IpcEvent};
         let queue = JobQueue::new();
@@ -195,9 +195,9 @@ mod tests {
         let id = queue.push(JobCategory::Scan, "Scan", None);
         queue.promote_next();
         queue.finish(&id);
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        fileid_rt::time::sleep(std::time::Duration::from_millis(100)).await;
         let mut last = None;
-        while let Ok(Some(event)) = tokio::time::timeout(std::time::Duration::from_millis(300), events.recv()).await {
+        while let Ok(Some(event)) = fileid_rt::time::timeout(std::time::Duration::from_millis(300), events.recv()).await {
             if let EventPayload::QueueState(state) = event.payload {
                 last = Some(state.inner);
             }

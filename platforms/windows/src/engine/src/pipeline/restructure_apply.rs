@@ -10,7 +10,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Lines, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use crate::util::error::{bail, ensure, format_err, Context, Result};
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
@@ -140,7 +140,7 @@ impl ShortcutUndoManifest {
                 staging_base.display()
             )
         })?;
-        anyhow::ensure!(
+        ensure!(
             ensure_inside_root(&staging_base, library_root).is_ok()
                 && !has_reparse_point_in_chain(&staging_base, library_root)
                 && std::fs::symlink_metadata(&staging_base)
@@ -199,7 +199,7 @@ impl ShortcutUndoManifest {
         link: &Path,
         source_identity: crate::platform::FileIdentity,
     ) -> Result<PreparedShortcutIntent> {
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity(&self.staging_dir) == Some(self.staging_dir_identity)
                 && std::fs::symlink_metadata(&self.staging_dir)
                     .is_ok_and(|metadata| metadata.file_type().is_dir()),
@@ -234,7 +234,7 @@ impl ShortcutUndoManifest {
         file.sync_all().context("syncing shortcut creation intent")?;
         let identity = crate::platform::file_identity_from_file(&file)
             .context("reading shortcut creation intent identity")?;
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity(&intent_path) == Some(identity)
                 && crate::platform::file_identity(&self.staging_dir)
                     == Some(self.staging_dir_identity),
@@ -252,7 +252,7 @@ impl ShortcutUndoManifest {
         prepared: &mut PreparedShortcutIntent,
         link_identity: crate::platform::FileIdentity,
     ) -> Result<()> {
-        anyhow::ensure!(
+        ensure!(
             prepared.path.parent() == Some(self.staging_dir.as_path())
                 && crate::platform::file_identity(&prepared.path) == Some(prepared.identity)
                 && crate::platform::file_identity(&self.staging_dir)
@@ -265,7 +265,7 @@ impl ShortcutUndoManifest {
         let mut bytes =
             serde_json::to_vec(&prepared.intent).context("serializing staged shortcut intent")?;
         bytes.push(b'\n');
-        anyhow::ensure!(
+        ensure!(
             bytes.len() <= MAX_SHORTCUT_RECORD_BYTES,
             "staged shortcut intent is too large"
         );
@@ -273,7 +273,7 @@ impl ShortcutUndoManifest {
             .write(true)
             .open(&prepared.path)
             .context("opening staged shortcut intent")?;
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity_from_file(&file) == Some(prepared.identity),
             "shortcut creation intent changed while opening for update"
         );
@@ -282,7 +282,7 @@ impl ShortcutUndoManifest {
         file.write_all(&bytes)
             .context("writing staged shortcut intent")?;
         file.sync_all().context("syncing staged shortcut intent")?;
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity(&prepared.path) == Some(prepared.identity)
                 && crate::platform::file_identity(&self.staging_dir)
                     == Some(self.staging_dir_identity),
@@ -333,7 +333,7 @@ impl ShortcutUndoManifest {
     }
 
     fn complete_intent(&self, prepared: &PreparedShortcutIntent) -> Result<()> {
-        anyhow::ensure!(
+        ensure!(
             prepared.path.parent() == Some(self.staging_dir.as_path())
                 && crate::platform::file_identity(&prepared.path) == Some(prepared.identity)
                 && crate::platform::file_identity(&self.staging_dir)
@@ -413,7 +413,7 @@ impl UndoJournal {
         recover_prior_undo_journal(&path, library_root)?;
         let prior_backup = match std::fs::symlink_metadata(&path) {
             Ok(metadata) => {
-                anyhow::ensure!(
+                ensure!(
                     metadata.file_type().is_file(),
                     "undo journal path is not a regular file"
                 );
@@ -586,7 +586,7 @@ fn prior_undo_journal_backups(path: &Path) -> Result<Vec<PathBuf>> {
         };
         let parsed = crate::util::uuid::Uuid::parse_str(suffix)
             .with_context(|| format!("invalid preserved undo journal name {file_name}"))?;
-        anyhow::ensure!(
+        ensure!(
             parsed.to_string() == suffix,
             "preserved undo journal name is not canonical"
         );
@@ -608,7 +608,7 @@ fn headerless_journal_root(library_root: &Path) -> Result<PathBuf> {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = library_root;
-        anyhow::bail!("undo journal predates exact library-root ownership")
+        bail!("undo journal predates exact library-root ownership")
     }
 }
 
@@ -621,7 +621,7 @@ fn validate_owned_undo_scan(scan: &UndoJournalScan, library_root: &Path) -> Resu
         .with_context(|| format!("library root {}", library_root.display()))?;
     let canonical_recorded = canonicalize_safely(&recorded_root)
         .with_context(|| format!("recorded library root {}", recorded_root.display()))?;
-    anyhow::ensure!(
+    ensure!(
         paths_equal(
             &canonical_root.to_string_lossy(),
             &canonical_recorded.to_string_lossy()
@@ -634,7 +634,7 @@ fn validate_owned_undo_scan(scan: &UndoJournalScan, library_root: &Path) -> Resu
 fn regular_file_identity(path: &Path, label: &str) -> Result<crate::platform::FileIdentity> {
     let metadata = std::fs::symlink_metadata(path)
         .with_context(|| format!("inspecting {label} {}", path.display()))?;
-    anyhow::ensure!(
+    ensure!(
         metadata.file_type().is_file(),
         "{label} is not a regular file"
     );
@@ -660,7 +660,7 @@ fn recover_prior_undo_journal(path: &Path, library_root: &Path) -> Result<()> {
     if backups.is_empty() {
         return Ok(());
     }
-    anyhow::ensure!(
+    ensure!(
         backups.len() == 1,
         "multiple preserved undo journals make crash recovery ambiguous"
     );
@@ -678,12 +678,12 @@ fn recover_prior_undo_journal(path: &Path, library_root: &Path) -> Result<()> {
         None
     };
 
-    anyhow::ensure!(
+    ensure!(
         crate::platform::file_identity(backup) == Some(backup_identity),
         "preserved undo journal changed during recovery"
     );
     if let Some(scan) = current_scan.as_ref().filter(|scan| !scan.spans.is_empty()) {
-        anyhow::ensure!(
+        ensure!(
             scan.version == Some(UNDO_JOURNAL_VERSION),
             "current and preserved undo journals both contain work without recoverable identity evidence"
         );
@@ -695,14 +695,14 @@ fn recover_prior_undo_journal(path: &Path, library_root: &Path) -> Result<()> {
             == Some(source_identity);
         let not_moved =
             crate::platform::file_identity(Path::new(&first.to)) == Some(source_identity);
-        anyhow::ensure!(
+        ensure!(
             moved ^ not_moved,
             "current and preserved undo journals both contain work; filesystem state is ambiguous"
         );
         if moved {
             let current_identity =
                 current_identity.context("current undo journal disappeared during recovery")?;
-            anyhow::ensure!(
+            ensure!(
                 crate::platform::file_identity(path) == Some(current_identity)
                     && crate::platform::file_identity(backup) == Some(backup_identity),
                 "undo journal changed during committed replacement recovery"
@@ -717,7 +717,7 @@ fn recover_prior_undo_journal(path: &Path, library_root: &Path) -> Result<()> {
         }
     }
     if let Some(identity) = current_identity {
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity(path) == Some(identity),
             "current undo journal changed during recovery"
         );
@@ -726,7 +726,7 @@ fn recover_prior_undo_journal(path: &Path, library_root: &Path) -> Result<()> {
     }
     crate::util::rename_no_replace(backup, path)
         .with_context(|| format!("restoring preserved undo journal {}", backup.display()))?;
-    anyhow::ensure!(
+    ensure!(
         crate::platform::file_identity(path) == Some(backup_identity),
         "restored undo journal identity changed during recovery"
     );
@@ -786,10 +786,10 @@ fn scan_undo_journal_spans(path: &Path) -> Result<Option<UndoJournalScan>> {
         if offset == 0
             && let Ok(header) = serde_json::from_slice::<UndoJournalHeader>(&buf[..body_len]) {
                 if !matches!(header.version, 2 | UNDO_JOURNAL_VERSION) {
-                    anyhow::bail!("unsupported undo journal version {}", header.version);
+                    bail!("unsupported undo journal version {}", header.version);
                 }
                 if header.library_root.trim().is_empty() {
-                    anyhow::bail!("undo journal has an empty library root");
+                    bail!("undo journal has an empty library root");
                 }
                 version = Some(header.version);
                 library_root = Some(PathBuf::from(header.library_root));
@@ -822,7 +822,7 @@ fn scan_undo_journal_spans(path: &Path) -> Result<Option<UndoJournalScan>> {
                 );
                 break;
             }
-            anyhow::bail!(
+            bail!(
                 "undo journal corrupt at byte {offset}: refusing a partial undo of {} valid entries",
                 spans.len()
             );
@@ -844,7 +844,7 @@ fn scan_shortcut_undo_manifest(path: &Path) -> Result<Option<ShortcutUndoManifes
                 .with_context(|| format!("inspecting shortcut undo manifest {}", path.display()));
         }
     };
-    anyhow::ensure!(
+    ensure!(
         metadata.file_type().is_file(),
         "shortcut undo manifest is not a regular file"
     );
@@ -857,7 +857,7 @@ fn scan_shortcut_undo_manifest(path: &Path) -> Result<Option<ShortcutUndoManifes
                 .with_context(|| format!("opening shortcut undo manifest {}", path.display()));
         }
     };
-    anyhow::ensure!(
+    ensure!(
         crate::platform::file_identity_from_file(&file) == Some(expected_identity),
         "shortcut undo manifest changed while opening"
     );
@@ -868,13 +868,13 @@ fn scan_shortcut_undo_manifest(path: &Path) -> Result<Option<ShortcutUndoManifes
         &mut buffer,
         "reading shortcut undo manifest header",
     )?;
-    anyhow::ensure!(
+    ensure!(
         header_len > 0 && buffer.last() == Some(&b'\n'),
         "shortcut undo manifest has a truncated header"
     );
     let header: ShortcutUndoHeader = serde_json::from_slice(&buffer[..header_len - 1])
         .context("parsing shortcut undo manifest header")?;
-    anyhow::ensure!(
+    ensure!(
         matches!(header.version, 2 | SHORTCUT_UNDO_MANIFEST_VERSION),
         "unsupported shortcut undo manifest version {}",
         header.version
@@ -908,7 +908,7 @@ fn scan_shortcut_undo_manifest(path: &Path) -> Result<Option<ShortcutUndoManifes
             offset += length as u64;
             continue;
         }
-        anyhow::bail!(
+        bail!(
             "shortcut undo manifest corrupt at byte {offset}: refusing partial cleanup"
         );
     }
@@ -929,7 +929,7 @@ fn read_bounded_shortcut_line<R: BufRead>(
     buffer.clear();
     let mut bounded = (&mut *reader).take((MAX_SHORTCUT_RECORD_BYTES + 1) as u64);
     let length = std::io::BufRead::read_until(&mut bounded, b'\n', buffer).context(context)?;
-    anyhow::ensure!(
+    ensure!(
         length <= MAX_SHORTCUT_RECORD_BYTES,
         "shortcut undo record exceeds the {} byte limit",
         MAX_SHORTCUT_RECORD_BYTES
@@ -944,7 +944,7 @@ fn read_shortcut_entry_at(
 ) -> Result<ShortcutUndoEntry> {
     use std::io::{Read as _, Seek as _};
 
-    anyhow::ensure!(
+    ensure!(
         len as usize <= MAX_SHORTCUT_RECORD_BYTES,
         "shortcut undo entry exceeds the bounded record limit"
     );
@@ -967,7 +967,7 @@ fn read_shortcut_intent(
 
     let metadata = std::fs::symlink_metadata(path)
         .with_context(|| format!("inspecting shortcut intent {}", path.display()))?;
-    anyhow::ensure!(
+    ensure!(
         metadata.file_type().is_file()
             && metadata.len() <= u64::try_from(MAX_SHORTCUT_RECORD_BYTES).unwrap_or(u64::MAX),
         "shortcut intent is not a bounded regular file"
@@ -975,7 +975,7 @@ fn read_shortcut_intent(
     let expected_identity =
         crate::platform::file_identity(path).context("reading shortcut intent identity")?;
     let mut file = File::open(path).context("opening shortcut intent")?;
-    anyhow::ensure!(
+    ensure!(
         crate::platform::file_identity_from_file(&file) == Some(expected_identity),
         "shortcut intent changed while opening"
     );
@@ -984,7 +984,7 @@ fn read_shortcut_intent(
         .take((MAX_SHORTCUT_RECORD_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
         .context("reading shortcut intent")?;
-    anyhow::ensure!(
+    ensure!(
         !bytes.is_empty()
             && bytes.len() <= MAX_SHORTCUT_RECORD_BYTES
             && bytes.last() == Some(&b'\n'),
@@ -994,7 +994,7 @@ fn read_shortcut_intent(
         serde_json::from_slice(&bytes[..bytes.len() - 1]).context("parsing shortcut intent")?;
     let operation_id = crate::util::uuid::Uuid::parse_str(&intent.operation_id)
         .context("shortcut intent has an invalid operation id")?;
-    anyhow::ensure!(
+    ensure!(
         operation_id.to_string() == intent.operation_id
             && intent.operation_id == expected_operation_id
             && intent.version == SHORTCUT_UNDO_INTENT_VERSION
@@ -1006,7 +1006,7 @@ fn read_shortcut_intent(
     );
     let expected_staging_link =
         expected_staging_dir.join(format!("{}.link", intent.operation_id));
-    anyhow::ensure!(
+    ensure!(
         paths_equal(
             &intent.staging_link,
             &expected_staging_link.to_string_lossy()
@@ -1017,12 +1017,12 @@ fn read_shortcut_intent(
     let final_parent = final_link
         .parent()
         .context("shortcut intent destination has no parent")?;
-    anyhow::ensure!(
+    ensure!(
         ensure_inside_root(final_parent, canonical_root).is_ok()
             && !has_reparse_point_in_chain(final_parent, canonical_root),
         "shortcut intent destination is not safely contained by the selected library root"
     );
-    anyhow::ensure!(
+    ensure!(
         crate::platform::file_identity(path) == Some(expected_identity),
         "shortcut intent changed while reading"
     );
@@ -1054,7 +1054,7 @@ fn shortcut_staging_context(
     let expected = canonical_root
         .join(".fileid-restructure-shortcut-staging")
         .join(token);
-    anyhow::ensure!(
+    ensure!(
         paths_equal(&staging_dir.to_string_lossy(), &expected.to_string_lossy()),
         "shortcut staging directory does not match the manifest token and library root"
     );
@@ -1062,7 +1062,7 @@ fn shortcut_staging_context(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error).context("inspecting shortcut staging directory"),
         Ok(metadata) => {
-            anyhow::ensure!(
+            ensure!(
                 metadata.file_type().is_dir()
                     && ensure_inside_root(&staging_dir, canonical_root).is_ok()
                     && !has_reparse_point_in_chain(&staging_dir, canonical_root)
@@ -1090,7 +1090,7 @@ fn recover_shortcut_intents(
         .context("enumerating shortcut staging directory")?
         .enumerate()
     {
-        anyhow::ensure!(
+        ensure!(
             index < MAX_SHORTCUT_STAGING_ENTRIES,
             "shortcut staging directory exceeds the {} entry limit",
             MAX_SHORTCUT_STAGING_ENTRIES
@@ -1104,7 +1104,7 @@ fn recover_shortcut_intents(
         if let Some(operation_id) = name.strip_suffix(".intent.json") {
             let parsed = crate::util::uuid::Uuid::parse_str(operation_id)
                 .context("shortcut intent filename is not a UUID")?;
-            anyhow::ensure!(
+            ensure!(
                 parsed.to_string() == operation_id,
                 "shortcut intent filename is not a canonical UUID"
             );
@@ -1112,13 +1112,13 @@ fn recover_shortcut_intents(
         } else if let Some(operation_id) = name.strip_suffix(".link") {
             let parsed = crate::util::uuid::Uuid::parse_str(operation_id)
                 .context("staged shortcut filename is not a UUID")?;
-            anyhow::ensure!(
+            ensure!(
                 parsed.to_string() == operation_id,
                 "staged shortcut filename is not a canonical UUID"
             );
             staged_operation_ids.insert(operation_id.to_string());
         } else {
-            anyhow::bail!("shortcut staging directory contains an unexpected entry");
+            bail!("shortcut staging directory contains an unexpected entry");
         }
     }
 
@@ -1128,12 +1128,12 @@ fn recover_shortcut_intents(
     for (operation_id, path) in intent_paths {
         let intent =
             read_shortcut_intent(&path, &operation_id, &staging_dir, token, canonical_root)?;
-        anyhow::ensure!(
+        ensure!(
             intent_operation_ids.insert(operation_id),
             "shortcut staging directory contains a duplicate intent"
         );
         let key = claimed_destination_key(Path::new(&intent.intent.staging_link));
-        anyhow::ensure!(
+        ensure!(
             intent_by_staging_key.insert(key, intents.len()).is_none(),
             "shortcut intents claim the same staged path"
         );
@@ -1157,7 +1157,7 @@ fn recover_shortcut_intents(
             .context("committed staged shortcut has an invalid filename")?;
         let parsed = crate::util::uuid::Uuid::parse_str(operation_id)
             .context("committed staged shortcut filename is not a UUID")?;
-        anyhow::ensure!(
+        ensure!(
             parsed.to_string() == operation_id
                 && staging_path.parent() == Some(staging_dir.as_path())
                 && paths_equal(staging_link, &staging_dir.join(format!("{operation_id}.link")).to_string_lossy())
@@ -1169,7 +1169,7 @@ fn recover_shortcut_intents(
             continue;
         };
         let intent = &mut intents[intent_index];
-        anyhow::ensure!(
+        ensure!(
             paths_equal(staging_link, &intent.intent.staging_link)
                 && entry.file_id == intent.intent.file_id
                 && paths_equal(&entry.source, &intent.intent.source)
@@ -1178,13 +1178,13 @@ fn recover_shortcut_intents(
                 && intent.intent.staging_link_identity == Some(entry.link_identity),
             "committed shortcut entry does not match its pending intent"
         );
-        anyhow::ensure!(
+        ensure!(
             !intent.committed,
             "shortcut manifest contains duplicate committed staging entries"
         );
         intent.committed = true;
     }
-    anyhow::ensure!(
+    ensure!(
         staged_operation_ids
             .iter()
             .all(|operation_id| {
@@ -1196,7 +1196,7 @@ fn recover_shortcut_intents(
 
     let mut recovered = 0u32;
     for intent in intents {
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity(&staging_dir) == Some(staging_identity),
             "shortcut staging directory changed during recovery"
         );
@@ -1220,7 +1220,7 @@ fn recover_shortcut_intents(
                 }
             }
         }
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity(&intent.path) == Some(intent.identity)
                 && crate::platform::file_identity(&staging_dir) == Some(staging_identity),
             "shortcut intent changed during recovery"
@@ -1241,7 +1241,7 @@ fn cleanup_shortcut_staging_dir(
     else {
         return Ok(());
     };
-    anyhow::ensure!(
+    ensure!(
         std::fs::read_dir(&staging_dir)
             .context("checking completed shortcut staging directory")?
             .next()
@@ -1361,7 +1361,7 @@ impl Iterator for ReverseShortcutUndoIter {
 
 fn shortcut_manifest_path(dir: &Path, token: &str) -> Result<PathBuf> {
     let parsed = crate::util::uuid::Uuid::parse_str(token).context("invalid shortcut undo token")?;
-    anyhow::ensure!(
+    ensure!(
         parsed.to_string() == token,
         "shortcut undo token must use canonical UUID form"
     );
@@ -1381,28 +1381,28 @@ fn read_shortcut_undo_receipt(path: &Path) -> Result<Option<ShortcutUndoReceipt>
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error).context("reading shortcut undo receipt metadata"),
     };
-    anyhow::ensure!(
+    ensure!(
         metadata.file_type().is_file() && metadata.len() <= 64 * 1024,
         "shortcut undo receipt must be a bounded regular file"
     );
     let expected_identity = crate::platform::file_identity(path)
         .context("reading shortcut undo receipt identity")?;
     let mut file = File::open(path).context("opening shortcut undo receipt")?;
-    anyhow::ensure!(
+    ensure!(
         crate::platform::file_identity_from_file(&file) == Some(expected_identity),
         "shortcut undo receipt changed while opening"
     );
     let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
     file.read_to_end(&mut bytes)
         .context("reading shortcut undo receipt")?;
-    anyhow::ensure!(
+    ensure!(
         bytes.last() == Some(&b'\n')
             && crate::platform::file_identity(path) == Some(expected_identity),
         "shortcut undo receipt is truncated or changed"
     );
     let receipt = serde_json::from_slice::<ShortcutUndoReceipt>(&bytes[..bytes.len() - 1])
         .context("parsing shortcut undo receipt")?;
-    anyhow::ensure!(
+    ensure!(
         receipt.version == SHORTCUT_UNDO_RECEIPT_VERSION,
         "unsupported shortcut undo receipt version {}",
         receipt.version
@@ -1418,7 +1418,7 @@ fn write_shortcut_undo_receipt(
         .with_context(|| format!("creating shortcut undo directory {}", dir.display()))?;
     let path = shortcut_receipt_path(dir, &receipt.token)?;
     if let Some(existing) = read_shortcut_undo_receipt(&path)? {
-        anyhow::ensure!(
+        ensure!(
             existing == *receipt,
             "shortcut undo receipt conflicts with the completed operation"
         );
@@ -1453,7 +1453,7 @@ fn write_shortcut_undo_receipt(
     if let Err(error) = write_result {
         let _ = std::fs::remove_file(&temp);
         if let Some(existing) = read_shortcut_undo_receipt(&path)? {
-            anyhow::ensure!(
+            ensure!(
                 existing == *receipt,
                 "shortcut undo receipt conflicts with the completed operation"
             );
@@ -1461,7 +1461,7 @@ fn write_shortcut_undo_receipt(
         }
         return Err(error);
     }
-    anyhow::ensure!(
+    ensure!(
         read_shortcut_undo_receipt(&path)?.as_ref() == Some(receipt),
         "published shortcut undo receipt did not validate"
     );
@@ -1487,7 +1487,7 @@ impl ExistingShortcutIndex {
         parent: &Path,
         expected_source: crate::platform::FileIdentity,
     ) -> Result<Option<PathBuf>> {
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity(source) == Some(expected_source),
             "shortcut source changed during existing-link inspection"
         );
@@ -1599,12 +1599,12 @@ impl ForwardBatchPreflight<'_> {
     }
 
     pub(crate) fn validate(&mut self, move_: &RestructureMove) -> Result<PreflightOutcome> {
-        anyhow::ensure!(move_.file_id > 0, "move file ID must be positive");
-        anyhow::ensure!(
+        ensure!(move_.file_id > 0, "move file ID must be positive");
+        ensure!(
             self.file_ids.insert(move_.file_id),
             "plan contains a duplicate file ID"
         );
-        anyhow::ensure!(
+        ensure!(
             !move_.source.is_empty()
                 && !move_.destination.is_empty()
                 && !move_.source.contains('\0')
@@ -1614,11 +1614,11 @@ impl ForwardBatchPreflight<'_> {
 
         let source = Path::new(&move_.source);
         let destination = Path::new(&move_.destination);
-        anyhow::ensure!(
+        ensure!(
             source.is_absolute() && destination.is_absolute(),
             "move paths must be absolute"
         );
-        anyhow::ensure!(
+        ensure!(
             !paths_equal(&move_.source, &move_.destination),
             "plan contains a no-op move"
         );
@@ -1633,13 +1633,13 @@ impl ForwardBatchPreflight<'_> {
                 Ok(m) => m,
                 Err(_) => return Ok(PreflightOutcome::Stale("planned source is unavailable")),
             };
-        anyhow::ensure!(
+        ensure!(
             !source_metadata.file_type().is_symlink(),
             "planned source must not be a symbolic link"
         );
         let canonical_source =
             std::fs::canonicalize(source).context("canonicalizing planned source")?;
-        anyhow::ensure!(
+        ensure!(
             self.sources
                 .insert(claimed_destination_key(&canonical_source)),
             "plan contains a duplicate source"
@@ -1669,20 +1669,20 @@ impl ForwardBatchPreflight<'_> {
         }
 
         let Some(name) = destination.file_name().and_then(|name| name.to_str()) else {
-            anyhow::bail!("planned destination must name a file");
+            bail!("planned destination must name a file");
         };
         if !crate::util::path_safety::is_safe_filename(name) {
             return Ok(PreflightOutcome::Stale("planned destination name can't be used here"));
         }
         let normalized_destination =
             crate::util::path_safety::canonicalize_for_containment(destination);
-        anyhow::ensure!(
+        ensure!(
             self.destinations
                 .insert(claimed_destination_key(&normalized_destination)),
             "plan contains a duplicate destination"
         );
         if let Some(parent) = destination.parent() {
-            anyhow::ensure!(
+            ensure!(
                 !has_reparse_point_in_chain(parent, &self.canonical_root),
                 "planned destination parent contains a reparse point"
             );
@@ -1795,7 +1795,7 @@ impl RestructureApply {
     }
 
     pub(crate) fn begin_forward_preflight(&self) -> Result<ForwardBatchPreflight<'_>> {
-        anyhow::ensure!(
+        ensure!(
             self.library_root.is_absolute() && self.library_root.is_dir(),
             "restructure library root must be an existing absolute directory"
         );
@@ -1840,7 +1840,7 @@ impl RestructureApply {
     where
         I: IntoIterator<Item = Result<RestructureMove>>,
     {
-        anyhow::ensure!(
+        ensure!(
             self.library_root.is_absolute() && self.library_root.is_dir(),
             "restructure library root must be an existing absolute directory"
         );
@@ -2196,7 +2196,7 @@ impl RestructureApply {
             #[cfg(not(test))]
             let inject_shortcut_commit_failure = false;
             let result = if inject_move_failure {
-                Err(ApplyError::Other(anyhow::anyhow!(
+                Err(ApplyError::Other(format_err!(
                     "injected move failure after journal append"
                 )))
             } else if self.use_symlinks {
@@ -2404,7 +2404,7 @@ impl RestructureApply {
             &canonical_recorded_root.to_string_lossy(),
             &canonical_root.to_string_lossy(),
         ) {
-            anyhow::bail!("undo journal belongs to a different library root");
+            bail!("undo journal belongs to a different library root");
         }
         if total == 0 {
             std::fs::remove_file(&path)
@@ -2432,7 +2432,7 @@ impl RestructureApply {
             if ensure_inside_root(Path::new(&entry.source), &canonical_root).is_err()
                 || ensure_inside_root(Path::new(&entry.destination), &canonical_root).is_err()
             {
-                anyhow::bail!("undo journal belongs to a different library root");
+                bail!("undo journal belongs to a different library root");
             }
         }
         let file = File::open(&path)
@@ -2468,13 +2468,13 @@ impl RestructureApply {
         let canonical_root = canonicalize_safely(&self.library_root)
             .with_context(|| format!("library root {}", self.library_root.display()))?;
         if let Some(receipt) = read_shortcut_undo_receipt(&receipt_path)? {
-            anyhow::ensure!(
+            ensure!(
                 receipt.token == token,
                 "shortcut undo receipt token does not match the requested token"
             );
             let recorded_root = canonicalize_safely(Path::new(&receipt.library_root))
                 .context("canonicalizing shortcut undo receipt library root")?;
-            anyhow::ensure!(
+            ensure!(
                 paths_equal(
                     &recorded_root.to_string_lossy(),
                     &canonical_root.to_string_lossy()
@@ -2492,16 +2492,16 @@ impl RestructureApply {
             });
         }
         let Some(scan) = scan_shortcut_undo_manifest(&manifest_path)? else {
-            anyhow::bail!("shortcut undo token was not found");
+            bail!("shortcut undo token was not found");
         };
 
-        anyhow::ensure!(
+        ensure!(
             scan.header.token == token,
             "shortcut undo manifest token does not match the requested token"
         );
         let recorded_root = canonicalize_safely(Path::new(&scan.header.library_root))
             .context("canonicalizing shortcut undo manifest library root")?;
-        anyhow::ensure!(
+        ensure!(
             paths_equal(
                 &recorded_root.to_string_lossy(),
                 &canonical_root.to_string_lossy()
@@ -2569,7 +2569,7 @@ impl RestructureApply {
         }
 
         if !cancelled && failed == 0 {
-            anyhow::ensure!(
+            ensure!(
                 crate::platform::file_identity(&manifest_path) == Some(manifest_identity),
                 "shortcut undo manifest changed during replay"
             );
@@ -2650,7 +2650,7 @@ fn should_emit_apply_progress(processed: usize, total: usize, interval: usize) -
 #[cfg_attr(not(windows), allow(dead_code))]
 enum ApplyError {
     Privilege(String),
-    Other(anyhow::Error),
+    Other(crate::util::error::Error),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2672,7 +2672,7 @@ fn shortcut_link_identity(link: &Path) -> Result<crate::platform::FileIdentity> 
 
     let link_ext = crate::util::path_safety::to_extended_length(link);
     let metadata = std::fs::symlink_metadata(&link_ext).context("reading shortcut metadata")?;
-    anyhow::ensure!(
+    ensure!(
         metadata.file_type().is_symlink(),
         "shortcut path is not a symbolic link"
     );
@@ -2692,7 +2692,7 @@ fn shortcut_link_identity(link: &Path) -> Result<crate::platform::FileIdentity> 
             None,
         )?
     };
-    anyhow::ensure!(!handle.is_invalid(), "opening shortcut without following it");
+    ensure!(!handle.is_invalid(), "opening shortcut without following it");
     let link_file = unsafe { File::from_raw_handle(handle.0 as _) };
     let raw_handle = HANDLE(link_file.as_raw_handle());
     let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
@@ -2706,7 +2706,7 @@ fn shortcut_link_identity(link: &Path) -> Result<crate::platform::FileIdentity> 
         )?;
     }
     const IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
-    anyhow::ensure!(
+    ensure!(
         tag.ReparseTag == IO_REPARSE_TAG_SYMLINK,
         "shortcut path is not a symbolic link"
     );
@@ -2719,7 +2719,7 @@ fn shortcut_link_identity(link: &Path) -> Result<crate::platform::FileIdentity> 
     use std::os::unix::fs::MetadataExt;
 
     let metadata = std::fs::symlink_metadata(link).context("reading shortcut metadata")?;
-    anyhow::ensure!(
+    ensure!(
         metadata.file_type().is_symlink(),
         "shortcut path is not a symbolic link"
     );
@@ -2748,7 +2748,7 @@ fn remove_recorded_shortcut(
     };
 
     let parent = link.parent().context("shortcut has no parent")?;
-    anyhow::ensure!(
+    ensure!(
         ensure_inside_root(parent, canonical_root).is_ok()
             && !has_reparse_point_in_chain(parent, canonical_root),
         "shortcut path is not safely contained by the selected library root"
@@ -2759,11 +2759,11 @@ fn remove_recorded_shortcut(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error).context("reading shortcut metadata"),
     };
-    anyhow::ensure!(
+    ensure!(
         metadata.file_type().is_symlink(),
         "recorded shortcut path is occupied by a non-shortcut"
     );
-    anyhow::ensure!(
+    ensure!(
         crate::platform::file_identity(source) == Some(expected_source)
             && symlink_target_matches(link, source)?,
         "recorded shortcut no longer points to the original file"
@@ -2772,13 +2772,13 @@ fn remove_recorded_shortcut(
     let expected_parent = crate::platform::file_identity(parent)
         .context("reading shortcut parent identity")?;
     let parent_handle = crate::util::path_safety::open_windows_directory_lock(parent)?;
-    anyhow::ensure!(
+    ensure!(
         crate::platform::file_identity_from_file(&parent_handle) == Some(expected_parent)
             && crate::platform::file_identity(parent) == Some(expected_parent),
         "shortcut parent changed during validation"
     );
     let held_parent = crate::util::path_safety::windows_handle_path(&parent_handle)?;
-    anyhow::ensure!(
+    ensure!(
         ci_starts_with(&held_parent, canonical_root),
         "shortcut parent escaped the selected library root"
     );
@@ -2799,7 +2799,7 @@ fn remove_recorded_shortcut(
             None,
         )?
     };
-    anyhow::ensure!(!handle.is_invalid(), "opening recorded shortcut");
+    ensure!(!handle.is_invalid(), "opening recorded shortcut");
     let link_file = unsafe { File::from_raw_handle(handle.0 as _) };
     let raw_handle = HANDLE(link_file.as_raw_handle());
     let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
@@ -2813,12 +2813,12 @@ fn remove_recorded_shortcut(
         )?;
     }
     const IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
-    anyhow::ensure!(
+    ensure!(
         tag.ReparseTag == IO_REPARSE_TAG_SYMLINK
             && crate::platform::file_identity_from_file(&link_file) == Some(expected_link),
         "recorded shortcut path is not the original symbolic link"
     );
-    anyhow::ensure!(
+    ensure!(
         crate::platform::file_identity_from_file(&parent_handle) == Some(expected_parent)
             && crate::platform::file_identity(parent) == Some(expected_parent)
             && crate::platform::file_identity(source) == Some(expected_source)
@@ -2857,17 +2857,17 @@ fn remove_recorded_shortcut(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error).context("reading shortcut metadata"),
     };
-    anyhow::ensure!(
+    ensure!(
         metadata.file_type().is_symlink(),
         "recorded shortcut path is occupied by a non-shortcut"
     );
-    anyhow::ensure!(
+    ensure!(
         shortcut_link_identity(link)? == expected_link
             && crate::platform::file_identity(source) == Some(expected_source)
             && symlink_target_matches(link, source)?,
         "recorded shortcut is no longer the original link to the original file"
     );
-    anyhow::ensure!(
+    ensure!(
         shortcut_link_identity(link)? == expected_link,
         "recorded shortcut changed during validation"
     );
@@ -2909,7 +2909,7 @@ fn create_recorded_shortcut(
         {
             return Ok(SymlinkOutcome::AlreadyPresent);
         }
-        return Err(ApplyError::Other(anyhow::anyhow!(
+        return Err(ApplyError::Other(format_err!(
             "shortcut destination is already occupied"
         )));
     }
@@ -2927,7 +2927,7 @@ fn create_recorded_shortcut(
     ) {
         Ok(SymlinkOutcome::Created) => {}
         Ok(SymlinkOutcome::AlreadyPresent) => {
-            return Err(ApplyError::Other(anyhow::anyhow!(
+            return Err(ApplyError::Other(format_err!(
                 "shortcut staging path was unexpectedly occupied; recovery evidence was preserved"
             )));
         }
@@ -2961,7 +2961,7 @@ fn create_recorded_shortcut(
     }
 
     let commit = if force_manifest_commit_failure {
-        Err(anyhow::anyhow!(
+        Err(format_err!(
             "injected shortcut manifest commit failure"
         ))
     } else {
@@ -3053,14 +3053,14 @@ fn rename_staged_shortcut(
 
     let staged_parent = staged_link.parent().context("staged shortcut has no parent")?;
     let final_parent = final_link.parent().context("shortcut destination has no parent")?;
-    anyhow::ensure!(
+    ensure!(
         ensure_inside_root(staged_parent, canonical_root).is_ok()
             && ensure_inside_root(final_parent, canonical_root).is_ok()
             && !has_reparse_point_in_chain(staged_parent, canonical_root)
             && !has_reparse_point_in_chain(final_parent, canonical_root),
         "staged shortcut rename escaped the selected library root"
     );
-    anyhow::ensure!(
+    ensure!(
         crate::platform::file_identity(source) == Some(expected_source)
             && symlink_target_matches(staged_link, source)?,
         "staged shortcut no longer points to the original source"
@@ -3083,7 +3083,7 @@ fn rename_staged_shortcut(
             None,
         )?
     };
-    anyhow::ensure!(!handle.is_invalid(), "opening staged shortcut");
+    ensure!(!handle.is_invalid(), "opening staged shortcut");
     let staged_file = unsafe { File::from_raw_handle(handle.0 as _) };
     let raw_handle = HANDLE(staged_file.as_raw_handle());
     let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
@@ -3096,7 +3096,7 @@ fn rename_staged_shortcut(
         )?;
     }
     const IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
-    anyhow::ensure!(
+    ensure!(
         tag.ReparseTag == IO_REPARSE_TAG_SYMLINK
             && crate::platform::file_identity_from_file(&staged_file) == Some(expected_link),
         "staged shortcut is not the recorded symbolic link"
@@ -3105,7 +3105,7 @@ fn rename_staged_shortcut(
     let expected_parent = crate::platform::file_identity(final_parent)
         .context("reading shortcut destination parent identity")?;
     let parent_handle = crate::util::path_safety::open_windows_directory_lock(final_parent)?;
-    anyhow::ensure!(
+    ensure!(
         crate::platform::file_identity_from_file(&parent_handle) == Some(expected_parent)
             && crate::platform::file_identity(final_parent) == Some(expected_parent)
             && ci_starts_with(
@@ -3140,7 +3140,7 @@ fn rename_staged_shortcut(
             u32::try_from(byte_len)?,
         )?;
     }
-    anyhow::ensure!(
+    ensure!(
         crate::platform::file_identity_from_file(&staged_file) == Some(expected_link)
             && shortcut_link_identity(final_link)? == expected_link
             && crate::platform::file_identity(source) == Some(expected_source)
@@ -3163,7 +3163,7 @@ fn rename_staged_shortcut(
     let final_parent = final_link.parent().context("shortcut destination has no parent")?;
     ensure_inside_root(staged_parent, canonical_root)?;
     ensure_inside_root(final_parent, canonical_root)?;
-    anyhow::ensure!(
+    ensure!(
         shortcut_link_identity(staged_link)? == expected_link
             && crate::platform::file_identity(source) == Some(expected_source)
             && symlink_target_matches(staged_link, source)?,
@@ -3171,7 +3171,7 @@ fn rename_staged_shortcut(
     );
     crate::util::rename_no_replace(staged_link, final_link)
         .context("publishing staged shortcut")?;
-    anyhow::ensure!(
+    ensure!(
         shortcut_link_identity(final_link)? == expected_link
             && crate::platform::file_identity(source) == Some(expected_source)
             && symlink_target_matches(final_link, source)?,
@@ -3210,9 +3210,9 @@ fn move_file(
                 None,
             )?
         };
-        anyhow::ensure!(!handle.is_invalid(), "open restructure source");
+        ensure!(!handle.is_invalid(), "open restructure source");
         let source_file = unsafe { File::from_raw_handle(handle.0 as _) };
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity_from_file(&source_file) == Some(expected),
             "restructure source changed during validation"
         );
@@ -3221,13 +3221,13 @@ fn move_file(
         let expected_parent = crate::platform::file_identity(destination_parent)
             .context("read restructure destination parent identity")?;
         let parent_handle = crate::util::path_safety::open_windows_directory_lock(destination_parent)?;
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity_from_file(&parent_handle) == Some(expected_parent)
                 && crate::platform::file_identity(destination_parent) == Some(expected_parent),
             "restructure destination parent changed during validation"
         );
         let held_parent = crate::util::path_safety::windows_handle_path(&parent_handle)?;
-        anyhow::ensure!(
+        ensure!(
             ci_starts_with(&held_parent, canonical_root),
             "restructure destination parent escaped the authorized library root"
         );
@@ -3277,17 +3277,17 @@ fn make_symlink(
 
     let source = Path::new(src);
     let Some(parent) = dst.parent() else {
-        return Err(ApplyError::Other(anyhow::anyhow!(
+        return Err(ApplyError::Other(format_err!(
             "shortcut destination has no parent"
         )));
     };
     let result = (|| -> Result<SymlinkOutcome> {
-        anyhow::ensure!(
+        ensure!(
             ensure_inside_root(dst, canonical_root).is_ok()
                 && !has_reparse_point_in_chain(parent, canonical_root),
             "shortcut destination is not safely contained by the selected library root"
         );
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity(source) == Some(expected_source),
             "shortcut source changed during validation"
         );
@@ -3295,13 +3295,13 @@ fn make_symlink(
         let expected_parent = crate::platform::file_identity(parent)
             .context("read shortcut destination parent identity")?;
         let parent_handle = crate::util::path_safety::open_windows_directory_lock(parent)?;
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity_from_file(&parent_handle) == Some(expected_parent)
                 && crate::platform::file_identity(parent) == Some(expected_parent),
             "shortcut destination parent changed during validation"
         );
         let held_parent = crate::util::path_safety::windows_handle_path(&parent_handle)?;
-        anyhow::ensure!(
+        ensure!(
             ci_starts_with(&held_parent, canonical_root),
             "shortcut destination parent escaped the selected library root"
         );
@@ -3320,9 +3320,9 @@ fn make_symlink(
                 None,
             )?
         };
-        anyhow::ensure!(!source_handle.is_invalid(), "open shortcut source");
+        ensure!(!source_handle.is_invalid(), "open shortcut source");
         let source_file = unsafe { File::from_raw_handle(source_handle.0 as _) };
-        anyhow::ensure!(
+        ensure!(
             crate::platform::file_identity_from_file(&source_file) == Some(expected_source),
             "shortcut source changed while acquiring its lock"
         );
@@ -3333,7 +3333,7 @@ fn make_symlink(
             if metadata.file_type().is_symlink() && symlink_target_matches(dst, source)? {
                 return Ok(SymlinkOutcome::AlreadyPresent);
             }
-            anyhow::bail!("shortcut destination is already occupied");
+            bail!("shortcut destination is already occupied");
         }
 
         let dst_ext = crate::util::path_safety::to_extended_length(dst);
@@ -3363,7 +3363,7 @@ fn make_symlink(
             {
                 return Ok(SymlinkOutcome::AlreadyPresent);
             }
-            return Err(anyhow::Error::new(error));
+            return Err(crate::util::error::Error::new(error));
         }
 
         let valid_after_create = crate::platform::file_identity_from_file(&parent_handle)
@@ -3383,7 +3383,7 @@ fn make_symlink(
             {
                 let _ = std::fs::remove_file(&dst_ext);
             }
-            anyhow::bail!("shortcut validation changed during creation; the new link was removed");
+            bail!("shortcut validation changed during creation; the new link was removed");
         }
         Ok(SymlinkOutcome::Created)
     })();
@@ -3417,24 +3417,24 @@ fn move_file(
     // Unix moves are no-replace and identity-bound; cross-filesystem moves fail closed because copy/delete can't preserve every source filesystem's metadata and atomicity guarantees.
     let src_path = Path::new(src);
     let source_handle = File::open(src_path)
-        .map_err(|error| ApplyError::Other(anyhow::Error::msg(error.to_string())))?;
+        .map_err(|error| ApplyError::Other(crate::util::error::Error::msg(error.to_string())))?;
     if crate::platform::file_identity_from_file(&source_handle) != Some(expected) {
-        return Err(ApplyError::Other(anyhow::anyhow!(
+        return Err(ApplyError::Other(format_err!(
             "restructure source changed during validation"
         )));
     }
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|e| ApplyError::Other(anyhow::Error::msg(e.to_string())))?;
+            .map_err(|e| ApplyError::Other(crate::util::error::Error::msg(e.to_string())))?;
     }
     match crate::util::rename_no_replace(src_path, dst) {
         Ok(()) => Ok(()),
         Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
-            Err(ApplyError::Other(anyhow::anyhow!(
+            Err(ApplyError::Other(format_err!(
                 "cross-filesystem restructure moves are not supported; source left unchanged"
             )))
         }
-        Err(error) => Err(ApplyError::Other(anyhow::Error::msg(error.to_string()))),
+        Err(error) => Err(ApplyError::Other(crate::util::error::Error::msg(error.to_string()))),
     }
 }
 
@@ -3448,12 +3448,12 @@ fn make_symlink(
 ) -> std::result::Result<SymlinkOutcome, ApplyError> {
     // "Use shortcuts/symlinks instead of moving": `dst` is the link to create, `src` the existing target (same operand order as Windows CreateSymbolicLinkW(dst, src)). A pre-existing `dst` makes symlink() fail naturally. Unix symlink creation is unprivileged, so there is no ApplyError::Privilege arm.
     if crate::platform::file_identity(Path::new(src)) != Some(expected_source) {
-        return Err(ApplyError::Other(anyhow::anyhow!(
+        return Err(ApplyError::Other(format_err!(
             "shortcut source changed during validation"
         )));
     }
     if ensure_inside_root(dst, canonical_root).is_err() {
-        return Err(ApplyError::Other(anyhow::anyhow!(
+        return Err(ApplyError::Other(format_err!(
             "shortcut destination is outside the selected library root"
         )));
     }
@@ -3463,19 +3463,19 @@ fn make_symlink(
         {
             return Ok(SymlinkOutcome::AlreadyPresent);
         }
-        return Err(ApplyError::Other(anyhow::anyhow!(
+        return Err(ApplyError::Other(format_err!(
             "shortcut destination is already occupied"
         )));
     }
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|e| ApplyError::Other(anyhow::Error::msg(e.to_string())))?;
+            .map_err(|e| ApplyError::Other(crate::util::error::Error::msg(e.to_string())))?;
     }
     std::os::unix::fs::symlink(src, dst)
-        .map_err(|e| ApplyError::Other(anyhow::Error::msg(e.to_string())))?;
+        .map_err(|e| ApplyError::Other(crate::util::error::Error::msg(e.to_string())))?;
     if force_post_create_validation_failure {
         let _ = std::fs::remove_file(dst);
-        return Err(ApplyError::Other(anyhow::anyhow!(
+        return Err(ApplyError::Other(format_err!(
             "shortcut validation changed during creation; the new link was removed"
         )));
     }
@@ -3495,7 +3495,7 @@ fn update_path_in_db(conn: &Arc<Mutex<Connection>>, file_id: i64, new_path: &Pat
         .execute(params![path_text, path_hash, file_id, path_search, crate::db::name_sort::name_sort_key(&path_text)])
         .context("DB UPDATE files.path_text")?;
     if changed != 1 {
-        anyhow::bail!("DB UPDATE files.path_text affected {changed} rows (expected 1)");
+        bail!("DB UPDATE files.path_text affected {changed} rows (expected 1)");
     }
     Ok(())
 }
@@ -3850,7 +3850,7 @@ fn canonicalize_safely(p: &Path) -> Result<PathBuf> {
 fn ensure_inside_root(dest: &Path, canonical_root: &Path) -> Result<()> {
     let canonical_dest = canonicalize_safely(dest)?;
     if !canonical_dest.starts_with(canonical_root) {
-        anyhow::bail!(
+        bail!(
             "destination {} is outside library root {}",
             canonical_dest.display(),
             canonical_root.display()
@@ -3909,6 +3909,7 @@ fn has_reparse_point_in_chain(_parent: &Path, _root: &Path) -> bool { false }
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::format_err;
     use super::*;
 
     #[test]
@@ -3995,7 +3996,7 @@ mod tests {
         let dest = root.join("Sorted").join("a.jpg").to_string_lossy().into_owned();
         let stream = vec![
             Ok(move_fixture(1, &src.to_string_lossy(), &dest)),
-            Err(anyhow::anyhow!("spooled plan truncated")),
+            Err(format_err!("spooled plan truncated")),
         ];
         let res = apply.apply_iter(stream, Some(3)).unwrap();
 

@@ -7,8 +7,8 @@ license.workspace = true
 description = "Benchmark binaries for the in-house components. One feature per component keeps each binary's dependency closure, and so its compile time, separate."
 
 [features]
-http = ["dep:fileid-http", "dep:tokio"]
-ann = ["dep:fileid-ann", "dep:sha2", "dep:ring", "dep:anyhow"]
+http = ["dep:fileid-http", "dep:fileid-rt"]
+ann = ["dep:fileid-ann", "dep:sha2", "dep:ring"]
 walk = []
 log = ["dep:libc", "dep:fileid-log"]
 mem = ["dep:libc"]
@@ -23,21 +23,23 @@ mpmc = ["dep:tokio"]
 civil_time = ["dep:libc"]
 locks = []
 parallel = []
-all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel"]
+nn = ["dep:fileid-nn"]
+all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn"]
 
 [dependencies]
 bench-util = { path = "../bench-util" }
 fileid-http = { path = "../../crates/fileid-http", optional = true }
+fileid-rt = { path = "../../crates/fileid-rt", optional = true }
 fileid-ann = { path = "../../crates/fileid-ann", optional = true }
 fileid-zip = { path = "../../crates/fileid-zip", optional = true }
 fileid-jpeg = { path = "../../crates/fileid-jpeg", optional = true }
 fileid-image = { path = "../../crates/fileid-image", optional = true }
+fileid-nn = { path = "../../crates/fileid-nn", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"], optional = true }
 fileid-log = { path = "../../crates/fileid-log", optional = true }
 libc = { version = "0.2", optional = true }
 sha2 = { version = "0.11", optional = true }
 ring = { version = "0.17", default-features = false, optional = true }
-anyhow = { version = "1", optional = true }
 
 [[bin]]
 name = "new_http"
@@ -118,3 +120,8 @@ required-features = ["locks"]
 name = "new_parallel"
 path = "src/bin/new_parallel.rs"
 required-features = ["parallel"]
+
+[[bin]]
+name = "new_nn"
+path = "src/bin/new_nn.rs"
+required-features = ["nn"]

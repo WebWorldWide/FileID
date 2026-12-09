@@ -1,9 +1,11 @@
-// Inference runs on tract (CPU) through the seam in `inference.rs`, the same on
+// Inference runs on fileid-nn (CPU) through the seam in `inference.rs`, the same on
 // every platform. This module holds what is left around it: the GPU adapter
 // probe the Hardware card shows, the device-removed marker the llama.cpp path
 // and the pipeline consult, and the user's "force CPU" setting.
 
-pub const TRACT_CPU: &str = "tract-cpu";
+use crate::util::error::bail;
+
+pub const NN_CPU: &str = "fileid-nn-cpu";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -34,19 +36,19 @@ impl RuntimeProbe {
 /// cancel the scan rather than skip the file.
 pub const GPU_DEVICE_REMOVED_MARKER: &str = "[FILEID_GPU_DEVICE_REMOVED]";
 
-pub fn ensure_gpu_inference_alive() -> anyhow::Result<()> {
+pub fn ensure_gpu_inference_alive() -> crate::util::error::Result<()> {
     if crate::coordinator::process_gpu_device_removed() {
-        anyhow::bail!(GPU_DEVICE_REMOVED_MARKER);
+        bail!(GPU_DEVICE_REMOVED_MARKER);
     }
     Ok(())
 }
 
-pub fn error_has_device_removed_marker(err: &anyhow::Error) -> bool {
+pub fn error_has_device_removed_marker(err: &crate::util::error::Error) -> bool {
     format!("{err:#}").contains(GPU_DEVICE_REMOVED_MARKER)
 }
 
 pub fn inference_backend() -> &'static str {
-    TRACT_CPU
+    NN_CPU
 }
 
 /// True when the user pinned the GPU execution provider to CPU via
@@ -134,18 +136,19 @@ fn probe_gpu_vendor() -> (GpuVendor, Option<String>) {
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::format_err;
     use super::*;
 
     #[test]
-    fn every_model_runs_on_tract_cpu() {
-        assert_eq!(inference_backend(), "tract-cpu");
+    fn every_model_runs_on_the_in_house_cpu_runtime() {
+        assert_eq!(inference_backend(), "fileid-nn-cpu");
     }
 
     #[test]
     fn the_device_removed_marker_is_found_in_a_context_chain() {
-        let plain = anyhow::anyhow!("ordinary model error");
+        let plain = format_err!("ordinary model error");
         assert!(!error_has_device_removed_marker(&plain));
-        let marked = anyhow::anyhow!("llama-server exited").context(GPU_DEVICE_REMOVED_MARKER);
+        let marked = format_err!("llama-server exited").context(GPU_DEVICE_REMOVED_MARKER);
         assert!(error_has_device_removed_marker(&marked));
     }
 }

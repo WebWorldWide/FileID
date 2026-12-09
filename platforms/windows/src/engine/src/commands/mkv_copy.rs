@@ -4,7 +4,7 @@
 use super::media_recipes::MediaProbe;
 use super::mp4_copy::{self, CopySpec, Movie};
 use crate::ipc::ToolRecipe;
-use anyhow::{bail, ensure, Context, Result};
+use crate::util::error::{bail, ensure, format_err, Context, Result};
 use fileid_video::demux::matroska::streams::{self, MatroskaFile, PacketRef, TrackInfo, TrackKind};
 use fileid_video::mux::matroska::{copy_packets, DocType, Kind, MatroskaWriter, TrackSpec};
 use fileid_video::mux::window;
@@ -77,7 +77,7 @@ fn codec_name(codec_id: &str) -> String {
 pub(super) fn scan(path: &Path, cancel: &AtomicBool) -> Result<MatroskaFile> {
     let file = File::open(path).context("Cannot open the media file")?;
     streams::scan(file, cancel).map_err(|error| {
-        if cancel.load(Ordering::Relaxed) { anyhow::anyhow!("Export cancelled before publication") } else { anyhow::anyhow!("{error}") }
+        if cancel.load(Ordering::Relaxed) { format_err!("Export cancelled before publication") } else { format_err!("{error}") }
     })
 }
 
@@ -232,12 +232,12 @@ fn finish(
     stage: &File,
     cancelled: &AtomicBool,
 ) -> Result<()> {
-    let writer = MatroskaWriter::new(BufWriter::with_capacity(1 << 20, stage), spec.doc, tracks, WRITER).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let writer = MatroskaWriter::new(BufWriter::with_capacity(1 << 20, stage), spec.doc, tracks, WRITER).map_err(|error| format_err!("{error}"))?;
     let source = File::open(source).context("Cannot open the media file")?;
     copy_packets(writer, packets, source, shift_ns, Some(duration_ns), cancelled)
-        .map_err(|error| if cancelled.load(Ordering::Acquire) { anyhow::anyhow!("Export cancelled before publication") } else { anyhow::anyhow!("{error}") })?
+        .map_err(|error| if cancelled.load(Ordering::Acquire) { format_err!("Export cancelled before publication") } else { format_err!("{error}") })?
         .into_inner()
-        .map_err(|error| anyhow::anyhow!("{}", error.error()))?;
+        .map_err(|error| format_err!("{}", error.error()))?;
     stage.sync_all()?;
     Ok(())
 }
@@ -254,7 +254,7 @@ pub(super) fn from_matroska(spec: &MkvSpec, source: &Path, stage: &File, cancell
             let video = video.context("Trimming needs a video track")?;
             let last = packets.iter().filter(|p| p.track == video.number).map(|p| p.pts_ns).max().unwrap_or(0);
             ensure!((start * NANOS) as i64 <= last, "The trim range is outside this video");
-            let window = window::select(&packets, Some(video.number), (start * NANOS) as i64, (end * NANOS) as i64).map_err(|error| anyhow::anyhow!("{error}"))?;
+            let window = window::select(&packets, Some(video.number), (start * NANOS) as i64, (end * NANOS) as i64).map_err(|error| format_err!("{error}"))?;
             let origin = window.origin_ns;
             (window.packets, origin)
         }

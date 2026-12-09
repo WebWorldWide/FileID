@@ -1,6 +1,6 @@
 # FileID — Apple platform (macOS)
 
-macOS 15+ SwiftUI app that tags, dedupes, restructures, and renames local file libraries on-device (Apple Neural Engine, the shared Rust engine's tract inference runtime, and MLX VLMs). The app links no ONNX Runtime and the Swift engine is gone: the app runs only the shared Rust engine (`fileidd`). The visual + behavioral reference the Windows port mirrors.
+macOS 15+ SwiftUI app that tags, dedupes, restructures, and renames local file libraries on-device (Apple Neural Engine, the shared Rust engine's fileid-nn inference runtime, and MLX VLMs). The app links no ONNX Runtime and the Swift engine is gone: the app runs only the shared Rust engine (`fileidd`). The visual + behavioral reference the Windows port mirrors.
 
 Covers `platforms/apple/`. For the Windows build see `platforms/windows/CLAUDE.md`; for cross-platform contracts + principles see the root `CLAUDE.md` and `shared/`.
 
@@ -14,7 +14,7 @@ Newline-delimited JSON over stdin/stdout between the app and its engine (the eng
 - `adapters/` — `FileIDAppleKit`, the Swift dynamic library the shared Rust engine links when the app hosts it as `Contents/MacOS/fileidd` (C interface in `adapters/include/fileid_apple.h`), in Developer ID and App Store (`-DFILEID_APP_STORE`, child of the sandboxed app via `FileIDEngineAppStore.entitlements`) builds alike.
 - `Tests/` — Swift Testing (Shared, AppleKit and App suites); engine behaviour is covered by Rust tests and `shared/scripts/conformance.py`. `scripts/iterate.sh` — corpus regression harness against `fileidd`.
 
-Storage: SQLite WAL written only by the Rust engine (migrations in `../windows/src/engine/src/db/migrations.rs` and `shared/catalog/*.sql`, schema v41, one chain for every platform); the app reads it through GRDB.swift (`ReadStore`). Not SwiftData.
+Storage: SQLite WAL written only by the Rust engine (migrations in `../windows/src/engine/src/db/migrations.rs` and `shared/catalog/*.sql`, schema v41, one chain for every platform); the app reads it through the system SQLite3 library (`ReadStore`). Not SwiftData.
 
 ## Tabs
 
@@ -30,7 +30,7 @@ Storage: SQLite WAL written only by the Rust engine (migrations in `../windows/s
 ## AI models (commercial-clean target)
 
 Under `~/Library/Application Support/FileID/Models/`; VLMs go under `Models/huggingface`; the engine (`models/mlx.rs` `cache_root`) and `ModelCachePaths.swift` apply one rule: an existing non-empty `~/Documents/huggingface/models` from older Developer ID installs stays in use, every new install lands in Application Support. Factory reset keeps that folder. The project is **Apache-2.0**; every default weight is Apache/MIT (see `shared/docs/MODELS.md`):
-- **Faces** — SFace embedder (Apache, 128-d ONNX run by the shared Rust engine on tract, CPU) + 5-point alignment; detection stays Apple Vision.
+- **Faces** — SFace embedder (Apache, 128-d ONNX run by the shared Rust engine on fileid-nn, CPU) + 5-point alignment; detection stays Apple Vision.
 - **CLIP** — OpenAI/OpenCLIP ViT-B/32 (MIT) image + text, 512-d.
 - **Tagging** — RAM++ primary, CLIP zero-shot scene tags as fallback.
 - **Deep Analyze** — Qwen3-VL 4B is the measured recommendation for 8 GB Macs and Qwen3-VL 8B for 16 GB Macs; Qwen2.5-VL 7B, Gemma 3, and Mistral-Small-3.2 remain curated alternatives.
@@ -53,7 +53,7 @@ swift test                                                   # Shared + AppleKit
 - **Swift 6 strict concurrency.** `@MainActor` for UI, `actor` for shared mutable services, `@unchecked Sendable` only with explicit lock coverage.
 - Engine surfaces failures as `IPCEvent.error(EngineError(kind:message:))`; app-side non-critical paths `try?`-swallow.
 - Wrap user paths in `redactPathForLog(_:)` before logging — paths leak PII.
-- **No new third-party packages without asking.** In already: GRDB, swift-transformers, MLX.
+- **No new third-party packages without asking.** In already: MLX (mlx-swift, mlx-swift-lm). SQLite (`SQLiteReadDB`) and tokenizers (`FileIDTokenizer`) are in-house.
 - **Default to no comments** — only a non-obvious *why*.
 - **No telemetry.** Local-only logs. See `../../shared/docs/PRIVACY.md`.
 

@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, Result};
+use crate::util::error::{Result, format_err as anyhow};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
-use tokio::sync::oneshot;
+use fileid_rt::sync::oneshot;
 
 use crate::models::ram_plus::RamPlusTagger;
 
@@ -83,7 +83,7 @@ impl RamPlusBatchCoordinator {
             Err(TrySendError::Disconnected(_)) => return Err(anyhow!("ram++ coordinator channel closed")),
             Err(TrySendError::Full(req)) => {
                 let sender = self.sender.clone();
-                tokio::task::spawn_blocking(move || sender.send(req))
+                fileid_rt::task::spawn_blocking(move || sender.send(req))
                     .await
                     .map_err(|e| anyhow!("ram++ coordinator join: {e}"))?
                     .map_err(|_| anyhow!("ram++ coordinator channel closed"))?;

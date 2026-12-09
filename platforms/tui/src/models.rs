@@ -5,10 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender as Sender;
 
-use anyhow::{Context as _, Result};
 use fileid_engine::downloader::{InstallFileProgress, install_model_blocking};
 use fileid_engine::models::registry::{LookupResult, Model, lookup_full};
 use fileid_engine::util::display::{rate, size_pair};
+use fileid_engine::util::error::{Context as _, Result, bail, ensure};
 
 use crate::data::{self, LoadMsg};
 
@@ -77,7 +77,7 @@ pub fn spawn_download(
 
 fn run_download(tx: &Sender<LoadMsg>, cancelled: &Arc<AtomicBool>) -> Result<()> {
     let ensure_live = || {
-        anyhow::ensure!(
+        ensure!(
             !cancelled.load(Ordering::Acquire),
             "model download was cancelled"
         );
@@ -88,7 +88,7 @@ fn run_download(tx: &Sender<LoadMsg>, cancelled: &Arc<AtomicBool>) -> Result<()>
         .iter()
         .map(|kind| match lookup_full(kind) {
             LookupResult::Found(model) => Ok(model),
-            LookupResult::Unknown => anyhow::bail!("model {kind} is not in the engine registry"),
+            LookupResult::Unknown => bail!("model {kind} is not in the engine registry"),
         })
         .collect::<Result<Vec<Model>>>()?;
     let sizes: Vec<u64> = models

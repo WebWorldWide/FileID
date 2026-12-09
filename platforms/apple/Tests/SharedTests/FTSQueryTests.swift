@@ -1,8 +1,8 @@
 // Regression tests for FTSQuery.quoted. FTS5 MATCH
 // parses its argument as a query expression, so unquoted user input
 // containing " * : ( ) - AND OR NEAR … threw a syntax error that the
-// caller's catch turned into zero results. SharedTests has no GRDB
-// dependency, so instead of a live FTS5 table these tests verify the
+// caller's catch turned into zero results. SharedTests has no database
+// connection, so instead of a live FTS5 table these tests verify the
 // pure transformation exhaustively against the FTS5 string grammar:
 // every output must be a space-joined sequence of quoted phrases with
 // embedded quotes doubled — the one shape FTS5 always parses as

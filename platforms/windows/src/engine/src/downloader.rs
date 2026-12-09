@@ -2,7 +2,7 @@
 // Privacy: this is the **only** network code in the engine. Every URL comes from the canonical SHA256-pinned manifest in `shared/docs/MODELS.md`; there is no telemetry and nothing to opt out of.
 
 use crate::util::hex;
-use anyhow::{Context, Result};
+use crate::util::error::{bail, ensure, format_err, Context, Error, Result};
 use fileid_http::{Client, RedirectPolicy, Scheme, TrustRoots, Url};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -21,9 +21,9 @@ const MAX_UNSIZED_DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 /// Total concurrent in-flight HTTP requests across ALL prewarm tasks. HuggingFace's CDN returns 429s when one IP issues too many simultaneous range-GETs; 3 models × 12 PARALLEL_PARTS = 36 sockets stalled the third model on Retry-After back-offs (MobileCLIP-S2 "stuck on 0%"). 8 permits keeps every model moving without tripping the throttle.
 const MAX_CONCURRENT_HTTP_REQUESTS: usize = 8;
 
-fn http_semaphore() -> &'static Arc<tokio::sync::Semaphore> {
-    static SEMA: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
-    SEMA.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_HTTP_REQUESTS)))
+fn http_semaphore() -> &'static Arc<fileid_rt::sync::Semaphore> {
+    static SEMA: OnceLock<Arc<fileid_rt::sync::Semaphore>> = OnceLock::new();
+    SEMA.get_or_init(|| Arc::new(fileid_rt::sync::Semaphore::new(MAX_CONCURRENT_HTTP_REQUESTS)))
 }
 
 /// Hosts FileID permits user-initiated model downloads from: HF and its CDN only. Suffix-match with a leading dot for subdomains so "evilhuggingface.co" never matches ".huggingface.co". Gates BOTH the INITIAL request URL (`download_url_allowed`, in `download_simple` / `download_parallel`) and redirect hops (the redirect policy in `build_shared_client`), so the egress invariant is a runtime guarantee, not only the `registry.rs` URL list plus a CI grep.
@@ -105,7 +105,7 @@ fn message_indicates_pin_failure(msg: &str) -> bool {
 }
 
 /// rustls reports a chain that doesn't end at a pinned root as `invalid peer certificate: UnknownIssuer`, but only as Display text on the io error under the client's connect error (no typed variant survives), so a string match over the error chain is the only stable detection. `chain()` descends every context layer and wrapped source, so it finds the message wherever the retry loops buried it.
-pub fn chain_has_pin_failure(err: &anyhow::Error) -> bool {
+pub fn chain_has_pin_failure(err: &Error) -> bool {
     err.chain().any(|e| message_indicates_pin_failure(&e.to_string()))
 }
 
@@ -118,8 +118,8 @@ fn io_error_is_disk_full(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::StorageFull || raw_disk_full
 }
 
-/// Disk-full detection for install failures: anyhow's Display drops the io source, so without this walk an ENOSPC surfaces as a connection problem with retry advice that can never work.
-pub fn chain_has_disk_full(err: &anyhow::Error) -> bool {
+/// Disk-full detection for install failures: an error's Display shows only its outermost context, so without this walk an ENOSPC surfaces as a connection problem with retry advice that can never work.
+pub fn chain_has_disk_full(err: &Error) -> bool {
     err.chain()
         .any(|e| e.downcast_ref::<std::io::Error>().is_some_and(io_error_is_disk_full))
 }
@@ -147,7 +147,7 @@ fn check_size_plausible(actual: u64, expected: Option<u64>, url: &str) -> Result
         && expected > 0 {
             let floor = (expected / 4).max(1);
             if actual < floor {
-                anyhow::bail!(
+                bail!(
                     "size sanity failed for {url}: got {actual} bytes, expected \
                      ~{expected} (floor {floor}) — likely a truncated download or \
                      an error page, not the model"
@@ -221,10 +221,10 @@ where
         let host = Url::parse(&request.url)
             .map(|u| u.host().to_string())
             .unwrap_or_else(|_| "<unparseable>".to_string());
-        anyhow::bail!("refusing to download: host '{host}' is not on the https egress allowlist");
+        bail!("refusing to download: host '{host}' is not on the https egress allowlist");
     }
     if let Some(parent) = request.destination.parent() {
-        tokio::fs::create_dir_all(parent).await
+        fileid_rt::fs::create_dir_all(parent).await
             .with_context(|| format!("creating parent {}", parent.display()))?;
     }
 
@@ -238,12 +238,12 @@ where
     let started = Instant::now();
     let bytes_done = Arc::new(AtomicU64::new(0));
     let mut total: Option<u64> = None;
-    let mut last_err: Option<anyhow::Error> = None;
+    let mut last_err: Option<Error> = None;
     let mut budget = RetryBudget::new();
 
     'attempts: loop {
         // Resume: stat prior .part bytes and ask for the remainder, before the budget decision so a failed-but-progressing attempt refunds the no-progress counter before it can bail.
-        let existing_len = tokio::fs::metadata(&tmp).await
+        let existing_len = fileid_rt::fs::metadata(&tmp).await
             .map(|m| m.len()).unwrap_or(0);
         budget.observe_len(existing_len);
 
@@ -255,10 +255,10 @@ where
                 err = ?last_err,
                 "retrying simple download after stream error"
             );
-            tokio::time::sleep(backoff).await;
+            fileid_rt::time::sleep(backoff).await;
         }
         if cancel.load(Ordering::Relaxed) {
-            anyhow::bail!("download cancelled");
+            bail!("download cancelled");
         }
 
         // Honor the global HTTP semaphore so the simple path can't sneak past the concurrency cap; re-acquired each attempt so a long backoff doesn't hog a permit.
@@ -273,7 +273,7 @@ where
         let mut resp = match req_builder.send().await {
             Ok(r) => r,
             Err(e) => {
-                last_err = Some(anyhow::Error::new(e).context("issuing GET"));
+                last_err = Some(Error::new(e).context("issuing GET"));
                 continue 'attempts;
             }
         };
@@ -282,25 +282,25 @@ where
         if status.as_u16() == 429 || status.is_server_error() {
             if let Some(s) = resp.headers().get("retry-after").and_then(|s| s.parse::<u64>().ok())
             {
-                tokio::time::sleep(Duration::from_secs(s.min(60))).await;
+                fileid_rt::time::sleep(Duration::from_secs(s.min(60))).await;
             }
-            last_err = Some(anyhow::anyhow!("HTTP {status}"));
+            last_err = Some(format_err!("HTTP {status}"));
             continue 'attempts;
         }
         // HTTP 416 on a resume means the existing `.part` is at/past the server's file length (stale or already complete): discard it and restart from 0 rather than bailing permanently.
         if status.as_u16() == 416 && existing_len > 0 {
             fileid_log::warn!(url = %request.url, existing_len,
                 "HTTP 416 on resume; discarding stale part and restarting from 0");
-            let _ = tokio::fs::remove_file(&tmp).await;
+            let _ = fileid_rt::fs::remove_file(&tmp).await;
             bytes_done.store(0, Ordering::Relaxed);
-            last_err = Some(anyhow::anyhow!("HTTP 416 (stale part, restarting)"));
+            last_err = Some(format_err!("HTTP 416 (stale part, restarting)"));
             continue 'attempts;
         }
         if status.is_client_error() {
-            anyhow::bail!("non-2xx response: HTTP {status} for {}", request.url);
+            bail!("non-2xx response: HTTP {status} for {}", request.url);
         }
         if !status.is_success() {
-            last_err = Some(anyhow::anyhow!("HTTP {status}"));
+            last_err = Some(format_err!("HTTP {status}"));
             continue 'attempts;
         }
 
@@ -311,7 +311,7 @@ where
                 url = %request.url,
                 "server ignored Range header (HTTP {status}); restarting download from 0"
             );
-            let _ = tokio::fs::remove_file(&tmp).await;
+            let _ = fileid_rt::fs::remove_file(&tmp).await;
             bytes_done.store(0, Ordering::Relaxed);
         }
 
@@ -321,11 +321,11 @@ where
 
         let mut file = if resumed {
             bytes_done.store(existing_len, Ordering::Relaxed);
-            tokio::fs::OpenOptions::new()
+            fileid_rt::fs::OpenOptions::new()
                 .create(true).append(true).open(&tmp).await
                 .with_context(|| format!("opening {}", tmp.display()))?
         } else {
-            tokio::fs::File::create(&tmp).await
+            fileid_rt::fs::File::create(&tmp).await
                 .with_context(|| format!("creating {}", tmp.display()))?
         };
 
@@ -340,28 +340,28 @@ where
         let mut last_report = bytes_done.load(Ordering::Relaxed);
         // Time floor alongside the byte gate: on a fast connection 1 MB intervals alone still fire tens of events per second (see PROGRESS_THROTTLE_MS).
         let mut last_report_at = Instant::now();
-        let mut chunk_err: Option<anyhow::Error> = None;
+        let mut chunk_err: Option<Error> = None;
 
         loop {
             let chunk = match resp.chunk().await {
                 Ok(Some(c)) => c,
                 Ok(None) => break,
                 Err(e) => {
-                    chunk_err = Some(anyhow::Error::new(e).context("reading chunk"));
+                    chunk_err = Some(Error::new(e).context("reading chunk"));
                     break;
                 }
             };
             if cancel.load(Ordering::Relaxed) {
-                anyhow::bail!("download cancelled mid-chunk");
+                bail!("download cancelled mid-chunk");
             }
             let current = bytes_done.load(Ordering::Relaxed);
             let next = current
                 .checked_add(chunk.len() as u64)
-                .ok_or_else(|| anyhow::anyhow!("download byte count overflow for {}", request.url))?;
+                .ok_or_else(|| format_err!("download byte count overflow for {}", request.url))?;
             if next > hard_limit {
                 drop(file);
-                let _ = tokio::fs::remove_file(&tmp).await;
-                anyhow::bail!(
+                let _ = fileid_rt::fs::remove_file(&tmp).await;
+                bail!(
                     "download exceeded hard byte limit for {}: next chunk would reach {} bytes (limit {})",
                     request.url,
                     next,
@@ -371,8 +371,8 @@ where
             if let Some(h) = hasher.as_mut() {
                 h.update(&chunk);
             }
-            if let Err(e) = tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await {
-                return Err(anyhow::Error::new(e).context("writing chunk"));
+            if let Err(e) = fileid_rt::io::AsyncWriteExt::write_all(&mut file, &chunk).await {
+                return Err(Error::new(e).context("writing chunk"));
             }
             let cur = bytes_done.fetch_add(chunk.len() as u64, Ordering::Relaxed) + chunk.len() as u64;
             if cur - last_report >= PROGRESS_REPORT_INTERVAL_BYTES
@@ -389,7 +389,7 @@ where
                 last_report_at = Instant::now();
             }
         }
-        tokio::io::AsyncWriteExt::flush(&mut file).await.context("final flush")?;
+        fileid_rt::io::AsyncWriteExt::flush(&mut file).await.context("final flush")?;
         drop(file);
 
         if let Some(e) = chunk_err {
@@ -402,13 +402,13 @@ where
             let got_hex = if let Some(h) = hasher {
                 hex::encode(h.finalize())
             } else {
-                let mut file = tokio::fs::File::open(&tmp).await
+                let mut file = fileid_rt::fs::File::open(&tmp).await
                     .with_context(|| format!("opening {} for sha verification", tmp.display()))?;
                 let mut h = Sha256::new();
                 // Heap-allocated so the 64 KB chunk doesn't bloat this async fn's future (callers in prewarm.rs trip clippy's large_futures otherwise).
                 let mut buffer = vec![0u8; 65536];
                 loop {
-                    use tokio::io::AsyncReadExt;
+                    use fileid_rt::io::AsyncReadExt;
                     let n = file.read(&mut buffer).await
                         .with_context(|| format!("reading chunk from {}", tmp.display()))?;
                     if n == 0 {
@@ -419,21 +419,21 @@ where
                 hex::encode(h.finalize())
             };
             if !expected.eq_ignore_ascii_case(&got_hex) {
-                let _ = tokio::fs::remove_file(&tmp).await;
-                anyhow::bail!(
+                let _ = fileid_rt::fs::remove_file(&tmp).await;
+                bail!(
                     "SHA256 mismatch for {}: expected {expected}, got {got_hex}",
                     request.url
                 );
             }
         }
 
-        let actual_len = tokio::fs::metadata(&tmp).await.map(|m| m.len()).unwrap_or(0);
+        let actual_len = fileid_rt::fs::metadata(&tmp).await.map(|m| m.len()).unwrap_or(0);
         if let Err(e) = check_size_plausible(actual_len, request.expected_bytes, &request.url) {
-            let _ = tokio::fs::remove_file(&tmp).await;
+            let _ = fileid_rt::fs::remove_file(&tmp).await;
             return Err(e);
         }
 
-        tokio::fs::rename(&tmp, &request.destination).await
+        fileid_rt::fs::rename(&tmp, &request.destination).await
             .with_context(|| format!("rename {} -> {}", tmp.display(), request.destination.display()))?;
 
         let final_done = bytes_done.load(Ordering::Relaxed);
@@ -448,7 +448,7 @@ where
         return Ok(());
     }
 
-    Err(last_err.unwrap_or_else(|| anyhow::anyhow!("simple download exhausted retries")))
+    Err(last_err.unwrap_or_else(|| format_err!("simple download exhausted retries")))
 }
 
 /// A progress update a chunk task posts to the drainer. `Advanced` is fresh bytes written to a `.part-NN`; `Rewound` un-counts the on-disk prefix of a part discarded for a clean re-fetch (a 416, or a 200 full-body answer to a resume) that `resume_seed_bytes` or an earlier `Advanced` already counted. Routed over the channel, not a direct `fetch_sub`, so the drainer (sole writer of the counter) applies the rewind after this part's own adds and can never underflow.
@@ -469,12 +469,12 @@ fn apply_part_progress(running: u64, msg: PartProgress) -> u64 {
 async fn destination_matches_pin(request: &DownloadRequest, cancel: &Arc<AtomicBool>) -> Option<u64> {
     let expected = request.expected_sha256.clone()?;
     let path = request.destination.clone();
-    let length = tokio::fs::metadata(&path).await.ok().filter(|m| m.is_file())?.len();
+    let length = fileid_rt::fs::metadata(&path).await.ok().filter(|m| m.is_file())?.len();
     if !size_fits_estimate(length, request.expected_bytes) {
         return None;
     }
     let cancel = cancel.clone();
-    tokio::task::spawn_blocking(move || {
+    fileid_rt::task::spawn_blocking(move || {
         let mut file = std::fs::File::open(&path).ok()?;
         let mut hasher = Sha256::new();
         let mut buffer = vec![0u8; 256 * 1024];
@@ -520,7 +520,7 @@ where
         let host = Url::parse(&request.url)
             .map(|u| u.host().to_string())
             .unwrap_or_else(|_| "<unparseable>".to_string());
-        anyhow::bail!("refusing to download: host '{host}' is not on the https egress allowlist");
+        bail!("refusing to download: host '{host}' is not on the https egress allowlist");
     }
     if let Some(length) = destination_matches_pin(&request, &cancel).await {
         progress(DownloadProgress {
@@ -532,10 +532,10 @@ where
         return Ok(());
     }
     if cancel.load(Ordering::Relaxed) {
-        anyhow::bail!("download cancelled");
+        bail!("download cancelled");
     }
     if let Some(parent) = request.destination.parent() {
-        tokio::fs::create_dir_all(parent).await
+        fileid_rt::fs::create_dir_all(parent).await
             .with_context(|| format!("creating parent {}", parent.display()))?;
     }
 
@@ -568,7 +568,7 @@ where
     if total < MIN_BYTES_FOR_PARALLEL || !supports_ranges {
         // Best-effort sweep of any .part-NN left by an earlier parallel attempt; download_simple uses its own "{}.part" and can't resume from these, so they'd leak.
         for i in 0..PARALLEL_PARTS {
-            let _ = tokio::fs::remove_file(part_file_path(&request.destination, i)).await;
+            let _ = fileid_rt::fs::remove_file(part_file_path(&request.destination, i)).await;
         }
         return download_simple(client.clone(), request, cancel.clone(), |p| progress(p)).await;
     }
@@ -593,13 +593,13 @@ where
     let last_emit_ms = Arc::new(crate::util::sync::Mutex::new(0u128));
 
     // Progress channel: chunk tasks post `PartProgress`; one drainer, the SOLE writer of `bytes_done`, folds them in and emits at ≤10 Hz. Bounded, with backpressure (never dropped), so a part's `Rewound` is never lost and lands after that part's own `Advanced` deltas. `bytes_done` is therefore NOT monotonic.
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<PartProgress>(512);
+    let (tx, mut rx) = fileid_rt::sync::mpsc::channel::<PartProgress>(512);
 
     let total_for_drain = total;
     let url_for_drain = request.url.clone();
     let bytes_done_drain = bytes_done.clone();
     let last_emit_drain = last_emit_ms.clone();
-    let progress_handle: tokio::task::JoinHandle<()> = tokio::spawn(async move {
+    let progress_handle: fileid_rt::task::JoinHandle<()> = fileid_rt::spawn(async move {
         while let Some(msg) = rx.recv().await {
             // Sole writer of `bytes_done`, so load+store is race-free; `apply_part_progress` keeps the add/rewind accounting in one tested place.
             let cur = apply_part_progress(bytes_done_drain.load(Ordering::Relaxed), msg);
@@ -634,31 +634,31 @@ where
         });
     });
 
-    let mut tasks: Vec<tokio::task::JoinHandle<Result<()>>> = Vec::with_capacity(PARALLEL_PARTS);
+    let mut tasks: Vec<fileid_rt::task::JoinHandle<Result<()>>> = Vec::with_capacity(PARALLEL_PARTS);
     for (i, start, end) in ranges {
         let client = client.clone();
         let url = request.url.clone();
         let part_path = part_file_path(&request.destination, i);
         let cancel = cancel.clone();
         let tx = tx.clone();
-        tasks.push(tokio::spawn(async move {
+        tasks.push(fileid_rt::spawn(async move {
             download_range_with_retry(&client, &url, start, end, &part_path, &cancel, tx).await
         }));
     }
     drop(tx); // close the sender so the drainer exits when all chunks finish
 
-    let mut first_err: Option<anyhow::Error> = None;
+    let mut first_err: Option<Error> = None;
     for t in tasks {
         match t.await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => { if first_err.is_none() { first_err = Some(e); } }
-            Err(e) => { if first_err.is_none() { first_err = Some(anyhow::anyhow!(e)); } }
+            Err(e) => { if first_err.is_none() { first_err = Some(format_err!(e)); } }
         }
     }
     let _ = progress_handle.await;
     if let Some(e) = first_err { return Err(e); }
     if cancel.load(Ordering::Relaxed) {
-        anyhow::bail!("download cancelled");
+        bail!("download cancelled");
     }
 
     let combined = request.destination.with_extension(format!(
@@ -667,70 +667,70 @@ where
             .and_then(|s| s.to_str())
             .unwrap_or("download")
     ));
-    let mut out = tokio::fs::File::create(&combined).await
+    let mut out = fileid_rt::fs::File::create(&combined).await
         .with_context(|| format!("creating {}", combined.display()))?;
     let mut hasher = request.expected_sha256.as_ref().map(|_| Sha256::new());
     // Stream each part through a fixed 64 KB buffer instead of reading a ~170 MB part into RAM (PARALLEL_PARTS of a multi-GB GGUF).
     let mut buffer = vec![0u8; 65536];
     for i in 0..PARALLEL_PARTS {
         let part_path = part_file_path(&request.destination, i);
-        let mut part = tokio::fs::File::open(&part_path).await
+        let mut part = fileid_rt::fs::File::open(&part_path).await
             .with_context(|| format!("reading part {}", part_path.display()))?;
         loop {
-            use tokio::io::AsyncReadExt;
+            use fileid_rt::io::AsyncReadExt;
             let n = part.read(&mut buffer).await
                 .with_context(|| format!("reading chunk from {}", part_path.display()))?;
             if n == 0 {
                 break;
             }
             if let Some(h) = hasher.as_mut() { h.update(&buffer[..n]); }
-            tokio::io::AsyncWriteExt::write_all(&mut out, &buffer[..n]).await
+            fileid_rt::io::AsyncWriteExt::write_all(&mut out, &buffer[..n]).await
                 .context("writing combined part")?;
         }
     }
-    tokio::io::AsyncWriteExt::flush(&mut out).await.context("final flush")?;
+    fileid_rt::io::AsyncWriteExt::flush(&mut out).await.context("final flush")?;
     drop(out);
 
     if let (Some(expected), Some(h)) = (request.expected_sha256.as_ref(), hasher) {
         let got = hex::encode(h.finalize());
         if !expected.eq_ignore_ascii_case(&got) {
-            let _ = tokio::fs::remove_file(&combined).await;
+            let _ = fileid_rt::fs::remove_file(&combined).await;
             // Also remove the per-range parts: a byte-complete-but-wrong part (corrupt/compromised mirror, or a same-size remote revision) would be treated as "already complete" next attempt and re-fail the SHA forever, a permanently stuck install. Removing them forces a clean re-fetch on Retry.
             for i in 0..PARALLEL_PARTS {
-                let _ = tokio::fs::remove_file(part_file_path(&request.destination, i)).await;
+                let _ = fileid_rt::fs::remove_file(part_file_path(&request.destination, i)).await;
             }
-            anyhow::bail!(
+            bail!(
                 "SHA256 mismatch for {}: expected {expected}, got {got}",
                 request.url
             );
         }
     }
 
-    let actual_len = tokio::fs::metadata(&combined).await.map(|m| m.len()).unwrap_or(0);
+    let actual_len = fileid_rt::fs::metadata(&combined).await.map(|m| m.len()).unwrap_or(0);
     // Exact-length guard: parts were planned from `total` (the HEAD/probe Content-Length), so the assembled file MUST be exactly that long. For a hash-less file this is the only integrity gate; the loose 4× `check_size_plausible` floor would miss a few-percent truncation.
     if total > 0 && actual_len != total {
-        let _ = tokio::fs::remove_file(&combined).await;
+        let _ = fileid_rt::fs::remove_file(&combined).await;
         for i in 0..PARALLEL_PARTS {
-            let _ = tokio::fs::remove_file(part_file_path(&request.destination, i)).await;
+            let _ = fileid_rt::fs::remove_file(part_file_path(&request.destination, i)).await;
         }
-        anyhow::bail!(
+        bail!(
             "assembled size mismatch for {}: got {actual_len} bytes, expected {total}",
             request.url
         );
     }
     if let Err(e) = check_size_plausible(actual_len, request.expected_bytes, &request.url) {
-        let _ = tokio::fs::remove_file(&combined).await;
+        let _ = fileid_rt::fs::remove_file(&combined).await;
         for i in 0..PARALLEL_PARTS {
-            let _ = tokio::fs::remove_file(part_file_path(&request.destination, i)).await;
+            let _ = fileid_rt::fs::remove_file(part_file_path(&request.destination, i)).await;
         }
         return Err(e);
     }
 
-    tokio::fs::rename(&combined, &request.destination).await
+    fileid_rt::fs::rename(&combined, &request.destination).await
         .with_context(|| format!("rename {} -> {}", combined.display(), request.destination.display()))?;
 
     for i in 0..PARALLEL_PARTS {
-        let _ = tokio::fs::remove_file(part_file_path(&request.destination, i)).await;
+        let _ = fileid_rt::fs::remove_file(part_file_path(&request.destination, i)).await;
     }
 
     Ok(())
@@ -774,7 +774,7 @@ async fn resume_seed_bytes(dest: &Path, ranges: &[(usize, u64, u64)]) -> u64 {
     let mut seed: u64 = 0;
     for &(i, start, end) in ranges {
         let range_len = end - start + 1;
-        let on_disk = tokio::fs::metadata(part_file_path(dest, i))
+        let on_disk = fileid_rt::fs::metadata(part_file_path(dest, i))
             .await
             .map(|m| m.len())
             .unwrap_or(0);
@@ -824,17 +824,17 @@ async fn download_range_with_retry(
     start: u64,
     end: u64,
     part_path: &Path,
-    cancel: &AtomicBool,
-    tx: tokio::sync::mpsc::Sender<PartProgress>,
+    cancel: &Arc<AtomicBool>,
+    tx: fileid_rt::sync::mpsc::Sender<PartProgress>,
 ) -> Result<()> {
     let mut budget = RetryBudget::new();
     let mut retrying = false;
     // Kept so the exhausted-retries bail preserves the underlying cause; otherwise a TLS pin failure degraded to an opaque "range exhausted retries" with no source chain to classify.
-    let mut last_err: Option<anyhow::Error> = None;
+    let mut last_err: Option<Error> = None;
 
     'retry: loop {
         let range_len = end - start + 1;
-        let mut existing_len = tokio::fs::metadata(part_path).await
+        let mut existing_len = fileid_rt::fs::metadata(part_path).await
             .map(|m| m.len()).unwrap_or(0);
         // A part larger than its planned range is stale (from a different-sized remote file) and would corrupt the concat, so discard and re-fetch rather than treating it as "already done".
         if existing_len > range_len {
@@ -842,7 +842,7 @@ async fn download_range_with_retry(
                 part = %crate::platform::redact_path_for_log(part_path), existing_len, range_len,
                 "discarding oversized stale part before resume"
             );
-            let _ = tokio::fs::remove_file(part_path).await;
+            let _ = fileid_rt::fs::remove_file(part_path).await;
             existing_len = 0;
         }
         // Observed after the stale-part discard so leftover bytes from a different remote file can't masquerade as progress.
@@ -855,14 +855,14 @@ async fn download_range_with_retry(
                 let msg = format!("range exhausted retries (start={start})");
                 return Err(match last_err {
                     Some(e) => e.context(msg),
-                    None => anyhow::anyhow!(msg),
+                    None => format_err!(msg),
                 });
             };
-            tokio::time::sleep(backoff).await;
+            fileid_rt::time::sleep(backoff).await;
         }
         retrying = true;
         if cancel.load(Ordering::Relaxed) {
-            anyhow::bail!("range cancelled (start={start})");
+            bail!("range cancelled (start={start})");
         }
 
         // Global HTTP concurrency cap: stops three concurrent prewarms × 12 range-GETs tripping HuggingFace's per-IP rate limit. Held for this attempt, released on drop.
@@ -870,7 +870,7 @@ async fn download_range_with_retry(
             .context("acquiring http permit")?;
 
         let range_header = format!("bytes={cur_start}-{end}");
-        let mut resp = match client
+        let resp = match client
             .get(url)
             .header("Range", &range_header)
             .send()
@@ -879,7 +879,7 @@ async fn download_range_with_retry(
             Ok(r) => r,
             Err(e) => {
                 fileid_log::warn!(?e, "range GET failed; retrying");
-                last_err = Some(anyhow::Error::new(e).context("issuing range GET"));
+                last_err = Some(Error::new(e).context("issuing range GET"));
                 continue;
             }
         };
@@ -887,9 +887,9 @@ async fn download_range_with_retry(
         if status.as_u16() == 429 || status.is_server_error() {
             if let Some(s) = resp.headers().get("retry-after").and_then(|s| s.parse::<u64>().ok())
             {
-                tokio::time::sleep(Duration::from_secs(s.min(60))).await;
+                fileid_rt::time::sleep(Duration::from_secs(s.min(60))).await;
             }
-            last_err = Some(anyhow::anyhow!("HTTP {status}"));
+            last_err = Some(format_err!("HTTP {status}"));
             continue;
         }
         // Resume-recovery classification (parity with download_simple): a 416 on a resume (stale part) and a 200 full-body answer to a partial request both discard the part and re-fetch cleanly rather than bailing the whole parallel download. A 416 with nothing on disk, or any other non-2xx, is a genuine error.
@@ -902,40 +902,82 @@ async fn download_range_with_retry(
                 );
                 // Un-count the discarded bytes: `existing_len` (> 0 on every DiscardAndRetry) is exactly what this part already contributed to bytes_done, and the re-fetch restarts from offset 0, so without this the prefix is counted twice and the bar overshoots 100%. Sent over `tx` so the drainer applies it after this part's queued `Advanced` deltas; a direct subtract could overtake them and underflow.
                 let _ = tx.send(PartProgress::Rewound(existing_len)).await;
-                let _ = tokio::fs::remove_file(part_path).await;
-                last_err = Some(anyhow::anyhow!("range resume answered HTTP {status} (restarted)"));
+                let _ = fileid_rt::fs::remove_file(part_path).await;
+                last_err = Some(format_err!("range resume answered HTTP {status} (restarted)"));
                 continue;
             }
             RangeResumeAction::Bail => {
-                anyhow::bail!("range {range_header}: HTTP {status}");
+                bail!("range {range_header}: HTTP {status}");
             }
         }
 
-        let mut file = tokio::fs::OpenOptions::new()
-            .create(true).append(true).open(part_path).await
-            .with_context(|| format!("opening part {}", part_path.display()))?;
-
-        loop {
-            let chunk = match resp.chunk().await {
-                Ok(Some(c)) => c,
-                Ok(None) => break,
-                Err(e) => {
-                    // Retry by continuing the OUTER loop, not recursing while holding `_permit`: recursion acquired a second permit, and under throttling all 8 holders could recurse and block on a 9th, a permanent deadlock. `continue` drops `_permit`; the loop re-stats the .part and resumes via Range on the progress-aware backoff.
-                    fileid_log::warn!(?e, "stream error; retrying range");
-                    last_err = Some(anyhow::Error::new(e).context("reading range chunk"));
-                    continue 'retry;
-                }
-            };
-            if cancel.load(Ordering::Relaxed) {
-                anyhow::bail!("range cancelled mid-chunk (start={start})");
+        // The body streams on one blocking-pool thread: a runtime hop per ~16 KB TLS record would cost more than the socket and file writes it wraps.
+        let abandoned = Arc::new(AtomicBool::new(false));
+        let _abandon_on_drop = SetOnDrop(abandoned.clone());
+        let streamed = {
+            let (part_path, cancel, tx, abandoned) = (part_path.to_path_buf(), cancel.clone(), tx.clone(), abandoned.clone());
+            fileid_rt::task::spawn_blocking(move || stream_range_blocking(resp, &part_path, &cancel, &abandoned, &tx, start))
+                .await
+                .map_err(|e| format_err!(e))??
+        };
+        match streamed {
+            RangeStream::Done => return Ok(()),
+            RangeStream::Retry(e) => {
+                // Retry by continuing the OUTER loop, not recursing while holding `_permit`: recursion acquired a second permit, and under throttling all 8 holders could recurse and block on a 9th, a permanent deadlock. `continue` drops `_permit`; the loop re-stats the .part and resumes via Range on the progress-aware backoff.
+                fileid_log::warn!(?e, "stream error; retrying range");
+                last_err = Some(Error::new(e).context("reading range chunk"));
+                continue 'retry;
             }
-            tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await
-                .context("writing range chunk")?;
-            let _ = tx.send(PartProgress::Advanced(chunk.len() as u64)).await;
         }
-        tokio::io::AsyncWriteExt::flush(&mut file).await.ok();
-        return Ok(());
     }
+}
+
+struct SetOnDrop(Arc<AtomicBool>);
+
+impl Drop for SetOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+enum RangeStream {
+    Done,
+    Retry(fileid_http::Error),
+}
+
+const PART_WRITE_BUFFER: usize = 256 * 1024;
+
+fn stream_range_blocking(
+    mut resp: fileid_http::Response,
+    part_path: &Path,
+    cancel: &AtomicBool,
+    abandoned: &AtomicBool,
+    tx: &fileid_rt::sync::mpsc::Sender<PartProgress>,
+    start: u64,
+) -> Result<RangeStream> {
+    use std::io::Write;
+    let file = std::fs::OpenOptions::new()
+        .create(true).append(true).open(part_path)
+        .with_context(|| format!("opening part {}", part_path.display()))?;
+    let mut file = std::io::BufWriter::with_capacity(PART_WRITE_BUFFER, file);
+    loop {
+        let chunk = match resp.chunk_blocking() {
+            Ok(Some(c)) => c,
+            Ok(None) => break,
+            Err(e) => {
+                file.flush().context("writing range chunk")?;
+                return Ok(RangeStream::Retry(e));
+            }
+        };
+        if cancel.load(Ordering::Relaxed) || abandoned.load(Ordering::Relaxed) {
+            file.flush().ok();
+            bail!("range cancelled mid-chunk (start={start})");
+        }
+        file.write_all(&chunk).context("writing range chunk")?;
+        let _ = tx.blocking_send(PartProgress::Advanced(chunk.len() as u64));
+    }
+    file.flush().context("writing range chunk")?;
+    Ok(RangeStream::Done)
 }
 
 /// The file listing of one pinned Hugging Face repo revision (the Mac app's MLX models), fetched through [`download_simple`] (same allowlisted, CA-pinned, redirect-checked path as model files) into `scratch`, read back and removed. The caller verifies every listed file it then downloads.
@@ -952,7 +994,7 @@ pub async fn fetch_repo_listing(
         && !repo.contains("..")
         && revision.len() == 40
         && revision.bytes().all(|b| b.is_ascii_hexdigit());
-    anyhow::ensure!(well_formed, "refusing to list an unpinned model repository");
+    ensure!(well_formed, "refusing to list an unpinned model repository");
     let request = DownloadRequest {
         url: format!("https://huggingface.co/api/models/{repo}/tree/{revision}?recursive=true"),
         destination: scratch.to_path_buf(),
@@ -961,14 +1003,14 @@ pub async fn fetch_repo_listing(
     };
     let fetched = download_simple(client, request, cancel, |_| {}).await;
     let bytes = match fetched {
-        Ok(()) => match tokio::fs::metadata(scratch).await {
-            Ok(meta) if meta.len() <= MAX_LISTING_BYTES => tokio::fs::read(scratch).await.context("reading the model file listing"),
-            Ok(_) => Err(anyhow::anyhow!("the model file listing is too large")),
-            Err(err) => Err(anyhow::Error::new(err).context("reading the model file listing")),
+        Ok(()) => match fileid_rt::fs::metadata(scratch).await {
+            Ok(meta) if meta.len() <= MAX_LISTING_BYTES => fileid_rt::fs::read(scratch).await.context("reading the model file listing"),
+            Ok(_) => Err(format_err!("the model file listing is too large")),
+            Err(err) => Err(Error::new(err).context("reading the model file listing")),
         },
         Err(err) => Err(err),
     };
-    let _ = tokio::fs::remove_file(scratch).await;
+    let _ = fileid_rt::fs::remove_file(scratch).await;
     bytes
 }
 
@@ -1008,7 +1050,7 @@ pub fn install_model_blocking(
     let required_free = required_install_free_bytes(download_bytes);
     if let Ok(models_dir) = crate::paths::models_dir()
         && let Some(available) = crate::platform::available_disk_bytes(&models_dir) {
-            anyhow::ensure!(
+            ensure!(
                 available >= required_free,
                 "{} needs about {:.1} GB free while verified download parts are staged, but only {:.1} GB is available on the models drive",
                 model.display_name,
@@ -1017,8 +1059,7 @@ pub fn install_model_blocking(
             );
         }
 
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
+    let rt = fileid_rt::runtime::Builder::new_current_thread()
         .build()
         .context("building model-install runtime")?;
 
@@ -1027,7 +1068,7 @@ pub fn install_model_blocking(
         let file_count = model.files.len();
         for (idx, file) in model.files.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) {
-                anyhow::bail!("install cancelled");
+                bail!("install cancelled");
             }
             let file_name = file
                 .dest
@@ -1059,18 +1100,18 @@ pub fn install_model_blocking(
 
             if file.dest.extension().and_then(|s| s.to_str()) == Some("zip") {
                 let dest = file.dest.clone();
-                tokio::task::spawn_blocking(move || crate::util::zip::extract_into_parent(&dest))
+                fileid_rt::task::spawn_blocking(move || crate::util::zip::extract_into_parent(&dest))
                     .await
-                    .unwrap_or_else(|e| Err(anyhow::anyhow!("zip extract task panicked: {e}")))
+                    .unwrap_or_else(|e| Err(format_err!("zip extract task panicked: {e}")))
                     .with_context(|| format!("extracting {file_name}"))?;
-                let _ = tokio::fs::remove_file(&file.dest).await;
+                let _ = fileid_rt::fs::remove_file(&file.dest).await;
             }
         }
 
         // Drop the install sentinel via a `.tmp` + rename so a kill mid-write can't leave a half-written marker treated as installed.
         if let Some(sentinel) = crate::models::registry::sentinel_path(model) {
             if let Some(parent) = sentinel.parent() {
-                tokio::fs::create_dir_all(parent)
+                fileid_rt::fs::create_dir_all(parent)
                     .await
                     .with_context(|| format!("creating {}", parent.display()))?;
             }
@@ -1078,10 +1119,10 @@ pub fn install_model_blocking(
             // Write the same attestation as the prewarm path (registry installation_attestation): for zip-entry runtime packs installation_complete() requires the full per-artifact hash manifest, so a bare model.id marker would leave every CLI-installed pack reported not-installed and re-downloaded.
             let sentinel_body = crate::models::registry::installation_attestation(model)
                 .context("attesting installed model files for the install sentinel")?;
-            tokio::fs::write(&tmp, sentinel_body.as_bytes())
+            fileid_rt::fs::write(&tmp, sentinel_body.as_bytes())
                 .await
                 .context("writing install sentinel")?;
-            tokio::fs::rename(&tmp, &sentinel)
+            fileid_rt::fs::rename(&tmp, &sentinel)
                 .await
                 .context("finalizing install sentinel")?;
         }
@@ -1091,6 +1132,7 @@ pub fn install_model_blocking(
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::{format_err, Error};
     use super::{
         apply_part_progress, chain_has_disk_full, chain_has_pin_failure, check_size_plausible,
         classify_range_status, download_url_allowed, message_indicates_pin_failure,
@@ -1157,8 +1199,8 @@ mod tests {
     }
 
     #[test]
-    fn chain_disk_full_detected_through_anyhow_context_layers() {
-        let err = anyhow::Error::new(std::io::Error::new(
+    fn chain_disk_full_detected_through_context_layers() {
+        let err = Error::new(std::io::Error::new(
             std::io::ErrorKind::StorageFull,
             "There is not enough space on the disk. (os error 112)",
         ))
@@ -1166,27 +1208,27 @@ mod tests {
         .context("downloading model.onnx");
         assert!(chain_has_disk_full(&err));
 
-        let conn = anyhow::Error::new(std::io::Error::new(
+        let conn = Error::new(std::io::Error::new(
             std::io::ErrorKind::ConnectionReset,
             "connection reset by peer",
         ))
         .context("writing range chunk");
         assert!(!chain_has_disk_full(&conn));
 
-        let plain = anyhow::anyhow!("HTTP 503 Service Unavailable").context("issuing GET");
+        let plain = format_err!("HTTP 503 Service Unavailable").context("issuing GET");
         assert!(!chain_has_disk_full(&plain));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_server_outside_the_pinned_roots_is_reported_as_a_pin_failure() {
         use fileid_http::testing::{Reply, TestServer};
         let server = TestServer::https(|_| Reply::new(200, "never delivered")).await;
         let client = super::build_shared_client().unwrap();
         let error = client.get(&server.url("/model.onnx")).send().await.expect_err("handshake must fail");
-        let err = anyhow::Error::new(error).context("issuing GET").context("downloading model.onnx");
+        let err = Error::new(error).context("issuing GET").context("downloading model.onnx");
         assert!(chain_has_pin_failure(&err));
 
-        let plain = anyhow::anyhow!("HTTP 429").context("issuing GET");
+        let plain = format_err!("HTTP 429").context("issuing GET");
         assert!(!chain_has_pin_failure(&plain));
     }
 
@@ -1275,7 +1317,7 @@ mod tests {
     }
 
     // Ranged resume must seed progress from bytes already on disk so the bar doesn't jump backward on Retry.
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn resume_seed_counts_on_disk_part_bytes() {
         let dir = std::env::temp_dir().join(format!(
             "fileid-dl-seed-{}-{}",
@@ -1357,7 +1399,7 @@ mod tests {
         assert_eq!(apply_part_progress(0, PartProgress::Rewound(50)), 0);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_file_already_on_disk_with_the_pinned_hash_is_not_fetched_again() {
         use crate::util::sha256::Sha256;
         let dir = std::env::temp_dir().join(format!("fileid-pin-skip-{}", std::process::id()));
@@ -1395,7 +1437,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn the_skip_reports_the_files_size_as_its_total() {
         let dir = std::env::temp_dir().join(format!("fileid-pin-total-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1410,7 +1452,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_cancelled_download_does_not_hash_the_existing_file() {
         let dir = std::env::temp_dir().join(format!("fileid-pin-cancel-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1422,7 +1464,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_file_far_from_the_registry_size_is_not_hashed() {
         let dir = std::env::temp_dir().join(format!("fileid-pin-size-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();

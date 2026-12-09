@@ -6,7 +6,7 @@
 use std::ffi::c_char;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use crate::util::error::{Result, ensure};
 use crate::util::sync::Mutex;
 use serde::Deserialize;
 
@@ -243,13 +243,13 @@ impl MacSFace {
     pub fn load() -> Result<Self> {
         use crate::models::sface::SFace;
         let path = crate::models::sface::default_weights_path()?;
-        anyhow::ensure!(path.is_file(), "SFace weights missing");
+        ensure!(path.is_file(), "SFace weights missing");
         let first = SFace::load(&path)?;
         let version = first.model_version().to_string();
         let mut sessions = vec![Mutex::new(first)];
         while sessions.len() < sface_sessions() {
             let model = SFace::load(&path)?;
-            anyhow::ensure!(model.model_version() == version, "SFace weights changed during load");
+            ensure!(model.model_version() == version, "SFace weights changed during load");
             sessions.push(Mutex::new(model));
         }
         Ok(Self { sessions, next: std::sync::atomic::AtomicUsize::new(0), version })
@@ -266,7 +266,7 @@ impl MacSFace {
             .find_map(|offset| self.sessions[(start + offset) % count].try_lock())
             .unwrap_or_else(|| self.sessions[start % count].lock());
         // The extraction workers already fill the cores; a 112 px face split over the shared matmul pool only spins its threads.
-        tract_linalg::multithread::multithread_tract_scope(tract_linalg::multithread::Executor::SingleThread, || session.embed_rgba(rgba_112))
+        crate::models::inference::single_threaded(|| session.embed_rgba(rgba_112))
             .map_err(|error| fileid_log::warn!(?error, "SFace embed failed"))
             .ok()
     }
@@ -323,7 +323,7 @@ pub fn shared_sface() -> Option<Result<std::sync::Arc<MacSFace>>> {
     }
     let started = std::time::Instant::now();
     Some(MacSFace::load().map(|model| {
-        fileid_log::info!(ep = crate::models::inference::TRACT_CPU, ms = started.elapsed().as_millis() as u64, "arcface_model_loaded");
+        fileid_log::info!(ep = crate::models::inference::NN_CPU, ms = started.elapsed().as_millis() as u64, "arcface_model_loaded");
         let model = std::sync::Arc::new(model);
         *shared = Some(model.clone());
         model

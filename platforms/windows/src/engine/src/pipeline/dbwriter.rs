@@ -4,10 +4,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use crate::util::error::{ensure, Context, Result};
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
-use tokio::sync::mpsc;
+use fileid_rt::sync::mpsc;
 
 use crate::coordinator::ScanCoordinator;
 use crate::pipeline::tagged::TaggedFile;
@@ -128,7 +128,7 @@ impl DbWriter {
                 .map(|d| d.saturating_duration_since(Instant::now()))
                 .unwrap_or(FLUSH_INTERVAL);
 
-            let recv = tokio::time::timeout(timeout, input.recv()).await;
+            let recv = fileid_rt::time::timeout(timeout, input.recv()).await;
             match recv {
                 Ok(Some(file)) => {
                     if buffer.is_empty() {
@@ -184,8 +184,8 @@ impl DbWriter {
         batch_index: u32,
     ) -> Result<BatchStats> {
         let mut flush = || self.flush(buffer, total, heavy, failed, batch_index);
-        match tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
-            Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(flush),
+        match fileid_rt::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
+            Ok(fileid_rt::runtime::RuntimeFlavor::MultiThread) => fileid_rt::task::block_in_place(flush),
             _ => flush(),
         }
     }
@@ -545,7 +545,7 @@ impl DbWriter {
                 }
 
                 if let Some(emb) = &f.clip_embedding {
-                    anyhow::ensure!(crate::models::clip_space::valid(emb), "Invalid CLIP embedding cannot be persisted");
+                    ensure!(crate::models::clip_space::valid(emb), "Invalid CLIP embedding cannot be persisted");
                     let bytes = floats_to_le_bytes(emb);
                     clip_stmt
                         .execute(params![file_id, bytes, crate::models::clip_space::model_id()])
@@ -1246,8 +1246,8 @@ pub(crate) const NFC_LATIN_COMPOSE: &[(u32, u32, u32)] = &[
 ];
 
 /// Encodes a 112×112 RGB crop as JPEG at face_crops/<face_id>.jpg (37 KB raw → ~5 KB at q85).
-fn save_face_crop(face_id: i64, crop_rgb_112: Vec<u8>) -> anyhow::Result<()> {
-    use anyhow::Context;
+fn save_face_crop(face_id: i64, crop_rgb_112: Vec<u8>) -> Result<()> {
+    use crate::util::error::Context;
     let dir = crate::paths::faces_dir().context("resolving faces dir")?;
     std::fs::create_dir_all(&dir).ok();
     let dest = dir.join(format!("{face_id}.jpg"));
@@ -2485,7 +2485,7 @@ mod tests {
         assert_eq!(rows, 200);
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 2)]
     async fn the_writer_commits_every_row_across_more_than_two_batches_and_the_tail() {
         let conn = Arc::new(Mutex::new(crate::db::test_support::memory_db()));
         let writer = DbWriter::new(conn.clone(), ScanCoordinator::new());

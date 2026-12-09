@@ -47,7 +47,6 @@ public class IpcCommandTests
     [InlineData(typeof(ShutdownCommand), "shutdown")]
     [InlineData(typeof(RunFaceClusteringCommand), "runFaceClustering")]
     [InlineData(typeof(DeepAnalyzeCancelCommand), "deepAnalyzeCancel")]
-    [InlineData(typeof(VerifyCudaPackCommand), "verifyCudaPack")]
     public void EmptyPayloadVariants_EncodeAsObjectNotString(Type t, string expectedKey)
     {
         var payload = (CommandPayload)Activator.CreateInstance(t)!;

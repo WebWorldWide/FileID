@@ -7,10 +7,9 @@ use crate::util::hex;
 use crate::util::vector_math::l2_normalize;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
-use ndarray::Array4;
+use crate::util::error::{Context, Result, bail, ensure, format_err};
 
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference::{load_session, Array4, Dim, InferenceSession, InputSpec};
 
 pub struct SFace {
     session: InferenceSession,
@@ -22,16 +21,16 @@ impl SFace {
     pub fn load<P: AsRef<Path>>(weights: P) -> Result<Self> {
         let path = weights.as_ref();
         if !path.exists() {
-            anyhow::bail!("SFace weights missing at {}", path.display());
+            bail!("SFace weights missing at {}", path.display());
         }
         let before = std::fs::metadata(path)?;
         let size = before.len();
-        anyhow::ensure!(size > 0 && size <= 128 * 1024 * 1024, "SFace weight size outside supported bounds");
+        ensure!(size > 0 && size <= 128 * 1024 * 1024, "SFace weight size outside supported bounds");
         let digest = crate::util::content_hash::exact_file_sha256(path, size)?;
         let model_version = format!("sface128-sha256:{}", hex::encode(digest));
         let (session, input_name) = load_session("SFace", path, &[InputSpec::f32(&[Dim::Fixed(1), Dim::Fixed(3), Dim::Fixed(112), Dim::Fixed(112)])])?;
         let after = std::fs::metadata(path)?;
-        anyhow::ensure!(before.len() == after.len() && before.modified()? == after.modified()?, "SFace weights changed during load");
+        ensure!(before.len() == after.len() && before.modified()? == after.modified()?, "SFace weights changed during load");
 
         let mut model = Self { session, input_name, model_version };
         let warmup_started = std::time::Instant::now();
@@ -50,7 +49,7 @@ impl SFace {
 
     pub fn embed_rgba(&mut self, rgba_112: &[u8]) -> Result<Vec<f32>> {
         if rgba_112.len() != 4 * 112 * 112 {
-            anyhow::bail!("SFace embed_rgba expects 50176 RGBA8 bytes, got {}", rgba_112.len());
+            bail!("SFace embed_rgba expects 50176 RGBA8 bytes, got {}", rgba_112.len());
         }
         let rgb: Vec<u8> = rgba_112.as_chunks::<4>().0.iter().flat_map(|px| [px[0], px[1], px[2]]).collect();
         self.embed(&rgb)
@@ -59,9 +58,9 @@ impl SFace {
     /// Embeds an aligned 112×112 RGB8 face crop (37632 bytes); returns 128 floats, L2-normalized.
     pub fn embed(&mut self, rgb_112: &[u8]) -> Result<Vec<f32>> {
         if rgb_112.len() != 3 * 112 * 112 {
-            anyhow::bail!("SFace embed expects 37632 RGB8 bytes, got {}", rgb_112.len());
+            bail!("SFace embed expects 37632 RGB8 bytes, got {}", rgb_112.len());
         }
-        let mut chw = Array4::<f32>::zeros((1, 3, 112, 112));
+        let mut chw = Array4::<f32>::zeros([1, 3, 112, 112]);
         for y in 0..112 {
             for x in 0..112 {
                 let i = (y * 112 + x) * 3;
@@ -72,18 +71,18 @@ impl SFace {
         }
 
         let outputs = self.session.run(vec![(self.input_name.as_str(), chw.into())]).context("SFace session.run")?;
-        let mut emb: Vec<f32> = outputs.into_iter().next().ok_or_else(|| anyhow::anyhow!("SFace produced no outputs"))?.data;
+        let mut emb: Vec<f32> = outputs.into_iter().next().ok_or_else(|| format_err!("SFace produced no outputs"))?.data;
         // Another output width would silently mis-cluster and diverge from the cross-platform face DB (128-d / 512-byte
         // blobs): fail rather than persist it.
         if emb.len() != 128 {
-            anyhow::bail!(
+            bail!(
                 "SFace produced a {}-d embedding, expected 128 (wrong or quantized model?)",
                 emb.len()
             );
         }
         l2_normalize(&mut emb);
         // l2_normalize's max(1e-8) floor passes NaN through; never persist one.
-        anyhow::ensure!(emb.iter().all(|v| v.is_finite()), "SFace produced a non-finite embedding");
+        ensure!(emb.iter().all(|v| v.is_finite()), "SFace produced a non-finite embedding");
         Ok(emb)
     }
 }

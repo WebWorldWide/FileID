@@ -3,7 +3,7 @@
 use crate::util::hex;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use crate::util::error::Result;
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection};
 

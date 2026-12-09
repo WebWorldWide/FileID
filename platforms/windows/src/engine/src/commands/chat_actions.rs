@@ -6,7 +6,7 @@ use super::chat_facts::{self, extra_hits, extras, file_name, listed, totals, Fil
 use super::chat_intent::{bytes_label, clean, count_label, count_noun, noun, parse_question, Intent};
 use super::chat_search::SearchPlan;
 use crate::ipc::{CatalogHit, ChatAction, ChatContext, ChatRename, CHAT_ACTION_KINDS, CHAT_JOBS, CHAT_PAGES, CHAT_SETTINGS};
-use anyhow::Result;
+use crate::util::error::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::fmt::Write;
 use std::path::Path;

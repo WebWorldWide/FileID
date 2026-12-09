@@ -174,7 +174,7 @@ pub(crate) async fn read_text_with_model(
     model: &str,
     image: &std::path::Path,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
-) -> anyhow::Result<String> {
+) -> crate::util::error::Result<String> {
     let lease = crate::models::resident_service::ResidentService::shared().acquire(model, cancel.clone()).await?;
     let reply = lease.complete_with_cancel(image, TRANSCRIPTION_PROMPT, READ_MAX_TOKENS, cancel).await;
     if let Err(error) = lease.finish(reply.is_ok()).await {
@@ -359,7 +359,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     #[ignore = "loads a real vision model: set FILEID_OCR_VLM_MODEL to an installed kind, with llama-server available"]
     async fn the_installed_vision_model_reads_generated_text() {
         let Ok(model) = std::env::var("FILEID_OCR_VLM_MODEL") else { return };

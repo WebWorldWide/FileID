@@ -1,0 +1,19 @@
+[package]
+name = "fileid-rt"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Small async runtime for FileID: executor, timers, blocking pool, sync primitives, child processes and blocking-backed stdio and files."
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+fileid-rt-macros = { version = "0.1.0", path = "../fileid-rt-macros" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"

@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result};
 
 /// Windows honors `LOCALAPPDATA`, falling back to `%USERPROFILE%\AppData\Local\FileID`; elsewhere `XDG_DATA_HOME`
 /// (default `~/.local/share`) joined with `FileID`.
@@ -18,7 +18,7 @@ fn resolve_root() -> Result<PathBuf> {
     if let Ok(home) = std::env::var("USERPROFILE") {
         return Ok(PathBuf::from(home).join("AppData").join("Local").join("FileID"));
     }
-    anyhow::bail!("could not resolve %LOCALAPPDATA% or %USERPROFILE% for FileID state dir")
+    crate::util::error::bail!("could not resolve %LOCALAPPDATA% or %USERPROFILE% for FileID state dir")
 }
 
 /// CLI and TUI builds never enable `apple-adapters`, so their state never merges with the Mac app's.
@@ -65,7 +65,7 @@ fn resolve_root() -> Result<PathBuf> {
     if let Ok(home) = std::env::var("HOME") {
         return Ok(PathBuf::from(home).join(".local").join("share").join("FileID"));
     }
-    anyhow::bail!("could not resolve $XDG_DATA_HOME or $HOME for FileID state dir")
+    crate::util::error::bail!("could not resolve $XDG_DATA_HOME or $HOME for FileID state dir")
 }
 
 #[cfg(not(test))]
@@ -108,7 +108,7 @@ pub fn models_dir() -> Result<PathBuf> {
 /// Used by the CLI (an external lib consumer), never by the engine binary.
 pub fn engine_models_dir() -> Result<PathBuf> { Ok(root()?.join("Models")) }
 
-/// Nothing is installed here any more (tract is compiled in); the path stays so a data reset recognises it and keeps
+/// Nothing is installed here any more (the model runtime is compiled in); the path stays so a data reset recognises it and keeps
 /// what a user put there.
 pub fn runtime_dir() -> Result<PathBuf> { Ok(root()?.join("runtime")) }
 

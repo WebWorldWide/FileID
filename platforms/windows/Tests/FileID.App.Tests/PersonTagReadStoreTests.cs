@@ -1,5 +1,5 @@
 ﻿using FileID.Services;
-using Microsoft.Data.Sqlite;
+using FileID.Sqlite;
 using Xunit;
 
 namespace FileID.App.Tests;
@@ -39,7 +39,7 @@ public sealed class PersonTagReadStoreTests : IDisposable
 
     private void BuildDatabase()
     {
-        using var connection = new SqliteConnection($"Data Source={_dbPath}");
+        using var connection = new SqliteConnection(_dbPath, SqliteOpenMode.ReadWriteCreate);
         connection.Open();
         connection.ExecuteNonQuery("""
             CREATE TABLE files (id INTEGER PRIMARY KEY, failed INTEGER NOT NULL);

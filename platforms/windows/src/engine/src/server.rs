@@ -10,9 +10,9 @@ use crate::{
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
-use tokio::io::BufReader;
-use tokio::sync::Notify;
+use crate::util::error::{format_err, Result};
+use fileid_rt::io::BufReader;
+use fileid_rt::sync::Notify;
 
 use crate::ipc::{
     self,
@@ -67,8 +67,7 @@ pub fn run() -> Result<()> {
         }
     }
 
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
+    let rt = fileid_rt::runtime::Builder::new_multi_thread()
         .build()?;
     let result = rt.block_on(async_main());
     // Abandon still-running blocking tasks (such as the parent watchdog's INFINITE wait) so they cannot hold up process exit.
@@ -128,7 +127,7 @@ async fn async_main() -> Result<()> {
         fileid_log::error!("engine starting without a writable DB — aborting");
         // Drop the sink so the writer task sees EOF, then await it (capped) so the error reaches the app before exit.
         drop(sink);
-        let _ = tokio::time::timeout(Duration::from_secs(2), sink_writer).await;
+        let _ = fileid_rt::time::timeout(Duration::from_secs(2), sink_writer).await;
         return Ok(());
     }
 
@@ -137,9 +136,9 @@ async fn async_main() -> Result<()> {
 
     // Warm the CLIP text model shortly after launch so the first search does not wait for it.
     if let Some(db) = db_conn.clone() {
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(3)).await;
-            let _ = tokio::task::spawn_blocking(move || commands::embed::prewarm_clip_text(&db)).await;
+        fileid_rt::spawn(async move {
+            fileid_rt::time::sleep(Duration::from_secs(3)).await;
+            let _ = fileid_rt::task::spawn_blocking(move || commands::embed::prewarm_clip_text(&db)).await;
         });
     }
 
@@ -149,9 +148,9 @@ async fn async_main() -> Result<()> {
         let check = integrity_check.clone();
         let sink = sink.clone();
         let db_path = db_path.clone();
-        tokio::spawn(async move {
+        fileid_rt::spawn(async move {
             let path = db_path.clone();
-            let Ok(Some(detail)) = tokio::task::spawn_blocking(move || check.run(&path)).await else {
+            let Ok(Some(detail)) = fileid_rt::task::spawn_blocking(move || check.run(&path)).await else {
                 return;
             };
             fileid_log::error!(%detail, "database failed PRAGMA quick_check");
@@ -172,14 +171,14 @@ async fn async_main() -> Result<()> {
 
     // Register the main-task waiter before any task that could call `notify_waiters()` is spawned: an unpolled `Notified` is not a waiter, so an early notify on empty-stdin EOF would be lost and the engine would hang.
     let main_shutdown = shutdown.notified();
-    tokio::pin!(main_shutdown);
+    fileid_rt::pin!(main_shutdown);
     main_shutdown.as_mut().enable();
 
     // Parent watchdog: waits on a handle to the parent. Identity is pinned by an OpenProcess handle plus creation time captured at startup, not the bare PID, which an unrelated process can reuse the moment the real parent exits.
     let parent_pid = platform::get_parent_pid();
     if let Some(ppid) = parent_pid {
         let s = shutdown.clone();
-        tokio::spawn(async move {
+        fileid_rt::spawn(async move {
             watch_parent_pinned(ppid, s).await;
         });
     } else {
@@ -187,7 +186,7 @@ async fn async_main() -> Result<()> {
     }
 
     // Stdio loop. Not `BufReader::lines()`, which buffers a whole line so a hostile no-newline blob could exhaust memory before any cap fires; `read_until` into an in-loop Vec rejects anything crossing MAX_FRAME_BYTES mid-read.
-    let stdin = tokio::io::stdin();
+    let stdin = fileid_rt::io::stdin();
     let mut reader = BufReader::new(stdin);
 
     let command_shutdown_requested = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -225,7 +224,7 @@ async fn async_main() -> Result<()> {
         Arc::new(std::sync::atomic::AtomicBool::new(false));
 
     // Every filesystem and DB mutation is serialized. Wipe requests cancellation, then takes the same permit, so it sees a quiescent library or fails without deleting anything.
-    let mutation_gate = Arc::new(tokio::sync::Mutex::new(()));
+    let mutation_gate = Arc::new(fileid_rt::sync::Mutex::new(()));
 
     // Sidebar job tracker: scan, cluster and deep-analyze jobs push on accept and finish via RAII guards, each transition emitting a queueState event.
     let jobs = job_queue::JobQueue::new();
@@ -265,20 +264,20 @@ async fn async_main() -> Result<()> {
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
     if let Some(db) = db_conn.clone() {
         let after_scan = AfterScan { sink: sink.clone(), db: db.clone(), jobs: jobs.clone(), gate: mutation_gate.clone(), scan_state: scan_state.clone(), active: dispatcher.face_cluster_active.clone(), cancel: face_cluster_cancel.clone() };
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            if tokio::task::spawn_blocking(move || commands::face_clustering::interrupted_pass_to_resume(&db)).await.unwrap_or(false) {
+        fileid_rt::spawn(async move {
+            fileid_rt::time::sleep(Duration::from_secs(5)).await;
+            if fileid_rt::task::spawn_blocking(move || commands::face_clustering::interrupted_pass_to_resume(&db)).await.unwrap_or(false) {
                 fileid_log::info!("[CLUSTER] a grouping pass was cut off last time; finishing it");
                 after_scan.group_faces().await;
             }
         });
     }
 
-    let mut stdio_loop = tokio::spawn(async move {
+    let mut stdio_loop = fileid_rt::spawn(async move {
         let d = dispatcher;
         let mut buf: Vec<u8> = Vec::with_capacity(8 * 1024);
         loop {
-            tokio::select! {
+            fileid_rt::select! {
                 biased;
                 _ = d.shutdown.notified() => {
                     fileid_log::info!("shutdown notified; stdio loop exiting");
@@ -344,7 +343,7 @@ async fn async_main() -> Result<()> {
     restructure_cancellations.request_cancel();
     commands::prewarm::cancel_prewarm(None);
 
-    if tokio::time::timeout(Duration::from_secs(2), &mut stdio_loop)
+    if fileid_rt::time::timeout(Duration::from_secs(2), &mut stdio_loop)
         .await
         .is_err()
     {
@@ -352,7 +351,7 @@ async fn async_main() -> Result<()> {
         stdio_loop.abort();
     }
 
-    let mutation_guard = match tokio::time::timeout(
+    let mutation_guard = match fileid_rt::time::timeout(
         Duration::from_secs(30),
         mutation_gate.lock(),
     )
@@ -374,7 +373,7 @@ async fn async_main() -> Result<()> {
     let tracker_cleanup_error = models::native_process::ProcessTracker::shared().shutdown().await.err();
     let native_cleanup_error = match (resident_cleanup_error, tracker_cleanup_error) {
         (None, error) | (error, None) => error,
-        (Some(resident), Some(tracker)) => Some(anyhow::anyhow!("Resident cleanup: {resident:#}; native tracker: {tracker:#}")),
+        (Some(resident), Some(tracker)) => Some(format_err!("Resident cleanup: {resident:#}; native tracker: {tracker:#}")),
     };
     if let Some(error) = &native_cleanup_error {
         fileid_log::error!(%error, "Native cleanup failed at shutdown");
@@ -389,7 +388,7 @@ async fn async_main() -> Result<()> {
     }
     {
         let check = integrity_check.clone();
-        let _ = tokio::task::spawn_blocking(move || check.cancel()).await;
+        let _ = fileid_rt::task::spawn_blocking(move || check.cancel()).await;
     }
     db::close_readers();
     if mutation_guard.is_some() {
@@ -406,12 +405,12 @@ async fn async_main() -> Result<()> {
             .await;
         }
     }
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    fileid_rt::time::sleep(Duration::from_millis(50)).await;
     drop(db_conn);
 
     jobs.clear_listeners();
     drop(sink);
-    let _ = tokio::time::timeout(Duration::from_secs(2), sink_writer).await;
+    let _ = fileid_rt::time::timeout(Duration::from_secs(2), sink_writer).await;
 
     if let Some(error) = native_cleanup_error {
         return Err(error);
@@ -451,7 +450,7 @@ async fn watch_parent_pinned(ppid: u32, shutdown: Arc<Notify>) {
         OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     };
 
-    // SAFETY: ppid is a u32 PID; OpenProcess returns a handle or an error. The result is reduced to a Send-safe usize before any await, since this future is `tokio::spawn`ed and a !Send value across the fallback `.await` would not compile.
+    // SAFETY: ppid is a u32 PID; OpenProcess returns a handle or an error. The result is reduced to a Send-safe usize before any await, since this future is `fileid_rt::spawn`ed and a !Send value across the fallback `.await` would not compile.
     let pinned_addr: Option<usize> = match unsafe {
         OpenProcess(
             PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
@@ -498,7 +497,7 @@ async fn watch_parent_pinned(ppid: u32, shutdown: Arc<Notify>) {
     }
 
     // HANDLE is not Send, so it crosses the closure as the `handle_addr` usize. SAFETY: a Win32 HANDLE is opaque, CloseHandle / WaitForSingleObject may run on any thread, and this task is its sole owner.
-    let wait = tokio::task::spawn_blocking(move || {
+    let wait = fileid_rt::task::spawn_blocking(move || {
         let h = HANDLE(handle_addr as *mut core::ffi::c_void);
         // SAFETY: h is the pinned parent handle smuggled across threads.
         let r = unsafe { WaitForSingleObject(h, u32::MAX) };
@@ -507,7 +506,7 @@ async fn watch_parent_pinned(ppid: u32, shutdown: Arc<Notify>) {
     });
 
     // Race the blocking wait against the shared shutdown signal so EOF or an explicit Shutdown can unblock us while the parent stays alive. If we lose, the blocking thread keeps its INFINITE wait until exit; the runtime's shutdown_timeout(0) keeps it from delaying exit.
-    tokio::select! {
+    fileid_rt::select! {
         _ = shutdown.notified() => {
             fileid_log::info!("watch_parent cancelled by shutdown signal");
         }
@@ -666,7 +665,7 @@ fn retry_timed_out_files_when_idle(d: Dispatcher, payload: ipc::StartScanPayload
     let (Some(db), Some(claim)) = (d.db.clone(), commands::timeout_retry::claim(&payload.root_path)) else {
         return;
     };
-    tokio::spawn(async move {
+    fileid_rt::spawn(async move {
         let _claim = claim;
         let root = std::path::PathBuf::from(&payload.root_path);
         let owed = commands::timeline::with_db(&db, move |conn| Ok(commands::timeout_retry::owed(conn, &root))).await;
@@ -706,7 +705,7 @@ struct AfterScan {
     sink: Sink,
     db: Writer,
     jobs: job_queue::JobQueue,
-    gate: Arc<tokio::sync::Mutex<()>>,
+    gate: Arc<fileid_rt::sync::Mutex<()>>,
     scan_state: Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
     active: Flag,
     cancel: Flag,
@@ -717,7 +716,7 @@ impl AfterScan {
     /// The same job, flag and events as the Group faces button: queues behind the scan (which holds the mutation gate), and is skipped when a pass is already running or faces have nothing new to group by.
     async fn group_faces(self) {
         let db = self.db.clone();
-        if !tokio::task::spawn_blocking(move || commands::face_clustering::needed_after_scan(&db)).await.unwrap_or(false) {
+        if !fileid_rt::task::spawn_blocking(move || commands::face_clustering::needed_after_scan(&db)).await.unwrap_or(false) {
             return;
         }
         if self.active.compare_exchange(false, true, std::sync::atomic::Ordering::Acquire, std::sync::atomic::Ordering::Relaxed).is_err() {
@@ -776,7 +775,7 @@ async fn emit_deep_analyze_gpu_blocked(sink: &Sink, model_kind: String) {
 }
 
 async fn spawn_mutation<F>(
-    gate: &Arc<tokio::sync::Mutex<()>>,
+    gate: &Arc<fileid_rt::sync::Mutex<()>>,
     sink: &Sink,
     scan_state: &Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
     operation: F,
@@ -795,7 +794,7 @@ async fn spawn_mutation<F>(
 }
 
 async fn spawn_mutation_with_rejection<F>(
-    gate: &Arc<tokio::sync::Mutex<()>>,
+    gate: &Arc<fileid_rt::sync::Mutex<()>>,
     sink: &Sink,
     scan_state: &Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
     rejection_event: IpcEvent,
@@ -815,7 +814,7 @@ async fn spawn_mutation_with_rejection<F>(
 }
 
 async fn spawn_mutation_with_interval<F>(
-    gate: &Arc<tokio::sync::Mutex<()>>,
+    gate: &Arc<fileid_rt::sync::Mutex<()>>,
     sink: &Sink,
     scan_state: &Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
     rejection_event: Option<IpcEvent>,
@@ -827,8 +826,8 @@ async fn spawn_mutation_with_interval<F>(
     let gate = gate.clone();
     let sink = sink.clone();
     let scan_state = scan_state.clone();
-    let (registered_tx, registered_rx) = tokio::sync::oneshot::channel();
-    tokio::spawn(async move {
+    let (registered_tx, registered_rx) = fileid_rt::sync::oneshot::channel();
+    fileid_rt::spawn(async move {
         let mut gate_wait = Box::pin(gate.lock_owned());
         let mut registered_tx = Some(registered_tx);
         let initial_permit = std::future::poll_fn(|cx| {
@@ -847,7 +846,7 @@ async fn spawn_mutation_with_interval<F>(
         let _permit = match initial_permit {
             Some(permit) => permit,
             None => loop {
-                match tokio::time::timeout(status_interval, gate_wait.as_mut()).await {
+                match fileid_rt::time::timeout(status_interval, gate_wait.as_mut()).await {
                     Ok(permit) => break permit,
                     Err(_) => {
                         let scan_paused = scan_state
@@ -891,13 +890,13 @@ async fn emit_handler_panic(sink: &Sink) {
     .await;
 }
 
-/// `tokio::spawn` for a command handler: a panic still answers the app with a `command_handler_panic` error instead of dying silently in a JoinHandle nobody awaits.
+/// `fileid_rt::spawn` for a command handler: a panic still answers the app with a `command_handler_panic` error instead of dying silently in a JoinHandle nobody awaits.
 fn spawn_guarded<F>(sink: &Sink, handler: F)
 where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
     let sink = sink.clone();
-    tokio::spawn(async move {
+    fileid_rt::spawn(async move {
         if crate::util::panic_guard::catch_panic(handler).await.is_err()
         {
             emit_handler_panic(&sink).await;
@@ -987,7 +986,7 @@ struct Dispatcher {
     face_cluster_cancel: Flag,
     restructure_cancellations: RestructureCancelRegistry,
     restructure_active: Flag,
-    mutation_gate: Arc<tokio::sync::Mutex<()>>,
+    mutation_gate: Arc<fileid_rt::sync::Mutex<()>>,
     jobs: job_queue::JobQueue,
     http_client: fileid_http::Client,
 }
@@ -1253,9 +1252,6 @@ async fn handle_line(d: &Dispatcher, line: &str) {
         CommandPayload::RequestStatus(_) => {
             commands::hardware::emit_ready(sink).await;
         }
-        CommandPayload::VerifyCudaPack(_) => {
-            commands::hardware::handle_verify_cuda_pack(sink).await;
-        }
         CommandPayload::Shutdown(_) => {
             fileid_log::info!("shutdown command received");
             command_shutdown_requested.store(true, std::sync::atomic::Ordering::Release);
@@ -1370,7 +1366,7 @@ async fn handle_line(d: &Dispatcher, line: &str) {
                 .await;
                 if completed {
                     retry_timed_out_files_when_idle(retry_dispatcher, retry_payload, other_heavy_work);
-                    drop(tokio::task::spawn_blocking(move || commands::embed::prewarm_clip_text(&prewarm_db)));
+                    drop(fileid_rt::task::spawn_blocking(move || commands::embed::prewarm_clip_text(&prewarm_db)));
                 }
                 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
                 if completed {
@@ -1579,7 +1575,7 @@ async fn handle_line(d: &Dispatcher, line: &str) {
     }
 }
 
-fn db_open_error_event(err: &anyhow::Error, db_path: &std::path::Path) -> IpcEvent {
+fn db_open_error_event(err: &crate::util::error::Error, db_path: &std::path::Path) -> IpcEvent {
     let path = db_path.display().to_string();
     if let Some(newer) = err.downcast_ref::<db::migrations::NewerThanEngine>() {
         fileid_log::error!(%newer, "database schema is newer than this engine");
@@ -1621,6 +1617,7 @@ pub(crate) mod fuzz_tests;
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::format_err;
     use super::*;
 
     fn test_dispatcher(db: Option<Writer>, sink: Sink) -> Dispatcher {
@@ -1640,19 +1637,19 @@ mod tests {
             face_cluster_cancel: Arc::default(),
             restructure_cancellations: RestructureCancelRegistry::default(),
             restructure_active: Arc::default(),
-            mutation_gate: Arc::new(tokio::sync::Mutex::new(())),
+            mutation_gate: Arc::new(fileid_rt::sync::Mutex::new(())),
             jobs: job_queue::JobQueue::new(),
             http_client: crate::downloader::fail_closed_client(),
         }
     }
 
     async fn bulk_results(
-        events: &mut tokio::sync::mpsc::Receiver<IpcEvent>,
+        events: &mut fileid_rt::sync::mpsc::Receiver<IpcEvent>,
         wanted: usize,
     ) -> Vec<ipc::BulkActionResult> {
         let mut found = Vec::new();
         while found.len() < wanted {
-            let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv())
+            let event = fileid_rt::time::timeout(std::time::Duration::from_secs(20), events.recv())
                 .await
                 .expect("a bulk result arrives")
                 .expect("sink open");
@@ -1673,22 +1670,22 @@ mod tests {
         })))
     }
 
-    async fn next_event(events: &mut tokio::sync::mpsc::Receiver<IpcEvent>) -> EventPayload {
-        tokio::time::timeout(std::time::Duration::from_secs(20), events.recv())
+    async fn next_event(events: &mut fileid_rt::sync::mpsc::Receiver<IpcEvent>) -> EventPayload {
+        fileid_rt::time::timeout(std::time::Duration::from_secs(20), events.recv())
             .await
             .expect("an event arrives")
             .expect("sink open")
             .payload
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn the_deep_analyze_slot_is_free_when_the_terminal_event_can_be_read() {
         let dir = std::env::temp_dir().join(format!("fileid-deep-slot-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
         let d = test_dispatcher(Some(Arc::new(crate::util::sync::Mutex::new(writer))), sink);
-        let (finish, finished) = tokio::sync::oneshot::channel::<()>();
+        let (finish, finished) = fileid_rt::sync::oneshot::channel::<()>();
 
         d.deep_analyze_arm("deepAnalyzeAll", "m".into(), "first", (), move |sink: Sink, _db, _payload: (), _cancel| async move {
             sink.send(deep_complete()).await;
@@ -1711,14 +1708,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn an_organize_folders_move_frees_its_slot_with_its_result() {
         let dir = std::env::temp_dir().join(format!("fileid-restructure-slot-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
         let d = test_dispatcher(Some(Arc::new(crate::util::sync::Mutex::new(writer))), sink);
-        let (finish, finished) = tokio::sync::oneshot::channel::<()>();
+        let (finish, finished) = fileid_rt::sync::oneshot::channel::<()>();
         let result = || {
             IpcEvent::now(EventPayload::RestructureApplyResult(ipc::Wrap::new(ipc::RestructureApplyResult {
                 applied: 0,
@@ -1751,14 +1748,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_running_deep_analyze_still_refuses_a_second_one() {
         let dir = std::env::temp_dir().join(format!("fileid-deep-busy-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let writer = db::open_writer(&dir.join("fileid.sqlite")).expect("temp catalog");
         let (sink, mut events) = Sink::channel_for_test(64);
         let d = test_dispatcher(Some(Arc::new(crate::util::sync::Mutex::new(writer))), sink);
-        let (finish, finished) = tokio::sync::oneshot::channel::<()>();
+        let (finish, finished) = fileid_rt::sync::oneshot::channel::<()>();
 
         d.deep_analyze_arm("deepAnalyzeAll", "m".into(), "first", (), move |sink: Sink, _db, _payload: (), _cancel| async move {
             let _ = finished.await;
@@ -1779,7 +1776,7 @@ mod tests {
         format!(r#"{{"id":"{id}","payload":{{"mergeClusters":{{"sourcePersonID":1,"destinationPersonID":2}}}}}}"#)
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_refused_bulk_command_echoes_its_id() {
         let (sink, mut events) = Sink::channel_for_test(64);
         let d = test_dispatcher(None, sink);
@@ -1789,7 +1786,7 @@ mod tests {
         assert!(results.iter().all(|r| r.action == "mergeClusters" && r.succeeded == 0));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_tool_request_that_does_not_decode_is_refused_for_its_request() {
         let (sink, mut events) = Sink::channel_for_test(8);
         let d = test_dispatcher(None, sink);
@@ -1805,7 +1802,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_bulk_result_from_a_spawned_task_echoes_its_id() {
         let dir = std::env::temp_dir().join(format!("fileid-command-id-{}", crate::util::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1821,7 +1818,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn the_sink_keeps_a_result_id_it_already_has_and_leaves_other_events_alone() {
         let (sink, mut events) = Sink::channel_for_test(8);
         let scoped = sink.for_command("outer");
@@ -1994,7 +1991,7 @@ mod tests {
         assert!(idle_deep_analyze_rejection_event(&active, "qwen2_5_vl_7b").is_some());
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn gpu_blocked_deep_analyze_gets_error_and_terminal_completion() {
         let (sink, mut events) = Sink::channel_for_test(2);
 
@@ -2022,34 +2019,34 @@ mod tests {
 
     #[test]
     fn database_open_errors_name_their_cause() {
-        let kind_and_message = |err: anyhow::Error| match db_open_error_event(&err, std::path::Path::new("/state/fileid.sqlite")).payload {
+        let kind_and_message = |err: crate::util::error::Error| match db_open_error_event(&err, std::path::Path::new("/state/fileid.sqlite")).payload {
             EventPayload::Error(Wrap { inner }) => (inner.kind, inner.message),
             _ => panic!("expected an error event"),
         };
-        let newer = anyhow::Error::from(db::migrations::NewerThanEngine { unknown: vec!["v99".into()] })
+        let newer = crate::util::error::Error::from(db::migrations::NewerThanEngine { unknown: vec!["v99".into()] })
             .context("applying migrations");
         let (kind, message) = kind_and_message(newer);
         assert_eq!(kind, "db_newer_than_engine");
         assert_eq!(message, "This library was made by a newer version of FileID. Update FileID to open it.");
-        let (kind, message) = kind_and_message(anyhow::Error::from(db::ReadOnlyDatabase));
+        let (kind, message) = kind_and_message(crate::util::error::Error::from(db::ReadOnlyDatabase));
         assert_eq!(kind, "db_open_failed");
         assert!(message.contains("read-only"), "{message}");
-        let full = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::StorageFull)).context("opening the library");
+        let full = crate::util::error::Error::from(std::io::Error::from(std::io::ErrorKind::StorageFull)).context("opening the library");
         let (kind, message) = kind_and_message(full);
         assert_eq!(kind, "db_disk_full");
         assert!(message.starts_with("FileID has no room to save its library."), "{message}");
-        let (kind, message) = kind_and_message(anyhow::anyhow!("file is not a database"));
+        let (kind, message) = kind_and_message(format_err!("file is not a database"));
         assert_eq!(kind, "db_open_failed");
         assert!(message.starts_with("FileID couldn't open its library, so it can't scan."), "{message}");
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn panicking_spawned_handler_still_answers_with_an_error() {
         let (sink, mut events) = Sink::channel_for_test(4);
         spawn_guarded(&sink, async {
             panic!("injected handler panic");
         });
-        let event = tokio::time::timeout(std::time::Duration::from_secs(2), events.recv())
+        let event = fileid_rt::time::timeout(std::time::Duration::from_secs(2), events.recv())
             .await
             .expect("panic must be answered")
             .expect("event");
@@ -2059,9 +2056,9 @@ mod tests {
         ));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn panicking_mutation_emits_its_terminal_and_releases_the_gate() {
-        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let gate = Arc::new(fileid_rt::sync::Mutex::new(()));
         let (sink, mut events) = Sink::channel_for_test(8);
         let scan_state: Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>> =
             Arc::new(crate::util::sync::Mutex::new(None));
@@ -2089,18 +2086,18 @@ mod tests {
             ran_c.store(true, std::sync::atomic::Ordering::Release);
         })
         .await;
-        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        fileid_rt::time::timeout(std::time::Duration::from_secs(1), async {
             while !ran.load(std::sync::atomic::Ordering::Acquire) {
-                tokio::task::yield_now().await;
+                fileid_rt::task::yield_now().await;
             }
         })
         .await
         .expect("the mutation gate must be free after a panic");
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn queued_mutation_does_not_block_later_control_frames() {
-        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let gate = Arc::new(fileid_rt::sync::Mutex::new(()));
         let held = gate.lock().await;
         let (sink, _rx) = Sink::channel_for_test(4);
         let scan_state: Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>> =
@@ -2108,7 +2105,7 @@ mod tests {
         let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let ran_operation = ran.clone();
 
-        tokio::time::timeout(
+        fileid_rt::time::timeout(
             std::time::Duration::from_millis(100),
             spawn_mutation(&gate, &sink, &scan_state, async move {
                 ran_operation.store(true, std::sync::atomic::Ordering::Release);
@@ -2119,25 +2116,25 @@ mod tests {
         assert!(!ran.load(std::sync::atomic::Ordering::Acquire));
 
         drop(held);
-        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        fileid_rt::time::timeout(std::time::Duration::from_secs(1), async {
             while !ran.load(std::sync::atomic::Ordering::Acquire) {
-                tokio::task::yield_now().await;
+                fileid_rt::task::yield_now().await;
             }
         })
         .await
         .expect("queued mutation should run after the permit is released");
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn queued_mutation_keeps_fifo_position_across_status_timeouts() {
-        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let gate = Arc::new(fileid_rt::sync::Mutex::new(()));
         let held = gate.clone().lock_owned().await;
         let (sink, _rx) = Sink::channel_for_test(4);
         let scan_state: Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>> =
             Arc::new(crate::util::sync::Mutex::new(None));
-        let order = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+        let order = Arc::new(fileid_rt::sync::Mutex::new(Vec::new()));
         let operation_order = order.clone();
-        let (operation_done_tx, operation_done_rx) = tokio::sync::oneshot::channel();
+        let (operation_done_tx, operation_done_rx) = fileid_rt::sync::oneshot::channel();
 
         spawn_mutation_with_interval(
             &gate,
@@ -2154,18 +2151,18 @@ mod tests {
 
         let later_gate = gate.clone();
         let later_order = order.clone();
-        let later = tokio::spawn(async move {
+        let later = fileid_rt::spawn(async move {
             let _permit = later_gate.lock_owned().await;
             later_order.lock().await.push("later");
         });
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        fileid_rt::time::sleep(std::time::Duration::from_millis(25)).await;
         drop(held);
 
-        tokio::time::timeout(std::time::Duration::from_secs(1), operation_done_rx)
+        fileid_rt::time::timeout(std::time::Duration::from_secs(1), operation_done_rx)
             .await
             .expect("accepted mutation should complete")
             .expect("accepted mutation completion sender");
-        tokio::time::timeout(std::time::Duration::from_secs(1), later)
+        fileid_rt::time::timeout(std::time::Duration::from_secs(1), later)
             .await
             .expect("later waiter should complete")
             .expect("later waiter task");
@@ -2189,9 +2186,9 @@ mod tests {
         drop(next);
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn queued_mutation_observes_cancellation_requested_while_waiting() {
-        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let gate = Arc::new(fileid_rt::sync::Mutex::new(()));
         let held = gate.lock().await;
         let (sink, _rx) = Sink::channel_for_test(4);
         let scan_state: Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>> =
@@ -2211,9 +2208,9 @@ mod tests {
         cancelled.store(true, std::sync::atomic::Ordering::Release);
         drop(held);
 
-        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        fileid_rt::time::timeout(std::time::Duration::from_secs(1), async {
             while !observed.load(std::sync::atomic::Ordering::Acquire) {
-                tokio::task::yield_now().await;
+                fileid_rt::task::yield_now().await;
             }
         })
         .await

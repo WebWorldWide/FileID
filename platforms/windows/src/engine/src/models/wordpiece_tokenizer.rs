@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use crate::util::error::{Context, Result};
 
 const CLS: &str = "[CLS]";
 const SEP: &str = "[SEP]";

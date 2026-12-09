@@ -4,13 +4,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, Result};
+use crate::util::error::{format_err, Result};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
-use tokio::sync::oneshot;
+use fileid_rt::sync::oneshot;
 
 use crate::models::mobileclip::MobileClipImage;
 
-/// Max images per batched inference: 8 gives tract's multithreaded matmul enough rows to split across the performance cores. `FILEID_CLIP_BATCH_SIZE` overrides.
+/// Max images per batched inference: 8 gives the runtime's multithreaded matmul enough rows to split across the performance cores. `FILEID_CLIP_BATCH_SIZE` overrides.
 const DEFAULT_BATCH_SIZE: usize = 8;
 
 /// Hard ceiling on waiting for a batch to fill once it has one request (`FILEID_CLIP_BATCH_TIMEOUT_MS`). Widening it did not raise batch size: CLIP is starved by the RAM++ stage upstream.
@@ -60,7 +60,7 @@ impl ClipBatchCoordinator {
 
     pub async fn embed(&self, rgb: Vec<u8>) -> Result<Vec<f32>> {
         if crate::coordinator::process_gpu_device_removed() {
-            return Err(anyhow!(crate::models::runtime::GPU_DEVICE_REMOVED_MARKER));
+            return Err(format_err!(crate::models::runtime::GPU_DEVICE_REMOVED_MARKER));
         }
         let (tx, rx) = oneshot::channel();
         let req = ClipRequest { rgb, response: tx };
@@ -69,17 +69,17 @@ impl ClipBatchCoordinator {
         // blocking send move to a blocking thread.
         match self.sender.try_send(req) {
             Ok(()) => {}
-            Err(TrySendError::Disconnected(_)) => return Err(anyhow!("clip coordinator channel closed")),
+            Err(TrySendError::Disconnected(_)) => return Err(format_err!("clip coordinator channel closed")),
             Err(TrySendError::Full(req)) => {
                 let sender = self.sender.clone();
-                tokio::task::spawn_blocking(move || sender.send(req))
+                fileid_rt::task::spawn_blocking(move || sender.send(req))
                     .await
-                    .map_err(|e| anyhow!("clip coordinator join: {e}"))?
-                    .map_err(|_| anyhow!("clip coordinator channel closed"))?;
+                    .map_err(|e| format_err!("clip coordinator join: {e}"))?
+                    .map_err(|_| format_err!("clip coordinator channel closed"))?;
             }
         }
         rx.await
-            .map_err(|_| anyhow!("clip coordinator dropped response sender"))?
+            .map_err(|_| format_err!("clip coordinator dropped response sender"))?
     }
 }
 
@@ -135,7 +135,7 @@ fn run_coordinator(
         }
         if crate::coordinator::process_gpu_device_removed() {
             for sender in senders {
-                let _ = sender.send(Err(anyhow!(
+                let _ = sender.send(Err(format_err!(
                     crate::models::runtime::GPU_DEVICE_REMOVED_MARKER
                 )));
             }
@@ -149,7 +149,7 @@ fn run_coordinator(
             }
             Ok(_) => {
                 for sender in senders {
-                    let _ = sender.send(Err(anyhow!(
+                    let _ = sender.send(Err(format_err!(
                         "MobileCLIP embed_batch returned wrong-sized embedding vec"
                     )));
                 }
@@ -158,7 +158,7 @@ fn run_coordinator(
                 let err_str = format!("{:#}", err);
                 fileid_log::warn!(?err, "[CLIP-BATCH] embed_batch failed; failing whole batch");
                 for sender in senders {
-                    let _ = sender.send(Err(anyhow!(err_str.clone())));
+                    let _ = sender.send(Err(format_err!(err_str.clone())));
                 }
             }
         }

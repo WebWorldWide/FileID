@@ -1,9 +1,9 @@
-use anyhow::{anyhow, Result};
+use crate::util::error::{ensure, format_err, Result};
 #[cfg(windows)]
-use anyhow::Context;
+use crate::util::error::Context;
 use crate::util::sync::Mutex;
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
-use tokio::process::{Child, Command};
+use fileid_rt::process::{Child, Command};
 use crate::resource_scheduler::Lease;
 
 pub(crate) fn configure(command: &mut Command) {
@@ -40,8 +40,8 @@ struct Resources {
 }
 #[derive(Clone)]
 struct ProcessHandle {
-    stop: tokio::sync::watch::Sender<bool>,
-    state: tokio::sync::watch::Receiver<ExitState>,
+    stop: fileid_rt::sync::watch::Sender<bool>,
+    state: fileid_rt::sync::watch::Receiver<ExitState>,
     resources: Arc<Mutex<Resources>>,
 }
 impl ProcessHandle {
@@ -52,14 +52,14 @@ impl ProcessHandle {
             loop {
                 let current = state.borrow().clone();
                 if let Some(error) = current.failure {
-                    return Err(anyhow!("Native cleanup failed (reaped={}): {error}", current.exit.is_some()));
+                    return Err(format_err!("Native cleanup failed (reaped={}): {error}", current.exit.is_some()));
                 }
                 if current.exit.is_some() { return Ok(()); }
-                state.changed().await.map_err(|_| anyhow!("Native cleanup ended without confirmed reaping"))?;
+                state.changed().await.map_err(|_| format_err!("Native cleanup ended without confirmed reaping"))?;
             }
         };
-        tokio::time::timeout(bound, wait).await
-            .map_err(|_| anyhow!("Native cleanup timed out; exit unconfirmed, ownership/resources retained"))?
+        fileid_rt::time::timeout(bound, wait).await
+            .map_err(|_| format_err!("Native cleanup timed out; exit unconfirmed, ownership/resources retained"))?
     }
 }
 #[derive(Default)]
@@ -95,7 +95,7 @@ impl ProcessTracker {
             if let Err(error) = handle.wait(Duration::from_secs(6)).await { errors.push(error.to_string()); }
         }
         self.0.lock().handles.retain(|handle| handle.state.borrow().exit.is_none());
-        if !errors.is_empty() { return Err(anyhow!(errors.join("; "))); }
+        if !errors.is_empty() { return Err(format_err!(errors.join("; "))); }
         Ok(())
     }
 }
@@ -117,10 +117,10 @@ impl OwnedProcess {
         Ok(owned)
     }
     pub(crate) fn spawn_piped(command: &mut Command, resources: Option<Arc<Lease>>, tracker: &ProcessTracker)
-        -> Result<(Self, Option<tokio::process::ChildStdout>, Option<tokio::process::ChildStderr>)> {
+        -> Result<(Self, Option<fileid_rt::process::ChildStdout>, Option<fileid_rt::process::ChildStderr>)> {
         let mut registry = tracker.0.lock();
-        anyhow::ensure!(!registry.closed, "Native runtime spawning closed at shutdown");
-        anyhow::ensure!(!registry.handles.iter().any(|handle| {
+        ensure!(!registry.closed, "Native runtime spawning closed at shutdown");
+        ensure!(!registry.handles.iter().any(|handle| {
             let state = handle.state.borrow();
             state.failure.is_some() || (*handle.stop.borrow() && state.exit.is_none())
         }), "Native runtime spawning blocked by unconfirmed or failed cleanup");
@@ -139,12 +139,12 @@ impl OwnedProcess {
     }
     fn own(mut child: impl NativeChild, resources: Option<Arc<Lease>>, registrations: Arc<Mutex<ProcessRegistry>>,
         handles: &mut Vec<ProcessHandle>, ownership: Option<ParentOwnership>, failure: Option<String>, wait_bound: Duration) -> Self {
-        let (stop, mut receive) = tokio::sync::watch::channel(failure.is_some());
-        let (status, state) = tokio::sync::watch::channel(ExitState { exit: None, failure });
+        let (stop, mut receive) = fileid_rt::sync::watch::channel(failure.is_some());
+        let (status, state) = fileid_rt::sync::watch::channel(ExitState { exit: None, failure });
         let resources = Arc::new(Mutex::new(Resources { _resident: resources, work: None, reaped: false }));
         let handle = ProcessHandle { stop, state, resources: resources.clone() };
         handles.push(handle.clone());
-        tokio::spawn(async move {
+        fileid_rt::spawn(async move {
             #[cfg(windows)]
             let mut ownership = ownership;
             #[cfg(not(windows))]
@@ -156,12 +156,12 @@ impl OwnedProcess {
                         status.send_modify(|s| s.failure = Some(format!("kill failed: {error}")));
                     }
                 let outcome = if stopping {
-                    match tokio::time::timeout(wait_bound, child.wait()).await {
+                    match fileid_rt::time::timeout(wait_bound, child.wait()).await {
                         Ok(result) => result.map_err(|error| format!("wait failed: {error}")),
                         Err(_) => Err("wait timed out; exit unconfirmed".into()),
                     }
                 } else {
-                    tokio::select! {
+                    fileid_rt::select! {
                         result = child.wait() => result.map_err(|error| format!("wait failed: {error}")),
                         _ = receive.changed() => { stopping = true; continue; },
                     }
@@ -185,7 +185,7 @@ impl OwnedProcess {
                         fileid_log::error!(%error, "Native cleanup unconfirmed; retaining ownership/resources and retrying");
                         status.send_modify(|s| s.failure = Some(error));
                         stopping = true;
-                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        fileid_rt::time::sleep(Duration::from_millis(50)).await;
                     }
                 }
             }
@@ -194,14 +194,14 @@ impl OwnedProcess {
     }
     pub(crate) fn poll_exit(&self) -> Result<Option<std::process::ExitStatus>> {
         let state = self.handle.state.borrow();
-        if let Some(error) = &state.failure { return Err(anyhow!(error.clone())); }
+        if let Some(error) = &state.failure { return Err(format_err!(error.clone())); }
         Ok(state.exit)
     }
     pub(crate) fn retain_work(&self, lease: Arc<Lease>) -> Result<()> {
         let failed = self.handle.state.borrow().failure.is_some();
         let mut resources = self.handle.resources.lock();
         if resources.reaped || failed || *self.handle.stop.borrow() || resources.work.is_some() {
-            return Err(anyhow!("Native process reaped, cleanup pending, or work already owned"));
+            return Err(format_err!("Native process reaped, cleanup pending, or work already owned"));
         }
         resources.work = Some(lease);
         Ok(())
@@ -216,7 +216,7 @@ impl OwnedProcess {
     pub(crate) fn release_work(&self) { self.handle.resources.lock().work = None; }
     pub(crate) async fn wait_exit(&self) -> Result<std::process::ExitStatus> {
         self.handle.wait(Duration::from_secs(5)).await?;
-        self.handle.state.borrow().exit.ok_or_else(|| anyhow!("Native exit unconfirmed"))
+        self.handle.state.borrow().exit.ok_or_else(|| format_err!("Native exit unconfirmed"))
     }
     pub(crate) async fn stop_and_wait(&self) -> Result<()> {
         self.handle.request_stop();
@@ -265,12 +265,12 @@ impl ParentOwnership {
         }
         unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            anyhow::ensure!(job != 0, "CreateJobObjectW: {}", std::io::Error::last_os_error());
+            ensure!(job != 0, "CreateJobObjectW: {}", std::io::Error::last_os_error());
             let owned = Self(job);
             let mut limits = ExtendedLimits::default();
             limits.basic.flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE owns abrupt parent exit.
-            anyhow::ensure!(SetInformationJobObject(job, 9, &limits as *const _ as *const _, std::mem::size_of_val(&limits) as u32) != 0, "SetInformationJobObject: {}", std::io::Error::last_os_error());
-            anyhow::ensure!(AssignProcessToJobObject(job, process) != 0, "AssignProcessToJobObject: {}", std::io::Error::last_os_error());
+            ensure!(SetInformationJobObject(job, 9, &limits as *const _ as *const _, std::mem::size_of_val(&limits) as u32) != 0, "SetInformationJobObject: {}", std::io::Error::last_os_error());
+            ensure!(AssignProcessToJobObject(job, process) != 0, "AssignProcessToJobObject: {}", std::io::Error::last_os_error());
             Ok(owned)
         }
     }
@@ -290,7 +290,7 @@ impl Drop for ParentOwnership {
 /// with a fixed worker flag first; no shell, other program or network.
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
 pub(crate) mod self_worker {
-    use anyhow::{bail, Context, Result};
+    use crate::util::error::{bail, format_err, Context, Result};
     use std::ffi::OsStr;
     use std::io::Read;
     use std::process::{Command, Stdio};
@@ -387,7 +387,7 @@ pub(crate) mod self_worker {
             }
             std::thread::sleep(Duration::from_millis(20));
         };
-        let stdout = reader.join().map_err(|_| anyhow::anyhow!("The media worker output reader failed"))?;
+        let stdout = reader.join().map_err(|_| format_err!("The media worker output reader failed"))?;
         if stdout.len() > limit {
             bail!("The media worker returned too much output")
         }

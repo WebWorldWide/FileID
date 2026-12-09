@@ -24,8 +24,8 @@ required-features = ["audio", "ml"]
 [dependencies]
 # In-house video demuxers, key-frame decoders and container date readers (shared/crates/fileid-video).
 fileid-video = { version = "0.1.0", path = "../../../../shared/crates/fileid-video" }
-# Async runtime + bounded channels.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time", "fs", "process"] }
+# In-house async runtime: executor, timers, blocking pool, channels, child processes (shared/crates/fileid-rt).
+fileid-rt = { version = "0.1.0", path = "../../../../shared/crates/fileid-rt" }
 
 # Serialization — IPC protocol, settings, structured logs.
 serde      = { version = "1", features = ["derive"] }
@@ -38,15 +38,6 @@ rusqlite = { version = "0.43", features = ["bundled", "blob", "limits", "fallibl
 # Logs — zero-dependency structured local-only logging. NEVER goes off-device.
 # The facade is shared/crates/fileid-log; the subscriber, its filter and formats live in src/logging/.
 fileid-log         = { version = "0.1.0", path = "../../../../shared/crates/fileid-log" }
-# tract logs through `log`; src/logging/log_bridge.rs forwards its records. Already in the graph through tract, so
-# it is only enabled with the `ml` feature.
-log                = { version = "0.4", optional = true }
-
-# Errors.
-anyhow    = "1"
-
-# Filesystem walk for the small tree walks (staging, model dirs); the scan's parallel walk is util::walk.
-
 
 # HTTP — the only network surface: user-initiated model downloads (downloader.rs) and loopback calls to the local runtime (models/vlm_server.rs).
 fileid-http = { version = "0.1.0", path = "../../../../shared/crates/fileid-http" }
@@ -58,17 +49,17 @@ ring = { version = "0.17", default-features = false }
 # shared/docs/DECISIONS.md.
 blake3 = "1"
 
-# Image pipeline. image-rs covers JPEG/PNG/WebP/TIFF; HEIC would need
-# libheif-rs separately.
+# Image pipeline. fileid-image covers JPEG/PNG/GIF/BMP/WebP/TIFF; HEIC goes to
+# the OS decoder (shell/heic.rs).
 fileid-image     = { version = "0.1.0", path = "../../../../shared/crates/fileid-image" }
 fileid-meta      = { version = "0.1.0", path = "../../../../shared/crates/fileid-meta" }
 # turbojpeg considered + dropped: requires a system libjpeg-turbo install
 # (no `vendored` feature upstream). The system-dep cost beats the JPEG-decode
 # speedup for the "user just downloads and runs" promise.
 # fileid-jpeg is the in-house baseline + progressive decoder with DCT-scaled
-# output (1/2, 1/4, 1/8) that image-rs's zune-jpeg backend lacks. Oversized
+# output (1/2, 1/4, 1/8). Oversized
 # JPEGs decode at a reduced scale because every vision consumer is capped at
-# <=640 px input; see decode_jpeg_scaled_to in pipeline/tagging.rs and
+# <=640 px input; see decode_jpeg_scaled_to in pipeline/decode.rs and
 # DECISIONS 2026-07-21.
 fileid-jpeg      = { version = "0.1.0", path = "../../../../shared/crates/fileid-jpeg" }
 
@@ -81,21 +72,15 @@ fileid-llm = { version = "0.1.0", path = "../../../../shared/crates/fileid-llm",
 # CLIP/BGE semantic search above ~5 k vectors; see shared/docs/DECISIONS.md.
 fileid-ann = { version = "0.1.0", path = "../../../../shared/crates/fileid-ann" }
 
-# Zip reading for the llama.cpp runtime and Performance Pack downloads and for OOXML, ODF and EPUB text extraction.
+# Zip reading for the llama.cpp runtime download and for OOXML, ODF and EPUB text extraction.
 fileid-zip = { version = "0.1.0", path = "../../../../shared/crates/fileid-zip" }
 
 # Title, artist and album tags of audio files (mp3, flac, m4a, ogg, wav, mkv, adts); in-house, bounded, no dependencies.
 fileid-audio = { version = "0.1.0", path = "../../../../shared/crates/fileid-audio", optional = true }
 
-# Inference: tract (pure Rust, MIT/Apache-2.0) runs every model on the CPU on
-# every platform. Pinned EXACT: minor versions have broken the API (0.22 -> 0.23).
-# shared/docs/DECISIONS.md (2026-11-18) has the rationale and the rejected
-# alternatives.
-tract-onnx = { version = "=0.23.11", optional = true }
-# tract's multithreaded matmul is a cargo feature of its own kernel crate that
-# tract-onnx does not expose; the same pinned version, already in the tree.
-tract-linalg = { version = "=0.23.11", features = ["multithread-mm"], optional = true }
-ndarray = { version = "0.17", optional = true }
+# Inference: the in-house ONNX runtime runs every model on the CPU on every platform; no dependencies
+# (DECISIONS 2026-12-08 replaces tract).
+fileid-nn = { version = "0.1.0", path = "../../../../shared/crates/fileid-nn", optional = true }
 
 # libc is for getppid() / parent-death + inode file_ref in platform.rs, and localtime_r in util::civil_time.
 [target.'cfg(not(windows))'.dependencies]
@@ -148,9 +133,9 @@ windows = { version = "0.62", features = [
 # The engine binary builds with everything. The CLI, TUI and GTK app depend on the library with
 # `default-features = false` and get neither audio decoding, PDF text nor the model stack.
 default = ["ml", "audio", "own-pdf", "own-video"]
-# The engine process: command handlers, IPC server, scan session, catalog index and the tract and ndarray
+# The engine process: command handlers, IPC server, scan session, catalog index and the fileid-nn
 # model wrappers. Without it the library is the database, IPC types, paths, shell adapters and model registry.
-ml = ["dep:tract-onnx", "dep:tract-linalg", "dep:ndarray", "dep:log"]
+ml = ["dep:fileid-nn"]
 # Audio tags and container checks via the in-house reader. Without it audio files are catalogued with no tags.
 audio = ["dep:fileid-audio"]
 # PDF text and the page picture of a scan through the in-house `fileid-pdf` crate. Any error, an encrypted
@@ -204,9 +189,9 @@ lto           = "fat"
 codegen-units = 1
 strip         = "symbols"
 # panic = "unwind" (the default) on purpose, NOT "abort". The stdio loop
-# dispatches every IPC command handler on a bare `tokio::spawn` /
+# dispatches every IPC command handler on a bare `fileid_rt::spawn` /
 # `spawn_blocking` (main.rs). Under unwind, a panic in one handler unwinds
-# just that task — tokio surfaces it as a JoinError and the engine keeps
+# just that task — fileid-rt surfaces it as a JoinError and the engine keeps
 # serving other commands. Under "abort" the panic killed the whole process,
 # turning any reachable handler panic into a full-engine crash (B7). Do not
 # re-add panic = "abort".
@@ -276,7 +261,7 @@ cast_lossless           = "allow"  # u32→u64 conversions are deliberate wideni
 unnecessary_wraps       = "allow"  # `Option<T>` returns at IPC boundaries even when current code can't None
 struct_excessive_bools  = "allow"  # IPC payloads sometimes carry several bool flags
 unreadable_literal      = "allow"  # `1024 * 1024 * 1024` is more readable than `1_073_741_824`
-needless_pass_by_value  = "allow"  # tokio::spawn captures often want owned values
+needless_pass_by_value  = "allow"  # fileid_rt::spawn captures often want owned values
 doc_markdown            = "allow"  # doc-comment "missing backticks" style lint — non-correctness
 redundant_closure_for_method_calls = "allow"  # `|x| x.foo()` is sometimes clearer than `Foo::foo`
 needless_raw_string_hashes = "allow"  # `r#"..."#` vs `r"..."` — style preference
@@ -301,9 +286,9 @@ ptr_eq                  = "allow"  # explicit raw-ptr equality in unsafe windows
 needless_borrow         = "allow"  # explicit & at call sites can aid review
 match_same_arms         = "allow"  # multiple-arm matches are sometimes a deliberate exhaustiveness check
 manual_range_contains   = "allow"  # `x >= lo && x < hi` is at least as clear as `(lo..hi).contains(&x)`
-type_complexity         = "allow"  # tokio + windows-rs types are necessarily complex
+type_complexity         = "allow"  # runtime + windows-rs types are necessarily complex
 items_after_test_module = "allow"  # we sometimes put helpers below `#[cfg(test)]` mod
-result_large_err        = "allow"  # anyhow::Error is intentionally large
+result_large_err        = "allow"  # a few calls hand back the unsent IPC event or page as the error
 trivially_copy_pass_by_ref = "allow"  # explicit references at FFI boundaries can aid clarity
 many_single_char_names  = "allow"  # math + image-coord code uses `x`, `y`, `w`, `h`, `r`, `g`, `b` by convention
 struct_field_names      = "allow"  # IPC payloads' field names are dictated by the schema

@@ -1,7 +1,7 @@
 use super::catalog::response;
 use crate::ipc::{CatalogRequest, CatalogResponse, CatalogSimilarGroup};
 use crate::read::dupes::{self, DEFAULT_SIMILAR_THRESHOLD, MAX_SIMILAR_THRESHOLD};
-use anyhow::{bail, Result};
+use crate::util::error::{bail, Result};
 use rusqlite::Connection;
 use std::collections::HashMap;
 

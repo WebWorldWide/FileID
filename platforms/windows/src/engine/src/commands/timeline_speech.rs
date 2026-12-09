@@ -8,7 +8,7 @@ use super::{
 };
 use crate::ipc::sink::Sink;
 use crate::pipeline::speech_passages::{self, Chunk, Passage, Segment};
-use anyhow::Result;
+use crate::util::error::Result;
 use crate::util::sync::Mutex;
 use rusqlite::{params, Connection};
 use std::path::Path;
@@ -191,6 +191,7 @@ fn persist_chunk(
 
 #[cfg(test)]
 mod tests {
+    use crate::util::error::format_err;
     use super::super::{enqueue, start, CatalogRequest};
     use super::*;
     use std::sync::atomic::AtomicUsize;
@@ -217,7 +218,7 @@ mod tests {
                 database.lock().execute("UPDATE catalog_jobs SET state='paused' WHERE id=?1", [id])?;
             }
             let index = speech_passages::chunks(100.0).iter().position(|c| (c.extract_start - start).abs() < 1e-9).unwrap();
-            self.chunks.lock()[index].clone().ok_or_else(|| anyhow::anyhow!("no speech"))
+            self.chunks.lock()[index].clone().ok_or_else(|| format_err!("no speech"))
         }
     }
 
@@ -256,7 +257,7 @@ mod tests {
         statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn chunks_resume_after_pause_and_retry_only_unreadable_ones() {
         let (directory, database, id) = fixture();
         let job = start(&database.lock(), &id).unwrap().unwrap();
@@ -301,7 +302,7 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn unavailable_recognition_leaves_the_file_incomplete_without_chunks() {
         let (directory, database, id) = fixture();
         let job = start(&database.lock(), &id).unwrap().unwrap();

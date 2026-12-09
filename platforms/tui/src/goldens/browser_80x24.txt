@@ -1,0 +1,77 @@
+|FileID   1 Lib   2 Ppl   3 Clean   4 Analyze   5 Tidy   6 Set                   |
+|─┌ Pick a folder to scan ─────────────────────────────────────────────────────┐─|
+|⌕│ → Scan this folder   press  s                                              │s|
+|┌│/library/Photos                                                             │┐|
+|││9 images · 23 files · 5 folders                                             ││|
+|││  ..   (up a level)                                                         ││|
+|││  2024/                                  143 images · 170 files · 12 folders││|
+|││▌ 2025 夏 休 み /                                      1 image · 1 file · 1 fol││|
+|││  📷  Camera Roll/                     5000+ images · 5000+ files · 0+ folder││|
+|││  Screenshots/                                0 images · 0 files · 0 folders││|
+|││  unreadable/                                                   · unreadable││|
+|││                                                                            ││|
+|││                                                                            ││|
+|││Files here (23):                                                            ││|
+|││▪ IMG_0001.jpg                                                              ││|
+|││· notes.txt                                                                 ││|
+|││▪ 東 京 タ ワ ー .png                                                            ││|
+|││▪ a very long file name that will need truncating in the preview list.raw   ││|
+|││· budget.xlsx                                                               ││|
+|││  … and 18 more                                                             ││|
+|││Skipped 2 folders you don't have permission to read.                        ││|
+|└│↑↓ move · Enter open · ← up · d drives · . hidden:off · s scan · Esc cancel │┘|
+|✓└────────────────────────────────────────────────────────────────────────────┘ |
+| ↑↓  move  Bksp  up  d  drives  .  hidden off  s  scan  Esc  cancel             |
+--
+AAAAAABBBAAAAABBBCCCCCBBBCCCCCCCBBBCCCCCCCCCBBBCCCCCCBBBCCCCCBBBBBBBBBBBBBBBBBBB
+DEFFFFFFFFFFFFFFFFFFFFFFFEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEED
+GEHHHHHHHHHHHHHHHHHHHHIIIIIIIIJJJKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEL
+MENNNNNNNNNNNNNNNKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKPPPPPPPPPPPPPPPPPKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKQQQQQKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIEO
+MERSTTTTTTUTUTUTSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSVVVVVVVVVVVVVVVVVVVVVVVVEO
+MEKKQUQQQQQQQQQQQQQKKKKKKKKKKKKKKKKKKKKKIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIEO
+MEKKQQQQQQQQQQQQKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIEO
+MEKKQQQQQQQQQQQKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKIIIIIIIIIIIIEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEWWWWWWWWWWWWWWWWKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEXXIIIIIIIIIIIIKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEYYIIIIIIIIIKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEXXIUIUIUIUIUIIIIKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEXXIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIKKKEO
+MEYYIIIIIIIIIIIKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEYYYYYYYYYYYYYYYKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZKKKKKKKKKKKKKKKKKKKKKKKKEO
+MEIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIKEO
+aEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEB
+JJJJLLLLLBJJJJJJLLLBJJJLLLLLLLBJJJLLLLLLLLLLLBJJJLLLLLBJJJJJLLLLLLLBBBBBBBBBBBBB
+--
+A #ffcc00 #141417 b
+B #e6e6ea #141417
+C #91919a #141417
+D #25252c #141417
+E #ffcc00 #1b1b21
+F #ffcc00 #1b1b21 b
+G #a0e2ea #141417
+H black #ffcc00 b
+I #9a9aa4 #1b1b21
+J #ffcc00 #23232b b
+K #e6e6ea #1b1b21
+L #9a9aa4 #141417
+M #5b4c15 #141417
+N #a0e2ea #1b1b21 b
+O #2a2a32 #141417
+P #b19bce #1b1b21
+Q #cfcfd6 #1b1b21
+R #ffcc00 #352e14 b
+S #e6e6ea #352e14 b
+T #cfcfd6 #352e14 b
+U - -
+V #9a9aa4 #352e14 b
+W #9a9aa4 #1b1b21 b
+X #a0e2ea #1b1b21
+Y #84848e #1b1b21
+Z #f2a6c0 #1b1b21
+a #86d9a4 #141417

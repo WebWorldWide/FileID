@@ -8,7 +8,7 @@ public static class SqliteErrorTranslator
 {
     public static string Humanize(Exception ex)
     {
-        if (ex is Microsoft.Data.Sqlite.SqliteException se)
+        if (ex is FileID.Sqlite.SqliteException se)
         {
             return se.SqliteErrorCode switch
             {

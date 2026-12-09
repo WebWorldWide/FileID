@@ -3,18 +3,19 @@
 //! text model from `FILEID_MODELS_DIR`.
 //!   cargo run --example dump_label_embeddings -- <labels.txt> <out.f32>
 
+use fileid_engine::util::error::{bail, Result};
 use fileid_engine::models::clip_text::{self, ClipText};
 use fileid_engine::models::scene_vocab::PROMPT_TEMPLATES;
 use fileid_engine::models::ClipTokenizer;
 
 const BATCH: usize = 64;
 
-fn main() -> anyhow::Result<()> {
+fn main() -> Result<()> {
     use fileid_engine::logging::{self, Logger, Stdout};
     logging::install(Logger::new(logging::log_filter(Some("info"))).text(Stdout, fileid_log::level_filters::LevelFilter::TRACE, true))?;
     let args: Vec<String> = std::env::args().collect();
     let [_, labels_path, out_path] = args.as_slice() else {
-        anyhow::bail!("usage: dump_label_embeddings <labels.txt> <out.f32>");
+        bail!("usage: dump_label_embeddings <labels.txt> <out.f32>");
     };
     let labels: Vec<String> = std::fs::read_to_string(labels_path)?
         .lines()

@@ -329,13 +329,13 @@ mod tests {
         assert_eq!(got.iter().copied().collect::<BTreeSet<_>>().len(), 10_000);
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 2)]
     async fn tasks_and_threads_share_one_channel_and_see_both_ends_close() {
         let (tx, rx) = bounded::<u32>(1);
         let thread_tx = tx.clone();
         let thread = std::thread::spawn(move || (0..100).for_each(|i| thread_tx.send_blocking(i).unwrap()));
         let task_tx = tx.clone();
-        let task = tokio::spawn(async move { for i in 100..200 { task_tx.send(i).await.unwrap() } });
+        let task = fileid_rt::spawn(async move { for i in 100..200 { task_tx.send(i).await.unwrap() } });
         drop(tx);
         let mut seen = BTreeSet::new();
         while let Ok(value) = rx.recv().await {
@@ -421,10 +421,10 @@ mod tests {
         assert_eq!(waiting.as_mut().poll(&mut Context::from_waker(&waker)), Poll::Ready(Err(SendError(2))));
     }
 
-    #[tokio::test]
+    #[fileid_rt::test]
     async fn a_cancelled_receive_loses_nothing() {
         let (tx, rx) = bounded::<u8>(4);
-        assert!(tokio::time::timeout(std::time::Duration::from_millis(20), rx.recv()).await.is_err());
+        assert!(fileid_rt::time::timeout(std::time::Duration::from_millis(20), rx.recv()).await.is_err());
         tx.send(1).await.unwrap();
         assert_eq!(rx.recv().await, Ok(1));
     }

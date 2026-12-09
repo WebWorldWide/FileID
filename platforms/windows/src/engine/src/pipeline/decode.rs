@@ -1,6 +1,7 @@
 //! Image decoding, EXIF parsing, resizing and the perceptual hash: everything the catalog and the thumbnailers need
 //! that does not run a model.
 
+use crate::util::error::{bail, ensure, format_err};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use fileid_meta::exif::{Context as ExifContext, Tag, Value};
@@ -93,8 +94,8 @@ impl Len for std::fs::File {
 }
 
 /// Decodes an image to RGB8 on the calling thread, rejecting images over `MAX_DECODED_PIXELS` before commit; `catch_unwind` turns a panicking codec into Err.
-/// On Windows it falls back to the WinRT BitmapDecoder (HEIF, camera RAW, system codecs) when image-rs fails; a missing codec only marks that file undecodable.
-pub(crate) fn decode_image_sync(path: &std::path::Path, bytes: Option<&[u8]>) -> anyhow::Result<(Vec<u8>, u32, u32)> {
+/// On Windows it falls back to the WinRT BitmapDecoder (HEIF, camera RAW, system codecs) when fileid-image fails; a missing codec only marks that file undecodable.
+pub(crate) fn decode_image_sync(path: &std::path::Path, bytes: Option<&[u8]>) -> crate::util::error::Result<(Vec<u8>, u32, u32)> {
     decode_image_sync_with(path, bytes, None)
 }
 
@@ -102,7 +103,7 @@ pub(crate) fn decode_image_sync_with(
     path: &std::path::Path,
     bytes: Option<&[u8]>,
     exif: Option<&PrimaryExif>,
-) -> anyhow::Result<(Vec<u8>, u32, u32)> {
+) -> crate::util::error::Result<(Vec<u8>, u32, u32)> {
     let is_raw = path
         .extension()
         .and_then(|s| s.to_str())
@@ -115,7 +116,7 @@ pub(crate) fn decode_image_sync_with(
     if primary.is_ok() {
         return primary;
     }
-    // WIC may provide codecs image-rs lacks (HEIF, camera RAW); decode_image_sync is only called for files already classified as images.
+    // WIC may provide codecs fileid-image lacks (HEIF, camera RAW); decode_image_sync is only called for files already classified as images.
     #[cfg(windows)]
     {
         match shell::heic::decode(path) {
@@ -125,7 +126,7 @@ pub(crate) fn decode_image_sync_with(
             }
         }
     }
-    // Linux (libheif CLI tools) and macOS (sips): best-effort HEIC/HEIF via shell::heic::decode; if the tools are absent or fail, fall through to the image-rs error so the file is just skipped.
+    // Linux (libheif CLI tools) and macOS (sips): best-effort HEIC/HEIF via shell::heic::decode; if the tools are absent or fail, fall through to the fileid-image error so the file is just skipped.
     #[cfg(not(windows))]
     {
         let ext = path
@@ -304,7 +305,7 @@ pub(crate) fn exif_is_srgb(bytes: &[u8]) -> bool {
 /// Minimum long edge when DCT-scaling a JPEG. Detection, tagging and CLIP downsample far below it; only SFace's 112² crops read decode resolution, and 2048 px keeps faces wider than ~5 % of the frame at full crop fidelity (corpus-validated: identical RAM++ tags and face counts, embedding cosine ≥ 0.99).
 const JPEG_SCALED_DECODE_FLOOR_EDGE: u32 = 2048;
 
-/// DCT-scaled decode for oversized JPEGs (image-rs's zune-jpeg has no scaling API); None means use the full decoder (small images, CMYK, any error).
+/// DCT-scaled decode for oversized JPEGs; None means use the full decoder (small images, CMYK, any error).
 pub(crate) fn decode_jpeg_scaled(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     decode_jpeg_scaled_to(bytes, JPEG_SCALED_DECODE_FLOOR_EDGE)
 }
@@ -356,21 +357,21 @@ pub(crate) fn decode_image_sync_imagecrate(
     path: &std::path::Path,
     bytes: Option<&[u8]>,
     exif: Option<&PrimaryExif>,
-) -> anyhow::Result<(Vec<u8>, u32, u32)> {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> anyhow::Result<(Vec<u8>, u32, u32)> {
+) -> crate::util::error::Result<(Vec<u8>, u32, u32)> {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> crate::util::error::Result<(Vec<u8>, u32, u32)> {
         let owned;
         let bytes: &[u8] = if let Some(pre_read) = bytes {
             pre_read
         } else {
-            owned = read_image_bytes(path).map_err(|e| anyhow::anyhow!("read: {e}"))?;
+            owned = read_image_bytes(path).map_err(|e| format_err!("read: {e}"))?;
             &owned
         };
 
-        let info = fileid_image::info(bytes).map_err(|e| anyhow::anyhow!("dimensions: {e}"))?;
+        let info = fileid_image::info(bytes).map_err(|e| format_err!("dimensions: {e}"))?;
         let (pw, ph) = (info.width, info.height);
         let pixels = pw as u64 * ph as u64;
         if pixels > MAX_DECODED_PIXELS {
-            anyhow::bail!(
+            bail!(
                 "image dimensions {}×{} ({} pixels) exceed cap of {} — refusing to decode",
                 pw, ph, pixels, MAX_DECODED_PIXELS
             );
@@ -397,7 +398,7 @@ pub(crate) fn decode_image_sync_imagecrate(
             ..fileid_image::Limits::default()
         };
         let img = fileid_image::decode(bytes, &limits)
-            .map_err(|e| anyhow::anyhow!("decode: {e}"))?;
+            .map_err(|e| format_err!("decode: {e}"))?;
         let (w, h) = img.dimensions();
         apply_exif_orientation(img.into_rgb(), w, h, orientation)
     }));
@@ -411,13 +412,13 @@ pub(crate) fn decode_image_sync_imagecrate(
             } else {
                 "non-string panic payload".to_string()
             };
-            anyhow::bail!("image decoder panicked (adversarial input?): {msg}");
+            bail!("image decoder panicked (adversarial input?): {msg}");
         }
     }
 }
 
 
-pub(crate) fn decode_video_keyframe_sync(path: &std::path::Path) -> anyhow::Result<(Vec<u8>, u32, u32)> {
+pub(crate) fn decode_video_keyframe_sync(path: &std::path::Path) -> crate::util::error::Result<(Vec<u8>, u32, u32)> {
     let frame = shell::video::keyframe_25pct(path)?;
     Ok((frame.rgb, frame.width, frame.height))
 }
@@ -446,7 +447,7 @@ pub(crate) fn apply_exif_orientation(
     w: u32,
     h: u32,
     orientation: Option<fileid_image::Orientation>,
-) -> anyhow::Result<(Vec<u8>, u32, u32)> {
+) -> crate::util::error::Result<(Vec<u8>, u32, u32)> {
     let Some(orientation) = orientation else {
         return Ok((buf, w, h));
     };
@@ -454,7 +455,7 @@ pub(crate) fn apply_exif_orientation(
         return Ok((buf, w, h));
     }
     let img = fileid_image::Image::from_raw(w, h, fileid_image::Layout::Rgb, buf)
-        .ok_or_else(|| anyhow::anyhow!("orientation: {w}x{h} does not match the decoded buffer"))?;
+        .ok_or_else(|| format_err!("orientation: {w}x{h} does not match the decoded buffer"))?;
     let oriented = img.oriented(orientation);
     let (ow, oh) = (oriented.width(), oriented.height());
     Ok((oriented.into_data(), ow, oh))
@@ -743,10 +744,10 @@ pub fn resize_rgb_quality(
         .into_data()
 }
 
-pub fn compute_dhash_for_path(path: &std::path::Path) -> anyhow::Result<i64> {
+pub fn compute_dhash_for_path(path: &std::path::Path) -> crate::util::error::Result<i64> {
     let (width, height) = fileid_image::dimensions(path)?;
     let pixels = u64::from(width).saturating_mul(u64::from(height));
-    anyhow::ensure!(
+    ensure!(
         pixels > 0 && pixels <= MAX_DECODED_PIXELS,
         "image dimensions exceed the perceptual-hash safety cap"
     );

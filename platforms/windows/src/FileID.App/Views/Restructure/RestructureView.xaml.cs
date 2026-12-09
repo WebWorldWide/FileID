@@ -862,7 +862,7 @@ public sealed partial class RestructureView : UserControl
         int AllTextEmbeddings = 0);
 
     internal static RestructureQualityStats QueryRestructureQuality(
-        Microsoft.Data.Sqlite.SqliteConnection connection, string? libraryRoot)
+        FileID.Sqlite.SqliteConnection connection, string? libraryRoot)
     {
         if (string.IsNullOrWhiteSpace(libraryRoot)) return default;
         var rootPrefix = libraryRoot.TrimEnd('\\', '/') + "\\";
@@ -915,13 +915,7 @@ public sealed partial class RestructureView : UserControl
         try
         {
             if (string.IsNullOrWhiteSpace(libraryRoot) || !System.IO.File.Exists(AppPaths.DbPath)) return default;
-            using var conn = new Microsoft.Data.Sqlite.SqliteConnection(
-                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-                {
-                    DataSource = AppPaths.DbPath,
-                    Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly,
-                }.ToString());
-            conn.Open();
+            using var conn = FileID.Sqlite.SqliteConnection.OpenReadOnly(AppPaths.DbPath);
             return QueryRestructureQuality(conn, libraryRoot);
         }
         catch { return default; }

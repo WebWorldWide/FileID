@@ -48,28 +48,11 @@ fn emit() {
     fileid_log::info!(empty = "", "");
     fileid_log::warn!("formatted {} {:?}", 42, "x\u{1b}");
     fileid_log::info!(late = 1_u64, "message then {}", "args");
-    #[cfg(feature = "ml")]
-    {
-        use super::log_bridge::forward;
-        forward(
-            &log::Record::builder()
-                .args(format_args!("from a dependency \u{1b}"))
-                .level(log::Level::Warn)
-                .target("tract_core::ops")
-                .module_path_static(Some("tract_core::ops::mod"))
-                .file_static(Some("src/ops/mod.rs"))
-                .line(Some(42))
-                .build(),
-        );
-        forward(&log::Record::builder().args(format_args!("bare record")).level(log::Level::Info).target("pdfium_render").build());
-        forward(&log::Record::builder().args(format_args!("debug record")).level(log::Level::Debug).target("tract_linalg").build());
-        forward(&log::Record::builder().args(format_args!("error record")).level(log::Level::Error).target("tract_core").build());
-    }
 }
 
-/// The last `log_lines` lines come from bridged `log` records, which only exist when the bridge is built.
+/// The last `log_lines` lines of each capture came from `log` records bridged from tract, which no longer exist.
 fn expected(lines: &[&str], log_lines: usize) -> Vec<String> {
-    let kept = if cfg!(feature = "ml") { lines.len() } else { lines.len() - log_lines };
+    let kept = lines.len() - log_lines;
     lines[..kept].iter().map(|line| (*line).to_owned()).collect()
 }
 

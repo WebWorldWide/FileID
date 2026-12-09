@@ -28,6 +28,23 @@ public class IpcEventTests
     }
 
     [Fact]
+    public void Ready_FromAnEngineThatStillSendsGpuPackFlags_Decodes()
+    {
+        var hardware = new HardwareInfo("nvidia", null, "tract-cpu", 8, "");
+        var json = IpcCoder.Encode(IpcEvent.Now(new ReadyEvent(new EngineInfo("1.0.0", 1, 1, 1.0, hardware))));
+        var legacy = json.Replace(
+            "\"physicalCpuCores\":8",
+            "\"physicalCpuCores\":8,\"cudaPackPresent\":false,\"openvinoPackPresent\":true,\"qnnPackPresent\":false",
+            StringComparison.Ordinal);
+        Assert.NotEqual(json, legacy);
+        Assert.DoesNotContain("PackPresent", json, StringComparison.Ordinal);
+
+        var ready = Assert.IsType<ReadyEvent>(IpcCoder.Decode<IpcEvent>(legacy).Payload);
+        Assert.Equal(8u, ready.Info.Hardware!.PhysicalCpuCores);
+        Assert.Equal("tract-cpu", ready.Info.Hardware.ExecutionProvider);
+    }
+
+    [Fact]
     public void BulkActionResult_CarriesTheCommandId_AndDecodesWithoutIt()
     {
         var withId = IpcCoder.Encode(IpcEvent.Now(new BulkActionResultEvent(
@@ -143,23 +160,6 @@ public class IpcEventTests
     }
 
     [Fact]
-    public void EngineError_PackNotAvailableRoundTrips()
-    {
-        // D-track soft-failure: a Performance Pack 404 emits pack_not_available instead of model_download_failed, and the app surfaces it without suggesting "check your internet" (the network is fine).
-        var ev = IpcEvent.Now(new ErrorEvent(new EngineError(
-            Kind: "pack_not_available",
-            Message: "CUDA Pack isn't published yet.",
-            Path: @"C:\Users\adam\AppData\Local\FileID\Models\packs\cuda\cuda.zip",
-            ModelKind: "cuda_pack_x64")));
-        var json = IpcCoder.Encode(ev);
-
-        var rt = IpcCoder.Decode<IpcEvent>(json);
-        var e = Assert.IsType<ErrorEvent>(rt.Payload).Error;
-        Assert.Equal("pack_not_available", e.Kind);
-        Assert.Equal("cuda_pack_x64", e.ModelKind);
-    }
-
-    [Fact]
     public void QueueState_WithRunningJob_RoundTrips()
     {
         var qs = new QueueState(
@@ -198,69 +198,6 @@ public class IpcEventTests
     {
         const string bad = """{"t":"2026-01-01T00:00:00+00:00","payload":{"alienVariant":{"_0":{}}}}""";
         Assert.Throws<JsonException>(() => IpcCoder.Decode<IpcEvent>(bad));
-    }
-
-    [Fact]
-    public void HardwareReprobed_RoundTripsAllFields()
-    {
-        var hw = new HardwareInfo(
-            GpuVendor: "nvidia",
-            AdapterName: "NVIDIA GeForce RTX 4070",
-            ExecutionProvider: "cuda",
-            PhysicalCpuCores: 16,
-            CudaPackPresent: true,
-            OpenvinoPackPresent: false,
-            QnnPackPresent: false,
-            Recommendation: "");
-        // Use a plain-ASCII diagnostics string so the test assertion isn't sensitive to JavaScriptEncoder's choice between literal-UTF8 and \uXXXX escape forms for non-ASCII characters.
-        var reprobe = new HardwareReprobed(hw, Diagnostics: "Verified at NVIDIA toolkit bin dir");
-        var ev = IpcEvent.Now(new HardwareReprobedEvent(reprobe));
-        var json = IpcCoder.Encode(ev);
-
-        Assert.Contains("\"hardwareReprobed\":{\"_0\":", json);
-        Assert.Contains("\"gpuVendor\":\"nvidia\"", json);
-        Assert.Contains("\"executionProvider\":\"cuda\"", json);
-        Assert.Contains("\"cudaPackPresent\":true", json);
-        Assert.Contains("\"diagnostics\":\"Verified at NVIDIA toolkit bin dir\"", json);
-
-        var rt = IpcCoder.Decode<IpcEvent>(json);
-        var got = Assert.IsType<HardwareReprobedEvent>(rt.Payload).Result;
-        Assert.Equal("nvidia", got.Hardware.GpuVendor);
-        Assert.Equal("NVIDIA GeForce RTX 4070", got.Hardware.AdapterName);
-        Assert.Equal("cuda", got.Hardware.ExecutionProvider);
-        Assert.Equal(16u, got.Hardware.PhysicalCpuCores);
-        Assert.True(got.Hardware.CudaPackPresent);
-        Assert.False(got.Hardware.OpenvinoPackPresent);
-        Assert.False(got.Hardware.QnnPackPresent);
-        Assert.Equal("Verified at NVIDIA toolkit bin dir", got.Diagnostics);
-    }
-
-    [Fact]
-    public void HardwareReprobed_OmitsNullDiagnostics()
-    {
-        var hw = new HardwareInfo("nvidia", "RTX 4070", "cuda", 16, true, false, false, "");
-        var reprobe = new HardwareReprobed(hw, Diagnostics: null);
-        var ev = IpcEvent.Now(new HardwareReprobedEvent(reprobe));
-        var json = IpcCoder.Encode(ev);
-
-        Assert.Contains("\"hardwareReprobed\":{\"_0\":", json);
-        // Round-trip: even if the C# encoder writes "diagnostics":null, the decoder must still produce a null Diagnostics field.
-        var rt = IpcCoder.Decode<IpcEvent>(json);
-        var got = Assert.IsType<HardwareReprobedEvent>(rt.Payload).Result;
-        Assert.Null(got.Diagnostics);
-    }
-
-    [Fact]
-    public void HardwareReprobed_DecodesEngineEmittedShapeWithoutDiagnostics()
-    {
-        // The C# decoder must accept the absence of `diagnostics` without throwing.
-        const string engineWire = """
-            {"t":"2026-05-13T12:00:00+00:00","payload":{"hardwareReprobed":{"_0":{"hardware":{"gpuVendor":"nvidia","adapterName":"RTX 4070","executionProvider":"cuda","physicalCpuCores":16,"cudaPackPresent":true,"openvinoPackPresent":false,"qnnPackPresent":false,"recommendation":""}}}}}
-            """;
-        var rt = IpcCoder.Decode<IpcEvent>(engineWire.Trim());
-        var got = Assert.IsType<HardwareReprobedEvent>(rt.Payload).Result;
-        Assert.True(got.Hardware.CudaPackPresent);
-        Assert.Null(got.Diagnostics);
     }
 
     [Fact]

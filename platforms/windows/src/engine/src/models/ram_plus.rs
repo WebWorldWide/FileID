@@ -5,10 +5,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
-use ndarray::Array4;
+use crate::util::error::{Context, Result, bail, format_err};
 
-use super::inference::{load_session, Dim, InferenceSession, InputSpec};
+use super::inference::{load_session, Array4, Dim, InferenceSession, InputSpec};
 
 const IMAGENET_MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const IMAGENET_STD: [f32; 3] = [0.229, 0.224, 0.225];
@@ -84,10 +83,10 @@ impl RamPlusTagger {
         let onnx = onnx.as_ref();
         let tag_list = tag_list.as_ref();
         if !onnx.exists() {
-            anyhow::bail!("RAM++ ONNX missing at {}", onnx.display());
+            bail!("RAM++ ONNX missing at {}", onnx.display());
         }
         if !tag_list.exists() {
-            anyhow::bail!("RAM++ tag list missing at {}", tag_list.display());
+            bail!("RAM++ tag list missing at {}", tag_list.display());
         }
         let tags: Vec<String> = std::fs::read_to_string(tag_list)
             .with_context(|| format!("read RAM++ tag list {}", tag_list.display()))?
@@ -96,7 +95,7 @@ impl RamPlusTagger {
             .filter(|l| !l.is_empty())
             .collect();
         if tags.is_empty() {
-            anyhow::bail!("RAM++ tag list {} is empty", tag_list.display());
+            bail!("RAM++ tag list {} is empty", tag_list.display());
         }
 
         fileid_log::info!(model = "RAM++", tags = tags.len(), "tag list loaded");
@@ -206,7 +205,7 @@ impl RamPlusTagger {
     pub fn preprocess_tensor(rgb: &[u8], width: u32, height: u32) -> Result<Array4<f32>> {
         let expected = (width as usize) * (height as usize) * 3;
         if rgb.len() != expected {
-            anyhow::bail!(
+            bail!(
                 "RAM++ tag expects {} RGB8 bytes for {}x{}, got {}",
                 expected,
                 width,
@@ -223,7 +222,7 @@ impl RamPlusTagger {
         Ok(self.select_tags(&logits))
     }
 
-    fn logits(&mut self, chw: Array4<f32>) -> Result<Vec<f32>> {
+    pub(crate) fn logits(&mut self, chw: Array4<f32>) -> Result<Vec<f32>> {
         let input_name = self.input_name.clone();
         let logits = self
             .session
@@ -231,10 +230,10 @@ impl RamPlusTagger {
             .context("RAM++ session.run")?
             .into_iter()
             .next()
-            .ok_or_else(|| anyhow::anyhow!("RAM++ produced no outputs"))?
+            .ok_or_else(|| format_err!("RAM++ produced no outputs"))?
             .data;
         if logits.len() != self.tags.len() {
-            anyhow::bail!(
+            bail!(
                 "RAM++ output dim {} != tag list len {} — the ONNX and tag list are out of sync",
                 logits.len(),
                 self.tags.len()
@@ -246,23 +245,23 @@ impl RamPlusTagger {
 /// One (N,3,384,384) forward; needs an ONNX exported with a dynamic batch axis (`export_ram_plus_onnx.py
 /// --dynamic-batch`), a fixed batch=1 model errors at run.
     pub fn tag_batch(&mut self, imgs: &[(&[u8], u32, u32)]) -> Result<Vec<Vec<(String, f32)>>> {
-        use ndarray::s;
         if imgs.is_empty() {
             return Ok(Vec::new());
         }
         let n = INPUT_SIZE as usize;
         let bs = imgs.len();
-        let mut batch = Array4::<f32>::zeros((bs, 3, n, n));
+        let mut batch = Array4::<f32>::zeros([bs, 3, n, n]);
         for (i, (rgb, w, h)) in imgs.iter().enumerate() {
             let expected = (*w as usize) * (*h as usize) * 3;
             if rgb.len() != expected {
-                anyhow::bail!(
+                bail!(
                     "RAM++ tag_batch image {i}: expected {expected} RGB8 bytes for {w}x{h}, got {}",
                     rgb.len()
                 );
             }
             let chw = Self::preprocess(rgb, *w, *h)?;
-            batch.slice_mut(s![i..i + 1, .., .., ..]).assign(&chw);
+            let image = 3 * n * n;
+            batch.as_slice_mut()[i * image..(i + 1) * image].copy_from_slice(chw.as_slice());
         }
         let input_name = self.input_name.clone();
         let num_tags = self.tags.len();
@@ -272,10 +271,10 @@ impl RamPlusTagger {
             .context("RAM++ batch session.run")?
             .into_iter()
             .next()
-            .ok_or_else(|| anyhow::anyhow!("RAM++ produced no outputs"))?
+            .ok_or_else(|| format_err!("RAM++ produced no outputs"))?
             .data;
         if logits_vec.len() != bs * num_tags {
-            anyhow::bail!("RAM++ batch output len {} != {bs} images x {num_tags} tags", logits_vec.len());
+            bail!("RAM++ batch output len {} != {bs} images x {num_tags} tags", logits_vec.len());
         }
         Ok(logits_vec
             .chunks_exact(num_tags)
@@ -299,7 +298,7 @@ impl RamPlusTagger {
     fn preprocess(rgb: &[u8], width: u32, height: u32) -> Result<Array4<f32>> {
         let resized = Self::resize_to_input(rgb, width, height)?;
         let n = INPUT_SIZE as usize;
-        let mut chw = Array4::<f32>::zeros((1, 3, n, n));
+        let mut chw = Array4::<f32>::zeros([1, 3, n, n]);
         fill_imagenet_chw(&mut chw, 0, &resized, n);
         Ok(chw)
     }
@@ -308,7 +307,7 @@ impl RamPlusTagger {
     /// tensor.
     pub fn resize_to_input(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
         let src = fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, rgb.to_vec())
-            .ok_or_else(|| anyhow::anyhow!("RAM++ preprocess: bad RGB buffer"))?;
+            .ok_or_else(|| format_err!("RAM++ preprocess: bad RGB buffer"))?;
         Ok(src.resize(INPUT_SIZE, INPUT_SIZE, fileid_image::Filter::Triangle).into_data())
     }
 }
@@ -376,9 +375,7 @@ pub fn refine_tags(hits: &mut Vec<(String, f32)>) {
 fn fill_imagenet_chw(chw: &mut Array4<f32>, image_index: usize, rgb: &[u8], n: usize) {
     let plane = n * n;
     let base = image_index * 3 * plane;
-    let out = chw
-        .as_slice_mut()
-        .expect("fresh Array4 input tensor is contiguous");
+    let out = chw.as_slice_mut();
     let mut src = 0usize;
     for p in 0..plane {
         let r = rgb[src] as f32 * INV_255;
@@ -451,11 +448,11 @@ mod tests {
     #[test]
     fn fill_imagenet_chw_writes_contiguous_channel_planes() {
         let rgb = vec![10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
-        let mut chw = Array4::<f32>::zeros((1, 3, 2, 2));
+        let mut chw = Array4::<f32>::zeros([1, 3, 2, 2]);
 
         fill_imagenet_chw(&mut chw, 0, &rgb, 2);
 
-        let out = chw.as_slice().expect("test tensor is contiguous");
+        let out = chw.as_slice();
         assert_eq!(out.len(), 12);
         assert_close(out[0], norm(10, 0));
         assert_close(out[1], norm(40, 0));
