@@ -238,7 +238,7 @@ fn read_exact_part(conn: &mut Conn, remaining: u64, limits: &Limits) -> Result<V
         return Ok(piece);
     }
     let capacity = usize::try_from(remaining.min(MAX_READ)).unwrap_or(0);
-    let mut piece = Vec::with_capacity(capacity);
+    let mut piece = Vec::new();
     if limits.run(conn, Phase::Read, |c| c.read_into(&mut piece, capacity))? == 0 {
         return Err(Error::Io(io::ErrorKind::UnexpectedEof.into()));
     }

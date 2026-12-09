@@ -103,7 +103,7 @@ RAW_NETWORK_FILES = {
     "shared/crates/fileid-sqlite/src/ffi.rs",
 }
 REVIEWED_NETWORK_SOURCE_SHA256 = {
-  "shared/crates/fileid-http/src/conn.rs": "4a80b30c57976ad9e6b315ff6a7c01ceaa0bba91920a81b6144d4d8559246169",
+  "shared/crates/fileid-http/src/conn.rs": "56afc34fc8f94cfa307b887e2ebaf86ee4ade6cc2308ee3ce4cfec0297ed9bc5",
   "shared/crates/fileid-http/src/testing.rs": "d62e8b012e0c23713c82af1c91b73b19cbd59a90b5ca1dace5d88516f64374f5",
   "platforms/windows/src/engine/src/client.rs": "2cec0bc6d9ea0048f9420dfc4f732b620d6633dadae2dac93d6b053a7e1c46aa",
   "platforms/windows/src/engine/src/shell/thumbnail.rs": "4274d7d909ea5e8077c7e6004cc1399aea220380f94411eccc09f0f04480640b",

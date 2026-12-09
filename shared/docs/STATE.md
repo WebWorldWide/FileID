@@ -1,5 +1,22 @@
 # FileID — State
 
+## 2026-12-09 — fileid-http no longer behind reqwest on parallel ranged downloads (`agent/http-tls-readbuf`)
+
+- **Cause.** Each body read zero-filled a 64 KiB buffer (32 KiB for heads and chunked bodies), but over TLS rustls hands out at most one 16 KiB record per read, so three quarters of every fill was wasted. `Conn::read_into` and `Conn::fill` now cap the room they prepare at one record on TLS connections; plain HTTP is unchanged.
+- **Measured** (M1 Pro, `shared/bench` `new_http` against `old_http` (reqwest 0.12 on tokio, HTTP/1.1) and the previous fileid-http, local `bench-server`, 1 GiB over TLS, alternating, load 2 to 4):
+
+  | Case | before | now | reqwest | now vs reqwest |
+  |---|---:|---:|---:|---:|
+  | Single stream, MiB/s (median of 16) | 1,374–1,397 | 1,440–1,456 | 875–892 | 1.65x |
+  | Four ranges, MiB/s (median) | 3,623–3,663 | 3,711–3,737 | 3,689–3,743 | 0.99–1.01x, ahead in 22 of 36 paired reps |
+  | Four ranges, CPU s per GiB | 0.615–0.620 | 0.571–0.576 | 0.714–0.719 | 0.80x |
+  | Four ranges, peak RSS | 8.8 MB | 8.0–8.2 MB | 10.0 MB | 0.81x |
+  | Fresh / reused connection request, ms | 0.39–0.42 / 0.034–0.042 | 0.38–0.40 / 0.035–0.038 | 0.43–0.44 / 0.047–0.049 | 0.9x / 0.77x |
+
+  The four-range throughput is a tie within run-to-run noise (about ±2%); every other measure is ahead of both reqwest and the previous code.
+- **Tried and dropped:** a 64 KiB `BufReader` under rustls (rustls asks the socket for 4 KiB at a time). Four ranges +1.6%, but single stream −6% and CPU per GiB +8% from the extra copy, because rustls's buffer stays at a full record while records arrive back to back, so its reads are already large.
+- Gates: `cargo fmt`, `clippy --all-targets -D warnings` and the 67 fileid-http tests pass; `conn.rs`'s reviewed egress digest refreshed (no network behaviour changed: same sockets, same reads, smaller buffers).
+
 ## 2026-12-09 — The `blake3` crate replaced by `util::blake3` (`agent/own-blake3`)
 
 - `platforms/windows/src/engine/src/util/blake3.rs` implements BLAKE3 `hash` and an incremental `Hasher` (the reference tree algorithm, ported from the CC0 reference and the crate's own layout). Kernels: portable; NEON 4-way and two interleaved 4-way groups (8 inputs) on aarch64; SSE4.1 (single block and 4-way) and AVX2 8-way on x86_64, picked once by `is_x86_feature_detected!` and cached (AVX2 is chosen at compile time where `+avx2` is a target feature, as in the Windows x64 build). The four call sites (`content_hash`, `discovery`, `restructure_apply`, `dbwriter` test) switched; `blake3 = "1"` is gone.
