@@ -1,6 +1,6 @@
 use crate::error::error_from_handle;
 use crate::ffi;
-use crate::types::{FromSql, FromSqlError, ToSql, ToSqlOutput, ValueRef};
+use crate::types::{FromSql, FromSqlError, ToSql, ToSqlOutput, Type, ValueRef};
 use crate::{Connection, Error, Result};
 use std::ffi::{CStr, CString, c_int, c_void};
 use std::fmt;
@@ -213,9 +213,14 @@ impl<'conn> Statement<'conn> {
 
     pub(crate) fn bind_parameter<P: ?Sized + ToSql>(&self, param: &P, index: usize) -> Result<()> {
         let value = param.to_sql()?;
+        self.bind_value(&value, index)
+    }
+
+    #[inline(never)]
+    fn bind_value(&self, value: &ToSqlOutput<'_>, index: usize) -> Result<()> {
         let stmt = self.ptr();
         let index = index as c_int;
-        let value = match &value {
+        let value = match value {
             ToSqlOutput::Borrowed(v) => *v,
             ToSqlOutput::Owned(v) => ValueRef::from(v),
         };
@@ -621,17 +626,23 @@ impl Row<'_> {
     pub fn get<I: RowIndex, T: FromSql>(&self, idx: I) -> Result<T> {
         let idx = idx.idx(self)?;
         let value = self.stmt.value_ref(idx);
-        T::column_result(value).map_err(|err| match err {
+        T::column_result(value).map_err(|err| self.conversion_error(idx, value.data_type(), err))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn conversion_error(&self, idx: usize, data_type: Type, err: FromSqlError) -> Error {
+        match err {
             FromSqlError::InvalidType => {
-                Error::InvalidColumnType(idx, self.stmt.column_name_unwrap(idx).into(), value.data_type())
+                Error::InvalidColumnType(idx, self.stmt.column_name_unwrap(idx).into(), data_type)
             }
             FromSqlError::OutOfRange(i) => Error::IntegralValueOutOfRange(idx, i),
             FromSqlError::Utf8Error(err) => Error::Utf8Error(idx, err),
-            FromSqlError::Other(err) => Error::FromSqlConversionFailure(idx, value.data_type(), err),
+            FromSqlError::Other(err) => Error::FromSqlConversionFailure(idx, data_type, err),
             err @ FromSqlError::InvalidBlobSize { .. } => {
-                Error::FromSqlConversionFailure(idx, value.data_type(), Box::new(err))
+                Error::FromSqlConversionFailure(idx, data_type, Box::new(err))
             }
-        })
+        }
     }
 
     #[track_caller]

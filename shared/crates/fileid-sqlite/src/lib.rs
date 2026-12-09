@@ -301,6 +301,21 @@ impl<'c> Implicit<'c, '_> {
     }
 }
 
+/// A statement positioned on the row `query_row` hands to its closure.
+enum Held<'c, 's> {
+    Implicit(Implicit<'c, 's>),
+    Fresh(Statement<'c>),
+}
+
+impl<'c> Held<'c, '_> {
+    fn stmt(&self) -> &Statement<'c> {
+        match self {
+            Held::Implicit(implicit) => implicit.stmt(),
+            Held::Fresh(stmt) => stmt,
+        }
+    }
+}
+
 impl Drop for Implicit<'_, '_> {
     fn drop(&mut self) {
         let Some(stmt) = self.stmt.take() else { return };
@@ -492,11 +507,21 @@ impl Connection {
 
     /// Runs one statement that returns no rows and reports how many rows it changed.
     pub fn execute<P: Params>(&self, sql: &str, params: P) -> Result<usize> {
+        let mut params = Some(params);
+        self.execute_dyn(sql, &mut |stmt| params.take().map_or(Ok(()), |p| p.__bind_in(stmt)))
+    }
+
+    // The generic entry points only wrap their parameters; the work lives here once instead of being copied into
+    // every call site's instantiation.
+    #[inline(never)]
+    fn execute_dyn(&self, sql: &str, bind: &mut dyn FnMut(&mut Statement<'_>) -> Result<()>) -> Result<usize> {
         if !implicit_cacheable(sql) {
-            return self.prepare(sql).and_then(|mut stmt| stmt.execute(params));
+            let mut stmt = self.prepare(sql)?;
+            bind(&mut stmt)?;
+            return stmt.execute_with_bound_parameters();
         }
         let mut implicit = self.checkout(sql)?;
-        if let Err(e) = params.__bind_in(implicit.stmt_mut()) {
+        if let Err(e) = bind(implicit.stmt_mut()) {
             return Err(implicit.bind_failed(e));
         }
         let r = implicit.first_step()?;
@@ -518,21 +543,38 @@ impl Connection {
         P: Params,
         F: FnOnce(&Row<'_>) -> Result<T>,
     {
-        if !implicit_cacheable(sql) {
+        let mut params = Some(params);
+        let held = self.first_row(sql, &mut |stmt| params.take().map_or(Ok(()), |p| p.__bind_in(stmt)))?;
+        let stmt = held.stmt();
+        f(&Row {
+            stmt,
+            columns: stmt.column_count(),
+        })
+    }
+
+    /// The statement for `sql`, bound and stepped onto its first row.
+    #[inline(never)]
+    fn first_row<'s>(
+        &self,
+        sql: &'s str,
+        bind: &mut dyn FnMut(&mut Statement<'_>) -> Result<()>,
+    ) -> Result<Held<'_, 's>> {
+        let (held, r) = if implicit_cacheable(sql) {
+            let mut implicit = self.checkout(sql)?;
+            if let Err(e) = bind(implicit.stmt_mut()) {
+                return Err(implicit.bind_failed(e));
+            }
+            let r = implicit.first_step()?;
+            (Held::Implicit(implicit), r)
+        } else {
             let mut stmt = self.prepare(sql)?;
-            return stmt.query_row(params, f);
-        }
-        let mut implicit = self.checkout(sql)?;
-        if let Err(e) = params.__bind_in(implicit.stmt_mut()) {
-            return Err(implicit.bind_failed(e));
-        }
-        let r = implicit.first_step()?;
-        let stmt = implicit.stmt();
+            bind(&mut stmt)?;
+            let r = stmt.raw_step();
+            (Held::Fresh(stmt), r)
+        };
+        let stmt = held.stmt();
         match r {
-            ffi::SQLITE_ROW => f(&Row {
-                stmt,
-                columns: stmt.column_count(),
-            }),
+            ffi::SQLITE_ROW => Ok(held),
             ffi::SQLITE_DONE => {
                 stmt.reset()?;
                 Err(Error::QueryReturnedNoRows)
