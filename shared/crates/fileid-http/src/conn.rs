@@ -297,14 +297,18 @@ pub(crate) fn connect(
     request_deadline: Option<Instant>,
     abort: Option<&Abort>,
 ) -> Result<Conn> {
-    let deadline = match (Instant::now().checked_add(timeout), request_deadline) {
-        (Some(own), Some(request)) => Some(own.min(request)),
-        (own, request) => own.or(request),
+    let own = Instant::now().checked_add(timeout);
+    let request_is_tighter =
+        request_deadline.is_some_and(|request| own.is_none_or(|own| request <= own));
+    let deadline = if request_is_tighter {
+        request_deadline
+    } else {
+        own
     };
     match open(url, proxy, tls, deadline, abort) {
-        Err(Error::Timeout(Phase::Connect))
-            if request_deadline.is_some_and(|d| Instant::now() >= d) =>
-        {
+        // Decided by which limit was set, not by the clock afterwards: Windows socket timeouts can fire a timer tick
+        // before the deadline they were computed from.
+        Err(Error::Timeout(Phase::Connect)) if request_is_tighter => {
             Err(Error::Timeout(Phase::Total))
         }
         other => other,
