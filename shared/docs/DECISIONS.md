@@ -5883,6 +5883,7 @@ On every path without `apple-adapters` (Windows WIC, Linux libheif tools, the pl
 **Not taken.** `SQLITE_OMIT_DEPRECATED`, `SQLITE_OMIT_SHARED_CACHE` and `SQLITE_USE_ALLOCA` saved another 18 KB but made the sorted library page and restructure reads 2.3–2.5% slower in 10 of 12 paired rounds. Behaviour-changing options (`SQLITE_DQS=0`, `SQLITE_LIKE_DOESNT_MATCH_BLOBS`) were not tried: they can change results for existing queries and catalogs.
 
 **If a feature is needed later** (for example R*Tree for map bounds), add its flag back in `build.rs`, `FileID.Sqlite.Native.targets` and both tests together.
+
 ## 2026-12-09 — `blake3` replaced by `util::blake3` (`agent/own-blake3`)
 
 `OWNED-STACK.md` kept `blake3` as vetted crypto. That fit `ring` and `rustls`, but FileID uses BLAKE3 only as a content fingerprint: no keys, MACs or secrets, and nothing whose timing matters. So it is a hash function like any other replaceable crate, held to the same rule. The algorithm is small and fully specified, the official test vectors pin it, and the reference implementation is CC0. The crate pulled arrayvec, constant_time_eq, cpufeatures and rustversion into all four lockfiles and compiled C (NEON) or assembly (x86) through `cc`.
