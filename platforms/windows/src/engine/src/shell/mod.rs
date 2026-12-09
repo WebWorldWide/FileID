@@ -9,7 +9,7 @@
 // heic   → libheif tools (heif-dec/heif-convert) → temp PNG → `image` decode (best-effort; needs the HEVC plugin `libheif-plugin-libde265`, else the file is cleanly skipped)
 // macOS (where the CLI and TUI run this engine) uses system tools where they always exist:
 // reveal → `open -R`
-// heic   → `sips` (ImageIO) → temp PNG → `image` decode
+// heic   → `sips` (ImageIO) → temp BMP (rotation and sRGB applied) → `fileid-image` decode
 // video  → FileID's vetted FFmpeg runtime, as on Linux
 // ocr    → unavailable: empty text, one notice per process
 // trash / tags → refuse with a message naming the macOS app, except in the engine the app hosts (`apple-adapters`): `macos.rs`
@@ -2623,14 +2623,17 @@ pub mod heic {
     use std::time::{Duration, Instant};
 
     const MAX_HEIC_PIXELS: u64 = 50_000_000;
-    const MAX_CONVERTED_PNG_BYTES: u64 = 256 * 1024 * 1024;
+    const MAX_CONVERTED_BYTES: u64 = 256 * 1024 * 1024;
 
+    /// Upright sRGB through `sips`. BMP, not PNG: sips spends about two thirds of a PNG conversion compressing it, and a
+    /// PNG keeps the HEIC's rotation as an `eXIf` tag and its colour as an ICC profile, neither of which is applied
+    /// here; a BMP has both applied, as Windows' decoder does.
     pub fn decode(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
         ensure!(path.is_absolute(), "heic decode needs an absolute path");
         let outputs = TempOutputDir::create()?;
-        let out = outputs.0.join("frame.png");
+        let out = outputs.0.join("frame.bmp");
         let mut child = Command::new("/usr/bin/sips")
-            .args(["-s", "format", "png"])
+            .args(["-s", "format", "bmp"])
             .arg(path)
             .arg("--out")
             .arg(&out)
@@ -2655,7 +2658,7 @@ pub mod heic {
             }
         }
         let size = std::fs::metadata(&out).context("sips produced no output")?.len();
-        ensure!(size <= MAX_CONVERTED_PNG_BYTES, "converted image exceeds decode limits");
+        ensure!(size <= MAX_CONVERTED_BYTES, "converted image exceeds decode limits");
         let (width, height) =
             fileid_image::dimensions(&out).context("read converted image dimensions")?;
         ensure!(
@@ -2708,6 +2711,11 @@ pub mod heic {
                 .output()
                 .is_ok_and(|output| output.status.success() && heic.exists());
             if converted {
+                assert_eq!(
+                    crate::pipeline::decode::heif_decode_reservation_for(&heic, None),
+                    Some(64 * 48 * 12),
+                    "a real HEIC's ispe sizes its decode reservation"
+                );
                 let (rgb, width, height) = super::decode(&heic).unwrap();
                 assert_eq!((width, height), (64, 48));
                 assert_eq!(rgb.len(), 64 * 48 * 3);

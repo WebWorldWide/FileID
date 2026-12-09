@@ -197,6 +197,71 @@ pub(crate) fn probe_image_decode_reservation_bytes(bytes: &[u8]) -> Option<usize
     usize::try_from(info.native_bytes().checked_add(final_rgb)?).ok()
 }
 
+/// Engine-heap peak per pixel of the OS HEIF fallbacks in `shell::heic`: WIC's BGRA buffer, its copy and the RGB
+/// frame (4 + 4 + 3), or a converted PNG/BMP, its decoded image and the RGB frame; rounded up.
+const HEIF_DECODE_BYTES_PER_PIXEL: u64 = 12;
+
+/// Reservation for a HEIC/HEIF that `shell::heic` decodes, from the largest `ispe` in its `meta` box (thumbnails, grid
+/// tiles and auxiliary images are never larger than the primary). Without it every HEIC took the whole budget and the
+/// pool decoded one at a time. `None` (not HEIF, unparseable, over the pixel cap) keeps the whole-budget reservation.
+pub(crate) fn heif_decode_reservation_for(path: &std::path::Path, bytes: Option<&[u8]>) -> Option<usize> {
+    let is_heif = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"));
+    if !is_heif {
+        return None;
+    }
+    let head;
+    let bytes = match bytes {
+        Some(bytes) => bytes,
+        None => {
+            head = read_image_head(path).ok()?;
+            &head
+        }
+    };
+    let (w, h) = heif_largest_extent(bytes)?;
+    let pixels = u64::from(w).checked_mul(u64::from(h))?;
+    if pixels == 0 || pixels > MAX_DECODED_PIXELS {
+        return None;
+    }
+    usize::try_from(pixels.checked_mul(HEIF_DECODE_BYTES_PER_PIXEL)?).ok()
+}
+
+/// Largest `ispe` (width, height) under `meta/iprp/ipco` of an ISO-BMFF file that starts with `ftyp`.
+fn heif_largest_extent(bytes: &[u8]) -> Option<(u32, u32)> {
+    fn boxes(mut data: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
+        std::iter::from_fn(move || {
+            let size = u32::from_be_bytes(data.get(0..4)?.try_into().ok()?);
+            let kind: [u8; 4] = data.get(4..8)?.try_into().ok()?;
+            let (header, size) = match size {
+                0 => (8, data.len()),
+                1 => (16, usize::try_from(u64::from_be_bytes(data.get(8..16)?.try_into().ok()?)).ok()?),
+                size => (8, size as usize),
+            };
+            let body = data.get(header..size)?;
+            data = &data[size..];
+            Some((kind, body))
+        })
+    }
+    fn child<'a>(data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
+        boxes(data).find(|(k, _)| k == kind).map(|(_, body)| body)
+    }
+    if boxes(bytes).next()?.0 != *b"ftyp" {
+        return None;
+    }
+    let meta = child(bytes, b"meta")?.get(4..)?;
+    let ipco = child(child(meta, b"iprp")?, b"ipco")?;
+    boxes(ipco)
+        .filter(|(kind, _)| kind == b"ispe")
+        .filter_map(|(_, body)| {
+            let w = u32::from_be_bytes(body.get(4..8)?.try_into().ok()?);
+            let h = u32::from_be_bytes(body.get(8..12)?.try_into().ok()?);
+            Some((w, h))
+        })
+        .max_by_key(|&(w, h)| u64::from(w) * u64::from(h))
+}
+
 /// Budget charge for a sequential JPEG that `decode_jpeg_scaled_to` decodes at a DCT-reduced scale: component planes + interleaved RGB + orientation copy at scaled size. Mirrors its eligibility checks; `None` keeps the full-frame reservation.
 pub(crate) fn scaled_jpeg_reservation(bytes: &[u8]) -> Option<usize> {
     if !jpeg_scaled_decode_enabled() || !bytes.starts_with(&[0xFF, 0xD8]) {
@@ -984,6 +1049,54 @@ pub(crate) mod tests {
         assert_eq!(scaled_jpeg_reservation(&jpeg_with_orientation(4000, 3000, None)), None, "long edge below twice the floor");
         assert_eq!(scaled_jpeg_reservation(&[0x89, b'P', b'N', b'G']), None);
         assert_eq!(scaled_jpeg_reservation(&[]), None);
+    }
+
+    fn iso_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn heif_with_extents(extents: &[(u32, u32)]) -> Vec<u8> {
+        let mut ipco = iso_box(b"colr", b"nclx\0\x01\0\x01\0\x01\x80");
+        for &(w, h) in extents {
+            let mut ispe = vec![0; 4];
+            ispe.extend_from_slice(&w.to_be_bytes());
+            ispe.extend_from_slice(&h.to_be_bytes());
+            ipco.extend(iso_box(b"ispe", &ispe));
+        }
+        let iprp = iso_box(b"iprp", &[iso_box(b"ipco", &ipco), iso_box(b"ipma", &[0; 8])].concat());
+        let meta = iso_box(b"meta", &[vec![0; 4], iso_box(b"hdlr", &[0; 24]), iprp].concat());
+        [iso_box(b"ftyp", b"heic\0\0\0\0mif1heic"), meta, iso_box(b"mdat", &[0; 64])].concat()
+    }
+
+    #[test]
+    fn heif_reservation_comes_from_the_largest_ispe_so_decodes_can_overlap() {
+        let path = std::path::Path::new("/photos/IMG_0001.HEIC");
+        let heif = heif_with_extents(&[(512, 512), (4032, 3024), (320, 240)]);
+        let reserved = heif_decode_reservation_for(path, Some(&heif)).expect("ispe read");
+        assert_eq!(reserved, 4032 * 3024 * HEIF_DECODE_BYTES_PER_PIXEL as usize);
+        let scan_budget = 768 * 1024 * 1024;
+        assert!(reserved * 4 < scan_budget, "a 12 MP HEIC must not take the whole decode budget");
+
+        assert_eq!(heif_decode_reservation_for(std::path::Path::new("/photos/a.jpg"), Some(&heif)), None);
+        assert_eq!(heif_decode_reservation_for(path, Some(&heif_with_extents(&[]))), None);
+        assert_eq!(heif_decode_reservation_for(path, Some(&heif_with_extents(&[(10_000, 10_000)]))), None, "over the pixel cap");
+        assert_eq!(heif_decode_reservation_for(path, Some(&heif[..heif.len() / 2])), None, "truncated meta box");
+        assert_eq!(heif_decode_reservation_for(path, Some(&heif[8..])), None, "no ftyp");
+        assert_eq!(heif_decode_reservation_for(path, Some(b"")), None);
+        let mut huge = heif.clone();
+        huge[24..28].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert_eq!(heif_decode_reservation_for(path, Some(&huge)), None, "box size past the end");
+
+        let dir = std::env::temp_dir().join(format!("fileid-heif-reservation-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let on_disk = dir.join("photo.heif");
+        std::fs::write(&on_disk, &heif).unwrap();
+        assert_eq!(heif_decode_reservation_for(&on_disk, None), Some(reserved));
+        assert_eq!(heif_decode_reservation_for(&dir.join("missing.heic"), None), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
