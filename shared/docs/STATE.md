@@ -17,7 +17,7 @@
   | Those 2,128 files, 3 alternating runs, s (load 21 → 10) | 10.94, 11.05, 10.74 | 10.63, 10.41, 10.15 |
   | All 2,297 files, s (new also reads the 150 encrypted ones, 2.0 s) | 10.27, 9.82, 10.15 | 11.65, 11.89, 11.25 |
   | Peak RSS, all runs | 303–359 MB | 338–359 MB |
-  | Stripped engine (`FileIDEngine`, release) | ENGINE_OLD | ENGINE_NEW |
+  | Stripped engine (`FileIDEngine`, release) | 18,782,912 B | 18,828,256 B (+44.3 KB, +0.24%) |
 
 - **Checks.** `fileid-pdf`: 203 unit tests, the integration suites, fuzz (encrypted seeds added; 300,000 mutants clean), clippy with 1.100 and 1.99, fmt. Engine: `cargo test --lib` 2,218 passed, clippy plain and `--features apple-adapters`, fmt. Gates: runtime egress, bootstrap supply chain, model licence policy, model manifest, IPC DTOs, catalog schema, workflow pins, current docs.
 

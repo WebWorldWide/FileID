@@ -5918,4 +5918,4 @@ Since pdfium left, Windows and Linux stored no text for any PDF `fileid-pdf` dec
 
 **The 64 MiB cap stays.** Lifting it gains nothing on Adlon (the one larger file is a scan with no text) and costs the file's size in RSS. Ranged reading would move every parser off a single `&[u8]`; it waits for a large text PDF.
 
-**Cost.** Stripped engine ENGINE_DELTA. Text of every file `main` accepted is byte-identical, and their timing matches within noise.
+**Cost.** The release engine binary (already symbol-stripped by the profile) grows 44.3 KB (+0.24%, 18,782,912 → 18,828,256 B; 32.3 KB after `strip -x`): the price of the crypto code and its tables, the one metric that is worse. Text of every file `main` accepted is byte-identical, and their timing matches within noise.
