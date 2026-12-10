@@ -5908,6 +5908,11 @@ The apps vary Archivo by weight only, never by width, and the width axis's glyph
 
 **FileIDAppleKit exports only `fileid_*`.** fileidd binds the 50 `fileid_apple_*` functions it declares in `ffi.rs`; the dylib exported 28,405 symbols. Exporting only `_fileid_*` lets the linker drop code nothing reaches, and the release dylib is now stripped like fileidd: 52.0 MB → 24.3 MB. The app binary gets the same `strip -x` (26.2 → 9.7 MB with `strip -S` before); release.sh, testflight.sh and CI all strip through `assemble_app.sh` now.
 
+## 2026-12-10 — fileid-audio's probe checks an exact set of marker starts, and reads one page first (`agent/aifc-id3`)
+
+**Exact set instead of the Bloom filter.** The probe looked for container markers through a Bloom filter over each 2-byte window, rebuilt on every call. It is now an exact static bitset of the 27 markers' first two bytes. Results cannot change. A window the filter passes but no marker starts with only triggered a 14-byte context read. If that read fails (within 14 bytes of the end), every later real marker would fail the same read, so the scan errs either way. Otherwise the window is rejected, as now. The scan of a 4,000-byte non-audio file fell from 9.6 to 3.3 µs.
+
+**One page first.** The first read was a zero-filled 64 KiB block. Most formats decide within the first few hundred bytes, so the first read is now 4 KiB, later ones 64 KiB, without zero-filling. Tried 4, 16 and 64 KiB first reads: 4 KiB was fastest or tied on every format through the file and from memory (WAV through the file 17.4 → 12.0 µs, from memory 2.2 → 0.26 µs). Large-tag MP3s were not slower: a second read replaces copying 60 KiB that was never used.
 ## 2026-12-09 — The plain Mac engine decodes HEIC in pooled worker processes (`agent/imageio-heic`)
 
 `sips` cost a process, a temporary BMP and a second decode for each HEIC. ImageIO in process is 1.7x faster, with identical pixels. It is not run in the engine's own heap, because ImageIO frees buffers of about 26 MB that malloc's large-block cache keeps. That took the engine to 4.7–5.1 GB on one phone folder, and no API drains it. `MallocLargeCache=0` fixes it but costs the rest of the engine (1–2 s of system time on the ARW scan, `DECISIONS.md` 2026-12-09), so it is set only in the workers.

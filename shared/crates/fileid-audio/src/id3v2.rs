@@ -21,17 +21,6 @@ enum Kind {
     Apic,
 }
 
-const TEXT_FRAMES: &[&[u8; 4]] = &[
-    b"IPLS", b"TALB", b"TBPM", b"TCOM", b"TCON", b"TCOP", b"TDAT", b"TDEN", b"TDLY", b"TDOR", b"TDRC", b"TDRL",
-    b"TDTG", b"TENC", b"TEXT", b"TFLT", b"TIME", b"TIPL", b"TIT1", b"TIT2", b"TIT3", b"TKEY", b"TLAN", b"TLEN",
-    b"TMCL", b"TMED", b"TMOO", b"TOAL", b"TOFN", b"TOLY", b"TOPE", b"TORY", b"TOWN", b"TPE1", b"TPE2", b"TPE3",
-    b"TPE4", b"TPOS", b"TPRO", b"TPUB", b"TRCK", b"TRDA", b"TRSN", b"TRSO", b"TSIZ", b"TSOA", b"TSOP", b"TSOT",
-    b"TSRC", b"TSSE", b"TSST", b"TYER", b"GRP1", b"MVIN", b"MVNM", b"TCAT", b"TDES", b"TGID", b"TKWD", b"TSO2",
-    b"TSOC", b"WFED",
-];
-
-const URL_FRAMES: &[&[u8; 4]] = &[b"WCOM", b"WCOP", b"WOAF", b"WOAR", b"WOAS", b"WORS", b"WPAY", b"WPUB"];
-
 const LEGACY: &[([u8; 3], [u8; 4])] = &[
     (*b"BUF", *b"RBUF"),
     (*b"CNT", *b"PCNT"),
@@ -104,13 +93,15 @@ const LEGACY: &[([u8; 3], [u8; 4])] = &[
 ];
 
 fn kind(id: [u8; 4]) -> Option<Kind> {
-    if TEXT_FRAMES.iter().any(|t| **t == id) {
-        return Some(Kind::Text);
-    }
-    if URL_FRAMES.iter().any(|t| **t == id) {
-        return Some(Kind::Url);
-    }
     Some(match &id {
+        b"IPLS" | b"TALB" | b"TBPM" | b"TCOM" | b"TCON" | b"TCOP" | b"TDAT" | b"TDEN" | b"TDLY" | b"TDOR" | b"TDRC"
+        | b"TDRL" | b"TDTG" | b"TENC" | b"TEXT" | b"TFLT" | b"TIME" | b"TIPL" | b"TIT1" | b"TIT2" | b"TIT3"
+        | b"TKEY" | b"TLAN" | b"TLEN" | b"TMCL" | b"TMED" | b"TMOO" | b"TOAL" | b"TOFN" | b"TOLY" | b"TOPE"
+        | b"TORY" | b"TOWN" | b"TPE1" | b"TPE2" | b"TPE3" | b"TPE4" | b"TPOS" | b"TPRO" | b"TPUB" | b"TRCK"
+        | b"TRDA" | b"TRSN" | b"TRSO" | b"TSIZ" | b"TSOA" | b"TSOP" | b"TSOT" | b"TSRC" | b"TSSE" | b"TSST"
+        | b"TYER" | b"GRP1" | b"MVIN" | b"MVNM" | b"TCAT" | b"TDES" | b"TGID" | b"TKWD" | b"TSO2" | b"TSOC"
+        | b"WFED" => Kind::Text,
+        b"WCOM" | b"WCOP" | b"WOAF" | b"WOAR" | b"WOAS" | b"WORS" | b"WPAY" | b"WPUB" => Kind::Url,
         b"TXXX" => Kind::Txxx,
         b"WXXX" => Kind::Wxxx,
         b"COMM" | b"USLT" => Kind::Comm,
@@ -157,6 +148,17 @@ impl Encoding {
     }
 }
 
+/// Latin-1 text without its control characters.
+fn latin1(raw: &[u8]) -> String {
+    if raw.iter().all(|b| (0x20..0x80).contains(b)) {
+        // All printable ASCII, so valid UTF-8 as it stands.
+        return String::from_utf8(raw.to_vec()).unwrap_or_default();
+    }
+    let mut out = String::with_capacity(raw.len() * 2);
+    out.extend(raw.iter().filter(|b| **b > 0x1f).map(|b| char::from(*b)));
+    out
+}
+
 struct Data<'a> {
     buf: &'a [u8],
     pos: usize,
@@ -181,6 +183,14 @@ impl Data<'_> {
             self.pos = end;
             return &self.buf[start..end];
         }
+        if align == 1 {
+            self.pos = start
+                + self.buf[start..end]
+                    .iter()
+                    .position(|b| *b == 0)
+                    .map_or(end - start, |k| k + 1);
+            return &self.buf[start..self.pos];
+        }
         let mut i = start;
         let mut j = start + align;
         while j < end {
@@ -196,12 +206,7 @@ impl Data<'_> {
 
     fn text(&mut self, enc: Encoding, scan_len: usize) -> String {
         match enc {
-            Encoding::Latin1 => self
-                .scan(1, scan_len)
-                .iter()
-                .filter(|b| **b > 0x1f)
-                .map(|b| *b as char)
-                .collect(),
+            Encoding::Latin1 => latin1(self.scan(1, scan_len)),
             Encoding::Utf8 => {
                 let raw = self.scan(1, scan_len);
                 let mut end = raw.len();
@@ -259,29 +264,43 @@ impl<R: Read + Seek> Body<'_, R> {
         Ok(b)
     }
 
+    /// `N` bytes; without unsynchronisation, copied straight from the block when it holds them.
+    fn arr<const N: usize>(&mut self) -> Res<[u8; N]> {
+        let mut out = [0u8; N];
+        if !self.unsync
+            && self.avail() >= N as u64
+            && let Some(held) = self.inp.held(self.pos, N)
+        {
+            out.copy_from_slice(held);
+            self.read += N as u64;
+            self.pos += N as u64;
+            return Ok(out);
+        }
+        for slot in &mut out {
+            *slot = self.byte()?;
+        }
+        Ok(out)
+    }
+
     fn be16(&mut self) -> Res<u16> {
-        Ok(u16::from_be_bytes([self.byte()?, self.byte()?]))
+        Ok(u16::from_be_bytes(self.arr()?))
     }
 
     fn be24(&mut self) -> Res<u32> {
-        Ok(u32::from_be_bytes([0, self.byte()?, self.byte()?, self.byte()?]))
+        let [a, b, c] = self.arr()?;
+        Ok(u32::from_be_bytes([0, a, b, c]))
     }
 
     fn be32(&mut self) -> Res<u32> {
-        Ok(u32::from_be_bytes([
-            self.byte()?,
-            self.byte()?,
-            self.byte()?,
-            self.byte()?,
-        ]))
+        Ok(u32::from_be_bytes(self.arr()?))
     }
 
     fn quad(&mut self) -> Res<[u8; 4]> {
-        Ok([self.byte()?, self.byte()?, self.byte()?, self.byte()?])
+        self.arr()
     }
 
     fn triple(&mut self) -> Res<[u8; 3]> {
-        Ok([self.byte()?, self.byte()?, self.byte()?])
+        self.arr()
     }
 
     fn syncsafe(&mut self, bits: u32) -> Res<u32> {
@@ -383,7 +402,24 @@ fn syncsafe_bytes(b: [u8; 4]) -> u32 {
 
 /// Reads the ID3v2 tag at `start`. Returns the tags of interest and the offset just past the tag.
 pub(crate) fn read<R: Read + Seek>(inp: &mut Input<R>, start: u64) -> Res<(Vec<Tag>, u64)> {
-    let h = inp.read(start, 10).ok_or(Bad)?;
+    let mut tags = Vec::new();
+    let end = read_into(inp, start, &mut tags)?;
+    Ok((tags, end))
+}
+
+/// Like `read`, appending to `tags`; on an error `tags` is left as it was.
+pub(crate) fn read_into<R: Read + Seek>(inp: &mut Input<R>, start: u64, tags: &mut Vec<Tag>) -> Res<u64> {
+    let before = tags.len();
+    let out = read_tag(inp, start, tags);
+    if out.is_err() {
+        tags.truncate(before);
+    }
+    out
+}
+
+fn read_tag<R: Read + Seek>(inp: &mut Input<R>, start: u64, tags: &mut Vec<Tag>) -> Res<u64> {
+    let mut h = [0u8; 10];
+    inp.fill(start, &mut h).ok_or(Bad)?;
     if &h[..3] != b"ID3" {
         return Err(Bad);
     }
@@ -409,13 +445,12 @@ pub(crate) fn read<R: Read + Seek>(inp: &mut Input<R>, start: u64) -> Res<(Vec<T
         unsync: header.unsync && header.major < 4,
         last: 0,
     };
-    let mut tags = Vec::new();
-    read_body(&mut body, &header, &mut tags)?;
+    read_body(&mut body, &header, tags)?;
     let end = start + 10 + u64::from(header.size);
     if end > body.inp.len() {
         return Err(Bad);
     }
-    Ok((tags, end))
+    Ok(end)
 }
 
 fn read_body<R: Read + Seek>(r: &mut Body<'_, R>, h: &Header, tags: &mut Vec<Tag>) -> Res<()> {
@@ -500,7 +535,7 @@ fn frame<R: Read + Seek>(r: &mut Body<'_, R>, major: u8, tags: &mut Vec<Tag>) ->
             if !valid_frame_id(&id) {
                 return Ok(false);
             }
-            let size = u64::from(r.syncsafe(28)?);
+            let size = u64::from(syncsafe_bytes(r.arr()?));
             let flags = r.be16()?;
             if flags & 0x8fb0 != 0 {
                 return Err(Bad);
@@ -508,11 +543,13 @@ fn frame<R: Read + Seek>(r: &mut Body<'_, R>, major: u8, tags: &mut Vec<Tag>) ->
             (id, size, flags)
         }
     };
-    if major != 2 && kind(id).is_none() {
-        r.ignore(size)?;
-        return Ok(true);
-    }
-    let kind = kind(id).ok_or(Bad)?;
+    let Some(kind) = kind(id) else {
+        if major != 2 {
+            r.ignore(size)?;
+            return Ok(true);
+        }
+        return Err(Bad);
+    };
     match major {
         3 => {
             if flags & 0x80 != 0 || flags & 0x4 != 0 {
@@ -546,6 +583,16 @@ fn frame<R: Read + Seek>(r: &mut Body<'_, R>, major: u8, tags: &mut Vec<Tag>) ->
     let flagged_unsync = major == 4 && flags & 0x2 != 0;
     if size > FRAME_CAP && (kind == Kind::Text || r.unsync || flagged_unsync) {
         return Err(Bad);
+    }
+    if !r.unsync
+        && !flagged_unsync
+        && r.avail() >= size
+        && let Some(held) = r.inp.held(r.pos, size as usize)
+    {
+        parse_frame(kind, id, held, held.len(), tags)?;
+        r.read += size;
+        r.pos += size;
+        return Ok(true);
     }
     let (mut data, full_len) = if size > FRAME_CAP {
         let head = r.inp.read(r.pos, HEAD_CAP).ok_or(Bad)?;
