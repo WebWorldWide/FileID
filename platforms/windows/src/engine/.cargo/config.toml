@@ -21,3 +21,16 @@ rustflags = [
 [build]
 # Default to native target unless overridden by --target.
 # CI sets this explicitly.
+
+
+# Apple Silicon engine builds run from this directory (the app's fileidd via assemble_app.sh). Rust marks every
+# function for asynchronous unwind tables, whose epilogue CFI Mach-O compact unwind cannot encode, so ~9,500
+# functions carried DWARF FDEs in __eh_frame (783 KB). Without the forced tables LLVM still emits unwind info for
+# every function that can unwind (panic=unwind and fileid-rt's catch_unwind keep working); it is synchronous, so it
+# fits the compact format, and the LLVM option lets functions with Rust's personality use it too. Code is unchanged
+# except for epilogues LLVM may now duplicate into each return path. DECISIONS 2026-12-10.
+[target.aarch64-apple-darwin]
+rustflags = [
+    "-C", "force-unwind-tables=no",
+    "-C", "llvm-args=-emit-compact-unwind-non-canonical=true",
+]
