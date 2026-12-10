@@ -1,5 +1,19 @@
 # FileID — State
 
+## 2026-12-10 — Large-image heads read 256 KiB first: system CPU −40%, peak footprint unchanged (`agent/exif-head`)
+- **Change.** `pipeline::decode::read_image_head` (EXIF, JPEG reservation and HEIF reservation of every image over 16 MiB) reads 256 KiB and grows to the old 4 MiB window only when that prefix does not settle the answer: the strict EXIF parse fails, a JPEG's frame-header walk fails, or the file is HEIF/CR3 (`ftyp`). Both parsers fail on the first byte they need past the end, so a success on the prefix is the same result as on 4 MiB. Lenient RAW fallbacks (ORF, RW2, RAF, CR3), PSDs, PNGs and JPEGs without EXIF keep reading 4 MiB.
+- **Same results.** Ignored test `an_image_head_read_in_part_matches_the_4_mib_window`: all 3,624 Adlon images over 16 MiB (1,721 ARW, 1,871 JPEG, DNG, TIFF, PNG, PSD; read in place, read-only) plus 4,020 other Adlon DNG/TIFF/HEIC/PNG/PSD/WebP files give identical EXIF fields, JPEG reservation and HEIF reservation; 3,625 of the large set stop at 256 KiB. No CR2, CR3, NEF, RAF, ORF or RW2 on Adlon; those take the proven path (TIFF) or the old 4 MiB read. Catalogs: 48 of 48 pairs identical on every `files` column and tag set.
+- **Measured** (M1 Pro, scratch copies, no models, load 16–61):
+| ARW folder (723 files), 34 alternating pairs | base | branch |
+|---|---:|---:|
+| Peak footprint median (mean diff) | 472.5 MB | 478.5 MB (−4.6 MB; lower in 19/34) |
+| Time-averaged footprint, last 20 pairs | 440.3 MB | 435.0 MB (lower in 15/20) |
+| Wall median | 6.10 s | 5.00 s (lower in 25/34, mean −0.42 s) |
+| User CPU median | 32.88 s | 32.80 s (lower in 23/34) |
+| System CPU median | 1.60 s | 0.95 s (lower in 34/34) |
+| Engine, stripped | 15,769,048 B | 15,769,048 B |
+On 63 mixed large images (PSD, PNG, TIFF, DNG, ARW from 8 folders, JPEGs; 14 pairs): peak footprint median 510 → 501.5 MB (lower 10/14), system CPU lower 12/14, wall and user CPU a tie (medians 2.90/2.89 s and 3.89/3.89 s).
+- **Not reached.** Peak footprint did not move beyond run-to-run noise (±70 MB under this load): the freed 4 MiB head blocks were already shared with the 4 MiB preview-read class. What sets the peak is still frames and preview reads (`NEXT.md`).
 ## 2026-12-10 — JPEG colour conversion a third faster; plain-engine scan CPU −4% (`agent/jpeg-color`)
 
 - **Where.** A profile of `fileid-jpeg` decoding 180 of 542 copied Adlon JPEGs at the engine's scales put colour conversion at 8.3% of decode time, chroma upsampling at 2.6% and zeroing each output row before converting into it at 2.2%. Huffman, IDCT and progressive coefficient work are the rest.
