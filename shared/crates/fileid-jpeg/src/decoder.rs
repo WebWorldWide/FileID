@@ -2,7 +2,7 @@ use crate::bits::{BitReader, skip_entropy};
 use crate::error::{Error, Result};
 use crate::huffman::{LOOK, LOOK_SIZE, Table, extend};
 use crate::idct::{self, Quant};
-use crate::pipeline::{CompGeometry, Pipeline, Transform};
+use crate::pipeline::{CompGeometry, Output, Pipeline, Transform};
 use crate::{Image, Info, Limits, Orientation, PixelFormat, Scale};
 
 pub(crate) const ZIGZAG: [u8; 64] = [
@@ -452,8 +452,10 @@ impl<'a> Decoder<'a> {
             &geometry,
             self.transform()?,
             frame.mcus_y,
-            self.limits.max_output_bytes,
-            self.orientation,
+            Output {
+                max_bytes: self.limits.max_output_bytes,
+                orientation: self.orientation,
+            },
         )
     }
 

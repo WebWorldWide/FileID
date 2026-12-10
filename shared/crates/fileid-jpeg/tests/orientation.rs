@@ -89,7 +89,11 @@ fn every_orientation_matches_the_upright_decode_turned_afterwards() {
             for o in ORIENTATIONS {
                 let got = decode_oriented(&data, scale, &limits(), o).unwrap();
                 let want = frame.oriented(o);
-                assert_eq!((got.width as usize, got.height as usize), (want.w, want.h), "{name} {scale:?} {o:?}");
+                assert_eq!(
+                    (got.width as usize, got.height as usize),
+                    (want.w, want.h),
+                    "{name} {scale:?} {o:?}"
+                );
                 assert_eq!(got.format, upright.format, "{name} {scale:?} {o:?}");
                 assert!(got.pixels == want.px, "{name} {scale:?} {o:?}: pixels differ");
                 checked += 1;

@@ -62,6 +62,12 @@ impl PComp {
     }
 }
 
+/// Where the pipeline's pixels go: at most `max_bytes` of them, turned by `orientation`.
+pub struct Output {
+    pub max_bytes: usize,
+    pub orientation: Orientation,
+}
+
 pub struct Pipeline {
     pub comps: Vec<PComp>,
     transform: Transform,
@@ -90,9 +96,12 @@ impl Pipeline {
         geometry: &[CompGeometry],
         transform: Transform,
         mcu_rows: usize,
-        max_output: usize,
-        orientation: Orientation,
+        output: Output,
     ) -> Result<Self> {
+        let Output {
+            max_bytes: max_output,
+            orientation,
+        } = output;
         let hmax = geometry.iter().map(|g| g.h).max().unwrap_or(1);
         let vmax = geometry.iter().map(|g| g.v).max().unwrap_or(1);
         let out_w = ceil_div(width * scale, 8);
@@ -275,7 +284,7 @@ fn place_row(row: &[u8], out: &mut [u8], y: usize, w: usize, h: usize, channels:
 }
 
 fn place<const C: usize>(row: &[u8], out: &mut [u8], start: isize, x_step: isize) {
-    for (x, pixel) in row.chunks_exact(C).enumerate() {
+    for (x, pixel) in row.as_chunks::<C>().0.iter().enumerate() {
         let at = (start + x as isize * x_step) as usize * C;
         out[at..at + C].copy_from_slice(pixel);
     }
