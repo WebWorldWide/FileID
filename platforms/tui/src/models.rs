@@ -63,7 +63,7 @@ pub fn spawn_download(
                     let _ = data::send_versioned(
                         &tx,
                         generation,
-                        LoadMsg::Error(format!("models installed, but reload failed: {e}")),
+                        LoadMsg::Error(format!("models installed, but reload failed: {e:#}")),
                     );
                 }
             }

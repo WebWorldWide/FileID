@@ -54,13 +54,13 @@ pub fn spawn_scan(
                         let _ = data::send_versioned(
                             &tx,
                             generation,
-                            LoadMsg::Error(format!("scan ok, reload failed: {e}")),
+                            LoadMsg::Error(format!("scan ok, reload failed: {e:#}")),
                         );
                     }
                 }
             }
             Err(e) => {
-                let _ = data::send_versioned(&tx, generation, LoadMsg::Error(e.to_string()));
+                let _ = data::send_versioned(&tx, generation, LoadMsg::Error(format!("{e:#}")));
             }
         },
     );

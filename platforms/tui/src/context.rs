@@ -139,6 +139,24 @@ pub enum Invocation {
     Error(String),
 }
 
+/// [`parse_args`] over raw OS arguments: one that is not valid Unicode is a usage error, not the
+/// panic `std::env::args` raises.
+pub fn parse_os_args<I: IntoIterator<Item = std::ffi::OsString>>(args: I) -> Invocation {
+    let mut checked = Vec::new();
+    for arg in args {
+        match arg.into_string() {
+            Ok(arg) => checked.push(arg),
+            Err(bad) => {
+                return Invocation::Error(format!(
+                    "argument is not valid Unicode: {}",
+                    bad.to_string_lossy()
+                ));
+            }
+        }
+    }
+    parse_args(checked)
+}
+
 /// Parse `argv[1..]`. Supports `--db <path>` / `--db=<path>`, `-h`/`--help`,
 /// `-V`/`--version`. Anything else is an error.
 pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Invocation {
@@ -201,6 +219,7 @@ fn help_text() -> String {
          Home/End or g/G   first/last row    s     scan a folder (engine)\n    \
          /                 search (Library)  r     reload from DB\n    \
          ?                 toggle help       q     quit\n    \
+         D                 download the scan/search AI models from huggingface.co\n    \
          Ctrl-C            quit from anywhere\n",
         ver = env!("CARGO_PKG_VERSION")
     )
@@ -276,6 +295,28 @@ mod tests {
             Invocation::Run { db } => assert_eq!(db, Some(PathBuf::from("/c/d.sqlite"))),
             _ => panic!("expected Run"),
         }
+    }
+
+    #[test]
+    fn a_non_unicode_argument_is_a_usage_error() {
+        #[cfg(unix)]
+        let bad = {
+            use std::os::unix::ffi::OsStringExt;
+            std::ffi::OsString::from_vec(b"/tmp/caf\xff.sqlite".to_vec())
+        };
+        #[cfg(windows)]
+        let bad = {
+            use std::os::windows::ffi::OsStringExt;
+            std::ffi::OsString::from_wide(&[0x43, 0x3A, 0xD800])
+        };
+        let Invocation::Error(message) = parse_os_args(["--db".into(), bad]) else {
+            panic!("expected a usage error");
+        };
+        assert!(message.contains("not valid Unicode"), "{message}");
+        assert!(matches!(
+            parse_os_args(["--db".into(), "/a.sqlite".into()]),
+            Invocation::Run { .. }
+        ));
     }
 
     #[test]

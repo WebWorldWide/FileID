@@ -39,7 +39,7 @@ fn main() -> ExitCode {
     // Must run before any worker thread (`set_var` races env reads). On macOS it keeps the model gate and the engine off the desktop app's CoreML dir, which the Rust engine cannot load.
     ensure_engine_models_dir();
 
-    match context::parse_args(std::env::args().skip(1)) {
+    match context::parse_os_args(std::env::args_os().skip(1)) {
         Invocation::Print(text) => {
             println!("{text}");
             ExitCode::SUCCESS
