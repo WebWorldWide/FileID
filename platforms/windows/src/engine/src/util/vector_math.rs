@@ -19,22 +19,22 @@ pub(crate) fn dot(a: &[f32], b: &[f32]) -> f32 {
     lanes.iter().sum::<f32>() + tail
 }
 
-/// `dot(a, b)` bit for bit, with `b` (as long as `a`) given as its nonzero `values` at ascending `dims`. A lane starts
-/// at +0 and adding a zero product never changes it, so only those entries are visited; both sides must be finite.
+/// `dot(a, b)` bit for bit, with `b` (as long as `a`) given as its nonzero `(dimension, value)` entries in ascending
+/// order. A lane starts at +0 and adding a zero product never changes it, so only those entries are visited; both
+/// sides must be finite.
 #[inline]
-pub(crate) fn dot_sparse(a: &[f32], dims: &[u32], values: &[f32]) -> f32 {
-    let body = a.len() - a.len() % LANES;
+pub(crate) fn dot_sparse(a: &[f32], b: &[(u32, f32)]) -> f32 {
+    let (a_chunks, a_tail) = a.as_chunks::<LANES>();
     let mut lanes = [0.0f32; LANES];
     let mut b_tail = [0.0f32; LANES];
-    for (&d, &y) in dims.iter().zip(values) {
-        let d = d as usize;
-        if d < body {
-            lanes[d % LANES] += a[d] * y;
-        } else {
-            b_tail[d - body] = y;
+    for &(d, y) in b {
+        let lane = d as usize % LANES;
+        match a_chunks.get(d as usize / LANES) {
+            Some(x) => lanes[lane] += x[lane] * y,
+            None => b_tail[lane] = y,
         }
     }
-    let tail: f32 = a[body..].iter().zip(&b_tail).map(|(x, y)| x * y).sum();
+    let tail: f32 = a_tail.iter().zip(&b_tail).map(|(x, y)| x * y).sum();
     lanes.iter().sum::<f32>() + tail
 }
 
@@ -96,9 +96,9 @@ mod tests {
                 let a = sample(len, seed);
                 let b: Vec<f32> =
                     sample(len, seed + 1).into_iter().enumerate().map(|(i, x)| if i % every == 0 { x } else { 0.0 }).collect();
-                let dims: Vec<u32> = (0..len as u32).filter(|&i| b[i as usize] != 0.0).collect();
-                let values: Vec<f32> = dims.iter().map(|&i| b[i as usize]).collect();
-                assert_eq!(dot_sparse(&a, &dims, &values).to_bits(), dot(&a, &b).to_bits(), "len {len} every {every}");
+                let entries: Vec<(u32, f32)> =
+                    b.iter().enumerate().filter(|(_, x)| **x != 0.0).map(|(i, x)| (i as u32, *x)).collect();
+                assert_eq!(dot_sparse(&a, &entries).to_bits(), dot(&a, &b).to_bits(), "len {len} every {every}");
             }
         }
     }
