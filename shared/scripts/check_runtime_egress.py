@@ -137,7 +137,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/server.rs": "15f9aa65714a30461e70ea4814d75d0c99e9a87f7c19a5c05c68601812c66dd4",
   "platforms/windows/src/engine/src/models/runtime.rs": "eff21f6640e8612b91816bacde2f0f8c3a087b6eba29553cd8a3a0e6d92cdff9",
   "platforms/windows/src/engine/src/models/vlm.rs": "71527ee9f0dcc39c92fb57360dce92346e615d2cd3e29b329e346321b062cced",
-  "platforms/windows/src/engine/src/models/vlm_server.rs": "51c2fdf366694d0afa9b5e013522d5a2e43e610b3c4f7bdf80568f93f97f6c98",
+  "platforms/windows/src/engine/src/models/vlm_server.rs": "8493a0b39302308c45684fcf2a320e66b35407d0db5d79a313ccaf4172ba37aa",
   "platforms/windows/src/engine/src/pipeline/restructure_apply.rs": "56a35f961071ed8658e16184a927749e7b4ebbd10dc50cadc78e15e9ebfc11be",
   "platforms/windows/src/engine/src/platform.rs": "c1eda24c8b46b61423bb8e605f679b427d8c44fe597b9fb799d19b01eb119d39",
   "platforms/windows/src/engine/src/shell/heic.rs": "13dc977c71dcc6a03a04de17c960db8ddb88fc07bf8afe96bf6d5908a5647f0f",
@@ -446,7 +446,8 @@ def _rust_loopback_violations(root: Path) -> list[str]:
     wrapper = _braced_expression(code, "fn build_loopback_client()")
     builder = _braced_expression(code, "fn build_loopback_client_with")
     reviewed_builder = (
-        "builder.no_proxy().redirect(fileid_http::RedirectPolicy::none())"
+        "builder.no_proxy().trust_roots(fileid_http::TrustRoots::empty())"
+        ".redirect(fileid_http::RedirectPolicy::none())"
         ".pool_max_idle_per_host(0).timeout(Duration::from_secs(300)).build()"
     )
     wrapper_compact = re.sub(r"\s+", "", wrapper or "")

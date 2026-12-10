@@ -363,6 +363,7 @@ fn build_loopback_client() -> Result<fileid_http::Client> {
 fn build_loopback_client_with(builder: fileid_http::ClientBuilder) -> Result<fileid_http::Client> {
     builder
         .no_proxy()
+        .trust_roots(fileid_http::TrustRoots::empty())
         .redirect(fileid_http::RedirectPolicy::none())
         .pool_max_idle_per_host(0)
         .timeout(Duration::from_secs(300))

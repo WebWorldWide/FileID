@@ -1094,19 +1094,6 @@
   {
     "type": "archive",
     "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/webpki-roots/webpki-roots-1.0.10.crate",
-    "sha256": "1c1c8e20c8a38fc7d65abfe74eb7280e4aa667e8eec8bc84996d2874810748d9",
-    "dest": "cargo/vendor/webpki-roots-1.0.10"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\":\"1c1c8e20c8a38fc7d65abfe74eb7280e4aa667e8eec8bc84996d2874810748d9\",\"files\":{}}",
-    "dest": "cargo/vendor/webpki-roots-1.0.10",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
     "url": "https://static.crates.io/crates/windows/windows-0.62.2.crate",
     "sha256": "527fadee13e0c05939a6a05d5bd6eec6cd2e3dbd648b9f8e447c6518133d8580",
     "dest": "cargo/vendor/windows-0.62.2"

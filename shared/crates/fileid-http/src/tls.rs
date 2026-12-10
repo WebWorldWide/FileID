@@ -40,10 +40,9 @@ impl TrustRoots {
         Ok(Self { store })
     }
 
-    /// The operating system's trust store plus the bundled Mozilla roots.
+    /// The operating system's trust store.
     pub fn system() -> Self {
         let mut store = RootCertStore::empty();
-        store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         for der in rustls_native_certs::load_native_certs().certs {
             let _ = store.add(der);
         }
