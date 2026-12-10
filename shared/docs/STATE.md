@@ -1,5 +1,17 @@
 # FileID — State
 
+## 2026-12-10 — fileid-audio: the AIFC-with-ID3 gap closed, every format faster again (`agent/aifc-id3`)
+
+- **Cause.** Not the SSND walk (it already seeks past the sound data). Fixed costs on every call: the probe rebuilt its marker table (12 small allocations) and a 2 KiB Bloom filter each time; every ID3v2 frame was copied into its own `Vec` byte by byte; frame kinds were found by a linear search of 62 ids, twice per frame; Latin-1 text grew its `String` one character at a time; the first read copied and zero-filled a 64 KiB block.
+- **Changes** (`shared/crates/fileid-audio`: `probe.rs`, `input.rs`, `id3v2.rs`, `riff.rs`). Static marker table and an exact 64 Ki-bit set of marker first-byte pairs, checked per window over the held block. ID3v2 frames and headers read straight from the held block. Frame kind is one `match`, done once. ASCII Latin-1 is copied in one go. ID3 tags in AIFF chunks append to the caller's list. The first read is one 4 KiB page, later ones 64 KiB, without zero-filling.
+- **Measured** (M1 Pro, `shared/bench` `new_audio`/`old_audio`, 3 alternating reps, load 9 to 35 from other lanes; medians, µs per file):
+  - The AIFC from memory (290 B, timed 2,000 times per pass): **0.41** against 1.56 before and symphonia 1.34 (1.05 to 1.38 across runs). Heap peak 496 B against 3,458 B and symphonia's 69,966 B. Through the file: 14.07 against 15.53 and symphonia 14.56.
+  - Crate corpus (251 files) from memory 1.35 against 2.34 (symphonia 5.00); through the file 15.88 against 17.25 (symphonia 20.33). Every format faster than before in both modes.
+  - 368 Adlon copies (200 MP3, 60 FLAC, 60 M4A, 48 WAV) through the file 30.5 against 36.1 (symphonia 46.4); WAV 12.6 against 15.9 (symphonia 12.9, which was ahead before). From memory 6.8 against 12.1 (symphonia 90.1).
+  - AIFF/AIFC through the file (12 corpus files, 200 times each): 14.25 against 15.19 before; symphonia alone 14.21, a tie. Open and close are most of that time.
+- **Same tags.** Byte-identical dumps before and after on the 251 corpus files and the 368 Adlon copies. A scratch differential test (old crate against new, from memory and through a reader that returns 7 bytes per read) gave 300,000 of 300,000 identical mutants, plus 300,000 random buffers seeded with marker prefixes. Release fuzz with 1,000,000 mutants passes.
+- **Adlon.** Mounted read-only throughout; it holds no AIFF or AIFC file (`find -iname '*.aif*'` prints nothing), so the real-file check used MP3/FLAC/M4A/WAV copies, which use the changed ID3v2 and probe paths. Stat manifests differ only in the inode of 8 empty files: exFAT gives empty files no cluster, so fskit makes up a new inode for them on each lookup. Size, mtime and mode of all 190,125 entries are unchanged.
+- Checks: fmt, clippy `-D warnings`, crate tests (debug and release), engine `audio_meta` tests.
 ## 2026-12-10 — `fileid-pdf` reads PDFs that open without a password; Windows and Linux keep partly unmapped text (`agent/pdf-fallback`)
 
 - **Gap measured first.** All 2,401 `*.pdf` on Adlon (mounted read-only; stat manifest count identical before and after, 190,125 entries), copied to scratch; 104 are AppleDouble `._` stubs, leaving 2,297 PDFs. Declines on `main`, by the engine's own rules: no text layer 1,049, encrypted 153, more than 1 glyph in 20 unmapped 14, over 64 MiB 1, damaged 1. PDFKit finds no text in all 1,049, in 3 of the encrypted files, in the large file (a 223-page scan) and in the damaged one.
