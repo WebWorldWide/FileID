@@ -545,6 +545,14 @@ mod neon {
     use core::arch::aarch64::*;
     use core::mem::MaybeUninit;
 
+    /// The panic for pixels that would land outside the frame, which the callers' arithmetic rules out. One shared
+    /// message keeps the bounds checks small.
+    #[cold]
+    #[inline(never)]
+    fn outside() -> ! {
+        panic!("pixels outside the frame")
+    }
+
     /// Transposes an 8x8 block of bytes: lane `k` of row `r` becomes lane `r` of row `k`.
     #[inline(always)]
     fn transpose(a: [uint8x8_t; 8]) -> [uint8x8_t; 8] {
@@ -612,7 +620,9 @@ mod neon {
         x_step: isize,
         y_step: isize,
     ) -> usize {
-        assert!(px.len() >= m * n * 3);
+        if px.len() < m * n * 3 {
+            outside()
+        }
         // A run that goes up the output row takes the tile's rows in reverse.
         let up = y_step < 0;
         let done = n / 8 * 8;
@@ -658,7 +668,9 @@ mod neon {
         let back = if y_step > 0 { 0 } else { len as isize - 1 };
         let low = first + x as isize * x_step + r0 as isize * y_step - back;
         let high = low + 7 * x_step;
-        assert!(low.min(high) >= 0 && (low.max(high) as usize + len) * 3 <= out.len());
+        if low.min(high) < 0 || (low.max(high) as usize + len) * 3 > out.len() {
+            outside()
+        }
         (out.as_mut_ptr().cast::<u8>().wrapping_offset(low * 3), x_step * 3)
     }
 
@@ -714,10 +726,12 @@ mod neon {
             return 0;
         }
         let last = first + (done as isize - 1) * x_step;
-        assert!(first.min(last) >= 0 && (first.max(last) as usize + 1) * 3 <= out.len());
+        if first.min(last) < 0 || (first.max(last) as usize + 1) * 3 > out.len() {
+            outside()
+        }
         let step = x_step * 3;
         // SAFETY: NEON is baseline on aarch64; each load reads 24 bytes of `px`, and every pixel stored lies between
-        // `first` and `last`, which the assertion keeps inside `out`.
+        // `first` and `last`, which the check keeps inside `out`.
         unsafe {
             for x in (0..done).step_by(8) {
                 let v = vld3_u8(px.as_ptr().add(x * 3));
