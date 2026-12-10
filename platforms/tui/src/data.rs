@@ -121,6 +121,7 @@ pub enum LoadMsg {
     LiveSearch {
         query: String,
         files: Vec<FileRow>,
+        truncated: bool,
     },
     Error(String),
 }
@@ -175,8 +176,11 @@ pub fn spawn_load(db: PathBuf, query: String, tx: Sender<LoadMsg>, generation: u
                 run_deferred_dupes(&db, &tx, generation);
             }
             Err(e) => {
-                let _ =
-                    send_versioned(&tx, generation, LoadMsg::Error(format!("load failed: {e}")));
+                let _ = send_versioned(
+                    &tx,
+                    generation,
+                    LoadMsg::Error(format!("load failed: {e:#}")),
+                );
             }
         }
     });
@@ -188,8 +192,12 @@ pub fn spawn_live_search(db: PathBuf, query: String, tx: Sender<LoadMsg>) {
         let Ok(conn) = fileid_engine::db::open_read(&db) else {
             return;
         };
-        if let Ok((files, _)) = load_files(&conn, &query) {
-            let _ = tx.send(LoadMsg::LiveSearch { query, files });
+        if let Ok((files, truncated)) = load_files(&conn, &query) {
+            let _ = tx.send(LoadMsg::LiveSearch {
+                query,
+                files,
+                truncated,
+            });
         }
     });
 }
@@ -320,7 +328,7 @@ pub(crate) fn run_deferred_dupes(db: &Path, tx: &Sender<LoadMsg>, generation: u6
             let _ = send_versioned(
                 tx,
                 generation,
-                LoadMsg::Error(format!("duplicate verification failed: {e}")),
+                LoadMsg::Error(format!("duplicate verification failed: {e:#}")),
             );
         }
     }
@@ -1025,6 +1033,28 @@ mod tests {
         };
         assert_eq!(report.dupes.len(), 1, "the byte-identical pair groups");
         assert_eq!(report.dupes[0].copies, 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failed_load_reports_why_not_only_where() {
+        let dir = std::env::temp_dir().join(format!("fileid-tui-notdb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("notes.txt");
+        std::fs::write(&db_path, "this is a text file, not a SQLite library").unwrap();
+        let (tx, rx) = std::sync::mpsc::sync_channel(64);
+        spawn_load(db_path, String::new(), tx, 1);
+        let error = loop {
+            let message = rx
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the loader must report the failure");
+            if let LoadMsg::Versioned { message, .. } = message
+                && let LoadMsg::Error(error) = *message
+            {
+                break error;
+            }
+        };
+        assert!(error.contains("not a database"), "{error}");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

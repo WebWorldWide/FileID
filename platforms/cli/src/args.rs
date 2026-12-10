@@ -78,6 +78,7 @@ Commands:
   dedupe       List (or, with `--apply`, remove) duplicate / near-duplicate groups
   restructure  Compute the proposed reorganization, or (with `--apply`) execute it
   models       List or download the engine's AI models (for full-ML `scan --models`)
+  help         Print this message or the help of the given command
 
 Options:
       --db <PATH>   Library SQLite path. Overrides environment and platform defaults
@@ -99,27 +100,31 @@ Everything runs on-device — no cloud, no telemetry. Run a bare `fileid` for a 
 fn subcommand_help(cmd: &str, sub: Option<&str>) -> &'static str {
     match (cmd, sub) {
         ("scan", _) => {
-            "Usage: fileid scan [OPTIONS] <PATH>\n\nOptions:\n      --rescan    Reprocess every file, even unchanged ones\n      --models    Run the FULL ML pipeline via the engine (needs installed models)\n  -h, --help      Print help"
+            "Usage: fileid scan [OPTIONS] <PATH>\n\nOptions:\n      --rescan    Reprocess every file, even unchanged ones\n      --models    Run the FULL ML pipeline via the engine (needs installed models)\n  -h, --help      Print help\n\nExamples:\n  fileid scan ~/Documents            fast index: names + plain text, no models\n  fileid scan ~/Pictures --models    full AI scan: tags, faces, visual search"
         }
         ("search", _) => {
-            "Usage: fileid search [OPTIONS] [QUERY]...\n\nOptions:\n      --similar <PATH-OR-ID>  Find files visually/semantically nearest to this file\n      --limit <LIMIT>         Maximum results [default: 50] (1..=10000)\n  -h, --help                  Print help"
+            "Usage: fileid search [OPTIONS] [QUERY]...\n\nOptions:\n      --similar <PATH-OR-ID>  Find files visually/semantically nearest to this file\n      --limit <LIMIT>         Maximum results [default: 50] (1..=10000)\n  -h, --help                  Print help\n\nExamples:\n  fileid search quarterly invoice     words found in names or extracted text\n  fileid search --similar 1234        files that look like file #1234 (needs an AI scan)"
         }
-        ("info", _) => "Usage: fileid info <PATH-OR-ID>\n\nOptions:\n  -h, --help  Print help",
-        ("people", _) => "Usage: fileid people\n\nOptions:\n  -h, --help  Print help",
+        ("info", _) => {
+            "Usage: fileid info <PATH-OR-ID>\n\nOptions:\n  -h, --help  Print help\n\nExamples:\n  fileid info ~/Documents/invoice.pdf\n  fileid info 1234"
+        }
+        ("people", _) => {
+            "Usage: fileid people\n\nOptions:\n  -h, --help  Print help\n\nPeople come from face grouping during `fileid scan --models` with the opt-in arcface model."
+        }
         ("dedupe", _) => {
-            "Usage: fileid dedupe [OPTIONS]\n\nOptions:\n      --exact              Group byte-identical files (live SHA-256 verification). Default\n      --similar            Group near-duplicates by perceptual-hash Hamming distance\n      --threshold <N>      Near-dup Hamming threshold with `--similar` (0..=16)\n      --apply              Remove duplicates (keep one per group)\n      --dry-run            Preview what `--apply` would remove; change nothing\n      --delete             Permanently delete instead of trashing\n      --yes                Skip the confirmation prompt\n  -h, --help               Print help"
+            "Usage: fileid dedupe [OPTIONS]\n\nOptions:\n      --exact              Group byte-identical files (live SHA-256 verification). Default\n      --similar            Group near-duplicates by perceptual-hash Hamming distance\n      --threshold <N>      Near-dup Hamming threshold with `--similar` (0..=16)\n      --apply              Remove duplicates (keep one per group)\n      --dry-run            Preview what `--apply` would remove; change nothing\n      --delete             Permanently delete instead of trashing\n      --yes                Skip the confirmation prompt\n  -h, --help               Print help\n\nExamples:\n  fileid dedupe                           list byte-identical copies\n  fileid dedupe --similar --threshold 4   near-duplicate images (needs an AI scan)\n  fileid dedupe --apply --dry-run         preview which copies would go to the Trash"
         }
         ("restructure", _) => {
-            "Usage: fileid restructure [OPTIONS] [ROOT]\n\nOptions:\n      --plan       Produce the read-only plan (default)\n      --apply      Execute the plan (move files)\n      --dry-run    Preview what `--apply` would move; change nothing\n      --symlinks   Create symlinks to the proposed layout instead of moving originals\n      --yes        Skip the confirmation prompt\n  -h, --help     Print help"
+            "Usage: fileid restructure [OPTIONS] [ROOT]\n\nOptions:\n      --plan       Produce the read-only plan (default)\n      --apply      Execute the plan (move files)\n      --dry-run    Preview what `--apply` would move; change nothing\n      --symlinks   Create symlinks to the proposed layout instead of moving originals\n      --yes        Skip the confirmation prompt\n  -h, --help     Print help\n\nExamples:\n  fileid restructure ~/Pictures                    read-only plan for one folder\n  fileid restructure --apply --dry-run ~/Pictures  preview the moves\n  fileid restructure --apply ~/Pictures            move files (undo journal kept)"
         }
         ("models", Some("list")) => {
-            "Usage: fileid models list\n\nOptions:\n  -h, --help  Print help"
+            "Usage: fileid models list\n\nOptions:\n  -h, --help  Print help\n\nExample:\n  fileid models list"
         }
         ("models", Some("download")) => {
-            "Usage: fileid models download [OPTIONS] [NAME]...\n\nOptions:\n      --all      Download the entire commercial-clean default model set\n      --dry-run  Show what WOULD download (repos + total size); fetch nothing\n      --yes      Skip the confirmation prompt\n  -h, --help   Print help"
+            "Usage: fileid models download [OPTIONS] [NAME]...\n\nOptions:\n      --all      Download the entire commercial-clean default model set\n      --dry-run  Show what WOULD download (repos + total size); fetch nothing\n      --yes      Skip the confirmation prompt\n  -h, --help   Print help\n\nExamples:\n  fileid models download mobileclip_s2 --dry-run   size, license, and source first\n  fileid models download mobileclip_s2             the one model AI scans need"
         }
         ("models", _) => {
-            "Usage: fileid models <COMMAND>\n\nCommands:\n  list      List the engine's AI models\n  download  Download + install models into the engine's models dir\n\nOptions:\n  -h, --help  Print help"
+            "Usage: fileid models <COMMAND>\n\nCommands:\n  list      List the engine's AI models\n  download  Download + install models into the engine's models dir\n\nOptions:\n  -h, --help  Print help\n\nExamples:\n  fileid models list\n  fileid models download mobileclip_s2"
         }
         _ => MAIN_HELP,
     }
@@ -196,6 +201,26 @@ fn extract_globals(args: &[String], global: &mut GlobalArgs) -> Result<Vec<Strin
     Ok(rest)
 }
 
+/// `std::env::args` panics on an argument that is not valid Unicode; report it as a usage error instead.
+pub(crate) fn parse_os_args<I>(iter: I) -> ParseOutcome
+where
+    I: IntoIterator<Item = std::ffi::OsString>,
+{
+    let mut args = Vec::new();
+    for arg in iter {
+        match arg.into_string() {
+            Ok(arg) => args.push(arg),
+            Err(bad) => {
+                return ParseOutcome::ExitUsage(format!(
+                    "error: argument is not valid Unicode: {}",
+                    crate::context::terminal_text(&bad.to_string_lossy())
+                ));
+            }
+        }
+    }
+    parse_args(args)
+}
+
 pub(crate) fn parse_args<I, S>(iter: I) -> ParseOutcome
 where
     I: IntoIterator<Item = S>,
@@ -235,6 +260,17 @@ where
     }
 
     let sub_args = &args[1..];
+    if first == "help" {
+        return match sub_args.first().map(String::as_str) {
+            None => ParseOutcome::ExitZero(MAIN_HELP.to_string()),
+            Some(name) if COMMANDS.contains(&name) => ParseOutcome::ExitZero(
+                subcommand_help(name, sub_args.get(1).map(String::as_str)).to_string(),
+            ),
+            Some(other) => ParseOutcome::ExitUsage(format!(
+                "error: unrecognized subcommand '{other}'\n\nUsage: fileid help [COMMAND]"
+            )),
+        };
+    }
     match parse_command(first, sub_args) {
         Ok(Some(cmd)) => ParseOutcome::Run(Cli {
             global,
@@ -243,9 +279,22 @@ where
         Ok(None) => ParseOutcome::ExitZero(
             subcommand_help(first, sub_args.first().map(String::as_str)).to_string(),
         ),
+        Err(e) if COMMANDS.contains(&first) => ParseOutcome::ExitUsage(format!(
+            "error: {e}\n\nFor more information, try 'fileid {first} --help'."
+        )),
         Err(e) => ParseOutcome::ExitUsage(format!("error: {e}")),
     }
 }
+
+const COMMANDS: [&str; 7] = [
+    "scan",
+    "search",
+    "info",
+    "people",
+    "dedupe",
+    "restructure",
+    "models",
+];
 
 fn parse_command(name: &str, args: &[String]) -> Result<Option<Command>, String> {
     match name {
@@ -353,6 +402,12 @@ fn parse_search(args: &[String]) -> Result<Option<Command>, String> {
             "the argument '--similar <PATH-OR-ID>' cannot be used with '[QUERY]...'".to_string(),
         );
     }
+    if similar.is_none() && query.iter().all(|word| word.trim().is_empty()) {
+        return Err(
+            "the following required arguments were not provided:\n  <QUERY>... (or --similar <PATH-OR-ID>)"
+                .to_string(),
+        );
+    }
     Ok(Some(Command::Search {
         query,
         similar,
@@ -423,10 +478,13 @@ fn parse_dedupe(args: &[String]) -> Result<Option<Command>, String> {
                 let raw = next_value(args, &mut i, inline, "--threshold")?;
                 let v = raw
                     .parse::<u32>()
-                    .map_err(|_| "invalid digit found in string".to_string())?;
-                if v > 16 {
-                    return Err(format!("{v} is not in 0..=16"));
-                }
+                    .ok()
+                    .filter(|v| *v <= 16)
+                    .ok_or_else(|| {
+                        format!(
+                            "invalid value '{raw}' for '--threshold <N>': expected a whole number from 0 to 16"
+                        )
+                    })?;
                 threshold = Some(v);
             }
             "--apply" if inline.is_none() => apply = true,
