@@ -88,28 +88,23 @@ function Write-Png([string]$path, [int]$idx) {
 # Minimal valid PDF: 1 page, no fonts. Spec-correct enough for shell preview.
 function Write-Pdf([string]$path, [int]$idx) {
     $content = "BT /F1 12 Tf 50 700 Td (File $idx) Tj ET"
-    $clen = $content.Length
-    $body = @"
-%PDF-1.4
-1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
-2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
-3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >> endobj
-4 0 obj << /Length $clen >> stream
-$content
-endstream endobj
-xref
-0 5
-0000000000 65535 f
-0000000009 00000 n
-0000000056 00000 n
-0000000103 00000 n
-0000000174 00000 n
-trailer << /Size 5 /Root 1 0 R >>
-startxref
-$($body.Length)
-%%EOF
-"@
-    [System.IO.File]::WriteAllText($path, $body, [System.Text.Encoding]::ASCII)
+    $objects = @(
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        "<< /Length $($content.Length) >>`nstream`n$content`nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    )
+    $sb = [System.Text.StringBuilder]::new("%PDF-1.4`n")
+    $offsets = foreach ($i in 0..($objects.Count - 1)) {
+        $sb.Length
+        [void]$sb.Append("$($i + 1) 0 obj`n$($objects[$i])`nendobj`n")
+    }
+    $xref = $sb.Length
+    [void]$sb.Append("xref`n0 $($objects.Count + 1)`n0000000000 65535 f `n")
+    foreach ($o in $offsets) { [void]$sb.Append(("{0:D10} 00000 n `n" -f $o)) }
+    [void]$sb.Append("trailer << /Size $($objects.Count + 1) /Root 1 0 R >>`nstartxref`n$xref`n%%EOF`n")
+    [System.IO.File]::WriteAllText($path, $sb.ToString(), [System.Text.Encoding]::ASCII)
 }
 
 function Write-Txt([string]$path, [int]$idx) {
