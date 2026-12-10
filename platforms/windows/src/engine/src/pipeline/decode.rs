@@ -65,11 +65,10 @@ pub(crate) fn read_image_head(path: &std::path::Path) -> std::io::Result<Vec<u8>
     read_head(&open_image_file(path)?, EXIF_HEAD_BYTES)
 }
 
-/// Capacity for a buffer the scan holds for one file. macOS's malloc keeps freed blocks over 2 MiB in a cache that
-/// counts toward the footprint, and hands a cached block back only for a request of more than half its size. Rounded
-/// up to a power of two plus one page, a block serves any later buffer of its own size class or the class below, so
-/// reads and frames of every size share a few blocks instead of each size keeping its own. Pages a buffer never
-/// touches are not resident.
+/// Capacity for a buffer the scan holds for one file. macOS's malloc keeps freed blocks over 2 MiB cached, counted in
+/// the footprint, and hands one back only for a request of more than half its size, so buffers of every size each
+/// kept their own blocks. A power of two plus one page lets a freed block serve any later buffer of its class or the
+/// class below. Pages a buffer never touches stay non-resident. `fileid_jpeg` sizes its frames the same way.
 pub(crate) fn per_file_capacity(len: usize) -> usize {
     const LARGE: usize = 2 << 20;
     const PAGE: usize = 16 << 10;
@@ -580,7 +579,7 @@ fn decode_jpeg_rgb(bytes: &[u8], scale: fileid_jpeg::Scale, orientation: Option<
     let rgb = match image.format {
         fileid_jpeg::PixelFormat::Rgb8 => image.pixels,
         fileid_jpeg::PixelFormat::Gray8 => {
-            let mut rgb = Vec::with_capacity(image.pixels.len() * 3);
+            let mut rgb = Vec::with_capacity(per_file_capacity(image.pixels.len() * 3));
             for l in image.pixels {
                 rgb.extend_from_slice(&[l, l, l]);
             }
@@ -1242,6 +1241,22 @@ pub(crate) mod tests {
         let (rgb, w, h) = decode_jpeg_rgb(&bytes, fileid_jpeg::Scale::Full, None).expect("native decode");
         assert_eq!((w, h), (70, 50));
         assert!(rgb.as_chunks::<3>().0.iter().all(|px| px[0] == px[1] && px[1] == px[2]));
+    }
+
+    #[test]
+    fn per_file_buffers_fall_into_shared_size_classes_on_macos() {
+        assert_eq!(per_file_capacity(2 << 20), 2 << 20, "small blocks are not rounded");
+        for len in [(2 << 20) + 1, 5 << 20, 8 << 20, (23 << 20) + 12_345] {
+            assert!(per_file_capacity(len) >= len);
+            if !cfg!(target_os = "macos") {
+                assert_eq!(per_file_capacity(len), len);
+            }
+        }
+        if cfg!(target_os = "macos") {
+            assert_eq!(per_file_capacity(5 << 20), per_file_capacity(7 << 20), "one block size per class");
+            // malloc reuses a cached block for a request of more than half its size.
+            assert!(per_file_capacity(9 << 20) < 2 * per_file_capacity(5 << 20), "a block serves the class below");
+        }
     }
 
     #[test]
