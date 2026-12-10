@@ -1,5 +1,12 @@
 # FileID — State
 
+## 2026-12-10 — Dependency inventory; `webpki-roots` removed (`agent/deps-next`)
+
+- **Inventory** (`~/FileIDDev/briefs/i6/deps-inventory.md`): every third-party package in the shipped products. Linked into the engine, CLI and TUI: 18 crates on macOS, 14 on Linux, 23 on Windows; GTK app 48 on Linux; Mac app 4 Swift packages; Windows app 3 NuGet references (+ WebView2 transitively). All are kept by rule (rustls/ring closure, the OS trust-store loader, libc, windows-rs, gtk-rs, MLX, WindowsAppSDK/Win2D) except `webpki-roots`.
+- **`webpki-roots` removed.** `fileid-http`'s `TrustRoots::system()` is now the OS store alone (the pinning escape hatch already said so); model downloads still trust only the 11 pinned roots. The llama-server loopback client now trusts no roots instead of reading the OS store at every VLM server start. Now 17 / 13 / 22 linked crates (GTK 47); notices 120 → 119 crates; the CDLA-Permissive-2.0 text is gone from them.
+- **Measured** (M1 Pro, `shared/bench` `old_roots`/`new_roots`, medians of 7 alternating pairs, load 5–21): engine stripped 15,752,344 → 15,702,328 B (−50,016); unknown-issuer verify 2.22 → 1.34 µs (1.66x); trusted verify 1.02x; store and hatch config build 1.03x; loopback client config 132 ms → 0.41 µs; Rust heap of the hatch config 117,802 → 101,674 B, loopback 117,802 → 16,040 B. Peak RSS of the bench process: no difference beyond run-to-run spread (keychain read). Detail in `DECISIONS.md`.
+- **Checks:** engine tests 2216 passed; fileid-http 70 passed (new: system roots reject a private root); clippy plain and `apple-adapters`, fmt; CLI/TUI build; policy gates, `check_runtime_egress.py` (vlm_server.rs digest refreshed, loopback contract now includes the empty roots) and its tests; `check_binary_privacy.py` clean; notices and Flatpak sources regenerated and `--check`ed.
+
 ## 2026-12-09 — fileid-http timed on the live Hugging Face CDN (`agent/live-download`)
 
 - **What.** `shared/bench` `new_http` (fileid-http as merged in #412) against `old_http` (reqwest 0.12, HTTP/1.1), downloading `Xenova/clip-vit-base-patch32` `onnx/vision_model.onnx` at its pinned revision (351,685,709 bytes, a file the app fetches) from the `us.aws.cdn.hf.co` URL the `resolve` link redirects to. Alternating order, M1 Pro on a home connection of about 280 Mbit/s, system trust roots.

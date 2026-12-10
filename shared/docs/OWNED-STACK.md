@@ -11,7 +11,7 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
 - **What stays third party:**
   - OS frameworks and their bindings: Apple frameworks, the `windows` crate, `libc`, GTK4/libadwaita;
   - model runtimes, until ours beat them: llama.cpp and MLX (tract left on 2026-12-08 for `fileid-nn`);
-  - vetted crypto and TLS: `ring` and `rustls`;
+  - vetted crypto and TLS: `ring` and `rustls`, and the OS trust-store loader `rustls-native-certs` (with `security-framework`, `core-foundation`, `openssl-probe`, `schannel`);
   - SQLite: `rusqlite`, bundled;
   - toolchains.
 - **What a replacement must show:** it beats the crate it replaces on speed and stripped size. That means `shared/bench`, medians of 7 runs, sides alternating, every run started at a one-minute load average under 6. It must also match the old behaviour exactly, pinned by golden or differential tests captured from the old crate before the switch.
@@ -48,6 +48,7 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
 | Microsoft.Data.Sqlite + 3 SQLitePCLRaw managed DLLs | `FileID.Sqlite` (LibraryImport over the same e_sqlite3) | x64 R2R 663,552 → 86,016 B; point lookup 4.1 → 1.9 µs; 63.8 → 1.9 MB allocated per semantic search | Windows app |
 | SQLitePCLRaw.lib.e_sqlite3 (prebuilt SQLite 3.53.3 DLL) | `e_sqlite3.dll` built by `FileID.Sqlite.Native.targets` from the vendored SQLite 3.54.1 with the engine's flags | x64 1,978,880 → 1,821,184 B, arm64 1,814,528 → 1,656,320 B; app x64 and arm64, Store MSIX CI green; version and flags test | Windows app |
 | blake3 (+ arrayvec, constant_time_eq, cpufeatures, rustversion) | `util::blake3` (NEON 4- and 8-way, SSE4.1, AVX2) | official vectors + SIMD-vs-portable property; 1.02x to 1.92x faster, 4 KiB even (1.00x); bulk 1.50x; engine stripped −128 B; x86 kernels compiled only, run first in CI | engine, CLI, TUI, GTK |
+| webpki-roots (120 bundled Mozilla roots, CDLA-Permissive-2.0) | nothing: `TrustRoots::system()` is the OS store alone; the llama-server loopback client trusts no roots | engine stripped −50,016 B; unknown-issuer verify 1.66x, store build 1.01x to 1.05x; loopback client 133 ms → 0.4 µs; 16 KB vs 118 KB heap | engine, CLI, TUI, GTK |
 
 Unique normal-closure crates (`cargo tree -e normal --prefix none | awk '{print $1}' | sort -u | wc -l`):
 
@@ -60,7 +61,9 @@ Unique normal-closure crates (`cargo tree -e normal --prefix none | awk '{print 
 | `agent/integrate-6` | 44 | 42 | 42 | 89 |
 | `agent/integrate-7`, current (resolved crates, `cargo tree`) | 71 resolved | 69 resolved | 69 resolved | 126 resolved |
 
-The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift packages in `platforms/apple/Package.resolved` (mlx-swift, mlx-swift-lm, and swift-numerics and swift-syntax through them). `THIRD_PARTY_NOTICES.txt` lists 211 Rust crates, from 363 before `agent/integrate-5`.
+Third-party crates linked into the binary after `agent/deps-next` (`cargo tree -e normal,no-proc-macro --target <triple>`, local `fileid-*` crates left out): engine, CLI and TUI 17 on macOS, 13 on Linux, 22 on Windows; GTK app 47 on Linux.
+
+The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift packages in `platforms/apple/Package.resolved` (mlx-swift, mlx-swift-lm, and swift-numerics and swift-syntax through them). `THIRD_PARTY_NOTICES.txt` lists 119 Rust crates (211 after `agent/integrate-5`, 363 before it).
 
 ## Completed & Remaining
 
@@ -73,7 +76,8 @@ The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift pa
 - Completed in `agent/proptest`: the `proptest` test dev-dependency replaced by the test-only `util::prop` (engine lockfile 117 → 72 crates; serde, rand, regex-syntax and the wasip2/wit-bindgen chain are gone; same case counts and test times). Failures are no longer shrunk.
 - Completed in `agent/integrate-7`: rusqlite replaced by `fileid-sqlite`; SQLite 3.54.1 is vendored (public domain), so a SQLite upgrade means replacing `sqlite3.c`/`sqlite3.h` and re-running the parity battery.
 - Completed in `agent/own-blake3`: the `blake3` crate replaced by `util::blake3` (byte-identical; arrayvec, constant_time_eq, cpufeatures and rustversion left every lockfile with it).
-- Remaining: speed medians for fileid-rt against tokio; `mlx-swift-lm` (owner decision, weeks). Kept by rule: `ring`, `rustls`, OS bindings, MLX, llama.cpp.
+- Completed in `agent/deps-next`: `webpki-roots` removed. Every crate still linked into the engine, CLI and TUI is now kept by rule (rustls/ring closure, the OS trust-store loader, libc, windows-rs); inventory in `~/FileIDDev/briefs/i6/deps-inventory.md`.
+- Remaining: speed medians for fileid-rt against tokio; `mlx-swift-lm` (owner decision, weeks). Kept by rule: `ring`, `rustls`, the OS trust-store loader, OS bindings, MLX, llama.cpp. If the owner reopens the trust-store loader, an in-house one is about 300 lines and removes 6 crates on macOS (up to 9 across targets).
 
 ## Speed plan for `fileid-llm` (vLLM / TensorFold inspiration)
 
