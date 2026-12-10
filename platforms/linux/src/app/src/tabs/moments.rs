@@ -1061,7 +1061,10 @@ pub(super) fn build_catalog(engine: Engine) -> (gtk::Widget, Rc<CatalogUi>) {
     jobs_panel.body.append(&jobs);
     detail.append(&jobs_panel.root);
 
-    let detail_stack = gtk::Stack::builder().vhomogeneous(false).build();
+    let detail_stack = gtk::Stack::builder()
+        .hhomogeneous(false)
+        .vhomogeneous(false)
+        .build();
     let empty = v3::dashed_notice(
         "Find a moment",
         "Type a word on the left and press Enter. Pick a result to play it, see which parts FileID has looked at, and add or fix chapters.",

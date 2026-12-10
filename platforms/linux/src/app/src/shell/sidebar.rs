@@ -558,6 +558,7 @@ fn scan_card(act: &Rc<dyn Fn(Action)>) -> (gtk::Box, ScanCard) {
     let step_row = hbox(4);
     let step = label("", &["scan-step"]);
     step.set_hexpand(true);
+    step.set_ellipsize(gtk::pango::EllipsizeMode::End);
     step_row.append(&step);
     let details_toggle = gtk::Button::builder()
         .icon_name("pan-down-symbolic")

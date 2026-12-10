@@ -15,6 +15,10 @@ pub struct SearchItem {
     pub action: Action,
 }
 
+/// Like the Mac title bar: 360 wide when there is room, down to 200 in a narrow window.
+const SEARCH_WIDTH: i32 = 360;
+const SEARCH_MIN_WIDTH: i32 = 200;
+
 /// Ask Chat, Library hand-off, then matching pages; Enter runs the first row.
 pub fn search_groups(query: &str) -> Vec<(&'static str, Vec<SearchItem>)> {
     let q = query.trim();
@@ -229,7 +233,8 @@ impl TitleBar {
 
         let search_box = hbox(8);
         search_box.add_css_class("tb-search");
-        search_box.set_size_request(360, -1);
+        search_box.set_size_request(SEARCH_MIN_WIDTH, -1);
+        search_box.set_hexpand(true);
         search_box.set_valign(gtk::Align::Center);
         let glass = gtk::Image::from_icon_name("system-search-symbolic");
         glass.add_css_class("tone-muted");
@@ -255,7 +260,13 @@ impl TitleBar {
         let search_list = vbox(0);
         search_list.set_margin_bottom(6);
         search_popover.set_child(Some(&search_list));
-        header.set_title_widget(Some(&search_box));
+        let search_slot = adw::Clamp::builder()
+            .maximum_size(SEARCH_WIDTH)
+            .tightening_threshold(SEARCH_WIDTH)
+            .hexpand(true)
+            .child(&search_box)
+            .build();
+        header.set_title_widget(Some(&search_slot));
 
         let settings = gtk::Button::builder()
             .icon_name("emblem-system-symbolic")
@@ -287,6 +298,7 @@ impl TitleBar {
             .build();
         activity_content.append(&activity_dot);
         let activity_label = label("Idle", &["tb-activity-label"]);
+        activity_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
         activity_content.append(&activity_label);
         let activity_bar = GrainBar::new(true);
         activity_bar.bar.set_size_request(54, -1);
@@ -863,5 +875,23 @@ mod tests {
         assert_eq!(groups[2].1[0].action, Action::Navigate("cleanup"));
         let no_pages = search_groups("sunset beach");
         assert_eq!(no_pages.len(), 2);
+    }
+
+    #[test]
+    #[ignore = "requires a display; run alone with XDG_DATA_HOME pointing at scratch"]
+    fn the_title_bar_leaves_room_for_the_window_buttons_in_an_800_wide_window() {
+        if !crate::display_test::init() {
+            return;
+        }
+        crate::theme::install();
+        let bar = TitleBar::new(Rc::new(|_| {}));
+        bar.activity_label
+            .set_text("Reading 12,345 of 67,890 files in Holiday photos from the summer");
+        let (minimum, _, _, _) = bar.header.measure(gtk::Orientation::Horizontal, -1);
+        let window_buttons = 140;
+        assert!(
+            minimum <= 800 - window_buttons,
+            "the title bar needs {minimum}px"
+        );
     }
 }
