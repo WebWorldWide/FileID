@@ -126,18 +126,16 @@ pub(crate) fn decode_image_sync_with(
             }
         }
     }
-    // Linux (libheif CLI tools) and macOS (sips): best-effort HEIC/HEIF via shell::heic::decode; if the tools are absent or fail, fall through to the fileid-image error so the file is just skipped.
+    // Linux (libheif CLI tools) and macOS (ImageIO): best-effort HEIC/HEIF via shell::heic::decode; on failure fall through to the fileid-image error so the file is just skipped.
     #[cfg(not(windows))]
     {
-        let ext = path
+        let is_heif = path
             .extension()
             .and_then(|s| s.to_str())
-            .map(|s| s.to_ascii_lowercase())
-            .unwrap_or_default();
-        if (ext == "heic" || ext == "heif")
-            && let Ok(out) = shell::heic::decode(path) {
-                return Ok(out);
-            }
+            .is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"));
+        if is_heif && let Ok(out) = shell::heic::decode(path) {
+            return Ok(out);
+        }
     }
     primary
 }

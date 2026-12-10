@@ -9,7 +9,7 @@
 // heic   → libheif tools (heif-dec/heif-convert) → temp PNG → `image` decode (best-effort; needs the HEVC plugin `libheif-plugin-libde265`, else the file is cleanly skipped)
 // macOS (where the CLI and TUI run this engine) uses system tools where they always exist:
 // reveal → `open -R`
-// heic   → `sips` (ImageIO) → temp BMP (rotation and sRGB applied) → `fileid-image` decode
+// heic   → ImageIO in a one-shot copy of the engine (`--decode-heic`), the upright sRGB pixels `sips -s format bmp` writes
 // video  → FileID's vetted FFmpeg runtime, as on Linux
 // ocr    → unavailable: empty text, one notice per process
 // trash / tags → refuse with a message naming the macOS app, except in the engine the app hosts (`apple-adapters`): `macos.rs`
@@ -2616,101 +2616,489 @@ pub mod heic {
 
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub mod heic {
-    use crate::util::error::{bail, ensure, Context, Result};
-    use std::os::unix::fs::DirBuilderExt;
+    //! ImageIO decode to an upright sRGB RGB8 frame at full size, the same pixels `sips -s format bmp` wrote.
+    //!
+    //! The engine decodes in worker copies of itself (`--decode-heic`), kept for the next file, rather than in its own
+    //! heap. In process, ImageIO's freed buffers stay in malloc's large-block cache, which no API drains: 4.7–5.1 GB
+    //! peak RSS over 719 phone HEICs against 0.8–1.2 GB with `sips`. Workers run with `MallocLargeCache=0` (about 3%
+    //! slower per decode) and stay alive because ImageIO's first decode in a process costs about 115 ms more than the
+    //! rest. A worker also keeps an ImageIO crash or hang out of the engine, as `sips` did.
+
+    use crate::util::error::{bail, ensure, format_err, Context, Result};
+    use crate::util::sync::Mutex;
+    use std::ffi::{c_void, OsStr};
+    use std::io::{Read, Write};
+    use std::os::unix::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
-    use std::process::{Command, Stdio};
+    use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+    use std::sync::OnceLock;
     use std::time::{Duration, Instant};
 
     const MAX_HEIC_PIXELS: u64 = 50_000_000;
-    const MAX_CONVERTED_BYTES: u64 = 256 * 1024 * 1024;
+    const WORKER_FLAG: &str = "--decode-heic";
+    const WORKER_TIMEOUT: Duration = Duration::from_secs(60);
+    /// A worker exits after this long without a request; the engine stops reusing one a little earlier.
+    const WORKER_IDLE_EXIT: Duration = Duration::from_secs(30);
+    const WORKER_REUSE_WITHIN: Duration = Duration::from_secs(25);
+    const MAX_IDLE_WORKERS: usize = 16;
+    static IS_ENGINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static WORKER_EXE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    static IDLE: Mutex<Vec<Worker>> = Mutex::new(Vec::new());
 
-    /// Upright sRGB through `sips`. BMP, not PNG: sips spends about two thirds of a PNG conversion compressing it, and a
-    /// PNG keeps the HEIC's rotation as an `eXIf` tag and its colour as an ICC profile, neither of which is applied
-    /// here; a BMP has both applied, as Windows' decoder does.
-    pub fn decode(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
-        ensure!(path.is_absolute(), "heic decode needs an absolute path");
-        let outputs = TempOutputDir::create()?;
-        let out = outputs.0.join("frame.bmp");
-        let mut child = Command::new("/usr/bin/sips")
-            .args(["-s", "format", "bmp"])
-            .arg(path)
-            .arg("--out")
-            .arg(&out)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .context("start sips")?;
-        let deadline = Instant::now() + Duration::from_secs(60);
+    /// Called first thing by the engine binary. Serves as a decode worker and returns its exit code when the process
+    /// was started as one; otherwise makes this executable the worker for [`decode`] and returns `None`.
+    pub fn run_worker_or_register() -> Option<i32> {
+        // Nothing is allocated on the engine's own start: the path to itself is looked up on the first HEIC.
+        let mut args = std::env::args_os();
+        if args.len() == 2 && args.nth(1).as_deref() == Some(OsStr::new(WORKER_FLAG)) {
+            return Some(i32::from(serve().is_err()));
+        }
+        IS_ENGINE.store(true, std::sync::atomic::Ordering::Relaxed);
+        None
+    }
+
+    /// Requests on stdin: a little-endian u32 length and that many path bytes. Each reply is one status byte, then for
+    /// status 0 the width and height (little-endian u32) and the RGB8 frame.
+    fn serve() -> std::io::Result<()> {
+        let mut input = std::io::stdin().lock();
+        let mut output = std::io::stdout().lock();
         loop {
-            match child.try_wait().context("wait for sips")? {
-                Some(status) => {
-                    ensure!(status.success(), "sips could not convert the image");
-                    break;
+            let mut ready = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
+            // SAFETY: one valid pollfd for the duration of the call.
+            if unsafe { libc::poll(&raw mut ready, 1, WORKER_IDLE_EXIT.as_millis() as i32) } <= 0 {
+                return Ok(());
+            }
+            let mut length = [0u8; 4];
+            if input.read_exact(&mut length).is_err() {
+                return Ok(());
+            }
+            let mut path = vec![0u8; u32::from_le_bytes(length) as usize];
+            input.read_exact(&mut path)?;
+            match decode_in_process(Path::new(OsStr::from_bytes(&path))) {
+                Ok((rgb, width, height)) => {
+                    output.write_all(&[0])?;
+                    output.write_all(&width.to_le_bytes())?;
+                    output.write_all(&height.to_le_bytes())?;
+                    output.write_all(&rgb)?;
                 }
-                None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
-                None => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    bail!("sips timed out converting the image");
-                }
+                Err(_) => output.write_all(&[1])?,
+            }
+            output.flush()?;
+        }
+    }
+
+    /// The primary image upright (EXIF orientation applied) in sRGB as RGB8. Images over the pixel limit are refused
+    /// before they are decoded. In the engine the decode runs in a worker process; elsewhere (tests, a host that
+    /// never registered) in this one.
+    pub fn decode(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
+        let worker = IS_ENGINE
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .then(|| WORKER_EXE.get_or_init(|| std::env::current_exe().ok()).as_deref())
+            .flatten();
+        match worker {
+            Some(exe) => decode_in_worker(exe, path),
+            None => decode_in_process(path),
+        }
+    }
+
+    struct Worker {
+        child: Child,
+        stdin: ChildStdin,
+        stdout: Option<ChildStdout>,
+        last_used: Instant,
+    }
+
+    impl Drop for Worker {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    enum Failure {
+        /// The worker was gone before it answered: an idle exit, so a fresh worker may succeed.
+        Gone,
+        Failed(crate::util::error::Error),
+    }
+
+    /// [`decode`] through a pooled worker started from `exe`.
+    pub fn decode_in_worker(exe: &Path, path: &Path) -> Result<(Vec<u8>, u32, u32)> {
+        let reusable = {
+            let mut idle = IDLE.lock();
+            let (keep, stale): (Vec<_>, Vec<_>) =
+                std::mem::take(&mut *idle).into_iter().partition(|worker| worker.last_used.elapsed() < WORKER_REUSE_WITHIN);
+            *idle = keep;
+            let reusable = idle.pop();
+            drop(idle);
+            drop(stale);
+            reusable
+        };
+        if let Some(worker) = reusable {
+            match request(worker, path) {
+                Ok(frame) => return Ok(frame),
+                Err(Failure::Failed(error)) => return Err(error),
+                Err(Failure::Gone) => {}
             }
         }
-        let size = std::fs::metadata(&out).context("sips produced no output")?.len();
-        ensure!(size <= MAX_CONVERTED_BYTES, "converted image exceeds decode limits");
-        let (width, height) =
-            fileid_image::dimensions(&out).context("read converted image dimensions")?;
-        ensure!(
-            width > 0 && height > 0 && u64::from(width) * u64::from(height) <= MAX_HEIC_PIXELS,
-            "converted image exceeds the pixel limit"
-        );
-        let limits = fileid_image::Limits {
-            max_pixels: MAX_HEIC_PIXELS,
-            ..fileid_image::Limits::default()
+        let mut child = Command::new(exe)
+            .arg(WORKER_FLAG)
+            .env("MallocLargeCache", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("start the heic decoder")?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("the heic decoder has no pipes");
         };
-        let img = fileid_image::open(&out, &limits)?;
-        let (width, height) = img.dimensions();
-        Ok((img.into_rgb(), width, height))
-    }
-
-    struct TempOutputDir(PathBuf);
-
-    impl TempOutputDir {
-        fn create() -> Result<Self> {
-            let path = std::env::temp_dir()
-                .join(format!("fileid-heic-{}-{}", std::process::id(), crate::util::uuid::Uuid::new_v4()));
-            std::fs::DirBuilder::new()
-                .mode(0o700)
-                .create(&path)
-                .context("create heic output directory")?;
-            Ok(Self(path))
+        let worker = Worker { child, stdin, stdout: Some(stdout), last_used: Instant::now() };
+        match request(worker, path) {
+            Ok(frame) => Ok(frame),
+            Err(Failure::Gone) => bail!("the system could not decode the image"),
+            Err(Failure::Failed(error)) => Err(error),
         }
     }
 
-    impl Drop for TempOutputDir {
+    enum Reply {
+        Frame((Vec<u8>, u32, u32)),
+        Refused,
+        Gone,
+        Broken(crate::util::error::Error),
+    }
+
+    fn request(mut worker: Worker, path: &Path) -> std::result::Result<(Vec<u8>, u32, u32), Failure> {
+        let bytes = path.as_os_str().as_bytes();
+        let Ok(length) = u32::try_from(bytes.len()) else {
+            return Err(Failure::Failed(format_err!("path too long for the heic decoder")));
+        };
+        let sent = worker.stdin.write_all(&length.to_le_bytes()).and_then(|()| worker.stdin.write_all(bytes));
+        if sent.and_then(|()| worker.stdin.flush()).is_err() {
+            return Err(Failure::Gone);
+        }
+        let Some(mut stdout) = worker.stdout.take() else {
+            return Err(Failure::Gone);
+        };
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let reply = read_reply(&mut stdout);
+            let _ = send.send((stdout, reply));
+        });
+        // On a timeout dropping `worker` kills it, which ends the reader thread.
+        let Ok((stdout, reply)) = receive.recv_timeout(WORKER_TIMEOUT) else {
+            return Err(Failure::Failed(format_err!("the heic decoder timed out")));
+        };
+        worker.stdout = Some(stdout);
+        match reply {
+            Reply::Frame(frame) => {
+                park(worker);
+                Ok(frame)
+            }
+            Reply::Refused => {
+                park(worker);
+                Err(Failure::Failed(format_err!("the system could not decode the image")))
+            }
+            Reply::Gone => Err(Failure::Gone),
+            Reply::Broken(error) => Err(Failure::Failed(error)),
+        }
+    }
+
+    fn park(mut worker: Worker) {
+        worker.last_used = Instant::now();
+        let mut idle = IDLE.lock();
+        if idle.len() < MAX_IDLE_WORKERS {
+            idle.push(worker);
+        } else {
+            drop(idle);
+            drop(worker);
+        }
+    }
+
+    fn read_reply(stdout: &mut impl Read) -> Reply {
+        let mut status = [0u8; 1];
+        match stdout.read(&mut status) {
+            Ok(0) | Err(_) => Reply::Gone,
+            Ok(_) if status[0] == 1 => Reply::Refused,
+            Ok(_) if status[0] == 0 => match read_frame(stdout) {
+                Ok(frame) => Reply::Frame(frame),
+                Err(error) => Reply::Broken(error),
+            },
+            Ok(_) => Reply::Broken(format_err!("the heic decoder sent an unknown reply")),
+        }
+    }
+
+    fn read_frame(stdout: &mut impl Read) -> Result<(Vec<u8>, u32, u32)> {
+        let mut header = [0u8; 8];
+        stdout.read_exact(&mut header).context("the heic decoder stopped early")?;
+        let width = u32::from_le_bytes(header[..4].try_into().expect("four bytes"));
+        let height = u32::from_le_bytes(header[4..].try_into().expect("four bytes"));
+        let pixels = u64::from(width) * u64::from(height);
+        ensure!(pixels > 0 && pixels <= MAX_HEIC_PIXELS, "decoded image exceeds the pixel limit");
+        let length = usize::try_from(pixels * 3).context("decoded image exceeds the pixel limit")?;
+        let mut rgb = Vec::new();
+        rgb.try_reserve_exact(length).map_err(|_| format_err!("out of memory for the decoded image"))?;
+        stdout.take(length as u64).read_to_end(&mut rgb).context("read the decoded image")?;
+        ensure!(rgb.len() == length, "the heic decoder stopped early");
+        Ok((rgb, width, height))
+    }
+
+    type CFTypeRef = *const c_void;
+
+    #[repr(C)]
+    struct CGRect {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    }
+
+    const K_CF_NUMBER_SINT64_TYPE: isize = 4;
+    /// `kCGImageAlphaNoneSkipLast`: four bytes per pixel, RGB then an ignored byte.
+    const K_CG_IMAGE_ALPHA_NONE_SKIP_LAST: u32 = 5;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFBooleanTrue: CFTypeRef;
+        static kCFTypeDictionaryKeyCallBacks: c_void;
+        static kCFTypeDictionaryValueCallBacks: c_void;
+        fn CFRelease(cf: CFTypeRef);
+        fn CFDataCreate(allocator: CFTypeRef, bytes: *const u8, length: isize) -> CFTypeRef;
+        fn CFDictionaryCreate(
+            allocator: CFTypeRef,
+            keys: *const CFTypeRef,
+            values: *const CFTypeRef,
+            count: isize,
+            key_callbacks: *const c_void,
+            value_callbacks: *const c_void,
+        ) -> CFTypeRef;
+        fn CFDictionaryGetValue(dictionary: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
+        fn CFNumberGetValue(number: CFTypeRef, kind: isize, value: *mut c_void) -> u8;
+    }
+
+    /// ImageIO and CoreGraphics, opened on first use so the engine itself never loads them (only its workers do).
+    struct Graphics {
+        thumbnail_from_image_always: CFTypeRef,
+        thumbnail_with_transform: CFTypeRef,
+        pixel_width: CFTypeRef,
+        pixel_height: CFTypeRef,
+        srgb_name: CFTypeRef,
+        source_create_with_data: unsafe extern "C" fn(CFTypeRef, CFTypeRef) -> CFTypeRef,
+        source_copy_properties_at_index: unsafe extern "C" fn(CFTypeRef, usize, CFTypeRef) -> CFTypeRef,
+        source_create_thumbnail_at_index: unsafe extern "C" fn(CFTypeRef, usize, CFTypeRef) -> CFTypeRef,
+        color_space_create_with_name: unsafe extern "C" fn(CFTypeRef) -> CFTypeRef,
+        image_get_width: unsafe extern "C" fn(CFTypeRef) -> usize,
+        image_get_height: unsafe extern "C" fn(CFTypeRef) -> usize,
+        bitmap_context_create: unsafe extern "C" fn(*mut c_void, usize, usize, usize, usize, CFTypeRef, u32) -> CFTypeRef,
+        context_draw_image: unsafe extern "C" fn(CFTypeRef, CGRect, CFTypeRef),
+    }
+
+    // SAFETY: the constants are immortal CFStrings and the rest are function pointers.
+    unsafe impl Send for Graphics {}
+    // SAFETY: as above; nothing in `Graphics` is mutated after it is built.
+    unsafe impl Sync for Graphics {}
+
+    /// # Safety
+    /// `F` must be the C function pointer type of `name`.
+    unsafe fn function<F: Copy>(handle: *mut c_void, name: &std::ffi::CStr) -> Option<F> {
+        const { assert!(size_of::<F>() == size_of::<*mut c_void>()) };
+        // SAFETY: `handle` came from dlopen; `name` is NUL-terminated.
+        let address = unsafe { libc::dlsym(handle, name.as_ptr()) };
+        // SAFETY: the caller names the function's type; it is pointer-sized, as checked above.
+        (!address.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut c_void, F>(&address) })
+    }
+
+    fn graphics() -> Result<&'static Graphics> {
+        static GRAPHICS: OnceLock<Option<Graphics>> = OnceLock::new();
+        GRAPHICS.get_or_init(|| {
+            // SAFETY: system frameworks at fixed paths, never unloaded; each symbol has the declared C type.
+            unsafe {
+                let open = |path: &std::ffi::CStr| {
+                    let handle = libc::dlopen(path.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL);
+                    (!handle.is_null()).then_some(handle)
+                };
+                let image_io = open(c"/System/Library/Frameworks/ImageIO.framework/ImageIO")?;
+                let core_graphics = open(c"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")?;
+                let symbol = |handle: *mut c_void, name: &std::ffi::CStr| {
+                    let address = libc::dlsym(handle, name.as_ptr());
+                    (!address.is_null()).then_some(address)
+                };
+                let constant = |handle, name| symbol(handle, name).map(|address| *address.cast::<CFTypeRef>());
+                Some(Graphics {
+                    thumbnail_from_image_always: constant(image_io, c"kCGImageSourceCreateThumbnailFromImageAlways")?,
+                    thumbnail_with_transform: constant(image_io, c"kCGImageSourceCreateThumbnailWithTransform")?,
+                    pixel_width: constant(image_io, c"kCGImagePropertyPixelWidth")?,
+                    pixel_height: constant(image_io, c"kCGImagePropertyPixelHeight")?,
+                    srgb_name: constant(core_graphics, c"kCGColorSpaceSRGB")?,
+                    source_create_with_data: function(image_io, c"CGImageSourceCreateWithData")?,
+                    source_copy_properties_at_index: function(image_io, c"CGImageSourceCopyPropertiesAtIndex")?,
+                    source_create_thumbnail_at_index: function(image_io, c"CGImageSourceCreateThumbnailAtIndex")?,
+                    color_space_create_with_name: function(core_graphics, c"CGColorSpaceCreateWithName")?,
+                    image_get_width: function(core_graphics, c"CGImageGetWidth")?,
+                    image_get_height: function(core_graphics, c"CGImageGetHeight")?,
+                    bitmap_context_create: function(core_graphics, c"CGBitmapContextCreate")?,
+                    context_draw_image: function(core_graphics, c"CGContextDrawImage")?,
+                })
+            }
+        })
+        .as_ref()
+        .context("ImageIO is unavailable")
+    }
+
+    /// One owned reference to a Core Foundation object, released on drop.
+    struct Owned(CFTypeRef);
+
+    impl Owned {
+        /// `None` for a null result. Not `then_some(Self(object))`: that builds and drops an `Owned(NULL)`, and
+        /// `CFRelease(NULL)` traps, which took the process down on every image ImageIO refused.
+        fn new(object: CFTypeRef) -> Option<Self> {
+            if object.is_null() { None } else { Some(Self(object)) }
+        }
+    }
+
+    impl Drop for Owned {
         fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            // SAFETY: `self.0` is non-null and this process owns one reference to it.
+            unsafe { CFRelease(self.0) };
         }
+    }
+
+    fn pixel_count(properties: &Owned, key: CFTypeRef) -> Option<u64> {
+        // SAFETY: `properties` is a live CFDictionary; the value is borrowed from it.
+        let number = unsafe { CFDictionaryGetValue(properties.0, key) };
+        if number.is_null() {
+            return None;
+        }
+        let mut value = 0i64;
+        // SAFETY: ImageIO stores pixel sizes as CFNumbers; `value` is an i64, as kCFNumberSInt64Type asks.
+        let read = unsafe { CFNumberGetValue(number, K_CF_NUMBER_SINT64_TYPE, (&raw mut value).cast()) };
+        if read == 0 { None } else { u64::try_from(value).ok() }
+    }
+
+    /// [`decode`] in this process.
+    pub fn decode_in_process(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
+        decode_bytes(&crate::pipeline::decode::read_image_bytes(path).context("read heic")?)
+    }
+
+    fn decode_bytes(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
+        let (mut rgb, width, height) = decode_rgbx(bytes)?;
+        let pixels = width as usize * height as usize;
+        for i in 1..pixels {
+            rgb.copy_within(i * 4..i * 4 + 3, i * 3);
+        }
+        rgb.truncate(pixels * 3);
+        rgb.shrink_to_fit();
+        Ok((rgb, width, height))
+    }
+
+    /// The decoded frame as RGBX: four bytes a pixel, the fourth unused.
+    fn decode_rgbx(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
+        let cg = graphics()?;
+        let length = isize::try_from(bytes.len()).context("heic too large")?;
+        // SAFETY: `bytes` is valid for `length` bytes; CFDataCreate copies them.
+        let Some(data) = Owned::new(unsafe { CFDataCreate(std::ptr::null(), bytes.as_ptr(), length) }) else {
+            bail!("out of memory for the image");
+        };
+        // SAFETY: `data` is a live CFData.
+        let Some(source) = Owned::new(unsafe { (cg.source_create_with_data)(data.0, std::ptr::null()) }) else {
+            bail!("the system could not open the image");
+        };
+        // SAFETY: `source` is a live image source; ImageIO checks the index.
+        let Some(properties) = Owned::new(unsafe { (cg.source_copy_properties_at_index)(source.0, 0, std::ptr::null()) })
+        else {
+            bail!("the system could not read the image");
+        };
+        let (width, height) = (pixel_count(&properties, cg.pixel_width), pixel_count(&properties, cg.pixel_height));
+        drop(properties);
+        let (Some(width), Some(height)) = (width, height) else {
+            bail!("the image has no pixel size");
+        };
+        ensure!(width > 0 && height > 0 && width.saturating_mul(height) <= MAX_HEIC_PIXELS, "image exceeds the pixel limit");
+
+        // With no size limit the thumbnail is the full image; WithTransform applies its orientation.
+        // SAFETY: the keys and values are constant CF objects, which the dictionary retains.
+        let Some(options) = Owned::new(unsafe {
+            let keys = [cg.thumbnail_from_image_always, cg.thumbnail_with_transform];
+            let values = [kCFBooleanTrue, kCFBooleanTrue];
+            CFDictionaryCreate(
+                std::ptr::null(),
+                keys.as_ptr(),
+                values.as_ptr(),
+                keys.len() as isize,
+                &raw const kCFTypeDictionaryKeyCallBacks,
+                &raw const kCFTypeDictionaryValueCallBacks,
+            )
+        }) else {
+            bail!("out of memory for decode options");
+        };
+        // SAFETY: `source` and `options` are live.
+        let Some(image) = Owned::new(unsafe { (cg.source_create_thumbnail_at_index)(source.0, 0, options.0) }) else {
+            bail!("the system could not decode the image");
+        };
+        drop((options, source, data));
+        // SAFETY: `image` is a live CGImage.
+        let (w, h) = unsafe { ((cg.image_get_width)(image.0), (cg.image_get_height)(image.0)) };
+        ensure!(w > 0 && h > 0 && (w as u64).saturating_mul(h as u64) <= MAX_HEIC_PIXELS, "decoded image exceeds the pixel limit");
+
+        let pixels = w * h;
+        let mut rgb = Vec::new();
+        rgb.try_reserve_exact(pixels * 4).map_err(|_| format_err!("out of memory for the decoded image"))?;
+        rgb.resize(pixels * 4, 0u8);
+        // SAFETY: `srgb_name` is kCGColorSpaceSRGB, a built-in colour space.
+        let Some(srgb) = Owned::new(unsafe { (cg.color_space_create_with_name)(cg.srgb_name) }) else {
+            bail!("no sRGB colour space");
+        };
+        // SAFETY: `rgb` holds `h` rows of `w * 4` bytes and outlives the context, which is released below.
+        let Some(context) =
+            Owned::new(unsafe { (cg.bitmap_context_create)(rgb.as_mut_ptr().cast(), w, h, 8, w * 4, srgb.0, K_CG_IMAGE_ALPHA_NONE_SKIP_LAST) })
+        else {
+            bail!("could not create a drawing context");
+        };
+        let rect = CGRect { x: 0.0, y: 0.0, width: w as f64, height: h as f64 };
+        // SAFETY: `context` draws into `rgb`; `image` is live.
+        unsafe { (cg.context_draw_image)(context.0, rect, image.0) };
+        drop((context, srgb, image));
+
+        Ok((rgb, w as u32, h as u32))
     }
 
     #[cfg(test)]
     mod tests {
-        #[test]
-        fn decodes_a_heic_written_by_sips() {
+        use std::path::{Path, PathBuf};
+
+        fn sips(args: &[&str], from: &Path, to: &Path) -> bool {
+            std::process::Command::new("/usr/bin/sips")
+                .args(args)
+                .arg(from)
+                .arg("--out")
+                .arg(to)
+                .output()
+                .is_ok_and(|output| output.status.success() && to.exists())
+        }
+
+        fn scratch() -> PathBuf {
             let dir = std::env::temp_dir().join(format!("fileid-heic-test-{}", crate::util::uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
+            dir
+        }
+
+        fn gradient(width: u32, height: u32) -> fileid_image::Image {
+            let mut pixels = Vec::with_capacity((width * height * 3) as usize);
+            for y in 0..height {
+                for x in 0..width {
+                    pixels.extend_from_slice(&[(x * 4) as u8, (y * 5) as u8, (x + y) as u8]);
+                }
+            }
+            fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgb, pixels).unwrap()
+        }
+
+        #[test]
+        fn decodes_a_heic_written_by_sips() {
+            let dir = scratch();
             let png = dir.join("source.png");
             let heic = dir.join("photo.heic");
             fileid_image::Image::from_pixel(64, 48, fileid_image::Layout::Rgb, &[200, 40, 10]).save(&png).unwrap();
-            let converted = std::process::Command::new("/usr/bin/sips")
-                .args(["-s", "format", "heic"])
-                .arg(&png)
-                .arg("--out")
-                .arg(&heic)
-                .output()
-                .is_ok_and(|output| output.status.success() && heic.exists());
-            if converted {
+            if sips(&["-s", "format", "heic"], &png, &heic) {
                 assert_eq!(
                     crate::pipeline::decode::heif_decode_reservation_for(&heic, None),
                     Some(64 * 48 * 12),
@@ -2720,8 +3108,69 @@ pub mod heic {
                 assert_eq!((width, height), (64, 48));
                 assert_eq!(rgb.len(), 64 * 48 * 3);
                 assert!(rgb[0] > 150 && rgb[1] < 100, "colour survived: {:?}", &rgb[..3]);
+                let bytes = std::fs::read(&heic).unwrap();
+                assert_eq!(super::decode_bytes(&bytes).unwrap(), (rgb, width, height), "same frame from bytes");
             }
             assert!(super::decode(&dir.join("missing.heic")).is_err());
+            let _ = std::fs::remove_dir_all(dir);
+        }
+
+        #[test]
+        fn matches_sips_bmp_pixel_for_pixel() {
+            let dir = scratch();
+            let png = dir.join("source.png");
+            let heic = dir.join("photo.heic");
+            let bmp = dir.join("photo.bmp");
+            gradient(64, 48).save(&png).unwrap();
+            if sips(&["-s", "format", "heic"], &png, &heic) && sips(&["-s", "format", "bmp"], &heic, &bmp) {
+                let reference = fileid_image::open(&bmp, &fileid_image::Limits::default()).unwrap();
+                let (width, height) = reference.dimensions();
+                assert_eq!(super::decode(&heic).unwrap(), (reference.into_rgb(), width, height));
+            }
+            let _ = std::fs::remove_dir_all(dir);
+        }
+
+        #[test]
+        fn worker_replies_are_read_to_their_declared_size() {
+            let reply = |status: u8, w: u32, h: u32, body: usize| {
+                let mut bytes = vec![status];
+                bytes.extend_from_slice(&w.to_le_bytes());
+                bytes.extend_from_slice(&h.to_le_bytes());
+                bytes.resize(9 + body, 7);
+                let mut stream = &bytes[..];
+                let reply = super::read_reply(&mut stream);
+                (reply, stream.len())
+            };
+            assert!(matches!(reply(0, 2, 1, 6), (super::Reply::Frame((rgb, 2, 1)), 0) if rgb == vec![7; 6]));
+            assert!(matches!(reply(0, 2, 1, 9), (super::Reply::Frame(_), 3)), "the next reply is left unread");
+            assert!(matches!(reply(0, 2, 1, 5).0, super::Reply::Broken(_)), "short");
+            assert!(matches!(reply(0, 0, 1, 0).0, super::Reply::Broken(_)), "empty");
+            assert!(matches!(reply(0, 10_000, 10_000, 0).0, super::Reply::Broken(_)), "over the pixel limit, refused before allocating");
+            assert!(matches!(super::read_reply(&mut &[1u8][..]), super::Reply::Refused));
+            assert!(matches!(super::read_reply(&mut &[][..]), super::Reply::Gone));
+            assert!(matches!(super::read_reply(&mut &[9u8][..]), super::Reply::Broken(_)));
+        }
+
+        #[test]
+        fn every_truncation_and_garbage_is_an_error_not_a_crash() {
+            let dir = scratch();
+            let png = dir.join("source.png");
+            let heic = dir.join("photo.heic");
+            gradient(64, 48).save(&png).unwrap();
+            if sips(&["-s", "format", "heic"], &png, &heic) {
+                let bytes = std::fs::read(&heic).unwrap();
+                for cut in 0..bytes.len() {
+                    let _ = super::decode_bytes(&bytes[..cut]);
+                }
+                let mut flipped = bytes.clone();
+                for i in 0..flipped.len() {
+                    flipped[i] ^= 0xFF;
+                    let _ = super::decode_bytes(&flipped);
+                    flipped[i] ^= 0xFF;
+                }
+            }
+            assert!(super::decode_bytes(b"").is_err());
+            assert!(super::decode_bytes(b"not an image at all").is_err());
             let _ = std::fs::remove_dir_all(dir);
         }
     }

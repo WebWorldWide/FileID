@@ -5907,3 +5907,14 @@ The apps vary Archivo by weight only, never by width, and the width axis's glyph
 **Why not SwiftPM's own `default.metallib`.** SwiftPM already compiles MLX's Metal sources into `mlx-swift_Cmlx.bundle` (2.4 MB library, 4.6 MB bundle), and MLX finds it from the app layout, so the cmake step could have gone entirely. It was tried first and dropped: SwiftPM compiles with the Metal compiler's default fast math, MLX's cmake passes `-fno-fast-math`, and the difference shows. `RamPlusKernelTests`' LayerNorm bit-identity test fails against it, and on 983 Adlon photos it changed 8–12 tag sets per scan against the full library, where full against full changed 1–2. The JIT-mode cmake library passes both kernel tests and changes 0–3 against full (full against full: 4 in that series). The app now leaves the Cmlx bundle out: MLX reads `mlx.metallib` beside the dylib first and never opens it.
 
 **FileIDAppleKit exports only `fileid_*`.** fileidd binds the 50 `fileid_apple_*` functions it declares in `ffi.rs`; the dylib exported 28,405 symbols. Exporting only `_fileid_*` lets the linker drop code nothing reaches, and the release dylib is now stripped like fileidd: 52.0 MB → 24.3 MB. The app binary gets the same `strip -x` (26.2 → 9.7 MB with `strip -S` before); release.sh, testflight.sh and CI all strip through `assemble_app.sh` now.
+
+## 2026-12-09 — The plain Mac engine decodes HEIC in pooled worker processes (`agent/imageio-heic`)
+
+`sips` cost a process, a temporary BMP and a second decode for each HEIC. ImageIO in process is 1.7x faster, with identical pixels. It is not run in the engine's own heap, because ImageIO frees buffers of about 26 MB that malloc's large-block cache keeps. That took the engine to 4.7–5.1 GB on one phone folder, and no API drains it. `MallocLargeCache=0` fixes it but costs the rest of the engine (1–2 s of system time on the ARW scan, `DECISIONS.md` 2026-12-09), so it is set only in the workers.
+
+**Why persistent workers.** ImageIO spends about 115 ms setting up the first decode in each process. A worker per file therefore ran the folder in 94 s; reusing workers runs it in 64 s, against 107 s for `sips`.
+
+**Trust.** A worker re-executes the engine binary that is running, never a path from IPC. It reads only the paths the engine sends it and writes only to its pipe. Its frame is checked against the pixel cap before any allocation, and its length must match exactly. A crash, a hang over 60 s, or a malformed reply is an error for that one file, as a failed `sips` was.
+
+**Lesson kept.** `bool::then_some` evaluates its argument. Never write `cond.then_some(Owned(ptr))` for a type whose `Drop` releases something: the value is built and dropped even when `cond` is false. Use `if`/`else` or `then(|| ...)`.
+
