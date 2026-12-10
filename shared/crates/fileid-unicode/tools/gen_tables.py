@@ -79,29 +79,35 @@ def gcb_data():
     return values
 
 
-def trie(values, end, nibble=False):
-    """Smallest three-level trie over values[0:end]: stage0[cp >> (L+M)] -> mid block, stage1 -> leaf block."""
+def dedup(seq, bits):
+    """Splits seq into blocks of 2**bits, keeps each distinct block once: (flattened blocks, block id per slot)."""
+    blocks, ids = {}, []
+    for i in range(0, len(seq), 1 << bits):
+        ids.append(blocks.setdefault(tuple(seq[i:i + (1 << bits)]), len(blocks)))
+    return [v for block in blocks for v in block], ids
+
+
+def width(n_blocks):
+    return 1 if n_blocks <= 256 else 2
+
+
+def trie(values, end):
+    """Smallest trie of three or four levels over values[0:end]. Each level indexes blocks of the one below it;
+    returns (bytes, bits per level from the leaves up, arrays from the leaves up, top-level ids)."""
     best = None
-    for leaf_bits in range(3, 9):
-        for mid_bits in range(1, 9):
-            if (end >> (leaf_bits + mid_bits)) << (leaf_bits + mid_bits) != end:
-                continue
-            leaves, leaf_ids = {}, []
-            for i in range(0, end, 1 << leaf_bits):
-                block = tuple(values[i:i + (1 << leaf_bits)])
-                leaf_ids.append(leaves.setdefault(block, len(leaves)))
-            mids, mid_ids = {}, []
-            for i in range(0, len(leaf_ids), 1 << mid_bits):
-                block = tuple(leaf_ids[i:i + (1 << mid_bits)])
-                mid_ids.append(mids.setdefault(block, len(mids)))
-            leaf_bytes = len(leaves) << leaf_bits
-            if nibble:
-                leaf_bytes //= 2
-            mid_width = 1 if len(leaves) <= 256 else 2
-            stage0_width = 1 if len(mids) <= 256 else 2
-            size = leaf_bytes + mid_width * (len(mids) << mid_bits) + stage0_width * len(mid_ids)
-            if best is None or size < best[0]:
-                best = (size, leaf_bits, mid_bits, leaves, mids, mid_ids, mid_width, stage0_width)
+    for levels in [(a, b) for a in range(2, 9) for b in range(1, 9)] + \
+                  [(a, b, c) for a in range(2, 8) for b in range(1, 7) for c in range(1, 7)]:
+        if end % (1 << sum(levels)):
+            continue
+        arrays, ids, size = [], values[:end], 0
+        for bits in levels:
+            flat, ids = dedup(ids, bits)
+            arrays.append(flat)
+        size = len(arrays[0]) + sum(width(len(arrays[k - 1]) >> levels[k - 1]) * len(arrays[k])
+                                    for k in range(1, len(levels)))
+        size += width(len(arrays[-1]) >> levels[-1]) * len(ids)
+        if best is None or size < best[0]:
+            best = (size, levels, arrays, ids)
     return best
 
 
@@ -114,36 +120,28 @@ def rust_array(name, ty, items, per_line=24, fmt="{}", doc=""):
     return doc + f"pub(crate) static {name}: [{ty}; {len(items)}] = [\n" + "\n".join(body) + "\n];\n"
 
 
-def emit_trie(prefix, values, end, nibble=False):
-    size, leaf_bits, mid_bits, leaves, mids, mid_ids, mid_width, stage0_width = trie(values, end, nibble)
-    leaf = [v for block in leaves for v in block]
-    if nibble:
-        assert max(leaf) < 16
-        leaf = [leaf[i] | (leaf[i + 1] << 4) for i in range(0, len(leaf), 2)]
-    mid = [v for block in mids for v in block]
-    t0 = "u8" if stage0_width == 1 else "u16"
-    t1 = "u8" if mid_width == 1 else "u16"
-    out = f"// {prefix}: {size} bytes, leaf blocks of {1 << leaf_bits}, mid blocks of {1 << mid_bits}.\n"
+def emit_trie(prefix, values, end):
+    size, levels, arrays, top = trie(values, end)
+    out = f"// {prefix}: {size} bytes, block bits {levels} from the leaves up.\n"
     out += f"pub(crate) const {prefix}_END: u32 = 0x{end:X};\n"
-    out += rust_array(f"{prefix}_STAGE0", t0, mid_ids)
-    out += rust_array(f"{prefix}_STAGE1", t1, mid)
-    out += rust_array(f"{prefix}_LEAF", "u8", leaf, fmt="0x{:02X}")
-    mask_leaf = (1 << leaf_bits) - 1
-    mask_mid = (1 << mid_bits) - 1
-    leaf_index = f"((leaf << {leaf_bits}) | (cp & {mask_leaf})) as usize"
-    if nibble:
-        read = f"let i = {leaf_index};\n    ({prefix}_LEAF[i >> 1] >> ((i & 1) << 2)) & 0xF"
-    else:
-        read = f"{prefix}_LEAF[{leaf_index}]"
+    names = [f"{prefix}_LEAF"] + [f"{prefix}_L{k}" for k in range(1, len(levels))] + [f"{prefix}_TOP"]
+    out += rust_array(names[0], "u8", arrays[0], fmt="0x{:02X}")
+    for k in range(1, len(levels)):
+        ty = "u8" if width(len(arrays[k - 1]) >> levels[k - 1]) == 1 else "u16"
+        out += rust_array(names[k], ty, arrays[k])
+    ty = "u8" if width(len(arrays[-1]) >> levels[-1]) == 1 else "u16"
+    out += rust_array(names[-1], ty, top)
+    shift = sum(levels)
+    body = [f"    let i = {names[-1]}[(cp >> {shift}) as usize] as u32;"]
+    for k in range(len(levels) - 1, 0, -1):
+        shift -= levels[k]
+        body.append(f"    let i = {names[k]}[((i << {levels[k]}) | ((cp >> {shift}) & {(1 << levels[k]) - 1})) as usize] as u32;")
+    body.append(f"    {names[0]}[((i << {levels[0]}) | (cp & {(1 << levels[0]) - 1})) as usize]")
     out += f"""
 /// `cp` must be below `{prefix}_END`.
 #[inline(always)]
 pub(crate) fn {prefix.lower()}_lookup(cp: u32) -> u8 {{
-    let mid = {prefix}_STAGE0[(cp >> {leaf_bits + mid_bits}) as usize] as u32;
-    let leaf = {prefix}_STAGE1[((mid << {mid_bits}) | ((cp >> {leaf_bits}) & {mask_mid})) as usize] as u32;
-    {read}
-}}
-"""
+""" + "\n".join(body) + "\n}\n"
     return out, size
 
 
@@ -152,19 +150,19 @@ def main():
         sys.exit(f"unicodedata is {unicodedata.unidata_version}; the tables are for {UNICODE_VERSION}")
     ccc, flags, decomp, excluded, pairs, compose = nfc_data()
 
-    # NFC properties: an index into NFC_PROPS (ccc, flags) per scalar.
-    props = sorted({(ccc[cp], flags[cp]) for cp in range(MAX)})
-    props.remove((0, 0))
-    props.insert(0, (0, 0))
+    gcb = gcb_data()
+    # One trie for both: an index into PROPS (combining class, quick-check flags, grapheme class) per scalar.
+    uni_end = 0x20000
+    props = sorted({(ccc[cp], flags[cp], gcb[cp]) for cp in range(uni_end)})
+    props.remove((0, 0, 0))
+    props.insert(0, (0, 0, 0))
     assert len(props) <= 256
     prop_index = {p: i for i, p in enumerate(props)}
-    nfc_values = [prop_index[(ccc[cp], flags[cp])] for cp in range(MAX)]
+    uni_values = [prop_index[(ccc[cp], flags[cp], gcb[cp])] for cp in range(uni_end)]
     cjk_lo, cjk_hi = 0x2F800, 0x2FA1D
-    cjk_prop = prop_index[(0, QC_NO)]
-    nfc_end = 0x1F000
-    for cp in range(nfc_end, MAX):
-        want = cjk_prop if cjk_lo <= cp <= cjk_hi else 0
-        assert nfc_values[cp] == want, hex(cp)
+    cjk_prop = prop_index[(0, QC_NO, 0)]
+    for cp in range(uni_end, MAX):
+        assert ccc[cp] == 0 and flags[cp] == (QC_NO if cjk_lo <= cp <= cjk_hi else 0), hex(cp)
 
     # Two-scalar decompositions: BMP ones as a u16 key and a (first << 16 | second) value, the rest packed
     # as (cp << 42 | first << 21 | second); both sorted by cp. COMPOSE_INDEX lists primary composites by
@@ -193,10 +191,8 @@ def main():
     assert all(cp < 0x10000 and t < 0x10000 for cp, t in singles.items())
     single_words = [(cp << 16) | t for cp, t in sorted(singles.items())]
 
-    gcb = gcb_data()
-    gcb_end = 0x20000
     high = []
-    for cp in range(gcb_end, MAX):
+    for cp in range(uni_end, MAX):
         v = gcb[cp]
         if high and high[-1][1] == cp - 1 and high[-1][2] == v:
             high[-1][1] = cp
@@ -211,13 +207,18 @@ def main():
         "#![allow(clippy::unreadable_literal)]\n",
         f"pub const UNICODE_VERSION: (u8, u8, u8) = ({UNICODE_VERSION.replace('.', ', ')});\n",
     ]
-    nfc_trie, nfc_size = emit_trie("NFC", nfc_values, nfc_end)
-    parts.append(nfc_trie)
-    parts.append(rust_array("NFC_PROPS", "(u8, u8)", props, per_line=12, fmt="({0[0]}, {0[1]})",
-                            doc="(canonical combining class, quick-check flags) per NFC trie value."))
+    uni_trie, uni_size = emit_trie("UNI", uni_values, uni_end)
+    parts.append(uni_trie)
+    parts.append(rust_array("PROPS", "(u8, u8, u8)", props, per_line=10, fmt="({0[0]}, {0[1]}, {0[2]})",
+                            doc="(canonical combining class, quick-check flags, grapheme class) per trie value."))
     parts.append(f"pub(crate) const NFC_CJK_SUPPLEMENT: (u32, u32, u8) = (0x{cjk_lo:X}, 0x{cjk_hi:X}, {cjk_prop});\n")
+    seconds = sorted({pairs[cp][1] for cp in bmp})
+    assert len(seconds) <= 256
     parts.append(rust_array("PAIR_KEYS", "u16", bmp, per_line=16, fmt="0x{:04X}"))
-    parts.append(rust_array("PAIR_VALUES", "u32", [(pairs[cp][0] << 16) | pairs[cp][1] for cp in bmp], per_line=10, fmt="0x{:08X}"))
+    parts.append(rust_array("PAIR_FIRSTS", "u16", [pairs[cp][0] for cp in bmp], per_line=16, fmt="0x{:04X}"))
+    parts.append(rust_array("PAIR_SECONDS", "u8", [seconds.index(pairs[cp][1]) for cp in bmp], per_line=24,
+                            doc="Index into SECONDS per BMP pair."))
+    parts.append(rust_array("SECONDS", "u16", seconds, per_line=16, fmt="0x{:04X}"))
     parts.append(rust_array("PAIRS_SMP", "u64", smp_words, per_line=6, fmt="0x{:016X}"))
     parts.append(rust_array("COMPOSE_INDEX", "u16", compose_index, per_line=16))
     parts.append(rust_array("SINGLES", "u32", single_words, per_line=10, fmt="0x{:08X}",
@@ -226,17 +227,16 @@ def main():
         parts.append(f"pub(crate) const CJK{n}: (u32, u32) = (0x{lo:X}, 0x{hi:X});\n")
         parts.append(rust_array(f"CJK{n}_LOW", "u16", low16, per_line=16, fmt="0x{:04X}"))
         parts.append(rust_array(f"CJK{n}_PLANE2", "u32", plane2, per_line=8, fmt="0x{:08X}"))
-    gcb_trie, gcb_size = emit_trie("GCB", gcb, gcb_end, nibble=True)
-    parts.append(gcb_trie)
     parts.append(rust_array("GCB_HIGH", "(u32, u32, u8)", high, per_line=4, fmt="(0x{0[0]:X}, 0x{0[1]:X}, {0[2]})",
-                            doc="Grapheme classes above `GCB_END`: (first, last, class)."))
+                            doc="Grapheme classes above `UNI_END`: (first, last, class)."))
     text = "\n".join(parts)
 
     sizes = {
-        "nfc trie": nfc_size, "nfc props": 2 * len(props), "pairs": 6 * len(bmp) + 8 * len(smp_words),
+        "trie": uni_size, "props": 3 * len(props),
+        "pairs": 5 * len(bmp) + 2 * len(seconds) + 8 * len(smp_words),
         "compose index": 2 * len(compose_index),
         "singles": 4 * len(single_words) + sum(2 * len(c[2]) + 4 * len(c[3]) for c in cjk),
-        "gcb trie": gcb_size, "gcb high": 12 * len(high),
+        "gcb high": 12 * len(high),
     }
     print(", ".join(f"{k} {v} B" for k, v in sizes.items()), f"total {sum(sizes.values())} B", file=sys.stderr)
     if "--check" in sys.argv:

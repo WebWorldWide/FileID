@@ -1,6 +1,6 @@
 use crate::tables::{
-    CJK0, CJK0_LOW, CJK0_PLANE2, CJK1, CJK1_LOW, CJK1_PLANE2, COMPOSE_INDEX, NFC_CJK_SUPPLEMENT, NFC_END, NFC_PROPS,
-    PAIR_KEYS, PAIR_VALUES, PAIRS_SMP, SINGLES, nfc_lookup,
+    CJK0, CJK0_LOW, CJK0_PLANE2, CJK1, CJK1_LOW, CJK1_PLANE2, COMPOSE_INDEX, NFC_CJK_SUPPLEMENT, PAIR_FIRSTS,
+    PAIR_KEYS, PAIR_SECONDS, PAIRS_SMP, PROPS, SECONDS, SINGLES, UNI_END, uni_lookup,
 };
 use std::borrow::Cow;
 
@@ -20,13 +20,20 @@ const S_COUNT: u32 = L_COUNT * N_COUNT;
 /// (canonical combining class, quick-check flags).
 #[inline]
 fn props(cp: u32) -> (u8, u8) {
-    if cp < NFC_END {
-        NFC_PROPS[nfc_lookup(cp) as usize]
+    let p = if cp < UNI_END {
+        PROPS[uni_lookup(cp) as usize]
     } else if (NFC_CJK_SUPPLEMENT.0..=NFC_CJK_SUPPLEMENT.1).contains(&cp) {
-        NFC_PROPS[NFC_CJK_SUPPLEMENT.2 as usize]
+        PROPS[NFC_CJK_SUPPLEMENT.2 as usize]
     } else {
-        (0, 0)
-    }
+        return (0, 0);
+    };
+    (p.0, p.1)
+}
+
+/// First and second scalar of the BMP two-scalar decomposition at `i`.
+#[inline]
+fn bmp_pair(i: usize) -> (u32, u32) {
+    (PAIR_FIRSTS[i] as u32, SECONDS[PAIR_SECONDS[i] as usize] as u32)
 }
 
 fn cjk(low: &[u16], plane2: &[u32], i: usize) -> Option<(u32, u32)> {
@@ -59,7 +66,7 @@ fn decompose_once(cp: u32) -> Option<(u32, u32)> {
         }
         let key = cp as u16;
         if let Ok(i) = PAIR_KEYS.binary_search(&key) {
-            return Some((PAIR_VALUES[i] >> 16, PAIR_VALUES[i] & 0xFFFF));
+            return Some(bmp_pair(i));
         }
         return SINGLES
             .binary_search_by_key(&key, |w| (w >> 16) as u16)
@@ -85,7 +92,7 @@ pub fn canonical_decomposition(c: char) -> Option<(char, Option<char>)> {
 #[inline]
 fn pair_at(pos: usize) -> ((u32, u32), u32) {
     match PAIR_KEYS.get(pos) {
-        Some(&key) => ((PAIR_VALUES[pos] >> 16, PAIR_VALUES[pos] & 0xFFFF), key as u32),
+        Some(&key) => (bmp_pair(pos), key as u32),
         None => {
             let w = PAIRS_SMP[pos - PAIR_KEYS.len()];
             (

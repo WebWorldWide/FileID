@@ -11,6 +11,6 @@ mod nfc;
 #[rustfmt::skip]
 mod tables;
 
-pub use grapheme::{GraphemeIndices, grapheme_count, grapheme_indices};
+pub use grapheme::{GraphemeBreaker, GraphemeIndices, grapheme_count, grapheme_indices, is_single_scalar_cluster};
 pub use nfc::{canonical_decomposition, nfc};
 pub use tables::UNICODE_VERSION;

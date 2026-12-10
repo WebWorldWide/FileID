@@ -107,33 +107,51 @@ fn characters_and_words(text: &str) -> (usize, Vec<&str>) {
         debug_assert!(!text.contains('\r'));
         return (text.len(), text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect());
     }
-    let mut characters = 0;
-    let words = words(
-        text,
-        fileid_unicode::grapheme_indices(text).map(|(i, cluster)| {
-            characters += 1;
-            (i, cluster.chars().next().is_some_and(char::is_alphanumeric))
-        }),
-    );
-    (characters, words)
-}
-
-/// The runs of `text` whose clusters, given as (byte offset, is a letter or digit), are letters or digits.
-fn words(text: &str, clusters: impl Iterator<Item = (usize, bool)>) -> Vec<&str> {
-    let mut words = Vec::new();
-    let mut start = None;
-    for (i, wordy) in clusters {
-        match (wordy, start) {
-            (true, None) => start = Some(i),
-            (false, Some(s)) => {
-                words.push(&text[s..i]);
-                start = None;
+    let mut words = Words { text, characters: 0, start: None, words: Vec::new() };
+    let mut chars = text.char_indices();
+    // Each scalar is its own cluster until one that can join a neighbour; from there a breaker decides,
+    // primed with the scalar before it (which, like all before it, carries no state beyond its class).
+    while let Some((i, c)) = chars.next() {
+        if fileid_unicode::is_single_scalar_cluster(c) {
+            words.cluster(i, c);
+            continue;
+        }
+        let mut breaker = fileid_unicode::GraphemeBreaker::new();
+        if let Some(previous) = text[..i].chars().next_back() {
+            breaker.starts_cluster(previous);
+        }
+        for (i, c) in std::iter::once((i, c)).chain(chars.by_ref()) {
+            if breaker.starts_cluster(c) {
+                words.cluster(i, c);
             }
-            _ => {}
         }
     }
-    words.extend(start.map(|s| &text[s..]));
-    words
+    words.finish()
+}
+
+/// Counts clusters and collects the runs that start with a letter or digit, one cluster start at a time.
+struct Words<'a> {
+    text: &'a str,
+    characters: usize,
+    start: Option<usize>,
+    words: Vec<&'a str>,
+}
+
+impl<'a> Words<'a> {
+    #[inline]
+    fn cluster(&mut self, i: usize, first: char) {
+        self.characters += 1;
+        if first.is_alphanumeric() {
+            self.start.get_or_insert(i);
+        } else if let Some(s) = self.start.take() {
+            self.words.push(&self.text[s..i]);
+        }
+    }
+
+    fn finish(mut self) -> (usize, Vec<&'a str>) {
+        self.words.extend(self.start.map(|s| &self.text[s..]));
+        (self.characters, self.words)
+    }
 }
 
 fn usable_labels(values: &[String]) -> Vec<String> {
@@ -325,6 +343,27 @@ mod tests {
         assert_eq!(characters_and_words("Ve\u{301}ronique's 2nd party"), (21, vec!["Ve\u{301}ronique", "s", "2nd", "party"]));
         assert_eq!(characters_and_words("re\u{301}sume\u{301}"), (6, vec!["re\u{301}sume\u{301}"]));
         assert_eq!(characters_and_words("Beach day, 2024"), (15, vec!["Beach", "day", "2024"]));
+        for text in [
+            "\u{d55c}\u{ad6d} \u{c5ec}\u{d589}",
+            "\u{1112}\u{1161}\u{11ab}\u{1100}\u{116e}\u{11a8} trip",
+            "Gita\u{300} al lago \u{2013} 2019",
+            "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} Beach",
+            "\u{915}\u{94d}\u{937}\u{93e} \u{600}12 x",
+            "caf\u{e9}\u{2019}s \u{1f1e9}\u{1f1ea}",
+        ] {
+            let mut start = None;
+            let mut words = Vec::new();
+            let clusters: Vec<(usize, &str)> = fileid_unicode::grapheme_indices(text).collect();
+            for &(i, cluster) in &clusters {
+                if cluster.chars().next().is_some_and(char::is_alphanumeric) {
+                    start.get_or_insert(i);
+                } else if let Some(s) = start.take() {
+                    words.push(&text[s..i]);
+                }
+            }
+            words.extend(start.map(|s| &text[s..]));
+            assert_eq!(characters_and_words(text), (clusters.len(), words), "{text:?}");
+        }
     }
 
     struct Fixture {

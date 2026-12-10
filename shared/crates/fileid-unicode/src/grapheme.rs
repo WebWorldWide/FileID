@@ -1,4 +1,4 @@
-use crate::tables::{GCB_END, GCB_HIGH, gcb_lookup};
+use crate::tables::{GCB_HIGH, PROPS, UNI_END, uni_lookup};
 
 /// Grapheme-break classes; the first sixteen are the table values (see `GCB` in tools/gen_tables.py).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -64,8 +64,8 @@ fn class(c: char) -> Gcb {
             Gcb::Lvt
         };
     }
-    let v = if cp < GCB_END {
-        gcb_lookup(cp)
+    let v = if cp < UNI_END {
+        PROPS[uni_lookup(cp) as usize].2
     } else {
         GCB_HIGH.iter().find(|r| r.0 <= cp && cp <= r.1).map_or(0, |r| r.2)
     };
@@ -155,6 +155,47 @@ impl Breaker {
         self.ri_odd = cur == Gcb::Ri && !self.ri_odd;
         self.prev = Some(cur);
         boundary
+    }
+}
+
+/// True when `c` never joins a neighbour that also passes this test (Other, Control except CR,
+/// Extended_Pictographic, InCB Consonant, Hangul syllables): text made only of such scalars has one cluster per scalar,
+/// so its clusters are its `chars()`.
+#[inline]
+pub fn is_single_scalar_cluster(c: char) -> bool {
+    if (c as u32) < 0x300 {
+        return c != '\r';
+    }
+    matches!(
+        class(c),
+        Gcb::Other | Gcb::Control | Gcb::ExtPict | Gcb::Consonant | Gcb::Lv | Gcb::Lvt
+    )
+}
+
+/// Finds cluster starts one scalar at a time, for callers that walk `chars()` themselves.
+#[derive(Clone, Copy)]
+pub struct GraphemeBreaker(Breaker);
+
+impl GraphemeBreaker {
+    pub const fn new() -> Self {
+        Self(Breaker::START)
+    }
+
+    /// Feeds the next scalar of the text; true when a cluster starts at it.
+    #[inline]
+    pub fn starts_cluster(&mut self, c: char) -> bool {
+        if (' '..='~').contains(&c) {
+            let boundary = self.0.prev != Some(Gcb::Prepend);
+            self.0 = Breaker::AFTER_OTHER;
+            return boundary;
+        }
+        self.0.feed(c)
+    }
+}
+
+impl Default for GraphemeBreaker {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -286,6 +327,32 @@ mod tests {
         assert_eq!(parts[5].1, "\r\n");
         assert_eq!(parts[6].1, "\u{1f1e9}\u{1f1ea}");
         assert_eq!(grapheme_indices("").next(), None);
+    }
+
+    #[test]
+    fn single_scalar_text_has_one_cluster_per_scalar() {
+        for s in [
+            "caf\u{e9} \u{2019}s \u{2013} \u{4e00}\u{a9}",
+            "\u{915}\u{937}",
+            "a\u{1f600}b",
+        ] {
+            assert!(s.chars().all(is_single_scalar_cluster), "{s:?}");
+            assert_eq!(grapheme_count(s), s.chars().count(), "{s:?}");
+        }
+        for c in [
+            '\r',
+            '\u{301}',
+            '\u{200d}',
+            '\u{94d}',
+            '\u{1100}',
+            '\u{1161}',
+            '\u{11a8}',
+            '\u{1f1e6}',
+            '\u{600}',
+            '\u{903}',
+        ] {
+            assert!(!is_single_scalar_cluster(c), "{c:?}");
+        }
     }
 
     #[test]
