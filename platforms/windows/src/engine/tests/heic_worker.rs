@@ -1,5 +1,5 @@
-//! The plain macOS engine decodes HEIC in a one-shot copy of itself (`--decode-heic`). This runs the real binary.
-#![cfg(all(target_os = "macos", not(feature = "apple-adapters")))]
+//! The macOS engine decodes HEIC in pooled copies of itself (`--decode-heic`). This runs the real binary.
+#![cfg(all(target_os = "macos", not(feature = "apple-adapters"), feature = "ml", feature = "audio"))]
 
 use fileid_engine::shell::heic;
 use std::path::{Path, PathBuf};

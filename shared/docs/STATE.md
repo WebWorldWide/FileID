@@ -10,7 +10,7 @@
   - A decode is limited to 60 s. A worker that dies is replaced, so an ImageIO crash or hang stays out of the engine, as it did with `sips`.
   - ImageIO and CoreGraphics are opened with `dlopen` in the worker, so the engine links the same two frameworks as before.
   - The pixels are those `sips -s format bmp` wrote: the test `matches_sips_bmp_pixel_for_pixel` checks this, and the lead had matched 400 Adlon HEICs bit for bit.
-  - The engine registers itself as the worker in `main`. Any other host of the library (unit tests, the GTK app's thumbnails) decodes in process.
+  - The engine registers itself as the worker in `main`, in both the plain and the app-hosted (`apple-adapters`) build, and a worker ends with `_exit` because MLX's destructors crash on a normal exit. Any other host of the library (unit tests, the GTK app's thumbnails) decodes in process.
 - **Measured** on `/Volumes/Adlon/File Cabinet/Adam/2024/Photos` (857 files, 719 HEIC; no models; M1 Pro, 16 GB; final binary, 3 alternating pairs, load 5–6):
 
   | | `sips` (main) | Workers |
@@ -24,6 +24,16 @@
   Summed RSS of the tree is higher with workers (6.6 GB against 1.5–1.8 GB), because each worker maps the HEVC decoder's shared memory and RSS counts it once per process. Footprint, which counts each page once, is lower.
 - **Not better, with numbers.** The stripped engine is 26,240 bytes larger (18,816,560 against 18,790,320, +0.14%). Idle footprint is 6.75 against 6.45 MB (25 runs each). That shift is binary layout, not the change: main with only an unused 26 KB static added idles at 6.71 MB. Spawn-to-ready time is unchanged (22.4 against 22.2 ms median).
 - **Tried and dropped.** A one-shot worker per file: 94 s (115 ms of ImageIO setup each time). Streaming RGB from the worker in slices: 68 s, and no lower peak. Drawing in strips: identical pixels, 1.5–3x slower, because CoreGraphics converts the whole image for every strip.
+- **Independent review, fixed.**
+  - The app's engine (`apple-adapters`) decoded in process: it now registers workers too.
+  - Exited idle workers stayed as zombies until the next HEIC: a reaper thread now drops them, gone 35 s after a burst in a live check.
+  - The decode used image 0, not `CGImageSourceGetPrimaryImageIndex`.
+  - `tests/heic_worker.rs` did not build without the `ml` and `audio` features.
+  - A transparent HEIC was drawn over black. It now keeps straight colour within rounding (`a_transparent_heic_matches_sips_bmp`: exact at full alpha, within 255/(2a)+1 below). Fully transparent pixels read black where `sips` kept the hidden colour.
+  - Phone HEICs decode as premultiplied RGBA yet leave `kCGImagePropertyHasAlpha` out (all 719 here), so only files that set it take the straight-colour path.
+  - The stripped binary is now 18,834,000 bytes (+43,680 against main, +0.23%).
+  - Rows on the folder are still identical to main.
+  - Timing against the first version is not settled. Three pairs at load 6–34 (other agents building) split 1–2, within that noise: 69.5–103.4 against 65.6–99.0 s. Re-time on a quiet machine.
 - **Blocked.** `shell/mod.rs` is pinned by digest in `check_runtime_egress.py`. The agent may not refresh that pin, so the repository-policy check fails until the owner does (`NEXT.md`).
 - **Checks.**
   - The engine's `cargo test` passes: 2,219 library tests, plus three new worker tests in `tests/heic_worker.rs` that run the real binary (frame equal to in process, refusals, reuse after a refusal).

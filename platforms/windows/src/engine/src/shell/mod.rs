@@ -9,7 +9,7 @@
 // heic   → libheif tools (heif-dec/heif-convert) → temp PNG → `image` decode (best-effort; needs the HEVC plugin `libheif-plugin-libde265`, else the file is cleanly skipped)
 // macOS (where the CLI and TUI run this engine) uses system tools where they always exist:
 // reveal → `open -R`
-// heic   → ImageIO in a one-shot copy of the engine (`--decode-heic`), the upright sRGB pixels `sips -s format bmp` writes
+// heic   → ImageIO in pooled copies of the engine (`--decode-heic`), the upright sRGB pixels `sips -s format bmp` writes
 // video  → FileID's vetted FFmpeg runtime, as on Linux
 // ocr    → unavailable: empty text, one notice per process
 // trash / tags → refuse with a message naming the macOS app, except in the engine the app hosts (`apple-adapters`): `macos.rs`
@@ -2644,17 +2644,22 @@ pub mod heic {
     static IS_ENGINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static WORKER_EXE: OnceLock<Option<PathBuf>> = OnceLock::new();
     static IDLE: Mutex<Vec<Worker>> = Mutex::new(Vec::new());
+    /// Set while a thread is waiting to reap idle workers, so exited ones do not stay as zombies after a burst.
+    static REAPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-    /// Called first thing by the engine binary. Serves as a decode worker and returns its exit code when the process
-    /// was started as one; otherwise makes this executable the worker for [`decode`] and returns `None`.
-    pub fn run_worker_or_register() -> Option<i32> {
+    /// Called first thing by the engine binary. When the process was started as a decode worker it serves and exits
+    /// here; otherwise this executable becomes the worker for [`decode`].
+    pub fn run_worker_or_register() {
         // Nothing is allocated on the engine's own start: the path to itself is looked up on the first HEIC.
         let mut args = std::env::args_os();
         if args.len() == 2 && args.nth(1).as_deref() == Some(OsStr::new(WORKER_FLAG)) {
-            return Some(i32::from(serve().is_err()));
+            let code = i32::from(serve().is_err());
+            // `_exit`, not `exit`: the app's engine links MLX, whose static destructors crash during a normal exit.
+            // Every reply is already flushed.
+            // SAFETY: ends the process; nothing runs afterwards.
+            unsafe { libc::_exit(code) }
         }
         IS_ENGINE.store(true, std::sync::atomic::Ordering::Relaxed);
-        None
     }
 
     /// Requests on stdin: a little-endian u32 length and that many path bytes. Each reply is one status byte, then for
@@ -2809,9 +2814,36 @@ pub mod heic {
         let mut idle = IDLE.lock();
         if idle.len() < MAX_IDLE_WORKERS {
             idle.push(worker);
+            drop(idle);
+            if !REAPING.swap(true, std::sync::atomic::Ordering::AcqRel)
+                && std::thread::Builder::new().name("heic-reaper".into()).spawn(reap).is_err()
+            {
+                REAPING.store(false, std::sync::atomic::Ordering::Release);
+            }
         } else {
             drop(idle);
             drop(worker);
+        }
+    }
+
+    /// Drops (kills and waits for) workers past reuse until the pool is empty.
+    fn reap() {
+        loop {
+            std::thread::sleep(WORKER_IDLE_EXIT);
+            let mut idle = IDLE.lock();
+            let (keep, stale): (Vec<_>, Vec<_>) =
+                std::mem::take(&mut *idle).into_iter().partition(|worker| worker.last_used.elapsed() < WORKER_REUSE_WITHIN);
+            *idle = keep;
+            let done = idle.is_empty();
+            if done {
+                // Cleared under the lock: a later `park` pushes first and then sees the flag down.
+                REAPING.store(false, std::sync::atomic::Ordering::Release);
+            }
+            drop(idle);
+            drop(stale);
+            if done {
+                return;
+            }
         }
     }
 
@@ -2856,6 +2888,8 @@ pub mod heic {
     const K_CF_NUMBER_SINT64_TYPE: isize = 4;
     /// `kCGImageAlphaNoneSkipLast`: four bytes per pixel, RGB then an ignored byte.
     const K_CG_IMAGE_ALPHA_NONE_SKIP_LAST: u32 = 5;
+    /// `kCGImageAlphaPremultipliedLast`: RGBA with colour multiplied by alpha.
+    const K_CG_IMAGE_ALPHA_PREMULTIPLIED_LAST: u32 = 1;
 
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
@@ -2882,13 +2916,17 @@ pub mod heic {
         thumbnail_with_transform: CFTypeRef,
         pixel_width: CFTypeRef,
         pixel_height: CFTypeRef,
+        has_alpha: CFTypeRef,
         srgb_name: CFTypeRef,
         source_create_with_data: unsafe extern "C" fn(CFTypeRef, CFTypeRef) -> CFTypeRef,
         source_copy_properties_at_index: unsafe extern "C" fn(CFTypeRef, usize, CFTypeRef) -> CFTypeRef,
         source_create_thumbnail_at_index: unsafe extern "C" fn(CFTypeRef, usize, CFTypeRef) -> CFTypeRef,
+        /// macOS 10.14+; image 0 where it is missing.
+        source_get_primary_image_index: Option<unsafe extern "C" fn(CFTypeRef) -> usize>,
         color_space_create_with_name: unsafe extern "C" fn(CFTypeRef) -> CFTypeRef,
         image_get_width: unsafe extern "C" fn(CFTypeRef) -> usize,
         image_get_height: unsafe extern "C" fn(CFTypeRef) -> usize,
+        image_get_alpha_info: unsafe extern "C" fn(CFTypeRef) -> u32,
         bitmap_context_create: unsafe extern "C" fn(*mut c_void, usize, usize, usize, usize, CFTypeRef, u32) -> CFTypeRef,
         context_draw_image: unsafe extern "C" fn(CFTypeRef, CGRect, CFTypeRef),
     }
@@ -2929,13 +2967,16 @@ pub mod heic {
                     thumbnail_with_transform: constant(image_io, c"kCGImageSourceCreateThumbnailWithTransform")?,
                     pixel_width: constant(image_io, c"kCGImagePropertyPixelWidth")?,
                     pixel_height: constant(image_io, c"kCGImagePropertyPixelHeight")?,
+                    has_alpha: constant(image_io, c"kCGImagePropertyHasAlpha")?,
                     srgb_name: constant(core_graphics, c"kCGColorSpaceSRGB")?,
                     source_create_with_data: function(image_io, c"CGImageSourceCreateWithData")?,
                     source_copy_properties_at_index: function(image_io, c"CGImageSourceCopyPropertiesAtIndex")?,
                     source_create_thumbnail_at_index: function(image_io, c"CGImageSourceCreateThumbnailAtIndex")?,
+                    source_get_primary_image_index: function(image_io, c"CGImageSourceGetPrimaryImageIndex"),
                     color_space_create_with_name: function(core_graphics, c"CGColorSpaceCreateWithName")?,
                     image_get_width: function(core_graphics, c"CGImageGetWidth")?,
                     image_get_height: function(core_graphics, c"CGImageGetHeight")?,
+                    image_get_alpha_info: function(core_graphics, c"CGImageGetAlphaInfo")?,
                     bitmap_context_create: function(core_graphics, c"CGBitmapContextCreate")?,
                     context_draw_image: function(core_graphics, c"CGContextDrawImage")?,
                 })
@@ -2991,7 +3032,8 @@ pub mod heic {
         Ok((rgb, width, height))
     }
 
-    /// The decoded frame as RGBX: four bytes a pixel, the fourth unused.
+    /// The decoded frame as RGBX: four bytes a pixel, the fourth unused. Transparent pixels keep their colour (within
+    /// rounding), as `sips`'s BMP did, rather than being darkened toward black.
     fn decode_rgbx(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
         let cg = graphics()?;
         let length = isize::try_from(bytes.len()).context("heic too large")?;
@@ -3003,12 +3045,19 @@ pub mod heic {
         let Some(source) = Owned::new(unsafe { (cg.source_create_with_data)(data.0, std::ptr::null()) }) else {
             bail!("the system could not open the image");
         };
+        // HEIF may store the primary image at any index.
+        // SAFETY: `source` is a live image source.
+        let index = cg.source_get_primary_image_index.map_or(0, |primary| unsafe { primary(source.0) });
         // SAFETY: `source` is a live image source; ImageIO checks the index.
-        let Some(properties) = Owned::new(unsafe { (cg.source_copy_properties_at_index)(source.0, 0, std::ptr::null()) })
+        let Some(properties) = Owned::new(unsafe { (cg.source_copy_properties_at_index)(source.0, index, std::ptr::null()) })
         else {
             bail!("the system could not read the image");
         };
         let (width, height) = (pixel_count(&properties, cg.pixel_width), pixel_count(&properties, cg.pixel_height));
+        // Phone HEICs leave this out yet decode as premultiplied RGBA, all opaque; only a file that says it has alpha
+        // takes the slower straight-colour path below.
+        // SAFETY: `properties` is a live CFDictionary; CFBooleans are singletons, so identity is equality.
+        let says_alpha = unsafe { CFDictionaryGetValue(properties.0, cg.has_alpha) } == unsafe { kCFBooleanTrue };
         drop(properties);
         let (Some(width), Some(height)) = (width, height) else {
             bail!("the image has no pixel size");
@@ -3032,12 +3081,15 @@ pub mod heic {
             bail!("out of memory for decode options");
         };
         // SAFETY: `source` and `options` are live.
-        let Some(image) = Owned::new(unsafe { (cg.source_create_thumbnail_at_index)(source.0, 0, options.0) }) else {
+        let Some(image) = Owned::new(unsafe { (cg.source_create_thumbnail_at_index)(source.0, index, options.0) }) else {
             bail!("the system could not decode the image");
         };
         drop((options, source, data));
         // SAFETY: `image` is a live CGImage.
-        let (w, h) = unsafe { ((cg.image_get_width)(image.0), (cg.image_get_height)(image.0)) };
+        let (w, h, alpha) =
+            unsafe { ((cg.image_get_width)(image.0), (cg.image_get_height)(image.0), (cg.image_get_alpha_info)(image.0)) };
+        // 1–4 premultiplied or straight alpha first or last, 7 alpha only; 0, 5 and 6 have none.
+        let has_alpha = says_alpha && matches!(alpha, 1..=4 | 7);
         ensure!(w > 0 && h > 0 && (w as u64).saturating_mul(h as u64) <= MAX_HEIC_PIXELS, "decoded image exceeds the pixel limit");
 
         let pixels = w * h;
@@ -3050,7 +3102,15 @@ pub mod heic {
         };
         // SAFETY: `rgb` holds `h` rows of `w * 4` bytes and outlives the context, which is released below.
         let Some(context) =
-            Owned::new(unsafe { (cg.bitmap_context_create)(rgb.as_mut_ptr().cast(), w, h, 8, w * 4, srgb.0, K_CG_IMAGE_ALPHA_NONE_SKIP_LAST) })
+            Owned::new(unsafe { (cg.bitmap_context_create)(
+                rgb.as_mut_ptr().cast(),
+                w,
+                h,
+                8,
+                w * 4,
+                srgb.0,
+                if has_alpha { K_CG_IMAGE_ALPHA_PREMULTIPLIED_LAST } else { K_CG_IMAGE_ALPHA_NONE_SKIP_LAST },
+            ) })
         else {
             bail!("could not create a drawing context");
         };
@@ -3058,6 +3118,16 @@ pub mod heic {
         // SAFETY: `context` draws into `rgb`; `image` is live.
         unsafe { (cg.context_draw_image)(context.0, rect, image.0) };
         drop((context, srgb, image));
+        if has_alpha {
+            for pixel in rgb.as_chunks_mut::<4>().0 {
+                let a = u16::from(pixel[3]);
+                if a != 0 && a != 255 {
+                    for channel in &mut pixel[..3] {
+                        *channel = ((u16::from(*channel) * 255 + a / 2) / a).min(255) as u8;
+                    }
+                }
+            }
+        }
 
         Ok((rgb, w as u32, h as u32))
     }
@@ -3126,6 +3196,39 @@ pub mod heic {
                 let reference = fileid_image::open(&bmp, &fileid_image::Limits::default()).unwrap();
                 let (width, height) = reference.dimensions();
                 assert_eq!(super::decode(&heic).unwrap(), (reference.into_rgb(), width, height));
+            }
+            let _ = std::fs::remove_dir_all(dir);
+        }
+
+        #[test]
+        fn a_transparent_heic_matches_sips_bmp() {
+            let (width, height) = (64u32, 48u32);
+            let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+            for y in 0..height {
+                for x in 0..width {
+                    pixels.extend_from_slice(&[(x * 4) as u8, (y * 5) as u8, (x + y) as u8, (x * 4) as u8]);
+                }
+            }
+            let dir = scratch();
+            let png = dir.join("source.png");
+            let heic = dir.join("photo.heic");
+            let bmp = dir.join("photo.bmp");
+            fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgba, pixels).unwrap().save(&png).unwrap();
+            if sips(&["-s", "format", "heic"], &png, &heic) && sips(&["-s", "format", "bmp"], &heic, &bmp) {
+                let reference = fileid_image::open(&bmp, &fileid_image::Limits::default()).unwrap();
+                let (width, height) = reference.dimensions();
+                let alpha: Vec<u8> = reference.data().as_chunks::<4>().0.iter().map(|pixel| pixel[3]).collect();
+                let (rgb, w, h) = super::decode(&heic).unwrap();
+                assert_eq!((w, h), (width, height));
+                let theirs = reference.into_rgb();
+                let mut worst = [0u8; 256];
+                for (i, (ours, theirs)) in rgb.as_chunks::<3>().0.iter().zip(theirs.as_chunks::<3>().0).enumerate() {
+                    for (a, b) in ours.iter().zip(theirs) {
+                        worst[usize::from(alpha[i])] = worst[usize::from(alpha[i])].max(a.abs_diff(*b));
+                    }
+                }
+                eprintln!("worst channel difference by alpha: {:?}", worst.iter().enumerate().filter(|(_, d)| **d > 0).collect::<Vec<_>>());
+                assert!(worst.iter().enumerate().all(|(a, &d)| a == 0 || u16::from(d) <= 255 / (2 * a as u16) + 1), "{worst:?}");
             }
             let _ = std::fs::remove_dir_all(dir);
         }
