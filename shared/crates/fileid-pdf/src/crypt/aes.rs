@@ -33,12 +33,8 @@ const SBOX: [u8; 256] = {
             }
         }
         let b = inverse;
-        table[x] = b
-            ^ b.rotate_left(1)
-            ^ b.rotate_left(2)
-            ^ b.rotate_left(3)
-            ^ b.rotate_left(4)
-            ^ 0x63;
+        table[x] =
+            b ^ b.rotate_left(1) ^ b.rotate_left(2) ^ b.rotate_left(3) ^ b.rotate_left(4) ^ 0x63;
         x += 1;
     }
     table
@@ -128,8 +124,10 @@ impl Aes {
         let rounds = nk + 6;
         let total = 4 * (rounds + 1);
         let mut enc: Vec<u32> = key
-            .chunks_exact(4)
-            .map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]]))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_be_bytes(*c))
             .collect();
         let mut rcon = 1u8;
         for i in nk..total {
@@ -160,24 +158,18 @@ impl Aes {
         Some(Self { enc, dec, rounds })
     }
 
-    fn load(block: &[u8], keys: &[u32]) -> [u32; 4] {
-        std::array::from_fn(|i| {
-            u32::from_be_bytes([
-                block[4 * i],
-                block[4 * i + 1],
-                block[4 * i + 2],
-                block[4 * i + 3],
-            ]) ^ keys[i]
-        })
+    fn load(block: &[u8; 16], keys: &[u32]) -> [u32; 4] {
+        let words = block.as_chunks::<4>().0;
+        std::array::from_fn(|i| u32::from_be_bytes(words[i]) ^ keys[i])
     }
 
-    fn store(state: [u32; 4], block: &mut [u8]) {
-        for (chunk, word) in block.chunks_exact_mut(4).zip(state) {
-            chunk.copy_from_slice(&word.to_be_bytes());
+    fn store(state: [u32; 4], block: &mut [u8; 16]) {
+        for (chunk, word) in block.as_chunks_mut::<4>().0.iter_mut().zip(state) {
+            *chunk = word.to_be_bytes();
         }
     }
 
-    pub fn encrypt_block(&self, block: &mut [u8]) {
+    pub fn encrypt_block(&self, block: &mut [u8; 16]) {
         let k = &self.enc;
         let mut s = Self::load(block, k);
         for r in 1..self.rounds {
@@ -199,7 +191,7 @@ impl Aes {
         Self::store(out, block);
     }
 
-    pub fn decrypt_block(&self, block: &mut [u8]) {
+    pub fn decrypt_block(&self, block: &mut [u8; 16]) {
         let k = &self.dec;
         let mut s = Self::load(block, k);
         for r in 1..self.rounds {
@@ -224,12 +216,12 @@ impl Aes {
     /// CBC encryption of whole blocks in place; a trailing partial block is left as it is.
     pub fn cbc_encrypt(&self, iv: &[u8; 16], data: &mut [u8]) {
         let mut chain = *iv;
-        for block in data.chunks_exact_mut(16) {
+        for block in data.as_chunks_mut::<16>().0 {
             for (b, c) in block.iter_mut().zip(chain) {
                 *b ^= c;
             }
             self.encrypt_block(block);
-            chain.copy_from_slice(block);
+            chain = *block;
         }
     }
 
@@ -237,9 +229,8 @@ impl Aes {
     pub fn cbc_decrypt(&self, iv: &[u8; 16], data: &mut Vec<u8>) {
         data.truncate(data.len() / 16 * 16);
         let mut chain = *iv;
-        for block in data.chunks_exact_mut(16) {
-            let mut next = [0u8; 16];
-            next.copy_from_slice(block);
+        for block in data.as_chunks_mut::<16>().0 {
+            let next = *block;
             self.decrypt_block(block);
             for (b, c) in block.iter_mut().zip(chain) {
                 *b ^= c;
@@ -261,7 +252,9 @@ pub fn decrypt_pdf(aes: &Aes, data: &[u8]) -> Vec<u8> {
         let pad = usize::from(pad);
         if (1..=16).contains(&pad)
             && pad <= out.len()
-            && out[out.len() - pad..].iter().all(|&b| usize::from(b) == pad)
+            && out[out.len() - pad..]
+                .iter()
+                .all(|&b| usize::from(b) == pad)
         {
             out.truncate(out.len() - pad);
         }
@@ -300,11 +293,11 @@ mod tests {
             ),
         ] {
             let aes = Aes::new(&unhex(key)).unwrap();
-            let mut block = plain.clone();
+            let mut block: [u8; 16] = plain.clone().try_into().unwrap();
             aes.encrypt_block(&mut block);
-            assert_eq!(block, unhex(cipher), "encrypt with {key}");
+            assert_eq!(block.to_vec(), unhex(cipher), "encrypt with {key}");
             aes.decrypt_block(&mut block);
-            assert_eq!(block, plain, "decrypt with {key}");
+            assert_eq!(block.to_vec(), plain, "decrypt with {key}");
         }
     }
 
@@ -317,7 +310,9 @@ mod tests {
     #[test]
     fn sp800_38a_cbc_aes128_vector() {
         let aes = Aes::new(&unhex("2b7e151628aed2a6abf7158809cf4f3c")).unwrap();
-        let iv: [u8; 16] = unhex("000102030405060708090a0b0c0d0e0f").try_into().unwrap();
+        let iv: [u8; 16] = unhex("000102030405060708090a0b0c0d0e0f")
+            .try_into()
+            .unwrap();
         let plain = unhex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51");
         let cipher = unhex("7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b2");
         let mut data = plain.clone();

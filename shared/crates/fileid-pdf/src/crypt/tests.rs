@@ -135,11 +135,7 @@ fn the_encryption_dictionary_itself_and_cross_reference_streams_stay_as_written(
 
 #[test]
 fn identity_crypt_filters_and_clear_metadata_skip_decryption() {
-    let file = revision3(
-        b"owner",
-        b"",
-        &[("EncryptMetadata", Object::Bool(false))],
-    );
+    let file = revision3(b"owner", b"", &[("EncryptMetadata", Object::Bool(false))]);
     let crypt = decryptor(&file).unwrap();
     let mut metadata = Dict::default();
     metadata.insert(b"Type".to_vec(), Object::Name(b"Metadata".to_vec()));

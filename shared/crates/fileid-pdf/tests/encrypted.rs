@@ -28,7 +28,11 @@ fn rc4_and_aes_files_from_other_writers_give_their_text() {
         let doc = open(name).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(doc.is_encrypted());
         assert_eq!(doc.text(1 << 20).unwrap(), "Standard handler", "{name}");
-        assert_eq!(doc.metadata().title.as_deref(), Some("Plain title"), "{name}");
+        assert_eq!(
+            doc.metadata().title.as_deref(),
+            Some("Plain title"),
+            "{name}"
+        );
     }
     for (name, revision) in [("aes256_r5.pdf", 5), ("aes256_r6.pdf", 6)] {
         let doc = open(name).unwrap_or_else(|e| panic!("{name}: {e}"));

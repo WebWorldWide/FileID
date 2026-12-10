@@ -68,7 +68,9 @@ impl Decryptor {
         let (strings, streams) = match version {
             1 | 2 => (Method::Rc4, Method::Rc4),
             4 | 5 => {
-                let cf = get("CF").and_then(|o| o.as_dict().cloned()).unwrap_or_default();
+                let cf = get("CF")
+                    .and_then(|o| o.as_dict().cloned())
+                    .unwrap_or_default();
                 let method = |key: &str| crypt_filter(&cf, get(key).as_ref(), p.resolve);
                 (method("StrF")?, method("StmF")?)
             }
@@ -103,7 +105,11 @@ impl Decryptor {
             _ => return Err(PdfError::Encrypted),
         };
         let per_object_keys = revision <= 4;
-        let aes = if per_object_keys { None } else { Aes::new(&key) };
+        let aes = if per_object_keys {
+            None
+        } else {
+            Aes::new(&key)
+        };
         Ok(Self {
             key,
             aes,
@@ -224,7 +230,12 @@ fn crypt_filter(
         .map(resolve)
         .and_then(|o| o.as_dict().cloned())
         .ok_or(PdfError::Encrypted)?;
-    match filter.get("CFM").map(resolve).as_ref().and_then(Object::as_name) {
+    match filter
+        .get("CFM")
+        .map(resolve)
+        .as_ref()
+        .and_then(Object::as_name)
+    {
         None | Some(b"None") => Ok(Method::Identity),
         Some(b"V2") => Ok(Method::Rc4),
         Some(b"AESV2" | b"AESV3") => Ok(Method::Aes),
@@ -252,7 +263,10 @@ fn has_identity_crypt_filter(dict: &Dict, resolve: &dyn Fn(&Object) -> Object) -
         .as_ref()
         .and_then(Object::as_dict)
         .and_then(|d| d.get("Name").map(resolve));
-    matches!(name.as_ref().and_then(Object::as_name), None | Some(b"Identity"))
+    matches!(
+        name.as_ref().and_then(Object::as_name),
+        None | Some(b"Identity")
+    )
 }
 
 struct Revision4<'a> {
