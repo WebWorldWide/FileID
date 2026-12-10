@@ -224,7 +224,11 @@ jobs:
           Write-Host "All source URLs are on the allowlist. ✅"
 
       - name: Build (release)
-        run: cargo build --release --target ${{ matrix.target }}
+        # remap-paths keeps the runner's home and checkout paths out of the binary the privacy scan checks.
+        shell: pwsh
+        run: |
+          . "$env:GITHUB_WORKSPACE/shared/scripts/remap-paths.ps1"
+          cargo build --release --target ${{ matrix.target }} --config $FileIDCargoRemap
 
       - name: Assert the release binary carries no symbol table
         shell: bash

@@ -82,7 +82,10 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Build (release)
-        run: cargo build --release
+        # remap-paths keeps the runner's home and checkout paths out of the binary the privacy scan checks.
+        run: |
+          source "$GITHUB_WORKSPACE/shared/scripts/remap-paths.sh"
+          cargo build --release --config "$FILEID_CARGO_REMAP"
 
       - name: Strip and assert the symbol table is gone
         run: sh "$GITHUB_WORKSPACE/shared/scripts/strip-release.sh" target/release/FileIDEngine
@@ -303,5 +306,6 @@ jobs:
       - name: Privacy — telemetry-string scan
         run: |
           set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/shared/scripts/check_binary_privacy.py" \
+          # A debug build keeps absolute paths in its debug info and never ships; Flatpak's release build is checked for them.
+          python3 "$GITHUB_WORKSPACE/shared/scripts/check_binary_privacy.py" --allow-build-paths \
             target/debug/fileid-linux

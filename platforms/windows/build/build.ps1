@@ -67,6 +67,11 @@ if ($WipeDb) {
 Push-Location $EngineDir
 try {
     $profileArgs = if ($Release) { @("--release") } else { @() }
+    if ($Release) {
+        # Release binaries name their sources fileid/…, cargo/… or ~/…, never this machine's home folder or checkout.
+        . (Join-Path $PSScriptRoot "..\..\..\shared\scripts\remap-paths.ps1")
+        $profileArgs += @("--config", $FileIDCargoRemap)
+    }
     Write-Host "Building FileIDEngine ($([IO.Path]::Combine('release', 'x86_64-pc-windows-msvc')))..." -ForegroundColor Cyan
     cargo build @profileArgs --target x86_64-pc-windows-msvc
 

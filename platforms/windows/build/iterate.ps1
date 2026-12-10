@@ -45,7 +45,9 @@ function Assert($name, [bool]$cond, $detail = "") {
 if (-not $SkipBuild) {
     Step "Building engine + app"
     Push-Location $EngineDir
-    try { & cargo build --release --target x86_64-pc-windows-msvc 2>&1 | Select-Object -Last 3 }
+    # The privacy gate below fails on this machine's home or checkout path; remap-paths keeps them out.
+    . (Join-Path $RepoRoot "shared\scripts\remap-paths.ps1")
+    try { & cargo build --release --target x86_64-pc-windows-msvc --config $FileIDCargoRemap 2>&1 | Select-Object -Last 3 }
     finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { Fail "engine build failed"; exit 2 }
     OK "engine binary built"
