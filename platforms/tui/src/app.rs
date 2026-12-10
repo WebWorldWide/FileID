@@ -384,6 +384,14 @@ impl App {
             }
             return;
         }
+        // Alt+letter (a terminal sends ESC then the letter) is bound to nothing, and acting on the bare letter
+        // made Alt+q quit and Alt+D start a download.
+        if mods.contains(KeyModifiers::ALT)
+            && !mods.contains(KeyModifiers::CONTROL)
+            && matches!(code, KeyCode::Char(_))
+        {
+            return;
+        }
         if self.download_offer.is_some() {
             match code {
                 KeyCode::Enter | KeyCode::Char('y' | 'Y') => {
@@ -1358,6 +1366,27 @@ mod tests {
         );
         assert_eq!(app.search, "e", "AltGr text must survive");
         assert!(!app.should_quit, "AltGr+C must not quit");
+    }
+
+    #[test]
+    fn alt_letters_do_not_act_as_the_bare_letter() {
+        let mut app = app_with_files(3);
+        for key in ['q', 's', 'D', 'r', '2', '/', '?'] {
+            app.on_key(KeyCode::Char(key), KeyModifiers::ALT);
+        }
+        assert!(!app.should_quit, "Alt+q must not quit");
+        assert!(app.browser.is_none() && app.download_offer.is_none() && !app.show_help);
+        assert!(!app.search_active && !app.reload_requested && app.tab == Tab::Library);
+        app.on_key(KeyCode::Char('/'), KeyModifiers::NONE);
+        app.on_key(KeyCode::Char('x'), KeyModifiers::ALT);
+        app.on_key(KeyCode::Char('é'), KeyModifiers::NONE);
+        assert_eq!(
+            app.search, "é",
+            "Alt+x types nothing; plain text still does"
+        );
+        app.on_key(KeyCode::Esc, KeyModifiers::NONE);
+        app.on_key(KeyCode::Char('q'), KeyModifiers::NONE);
+        assert!(app.should_quit, "plain q still quits");
     }
 
     #[test]
