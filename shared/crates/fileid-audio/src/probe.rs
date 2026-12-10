@@ -41,70 +41,81 @@ const MPA_MARKERS: [[u8; 2]; 18] = [
     [0xff, 0xe3],
 ];
 
-fn markers() -> Vec<(Kind, Vec<&'static [u8]>)> {
-    let mpa: Vec<&'static [u8]> = MPA_MARKERS.iter().map(|m| m.as_slice()).collect();
-    vec![
-        (Kind::Adts, vec![&[0xff, 0xf1]]),
-        (Kind::Caf, vec![b"caff"]),
-        (Kind::Flac, vec![b"fLaC"]),
-        (Kind::Mp4, vec![b"ftyp"]),
-        (Kind::Mpa, mpa),
-        (Kind::Aiff, vec![b"FORM"]),
-        (Kind::Wave, vec![b"RIFF"]),
-        (Kind::Ogg, vec![b"OggS"]),
-        (Kind::Mkv, vec![b"\x1a\x45\xdf\xa3"]),
-        (Kind::Id3, vec![b"ID3"]),
-    ]
+type Table = [(Kind, &'static [&'static [u8]])];
+
+const MPA: [&[u8]; 18] = {
+    let mut out: [&[u8]; 18] = [&[]; 18];
+    let mut i = 0;
+    while i < MPA_MARKERS.len() {
+        out[i] = &MPA_MARKERS[i];
+        i += 1;
+    }
+    out
+};
+
+static MARKERS: [(Kind, &[&[u8]]); 10] = [
+    (Kind::Adts, &[&[0xff, 0xf1]]),
+    (Kind::Caf, &[b"caff"]),
+    (Kind::Flac, &[b"fLaC"]),
+    (Kind::Mp4, &[b"ftyp"]),
+    (Kind::Mpa, &MPA),
+    (Kind::Aiff, &[b"FORM"]),
+    (Kind::Wave, &[b"RIFF"]),
+    (Kind::Ogg, &[b"OggS"]),
+    (Kind::Mkv, &[b"\x1a\x45\xdf\xa3"]),
+    (Kind::Id3, &[b"ID3"]),
+];
+
+const fn fnv1a(key: [u8; 2]) -> u32 {
+    let mut s = 0x811c_9dc5u32;
+    let mut i = 0;
+    while i < 2 {
+        s = (s ^ key[i] as u32).wrapping_mul(0x0100_0193);
+        i += 1;
+    }
+    s
 }
 
-fn fnv1a(key: [u8; 2]) -> u32 {
-    key.iter()
-        .fold(0x811c_9dc5u32, |s, b| (s ^ u32::from(*b)).wrapping_mul(0x0100_0193))
-}
-
-fn bloom_indices(key: [u8; 2]) -> [usize; 3] {
+const fn bloom_indices(key: [u8; 2]) -> [usize; 3] {
     let hash = fnv1a(key);
     let h0 = (hash >> 16) as u16;
     let h1 = hash as u16;
     let m = FILTER_BITS - 1;
     [
-        usize::from(h0) & m,
-        usize::from(h0.wrapping_add(h1)) & m,
-        usize::from(h0.wrapping_add(h1.wrapping_mul(2))) & m,
+        h0 as usize & m,
+        h0.wrapping_add(h1) as usize & m,
+        h0.wrapping_add(h1.wrapping_mul(2)) as usize & m,
     ]
 }
 
-struct Filter {
-    bits: Vec<u64>,
-}
-
-impl Filter {
-    fn new(table: &[(Kind, Vec<&'static [u8]>)]) -> Self {
-        let mut bits = vec![0u64; FILTER_BITS >> 6];
-        for (_, ms) in table {
-            for m in ms {
-                for i in bloom_indices([m[0], m[1]]) {
-                    bits[i >> 6] |= 1 << (i & 63);
-                }
+static FILTER: [u64; FILTER_BITS >> 6] = {
+    let mut bits = [0u64; FILTER_BITS >> 6];
+    let mut t = 0;
+    while t < MARKERS.len() {
+        let ms = MARKERS[t].1;
+        let mut m = 0;
+        while m < ms.len() {
+            let idx = bloom_indices([ms[m][0], ms[m][1]]);
+            let mut k = 0;
+            while k < 3 {
+                bits[idx[k] >> 6] |= 1 << (idx[k] & 63);
+                k += 1;
             }
+            m += 1;
         }
-        Self { bits }
+        t += 1;
     }
+    bits
+};
 
-    fn may_contain(&self, key: [u8; 2]) -> bool {
-        bloom_indices(key)
-            .iter()
-            .all(|i| self.bits[i >> 6] & (1 << (i & 63)) != 0)
-    }
+fn may_contain(key: [u8; 2]) -> bool {
+    bloom_indices(key)
+        .iter()
+        .all(|i| FILTER[i >> 6] & (1 << (i & 63)) != 0)
 }
 
 /// The next marker at or after `from`: its offset and kind, or `Err` when the scan fails.
-fn next_marker<R: Read + Seek>(
-    inp: &mut Input<R>,
-    from: u64,
-    filter: &Filter,
-    table: &[(Kind, Vec<&'static [u8]>)],
-) -> Res<(u64, Kind)> {
+fn next_marker<R: Read + Seek>(inp: &mut Input<R>, from: u64, table: &Table) -> Res<(u64, Kind)> {
     let mut win = 0u16;
     let mut count = 0u64;
     loop {
@@ -116,12 +127,12 @@ fn next_marker<R: Read + Seek>(
         if count > SEARCH_LIMIT {
             return Err(crate::Bad);
         }
-        if filter.may_contain(win.to_be_bytes()) {
+        if may_contain(win.to_be_bytes()) {
             let mut context = [0u8; 16];
             context[..2].copy_from_slice(&win.to_be_bytes());
             inp.fill(from + count, &mut context[2..]).ok_or(crate::Bad)?;
             for (kind, ms) in table {
-                for m in ms {
+                for m in *ms {
                     if context[..m.len()] == **m {
                         return Ok(((from + count).saturating_sub(2), *kind));
                     }
@@ -147,12 +158,10 @@ fn run_format<R: Read + Seek>(inp: &mut Input<R>, kind: Kind, at: u64) -> Res<Ve
 }
 
 pub(crate) fn probe<R: Read + Seek>(inp: &mut Input<R>) -> Res<Vec<Tag>> {
-    let table = markers();
-    let filter = Filter::new(&table);
     let mut pos = 0u64;
     let mut leading: Option<Vec<Tag>> = None;
     loop {
-        let (at, kind) = next_marker(inp, pos, &filter, &table)?;
+        let (at, kind) = next_marker(inp, pos, &MARKERS)?;
         if kind == Kind::Id3 {
             let (tags, end) = id3v2::read(inp, at)?;
             if leading.is_none() {
@@ -161,8 +170,14 @@ pub(crate) fn probe<R: Read + Seek>(inp: &mut Input<R>) -> Res<Vec<Tag>> {
             pos = end;
             continue;
         }
-        let mut out = leading.unwrap_or_default();
-        out.extend(run_format(inp, kind, at)?);
+        let found = run_format(inp, kind, at)?;
+        let mut out = match leading {
+            Some(mut leading) if !leading.is_empty() => {
+                leading.extend(found);
+                leading
+            }
+            _ => found,
+        };
         if matches!(kind, Kind::Mpa | Kind::Adts) {
             id3v1::fill_missing(inp, &mut out);
         }

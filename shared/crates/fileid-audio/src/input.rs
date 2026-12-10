@@ -47,6 +47,14 @@ impl<R: Read + Seek> Input<R> {
             return None;
         }
         if buf.len() <= 64 {
+            if buf.is_empty() {
+                return Some(());
+            }
+            self.byte(off)?;
+            if let Some(held) = self.held(off, buf.len()) {
+                buf.copy_from_slice(held);
+                return Some(());
+            }
             for (i, slot) in buf.iter_mut().enumerate() {
                 *slot = self.byte(off + i as u64)?;
             }
@@ -54,6 +62,12 @@ impl<R: Read + Seek> Input<R> {
         }
         self.r.seek(SeekFrom::Start(off)).ok()?;
         self.r.read_exact(buf).ok()
+    }
+
+    /// The `n` bytes at `off` when the block already holds all of them; never reads.
+    pub(crate) fn held(&self, off: u64, n: usize) -> Option<&[u8]> {
+        let rel = usize::try_from(off.checked_sub(self.block_start)?).ok()?;
+        self.block.get(rel..rel.checked_add(n)?)
     }
 
     pub(crate) fn read(&mut self, off: u64, n: usize) -> Option<Vec<u8>> {
