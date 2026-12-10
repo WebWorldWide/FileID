@@ -77,7 +77,7 @@ impl SleepAssertion {
         let reason = CString::new(reason.replace('\0', " ")).ok()?;
         // SAFETY: `reason` is a valid NUL-terminated string for the call.
         let id = unsafe { ffi::fileid_apple_sleep_begin(reason.as_ptr()) };
-        (id != 0).then_some(Self(id))
+        (id != 0).then(|| Self(id))
     }
 }
 

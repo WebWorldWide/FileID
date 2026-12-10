@@ -12,6 +12,45 @@
 - **Same tags.** Byte-identical dumps before and after on the 251 corpus files and the 368 Adlon copies. A scratch differential test (old crate against new, from memory and through a reader that returns 7 bytes per read) gave 300,000 of 300,000 identical mutants, plus 300,000 random buffers seeded with marker prefixes. Release fuzz with 1,000,000 mutants passes.
 - **Adlon.** Mounted read-only throughout; it holds no AIFF or AIFC file (`find -iname '*.aif*'` prints nothing), so the real-file check used MP3/FLAC/M4A/WAV copies, which use the changed ID3v2 and probe paths. Stat manifests differ only in the inode of 8 empty files: exFAT gives empty files no cluster, so fskit makes up a new inode for them on each lookup. Size, mtime and mode of all 190,125 entries are unchanged.
 - Checks: fmt, clippy `-D warnings`, crate tests (debug and release), engine `audio_meta` tests.
+## 2026-12-09 — Plain Mac engine decodes HEIC through pooled ImageIO workers, not `sips` (`agent/imageio-heic`)
+
+- **The crash that held it back was ours.** The in-process ImageIO lead (`NEXT.md`) trapped on a truncated HEIC in `CFRelease(NULL)`. The cause was `Owned::new`'s `(!object.is_null()).then_some(Self(object))`: `then_some` builds its argument eagerly, so every NULL that ImageIO returned became an `Owned(NULL)` that was dropped at once. Swift never hit it. The new test `every_truncation_and_garbage_is_an_error_not_a_crash` decodes every prefix and every byte flip of a real HEIC, and it traps (SIGTRAP) if the eager form comes back. `SleepAssertion::begin` had the same shape (harmless there, because the adapter ignores id 0) and is lazy now.
+- **Why not in process.** Fully in process, the folder scanned in 60–63 s, but the engine peaked at 4.7–5.1 GB RSS. ImageIO's freed buffers, about 26 MB each and of varying sizes, pile up in malloc's large-block cache. `malloc_zone_pressure_relief` frees 0 bytes of it, and neither an autorelease pool nor ImageIO's cache options change it. With `MallocLargeCache=0` the footprint stays at 7–58 MB, for 3% more time per decode.
+- **What ships.** `shell::heic::decode` hands each file to a worker copy of the engine (`FileIDEngine --decode-heic`):
+  - Each worker is started with `MallocLargeCache=0`, reads paths on stdin and returns the RGB frame on stdout.
+  - Workers are kept for the next file, because a fresh process costs about 115 ms more per HEIC (345 against 229 ms), which is ImageIO's first-decode setup. Up to 16 stay idle; each exits after 30 s without work, and the engine stops reusing one after 25 s.
+  - A decode is limited to 60 s. A worker that dies is replaced, so an ImageIO crash or hang stays out of the engine, as it did with `sips`.
+  - ImageIO and CoreGraphics are opened with `dlopen` in the worker, so the engine links the same two frameworks as before.
+  - The pixels are those `sips -s format bmp` wrote: the test `matches_sips_bmp_pixel_for_pixel` checks this, and the lead had matched 400 Adlon HEICs bit for bit.
+  - The engine registers itself as the worker in `main`, in both the plain and the app-hosted (`apple-adapters`) build, and a worker ends with `_exit` because MLX's destructors crash on a normal exit. Any other host of the library (unit tests, the GTK app's thumbnails) decodes in process.
+- **Measured** on `/Volumes/Adlon/File Cabinet/Adam/2024/Photos` (857 files, 719 HEIC; no models; M1 Pro, 16 GB; final binary, 3 alternating pairs, load 5–6):
+
+  | | `sips` (main) | Workers |
+  |---|---:|---:|
+  | Wall | 106.7–109.3 s | 63.9–64.1 s (1.67x) |
+  | Engine peak footprint | 821–915 MB | 543–623 MB |
+  | Peak footprint, engine + children (summed, sampled every 0.1 s) | 1,583–1,668 MB | 1,522–1,581 MB |
+  | CPU, engine + children | 198–199 s (`time`, includes the sampler) | 127–131 s (sampled) |
+  | Catalog rows (path, size, kind, perceptual hash, content hash, dates, camera, failures) | 955 | identical |
+
+  Summed RSS of the tree is higher with workers (6.6 GB against 1.5–1.8 GB), because each worker maps the HEVC decoder's shared memory and RSS counts it once per process. Footprint, which counts each page once, is lower.
+- **Not better, with numbers.** The stripped engine is 26,240 bytes larger (18,816,560 against 18,790,320, +0.14%). Idle footprint is 6.75 against 6.45 MB (25 runs each). That shift is binary layout, not the change: main with only an unused 26 KB static added idles at 6.71 MB. Spawn-to-ready time is unchanged (22.4 against 22.2 ms median).
+- **Tried and dropped.** A one-shot worker per file: 94 s (115 ms of ImageIO setup each time). Streaming RGB from the worker in slices: 68 s, and no lower peak. Drawing in strips: identical pixels, 1.5–3x slower, because CoreGraphics converts the whole image for every strip.
+- **Independent review, fixed.**
+  - The app's engine (`apple-adapters`) decoded in process: it now registers workers too.
+  - Exited idle workers stayed as zombies until the next HEIC: a reaper thread now drops them, gone 35 s after a burst in a live check.
+  - The decode used image 0, not `CGImageSourceGetPrimaryImageIndex`.
+  - `tests/heic_worker.rs` did not build without the `ml` and `audio` features.
+  - A transparent HEIC was drawn over black. It now keeps straight colour within rounding (`a_transparent_heic_matches_sips_bmp`: exact at full alpha, within 255/(2a)+1 below). Fully transparent pixels read black where `sips` kept the hidden colour.
+  - Phone HEICs decode as premultiplied RGBA yet leave `kCGImagePropertyHasAlpha` out (all 719 here), so only files that set it take the straight-colour path.
+  - The stripped binary is now 18,834,000 bytes (+43,680 against main, +0.23%).
+  - Rows on the folder are still identical to main.
+  - Timing is unchanged against the first version. Three alternating pairs at load 3–5 gave 64.3–64.5 s against 63.7–67.6 s wall and 126.7–127.7 against 126.6–127.2 s CPU. Engine peak footprint was 532–666 against 548–622 MB.
+- **Egress pin.** `shell/mod.rs` is pinned by digest in `check_runtime_egress.py`. The owner approved refreshing it on 2026-12-10, after the review (it adds a child process that re-runs the engine's own path, and no network code).
+- **Checks.**
+  - The engine's `cargo test` passes: 2,219 library tests, plus three new worker tests in `tests/heic_worker.rs` that run the real binary (frame equal to in process, refusals, reuse after a refusal).
+  - `clippy --all-targets -D warnings` is clean, also with `apple-adapters` for the library, and `fmt` is clean.
+  - Adlon stayed mounted read-only. Stat manifests of the folder (1,230 entries) were identical before and after every pass.
 ## 2026-12-10 — Dependency inventory; `webpki-roots` removed (`agent/deps-next`)
 
 - **Inventory** (`~/FileIDDev/briefs/i6/deps-inventory.md`): every third-party package in the shipped products. Linked into the engine, CLI and TUI: 18 crates on macOS, 14 on Linux, 23 on Windows; GTK app 48 on Linux; Mac app 4 Swift packages; Windows app 3 NuGet references (+ WebView2 transitively). All are kept by rule (rustls/ring closure, the OS trust-store loader, libc, windows-rs, gtk-rs, MLX, WindowsAppSDK/Win2D) except `webpki-roots`.
