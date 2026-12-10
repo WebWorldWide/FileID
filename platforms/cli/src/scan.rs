@@ -385,13 +385,6 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
 
     let mut conn = fileid_engine::db::open_writer(&ctx.db)
         .with_context(|| format!("opening library db at {}", ctx.db.display()))?;
-    // A scan killed mid-run (Ctrl-C) never stamps its location, which then reads as scanning forever. `open_writer`
-    // already treats every `running` scan session as orphaned (one writer per library); locations get the same rule.
-    conn.execute(
-        "UPDATE library_roots SET last_status='cancelled' WHERE last_status='running'",
-        [],
-    )
-    .context("clearing scans that were interrupted")?;
     let now = now_unix();
     let started = Instant::now();
     fileid_engine::scan_roots::record_library_root_started(&conn, &root_abs, now, None)
@@ -1422,7 +1415,7 @@ mod tests {
     }
 
     #[test]
-    fn a_location_left_running_by_a_killed_scan_is_marked_cancelled_by_the_next_scan() {
+    fn a_location_left_running_by_a_killed_scan_is_marked_failed_by_the_next_scan() {
         let (temp, root, ctx) = test_layout("interrupted");
         std::fs::write(root.join("note.txt"), "text").unwrap();
         let other = temp.join("other");
@@ -1442,7 +1435,7 @@ mod tests {
             )
             .unwrap()
         };
-        assert_eq!(status(&other_abs), (Some("cancelled".to_string()), None));
+        assert_eq!(status(&other_abs), (Some("failed".to_string()), None));
         assert_eq!(
             status(&canonical_root(&root).unwrap()).0.as_deref(),
             Some("completed")
