@@ -71,7 +71,7 @@ pub struct Output {
 }
 
 /// Widest tile of a turned or mirrored strip, in pixels: a multiple of the colour kernel's 16 pixels.
-const TILE: usize = 96;
+const TILE: usize = 384;
 
 pub struct Pipeline {
     pub comps: Vec<PComp>,
@@ -86,6 +86,8 @@ pub struct Pipeline {
     tile: Vec<MaybeUninit<u8>>,
     tile_w: usize,
     tile_rows: usize,
+    /// Rows already in their oriented place.
+    placed: usize,
     lines: Vec<Vec<u8>>,
     sums: Vec<u16>,
     strip_out_rows: usize,
@@ -161,12 +163,13 @@ impl Pipeline {
         }
         let strip_out_rows = vmax * scale;
         // A quarter turn writes each input row down an output column. Tiles of a strip's rows place a run of pixels in
-        // each output row at once instead of one; a tile holds no more than the one converted row it replaces.
+        // each output row at once instead of one; a tile holds no more than the one converted row it replaces. Strips
+        // of one or two rows (eighth scale, or quarter scale with no vertical subsampling) stay rows.
         let (tile_w, tile_rows) = match orientation {
             Orientation::Upright | Orientation::FlipVertical => (out_w, 0),
             Orientation::FlipHorizontal | Orientation::Rotate180 => (TILE.min(out_w), 1),
             _ => match TILE.min(out_w / strip_out_rows) / 16 * 16 {
-                tile_w if tile_w > 0 && strip_out_rows > 1 => (tile_w, strip_out_rows),
+                tile_w if tile_w > 0 && strip_out_rows % 4 == 0 => (tile_w, strip_out_rows),
                 _ => (out_w, 1),
             },
         };
@@ -181,10 +184,11 @@ impl Pipeline {
             total,
             out: {
                 let mut out = Vec::with_capacity(frame_capacity(total));
-                // Turned rows land all over the frame; clearing it first faults its pages in order, which is faster
-                // than faulting each in where a row's pixels first land.
-                if orientation != Orientation::Upright {
-                    out.resize(total, 0);
+                // Turned rows placed one at a time land all over the frame; clearing it first faults its pages in order,
+                // which is faster than faulting each in where a row's pixels first land. Tiles, and rows that stay rows,
+                // write every byte of the frame without it.
+                if orientation.swaps_axes() && tile_rows == 1 {
+                    out.spare_capacity_mut()[..total].fill(MaybeUninit::new(0));
                 }
                 out
             },
@@ -192,6 +196,7 @@ impl Pipeline {
             tile: vec![MaybeUninit::uninit(); tile_w * tile_rows * channels],
             tile_w,
             tile_rows,
+            placed: 0,
             lines: (0..geometry.len()).map(|_| vec![0; line_len + 32]).collect(),
             sums: vec![0; line_len + 40],
             strip_out_rows,
@@ -218,7 +223,25 @@ impl Pipeline {
     }
 
     pub fn into_output(mut self) -> Vec<u8> {
-        self.out.resize(self.total, 0);
+        if self.orientation == Orientation::Upright {
+            self.out.resize(self.total, 0);
+            return self.out;
+        }
+        // Rows that never arrived (a truncated file) come out as zeros, so every byte of the frame is written.
+        let channels = self.transform.channels();
+        let (origin, x_step, y_step) = steps(self.orientation, self.out_w, self.out_h);
+        let frame = &mut self.out.spare_capacity_mut()[..self.total];
+        for y in self.placed..self.out_h {
+            for x in 0..self.out_w {
+                let at = (origin + x as isize * x_step + y as isize * y_step) as usize * channels;
+                frame[at..at + channels].fill(MaybeUninit::new(0));
+            }
+        }
+        // SAFETY: rows `0..out_h` were each placed once, and an orientation maps them onto every byte of the frame.
+        #[allow(unsafe_code)]
+        unsafe {
+            self.out.set_len(self.total)
+        };
         self.out
     }
 
@@ -229,6 +252,7 @@ impl Pipeline {
             for y in y0..y1 {
                 self.convert_row(y);
             }
+            self.placed = y1;
             return;
         }
         let Pipeline {
@@ -241,6 +265,8 @@ impl Pipeline {
             tile,
             tile_w,
             tile_rows,
+            placed,
+            total,
             lines,
             sums,
             ..
@@ -248,6 +274,8 @@ impl Pipeline {
         let (out_w, out_h, tile_w, tile_rows) = (*out_w, *out_h, *tile_w, *tile_rows);
         let channels = transform.channels();
         let (origin, x_step, y_step) = steps(*orientation, out_w, out_h);
+        *placed = y1;
+        let out = &mut out.spare_capacity_mut()[..*total];
         for ty in (y0..y1).step_by(tile_rows) {
             let ty1 = (ty + tile_rows).min(y1);
             for x0 in (0..out_w).step_by(tile_w) {
@@ -305,11 +333,11 @@ impl Pipeline {
                 out.set_len(out.len() + row_len)
             };
         } else {
-            let row = &mut out[(*out_h - 1 - y) * row_len..][..row_len];
-            // SAFETY: `MaybeUninit<u8>` has the layout of `u8`, and the conversion writes only initialised bytes.
-            #[allow(unsafe_code)]
-            let row = unsafe { &mut *(core::ptr::from_mut(row) as *mut [MaybeUninit<u8>]) };
-            convert(*transform, &src, row);
+            convert(
+                *transform,
+                &src,
+                &mut out.spare_capacity_mut()[(*out_h - 1 - y) * row_len..][..row_len],
+            );
         }
     }
 }
@@ -379,14 +407,14 @@ fn steps(orientation: Orientation, w: usize, h: usize) -> (isize, isize, isize) 
 }
 
 /// Copies a tile of rows of `n` pixels, whose first pixel goes to output pixel `first`, to its oriented place.
-fn place<const C: usize>(px: &[u8], n: usize, out: &mut [u8], first: isize, x_step: isize, y_step: isize) {
+fn place<const C: usize>(px: &[u8], n: usize, out: &mut [MaybeUninit<u8>], first: isize, x_step: isize, y_step: isize) {
     let px = px.as_chunks::<C>().0;
     let out = out.as_chunks_mut::<C>().0;
     if y_step.abs() == 1 {
         // Turned: each column of the tile is one run of an output row.
         let m = px.len() / n;
         #[cfg(target_arch = "aarch64")]
-        let done = if C == 3 && m % 8 == 0 {
+        let done = if C == 3 && m % 4 == 0 {
             neon::turn_rgb(px.as_flattened(), n, m, out.as_flattened_mut(), first, x_step, y_step)
         } else {
             0
@@ -398,11 +426,11 @@ fn place<const C: usize>(px: &[u8], n: usize, out: &mut [u8], first: isize, x_st
             let column = px[x..].iter().step_by(n);
             if y_step > 0 {
                 for (d, s) in out[at as usize..][..m].iter_mut().zip(column) {
-                    *d = *s;
+                    *d = s.map(MaybeUninit::new);
                 }
             } else {
                 for (d, s) in out[(at + 1) as usize - m..][..m].iter_mut().rev().zip(column) {
-                    *d = *s;
+                    *d = s.map(MaybeUninit::new);
                 }
             }
         }
@@ -410,10 +438,12 @@ fn place<const C: usize>(px: &[u8], n: usize, out: &mut [u8], first: isize, x_st
         for (r, row) in px.chunks_exact(n).enumerate() {
             let at = first + r as isize * y_step;
             if x_step > 0 {
-                out[at as usize..][..n].copy_from_slice(row);
+                out[at as usize..][..n]
+                    .as_flattened_mut()
+                    .write_copy_of_slice(row.as_flattened());
             } else {
                 for (d, s) in out[(at + 1) as usize - n..][..n].iter_mut().rev().zip(row) {
-                    *d = *s;
+                    *d = s.map(MaybeUninit::new);
                 }
             }
         }
@@ -424,6 +454,7 @@ fn place<const C: usize>(px: &[u8], n: usize, out: &mut [u8], first: isize, x_st
 #[allow(unsafe_code)]
 mod neon {
     use core::arch::aarch64::*;
+    use core::mem::MaybeUninit;
 
     /// Transposes an 8x8 block of bytes: lane `k` of row `r` becomes lane `r` of row `k`.
     #[inline(always)]
@@ -452,12 +483,23 @@ mod neon {
         }
     }
 
-    /// `place` for a turned tile of RGB pixels, `m` rows (a multiple of 8) of `n`, in blocks of 8x8 pixels. Returns
-    /// how many leading columns it placed.
-    pub fn turn_rgb(px: &[u8], n: usize, m: usize, out: &mut [u8], first: isize, x_step: isize, y_step: isize) -> usize {
+    /// `place` for a turned tile of RGB pixels, `m` rows (a multiple of 4) of `n`, in blocks of 8 pixels by 8 or 4
+    /// rows. Returns how many leading columns it placed.
+    pub fn turn_rgb(
+        px: &[u8],
+        n: usize,
+        m: usize,
+        out: &mut [MaybeUninit<u8>],
+        first: isize,
+        x_step: isize,
+        y_step: isize,
+    ) -> usize {
         let done = n / 8 * 8;
         for x in (0..done).step_by(8) {
-            for r0 in (0..m).step_by(8) {
+            if m % 8 != 0 {
+                turn_rgb_8x4(px, n, x, m - 4, out, first, x_step, y_step);
+            }
+            for r0 in (0..m / 8 * 8).step_by(8) {
                 let rows: [uint8x8x3_t; 8] = core::array::from_fn(|r| {
                     let src = &px[((r0 + r) * n + x) * 3..][..24];
                     // SAFETY: `src` holds the 24 bytes read.
@@ -472,17 +514,80 @@ mod neon {
                     unsafe {
                         if y_step > 0 {
                             let dst = &mut out[(at as usize + r0) * 3..][..24];
-                            vst3_u8(dst.as_mut_ptr(), uint8x8x3_t(red[k], green[k], blue[k]));
+                            vst3_u8(dst.as_mut_ptr().cast(), uint8x8x3_t(red[k], green[k], blue[k]));
                         } else {
                             let dst = &mut out[(at as usize - r0 - 7) * 3..][..24];
                             let px = uint8x8x3_t(vrev64_u8(red[k]), vrev64_u8(green[k]), vrev64_u8(blue[k]));
-                            vst3_u8(dst.as_mut_ptr(), px);
+                            vst3_u8(dst.as_mut_ptr().cast(), px);
                         }
                     }
                 }
             }
         }
         done
+    }
+
+    /// Places the 8 pixels by 4 rows of a turned RGB tile at column `x` and row `r0`.
+    #[allow(clippy::too_many_arguments)]
+    #[inline(always)]
+    fn turn_rgb_8x4(
+        px: &[u8],
+        n: usize,
+        x: usize,
+        r0: usize,
+        out: &mut [MaybeUninit<u8>],
+        first: isize,
+        x_step: isize,
+        y_step: isize,
+    ) {
+        // Byte `i` of a column pair's table is red, green, then blue of lane `i % 8`; lanes 0-3 are rows 0-3 of column
+        // k and lanes 4-7 those of column k + 4.
+        const DOWN: [[u8; 16]; 2] = [
+            [0, 8, 16, 1, 9, 17, 2, 10, 18, 3, 11, 19, 0, 0, 0, 0],
+            [4, 12, 20, 5, 13, 21, 6, 14, 22, 7, 15, 23, 0, 0, 0, 0],
+        ];
+        const UP: [[u8; 16]; 2] = [
+            [3, 11, 19, 2, 10, 18, 1, 9, 17, 0, 8, 16, 0, 0, 0, 0],
+            [7, 15, 23, 6, 14, 22, 5, 13, 21, 4, 12, 20, 0, 0, 0, 0],
+        ];
+        // SAFETY: NEON is baseline on aarch64; each load reads the 24 bytes of the slice it is given, each store writes
+        // within the 12 bytes of its slice.
+        unsafe {
+            let rows: [uint8x8x3_t; 4] = core::array::from_fn(|r| vld3_u8(px[((r0 + r) * n + x) * 3..][..24].as_ptr()));
+            // Two rounds of an 8x8 transpose leave rows 0-3 of columns k and k + 4 in pair k.
+            let pairs = |c: [uint8x8_t; 4]| {
+                let (p0, p1) = (vtrn1_u8(c[0], c[1]), vtrn2_u8(c[0], c[1]));
+                let (p2, p3) = (vtrn1_u8(c[2], c[3]), vtrn2_u8(c[2], c[3]));
+                let h = vreinterpret_u16_u8;
+                let b = vreinterpret_u8_u16;
+                [
+                    b(vtrn1_u16(h(p0), h(p2))),
+                    b(vtrn1_u16(h(p1), h(p3))),
+                    b(vtrn2_u16(h(p0), h(p2))),
+                    b(vtrn2_u16(h(p1), h(p3))),
+                ]
+            };
+            let red = pairs(core::array::from_fn(|r| rows[r].0));
+            let green = pairs(core::array::from_fn(|r| rows[r].1));
+            let blue = pairs(core::array::from_fn(|r| rows[r].2));
+            let order = if y_step > 0 { &DOWN } else { &UP };
+            for k in 0..4 {
+                let table = uint8x16x2_t(vcombine_u8(red[k], green[k]), vcombine_u8(blue[k], vdup_n_u8(0)));
+                for (half, idx) in order.iter().enumerate() {
+                    let v = vqtbl2q_u8(table, vld1q_u8(idx.as_ptr()));
+                    let at = first + (x + k + 4 * half) as isize * x_step;
+                    let low = if y_step > 0 {
+                        at as usize + r0
+                    } else {
+                        at as usize - r0 - 3
+                    };
+                    let dst = &mut out[low * 3..][..12];
+                    vst1_u8(dst.as_mut_ptr().cast(), vget_low_u8(v));
+                    let tail = vgetq_lane_u32::<2>(vreinterpretq_u32_u8(v));
+                    dst.as_mut_ptr().add(8).cast::<u32>().write_unaligned(tail);
+                }
+            }
+        }
     }
 }
 
@@ -609,7 +714,7 @@ mod tests {
 
     #[test]
     fn tiles_of_every_orientation_match_the_upright_rows_turned() {
-        let layouts: [(&[(usize, usize)], Transform); 9] = [
+        let layouts: [(&[(usize, usize)], Transform); 10] = [
             (&[(1, 1)], Transform::Gray),
             (&[(2, 2), (1, 1), (1, 1)], Transform::YCbCr),
             (&[(2, 1), (1, 1), (1, 1)], Transform::YCbCr),
@@ -617,6 +722,7 @@ mod tests {
             (&[(1, 1), (1, 1), (1, 1)], Transform::Rgb),
             (&[(3, 1), (1, 1), (1, 1)], Transform::YCbCr),
             (&[(4, 2), (1, 1), (2, 2)], Transform::YCbCr),
+            (&[(1, 3), (1, 1), (1, 1)], Transform::YCbCr),
             (&[(1, 1), (1, 1), (1, 1), (1, 1)], Transform::Cmyk),
             (&[(2, 2), (1, 1), (1, 1), (2, 2)], Transform::Ycck),
         ];
