@@ -28,6 +28,9 @@ On Windows:
 fileid-tui.exe
 ```
 
+`fileid-tui` needs an interactive terminal: with its output redirected to a file
+or pipe it exits with status 2. Use `fileid` for scriptable output.
+
 To build only the TUI:
 
 ```bash
@@ -74,7 +77,7 @@ alternate screen.
 | `Home`/`End` or `g`/`G` | first / last row |
 | `/` | search Library names and extracted content; `Enter` commits, `Esc` clears |
 | `s` | open the folder browser |
-| `D` | download the curated scan/search model set from Hugging Face |
+| `D` | download the curated scan/search model set from Hugging Face (asks first: models, size, source) |
 | `r` | reload the current DB |
 | `?` | open or close the complete key guide |
 | `q` / `Esc` | quit; inside an overlay, close the overlay first |
