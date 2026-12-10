@@ -15,7 +15,7 @@ use std::process::ExitCode;
 
 #[cfg(test)]
 use args::Cli;
-use args::{Command, ModelsCmd, ParseOutcome, parse_args};
+use args::{Command, ModelsCmd, ParseOutcome, parse_os_args};
 use context::{Ctx, terminal_text};
 
 /// Intro for a bare `fileid`; prints a friendly tour and exits 0.
@@ -25,7 +25,7 @@ fn intro() -> &'static str {
      \n\
      Get started\n  \
      fileid scan ~/Pictures            index a folder fast (names + text; no models)\n  \
-     fileid search \"invoice 2023\"       keyword-search what you indexed\n  \
+     fileid search \"invoice 2023\"      keyword-search what you indexed\n  \
      fileid models list                see the AI models and what's installed\n  \
      fileid models download mobileclip_s2   install the required scan model\n  \
      fileid scan ~/Pictures --models   full AI scan: image tags, faces, visual search\n\
@@ -97,7 +97,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> ExitCode {
-    let cli = match parse_args(std::env::args()) {
+    let cli = match parse_os_args(std::env::args_os()) {
         ParseOutcome::Run(cli) => cli,
         ParseOutcome::ExitZero(text) => {
             println!("{text}");
@@ -239,6 +239,81 @@ mod tests {
         assert!(Cli::try_parse_from(["fileid", "dedupe", "--threshold", "4"]).is_err());
         assert!(Cli::try_parse_from(["fileid", "dedupe", "--exact", "--threshold", "4"]).is_err());
         assert!(Cli::try_parse_from(["fileid", "dedupe", "--similar", "--threshold", "4"]).is_ok());
+    }
+
+    #[test]
+    fn help_subcommand_prints_main_or_command_help() {
+        let help = |args: &[&str]| match args::parse_args(args.iter().copied()) {
+            ParseOutcome::ExitZero(text) => text,
+            _ => panic!("{args:?} is not help"),
+        };
+        assert!(help(&["fileid", "help"]).contains("Commands:"));
+        assert!(help(&["fileid", "help", "scan"]).starts_with("Usage: fileid scan"));
+        assert!(help(&["fileid", "help", "models", "download"]).contains("models download"));
+        assert!(matches!(
+            args::parse_args(["fileid", "help", "nope"]),
+            ParseOutcome::ExitUsage(_)
+        ));
+    }
+
+    #[test]
+    fn every_command_help_shows_an_example() {
+        for command in ["scan", "search", "info", "dedupe", "restructure", "models"] {
+            let ParseOutcome::ExitZero(text) = args::parse_args(["fileid", command, "--help"])
+            else {
+                panic!("{command} --help");
+            };
+            assert!(text.contains("\nExample"), "{command}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_search_needs_words_or_a_similar_seed() {
+        for args in [
+            ["fileid", "search"].as_slice(),
+            ["fileid", "search", "  "].as_slice(),
+        ] {
+            let Err(message) = Cli::try_parse_from(args) else {
+                panic!("accepted {args:?}");
+            };
+            assert!(message.contains("<QUERY>"), "{message}");
+            assert!(message.contains("fileid search --help"), "{message}");
+        }
+        assert!(Cli::try_parse_from(["fileid", "search", "--similar", "7"]).is_ok());
+    }
+
+    #[test]
+    fn a_bad_threshold_names_the_flag_and_the_range() {
+        for bad in ["abc", "17", "-1"] {
+            let Err(message) =
+                Cli::try_parse_from(["fileid", "dedupe", "--similar", "--threshold", bad])
+            else {
+                panic!("accepted {bad}");
+            };
+            assert!(
+                message.contains(&format!("'{bad}'")) && message.contains("0 to 16"),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_argument_that_is_not_unicode_is_a_usage_error() {
+        #[cfg(unix)]
+        let bad = {
+            use std::os::unix::ffi::OsStringExt;
+            std::ffi::OsString::from_vec(b"caf\xff".to_vec())
+        };
+        #[cfg(windows)]
+        let bad = {
+            use std::os::windows::ffi::OsStringExt;
+            std::ffi::OsString::from_wide(&[0x63, 0xD800])
+        };
+        let outcome = args::parse_os_args(["fileid".into(), "scan".into(), bad]);
+        let ParseOutcome::ExitUsage(message) = outcome else {
+            panic!("a non-Unicode argument must be a usage error");
+        };
+        assert!(message.contains("not valid Unicode"), "{message}");
     }
 
     #[test]
