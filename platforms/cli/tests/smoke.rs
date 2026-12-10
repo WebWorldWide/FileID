@@ -1639,3 +1639,30 @@ fn a_rescan_reports_progress_once_per_milestone_and_keeps_its_summary_honest() {
     let _ = std::fs::remove_dir_all(&corpus);
     let _ = std::fs::remove_dir_all(&dbdir);
 }
+
+#[test]
+fn info_lists_flags_or_says_none() {
+    let corpus = unique_dir("corpus-flags");
+    let dbdir = unique_dir("db-flags");
+    let db = dbdir.join("lib.sqlite");
+    std::fs::write(corpus.join("note.txt"), "words").unwrap();
+    std::fs::write(corpus.join("photo.jpg"), [0xFF, 0xD8, 0xFF, 0xD9]).unwrap();
+    let db_s = db.to_str().unwrap();
+    assert!(
+        run(&["--db", db_s, "scan", corpus.to_str().unwrap()])
+            .status
+            .success()
+    );
+    let flags = |name: &str| {
+        let out = run(&["--db", db_s, "--no-color", "info", name]);
+        stdout(&out)
+            .lines()
+            .find(|line| line.trim_start().starts_with("flags:"))
+            .map(str::to_owned)
+            .unwrap()
+    };
+    assert_eq!(flags("note.txt"), "  flags:     text");
+    assert_eq!(flags("photo.jpg"), "  flags:     none");
+    let _ = std::fs::remove_dir_all(&corpus);
+    let _ = std::fs::remove_dir_all(&dbdir);
+}
