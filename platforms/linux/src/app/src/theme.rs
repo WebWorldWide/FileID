@@ -96,6 +96,7 @@ window { background-color: @fileid_base; }
     box-shadow: none;
 }
 .glass-card { padding: 14px; }
+.fileid-glass { padding: 16px; }
 
 /* ── Title bar (Prototype v3): 48 px over bg1, bottom hairline ───────────── */
 headerbar {
