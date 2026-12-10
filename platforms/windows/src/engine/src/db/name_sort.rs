@@ -2,21 +2,20 @@
 
 use crate::util::error::Result;
 use fileid_sqlite::{params, Connection};
-use std::collections::HashMap;
 use std::fmt::Write;
-use std::sync::OnceLock;
 
 const BATCH: usize = 5_000;
 const UNKEYED: &str = "\u{1}";
 
-fn decompositions() -> &'static HashMap<char, char> {
-    static MAP: OnceLock<HashMap<char, char>> = OnceLock::new();
-    MAP.get_or_init(|| {
-        crate::pipeline::dbwriter::NFC_LATIN_COMPOSE
-            .iter()
-            .filter_map(|&(base, _, composed)| Some((char::from_u32(composed)?, char::from_u32(base)?)))
-            .collect()
-    })
+/// The base of a precomposed Latin letter in U+00C0–U+0233 that decomposes to one undecomposable base and one mark ("é" → "e"); "ǖ" keeps its letter because its base "ü" is itself composed. The 230 letters the key has folded since v38.
+fn latin_base(c: char) -> Option<char> {
+    if !('\u{C0}'..='\u{233}').contains(&c) {
+        return None;
+    }
+    match fileid_unicode::canonical_decomposition(c)? {
+        (base, Some(_)) if fileid_unicode::canonical_decomposition(base).is_none() => Some(base),
+        _ => None,
+    }
 }
 
 fn push_folded(out: &mut String, c: char) {
@@ -27,10 +26,7 @@ fn push_folded(out: &mut String, c: char) {
         out.push(c.to_ascii_lowercase());
         return;
     }
-    let mut c = c;
-    while let Some(&base) = decompositions().get(&c) {
-        c = base;
-    }
+    let c = latin_base(c).unwrap_or(c);
     match c {
         'ß' => out.push_str("ss"),
         'æ' | 'Æ' => out.push_str("ae"),
@@ -111,6 +107,16 @@ mod tests {
         assert_eq!(name_sort_key("/a/Éclair.JPG"), name_sort_key("/b/eclair.jpg"));
         assert_eq!(name_sort_key("/a/Cafe\u{301}.txt"), name_sort_key("/a/café.txt"));
         ordered(&["apple.jpg", "Bäcker.jpg", "cherry.jpg", "Zebra.jpg"]);
+    }
+
+    #[test]
+    fn exactly_the_v38_latin_letters_fold_to_their_base() {
+        let folded: Vec<char> = ('\u{C0}'..='\u{233}').filter(|&c| latin_base(c).is_some()).collect();
+        assert_eq!(folded.len(), 230);
+        assert_eq!(latin_base('\u{1E2}'), Some('\u{C6}'));
+        assert_eq!(latin_base('\u{1D5}'), None);
+        assert_eq!(latin_base('\u{1EC7}'), None);
+        assert_eq!(name_sort_key("/a/\u{1D5}.txt"), "\u{1D6}.txt");
     }
 
     #[test]
