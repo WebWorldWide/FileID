@@ -594,7 +594,7 @@ impl App {
 
     /// Validates the typed path (with `~` expansion) and arms a scan. A bad path sets an inline error and keeps the prompt open.
     fn confirm_input(&mut self) {
-        let raw = self.input.trim().to_string();
+        let raw = unquote(self.input.trim()).trim().to_string();
         if raw.is_empty() {
             self.input_error = Some("Enter a folder path.".to_string());
             return;
@@ -781,10 +781,10 @@ impl Browser {
                     }
                     let path = entry.path();
                     let name = dir_label(&path);
-                    // Hidden-by-default: skip dot-entries unless toggled on, so the
+                    // Hidden-by-default: skip hidden entries unless toggled on, so the
                     // subdir list, the file preview, and the counts below all
                     // agree.
-                    if !self.show_hidden && name.starts_with('.') {
+                    if !self.show_hidden && is_hidden(&entry, &name) {
                         continue;
                     }
                     // Both budgets full: further entries can only re-set `capped`; a file-heavy folder keeps looking for subdirs up to WALK_CAP.
@@ -972,7 +972,7 @@ fn count_dir_shallow(path: &Path, show_hidden: bool) -> Option<DirCounts> {
         let p = entry.path();
         // Honor the same hidden-by-default policy as the visible listing so a
         // folder's preview count matches what a scan here would show.
-        if !show_hidden && dir_label(&p).starts_with('.') {
+        if !show_hidden && is_hidden(&entry, &dir_label(&p)) {
             continue;
         }
         let is_dir = entry
@@ -989,6 +989,39 @@ fn count_dir_shallow(path: &Path, show_hidden: bool) -> Option<DirCounts> {
         }
     }
     Some(c)
+}
+
+/// Dot-entries everywhere, plus what Windows marks hidden (`NTUSER.DAT`, the profile's
+/// `Application Data` / `Cookies` junctions), which Explorer hides too.
+fn is_hidden(entry: &std::fs::DirEntry, name: &str) -> bool {
+    name.starts_with('.') || has_hidden_attribute(entry)
+}
+
+#[cfg(windows)]
+fn has_hidden_attribute(entry: &std::fs::DirEntry) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+    entry
+        .metadata()
+        .is_ok_and(|meta| meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+}
+
+#[cfg(not(windows))]
+fn has_hidden_attribute(_: &std::fs::DirEntry) -> bool {
+    false
+}
+
+/// A path pasted with the quotes a shell or Explorer's "Copy as path" puts around it.
+fn unquote(input: &str) -> &str {
+    for quote in ['"', '\''] {
+        if let Some(inner) = input
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            return inner;
+        }
+    }
+    input
 }
 
 /// `$HOME` (or `%USERPROFILE%` on Windows), if set + non-empty.
@@ -1608,6 +1641,53 @@ mod tests {
         assert!(app.input_error.is_some());
         assert!(app.scan_requested.is_none());
         assert!(!app.scanning);
+    }
+
+    #[test]
+    fn a_pasted_quoted_path_is_scanned_without_its_quotes() {
+        let dir = dotfile_tree("quoted path");
+        for quoted in [
+            format!("\"{}\"", dir.display()),
+            format!("'{}'", dir.display()),
+        ] {
+            let mut app = app_with_files(0);
+            app.on_key(KeyCode::Char('s'), KeyModifiers::NONE);
+            app.on_key(KeyCode::Char('t'), KeyModifiers::NONE);
+            for ch in quoted.chars() {
+                app.on_key(KeyCode::Char(ch), KeyModifiers::NONE);
+            }
+            app.on_key(KeyCode::Enter, KeyModifiers::NONE);
+            assert_eq!(app.input_error, None, "{quoted}");
+            assert_eq!(app.scan_requested.as_deref(), Some(dir.as_path()));
+        }
+        assert_eq!(unquote("\""), "\"");
+        assert_eq!(unquote("\"a'"), "\"a'");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn browser_hides_entries_windows_marks_hidden() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = dotfile_tree("win-hidden");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .attributes(0x2)
+            .open(base.join("NTUSER.DAT"))
+            .unwrap();
+        let shown = Browser::open(base.clone());
+        assert!(shown.files.iter().all(|f| f.name != "NTUSER.DAT"));
+        assert_eq!(shown.files_total, 1);
+        assert_eq!(count_dir_shallow(&base, false).map(|c| c.files), Some(1));
+
+        let mut app = app_with_files(0);
+        app.browser = Some(Browser::open(base.clone()));
+        app.on_key(KeyCode::Char('.'), KeyModifiers::NONE);
+        let all = app.browser.as_ref().unwrap();
+        assert!(all.files.iter().any(|f| f.name == "NTUSER.DAT"));
+        assert_eq!(all.files_total, 3);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

@@ -393,13 +393,13 @@ fn render_welcome(f: &mut Frame, app: &App, area: Rect) {
             Style::default().fg(FAINT),
         )));
         lines.push(Line::from(Span::styled(
-            format!("scratch: {}", terminal_text(&app.db_label)),
+            format!("scratch: {}", short(&app.db_label)),
             Style::default().fg(FAINT),
         )));
     } else {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
-            format!("Resolved path: {}", terminal_text(&app.db_label)),
+            format!("Resolved path: {}", short(&app.db_label)),
             Style::default().fg(FAINT),
         )));
         lines.push(Line::from(Span::styled(
@@ -438,18 +438,12 @@ fn render_library(f: &mut Frame, app: &App, area: Rect) {
                 Span::styled("█", Style::default().fg(GOLD)),
             ]
         } else if !app.search.is_empty() {
-            let matches = if app.data.files_truncated {
-                format!("{}+ matches", visible.len())
-            } else {
-                plural(visible.len(), "match", "matches")
-            };
             vec![
                 Span::styled("⌕ ", Style::default().fg(CYAN)),
                 Span::styled(
                     format!("/{}", terminal_text(&app.search)),
                     Style::default().fg(FG),
                 ),
-                Span::styled(format!("   {matches}"), Style::default().fg(DIM)),
             ]
         } else {
             vec![
@@ -1301,12 +1295,19 @@ fn render_browser(f: &mut Frame, browser: &Browser, area: Rect) {
                     Style::default().fg(LAVENDER),
                 )],
                 BrowseRow::Dir(p) => {
+                    let label = dir_label(p);
+                    let name = if label.ends_with(['/', '\\']) {
+                        label
+                    } else {
+                        format!("{label}/")
+                    };
+                    // Drive roots are not counted: a sleeping disk or a dropped network share would stall the frame.
                     let counts = if browser.virtual_drives {
-                        None
+                        Some(String::new())
                     } else {
                         browser.count_for(p).map(|c| count_summary(&c))
                     };
-                    dir_row(&format!("{}/", dir_label(p)), counts.as_deref(), cw)
+                    dir_row(&name, counts.as_deref(), cw)
                 }
             };
             calm_item(selected, content)
