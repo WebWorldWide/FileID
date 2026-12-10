@@ -614,14 +614,19 @@ fn fuse(file: &SemanticFile, vocab: &HashMap<String, usize>, profile: Profile) -
     let clip = l2_normalized(&file.clip);
     out.extend(clip.iter().map(|x| x * profile.w_clip));
 
-    let mut tags = vec![0f32; vocab.len()];
-    for t in &file.tags {
-        if let Some(&idx) = vocab.get(t) {
-            tags[idx] = 1.0;
+    if profile.w_tags == 0.0 {
+        // An unweighted tag block is all zeros. Whole lanes of it are left out, so every later dimension keeps its `dot` lane and each similarity its exact bits, at a third less memory per file.
+        out.resize(out.len() + vocab.len() % crate::util::vector_math::LANES, 0.0);
+    } else {
+        let mut tags = vec![0f32; vocab.len()];
+        for t in &file.tags {
+            if let Some(&idx) = vocab.get(t) {
+                tags[idx] = 1.0;
+            }
         }
+        let tags = l2_normalized(&tags);
+        out.extend(tags.iter().map(|x| x * profile.w_tags));
     }
-    let tags = l2_normalized(&tags);
-    out.extend(tags.iter().map(|x| x * profile.w_tags));
 
     for v in time_features(file.time_unix) {
         out.push(v * profile.w_time);
@@ -699,15 +704,13 @@ const TIME_DIMS: usize = 5;
 const POSTING_BUDGET: usize = 3_000;
 
 /// The `k` nearest files for multi-hot vectors at library scale, from an inverted index of the token dimensions instead of all n^2 pairs. Files with no token in common score only on the time features, so they are left out of the candidates; the similarity of every candidate is the same dense dot product the all-pairs search uses.
-fn sparse_neighbours(fused: &[Vec<f32>], k: usize) -> Vec<Vec<Neighbor>> {
+fn sparse_neighbours(fused: &[Vec<f32>], nonzero: &NonzeroDims, k: usize) -> Vec<Vec<Neighbor>> {
     let n = fused.len();
     let tokens = fused.first().map_or(0, |v| v.len().saturating_sub(TIME_DIMS));
     let mut postings: Vec<Vec<u32>> = vec![Vec::new(); tokens];
-    for (i, v) in fused.iter().enumerate() {
-        for (dim, value) in v[..tokens].iter().enumerate() {
-            if *value != 0.0 {
-                postings[dim].push(i as u32);
-            }
+    for i in 0..n {
+        for &dim in nonzero.dims(i).iter().take_while(|&&dim| (dim as usize) < tokens) {
+            postings[dim as usize].push(i as u32);
         }
     }
     crate::util::parallel::map_init(
@@ -717,8 +720,12 @@ fn sparse_neighbours(fused: &[Vec<f32>], k: usize) -> Vec<Vec<Neighbor>> {
         || (vec![u32::MAX; n], Vec::<usize>::new()),
         |(stamp, candidates), i| {
             candidates.clear();
-            let mut own: Vec<&[u32]> =
-                fused[i][..tokens].iter().enumerate().filter(|(_, v)| **v != 0.0).map(|(dim, _)| postings[dim].as_slice()).collect();
+            let mut own: Vec<&[u32]> = nonzero
+                .dims(i)
+                .iter()
+                .take_while(|&&dim| (dim as usize) < tokens)
+                .map(|&dim| postings[dim as usize].as_slice())
+                .collect();
             own.sort_by_key(|list| list.len());
             let mut walked = 0usize;
             for list in own {
@@ -745,11 +752,47 @@ fn sparse_neighbours(fused: &[Vec<f32>], k: usize) -> Vec<Vec<Neighbor>> {
             #[cfg(test)]
             SCORED.fetch_add(candidates.len(), std::sync::atomic::Ordering::Relaxed);
             top_k_neighbours(
-                candidates.iter().map(|&j| Neighbor { idx: j, similarity: dot_lanes(&fused[i], &fused[j]) }).collect(),
+                candidates
+                    .iter()
+                    .map(|&j| Neighbor { idx: j, similarity: nonzero.dot(&fused[i], j) })
+                    .collect(),
                 k,
             )
         },
     )
+}
+
+/// Each vector's nonzero entries, dimensions ascending, in one flat list: a multi-hot vector has a handful among hundreds, so [`dot_sparse`] scores a pair over them, and a candidate's entries sit together instead of spread over its whole row.
+struct NonzeroDims {
+    dims: Vec<u32>,
+    values: Vec<f32>,
+    starts: Vec<usize>,
+}
+
+impl NonzeroDims {
+    fn of(vectors: &[Vec<f32>]) -> Self {
+        let (mut dims, mut values) = (Vec::new(), Vec::new());
+        let mut starts = Vec::with_capacity(vectors.len() + 1);
+        starts.push(0);
+        for v in vectors {
+            for (dim, &x) in v.iter().enumerate().filter(|(_, x)| **x != 0.0) {
+                dims.push(dim as u32);
+                values.push(x);
+            }
+            starts.push(dims.len());
+        }
+        Self { dims, values, starts }
+    }
+
+    fn dims(&self, i: usize) -> &[u32] {
+        &self.dims[self.starts[i]..self.starts[i + 1]]
+    }
+
+    /// `dot(a, vectors[j])` for `a` as long as the vectors.
+    fn dot(&self, a: &[f32], j: usize) -> f32 {
+        let row = self.starts[j]..self.starts[j + 1];
+        dot_sparse(a, &self.dims[row.clone()], &self.values[row])
+    }
 }
 
 /// Clusters fused vectors with the density algorithm: brute-force cosine kNN below `HNSW_MIN`, HNSW above.
@@ -765,16 +808,25 @@ fn cluster(fused: &[Vec<f32>], params: Hyperparameters, exact_only: bool) -> Vec
     let top_k = |hits: Vec<Neighbor>| top_k_neighbours(hits, k);
     // Below HNSW_MIN every list is computed once, in parallel, before clustering: the clusterer asks for each file's neighbours up to three times, and a per-query scan was most of a plan's time (1.1 s of 1.9 s on 3,400 photos).
     let exact: Option<Vec<Vec<Neighbor>>> = hnsw.is_none().then(|| {
-        if exact_only && n > EXACT_ALL_PAIRS_MAX {
+        let nonzero = exact_only.then(|| NonzeroDims::of(fused));
+        if let Some(nonzero) = &nonzero
+            && n > EXACT_ALL_PAIRS_MAX
+        {
             #[cfg(test)]
             BLOCKED_SEARCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            return sparse_neighbours(fused, k);
+            return sparse_neighbours(fused, nonzero, k);
         }
         crate::util::parallel::map("fileid-neighbours", n, crate::util::parallel::available_threads(), |i| {
             top_k(
                 (0..n)
                     .filter(|&j| j != i)
-                    .map(|j| Neighbor { idx: j, similarity: dot_lanes(&fused[i], &fused[j]) })
+                    .map(|j| Neighbor {
+                        idx: j,
+                        similarity: match &nonzero {
+                            Some(nonzero) => nonzero.dot(&fused[i], j),
+                            None => dot_lanes(&fused[i], &fused[j]),
+                        },
+                    })
                     .collect(),
             )
         })
@@ -889,7 +941,7 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-use crate::util::vector_math::dot as dot_lanes;
+use crate::util::vector_math::{dot as dot_lanes, dot_sparse};
 
 fn l2_normalized(v: &[f32]) -> Vec<f32> {
     let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
@@ -974,7 +1026,7 @@ mod tests {
         let _serial = SPARSE_SEARCH.lock().unwrap_or_else(|e| e.into_inner());
         let fused = grouped_bag_of_words(400, 25);
         let k = 12;
-        let sparse = sparse_neighbours(&fused, k);
+        let sparse = sparse_neighbours(&fused, &NonzeroDims::of(&fused), k);
         for (i, found) in sparse.iter().enumerate() {
             let all = top_k_neighbours(
                 (0..fused.len()).filter(|&j| j != i).map(|j| Neighbor { idx: j, similarity: dot_lanes(&fused[i], &fused[j]) }).collect(),
@@ -997,7 +1049,7 @@ mod tests {
             })
             .collect();
         SCORED.store(0, std::sync::atomic::Ordering::Relaxed);
-        let found = sparse_neighbours(&fused, 12);
+        let found = sparse_neighbours(&fused, &NonzeroDims::of(&fused), 12);
         let scored = SCORED.load(std::sync::atomic::Ordering::Relaxed);
         assert!(scored <= n * POSTING_BUDGET, "{scored} candidates scored for {n} files");
         assert!(found.iter().all(|list| list.len() == 12));
