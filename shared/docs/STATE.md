@@ -1,5 +1,12 @@
 # FileID — State
 
+## 2026-12-10 — In-house Unicode 17: full NFC and Swift's grapheme clusters, no new dependency (`agent/unicode`)
+
+- **What.** New path crate `shared/crates/fileid-unicode` (no dependencies): NFC (canonical decomposition, ordering, composition, Hangul) and extended grapheme clusters (UAX #29 GB3–GB13 with InCB conjuncts), Unicode 17.0. The engine's `nfc_path_search` (the `path_search` column, planner filename tokens and so invented folder names) uses it instead of the 230 Latin pairs and now returns `Cow`; the reviewed-label check counts clusters and splits words by cluster, as Swift's `text.count` and `Character` split do. `name_sort` keys are unchanged.
+- **How the data was derived.** NFC from Python 3.15's `unicodedata` (17.0.0); grapheme classes read off Swift 6.4.2's `String.count` by a checked-in probe, because `unicodedata` has no break properties. Swift departs from UAX #29 17.0 for Kirat Rai vowels and the 14 newer viramas; the tables follow Swift. Generator, probe, oracles and the verifier live in the crate's `tools/`.
+- **Verified.** Grapheme counts equal Swift's on every scalar, 1.6 M constructed sequences, the GraphemeBreakTest cases and 189,804 Adlon names (as on disk and NFD); NFC equals Python's everywhere and Foundation's except three Foundation gaps (Hangul LV + trailing jamo, Tibetan U+0F73/75/81 ordering, Todhri), listed in DECISIONS.
+- **Measured** (M1 Pro, load 8, 3 rounds): `nfc_path_search` 31 → 12 ns on ASCII paths, ~3.6 µs → ~122 ns on non-ASCII paths; label counting 75 ns per Adlon name (10 ns for the old scalar count, 1,260 ns for unicode-segmentation); stripped engine +17,200 B (+0.10%, worse: the full Unicode data).
+- **Changed output.** 4 of 195,314 Adlon paths now compose (Greek Η + acute, `=` + long solidus → ≠). Engine tests (2,233), CLI tests, both clippy builds and 127 conformance cases pass. Rows written before keep their old `path_search` until rewritten.
 ## 2026-12-10 — Engine binary 1.42 MB smaller, no measured slowdown (`agent/size-audit`)
 
 - **Where the 15.77 MB goes** (stripped `FileIDEngine`, default features, Apple Silicon; `nm` symbol gaps plus a content scan of the constant sections; full list in `DECISIONS.md`): our engine code 4.18 MB, `core` generics 1.88 MB (832 KB of it ~900 sort instantiations, 642 KB drop glue), `fileid-rt` task bodies 0.90 MB, SQLite 0.87 MB, `__eh_frame` 0.78 MB, the pretty-printed `catalog.json` 0.65 MB, `fileid-video` 0.47 MB, landing pads 0.45 MB, zero-filled model warm-up frames 0.38 MB, the scene-label embeddings 0.34 MB.
