@@ -1,7 +1,4 @@
-﻿// Switches tabs when a pipeline milestone completes (faces to People, Deep Analyze to Library), but only if the user is still on the expected tab.
-
-using System.ComponentModel;
-using FileID.ViewModels;
+﻿// No-op: macOS never switches pages when a stage finishes (MainWindow.swift offers an "Open People" toast instead). App.xaml.cs is hash-pinned by check_runtime_egress.py and still calls Hook().
 
 namespace FileID.Services;
 
@@ -9,33 +6,5 @@ internal static class WorkflowAutoTabRouter
 {
     public static void Hook()
     {
-        EngineClient.Instance.PropertyChanged += OnEngineChanged;
     }
-
-    private static void OnEngineChanged(object? sender, PropertyChangedEventArgs e)
-        => DebugLog.SafeRun("WorkflowAutoTabRouter.OnEngineChanged", () =>
-        {
-            if (e.PropertyName == nameof(EngineClient.LastFaceClustering))
-            {
-                if (EngineClient.Instance.LastFaceClustering is null) return;
-                DebugLog.Info($"[ENGINE-SUB:WorkflowAutoTabRouter] {e.PropertyName}");
-                var active = AppViewModel.Instance.ActiveTab;
-                if (active.Id == SidebarTab.Library.Id)
-                {
-                    DebugLog.Info("[AUTOTAB] face clustering complete; Library → People");
-                    AppViewModel.Instance.ActiveTab = SidebarTab.People;
-                }
-            }
-            else if (e.PropertyName == nameof(EngineClient.DeepAnalyzeComplete))
-            {
-                if (EngineClient.Instance.DeepAnalyzeComplete is null) return;
-                DebugLog.Info($"[ENGINE-SUB:WorkflowAutoTabRouter] {e.PropertyName}");
-                var active = AppViewModel.Instance.ActiveTab;
-                if (active.Id == SidebarTab.DeepAnalyze.Id)
-                {
-                    DebugLog.Info("[AUTOTAB] Deep Analyze complete; DeepAnalyze → Library");
-                    AppViewModel.Instance.ActiveTab = SidebarTab.Library;
-                }
-            }
-        });
 }

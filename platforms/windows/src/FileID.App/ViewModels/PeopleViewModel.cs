@@ -20,6 +20,9 @@ internal sealed class PeopleViewModel : INotifyPropertyChanged, IDisposable
     private readonly DispatcherQueue _ui;
     private bool _isLoading;
     private string? _errorMessage;
+    private long _totalFaces;
+    private long _totalImages;
+    private bool _hasLoaded;
     private bool _isSelectMode;
     private bool _disposed;
     /// <summary>Cancelled in Dispose so any RefreshAsync running on a thread-pool thread unwinds before the view's connection state is torn down.</summary>
@@ -90,6 +93,42 @@ internal sealed class PeopleViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
+    /// <summary>Every face FileID found, grouped or not.</summary>
+    public long TotalFaces
+    {
+        get => _totalFaces;
+        private set
+        {
+            if (_totalFaces == value) return;
+            _totalFaces = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Photos read without error, for the "no faces found" wording.</summary>
+    public long TotalImages
+    {
+        get => _totalImages;
+        private set
+        {
+            if (_totalImages == value) return;
+            _totalImages = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>True once the first load has landed, so the page does not flash an empty state while it reads.</summary>
+    public bool HasLoaded
+    {
+        get => _hasLoaded;
+        private set
+        {
+            if (_hasLoaded == value) return;
+            _hasLoaded = value;
+            OnPropertyChanged();
+        }
+    }
+
     public string? ErrorMessage
     {
         get => _errorMessage;
@@ -112,9 +151,9 @@ internal sealed class PeopleViewModel : INotifyPropertyChanged, IDisposable
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposalCts.Token);
             var token = linked.Token;
             OnUi(() => { IsLoading = true; ErrorMessage = null; });
-            var clusters = await Task.Run(() => LoadClusters(token), token).ConfigureAwait(false);
+            var loaded = await Task.Run(() => Load(token), token).ConfigureAwait(false);
             if (_disposed || token.IsCancellationRequested) return;
-            ApplyOnUi(clusters, myGen);
+            ApplyOnUi(loaded, myGen);
         }
         catch (OperationCanceledException) { /* expected */ }
         catch (ObjectDisposedException) { /* expected during teardown */ }
@@ -130,13 +169,31 @@ internal sealed class PeopleViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    private List<PersonCluster> LoadClusters(CancellationToken ct)
+    private sealed record Loaded(List<PersonCluster> Rows, long Faces, long Images);
+
+    private Loaded Load(CancellationToken ct)
     {
         if (!File.Exists(_dbPath))
         {
-            return new List<PersonCluster>();
+            return new Loaded(new List<PersonCluster>(), 0, 0);
         }
         using var conn = SqliteConnection.OpenReadOnly(_dbPath);
+        var rows = LoadClusters(conn, ct);
+        return new Loaded(rows, Count(conn, TotalFacesQuery), Count(conn, TotalImagesQuery));
+    }
+
+    internal const string TotalFacesQuery = "SELECT COUNT(*) FROM face_prints";
+    internal const string TotalImagesQuery = "SELECT COUNT(*) FROM files WHERE kind = 'image' AND failed = 0";
+
+    private static long Count(SqliteConnection conn, string sql)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        return cmd.ExecuteScalar() is { } v ? Convert.ToInt64(v) : 0;
+    }
+
+    private static List<PersonCluster> LoadClusters(SqliteConnection conn, CancellationToken ct)
+    {
         using var cmd = conn.CreateCommand();
         // Anchor face = the face_prints row with the highest quality score in the cluster — picked via subquery so it's stable.
         bool hideUnknown = false;
@@ -157,6 +214,7 @@ internal sealed class PeopleViewModel : INotifyPropertyChanged, IDisposable
                 AnchorCacheRevision = PersonCluster.ReadCropRevision(
                     PersonCluster.BuildCropPath(reader.IsDBNull(3) ? 0 : reader.GetInt64(3)),
                     reader.IsDBNull(4) ? null : reader.GetString(4)),
+                HasName = !reader.IsDBNull(5) && reader.GetInt64(5) != 0,
             });
         }
         return rows;
@@ -174,6 +232,9 @@ internal sealed class PeopleViewModel : INotifyPropertyChanged, IDisposable
                 SELECT p.id AS cluster_id,
                        COALESCE(p.name, p.first_name, 'Person ' || p.id) AS display_name,
                        COUNT(fp.id) AS member_count,
+                       (COALESCE(p.is_unknown, 0) = 1
+                        OR TRIM(COALESCE(p.name, '') || COALESCE(p.title, '') || COALESCE(p.first_name, '') ||
+                                COALESCE(p.middle_name, '') || COALESCE(p.last_name, '') || COALESCE(p.suffix, '')) <> '') AS has_name,
                        COALESCE(
                            (SELECT picked.id FROM active_faces picked
                             WHERE picked.id = p.representative_face_id AND picked.person_id = p.id
@@ -189,7 +250,8 @@ internal sealed class PeopleViewModel : INotifyPropertyChanged, IDisposable
             )
             SELECT clusters.cluster_id, clusters.display_name, clusters.member_count, clusters.anchor_face_id,
                    COALESCE(anchor.bbox,'') || '|' || COALESCE(anchor.embedding_model,'') || '|' ||
-                   COALESCE(anchor.processing_version,'') || '|' || COALESCE(anchor.source_revision,'')
+                   COALESCE(anchor.processing_version,'') || '|' || COALESCE(anchor.source_revision,''),
+                   clusters.has_name
             FROM clusters LEFT JOIN active_faces anchor ON anchor.id = clusters.anchor_face_id
             ORDER BY clusters.member_count DESC
             """;
@@ -199,13 +261,16 @@ internal sealed class PeopleViewModel : INotifyPropertyChanged, IDisposable
         ? $"{deferredFaces} more face{(deferredFaces == 1 ? " is" : "s are")} waiting to be grouped; existing groups were kept."
         : string.Empty;
 
-    private void ApplyOnUi(IReadOnlyList<PersonCluster> rows, long gen)
+    private void ApplyOnUi(Loaded loaded, long gen)
     {
         // Drop results superseded by a newer refresh; checked on the UI thread right before the swap so a refresh started during the dispatch gap is caught too.
         void Apply()
         {
             if (Interlocked.Read(ref _refreshGen) != gen) return;
-            Replace(rows);
+            TotalFaces = loaded.Faces;
+            TotalImages = loaded.Images;
+            Replace(loaded.Rows);
+            HasLoaded = true;
         }
         if (_ui.HasThreadAccess)
         {
@@ -254,7 +319,8 @@ internal sealed class PeopleViewModel : INotifyPropertyChanged, IDisposable
                 && keep.AnchorFaceId == fresh.AnchorFaceId
                 && keep.MemberCount == fresh.MemberCount
                 && keep.DisplayName == fresh.DisplayName
-                && keep.AnchorCacheRevision == fresh.AnchorCacheRevision)
+                && keep.AnchorCacheRevision == fresh.AnchorCacheRevision
+                && keep.HasName == fresh.HasName)
             {
                 // The Caption is a OneTime x:Bind over the init-only DisplayName/MemberCount, so a rename or a member-count change must take the FRESH instance to re-render — otherwise the card shows a stale name/count.
                 reused.Add(keep);
@@ -305,6 +371,7 @@ internal sealed class PersonCluster : INotifyPropertyChanged
     public string? AnchorCacheRevision { get; init; }
     public required int MemberCount { get; init; }
     public string? DisplayName { get; init; }
+    public bool HasName { get; init; }
 
     public string DisplayNameWithCount => string.IsNullOrEmpty(DisplayName)
         ? $"Person #{ClusterId} ({MemberCount} faces)"
