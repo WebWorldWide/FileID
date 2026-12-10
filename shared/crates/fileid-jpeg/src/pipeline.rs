@@ -78,16 +78,17 @@ pub struct Pipeline {
     transform: Transform,
     pub out_w: usize,
     pub out_h: usize,
-    total: usize,
     out: Vec<u8>,
     orientation: Orientation,
-    /// Converted pixels of one tile, `tile_rows` rows of at most `tile_w`, on their way to their oriented place; empty
-    /// when rows are converted straight into the frame.
+    /// Converted pixels of one tile, `tile_rows()` rows of at most `tile_w`, on their way to their oriented place.
+    /// With no tiles it holds the one row a quarter turn places at a time, and is empty when rows are converted
+    /// straight into the frame.
     tile: Vec<MaybeUninit<u8>>,
-    tile_w: usize,
-    tile_rows: usize,
+    // The two counters are `u32` (JPEG sides are 16-bit) so that the pipeline keeps the size it had before tiles:
+    // a larger one shifted the decoder's hot loop and cost upright decodes about 1% of cycles at quarter scale.
+    tile_w: u32,
     /// Rows already in their oriented place.
-    placed: usize,
+    placed: u32,
     lines: Vec<Vec<u8>>,
     sums: Vec<u16>,
     strip_out_rows: usize,
@@ -181,13 +182,13 @@ impl Pipeline {
             transform,
             out_w,
             out_h,
-            total,
             out: {
                 let mut out = Vec::<u8>::with_capacity(frame_capacity(total));
                 // Turned rows placed one at a time land all over the frame; clearing it first faults its pages in order,
                 // which is faster than faulting each in where a row's pixels first land. Tiles, and rows that stay rows,
                 // write every byte of the frame without it.
                 if orientation.swaps_axes() && tile_rows == 0 {
+                    // SAFETY: the capacity holds at least `total` bytes.
                     #[allow(unsafe_code)]
                     unsafe {
                         out.as_mut_ptr().write_bytes(0, total)
@@ -197,8 +198,7 @@ impl Pipeline {
             },
             orientation,
             tile: vec![MaybeUninit::uninit(); tile_w * tile_rows.max(usize::from(orientation.swaps_axes())) * channels],
-            tile_w,
-            tile_rows,
+            tile_w: tile_w as u32,
             placed: 0,
             lines: (0..geometry.len()).map(|_| vec![0; line_len + 32]).collect(),
             sums: vec![0; line_len + 40],
@@ -225,18 +225,33 @@ impl Pipeline {
         }
     }
 
+    fn total(&self) -> usize {
+        self.out_w * self.out_h * self.transform.channels()
+    }
+
+    /// Rows per tile: 0 when rows are converted one at a time.
+    fn tile_rows(&self) -> usize {
+        match self.orientation {
+            Orientation::Upright | Orientation::FlipVertical => 0,
+            Orientation::FlipHorizontal | Orientation::Rotate180 => 1,
+            _ if (self.tile_w as usize) < self.out_w => self.strip_out_rows,
+            _ => 0,
+        }
+    }
+
     pub fn into_output(mut self) -> Vec<u8> {
+        let total = self.total();
         if self.orientation == Orientation::Upright {
-            self.out.resize(self.total, 0);
+            self.out.resize(total, 0);
             return self.out;
         }
-        if self.placed < self.out_h {
+        if (self.placed as usize) < self.out_h {
             self.zero_missing_rows();
         }
         // SAFETY: rows `0..out_h` were each placed once, and an orientation maps them onto every byte of the frame.
         #[allow(unsafe_code)]
         unsafe {
-            self.out.set_len(self.total)
+            self.out.set_len(total)
         };
         self.out
     }
@@ -248,8 +263,9 @@ impl Pipeline {
         let channels = self.transform.channels();
         let (origin, x_step, y_step) = steps(self.orientation, self.out_w, self.out_h);
         let zeros = vec![0; self.out_w * channels];
-        let frame = &mut self.out.spare_capacity_mut()[..self.total];
-        for y in self.placed..self.out_h {
+        let total = self.total();
+        let frame = &mut self.out.spare_capacity_mut()[..total];
+        for y in self.placed as usize..self.out_h {
             place(
                 channels,
                 &zeros,
@@ -265,11 +281,13 @@ impl Pipeline {
     fn emit(&mut self, mcu_row: usize) {
         let y0 = mcu_row * self.strip_out_rows;
         let y1 = ((mcu_row + 1) * self.strip_out_rows).min(self.out_h);
-        if self.tile_rows == 0 {
+        let tile_rows = self.tile_rows();
+        let total = self.total();
+        if tile_rows == 0 {
             for y in y0..y1 {
                 self.convert_row(y);
             }
-            self.placed = y1;
+            self.placed = y1 as u32;
             return;
         }
         let Pipeline {
@@ -281,18 +299,16 @@ impl Pipeline {
             orientation,
             tile,
             tile_w,
-            tile_rows,
             placed,
-            total,
             lines,
             sums,
             ..
         } = self;
-        let (out_w, out_h, tile_w, tile_rows) = (*out_w, *out_h, *tile_w, *tile_rows);
+        let (out_w, out_h, tile_w) = (*out_w, *out_h, *tile_w as usize);
         let channels = transform.channels();
         let (origin, x_step, y_step) = steps(*orientation, out_w, out_h);
-        *placed = y1;
-        let out = &mut out.spare_capacity_mut()[..*total];
+        *placed = y1 as u32;
+        let out = &mut out.spare_capacity_mut()[..total];
         for ty in (y0..y1).step_by(tile_rows) {
             let ty1 = (ty + tile_rows).min(y1);
             for x0 in (0..out_w).step_by(tile_w) {
@@ -318,6 +334,7 @@ impl Pipeline {
     /// Converts row `y` straight into its place in the frame (upright, or upside down for a vertical flip), or into
     /// `tile` and from there to the column a quarter turn puts it in.
     fn convert_row(&mut self, y: usize) {
+        let total = self.total();
         let Pipeline {
             comps,
             transform,
@@ -326,7 +343,6 @@ impl Pipeline {
             out,
             orientation,
             tile,
-            total,
             lines,
             sums,
             ..
@@ -391,7 +407,7 @@ impl Pipeline {
                 #[allow(unsafe_code)]
                 let row = unsafe { core::slice::from_raw_parts(tile.as_ptr().cast::<u8>(), row_len) };
                 let (origin, x_step, y_step) = steps(*orientation, out_w, *out_h);
-                let frame = &mut out.spare_capacity_mut()[..*total];
+                let frame = &mut out.spare_capacity_mut()[..total];
                 let first = origin + y as isize * y_step;
                 place(channels, row, out_w, frame, first, x_step, y_step);
             }
