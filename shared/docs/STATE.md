@@ -33,7 +33,7 @@
   - Phone HEICs decode as premultiplied RGBA yet leave `kCGImagePropertyHasAlpha` out (all 719 here), so only files that set it take the straight-colour path.
   - The stripped binary is now 18,834,000 bytes (+43,680 against main, +0.23%).
   - Rows on the folder are still identical to main.
-  - Timing against the first version is not settled. Three pairs at load 6–34 (other agents building) split 1–2, within that noise: 69.5–103.4 against 65.6–99.0 s. Re-time on a quiet machine.
+  - Timing is unchanged against the first version. Three alternating pairs at load 3–5 gave 64.3–64.5 s against 63.7–67.6 s wall and 126.7–127.7 against 126.6–127.2 s CPU. Engine peak footprint was 532–666 against 548–622 MB.
 - **Blocked.** `shell/mod.rs` is pinned by digest in `check_runtime_egress.py`. The agent may not refresh that pin, so the repository-policy check fails until the owner does (`NEXT.md`).
 - **Checks.**
   - The engine's `cargo test` passes: 2,219 library tests, plus three new worker tests in `tests/heic_worker.rs` that run the real binary (frame equal to in process, refusals, reuse after a refusal).
