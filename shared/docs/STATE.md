@@ -1,5 +1,13 @@
 # FileID — State
 
+## 2026-12-10 — 10-bit HEIC: the ImageIO worker is right, `sips` is not (`agent/heic10`)
+
+- **Cause.** `sips -s format bmp` writes a 10-bit Display P3 HEIC's P3 values without converting them to sRGB (it does convert 8-bit ones). Its BMP equals the raw 10-bit samples rounded to 8 bits on every channel of the three 10-bit files on Adlon. The worker converts both depths; rendering intent, 16-bit or float intermediates, `CreateImageAtIndex` and CoreImage all give its pixels.
+- **Accuracy** against an independent P3-to-sRGB reference (clipped): worker max 0.55 of a level, ΔE76 mean 0.23–0.27; `sips` up to 39–69 levels, ΔE76 mean 0.72–1.95, max 16.5. The worker is unchanged; `DECISIONS.md` has the detail.
+- **Adlon** (read-only, ImageIO property scan): 3,455 readable HEICs, 3 of them 10-bit, all Display P3 with an ISO gain map (iPhone HDR): one in `File Cabinet/Adam/2025/Photos`, two in `File Cabinet/Adam/2026/Photos`. The other 3,452 are 8-bit. Five more `.heic` names are dangling links or a QuickTime file.
+- **Test.** `tests/heic_worker.rs` `a_ten_bit_display_p3_heic_is_converted_to_srgb`: a 10-bit P3 HEIC written by `sips` from a 16-bit TIFF decodes within 2 levels of the analytic sRGB values. Drawing into a P3 context instead (what `sips` effectively does) fails it at `[128, 64, 191]` against `[137, 59, 198]`.
+- **Time** (worker, 9 reps, load 11–13): 10-bit 3.6 MP files 102–111 ms; an 8-bit 12 MP phone HEIC 193–203 ms. No decode code changed.
+
 ## 2026-12-10 — fileid-audio: the AIFC-with-ID3 gap closed, every format faster again (`agent/aifc-id3`)
 
 - **Cause.** Not the SSND walk (it already seeks past the sound data). Fixed costs on every call: the probe rebuilt its marker table (12 small allocations) and a 2 KiB Bloom filter each time; every ID3v2 frame was copied into its own `Vec` byte by byte; frame kinds were found by a linear search of 62 ids, twice per frame; Latin-1 text grew its `String` one character at a time; the first read copied and zero-filled a 64 KiB block.
