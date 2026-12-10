@@ -78,11 +78,8 @@ pub struct Pipeline {
     total: usize,
     out: Vec<u8>,
     orientation: Orientation,
-    /// One strip of converted rows on their way to their oriented place; empty when upright. A quarter turn writes
-    /// each input row down an output column, so placing a strip at a time fills each output cache line in one visit.
-    strip: Vec<MaybeUninit<u8>>,
-    /// Rows already in their oriented place.
-    placed: usize,
+    /// One converted row on its way to its oriented place; empty when upright.
+    row: Vec<MaybeUninit<u8>>,
     lines: Vec<Vec<u8>>,
     sums: Vec<u16>,
     strip_out_rows: usize,
@@ -161,14 +158,21 @@ impl Pipeline {
             out_w,
             out_h,
             total,
-            out: Vec::with_capacity(frame_capacity(total)),
+            out: {
+                let mut out = Vec::with_capacity(frame_capacity(total));
+                // Turned rows land all over the frame; clearing it first faults its pages in order, which is faster
+                // than faulting each in where a row's pixels first land.
+                if orientation != Orientation::Upright {
+                    out.resize(total, 0);
+                }
+                out
+            },
             orientation,
-            strip: if orientation == Orientation::Upright {
+            row: if orientation == Orientation::Upright {
                 Vec::new()
             } else {
-                vec![MaybeUninit::uninit(); vmax * scale * out_w * transform.channels()]
+                vec![MaybeUninit::uninit(); out_w * transform.channels()]
             },
-            placed: 0,
             lines: (0..geometry.len()).map(|_| vec![0; line_len + 32]).collect(),
             sums: vec![0; line_len + 40],
             strip_out_rows: vmax * scale,
@@ -195,30 +199,7 @@ impl Pipeline {
     }
 
     pub fn into_output(mut self) -> Vec<u8> {
-        if self.orientation == Orientation::Upright {
-            self.out.resize(self.total, 0);
-            return self.out;
-        }
-        // Every row is placed by the time the decoder asks for the output; any that were not are placed as zeros, so
-        // that every byte of the frame is written.
-        let channels = self.transform.channels();
-        let row_len = self.out_w * channels;
-        while self.placed < self.out_h {
-            let y0 = self.placed;
-            let n = (self.out_h - y0).min(self.strip_out_rows);
-            self.strip[..n * row_len].fill(MaybeUninit::new(0));
-            // SAFETY: the line above initialised the first `n * row_len` bytes of `strip`.
-            #[allow(unsafe_code)]
-            let rows = unsafe { core::slice::from_raw_parts(self.strip.as_ptr().cast::<u8>(), n * row_len) };
-            let frame = &mut self.out.spare_capacity_mut()[..self.total];
-            place_strip(rows, frame, y0, self.out_w, self.out_h, channels, self.orientation);
-            self.placed += n;
-        }
-        // SAFETY: rows `0..out_h` were each placed once, and an orientation maps them onto every byte of the frame.
-        #[allow(unsafe_code)]
-        unsafe {
-            self.out.set_len(self.total)
-        };
+        self.out.resize(self.total, 0);
         self.out
     }
 
@@ -232,9 +213,7 @@ impl Pipeline {
             out_h,
             out,
             orientation,
-            strip,
-            placed,
-            total,
+            row,
             lines,
             sums,
             ..
@@ -273,7 +252,7 @@ impl Pipeline {
                 out.reserve(row_len);
                 &mut out.spare_capacity_mut()[..row_len]
             } else {
-                &mut strip[(y - y0) * row_len..][..row_len]
+                &mut row[..]
             };
             match transform {
                 Transform::Gray => {
@@ -290,39 +269,20 @@ impl Pipeline {
                 unsafe {
                     out.set_len(out.len() + row_len)
                 };
+            } else {
+                // SAFETY: the conversion wrote every byte of `row`.
+                #[allow(unsafe_code)]
+                let row = unsafe { core::slice::from_raw_parts(row.as_ptr().cast::<u8>(), row.len()) };
+                place_row(row, out, y, out_w, out_h, channels, *orientation);
             }
-        }
-        if !upright && y1 > y0 {
-            let len = (y1 - y0) * out_w * channels;
-            // SAFETY: the loop above converted rows `y0..y1` into the first `len` bytes of `strip`.
-            #[allow(unsafe_code)]
-            let rows = unsafe { core::slice::from_raw_parts(strip.as_ptr().cast::<u8>(), len) };
-            place_strip(
-                rows,
-                &mut out.spare_capacity_mut()[..*total],
-                y0,
-                out_w,
-                out_h,
-                channels,
-                *orientation,
-            );
-            *placed = y1;
         }
     }
 }
 
-/// Copies decoded rows `y0..` of a `w`×`h` frame to where `orientation` puts them, with the same pixel mapping as
+/// Copies decoded row `y` of a `w`×`h` frame to where `orientation` puts it, with the same pixel mapping as
 /// `fileid_image::Image::oriented`.
-fn place_strip(
-    rows: &[u8],
-    out: &mut [MaybeUninit<u8>],
-    y0: usize,
-    w: usize,
-    h: usize,
-    channels: usize,
-    orientation: Orientation,
-) {
-    let (w, h, y0) = (w as isize, h as isize, y0 as isize);
+fn place_row(row: &[u8], out: &mut [u8], y: usize, w: usize, h: usize, channels: usize, orientation: Orientation) {
+    let (w, h, y) = (w as isize, h as isize, y as isize);
     // Output pixel index of input (x, y) is origin + x * x_step + y * y_step.
     let (origin, x_step, y_step) = match orientation {
         Orientation::Upright => (0, 1, w),
@@ -334,49 +294,18 @@ fn place_strip(
         Orientation::Rotate90FlipH => (0, h, 1),
         Orientation::Rotate270FlipH => ((w - 1) * h + h - 1, -h, -1),
     };
-    let start = origin + y0 * y_step;
-    let w = w as usize;
+    let start = origin + y * y_step;
     match channels {
-        3 => place::<3>(rows, out, w, start, x_step, y_step),
-        1 => place::<1>(rows, out, w, start, x_step, y_step),
-        _ => place::<4>(rows, out, w, start, x_step, y_step),
+        3 => place::<3>(row, out, start, x_step),
+        1 => place::<1>(row, out, start, x_step),
+        _ => place::<4>(row, out, start, x_step),
     }
 }
 
-fn place<const C: usize>(
-    rows: &[u8],
-    out: &mut [MaybeUninit<u8>],
-    w: usize,
-    start: isize,
-    x_step: isize,
-    y_step: isize,
-) {
-    let pixels = rows.as_chunks::<C>().0;
-    let n = pixels.len() / w;
-    let out = out.as_chunks_mut::<C>().0;
-    if x_step.abs() == 1 {
-        for (r, row) in pixels.chunks_exact(w).enumerate() {
-            let line = start + r as isize * y_step;
-            for (x, pixel) in row.iter().enumerate() {
-                out[(line + x as isize * x_step) as usize].write_copy_of_slice(pixel);
-            }
-        }
-    } else {
-        // Input column x becomes one run of `n` output pixels, so walk the strip by column.
-        for x in 0..w {
-            let first = start + x as isize * x_step;
-            let low = if y_step > 0 { first } else { first + 1 - n as isize } as usize;
-            let run = &mut out[low..low + n];
-            if y_step > 0 {
-                for (r, d) in run.iter_mut().enumerate() {
-                    d.write_copy_of_slice(&pixels[r * w + x]);
-                }
-            } else {
-                for (r, d) in run.iter_mut().rev().enumerate() {
-                    d.write_copy_of_slice(&pixels[r * w + x]);
-                }
-            }
-        }
+fn place<const C: usize>(row: &[u8], out: &mut [u8], start: isize, x_step: isize) {
+    for (x, pixel) in row.as_chunks::<C>().0.iter().enumerate() {
+        let at = (start + x as isize * x_step) as usize * C;
+        out[at..at + C].copy_from_slice(pixel);
     }
 }
 
