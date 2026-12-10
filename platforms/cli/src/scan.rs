@@ -755,7 +755,7 @@ fn extract_plaintext(ext: &str, size: u64, path: &Path) -> Result<Option<String>
     }
     let bytes =
         std::fs::read(path).with_context(|| format!("read plaintext {}", path.display()))?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = fileid_engine::pipeline::doc_extract::decode_text(&bytes);
     let trimmed = text.trim();
     if trimmed.is_empty() {
         Ok(None)
@@ -1352,6 +1352,33 @@ mod tests {
             .map(Result::unwrap)
             .collect();
         assert_eq!(paths, vec![stored_path(&root.join("real.txt"))]);
+        drop(conn);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn utf16_and_bom_text_files_are_indexed_as_text() {
+        let (temp, root, ctx) = test_layout("bom");
+        let words = "quarterly invoice 東京";
+        let mut utf8 = vec![0xEF, 0xBB, 0xBF];
+        utf8.extend(words.as_bytes());
+        std::fs::write(root.join("bom.txt"), utf8).unwrap();
+        let mut le = vec![0xFF, 0xFE];
+        le.extend(words.encode_utf16().flat_map(u16::to_le_bytes));
+        std::fs::write(root.join("le.txt"), le).unwrap();
+        let mut be = vec![0xFE, 0xFF];
+        be.extend(words.encode_utf16().flat_map(u16::to_be_bytes));
+        std::fs::write(root.join("be.txt"), be).unwrap();
+        run(&ctx, &root, false).unwrap();
+        let conn = fileid_engine::db::open_writer(&ctx.db).unwrap();
+        let texts: Vec<String> = conn
+            .prepare("SELECT text FROM doc_text ORDER BY file_id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(texts, vec![words; 3]);
         drop(conn);
         std::fs::remove_dir_all(temp).unwrap();
     }
