@@ -357,7 +357,7 @@ fn commit_batch(
 pub fn run(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
     let outcome = scan_folder(ctx, root, rescan);
     if outcome.is_err()
-        && let Ok(root_abs) = std::fs::canonicalize(root)
+        && let Ok(root_abs) = canonical_root(root)
         && let Ok(conn) = fileid_engine::db::open_writer(&ctx.db)
     {
         let _ = fileid_engine::scan_roots::record_library_root_finished(
@@ -370,9 +370,15 @@ pub fn run(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
     outcome
 }
 
+/// The absolute scan root in the form the engine stores (`C:\…`, never `\\?\C:\…`): a verbatim prefix would be
+/// recorded as a separate, network-kind library location and shown to the user.
+pub(crate) fn canonical_root(root: &Path) -> std::io::Result<PathBuf> {
+    std::fs::canonicalize(root).map(|path| strip_extended_length(&path))
+}
+
 fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
-    let root_abs = std::fs::canonicalize(root)
-        .with_context(|| format!("resolving scan root {}", root.display()))?;
+    let root_abs =
+        canonical_root(root).with_context(|| format!("resolving scan root {}", root.display()))?;
     if !root_abs.is_dir() {
         bail!("scan root is not a directory: {}", root_abs.display());
     }
@@ -388,7 +394,11 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
     // --quiet/--json); otherwise fall back to coarse, non-spammy lines.
     let live = !ctx.quiet && !ctx.json && std::io::stderr().is_terminal();
     if !ctx.quiet && !ctx.json {
-        ctx.progress(&format!("{} {}", ctx.bold("Scanning"), root_abs.display()));
+        ctx.progress(&format!(
+            "{} {}",
+            ctx.bold("Scanning"),
+            display_path(&root_abs.to_string_lossy())
+        ));
     }
 
     let mut discovered: u64 = 0;
@@ -407,6 +417,7 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
         .context("prepare existing-row probe")?;
 
     let mut non_unicode_skipped: u64 = 0;
+    let mut text_candidates: u64 = 0;
     for entry in Files::new(&root_abs) {
         let path = match entry {
             Ok(path) => path,
@@ -486,6 +497,9 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
             .unwrap_or("")
             .to_ascii_lowercase();
         let kind = FileKind::from_extension(&extension);
+        if is_plaintext_ext(&extension) {
+            text_candidates += 1;
+        }
         let path_text = stored_path(path);
         let path_hash = stable_path_hash(&path_text);
         let modified = system_time_to_unix(meta.modified().ok());
@@ -581,7 +595,7 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
                 .context("re-prepare existing-row probe")?;
         }
 
-        let processed = indexed + skipped + batch.len() as u64;
+        let processed = discovered;
         if live && processed.is_multiple_of(32) {
             let mut err = std::io::stderr();
             let _ = write!(
@@ -650,7 +664,7 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
     } else {
         let secs = elapsed.as_secs_f64();
         let rate = if secs > 0.0 {
-            format!("  ·  {:.0} files/s", indexed as f64 / secs)
+            format!("  ·  {:.0} files/s", discovered as f64 / secs)
         } else {
             String::new()
         };
@@ -688,7 +702,7 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
             "  Add AI tags · faces · visual search: {}",
             ctx.bold("fileid scan --models")
         );
-        if text_indexed == 0 {
+        if text_candidates == 0 {
             println!(
                 "  {}",
                 ctx.dim(
@@ -1349,16 +1363,24 @@ mod tests {
         run(&ctx, &root, false).unwrap();
         run(&ctx, &root, false).unwrap();
         let conn = fileid_engine::db::open_writer(&ctx.db).unwrap();
-        let rows: Vec<(String, Option<f64>, Option<String>)> = conn
-            .prepare("SELECT path, last_scan_at, last_status FROM library_roots")
+        let rows: Vec<(String, Option<f64>, Option<String>, String)> = conn
+            .prepare("SELECT path, last_scan_at, last_status, kind FROM library_roots")
             .unwrap()
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
             .unwrap()
             .map(Result::unwrap)
             .collect();
-        let canonical = std::fs::canonicalize(&root).unwrap();
+        let canonical = strip_extended_length(&std::fs::canonicalize(&root).unwrap());
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].0, canonical.to_string_lossy());
+        assert!(
+            !rows[0].0.starts_with(r"\\?\"),
+            "a verbatim root is a second, network-kind location: {}",
+            rows[0].0
+        );
+        assert_ne!(rows[0].3, "network");
         assert!(rows[0].1.is_some());
         assert_eq!(rows[0].2.as_deref(), Some("completed"));
         drop(conn);

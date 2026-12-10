@@ -1588,3 +1588,54 @@ fn info_on_an_unknown_path_fails() {
     let _ = std::fs::remove_dir_all(&corpus);
     let _ = std::fs::remove_dir_all(&dbdir);
 }
+
+#[test]
+fn a_rescan_reports_progress_once_per_milestone_and_keeps_its_summary_honest() {
+    let corpus = unique_dir("corpus-rescan");
+    let dbdir = unique_dir("db-rescan");
+    let db = dbdir.join("lib.sqlite");
+    for index in 0..2_001 {
+        std::fs::write(corpus.join(format!("n{index}.txt")), "text").unwrap();
+    }
+    let args = [
+        "--db",
+        db.to_str().unwrap(),
+        "--no-color",
+        "scan",
+        corpus.to_str().unwrap(),
+    ];
+    assert!(run(&args).status.success());
+    let rescan = run(&args);
+    assert!(rescan.status.success());
+    let stderr = String::from_utf8_lossy(&rescan.stderr);
+    assert_eq!(
+        stderr.matches("processed 2000 files").count(),
+        1,
+        "unchanged files must count once: {stderr}"
+    );
+    assert!(
+        !stderr.contains("processed 4000"),
+        "progress cannot pass the file count: {stderr}"
+    );
+    let summary = stdout(&rescan);
+    assert!(summary.contains("2001 unchanged"), "{summary}");
+    assert!(
+        !summary.contains("no plain-text files here"),
+        "an unchanged text library still has text: {summary}"
+    );
+    assert!(!summary.contains(" 0 files/s"), "{summary}");
+
+    let json_scan = run(&[
+        "--db",
+        db.to_str().unwrap(),
+        "--json",
+        "scan",
+        corpus.to_str().unwrap(),
+    ]);
+    let root = json(&json_scan)["root"].as_str().unwrap().to_owned();
+    assert!(!root.starts_with(r"\\?\"), "{root}");
+    assert!(Path::new(&root).is_absolute(), "{root}");
+
+    let _ = std::fs::remove_dir_all(&corpus);
+    let _ = std::fs::remove_dir_all(&dbdir);
+}
