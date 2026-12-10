@@ -65,6 +65,20 @@ pub(crate) fn read_image_head(path: &std::path::Path) -> std::io::Result<Vec<u8>
     read_head(&open_image_file(path)?, EXIF_HEAD_BYTES)
 }
 
+/// Capacity for a buffer the scan holds for one file. macOS's malloc keeps freed blocks over 2 MiB cached, counted in
+/// the footprint, and hands one back only for a request of more than half its size, so buffers of every size each
+/// kept their own blocks. A power of two plus one page lets a freed block serve any later buffer of its class or the
+/// class below. Pages a buffer never touches stay non-resident. `fileid_jpeg` sizes its frames the same way.
+pub(crate) fn per_file_capacity(len: usize) -> usize {
+    const LARGE: usize = 2 << 20;
+    const PAGE: usize = 16 << 10;
+    if cfg!(target_os = "macos") && len > LARGE {
+        len.checked_next_power_of_two().and_then(|class| class.checked_add(PAGE)).unwrap_or(len)
+    } else {
+        len
+    }
+}
+
 /// Up to `max` bytes from the front of `file`, in one allocation of the final size. Growing a `Vec` by doubling to
 /// 4 MiB per file left freed 0.5–8 MiB blocks of every size in macOS malloc's large cache, which counted against the
 /// scan's footprint.
@@ -77,7 +91,8 @@ pub(crate) fn read_head(file: &std::fs::File, max: u64) -> std::io::Result<Vec<u
 /// Reads on from `file`'s position until `head` holds `max` bytes or the file ends, reserving the room once.
 fn extend_head(file: &std::fs::File, head: &mut Vec<u8>, max: u64) -> std::io::Result<()> {
     let want = Len::len(file)?.min(max).saturating_sub(head.len() as u64);
-    head.try_reserve_exact(want as usize).map_err(|_| std::io::Error::from(std::io::ErrorKind::OutOfMemory))?;
+    let room = per_file_capacity(head.len() + want as usize) - head.len();
+    head.try_reserve_exact(room).map_err(|_| std::io::Error::from(std::io::ErrorKind::OutOfMemory))?;
     std::io::Read::read_to_end(&mut std::io::Read::take(file, max.saturating_sub(head.len() as u64)), head)?;
     Ok(())
 }
@@ -255,7 +270,7 @@ impl RawHead {
 
 fn read_range(file: &std::fs::File, offset: u64, len: usize) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
-    buf.try_reserve_exact(len.checked_next_power_of_two()?).ok()?;
+    buf.try_reserve_exact(per_file_capacity(len.checked_next_power_of_two()?)).ok()?;
     buf.resize(len, 0);
     #[cfg(unix)]
     std::os::unix::fs::FileExt::read_exact_at(file, &mut buf, offset).ok()?;
@@ -563,7 +578,7 @@ fn decode_jpeg_rgb(bytes: &[u8], scale: fileid_jpeg::Scale, orientation: Option<
     let rgb = match image.format {
         fileid_jpeg::PixelFormat::Rgb8 => image.pixels,
         fileid_jpeg::PixelFormat::Gray8 => {
-            let mut rgb = Vec::with_capacity(image.pixels.len() * 3);
+            let mut rgb = Vec::with_capacity(per_file_capacity(image.pixels.len() * 3));
             for l in image.pixels {
                 rgb.extend_from_slice(&[l, l, l]);
             }
@@ -1225,6 +1240,22 @@ pub(crate) mod tests {
         let (rgb, w, h) = decode_jpeg_rgb(&bytes, fileid_jpeg::Scale::Full, None).expect("native decode");
         assert_eq!((w, h), (70, 50));
         assert!(rgb.as_chunks::<3>().0.iter().all(|px| px[0] == px[1] && px[1] == px[2]));
+    }
+
+    #[test]
+    fn per_file_buffers_fall_into_shared_size_classes_on_macos() {
+        assert_eq!(per_file_capacity(2 << 20), 2 << 20, "small blocks are not rounded");
+        for len in [(2 << 20) + 1, 5 << 20, 8 << 20, (23 << 20) + 12_345] {
+            assert!(per_file_capacity(len) >= len);
+            if !cfg!(target_os = "macos") {
+                assert_eq!(per_file_capacity(len), len);
+            }
+        }
+        if cfg!(target_os = "macos") {
+            assert_eq!(per_file_capacity(5 << 20), per_file_capacity(7 << 20), "one block size per class");
+            // malloc reuses a cached block for a request of more than half its size.
+            assert!(per_file_capacity(9 << 20) < 2 * per_file_capacity(5 << 20), "a block serves the class below");
+        }
     }
 
     #[test]

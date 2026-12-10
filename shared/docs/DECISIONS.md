@@ -5923,6 +5923,15 @@ The apps vary Archivo by weight only, never by width, and the width axis's glyph
 
 **Not taken.** A per-consumer DCT scale changes the aesthetic score and dHash (both read the decoded frame) and would drop faces under the 2048 px floor. A pooled frame buffer duplicates what malloc's cache already does for same-size frames.
 
+## 2026-12-10 — Per-file buffers and decoded frames come in power-of-two-plus-a-page sizes on macOS (`agent/scan-cache`)
+
+**Context.** macOS's malloc caches up to 64 freed blocks over 2 MiB, keeps them dirty (they count in `phys_footprint`), and hands one back only for a request of `b` bytes when the block is at least `b` and under `2b` (probed on this Mac). The scan's frames and reads come in every size, so each larger size left new blocks in the cache: about 300 of the ARW folder's 590–676 MB footprint.
+
+**Decision.** Round each buffer over 2 MiB that lives for one file (decoded JPEG frame, pre-read, head read, preview range read) to a power of two plus one 16 KiB page. One size per class makes a class's blocks interchangeable, and the extra page lets a freed block serve the class below (`2^(k+1) + p < 2 × (2^k + p)`). Untouched pages past the data are never resident. Footprint 413–491 against 590–676 MB over 10 alternating pairs, system CPU lower or equal in every pair, wall and user CPU medians a tie to slightly lower, binary the same size, catalog rows identical.
+
+**macOS only.** glibc maps requests above its mmap threshold (at most 32 MiB) fresh each time, so 32 MiB frames would fault in every page on Linux; Windows would commit the unused tail. Both keep exact sizes. `read_range` keeps its existing power-of-two rounding everywhere.
+
+**Not taken.** Plain powers of two: about 20 MiB more in the cache model, because no class can serve another. Preview reads in the frame's class: modelled 554 against 424 MiB (a 23 MiB frame block reused for a 6 MiB read stays 23 MiB dirty). Reading the RAW preview into the tail of its frame block: about −35 MiB by the model, for a decoder API that writes into a slice of the input's own buffer.
 ## 2026-12-09 — The plain Mac engine decodes HEIC in pooled worker processes (`agent/imageio-heic`)
 
 `sips` cost a process, a temporary BMP and a second decode for each HEIC. ImageIO in process is 1.7x faster, with identical pixels. It is not run in the engine's own heap, because ImageIO frees buffers of about 26 MB that malloc's large-block cache keeps. That took the engine to 4.7–5.1 GB on one phone folder, and no API drains it. `MallocLargeCache=0` fixes it but costs the rest of the engine (1–2 s of system time on the ARW scan, `DECISIONS.md` 2026-12-09), so it is set only in the workers.

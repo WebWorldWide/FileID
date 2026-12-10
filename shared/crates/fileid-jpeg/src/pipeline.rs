@@ -156,10 +156,12 @@ impl Pipeline {
             out_w,
             out_h,
             total,
-            out: if orientation == Orientation::Upright {
-                Vec::with_capacity(total)
-            } else {
-                vec![0; total]
+            out: {
+                let mut out = Vec::with_capacity(frame_capacity(total));
+                if orientation != Orientation::Upright {
+                    out.resize(total, 0);
+                }
+                out
             },
             orientation,
             row: if orientation == Orientation::Upright {
@@ -287,5 +289,41 @@ fn place<const C: usize>(row: &[u8], out: &mut [u8], start: isize, x_step: isize
     for (x, pixel) in row.as_chunks::<C>().0.iter().enumerate() {
         let at = (start + x as isize * x_step) as usize * C;
         out[at..at + C].copy_from_slice(pixel);
+    }
+}
+
+/// macOS's malloc keeps freed blocks over 2 MiB cached, counted in the footprint, and reuses one only for a request of
+/// more than half its size. A power of two plus one page lets a freed frame serve any later frame of its class or the
+/// class below, whatever the image's exact size; pages past the frame are never touched.
+fn frame_capacity(total: usize) -> usize {
+    const LARGE: usize = 2 << 20;
+    const PAGE: usize = 16 << 10;
+    if cfg!(target_vendor = "apple") && total > LARGE {
+        total
+            .checked_next_power_of_two()
+            .and_then(|class| class.checked_add(PAGE))
+            .unwrap_or(total)
+    } else {
+        total
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frame_capacity;
+
+    #[test]
+    fn frames_fall_into_shared_size_classes_on_apple() {
+        assert_eq!(frame_capacity(2 << 20), 2 << 20);
+        for total in [(2 << 20) + 1, 5 << 20, 24_556_032] {
+            assert!(frame_capacity(total) >= total);
+            if !cfg!(target_vendor = "apple") {
+                assert_eq!(frame_capacity(total), total);
+            }
+        }
+        if cfg!(target_vendor = "apple") {
+            assert_eq!(frame_capacity(17 << 20), frame_capacity(24_556_032));
+            assert!(frame_capacity(24_556_032) < 2 * frame_capacity(9 << 20));
+        }
     }
 }
