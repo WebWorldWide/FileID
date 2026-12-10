@@ -357,12 +357,11 @@ fn aiff_tag_chunk<R: Read + Seek>(c: &mut Cur<'_, R>, kind: &[u8; 4], len: u32, 
             }
         }
         _ => {
-            if let Ok((found, end)) = crate::id3v2::read(c.inp, start)
-                && end <= start + u64::from(len)
+            let before = tags.len();
+            if let Ok(end) = crate::id3v2::read_into(c.inp, start, tags)
+                && end > start + u64::from(len)
             {
-                for t in found {
-                    crate::keep(tags, t);
-                }
+                tags.truncate(before);
             }
         }
     }
