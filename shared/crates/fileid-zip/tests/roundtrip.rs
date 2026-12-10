@@ -173,7 +173,7 @@ fn unsafe_names_have_no_enclosed_path() {
     let archive = Archive::new(Cursor::new(&bytes), &Limits::default()).unwrap();
     let enclosed: Vec<Option<String>> = archive
         .entries()
-        .map(|entry| entry.enclosed_name().map(|p| p.to_string_lossy().into_owned()))
+        .map(|entry| entry.enclosed_name().map(|p| p.to_string_lossy().replace('\\', "/")))
         .collect();
     assert_eq!(
         enclosed,
@@ -189,6 +189,36 @@ fn unsafe_names_have_no_enclosed_path() {
             Some("b".into())
         ]
     );
+}
+
+#[test]
+fn a_colon_past_the_start_never_leaves_the_root_on_windows() {
+    let names = ["a/C:/evil", "a/C:evil", "a/x:stream", "a/file.txt:stream"];
+    let mut builder = Builder::new();
+    for name in names {
+        builder.file(name, b"", Method::Stored);
+    }
+    let bytes = builder.finish();
+    let archive = Archive::new(Cursor::new(&bytes), &Limits::default()).unwrap();
+    let root = std::path::Path::new("extract-root");
+    for entry in archive.entries() {
+        let enclosed = entry.enclosed_name();
+        if cfg!(windows) {
+            assert_eq!(
+                enclosed,
+                None,
+                "{}: Windows refuses a colon past the start",
+                entry.name()
+            );
+        } else {
+            let name = enclosed.expect("a colon is an ordinary character off Windows");
+            assert!(
+                root.join(&name).starts_with(root),
+                "{} escaped to {name:?}",
+                entry.name()
+            );
+        }
+    }
 }
 
 #[test]
