@@ -5908,6 +5908,11 @@ The apps vary Archivo by weight only, never by width, and the width axis's glyph
 
 **FileIDAppleKit exports only `fileid_*`.** fileidd binds the 50 `fileid_apple_*` functions it declares in `ffi.rs`; the dylib exported 28,405 symbols. Exporting only `_fileid_*` lets the linker drop code nothing reaches, and the release dylib is now stripped like fileidd: 52.0 MB → 24.3 MB. The app binary gets the same `strip -x` (26.2 → 9.7 MB with `strip -S` before); release.sh, testflight.sh and CI all strip through `assemble_app.sh` now.
 
+## 2026-12-10 — fileid-audio's probe checks an exact set of marker starts, and reads one page first (`agent/aifc-id3`)
+
+**Exact set instead of the Bloom filter.** The probe looked for container markers through a Bloom filter over each 2-byte window, rebuilt on every call. It is now an exact static bitset of the 27 markers' first two bytes. Results cannot change. A window the filter passes but no marker starts with only triggered a 14-byte context read. If that read fails (within 14 bytes of the end), every later real marker would fail the same read, so the scan errs either way. Otherwise the window is rejected, as now. The scan of a 4,000-byte non-audio file fell from 9.6 to 3.3 µs.
+
+**One page first.** The first read was a zero-filled 64 KiB block. Most formats decide within the first few hundred bytes, so the first read is now 4 KiB, later ones 64 KiB, without zero-filling. Tried 4, 16 and 64 KiB first reads: 4 KiB was fastest or tied on every format through the file and from memory (WAV through the file 17.4 → 12.0 µs, from memory 2.2 → 0.26 µs). Large-tag MP3s were not slower: a second read replaces copying 60 KiB that was never used.
 ## 2026-12-10 — Photo decodes allocate once per buffer, and JPEGs turn upright while they decode (`agent/jpeg-footprint`)
 
 **Context.** `NEXT.md` blamed the scan's leftover footprint on the JPEG decoder's 23 MiB output. A tracing allocator showed otherwise: the 721 outputs of the 723-file ARW folder reused 13 blocks. The cache filled with what changed size from file to file: 4 MiB head reads grown by doubling to 8 MiB (4,460 reallocations, 13.5 GiB moved), the same head read twice for JPEGs, RAW previews of every size, and a second frame for each portrait photo.
