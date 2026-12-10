@@ -21,31 +21,38 @@ internal static class AppPaths
     {
         get
         {
-            var beside = Path.Combine(AppContext.BaseDirectory, "FileIDEngine.exe");
-            if (File.Exists(beside))
-            {
-                return beside;
-            }
-            // Dev fallback: the engine's cargo target directory for this architecture.
             var arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture;
             string triple = arch == System.Runtime.InteropServices.Architecture.Arm64
                 ? "aarch64-pc-windows-msvc"
                 : "x86_64-pc-windows-msvc";
+            return ResolveEngineExePath(AppContext.BaseDirectory, triple, File.Exists);
+        }
+    }
 
-            var devRelease = Path.Combine(AppContext.BaseDirectory,
-                "..", "..", "..", "..", "..", "engine", "target", triple, "release", "FileIDEngine.exe");
-            if (File.Exists(devRelease))
-            {
-                return Path.GetFullPath(devRelease);
-            }
-            var devDebug = Path.Combine(AppContext.BaseDirectory,
-                "..", "..", "..", "..", "..", "engine", "target", triple, "debug", "FileIDEngine.exe");
-            if (File.Exists(devDebug))
-            {
-                return Path.GetFullPath(devDebug);
-            }
+    private static readonly string[] CargoProfiles = ["release", "debug"];
+
+    // A dev build's output sits at src/FileID.App/bin/<platform>/<config>/<tfm>[/<rid>], so the cargo target
+    // directory is found by walking up rather than at a fixed depth.
+    internal static string ResolveEngineExePath(string baseDirectory, string triple, Func<string, bool> exists)
+    {
+        var beside = Path.Combine(baseDirectory, "FileIDEngine.exe");
+        if (exists(beside))
+        {
             return beside;
         }
+        var directory = new DirectoryInfo(baseDirectory);
+        for (var depth = 0; directory is not null && depth < 8; depth++, directory = directory.Parent)
+        {
+            foreach (var profile in CargoProfiles)
+            {
+                var candidate = Path.Combine(directory.FullName, "engine", "target", triple, profile, "FileIDEngine.exe");
+                if (exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+        return beside;
     }
 
     // DebugLog.Write calls EnsureDirectories per line; the guard avoids a handful of filesystem calls on each.
