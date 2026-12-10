@@ -4,7 +4,6 @@ use crate::input::Input;
 use crate::{Res, Tag, adts, caf, flac, id3v1, id3v2, mkv, mp4, mpa, ogg, riff};
 
 const SEARCH_LIMIT: u64 = 1024 * 1024;
-const FILTER_BITS: usize = 2 * 1024 * 8;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -66,41 +65,17 @@ static MARKERS: [(Kind, &[&[u8]]); 10] = [
     (Kind::Id3, &[b"ID3"]),
 ];
 
-const fn fnv1a(key: [u8; 2]) -> u32 {
-    let mut s = 0x811c_9dc5u32;
-    let mut i = 0;
-    while i < 2 {
-        s = (s ^ key[i] as u32).wrapping_mul(0x0100_0193);
-        i += 1;
-    }
-    s
-}
-
-const fn bloom_indices(key: [u8; 2]) -> [usize; 3] {
-    let hash = fnv1a(key);
-    let h0 = (hash >> 16) as u16;
-    let h1 = hash as u16;
-    let m = FILTER_BITS - 1;
-    [
-        h0 as usize & m,
-        h0.wrapping_add(h1) as usize & m,
-        h0.wrapping_add(h1.wrapping_mul(2)) as usize & m,
-    ]
-}
-
-static FILTER: [u64; FILTER_BITS >> 6] = {
-    let mut bits = [0u64; FILTER_BITS >> 6];
+/// Every marker's first two bytes, one bit per 16-bit window. A window outside it starts no marker,
+/// so the scan only looks further at these.
+static STARTS: [u64; 1024] = {
+    let mut bits = [0u64; 1024];
     let mut t = 0;
     while t < MARKERS.len() {
         let ms = MARKERS[t].1;
         let mut m = 0;
         while m < ms.len() {
-            let idx = bloom_indices([ms[m][0], ms[m][1]]);
-            let mut k = 0;
-            while k < 3 {
-                bits[idx[k] >> 6] |= 1 << (idx[k] & 63);
-                k += 1;
-            }
+            let key = u16::from_be_bytes([ms[m][0], ms[m][1]]) as usize;
+            bits[key >> 6] |= 1 << (key & 63);
             m += 1;
         }
         t += 1;
@@ -108,10 +83,8 @@ static FILTER: [u64; FILTER_BITS >> 6] = {
     bits
 };
 
-fn may_contain(key: [u8; 2]) -> bool {
-    bloom_indices(key)
-        .iter()
-        .all(|i| FILTER[i >> 6] & (1 << (i & 63)) != 0)
+fn may_start(win: u16) -> bool {
+    STARTS[usize::from(win >> 6)] & (1 << (win & 63)) != 0
 }
 
 /// The next marker at or after `from`: its offset and kind, or `Err` when the scan fails.
@@ -119,15 +92,21 @@ fn next_marker<R: Read + Seek>(inp: &mut Input<R>, from: u64, table: &Table) -> 
     let mut win = 0u16;
     let mut count = 0u64;
     loop {
-        let Some(byte) = inp.byte(from + count) else {
-            return Err(crate::Bad);
-        };
-        win = (win << 8) | u16::from(byte);
-        count += 1;
-        if count > SEARCH_LIMIT {
-            return Err(crate::Bad);
+        let off = from + count;
+        inp.byte(off).ok_or(crate::Bad)?;
+        let mut candidate = false;
+        for &byte in inp.held_from(off) {
+            win = (win << 8) | u16::from(byte);
+            count += 1;
+            if count > SEARCH_LIMIT {
+                return Err(crate::Bad);
+            }
+            if may_start(win) {
+                candidate = true;
+                break;
+            }
         }
-        if may_contain(win.to_be_bytes()) {
+        if candidate {
             let mut context = [0u8; 16];
             context[..2].copy_from_slice(&win.to_be_bytes());
             inp.fill(from + count, &mut context[2..]).ok_or(crate::Bad)?;

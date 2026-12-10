@@ -70,6 +70,14 @@ impl<R: Read + Seek> Input<R> {
         self.block.get(rel..rel.checked_add(n)?)
     }
 
+    /// The block's bytes from `off` on; empty when the block does not hold `off`.
+    pub(crate) fn held_from(&self, off: u64) -> &[u8] {
+        off.checked_sub(self.block_start)
+            .and_then(|rel| usize::try_from(rel).ok())
+            .and_then(|rel| self.block.get(rel..))
+            .unwrap_or_default()
+    }
+
     pub(crate) fn read(&mut self, off: u64, n: usize) -> Option<Vec<u8>> {
         if n > MAX_READ || off.checked_add(n as u64)? > self.len {
             return None;
