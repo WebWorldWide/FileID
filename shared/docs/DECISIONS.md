@@ -5952,3 +5952,9 @@ Peak RSS does not separate the two. Over the full bench, 21 pairs with the dropp
 
 Lockfiles: engine, CLI and TUI 50 → 49 registry packages, Linux 110 → 109; `THIRD_PARTY_NOTICES.txt` 120 → 119 crates, and the CDLA-Permissive-2.0 text is no longer in it.
 
+
+## 2026-12-10 — 10-bit HEIC: keep the sRGB conversion, do not copy `sips` (`agent/heic10`)
+
+**Cause of the mismatch.** `sips -s format bmp` converts an 8-bit Display P3 HEIC to sRGB, but for a 10-bit one (ImageIO hands it over as packed RGB 10-10-10) it writes the P3 values unconverted: its BMP equals `round(v * 255 / 1023)` of the raw P3 samples on every channel of all three 10-bit Adlon files and a synthetic one. The ImageIO worker draws every file into an 8-bit sRGB context, so it converts both depths. Rendering intent, a 16-bit or float intermediate, `CreateImageAtIndex` against the thumbnail call, and CoreImage all give the worker's pixels (Display P3 is a matrix profile, so every intent is the same clip); only feeding the packed 10-bit image to ImageIO's BMP writer reproduces `sips`.
+
+**Which is right.** Against an independent reference (raw 10-bit samples, sRGB curve, P3-to-sRGB matrix from the primaries, clipped; it agrees with a CoreGraphics float decode within 0.08 of a level), the worker is off by at most 0.55 of a level per channel (mean 0.23–0.25), ΔE76 mean 0.23–0.27, max 0.89. `sips` is off by up to 39–69 levels (mean 0.74–1.95), ΔE76 mean 0.72–1.95, max 16.5: saturated colours come out washed out. Copying `sips` would mean treating 10-bit files as untagged, inconsistent with the 8-bit files it does convert, so the worker is unchanged. The one dHash bit the integration run saw flip is `sips`'s error. `heic_worker.rs` pins the conversion with a 10-bit P3 HEIC that `sips` writes from a 16-bit TIFF.
