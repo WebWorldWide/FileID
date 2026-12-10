@@ -1,5 +1,19 @@
 # FileID — State
 
+## 2026-12-09 — fileid-http timed on the live Hugging Face CDN (`agent/live-download`)
+
+- **What.** `shared/bench` `new_http` (fileid-http as merged in #412) against `old_http` (reqwest 0.12, HTTP/1.1), downloading `Xenova/clip-vit-base-patch32` `onnx/vision_model.onnx` at its pinned revision (351,685,709 bytes, a file the app fetches) from the `us.aws.cdn.hf.co` URL the `resolve` link redirects to. Alternating order, M1 Pro on a home connection of about 280 Mbit/s, system trust roots.
+- **Measured.**
+
+  | Case | fileid-http | reqwest | |
+  |---|---:|---:|---|
+  | Single stream, MiB/s (8 runs each) | 27.3–36.1, median 34.7 | 33.2–38.2, median 35.3 | reqwest ahead in 6 of 8 pairs, 1 level; median pair gap −1.0 MiB/s |
+  | Four ranges, MiB/s (3 runs each) | 26.4, 34.0, 33.5 | 30.7, 32.9, 34.2 | tie |
+  | CPU s per GiB, single / four ranges | 4.23–4.71 / 4.46–4.87 | 5.66–5.68 / 4.89–5.59 | 0.77x / 0.88x |
+  | Peak RSS, single / four ranges | 9.5 / 10.2 MB | 10.8 / 11.7 MB | 0.88x / 0.87x |
+
+- Both clients are bound by the connection, about 35 MiB/s. fileid-http uses less CPU and memory, but its single-stream throughput is not shown to match: the pair gap (about 3%) is inside the link's run-to-run spread (26–38 MiB/s) yet leans one way in 6 of 8 pairs. Kept open in `NEXT.md`. On a real link both clients spend 7–10x the CPU per GiB that they do on loopback, because each socket read returns only what has arrived.
+
 ## 2026-12-09 — Mac app about 255 MB smaller: JIT-mode MLX Metal library, lean FileIDAppleKit (`agent/jit-metallib`)
 
 - **`mlx.metallib`, 216 MB → 3.5 MB.** `ensure_mlx_metallib.sh` builds MLX with `-DMLX_METAL_JIT=ON`, matching how mlx-swift 0.33.0's C++ is compiled: MLX generates and compiles nearly every kernel at run time and needs only a few precompiled ones. The one-time build takes 12 s instead of 1–3 min. The cache key gains `metal-jit`, so an old full library is rebuilt rather than reused. `run.sh` and `release.sh` now run `ensure_mlx_metallib.sh` every time, as `testflight.sh` already did. Before, both reused any existing `.build/cache/mlx.metallib`, so a machine holding the old 216 MB cache would have kept shipping it. The cache-hit check now runs before the cmake and Xcode checks, so a cached build still needs neither. A rebuild of the JIT library is byte-identical.
