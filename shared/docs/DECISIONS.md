@@ -5996,3 +5996,16 @@ Lockfiles: engine, CLI and TUI 50 → 49 registry packages, Linux 110 → 109; `
 **Cause of the mismatch.** `sips -s format bmp` converts an 8-bit Display P3 HEIC to sRGB, but for a 10-bit one (ImageIO hands it over as packed RGB 10-10-10) it writes the P3 values unconverted: its BMP equals `round(v * 255 / 1023)` of the raw P3 samples on every channel of all three 10-bit Adlon files and a synthetic one. The ImageIO worker draws every file into an 8-bit sRGB context, so it converts both depths. Rendering intent, a 16-bit or float intermediate, `CreateImageAtIndex` against the thumbnail call, and CoreImage all give the worker's pixels (Display P3 is a matrix profile, so every intent is the same clip); only feeding the packed 10-bit image to ImageIO's BMP writer reproduces `sips`.
 
 **Which is right.** Against an independent reference (raw 10-bit samples, sRGB curve, P3-to-sRGB matrix from the primaries, clipped; it agrees with a CoreGraphics float decode within 0.08 of a level), the worker is off by at most 0.55 of a level per channel (mean 0.23–0.25), ΔE76 mean 0.23–0.27, max 0.89. `sips` is off by up to 39–69 levels (mean 0.74–1.95), ΔE76 mean 0.72–1.95, max 16.5: saturated colours come out washed out. Copying `sips` would mean treating 10-bit files as untagged, inconsistent with the 8-bit files it does convert, so the worker is unchanged. The one dHash bit the integration run saw flip is `sips`'s error. `heic_worker.rs` pins the conversion with a 10-bit P3 HEIC that `sips` writes from a 16-bit TIFF.
+
+
+## 2026-12-10 — One rule for scans interrupted by a killed process: the engine marks them failed
+
+A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Two fixes were written in parallel: the CLI marked such folders `cancelled` before its next scan, and `db::open_writer` marked them `failed` on open. Every client that writes opens through `open_writer`, so the engine rule always runs first and covers the apps, the CLI and the TUI alike. It also uses the same word as the orphaned `scan_sessions` row the same sweep already marks failed, so Settings ▸ Recent scans and the location agree. The process cannot tell a Ctrl-C from a crash after the fact, so "failed" is the honest label. The CLI sweep was removed.
+
+## 2026-12-10 — A TUI with redirected output exits instead of drawing into the pipe
+
+`fileid-tui | less` or a captured run wrote screen frames into the pipe and never exited. The TUI now checks stdout is a terminal before opening the library and exits with code 2, pointing at `fileid` for scriptable output. `--help` and usage errors still print.
+
+## 2026-12-10 — WinUI PDF pages: learn the display scale from the first render
+
+`Windows.Data.Pdf` `DestinationWidth/Height` are DIPs, so a page asked for at 1024 came back 1843 px on a 180 % monitor. The scale is per process and per monitor and not exposed to a windowless engine, so the renderer asks for the DIP size divided by the scale observed on the previous render (clamped to 0.25–8) and resamples any remaining difference. The first page on a scaled display is drawn once at the wrong size and resampled; later pages come out exact.

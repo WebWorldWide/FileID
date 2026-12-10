@@ -1,5 +1,24 @@
 # FileID — State
 
+## 2026-12-10 — Windows and Linux apps seen on screen; integration of the hardware pass (`agent/integration`)
+
+First run of WinUI on the Windows dev PC since 2026-11-12 (Ryzen 9 9900X, Windows 11 26300, 180 % scale; .NET SDK 10.0.116 and VS 2022 Build Tools MSBuild 17.14, as in CI) and of GTK under WSL2 Ubuntu 24.04 with Xvfb and DejaVu Sans. Synthetic corpus only (`gen-corpus.ps1`, 5,000 files), isolated state roots, no models installed or downloaded.
+
+- **Measured** (`iterate.ps1 -Corpus <synthetic 5K>`, no models): all assertions pass, 1,414–2,359 files/s, peak RSS 49–58 MB, 0 failed files; all 500 PDFs, 250 TXT and 250 DOCX yield text. The app scanned the same corpus in under 3 s; the engine exited with the app.
+- **Fixed, found on this hardware:**
+  - PDF pages rendered at the display scale (1843 px for 1024 on a 180 % monitor; `Windows.Data.Pdf` sizes are DIPs). The render now learns the scale from its first page and resamples to the exact size (`shell/pdf_page.rs`).
+  - `core.autocrlf` rewrote PDFs, JPEGs, encrypted fixtures and shader digests on checkout (`.gitattributes`); fileid-pdf back to 278/278 on Windows.
+  - `fileid-zip` `enclosed_name()` let `a/C:/x` escape the root on Windows (`PathBuf::push` with a drive prefix); a colon past the start is now refused there. The engine's own extractor already refused it.
+  - fileid-llm's benchmark CLI did not build on Windows (`getrusage`).
+  - The WinUI dev engine lookup climbed a fixed five folders and missed the `win-x64` output folder ("FileID couldn't find its engine binary").
+  - A folder left "running" by a killed engine stayed "running" in Settings, the CLI and the TUI; `open_writer` now marks it failed, with its orphaned scan session (the CLI's own sweep to "cancelled" was dropped).
+  - `gen-corpus.ps1` crashed in pwsh 7 and wrote PDFs with no font resource and wrong xref offsets.
+- **WinUI parity** (`agent/winui-people-parity`): People resolves the Mac's four states (`PeopleContent`/`PeopleHeaderText`); the face-grouping opt-in card never showed, because it reported its state before the page subscribed. The sidebar strip follows `PipelineBlock.swift` ("4 of 4 steps finished" instead of "Scan complete" beside "Step 3 of 5 · Faces"). The app no longer jumps to People or Library when a scan or description run ends (the Mac shows a toast). Chat scan-first ported (`agent/winui-chat-scan-first`).
+- **GTK visual pass** (`agent/gtk-visual-pass`): Settings fits beside the sidebar at 800 wide with DejaVu Sans; the window no longer grows past the screen (title bar search 200–360 px, ellipsized activity and step lines, pages scroll sideways in their own area); one focus ring instead of one per ancestor; Organize Folders follows the first scanned folder; even step and count rows; grouped thousands. Five new Xvfb tests in `linux.yml`. "Left out" line on Linux (`agent/recent-scans-left-out`).
+- **TUI and CLI** (`agent/tui-cli-polish`): `D` asks before a download, naming the models, size and huggingface.co; the TUI exits with 2 when output is redirected; Alt+letter no longer acts as the letter; UTF-16 and BOM text files decode in the engine and CLI; plus the first round (`\\?\` roots, help and exit codes, drives view, hidden files, quoted paths, error causes, match count).
+- **Gates on the merged tree:** Windows engine clippy clean, 2,200 lib tests; CLI 60 + 23; TUI 128 + 2; WinUI IPC 70, SQLite 34, App 1,094, `dotnet format` clean; WSL engine 2,236, CLI 62 + 23, TUI 128 + 2, GTK 365 and 11/11 Xvfb; egress gate exit 0. Shared crates on Windows: pdf 278, zip 25, llm 268, rt 28, http 68, nn 33, image 20, jpeg 17; video 2 failures need ffmpeg fixtures.
+- **Not seen:** any model path on Windows, the MSI or setup bundle installed, ARM64, real photo libraries, native Linux desktops. Six changes wait on reviewed-file approval (`NEXT.md`).
+
 ## 2026-12-10 — Scan buffers share malloc's cached blocks: footprint −29% on the ARW folder (`agent/scan-cache`)
 
 - **How macOS malloc's large cache behaves** (probed on this Mac with a C program). Blocks over 2 MiB are "large". A freed one goes into a cache of 64 entries and stays dirty, so it counts in the footprint (no byte cap up to 1.5 GB). A request of `b` bytes reuses a cached block of size `e` only when `b ≤ e < 2b`; nothing else is evicted when a request misses.
