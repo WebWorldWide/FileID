@@ -1,5 +1,59 @@
 # FileID — State
 
+## 2026-12-10 — Engine binary 1.42 MB smaller, no measured slowdown (`agent/size-audit`)
+
+- **Where the 15.77 MB goes** (stripped `FileIDEngine`, default features, Apple Silicon; `nm` symbol gaps plus a content scan of the constant sections; full list in `DECISIONS.md`): our engine code 4.18 MB, `core` generics 1.88 MB (832 KB of it ~900 sort instantiations, 642 KB drop glue), `fileid-rt` task bodies 0.90 MB, SQLite 0.87 MB, `__eh_frame` 0.78 MB, the pretty-printed `catalog.json` 0.65 MB, `fileid-video` 0.47 MB, landing pads 0.45 MB, zero-filled model warm-up frames 0.38 MB, the scene-label embeddings 0.34 MB.
+- **Changes** (stripped bytes, each measured on top of the one before):
+
+  | Change | Stripped engine | Δ |
+  |---|---:|---:|
+  | base (`agent/integrate-9` 625285e5) | 15,769,056 | |
+  | warm-up frames allocated, not embedded (MobileCLIP, face mesh, SFace) | 15,389,280 | −379,776 |
+  | `fileid_json::minified!` on the embedded model catalogs | 15,273,696 | −115,584 |
+  | Adobe Glyph List packed into strings and `u16` offsets | 15,158,096 | −115,600 |
+  | synchronous unwind tables on `aarch64-apple-darwin` (engine `.cargo/config.toml`) | 14,398,656 | −759,440 |
+  | `fileid-audio` readers compiled once (dyn source) | 14,349,120 | −49,536 |
+  | **total** | **14,349,120** | **−1,419,936 (−9.0%)** |
+
+  The app's `fileidd` (`--features apple-adapters`, linked against a FileIDAppleKit build from 2026-12-09): 16,368,384 → 14,832,864 B (−1,535,520, −9.4%); it also embeds the MLX catalog, which minifies by 101 KB.
+- **Speed.** Full isolated scan with models of a 228-file Adlon copy (JPEG, ARW, HEIC, MP4, audio, PDF, Office), 4 alternating pairs at load 4–18: wall median 43.15 vs 43.48 s (faster in 3 of 4), user CPU 320.6 vs 322.5 s (4 of 4), system 10.5 vs 11.4 s, peak RSS 3.79 vs 3.81 GB (2 of 4; run-to-run spread ±5%). An earlier 4-pair set at load 11–20 had user CPU +0.7% (1 of 4); single-threaded runs settle it: MobileCLIP inference 30.1 vs 30.2 ms (faster in 6 of 8 medians, 8 of 8 minima), baseline JPEG decode at 1/8 and 1/4 equal within 0.1%. Start to `ready` 23.6 vs 23.6 ms, idle RSS −80 KB. Catalog JSON parse 1.05x and the MLX catalog 1.09x faster minified; AGL lookups 1.27x faster; audio tags read from slices and files equal or faster (291 files).
+- **Same results.** Catalog rows (3,787 lines over every table, file ids mapped to paths) identical in all 8 scans of the final pair set; the one difference ever seen is a failing HEIC's retry counter, which differs between two runs of the base binary too.
+- **Dropped.** `SQLITE_OMIT_LOAD_EXTENSION` (−53,072 B: the extension API table pinned every `sqlite3_*` function) made `shared/bench`'s `path_lookup_optional` 3.9% slower in 6 of 6 pairs and `update_execute` 2.5% slower.
+- **Unchanged on purpose.** `[profile.release]` already has opt-level 3, fat LTO, one codegen unit, stripped symbols and `panic = "unwind"` (needed by fileid-rt). The unwind change applies only to builds run from the engine directory on Apple Silicon (`assemble_app.sh`); `release.yml` builds from the repo root and `x86_64-apple-darwin` was not measured.
+## 2026-12-10 — Large-image heads read 256 KiB first: system CPU −40%, peak footprint unchanged (`agent/exif-head`)
+- **Change.** `pipeline::decode::read_image_head` (EXIF, JPEG reservation and HEIF reservation of every image over 16 MiB) reads 256 KiB and grows to the old 4 MiB window only when that prefix does not settle the answer: the strict EXIF parse fails, a JPEG's frame-header walk fails, or the file is HEIF/CR3 (`ftyp`). Both parsers fail on the first byte they need past the end, so a success on the prefix is the same result as on 4 MiB. Lenient RAW fallbacks (ORF, RW2, RAF, CR3), PSDs, PNGs and JPEGs without EXIF keep reading 4 MiB.
+- **Same results.** Ignored test `an_image_head_read_in_part_matches_the_4_mib_window`: all 3,624 Adlon images over 16 MiB (1,721 ARW, 1,871 JPEG, DNG, TIFF, PNG, PSD; read in place, read-only) plus 4,020 other Adlon DNG/TIFF/HEIC/PNG/PSD/WebP files give identical EXIF fields, JPEG reservation and HEIF reservation; 3,625 of the large set stop at 256 KiB. No CR2, CR3, NEF, RAF, ORF or RW2 on Adlon; those take the proven path (TIFF) or the old 4 MiB read. Catalogs: 48 of 48 pairs identical on every `files` column and tag set.
+- **Measured** (M1 Pro, scratch copies, no models, load 16–61):
+| ARW folder (723 files), 34 alternating pairs | base | branch |
+|---|---:|---:|
+| Peak footprint median (mean diff) | 472.5 MB | 478.5 MB (−4.6 MB; lower in 19/34) |
+| Time-averaged footprint, last 20 pairs | 440.3 MB | 435.0 MB (lower in 15/20) |
+| Wall median | 6.10 s | 5.00 s (lower in 25/34, mean −0.42 s) |
+| User CPU median | 32.88 s | 32.80 s (lower in 23/34) |
+| System CPU median | 1.60 s | 0.95 s (lower in 34/34) |
+| Engine, stripped | 15,769,048 B | 15,769,048 B |
+On 63 mixed large images (PSD, PNG, TIFF, DNG, ARW from 8 folders, JPEGs; 14 pairs): peak footprint median 510 → 501.5 MB (lower 10/14), system CPU lower 12/14, wall and user CPU a tie (medians 2.90/2.89 s and 3.89/3.89 s).
+- **Not reached.** Peak footprint did not move beyond run-to-run noise (±70 MB under this load): the freed 4 MiB head blocks were already shared with the 4 MiB preview-read class. What sets the peak is still frames and preview reads (`NEXT.md`).
+## 2026-12-10 — JPEG colour conversion a third faster; plain-engine scan CPU −4% (`agent/jpeg-color`)
+
+- **Where.** A profile of `fileid-jpeg` decoding 180 of 542 copied Adlon JPEGs at the engine's scales put colour conversion at 8.3% of decode time, chroma upsampling at 2.6% and zeroing each output row before converting into it at 2.2%. Huffman, IDCT and progressive coefficient work are the rest.
+- **Colour kernel** (`src/color.rs`, NEON). The red and blue terms `(HALF + C × c) >> 20` equal `c + vqrdmulh(c, Q)` for every c in −128..127, so they run on eight 16-bit lanes instead of four 32-bit ones; luma is added with a widening add and both narrows are fused. Green has no such form (searched: no pair of 16-bit constants and shift up to 20, nor a combined operand, matches all 65,536 inputs) and stays in 32 bits. A 2,304-pixel row: 0.92 → 0.61 µs. A new test checks every (Y, Cb, Cr) triple against the scalar pixel; it also runs the SSE4.1 kernel, which was checked here under Rosetta. x86 keeps its existing kernel.
+- **Upright rows go straight into the frame's spare capacity** (`src/pipeline.rs`); the converters write `MaybeUninit<u8>`, so nothing clears a row the conversion overwrites. Turned output is unchanged (see `DECISIONS.md`).
+- **Measured** (M1 Pro; `/usr/bin/time -l` cycles and instructions are per process, so they hold under the load of 4–19 from other agents):
+
+  | Decode of 180 files, 2 passes | base | candidate |
+  |---|---:|---:|
+  | Engine scales: instructions / cycles (3 pairs) | 78.4 G / 24.4–25.0 G | 74.7 G / 23.7–24.1 G (−4.5%) |
+  | Full size | 95.8 G / 28.8 G | 89.6 G / 27.1 G (−6%) |
+  | Quarter size (3 pairs) | 80.4 G / 28.8–29.0 G | 79.8 G / 28.5–28.7 G (−0.6 to −1.4%) |
+  | Eighth size (3 pairs) | 45.8 G / 21.33–21.39 G | 45.7 G / 21.25–21.36 G (a tie) |
+  | All turned 90°, engine scales (3 pairs) | 100.5 G / 30.4–31.2 G | 97.4 G / 29.6–30.2 G (−1 to −5%) |
+
+  Engine scan of the 542 copies (plain release engine, no models, 20 alternating pairs): wall median 1.550 → 1.486 s (faster in 18 of 20), CPU 12.7 → 12.2 s (lower in 20 of 20), peak footprint median 703.5 → 707.5 MB within spreads of 671–757 and 655–762 (lower in 9 of 20; the decoder's allocations are the same sizes and count, and a single 33 MP decode peaks at the same values either way). Stripped engine 15,769,064 B both; `__text` 320 B smaller.
+- **Same pixels.** 6,504 decodes (542 files × 12 scale and orientation cases, covering 4:2:0, 4:2:2, 4:4:0, 4:4:4, 4:1:1, grey, progressive, Adobe RGB, CMYK and YCCK) hash identically before and after; the corpus matches jpeg-decoder at every scale except one malformed file both versions reject. Catalog rows of all 52 engine scans are identical.
+- **Not kept.** Placing turned output a strip at a time was 10% faster on turned decodes but held up to 16 converted rows (+0.35–0.7 MB peak on a 33 MP turned decode). Writing turned rows into an uncleared frame was 2–3% slower than clearing it first.
+- Adlon stayed mounted read-only; copies were made with `cp -X`.
+
 ## 2026-12-10 — Scan buffers share malloc's cached blocks: footprint −29% on the ARW folder (`agent/scan-cache`)
 
 - **How macOS malloc's large cache behaves** (probed on this Mac with a C program). Blocks over 2 MiB are "large". A freed one goes into a cache of 64 entries and stays dirty, so it counts in the footprint (no byte cap up to 1.5 GB). A request of `b` bytes reuses a cached block of size `e` only when `b ≤ e < 2b`; nothing else is evicted when a request misses.

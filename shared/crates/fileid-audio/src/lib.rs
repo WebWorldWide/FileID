@@ -58,7 +58,17 @@ impl Tag {
 /// Tags in container order: the first leading ID3v2 tag, then the container's own metadata, then any
 /// ID3v1 fields still missing.
 /// Returns nothing when the file is not a recognised, well-formed audio container.
-pub fn read_tags<R: Read + Seek>(source: R) -> Vec<Tag> {
+pub fn read_tags<R: Read + Seek>(mut source: R) -> Vec<Tag> {
+    read_source(&mut source)
+}
+
+trait Source: Read + Seek {}
+
+impl<R: Read + Seek> Source for R {}
+
+/// One copy of every format reader for all sources: `Input` reads in blocks, so the indirect call per block costs
+/// nothing measurable, and the engine's file and in-memory callers no longer get ~50 KB of readers each.
+fn read_source(source: &mut dyn Source) -> Vec<Tag> {
     match input::Input::new(source) {
         Some(mut input) => probe::probe(&mut input).unwrap_or_default(),
         None => Vec::new(),
