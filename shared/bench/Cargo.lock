@@ -114,6 +114,9 @@ dependencies = [
  "fileid-zip",
  "libc",
  "ring",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
  "sha2",
  "tokio",
 ]
@@ -139,6 +142,9 @@ dependencies = [
  "ratatui",
  "rayon",
  "reqwest",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "sha2",
@@ -154,6 +160,7 @@ dependencies = [
  "unicode-width",
  "uuid",
  "walkdir",
+ "webpki-roots",
  "zip",
 ]
 
@@ -708,7 +715,6 @@ dependencies = [
  "rustls",
  "rustls-native-certs",
  "rustls-pki-types",
- "webpki-roots",
 ]
 
 [[package]]

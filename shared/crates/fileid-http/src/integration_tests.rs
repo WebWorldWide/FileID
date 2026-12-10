@@ -328,6 +328,23 @@ async fn a_chain_that_does_not_end_at_a_trusted_root_fails_with_unknown_issuer()
 }
 
 #[fileid_rt::test]
+async fn the_system_roots_hold_only_the_operating_systems_roots() {
+    let server = TestServer::https(|_| Reply::new(200, "never delivered")).await;
+    let client = Client::builder()
+        .no_proxy()
+        .trust_roots(TrustRoots::system())
+        .build()
+        .unwrap();
+    let error = client
+        .get(&server.url("/"))
+        .send()
+        .await
+        .expect_err("the test root is in no OS store");
+    assert!(error_chain(&error).contains("UnknownIssuer"));
+    assert_eq!(server.stats.requests.load(Ordering::SeqCst), 0);
+}
+
+#[fileid_rt::test]
 async fn trusting_no_roots_fails_every_https_request() {
     let server = TestServer::https(|_| Reply::new(200, "never delivered")).await;
     let client = Client::builder()

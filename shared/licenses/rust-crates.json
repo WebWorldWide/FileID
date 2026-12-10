@@ -1136,16 +1136,6 @@
       ]
     },
     {
-      "name": "webpki-roots",
-      "version": "1.0.10",
-      "license": "CDLA-Permissive-2.0",
-      "elected": [
-        "CDLA-Permissive-2.0"
-      ],
-      "repository": "https://github.com/rustls/webpki-roots",
-      "copyright": []
-    },
-    {
       "name": "windows",
       "version": "0.62.2",
       "license": "MIT OR Apache-2.0",

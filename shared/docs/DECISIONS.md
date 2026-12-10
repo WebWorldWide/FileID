@@ -5913,3 +5913,33 @@ The apps vary Archivo by weight only, never by width, and the width axis's glyph
 **Exact set instead of the Bloom filter.** The probe looked for container markers through a Bloom filter over each 2-byte window, rebuilt on every call. It is now an exact static bitset of the 27 markers' first two bytes. Results cannot change. A window the filter passes but no marker starts with only triggered a 14-byte context read. If that read fails (within 14 bytes of the end), every later real marker would fail the same read, so the scan errs either way. Otherwise the window is rejected, as now. The scan of a 4,000-byte non-audio file fell from 9.6 to 3.3 µs.
 
 **One page first.** The first read was a zero-filled 64 KiB block. Most formats decide within the first few hundred bytes, so the first read is now 4 KiB, later ones 64 KiB, without zero-filling. Tried 4, 16 and 64 KiB first reads: 4 KiB was fastest or tied on every format through the file and from memory (WAV through the file 17.4 → 12.0 µs, from memory 2.2 → 0.26 µs). Large-tag MP3s were not slower: a second read replaces copying 60 KiB that was never used.
+## 2026-12-10 — `webpki-roots` removed; the pinning escape hatch trusts the OS store alone (`agent/deps-next`)
+
+An inventory of every third-party package in the shipped products (`~/FileIDDev/briefs/i6/deps-inventory.md`) found one Rust crate linked into the engine, CLI, TUI and GTK app that no keep rule covers: `webpki-roots`, 120 Mozilla root certificates compiled in (CDLA-Permissive-2.0, the only crate under that licence). Everything else linked is the rustls/ring closure, the OS trust-store loader (`rustls-native-certs` and its platform crates), `libc`, windows-rs or gtk-rs.
+
+Its only use was `fileid-http`'s `TrustRoots::system()`, which added the bundled roots under the OS store. Model downloads never use it: they trust only the 11 pinned roots. `system()` was reached by `FILEID_DISABLE_TLS_PINNING=1` and, by default, by the llama-server loopback client. Nothing replaces the crate:
+- `TrustRoots::system()` is now the OS store alone, which is what the hatch's comment, log line and `tls-pins.json` already said it was. The hatch exists for networks that intercept HTTPS, whose CA is in the OS store.
+- The loopback client (`models/vlm_server.rs`, plain http to 127.0.0.1) now trusts no roots. Before, every VLM server start read the whole OS store for a connection that never uses TLS. `check_runtime_egress.py`'s reviewed loopback builder now includes `.trust_roots(fileid_http::TrustRoots::empty())`.
+
+A first version also added the 11 pinned roots to the hatch. It was dropped: decoding their PEM made building the hatch's store 1.45x slower (50 → 73 µs) than the old store, and on this Mac the OS store already holds all 11.
+
+What changes: with the hatch on, a server whose root is in Mozilla's set but missing from the OS store is no longer trusted. On macOS and in Linux `ca-certificates` the OS set contains Mozilla's. On Windows the root store fills in on demand, so a root Windows has not fetched yet would fail. That only matters if Hugging Face moves to a CA outside the pinned set, and the rotation runbook in `SECURITY.md` already covers that case.
+
+Measured on the M1 Pro (`shared/bench` `old_roots`/`new_roots`, medians of 7 alternating pairs, load 5–21; a second set of 14 pairs at load 7–35 agrees):
+
+| Case | webpki-roots | now | |
+|---|---:|---:|---|
+| Engine stripped (`strip`, `FileIDEngine`, release) | 15,752,344 B | 15,702,328 B | −50,016 B |
+| Anchors in the system/hatch store | 270 | 150 | |
+| Build the store from the loaded OS certificates | 52.6 µs | 50.9 µs | 1.03x |
+| Hatch `ClientConfig` from the loaded OS certificates | 51.0 µs | 49.6 µs | 1.03x |
+| Loopback client `ClientConfig` (includes the OS store read before) | 132 ms | 0.41 µs | |
+| Verify a trusted chain | 52.0 µs | 50.7 µs | 1.02x |
+| Verify a chain with an unknown issuer | 2.22 µs | 1.34 µs | 1.66x |
+| Heap kept by the hatch / loopback `ClientConfig` | 117,802 / 117,802 B | 101,674 / 16,040 B | |
+| Read the OS store (same call both sides) | 132 ms | 132 ms | keychain IPC, 113–161 ms run to run |
+
+Peak RSS does not separate the two. Over the full bench, 21 pairs with the dropped hatch variant gave medians of 13.76 vs 13.58 MB and 21 pairs of the final build 13.58 vs 13.93 MB, ranges overlapping (12.9–14.6 MB); it is set by Security.framework's keychain read, which both sides make. Building only the hatch config (`--rss-only`), 21 alternating pairs read 12.01 vs 12.11 MB; a 15-round check that ran the old binary with and without the bundled roots, then the new one, read 12.14, 12.14 and 12.12 MB, so the 0.1 MB gap is run-to-run drift rather than the change. The Rust heap above is exact.
+
+Lockfiles: engine, CLI and TUI 50 → 49 registry packages, Linux 110 → 109; `THIRD_PARTY_NOTICES.txt` 120 → 119 crates, and the CDLA-Permissive-2.0 text is no longer in it.
+
