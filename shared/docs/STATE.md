@@ -1,5 +1,25 @@
 # FileID — State
 
+## 2026-12-10 — JPEG colour conversion a third faster; plain-engine scan CPU −4% (`agent/jpeg-color`)
+
+- **Where.** A profile of `fileid-jpeg` decoding 180 of 542 copied Adlon JPEGs at the engine's scales put colour conversion at 8.3% of decode time, chroma upsampling at 2.6% and zeroing each output row before converting into it at 2.2%. Huffman, IDCT and progressive coefficient work are the rest.
+- **Colour kernel** (`src/color.rs`, NEON). The red and blue terms `(HALF + C × c) >> 20` equal `c + vqrdmulh(c, Q)` for every c in −128..127, so they run on eight 16-bit lanes instead of four 32-bit ones; luma is added with a widening add and both narrows are fused. Green has no such form (searched: no pair of 16-bit constants and shift up to 20, nor a combined operand, matches all 65,536 inputs) and stays in 32 bits. A 2,304-pixel row: 0.92 → 0.61 µs. A new test checks every (Y, Cb, Cr) triple against the scalar pixel; it also runs the SSE4.1 kernel, which was checked here under Rosetta. x86 keeps its existing kernel.
+- **Upright rows go straight into the frame's spare capacity** (`src/pipeline.rs`); the converters write `MaybeUninit<u8>`, so nothing clears a row the conversion overwrites. Turned output is unchanged (see `DECISIONS.md`).
+- **Measured** (M1 Pro; `/usr/bin/time -l` cycles and instructions are per process, so they hold under the load of 4–19 from other agents):
+
+  | Decode of 180 files, 2 passes | base | candidate |
+  |---|---:|---:|
+  | Engine scales: instructions / cycles (3 pairs) | 78.4 G / 24.4–25.0 G | 74.7 G / 23.7–24.1 G (−4.5%) |
+  | Full size | 95.8 G / 28.8 G | 89.6 G / 27.1 G (−6%) |
+  | Quarter size (3 pairs) | 80.4 G / 28.8–29.0 G | 79.8 G / 28.5–28.7 G (−0.6 to −1.4%) |
+  | Eighth size (3 pairs) | 45.8 G / 21.33–21.39 G | 45.7 G / 21.25–21.36 G (a tie) |
+  | All turned 90°, engine scales (3 pairs) | 100.5 G / 30.4–31.2 G | 97.4 G / 29.6–30.2 G (−1 to −5%) |
+
+  Engine scan of the 542 copies (plain release engine, no models, 20 alternating pairs): wall median 1.550 → 1.486 s (faster in 18 of 20), CPU 12.7 → 12.2 s (lower in 20 of 20), peak footprint median 703.5 → 707.5 MB within spreads of 671–757 and 655–762 (lower in 9 of 20; the decoder's allocations are the same sizes and count, and a single 33 MP decode peaks at the same values either way). Stripped engine 15,769,064 B both; `__text` 320 B smaller.
+- **Same pixels.** 6,504 decodes (542 files × 12 scale and orientation cases, covering 4:2:0, 4:2:2, 4:4:0, 4:4:4, 4:1:1, grey, progressive, Adobe RGB, CMYK and YCCK) hash identically before and after; the corpus matches jpeg-decoder at every scale except one malformed file both versions reject. Catalog rows of all 52 engine scans are identical.
+- **Not kept.** Placing turned output a strip at a time was 10% faster on turned decodes but held up to 16 converted rows (+0.35–0.7 MB peak on a 33 MP turned decode). Writing turned rows into an uncleared frame was 2–3% slower than clearing it first.
+- Adlon stayed mounted read-only; copies were made with `cp -X`.
+
 ## 2026-12-10 — Scan buffers share malloc's cached blocks: footprint −29% on the ARW folder (`agent/scan-cache`)
 
 - **How macOS malloc's large cache behaves** (probed on this Mac with a C program). Blocks over 2 MiB are "large". A freed one goes into a cache of 64 entries and stays dirty, so it counts in the footprint (no byte cap up to 1.5 GB). A request of `b` bytes reuses a cached block of size `e` only when `b ≤ e < 2b`; nothing else is evicted when a request misses.
