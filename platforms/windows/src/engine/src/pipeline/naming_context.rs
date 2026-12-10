@@ -100,13 +100,33 @@ fn placeholder(name: &str) -> bool {
 
 const GENERIC: [&str; 10] = ["untitled", "chapter", "moment", "marker", "event", "file", "photo", "image", "video", "document"];
 
+/// Grapheme clusters and the runs of letter or digit clusters, as Swift's `String.count` and `split { !$0.isLetter && !$0.isNumber }` see them: a decomposed "é" is one character and stays inside its word.
+fn characters_and_words(text: &str) -> (usize, Vec<&str>) {
+    let mut characters = 0;
+    let mut words = Vec::new();
+    let mut start = None;
+    for (i, cluster) in fileid_unicode::grapheme_indices(text) {
+        characters += 1;
+        match (cluster.chars().next().is_some_and(char::is_alphanumeric), start) {
+            (true, None) => start = Some(i),
+            (false, Some(s)) => {
+                words.push(&text[s..i]);
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    words.extend(start.map(|s| &text[s..]));
+    (characters, words)
+}
+
 fn usable_labels(values: &[String]) -> Vec<String> {
     let mut unique: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
     for value in values {
         let text = value.split_whitespace().collect::<Vec<_>>().join(" ");
-        let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+        let (characters, words) = characters_and_words(&text);
         let usable = !text.is_empty()
-            && text.chars().count() <= 60
+            && characters <= 60
             && text.len() <= 200
             && words.len() <= 8
             && words.iter().any(|w| w.chars().any(char::is_alphabetic) && !GENERIC.contains(&w.to_lowercase().as_str()));
@@ -276,6 +296,19 @@ mod tests {
     use crate::db::test_support::memory_db;
 
     const PROCESSING: &str = "fixture-processing";
+
+    #[test]
+    fn label_length_counts_graphemes_as_swift_does() {
+        let accented = "e\u{301}".repeat(40);
+        assert_eq!(accented.chars().count(), 80);
+        assert_eq!(usable_labels(std::slice::from_ref(&accented)), vec![accented.clone()]);
+        let too_long = "e\u{301}".repeat(61);
+        assert!(usable_labels(&[too_long]).is_empty());
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} Beach day";
+        assert_eq!(usable_labels(&[family.to_string()]), vec![family.to_string()]);
+        assert_eq!(characters_and_words("Ve\u{301}ronique's 2nd party"), (21, vec!["Ve\u{301}ronique", "s", "2nd", "party"]));
+        assert_eq!(characters_and_words("re\u{301}sume\u{301}"), (6, vec!["re\u{301}sume\u{301}"]));
+    }
 
     struct Fixture {
         conn: Connection,

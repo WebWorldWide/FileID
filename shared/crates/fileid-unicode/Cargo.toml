@@ -1,0 +1,13 @@
+[package]
+name = "fileid-unicode"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Zero-dependency Unicode for FileID: NFC normalization and extended grapheme cluster counting (Unicode 17.0), matching Swift on macOS."
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,255 @@
+use crate::tables::{GCB_END, GCB_HIGH, gcb_lookup};
+
+/// Grapheme-break classes; the first sixteen are the table values (see `GCB` in tools/gen_tables.py).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Gcb {
+    Other,
+    Cr,
+    Lf,
+    Control,
+    Extend,
+    /// Extend with Indic_Conjunct_Break=Extend.
+    ExtendInCb,
+    /// Extend with Indic_Conjunct_Break=Linker.
+    Linker,
+    Zwj,
+    Ri,
+    Prepend,
+    SpacingMark,
+    L,
+    V,
+    T,
+    ExtPict,
+    /// Other with Indic_Conjunct_Break=Consonant.
+    Consonant,
+    Lv,
+    Lvt,
+}
+
+const TABLE_CLASSES: [Gcb; 16] = [
+    Gcb::Other,
+    Gcb::Cr,
+    Gcb::Lf,
+    Gcb::Control,
+    Gcb::Extend,
+    Gcb::ExtendInCb,
+    Gcb::Linker,
+    Gcb::Zwj,
+    Gcb::Ri,
+    Gcb::Prepend,
+    Gcb::SpacingMark,
+    Gcb::L,
+    Gcb::V,
+    Gcb::T,
+    Gcb::ExtPict,
+    Gcb::Consonant,
+];
+
+#[inline]
+fn class(c: char) -> Gcb {
+    let cp = c as u32;
+    if cp < 0x300 {
+        return match cp {
+            0x0D => Gcb::Cr,
+            0x0A => Gcb::Lf,
+            0..=0x1F | 0x7F..=0x9F | 0xAD => Gcb::Control,
+            0xA9 | 0xAE => Gcb::ExtPict,
+            _ => Gcb::Other,
+        };
+    }
+    if (0xAC00..=0xD7A3).contains(&cp) {
+        return if (cp - 0xAC00).is_multiple_of(28) {
+            Gcb::Lv
+        } else {
+            Gcb::Lvt
+        };
+    }
+    let v = if cp < GCB_END {
+        gcb_lookup(cp)
+    } else {
+        GCB_HIGH.iter().find(|r| r.0 <= cp && cp <= r.1).map_or(0, |r| r.2)
+    };
+    TABLE_CLASSES[v as usize]
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pict {
+    None,
+    /// Extended_Pictographic Extend*
+    Seen,
+    /// Extended_Pictographic Extend* ZWJ
+    Zwj,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Conjunct {
+    None,
+    /// InCB Consonant followed only by InCB Extend.
+    Consonant,
+    /// InCB Consonant [Extend Linker]* Linker [Extend Linker]*
+    Linked,
+}
+
+/// UAX #29 GB3-GB999: no break between `prev` and `cur`.
+#[inline]
+fn joins(prev: Gcb, cur: Gcb, ri_odd: bool, pict: Pict, conjunct: Conjunct) -> bool {
+    use Gcb::*;
+    match (prev, cur) {
+        (Cr, Lf) => true,
+        (Control | Cr | Lf, _) | (_, Control | Cr | Lf) => false,
+        (L, L | V | Lv | Lvt) | (Lv | V, V | T) | (Lvt | T, T) => true,
+        (_, Extend | ExtendInCb | Linker | Zwj | SpacingMark) | (Prepend, _) => true,
+        (_, Consonant) if conjunct == Conjunct::Linked => true,
+        (Zwj, ExtPict) => pict == Pict::Zwj,
+        (Ri, Ri) => ri_odd,
+        _ => false,
+    }
+}
+
+/// The UAX #29 state carried from one scalar to the next.
+#[derive(Clone, Copy)]
+struct Breaker {
+    prev: Option<Gcb>,
+    ri_odd: bool,
+    pict: Pict,
+    conjunct: Conjunct,
+}
+
+impl Breaker {
+    const START: Self = Self {
+        prev: None,
+        ri_odd: false,
+        pict: Pict::None,
+        conjunct: Conjunct::None,
+    };
+
+    /// Feeds the next scalar; true when a cluster starts at it.
+    #[inline]
+    fn feed(&mut self, c: char) -> bool {
+        let cur = class(c);
+        let boundary = !self
+            .prev
+            .is_some_and(|p| joins(p, cur, self.ri_odd, self.pict, self.conjunct));
+        self.pict = match cur {
+            Gcb::ExtPict => Pict::Seen,
+            Gcb::Extend | Gcb::ExtendInCb | Gcb::Linker if self.pict == Pict::Seen => Pict::Seen,
+            Gcb::Zwj if self.pict == Pict::Seen => Pict::Zwj,
+            _ => Pict::None,
+        };
+        self.conjunct = match cur {
+            Gcb::Consonant => Conjunct::Consonant,
+            Gcb::Linker if self.conjunct != Conjunct::None => Conjunct::Linked,
+            Gcb::ExtendInCb | Gcb::Zwj => self.conjunct,
+            _ => Conjunct::None,
+        };
+        self.ri_odd = cur == Gcb::Ri && !self.ri_odd;
+        self.prev = Some(cur);
+        boundary
+    }
+}
+
+/// Number of extended grapheme clusters in `s`, as Swift's `String.count` gives it.
+pub fn grapheme_count(s: &str) -> usize {
+    if s.is_ascii() {
+        return s.len() - s.as_bytes().windows(2).filter(|w| *w == b"\r\n").count();
+    }
+    let mut breaker = Breaker::START;
+    s.chars().filter(|&c| breaker.feed(c)).count()
+}
+
+/// The extended grapheme clusters of `s` with their byte offsets, as Swift's `Character`s.
+pub fn grapheme_indices(s: &str) -> GraphemeIndices<'_> {
+    GraphemeIndices {
+        s,
+        pos: 0,
+        fed: false,
+        breaker: Breaker::START,
+    }
+}
+
+/// Iterator returned by [`grapheme_indices`].
+pub struct GraphemeIndices<'a> {
+    s: &'a str,
+    pos: usize,
+    /// The scalar at `pos` already went through the breaker.
+    fed: bool,
+    breaker: Breaker,
+}
+
+impl<'a> Iterator for GraphemeIndices<'a> {
+    type Item = (usize, &'a str);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let start = self.pos;
+        let mut chars = self.s[start..].char_indices();
+        let (_, first) = chars.next()?;
+        if !self.fed {
+            self.breaker.feed(first);
+        }
+        for (offset, c) in chars {
+            if self.breaker.feed(c) {
+                self.pos = start + offset;
+                self.fed = true;
+                return Some((start, &self.s[start..self.pos]));
+            }
+        }
+        self.pos = self.s.len();
+        self.fed = false;
+        Some((start, &self.s[start..]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_clusters() {
+        let cases: &[(&str, usize)] = &[
+            ("", 0),
+            ("abc", 3),
+            ("a\r\nb", 3),
+            ("e\u{301}", 1),
+            ("\u{1112}\u{1161}\u{11ab}", 1),
+            ("\u{d55c}\u{ad6d}", 2),
+            ("\u{1f1e9}\u{1f1ea}\u{1f1eb}", 2),
+            ("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", 1),
+            ("\u{1f44d}\u{1f3fd}", 1),
+            ("\u{915}\u{94d}\u{937}", 1),
+            ("\u{915}\u{94d}\u{200d}\u{937}", 1),
+            ("\u{600}1", 1),
+            ("\u{915}\u{93f}", 1),
+            ("a\u{200d}\u{1f600}", 2),
+        ];
+        for &(s, n) in cases {
+            assert_eq!(grapheme_count(s), n, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn follows_swift_where_it_departs_from_uax29_17() {
+        // Kirat Rai vowel signs are not V to Swift, and U+1039 (Myanmar virama) does not link conjuncts.
+        assert_eq!(grapheme_count("\u{16d63}\u{16d67}"), 2);
+        assert_eq!(grapheme_count("\u{1000}\u{1039}\u{1000}"), 2);
+    }
+
+    #[test]
+    fn indices_split_where_count_counts() {
+        let s = "Ve\u{301}ro\u{1f468}\u{200d}\u{1f469}\r\n\u{1f1e9}\u{1f1ea}\u{1f1eb}!";
+        let parts: Vec<(usize, &str)> = grapheme_indices(s).collect();
+        assert_eq!(parts.len(), grapheme_count(s));
+        assert_eq!(parts.iter().map(|p| p.1).collect::<String>(), s);
+        assert_eq!(parts[1], (1, "e\u{301}"));
+        assert_eq!(parts[4].1, "\u{1f468}\u{200d}\u{1f469}");
+        assert_eq!(parts[5].1, "\r\n");
+        assert_eq!(parts[6].1, "\u{1f1e9}\u{1f1ea}");
+        assert_eq!(grapheme_indices("").next(), None);
+    }
+
+    #[test]
+    fn accented_forty_letter_label_is_forty() {
+        let label = "e\u{301}".repeat(40);
+        assert_eq!(label.chars().count(), 80);
+        assert_eq!(grapheme_count(&label), 40);
+    }
+}
