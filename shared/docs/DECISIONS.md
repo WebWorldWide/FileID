@@ -5908,7 +5908,11 @@ The apps vary Archivo by weight only, never by width, and the width axis's glyph
 
 **FileIDAppleKit exports only `fileid_*`.** fileidd binds the 50 `fileid_apple_*` functions it declares in `ffi.rs`; the dylib exported 28,405 symbols. Exporting only `_fileid_*` lets the linker drop code nothing reaches, and the release dylib is now stripped like fileidd: 52.0 MB → 24.3 MB. The app binary gets the same `strip -x` (26.2 → 9.7 MB with `strip -S` before); release.sh, testflight.sh and CI all strip through `assemble_app.sh` now.
 
-<<<<<<< HEAD
+## 2026-12-10 — fileid-audio's probe checks an exact set of marker starts, and reads one page first (`agent/aifc-id3`)
+
+**Exact set instead of the Bloom filter.** The probe looked for container markers through a Bloom filter over each 2-byte window, rebuilt on every call. It is now an exact static bitset of the 27 markers' first two bytes. Results cannot change. A window the filter passes but no marker starts with only triggered a 14-byte context read. If that read fails (within 14 bytes of the end), every later real marker would fail the same read, so the scan errs either way. Otherwise the window is rejected, as now. The scan of a 4,000-byte non-audio file fell from 9.6 to 3.3 µs.
+
+**One page first.** The first read was a zero-filled 64 KiB block. Most formats decide within the first few hundred bytes, so the first read is now 4 KiB, later ones 64 KiB, without zero-filling. Tried 4, 16 and 64 KiB first reads: 4 KiB was fastest or tied on every format through the file and from memory (WAV through the file 17.4 → 12.0 µs, from memory 2.2 → 0.26 µs). Large-tag MP3s were not slower: a second read replaces copying 60 KiB that was never used.
 ## 2026-12-10 — `fileid-jpeg`'s bit reader passes itself by value on cold paths (`agent/scan-speed`)
 
 Profiling a no-model scan of 2,132 JPEGs showed 72% of the CPU in Huffman decoding, and the disassembly showed why it was slower than it needed to be: the bit buffer, bit count and position were loaded from and stored to the stack around every AC coefficient. `fill_slow(&mut self)` and `Table::symbol_long(&self, br: &mut BitReader)` are `#[inline(never)]` and borrow the reader, so its address escapes and LLVM cannot keep its fields in registers anywhere in the decode loop. Both now work on values (`filled_slow(self) -> Self`, `symbol_long(bits) -> (len, symbol)`) and the marker scan is a free function. Same output bit for bit; 7% faster decoding, 12% less scan CPU. **Rule for this crate:** nothing out of line may take `&mut BitReader` on the baseline path.
@@ -5917,10 +5921,3 @@ Tried on the same 266-photo benchmark and dropped, because each was slower or wi
 
 **Rotation** in `fileid-image` walks bands of eight source rows with the channel count as a const generic. Tile size (8 to 256) made no difference, so the cost is instructions, not cache. A prototype packing eight RGB pixels into three `u64` stores was another 15% faster on the turn alone (0.5% of the scan) and was not kept.
 
-=======
-## 2026-12-10 — fileid-audio's probe checks an exact set of marker starts, and reads one page first (`agent/aifc-id3`)
-
-**Exact set instead of the Bloom filter.** The probe looked for container markers through a Bloom filter over each 2-byte window, rebuilt on every call. It is now an exact static bitset of the 27 markers' first two bytes. Results cannot change. A window the filter passes but no marker starts with only triggered a 14-byte context read. If that read fails (within 14 bytes of the end), every later real marker would fail the same read, so the scan errs either way. Otherwise the window is rejected, as now. The scan of a 4,000-byte non-audio file fell from 9.6 to 3.3 µs.
-
-**One page first.** The first read was a zero-filled 64 KiB block. Most formats decide within the first few hundred bytes, so the first read is now 4 KiB, later ones 64 KiB, without zero-filling. Tried 4, 16 and 64 KiB first reads: 4 KiB was fastest or tied on every format through the file and from memory (WAV through the file 17.4 → 12.0 µs, from memory 2.2 → 0.26 µs). Large-tag MP3s were not slower: a second read replaces copying 60 KiB that was never used.
->>>>>>> origin/main
