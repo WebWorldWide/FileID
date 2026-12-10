@@ -1,12 +1,14 @@
 //! Dependency-free PDF reader for FileID: page count, metadata, text and the dominant page image.
 //!
 //! `Document::open` takes the file bytes; every limit in [`Limits`] bounds time and memory so damaged
-//! or hostile files return an error instead of hanging. Encrypted files are refused with
-//! [`PdfError::Encrypted`]; JPX, JBIG2 and CCITT images are reported as unsupported.
+//! or hostile files return an error instead of hanging. Encrypted files that open without a password
+//! are decrypted; others are refused with [`PdfError::Encrypted`]. JPX, JBIG2 and CCITT images are
+//! reported as unsupported.
 #![forbid(unsafe_code)]
 
 pub mod bidi;
 pub mod content;
+pub mod crypt;
 pub mod doc;
 pub mod error;
 pub mod extract;
