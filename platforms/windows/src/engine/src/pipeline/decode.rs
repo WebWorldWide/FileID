@@ -61,8 +61,28 @@ pub(crate) fn read_image_bytes(path: &std::path::Path) -> std::io::Result<Vec<u8
 }
 
 /// First bytes of an image file, enough for a JPEG's headers (APP segments are 64 KB each); reading the whole file only to size a reservation would double the I/O of every large image.
+/// The first 256 KiB stand in for the 4 MiB window when they already answer everything the head is read for.
 pub(crate) fn read_image_head(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
-    read_head(&open_image_file(path)?, EXIF_HEAD_BYTES)
+    let file = open_image_file(path)?;
+    let mut head = read_head(&file, EXIF_FIRST_BYTES)?;
+    if head.len() as u64 == EXIF_FIRST_BYTES && !head_answers_as_window(&head) {
+        extend_head(&file, &mut head, EXIF_HEAD_BYTES)?;
+    }
+    Ok(head)
+}
+
+/// Whether `head` gives the EXIF fields and JPEG reservation that any longer read of the same file would. A strict
+/// EXIF parse and the JPEG frame-header walk fail on the first byte they need past the end, so their success settles
+/// it; anything else (lenient RAW fallbacks, HEIF, whose boxes may run to the end of the file) takes the full window.
+fn head_answers_as_window(head: &[u8]) -> bool {
+    if head.get(4..8) == Some(b"ftyp") {
+        return false;
+    }
+    std::panic::catch_unwind(|| {
+        fileid_meta::exif::read(head).is_ok()
+            && (!head.starts_with(&[0xFF, 0xD8]) || !jpeg_scaled_decode_enabled() || fileid_jpeg::info(head).is_ok())
+    })
+    .unwrap_or(false)
 }
 
 /// Capacity for a buffer the scan holds for one file. macOS's malloc keeps freed blocks over 2 MiB cached, counted in
@@ -855,6 +875,7 @@ pub(crate) fn exif_offset(text: &str) -> Option<civil_time::FixedOffset> {
 
 /// EXIF for an image too large to read fully: the APP1/TIFF IFD chain sits at the front, so a bounded 4 MB head read recovers camera/GPS.
 const EXIF_HEAD_BYTES: u64 = 4 * 1024 * 1024;
+const EXIF_FIRST_BYTES: u64 = 256 * 1024;
 
 /// EXIF capture time read from the front of the file only. JPEG, PNG, CR3,
 /// RAF and the TIFF RAWs keep it in the first 256 KiB; HEIF/AVIF and TIFF
@@ -1506,6 +1527,69 @@ pub(crate) mod tests {
         assert_eq!(model.as_deref(), Some("Pixel"));
         assert_eq!((lat, lon), (None, None));
         let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn an_image_head_reads_past_256_kib_only_when_its_exif_or_frame_header_lies_there() {
+        let dir = std::env::temp_dir().join(format!("fileid-exif-first-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tiff_with_model_at = |at: usize| {
+            let mut tiff = b"II*\0\x08\0\0\0\x01\0\x10\x01\x02\0\x06\0\0\0".to_vec();
+            tiff.extend_from_slice(&(at as u32).to_le_bytes());
+            tiff.extend_from_slice(&[0; 4]);
+            tiff.resize(at, 0);
+            tiff.extend_from_slice(b"ILCE7\0");
+            tiff.resize(1 << 20, 0);
+            tiff
+        };
+        let with_app2_filler = |jpeg: &[u8], segments: usize| {
+            let exif_end = 4 + usize::from(u16::from_be_bytes([jpeg[4], jpeg[5]]));
+            let mut out = jpeg[..exif_end].to_vec();
+            for _ in 0..segments {
+                out.extend_from_slice(&[0xFF, 0xE2, 0xFF, 0xFF]);
+                out.resize(out.len() + 0xFFFD, 0);
+            }
+            out.extend_from_slice(&jpeg[exif_end..]);
+            out.resize(out.len().max(1 << 20), 0);
+            out
+        };
+        let jpeg = jpeg_with_orientation(4400, 2900, Some(6));
+        let cases = [
+            ("front.tif", tiff_with_model_at(1024), 256 << 10),
+            ("deep.tif", tiff_with_model_at(300 << 10), 4 << 20),
+            ("front.jpg", with_app2_filler(&jpeg, 1), 256 << 10),
+            ("deep.jpg", with_app2_filler(&jpeg, 5), 4 << 20),
+        ];
+        for (name, bytes, read) in cases {
+            let path = dir.join(name);
+            std::fs::write(&path, &bytes).unwrap();
+            let head = read_image_head(&path).unwrap();
+            assert_eq!(head.len(), bytes.len().min(read), "{name}");
+            assert_eq!(format!("{:?}", exif_of_head(&head)), format!("{:?}", exif_of_head(&bytes)), "{name}");
+            assert_eq!(scaled_jpeg_reservation_of_head(&head), scaled_jpeg_reservation(&bytes), "{name}");
+        }
+        assert_eq!(exif_of_head(&tiff_with_model_at(300 << 10)).0.as_deref(), Some("ILCE7"));
+        assert!(scaled_jpeg_reservation(&with_app2_filler(&jpeg, 5)).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// FILEID_EXIF_HEAD_LIST names one image over 16 MiB per line; its head read gives what the 4 MiB window gives.
+    #[test]
+    #[ignore = "needs a list of real large images in FILEID_EXIF_HEAD_LIST"]
+    fn an_image_head_read_in_part_matches_the_4_mib_window() {
+        let list = std::fs::read_to_string(std::env::var("FILEID_EXIF_HEAD_LIST").unwrap()).unwrap();
+        let (mut first_only, mut grown, mut with_fields) = (0, 0, 0);
+        for path in list.lines().filter(|l| !l.is_empty()).map(std::path::Path::new) {
+            let window = read_head(&open_image_file(path).unwrap(), EXIF_HEAD_BYTES).unwrap();
+            let head = read_image_head(path).unwrap();
+            assert_eq!(format!("{:?}", exif_of_head(&head)), format!("{:?}", exif_of_head(&window)), "{}", path.display());
+            assert_eq!(scaled_jpeg_reservation_of_head(&head), scaled_jpeg_reservation_of_head(&window), "{}", path.display());
+            assert_eq!(heif_decode_reservation_for(path, Some(&head)), heif_decode_reservation_for(path, Some(&window)), "{}", path.display());
+            if head.len() < window.len() { first_only += 1 } else { grown += 1 }
+            let (model, lat, _, captured) = exif_of_head(&head);
+            with_fields += usize::from(model.is_some() || lat.is_some() || captured.is_some());
+        }
+        println!("256 KiB {first_only}, 4 MiB {grown}, with EXIF fields {with_fields}");
     }
 
     #[test]
