@@ -115,5 +115,38 @@ pub fn info(data: &[u8]) -> Result<Info> {
 }
 
 pub fn decode(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image> {
-    decoder::Decoder::new(data, limits, scale).decode()
+    decode_oriented(data, scale, limits, Orientation::Upright)
+}
+
+/// `decode` with the pixels written straight to their upright place, so a turned photo needs no second frame.
+/// Quarter turns swap the returned width and height.
+pub fn decode_oriented(data: &[u8], scale: Scale, limits: &Limits, orientation: Orientation) -> Result<Image> {
+    decoder::Decoder::new(data, limits, scale, orientation).decode()
+}
+
+/// The transform that turns the stored pixels upright, in EXIF order (values 1 to 8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Orientation {
+    #[default]
+    Upright,
+    FlipHorizontal,
+    Rotate180,
+    FlipVertical,
+    /// A clockwise quarter turn, then a horizontal flip: a transpose.
+    Rotate90FlipH,
+    /// A clockwise quarter turn.
+    Rotate90,
+    /// A counter-clockwise quarter turn, then a horizontal flip.
+    Rotate270FlipH,
+    /// A counter-clockwise quarter turn.
+    Rotate270,
+}
+
+impl Orientation {
+    pub fn swaps_axes(self) -> bool {
+        matches!(
+            self,
+            Orientation::Rotate90FlipH | Orientation::Rotate90 | Orientation::Rotate270FlipH | Orientation::Rotate270
+        )
+    }
 }

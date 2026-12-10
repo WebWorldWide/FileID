@@ -39,8 +39,8 @@ pub(crate) use super::tagged::{perf_trace_enabled, BUSY_MESSAGE, TIMED_OUT_MESSA
 pub use super::tagged::{DetectedFace, TaggedFile, VisionFace};
 use super::decode::{
     STATS_MPF_PREVIEWS, compute_dhash, crop_and_resize_face, decode_image_sync, decode_image_sync_with, decode_video_keyframe_sync,
-    exif_from_head, heif_decode_reservation_for, open_image_file, raw_preview_reservation_for, probe_image_decode_reservation_bytes, read_primary_exif, resize_rgb_quality,
-    scaled_jpeg_reservation_for, video_capture_fields, ExifFields,
+    exif_of_head, heif_decode_reservation_for, open_image_file, raw_preview_reservation_for, probe_image_decode_reservation_bytes, read_image_head, read_primary_exif,
+    resize_rgb_quality, scaled_jpeg_reservation_for, scaled_jpeg_reservation_of_head, video_capture_fields, ExifFields,
 };
 use crate::models::runtime::error_has_device_removed_marker;
 use crate::models::{bge_text::BgeText, face_align, face_geometry, mobileclip::MobileClipImage, scene_vocab::SceneLabeler, sface::SFace, yunet::YuNet};
@@ -1294,6 +1294,8 @@ fn predecode_one(
         let mut exif_data = None;
         // EXIF block read once here for camera, place and date, then handed to the decoder for orientation and colour space.
         let mut primary_exif = None;
+        // Front of a file too large to pre-read: its EXIF, then its decode reservation, from one read.
+        let mut image_head = None;
 
         if !file.online_only {
             match file.kind {
@@ -1321,7 +1323,8 @@ fn predecode_one(
                 FileKind::Image => {
                     // Over-cap image (huge RAW/TIFF/PSD or a crafted/sparse file): never read into a Vec (12 decoder threads would OOM, and a bogus size aborts). Hash via the bounded composite and leave file_bytes = None so decode_image_sync mmaps it. EXIF parses from a bounded head read since there is no later fallback.
                     (content_hash, legacy_hashes) = composite_hashes(&file, legacy);
-                    exif_data = exif_from_head(&file.path);
+                    image_head = read_image_head(&file.path).ok();
+                    exif_data = image_head.as_deref().map(exif_of_head);
                 }
                 // Doc / PDF / Audio share the single-read pattern when the file fits the 16 MB full-hash window: one buffer feeds SHA-256 and the extractor. Larger files use the composite hash + path-based extractor, bounding peak memory at one file.
                 FileKind::Doc | FileKind::Pdf | FileKind::Audio
@@ -1369,10 +1372,14 @@ fn predecode_one(
             match file.kind {
                 FileKind::Image => {
                     let reservation = raw_preview_reservation_for(&file.path, file_bytes.as_deref())
-                        .or_else(|| scaled_jpeg_reservation_for(&file.path, file_bytes.as_deref()))
+                        .or_else(|| match (&file_bytes, &image_head) {
+                            (None, Some(head)) => scaled_jpeg_reservation_of_head(head),
+                            _ => scaled_jpeg_reservation_for(&file.path, file_bytes.as_deref()),
+                        })
                         .or_else(|| file_bytes.as_deref().and_then(probe_image_decode_reservation_bytes))
-                        .or_else(|| heif_decode_reservation_for(&file.path, file_bytes.as_deref()))
+                        .or_else(|| heif_decode_reservation_for(&file.path, file_bytes.as_deref().or(image_head.as_deref())))
                         .unwrap_or_else(|| budget.capacity());
+                    drop(image_head.take());
                     let (result, guard) = decode_reserved(
                         budget,
                         reservation,

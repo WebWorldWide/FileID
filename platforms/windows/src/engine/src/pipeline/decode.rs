@@ -62,11 +62,24 @@ pub(crate) fn read_image_bytes(path: &std::path::Path) -> std::io::Result<Vec<u8
 
 /// First bytes of an image file, enough for a JPEG's headers (APP segments are 64 KB each); reading the whole file only to size a reservation would double the I/O of every large image.
 pub(crate) fn read_image_head(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
-    const HEAD_BYTES: u64 = 4 * 1024 * 1024;
-    let file = open_image_file(path)?;
+    read_head(&open_image_file(path)?, EXIF_HEAD_BYTES)
+}
+
+/// Up to `max` bytes from the front of `file`, in one allocation of the final size. Growing a `Vec` by doubling to
+/// 4 MiB per file left freed 0.5–8 MiB blocks of every size in macOS malloc's large cache, which counted against the
+/// scan's footprint.
+pub(crate) fn read_head(file: &std::fs::File, max: u64) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(file, HEAD_BYTES), &mut buf)?;
+    extend_head(file, &mut buf, max)?;
     Ok(buf)
+}
+
+/// Reads on from `file`'s position until `head` holds `max` bytes or the file ends, reserving the room once.
+fn extend_head(file: &std::fs::File, head: &mut Vec<u8>, max: u64) -> std::io::Result<()> {
+    let want = Len::len(file)?.min(max).saturating_sub(head.len() as u64);
+    head.try_reserve_exact(want as usize).map_err(|_| std::io::Error::from(std::io::ErrorKind::OutOfMemory))?;
+    std::io::Read::read_to_end(&mut std::io::Read::take(file, max.saturating_sub(head.len() as u64)), head)?;
+    Ok(())
 }
 
 pub(crate) fn read_capped(mut file: impl std::io::Read + Len, cap: u64) -> std::io::Result<Vec<u8>> {
@@ -201,17 +214,12 @@ pub(crate) fn decode_raw_preview_at_least(
             return None;
         }
         let orientation = raw_orientation(bytes, jpeg);
-        let (buf, w, h) = decode_jpeg_scaled_to(jpeg, scale_floor).or_else(|| {
-            let img = fileid_image::decode_as(
-                jpeg,
-                fileid_image::Format::Jpeg,
-                &fileid_image::Limits::default(),
-            )
-            .ok()?;
-            let (w, h) = img.dimensions();
-            Some((img.into_rgb(), w, h))
-        })?;
-        apply_exif_orientation(buf, w, h, orientation).ok()
+        if let Some(upright) = decode_jpeg_scaled_upright(jpeg, scale_floor, orientation) {
+            return Some(upright);
+        }
+        let img = fileid_image::decode_as(jpeg, fileid_image::Format::Jpeg, &fileid_image::Limits::default()).ok()?;
+        let (w, h) = img.dimensions();
+        apply_exif_orientation(img.into_rgb(), w, h, orientation).ok()
     }))
     .ok()
     .flatten()
@@ -235,10 +243,9 @@ impl RawHead {
         if len > MAX_IMAGE_FILE_BYTES {
             return None;
         }
-        let mut head = Vec::new();
-        std::io::Read::read_to_end(&mut std::io::Read::take(&file, Self::FIRST_BYTES), &mut head).ok()?;
+        let mut head = read_head(&file, Self::FIRST_BYTES).ok()?;
         if super::raw_preview::head_is_cut_short(&head, len) {
-            std::io::Read::read_to_end(&mut std::io::Read::take(&file, Self::BYTES - Self::FIRST_BYTES), &mut head).ok()?;
+            extend_head(&file, &mut head, Self::BYTES).ok()?;
         }
         Some(Self { file, len, head })
     }
@@ -250,7 +257,7 @@ impl RawHead {
 
 fn read_range(file: &std::fs::File, offset: u64, len: usize) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
-    buf.try_reserve_exact(len).ok()?;
+    buf.try_reserve_exact(len.checked_next_power_of_two()?).ok()?;
     buf.resize(len, 0);
     #[cfg(unix)]
     std::os::unix::fs::FileExt::read_exact_at(file, &mut buf, offset).ok()?;
@@ -377,7 +384,12 @@ pub(crate) fn scaled_jpeg_reservation_for(path: &std::path::Path, bytes: Option<
         return None;
     }
     let bytes = read_image_head(path).ok()?;
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scaled_jpeg_reservation(&bytes))).ok().flatten()
+    scaled_jpeg_reservation_of_head(&bytes)
+}
+
+/// `scaled_jpeg_reservation_for` over a head the caller already read with `read_image_head`.
+pub(crate) fn scaled_jpeg_reservation_of_head(head: &[u8]) -> Option<usize> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scaled_jpeg_reservation(head))).ok().flatten()
 }
 
 pub(crate) fn jpeg_scaled_decode_enabled() -> bool {
@@ -389,7 +401,7 @@ pub(crate) fn jpeg_scaled_decode_enabled() -> bool {
 /// Native size up to a third above `floor`, DCT-scaled above. The caller applies the primary orientation; `None` keeps the existing paths. `FILEID_JPEG_MPF_PREVIEW=0` disables it.
 #[cfg(test)]
 pub(crate) fn decode_mpf_preview(bytes: &[u8], primary_w: u32, primary_h: u32, floor: u32) -> Option<(Vec<u8>, u32, u32)> {
-    decode_mpf_preview_with(bytes, primary_w, primary_h, floor, None)
+    decode_mpf_preview_with(bytes, primary_w, primary_h, floor, None, None)
 }
 
 pub(crate) fn decode_mpf_preview_with(
@@ -398,15 +410,23 @@ pub(crate) fn decode_mpf_preview_with(
     primary_h: u32,
     floor: u32,
     srgb: Option<bool>,
+    orientation: Option<fileid_image::Orientation>,
 ) -> Option<(Vec<u8>, u32, u32)> {
     if !mpf_preview_wanted(primary_w, primary_h, floor) || !srgb.unwrap_or_else(|| exif_is_srgb(bytes)) {
         return None;
     }
-    decode_found_mpf_preview(super::mpf_preview::largest_preview(bytes)?, primary_w, primary_h, floor)
+    decode_found_mpf_preview(super::mpf_preview::largest_preview(bytes)?, primary_w, primary_h, floor, orientation)
 }
 
-/// The rest of `decode_mpf_preview_with` once the preview is found and the primary has passed its size and colour checks.
-fn decode_found_mpf_preview(preview: &[u8], primary_w: u32, primary_h: u32, floor: u32) -> Option<(Vec<u8>, u32, u32)> {
+/// The rest of `decode_mpf_preview_with` once the preview is found and the primary has passed its size and colour
+/// checks; the frame comes back turned by the primary's `orientation`.
+fn decode_found_mpf_preview(
+    preview: &[u8],
+    primary_w: u32,
+    primary_h: u32,
+    floor: u32,
+    orientation: Option<fileid_image::Orientation>,
+) -> Option<(Vec<u8>, u32, u32)> {
     let cap = floor.saturating_mul(4) / 3;
     let info = fileid_image::info(preview).ok()?;
     let (w, h) = (info.width, info.height);
@@ -416,26 +436,14 @@ fn decode_found_mpf_preview(preview: &[u8], primary_w: u32, primary_h: u32, floo
     if exif_orientation(preview).is_some_and(|o| o != fileid_image::Orientation::NoTransforms) {
         return None;
     }
-    let decoded = if w.max(h) < cap {
-        let img = fileid_image::decode_as(
-            preview,
-            fileid_image::Format::Jpeg,
-            &fileid_image::Limits::default(),
-        )
-        .ok()?;
-        let (w, h) = img.dimensions();
-        (img.into_rgb(), w, h)
-    } else {
-        decode_jpeg_scaled_to(preview, floor).or_else(|| {
-            let img = fileid_image::decode_as(
-                preview,
-                fileid_image::Format::Jpeg,
-                &fileid_image::Limits::default(),
-            )
-            .ok()?;
+    let scaled = if w.max(h) < cap { None } else { decode_jpeg_scaled_upright(preview, floor, orientation) };
+    let decoded = match scaled.or_else(|| decode_jpeg_rgb(preview, fileid_jpeg::Scale::Full, orientation)) {
+        Some(decoded) => decoded,
+        None => {
+            let img = fileid_image::decode_as(preview, fileid_image::Format::Jpeg, &fileid_image::Limits::default()).ok()?;
             let (w, h) = img.dimensions();
-            Some((img.into_rgb(), w, h))
-        })?
+            apply_exif_orientation(img.into_rgb(), w, h, orientation).ok()?
+        }
     };
     STATS_MPF_PREVIEWS.fetch_add(1, Ordering::Relaxed);
     Some(decoded)
@@ -461,8 +469,7 @@ fn decode_jpeg_mpf_preview_in_part(
     if len > MAX_IMAGE_FILE_BYTES {
         return None;
     }
-    let mut head = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(&file, HEAD_BYTES), &mut head).ok()?;
+    let head = read_head(&file, HEAD_BYTES).ok()?;
     if !jpeg_headers_within(&head) {
         return None;
     }
@@ -481,9 +488,8 @@ fn decode_jpeg_mpf_preview_in_part(
     if !preview.starts_with(&[0xFF, 0xD8]) {
         return None;
     }
-    let (buf, w, h) = decode_found_mpf_preview(&preview, pw, ph, floor)?;
     let orientation = exif.map_or_else(|| exif_orientation(&head), |exif| exif.orientation);
-    Some(apply_exif_orientation(buf, w, h, orientation))
+    Some(Ok(decode_found_mpf_preview(&preview, pw, ph, floor, orientation)?))
 }
 
 /// Every JPEG segment up to and including the frame header lies inside `head`, so header reads agree with the whole file.
@@ -521,11 +527,16 @@ pub(crate) fn exif_is_srgb(bytes: &[u8]) -> bool {
 const JPEG_SCALED_DECODE_FLOOR_EDGE: u32 = 2048;
 
 /// DCT-scaled decode for oversized JPEGs; None means use the full decoder (small images, CMYK, any error).
-pub(crate) fn decode_jpeg_scaled(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
-    decode_jpeg_scaled_to(bytes, JPEG_SCALED_DECODE_FLOOR_EDGE)
+pub(crate) fn decode_jpeg_scaled(bytes: &[u8], orientation: Option<fileid_image::Orientation>) -> Option<(Vec<u8>, u32, u32)> {
+    decode_jpeg_scaled_upright(bytes, JPEG_SCALED_DECODE_FLOOR_EDGE, orientation)
 }
 
 pub(crate) fn decode_jpeg_scaled_to(bytes: &[u8], floor: u32) -> Option<(Vec<u8>, u32, u32)> {
+    decode_jpeg_scaled_upright(bytes, floor, None)
+}
+
+/// `decode_jpeg_scaled_to`, turned by `orientation` while it decodes.
+fn decode_jpeg_scaled_upright(bytes: &[u8], floor: u32, orientation: Option<fileid_image::Orientation>) -> Option<(Vec<u8>, u32, u32)> {
     let floor = floor.max(1);
     // FILEID_JPEG_SCALED_DECODE=0 restores full-resolution decode (also the A/B control).
     if !jpeg_scaled_decode_enabled() {
@@ -541,13 +552,14 @@ pub(crate) fn decode_jpeg_scaled_to(bytes: &[u8], floor: u32) -> Option<(Vec<u8>
     if pw.max(ph) < floor.saturating_mul(2) {
         return None;
     }
-    decode_jpeg_rgb(bytes, jpeg_scale_for(pw, ph, floor))
+    decode_jpeg_rgb(bytes, jpeg_scale_for(pw, ph, floor), orientation)
 }
 
-/// RGB8 of a grey or colour JPEG at `scale`; None for CMYK, anything over the pixel cap, or any decode error.
-fn decode_jpeg_rgb(bytes: &[u8], scale: fileid_jpeg::Scale) -> Option<(Vec<u8>, u32, u32)> {
+/// Upright RGB8 of a grey or colour JPEG at `scale`; None for CMYK, anything over the pixel cap, or any decode error.
+/// The decoder writes each pixel to its turned place, so a turned photo never needs a second frame.
+fn decode_jpeg_rgb(bytes: &[u8], scale: fileid_jpeg::Scale, orientation: Option<fileid_image::Orientation>) -> Option<(Vec<u8>, u32, u32)> {
     let limits = fileid_jpeg::Limits { max_pixels: MAX_DECODED_PIXELS, ..fileid_jpeg::Limits::default() };
-    let image = fileid_jpeg::decode(bytes, scale, &limits).ok()?;
+    let image = fileid_jpeg::decode_oriented(bytes, scale, &limits, jpeg_orientation(orientation)).ok()?;
     let (w, h) = (image.width, image.height);
     let rgb = match image.format {
         fileid_jpeg::PixelFormat::Rgb8 => image.pixels,
@@ -561,6 +573,21 @@ fn decode_jpeg_rgb(bytes: &[u8], scale: fileid_jpeg::Scale) -> Option<(Vec<u8>, 
         fileid_jpeg::PixelFormat::Cmyk8 => return None,
     };
     Some((rgb, w, h))
+}
+
+fn jpeg_orientation(orientation: Option<fileid_image::Orientation>) -> fileid_jpeg::Orientation {
+    use fileid_image::Orientation as From;
+    use fileid_jpeg::Orientation as To;
+    match orientation {
+        None | Some(From::NoTransforms) => To::Upright,
+        Some(From::FlipHorizontal) => To::FlipHorizontal,
+        Some(From::Rotate180) => To::Rotate180,
+        Some(From::FlipVertical) => To::FlipVertical,
+        Some(From::Rotate90FlipH) => To::Rotate90FlipH,
+        Some(From::Rotate90) => To::Rotate90,
+        Some(From::Rotate270FlipH) => To::Rotate270FlipH,
+        Some(From::Rotate270) => To::Rotate270,
+    }
 }
 
 fn jpeg_native_decode_enabled() -> bool {
@@ -599,16 +626,16 @@ pub(crate) fn decode_image_sync_imagecrate(
         let orientation = exif.map_or_else(|| exif_orientation(bytes), |exif| exif.orientation);
         if info.format == fileid_image::Format::Jpeg {
             let srgb = exif.map(|exif| exif.srgb);
-            if let Some((buf, w, h)) = decode_mpf_preview_with(bytes, pw, ph, JPEG_SCALED_DECODE_FLOOR_EDGE, srgb) {
-                return apply_exif_orientation(buf, w, h, orientation);
+            if let Some(upright) = decode_mpf_preview_with(bytes, pw, ph, JPEG_SCALED_DECODE_FLOOR_EDGE, srgb, orientation) {
+                return Ok(upright);
             }
-            if let Some((buf, w, h)) = decode_jpeg_scaled(bytes) {
-                return apply_exif_orientation(buf, w, h, orientation);
+            if let Some(upright) = decode_jpeg_scaled(bytes, orientation) {
+                return Ok(upright);
             }
             if jpeg_native_decode_enabled()
-                && let Some((buf, w, h)) = decode_jpeg_rgb(bytes, fileid_jpeg::Scale::Full)
+                && let Some(upright) = decode_jpeg_rgb(bytes, fileid_jpeg::Scale::Full, orientation)
             {
-                return apply_exif_orientation(buf, w, h, orientation);
+                return Ok(upright);
             }
         }
         let limits = fileid_image::Limits {
@@ -812,18 +839,16 @@ pub(crate) fn exif_offset(text: &str) -> Option<civil_time::FixedOffset> {
     civil_time::FixedOffset::east(sign * (hours * 3_600 + minutes * 60))
 }
 
-/// EXIF for an image too large to read fully: the APP1/TIFF IFD chain sits at the front, so a bounded 4 MB head read recovers camera/GPS. Returns `Some((None, None, None))` for a readable file with no parseable EXIF.
+/// EXIF for an image too large to read fully: the APP1/TIFF IFD chain sits at the front, so a bounded 4 MB head read recovers camera/GPS.
 const EXIF_HEAD_BYTES: u64 = 4 * 1024 * 1024;
 
 /// EXIF capture time read from the front of the file only. JPEG, PNG, CR3,
 /// RAF and the TIFF RAWs keep it in the first 256 KiB; HEIF/AVIF and TIFF
 /// containers can place it later, so they get the full head window.
 pub(crate) fn capture_time_from_head(path: &std::path::Path) -> Option<f64> {
-    use std::io::Read;
     const FIRST: u64 = 256 * 1024;
     let file = open_image_file(path).ok()?;
-    let mut head = Vec::new();
-    (&file).take(FIRST).read_to_end(&mut head).ok()?;
+    let mut head = read_head(&file, FIRST).ok()?;
     if let Some(captured) = parse_exif_fields(&head).and_then(|fields| fields.3) {
         return Some(captured);
     }
@@ -832,7 +857,7 @@ pub(crate) fn capture_time_from_head(path: &std::path::Path) -> Option<f64> {
     if !deep || (head.len() as u64) < FIRST {
         return None;
     }
-    (&file).take(EXIF_HEAD_BYTES - FIRST).read_to_end(&mut head).ok()?;
+    extend_head(&file, &mut head, EXIF_HEAD_BYTES).ok()?;
     parse_exif_fields(&head)?.3
 }
 
@@ -841,11 +866,14 @@ pub(crate) fn video_capture_fields(path: &std::path::Path) -> Option<ExifFields>
     crate::util::video_creation_date::container_creation_unix(path).map(|captured| (None, None, None, Some(captured)))
 }
 
+#[cfg(test)]
 pub(crate) fn exif_from_head(path: &std::path::Path) -> Option<ExifFields> {
-    let f = open_image_file(path).ok()?;
-    let mut head = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(f, EXIF_HEAD_BYTES), &mut head).ok()?;
-    Some(parse_exif_fields(&head).unwrap_or((None, None, None, None)))
+    Some(exif_of_head(&read_image_head(path).ok()?))
+}
+
+/// EXIF fields of a head read with `read_image_head` (the same 4 MiB window); `(None, None, None, None)` when it has none.
+pub(crate) fn exif_of_head(head: &[u8]) -> ExifFields {
+    parse_exif_fields(head).unwrap_or((None, None, None, None))
 }
 
 pub(crate) fn read_gps_coord(field: &impl Fn(Tag) -> Option<Value>, value_tag: Tag, ref_tag: Tag) -> Option<f64> {
@@ -1178,7 +1206,7 @@ pub(crate) mod tests {
             [(x * 255 / 301) as u8, (y * 255 / 203) as u8, ((x + y) % 256) as u8, 255]
         });
         let bytes = fileid_image::encode_jpeg(&img, 95).unwrap();
-        let (rgb, w, h) = decode_jpeg_rgb(&bytes, fileid_jpeg::Scale::Full).expect("native decode");
+        let (rgb, w, h) = decode_jpeg_rgb(&bytes, fileid_jpeg::Scale::Full, None).expect("native decode");
         let theirs = fileid_image::decode_as(&bytes, fileid_image::Format::Jpeg, &fileid_image::Limits::default())
             .unwrap();
         assert_eq!((w, h), theirs.dimensions());
@@ -1195,7 +1223,7 @@ pub(crate) mod tests {
             [(x * 3 + y) as u8, 0, 0, 255]
         });
         let bytes = fileid_image::encode_jpeg(&img, 90).unwrap();
-        let (rgb, w, h) = decode_jpeg_rgb(&bytes, fileid_jpeg::Scale::Full).expect("native decode");
+        let (rgb, w, h) = decode_jpeg_rgb(&bytes, fileid_jpeg::Scale::Full, None).expect("native decode");
         assert_eq!((w, h), (70, 50));
         assert!(rgb.as_chunks::<3>().0.iter().all(|px| px[0] == px[1] && px[1] == px[2]));
     }
@@ -1204,7 +1232,7 @@ pub(crate) mod tests {
     fn scaled_jpeg_reservation_tracks_the_reduced_frame_not_the_full_one() {
         let big = jpeg_with_orientation(4400, 3000, None);
         let reserved = scaled_jpeg_reservation(&big).expect("sequential JPEG above twice the floor is scaled");
-        let (rgb, w, h) = decode_jpeg_scaled(&big).expect("scaled decode");
+        let (rgb, w, h) = decode_jpeg_scaled(&big, None).expect("scaled decode");
         assert!((w as usize) * (h as usize) * 9 == reserved, "{w}x{h} vs {reserved}");
         assert!(reserved >= rgb.len() * 3);
         let full = probe_image_decode_reservation_bytes(&big).unwrap();
