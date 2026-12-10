@@ -25,6 +25,10 @@ impl Dict {
         self.0.iter().map(|(k, v)| (k.as_slice(), v))
     }
 
+    pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut Object> {
+        self.0.values_mut()
+    }
+
     pub fn len(&self) -> usize {
         self.0.len()
     }
@@ -48,6 +52,8 @@ pub struct Stream {
     pub dict: Dict,
     pub start: usize,
     pub end: usize,
+    /// Object number and generation of an encrypted file's stream, which its decryption key derives from.
+    pub crypt_id: Option<(u32, u16)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -285,7 +291,12 @@ fn read_stream_body(
         Some(end) => end,
         None => scan_for_endstream(data, start),
     };
-    Ok(Object::Stream(Box::new(Stream { dict, start, end })))
+    Ok(Object::Stream(Box::new(Stream {
+        dict,
+        start,
+        end,
+        crypt_id: None,
+    })))
 }
 
 fn ends_with_endstream(data: &[u8], end: usize) -> bool {

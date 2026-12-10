@@ -1,5 +1,34 @@
 # FileID — State
 
+## 2026-12-10 — Scan buffers share malloc's cached blocks: footprint −29% on the ARW folder (`agent/scan-cache`)
+
+- **How macOS malloc's large cache behaves** (probed on this Mac with a C program). Blocks over 2 MiB are "large". A freed one goes into a cache of 64 entries and stays dirty, so it counts in the footprint (no byte cap up to 1.5 GB). A request of `b` bytes reuses a cached block of size `e` only when `b ≤ e < 2b`; nothing else is evicted when a request misses.
+- **What the ~300 MB of cache was.** The ≥ 512 KiB allocation trace (with return addresses, symbolised with `atos`) replayed through that model gives a peak of 589 MiB (live 294, cache 295 in 30 blocks) against 586–731 MB measured. At the peak the cache held decoder frames of many sizes (~190 MiB: 5 MiB MPF frames and 19–28 MiB half-scale frames; the folder's JPEGs decode to about 20 different frame sizes, 29 fresh frame blocks in all), RAW preview buffers of 8–18 MiB (~69 MiB), 3–7 MiB pre-reads of the JPEGs under 16 MiB (~42 MiB) and 4 MiB heads (16 MiB). The JPEG half's leftovers were part of it, as the last entry guessed, but most of it was frames and reads of slightly different sizes: a request reuses only a cached block at least as large, so every larger size left new blocks behind.
+- **Change.** `pipeline::decode::per_file_capacity` and `fileid_jpeg`'s frame allocation round every buffer over 2 MiB to a power of two plus one 16 KiB page, on macOS only. One block size per class makes all buffers of a class interchangeable, and the extra page lets a freed block serve a request of the class below (16 MiB + 16 KiB < 2 × (8 MiB + 16 KiB)). Applied to the decoder's output frame (also the grey-to-RGB copy), the whole-file pre-read of images up to 16 MiB, head reads and RAW/MPF preview range reads. Pages past the data are never touched, so they are not resident. Windows and Linux keep exact sizes (glibc would serve 32 MiB requests by `mmap` every time).
+- **Measured** (M1 Pro, isolated state, no models, 10 alternating pairs, load 5–14 from other agents):
+
+  | | base (`agent/jpeg-footprint`) | this branch |
+  |---|---:|---:|
+  | Peak footprint (`time -l`), range / median | 590–676 / 616 MB | 413–491 / 440 MB |
+  | Peak RSS, median | 602 MB | 449 MB |
+  | Wall, median | 4.95 s | 4.93 s (faster in 7 of 10 pairs) |
+  | User CPU, median | 35.97 s | 35.86 s (lower in 7 of 10) |
+  | System CPU, median | 1.90 s | 1.81 s (lower or equal in 10 of 10) |
+  | Engine binary | 18,790,480 B | 18,790,480 B |
+
+  Wall and user CPU are within run-to-run noise at this load; the worst single pair was +0.66 s wall. `MallocLargeCache=0` gives 268–277 MB with base, so about 170 MB of cache remains.
+- **Same results.** All 723 catalog rows identical on every column in all 10 pairs (and in 6 earlier candidate runs).
+- **What is left** (trace of this branch): the frame class keeps about 11 blocks (decoders each building a frame plus one in a worker; 6 live at the peak), and preview reads hold 8 and 16 MiB blocks. Reading the RAW preview into the tail of its frame block was estimated at only −35 MiB, because the preview's pages stay dirty in that block. Giving preview reads the frame's class modelled worse (554 against 424 MiB).
+- Adlon stayed mounted read-only; the folder was copied to scratch and its stat manifest was identical before and after the copy.
+
+## 2026-12-10 — 10-bit HEIC: the ImageIO worker is right, `sips` is not (`agent/heic10`)
+
+- **Cause.** `sips -s format bmp` writes a 10-bit Display P3 HEIC's P3 values without converting them to sRGB (it does convert 8-bit ones). Its BMP equals the raw 10-bit samples rounded to 8 bits on every channel of the three 10-bit files on Adlon. The worker converts both depths; rendering intent, 16-bit or float intermediates, `CreateImageAtIndex` and CoreImage all give its pixels.
+- **Accuracy** against an independent P3-to-sRGB reference (clipped): worker max 0.55 of a level, ΔE76 mean 0.23–0.27; `sips` up to 39–69 levels, ΔE76 mean 0.72–1.95, max 16.5. The worker is unchanged; `DECISIONS.md` has the detail.
+- **Adlon** (read-only, ImageIO property scan): 3,455 readable HEICs, 3 of them 10-bit, all Display P3 with an ISO gain map (iPhone HDR): one in `File Cabinet/Adam/2025/Photos`, two in `File Cabinet/Adam/2026/Photos`. The other 3,452 are 8-bit. Five more `.heic` names are dangling links or a QuickTime file.
+- **Test.** `tests/heic_worker.rs` `a_ten_bit_display_p3_heic_is_converted_to_srgb`: a 10-bit P3 HEIC written by `sips` from a 16-bit TIFF decodes within 2 levels of the analytic sRGB values. Drawing into a P3 context instead (what `sips` effectively does) fails it at `[128, 64, 191]` against `[137, 59, 198]`.
+- **Time** (worker, 9 reps, load 11–13): 10-bit 3.6 MP files 102–111 ms; an 8-bit 12 MP phone HEIC 193–203 ms. No decode code changed.
+
 ## 2026-12-10 — fileid-audio: the AIFC-with-ID3 gap closed, every format faster again (`agent/aifc-id3`)
 
 - **Cause.** Not the SSND walk (it already seeks past the sound data). Fixed costs on every call: the probe rebuilt its marker table (12 small allocations) and a 2 KiB Bloom filter each time; every ID3v2 frame was copied into its own `Vec` byte by byte; frame kinds were found by a linear search of 62 ids, twice per frame; Latin-1 text grew its `String` one character at a time; the first read copied and zero-filled a 64 KiB block.
@@ -12,12 +41,111 @@
 - **Same tags.** Byte-identical dumps before and after on the 251 corpus files and the 368 Adlon copies. A scratch differential test (old crate against new, from memory and through a reader that returns 7 bytes per read) gave 300,000 of 300,000 identical mutants, plus 300,000 random buffers seeded with marker prefixes. Release fuzz with 1,000,000 mutants passes.
 - **Adlon.** Mounted read-only throughout; it holds no AIFF or AIFC file (`find -iname '*.aif*'` prints nothing), so the real-file check used MP3/FLAC/M4A/WAV copies, which use the changed ID3v2 and probe paths. Stat manifests differ only in the inode of 8 empty files: exFAT gives empty files no cluster, so fskit makes up a new inode for them on each lookup. Size, mtime and mode of all 190,125 entries are unchanged.
 - Checks: fmt, clippy `-D warnings`, crate tests (debug and release), engine `audio_meta` tests.
+## 2026-12-10 — Plain-engine JPEG scan 8% faster, 12% less CPU (`agent/scan-speed`)
+
+- **Where the time went.** No-model scan of a 2,132-JPEG Adlon photo folder (2014; mostly 16 MP, 2.2 MB average, plus 495 Takeout JSON sidecars), copied to scratch, release engine on the M1 Pro. The scan is decode-bound: the ten decoder threads are 93% busy and the tagging workers idle. On-CPU time (`xctrace` Time Profiler): JPEG entropy decoding 72%, IDCT 9.5%, upsampling and colour 7.3%, EXIF rotation 5.0%, SHA-256 3.7%, file reads 1.4%, SQLite 0.5%; EXIF, dHash and the walk are under 0.1% each.
+- **Entropy decoding.** `fileid-jpeg`'s `BitReader` lived on the stack: its cold paths (`fill_slow`, `Table::symbol_long`) borrowed it, so every AC coefficient loaded and stored the bit buffer and count through memory. The cold paths now take and return the reader by value (`symbol_long` takes the 16 peeked bits), and the hot loop keeps the buffer, count and position in registers. Decode-only benchmark on 266 of the photos: 7.83 → 7.29 s, user CPU 15.6 → 14.4 s; output hash identical.
+- **Rotation.** `fileid-image`'s quarter turns copied one pixel at a time through `memmove` with a write pattern that touched a new cache line per pixel. They now walk bands of eight source rows with the channel count fixed at compile time; the two flipped quarter turns are one pass instead of two. A 2304×1728 RGB turn: 4.5 → 2.8 ms. Rotation drops from 5.0% to 1.3% of the scan's CPU.
+- **Measured** (6 alternating pairs, main then candidate, load 7–18 from other agents):
+
+  | Metric | main | candidate |
+  |---|---:|---:|
+  | Wall, s (median) | 8.98 (8.41–9.63) | 8.24 (7.29–8.59) |
+  | Files/s (median) | 237 | 259 |
+  | Engine CPU, s | 73.4–75.1 | 64.8–66.6 (−11.6% in every pair) |
+  | Peak footprint, MB | 664–700 | 645–689 (lower in 5 of 6 pairs; +3 MB in one) |
+  | Stripped engine, bytes | 18,790,592 | 18,790,560 |
+
+  Catalog rows (every table but the per-run vector generation ids) are identical across all 12 runs. The Adlon stat manifest matched before and after the copy.
+- **Not changed.** `pipeline/decode.rs` head reads, RAW code and `fileid-jpeg/src/pipeline.rs` (upsampling and colour output, 7–8% of the CPU) are owned by other branches.
+## 2026-12-10 — `fileid-pdf` reads PDFs that open without a password; Windows and Linux keep partly unmapped text (`agent/pdf-fallback`)
+
+- **Gap measured first.** All 2,401 `*.pdf` on Adlon (mounted read-only; stat manifest count identical before and after, 190,125 entries), copied to scratch; 104 are AppleDouble `._` stubs, leaving 2,297 PDFs. Declines on `main`, by the engine's own rules: no text layer 1,049, encrypted 153, more than 1 glyph in 20 unmapped 14, over 64 MiB 1, damaged 1. PDFKit finds no text in all 1,049, in 3 of the encrypted files, in the large file (a 223-page scan) and in the damaged one.
+- **Encrypted (`fileid-pdf/src/crypt`).** The standard security handler for the empty user password, or the user password an empty owner password unlocks: RC4 40–128 bit and AES-128 (revisions 2–4), AES-256 (revisions 5 and 6, Algorithm 2.B). MD5, RC4, AES and SHA-256/384/512 are new in the crate, which has no dependencies (the engine's `util::sha256` wraps `ring`); they pass RFC 1321, RFC 6229, FIPS 197 (plus SP 800-38A CBC) and FIPS 180-4 vectors. Fixtures in `tests/encrypted`: Quartz and PDFKit files (RC4 40, RC4 128, AES-128, one with a user password), a Ghostscript revision 2 file, and AES-256 files from `tools/make_aes256_pdfs.py` (hashlib and OpenSSL); poppler reads all of them. On Adlon (115 RC4-40 R2, 2 RC4-40 R3, 26 RC4-128, 10 AES-128): 150 now give text, 1 has none (PDFKit neither), 2 need a password (PDFKit cannot open them either). Word agreement with PDFKit on the 150: median recall 0.996, mean 0.992, precision 0.994; the one low file (0.53) is PDFKit splitting words (`t he`, `rent al`).
+- **Unmapped fonts.** The suggested fallbacks (standard encoding or Differences without ToUnicode, Identity-H with a TrueType `cmap`) already existed. All 14 files use fonts with no mapping data at all: Identity-H TrueType subsets without `cmap`, `post` or ToUnicode, CFF CID fonts without ToUnicode, Type3 fonts with private glyph names, and NUL padding. PDFKit drops the same glyphs: our text without them matches PDFKit's at recall ≥ 0.97 on 9 of the 14 (median 0.986). `own_pdf::text_without_fallback` (used by `doc_extract`: Windows, Linux and Deep Analyze) now keeps the text while at least half the glyphs map; the worst Adlon file has 35% unmapped. The Mac scan path keeps the strict gate, so PDFKit still reads those files there.
+- **Over 64 MiB.** Unchanged: the only such file has no text, and reading it whole costs 103 MB RSS. Ranged reading stays open in `NEXT.md`.
+- **Result (2,297 PDFs).**
+
+  | | `main` | this branch |
+  |---|---:|---:|
+  | Text stored on Windows and Linux | 1,079 | 1,243 |
+  | Read by `fileid-pdf` on the Mac (rest go to PDFKit) | 1,079 | 1,229 |
+  | Declined: encrypted / unmapped / over 64 MiB / damaged / no text layer | 153 / 14 / 1 / 1 / 1,049 | 2 / 0 (Windows, Linux) / 1 / 1 / 1,050 |
+  | Text of the 2,128 files `main` accepted or found empty | | byte-identical |
+  | Those 2,128 files, 3 alternating runs, s (load 21 → 10) | 10.94, 11.05, 10.74 | 10.63, 10.41, 10.15 |
+  | All 2,297 files, s (new also reads the 150 encrypted ones, 2.0 s) | 10.27, 9.82, 10.15 | 11.65, 11.89, 11.25 |
+  | Peak RSS, all runs | 303–359 MB | 338–359 MB |
+  | Stripped engine (`FileIDEngine`, release) | 18,782,912 B | 18,828,256 B (+44.3 KB, +0.24%) |
+
+- **Checks.** `fileid-pdf`: 203 unit tests, the integration suites, fuzz (encrypted seeds added; 300,000 mutants clean), clippy with 1.100 and 1.99, fmt. Engine: `cargo test --lib` 2,218 passed, clippy plain and `--features apple-adapters`, fmt. Gates: runtime egress, bootstrap supply chain, model licence policy, model manifest, IPC DTOs, catalog schema, workflow pins, current docs.
+## 2026-12-10 — Photo scans make fewer, steadier large allocations: footprint −12%, CPU lower (`agent/jpeg-footprint`)
+
+- **Where the footprint went.** A tracing allocator on the 723-file Sony ARW folder (copied from Adlon to the internal SSD) logged every allocation ≥ 512 KiB. The JPEG decoder's output was *not* the cache problem: 721 frames reused just 13 blocks, the frames in flight at once (about 320 MB live at half scale). What filled malloc's large cache was head reads grown by doubling (`exif_from_head`: 3,185 reallocations up to 8 MiB for each 4 MiB head; `read_image_head` for the JPEG reservation: 1,275 more, reading the same 4 MiB again), RAW preview buffers of a different size per file (382), and 44 portrait frames copied by `apply_exif_orientation`.
+- **Changes.**
+  - Head reads (`read_head`/`extend_head` in `pipeline/decode.rs`) allocate once at their final size: EXIF head, JPEG reservation head, RAW head, MPF head, capture-time head.
+  - A file too large to pre-read has its 4 MiB head read once in `predecode_one`; the EXIF fields, the scaled-JPEG reservation and the HEIF reservation all come from it, and it is dropped before the decode.
+  - RAW preview buffers are reserved at the next power of two, so freed ones fit the next preview.
+  - `fileid-jpeg` appends output rows instead of `vec![0; total]` (malloc no longer clears the frame first), and `decode_oriented` writes each pixel to its upright place, so a turned photo needs no second frame. The engine's scaled, full and MPF-preview JPEG paths use it; CMYK and fileid-image fallbacks still turn afterwards.
+- **Measured** (M1 Pro, isolated state, no models, 3 alternating pairs, load 2.6–8.7):
+
+  | | main | this branch |
+  |---|---:|---:|
+  | Peak footprint (`time -l`) | 791 / 815 / 826 MB | 708 / 721 / 689 MB |
+  | Peak RSS | 821 / 845 / 857 MB | 736 / 748 / 716 MB |
+  | Wall | 4.35 / 4.16 / 4.14 s | 4.02 / 4.05 / 4.02 s |
+  | User CPU | 36.32 / 36.44 / 36.39 s | 36.13 / 35.99 / 35.97 s |
+  | System CPU | 2.23 / 1.78 / 1.71 s | 1.16 / 1.15 / 1.16 s |
+  | Engine binary | 18,790,432 B | 18,790,256 B |
+
+  Earlier pairs during the work, at load up to 55, ranged 554–732 MB against 755–806 MB.
+- **Same results.** All 723 catalog rows identical on every column (content hash, dHash, aesthetic, camera, capture time, GPS, failures) in all three pairs. A build that hashed every decoded frame gave identical width, height and pixels for all 721 frames against main. New test `fileid-jpeg/tests/orientation.rs` checks all 8 orientations at every scale against the upright decode turned the way `fileid_image::Image::oriented` does.
+- **Not done, and why.** A smaller DCT scale per consumer would change catalog rows: the aesthetic score uses the decoded size, dHash samples the decoded frame, and faces need the 2048 px floor. A pooled frame buffer would add nothing: malloc already reuses the frame blocks. With `MallocLargeCache=0` main and this branch both peak at 307–340 MB, so about 380 MB is still cache, most likely blocks left from the JPEG half of the folder (5 MiB MPF frames, 14–20 MiB pre-reads) that the ARW half's 23 MiB frames cannot reuse.
+- Adlon stayed mounted read-only; the folder's stat manifest was identical before and after.
+## 2026-12-09 — Plain Mac engine decodes HEIC through pooled ImageIO workers, not `sips` (`agent/imageio-heic`)
+
+- **The crash that held it back was ours.** The in-process ImageIO lead (`NEXT.md`) trapped on a truncated HEIC in `CFRelease(NULL)`. The cause was `Owned::new`'s `(!object.is_null()).then_some(Self(object))`: `then_some` builds its argument eagerly, so every NULL that ImageIO returned became an `Owned(NULL)` that was dropped at once. Swift never hit it. The new test `every_truncation_and_garbage_is_an_error_not_a_crash` decodes every prefix and every byte flip of a real HEIC, and it traps (SIGTRAP) if the eager form comes back. `SleepAssertion::begin` had the same shape (harmless there, because the adapter ignores id 0) and is lazy now.
+- **Why not in process.** Fully in process, the folder scanned in 60–63 s, but the engine peaked at 4.7–5.1 GB RSS. ImageIO's freed buffers, about 26 MB each and of varying sizes, pile up in malloc's large-block cache. `malloc_zone_pressure_relief` frees 0 bytes of it, and neither an autorelease pool nor ImageIO's cache options change it. With `MallocLargeCache=0` the footprint stays at 7–58 MB, for 3% more time per decode.
+- **What ships.** `shell::heic::decode` hands each file to a worker copy of the engine (`FileIDEngine --decode-heic`):
+  - Each worker is started with `MallocLargeCache=0`, reads paths on stdin and returns the RGB frame on stdout.
+  - Workers are kept for the next file, because a fresh process costs about 115 ms more per HEIC (345 against 229 ms), which is ImageIO's first-decode setup. Up to 16 stay idle; each exits after 30 s without work, and the engine stops reusing one after 25 s.
+  - A decode is limited to 60 s. A worker that dies is replaced, so an ImageIO crash or hang stays out of the engine, as it did with `sips`.
+  - ImageIO and CoreGraphics are opened with `dlopen` in the worker, so the engine links the same two frameworks as before.
+  - The pixels are those `sips -s format bmp` wrote: the test `matches_sips_bmp_pixel_for_pixel` checks this, and the lead had matched 400 Adlon HEICs bit for bit.
+  - The engine registers itself as the worker in `main`, in both the plain and the app-hosted (`apple-adapters`) build, and a worker ends with `_exit` because MLX's destructors crash on a normal exit. Any other host of the library (unit tests, the GTK app's thumbnails) decodes in process.
+- **Measured** on `/Volumes/Adlon/File Cabinet/Adam/2024/Photos` (857 files, 719 HEIC; no models; M1 Pro, 16 GB; final binary, 3 alternating pairs, load 5–6):
+
+  | | `sips` (main) | Workers |
+  |---|---:|---:|
+  | Wall | 106.7–109.3 s | 63.9–64.1 s (1.67x) |
+  | Engine peak footprint | 821–915 MB | 543–623 MB |
+  | Peak footprint, engine + children (summed, sampled every 0.1 s) | 1,583–1,668 MB | 1,522–1,581 MB |
+  | CPU, engine + children | 198–199 s (`time`, includes the sampler) | 127–131 s (sampled) |
+  | Catalog rows (path, size, kind, perceptual hash, content hash, dates, camera, failures) | 955 | identical |
+
+  Summed RSS of the tree is higher with workers (6.6 GB against 1.5–1.8 GB), because each worker maps the HEVC decoder's shared memory and RSS counts it once per process. Footprint, which counts each page once, is lower.
+- **Not better, with numbers.** The stripped engine is 26,240 bytes larger (18,816,560 against 18,790,320, +0.14%). Idle footprint is 6.75 against 6.45 MB (25 runs each). That shift is binary layout, not the change: main with only an unused 26 KB static added idles at 6.71 MB. Spawn-to-ready time is unchanged (22.4 against 22.2 ms median).
+- **Tried and dropped.** A one-shot worker per file: 94 s (115 ms of ImageIO setup each time). Streaming RGB from the worker in slices: 68 s, and no lower peak. Drawing in strips: identical pixels, 1.5–3x slower, because CoreGraphics converts the whole image for every strip.
+- **Independent review, fixed.**
+  - The app's engine (`apple-adapters`) decoded in process: it now registers workers too.
+  - Exited idle workers stayed as zombies until the next HEIC: a reaper thread now drops them, gone 35 s after a burst in a live check.
+  - The decode used image 0, not `CGImageSourceGetPrimaryImageIndex`.
+  - `tests/heic_worker.rs` did not build without the `ml` and `audio` features.
+  - A transparent HEIC was drawn over black. It now keeps straight colour within rounding (`a_transparent_heic_matches_sips_bmp`: exact at full alpha, within 255/(2a)+1 below). Fully transparent pixels read black where `sips` kept the hidden colour.
+  - Phone HEICs decode as premultiplied RGBA yet leave `kCGImagePropertyHasAlpha` out (all 719 here), so only files that set it take the straight-colour path.
+  - The stripped binary is now 18,834,000 bytes (+43,680 against main, +0.23%).
+  - Rows on the folder are still identical to main.
+  - Timing is unchanged against the first version. Three alternating pairs at load 3–5 gave 64.3–64.5 s against 63.7–67.6 s wall and 126.7–127.7 against 126.6–127.2 s CPU. Engine peak footprint was 532–666 against 548–622 MB.
+- **Egress pin.** `shell/mod.rs` is pinned by digest in `check_runtime_egress.py`. The owner approved refreshing it on 2026-12-10, after the review (it adds a child process that re-runs the engine's own path, and no network code).
+- **Checks.**
+  - The engine's `cargo test` passes: 2,219 library tests, plus three new worker tests in `tests/heic_worker.rs` that run the real binary (frame equal to in process, refusals, reuse after a refusal).
+  - `clippy --all-targets -D warnings` is clean, also with `apple-adapters` for the library, and `fmt` is clean.
+  - Adlon stayed mounted read-only. Stat manifests of the folder (1,230 entries) were identical before and after every pass.
 ## 2026-12-10 — Dependency inventory; `webpki-roots` removed (`agent/deps-next`)
 
 - **Inventory** (`~/FileIDDev/briefs/i6/deps-inventory.md`): every third-party package in the shipped products. Linked into the engine, CLI and TUI: 18 crates on macOS, 14 on Linux, 23 on Windows; GTK app 48 on Linux; Mac app 4 Swift packages; Windows app 3 NuGet references (+ WebView2 transitively). All are kept by rule (rustls/ring closure, the OS trust-store loader, libc, windows-rs, gtk-rs, MLX, WindowsAppSDK/Win2D) except `webpki-roots`.
 - **`webpki-roots` removed.** `fileid-http`'s `TrustRoots::system()` is now the OS store alone (the pinning escape hatch already said so); model downloads still trust only the 11 pinned roots. The llama-server loopback client now trusts no roots instead of reading the OS store at every VLM server start. Now 17 / 13 / 22 linked crates (GTK 47); notices 120 → 119 crates; the CDLA-Permissive-2.0 text is gone from them.
 - **Measured** (M1 Pro, `shared/bench` `old_roots`/`new_roots`, medians of 7 alternating pairs, load 5–21): engine stripped 15,752,344 → 15,702,328 B (−50,016); unknown-issuer verify 2.22 → 1.34 µs (1.66x); trusted verify 1.02x; store and hatch config build 1.03x; loopback client config 132 ms → 0.41 µs; Rust heap of the hatch config 117,802 → 101,674 B, loopback 117,802 → 16,040 B. Peak RSS: no difference beyond run-to-run drift (hatch-only 12.01 vs 12.11 MB over 21 pairs; the old binary with and without the bundled roots 12.14 / 12.14 MB, new 12.12 MB). Detail in `DECISIONS.md`.
-- **Checks:** engine tests 2216 passed; fileid-http 70 passed (new: system roots reject a private root); clippy plain and `apple-adapters`, fmt; CLI/TUI build; policy gates, `check_runtime_egress.py` (vlm_server.rs digest refreshed, loopback contract now includes the empty roots) and its tests; `check_binary_privacy.py` clean; notices and Flatpak sources regenerated and `--check`ed.
+- **Checks:** engine tests 2216 passed; fileid-http 68 passed (new: system roots reject a private root); clippy plain and `apple-adapters`, fmt; CLI/TUI build; policy gates, `check_runtime_egress.py` (vlm_server.rs digest refreshed, loopback contract now includes the empty roots) and its tests; `check_binary_privacy.py` clean; notices and Flatpak sources regenerated and `--check`ed.
 
 ## 2026-12-09 — fileid-http timed on the live Hugging Face CDN (`agent/live-download`)
 

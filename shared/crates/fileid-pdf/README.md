@@ -10,7 +10,7 @@ The reader forbids unsafe code and carries no runtime dependencies. The only dev
 - Flate, LZW, ASCII85, ASCIIHex and RunLength filters with the PNG and TIFF predictors. Image codecs (DCT, JPX, JBIG2, CCITT) are not decoded; a DCT page image is handed back as JPEG bytes.
 - Simple fonts (standard encodings, Differences, the Adobe Glyph List, CFF and TrueType built-in encodings), composite fonts with ToUnicode, and the four Adobe CJK collections.
 - Reading order with two-column splitting. Marked-content `/ActualText` replaces the glyphs it covers, which is how producers give the logical text of scripts they draw in visual order (Devanagari). Right-to-left lines (Arabic, Hebrew) are put into logical order with the parts of UAX #9 extraction needs, including bracket mirroring. Output is NFC-normalised, and an accent drawn as its own chunk attaches to its letter.
-- Encrypted files are refused with an error.
+- Encrypted files that open without a password: the standard security handler with RC4 (40 to 128 bits), AES-128 and AES-256 (revisions 2 to 6), with in-house MD5, RC4, AES and SHA-2 checked against the RFC 1321, RFC 6229, FIPS 197 and FIPS 180-4 vectors. A file that needs a password, or uses another handler, is refused with `PdfError::Encrypted`.
 
 `TextReport::mostly_unmapped` tells a caller when too many glyphs had no Unicode mapping, so it can fall back to another reader.
 

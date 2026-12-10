@@ -1,9 +1,11 @@
 //! The document: file bytes, object lookup with caching, and stream decoding.
 
+use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::crypt::{Decryptor, Params};
 use crate::error::{PdfError, Result};
 use crate::filters::{self, Decoded};
 use crate::limits::{Budget, Limits};
@@ -29,6 +31,7 @@ pub struct Document {
     length_depth: Cell<usize>,
     pages: OnceCell<Result<Vec<Page>>>,
     recovered: bool,
+    crypt: Option<Decryptor>,
 }
 
 impl Document {
@@ -60,6 +63,7 @@ impl Document {
             length_depth: Cell::new(0),
             pages: OnceCell::new(),
             recovered: false,
+            crypt: None,
         };
         match xref::read_chain(&doc.data, &doc.limits) {
             Ok((map, trailer)) => {
@@ -69,15 +73,12 @@ impl Document {
             Err(PdfError::LimitExceeded(what)) => return Err(PdfError::LimitExceeded(what)),
             Err(_) => doc.recover()?,
         }
-        if doc.trailer.contains("Encrypt") {
-            return Err(PdfError::Encrypted);
+        if !doc.recovered {
+            doc.set_up_decryption()?;
         }
         if !doc.root_is_usable() {
             doc.cache.borrow_mut().clear();
             doc.recover()?;
-            if doc.trailer.contains("Encrypt") {
-                return Err(PdfError::Encrypted);
-            }
             if !doc.root_is_usable() {
                 return Err(PdfError::Malformed("no page tree"));
             }
@@ -97,15 +98,45 @@ impl Document {
         self.xref = found.entries;
         self.trailer = found.trailer;
         self.recovered = true;
-        self.cache.borrow_mut().clear();
-        self.object_streams.borrow_mut().clear();
-        self.object_stream_bytes.set(0);
+        self.set_up_decryption()?;
         for stream_num in found.object_streams {
             if let Some(stm) = self.object_stream(stream_num) {
                 recover::add_stream_members(&mut self.xref, stream_num, stm.numbers());
             }
         }
         Ok(())
+    }
+
+    /// Reads the trailer's `/Encrypt` dictionary, if any, and derives the key for the empty password. Clears the caches, which may hold objects read before the key was known.
+    fn set_up_decryption(&mut self) -> Result<()> {
+        self.crypt = None;
+        self.cache.borrow_mut().clear();
+        self.object_streams.borrow_mut().clear();
+        self.object_stream_bytes.set(0);
+        let Some(entry) = self.trailer.get("Encrypt").cloned() else {
+            return Ok(());
+        };
+        let encrypt = self.resolve_dict(&entry).ok_or(PdfError::Encrypted)?;
+        let ids = self.resolve(self.trailer.get("ID").unwrap_or(&Object::Null));
+        let first_id = ids
+            .as_array()
+            .and_then(|a| a.first())
+            .map(|o| self.resolve(o))
+            .and_then(|o| o.as_str().map(<[u8]>::to_vec))
+            .unwrap_or_default();
+        let crypt = Decryptor::new(&Params {
+            encrypt: &encrypt,
+            resolve: &|o| self.resolve(o),
+            first_id: &first_id,
+            dict_object: entry.as_ref().map(|(num, _)| num),
+        })?;
+        self.cache.borrow_mut().clear();
+        self.crypt = Some(crypt);
+        Ok(())
+    }
+
+    pub fn is_encrypted(&self) -> bool {
+        self.crypt.is_some()
     }
 
     pub fn was_recovered(&self) -> bool {
@@ -215,7 +246,11 @@ impl Document {
         if found.num != num {
             return Err(PdfError::Malformed("object number mismatch"));
         }
-        Ok(found.object)
+        let mut object = found.object;
+        if let Some(crypt) = &self.crypt {
+            crypt.decrypt_object(num, found.generation, &mut object);
+        }
+        Ok(object)
     }
 
     fn read_from_scan(&self, num: u32) -> Result<Object> {
@@ -298,12 +333,23 @@ impl Document {
         self.data.get(stream.start..stream.end).unwrap_or_default()
     }
 
+    /// The stream's bytes after decryption, before its filters.
+    pub fn stored_stream_bytes(&self, stream: &Stream) -> Cow<'_, [u8]> {
+        let raw = self.raw_stream_bytes(stream);
+        match (&self.crypt, stream.crypt_id) {
+            (Some(crypt), Some(id)) => crypt
+                .decrypt_stream(id, &stream.dict, &|o| self.resolve(o), raw)
+                .map_or(Cow::Borrowed(raw), Cow::Owned),
+            _ => Cow::Borrowed(raw),
+        }
+    }
+
     /// Runs the stream's filter chain. Image codecs this crate does not decode come back as `Decoded::Image`.
     pub fn decode_stream(&self, stream: &Stream) -> Result<Decoded> {
         self.budget.check_time()?;
         let chain = filters::chain_from_dict(&stream.dict, &|o| self.resolve(o));
         let decoded = filters::decode_chain(
-            self.raw_stream_bytes(stream),
+            &self.stored_stream_bytes(stream),
             &chain,
             self.limits.max_stream_out,
         )?;

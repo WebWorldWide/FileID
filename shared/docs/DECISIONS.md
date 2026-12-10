@@ -5913,6 +5913,53 @@ The apps vary Archivo by weight only, never by width, and the width axis's glyph
 **Exact set instead of the Bloom filter.** The probe looked for container markers through a Bloom filter over each 2-byte window, rebuilt on every call. It is now an exact static bitset of the 27 markers' first two bytes. Results cannot change. A window the filter passes but no marker starts with only triggered a 14-byte context read. If that read fails (within 14 bytes of the end), every later real marker would fail the same read, so the scan errs either way. Otherwise the window is rejected, as now. The scan of a 4,000-byte non-audio file fell from 9.6 to 3.3 µs.
 
 **One page first.** The first read was a zero-filled 64 KiB block. Most formats decide within the first few hundred bytes, so the first read is now 4 KiB, later ones 64 KiB, without zero-filling. Tried 4, 16 and 64 KiB first reads: 4 KiB was fastest or tied on every format through the file and from memory (WAV through the file 17.4 → 12.0 µs, from memory 2.2 → 0.26 µs). Large-tag MP3s were not slower: a second read replaces copying 60 KiB that was never used.
+## 2026-12-10 — `fileid-jpeg`'s bit reader passes itself by value on cold paths (`agent/scan-speed`)
+
+Profiling a no-model scan of 2,132 JPEGs showed 72% of the CPU in Huffman decoding, and the disassembly showed why it was slower than it needed to be: the bit buffer, bit count and position were loaded from and stored to the stack around every AC coefficient. `fill_slow(&mut self)` and `Table::symbol_long(&self, br: &mut BitReader)` are `#[inline(never)]` and borrow the reader, so its address escapes and LLVM cannot keep its fields in registers anywhere in the decode loop. Both now work on values (`filled_slow(self) -> Self`, `symbol_long(bits) -> (len, symbol)`) and the marker scan is a free function. Same output bit for bit; 7% faster decoding, 12% less scan CPU. **Rule for this crate:** nothing out of line may take `&mut BitReader` on the baseline path.
+
+Tried on the same 266-photo benchmark and dropped, because each was slower or within noise: lookahead of 9, 11 and 12 bits (10 stays); fast AC entries that carry the code length and size when the value does not fit, to skip the second table lookup; refilling on every symbol to remove the refill branch; one refill per two coefficients; refilling below 26 bits instead of 32 in the AC loop. The loop is bound by the latency of peek, table load and shift per symbol, which none of these shorten.
+
+**Rotation** in `fileid-image` walks bands of eight source rows with the channel count as a const generic. Tile size (8 to 256) made no difference, so the cost is instructions, not cache. A prototype packing eight RGB pixels into three `u64` stores was another 15% faster on the turn alone (0.5% of the scan) and was not kept.
+
+## 2026-12-10 — `fileid-pdf` decrypts the standard security handler; text with unmapped glyphs is kept where nothing else reads PDFs (`agent/pdf-fallback`)
+
+Since pdfium left, Windows and Linux stored no text for any PDF `fileid-pdf` declined. Measured on Adlon's 2,297 PDFs (`STATE.md` 2026-12-10), encryption was the one large fixable cause (153 files); unmapped fonts were 14 and the size cap one image-only file.
+
+**Encryption in the crate, with its own primitives.** `fileid-pdf` has no dependencies and forbids unsafe code; the engine's `util::sha256` wraps `ring`, which the crate cannot take. MD5, RC4, AES (table-driven, decrypt plus the encrypt that Algorithm 2.B needs) and SHA-2, with the handler and its tests, come to about 1,400 lines, checked against the published vectors and against files written by Quartz, PDFKit, Ghostscript and OpenSSL. Only the empty user password is tried, plus the user password an empty owner password unlocks; the app has no way to ask for a password, so anything else stays `PdfError::Encrypted`. Strings are decrypted when an object is read from the file (never the encryption dictionary, cross-reference streams or object-stream members); a stream carries its object number and is decrypted just before its filters, so an unencrypted file runs the same code as before. Every AES-256 file costs about 4 ms for the revision 6 hash; the fuzz seeds use the revision 5 file so the default fuzz run stays near 1.5 s.
+
+**Unmapped glyphs: a gate per caller, not a new font fallback.** Every one of the 14 files uses fonts that carry no mapping data, which no fallback can read, and PDFKit drops the same glyphs. The 1-in-20 gate existed to hand such files to another reader; Windows, Linux and Deep Analyze have none, so `doc_extract` now keeps the mapped text while at least half the glyphs map (worst real file 35%; past half the text would be mostly missing). The Mac scan path keeps the strict gate and PDFKit, which recovers about 10% more words on one file, probably through the installed font of the same name.
+
+**The 64 MiB cap stays.** Lifting it gains nothing on Adlon (the one larger file is a scan with no text) and costs the file's size in RSS. Ranged reading would move every parser off a single `&[u8]`; it waits for a large text PDF.
+
+**Cost.** The release engine binary (already symbol-stripped by the profile) grows 44.3 KB (+0.24%, 18,782,912 → 18,828,256 B; 32.3 KB after `strip -x`): the price of the crypto code and its tables, the one metric that is worse. Text of every file `main` accepted is byte-identical, and their timing matches within noise.
+## 2026-12-10 — Photo decodes allocate once per buffer, and JPEGs turn upright while they decode (`agent/jpeg-footprint`)
+
+**Context.** `NEXT.md` blamed the scan's leftover footprint on the JPEG decoder's 23 MiB output. A tracing allocator showed otherwise: the 721 outputs of the 723-file ARW folder reused 13 blocks. The cache filled with what changed size from file to file: 4 MiB head reads grown by doubling to 8 MiB (4,460 reallocations, 13.5 GiB moved), the same head read twice for JPEGs, RAW previews of every size, and a second frame for each portrait photo.
+
+**Decision.** Read each head once, at its final size; reserve RAW preview buffers at the next power of two; append the decoder's output rows instead of having malloc clear the frame; add `fileid_jpeg::decode_oriented`, which writes each pixel to its upright place. Result on the folder (3 alternating pairs): footprint 689–721 against 791–826 MB, peak RSS −100 MB, wall 4.02–4.05 against 4.14–4.35 s, system CPU 1.15 against 1.7–2.2 s, user CPU 0.3 s lower, binary 176 B smaller; catalog rows and all 721 decoded frames identical.
+
+**Power-of-two preview buffers.** Over 4 pairs against exact sizes: footprint lower in 3 of 4 (median 663 against 691 MB), user CPU lower in 3 of 4, wall within noise. A 4.5 MB preview holds an 8 MiB block, but pages it never touches are not resident.
+
+**Not taken.** A per-consumer DCT scale changes the aesthetic score and dHash (both read the decoded frame) and would drop faces under the 2048 px floor. A pooled frame buffer duplicates what malloc's cache already does for same-size frames.
+
+## 2026-12-10 — Per-file buffers and decoded frames come in power-of-two-plus-a-page sizes on macOS (`agent/scan-cache`)
+
+**Context.** macOS's malloc caches up to 64 freed blocks over 2 MiB, keeps them dirty (they count in `phys_footprint`), and hands one back only for a request of `b` bytes when the block is at least `b` and under `2b` (probed on this Mac). The scan's frames and reads come in every size, so each larger size left new blocks in the cache: about 300 of the ARW folder's 590–676 MB footprint.
+
+**Decision.** Round each buffer over 2 MiB that lives for one file (decoded JPEG frame, pre-read, head read, preview range read) to a power of two plus one 16 KiB page. One size per class makes a class's blocks interchangeable, and the extra page lets a freed block serve the class below (`2^(k+1) + p < 2 × (2^k + p)`). Untouched pages past the data are never resident. Footprint 413–491 against 590–676 MB over 10 alternating pairs, system CPU lower or equal in every pair, wall and user CPU medians a tie to slightly lower, binary the same size, catalog rows identical.
+
+**macOS only.** glibc maps requests above its mmap threshold (at most 32 MiB) fresh each time, so 32 MiB frames would fault in every page on Linux; Windows would commit the unused tail. Both keep exact sizes. `read_range` keeps its existing power-of-two rounding everywhere.
+
+**Not taken.** Plain powers of two: about 20 MiB more in the cache model, because no class can serve another. Preview reads in the frame's class: modelled 554 against 424 MiB (a 23 MiB frame block reused for a 6 MiB read stays 23 MiB dirty). Reading the RAW preview into the tail of its frame block: about −35 MiB by the model, for a decoder API that writes into a slice of the input's own buffer.
+## 2026-12-09 — The plain Mac engine decodes HEIC in pooled worker processes (`agent/imageio-heic`)
+
+`sips` cost a process, a temporary BMP and a second decode for each HEIC. ImageIO in process is 1.7x faster, with identical pixels. It is not run in the engine's own heap, because ImageIO frees buffers of about 26 MB that malloc's large-block cache keeps. That took the engine to 4.7–5.1 GB on one phone folder, and no API drains it. `MallocLargeCache=0` fixes it but costs the rest of the engine (1–2 s of system time on the ARW scan, `DECISIONS.md` 2026-12-09), so it is set only in the workers.
+
+**Why persistent workers.** ImageIO spends about 115 ms setting up the first decode in each process. A worker per file therefore ran the folder in 94 s; reusing workers runs it in 64 s, against 107 s for `sips`.
+
+**Trust.** A worker re-executes the engine binary that is running, never a path from IPC. It reads only the paths the engine sends it and writes only to its pipe. Its frame is checked against the pixel cap before any allocation, and its length must match exactly. A crash, a hang over 60 s, or a malformed reply is an error for that one file, as a failed `sips` was.
+
+**Lesson kept.** `bool::then_some` evaluates its argument. Never write `cond.then_some(Owned(ptr))` for a type whose `Drop` releases something: the value is built and dropped even when `cond` is false. Use `if`/`else` or `then(|| ...)`.
 ## 2026-12-10 — `webpki-roots` removed; the pinning escape hatch trusts the OS store alone (`agent/deps-next`)
 
 An inventory of every third-party package in the shipped products (`~/FileIDDev/briefs/i6/deps-inventory.md`) found one Rust crate linked into the engine, CLI, TUI and GTK app that no keep rule covers: `webpki-roots`, 120 Mozilla root certificates compiled in (CDLA-Permissive-2.0, the only crate under that licence). Everything else linked is the rustls/ring closure, the OS trust-store loader (`rustls-native-certs` and its platform crates), `libc`, windows-rs or gtk-rs.
@@ -5943,3 +5990,9 @@ Peak RSS does not separate the two. Over the full bench, 21 pairs with the dropp
 
 Lockfiles: engine, CLI and TUI 50 → 49 registry packages, Linux 110 → 109; `THIRD_PARTY_NOTICES.txt` 120 → 119 crates, and the CDLA-Permissive-2.0 text is no longer in it.
 
+
+## 2026-12-10 — 10-bit HEIC: keep the sRGB conversion, do not copy `sips` (`agent/heic10`)
+
+**Cause of the mismatch.** `sips -s format bmp` converts an 8-bit Display P3 HEIC to sRGB, but for a 10-bit one (ImageIO hands it over as packed RGB 10-10-10) it writes the P3 values unconverted: its BMP equals `round(v * 255 / 1023)` of the raw P3 samples on every channel of all three 10-bit Adlon files and a synthetic one. The ImageIO worker draws every file into an 8-bit sRGB context, so it converts both depths. Rendering intent, a 16-bit or float intermediate, `CreateImageAtIndex` against the thumbnail call, and CoreImage all give the worker's pixels (Display P3 is a matrix profile, so every intent is the same clip); only feeding the packed 10-bit image to ImageIO's BMP writer reproduces `sips`.
+
+**Which is right.** Against an independent reference (raw 10-bit samples, sRGB curve, P3-to-sRGB matrix from the primaries, clipped; it agrees with a CoreGraphics float decode within 0.08 of a level), the worker is off by at most 0.55 of a level per channel (mean 0.23–0.25), ΔE76 mean 0.23–0.27, max 0.89. `sips` is off by up to 39–69 levels (mean 0.74–1.95), ΔE76 mean 0.72–1.95, max 16.5: saturated colours come out washed out. Copying `sips` would mean treating 10-bit files as untagged, inconsistent with the 8-bit files it does convert, so the worker is unchanged. The one dHash bit the integration run saw flip is `sips`'s error. `heic_worker.rs` pins the conversion with a 10-bit P3 HEIC that `sips` writes from a 16-bit TIFF.

@@ -136,9 +136,9 @@ default = ["ml", "audio", "own-pdf", "own-video"]
 ml = ["dep:fileid-nn"]
 # Audio tags and container checks via the in-house reader. Without it audio files are catalogued with no tags.
 audio = ["dep:fileid-audio"]
-# PDF text and the page picture of a scan through the in-house `fileid-pdf` crate. Any error, an encrypted
-# or damaged file, a file over 64 MiB, text with no Unicode mapping or a page with no text falls back to
-# PDFKit on the Mac and gives no text elsewhere. Pages are drawn by the OS: PDFKit on the Mac,
+# PDF text and the page picture of a scan through the in-house `fileid-pdf` crate. Any error, a damaged
+# file or one that needs a password, a file over 64 MiB, text with too many glyphs lacking a Unicode
+# mapping or a page with no text falls back to PDFKit on the Mac and gives no text elsewhere. Pages are drawn by the OS: PDFKit on the Mac,
 # Windows.Data.Pdf on Windows; Linux reads the text layer instead (DECISIONS 2026-12-02).
 own-pdf = ["dep:fileid-pdf"]
 # The engine the macOS app hosts (`Contents/MacOS/fileidd`): links the Swift

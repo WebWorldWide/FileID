@@ -49,7 +49,7 @@ pub(crate) fn extract(path: &Path, bytes: Option<&[u8]>) -> Result<Option<String
         "xlsx" => Some(extract_zip_xml(path, bytes, &["xl/sharedStrings.xml"], &["t"])?),
         "epub" => Some(extract_epub(path, bytes)?),
         #[cfg(feature = "own-pdf")]
-        "pdf" => crate::pipeline::own_pdf::text(path, MAX_TEXT_BYTES),
+        "pdf" => crate::pipeline::own_pdf::text_without_fallback(path, MAX_TEXT_BYTES),
         _ => None,
     };
     Ok(text.map(truncate_to_max))

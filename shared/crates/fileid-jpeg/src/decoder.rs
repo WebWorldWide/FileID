@@ -2,8 +2,8 @@ use crate::bits::{BitReader, skip_entropy};
 use crate::error::{Error, Result};
 use crate::huffman::{LOOK, LOOK_SIZE, Table, extend};
 use crate::idct::{self, Quant};
-use crate::pipeline::{CompGeometry, Pipeline, Transform};
-use crate::{Image, Info, Limits, PixelFormat, Scale};
+use crate::pipeline::{CompGeometry, Output, Pipeline, Transform};
+use crate::{Image, Info, Limits, Orientation, PixelFormat, Scale};
 
 pub(crate) const ZIGZAG: [u8; 64] = [
     0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21,
@@ -118,7 +118,7 @@ pub(crate) fn parse_frame(seg: &[u8], progressive: bool) -> Result<Frame> {
 
 pub(crate) fn info(data: &[u8]) -> Result<Info> {
     let limits = Limits::default();
-    let d = Decoder::new(data, &limits, Scale::Full);
+    let d = Decoder::new(data, &limits, Scale::Full, Orientation::Upright);
     d.skip_soi()?;
     let mut pos = 2;
     loop {
@@ -146,6 +146,7 @@ pub(crate) struct Decoder<'a> {
     data: &'a [u8],
     limits: &'a Limits,
     scale: Scale,
+    orientation: Orientation,
     quant: [Option<[u16; 64]>; 4],
     dc: [Option<Box<Table>>; 4],
     ac: [Option<Box<Table>>; 4],
@@ -157,11 +158,12 @@ pub(crate) struct Decoder<'a> {
 }
 
 impl<'a> Decoder<'a> {
-    pub(crate) fn new(data: &'a [u8], limits: &'a Limits, scale: Scale) -> Self {
+    pub(crate) fn new(data: &'a [u8], limits: &'a Limits, scale: Scale, orientation: Orientation) -> Self {
         Self {
             data,
             limits,
             scale,
+            orientation,
             quant: [None; 4],
             dc: [None, None, None, None],
             ac: [None, None, None, None],
@@ -450,7 +452,10 @@ impl<'a> Decoder<'a> {
             &geometry,
             self.transform()?,
             frame.mcus_y,
-            self.limits.max_output_bytes,
+            Output {
+                max_bytes: self.limits.max_output_bytes,
+                orientation: self.orientation,
+            },
         )
     }
 
@@ -473,7 +478,8 @@ impl<'a> Decoder<'a> {
             Ok(4) => PixelFormat::Cmyk8,
             _ => PixelFormat::Rgb8,
         };
-        let (width, height) = (pipe.out_w as u32, pipe.out_h as u32);
+        let (width, height) = pipe.output_size();
+        let (width, height) = (width as u32, height as u32);
         Image {
             width,
             height,
