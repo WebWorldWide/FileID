@@ -44,9 +44,11 @@ $sdkBin = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin" -Director
 if (-not $sdkBin) { throw 'MakeAppx.exe from the Windows SDK is required.' }
 
 if (-not $SkipEngineBuild) {
+    # The engine names its sources fileid/…, cargo/… or ~/…; the privacy gate fails on a runner or home path.
+    . (Join-Path $repoRoot 'shared/scripts/remap-paths.ps1')
     Push-Location $engineRoot
     try {
-        Invoke-Checked 'cargo' @('build', '--locked', '--release', '--target', $rustTarget)
+        Invoke-Checked 'cargo' @('build', '--locked', '--release', '--target', $rustTarget, '--config', $FileIDCargoRemap)
     } finally { Pop-Location }
 }
 if ([string]::IsNullOrWhiteSpace($EnginePath)) {
