@@ -57,14 +57,14 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
     {
         var rows = await System.Threading.Tasks.Task.Run(() =>
         {
-            var list = new System.Collections.Generic.List<(double started, double? completed, long total, string root, string? status)>();
+            var list = new System.Collections.Generic.List<(double started, double? completed, long total, string root, string? status, string? skipped)>();
             try
             {
                 if (!System.IO.File.Exists(AppPaths.DbPath)) return list;
                 using var conn = FileID.Sqlite.SqliteConnection.OpenReadOnly(AppPaths.DbPath, pooling: false);
                 using var cmd = conn.CreateCommand();
                 cmd.CommandText = """
-                    SELECT started_at, completed_at, COALESCE(total_files, 0), COALESCE(root_path, ''), COALESCE(status, '')
+                    SELECT started_at, completed_at, COALESCE(total_files, 0), COALESCE(root_path, ''), COALESCE(status, ''), skipped
                     FROM scan_sessions
                     ORDER BY started_at DESC
                     LIMIT 5
@@ -77,7 +77,8 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
                         rdr.IsDBNull(1) ? (double?)null : rdr.GetDouble(1),
                         rdr.IsDBNull(2) ? 0L : rdr.GetInt64(2),
                         rdr.IsDBNull(3) ? string.Empty : rdr.GetString(3),
-                        rdr.IsDBNull(4) ? null : rdr.GetString(4)));
+                        rdr.IsDBNull(4) ? null : rdr.GetString(4),
+                        rdr.IsDBNull(5) ? null : rdr.GetString(5)));
                 }
             }
             catch { /* DB unavailable — leave list empty */ }
@@ -95,8 +96,8 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
                 return;
             }
             RecentScansEmptyText.Visibility = Visibility.Collapsed;
-            var items = new System.Collections.Generic.List<string>();
-            foreach (var (started, completed, total, root, status) in rows)
+            var items = new System.Collections.Generic.List<UIElement>();
+            foreach (var (started, completed, total, root, status, skipped) in rows)
             {
                 var startedDt = DateTimeOffset.FromUnixTimeSeconds((long)started).LocalDateTime;
                 var when = startedDt.ToString("yyyy-MM-dd HH:mm");
@@ -113,7 +114,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
                 var rootShort = string.IsNullOrEmpty(root)
                     ? "(unknown root)"
                     : System.IO.Path.GetFileName(root.TrimEnd('\\', '/'));
-                items.Add($"• {when}  ·  {total:N0} files  ·  {dur}{statusNote}  ·  {rootShort}");
+                items.Add(RecentScanRow.Build($"• {when}  ·  {RecentScanText.FilesText(total, skipped)}  ·  {dur}{statusNote}  ·  {rootShort}", skipped));
             }
             RecentScansList.ItemsSource = items;
         }

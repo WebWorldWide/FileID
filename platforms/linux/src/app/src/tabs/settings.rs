@@ -317,9 +317,9 @@ fn build_model_row(
         Some(model) => {
             let bytes: u64 = model.files.iter().map(|file| file.approx_bytes).sum();
             format!(
-                "{} · {} files · about {} · pinned downloads from huggingface.co",
+                "{} · {} · about {} · pinned downloads from huggingface.co",
                 kind,
-                model.files.len(),
+                super::restructure_model::plural(model.files.len(), "file"),
                 fileid_engine::util::display::file_size(bytes)
             )
         }
