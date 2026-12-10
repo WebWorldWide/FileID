@@ -470,8 +470,10 @@ button.next-step:hover { background: transparent; color: shade(@fileid_gold, 1.1
 .chip.reason-chip { color: @fileid_lavender; border-color: alpha(@fileid_lavender, 0.35); background-color: alpha(@fileid_lavender, 0.12); }
 
 /* ── Focus (DESIGN_V3_PORT "Focus"): one 2 px gold ring 3 px outside every
-   control, replacing Adwaita's own ring so there is never a double ring. ── */
-*:focus-visible { outline: 2px solid alpha(@fileid_gold, 0.9); outline-offset: 3px; }
+   control, replacing Adwaita's own ring so there is never a double ring.
+   GTK also marks every ancestor of the focused widget :focus-visible, so the
+   ring is drawn on the focused widget only. ── */
+*:focus:focus-visible { outline: 2px solid alpha(@fileid_gold, 0.9); outline-offset: 3px; }
 entry:focus-within, spinbutton:focus-within, .tb-search:focus-within, textview.v3-composer:focus-within {
     outline: 2px solid alpha(@fileid_gold, 0.9);
     outline-offset: 3px;
@@ -905,6 +907,37 @@ separator { background-color: alpha(#FFFFFF, 0.34); }
 #[cfg(test)]
 mod text_size_tests {
     use super::*;
+
+    #[test]
+    fn the_focus_ring_is_drawn_on_the_focused_widget_only() {
+        let mut css = String::new();
+        let mut rest = CSS;
+        while let Some(start) = rest.find("/*") {
+            css.push_str(&rest[..start]);
+            rest = rest[start..]
+                .split_once("*/")
+                .map_or("", |(_, after)| after);
+        }
+        css.push_str(rest);
+        for rule in css.split('}') {
+            let Some((selectors, body)) = rule.split_once('{') else {
+                continue;
+            };
+            if !body.contains("outline:") || body.contains("outline: none") {
+                continue;
+            }
+            for selector in selectors
+                .split(',')
+                .filter(|s| s.contains(":focus-visible"))
+            {
+                assert!(
+                    selector.contains(":focus:focus-visible"),
+                    "{}",
+                    selector.trim()
+                );
+            }
+        }
+    }
 
     #[test]
     fn scaled_css_scopes_and_scales_font_sizes() {
