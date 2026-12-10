@@ -39,7 +39,7 @@ pub(crate) use super::tagged::{perf_trace_enabled, BUSY_MESSAGE, TIMED_OUT_MESSA
 pub use super::tagged::{DetectedFace, TaggedFile, VisionFace};
 use super::decode::{
     STATS_MPF_PREVIEWS, compute_dhash, crop_and_resize_face, decode_image_sync, decode_image_sync_with, decode_video_keyframe_sync,
-    exif_of_head, heif_decode_reservation_for, open_image_file, raw_preview_reservation_for, probe_image_decode_reservation_bytes, read_image_head, read_primary_exif,
+    exif_of_head, heif_decode_reservation_for, open_image_file, per_file_capacity, raw_preview_reservation_for, probe_image_decode_reservation_bytes, read_image_head, read_primary_exif,
     resize_rgb_quality, scaled_jpeg_reservation_for, scaled_jpeg_reservation_of_head, video_capture_fields, ExifFields,
 };
 use crate::models::runtime::error_has_device_removed_marker;
@@ -1307,7 +1307,7 @@ fn predecode_one(
                         let cap = (file.size_bytes as usize)
                             .min(crate::util::content_hash::FULL_HASH_MAX_BYTES as usize);
                         let mut bytes = Vec::new();
-                        if bytes.try_reserve_exact(cap).is_ok()
+                        if bytes.try_reserve_exact(per_file_capacity(cap)).is_ok()
                             && std::io::Read::read_to_end(&mut f, &mut bytes).is_ok()
                         {
                             // A successful read always yields Some(_), so non-EXIF formats record an explicit no-EXIF result.
