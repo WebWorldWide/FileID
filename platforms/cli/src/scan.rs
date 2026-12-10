@@ -385,6 +385,13 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
 
     let mut conn = fileid_engine::db::open_writer(&ctx.db)
         .with_context(|| format!("opening library db at {}", ctx.db.display()))?;
+    // A scan killed mid-run (Ctrl-C) never stamps its location, which then reads as scanning forever. `open_writer`
+    // already treats every `running` scan session as orphaned (one writer per library); locations get the same rule.
+    conn.execute(
+        "UPDATE library_roots SET last_status='cancelled' WHERE last_status='running'",
+        [],
+    )
+    .context("clearing scans that were interrupted")?;
     let now = now_unix();
     let started = Instant::now();
     fileid_engine::scan_roots::record_library_root_started(&conn, &root_abs, now, None)
@@ -1410,6 +1417,36 @@ mod tests {
         assert_ne!(rows[0].3, "network");
         assert!(rows[0].1.is_some());
         assert_eq!(rows[0].2.as_deref(), Some("completed"));
+        drop(conn);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn a_location_left_running_by_a_killed_scan_is_marked_cancelled_by_the_next_scan() {
+        let (temp, root, ctx) = test_layout("interrupted");
+        std::fs::write(root.join("note.txt"), "text").unwrap();
+        let other = temp.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        let other_abs = canonical_root(&other).unwrap();
+        let conn = fileid_engine::db::open_writer(&ctx.db).unwrap();
+        fileid_engine::scan_roots::record_library_root_started(&conn, &other_abs, 1.0, None)
+            .unwrap();
+        drop(conn);
+        run(&ctx, &root, false).unwrap();
+        let conn = fileid_engine::db::open_writer(&ctx.db).unwrap();
+        let status = |path: &Path| -> (Option<String>, Option<f64>) {
+            conn.query_row(
+                "SELECT last_status, last_scan_at FROM library_roots WHERE path = ?1",
+                [path.to_string_lossy()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(status(&other_abs), (Some("cancelled".to_string()), None));
+        assert_eq!(
+            status(&canonical_root(&root).unwrap()).0.as_deref(),
+            Some("completed")
+        );
         drop(conn);
         std::fs::remove_dir_all(temp).unwrap();
     }
