@@ -230,15 +230,8 @@ impl Pipeline {
             self.out.resize(self.total, 0);
             return self.out;
         }
-        // Rows that never arrived (a truncated file) come out as zeros, so every byte of the frame is written.
-        let channels = self.transform.channels();
-        let (origin, x_step, y_step) = steps(self.orientation, self.out_w, self.out_h);
-        let frame = &mut self.out.spare_capacity_mut()[..self.total];
-        for y in self.placed..self.out_h {
-            for x in 0..self.out_w {
-                let at = (origin + x as isize * x_step + y as isize * y_step) as usize * channels;
-                frame[at..at + channels].fill(MaybeUninit::new(0));
-            }
+        if self.placed < self.out_h {
+            self.zero_missing_rows();
         }
         // SAFETY: rows `0..out_h` were each placed once, and an orientation maps them onto every byte of the frame.
         #[allow(unsafe_code)]
@@ -246,6 +239,27 @@ impl Pipeline {
             self.out.set_len(self.total)
         };
         self.out
+    }
+
+    /// Writes zeros where the rows that never arrived (a truncated file) belong, so every byte of the frame is written.
+    #[cold]
+    #[inline(never)]
+    fn zero_missing_rows(&mut self) {
+        let channels = self.transform.channels();
+        let (origin, x_step, y_step) = steps(self.orientation, self.out_w, self.out_h);
+        let zeros = vec![0; self.out_w * channels];
+        let frame = &mut self.out.spare_capacity_mut()[..self.total];
+        for y in self.placed..self.out_h {
+            place(
+                channels,
+                &zeros,
+                self.out_w,
+                frame,
+                origin + y as isize * y_step,
+                x_step,
+                y_step,
+            );
+        }
     }
 
     fn emit(&mut self, mcu_row: usize) {
@@ -296,11 +310,7 @@ impl Pipeline {
                 #[allow(unsafe_code)]
                 let px = unsafe { core::slice::from_raw_parts(tile.as_ptr().cast::<u8>(), len) };
                 let first = origin + x0 as isize * x_step + ty as isize * y_step;
-                match channels {
-                    3 => place::<3>(px, n, out, first, x_step, y_step),
-                    1 => place::<1>(px, n, out, first, x_step, y_step),
-                    _ => place::<4>(px, n, out, first, x_step, y_step),
-                }
+                place(channels, px, n, out, first, x_step, y_step);
             }
         }
     }
@@ -383,17 +393,14 @@ impl Pipeline {
                 let (origin, x_step, y_step) = steps(*orientation, out_w, *out_h);
                 let frame = &mut out.spare_capacity_mut()[..*total];
                 let first = origin + y as isize * y_step;
-                match channels {
-                    3 => place::<3>(row, out_w, frame, first, x_step, y_step),
-                    1 => place::<1>(row, out_w, frame, first, x_step, y_step),
-                    _ => place::<4>(row, out_w, frame, first, x_step, y_step),
-                }
+                place(channels, row, out_w, frame, first, x_step, y_step);
             }
         }
     }
 }
 
 /// Columns `x0..x1` of upsampled row `y` of component `c`: read from its ring, or upsampled into `line`.
+#[inline(never)]
 fn upsampled<'a>(c: &'a PComp, line: &'a mut [u8], sums: &mut [u16], y: usize, x0: usize, x1: usize) -> &'a [u8] {
     let near = y >> 1;
     let far = if y & 1 == 0 {
@@ -429,6 +436,7 @@ fn upsampled<'a>(c: &'a PComp, line: &'a mut [u8], sums: &mut [u16], y: usize, x
     }
 }
 
+#[inline(never)]
 fn convert(transform: Transform, src: &[&[u8]; 4], dst: &mut [MaybeUninit<u8>]) {
     match transform {
         Transform::Gray => {
@@ -457,72 +465,62 @@ fn steps(orientation: Orientation, w: usize, h: usize) -> (isize, isize, isize) 
     }
 }
 
-/// Copies a tile of rows of `n` pixels, whose first pixel goes to output pixel `first`, to its oriented place.
-// Inlined into `emit`, the single-row loop spilled its pointers to the stack and cost more instructions than a call.
-fn place<const C: usize>(px: &[u8], n: usize, out: &mut [MaybeUninit<u8>], first: isize, x_step: isize, y_step: isize) {
+/// Copies a tile of rows of `n` pixels of `c` bytes, whose first pixel goes to output pixel `first`, to its oriented
+/// place.
+fn place(c: usize, px: &[u8], n: usize, out: &mut [MaybeUninit<u8>], first: isize, x_step: isize, y_step: isize) {
+    #[cfg(target_arch = "aarch64")]
+    let done = if c == 3 {
+        neon::place_rgb(px, n, out, first, x_step, y_step)
+    } else {
+        0
+    };
+    #[cfg(not(target_arch = "aarch64"))]
+    let done = if c == 3 {
+        place_columns::<3>(px, n, out, first, x_step, y_step)
+    } else {
+        0
+    };
+    // What the vector code leaves (the last columns, grey and CMYK, missing rows), a row at a time.
+    for (r, row) in px.chunks_exact(n * c).enumerate() {
+        let start = first + r as isize * y_step;
+        for (x, pixel) in row.chunks_exact(c).enumerate().skip(done) {
+            let at = (start + x as isize * x_step) as usize * c;
+            out[at..at + c].write_copy_of_slice(pixel);
+        }
+    }
+}
+
+/// `place` for the targets without vector code: a turned tile's columns are each one run of an output row. Returns how
+/// many leading columns it placed.
+#[cfg(not(target_arch = "aarch64"))]
+fn place_columns<const C: usize>(
+    px: &[u8],
+    n: usize,
+    out: &mut [MaybeUninit<u8>],
+    first: isize,
+    x_step: isize,
+    y_step: isize,
+) -> usize {
+    if y_step.abs() != 1 {
+        return 0;
+    }
     let px = px.as_chunks::<C>().0;
     let out = out.as_chunks_mut::<C>().0;
-    if y_step.abs() == 1 {
-        // Turned: each column of the tile is one run of an output row.
-        let m = px.len() / n;
-        if m == 1 {
-            #[cfg(target_arch = "aarch64")]
-            let done = if C == 3 {
-                neon::scatter_rgb(px.as_flattened(), out.as_flattened_mut(), first, x_step)
-            } else {
-                0
-            };
-            #[cfg(not(target_arch = "aarch64"))]
-            let done = 0;
-            for (x, pixel) in px.iter().enumerate().skip(done) {
-                out[(first + x as isize * x_step) as usize] = pixel.map(MaybeUninit::new);
+    let m = px.len() / n;
+    for x in 0..n {
+        let at = first + x as isize * x_step;
+        let column = px[x..].iter().step_by(n);
+        if y_step > 0 {
+            for (d, s) in out[at as usize..][..m].iter_mut().zip(column) {
+                *d = s.map(MaybeUninit::new);
             }
-            return;
-        }
-        #[cfg(target_arch = "aarch64")]
-        let done = if C == 3 && m.is_multiple_of(4) {
-            neon::turn_rgb(px.as_flattened(), n, m, out.as_flattened_mut(), first, x_step, y_step)
         } else {
-            0
-        };
-        #[cfg(not(target_arch = "aarch64"))]
-        let done = 0;
-        for x in done..n {
-            let at = first + x as isize * x_step;
-            let column = px[x..].iter().step_by(n);
-            if y_step > 0 {
-                for (d, s) in out[at as usize..][..m].iter_mut().zip(column) {
-                    *d = s.map(MaybeUninit::new);
-                }
-            } else {
-                for (d, s) in out[(at + 1) as usize - m..][..m].iter_mut().rev().zip(column) {
-                    *d = s.map(MaybeUninit::new);
-                }
-            }
-        }
-    } else {
-        for (r, row) in px.chunks_exact(n).enumerate() {
-            let at = first + r as isize * y_step;
-            if x_step > 0 {
-                out[at as usize..][..n]
-                    .as_flattened_mut()
-                    .write_copy_of_slice(row.as_flattened());
-            } else {
-                let run = &mut out[(at + 1) as usize - n..][..n];
-                #[cfg(target_arch = "aarch64")]
-                let done = if C == 3 {
-                    neon::reverse_rgb(row.as_flattened(), run.as_flattened_mut())
-                } else {
-                    0
-                };
-                #[cfg(not(target_arch = "aarch64"))]
-                let done = 0;
-                for (d, s) in run.iter_mut().rev().zip(row).skip(done) {
-                    *d = s.map(MaybeUninit::new);
-                }
+            for (d, s) in out[(at + 1) as usize - m..][..m].iter_mut().rev().zip(column) {
+                *d = s.map(MaybeUninit::new);
             }
         }
     }
+    n
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -558,6 +556,35 @@ mod neon {
         }
     }
 
+    /// `place` for RGB pixels. Returns how many leading columns of each row it placed.
+    pub fn place_rgb(
+        px: &[u8],
+        n: usize,
+        out: &mut [MaybeUninit<u8>],
+        first: isize,
+        x_step: isize,
+        y_step: isize,
+    ) -> usize {
+        let m = px.len() / 3 / n;
+        if y_step.abs() == 1 {
+            // Turned: each column of the tile is one run of an output row.
+            match m {
+                1 => scatter_rgb(px, out, first, x_step),
+                _ if m.is_multiple_of(4) => turn_rgb(px, n, m, out, first, x_step, y_step),
+                _ => 0,
+            }
+        } else if x_step < 0 {
+            let mut done = 0;
+            for (r, row) in px.chunks_exact(n * 3).enumerate() {
+                let at = first + r as isize * y_step;
+                done = reverse_rgb(row, &mut out[((at + 1) as usize - n) * 3..][..n * 3]);
+            }
+            done
+        } else {
+            0
+        }
+    }
+
     /// `place` for a turned tile of RGB pixels, `m` rows (a multiple of 4) of `n`, in blocks of 8 pixels by 8 or 4
     /// rows. Returns how many leading columns it placed.
     pub fn turn_rgb(
@@ -569,37 +596,98 @@ mod neon {
         x_step: isize,
         y_step: isize,
     ) -> usize {
+        assert!(px.len() >= m * n * 3);
+        // A run that goes up the output row takes the tile's rows in reverse.
+        let up = y_step < 0;
         let done = n / 8 * 8;
         for x in (0..done).step_by(8) {
             if !m.is_multiple_of(8) {
-                turn_rgb_8x4(px, n, x, m - 4, out, first, x_step, y_step);
+                let (p, step) = columns(out, first, x, m - 4, 4, x_step, y_step);
+                let row = |r: usize| m - 4 + if up { 3 - r } else { r };
+                // SAFETY: rows `m - 4..m` and columns `x..x + 8` lie inside `px`, whose length was asserted.
+                let rows = core::array::from_fn(|r| unsafe { vld3_u8(px.as_ptr().add((row(r) * n + x) * 3)) });
+                // SAFETY: `columns` checked that all 8 runs of 4 pixels from `p` lie inside `out`.
+                unsafe { turn_8x4(rows, p, step) };
             }
             for r0 in (0..m / 8 * 8).step_by(8) {
-                let rows: [uint8x8x3_t; 8] = core::array::from_fn(|r| {
-                    let src = &px[((r0 + r) * n + x) * 3..][..24];
-                    // SAFETY: `src` holds the 24 bytes read.
-                    unsafe { vld3_u8(src.as_ptr()) }
-                });
+                let (p, step) = columns(out, first, x, r0, 8, x_step, y_step);
+                let row = |r: usize| r0 + if up { 7 - r } else { r };
+                // SAFETY: as above, for rows `r0..r0 + 8`.
+                let rows: [uint8x8x3_t; 8] =
+                    core::array::from_fn(|r| unsafe { vld3_u8(px.as_ptr().add((row(r) * n + x) * 3)) });
                 let red = transpose(core::array::from_fn(|r| rows[r].0));
                 let green = transpose(core::array::from_fn(|r| rows[r].1));
                 let blue = transpose(core::array::from_fn(|r| rows[r].2));
                 for k in 0..8 {
-                    let at = first + (x + k) as isize * x_step;
-                    // SAFETY: NEON is baseline on aarch64; `dst` holds the 24 bytes written.
-                    unsafe {
-                        if y_step > 0 {
-                            let dst = &mut out[(at as usize + r0) * 3..][..24];
-                            vst3_u8(dst.as_mut_ptr().cast(), uint8x8x3_t(red[k], green[k], blue[k]));
-                        } else {
-                            let dst = &mut out[(at as usize - r0 - 7) * 3..][..24];
-                            let px = uint8x8x3_t(vrev64_u8(red[k]), vrev64_u8(green[k]), vrev64_u8(blue[k]));
-                            vst3_u8(dst.as_mut_ptr().cast(), px);
-                        }
-                    }
+                    // SAFETY: NEON is baseline on aarch64; `columns` checked that run `k` lies inside `out`.
+                    unsafe { vst3_u8(p.offset(k as isize * step), uint8x8x3_t(red[k], green[k], blue[k])) };
                 }
             }
         }
         done
+    }
+
+    /// Where the runs of rows `r0..r0 + len` of columns `x..x + 8` of a turned tile go: a pointer to the lowest byte of
+    /// column `x`'s run and the byte step to the next column's. Panics unless every run lies inside `out`.
+    fn columns(
+        out: &mut [MaybeUninit<u8>],
+        first: isize,
+        x: usize,
+        r0: usize,
+        len: usize,
+        x_step: isize,
+        y_step: isize,
+    ) -> (*mut u8, isize) {
+        // A run that goes up the output row starts at its last row.
+        let back = if y_step > 0 { 0 } else { len as isize - 1 };
+        let low = first + x as isize * x_step + r0 as isize * y_step - back;
+        let high = low + 7 * x_step;
+        assert!(low.min(high) >= 0 && (low.max(high) as usize + len) * 3 <= out.len());
+        (out.as_mut_ptr().cast::<u8>().wrapping_offset(low * 3), x_step * 3)
+    }
+
+    /// Stores 4 rows of 8 RGB pixels as 8 runs of 4 pixels, `step` bytes apart from `p`.
+    ///
+    /// # Safety
+    /// Every run of 12 bytes lies inside one allocation.
+    #[inline(always)]
+    unsafe fn turn_8x4(rows: [uint8x8x3_t; 4], p: *mut u8, step: isize) {
+        // Byte `i` of a column pair's table is red, green, then blue of lane `i % 8`; lanes 0-3 are rows 0-3 of column
+        // k and lanes 4-7 those of column k + 4.
+        const ORDER: [[u8; 16]; 2] = [
+            [0, 8, 16, 1, 9, 17, 2, 10, 18, 3, 11, 19, 0, 0, 0, 0],
+            [4, 12, 20, 5, 13, 21, 6, 14, 22, 7, 15, 23, 0, 0, 0, 0],
+        ];
+        // SAFETY: NEON is baseline on aarch64; the caller vouches for the stores.
+        unsafe {
+            // Two rounds of an 8x8 transpose leave rows 0-3 of columns k and k + 4 in pair k.
+            let pairs = |c: [uint8x8_t; 4]| {
+                let (p0, p1) = (vtrn1_u8(c[0], c[1]), vtrn2_u8(c[0], c[1]));
+                let (p2, p3) = (vtrn1_u8(c[2], c[3]), vtrn2_u8(c[2], c[3]));
+                let h = vreinterpret_u16_u8;
+                let b = vreinterpret_u8_u16;
+                [
+                    b(vtrn1_u16(h(p0), h(p2))),
+                    b(vtrn1_u16(h(p1), h(p3))),
+                    b(vtrn2_u16(h(p0), h(p2))),
+                    b(vtrn2_u16(h(p1), h(p3))),
+                ]
+            };
+            let red = pairs(core::array::from_fn(|r| rows[r].0));
+            let green = pairs(core::array::from_fn(|r| rows[r].1));
+            let blue = pairs(core::array::from_fn(|r| rows[r].2));
+            for k in 0..4 {
+                let table = uint8x16x2_t(vcombine_u8(red[k], green[k]), vcombine_u8(blue[k], vdup_n_u8(0)));
+                for (half, idx) in ORDER.iter().enumerate() {
+                    let v = vqtbl2q_u8(table, vld1q_u8(idx.as_ptr()));
+                    let dst = p.offset((k + 4 * half) as isize * step);
+                    vst1_u8(dst, vget_low_u8(v));
+                    dst.add(8)
+                        .cast::<u32>()
+                        .write_unaligned(vgetq_lane_u32::<2>(vreinterpretq_u32_u8(v)));
+                }
+            }
+        }
     }
 
     /// `place` for one turned row of RGB pixels: pixel `x` goes to output pixel `first + x * x_step`. Returns how many
@@ -650,69 +738,6 @@ mod neon {
             }
         }
         done
-    }
-
-    /// Places the 8 pixels by 4 rows of a turned RGB tile at column `x` and row `r0`.
-    #[allow(clippy::too_many_arguments)]
-    #[inline(always)]
-    fn turn_rgb_8x4(
-        px: &[u8],
-        n: usize,
-        x: usize,
-        r0: usize,
-        out: &mut [MaybeUninit<u8>],
-        first: isize,
-        x_step: isize,
-        y_step: isize,
-    ) {
-        // Byte `i` of a column pair's table is red, green, then blue of lane `i % 8`; lanes 0-3 are rows 0-3 of column
-        // k and lanes 4-7 those of column k + 4.
-        const DOWN: [[u8; 16]; 2] = [
-            [0, 8, 16, 1, 9, 17, 2, 10, 18, 3, 11, 19, 0, 0, 0, 0],
-            [4, 12, 20, 5, 13, 21, 6, 14, 22, 7, 15, 23, 0, 0, 0, 0],
-        ];
-        const UP: [[u8; 16]; 2] = [
-            [3, 11, 19, 2, 10, 18, 1, 9, 17, 0, 8, 16, 0, 0, 0, 0],
-            [7, 15, 23, 6, 14, 22, 5, 13, 21, 4, 12, 20, 0, 0, 0, 0],
-        ];
-        // SAFETY: NEON is baseline on aarch64; each load reads the 24 bytes of the slice it is given, each store writes
-        // within the 12 bytes of its slice.
-        unsafe {
-            let rows: [uint8x8x3_t; 4] = core::array::from_fn(|r| vld3_u8(px[((r0 + r) * n + x) * 3..][..24].as_ptr()));
-            // Two rounds of an 8x8 transpose leave rows 0-3 of columns k and k + 4 in pair k.
-            let pairs = |c: [uint8x8_t; 4]| {
-                let (p0, p1) = (vtrn1_u8(c[0], c[1]), vtrn2_u8(c[0], c[1]));
-                let (p2, p3) = (vtrn1_u8(c[2], c[3]), vtrn2_u8(c[2], c[3]));
-                let h = vreinterpret_u16_u8;
-                let b = vreinterpret_u8_u16;
-                [
-                    b(vtrn1_u16(h(p0), h(p2))),
-                    b(vtrn1_u16(h(p1), h(p3))),
-                    b(vtrn2_u16(h(p0), h(p2))),
-                    b(vtrn2_u16(h(p1), h(p3))),
-                ]
-            };
-            let red = pairs(core::array::from_fn(|r| rows[r].0));
-            let green = pairs(core::array::from_fn(|r| rows[r].1));
-            let blue = pairs(core::array::from_fn(|r| rows[r].2));
-            let order = if y_step > 0 { &DOWN } else { &UP };
-            for k in 0..4 {
-                let table = uint8x16x2_t(vcombine_u8(red[k], green[k]), vcombine_u8(blue[k], vdup_n_u8(0)));
-                for (half, idx) in order.iter().enumerate() {
-                    let v = vqtbl2q_u8(table, vld1q_u8(idx.as_ptr()));
-                    let at = first + (x + k + 4 * half) as isize * x_step;
-                    let low = if y_step > 0 {
-                        at as usize + r0
-                    } else {
-                        at as usize - r0 - 3
-                    };
-                    let dst = &mut out[low * 3..][..12];
-                    vst1_u8(dst.as_mut_ptr().cast(), vget_low_u8(v));
-                    let tail = vgetq_lane_u32::<2>(vreinterpretq_u32_u8(v));
-                    dst.as_mut_ptr().add(8).cast::<u32>().write_unaligned(tail);
-                }
-            }
-        }
     }
 }
 
