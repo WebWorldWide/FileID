@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 
-const MANIFEST_JSON: &str = include_str!("../../../../../../shared/models/manifest.json");
+const MANIFEST_JSON: &str = fileid_json::minified!(include_str!("../../../../../../shared/models/manifest.json"));
 const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq)]

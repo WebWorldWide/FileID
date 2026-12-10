@@ -16,7 +16,8 @@ use super::registry::{FileEntry, Model};
 use crate::ipc::{ModelBenchmark, ModelCatalogItem};
 
 #[cfg(target_os = "macos")]
-const MAC_CATALOG_JSON: &str = include_str!("../../../../../apple/shared/Sources/FileIDModelInfo/Resources/model-catalog.json");
+const MAC_CATALOG_JSON: &str =
+    fileid_json::minified!(include_str!("../../../../../apple/shared/Sources/FileIDModelInfo/Resources/model-catalog.json"));
 #[cfg(not(target_os = "macos"))]
 const MAC_CATALOG_JSON: &str = "";
 

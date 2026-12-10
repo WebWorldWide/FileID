@@ -20,7 +20,7 @@ fileid_json::object!(de Baseline {
 fn baseline() -> &'static Baseline {
     static BASELINE: OnceLock<Baseline> = OnceLock::new();
     BASELINE.get_or_init(|| {
-        fileid_json::from_str(include_str!("../../../../../../shared/models/clip-search-baseline.json"))
+        fileid_json::from_str(fileid_json::minified!(include_str!("../../../../../../shared/models/clip-search-baseline.json")))
             .expect("shared/models/clip-search-baseline.json is valid")
     })
 }
