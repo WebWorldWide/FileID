@@ -1,5 +1,26 @@
 # FileID — State
 
+## 2026-12-10 — Scan buffers share malloc's cached blocks: footprint −29% on the ARW folder (`agent/scan-cache`)
+
+- **How macOS malloc's large cache behaves** (probed on this Mac with a C program). Blocks over 2 MiB are "large". A freed one goes into a cache of 64 entries and stays dirty, so it counts in the footprint (no byte cap up to 1.5 GB). A request of `b` bytes reuses a cached block of size `e` only when `b ≤ e < 2b`; nothing else is evicted when a request misses.
+- **What the ~300 MB of cache was.** The ≥ 512 KiB allocation trace (with return addresses, symbolised with `atos`) replayed through that model gives a peak of 589 MiB (live 294, cache 295 in 30 blocks) against 586–731 MB measured. At the peak the cache held decoder frames of many sizes (~190 MiB: 5 MiB MPF frames and 19–28 MiB half-scale frames; the folder's JPEGs decode to about 20 different frame sizes, 29 fresh frame blocks in all), RAW preview buffers of 8–18 MiB (~69 MiB), 3–7 MiB pre-reads of the JPEGs under 16 MiB (~42 MiB) and 4 MiB heads (16 MiB). The JPEG half's leftovers were part of it, as the last entry guessed, but most of it was frames and reads of slightly different sizes: a request reuses only a cached block at least as large, so every larger size left new blocks behind.
+- **Change.** `pipeline::decode::per_file_capacity` and `fileid_jpeg`'s frame allocation round every buffer over 2 MiB to a power of two plus one 16 KiB page, on macOS only. One block size per class makes all buffers of a class interchangeable, and the extra page lets a freed block serve a request of the class below (16 MiB + 16 KiB < 2 × (8 MiB + 16 KiB)). Applied to the decoder's output frame (also the grey-to-RGB copy), the whole-file pre-read of images up to 16 MiB, head reads and RAW/MPF preview range reads. Pages past the data are never touched, so they are not resident. Windows and Linux keep exact sizes (glibc would serve 32 MiB requests by `mmap` every time).
+- **Measured** (M1 Pro, isolated state, no models, 10 alternating pairs, load 5–14 from other agents):
+
+  | | base (`agent/jpeg-footprint`) | this branch |
+  |---|---:|---:|
+  | Peak footprint (`time -l`), range / median | 590–676 / 616 MB | 413–491 / 440 MB |
+  | Peak RSS, median | 602 MB | 449 MB |
+  | Wall, median | 4.95 s | 4.93 s (faster in 7 of 10 pairs) |
+  | User CPU, median | 35.97 s | 35.86 s (lower in 7 of 10) |
+  | System CPU, median | 1.90 s | 1.81 s (lower or equal in 10 of 10) |
+  | Engine binary | 18,790,480 B | 18,790,480 B |
+
+  Wall and user CPU are within run-to-run noise at this load; the worst single pair was +0.66 s wall. `MallocLargeCache=0` gives 268–277 MB with base, so about 170 MB of cache remains.
+- **Same results.** All 723 catalog rows identical on every column in all 10 pairs (and in 6 earlier candidate runs).
+- **What is left** (trace of this branch): the frame class keeps about 11 blocks (decoders each building a frame plus one in a worker; 6 live at the peak), and preview reads hold 8 and 16 MiB blocks. Reading the RAW preview into the tail of its frame block was estimated at only −35 MiB, because the preview's pages stay dirty in that block. Giving preview reads the frame's class modelled worse (554 against 424 MiB).
+- Adlon stayed mounted read-only; the folder was copied to scratch and its stat manifest was identical before and after the copy.
+
 ## 2026-12-10 — Photo scans make fewer, steadier large allocations: footprint −12%, CPU lower (`agent/jpeg-footprint`)
 
 - **Where the footprint went.** A tracing allocator on the 723-file Sony ARW folder (copied from Adlon to the internal SSD) logged every allocation ≥ 512 KiB. The JPEG decoder's output was *not* the cache problem: 721 frames reused just 13 blocks, the frames in flight at once (about 320 MB live at half scale). What filled malloc's large cache was head reads grown by doubling (`exif_from_head`: 3,185 reallocations up to 8 MiB for each 4 MiB head; `read_image_head` for the JPEG reservation: 1,275 more, reading the same 4 MiB again), RAW preview buffers of a different size per file (382), and 44 portrait frames copied by `apply_exif_orientation`.
