@@ -73,6 +73,12 @@ fn ns_per_op(ops: usize, mut work: impl FnMut() -> usize) -> f64 {
 
 pub fn main(impl_name: &str) {
     let load = load_average();
+    if std::env::args().any(|arg| arg == "--rss-only") {
+        let config = client_config(hatch(native()));
+        record!("impl" => impl_name, "case" => "rss_hatch_only", "anchors" => config.alpn_protocols.len(),
+            "peak_rss_bytes" => peak_rss_bytes());
+        return;
+    }
     let emit = |case: &str, anchors: usize, ns: f64, ops: usize| {
         record!("impl" => impl_name, "case" => case, "anchors" => anchors, "ns_per_op" => ns, "ops" => ops,
             "runs" => BATCHES, "load_start" => load, "load_end" => load_average());

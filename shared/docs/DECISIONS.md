@@ -5934,7 +5934,7 @@ Measured on the M1 Pro (`shared/bench` `old_roots`/`new_roots`, medians of 7 alt
 | Heap kept by the hatch / loopback `ClientConfig` | 117,802 / 117,802 B | 101,674 / 16,040 B | |
 | Read the OS store (same call both sides) | 132 ms | 132 ms | keychain IPC, 113–161 ms run to run |
 
-Peak RSS of the bench process does not separate the two: 21 pairs with the dropped hatch variant gave medians of 13.76 vs 13.58 MB and 21 pairs of the final build 13.58 vs 13.93 MB, with overlapping ranges (12.9–14.6 MB). It is set by Security.framework's keychain read, which both sides make; the Rust heap above is exact.
+Peak RSS does not separate the two. Over the full bench, 21 pairs with the dropped hatch variant gave medians of 13.76 vs 13.58 MB and 21 pairs of the final build 13.58 vs 13.93 MB, ranges overlapping (12.9–14.6 MB); it is set by Security.framework's keychain read, which both sides make. Building only the hatch config (`--rss-only`), 21 alternating pairs read 12.01 vs 12.11 MB; a 15-round check that ran the old binary with and without the bundled roots, then the new one, read 12.14, 12.14 and 12.12 MB, so the 0.1 MB gap is run-to-run drift rather than the change. The Rust heap above is exact.
 
 Lockfiles: engine, CLI and TUI 50 → 49 registry packages, Linux 110 → 109; `THIRD_PARTY_NOTICES.txt` 120 → 119 crates, and the CDLA-Permissive-2.0 text is no longer in it.
 
