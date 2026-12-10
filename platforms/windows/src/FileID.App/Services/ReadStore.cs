@@ -767,6 +767,43 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
         finally { _gate.Release(); }
     }
 
+    internal static readonly string[] EngineHiddenMessages =
+    {
+        "File is no longer present under the completed scan root.",
+        "File is zero bytes and has no indexable content.",
+    };
+
+    /// <summary>Files in the whole catalog, without the rows the engine hid. 0 when no scan has created the catalog yet; null when the count is unknown because the catalog can't be opened or read.</summary>
+    public static async Task<int?> CatalogedFileCountAsync(string dbPath, CancellationToken ct)
+    {
+        await using var store = new ReadStore(dbPath);
+        try
+        {
+            await store.OpenAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+        if (!store.IsOpen) return store.LastOpenError is null ? 0 : null;
+        await store._gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (store._connection == null) return null;
+            using var cmd = store._connection.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM files WHERE COALESCE(error_message, '') NOT IN ($gone, $empty)";
+            cmd.Parameters.AddWithValue("$gone", EngineHiddenMessages[0]);
+            cmd.Parameters.AddWithValue("$empty", EngineHiddenMessages[1]);
+            return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false), System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (SqliteException ex)
+        {
+            DebugLog.Warn("ReadStore.CatalogedFileCountAsync: count unavailable: " + ex.Message);
+            return null;
+        }
+        finally { store._gate.Release(); }
+    }
+
     private static FileRow ReadRow(SqliteDataReader reader)
     {
         System.Collections.Generic.IReadOnlyList<string>? tags = null;
