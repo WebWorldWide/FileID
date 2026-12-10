@@ -531,6 +531,7 @@ pub(crate) fn decode_jpeg_scaled(bytes: &[u8], orientation: Option<fileid_image:
     decode_jpeg_scaled_upright(bytes, JPEG_SCALED_DECODE_FLOOR_EDGE, orientation)
 }
 
+#[cfg(any(not(windows), test))]
 pub(crate) fn decode_jpeg_scaled_to(bytes: &[u8], floor: u32) -> Option<(Vec<u8>, u32, u32)> {
     decode_jpeg_scaled_upright(bytes, floor, None)
 }
