@@ -122,6 +122,10 @@ impl Breaker {
         pict: Pict::None,
         conjunct: Conjunct::None,
     };
+    const AFTER_OTHER: Self = Self {
+        prev: Some(Gcb::Other),
+        ..Self::START
+    };
 
     /// Feeds the next scalar; true when a cluster starts at it.
     #[inline]
@@ -153,8 +157,23 @@ pub fn grapheme_count(s: &str) -> usize {
     if s.is_ascii() {
         return s.len() - s.as_bytes().windows(2).filter(|w| *w == b"\r\n").count();
     }
+    let bytes = s.as_bytes();
     let mut breaker = Breaker::START;
-    s.chars().filter(|&c| breaker.feed(c)).count()
+    let mut count = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        // Printable ASCII is Other: a cluster starts at it unless a Prepend precedes, and it resets every state.
+        if (0x20..0x7F).contains(&bytes[i]) {
+            count += usize::from(breaker.prev != Some(Gcb::Prepend));
+            breaker = Breaker::AFTER_OTHER;
+            i += 1;
+            continue;
+        }
+        let Some(c) = s[i..].chars().next() else { break };
+        count += usize::from(breaker.feed(c));
+        i += c.len_utf8();
+    }
+    count
 }
 
 /// The extended grapheme clusters of `s` with their byte offsets, as Swift's `Character`s.
@@ -220,6 +239,8 @@ mod tests {
             ("\u{600}1", 1),
             ("\u{915}\u{93f}", 1),
             ("a\u{200d}\u{1f600}", 2),
+            ("\u{600}a\u{600}\u{600}b c", 4),
+            ("\u{1f1e9}a\u{1f1ea}\u{1f1eb}", 3),
         ];
         for &(s, n) in cases {
             assert_eq!(grapheme_count(s), n, "{s:?}");
