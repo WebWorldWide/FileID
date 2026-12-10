@@ -60,7 +60,7 @@ mod tests {
             |g| g.vec(0..=300, |g| (g.usize(0..=12), g.u32())),
             |items| {
                 let mut expected = items.clone();
-                expected.sort_by(|a, b| a.0.cmp(&b.0));
+                expected.sort_by_key(|item| item.0);
                 let mut got = items.clone();
                 sort_by(&mut got, |a, b| a.0.cmp(&b.0));
                 assert_eq!(got, expected);
