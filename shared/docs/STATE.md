@@ -41,6 +41,26 @@
 - **Same tags.** Byte-identical dumps before and after on the 251 corpus files and the 368 Adlon copies. A scratch differential test (old crate against new, from memory and through a reader that returns 7 bytes per read) gave 300,000 of 300,000 identical mutants, plus 300,000 random buffers seeded with marker prefixes. Release fuzz with 1,000,000 mutants passes.
 - **Adlon.** Mounted read-only throughout; it holds no AIFF or AIFC file (`find -iname '*.aif*'` prints nothing), so the real-file check used MP3/FLAC/M4A/WAV copies, which use the changed ID3v2 and probe paths. Stat manifests differ only in the inode of 8 empty files: exFAT gives empty files no cluster, so fskit makes up a new inode for them on each lookup. Size, mtime and mode of all 190,125 entries are unchanged.
 - Checks: fmt, clippy `-D warnings`, crate tests (debug and release), engine `audio_meta` tests.
+## 2026-12-10 — `fileid-pdf` reads PDFs that open without a password; Windows and Linux keep partly unmapped text (`agent/pdf-fallback`)
+
+- **Gap measured first.** All 2,401 `*.pdf` on Adlon (mounted read-only; stat manifest count identical before and after, 190,125 entries), copied to scratch; 104 are AppleDouble `._` stubs, leaving 2,297 PDFs. Declines on `main`, by the engine's own rules: no text layer 1,049, encrypted 153, more than 1 glyph in 20 unmapped 14, over 64 MiB 1, damaged 1. PDFKit finds no text in all 1,049, in 3 of the encrypted files, in the large file (a 223-page scan) and in the damaged one.
+- **Encrypted (`fileid-pdf/src/crypt`).** The standard security handler for the empty user password, or the user password an empty owner password unlocks: RC4 40–128 bit and AES-128 (revisions 2–4), AES-256 (revisions 5 and 6, Algorithm 2.B). MD5, RC4, AES and SHA-256/384/512 are new in the crate, which has no dependencies (the engine's `util::sha256` wraps `ring`); they pass RFC 1321, RFC 6229, FIPS 197 (plus SP 800-38A CBC) and FIPS 180-4 vectors. Fixtures in `tests/encrypted`: Quartz and PDFKit files (RC4 40, RC4 128, AES-128, one with a user password), a Ghostscript revision 2 file, and AES-256 files from `tools/make_aes256_pdfs.py` (hashlib and OpenSSL); poppler reads all of them. On Adlon (115 RC4-40 R2, 2 RC4-40 R3, 26 RC4-128, 10 AES-128): 150 now give text, 1 has none (PDFKit neither), 2 need a password (PDFKit cannot open them either). Word agreement with PDFKit on the 150: median recall 0.996, mean 0.992, precision 0.994; the one low file (0.53) is PDFKit splitting words (`t he`, `rent al`).
+- **Unmapped fonts.** The suggested fallbacks (standard encoding or Differences without ToUnicode, Identity-H with a TrueType `cmap`) already existed. All 14 files use fonts with no mapping data at all: Identity-H TrueType subsets without `cmap`, `post` or ToUnicode, CFF CID fonts without ToUnicode, Type3 fonts with private glyph names, and NUL padding. PDFKit drops the same glyphs: our text without them matches PDFKit's at recall ≥ 0.97 on 9 of the 14 (median 0.986). `own_pdf::text_without_fallback` (used by `doc_extract`: Windows, Linux and Deep Analyze) now keeps the text while at least half the glyphs map; the worst Adlon file has 35% unmapped. The Mac scan path keeps the strict gate, so PDFKit still reads those files there.
+- **Over 64 MiB.** Unchanged: the only such file has no text, and reading it whole costs 103 MB RSS. Ranged reading stays open in `NEXT.md`.
+- **Result (2,297 PDFs).**
+
+  | | `main` | this branch |
+  |---|---:|---:|
+  | Text stored on Windows and Linux | 1,079 | 1,243 |
+  | Read by `fileid-pdf` on the Mac (rest go to PDFKit) | 1,079 | 1,229 |
+  | Declined: encrypted / unmapped / over 64 MiB / damaged / no text layer | 153 / 14 / 1 / 1 / 1,049 | 2 / 0 (Windows, Linux) / 1 / 1 / 1,050 |
+  | Text of the 2,128 files `main` accepted or found empty | | byte-identical |
+  | Those 2,128 files, 3 alternating runs, s (load 21 → 10) | 10.94, 11.05, 10.74 | 10.63, 10.41, 10.15 |
+  | All 2,297 files, s (new also reads the 150 encrypted ones, 2.0 s) | 10.27, 9.82, 10.15 | 11.65, 11.89, 11.25 |
+  | Peak RSS, all runs | 303–359 MB | 338–359 MB |
+  | Stripped engine (`FileIDEngine`, release) | 18,782,912 B | 18,828,256 B (+44.3 KB, +0.24%) |
+
+- **Checks.** `fileid-pdf`: 203 unit tests, the integration suites, fuzz (encrypted seeds added; 300,000 mutants clean), clippy with 1.100 and 1.99, fmt. Engine: `cargo test --lib` 2,218 passed, clippy plain and `--features apple-adapters`, fmt. Gates: runtime egress, bootstrap supply chain, model licence policy, model manifest, IPC DTOs, catalog schema, workflow pins, current docs.
 ## 2026-12-10 — Photo scans make fewer, steadier large allocations: footprint −12%, CPU lower (`agent/jpeg-footprint`)
 
 - **Where the footprint went.** A tracing allocator on the 723-file Sony ARW folder (copied from Adlon to the internal SSD) logged every allocation ≥ 512 KiB. The JPEG decoder's output was *not* the cache problem: 721 frames reused just 13 blocks, the frames in flight at once (about 320 MB live at half scale). What filled malloc's large cache was head reads grown by doubling (`exif_from_head`: 3,185 reallocations up to 8 MiB for each 4 MiB head; `read_image_head` for the JPEG reservation: 1,275 more, reading the same 4 MiB again), RAW preview buffers of a different size per file (382), and 44 portrait frames copied by `apply_exif_orientation`.

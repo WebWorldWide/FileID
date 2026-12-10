@@ -85,6 +85,15 @@ fn seeds() -> Vec<Vec<u8>> {
     seeds.push(b.classic(cat));
     seeds.push(b.with_object_stream(cat, &all));
     seeds.push(b.with_xref_stream(cat));
+    for name in [
+        "rc4_40_r2.pdf",
+        "macos_rc4_128.pdf",
+        "macos_aes128.pdf",
+        "aes256_r5.pdf",
+    ] {
+        let path = format!("{}/tests/encrypted/{name}", env!("CARGO_MANIFEST_DIR"));
+        seeds.push(std::fs::read(path).unwrap());
+    }
     if let Ok(dir) = std::env::var("FILEID_PDF_CORPUS") {
         let mut found: Vec<_> = std::fs::read_dir(format!("{dir}/synthetic"))
             .into_iter()
