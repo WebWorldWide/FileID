@@ -654,12 +654,11 @@ fn time_features(time_unix: f64) -> [f32; 5] {
 
 /// The `k` most similar neighbours, most similar first, ties by index.
 fn top_k_neighbours(mut hits: Vec<Neighbor>, k: usize) -> Vec<Neighbor> {
-    let cmp = |a: &Neighbor, b: &Neighbor| b.similarity.total_cmp(&a.similarity).then_with(|| a.idx.cmp(&b.idx));
     if hits.len() > k {
-        hits.select_nth_unstable_by(k, cmp);
+        hits.select_nth_unstable_by(k, super::identity_clustering::compare_neighbors);
         hits.truncate(k);
     }
-    hits.sort_by(cmp);
+    hits.sort_by(super::identity_clustering::compare_neighbors);
     // `truncate` keeps the capacity of every candidate scored, so a library of lists would each hold the whole candidate vector.
     hits.shrink_to_fit();
     hits

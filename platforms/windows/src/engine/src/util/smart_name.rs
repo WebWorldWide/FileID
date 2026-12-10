@@ -1,11 +1,11 @@
-use std::collections::BTreeSet;
-
 pub fn readable_stem(raw: &str, confirmed_subjects: &[String]) -> Option<String> {
     let mut words: Vec<String> = raw.split(|c: char| c.is_whitespace() || c == '-' || c == '_').map(|s| s.trim_start_matches('.')).filter(|s|!s.is_empty()).map(str::to_owned).collect();
     for prefix in [&["a","photo","of"][..], &["photo","of"][..], &["an","image","of"][..], &["image","of"][..], &["a","video","of"][..], &["video","of"][..]] {
         if words.iter().take(prefix.len()).map(|s|s.to_lowercase()).eq(prefix.iter().map(|s|(*s).to_string())) { words.drain(..prefix.len()); break; }
     }
-    let subjects: Vec<String> = confirmed_subjects.iter().map(|s|s.trim().to_string()).filter(|s|!s.is_empty()).collect::<BTreeSet<_>>().into_iter().collect();
+    let mut subjects: Vec<String> = confirmed_subjects.iter().map(|s|s.trim().to_string()).filter(|s|!s.is_empty()).collect();
+    crate::util::sort::sort(&mut subjects);
+    subjects.dedup();
     let subject_prefixes: Vec<Vec<String>> = subjects.iter().flat_map(|subject| {
         let full: Vec<String> = subject.split(|c: char| c.is_whitespace() || c == '-' || c == '_')
             .filter(|s| !s.is_empty()).map(str::to_lowercase).collect();

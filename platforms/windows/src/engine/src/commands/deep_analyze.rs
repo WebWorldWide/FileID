@@ -15,9 +15,13 @@ use crate::pipeline::deep_analyze::{analyze_file, analyze_file_scoped, analyze_f
 use crate::pipeline::naming_context::{self, NamingContext};
 
 pub(super) fn same_people(lhs: &[String], rhs: &[String]) -> bool {
-    let a: std::collections::BTreeSet<&String> = lhs.iter().collect();
-    let b: std::collections::BTreeSet<&String> = rhs.iter().collect();
-    a == b
+    fn distinct(names: &[String]) -> Vec<&String> {
+        let mut names: Vec<&String> = names.iter().collect();
+        crate::util::sort::sort(&mut names);
+        names.dedup();
+        names
+    }
+    distinct(lhs) == distinct(rhs)
 }
 
 pub(crate) fn append_caption_chunk(buf: &Arc<Mutex<String>>, chunk: &str) {

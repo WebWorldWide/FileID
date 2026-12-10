@@ -217,7 +217,7 @@ pub fn format_corrections(files: &[FileForClassify], root: &Path) -> Vec<Propose
         }
     }
     for list in siblings.values_mut() {
-        list.sort_by(|a, b| a.0.cmp(&b.0));
+        crate::util::sort::sort_by(list, |a, b| a.0.cmp(&b.0));
     }
     let mut out = Vec::new();
     for f in files.iter().filter(|f| is_organized(&f.source, root)) {

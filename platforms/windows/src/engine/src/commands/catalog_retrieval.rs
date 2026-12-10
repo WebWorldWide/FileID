@@ -148,7 +148,7 @@ fn tag_hits(
         .filter(|w| w.chars().count() >= 3)
         .map(str::to_owned)
         .collect();
-    words.sort();
+    crate::util::sort::sort(&mut words);
     words.dedup();
     words.truncate(6);
     if words.is_empty() {

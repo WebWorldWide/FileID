@@ -115,7 +115,7 @@ fn usable_labels(values: &[String]) -> Vec<String> {
         }
     }
     let mut labels: Vec<String> = unique.into_values().collect();
-    labels.sort();
+    crate::util::sort::sort(&mut labels);
     labels
 }
 

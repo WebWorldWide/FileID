@@ -86,7 +86,7 @@ pub fn passages(segments: &[Segment], chunk: &Chunk, media_duration: f64) -> Vec
             Some(Segment { text: text.to_owned(), timestamp: start, duration: (end - start).max(0.0), confidence: segment.confidence.clamp(0.0, 1.0) })
         })
         .collect();
-    sorted.sort_by(|a, b| a.timestamp.total_cmp(&b.timestamp));
+    crate::util::sort::sort_by(&mut sorted, |a, b| a.timestamp.total_cmp(&b.timestamp));
 
     let mut passages = Vec::new();
     let mut group: Vec<Segment> = Vec::new();

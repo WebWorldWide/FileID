@@ -94,7 +94,7 @@ fn valid_signals(signals: &[Signal], duration: f64, minimum: f64) -> Vec<Signal>
                 && s.change_score <= 1.0
         })
         .collect();
-    valid.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
+    crate::util::sort::sort_by(&mut valid, |a, b| a.seconds.total_cmp(&b.seconds));
     valid
 }
 
@@ -157,7 +157,7 @@ pub fn windows(duration: f64, signals: &[Signal]) -> Vec<Window> {
                 .min_by(|&a, &b| (times[a] - peak.seconds).abs().total_cmp(&(times[b] - peak.seconds).abs()))
                 .unwrap_or(1);
             times[closest] = peak.seconds;
-            times.sort_by(f64::total_cmp);
+            crate::util::sort::sort_by(&mut times, f64::total_cmp);
         }
         result.push(Window { start, end, times });
         if end >= duration {
@@ -382,7 +382,7 @@ pub fn chapter_suggestions(
         .iter()
         .filter(|c| c.seconds.is_finite() && c.seconds >= 0.0 && !c.text.trim().is_empty())
         .collect();
-    ordered.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
+    crate::util::sort::sort_by(&mut ordered, |a, b| a.seconds.total_cmp(&b.seconds));
     let by_scene = frame_model_version.starts_with(SCENE_VERSION_PREFIX);
     if ordered.len() < if by_scene { 2 } else { 3 } || !duration.is_finite() || duration <= 0.0 {
         return vec![];
