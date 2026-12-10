@@ -1752,7 +1752,7 @@ fn persist_manual_merge_constraint(
             contradictory_keys.push((person_a, person_b));
         }
     }
-    crate::util::sort::sort(&mut contradictory_keys);
+    contradictory_keys.sort_unstable();
     contradictory_keys.dedup();
     for (person_a, person_b) in contradictory_keys {
         tx.execute(
