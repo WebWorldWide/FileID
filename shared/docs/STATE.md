@@ -46,7 +46,7 @@
   - The stripped binary is now 18,834,000 bytes (+43,680 against main, +0.23%).
   - Rows on the folder are still identical to main.
   - Timing is unchanged against the first version. Three alternating pairs at load 3–5 gave 64.3–64.5 s against 63.7–67.6 s wall and 126.7–127.7 against 126.6–127.2 s CPU. Engine peak footprint was 532–666 against 548–622 MB.
-- **Blocked.** `shell/mod.rs` is pinned by digest in `check_runtime_egress.py`. The agent may not refresh that pin, so the repository-policy check fails until the owner does (`NEXT.md`).
+- **Egress pin.** `shell/mod.rs` is pinned by digest in `check_runtime_egress.py`. The owner approved refreshing it on 2026-12-10, after the review (it adds a child process that re-runs the engine's own path, and no network code).
 - **Checks.**
   - The engine's `cargo test` passes: 2,219 library tests, plus three new worker tests in `tests/heic_worker.rs` that run the real binary (frame equal to in process, refusals, reuse after a refusal).
   - `clippy --all-targets -D warnings` is clean, also with `apple-adapters` for the library, and `fmt` is clean.
