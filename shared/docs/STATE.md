@@ -1,5 +1,26 @@
 # FileID — State
 
+## 2026-12-10 — Engine binary 1.42 MB smaller, no measured slowdown (`agent/size-audit`)
+
+- **Where the 15.77 MB goes** (stripped `FileIDEngine`, default features, Apple Silicon; `nm` symbol gaps plus a content scan of the constant sections; full list in `DECISIONS.md`): our engine code 4.18 MB, `core` generics 1.88 MB (832 KB of it ~900 sort instantiations, 642 KB drop glue), `fileid-rt` task bodies 0.90 MB, SQLite 0.87 MB, `__eh_frame` 0.78 MB, the pretty-printed `catalog.json` 0.65 MB, `fileid-video` 0.47 MB, landing pads 0.45 MB, zero-filled model warm-up frames 0.38 MB, the scene-label embeddings 0.34 MB.
+- **Changes** (stripped bytes, each measured on top of the one before):
+
+  | Change | Stripped engine | Δ |
+  |---|---:|---:|
+  | base (`agent/integrate-9` 625285e5) | 15,769,056 | |
+  | warm-up frames allocated, not embedded (MobileCLIP, face mesh, SFace) | 15,389,280 | −379,776 |
+  | `fileid_json::minified!` on the embedded model catalogs | 15,273,696 | −115,584 |
+  | Adobe Glyph List packed into strings and `u16` offsets | 15,158,096 | −115,600 |
+  | synchronous unwind tables on `aarch64-apple-darwin` (engine `.cargo/config.toml`) | 14,398,656 | −759,440 |
+  | `fileid-audio` readers compiled once (dyn source) | 14,349,120 | −49,536 |
+  | **total** | **14,349,120** | **−1,419,936 (−9.0%)** |
+
+  The app's `fileidd` (`--features apple-adapters`, linked against a FileIDAppleKit build from 2026-12-09): 16,368,384 → 14,832,864 B (−1,535,520, −9.4%); it also embeds the MLX catalog, which minifies by 101 KB.
+- **Speed.** Full isolated scan with models of a 228-file Adlon copy (JPEG, ARW, HEIC, MP4, audio, PDF, Office), 4 alternating pairs at load 4–18: wall median 43.15 vs 43.48 s (faster in 3 of 4), user CPU 320.6 vs 322.5 s (4 of 4), system 10.5 vs 11.4 s, peak RSS 3.79 vs 3.81 GB (2 of 4; run-to-run spread ±5%). An earlier 4-pair set at load 11–20 had user CPU +0.7% (1 of 4); single-threaded runs settle it: MobileCLIP inference 30.1 vs 30.2 ms (faster in 6 of 8 medians, 8 of 8 minima), baseline JPEG decode at 1/8 and 1/4 equal within 0.1%. Start to `ready` 23.6 vs 23.6 ms, idle RSS −80 KB. Catalog JSON parse 1.05x and the MLX catalog 1.09x faster minified; AGL lookups 1.27x faster; audio tags read from slices and files equal or faster (291 files).
+- **Same results.** Catalog rows (3,787 lines over every table, file ids mapped to paths) identical in all 8 scans of the final pair set; the one difference ever seen is a failing HEIC's retry counter, which differs between two runs of the base binary too.
+- **Dropped.** `SQLITE_OMIT_LOAD_EXTENSION` (−53,072 B: the extension API table pinned every `sqlite3_*` function) made `shared/bench`'s `path_lookup_optional` 3.9% slower in 6 of 6 pairs and `update_execute` 2.5% slower.
+- **Unchanged on purpose.** `[profile.release]` already has opt-level 3, fat LTO, one codegen unit, stripped symbols and `panic = "unwind"` (needed by fileid-rt). The unwind change applies only to builds run from the engine directory on Apple Silicon (`assemble_app.sh`); `release.yml` builds from the repo root and `x86_64-apple-darwin` was not measured.
+
 ## 2026-12-10 — Scan buffers share malloc's cached blocks: footprint −29% on the ARW folder (`agent/scan-cache`)
 
 - **How macOS malloc's large cache behaves** (probed on this Mac with a C program). Blocks over 2 MiB are "large". A freed one goes into a cache of 64 entries and stays dirty, so it counts in the footprint (no byte cap up to 1.5 GB). A request of `b` bytes reuses a cached block of size `e` only when `b ≤ e < 2b`; nothing else is evicted when a request misses.
