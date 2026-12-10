@@ -41,6 +41,23 @@
 - **Same tags.** Byte-identical dumps before and after on the 251 corpus files and the 368 Adlon copies. A scratch differential test (old crate against new, from memory and through a reader that returns 7 bytes per read) gave 300,000 of 300,000 identical mutants, plus 300,000 random buffers seeded with marker prefixes. Release fuzz with 1,000,000 mutants passes.
 - **Adlon.** Mounted read-only throughout; it holds no AIFF or AIFC file (`find -iname '*.aif*'` prints nothing), so the real-file check used MP3/FLAC/M4A/WAV copies, which use the changed ID3v2 and probe paths. Stat manifests differ only in the inode of 8 empty files: exFAT gives empty files no cluster, so fskit makes up a new inode for them on each lookup. Size, mtime and mode of all 190,125 entries are unchanged.
 - Checks: fmt, clippy `-D warnings`, crate tests (debug and release), engine `audio_meta` tests.
+## 2026-12-10 — Plain-engine JPEG scan 8% faster, 12% less CPU (`agent/scan-speed`)
+
+- **Where the time went.** No-model scan of a 2,132-JPEG Adlon photo folder (2014; mostly 16 MP, 2.2 MB average, plus 495 Takeout JSON sidecars), copied to scratch, release engine on the M1 Pro. The scan is decode-bound: the ten decoder threads are 93% busy and the tagging workers idle. On-CPU time (`xctrace` Time Profiler): JPEG entropy decoding 72%, IDCT 9.5%, upsampling and colour 7.3%, EXIF rotation 5.0%, SHA-256 3.7%, file reads 1.4%, SQLite 0.5%; EXIF, dHash and the walk are under 0.1% each.
+- **Entropy decoding.** `fileid-jpeg`'s `BitReader` lived on the stack: its cold paths (`fill_slow`, `Table::symbol_long`) borrowed it, so every AC coefficient loaded and stored the bit buffer and count through memory. The cold paths now take and return the reader by value (`symbol_long` takes the 16 peeked bits), and the hot loop keeps the buffer, count and position in registers. Decode-only benchmark on 266 of the photos: 7.83 → 7.29 s, user CPU 15.6 → 14.4 s; output hash identical.
+- **Rotation.** `fileid-image`'s quarter turns copied one pixel at a time through `memmove` with a write pattern that touched a new cache line per pixel. They now walk bands of eight source rows with the channel count fixed at compile time; the two flipped quarter turns are one pass instead of two. A 2304×1728 RGB turn: 4.5 → 2.8 ms. Rotation drops from 5.0% to 1.3% of the scan's CPU.
+- **Measured** (6 alternating pairs, main then candidate, load 7–18 from other agents):
+
+  | Metric | main | candidate |
+  |---|---:|---:|
+  | Wall, s (median) | 8.98 (8.41–9.63) | 8.24 (7.29–8.59) |
+  | Files/s (median) | 237 | 259 |
+  | Engine CPU, s | 73.4–75.1 | 64.8–66.6 (−11.6% in every pair) |
+  | Peak footprint, MB | 664–700 | 645–689 (lower in 5 of 6 pairs; +3 MB in one) |
+  | Stripped engine, bytes | 18,790,592 | 18,790,560 |
+
+  Catalog rows (every table but the per-run vector generation ids) are identical across all 12 runs. The Adlon stat manifest matched before and after the copy.
+- **Not changed.** `pipeline/decode.rs` head reads, RAW code and `fileid-jpeg/src/pipeline.rs` (upsampling and colour output, 7–8% of the CPU) are owned by other branches.
 ## 2026-12-10 — `fileid-pdf` reads PDFs that open without a password; Windows and Linux keep partly unmapped text (`agent/pdf-fallback`)
 
 - **Gap measured first.** All 2,401 `*.pdf` on Adlon (mounted read-only; stat manifest count identical before and after, 190,125 entries), copied to scratch; 104 are AppleDouble `._` stubs, leaving 2,297 PDFs. Declines on `main`, by the engine's own rules: no text layer 1,049, encrypted 153, more than 1 glyph in 20 unmapped 14, over 64 MiB 1, damaged 1. PDFKit finds no text in all 1,049, in 3 of the encrypted files, in the large file (a 223-page scan) and in the damaged one.

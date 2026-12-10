@@ -2,7 +2,11 @@
 //!
 //! Running past a marker or the end of the data feeds zero bits and counts them, so the decode loops
 //! never branch on end of data and a caller checks `overrun` once per row.
+//!
+//! Out-of-line paths take and return the reader by value: a call that borrows it would pin the bit buffer to the
+//! stack, and every symbol in the hot loop would then round-trip through memory.
 
+#[derive(Clone, Copy)]
 pub struct BitReader<'a> {
     data: &'a [u8],
     pos: usize,
@@ -49,12 +53,12 @@ impl<'a> BitReader<'a> {
                 return;
             }
         }
-        self.fill_slow();
+        *self = self.filled_slow();
     }
 
     #[cold]
     #[inline(never)]
-    fn fill_slow(&mut self) {
+    fn filled_slow(mut self) -> Self {
         while self.n <= 56 {
             let byte = if self.ended {
                 None
@@ -94,6 +98,7 @@ impl<'a> BitReader<'a> {
             }
             self.n += 8;
         }
+        self
     }
 
     /// The next `k` bits (0 to 32) without consuming them. Needs a prior `refill`.
@@ -129,9 +134,10 @@ impl<'a> BitReader<'a> {
     }
 
     /// Drops buffered bits and moves to the byte after the next restart marker.
+    #[inline]
     pub fn restart(&mut self) -> bool {
         self.discard();
-        match self.next_marker() {
+        match next_marker(self.data, self.pos) {
             Some((at, m)) if (0xD0..=0xD7).contains(&m) => {
                 self.pos = at + 2;
                 true
@@ -141,28 +147,30 @@ impl<'a> BitReader<'a> {
     }
 
     /// Drops buffered bits and returns the offset of the next marker, or the data length.
+    #[inline]
     pub fn finish(&mut self) -> usize {
         self.discard();
-        self.next_marker().map_or(self.data.len(), |(at, _)| at)
+        next_marker(self.data, self.pos).map_or(self.data.len(), |(at, _)| at)
     }
 
+    #[inline(always)]
     fn discard(&mut self) {
         self.buf = 0;
         self.n = 0;
         self.pad = 0;
         self.ended = false;
     }
+}
 
-    fn next_marker(&self) -> Option<(usize, u8)> {
-        let mut i = self.pos;
-        while i + 1 < self.data.len() {
-            if self.data[i] == 0xFF && self.data[i + 1] != 0 && self.data[i + 1] != 0xFF {
-                return Some((i, self.data[i + 1]));
-            }
-            i += 1;
+fn next_marker(data: &[u8], from: usize) -> Option<(usize, u8)> {
+    let mut i = from;
+    while i + 1 < data.len() {
+        if data[i] == 0xFF && data[i + 1] != 0 && data[i + 1] != 0xFF {
+            return Some((i, data[i + 1]));
         }
-        None
+        i += 1;
     }
+    None
 }
 
 /// Offset of the next marker that ends entropy-coded data (restart markers and stuffed bytes do not), or the data length.

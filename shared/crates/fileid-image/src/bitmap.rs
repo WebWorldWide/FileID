@@ -230,26 +230,23 @@ impl Image {
             Orientation::FlipHorizontal => self.flip_horizontal(),
             Orientation::FlipVertical => self.flip_vertical(),
             Orientation::Rotate180 => self.flip_horizontal().flip_vertical(),
-            Orientation::Rotate90 => self.rotate(true),
-            Orientation::Rotate270 => self.rotate(false),
-            Orientation::Rotate90FlipH => self.rotate(true).flip_horizontal(),
-            Orientation::Rotate270FlipH => self.rotate(false).flip_horizontal(),
+            Orientation::Rotate90 => self.quarter_turn(true, false),
+            Orientation::Rotate270 => self.quarter_turn(false, true),
+            Orientation::Rotate90FlipH => self.quarter_turn(false, false),
+            Orientation::Rotate270FlipH => self.quarter_turn(true, true),
         }
     }
 
     fn flip_horizontal(mut self) -> Image {
-        let channels = self.layout.channels();
-        let stride = self.width as usize * channels;
+        let stride = self.width as usize * self.layout.channels();
         if stride == 0 {
             return self;
         }
-        for row in self.data.chunks_exact_mut(stride) {
-            let width = row.len() / channels;
-            for x in 0..width / 2 {
-                for c in 0..channels {
-                    row.swap(x * channels + c, (width - 1 - x) * channels + c);
-                }
-            }
+        match self.layout {
+            Layout::Gray => flip_rows::<1>(&mut self.data, stride),
+            Layout::GrayAlpha => flip_rows::<2>(&mut self.data, stride),
+            Layout::Rgb => flip_rows::<3>(&mut self.data, stride),
+            Layout::Rgba => flip_rows::<4>(&mut self.data, stride),
         }
         self
     }
@@ -264,24 +261,20 @@ impl Image {
         self
     }
 
-    /// A quarter turn, clockwise or counter-clockwise.
-    fn rotate(self, clockwise: bool) -> Image {
-        let channels = self.layout.channels();
+    /// Swaps the axes: source pixel (x, y) lands on output row x (or `width - 1 - x` with `flip_rows`) at column y (or `height - 1 - y` with `flip_columns`).
+    fn quarter_turn(self, flip_columns: bool, flip_rows: bool) -> Image {
         let (w, h) = (self.width as usize, self.height as usize);
-        let mut out = vec![0u8; self.data.len()];
-        for y in 0..h {
-            for x in 0..w {
-                let (nx, ny) = if clockwise { (h - 1 - y, x) } else { (y, w - 1 - x) };
-                let from = (y * w + x) * channels;
-                let to = (ny * h + nx) * channels;
-                out[to..to + channels].copy_from_slice(&self.data[from..from + channels]);
-            }
-        }
+        let data = match self.layout {
+            Layout::Gray => turn::<1>(&self.data, w, h, flip_columns, flip_rows),
+            Layout::GrayAlpha => turn::<2>(&self.data, w, h, flip_columns, flip_rows),
+            Layout::Rgb => turn::<3>(&self.data, w, h, flip_columns, flip_rows),
+            Layout::Rgba => turn::<4>(&self.data, w, h, flip_columns, flip_rows),
+        };
         Image {
             width: self.height,
             height: self.width,
             layout: self.layout,
-            data: out,
+            data,
         }
     }
 
@@ -309,6 +302,54 @@ impl Image {
         let format = crate::Format::from_path(path).ok_or(Error::Unsupported("unknown image extension"))?;
         self.save_with_format(path, format)
     }
+}
+
+fn flip_rows<const C: usize>(data: &mut [u8], stride: usize) {
+    for row in data.chunks_exact_mut(stride) {
+        let (pixels, _) = row.as_chunks_mut::<C>();
+        pixels.reverse();
+    }
+}
+
+/// Walks bands of eight source rows so each output row gets eight pixels per write, and a column tile keeps those output rows in cache.
+fn turn<const C: usize>(src: &[u8], w: usize, h: usize, flip_columns: bool, flip_rows: bool) -> Vec<u8> {
+    const BAND: usize = 8;
+    const COLUMNS: usize = 256;
+    let mut out = vec![0u8; src.len()];
+    let (src, _) = src.as_chunks::<C>();
+    let (dst, _) = out.as_chunks_mut::<C>();
+    if src.len() < w * h {
+        return out;
+    }
+    for x0 in (0..w).step_by(COLUMNS) {
+        let x1 = (x0 + COLUMNS).min(w);
+        let mut y0 = 0;
+        while y0 < h {
+            let n = BAND.min(h - y0);
+            let rows: [&[[u8; C]]; BAND] = std::array::from_fn(|i| {
+                let y = y0 + i.min(n - 1);
+                &src[y * w + x0..y * w + x1]
+            });
+            for x in x0..x1 {
+                let row = if flip_rows { w - 1 - x } else { x };
+                let out_row = &mut dst[row * h..(row + 1) * h];
+                let at = x - x0;
+                if flip_columns {
+                    let segment = &mut out_row[h - y0 - n..h - y0];
+                    for (i, pixel) in segment.iter_mut().rev().enumerate() {
+                        *pixel = rows[i][at];
+                    }
+                } else {
+                    let segment = &mut out_row[y0..y0 + n];
+                    for (i, pixel) in segment.iter_mut().enumerate() {
+                        *pixel = rows[i][at];
+                    }
+                }
+            }
+            y0 += n;
+        }
+    }
+    out
 }
 
 /// 16-bit sample to 8 bits, rounded: `round(v * 255 / 65535)`.
@@ -399,6 +440,70 @@ mod tests {
         assert_eq!(half.data(), &[5, 4, 3, 2, 1, 0]);
         let transposed = image.clone().oriented(Orientation::Rotate90FlipH);
         assert_eq!(transposed.data(), &[0, 3, 1, 4, 2, 5]);
+    }
+
+    #[test]
+    fn every_orientation_matches_a_per_pixel_reference() {
+        let orientations = [
+            Orientation::NoTransforms,
+            Orientation::FlipHorizontal,
+            Orientation::FlipVertical,
+            Orientation::Rotate180,
+            Orientation::Rotate90,
+            Orientation::Rotate270,
+            Orientation::Rotate90FlipH,
+            Orientation::Rotate270FlipH,
+        ];
+        for layout in [Layout::Gray, Layout::GrayAlpha, Layout::Rgb, Layout::Rgba] {
+            for (w, h) in [(1, 1), (1, 5), (7, 1), (33, 65), (70, 31)] {
+                let image = Image::from_fn(w, h, layout, |x, y| {
+                    let v = (y * 131 + x * 7) as u8;
+                    [v, v ^ 0x55, v.wrapping_add(3), !v]
+                });
+                for o in orientations {
+                    let got = image.clone().oriented(o);
+                    let ow = got.dimensions().0;
+                    let c = layout.channels();
+                    let (w, h) = (w as usize, h as usize);
+                    for y in 0..h {
+                        for x in 0..w {
+                            let (nx, ny) = match o {
+                                Orientation::NoTransforms => (x, y),
+                                Orientation::FlipHorizontal => (w - 1 - x, y),
+                                Orientation::FlipVertical => (x, h - 1 - y),
+                                Orientation::Rotate180 => (w - 1 - x, h - 1 - y),
+                                Orientation::Rotate90 => (h - 1 - y, x),
+                                Orientation::Rotate270 => (y, w - 1 - x),
+                                Orientation::Rotate90FlipH => (y, x),
+                                Orientation::Rotate270FlipH => (h - 1 - y, w - 1 - x),
+                            };
+                            let from = (y * w + x) * c;
+                            let to = (ny * ow as usize + nx) * c;
+                            assert_eq!(
+                                &got.data()[to..to + c],
+                                &image.data()[from..from + c],
+                                "{layout:?} {w}x{h} {o:?} at {x},{y}"
+                            );
+                        }
+                    }
+                    let quarter = matches!(
+                        o,
+                        Orientation::Rotate90
+                            | Orientation::Rotate270
+                            | Orientation::Rotate90FlipH
+                            | Orientation::Rotate270FlipH
+                    );
+                    assert_eq!(
+                        got.dimensions(),
+                        if quarter {
+                            (h as u32, w as u32)
+                        } else {
+                            (w as u32, h as u32)
+                        }
+                    );
+                }
+            }
+        }
     }
 
     #[test]

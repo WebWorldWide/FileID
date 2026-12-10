@@ -89,18 +89,19 @@ impl Table {
             br.consume(u32::from(e >> 8));
             return Ok(e as u8);
         }
-        self.symbol_long(br)
+        let (len, symbol) = self.symbol_long(br.peek(16))?;
+        br.consume(len);
+        Ok(symbol)
     }
 
+    /// Code length and symbol for a code longer than the lookahead; takes the bits, not the reader, so the reader stays in registers.
     #[cold]
     #[inline(never)]
-    fn symbol_long(&self, br: &mut BitReader) -> Result<u8> {
-        let bits = br.peek(16);
+    fn symbol_long(&self, bits: u32) -> Result<(u32, u8)> {
         for len in LOOK + 1..=16 {
             let code = (bits >> (16 - len)) as i32;
             if code <= self.maxcode[len as usize] {
-                br.consume(len);
-                return Ok(self.values[(code + self.valoff[len as usize]) as usize & 255]);
+                return Ok((len, self.values[(code + self.valoff[len as usize]) as usize & 255]));
             }
         }
         Err(Error::Malformed("invalid Huffman code"))
