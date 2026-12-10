@@ -1,5 +1,23 @@
 # FileID — State
 
+## 2026-12-10 — Plain-engine JPEG scan 8% faster, 12% less CPU (`agent/scan-speed`)
+
+- **Where the time went.** No-model scan of a 2,132-JPEG Adlon photo folder (2014; mostly 16 MP, 2.2 MB average, plus 495 Takeout JSON sidecars), copied to scratch, release engine on the M1 Pro. The scan is decode-bound: the ten decoder threads are 93% busy and the tagging workers idle. On-CPU time (`xctrace` Time Profiler): JPEG entropy decoding 72%, IDCT 9.5%, upsampling and colour 7.3%, EXIF rotation 5.0%, SHA-256 3.7%, file reads 1.4%, SQLite 0.5%; EXIF, dHash and the walk are under 0.1% each.
+- **Entropy decoding.** `fileid-jpeg`'s `BitReader` lived on the stack: its cold paths (`fill_slow`, `Table::symbol_long`) borrowed it, so every AC coefficient loaded and stored the bit buffer and count through memory. The cold paths now take and return the reader by value (`symbol_long` takes the 16 peeked bits), and the hot loop keeps the buffer, count and position in registers. Decode-only benchmark on 266 of the photos: 7.83 → 7.29 s, user CPU 15.6 → 14.4 s; output hash identical.
+- **Rotation.** `fileid-image`'s quarter turns copied one pixel at a time through `memmove` with a write pattern that touched a new cache line per pixel. They now walk bands of eight source rows with the channel count fixed at compile time; the two flipped quarter turns are one pass instead of two. A 2304×1728 RGB turn: 4.5 → 2.8 ms. Rotation drops from 5.0% to 1.3% of the scan's CPU.
+- **Measured** (6 alternating pairs, main then candidate, load 7–18 from other agents):
+
+  | Metric | main | candidate |
+  |---|---:|---:|
+  | Wall, s (median) | 8.98 (8.41–9.63) | 8.24 (7.29–8.59) |
+  | Files/s (median) | 237 | 259 |
+  | Engine CPU, s | 73.4–75.1 | 64.8–66.6 (−11.6% in every pair) |
+  | Peak footprint, MB | 664–700 | 645–689 (lower in 5 of 6 pairs; +3 MB in one) |
+  | Stripped engine, bytes | 18,790,592 | 18,790,560 |
+
+  Catalog rows (every table but the per-run vector generation ids) are identical across all 12 runs. The Adlon stat manifest matched before and after the copy.
+- **Not changed.** `pipeline/decode.rs` head reads, RAW code and `fileid-jpeg/src/pipeline.rs` (upsampling and colour output, 7–8% of the CPU) are owned by other branches.
+
 ## 2026-12-09 — fileid-http timed on the live Hugging Face CDN (`agent/live-download`)
 
 - **What.** `shared/bench` `new_http` (fileid-http as merged in #412) against `old_http` (reqwest 0.12, HTTP/1.1), downloading `Xenova/clip-vit-base-patch32` `onnx/vision_model.onnx` at its pinned revision (351,685,709 bytes, a file the app fetches) from the `us.aws.cdn.hf.co` URL the `resolve` link redirects to. Alternating order, M1 Pro on a home connection of about 280 Mbit/s, system trust roots.
