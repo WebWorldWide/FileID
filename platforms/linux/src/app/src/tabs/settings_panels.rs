@@ -63,6 +63,7 @@ fn segment_row(
     row.append(&text);
     let segmented = v3::Segmented::new(options, selected);
     segmented.root.set_valign(gtk::Align::Center);
+    segmented.root.set_hexpand(false);
     segmented
         .root
         .update_property(&[gtk::accessible::Property::Label(title)]);
@@ -678,6 +679,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    fn descendants(widget: &gtk::Widget, out: &mut Vec<gtk::Widget>) {
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            out.push(current.clone());
+            descendants(&current, out);
+            child = current.next_sibling();
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a display; run alone with XDG_DATA_HOME pointing at scratch"]
+    fn cards_pad_their_content_and_segmented_controls_stay_compact() {
+        if !crate::display_test::init() {
+            return;
+        }
+        crate::theme::install();
+        let card = card("Padded");
+        let content = gtk::Box::builder().width_request(100).build();
+        card.append(&content);
+        let (minimum, _, _, _) = card.measure(gtk::Orientation::Horizontal, -1);
+        assert!(minimum >= 100 + 2 * 16, "the card is {minimum}px");
+
+        let mut widgets = Vec::new();
+        descendants(&appearance(), &mut widgets);
+        let segmented: Vec<_> = widgets
+            .iter()
+            .filter(|widget| widget.has_css_class("v3-segmented"))
+            .collect();
+        assert_eq!(segmented.len(), 2);
+        for control in segmented {
+            assert!(!control.compute_expand(gtk::Orientation::Horizontal));
+        }
     }
 
     #[test]
