@@ -651,6 +651,7 @@ button.v3-aspect.selected .v3-aspect-frame { border-color: @fileid_gold; }
 .v3-step-title { font-size: 13.5px; font-weight: 600; color: @fileid_text1; }
 .v3-step-title.upcoming { color: @fileid_text3; }
 .v3-metric { padding: 12px 14px; }
+.v3-divided { border-left: 1px solid alpha(#FFFFFF, 0.08); }
 .v3-metric:hover { background-color: alpha(#FFFFFF, 0.07); }
 .v3-notice { padding: 12px 14px; border-radius: 10px; background-color: alpha(@fileid_gold, 0.05); box-shadow: inset 3px 0 @fileid_gold; }
 .v3-notice.tone-done { background-color: alpha(@fileid_pink, 0.05); box-shadow: inset 3px 0 @fileid_pink; }
@@ -891,6 +892,7 @@ headerbar.fileid-titlebar, .page-header { border-bottom-color: alpha(#FFFFFF, 0.
 .kv-row, .pop-row, .pop-footer, .scan-stats, .boxed-list > row { border-color: alpha(#FFFFFF, 0.26); }
 .tb-control, menubutton.tb-control > button, .area-switcher, .tb-search, .chip, .scan-card, button.secondary, entry, popover.fileid-popover > contents { border-color: alpha(#FFFFFF, 0.5); }
 separator { background-color: alpha(#FFFFFF, 0.34); }
+.v3-divided { border-left-color: alpha(#FFFFFF, 0.34); }
 .fileid-scrim { background-color: #0B0B0C; }
 .v3-meta, .v3-step-title.upcoming, .v3-step-badge, button.v3-ghost { color: #D6D9DD; }
 .v3-panel, .v3-segmented, button.v3-secondary, entry.v3-field, spinbutton.v3-number, .v3-composer-frame, button.v3-cite, button.v3-aspect { border-color: alpha(#FFFFFF, 0.5); }
