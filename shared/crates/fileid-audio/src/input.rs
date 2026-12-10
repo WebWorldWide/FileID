@@ -1,6 +1,9 @@
 use std::io::{Read, Seek, SeekFrom};
 
 const BLOCK: u64 = 64 * 1024;
+/// Most formats are decided within the first page, so the first read is one page rather than a whole
+/// block; copying 64 KiB was most of the time spent on a WAV header.
+const FIRST_BLOCK: u64 = 4 * 1024;
 const MAX_READ: usize = 64 * 1024 * 1024;
 
 pub(crate) struct Input<R> {
@@ -8,6 +11,7 @@ pub(crate) struct Input<R> {
     len: u64,
     block_start: u64,
     block: Vec<u8>,
+    loaded: bool,
 }
 
 impl<R: Read + Seek> Input<R> {
@@ -18,6 +22,7 @@ impl<R: Read + Seek> Input<R> {
             len,
             block_start: 0,
             block: Vec::new(),
+            loaded: false,
         })
     }
 
@@ -30,13 +35,18 @@ impl<R: Read + Seek> Input<R> {
             return None;
         }
         if off < self.block_start || off >= self.block_start + self.block.len() as u64 {
-            let start = off - off % BLOCK;
-            let n = (self.len - start).min(BLOCK) as usize;
-            let mut block = vec![0u8; n];
+            let size = if self.loaded { BLOCK } else { FIRST_BLOCK };
+            let start = off - off % size;
+            let n = (self.len - start).min(size) as usize;
+            let mut block = Vec::with_capacity(n);
             self.r.seek(SeekFrom::Start(start)).ok()?;
-            self.r.read_exact(&mut block).ok()?;
+            (&mut self.r).take(n as u64).read_to_end(&mut block).ok()?;
+            if block.len() != n {
+                return None;
+            }
             self.block = block;
             self.block_start = start;
+            self.loaded = true;
         }
         Some(self.block[(off - self.block_start) as usize])
     }
@@ -47,6 +57,14 @@ impl<R: Read + Seek> Input<R> {
             return None;
         }
         if buf.len() <= 64 {
+            if buf.is_empty() {
+                return Some(());
+            }
+            self.byte(off)?;
+            if let Some(held) = self.held(off, buf.len()) {
+                buf.copy_from_slice(held);
+                return Some(());
+            }
             for (i, slot) in buf.iter_mut().enumerate() {
                 *slot = self.byte(off + i as u64)?;
             }
@@ -54,6 +72,20 @@ impl<R: Read + Seek> Input<R> {
         }
         self.r.seek(SeekFrom::Start(off)).ok()?;
         self.r.read_exact(buf).ok()
+    }
+
+    /// The `n` bytes at `off` when the block already holds all of them; never reads.
+    pub(crate) fn held(&self, off: u64, n: usize) -> Option<&[u8]> {
+        let rel = usize::try_from(off.checked_sub(self.block_start)?).ok()?;
+        self.block.get(rel..rel.checked_add(n)?)
+    }
+
+    /// The block's bytes from `off` on; empty when the block does not hold `off`.
+    pub(crate) fn held_from(&self, off: u64) -> &[u8] {
+        off.checked_sub(self.block_start)
+            .and_then(|rel| usize::try_from(rel).ok())
+            .and_then(|rel| self.block.get(rel..))
+            .unwrap_or_default()
     }
 
     pub(crate) fn read(&mut self, off: u64, n: usize) -> Option<Vec<u8>> {
