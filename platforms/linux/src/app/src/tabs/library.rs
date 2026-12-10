@@ -691,11 +691,7 @@ fn load_more(ctx: &Rc<ReloadCtx>) {
         let shown = ctx.model.n_items() as i64;
         ctx.total.set(total);
         ctx.has_more.set(!rows.is_empty() && shown < total);
-        ctx.count_label.set_text(&if shown < total {
-            format!("{shown} of {total} files")
-        } else {
-            format!("{shown} files")
-        });
+        ctx.count_label.set_text(&count_text(shown, total));
     });
 }
 
@@ -1095,12 +1091,8 @@ fn show_rows(ctx: &Rc<ReloadCtx>, rows: Vec<FileRow>, total: i64, searched: &str
     show_selection(&ctx.selection, &ctx.pane, true);
     ctx.total.set(total);
     ctx.has_more.set(total > rows.len() as i64);
-    if total > rows.len() as i64 {
-        ctx.count_label
-            .set_text(&format!("{} of {} files", rows.len(), total));
-    } else {
-        ctx.count_label.set_text(&format!("{} files", rows.len()));
-    }
+    ctx.count_label
+        .set_text(&count_text(rows.len() as i64, total));
     if rows.is_empty() {
         if ctx.similar.borrow().is_some() {
             ctx.empty_page.set_icon_name(Some("edit-find-symbolic"));
@@ -2207,9 +2199,24 @@ fn tile_still_wants(li_weak: &glib::WeakRef<gtk::ListItem>, want: &ThumbCacheKey
         .unwrap_or(false)
 }
 
+fn count_text(shown: i64, total: i64) -> String {
+    let grouped = |n: i64| crate::shell::grouped(n.max(0) as u64);
+    if shown < total {
+        format!("{} of {} files", grouped(shown), grouped(total))
+    } else {
+        format!("{} files", grouped(shown))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_file_count_groups_thousands_like_the_page_header() {
+        assert_eq!(count_text(600, 5000), "600 of 5,000 files");
+        assert_eq!(count_text(12345, 12345), "12,345 files");
+    }
 
     #[test]
     fn a_tile_with_no_picture_says_why_and_that_search_still_works() {
