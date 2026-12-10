@@ -385,7 +385,15 @@ fn place<const C: usize>(px: &[u8], n: usize, out: &mut [u8], first: isize, x_st
     if y_step.abs() == 1 {
         // Turned: each column of the tile is one run of an output row.
         let m = px.len() / n;
-        for x in 0..n {
+        #[cfg(target_arch = "aarch64")]
+        let done = if C == 3 && m % 8 == 0 {
+            neon::turn_rgb(px.as_flattened(), n, m, out.as_flattened_mut(), first, x_step, y_step)
+        } else {
+            0
+        };
+        #[cfg(not(target_arch = "aarch64"))]
+        let done = 0;
+        for x in done..n {
             let at = first + x as isize * x_step;
             let column = px[x..].iter().step_by(n);
             if y_step > 0 {
@@ -409,6 +417,72 @@ fn place<const C: usize>(px: &[u8], n: usize, out: &mut [u8], first: isize, x_st
                 }
             }
         }
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+#[allow(unsafe_code)]
+mod neon {
+    use core::arch::aarch64::*;
+
+    /// Transposes an 8x8 block of bytes: lane `k` of row `r` becomes lane `r` of row `k`.
+    #[inline(always)]
+    fn transpose(a: [uint8x8_t; 8]) -> [uint8x8_t; 8] {
+        // SAFETY: NEON is baseline on aarch64; these are register operations.
+        unsafe {
+            let p = |i: usize| (vtrn1_u8(a[i], a[i + 1]), vtrn2_u8(a[i], a[i + 1]));
+            let ((p0, p1), (p2, p3), (p4, p5), (p6, p7)) = (p(0), p(2), p(4), p(6));
+            let h = vreinterpret_u16_u8;
+            let (q0, q2) = (vtrn1_u16(h(p0), h(p2)), vtrn2_u16(h(p0), h(p2)));
+            let (q1, q3) = (vtrn1_u16(h(p1), h(p3)), vtrn2_u16(h(p1), h(p3)));
+            let (q4, q6) = (vtrn1_u16(h(p4), h(p6)), vtrn2_u16(h(p4), h(p6)));
+            let (q5, q7) = (vtrn1_u16(h(p5), h(p7)), vtrn2_u16(h(p5), h(p7)));
+            let w = vreinterpret_u32_u16;
+            let b = |x: uint32x2_t| vreinterpret_u8_u32(x);
+            [
+                b(vtrn1_u32(w(q0), w(q4))),
+                b(vtrn1_u32(w(q1), w(q5))),
+                b(vtrn1_u32(w(q2), w(q6))),
+                b(vtrn1_u32(w(q3), w(q7))),
+                b(vtrn2_u32(w(q0), w(q4))),
+                b(vtrn2_u32(w(q1), w(q5))),
+                b(vtrn2_u32(w(q2), w(q6))),
+                b(vtrn2_u32(w(q3), w(q7))),
+            ]
+        }
+    }
+
+    /// `place` for a turned tile of RGB pixels, `m` rows (a multiple of 8) of `n`, in blocks of 8x8 pixels. Returns
+    /// how many leading columns it placed.
+    pub fn turn_rgb(px: &[u8], n: usize, m: usize, out: &mut [u8], first: isize, x_step: isize, y_step: isize) -> usize {
+        let done = n / 8 * 8;
+        for x in (0..done).step_by(8) {
+            for r0 in (0..m).step_by(8) {
+                let rows: [uint8x8x3_t; 8] = core::array::from_fn(|r| {
+                    let src = &px[((r0 + r) * n + x) * 3..][..24];
+                    // SAFETY: `src` holds the 24 bytes read.
+                    unsafe { vld3_u8(src.as_ptr()) }
+                });
+                let red = transpose(core::array::from_fn(|r| rows[r].0));
+                let green = transpose(core::array::from_fn(|r| rows[r].1));
+                let blue = transpose(core::array::from_fn(|r| rows[r].2));
+                for k in 0..8 {
+                    let at = first + (x + k) as isize * x_step;
+                    // SAFETY: NEON is baseline on aarch64; `dst` holds the 24 bytes written.
+                    unsafe {
+                        if y_step > 0 {
+                            let dst = &mut out[(at as usize + r0) * 3..][..24];
+                            vst3_u8(dst.as_mut_ptr(), uint8x8x3_t(red[k], green[k], blue[k]));
+                        } else {
+                            let dst = &mut out[(at as usize - r0 - 7) * 3..][..24];
+                            let px = uint8x8x3_t(vrev64_u8(red[k]), vrev64_u8(green[k]), vrev64_u8(blue[k]));
+                            vst3_u8(dst.as_mut_ptr(), px);
+                        }
+                    }
+                }
+            }
+        }
+        done
     }
 }
 
@@ -476,6 +550,105 @@ mod tests {
                 (20 * 20, 20 * 8, 20 * 12),
                 "{orientation:?}"
             );
+        }
+    }
+
+    /// Runs a pipeline over strips of noise and returns its output size and frame.
+    fn noise_frame(
+        width: usize,
+        height: usize,
+        scale: usize,
+        sampling: &[(usize, usize)],
+        transform: Transform,
+        orientation: Orientation,
+    ) -> ((usize, usize), Vec<u8>) {
+        let hmax = sampling.iter().map(|s| s.0).max().unwrap();
+        let vmax = sampling.iter().map(|s| s.1).max().unwrap();
+        let mcu_rows = height.div_ceil(8 * vmax);
+        let geometry: Vec<CompGeometry> = sampling
+            .iter()
+            .map(|&(h, v)| CompGeometry {
+                h,
+                v,
+                blocks_w: width.div_ceil(8 * hmax) * h,
+            })
+            .collect();
+        let output = Output {
+            max_bytes: 1 << 30,
+            orientation,
+        };
+        let mut pipe = Pipeline::new(width, height, scale, &geometry, transform, mcu_rows, output).unwrap();
+        let mut seed = 0x9e37_79b9u32;
+        for my in 0..mcu_rows {
+            for c in &mut pipe.comps {
+                for b in c.strip_mut(my) {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    *b = (seed >> 24) as u8;
+                }
+            }
+            pipe.finish_strip(my);
+        }
+        (pipe.output_size(), pipe.into_output())
+    }
+
+    /// Where `fileid_image::Image::oriented` moves pixel (x, y) of a `w`×`h` frame.
+    fn turned(x: usize, y: usize, w: usize, h: usize, orientation: Orientation) -> (usize, usize) {
+        match orientation {
+            Orientation::Upright => (x, y),
+            Orientation::FlipHorizontal => (w - 1 - x, y),
+            Orientation::FlipVertical => (x, h - 1 - y),
+            Orientation::Rotate180 => (w - 1 - x, h - 1 - y),
+            Orientation::Rotate90 => (h - 1 - y, x),
+            Orientation::Rotate270 => (y, w - 1 - x),
+            Orientation::Rotate90FlipH => (y, x),
+            Orientation::Rotate270FlipH => (h - 1 - y, w - 1 - x),
+        }
+    }
+
+    #[test]
+    fn tiles_of_every_orientation_match_the_upright_rows_turned() {
+        let layouts: [(&[(usize, usize)], Transform); 9] = [
+            (&[(1, 1)], Transform::Gray),
+            (&[(2, 2), (1, 1), (1, 1)], Transform::YCbCr),
+            (&[(2, 1), (1, 1), (1, 1)], Transform::YCbCr),
+            (&[(1, 2), (1, 1), (1, 1)], Transform::YCbCr),
+            (&[(1, 1), (1, 1), (1, 1)], Transform::Rgb),
+            (&[(3, 1), (1, 1), (1, 1)], Transform::YCbCr),
+            (&[(4, 2), (1, 1), (2, 2)], Transform::YCbCr),
+            (&[(1, 1), (1, 1), (1, 1), (1, 1)], Transform::Cmyk),
+            (&[(2, 2), (1, 1), (1, 1), (2, 2)], Transform::Ycck),
+        ];
+        let orientations = [
+            Orientation::FlipHorizontal,
+            Orientation::Rotate180,
+            Orientation::FlipVertical,
+            Orientation::Rotate90FlipH,
+            Orientation::Rotate90,
+            Orientation::Rotate270FlipH,
+            Orientation::Rotate270,
+        ];
+        for (sampling, transform) in layouts {
+            for (width, height) in [(1, 9), (37, 70), (1700, 41), (1553, 18)] {
+                for scale in [1, 2, 4, 8] {
+                    let ((w, h), upright) =
+                        noise_frame(width, height, scale, sampling, transform, Orientation::Upright);
+                    let c = transform.channels();
+                    for o in orientations {
+                        let ((tw, th), got) = noise_frame(width, height, scale, sampling, transform, o);
+                        assert_eq!((tw, th), if o.swaps_axes() { (h, w) } else { (w, h) });
+                        let mut want = vec![0; upright.len()];
+                        for y in 0..h {
+                            for x in 0..w {
+                                let (dx, dy) = turned(x, y, w, h, o);
+                                want[(dy * tw + dx) * c..][..c].copy_from_slice(&upright[(y * w + x) * c..][..c]);
+                            }
+                        }
+                        assert!(got == want, "{sampling:?} {width}x{height} scale {scale} {o:?}");
+                    }
+                }
+            }
         }
     }
 
