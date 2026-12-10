@@ -479,10 +479,28 @@ mod tests {
                             };
                             let from = (y * w + x) * c;
                             let to = (ny * ow as usize + nx) * c;
-                            assert_eq!(&got.data()[to..to + c], &image.data()[from..from + c], "{layout:?} {w}x{h} {o:?} at {x},{y}");
+                            assert_eq!(
+                                &got.data()[to..to + c],
+                                &image.data()[from..from + c],
+                                "{layout:?} {w}x{h} {o:?} at {x},{y}"
+                            );
                         }
                     }
-                    assert_eq!(got.dimensions(), if matches!(o, Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH) { (h as u32, w as u32) } else { (w as u32, h as u32) });
+                    let quarter = matches!(
+                        o,
+                        Orientation::Rotate90
+                            | Orientation::Rotate270
+                            | Orientation::Rotate90FlipH
+                            | Orientation::Rotate270FlipH
+                    );
+                    assert_eq!(
+                        got.dimensions(),
+                        if quarter {
+                            (h as u32, w as u32)
+                        } else {
+                            (w as u32, h as u32)
+                        }
+                    );
                 }
             }
         }
