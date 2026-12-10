@@ -1,5 +1,24 @@
 # FileID — State
 
+## 2026-12-10 — Engine binary 248 KB smaller from sort code, no measured slowdown (`agent/sort-bloat`)
+
+- **Where the sort code was.** Unstripped release `FileIDEngine`, `nm` gaps, v0 names, callers from the disassembly: 823 KB of `core::slice::sort` in 159 instantiations (5–7 KB each), one per element type and comparator. Details in `DECISIONS.md`.
+- **Changes** (stripped bytes, system `strip`, default features, Apple Silicon):
+
+  | Build | Stripped engine | Δ | Sort code |
+  |---|---:|---:|---:|
+  | base (`agent/integrate-10` 2f5630e2) | 14,349,136 | | 823,456 |
+  | 46 cold small-list sorts through one shared index sort (`util::sort`), small `BTreeMap`/`BTreeSet` collects replaced, clustering comparators named once and shared across generic callers | 14,134,168 | −214,968 | 601,728 |
+  | insertion and counting sorts in `fileid-pdf`, `fileid-nn`, `fileid-video` | 14,101,096 | −33,072 | 570,380 |
+  | digest-locked `bulk.rs`, `vlm.rs`, `restructure_apply.rs` left as they were | 14,101,104 | +8 | 573,792 |
+  | **total** | **14,101,104** | **−248,032 (−1.7%)** | **−249,664** |
+
+  Removed instantiations by group: engine cold sites 171 KB, clustering sharing 90 KB, shared crates 31 KB (293 KB gone, 45 KB of new shared ones).
+- **Kept on std on purpose.** The shared sort is 1.1–2.8x slower than an inlined `sort_by` at 100k items and about 2x on 12-item lists, so every sort whose list grows with the library or runs per file stays as it was. A first pass that converted those too reached −331 KB and was reverted. `bulk.rs`, `vlm.rs` and `restructure_apply.rs` are digest-locked and were left untouched.
+- **Speed.** Isolated scan of a 289-file Adlon copy (JPEG, HEIC, video, audio, PDF, Office; models on) plus 10 follow-up IPC commands, 9 alternating pairs in two sets at load 8–95 (other agents building): wall median 95.5 vs 90.4 s and 150.2 vs 123.7 s, user CPU 559.0 vs 558.0 s and 560.0 vs 551.5 s, peak footprint 4.15 vs 4.11 GB and 4.50 vs 4.37 GB (base vs branch). `face_clustering_5k`, 8 interleaved rounds with a control build whose clustering code is identical to base: medians 881.0 (base), 884.8 (control), 888.9 ms (branch), branch faster in 4 of 8; an earlier 4-round run at falling load showed the branch 4–10% slower, which the control did not support.
+- **Same results.** Catalog dumps (ids mapped to paths, faces to path+box, persons to member sets): every table outside face detection and clustering is identical across all 8 scans of the second set. Face detection itself varies run to run in base too (3 distinct face sets in 4 base scans); whenever a branch scan matched a base scan's faces, its persons, members and merge suggestions matched too. Person centroids differ in the last float bits between base runs as well.
+- **Checks.** Engine clippy (plain, `apple-adapters`), fmt, `cargo test --all-targets`; CLI and TUI build, clippy and fmt; `fileid-pdf`, `fileid-nn`, `fileid-video` tests and clippy; all release gates pass.
+
 ## 2026-12-10 — Engine binary 1.42 MB smaller, no measured slowdown (`agent/size-audit`)
 
 - **Where the 15.77 MB goes** (stripped `FileIDEngine`, default features, Apple Silicon; `nm` symbol gaps plus a content scan of the constant sections; full list in `DECISIONS.md`): our engine code 4.18 MB, `core` generics 1.88 MB (832 KB of it ~900 sort instantiations, 642 KB drop glue), `fileid-rt` task bodies 0.90 MB, SQLite 0.87 MB, `__eh_frame` 0.78 MB, the pretty-printed `catalog.json` 0.65 MB, `fileid-video` 0.47 MB, landing pads 0.45 MB, zero-filled model warm-up frames 0.38 MB, the scene-label embeddings 0.34 MB.
