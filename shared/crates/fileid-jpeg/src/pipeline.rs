@@ -169,8 +169,8 @@ impl Pipeline {
             Orientation::Upright | Orientation::FlipVertical => (out_w, 0),
             Orientation::FlipHorizontal | Orientation::Rotate180 => (TILE.min(out_w), 1),
             _ => match TILE.min(out_w / strip_out_rows) / 16 * 16 {
-                tile_w if tile_w > 0 && strip_out_rows % 4 == 0 => (tile_w, strip_out_rows),
-                _ => (out_w, 1),
+                tile_w if tile_w > 0 && strip_out_rows.is_multiple_of(4) => (tile_w, strip_out_rows),
+                _ => (out_w, 0),
             },
         };
         if tile_rows > 0 {
@@ -183,17 +183,20 @@ impl Pipeline {
             out_h,
             total,
             out: {
-                let mut out = Vec::with_capacity(frame_capacity(total));
+                let mut out = Vec::<u8>::with_capacity(frame_capacity(total));
                 // Turned rows placed one at a time land all over the frame; clearing it first faults its pages in order,
                 // which is faster than faulting each in where a row's pixels first land. Tiles, and rows that stay rows,
                 // write every byte of the frame without it.
-                if orientation.swaps_axes() && tile_rows == 1 {
-                    out.spare_capacity_mut()[..total].fill(MaybeUninit::new(0));
+                if orientation.swaps_axes() && tile_rows == 0 {
+                    #[allow(unsafe_code)]
+                    unsafe {
+                        out.as_mut_ptr().write_bytes(0, total)
+                    };
                 }
                 out
             },
             orientation,
-            tile: vec![MaybeUninit::uninit(); tile_w * tile_rows * channels],
+            tile: vec![MaybeUninit::uninit(); tile_w * tile_rows.max(usize::from(orientation.swaps_axes())) * channels],
             tile_w,
             tile_rows,
             placed: 0,
@@ -302,7 +305,8 @@ impl Pipeline {
         }
     }
 
-    /// Converts row `y` straight into its place in the frame: upright, or turned upside down by a vertical flip.
+    /// Converts row `y` straight into its place in the frame (upright, or upside down for a vertical flip), or into
+    /// `tile` and from there to the column a quarter turn puts it in.
     fn convert_row(&mut self, y: usize) {
         let Pipeline {
             comps,
@@ -311,33 +315,80 @@ impl Pipeline {
             out_h,
             out,
             orientation,
+            tile,
+            total,
             lines,
             sums,
             ..
         } = self;
         let out_w = *out_w;
-        let mut src: [&[u8]; 4] = [&[]; 4];
-        for (s, (c, line)) in src.iter_mut().zip(comps.iter().zip(lines.iter_mut())) {
-            *s = upsampled(c, line, sums, y, 0, out_w);
-        }
-        let row_len = out_w * transform.channels();
-        if *orientation == Orientation::Upright {
-            // Rows arrive in order, so each is converted straight into the frame's unused capacity: zeroing the frame
-            // up front, or each row before it is written, is a second pass over memory the conversion overwrites.
-            out.resize(out.len().min(y * row_len), 0);
-            out.reserve(row_len);
-            convert(*transform, &src, &mut out.spare_capacity_mut()[..row_len]);
-            // SAFETY: the conversion wrote all `row_len` bytes past the old length, within the capacity reserved.
-            #[allow(unsafe_code)]
-            unsafe {
-                out.set_len(out.len() + row_len)
+        for (c, line) in comps.iter().zip(lines.iter_mut()) {
+            let near = y >> 1;
+            let far = if y & 1 == 0 {
+                near.saturating_sub(1)
+            } else {
+                (near + 1).min(c.h - 1)
             };
-        } else {
-            convert(
-                *transform,
-                &src,
-                &mut out.spare_capacity_mut()[(*out_h - 1 - y) * row_len..][..row_len],
-            );
+            match c.up {
+                Up::Copy => {}
+                Up::H2V1 => upsample::h2v1(&c.row(y)[..c.w], sums, line),
+                Up::V2 => upsample::v2(&c.row(near)[..out_w], &c.row(far)[..out_w], &mut line[..out_w]),
+                Up::H2V2 => upsample::h2v2(&c.row(near)[..c.w], &c.row(far)[..c.w], sums, line),
+                Up::Replicate { hf, vf } => upsample::replicate(&c.row(y / vf)[..c.w], hf, &mut line[..c.w * hf]),
+            }
+        }
+        let src = |i: usize| -> &[u8] {
+            let c = &comps[i];
+            match c.up {
+                Up::Copy => &c.row(y)[..out_w],
+                _ => &lines[i][..out_w],
+            }
+        };
+        let channels = transform.channels();
+        let row_len = out_w * channels;
+        let dst = match orientation {
+            Orientation::Upright => {
+                // Rows arrive in order, so each is converted straight into the frame's unused capacity: zeroing the
+                // frame up front, or each row before it is written, is a second pass over memory the conversion
+                // overwrites.
+                out.resize(out.len().min(y * row_len), 0);
+                out.reserve(row_len);
+                &mut out.spare_capacity_mut()[..row_len]
+            }
+            Orientation::FlipVertical => &mut out.spare_capacity_mut()[(*out_h - 1 - y) * row_len..][..row_len],
+            _ => &mut tile[..row_len],
+        };
+        match transform {
+            Transform::Gray => {
+                dst.write_copy_of_slice(src(0));
+            }
+            Transform::YCbCr => color::ycbcr_row(src(0), src(1), src(2), dst),
+            Transform::Rgb => color::rgb_row(src(0), src(1), src(2), dst),
+            Transform::Cmyk => color::cmyk_row(src(0), src(1), src(2), src(3), dst),
+            Transform::Ycck => color::ycck_row(src(0), src(1), src(2), src(3), dst),
+        }
+        match orientation {
+            Orientation::Upright => {
+                // SAFETY: the conversion wrote all `row_len` bytes past the old length, within the capacity reserved.
+                #[allow(unsafe_code)]
+                unsafe {
+                    out.set_len(out.len() + row_len)
+                };
+            }
+            Orientation::FlipVertical => {}
+            _ => {
+                // SAFETY: the conversion wrote every byte of the row.
+                #[allow(unsafe_code)]
+                let row = unsafe { core::slice::from_raw_parts(tile.as_ptr().cast::<u8>(), row_len) };
+                let (origin, x_step, y_step) = steps(*orientation, out_w, *out_h);
+                let frame = &mut out.spare_capacity_mut()[..*total];
+                let first = origin + y as isize * y_step;
+                match channels {
+                    3 => place::<3>(row, out_w, frame, first, x_step, y_step),
+                    1 => place::<1>(row, out_w, frame, first, x_step, y_step),
+                    _ => place::<4>(row, out_w, frame, first, x_step, y_step),
+                }
+            }
         }
     }
 }
@@ -407,14 +458,29 @@ fn steps(orientation: Orientation, w: usize, h: usize) -> (isize, isize, isize) 
 }
 
 /// Copies a tile of rows of `n` pixels, whose first pixel goes to output pixel `first`, to its oriented place.
+// Inlined into `emit`, the single-row loop spilled its pointers to the stack and cost more instructions than a call.
 fn place<const C: usize>(px: &[u8], n: usize, out: &mut [MaybeUninit<u8>], first: isize, x_step: isize, y_step: isize) {
     let px = px.as_chunks::<C>().0;
     let out = out.as_chunks_mut::<C>().0;
     if y_step.abs() == 1 {
         // Turned: each column of the tile is one run of an output row.
         let m = px.len() / n;
+        if m == 1 {
+            #[cfg(target_arch = "aarch64")]
+            let done = if C == 3 {
+                neon::scatter_rgb(px.as_flattened(), out.as_flattened_mut(), first, x_step)
+            } else {
+                0
+            };
+            #[cfg(not(target_arch = "aarch64"))]
+            let done = 0;
+            for (x, pixel) in px.iter().enumerate().skip(done) {
+                out[(first + x as isize * x_step) as usize] = pixel.map(MaybeUninit::new);
+            }
+            return;
+        }
         #[cfg(target_arch = "aarch64")]
-        let done = if C == 3 && m % 4 == 0 {
+        let done = if C == 3 && m.is_multiple_of(4) {
             neon::turn_rgb(px.as_flattened(), n, m, out.as_flattened_mut(), first, x_step, y_step)
         } else {
             0
@@ -442,7 +508,16 @@ fn place<const C: usize>(px: &[u8], n: usize, out: &mut [MaybeUninit<u8>], first
                     .as_flattened_mut()
                     .write_copy_of_slice(row.as_flattened());
             } else {
-                for (d, s) in out[(at + 1) as usize - n..][..n].iter_mut().rev().zip(row) {
+                let run = &mut out[(at + 1) as usize - n..][..n];
+                #[cfg(target_arch = "aarch64")]
+                let done = if C == 3 {
+                    neon::reverse_rgb(row.as_flattened(), run.as_flattened_mut())
+                } else {
+                    0
+                };
+                #[cfg(not(target_arch = "aarch64"))]
+                let done = 0;
+                for (d, s) in run.iter_mut().rev().zip(row).skip(done) {
                     *d = s.map(MaybeUninit::new);
                 }
             }
@@ -496,7 +571,7 @@ mod neon {
     ) -> usize {
         let done = n / 8 * 8;
         for x in (0..done).step_by(8) {
-            if m % 8 != 0 {
+            if !m.is_multiple_of(8) {
                 turn_rgb_8x4(px, n, x, m - 4, out, first, x_step, y_step);
             }
             for r0 in (0..m / 8 * 8).step_by(8) {
@@ -522,6 +597,56 @@ mod neon {
                         }
                     }
                 }
+            }
+        }
+        done
+    }
+
+    /// `place` for one turned row of RGB pixels: pixel `x` goes to output pixel `first + x * x_step`. Returns how many
+    /// leading pixels it placed.
+    pub fn scatter_rgb(px: &[u8], out: &mut [MaybeUninit<u8>], first: isize, x_step: isize) -> usize {
+        let done = px.len() / 3 / 8 * 8;
+        if done == 0 {
+            return 0;
+        }
+        let last = first + (done as isize - 1) * x_step;
+        assert!(first.min(last) >= 0 && (first.max(last) as usize + 1) * 3 <= out.len());
+        let step = x_step * 3;
+        // SAFETY: NEON is baseline on aarch64; each load reads 24 bytes of `px`, and every pixel stored lies between
+        // `first` and `last`, which the assertion keeps inside `out`.
+        unsafe {
+            for x in (0..done).step_by(8) {
+                let v = vld3_u8(px.as_ptr().add(x * 3));
+                let p = out.as_mut_ptr().cast::<u8>().offset((first + x as isize * x_step) * 3);
+                vst3_lane_u8::<0>(p, v);
+                vst3_lane_u8::<1>(p.offset(step), v);
+                vst3_lane_u8::<2>(p.offset(2 * step), v);
+                vst3_lane_u8::<3>(p.offset(3 * step), v);
+                vst3_lane_u8::<4>(p.offset(4 * step), v);
+                vst3_lane_u8::<5>(p.offset(5 * step), v);
+                vst3_lane_u8::<6>(p.offset(6 * step), v);
+                vst3_lane_u8::<7>(p.offset(7 * step), v);
+            }
+        }
+        done
+    }
+
+    /// Copies RGB pixels to `out` in reverse order, as `place` does for a mirrored row: the first pixel lands last.
+    /// Returns how many leading pixels it copied.
+    pub fn reverse_rgb(px: &[u8], out: &mut [MaybeUninit<u8>]) -> usize {
+        let n = px.len() / 3;
+        let done = n / 16 * 16;
+        for x in (0..done).step_by(16) {
+            let src = &px[x * 3..][..48];
+            let dst = &mut out[(n - x - 16) * 3..][..48];
+            // SAFETY: NEON is baseline on aarch64; the load reads the 48 bytes of `src`, the store writes those of `dst`.
+            unsafe {
+                let v = vld3q_u8(src.as_ptr());
+                let flip = |c: uint8x16_t| {
+                    let r = vrev64q_u8(c);
+                    vextq_u8::<8>(r, r)
+                };
+                vst3q_u8(dst.as_mut_ptr().cast(), uint8x16x3_t(flip(v.0), flip(v.1), flip(v.2)));
             }
         }
         done
