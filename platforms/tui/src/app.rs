@@ -66,7 +66,7 @@ pub struct App {
     /// Set as the search text changes; `main` consumes it and starts a content search for `search`.
     pub live_search_requested: bool,
     /// Rows found for the text typed so far, for the query they answer.
-    live_matches: Option<(String, Vec<FileRow>)>,
+    live_matches: Option<(String, Vec<FileRow>, bool)>,
     pub status: String,
     pending_scan_warning: Option<String>,
     pub loading: bool,
@@ -162,7 +162,7 @@ impl App {
     pub fn visible_files(&self) -> Vec<&FileRow> {
         if !self.search_active || self.search == self.data.query {
             self.data.files.iter().collect()
-        } else if let Some((_, files)) = self.live_matches_for_search() {
+        } else if let Some((_, files, _)) = self.live_matches_for_search() {
             files.iter().collect()
         } else {
             let q = self.search.to_lowercase();
@@ -176,11 +176,22 @@ impl App {
         }
     }
 
-    fn live_matches_for_search(&self) -> Option<&(String, Vec<FileRow>)> {
+    fn live_matches_for_search(&self) -> Option<&(String, Vec<FileRow>, bool)> {
         let typed = self.search.trim();
         self.live_matches
             .as_ref()
-            .filter(|(query, _)| query == typed)
+            .filter(|(query, _, _)| query == typed)
+    }
+
+    /// Whether [`App::visible_files`] is a capped prefix of a longer result: the live search's own
+    /// cap while its answer is shown, otherwise the loaded snapshot's.
+    pub fn visible_truncated(&self) -> bool {
+        match self.live_matches_for_search() {
+            Some((_, _, truncated)) if self.search_active && self.search != self.data.query => {
+                *truncated
+            }
+            _ => self.data.files_truncated,
+        }
     }
 
     /// Typed text whose content search has not answered yet, so "no matches" cannot be claimed.
@@ -317,9 +328,13 @@ impl App {
                     self.status_error = true;
                 }
             }
-            LoadMsg::LiveSearch { query, files } => {
+            LoadMsg::LiveSearch {
+                query,
+                files,
+                truncated,
+            } => {
                 if self.search.trim() == query {
-                    self.live_matches = Some((query, files));
+                    self.live_matches = Some((query, files, truncated));
                     self.set_cursor(0);
                 }
             }
@@ -1340,11 +1355,32 @@ mod tests {
         app.apply_load(LoadMsg::LiveSearch {
             query: "invoice".into(),
             files: vec![file(1, "/x/notes.txt", "doc")],
+            truncated: false,
         });
         let visible = app.visible_files();
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0].path, "/x/notes.txt");
         assert!(!app.search_pending());
+    }
+
+    #[test]
+    fn a_live_answer_reports_its_own_cap_not_the_librarys() {
+        let mut app = app_with_files(3);
+        app.data.files_truncated = true;
+        app.on_key(KeyCode::Char('/'), KeyModifiers::NONE);
+        app.on_key(KeyCode::Char('x'), KeyModifiers::NONE);
+        assert!(
+            app.visible_truncated(),
+            "a local filter of a capped list is partial"
+        );
+        for truncated in [false, true] {
+            app.apply_load(LoadMsg::LiveSearch {
+                query: "x".into(),
+                files: vec![file(1, "/x/notes.txt", "doc")],
+                truncated,
+            });
+            assert_eq!(app.visible_truncated(), truncated);
+        }
     }
 
     #[test]
@@ -1357,6 +1393,7 @@ mod tests {
         app.apply_load(LoadMsg::LiveSearch {
             query: "inv".into(),
             files: vec![file(1, "/x/notes.txt", "doc")],
+            truncated: false,
         });
         assert!(app.visible_files().is_empty());
         assert!(app.search_pending());

@@ -121,6 +121,7 @@ pub enum LoadMsg {
     LiveSearch {
         query: String,
         files: Vec<FileRow>,
+        truncated: bool,
     },
     Error(String),
 }
@@ -191,8 +192,12 @@ pub fn spawn_live_search(db: PathBuf, query: String, tx: Sender<LoadMsg>) {
         let Ok(conn) = fileid_engine::db::open_read(&db) else {
             return;
         };
-        if let Ok((files, _)) = load_files(&conn, &query) {
-            let _ = tx.send(LoadMsg::LiveSearch { query, files });
+        if let Ok((files, truncated)) = load_files(&conn, &query) {
+            let _ = tx.send(LoadMsg::LiveSearch {
+                query,
+                files,
+                truncated,
+            });
         }
     });
 }

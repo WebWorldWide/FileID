@@ -456,7 +456,7 @@ fn render_library(f: &mut Frame, app: &App, area: Rect) {
         };
         let count = library_count_label(
             app.search.is_empty(),
-            app.data.files_truncated,
+            app.visible_truncated(),
             app.data.total_files,
             app.data.files.len(),
             visible.len(),
