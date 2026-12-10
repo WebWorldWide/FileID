@@ -1,5 +1,23 @@
 # FileID — State
 
+## 2026-12-10 — Organize Folders plans in time linear in the file count, same plans (`agent/plan-scale`)
+
+- **Where the time went.** On generated libraries (`make_synthetic_library.py`, paths moved under a real root) almost all planning time was the non-image pass's nearest-neighbour search: a 773-dimension dense dot product per scored pair, over every pair up to 10,000 files and about 3,000 candidates per file above. Two thirds of each vector was a tag block weighted 0, and the rest held about 15 nonzero entries.
+- **Change** (`pipeline/restructure_semantic.rs`, `util/vector_math.rs`): pairs are scored over the candidate's nonzero entries with `dot_sparse`, which adds the same products into the same eight lanes in the same order as `dot`, so every similarity has the same bits (unit test against `dot`). The all-zero tag block is left out in whole lanes (a third less memory per vector, same bits). Up to 10,000 files the search scores only files sharing a token with the file, and falls back to every file when the 12th best of those does not beat the largest similarity time features alone can give (Cauchy-Schwarz bound): the lists equal the dense all-pairs lists (unit test). Above 10,000 files the candidate windows are unchanged.
+- **Same plans.** Plan JSON identical move for move at 3,000, 10,000, 20,000, 50,000 and 100,000 files with the respect stage on and with `FILEID_RESTRUCTURE_RESPECT=0` (10 libraries × settings, plus all 30 benchmark runs); conformance `restructure-*` and `swift-written-restructure-apply`: 19 pass.
+- **Measured** (release engine, 3 alternating pairs per size, load 10–15, Apple M1 Pro; wall = request to plan event, CPU and peak footprint = whole engine process):
+
+  | Files | Wall before → after | CPU (user+sys) | Peak footprint |
+  |---:|---:|---:|---:|
+  | 3,000 | 0.203 → 0.159 s | 0.57 → 0.22 s | 30.6 → 25.6 MB |
+  | 10,000 | 1.29 → 0.55 s | 6.65 → 1.17 s | 81.0 → 61.2 MB |
+  | 20,000 | 2.09 → 1.10 s | 9.71 → 2.40 s | 148 → 115 MB |
+  | 50,000 | 6.00 → 2.79 s | 29.6 → 5.8 s | 359 → 276 MB |
+  | 100,000 | 15.1 → 5.7 s | 85.4 → 14.3 s | 599 → 456 MB |
+
+  Better in every pair on wall, CPU and footprint. Wall per 1,000 files is now 0.053–0.057 s from 3,000 to 100,000 files (before: 0.068 at 3,000, 0.15 at 100,000). Stripped engine (`strip -x`) 14,359,520 → 14,359,520 B: `__text` grows 1,792 B and stays inside the segment's page padding.
+- **Not covered.** The image and document passes (dense CLIP and BGE vectors, HNSW above 5,000 files) are unchanged and untimed here: the generated libraries have no embeddings. The Swift engine was not touched.
+
 ## 2026-12-10 — Engine binary 1.42 MB smaller, no measured slowdown (`agent/size-audit`)
 
 - **Where the 15.77 MB goes** (stripped `FileIDEngine`, default features, Apple Silicon; `nm` symbol gaps plus a content scan of the constant sections; full list in `DECISIONS.md`): our engine code 4.18 MB, `core` generics 1.88 MB (832 KB of it ~900 sort instantiations, 642 KB drop glue), `fileid-rt` task bodies 0.90 MB, SQLite 0.87 MB, `__eh_frame` 0.78 MB, the pretty-printed `catalog.json` 0.65 MB, `fileid-video` 0.47 MB, landing pads 0.45 MB, zero-filled model warm-up frames 0.38 MB, the scene-label embeddings 0.34 MB.
