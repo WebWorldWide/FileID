@@ -44,7 +44,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build   # quick t
 swift test                                                   # Shared + AppleKit + App suites
 ```
 
-`run.sh` needs cmake + the Xcode Metal Toolchain (for `mlx.metallib`). Release bundling: `bash scripts/assemble_app.sh <bundle>` after `swift build -c release --product FileID` (it builds `fileidd` and `FileIDAppleKit`).
+`run.sh` needs cmake + the Xcode Metal Toolchain (for `mlx.metallib`, built in MLX's JIT mode: 3.5 MB of precompiled kernels, the rest compiled at run time; `DECISIONS.md` 2026-12-09). Release bundling: `bash scripts/assemble_app.sh <bundle>` after `swift build -c release --product FileID` (it builds `fileidd` and `FileIDAppleKit`, exports only FileIDAppleKit's `fileid_*` functions, strips it, `fileidd` and the app binary in release, and leaves out MLX's own SwiftPM resource bundle, whose fast-math `default.metallib` MLX never reads once `mlx.metallib` sits beside the dylib).
 
 `ensure_mlx_metallib.sh` keys the cached Metal library to the checked-out MLX revision and builds from a temporary source copy. It must never patch SwiftPM's checkout in place. For an isolated scratch build, set `FILEID_MLX_SOURCE` and `FILEID_METALLIB_CACHE` for that script, then `FILEID_BUILD_DIR` and the same `FILEID_METALLIB_CACHE` for `scripts/assemble_app.sh`.
 
