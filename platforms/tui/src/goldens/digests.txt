@@ -133,6 +133,11 @@ download_start_60x20 2b2b84e86460a3f1
 download_start_100x30 2438e57632c9cf72
 download_start_120x40 c6f01fdbc2e34b56
 download_start_200x60 7f4ec36912711420
+download_offer_48x16 39687e4281ce7d7d
+download_offer_60x20 ec4cd668db368910
+download_offer_100x30 1aa30c52f74a00cc
+download_offer_120x40 0a31d5d31f06a6a7
+download_offer_200x60 751be139b8c52e96
 help_48x16 f286df71920af6c9
 help_60x20 d5a990f327eac439
 help_100x30 9ee44d2d16522084

@@ -18,6 +18,31 @@ use crate::data::{self, LoadMsg};
 /// models, which are opt-in behind a note the TUI cannot show.
 const DOWNLOAD_MODELS: [&str; 4] = ["mobileclip_s2", "ram_plus", "clip_text", "bge_text"];
 
+/// What `D` would fetch, shown for consent before anything downloads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadOffer {
+    pub models: Vec<String>,
+    pub bytes: u64,
+}
+
+pub fn download_offer() -> DownloadOffer {
+    let mut offer = DownloadOffer {
+        models: Vec::new(),
+        bytes: 0,
+    };
+    for kind in DOWNLOAD_MODELS {
+        if let LookupResult::Found(model) = lookup_full(kind) {
+            offer.models.push(model.display_name.to_string());
+            offer.bytes += model
+                .files
+                .iter()
+                .map(|file| file.approx_bytes)
+                .sum::<u64>();
+        }
+    }
+    offer
+}
+
 /// Held by the UI thread so quitting can stop an in-flight download.
 #[derive(Clone)]
 pub struct DownloadHandle {

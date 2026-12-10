@@ -10,6 +10,7 @@ use crate::term::input::{KeyCode, KeyModifiers};
 use fileid_engine::pipeline::discovery::FileKind;
 
 use crate::data::{FileRow, LoadMsg, Snapshot};
+use crate::models::DownloadOffer;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
@@ -105,6 +106,8 @@ pub struct App {
     /// flight). Armed at 0% by `request_download`, advanced by each
     /// `DownloadProgress`, cleared on the worker's terminal `Done`/`Error`.
     pub download: Option<DownloadState>,
+    /// `D` was pressed: the consent prompt is open and nothing downloads until it is confirmed.
+    pub download_offer: Option<DownloadOffer>,
 
     /// Display names of the required AI models that aren't installed yet (empty
     /// ⇒ all present). Drives the standing "models missing" banner shown above
@@ -146,6 +149,7 @@ impl App {
             downloading: false,
             download_requested: false,
             download: None,
+            download_offer: None,
             missing_models: Vec::new(),
             status_error: false,
         }
@@ -380,6 +384,20 @@ impl App {
             }
             return;
         }
+        if self.download_offer.is_some() {
+            match code {
+                KeyCode::Enter | KeyCode::Char('y' | 'Y') => {
+                    self.download_offer = None;
+                    self.request_download();
+                }
+                KeyCode::Esc | KeyCode::Char('n' | 'N' | 'q') => {
+                    self.download_offer = None;
+                    self.status = "Model download cancelled — nothing was downloaded.".to_string();
+                }
+                _ => {}
+            }
+            return;
+        }
         if self.input_active {
             self.on_key_input(code);
             return;
@@ -434,7 +452,7 @@ impl App {
             // Download the AI models the full-ML scan needs — GLOBAL (any tab),
             // so it's reachable from the first-run welcome screen and every tab's
             // standing "models missing" banner, not just Settings.
-            KeyCode::Char('D') => self.request_download(),
+            KeyCode::Char('D') => self.offer_download(),
             _ => {}
         }
     }
@@ -460,14 +478,30 @@ impl App {
         self.reload_requested = true;
     }
 
-    /// Arms an AI-model download (global `D`). Refused while another download or a scan runs.
-    fn request_download(&mut self) {
+    /// Opens the download consent prompt (global `D`). Refused while another download or a scan runs.
+    fn offer_download(&mut self) {
+        if self.download_blocked() {
+            return;
+        }
+        self.download_offer = Some(crate::models::download_offer());
+        self.show_help = false;
+    }
+
+    fn download_blocked(&mut self) -> bool {
         if self.downloading {
             self.status = "A model download is already running…".to_string();
-            return;
+            return true;
         }
         if self.scanning {
             self.status = "Finish the current scan before downloading models…".to_string();
+            return true;
+        }
+        false
+    }
+
+    /// Arms the AI-model download the user just confirmed.
+    fn request_download(&mut self) {
+        if self.download_blocked() {
             return;
         }
         self.downloading = true;
@@ -2027,6 +2061,7 @@ mod tests {
         let mut app = app_with_files(0);
         app.tab = Tab::Settings;
         app.on_key(KeyCode::Char('D'), KeyModifiers::SHIFT);
+        app.on_key(KeyCode::Enter, KeyModifiers::NONE);
         assert!(
             app.download_requested,
             "D on Settings arms a model download"
@@ -2049,6 +2084,52 @@ mod tests {
         );
     }
 
+    #[test]
+    fn d_asks_before_downloading_and_esc_or_n_downloads_nothing() {
+        for cancel in [KeyCode::Esc, KeyCode::Char('n'), KeyCode::Char('N')] {
+            let mut app = app_with_files(0);
+            app.on_key(KeyCode::Char('D'), KeyModifiers::SHIFT);
+            let offer = app
+                .download_offer
+                .clone()
+                .expect("D opens the consent prompt");
+            assert_eq!(offer.models.len(), 4, "every model D installs is named");
+            assert!(
+                offer.bytes > 1_000_000_000,
+                "the prompt states the real size"
+            );
+            assert!(!app.download_requested && !app.downloading && app.download.is_none());
+            for unrelated in [
+                KeyCode::Char('D'),
+                KeyCode::Char('s'),
+                KeyCode::Tab,
+                KeyCode::Char('1'),
+            ] {
+                app.on_key(unrelated, KeyModifiers::NONE);
+            }
+            assert!(app.download_offer.is_some() && !app.download_requested);
+            assert!(
+                app.browser.is_none() && app.tab == Tab::Library,
+                "the prompt is modal"
+            );
+            app.on_key(cancel, KeyModifiers::NONE);
+            assert!(app.download_offer.is_none(), "{cancel:?} closes the prompt");
+            assert!(
+                !app.download_requested && !app.downloading,
+                "{cancel:?} downloads nothing"
+            );
+            assert!(!app.should_quit, "{cancel:?} cancels, it does not quit");
+        }
+        let mut app = app_with_files(0);
+        app.on_key(KeyCode::Char('D'), KeyModifiers::SHIFT);
+        app.on_key(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert!(app.should_quit, "Ctrl-C still quits from the prompt");
+        let mut app = app_with_files(0);
+        app.scanning = true;
+        app.on_key(KeyCode::Char('D'), KeyModifiers::SHIFT);
+        assert!(app.download_offer.is_none(), "no offer while a scan runs");
+    }
+
     /// The install gauge state: `DownloadProgress` advances the bar + label,
     /// the final 100/done flips `done`, and the worker's terminal `Done` clears
     /// the gauge — the exact lifecycle `ui.rs` renders.
@@ -2056,6 +2137,7 @@ mod tests {
     fn download_progress_drives_and_clears_the_gauge() {
         let mut app = app_with_files(0);
         app.on_key(KeyCode::Char('D'), KeyModifiers::SHIFT);
+        app.on_key(KeyCode::Char('y'), KeyModifiers::NONE);
         assert_eq!(app.download.as_ref().unwrap().percent, 0);
 
         let label = "arcface · 182/271 MB · 3.4 MB/s · model 2/9";
@@ -2112,6 +2194,11 @@ mod tests {
             let mut app = app_with_files(0);
             app.switch_tab(tab);
             app.on_key(KeyCode::Char('D'), KeyModifiers::SHIFT);
+            assert!(
+                app.download_offer.is_some(),
+                "{tab:?}: D must offer the download"
+            );
+            app.on_key(KeyCode::Enter, KeyModifiers::NONE);
             assert!(
                 app.download_requested,
                 "{tab:?}: D must arm a download from any tab"

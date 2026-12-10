@@ -80,6 +80,9 @@ pub fn render(f: &mut Frame, app: &App) {
     if app.input_active {
         render_input(f, app, area);
     }
+    if let Some(offer) = &app.download_offer {
+        render_download_offer(f, offer, area);
+    }
 }
 
 /// Header: brand and numbered tabs on row 0, then a hairline with a gold underline under the active tab.
@@ -1067,7 +1070,11 @@ fn render_key_bar(f: &mut Frame, app: &App, area: Rect) {
 
     // The `press ? for all keys` tail is for the normal tab views only — modal
     // states already pin their own keys and need the full width.
-    let modal = app.show_help || app.input_active || app.browser.is_some() || app.search_active;
+    let modal = app.show_help
+        || app.input_active
+        || app.browser.is_some()
+        || app.search_active
+        || app.download_offer.is_some();
     const TAIL_W: u16 = 22;
     if !modal && area.width > 40 + TAIL_W {
         let parts =
@@ -1100,6 +1107,9 @@ fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             ("Esc", "close help"),
             ("Ctrl-C", "quit"),
         ];
+    }
+    if app.download_offer.is_some() {
+        return vec![("Enter", "download"), ("Esc", "cancel"), ("Ctrl-C", "quit")];
     }
     if app.input_active {
         return vec![
@@ -1476,6 +1486,75 @@ fn render_input(f: &mut Frame, app: &App, area: Rect) {
         Paragraph::new(Text::from(lines)).block(overlay_block("Scan folder")),
         popup,
     );
+}
+
+/// The consent prompt `D` opens: what downloads, how big, from where, and that it is once. Copy follows the
+/// macOS app's model sheets.
+fn render_download_offer(f: &mut Frame, offer: &crate::models::DownloadOffer, area: Rect) {
+    let w = 64.min(area.width.saturating_sub(4)).max(24);
+    let inner = w.saturating_sub(2) as usize;
+    let text = |s: &str, color: Color| -> Vec<Line<'static>> {
+        wrap_words(s, inner)
+            .into_iter()
+            .map(|row| Line::from(Span::styled(row, Style::default().fg(color))))
+            .collect()
+    };
+    let mut lines = text(
+        "FileID needs these AI models to tag and search your files:",
+        FG,
+    );
+    for name in &offer.models {
+        lines.push(Line::from(vec![
+            Span::styled("  • ", Style::default().fg(GOLD)),
+            Span::styled(
+                truncate(name, inner.saturating_sub(4)),
+                Style::default().fg(SECONDARY),
+            ),
+        ]));
+    }
+    lines.push(Line::from(""));
+    lines.extend(text(
+        &format!(
+            "About {}. It downloads once from the internet (huggingface.co) and then works without a connection.",
+            display::file_size(offer.bytes)
+        ),
+        FG,
+    ));
+    lines.extend(text(
+        "The AI runs on this computer. Your files never leave it.",
+        DIM,
+    ));
+    lines.push(Line::from(""));
+    lines.extend(text("Enter / y download · Esc / n cancel", FAINT));
+    let h = (lines.len() as u16 + 2).min(area.height);
+    let popup = centered(area, w, h);
+    overlay_bg(f, popup);
+    f.render_widget(
+        Paragraph::new(Text::from(lines)).block(overlay_block("Download AI models?")),
+        popup,
+    );
+}
+
+/// Greedy word wrap by character count; a word longer than `width` is cut.
+fn wrap_words(s: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut rows = Vec::new();
+    let mut row = String::new();
+    for word in terminal_text(s).split_whitespace() {
+        let word = truncate(word, width);
+        let len = row.chars().count();
+        if len > 0 && len + 1 + word.chars().count() > width {
+            rows.push(std::mem::take(&mut row));
+        }
+        if !row.is_empty() {
+            row.push(' ');
+        }
+        row.push_str(&word);
+    }
+    if !row.is_empty() || rows.is_empty() {
+        rows.push(row);
+    }
+    rows
 }
 
 /// A plain-language context strip under the tabs: left description spans, with an
@@ -1903,6 +1982,16 @@ mod tests {
         assert_eq!(basename("/a/b/c.txt"), "c.txt");
         assert_eq!(basename("C:\\a\\b\\c.txt"), "c.txt");
         assert_eq!(basename("noslash"), "noslash");
+    }
+
+    #[test]
+    fn wrap_words_fills_rows_without_splitting_words() {
+        assert_eq!(
+            wrap_words("one two three four", 9),
+            vec!["one two", "three", "four"]
+        );
+        assert_eq!(wrap_words("abcdefghij", 4), vec!["abc…"]);
+        assert_eq!(wrap_words("", 10), vec![""]);
     }
 
     #[test]
