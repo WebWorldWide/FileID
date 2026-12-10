@@ -174,7 +174,7 @@ pub fn folder_prototypes(files: &[SemanticFile], min_files: usize) -> Vec<Folder
             out.push(FolderPrototype { path, centroid, name_tokens });
         }
     }
-    crate::util::sort::sort_by(&mut out, |a, b| a.path.cmp(&b.path));
+    out.sort_by(|a, b| a.path.cmp(&b.path));
     out
 }
 
@@ -329,7 +329,7 @@ fn semantic_classify_profiled(
                             .filter(|t| *t > 0.0)
                             .collect();
                         if !times.is_empty() {
-                            crate::util::sort::sort_by(&mut times, |a, b| a.total_cmp(b));
+                            times.sort_by(|a, b| a.total_cmp(b));
                             let (year, month) =
                                 super::restructure::year_month(times[times.len() / 2]);
                             base = format!("{} {}", super::restructure::month_name(month), year);
@@ -593,7 +593,7 @@ fn tag_frequencies(files: &[&SemanticFile]) -> HashMap<String, usize> {
 
 fn vocab_from_freq(freq: &HashMap<String, usize>, cap: usize) -> HashMap<String, usize> {
     let mut ranked: Vec<(&String, &usize)> = freq.iter().collect();
-    crate::util::sort::sort_by(&mut ranked, |a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    ranked.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
     ranked
         .into_iter()
         .take(cap)
@@ -654,12 +654,11 @@ fn time_features(time_unix: f64) -> [f32; 5] {
 
 /// The `k` most similar neighbours, most similar first, ties by index.
 fn top_k_neighbours(mut hits: Vec<Neighbor>, k: usize) -> Vec<Neighbor> {
-    let cmp = |a: &Neighbor, b: &Neighbor| b.similarity.total_cmp(&a.similarity).then_with(|| a.idx.cmp(&b.idx));
     if hits.len() > k {
-        hits.select_nth_unstable_by(k, cmp);
+        hits.select_nth_unstable_by(k, super::identity_clustering::compare_neighbors);
         hits.truncate(k);
     }
-    hits.sort_by(cmp);
+    hits.sort_by(super::identity_clustering::compare_neighbors);
     // `truncate` keeps the capacity of every candidate scored, so a library of lists would each hold the whole candidate vector.
     hits.shrink_to_fit();
     hits

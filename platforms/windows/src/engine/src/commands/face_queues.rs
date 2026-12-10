@@ -241,7 +241,7 @@ fn merges(people: &[Person], blocked: &HashSet<(i64, i64)>, files: &HashMap<i64,
             out.push(MergeRow { keep: keep.id, other: other.id, score: round4(score) });
         }
     }
-    crate::util::sort::sort_by(&mut out, |x, y| y.score.total_cmp(&x.score).then(x.keep.cmp(&y.keep)).then(x.other.cmp(&y.other)));
+    out.sort_by(|x, y| y.score.total_cmp(&x.score).then(x.keep.cmp(&y.keep)).then(x.other.cmp(&y.other)));
     out.truncate(MAX_MERGES);
     out
 }
@@ -395,7 +395,7 @@ fn split_of(person: &Person, big: bool, settings: &QueueSettings) -> Option<Spli
         parts[*group].push(member);
     }
     for part in &mut parts {
-        crate::util::sort::sort_by(part, |a, b| b.quality.total_cmp(&a.quality).then(a.face.cmp(&b.face)));
+        part.sort_by(|a, b| b.quality.total_cmp(&a.quality).then(a.face.cmp(&b.face)));
     }
     let holds = |part: &Vec<&Member>| person.representative.is_some_and(|rep| part.iter().any(|member| member.face == rep));
     let keep_index = if holds(&parts[0]) {
@@ -529,7 +529,7 @@ pub(crate) fn refresh(conn: &Connection, model: &str, processing: &str, settings
     }
     let total_faces: usize = people.iter().map(|person| person.members.len()).sum();
     let mut splits = offerable_splits(conn, people.iter(), total_faces, settings)?;
-    crate::util::sort::sort_by(&mut splits, |x, y| x.score.total_cmp(&y.score).then(x.person.cmp(&y.person)));
+    splits.sort_by(|x, y| x.score.total_cmp(&y.score).then(x.person.cmp(&y.person)));
     splits.truncate(MAX_SPLITS);
     for row in &splits {
         store_split(conn, row, &namespace, split_created.get(&row.person).copied().unwrap_or(at))?;

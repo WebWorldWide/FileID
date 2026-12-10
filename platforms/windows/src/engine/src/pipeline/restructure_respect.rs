@@ -276,7 +276,7 @@ pub fn loose_event_destinations(
         .map(|f| (f, f.date_unix()))
         .filter(|(_, t)| *t >= super::restructure::MIN_PLAUSIBLE_UNIX)
         .collect();
-    crate::util::sort::sort_by(&mut loose, |a, b| a.1.total_cmp(&b.1).then(a.0.file_id.cmp(&b.0.file_id)));
+    loose.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.file_id.cmp(&b.0.file_id)));
     let mut groups: Vec<Vec<(&FileForClassify, f64)>> = Vec::new();
     for item in loose {
         match groups.last_mut() {
@@ -343,7 +343,7 @@ pub fn event_spans(files: &[FileForClassify], root: &Path) -> Vec<EventSpan> {
             if values.len() < 5 {
                 return None;
             }
-            crate::util::sort::sort_by(&mut values, |a, b| a.total_cmp(b));
+            values.sort_by(|a, b| a.total_cmp(b));
             let lo = values[((values.len() - 1) as f64 * 0.1) as usize];
             let hi = values[((values.len() - 1) as f64 * 0.9) as usize];
             if hi - lo > 4.0 * 86_400.0 {
@@ -358,11 +358,11 @@ pub fn event_spans(files: &[FileForClassify], root: &Path) -> Vec<EventSpan> {
                     Some((p, role))
                 })
                 .collect();
-            crate::util::sort::sort_by(&mut format_folders, |a, b| a.0.cmp(&b.0));
+            format_folders.sort_by(|a, b| a.0.cmp(&b.0));
             Some(EventSpan { folder: root.join(&top), start: lo, end: hi, format_folders })
         })
         .collect();
-    crate::util::sort::sort_by(&mut spans, |a, b| a.start.total_cmp(&b.start));
+    spans.sort_by(|a, b| a.start.total_cmp(&b.start));
     spans
 }
 
@@ -410,7 +410,7 @@ pub fn apply(proposed: Vec<ProposedMove>, files: &[FileForClassify], root: &Path
     let loose = loose_event_destinations(&unmatched, root, 8.0 * 3_600.0, 5, &civil_time::Local);
     let mut index_by_id: HashMap<i64, usize> = kept.iter().enumerate().map(|(i, m)| (m.file_id, i)).collect();
     let mut loose_ids: Vec<&i64> = loose.keys().collect();
-    crate::util::sort::sort(&mut loose_ids);
+    loose_ids.sort();
     for id in loose_ids {
         let (Some(file), Some((target, reason))) = (kinds.get(id), loose.get(id)) else { continue };
         if file.source == *target {

@@ -377,13 +377,16 @@ fn load_all(path: &Path, hardware: &str) -> Store {
 
 pub fn load_in(path: &Path, hardware: &str) -> BTreeMap<String, ModelBenchmark> {
     let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    load_all(path, hardware).into_iter().filter(|(_, b)| b.hardware == hardware).collect()
+    let mut store = load_all(path, hardware);
+    store.retain(|_, b| b.hardware == hardware);
+    store
 }
 
 /// Results from other hardware are dropped.
 pub fn save_in(path: &Path, model: &str, benchmark: ModelBenchmark, hardware: &str) -> Result<()> {
     let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut store: Store = load_all(path, hardware).into_iter().filter(|(_, b)| b.hardware == hardware).collect();
+    let mut store = load_all(path, hardware);
+    store.retain(|_, b| b.hardware == hardware);
     store.insert(model.to_owned(), benchmark);
     write_store(path, &store)
 }

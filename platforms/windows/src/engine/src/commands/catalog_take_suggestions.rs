@@ -82,7 +82,7 @@ pub(super) fn discover(
     }
     finished.extend(active);
     finished.retain(|group| group.members.len() >= 2);
-    crate::util::sort::sort_by(&mut finished, |left, right| {
+    finished.sort_by(|left, right| {
         right.latest_time.total_cmp(&left.latest_time)
             .then_with(|| left.members[0].file_id.cmp(&right.members[0].file_id))
     });

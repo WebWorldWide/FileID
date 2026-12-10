@@ -104,7 +104,7 @@ impl Cache {
                 .iter()
                 .map(|(vector, entry)| (entry.clone(), crate::util::vector_math::squared_l2(vector, query))),
         );
-        crate::util::sort::sort_by(&mut candidates, |a, b| a.1.total_cmp(&b.1).then(a.0.file_id.cmp(&b.0.file_id)));
+        candidates.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.file_id.cmp(&b.0.file_id)));
         candidates.truncate(wanted);
         candidates
     }
@@ -498,7 +498,7 @@ impl CatalogIndex {
         }
         finish_keyword(&mut keyword, &mut keyword_job)?;
         if judging {
-            crate::util::sort::sort_by(&mut visual, |a, b| b.1.total_cmp(&a.1).then(a.0.file_id.cmp(&b.0.file_id)));
+            visual.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.file_id.cmp(&b.0.file_id)));
         }
         let weak_visual: Option<std::collections::HashSet<i64>> =
             judging.then(|| visual.iter().filter(|(_, margin)| !search_strength::is_strong(*margin)).map(|(hit, _)| hit.file_id).collect());
@@ -557,7 +557,7 @@ impl CatalogIndex {
                 scored.push((crate::util::vector_math::squared_l2(&vector, query), row.get(0)?));
             }
         }
-        crate::util::sort::sort_by(&mut scored, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        scored.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         scored.truncate(wanted);
         let mut stmt = tx.prepare("SELECT embedding FROM clip_embeddings WHERE file_id=?1 AND model=?2")?;
         let mut nearest = Vec::with_capacity(scored.len());

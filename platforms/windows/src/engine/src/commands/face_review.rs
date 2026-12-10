@@ -351,7 +351,7 @@ pub(crate) fn assess(
                 .filter(|receiver| receiver.centroid.len() == vector.len())
                 .map(|receiver| Scored { person: receiver.person, score: dot(&vector, &receiver.centroid), unknown: receiver.unknown })
                 .collect();
-            crate::util::sort::sort_by(&mut scored, |a, b| b.score.total_cmp(&a.score).then(a.person.cmp(&b.person)));
+            scored.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.person.cmp(&b.person)));
             let mut barred: HashSet<i64> = people.iter().filter(|receiver| receiver.unknown).map(|receiver| receiver.person).collect();
             barred.extend(same_file_owners(conn, face, file)?);
             barred.extend(constraint_owners(conn, file, &bbox)?);
@@ -367,7 +367,7 @@ pub(crate) fn assess(
         candidate.scored.iter().find(|entry| !candidate.barred.contains(&entry.person)).map(|entry| entry.score)
     };
     let mut ordered: Vec<(Option<f64>, Candidate)> = candidates.into_iter().map(|candidate| (lead(&candidate), candidate)).collect();
-    crate::util::sort::sort_by(&mut ordered, |(a, x), (b, y)| match (a, b) {
+    ordered.sort_by(|(a, x), (b, y)| match (a, b) {
         (Some(a), Some(b)) => b.total_cmp(a).then(x.face.cmp(&y.face)),
         (Some(_), None) => std::cmp::Ordering::Less,
         (None, Some(_)) => std::cmp::Ordering::Greater,

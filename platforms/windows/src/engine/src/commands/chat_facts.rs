@@ -855,7 +855,7 @@ pub(crate) fn containing_folders_note(conn: &Connection, folder: &str, root: Opt
         return Ok(None);
     }
     let mut found: Vec<(String, i64)> = found.into_iter().collect();
-    crate::util::sort::sort_by(&mut found, |a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let places: Vec<String> = found.iter().take(3).map(|(holder, count)| format!("{holder} ({})", count_noun(*count, "file", "files"))).collect();
     Ok(Some(format!("Folders with “{name}” in their name: {}. Ask about one by its full name.", places.join(", "))))
 }

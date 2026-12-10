@@ -21,7 +21,7 @@ pub(crate) fn page(conn: &Connection, request: &CatalogRequest) -> Result<Catalo
     let offset = request.offset.unwrap_or(0).max(0) as usize;
     let mut groups = dupes::similar_groups(conn, threshold, || false)?.unwrap_or_default();
     drop_byte_identical(conn, &mut groups)?;
-    crate::util::sort::sort_by(&mut groups, |a, b| b.len().cmp(&a.len()).then(a[0].cmp(&b[0])));
+    groups.sort_by(|a, b| b.len().cmp(&a.len()).then(a[0].cmp(&b[0])));
     let mut result = response(&request.request_id, "ok", None);
     result.similar_group_total = Some(groups.len() as i64);
     result.similar_groups = Some(

@@ -272,7 +272,7 @@ pub(crate) fn rank(candidates: Vec<Candidate>, criteria: &str, known: &KnownPeop
             (index, ranked)
         })
         .collect();
-    crate::util::sort::sort_by(&mut ranked, |a, b| b.1.score.total_cmp(&a.1.score).then(a.0.cmp(&b.0)));
+    ranked.sort_by(|a, b| b.1.score.total_cmp(&a.1.score).then(a.0.cmp(&b.0)));
     ranked.into_iter().map(|(_, ranked)| ranked).collect()
 }
 
@@ -462,7 +462,7 @@ pub(crate) fn load(conn: &Connection, scope: &[i64], root: Option<&super::roots:
         .query_map([&ids], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
         .collect::<fileid_sqlite::Result<_>>()?;
     rows.retain(|row| root.is_none_or(|root| root.contains(&row.1)));
-    crate::util::sort::sort_by_key(&mut rows, |row| order[&row.0]);
+    rows.sort_by_key(|row| order[&row.0]);
     let mut tags: HashMap<i64, Vec<String>> = HashMap::new();
     let mut statement = conn.prepare("SELECT file_id,tag FROM tags WHERE source IN ('auto','user','vlm') AND file_id IN (SELECT value FROM json_each(?1)) ORDER BY file_id,tag")?;
     for row in statement.query_map([&ids], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))? {

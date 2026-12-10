@@ -164,7 +164,7 @@ impl Run<'_> {
                         .collect()
                 })
                 .unwrap_or_default();
-            crate::util::sort::sort(&mut dirs);
+            dirs.sort();
             dirs.truncate(SIBLING_FOLDERS);
             self.sibling_dirs.insert(grandparent.clone(), dirs);
         }

@@ -162,7 +162,7 @@ pub fn rank(mut groups: Vec<CatalogTakeAutoGroup>, newest: f64) -> Vec<CatalogTa
         let age_days = (newest - g.captured_at).max(0.0) / 86_400.0;
         0.6 * size + 0.4 * 0.5f64.powf(age_days / 14.0)
     };
-    crate::util::sort::sort_by(&mut groups, |a, b| {
+    groups.sort_by(|a, b| {
         (a.status == "skipped")
             .cmp(&(b.status == "skipped"))
             .then(value(b).total_cmp(&value(a)))
@@ -597,7 +597,7 @@ fn measure(row: &FileRow, faces: &mut dyn TakeFaceAnalyzer) -> Option<(Signals, 
 }
 
 fn finish(job: ScoreJob, mut measured: Vec<(i64, Option<(Signals, bool)>)>) -> Scored {
-    crate::util::sort::sort_by_key(&mut measured, |(id, _)| *id);
+    measured.sort_by_key(|(id, _)| *id);
     let mut signals: HashMap<i64, Signals> = job.cached;
     let mut fresh = Vec::new();
     for (id, value) in measured {

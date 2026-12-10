@@ -421,7 +421,7 @@ fn match_prior_identities(
             overlap_candidates.push((overlap, *prior_id, cluster_id));
         }
     }
-    crate::util::sort::sort_by(&mut overlap_candidates, |a, b| {
+    overlap_candidates.sort_by(|a, b| {
         b.0.cmp(&a.0)
             .then_with(|| a.1.cmp(&b.1))
             .then_with(|| a.2.cmp(&b.2))
@@ -468,7 +468,7 @@ fn match_prior_identities(
             }
         }
     }
-    crate::util::sort::sort_by(&mut centroid_candidates, |a, b| {
+    centroid_candidates.sort_by(|a, b| {
         b.0.total_cmp(&a.0)
             .then_with(|| a.1.cmp(&b.1))
             .then_with(|| a.2.cmp(&b.2))
@@ -549,7 +549,7 @@ fn reusable_person_ids(
         }
     }
     let mut ranked: Vec<(usize, i32, i64)> = overlap.into_iter().map(|((cluster, owner), count)| (count, cluster, owner)).collect();
-    crate::util::sort::sort_by(&mut ranked, |a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    ranked.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
     for (_, cluster, owner) in ranked {
         if !reused.contains_key(&cluster) && !taken.contains(&owner) {
             taken.insert(owner);

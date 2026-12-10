@@ -1752,7 +1752,7 @@ fn persist_manual_merge_constraint(
             contradictory_keys.push((person_a, person_b));
         }
     }
-    contradictory_keys.sort_unstable();
+    crate::util::sort::sort(&mut contradictory_keys);
     contradictory_keys.dedup();
     for (person_a, person_b) in contradictory_keys {
         tx.execute(
@@ -2775,7 +2775,7 @@ pub(crate) async fn handle_find_merge_suggestions(
             .enumerate()
             .filter_map(|(index, candidate)| is_fragment_pair(candidate).then_some(index))
             .collect();
-        crate::util::sort::sort_by(&mut evidence_candidates, |&a, &b| {
+        evidence_candidates.sort_by(|&a, &b| {
             candidates[b]
                 .similarity
                 .total_cmp(&candidates[a].similarity)
@@ -2858,7 +2858,7 @@ pub(crate) async fn handle_find_merge_suggestions(
         }
         drop(conn);
 
-        crate::util::sort::sort_by(&mut candidates, |a, b| {
+        candidates.sort_by(|a, b| {
             b.corroborated
                 .cmp(&a.corroborated)
                 .then_with(|| is_fragment_pair(b).cmp(&is_fragment_pair(a)))

@@ -960,7 +960,7 @@ pub(super) fn copy(movie: &Movie, source: &Path, spec: &CopySpec, stage: &File, 
             order.push((at, number, index));
         }
     }
-    crate::util::sort::sort_by(&mut order, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let bytes_of = |number: usize, index: usize| -> u64 {
         let (first, count) = chunks[number][index];
         outs[number].samples()[first..first + count].iter().map(|s| u64::from(s.size)).sum()
@@ -1154,7 +1154,7 @@ pub(super) fn matroska_input(movie: &Movie, spec: &CopySpec) -> Result<MatroskaI
             ));
         }
     }
-    crate::util::sort::sort_by_key(&mut ordered, |(decode, _)| *decode);
+    ordered.sort_by_key(|(decode, _)| *decode);
     let shift_ns = i64::try_from(lowest).context("A timestamp is out of range")?;
     Ok(MatroskaInput {
         tracks,

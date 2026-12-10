@@ -750,7 +750,7 @@ fn document_hits_scan(conn: &Connection, wanted: &[f32]) -> Result<Vec<CatalogHi
         .filter_map(std::result::Result::ok)
         .filter(|(score, _)| score.is_finite() && *score >= BGE_FLOOR)
         .collect();
-    crate::util::sort::sort_by(&mut scored, |a, b| b.0.total_cmp(&a.0).then(a.1.file_id.cmp(&b.1.file_id)));
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.file_id.cmp(&b.1.file_id)));
     Ok(scored.into_iter().take(BGE_RESULTS).map(|(_, hit)| hit).collect())
 }
 
@@ -974,7 +974,7 @@ pub(crate) fn fuse(lists: Vec<Vec<CatalogHit>>) -> Vec<CatalogHit> {
         }
     }
     let mut order: Vec<usize> = (0..ranked.len()).collect();
-    crate::util::sort::sort_by(&mut order, |a, b| ranked[*b].1.total_cmp(&ranked[*a].1).then(a.cmp(b)));
+    order.sort_by(|a, b| ranked[*b].1.total_cmp(&ranked[*a].1).then(a.cmp(b)));
     let mut slots: Vec<Option<CatalogHit>> = ranked.into_iter().map(|(hit, _)| Some(hit)).collect();
     order.into_iter().filter_map(|index| slots[index].take()).collect()
 }
