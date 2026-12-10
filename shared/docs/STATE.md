@@ -1,5 +1,29 @@
 # FileID — State
 
+## 2026-12-10 — Photo scans make fewer, steadier large allocations: footprint −12%, CPU lower (`agent/jpeg-footprint`)
+
+- **Where the footprint went.** A tracing allocator on the 723-file Sony ARW folder (copied from Adlon to the internal SSD) logged every allocation ≥ 512 KiB. The JPEG decoder's output was *not* the cache problem: 721 frames reused just 13 blocks, the frames in flight at once (about 320 MB live at half scale). What filled malloc's large cache was head reads grown by doubling (`exif_from_head`: 3,185 reallocations up to 8 MiB for each 4 MiB head; `read_image_head` for the JPEG reservation: 1,275 more, reading the same 4 MiB again), RAW preview buffers of a different size per file (382), and 44 portrait frames copied by `apply_exif_orientation`.
+- **Changes.**
+  - Head reads (`read_head`/`extend_head` in `pipeline/decode.rs`) allocate once at their final size: EXIF head, JPEG reservation head, RAW head, MPF head, capture-time head.
+  - A file too large to pre-read has its 4 MiB head read once in `predecode_one`; the EXIF fields, the scaled-JPEG reservation and the HEIF reservation all come from it, and it is dropped before the decode.
+  - RAW preview buffers are reserved at the next power of two, so freed ones fit the next preview.
+  - `fileid-jpeg` appends output rows instead of `vec![0; total]` (malloc no longer clears the frame first), and `decode_oriented` writes each pixel to its upright place, so a turned photo needs no second frame. The engine's scaled, full and MPF-preview JPEG paths use it; CMYK and fileid-image fallbacks still turn afterwards.
+- **Measured** (M1 Pro, isolated state, no models, 3 alternating pairs, load 2.6–8.7):
+
+  | | main | this branch |
+  |---|---:|---:|
+  | Peak footprint (`time -l`) | 791 / 815 / 826 MB | 708 / 721 / 689 MB |
+  | Peak RSS | 821 / 845 / 857 MB | 736 / 748 / 716 MB |
+  | Wall | 4.35 / 4.16 / 4.14 s | 4.02 / 4.05 / 4.02 s |
+  | User CPU | 36.32 / 36.44 / 36.39 s | 36.13 / 35.99 / 35.97 s |
+  | System CPU | 2.23 / 1.78 / 1.71 s | 1.16 / 1.15 / 1.16 s |
+  | Engine binary | 18,790,432 B | 18,790,256 B |
+
+  Earlier pairs during the work, at load up to 55, ranged 554–732 MB against 755–806 MB.
+- **Same results.** All 723 catalog rows identical on every column (content hash, dHash, aesthetic, camera, capture time, GPS, failures) in all three pairs. A build that hashed every decoded frame gave identical width, height and pixels for all 721 frames against main. New test `fileid-jpeg/tests/orientation.rs` checks all 8 orientations at every scale against the upright decode turned the way `fileid_image::Image::oriented` does.
+- **Not done, and why.** A smaller DCT scale per consumer would change catalog rows: the aesthetic score uses the decoded size, dHash samples the decoded frame, and faces need the 2048 px floor. A pooled frame buffer would add nothing: malloc already reuses the frame blocks. With `MallocLargeCache=0` main and this branch both peak at 307–340 MB, so about 380 MB is still cache, most likely blocks left from the JPEG half of the folder (5 MiB MPF frames, 14–20 MiB pre-reads) that the ARW half's 23 MiB frames cannot reuse.
+- Adlon stayed mounted read-only; the folder's stat manifest was identical before and after.
+
 ## 2026-12-09 — fileid-http timed on the live Hugging Face CDN (`agent/live-download`)
 
 - **What.** `shared/bench` `new_http` (fileid-http as merged in #412) against `old_http` (reqwest 0.12, HTTP/1.1), downloading `Xenova/clip-vit-base-patch32` `onnx/vision_model.onnx` at its pinned revision (351,685,709 bytes, a file the app fetches) from the `us.aws.cdn.hf.co` URL the `resolve` link redirects to. Alternating order, M1 Pro on a home connection of about 280 Mbit/s, system trust roots.

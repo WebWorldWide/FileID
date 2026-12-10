@@ -5907,3 +5907,14 @@ The apps vary Archivo by weight only, never by width, and the width axis's glyph
 **Why not SwiftPM's own `default.metallib`.** SwiftPM already compiles MLX's Metal sources into `mlx-swift_Cmlx.bundle` (2.4 MB library, 4.6 MB bundle), and MLX finds it from the app layout, so the cmake step could have gone entirely. It was tried first and dropped: SwiftPM compiles with the Metal compiler's default fast math, MLX's cmake passes `-fno-fast-math`, and the difference shows. `RamPlusKernelTests`' LayerNorm bit-identity test fails against it, and on 983 Adlon photos it changed 8–12 tag sets per scan against the full library, where full against full changed 1–2. The JIT-mode cmake library passes both kernel tests and changes 0–3 against full (full against full: 4 in that series). The app now leaves the Cmlx bundle out: MLX reads `mlx.metallib` beside the dylib first and never opens it.
 
 **FileIDAppleKit exports only `fileid_*`.** fileidd binds the 50 `fileid_apple_*` functions it declares in `ffi.rs`; the dylib exported 28,405 symbols. Exporting only `_fileid_*` lets the linker drop code nothing reaches, and the release dylib is now stripped like fileidd: 52.0 MB → 24.3 MB. The app binary gets the same `strip -x` (26.2 → 9.7 MB with `strip -S` before); release.sh, testflight.sh and CI all strip through `assemble_app.sh` now.
+
+## 2026-12-10 — Photo decodes allocate once per buffer, and JPEGs turn upright while they decode (`agent/jpeg-footprint`)
+
+**Context.** `NEXT.md` blamed the scan's leftover footprint on the JPEG decoder's 23 MiB output. A tracing allocator showed otherwise: the 721 outputs of the 723-file ARW folder reused 13 blocks. The cache filled with what changed size from file to file: 4 MiB head reads grown by doubling to 8 MiB (4,460 reallocations, 13.5 GiB moved), the same head read twice for JPEGs, RAW previews of every size, and a second frame for each portrait photo.
+
+**Decision.** Read each head once, at its final size; reserve RAW preview buffers at the next power of two; append the decoder's output rows instead of having malloc clear the frame; add `fileid_jpeg::decode_oriented`, which writes each pixel to its upright place. Result on the folder (3 alternating pairs): footprint 689–721 against 791–826 MB, peak RSS −100 MB, wall 4.02–4.05 against 4.14–4.35 s, system CPU 1.15 against 1.7–2.2 s, user CPU 0.3 s lower, binary 176 B smaller; catalog rows and all 721 decoded frames identical.
+
+**Power-of-two preview buffers.** Over 4 pairs against exact sizes: footprint lower in 3 of 4 (median 663 against 691 MB), user CPU lower in 3 of 4, wall within noise. A 4.5 MB preview holds an 8 MiB block, but pages it never touches are not resident.
+
+**Not taken.** A per-consumer DCT scale changes the aesthetic score and dHash (both read the decoded frame) and would drop faces under the 2048 px floor. A pooled frame buffer duplicates what malloc's cache already does for same-size frames.
+
