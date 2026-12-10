@@ -824,7 +824,7 @@ pub(crate) fn unreadable_reasons(conn: &Connection, root: Option<&RootScope>, ki
         *reasons.entry(if reason.is_empty() { "No reason was recorded".to_owned() } else { reason.to_owned() }).or_default() += 1;
     }
     let mut reasons: Vec<(String, i64)> = reasons.into_iter().collect();
-    reasons.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    crate::util::sort::sort_by(&mut reasons, |a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let listed = reasons.iter().take(5).map(|(reason, files)| format!("“{reason}” ({})", count_noun(*files, "file", "files"))).collect::<Vec<_>>().join(", ");
     let more = if reasons.len() > 5 { format!(" and {} more", reasons.len() - 5) } else { String::new() };
     let count = rows.len() as i64;
@@ -855,7 +855,7 @@ pub(crate) fn containing_folders_note(conn: &Connection, folder: &str, root: Opt
         return Ok(None);
     }
     let mut found: Vec<(String, i64)> = found.into_iter().collect();
-    found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    crate::util::sort::sort_by(&mut found, |a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let places: Vec<String> = found.iter().take(3).map(|(holder, count)| format!("{holder} ({})", count_noun(*count, "file", "files"))).collect();
     Ok(Some(format!("Folders with “{name}” in their name: {}. Ask about one by its full name.", places.join(", "))))
 }

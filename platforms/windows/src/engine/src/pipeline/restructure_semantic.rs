@@ -174,7 +174,7 @@ pub fn folder_prototypes(files: &[SemanticFile], min_files: usize) -> Vec<Folder
             out.push(FolderPrototype { path, centroid, name_tokens });
         }
     }
-    out.sort_by(|a, b| a.path.cmp(&b.path));
+    crate::util::sort::sort_by(&mut out, |a, b| a.path.cmp(&b.path));
     out
 }
 
@@ -329,7 +329,7 @@ fn semantic_classify_profiled(
                             .filter(|t| *t > 0.0)
                             .collect();
                         if !times.is_empty() {
-                            times.sort_by(|a, b| a.total_cmp(b));
+                            crate::util::sort::sort_by(&mut times, |a, b| a.total_cmp(b));
                             let (year, month) =
                                 super::restructure::year_month(times[times.len() / 2]);
                             base = format!("{} {}", super::restructure::month_name(month), year);
@@ -593,7 +593,7 @@ fn tag_frequencies(files: &[&SemanticFile]) -> HashMap<String, usize> {
 
 fn vocab_from_freq(freq: &HashMap<String, usize>, cap: usize) -> HashMap<String, usize> {
     let mut ranked: Vec<(&String, &usize)> = freq.iter().collect();
-    ranked.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    crate::util::sort::sort_by(&mut ranked, |a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
     ranked
         .into_iter()
         .take(cap)

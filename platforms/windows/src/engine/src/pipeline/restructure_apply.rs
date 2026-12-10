@@ -631,7 +631,7 @@ fn prior_undo_journal_backups(path: &Path) -> Result<Vec<PathBuf>> {
         );
         backups.push(entry.path());
     }
-    backups.sort();
+    crate::util::sort::sort(&mut backups);
     Ok(backups)
 }
 

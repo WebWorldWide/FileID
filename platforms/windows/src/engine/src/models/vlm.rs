@@ -229,7 +229,7 @@ fn parse_best_vulkan_device(text: &str) -> Option<String> {
     if devices.len() < 2 {
         return None;
     }
-    devices.sort_by_key(|d| std::cmp::Reverse(d.1));
+    crate::util::sort::sort_by_key(&mut devices, |d| std::cmp::Reverse(d.1));
     let (best_name, best_vram) = &devices[0];
     let (_, second_vram) = &devices[1];
     if best_vram.saturating_sub(*second_vram) >= 2048 {

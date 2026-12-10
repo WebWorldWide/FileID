@@ -340,7 +340,7 @@ fn required_runtime_artifacts(file: &FileEntry) -> Option<Vec<PathBuf>> {
         .filter(|(path, file_type)| file_type.is_file() && std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.len() > 0))
         .map(|(path, _)| path)
         .collect::<Vec<_>>();
-    entries.sort();
+    crate::util::sort::sort(&mut entries);
     required
         .iter()
         .map(|alternatives| {

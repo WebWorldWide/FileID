@@ -128,7 +128,7 @@ pub fn groups(items: &[Item]) -> Vec<Group> {
 pub fn groups_with(items: &[Item], limits: &Thresholds) -> Vec<Group> {
     let aligned = align_sidecar_times(items);
     let mut ordered: Vec<&Item> = aligned.iter().collect();
-    ordered.sort_by(|l, r| {
+    crate::util::sort::sort_by(&mut ordered, |l, r| {
         let by_time = match (l.time, r.time) {
             (Some(a), Some(b)) => a.total_cmp(&b),
             (None, Some(_)) => std::cmp::Ordering::Greater,

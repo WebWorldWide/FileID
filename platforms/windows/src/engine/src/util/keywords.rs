@@ -70,7 +70,7 @@ pub(crate) fn extract(text: &str) -> Vec<(String, f32)> {
     }
 
     let mut out: Vec<(String, f32)> = scores.into_iter().collect();
-    out.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    crate::util::sort::sort_by(&mut out, |a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     out.truncate(MAX_TAGS);
     out
 }

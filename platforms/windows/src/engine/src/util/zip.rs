@@ -175,7 +175,7 @@ where
             );
         }
     }
-    files.sort();
+    crate::util::sort::sort(&mut files);
 
     for relative in &files {
         if let Err(error) = ensure_real_destination_dirs(parent, relative.parent().unwrap_or_else(|| Path::new(""))) {

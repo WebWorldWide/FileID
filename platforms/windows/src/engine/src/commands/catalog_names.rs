@@ -164,7 +164,7 @@ impl Run<'_> {
                         .collect()
                 })
                 .unwrap_or_default();
-            dirs.sort();
+            crate::util::sort::sort(&mut dirs);
             dirs.truncate(SIBLING_FOLDERS);
             self.sibling_dirs.insert(grandparent.clone(), dirs);
         }
@@ -270,7 +270,7 @@ impl Run<'_> {
             let path = Path::new(&dir).join(&member.name).to_string_lossy().into_owned();
             resolved.push(Companion { member, dir, path, row: Some(row) });
         }
-        resolved.sort_by(|a, b| a.member.role.cmp(&b.member.role).then_with(|| a.member.name.cmp(&b.member.name)));
+        crate::util::sort::sort_by(&mut resolved, |a, b| a.member.role.cmp(&b.member.role).then_with(|| a.member.name.cmp(&b.member.name)));
         if !companions::is_group(&resolved.iter().map(|c| c.member.clone()).collect::<Vec<_>>()) {
             self.single(id, file, parent);
             return Ok(());
@@ -557,7 +557,7 @@ fn confirmed_people(conn: &Connection, id: i64, revision: &str, failed: bool) ->
     while let Some(row) = rows.next()? {
         accept(row.get(0)?, row.get(1)?, row.get(2)?);
     }
-    tokens.sort();
+    crate::util::sort::sort(&mut tokens);
     tokens.dedup();
     Ok(tokens)
 }

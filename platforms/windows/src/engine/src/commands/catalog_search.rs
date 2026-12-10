@@ -82,7 +82,7 @@ pub(crate) fn merge(
             }
         }
     }
-    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    crate::util::sort::sort_by(&mut ranked, |a, b| b.1.total_cmp(&a.1));
     select(
         ranked.into_iter().map(|(hit, _)| hit).collect(),
         limit,

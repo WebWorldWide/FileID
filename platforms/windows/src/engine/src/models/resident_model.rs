@@ -51,7 +51,7 @@ pub(crate) fn smaller_installed(requested: &str) -> Vec<String> {
 fn smaller_than(requested: &str, installed: &[(String, u64)]) -> Vec<String> {
     let Some((_, wanted)) = installed.iter().find(|(kind, _)| kind == requested) else { return Vec::new() };
     let mut smaller: Vec<&(String, u64)> = installed.iter().filter(|(_, mb)| mb < wanted).collect();
-    smaller.sort_by_key(|(_, mb)| std::cmp::Reverse(*mb));
+    crate::util::sort::sort_by_key(&mut smaller, |(_, mb)| std::cmp::Reverse(*mb));
     smaller.into_iter().map(|(kind, _)| kind.clone()).collect()
 }
 

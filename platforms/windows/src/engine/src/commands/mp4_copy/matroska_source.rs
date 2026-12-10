@@ -29,7 +29,7 @@ struct Timed {
 }
 
 fn median(mut values: Vec<f64>) -> Option<f64> {
-    values.sort_by(f64::total_cmp);
+    crate::util::sort::sort_by(&mut values, f64::total_cmp);
     values.get(values.len() / 2).copied()
 }
 
@@ -58,7 +58,7 @@ fn grid_step_ns(info: &TrackInfo, packets: &[&PacketRef]) -> Option<f64> {
 
 fn snapped_times(packets: &[&PacketRef], step: Option<f64>) -> Vec<f64> {
     let mut order: Vec<usize> = (0..packets.len()).collect();
-    order.sort_by_key(|&i| packets[i].pts_ns);
+    crate::util::sort::sort_by_key(&mut order, |&i| packets[i].pts_ns);
     let mut snapped = vec![0.0; packets.len()];
     let mut origin = f64::NAN;
     for i in order {

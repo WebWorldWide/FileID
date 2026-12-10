@@ -474,7 +474,7 @@ fn sessions(files: Vec<(&'static str, File)>) -> Vec<Session> {
     let mut result = Vec::new();
     for media in ["photos", "videos"] {
         let mut ordered: Vec<File> = files.iter().filter(|(m, _)| *m == media).map(|(_, f)| f.clone()).collect();
-        ordered.sort_by(|a, b| a.time.total_cmp(&b.time).then(a.id.cmp(&b.id)));
+        crate::util::sort::sort_by(&mut ordered, |a, b| a.time.total_cmp(&b.time).then(a.id.cmp(&b.id)));
         let mut current: Vec<File> = Vec::new();
         for file in ordered {
             let split = current.last().is_some_and(|last| file.time - last.time > SESSION_GAP)

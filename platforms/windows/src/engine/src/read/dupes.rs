@@ -143,7 +143,7 @@ fn put_original_first(files: &mut [ExactDuplicateCandidate], modified_at: &HashM
     let modified = |file: &ExactDuplicateCandidate| {
         modified_at.get(&file.id).copied().unwrap_or(f64::INFINITY)
     };
-    files.sort_by(|a, b| {
+    crate::util::sort::sort_by(files, |a, b| {
         looks_like_a_copy(&a.path)
             .cmp(&looks_like_a_copy(&b.path))
             .then_with(|| modified(a).total_cmp(&modified(b)))
@@ -217,7 +217,7 @@ fn anchored_groups(component: Vec<i64>, hashes: &HashMap<i64, i64>, threshold: u
         by_hash.entry(hashes[&id] as u64).or_default().push(id);
     }
     let mut anchors: Vec<(u64, Vec<i64>)> = by_hash.into_iter().collect();
-    anchors.sort_by_key(|(_, ids)| (std::cmp::Reverse(ids.len()), ids.iter().min().copied()));
+    crate::util::sort::sort_by_key(&mut anchors, |(_, ids)| (std::cmp::Reverse(ids.len()), ids.iter().min().copied()));
     let mut waiting: std::collections::VecDeque<(u64, Vec<i64>)> = anchors.into();
     let mut groups = Vec::new();
     while let Some((anchor, mut ids)) = waiting.pop_front() {

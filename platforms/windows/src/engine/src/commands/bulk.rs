@@ -2775,7 +2775,7 @@ pub(crate) async fn handle_find_merge_suggestions(
             .enumerate()
             .filter_map(|(index, candidate)| is_fragment_pair(candidate).then_some(index))
             .collect();
-        evidence_candidates.sort_by(|&a, &b| {
+        crate::util::sort::sort_by(&mut evidence_candidates, |&a, &b| {
             candidates[b]
                 .similarity
                 .total_cmp(&candidates[a].similarity)
@@ -2858,7 +2858,7 @@ pub(crate) async fn handle_find_merge_suggestions(
         }
         drop(conn);
 
-        candidates.sort_by(|a, b| {
+        crate::util::sort::sort_by(&mut candidates, |a, b| {
             b.corroborated
                 .cmp(&a.corroborated)
                 .then_with(|| is_fragment_pair(b).cmp(&is_fragment_pair(a)))
