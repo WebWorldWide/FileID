@@ -8,6 +8,7 @@
 
 mod grapheme;
 mod nfc;
+#[rustfmt::skip]
 mod tables;
 
 pub use grapheme::{GraphemeIndices, grapheme_count, grapheme_indices};

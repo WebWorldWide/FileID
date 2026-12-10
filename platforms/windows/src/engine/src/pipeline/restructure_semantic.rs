@@ -1528,6 +1528,11 @@ mod tests {
             filename_tokens(Path::new("/a/r\u{e9}sum\u{e9}_\u{fc}n\u{ef}code_1.pdf")),
             vec!["r\u{e9}sum\u{e9}".to_string(), "\u{fc}n\u{ef}code".to_string()]
         );
+        // Stacked marks, Greek and decomposed Hangul compose as Swift's precomposedStringWithCanonicalMapping does.
+        assert_eq!(
+            filename_tokens(Path::new("/a/Vie\u{323}\u{302}t_\u{397}\u{301}\u{3bb}\u{3b9}\u{3bf}\u{3c2}_\u{1112}\u{1161}\u{11ab}\u{1100}\u{116e}\u{11a8}\u{110b}\u{1165}.jpg")),
+            vec!["vi\u{1ec7}t".to_string(), "\u{3ae}\u{3bb}\u{3b9}\u{3bf}\u{3c2}".to_string(), "\u{d55c}\u{ad6d}\u{c5b4}".to_string()]
+        );
     }
 
     #[test]
