@@ -102,12 +102,28 @@ const GENERIC: [&str; 10] = ["untitled", "chapter", "moment", "marker", "event",
 
 /// Grapheme clusters and the runs of letter or digit clusters, as Swift's `String.count` and `split { !$0.isLetter && !$0.isNumber }` see them: a decomposed "é" is one character and stays inside its word.
 fn characters_and_words(text: &str) -> (usize, Vec<&str>) {
+    if text.is_ascii() {
+        // Whitespace is collapsed to single spaces, so there is no CR LF pair: every ASCII scalar is a cluster.
+        debug_assert!(!text.contains('\r'));
+        return (text.len(), text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect());
+    }
     let mut characters = 0;
+    let words = words(
+        text,
+        fileid_unicode::grapheme_indices(text).map(|(i, cluster)| {
+            characters += 1;
+            (i, cluster.chars().next().is_some_and(char::is_alphanumeric))
+        }),
+    );
+    (characters, words)
+}
+
+/// The runs of `text` whose clusters, given as (byte offset, is a letter or digit), are letters or digits.
+fn words(text: &str, clusters: impl Iterator<Item = (usize, bool)>) -> Vec<&str> {
     let mut words = Vec::new();
     let mut start = None;
-    for (i, cluster) in fileid_unicode::grapheme_indices(text) {
-        characters += 1;
-        match (cluster.chars().next().is_some_and(char::is_alphanumeric), start) {
+    for (i, wordy) in clusters {
+        match (wordy, start) {
             (true, None) => start = Some(i),
             (false, Some(s)) => {
                 words.push(&text[s..i]);
@@ -117,7 +133,7 @@ fn characters_and_words(text: &str) -> (usize, Vec<&str>) {
         }
     }
     words.extend(start.map(|s| &text[s..]));
-    (characters, words)
+    words
 }
 
 fn usable_labels(values: &[String]) -> Vec<String> {
@@ -308,6 +324,7 @@ mod tests {
         assert_eq!(usable_labels(&[family.to_string()]), vec![family.to_string()]);
         assert_eq!(characters_and_words("Ve\u{301}ronique's 2nd party"), (21, vec!["Ve\u{301}ronique", "s", "2nd", "party"]));
         assert_eq!(characters_and_words("re\u{301}sume\u{301}"), (6, vec!["re\u{301}sume\u{301}"]));
+        assert_eq!(characters_and_words("Beach day, 2024"), (15, vec!["Beach", "day", "2024"]));
     }
 
     struct Fixture {

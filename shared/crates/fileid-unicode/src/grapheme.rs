@@ -131,6 +131,12 @@ impl Breaker {
     #[inline]
     fn feed(&mut self, c: char) -> bool {
         let cur = class(c);
+        // Other joins only a preceding Prepend, and clears every state.
+        if cur == Gcb::Other {
+            let boundary = self.prev != Some(Gcb::Prepend);
+            *self = Self::AFTER_OTHER;
+            return boundary;
+        }
         let boundary = !self
             .prev
             .is_some_and(|p| joins(p, cur, self.ri_odd, self.pict, self.conjunct));
@@ -155,7 +161,11 @@ impl Breaker {
 /// Number of extended grapheme clusters in `s`, as Swift's `String.count` gives it.
 pub fn grapheme_count(s: &str) -> usize {
     if s.is_ascii() {
-        return s.len() - s.as_bytes().windows(2).filter(|w| *w == b"\r\n").count();
+        let bytes = s.as_bytes();
+        if !bytes.contains(&b'\r') {
+            return bytes.len();
+        }
+        return bytes.len() - bytes.windows(2).filter(|w| *w == b"\r\n").count();
     }
     let bytes = s.as_bytes();
     let mut breaker = Breaker::START;
@@ -198,8 +208,19 @@ pub struct GraphemeIndices<'a> {
 impl<'a> Iterator for GraphemeIndices<'a> {
     type Item = (usize, &'a str);
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         let start = self.pos;
+        let bytes = self.s.as_bytes();
+        // A printable ASCII scalar followed by ASCII (or the end) is a cluster of its own.
+        if bytes.get(start).is_some_and(|b| (0x20..0x7F).contains(b))
+            && bytes.get(start + 1).is_none_or(|b| b.is_ascii())
+        {
+            self.breaker = Breaker::AFTER_OTHER;
+            self.pos = start + 1;
+            self.fed = false;
+            return Some((start, &self.s[start..self.pos]));
+        }
         let mut chars = self.s[start..].char_indices();
         let (_, first) = chars.next()?;
         if !self.fed {

@@ -16,7 +16,15 @@ fn main() {
             .map(|c| format!("{:04X}", c as u32))
             .collect();
         let count = fileid_unicode::grapheme_count(&s);
-        assert_eq!(fileid_unicode::grapheme_indices(&s).count(), count, "{line}");
+        let clusters: Vec<(usize, &str)> = fileid_unicode::grapheme_indices(&s).collect();
+        assert_eq!(clusters.len(), count, "{line}");
+        assert!(
+            clusters
+                .iter()
+                .all(|&(i, c)| s[i..].starts_with(c) && fileid_unicode::grapheme_count(c) == 1),
+            "{line}"
+        );
+        assert_eq!(clusters.iter().map(|c| c.1).collect::<String>(), s, "{line}");
         writeln!(out, "{count};{}", nfc.join(" ")).expect("stdout");
     }
 }
