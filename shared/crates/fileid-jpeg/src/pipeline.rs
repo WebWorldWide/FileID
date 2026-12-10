@@ -1,5 +1,6 @@
 //! Turns decoded component rows into output pixels: three-strip rings per component, upsampling, colour conversion.
 
+use crate::Orientation;
 use crate::color;
 use crate::error::{Error, Result};
 use crate::upsample;
@@ -61,12 +62,22 @@ impl PComp {
     }
 }
 
+/// Where the pipeline's pixels go: at most `max_bytes` of them, turned by `orientation`.
+pub struct Output {
+    pub max_bytes: usize,
+    pub orientation: Orientation,
+}
+
 pub struct Pipeline {
     pub comps: Vec<PComp>,
     transform: Transform,
     pub out_w: usize,
     pub out_h: usize,
+    total: usize,
     out: Vec<u8>,
+    orientation: Orientation,
+    /// One converted row on its way to its oriented place; empty when upright.
+    row: Vec<u8>,
     lines: Vec<Vec<u8>>,
     sums: Vec<u16>,
     strip_out_rows: usize,
@@ -85,8 +96,12 @@ impl Pipeline {
         geometry: &[CompGeometry],
         transform: Transform,
         mcu_rows: usize,
-        max_output: usize,
+        output: Output,
     ) -> Result<Self> {
+        let Output {
+            max_bytes: max_output,
+            orientation,
+        } = output;
         let hmax = geometry.iter().map(|g| g.h).max().unwrap_or(1);
         let vmax = geometry.iter().map(|g| g.v).max().unwrap_or(1);
         let out_w = ceil_div(width * scale, 8);
@@ -140,7 +155,18 @@ impl Pipeline {
             transform,
             out_w,
             out_h,
-            out: vec![0; total],
+            total,
+            out: if orientation == Orientation::Upright {
+                Vec::with_capacity(total)
+            } else {
+                vec![0; total]
+            },
+            orientation,
+            row: if orientation == Orientation::Upright {
+                Vec::new()
+            } else {
+                vec![0; out_w * transform.channels()]
+            },
             lines: (0..geometry.len()).map(|_| vec![0; line_len + 32]).collect(),
             sums: vec![0; line_len + 40],
             strip_out_rows: vmax * scale,
@@ -157,7 +183,17 @@ impl Pipeline {
         }
     }
 
-    pub fn into_output(self) -> Vec<u8> {
+    /// Width and height of the output, after the orientation.
+    pub fn output_size(&self) -> (usize, usize) {
+        if self.orientation.swaps_axes() {
+            (self.out_h, self.out_w)
+        } else {
+            (self.out_w, self.out_h)
+        }
+    }
+
+    pub fn into_output(mut self) -> Vec<u8> {
+        self.out.resize(self.total, 0);
         self.out
     }
 
@@ -168,12 +204,15 @@ impl Pipeline {
             comps,
             transform,
             out_w,
+            out_h,
             out,
+            orientation,
+            row,
             lines,
             sums,
             ..
         } = self;
-        let out_w = *out_w;
+        let (out_w, out_h) = (*out_w, *out_h);
         let channels = transform.channels();
         for y in y0..y1 {
             for (c, line) in comps.iter().zip(lines.iter_mut()) {
@@ -198,7 +237,15 @@ impl Pipeline {
                     _ => &lines[i][..out_w],
                 }
             };
-            let dst = &mut out[y * out_w * channels..(y + 1) * out_w * channels];
+            // Rows arrive in order, so each is appended: `vec![0; total]` had malloc clear the whole frame up front,
+            // a second pass over memory the colour conversion overwrites anyway.
+            let dst = if *orientation == Orientation::Upright {
+                let start = y * out_w * channels;
+                out.resize(start + out_w * channels, 0);
+                &mut out[start..]
+            } else {
+                &mut row[..]
+            };
             match transform {
                 Transform::Gray => dst.copy_from_slice(src(0)),
                 Transform::YCbCr => color::ycbcr_row(src(0), src(1), src(2), dst),
@@ -206,6 +253,39 @@ impl Pipeline {
                 Transform::Cmyk => color::cmyk_row(src(0), src(1), src(2), src(3), dst),
                 Transform::Ycck => color::ycck_row(src(0), src(1), src(2), src(3), dst),
             }
+            if *orientation != Orientation::Upright {
+                place_row(row, out, y, out_w, out_h, channels, *orientation);
+            }
         }
+    }
+}
+
+/// Copies decoded row `y` of a `w`×`h` frame to where `orientation` puts it, with the same pixel mapping as
+/// `fileid_image::Image::oriented`.
+fn place_row(row: &[u8], out: &mut [u8], y: usize, w: usize, h: usize, channels: usize, orientation: Orientation) {
+    let (w, h, y) = (w as isize, h as isize, y as isize);
+    // Output pixel index of input (x, y) is origin + x * x_step + y * y_step.
+    let (origin, x_step, y_step) = match orientation {
+        Orientation::Upright => (0, 1, w),
+        Orientation::FlipHorizontal => (w - 1, -1, w),
+        Orientation::FlipVertical => ((h - 1) * w, 1, -w),
+        Orientation::Rotate180 => ((h - 1) * w + w - 1, -1, -w),
+        Orientation::Rotate90 => (h - 1, h, -1),
+        Orientation::Rotate270 => ((w - 1) * h, -h, 1),
+        Orientation::Rotate90FlipH => (0, h, 1),
+        Orientation::Rotate270FlipH => ((w - 1) * h + h - 1, -h, -1),
+    };
+    let start = origin + y * y_step;
+    match channels {
+        3 => place::<3>(row, out, start, x_step),
+        1 => place::<1>(row, out, start, x_step),
+        _ => place::<4>(row, out, start, x_step),
+    }
+}
+
+fn place<const C: usize>(row: &[u8], out: &mut [u8], start: isize, x_step: isize) {
+    for (x, pixel) in row.as_chunks::<C>().0.iter().enumerate() {
+        let at = (start + x as isize * x_step) as usize * C;
+        out[at..at + C].copy_from_slice(pixel);
     }
 }

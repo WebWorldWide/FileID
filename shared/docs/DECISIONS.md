@@ -5913,6 +5913,16 @@ The apps vary Archivo by weight only, never by width, and the width axis's glyph
 **Exact set instead of the Bloom filter.** The probe looked for container markers through a Bloom filter over each 2-byte window, rebuilt on every call. It is now an exact static bitset of the 27 markers' first two bytes. Results cannot change. A window the filter passes but no marker starts with only triggered a 14-byte context read. If that read fails (within 14 bytes of the end), every later real marker would fail the same read, so the scan errs either way. Otherwise the window is rejected, as now. The scan of a 4,000-byte non-audio file fell from 9.6 to 3.3 µs.
 
 **One page first.** The first read was a zero-filled 64 KiB block. Most formats decide within the first few hundred bytes, so the first read is now 4 KiB, later ones 64 KiB, without zero-filling. Tried 4, 16 and 64 KiB first reads: 4 KiB was fastest or tied on every format through the file and from memory (WAV through the file 17.4 → 12.0 µs, from memory 2.2 → 0.26 µs). Large-tag MP3s were not slower: a second read replaces copying 60 KiB that was never used.
+## 2026-12-10 — Photo decodes allocate once per buffer, and JPEGs turn upright while they decode (`agent/jpeg-footprint`)
+
+**Context.** `NEXT.md` blamed the scan's leftover footprint on the JPEG decoder's 23 MiB output. A tracing allocator showed otherwise: the 721 outputs of the 723-file ARW folder reused 13 blocks. The cache filled with what changed size from file to file: 4 MiB head reads grown by doubling to 8 MiB (4,460 reallocations, 13.5 GiB moved), the same head read twice for JPEGs, RAW previews of every size, and a second frame for each portrait photo.
+
+**Decision.** Read each head once, at its final size; reserve RAW preview buffers at the next power of two; append the decoder's output rows instead of having malloc clear the frame; add `fileid_jpeg::decode_oriented`, which writes each pixel to its upright place. Result on the folder (3 alternating pairs): footprint 689–721 against 791–826 MB, peak RSS −100 MB, wall 4.02–4.05 against 4.14–4.35 s, system CPU 1.15 against 1.7–2.2 s, user CPU 0.3 s lower, binary 176 B smaller; catalog rows and all 721 decoded frames identical.
+
+**Power-of-two preview buffers.** Over 4 pairs against exact sizes: footprint lower in 3 of 4 (median 663 against 691 MB), user CPU lower in 3 of 4, wall within noise. A 4.5 MB preview holds an 8 MiB block, but pages it never touches are not resident.
+
+**Not taken.** A per-consumer DCT scale changes the aesthetic score and dHash (both read the decoded frame) and would drop faces under the 2048 px floor. A pooled frame buffer duplicates what malloc's cache already does for same-size frames.
+
 ## 2026-12-09 — The plain Mac engine decodes HEIC in pooled worker processes (`agent/imageio-heic`)
 
 `sips` cost a process, a temporary BMP and a second decode for each HEIC. ImageIO in process is 1.7x faster, with identical pixels. It is not run in the engine's own heap, because ImageIO frees buffers of about 26 MB that malloc's large-block cache keeps. That took the engine to 4.7–5.1 GB on one phone folder, and no API drains it. `MallocLargeCache=0` fixes it but costs the rest of the engine (1–2 s of system time on the ARW scan, `DECISIONS.md` 2026-12-09), so it is set only in the workers.
