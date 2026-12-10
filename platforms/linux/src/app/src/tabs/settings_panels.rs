@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use adw::prelude::*;
 use gtk::glib;
 
+use super::recent_scans;
 use crate::app_settings;
 use crate::engine_client::{EngineClient, EngineState};
 use crate::v3;
@@ -298,6 +299,7 @@ struct Session {
     started: f64,
     status: String,
     total: Option<i64>,
+    skipped: Option<String>,
 }
 
 fn read_overview(conn: &fileid_sqlite::Connection) -> Overview {
@@ -311,7 +313,7 @@ fn read_overview(conn: &fileid_sqlite::Connection) -> Overview {
         sessions: Vec::new(),
     };
     if let Ok(mut statement) = conn.prepare(
-        "SELECT COALESCE(root_path, ''), started_at, COALESCE(status, ''), total_files \
+        "SELECT COALESCE(root_path, ''), started_at, COALESCE(status, ''), total_files, skipped \
          FROM scan_sessions ORDER BY started_at DESC LIMIT 5",
     ) && let Ok(rows) = statement.query_map([], |row| {
         Ok(Session {
@@ -319,6 +321,7 @@ fn read_overview(conn: &fileid_sqlite::Connection) -> Overview {
             started: row.get(1)?,
             status: row.get(2)?,
             total: row.get(3)?,
+            skipped: row.get(4)?,
         })
     }) {
         overview.sessions = rows.flatten().collect();
@@ -519,10 +522,21 @@ pub fn advanced(engine: &Rc<RefCell<EngineClient>>) -> gtk::Widget {
                     root.set_tooltip_text(Some(&session.root));
                     row.append(&root);
                     let mut detail = format!("{} · {}", when(session.started), session.status);
+                    let skipped = session.skipped.as_deref();
                     if let Some(total) = session.total {
-                        detail.push_str(&format!(" · {total} files"));
+                        detail
+                            .push_str(&format!(" · {}", recent_scans::files_text(total, skipped)));
                     }
                     row.append(&v3::label(&detail, &["meta"]));
+                    for line in [
+                        recent_scans::seen_text(skipped),
+                        recent_scans::skipped_text(skipped),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    {
+                        row.append(&v3::wrapped(&line, &["meta"]));
+                    }
                     scans.append(&row);
                 }
             });
