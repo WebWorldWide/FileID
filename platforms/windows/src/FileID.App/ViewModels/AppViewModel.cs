@@ -242,6 +242,8 @@ internal sealed class AppViewModel : INotifyPropertyChanged
 
     public IReadOnlyList<LibraryRoot> LibraryRoots => _libraryRoots;
 
+    public ReadOnlyWritePolicy ReadOnlyWrites { get; private set; } = ReadOnlyWritePolicy.None;
+
     private LibraryScope? _scope;
 
     public LibraryScope? Scope => _scope;
@@ -256,6 +258,7 @@ internal sealed class AppViewModel : INotifyPropertyChanged
     public void ApplyRoots(IReadOnlyList<LibraryRoot> roots)
     {
         _libraryRoots = roots;
+        ReadOnlyWrites = ReadOnlyWritePolicy.From(roots);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LibraryRoots)));
         var kept = LibraryScope.Reconciled(_settings.LibraryScopeRootId, roots);
         if (kept != _settings.LibraryScopeRootId)

@@ -61,6 +61,7 @@ public sealed partial class RestructureView : UserControl
         _idleTileStroke = new SolidColorBrush(Windows.UI.Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
 
         EngineClient.Instance.PropertyChanged += OnEngineChanged;
+        AppViewModel.Instance.PropertyChanged += OnAppRootsChanged;
         Sankey.RibbonInvoked += OnSankeyRibbonInvoked;
         WireApplyBarHoverSprings();
         Loaded += OnLoaded;
@@ -68,6 +69,7 @@ public sealed partial class RestructureView : UserControl
         {
             _unloaded = true;
             EngineClient.Instance.PropertyChanged -= OnEngineChanged;
+            AppViewModel.Instance.PropertyChanged -= OnAppRootsChanged;
             Sankey.RibbonInvoked -= OnSankeyRibbonInvoked;
             _applyTimeoutTimer?.Stop();
         };
@@ -98,6 +100,7 @@ public sealed partial class RestructureView : UserControl
         {
             _ = RefreshDeepAnalyzeHintAsync();
             if (_unloaded) return;
+            _ = DebugLog.SafeRunAsync("RestructureView.RefreshRoots", () => AppViewModel.Instance.RefreshRootsAsync());
             SyncUndoAffordance();   // Reflect any pending undoable run on open
             if (ShouldReleaseApplyGuardOnEngineChange(
                     _applying, _applyingGeneration, EngineClient.Instance.SpawnGeneration))
@@ -220,6 +223,19 @@ public sealed partial class RestructureView : UserControl
                     break;
             }
         });
+
+    private void OnAppRootsChanged(object? sender, PropertyChangedEventArgs e)
+        => DebugLog.SafeRun("RestructureView.OnAppRootsChanged", () =>
+        {
+            if (_unloaded || e.PropertyName != nameof(AppViewModel.LibraryRoots)) return;
+            DispatcherQueue.TryEnqueue(() => { if (!_unloaded && !_applying) RecomputeSelection(); });
+        });
+
+    private const string MovesTip = "Move the chosen files into their new folders. You confirm first, and Undo move puts them back.";
+    private const string ShortcutsTip = "Make shortcuts in the new layout instead of moving files. Your files stay where they are; Undo removes the shortcuts.";
+
+    private static string? ReadOnlyReason(RestructurePlan? plan)
+        => AppViewModel.Instance.ReadOnlyWrites.ReasonIfAll([plan?.LibraryRoot ?? AppViewModel.Instance.FolderPath]);
 
     private async void OnSankeyRibbonInvoked(object? sender, (string Source, string Category) ribbon)
     {
@@ -482,17 +498,24 @@ public sealed partial class RestructureView : UserControl
         }
 
         bool hasWork = selected > 0;
+        var readOnly = ReadOnlyReason(plan);
         // While an apply is in flight the buttons stay disabled even if a checkbox toggle re-runs this, so a stale plan is never re-applied.
-        ApplySymlinkButton.IsEnabled = hasWork && !_applying;
-        ApplyMovesButton.IsEnabled = hasWork && !_applying;
+        ApplySymlinkButton.IsEnabled = hasWork && !_applying && readOnly is null;
+        ApplyMovesButton.IsEnabled = hasWork && !_applying && readOnly is null;
+        ToolTipService.SetToolTip(ApplyMovesButton, readOnly ?? MovesTip);
+        ToolTipService.SetToolTip(ApplySymlinkButton, readOnly ?? ShortcutsTip);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(ApplyMovesButton, readOnly ?? string.Empty);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(ApplySymlinkButton, readOnly ?? string.Empty);
         ApplyBarSelectedCount.Text = selected.ToString("N0");
         ApplySymlinkButtonText.Text = hasWork ? $"Apply as shortcuts ({selected:N0})" : "Apply as shortcuts";
         ApplyStatusText.Text = hasWork
             ? $"{selected:N0} of {total:N0} files chosen, inside '{plan?.LibraryRoot}'."
             : "Choose at least one file to move.";
-        ApplyBarHint.Text = total > 0
-            ? "Originals stay put - applying creates shortcuts you can review."
-            : "Press Suggest a layout first.";
+        ApplyBarHint.Text = readOnly is not null && total > 0
+            ? ReadOnlyWritePolicy.MoveNote(readOnly, total)
+            : total > 0
+                ? "Originals stay put - applying creates shortcuts you can review."
+                : "Press Suggest a layout first.";
         StepChip1Bg.Background = hasWork
             ? FileID.Services.ThemeHelper.GetBrushSafe("GoldBrush")
             : new SolidColorBrush(Windows.UI.Color.FromArgb(0x44, 0xFF, 0xCC, 0x00));
@@ -545,14 +568,16 @@ public sealed partial class RestructureView : UserControl
         ReviewStepDetail.Text = plan is null
             ? "Check each group of moves and skip any you don't want."
             : $"{selected:N0} of {total:N0} move{(total == 1 ? "" : "s")} selected";
+        var readOnly = ReadOnlyReason(plan);
         MoveStepDetail.Text = moved && !_applying
             ? "Files were moved. Undo move puts them back."
-            : _applying ? "Moving files on disk…" : "Moves the chosen files into their new folders.";
-        ToolTipService.SetToolTip(MoveStepButton, selected > 0
+            : _applying ? "Moving files on disk…" : readOnly ?? "Moves the chosen files into their new folders.";
+        ToolTipService.SetToolTip(MoveStepButton, readOnly ?? (selected > 0
             ? "Move the chosen files into their new folders. You confirm first, and you can undo."
-            : plan is null ? "Press Suggest a layout first" : "Choose at least one group to move");
+            : plan is null ? "Press Suggest a layout first" : "Choose at least one group to move"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(MoveStepButton, readOnly ?? string.Empty);
         MoveStepButton.Content = selected > 0 ? $"Move {selected:N0} file{(selected == 1 ? "" : "s")}" : "Move files";
-        MoveStepButton.IsEnabled = selected > 0 && !_applying;
+        MoveStepButton.IsEnabled = selected > 0 && !_applying && readOnly is null;
         MoveStepUndoButton.Visibility = moved && !_applying ? Visibility.Visible : Visibility.Collapsed;
 
         PaintStep(PreviewStepCell, PreviewStepRail, PreviewStepBadgeRing, PreviewStepBadgeText, PreviewStepTitle, 1, "Preview", PreviewStepDetail.Text, states.Preview);
@@ -971,7 +996,7 @@ public sealed partial class RestructureView : UserControl
         if (_applying || _undoRequestInFlight || ChangeLog.Instance.IsUndoInFlight) return;
         var plan = EngineClient.Instance.LastRestructurePlan;
         if (plan is null || !IsFrozenPlanCurrent(plan, EngineClient.Instance.LastRestructurePlan, _renderedPlan)
-            || plan.Moves.Count == 0)
+            || plan.Moves.Count == 0 || ReadOnlyReason(plan) is not null)
         {
             return;
         }

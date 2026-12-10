@@ -30,6 +30,7 @@ public sealed partial class CleanupView : UserControl, INotifyPropertyChanged
         ViewModel.Groups.CollectionChanged += OnGroupsCollectionChanged;
         ViewModels.EngineClient.Instance.PropertyChanged += OnEngineChanged;
         Services.UndoStack.Instance.PropertyChanged += OnUndoStackChanged;
+        AppViewModel.Instance.PropertyChanged += OnAppChanged;
         Loaded += OnLoadedAsync;
         Unloaded += OnUnloaded;
     }
@@ -45,6 +46,7 @@ public sealed partial class CleanupView : UserControl, INotifyPropertyChanged
                     {
                         Services.DebugLog.Info($"[ENGINE-SUB:CleanupView] {e.PropertyName}=Completed");
                         RequestCleanupRefresh();
+                        DispatcherQueue.TryEnqueue(RefreshRoots);
                     }
                     break;
                 case nameof(ViewModels.EngineClient.LastBatch):
@@ -91,6 +93,18 @@ public sealed partial class CleanupView : UserControl, INotifyPropertyChanged
                 DispatcherQueue.TryEnqueue(SyncPutBackButton);
             }
         });
+
+    private void OnAppChanged(object? sender, PropertyChangedEventArgs e)
+        => DebugLog.SafeRun("CleanupView.OnAppChanged", () =>
+        {
+            if (_unloaded || e.PropertyName != nameof(AppViewModel.LibraryRoots)) return;
+            DispatcherQueue.TryEnqueue(() => { if (!_unloaded) OnPropertyChanged(nameof(HeaderStats)); });
+        });
+
+    private void RefreshRoots()
+    {
+        if (!_unloaded) _ = DebugLog.SafeRunAsync("CleanupView.RefreshRoots", () => AppViewModel.Instance.RefreshRootsAsync());
+    }
 
     private void SyncPutBackButton()
     {
@@ -142,6 +156,7 @@ public sealed partial class CleanupView : UserControl, INotifyPropertyChanged
     {
         if (_unloaded) return;
         SyncPutBackButton();
+        RefreshRoots();
         try { await ViewModel.RefreshAsync(CancellationToken.None); }
         catch (Exception ex) { DebugLog.Warn("CleanupView.OnLoaded refresh threw: " + ex.Message); }
     }
@@ -237,6 +252,7 @@ public sealed partial class CleanupView : UserControl, INotifyPropertyChanged
         catch { /* swallow */ }
         try { ViewModels.EngineClient.Instance.PropertyChanged -= OnEngineChanged; } catch { /* swallow */ }
         try { Services.UndoStack.Instance.PropertyChanged -= OnUndoStackChanged; } catch { /* swallow */ }
+        try { AppViewModel.Instance.PropertyChanged -= OnAppChanged; } catch { /* swallow */ }
         foreach (var (_, cts) in _inflightThumbs) { try { cts.Cancel(); } catch { /* swallow */ } cts.Dispose(); }
         _inflightThumbs.Clear();
         try { ViewModel.Dispose(); } catch { /* swallow */ }
@@ -502,6 +518,14 @@ public sealed partial class CleanupView : UserControl, INotifyPropertyChanged
         var key = target?.Tag as string ?? (target?.DataContext as DuplicateGroup)?.ContentHash;
         foreach (var item in flyout.Items.OfType<FrameworkElement>())
             item.Tag = key;
+        var group = key is null ? null : ViewModel.Groups.FirstOrDefault(g => g.ContentHash == key);
+        var reason = group is null ? null : CleanupSelectionPolicy.ReadOnlyReason(group, AppViewModel.Instance.ReadOnlyWrites);
+        if (flyout.Items.OfType<MenuFlyoutItem>().FirstOrDefault(item => item.Name == "GroupTrashNowItem") is { } trash)
+        {
+            trash.IsEnabled = reason is null;
+            ToolTipService.SetToolTip(trash, reason ?? GroupTrashNowTip);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(trash, reason ?? GroupTrashNowTip);
+        }
     }
 
     private DuplicateGroup? GroupFromFlyoutItem(object sender)
@@ -733,13 +757,17 @@ public sealed partial class CleanupView : UserControl, INotifyPropertyChanged
     internal static string FormatTrashResult(int files, long bytes)
         => $"Moved {files:N0} file{(files == 1 ? "" : "s")} to the Recycle Bin · freed {FormatSize(bytes)}";
 
-    public bool DeleteButtonEnabled => SelectedVictimCount() > 0;
+    public bool DeleteButtonEnabled => SelectedVictimCount() > 0 && TrashReadOnlyReason() is null;
 
-    public string DeleteButtonTip => SelectedVictimCount() > 0
+    public string DeleteButtonTip => TrashReadOnlyReason() ?? (SelectedVictimCount() > 0
         ? "Move the chosen copies to the Recycle Bin. You can put them back from the Recycle Bin."
         : ViewModel.Groups.Count == 0
             ? "No extra copies to move yet"
-            : "Choose the copies to remove first: pick which copy to keep in each group, or use Select all extra copies.";
+            : "Choose the copies to remove first: pick which copy to keep in each group, or use Select all extra copies.");
+
+    private string? TrashReadOnlyReason() => CleanupSelectionPolicy.ReadOnlyReason(ViewModel.Groups, AppViewModel.Instance.ReadOnlyWrites);
+
+    private const string GroupTrashNowTip = "Move every copy in this group except KEEP to the Recycle Bin";
 
     private int SelectedVictimCount()
     {

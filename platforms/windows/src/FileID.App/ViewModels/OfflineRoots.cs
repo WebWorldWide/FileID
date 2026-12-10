@@ -37,7 +37,7 @@ internal sealed class OfflineRoots : IEquatable<OfflineRoots>
         return false;
     }
 
-    private static string Normalize(string path)
+    internal static string Normalize(string path)
     {
         var normalized = path.Replace('\\', '/');
         var end = normalized.Length;
@@ -45,7 +45,7 @@ internal sealed class OfflineRoots : IEquatable<OfflineRoots>
         return normalized[..end];
     }
 
-    private static bool Contains(string root, string path)
+    internal static bool Contains(string root, string path)
     {
         if (path.Length < root.Length || !path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return false;
         return path.Length == root.Length || root == "/" || path[root.Length] == '/';

@@ -327,6 +327,9 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
     {
         _thumbs = ThumbnailService.Shared;
         Engine.PropertyChanged += OnEngineChanged;
+        AppViewModel.Instance.PropertyChanged -= OnAppRootsChanged;
+        AppViewModel.Instance.PropertyChanged += OnAppRootsChanged;
+        RefreshRoots();
         if (AppViewModel.Instance.TakeBestTakesCandidates() is { Count: > 0 } handed) OpenWithCandidates(handed);
         _jobPoll.Start();
         Run(async ct =>
@@ -340,6 +343,7 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
     protected override void OnClosed()
     {
         Engine.PropertyChanged -= OnEngineChanged;
+        AppViewModel.Instance.PropertyChanged -= OnAppRootsChanged;
         _toastTimer.Stop();
         _jobPoll.Stop();
         StopPlayer(_left);
@@ -356,9 +360,21 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
             DebugLog.Info($"[ENGINE-SUB:TakesWorkbench] {e.PropertyName}=Completed");
             DispatcherQueue.TryEnqueue(() =>
             {
-                if (!Lifetime.IsCancellationRequested) Run(ct => LoadGroupsAsync(keepCurrent: true, ct));
+                if (Lifetime.IsCancellationRequested) return;
+                RefreshRoots();
+                Run(ct => LoadGroupsAsync(keepCurrent: true, ct));
             });
         });
+
+    private void OnAppRootsChanged(object? sender, PropertyChangedEventArgs e)
+        => DebugLog.SafeRun("TakesWorkbench.OnAppRootsChanged", () =>
+        {
+            if (e.PropertyName != nameof(AppViewModel.LibraryRoots)) return;
+            DispatcherQueue.TryEnqueue(() => { if (!Lifetime.IsCancellationRequested) UpdateActions(); });
+        });
+
+    private static void RefreshRoots()
+        => _ = DebugLog.SafeRunAsync("TakesWorkbench.RefreshRoots", () => AppViewModel.Instance.RefreshRootsAsync());
 
     private static FileID.IpcSchema.CatalogRequest Request(string action, IReadOnlyList<long>? fileIds = null, CatalogTakeDecision? decision = null, int? limit = null) =>
         new(Guid.NewGuid().ToString(), action, null, null, null, null, null, fileIds, Limit: limit, TakeDecision: decision);
@@ -683,9 +699,11 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         var group = _current;
         var ready = group is not null && _qualities.Count > 0 && !_trashing;
         var (label, reason) = TakeReviewPolicy.TrashButton(_qualities, _keep);
+        var readOnly = TakeReviewPolicy.ReadOnlyReason(_qualities, _keep, AppViewModel.Instance.ReadOnlyWrites);
         _trash.Content = label;
-        _trash.IsEnabled = ready && reason is null;
-        ToolTipService.SetToolTip(_trash, group is null ? null : TakeReviewPolicy.PrimaryHelp(group, _qualities, _keep));
+        _trash.IsEnabled = ready && reason is null && readOnly is null;
+        ToolTipService.SetToolTip(_trash, group is null ? null : readOnly ?? TakeReviewPolicy.PrimaryHelp(group, _qualities, _keep));
+        AutomationProperties.SetHelpText(_trash, readOnly ?? string.Empty);
         _keepAll.IsEnabled = ready;
         _saveAsGroup.IsEnabled = group is not null && !_trashing;
         _skip.IsEnabled = ready && TakeReviewPolicy.IsOpen(group!);
@@ -1352,6 +1370,7 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
     {
         if (_current is not { } group || _trashing || Busy || _qualities.Count == 0) return;
         if (TakeReviewPolicy.TrashButton(_qualities, _keep).DisabledReason is not null) return;
+        if (TakeReviewPolicy.ReadOnlyReason(_qualities, _keep, AppViewModel.Instance.ReadOnlyWrites) is not null) return;
         var confirmedQualities = _qualities;
         var confirmedKeep = _keep.ToHashSet();
         var dialog = new ContentDialog
