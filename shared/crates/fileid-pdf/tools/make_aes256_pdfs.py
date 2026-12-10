@@ -1,4 +1,6 @@
-# Builds AES-256 (R5 and R6) encrypted PDFs with hashlib and the openssl CLI as the AES implementation.
+# Writes the AES-256 test files in tests/encrypted (security handler revisions 5 and 6) with an
+# encryption side independent of the crate: hashlib for SHA-2 and the openssl CLI for AES.
+# Usage: python3 tools/make_aes256_pdfs.py <output dir>
 import hashlib, os, subprocess, sys
 
 def aes(mode, key, iv, data, pad=False):
@@ -56,7 +58,8 @@ def build(r, owner, user, out):
     pdf += b'trailer\n<< /Size %d /Root 1 0 R /Info 6 0 R /Encrypt 7 0 R /ID [<%s> <%s>] >>\nstartxref\n%d\n%%%%EOF\n' % (len(objs) + 1, fid, fid, x)
     open(out, 'wb').write(pdf)
 
-build(6, b'owner', b'', 'aes256_r6.pdf')
-build(5, b'owner', b'', 'aes256_r5.pdf')
-build(6, b'owner', b'secret', 'aes256_r6_user.pdf')
-build(6, b'', b'secret', 'aes256_r6_emptyowner.pdf')
+out = sys.argv[1]
+build(6, b'owner', b'', os.path.join(out, 'aes256_r6.pdf'))
+build(5, b'owner', b'', os.path.join(out, 'aes256_r5.pdf'))
+build(6, b'owner', b'secret', os.path.join(out, 'aes256_r6_user_password.pdf'))
+build(6, b'', b'secret', os.path.join(out, 'aes256_r6_empty_owner.pdf'))

@@ -1,4 +1,5 @@
 //! PDF text from the in-house `fileid-pdf` reader. It answers `None` instead of an error: the Mac then reads the file with PDFKit, other platforms store no text.
+//! Files encrypted with an empty user password are read; files that need a password are not.
 
 use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -9,10 +10,25 @@ use fileid_pdf::Document;
 /// The reader holds the whole file in memory and this path has no size gate of its own, so larger files are not read.
 const MAX_FILE_BYTES: u64 = 64 << 20;
 
-/// The text of a PDF with a usable text layer, at most about `limit` bytes. `None` when the file is damaged, encrypted, over the size limit, has no text, or has fonts without a Unicode mapping.
+/// The text of a PDF with a usable text layer, at most about `limit` bytes. `None` when the file is damaged, needs a password, is over the size limit, has no text, or has more than one glyph in twenty without a Unicode mapping, so a caller with another reader (PDFKit on the Mac) can try it.
 pub fn text(path: &Path, limit: usize) -> Option<String> {
+    read_text(path, limit, Unmapped::Strict)
+}
+
+/// Like [`text`], for callers with no other reader: the glyphs without a Unicode mapping are left out as long as at least half the glyphs have one. Such glyphs come from fonts that carry no mapping at all (TrueType without `cmap` or `post`, CFF CID fonts without ToUnicode), which PDFKit leaves out as well.
+pub fn text_without_fallback(path: &Path, limit: usize) -> Option<String> {
+    read_text(path, limit, Unmapped::UpToHalf)
+}
+
+#[derive(Clone, Copy)]
+enum Unmapped {
+    Strict,
+    UpToHalf,
+}
+
+fn read_text(path: &Path, limit: usize, unmapped: Unmapped) -> Option<String> {
     let bytes = read_file(path, MAX_FILE_BYTES)?;
-    catch_unwind(AssertUnwindSafe(|| usable_text(bytes, limit))).ok()?
+    catch_unwind(AssertUnwindSafe(|| usable_text(bytes, limit, unmapped))).ok()?
 }
 
 /// The page-1 picture of a scanned PDF, scaled to fit `edge` and decoded to RGB. `None` unless one image covers at least half the page, so a logo on a text page is not mistaken for the page.
@@ -60,9 +76,13 @@ fn read_file(path: &Path, limit: u64) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= limit).then_some(bytes)
 }
 
-fn usable_text(bytes: Vec<u8>, limit: usize) -> Option<String> {
+fn usable_text(bytes: Vec<u8>, limit: usize, unmapped: Unmapped) -> Option<String> {
     let report = Document::open(bytes).ok()?.text_report(limit).ok()?;
-    let usable = report.pages_failed == 0 && !report.mostly_unmapped() && !report.text.trim().is_empty();
+    let mapped_enough = match unmapped {
+        Unmapped::Strict => !report.mostly_unmapped(),
+        Unmapped::UpToHalf => report.unmapped_glyphs * 2 <= report.glyphs,
+    };
+    let usable = report.pages_failed == 0 && mapped_enough && !report.text.trim().is_empty();
     usable.then_some(report.text)
 }
 
@@ -118,11 +138,57 @@ mod tests {
         assert_eq!(text(&scratch("blank", &text_page("")), 4096), None);
     }
 
+    const MYSTERY: &str = "<< /Type /Font /Subtype /Type0 /BaseFont /Mystery /Encoding /Identity-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Mystery /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>] >>";
+
+    fn two_fonts(mapped: &str, unmapped_hex: &str) -> Vec<u8> {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>".to_string(),
+            {
+                let content = format!("BT /F1 12 Tf 72 700 Td ({mapped}) Tj ET BT /F2 12 Tf 72 600 Td <{unmapped_hex}> Tj ET");
+                format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len())
+            },
+            HELVETICA.to_string(),
+            MYSTERY.to_string(),
+        ];
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", i + 1).as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).as_bytes());
+        out
+    }
+
     #[test]
     fn glyphs_without_a_unicode_mapping_leave_the_file_to_the_fallback() {
-        let font = "<< /Type /Font /Subtype /Type0 /BaseFont /Mystery /Encoding /Identity-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Mystery /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>] >>";
-        let page = one_page("BT /F1 12 Tf 72 700 Td <0001000200030004> Tj ET", font);
+        let page = one_page("BT /F1 12 Tf 72 700 Td <0001000200030004> Tj ET", MYSTERY);
         assert_eq!(text(&scratch("unmapped", &page), 4096), None);
+        assert_eq!(text_without_fallback(&scratch("unmapped-only", &page), 4096), None);
+    }
+
+    #[test]
+    fn without_a_fallback_text_is_kept_while_at_least_half_the_glyphs_map() {
+        let half = scratch("half", &two_fonts("Invoice", "0001000200030004000500060007"));
+        assert_eq!(text(&half, 4096), None);
+        assert_eq!(text_without_fallback(&half, 4096).as_deref(), Some("Invoice"));
+        let most = scratch("most", &two_fonts("Invoice", "00010002000300040005000600070008"));
+        assert_eq!(text_without_fallback(&most, 4096), None);
+    }
+
+    #[test]
+    fn a_pdf_encrypted_without_a_user_password_gives_its_text() {
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../shared/crates/fileid-pdf/tests/encrypted");
+        let path = Path::new(fixtures).join("rc4_40_r2.pdf");
+        assert_eq!(text(&path, 4096).as_deref(), Some("Standard handler"));
+        assert_eq!(text(&Path::new(fixtures).join("aes256_r6_user_password.pdf"), 4096), None);
     }
 
     #[test]
