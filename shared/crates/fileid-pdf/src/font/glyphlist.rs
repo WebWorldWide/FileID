@@ -1,6 +1,6 @@
 //! Glyph name to Unicode: the Adobe Glyph List plus the `uniXXXX` and `uXXXX` forms.
 
-use super::agl_table::AGL;
+use super::agl_table::{NAME_END, NAMES, TEXT, TEXT_END};
 
 /// Maps a glyph name to its text. Ligature names such as `f_i` and suffixed names such as `a.sc` resolve too.
 pub fn lookup(name: &str) -> Option<String> {
@@ -12,9 +12,27 @@ pub fn lookup(name: &str) -> Option<String> {
     Some(out)
 }
 
+fn entry(joined: &'static str, ends: &[u16], i: usize) -> &'static str {
+    let start = if i == 0 { 0 } else { usize::from(ends[i - 1]) };
+    &joined[start..usize::from(ends[i])]
+}
+
+fn agl(name: &str) -> Option<&'static str> {
+    let (mut lo, mut hi) = (0, NAME_END.len());
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        match entry(NAMES, &NAME_END, mid).cmp(name) {
+            std::cmp::Ordering::Less => lo = mid + 1,
+            std::cmp::Ordering::Greater => hi = mid,
+            std::cmp::Ordering::Equal => return Some(entry(TEXT, &TEXT_END, mid)),
+        }
+    }
+    None
+}
+
 fn component(part: &str) -> Option<String> {
-    if let Ok(i) = AGL.binary_search_by(|(name, _)| name.cmp(&part)) {
-        return Some(AGL[i].1.to_string());
+    if let Some(text) = agl(part) {
+        return Some(text.to_string());
     }
     if let Some(hex) = part
         .strip_prefix("uni")
@@ -56,6 +74,19 @@ mod tests {
         assert_eq!(lookup("f_i").as_deref(), Some("f\u{0069}"));
         assert_eq!(lookup("a.sc").as_deref(), Some("a"));
         assert_eq!(lookup("fi").as_deref(), Some("\u{FB01}"));
+    }
+
+    #[test]
+    fn every_packed_name_is_found_with_its_text() {
+        assert_eq!(NAME_END.len(), TEXT_END.len());
+        for i in 0..NAME_END.len() {
+            let name = entry(NAMES, &NAME_END, i);
+            assert!(i == 0 || entry(NAMES, &NAME_END, i - 1) < name);
+            assert!(!entry(TEXT, &TEXT_END, i).is_empty());
+            assert_eq!(agl(name), Some(entry(TEXT, &TEXT_END, i)));
+        }
+        assert_eq!(NAME_END.len(), 4281);
+        assert_eq!(agl("dalethatafpatah"), Some("\u{5D3}\u{5B2}"));
     }
 
     #[test]

@@ -67,7 +67,7 @@ impl FaceMesh {
         );
         let mut model = Self { session, input_name };
         let crop = Crop { cx: 128.0, cy: 128.0, side: 256.0, cos: 1.0, sin: 0.0 };
-        model.run(&[0u8; INPUT * INPUT * 3], INPUT as u32, INPUT as u32, &crop)?;
+        model.run(&vec![0u8; INPUT * INPUT * 3], INPUT as u32, INPUT as u32, &crop)?;
         Ok(model)
     }
 

@@ -8,6 +8,7 @@
 //!   [`tagged_union!`], for structs and enums with serde's field rules (rename, default, skip-if, unknown fields
 //!   ignored or denied).
 //! - [`json!`]: builds a [`Value`] from JSON-like syntax.
+//! - [`minified!`]: an embedded JSON document with its whitespace removed at compile time.
 //!
 //! Output is byte-identical to serde_json 1.x (escapes, integer and float text, field order); errors read like
 //! serde_json's (`missing field `x` at line 1 column 2`).
@@ -18,6 +19,8 @@ mod error;
 mod float;
 mod impls;
 mod macros;
+#[doc(hidden)]
+pub mod minify;
 mod pow10;
 mod read;
 mod value;

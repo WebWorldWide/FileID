@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-const CATALOG_JSON: &str = include_str!("../../../../../../shared/models/catalog.json");
+const CATALOG_JSON: &str = fileid_json::minified!(include_str!("../../../../../../shared/models/catalog.json"));
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CatalogFile {
