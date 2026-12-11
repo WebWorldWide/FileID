@@ -415,6 +415,11 @@ where
     F: FnOnce() -> R + Send + 'static,
     R: Send + 'static,
 {
+    spawn_blocking_boxed(Box::new(f))
+}
+
+// Generic over the output only, like `TaskCell`: the closure is one indirect call away.
+fn spawn_blocking_boxed<R: Send + 'static>(f: Box<dyn FnOnce() -> R + Send>) -> JoinHandle<R> {
     let id = next_id();
     let cell = Arc::new(BlockingCell {
         aborted: AtomicBool::new(false),
