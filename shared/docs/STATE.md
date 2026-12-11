@@ -1,5 +1,30 @@
 # FileID — State
 
+## 2026-12-10 — fileid-http single stream re-timed; async body reads no longer hop threads per record (`agent/http-stream`)
+
+- **Live re-measure first** (`shared/bench` `new_http` against `old_http`, reqwest 0.12; `clip-vit-base-patch32` `onnx/vision_model.onnx` at the pinned revision, 351,685,709 B, from the `us.aws.cdn.hf.co` URL; 22 alternating pairs, load 7–51): fileid-http 28.0 MiB/s median against 27.5 (5.4–33.4 against 11.0–34.0). It was ahead in 10 of 22 pairs: median pair −2.1%, mean +5.6%, inside the link's spread. CPU 3.93 against 4.47 s/GiB; RSS 9.3 against 10.7 MB.
+- **Cause found on loopback.** The bench's `single` mode reads with the async `Response::chunk()`, which made one blocking-pool hop per call. Over TLS a call returns one record (at most 16 KiB): on the CDN, 29,301 socket reads for 352 MB, averaging 12 KiB. A `sample` of the loopback run showed the process mostly in `psynch_cvwait` and `semaphore_wait`, not in AES or `recvfrom`. The engine's downloader already streams through `chunk_blocking()` on one thread, so app model downloads were never on this path; only the VLM loopback client and the bench used it.
+- **Fix** (`fileid-http/src/response.rs`). The first `chunk()` that needs the socket hands the body to one blocking-pool thread that reads up to 256 KiB ahead. Each `chunk()` returns everything that has arrived. A dropped `chunk()` future now loses nothing; dropping the response shuts the socket down; a fully read body still goes back to the pool. Two new tests cover these (69 tests in all).
+- **Loopback, 1 GiB over TLS, 8 rounds, load 8–11:**
+
+  | Single stream | before | now | reqwest |
+  |---|---:|---:|---:|
+  | async `chunk()`, MiB/s | 1,396 | 2,384 (2,246 in a second run) | 912 (902) |
+  | CPU s/GiB | 0.67 | 0.48 | 1.22 |
+  | peak RSS | 7.5 MB | 7.9 MB | 8.9 MB |
+  | engine path (`chunk_blocking`, new `single_blocking` mode), MiB/s | 2,258 | 2,298 | — |
+
+  Four ranges are unchanged: 3,852 against reqwest's 3,890 MiB/s, a tie as before (ahead in 4 of 8). CPU is 0.60 against 0.75 s/GiB and RSS 7.9 against 10.0 MB.
+- **Paced loopback** (`bench-server` takes an optional MiB/s rate and sends 64 KiB bursts; 32 MiB/s, 128 MiB, 6 rounds): every client runs at the pace (31.96–31.99 MiB/s). CPU s/GiB: before 3.05, now 2.15, engine path 1.63, reqwest 3.60. RSS: 7.1 / 7.8 / 7.0 / 8.4 MB.
+- **Live after the fix** (20 rotating rounds of three arms, `bge-small-en-v1.5` `onnx/model.onnx` at its pinned revision, 133 MB, load 8–24; the download budget did not allow 20 more rounds of the 352 MB file):
+  - Async path: 28.3 against 27.6 MiB/s, ahead in 11 of 20, median pair +0.2%.
+  - Engine path: 28.4 MiB/s, ahead in 9 of 20, median −0.15%, mean +1.6%.
+  - CPU s/GiB: 3.69 (async) and 3.14 (engine) against 5.29.
+  - RSS: 10.2 and 9.2 MB against 10.7.
+- **Verdict.** On the home link both clients are bound by the connection, and no throughput gap survives 20 pairs in either direction. On the paced link and on loopback fileid-http is equal or ahead, with less CPU and memory. Stripped bench binary: 1,531,664 B (+8 B) against reqwest's 2,757,400.
+- **Worse, with numbers.** Peak RSS on the async path rose 0.3–0.9 MB (the 256 KiB read-ahead and its thread). It stays below reqwest: 0.88x on loopback, 0.95x live. A 64 KiB read-ahead cost 11% loopback throughput (2,018 against 2,246 MiB/s) to save 0.24 MB, so 256 KiB stays.
+- Gates: fileid-http fmt, clippy and tests (all features); engine fmt, clippy (plain and `apple-adapters`) and `cargo test --all-targets`; `check_runtime_egress.py` and its tests, and the other AGENT_RULES gates. No digest-locked file changed (`conn.rs` and `testing.rs` are untouched).
+
 ## 2026-12-10 — In-house Unicode 17: full NFC and Swift's grapheme clusters, no new dependency (`agent/unicode`)
 
 - **What.** New path crate `shared/crates/fileid-unicode` (no dependencies): NFC (canonical decomposition, ordering, composition, Hangul) and extended grapheme clusters (UAX #29 GB3–GB13 with InCB conjuncts), Unicode 17.0. The engine's `nfc_path_search` (the `path_search` column, planner filename tokens and so invented folder names) uses it instead of the 230 Latin pairs and now returns `Cow`; the reviewed-label check counts clusters and splits words by cluster, as Swift's `text.count` and `Character` split do. `name_sort` keys are unchanged.

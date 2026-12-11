@@ -1,5 +1,6 @@
-//! `bench-server <cert.pem> <key.pem> <bytes>` prints `PORT <n>` once listening, then serves a synthetic file of
-//! `<bytes>` bytes at any path over HTTPS/1.1 with keep-alive, HEAD, and single-range GET.
+//! `bench-server <cert.pem> <key.pem> <bytes> [MiB/s]` prints `PORT <n>` once listening, then serves a synthetic file of
+//! `<bytes>` bytes at any path over HTTPS/1.1 with keep-alive, HEAD, and single-range GET. With a rate, each connection
+//! sends 64 KiB bursts paced to that rate, so a client sees a slow link's small, spread-out reads without its noise.
 
 use rustls::ServerConfig;
 use rustls::crypto::ring;
@@ -11,6 +12,7 @@ use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
 const BLOCK: usize = 256 * 1024;
+const PACE_BURST: usize = 64 * 1024;
 
 #[tokio::main]
 async fn main() {
@@ -18,6 +20,7 @@ async fn main() {
     let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(&args[1]).unwrap().map(Result::unwrap).collect();
     let key = PrivateKeyDer::from_pem_file(&args[2]).unwrap();
     let size: u64 = args[3].parse().unwrap();
+    let pace = args.get(4).map(|rate| PACE_BURST as f64 / (rate.parse::<f64>().unwrap() * 1048576.0));
     let mut config = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
         .with_safe_default_protocol_versions()
         .unwrap()
@@ -35,13 +38,13 @@ async fn main() {
         let (acceptor, block) = (acceptor.clone(), block.clone());
         tokio::spawn(async move {
             if let Ok(tls) = acceptor.accept(stream).await {
-                let _ = serve(tls, size, &block).await;
+                let _ = serve(tls, size, &block, pace).await;
             }
         });
     }
 }
 
-async fn serve<S: AsyncReadExt + AsyncWriteExt + Unpin>(mut stream: S, size: u64, block: &[u8]) -> std::io::Result<()> {
+async fn serve<S: AsyncReadExt + AsyncWriteExt + Unpin>(mut stream: S, size: u64, block: &[u8], pace: Option<f64>) -> std::io::Result<()> {
     let mut buffer = Vec::new();
     loop {
         let head_end = loop {
@@ -81,10 +84,16 @@ async fn serve<S: AsyncReadExt + AsyncWriteExt + Unpin>(mut stream: S, size: u64
         let header = format!("HTTP/1.1 {status}\r\nContent-Length: {length}\r\nAccept-Ranges: bytes\r\nContent-Type: application/octet-stream\r\n{extra}\r\n");
         stream.write_all(header.as_bytes()).await?;
         if !is_head {
-            let mut remaining = length;
+            let (mut remaining, started, mut sent) = (length, tokio::time::Instant::now(), 0u64);
+            let burst = if pace.is_some() { PACE_BURST } else { block.len() };
             while remaining > 0 {
-                let n = remaining.min(block.len() as u64) as usize;
+                let n = remaining.min(burst as u64) as usize;
                 stream.write_all(&block[..n]).await?;
+                if let Some(seconds) = pace {
+                    stream.flush().await?;
+                    sent += 1;
+                    tokio::time::sleep_until(started + std::time::Duration::from_secs_f64(seconds * sent as f64)).await;
+                }
                 remaining -= n as u64;
             }
         }
