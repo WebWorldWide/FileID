@@ -127,6 +127,21 @@ fn round_u8(t: f32) -> u8 {
     t.clamp(0.0, 255.0).round() as u8
 }
 
+/// Sums output row `y`'s vertical taps of `src` into `acc`, one f32 per byte of a source row. Not generic over the
+/// channel count, so that the four `resample` instances share it.
+#[inline(never)]
+fn vertical_row(acc: &mut [f32], src: &[u8], vertical: &Taps, y: usize) {
+    let row_len = acc.len();
+    acc.fill(0.0);
+    let weights = &vertical.weights[y * vertical.stride..][..vertical.count[y]];
+    for (i, &w) in weights.iter().enumerate() {
+        let row = &src[(vertical.start[y] + i) * row_len..][..row_len];
+        for (a, &v) in acc.iter_mut().zip(row) {
+            *a += f32::from(v) * w;
+        }
+    }
+}
+
 /// Separable resampling one output row at a time: the vertical taps sum into an f32 row, then the horizontal taps
 /// round it to 8 bits. The sums run in the same order as a whole vertical pass followed by a whole horizontal one, so
 /// the output is the same; only the intermediate shrinks from `new_height` rows to one.
@@ -145,14 +160,7 @@ fn resample<const C: usize>(
     let mut out = vec![0u8; out_row * new_height as usize];
     let mut acc = vec![0.0f32; row_len];
     for (y, dst) in out.chunks_exact_mut(out_row).enumerate() {
-        acc.fill(0.0);
-        let weights = &vertical.weights[y * vertical.stride..][..vertical.count[y]];
-        for (i, &w) in weights.iter().enumerate() {
-            let row = &src[(vertical.start[y] + i) * row_len..][..row_len];
-            for (a, &v) in acc.iter_mut().zip(row) {
-                *a += f32::from(v) * w;
-            }
-        }
+        vertical_row(&mut acc, src, &vertical, y);
         for (x, px) in dst.as_chunks_mut::<C>().0.iter_mut().enumerate() {
             let weights = &horizontal.weights[x * horizontal.stride..][..horizontal.count[x]];
             let base = horizontal.start[x] * C;
