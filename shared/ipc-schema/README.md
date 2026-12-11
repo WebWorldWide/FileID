@@ -1,4 +1,4 @@
-IPC v1.33 removes the `verifyCudaPack` command and its only reply, the `hardwareReprobed` event. There is no GPU pack to verify: every model runs on the CPU through tract, and `ready` already carries the hardware snapshot. No app sent the command. An engine refuses it from an older app as it refuses any command it cannot decode. Swift, Rust and C# drop both.
+IPC v1.33 removes the `verifyCudaPack` command and its only reply, the `hardwareReprobed` event. There is no GPU pack to verify: every ONNX model runs on the CPU, and `ready` already carries the hardware snapshot. No app sent the command. An engine refuses it from an older app as it refuses any command it cannot decode. Swift, Rust and C# drop both.
 
 IPC v1.33 also drops the always-false `cudaPackPresent`, `openvinoPackPresent` and `qnnPackPresent` fields from `EngineInfo.hardware` (the hand-written `HardwareInfo` mirrors; the schema leaves that object open), and the `pack_not_available` error kind, which no engine emits. Apps ignore the three keys when an older engine still sends them. Swift, Rust and C# drop the fields.
 
