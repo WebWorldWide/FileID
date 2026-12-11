@@ -170,7 +170,7 @@ fn build(engine: Engine, candidates: Vec<CatalogHit>, keep_alive: bool) -> (gtk:
     page.append(&pane);
     page.append(&gtk::Separator::new(gtk::Orientation::Vertical));
 
-    let stack = gtk::Stack::new();
+    let stack = gtk::Stack::builder().hhomogeneous(false).build();
     stack.set_hexpand(true);
     stack.set_vexpand(true);
 

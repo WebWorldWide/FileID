@@ -9,7 +9,7 @@
 // heic   → libheif tools (heif-dec/heif-convert) → temp PNG → `image` decode (best-effort; needs the HEVC plugin `libheif-plugin-libde265`, else the file is cleanly skipped)
 // macOS (where the CLI and TUI run this engine) uses system tools where they always exist:
 // reveal → `open -R`
-// heic   → ImageIO in pooled copies of the engine (`--decode-heic`), the upright sRGB pixels `sips -s format bmp` writes
+// heic   → ImageIO in pooled copies of the engine (`--decode-heic`), upright sRGB pixels (`sips -s format bmp`'s for 8-bit files)
 // video  → FileID's vetted FFmpeg runtime, as on Linux
 // ocr    → unavailable: empty text, one notice per process
 // trash / tags → refuse with a message naming the macOS app, except in the engine the app hosts (`apple-adapters`): `macos.rs`
@@ -2616,7 +2616,8 @@ pub mod heic {
 
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub mod heic {
-    //! ImageIO decode to an upright sRGB RGB8 frame at full size, the same pixels `sips -s format bmp` wrote.
+    //! ImageIO decode to an upright sRGB RGB8 frame at full size. For 8-bit HEICs these are the pixels `sips -s format bmp`
+    //! wrote; for 10-bit Display P3 ones `sips` skips the conversion to sRGB, which this decode does (DECISIONS 2026-12-10).
     //!
     //! The engine decodes in worker copies of itself (`--decode-heic`), kept for the next file, rather than in its own
     //! heap. In process, ImageIO's freed buffers stay in malloc's large-block cache, which no API drains: 4.7–5.1 GB

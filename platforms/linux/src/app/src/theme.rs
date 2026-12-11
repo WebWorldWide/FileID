@@ -96,6 +96,7 @@ window { background-color: @fileid_base; }
     box-shadow: none;
 }
 .glass-card { padding: 14px; }
+.fileid-glass { padding: 16px; }
 
 /* ── Title bar (Prototype v3): 48 px over bg1, bottom hairline ───────────── */
 headerbar {
@@ -469,8 +470,10 @@ button.next-step:hover { background: transparent; color: shade(@fileid_gold, 1.1
 .chip.reason-chip { color: @fileid_lavender; border-color: alpha(@fileid_lavender, 0.35); background-color: alpha(@fileid_lavender, 0.12); }
 
 /* ── Focus (DESIGN_V3_PORT "Focus"): one 2 px gold ring 3 px outside every
-   control, replacing Adwaita's own ring so there is never a double ring. ── */
-*:focus-visible { outline: 2px solid alpha(@fileid_gold, 0.9); outline-offset: 3px; }
+   control, replacing Adwaita's own ring so there is never a double ring.
+   GTK also marks every ancestor of the focused widget :focus-visible, so the
+   ring is drawn on the focused widget only. ── */
+*:focus:focus-visible { outline: 2px solid alpha(@fileid_gold, 0.9); outline-offset: 3px; }
 entry:focus-within, spinbutton:focus-within, .tb-search:focus-within, textview.v3-composer:focus-within {
     outline: 2px solid alpha(@fileid_gold, 0.9);
     outline-offset: 3px;
@@ -648,6 +651,7 @@ button.v3-aspect.selected .v3-aspect-frame { border-color: @fileid_gold; }
 .v3-step-title { font-size: 13.5px; font-weight: 600; color: @fileid_text1; }
 .v3-step-title.upcoming { color: @fileid_text3; }
 .v3-metric { padding: 12px 14px; }
+.v3-divided { border-left: 1px solid alpha(#FFFFFF, 0.08); }
 .v3-metric:hover { background-color: alpha(#FFFFFF, 0.07); }
 .v3-notice { padding: 12px 14px; border-radius: 10px; background-color: alpha(@fileid_gold, 0.05); box-shadow: inset 3px 0 @fileid_gold; }
 .v3-notice.tone-done { background-color: alpha(@fileid_pink, 0.05); box-shadow: inset 3px 0 @fileid_pink; }
@@ -888,6 +892,7 @@ headerbar.fileid-titlebar, .page-header { border-bottom-color: alpha(#FFFFFF, 0.
 .kv-row, .pop-row, .pop-footer, .scan-stats, .boxed-list > row { border-color: alpha(#FFFFFF, 0.26); }
 .tb-control, menubutton.tb-control > button, .area-switcher, .tb-search, .chip, .scan-card, button.secondary, entry, popover.fileid-popover > contents { border-color: alpha(#FFFFFF, 0.5); }
 separator { background-color: alpha(#FFFFFF, 0.34); }
+.v3-divided { border-left-color: alpha(#FFFFFF, 0.34); }
 .fileid-scrim { background-color: #0B0B0C; }
 .v3-meta, .v3-step-title.upcoming, .v3-step-badge, button.v3-ghost { color: #D6D9DD; }
 .v3-panel, .v3-segmented, button.v3-secondary, entry.v3-field, spinbutton.v3-number, .v3-composer-frame, button.v3-cite, button.v3-aspect { border-color: alpha(#FFFFFF, 0.5); }
@@ -904,6 +909,37 @@ separator { background-color: alpha(#FFFFFF, 0.34); }
 #[cfg(test)]
 mod text_size_tests {
     use super::*;
+
+    #[test]
+    fn the_focus_ring_is_drawn_on_the_focused_widget_only() {
+        let mut css = String::new();
+        let mut rest = CSS;
+        while let Some(start) = rest.find("/*") {
+            css.push_str(&rest[..start]);
+            rest = rest[start..]
+                .split_once("*/")
+                .map_or("", |(_, after)| after);
+        }
+        css.push_str(rest);
+        for rule in css.split('}') {
+            let Some((selectors, body)) = rule.split_once('{') else {
+                continue;
+            };
+            if !body.contains("outline:") || body.contains("outline: none") {
+                continue;
+            }
+            for selector in selectors
+                .split(',')
+                .filter(|s| s.contains(":focus-visible"))
+            {
+                assert!(
+                    selector.contains(":focus:focus-visible"),
+                    "{}",
+                    selector.trim()
+                );
+            }
+        }
+    }
 
     #[test]
     fn scaled_css_scopes_and_scales_font_sizes() {

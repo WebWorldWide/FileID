@@ -160,10 +160,6 @@ public partial class App : Application
             try { ScanCompleteToast.Start(); }
             catch (System.Exception ex) { Trace($"ScanCompleteToast.Start failed (non-fatal): {ex.Message}"); }
 
-            Trace("WorkflowAutoTabRouter.Hook");
-            try { WorkflowAutoTabRouter.Hook(); }
-            catch (System.Exception ex) { Trace($"WorkflowAutoTabRouter.Hook failed (non-fatal): {ex.Message}"); }
-
             Trace("new MainWindow()");
             var window = new MainWindow();
             HostWindow = window;

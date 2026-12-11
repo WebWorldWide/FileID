@@ -49,4 +49,39 @@ public sealed class AppPathsTests
         Assert.Equal(@"C:\State\FileID\fileid.sqlite", AppPaths.ResolveDbPath(root, ""));
         Assert.Equal(@"C:\State\FileID\Models", AppPaths.ResolveModelsDir(root, "  "));
     }
+
+    private const string Triple = "x86_64-pc-windows-msvc";
+
+    [Theory]
+    [InlineData(@"C:\repo\platforms\windows\src\FileID.App\bin\x64\Debug\net10.0-windows10.0.19041.0\win-x64\")]
+    [InlineData(@"C:\repo\platforms\windows\src\FileID.App\bin\x64\Debug\net10.0-windows10.0.19041.0\")]
+    public void ResolveEngineExePath_FindsTheCargoReleaseBuildWithOrWithoutTheRidFolder(string baseDirectory)
+    {
+        const string release = @"C:\repo\platforms\windows\src\engine\target\x86_64-pc-windows-msvc\release\FileIDEngine.exe";
+
+        var result = AppPaths.ResolveEngineExePath(baseDirectory, Triple, path => path == release);
+
+        Assert.Equal(release, result);
+    }
+
+    [Fact]
+    public void ResolveEngineExePath_PrefersTheEngineBesideTheApp()
+    {
+        const string baseDirectory = @"C:\Program Files\FileID\";
+        const string beside = @"C:\Program Files\FileID\FileIDEngine.exe";
+
+        var result = AppPaths.ResolveEngineExePath(baseDirectory, Triple, path => path == beside || path.EndsWith(@"release\FileIDEngine.exe", StringComparison.Ordinal));
+
+        Assert.Equal(beside, result);
+    }
+
+    [Fact]
+    public void ResolveEngineExePath_FallsBackToADebugBuildThenToTheMissingBesidePath()
+    {
+        const string baseDirectory = @"C:\repo\platforms\windows\src\FileID.App\bin\x64\Debug\net10.0-windows10.0.19041.0\win-x64\";
+        const string debug = @"C:\repo\platforms\windows\src\engine\target\x86_64-pc-windows-msvc\debug\FileIDEngine.exe";
+
+        Assert.Equal(debug, AppPaths.ResolveEngineExePath(baseDirectory, Triple, path => path == debug));
+        Assert.Equal(baseDirectory + "FileIDEngine.exe", AppPaths.ResolveEngineExePath(baseDirectory, Triple, _ => false));
+    }
 }

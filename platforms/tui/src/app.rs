@@ -10,6 +10,7 @@ use crate::term::input::{KeyCode, KeyModifiers};
 use fileid_engine::pipeline::discovery::FileKind;
 
 use crate::data::{FileRow, LoadMsg, Snapshot};
+use crate::models::DownloadOffer;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
@@ -66,7 +67,7 @@ pub struct App {
     /// Set as the search text changes; `main` consumes it and starts a content search for `search`.
     pub live_search_requested: bool,
     /// Rows found for the text typed so far, for the query they answer.
-    live_matches: Option<(String, Vec<FileRow>)>,
+    live_matches: Option<(String, Vec<FileRow>, bool)>,
     pub status: String,
     pending_scan_warning: Option<String>,
     pub loading: bool,
@@ -105,6 +106,8 @@ pub struct App {
     /// flight). Armed at 0% by `request_download`, advanced by each
     /// `DownloadProgress`, cleared on the worker's terminal `Done`/`Error`.
     pub download: Option<DownloadState>,
+    /// `D` was pressed: the consent prompt is open and nothing downloads until it is confirmed.
+    pub download_offer: Option<DownloadOffer>,
 
     /// Display names of the required AI models that aren't installed yet (empty
     /// ⇒ all present). Drives the standing "models missing" banner shown above
@@ -146,6 +149,7 @@ impl App {
             downloading: false,
             download_requested: false,
             download: None,
+            download_offer: None,
             missing_models: Vec::new(),
             status_error: false,
         }
@@ -162,7 +166,7 @@ impl App {
     pub fn visible_files(&self) -> Vec<&FileRow> {
         if !self.search_active || self.search == self.data.query {
             self.data.files.iter().collect()
-        } else if let Some((_, files)) = self.live_matches_for_search() {
+        } else if let Some((_, files, _)) = self.live_matches_for_search() {
             files.iter().collect()
         } else {
             let q = self.search.to_lowercase();
@@ -176,11 +180,22 @@ impl App {
         }
     }
 
-    fn live_matches_for_search(&self) -> Option<&(String, Vec<FileRow>)> {
+    fn live_matches_for_search(&self) -> Option<&(String, Vec<FileRow>, bool)> {
         let typed = self.search.trim();
         self.live_matches
             .as_ref()
-            .filter(|(query, _)| query == typed)
+            .filter(|(query, _, _)| query == typed)
+    }
+
+    /// Whether [`App::visible_files`] is a capped prefix of a longer result: the live search's own
+    /// cap while its answer is shown, otherwise the loaded snapshot's.
+    pub fn visible_truncated(&self) -> bool {
+        match self.live_matches_for_search() {
+            Some((_, _, truncated)) if self.search_active && self.search != self.data.query => {
+                *truncated
+            }
+            _ => self.data.files_truncated,
+        }
     }
 
     /// Typed text whose content search has not answered yet, so "no matches" cannot be claimed.
@@ -317,9 +332,13 @@ impl App {
                     self.status_error = true;
                 }
             }
-            LoadMsg::LiveSearch { query, files } => {
+            LoadMsg::LiveSearch {
+                query,
+                files,
+                truncated,
+            } => {
                 if self.search.trim() == query {
-                    self.live_matches = Some((query, files));
+                    self.live_matches = Some((query, files, truncated));
                     self.set_cursor(0);
                 }
             }
@@ -362,6 +381,28 @@ impl App {
         {
             if c.eq_ignore_ascii_case(&'c') {
                 self.should_quit = true;
+            }
+            return;
+        }
+        // Alt+letter (a terminal sends ESC then the letter) is bound to nothing, and acting on the bare letter
+        // made Alt+q quit and Alt+D start a download.
+        if mods.contains(KeyModifiers::ALT)
+            && !mods.contains(KeyModifiers::CONTROL)
+            && matches!(code, KeyCode::Char(_))
+        {
+            return;
+        }
+        if self.download_offer.is_some() {
+            match code {
+                KeyCode::Enter | KeyCode::Char('y' | 'Y') => {
+                    self.download_offer = None;
+                    self.request_download();
+                }
+                KeyCode::Esc | KeyCode::Char('n' | 'N' | 'q') => {
+                    self.download_offer = None;
+                    self.status = "Model download cancelled — nothing was downloaded.".to_string();
+                }
+                _ => {}
             }
             return;
         }
@@ -419,7 +460,7 @@ impl App {
             // Download the AI models the full-ML scan needs — GLOBAL (any tab),
             // so it's reachable from the first-run welcome screen and every tab's
             // standing "models missing" banner, not just Settings.
-            KeyCode::Char('D') => self.request_download(),
+            KeyCode::Char('D') => self.offer_download(),
             _ => {}
         }
     }
@@ -445,14 +486,30 @@ impl App {
         self.reload_requested = true;
     }
 
-    /// Arms an AI-model download (global `D`). Refused while another download or a scan runs.
-    fn request_download(&mut self) {
+    /// Opens the download consent prompt (global `D`). Refused while another download or a scan runs.
+    fn offer_download(&mut self) {
+        if self.download_blocked() {
+            return;
+        }
+        self.download_offer = Some(crate::models::download_offer());
+        self.show_help = false;
+    }
+
+    fn download_blocked(&mut self) -> bool {
         if self.downloading {
             self.status = "A model download is already running…".to_string();
-            return;
+            return true;
         }
         if self.scanning {
             self.status = "Finish the current scan before downloading models…".to_string();
+            return true;
+        }
+        false
+    }
+
+    /// Arms the AI-model download the user just confirmed.
+    fn request_download(&mut self) {
+        if self.download_blocked() {
             return;
         }
         self.downloading = true;
@@ -594,7 +651,7 @@ impl App {
 
     /// Validates the typed path (with `~` expansion) and arms a scan. A bad path sets an inline error and keeps the prompt open.
     fn confirm_input(&mut self) {
-        let raw = self.input.trim().to_string();
+        let raw = unquote(self.input.trim()).trim().to_string();
         if raw.is_empty() {
             self.input_error = Some("Enter a folder path.".to_string());
             return;
@@ -781,10 +838,10 @@ impl Browser {
                     }
                     let path = entry.path();
                     let name = dir_label(&path);
-                    // Hidden-by-default: skip dot-entries unless toggled on, so the
+                    // Hidden-by-default: skip hidden entries unless toggled on, so the
                     // subdir list, the file preview, and the counts below all
                     // agree.
-                    if !self.show_hidden && name.starts_with('.') {
+                    if !self.show_hidden && is_hidden(&entry, &name) {
                         continue;
                     }
                     // Both budgets full: further entries can only re-set `capped`; a file-heavy folder keeps looking for subdirs up to WALK_CAP.
@@ -972,7 +1029,7 @@ fn count_dir_shallow(path: &Path, show_hidden: bool) -> Option<DirCounts> {
         let p = entry.path();
         // Honor the same hidden-by-default policy as the visible listing so a
         // folder's preview count matches what a scan here would show.
-        if !show_hidden && dir_label(&p).starts_with('.') {
+        if !show_hidden && is_hidden(&entry, &dir_label(&p)) {
             continue;
         }
         let is_dir = entry
@@ -989,6 +1046,39 @@ fn count_dir_shallow(path: &Path, show_hidden: bool) -> Option<DirCounts> {
         }
     }
     Some(c)
+}
+
+/// Dot-entries everywhere, plus what Windows marks hidden (`NTUSER.DAT`, the profile's
+/// `Application Data` / `Cookies` junctions), which Explorer hides too.
+fn is_hidden(entry: &std::fs::DirEntry, name: &str) -> bool {
+    name.starts_with('.') || has_hidden_attribute(entry)
+}
+
+#[cfg(windows)]
+fn has_hidden_attribute(entry: &std::fs::DirEntry) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+    entry
+        .metadata()
+        .is_ok_and(|meta| meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+}
+
+#[cfg(not(windows))]
+fn has_hidden_attribute(_: &std::fs::DirEntry) -> bool {
+    false
+}
+
+/// A path pasted with the quotes a shell or Explorer's "Copy as path" puts around it.
+fn unquote(input: &str) -> &str {
+    for quote in ['"', '\''] {
+        if let Some(inner) = input
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            return inner;
+        }
+    }
+    input
 }
 
 /// `$HOME` (or `%USERPROFILE%` on Windows), if set + non-empty.
@@ -1279,6 +1369,27 @@ mod tests {
     }
 
     #[test]
+    fn alt_letters_do_not_act_as_the_bare_letter() {
+        let mut app = app_with_files(3);
+        for key in ['q', 's', 'D', 'r', '2', '/', '?'] {
+            app.on_key(KeyCode::Char(key), KeyModifiers::ALT);
+        }
+        assert!(!app.should_quit, "Alt+q must not quit");
+        assert!(app.browser.is_none() && app.download_offer.is_none() && !app.show_help);
+        assert!(!app.search_active && !app.reload_requested && app.tab == Tab::Library);
+        app.on_key(KeyCode::Char('/'), KeyModifiers::NONE);
+        app.on_key(KeyCode::Char('x'), KeyModifiers::ALT);
+        app.on_key(KeyCode::Char('é'), KeyModifiers::NONE);
+        assert_eq!(
+            app.search, "é",
+            "Alt+x types nothing; plain text still does"
+        );
+        app.on_key(KeyCode::Esc, KeyModifiers::NONE);
+        app.on_key(KeyCode::Char('q'), KeyModifiers::NONE);
+        assert!(app.should_quit, "plain q still quits");
+    }
+
+    #[test]
     fn slash_only_enters_search_on_library() {
         let mut app = app_with_files(0);
         app.switch_tab(Tab::People);
@@ -1307,11 +1418,32 @@ mod tests {
         app.apply_load(LoadMsg::LiveSearch {
             query: "invoice".into(),
             files: vec![file(1, "/x/notes.txt", "doc")],
+            truncated: false,
         });
         let visible = app.visible_files();
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0].path, "/x/notes.txt");
         assert!(!app.search_pending());
+    }
+
+    #[test]
+    fn a_live_answer_reports_its_own_cap_not_the_librarys() {
+        let mut app = app_with_files(3);
+        app.data.files_truncated = true;
+        app.on_key(KeyCode::Char('/'), KeyModifiers::NONE);
+        app.on_key(KeyCode::Char('x'), KeyModifiers::NONE);
+        assert!(
+            app.visible_truncated(),
+            "a local filter of a capped list is partial"
+        );
+        for truncated in [false, true] {
+            app.apply_load(LoadMsg::LiveSearch {
+                query: "x".into(),
+                files: vec![file(1, "/x/notes.txt", "doc")],
+                truncated,
+            });
+            assert_eq!(app.visible_truncated(), truncated);
+        }
     }
 
     #[test]
@@ -1324,6 +1456,7 @@ mod tests {
         app.apply_load(LoadMsg::LiveSearch {
             query: "inv".into(),
             files: vec![file(1, "/x/notes.txt", "doc")],
+            truncated: false,
         });
         assert!(app.visible_files().is_empty());
         assert!(app.search_pending());
@@ -1608,6 +1741,53 @@ mod tests {
         assert!(app.input_error.is_some());
         assert!(app.scan_requested.is_none());
         assert!(!app.scanning);
+    }
+
+    #[test]
+    fn a_pasted_quoted_path_is_scanned_without_its_quotes() {
+        let dir = dotfile_tree("quoted path");
+        for quoted in [
+            format!("\"{}\"", dir.display()),
+            format!("'{}'", dir.display()),
+        ] {
+            let mut app = app_with_files(0);
+            app.on_key(KeyCode::Char('s'), KeyModifiers::NONE);
+            app.on_key(KeyCode::Char('t'), KeyModifiers::NONE);
+            for ch in quoted.chars() {
+                app.on_key(KeyCode::Char(ch), KeyModifiers::NONE);
+            }
+            app.on_key(KeyCode::Enter, KeyModifiers::NONE);
+            assert_eq!(app.input_error, None, "{quoted}");
+            assert_eq!(app.scan_requested.as_deref(), Some(dir.as_path()));
+        }
+        assert_eq!(unquote("\""), "\"");
+        assert_eq!(unquote("\"a'"), "\"a'");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn browser_hides_entries_windows_marks_hidden() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = dotfile_tree("win-hidden");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .attributes(0x2)
+            .open(base.join("NTUSER.DAT"))
+            .unwrap();
+        let shown = Browser::open(base.clone());
+        assert!(shown.files.iter().all(|f| f.name != "NTUSER.DAT"));
+        assert_eq!(shown.files_total, 1);
+        assert_eq!(count_dir_shallow(&base, false).map(|c| c.files), Some(1));
+
+        let mut app = app_with_files(0);
+        app.browser = Some(Browser::open(base.clone()));
+        app.on_key(KeyCode::Char('.'), KeyModifiers::NONE);
+        let all = app.browser.as_ref().unwrap();
+        assert!(all.files.iter().any(|f| f.name == "NTUSER.DAT"));
+        assert_eq!(all.files_total, 3);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -1910,6 +2090,7 @@ mod tests {
         let mut app = app_with_files(0);
         app.tab = Tab::Settings;
         app.on_key(KeyCode::Char('D'), KeyModifiers::SHIFT);
+        app.on_key(KeyCode::Enter, KeyModifiers::NONE);
         assert!(
             app.download_requested,
             "D on Settings arms a model download"
@@ -1932,6 +2113,52 @@ mod tests {
         );
     }
 
+    #[test]
+    fn d_asks_before_downloading_and_esc_or_n_downloads_nothing() {
+        for cancel in [KeyCode::Esc, KeyCode::Char('n'), KeyCode::Char('N')] {
+            let mut app = app_with_files(0);
+            app.on_key(KeyCode::Char('D'), KeyModifiers::SHIFT);
+            let offer = app
+                .download_offer
+                .clone()
+                .expect("D opens the consent prompt");
+            assert_eq!(offer.models.len(), 4, "every model D installs is named");
+            assert!(
+                offer.bytes > 1_000_000_000,
+                "the prompt states the real size"
+            );
+            assert!(!app.download_requested && !app.downloading && app.download.is_none());
+            for unrelated in [
+                KeyCode::Char('D'),
+                KeyCode::Char('s'),
+                KeyCode::Tab,
+                KeyCode::Char('1'),
+            ] {
+                app.on_key(unrelated, KeyModifiers::NONE);
+            }
+            assert!(app.download_offer.is_some() && !app.download_requested);
+            assert!(
+                app.browser.is_none() && app.tab == Tab::Library,
+                "the prompt is modal"
+            );
+            app.on_key(cancel, KeyModifiers::NONE);
+            assert!(app.download_offer.is_none(), "{cancel:?} closes the prompt");
+            assert!(
+                !app.download_requested && !app.downloading,
+                "{cancel:?} downloads nothing"
+            );
+            assert!(!app.should_quit, "{cancel:?} cancels, it does not quit");
+        }
+        let mut app = app_with_files(0);
+        app.on_key(KeyCode::Char('D'), KeyModifiers::SHIFT);
+        app.on_key(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert!(app.should_quit, "Ctrl-C still quits from the prompt");
+        let mut app = app_with_files(0);
+        app.scanning = true;
+        app.on_key(KeyCode::Char('D'), KeyModifiers::SHIFT);
+        assert!(app.download_offer.is_none(), "no offer while a scan runs");
+    }
+
     /// The install gauge state: `DownloadProgress` advances the bar + label,
     /// the final 100/done flips `done`, and the worker's terminal `Done` clears
     /// the gauge — the exact lifecycle `ui.rs` renders.
@@ -1939,6 +2166,7 @@ mod tests {
     fn download_progress_drives_and_clears_the_gauge() {
         let mut app = app_with_files(0);
         app.on_key(KeyCode::Char('D'), KeyModifiers::SHIFT);
+        app.on_key(KeyCode::Char('y'), KeyModifiers::NONE);
         assert_eq!(app.download.as_ref().unwrap().percent, 0);
 
         let label = "arcface · 182/271 MB · 3.4 MB/s · model 2/9";
@@ -1995,6 +2223,11 @@ mod tests {
             let mut app = app_with_files(0);
             app.switch_tab(tab);
             app.on_key(KeyCode::Char('D'), KeyModifiers::SHIFT);
+            assert!(
+                app.download_offer.is_some(),
+                "{tab:?}: D must offer the download"
+            );
+            app.on_key(KeyCode::Enter, KeyModifiers::NONE);
             assert!(
                 app.download_requested,
                 "{tab:?}: D must arm a download from any tab"

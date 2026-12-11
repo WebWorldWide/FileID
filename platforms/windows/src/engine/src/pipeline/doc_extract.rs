@@ -107,10 +107,26 @@ fn html_to_text(html: &str) -> String {
     decoded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Text-file bytes as a string. A byte-order mark selects UTF-16 LE/BE (Notepad's "Unicode", Windows PowerShell's
+/// `>` redirect) and is not kept; everything else is lossy UTF-8, so a stray bad byte becomes U+FFFD instead of
+/// failing the file. An odd trailing UTF-16 byte (a read cut at the size cap) is dropped.
+pub fn decode_text(bytes: &[u8]) -> String {
+    let utf16 = |rest: &[u8], unit: fn([u8; 2]) -> u16| {
+        char::decode_utf16(rest.as_chunks::<2>().0.iter().map(|&pair| unit(pair)))
+            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect()
+    };
+    match bytes {
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        [0xFF, 0xFE, rest @ ..] => utf16(rest, u16::from_le_bytes),
+        [0xFE, 0xFF, rest @ ..] => utf16(rest, u16::from_be_bytes),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
 fn read_plain(path: &Path, bytes: Option<&[u8]>) -> Result<String> {
     if let Some(b) = bytes {
-        // Lossy decode: a single bad byte in a large text file shouldn't sink the whole extraction, and keyword extraction and FTS5 snippets handle U+FFFD fine.
-        return Ok(String::from_utf8_lossy(b).into_owned());
+        return Ok(decode_text(b));
     }
     // Read at most MAX_TEXT_BYTES (+ a small margin) rather than slurping a multi-GB .txt/.md; lossy decode matches the bytes=Some path.
     let p = crate::util::path_safety::to_extended_length(path);
@@ -119,7 +135,7 @@ fn read_plain(path: &Path, bytes: Option<&[u8]>) -> Result<String> {
     file.take(MAX_TEXT_BYTES as u64 + 4)
         .read_to_end(&mut buf)
         .with_context(|| format!("read text {}", p.display()))?;
-    Ok(String::from_utf8_lossy(&buf).into_owned())
+    Ok(decode_text(&buf))
 }
 
 fn extract_zip_xml(
@@ -382,6 +398,48 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static N: AtomicU64 = AtomicU64::new(0);
+
+    fn utf16_bytes(text: &str, big_endian: bool) -> Vec<u8> {
+        let mut out = if big_endian { vec![0xFE, 0xFF] } else { vec![0xFF, 0xFE] };
+        for unit in text.encode_utf16() {
+            out.extend(if big_endian { unit.to_be_bytes() } else { unit.to_le_bytes() });
+        }
+        out
+    }
+
+    #[test]
+    fn text_with_a_byte_order_mark_decodes_without_it() {
+        let text = "Quarterly invoice — naïve 東京 📷";
+        let mut utf8 = vec![0xEF, 0xBB, 0xBF];
+        utf8.extend(text.as_bytes());
+        assert_eq!(decode_text(&utf8), text);
+        assert_eq!(decode_text(&utf16_bytes(text, false)), text);
+        assert_eq!(decode_text(&utf16_bytes(text, true)), text);
+        let mut cut = utf16_bytes(text, false);
+        cut.push(0x41);
+        assert_eq!(decode_text(&cut), text, "an odd trailing byte from the size cap is dropped");
+    }
+
+    #[test]
+    fn text_without_a_byte_order_mark_is_unchanged() {
+        assert_eq!(decode_text(b"plain ascii"), "plain ascii");
+        assert_eq!(decode_text("naïve".as_bytes()), "naïve");
+        assert_eq!(decode_text(b"bad \xFF byte"), "bad \u{FFFD} byte");
+        assert_eq!(decode_text(b""), "");
+        assert_eq!(decode_text(&[0xFF]), "\u{FFFD}");
+    }
+
+    #[test]
+    fn utf16_text_files_extract_through_both_read_paths() {
+        let text = "meeting notes 東京";
+        for big_endian in [false, true] {
+            let bytes = utf16_bytes(text, big_endian);
+            let path = tmp_with(".txt", &bytes);
+            assert_eq!(extract(&path, None).unwrap().as_deref(), Some(text));
+            assert_eq!(extract(&path, Some(&bytes)).unwrap().as_deref(), Some(text));
+            let _ = std::fs::remove_file(path);
+        }
+    }
 
     #[test]
     fn strip_tags_keeps_text_drops_markup() {

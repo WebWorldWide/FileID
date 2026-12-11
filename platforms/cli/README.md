@@ -86,7 +86,7 @@ success, so `fileid people` is immediately current.
 | `fileid models download <NAME…>` | SHA-256-verified, user-initiated model install |
 
 A bare `fileid` prints a guided tour. Every command has focused examples under
-`fileid <command> --help`.
+`fileid <command> --help` (or `fileid help <command>`).
 
 ### Global options
 

@@ -25,6 +25,7 @@ mod naming;
 mod offline_roots;
 pub mod people;
 mod people_actions;
+mod recent_scans;
 mod reload_gate;
 pub mod restructure;
 mod restructure_map;

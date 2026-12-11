@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use adw::prelude::*;
 use gtk::glib;
 
+use super::recent_scans;
 use crate::app_settings;
 use crate::engine_client::{EngineClient, EngineState};
 use crate::v3;
@@ -62,6 +63,7 @@ fn segment_row(
     row.append(&text);
     let segmented = v3::Segmented::new(options, selected);
     segmented.root.set_valign(gtk::Align::Center);
+    segmented.root.set_hexpand(false);
     segmented
         .root
         .update_property(&[gtk::accessible::Property::Label(title)]);
@@ -298,6 +300,7 @@ struct Session {
     started: f64,
     status: String,
     total: Option<i64>,
+    skipped: Option<String>,
 }
 
 fn read_overview(conn: &fileid_sqlite::Connection) -> Overview {
@@ -311,7 +314,7 @@ fn read_overview(conn: &fileid_sqlite::Connection) -> Overview {
         sessions: Vec::new(),
     };
     if let Ok(mut statement) = conn.prepare(
-        "SELECT COALESCE(root_path, ''), started_at, COALESCE(status, ''), total_files \
+        "SELECT COALESCE(root_path, ''), started_at, COALESCE(status, ''), total_files, skipped \
          FROM scan_sessions ORDER BY started_at DESC LIMIT 5",
     ) && let Ok(rows) = statement.query_map([], |row| {
         Ok(Session {
@@ -319,6 +322,7 @@ fn read_overview(conn: &fileid_sqlite::Connection) -> Overview {
             started: row.get(1)?,
             status: row.get(2)?,
             total: row.get(3)?,
+            skipped: row.get(4)?,
         })
     }) {
         overview.sessions = rows.flatten().collect();
@@ -519,10 +523,21 @@ pub fn advanced(engine: &Rc<RefCell<EngineClient>>) -> gtk::Widget {
                     root.set_tooltip_text(Some(&session.root));
                     row.append(&root);
                     let mut detail = format!("{} · {}", when(session.started), session.status);
+                    let skipped = session.skipped.as_deref();
                     if let Some(total) = session.total {
-                        detail.push_str(&format!(" · {total} files"));
+                        detail
+                            .push_str(&format!(" · {}", recent_scans::files_text(total, skipped)));
                     }
                     row.append(&v3::label(&detail, &["meta"]));
+                    for line in [
+                        recent_scans::seen_text(skipped),
+                        recent_scans::skipped_text(skipped),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    {
+                        row.append(&v3::wrapped(&line, &["meta"]));
+                    }
                     scans.append(&row);
                 }
             });
@@ -664,6 +679,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    fn descendants(widget: &gtk::Widget, out: &mut Vec<gtk::Widget>) {
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            out.push(current.clone());
+            descendants(&current, out);
+            child = current.next_sibling();
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a display; run alone with XDG_DATA_HOME pointing at scratch"]
+    fn cards_pad_their_content_and_segmented_controls_stay_compact() {
+        if !crate::display_test::init() {
+            return;
+        }
+        crate::theme::install();
+        let card = card("Padded");
+        let content = gtk::Box::builder().width_request(100).build();
+        card.append(&content);
+        let (minimum, _, _, _) = card.measure(gtk::Orientation::Horizontal, -1);
+        assert!(minimum >= 100 + 2 * 16, "the card is {minimum}px");
+
+        let mut widgets = Vec::new();
+        descendants(&appearance(), &mut widgets);
+        let segmented: Vec<_> = widgets
+            .iter()
+            .filter(|widget| widget.has_css_class("v3-segmented"))
+            .collect();
+        assert_eq!(segmented.len(), 2);
+        for control in segmented {
+            assert!(!control.compute_expand(gtk::Orientation::Horizontal));
+        }
     }
 
     #[test]

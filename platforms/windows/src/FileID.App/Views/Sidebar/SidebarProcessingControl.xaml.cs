@@ -47,7 +47,7 @@ public sealed partial class SidebarProcessingControl : UserControl
         _aiBar = FileID.Services.ThemeHelper.GetBrushSafe("AiProgressBrush");
         _doneBar = FileID.Services.ThemeHelper.GetBrushSafe("DoneProgressBrush");
         _pausedBar = FileID.Services.ThemeHelper.GetBrushSafe("PausedBrush");
-        Loaded += (_, _) => { Sync(); SyncWarningBanner(); };
+        Loaded += (_, _) => { Sync(); SyncWarningBanner(); SeedCatalogCount(); };
         EngineClient.Instance.PropertyChanged += OnEngineChanged;
         AppViewModel.Instance.PropertyChanged += OnAppChanged;
         Unloaded += (_, _) =>
@@ -223,6 +223,25 @@ public sealed partial class SidebarProcessingControl : UserControl
 
     /// <summary>Latched once a scan's file Total is known so a momentary Total==0 does not flip the bar back to indeterminate.</summary>
     private bool _scanTotalKnown;
+
+    // Files already in the catalog, read once on load: a relaunched library reads "Scan complete" like the Mac
+    // (PipelineBlock.swift, store.totalFiles > 0) before any live engine signal arrives.
+    private int _catalogFiles;
+
+    private void SeedCatalogCount()
+    {
+        var ui = DispatcherQueue;
+        _ = DebugLog.SafeRunAsync(nameof(SeedCatalogCount), async () =>
+        {
+            var count = await Task.Run(() => ReadStore.CatalogedFileCountAsync(AppPaths.DbPath, default)).ConfigureAwait(false);
+            if (count is not > 0) return;
+            ui.TryEnqueue(() =>
+            {
+                _catalogFiles = count.Value;
+                Sync();
+            });
+        });
+    }
     private double _lastScanFraction;
     private bool _detailsOpen;
 
@@ -315,14 +334,14 @@ public sealed partial class SidebarProcessingControl : UserControl
                 title = phase switch
                 {
                     ScanPhase.Discovering => "Counting files",
-                    ScanPhase.PostScan => "Grouping faces",
+                    ScanPhase.PostScan => "Finishing up",
                     _ => "Scanning",
                 };
                 var left = prog is { EtaSeconds: { } eta } && eta > 0 ? $" · about {FormatDuration(eta)} left" : string.Empty;
                 sub = phase switch
                 {
                     ScanPhase.Discovering => $"{(prog?.Discovered ?? 0):N0} files found so far",
-                    ScanPhase.PostScan => "Finding the same person across photos",
+                    ScanPhase.PostScan => "Saving what FileID found",
                     _ => counted + left,
                 };
                 accent = _gold;
@@ -390,6 +409,17 @@ public sealed partial class SidebarProcessingControl : UserControl
             celebrate = true;
             controls = CardControls.Rescan;
             nextStep = !captionsRunning && !facesRunning && (captionsDone?.Processed ?? 0) == 0 && done > 0;
+        }
+        else if (_catalogFiles > 0 && !_startInFlight && engine.State != EngineClient.LifecycleState.Crashed)
+        {
+            title = "Scan complete";
+            sub = $"{_catalogFiles:N0} files ready to browse";
+            fraction = 1;
+            bar = _doneBar;
+            accent = _delight;
+            celebrate = true;
+            controls = CardControls.Rescan;
+            nextStep = (captionsDone?.Processed ?? 0) == 0;
         }
         else
         {

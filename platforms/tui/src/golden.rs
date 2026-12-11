@@ -599,6 +599,18 @@ pub fn scenarios() -> Vec<(&'static str, App)> {
     out.push(("download_start", app));
 
     let mut app = loaded(library_snapshot());
+    app.download_offer = Some(crate::models::DownloadOffer {
+        models: vec![
+            "MobileCLIP-S2 image search".into(),
+            "RAM++ image tags".into(),
+            "CLIP text encoder".into(),
+            "BGE text search".into(),
+        ],
+        bytes: 1_650_000_000,
+    });
+    out.push(("download_offer", app));
+
+    let mut app = loaded(library_snapshot());
     app.show_help = true;
     out.push(("help", app));
 

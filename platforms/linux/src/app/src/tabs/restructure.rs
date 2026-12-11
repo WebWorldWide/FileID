@@ -199,7 +199,7 @@ pub fn build_restructure_tab(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
     cells[2].root.append(&move_actions);
     for (index, cell) in cells.iter().enumerate() {
         if index > 0 {
-            strip.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+            cell.root.add_css_class("v3-divided");
         }
         strip.append(&cell.root);
     }
@@ -248,10 +248,10 @@ pub fn build_restructure_tab(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
     let (keep_cell, keep_value, keep_hint) = metric("Staying put", Tone::Done);
     let (tidy_cell, tidy_value, tidy_hint) = metric("Tidying", Tone::Warning);
     let (reorg_cell, reorg_value, reorg_hint) = metric("Reorganizing", Tone::Gold);
+    tidy_cell.add_css_class("v3-divided");
+    reorg_cell.add_css_class("v3-divided");
     metrics.append(&keep_cell);
-    metrics.append(&gtk::Separator::new(gtk::Orientation::Vertical));
     metrics.append(&tidy_cell);
-    metrics.append(&gtk::Separator::new(gtk::Orientation::Vertical));
     metrics.append(&reorg_cell);
     content.append(&metrics);
 
@@ -372,6 +372,28 @@ pub fn build_restructure_tab(engine: Rc<RefCell<EngineClient>>) -> gtk::Widget {
 }
 
 impl Ui {
+    fn use_folder(self: &Rc<Self>, root: &str) {
+        self.root.replace(Some(root.to_owned()));
+        self.set_folder_label(root);
+        self.plan.replace(None);
+        self.moved.set(false);
+        self.notice.set_visible(false);
+        self.render_plan();
+        self.refresh();
+    }
+
+    /// The page is built at launch, often before the first folder is chosen; it
+    /// follows the folder picked elsewhere unless it is busy with its own plan.
+    fn follow_last_folder(self: &Rc<Self>) {
+        let Some(path) = crate::app_settings::last_folder() else {
+            return;
+        };
+        let root = path.to_string_lossy();
+        if self.operation.get().is_none() && self.root.borrow().as_deref() != Some(&*root) {
+            self.use_folder(&root);
+        }
+    }
+
     fn set_folder_label(&self, root: &str) {
         self.folder.set_text(root);
         self.folder.set_tooltip_text(Some(root));
@@ -1270,15 +1292,8 @@ fn wire(ui: &Rc<Ui>, change_folder: &gtk::Button) {
             else {
                 return;
             };
-            let root = path.to_string_lossy().into_owned();
             crate::app_settings::remember_folder(&path);
-            ui.root.replace(Some(root.clone()));
-            ui.set_folder_label(&root);
-            ui.plan.replace(None);
-            ui.moved.set(false);
-            ui.notice.set_visible(false);
-            ui.render_plan();
-            ui.refresh();
+            ui.use_folder(&path.to_string_lossy());
         });
     });
     for button in [&ui.plan_button, &ui.plan_again] {
@@ -1368,6 +1383,7 @@ fn wire(ui: &Rc<Ui>, change_folder: &gtk::Button) {
             match &*event {
                 EngineState::Ready | EngineState::ScanComplete(_) => {
                     crate::read_only_gate::request_roots(&ui.engine, "read-only-restructure");
+                    ui.follow_last_folder();
                 }
                 EngineState::RootsList(list) => {
                     *ui.read_only_gate.borrow_mut() =
@@ -1460,6 +1476,76 @@ fn is_restructure_error(kind: &str) -> bool {
 #[cfg(test)]
 mod review_tests {
     use super::*;
+
+    fn homogeneous_boxes_with_separators(widget: &gtk::Widget) -> usize {
+        let mut found = 0;
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if widget
+                .downcast_ref::<gtk::Box>()
+                .is_some_and(gtk::Box::is_homogeneous)
+                && current.is::<gtk::Separator>()
+            {
+                found += 1;
+            }
+            found += homogeneous_boxes_with_separators(&current);
+            child = current.next_sibling();
+        }
+        found
+    }
+
+    #[test]
+    #[ignore = "requires a display; run alone with XDG_DATA_HOME pointing at scratch"]
+    fn the_steps_and_counts_split_their_row_evenly_without_wide_gaps() {
+        if !crate::display_test::init() {
+            return;
+        }
+        let page = build_restructure_tab(Rc::new(RefCell::new(EngineClient::new())));
+        assert_eq!(homogeneous_boxes_with_separators(&page), 0);
+    }
+
+    fn label_texts(widget: &gtk::Widget, out: &mut Vec<String>) {
+        if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            out.push(label.text().to_string());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            label_texts(&current, out);
+            child = current.next_sibling();
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a display; run alone with XDG_DATA_HOME pointing at scratch"]
+    fn the_page_built_before_the_first_scan_follows_the_scanned_folder() {
+        if !crate::display_test::init() {
+            return;
+        }
+        let folder =
+            std::env::temp_dir().join(format!("fileid-organize-follows-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        crate::app_settings::forget_folder();
+        let engine = Rc::new(RefCell::new(EngineClient::new()));
+        let page = build_restructure_tab(engine.clone());
+        crate::app_settings::remember_folder(&folder);
+        engine
+            .borrow_mut()
+            .publish_test_event(EngineState::ScanComplete(3));
+        let context = glib::MainContext::default();
+        while context.pending() {
+            context.iteration(false);
+        }
+        let mut texts = Vec::new();
+        label_texts(&page, &mut texts);
+        crate::app_settings::forget_folder();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(texts.contains(&folder.to_string_lossy().into_owned()));
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text == "Choose and scan a folder first.")
+        );
+    }
 
     #[test]
     fn only_restructure_failures_end_the_operation() {
