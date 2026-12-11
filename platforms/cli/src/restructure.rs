@@ -193,7 +193,8 @@ pub fn run(
     }
 
     let plan = make_plan(conn, &root_text)?;
-    let mut counts: Vec<CategoryReport> = plan
+    // The planner returns categories largest first, then by name.
+    let counts: Vec<CategoryReport> = plan
         .categories
         .iter()
         .map(|c| CategoryReport {
@@ -201,11 +202,6 @@ pub fn run(
             count: u64::from(c.count),
         })
         .collect();
-    counts.sort_by(|a, b| {
-        b.count
-            .cmp(&a.count)
-            .then_with(|| a.category.cmp(&b.category))
-    });
 
     if apply {
         return apply_plan(

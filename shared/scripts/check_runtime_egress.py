@@ -105,7 +105,7 @@ RAW_NETWORK_FILES = {
 REVIEWED_NETWORK_SOURCE_SHA256 = {
   "shared/crates/fileid-http/src/conn.rs": "56afc34fc8f94cfa307b887e2ebaf86ee4ade6cc2308ee3ce4cfec0297ed9bc5",
   "shared/crates/fileid-http/src/testing.rs": "d62e8b012e0c23713c82af1c91b73b19cbd59a90b5ca1dace5d88516f64374f5",
-  "platforms/windows/src/engine/src/client.rs": "2cec0bc6d9ea0048f9420dfc4f732b620d6633dadae2dac93d6b053a7e1c46aa",
+  "platforms/windows/src/engine/src/client.rs": "2ef9e42619f7620abdc80656e7b24dd9fa9c8481e5a7f2590f861659fdf4f765",
   "platforms/windows/src/engine/src/shell/thumbnail.rs": "4274d7d909ea5e8077c7e6004cc1399aea220380f94411eccc09f0f04480640b",
   "platforms/windows/src/engine/src/models/native_process.rs": "98ab4b51f909b4ebb2790481032ea5684ef2fada492968397c9a789091bb3f49",
   "platforms/windows/src/engine/src/commands/deep_scope.rs": "b27bc00306e18525bf697a20cb7a2aac2598989c05f4e7d4ef07154d518388a3",
@@ -151,7 +151,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "shared/crates/fileid-llm/src/vulkan/loader.rs": "41564265b662aac0b34ba234569b5582a7a59bb13d9a1097be09a680598f3785",
   "shared/crates/fileid-llm/src/vulkan/ffi.rs": "7a681dc9e652c0a983c78801ca9b94ec67868ee290c019e630b9a53fc6270759",
   "shared/crates/fileid-llm/src/metal/ffi.rs": "8f2189f9737e1815f72d78a09ee7d17b3e360fe136045da05c9149e95006d50a",
-  "platforms/windows/src/engine/src/util/content_hash.rs": "509fd9a3e2575aacde007b53bcb55489a73a63a452230f00da0ecf0a0eb39e86",
+  "platforms/windows/src/engine/src/util/content_hash.rs": "942f6fcc3371f0bac2e08537bdf42475335c5f2b304b8d30d403c9c3f2a7090d",
   "platforms/windows/src/engine/src/util/path_safety.rs": "9fcadb72eb3a0493af8b37c372da27acd08dff5749730d18b425ce156f2537ee",
   "platforms/windows/src/engine/src/apple/ffi.rs": "a50476fef9f79ca0485dfcde614eb6f4c7ed52834c0d8f209e6fd490d6f1095e",
   "platforms/windows/src/engine/src/util/civil_time.rs": "040a678871b0de99eaca81e9135131b5fbb563bb1d08ed7b266749d7b08ec3eb",

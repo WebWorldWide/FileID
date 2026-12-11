@@ -174,7 +174,7 @@ pub fn folder_prototypes(files: &[SemanticFile], min_files: usize) -> Vec<Folder
             out.push(FolderPrototype { path, centroid, name_tokens });
         }
     }
-    out.sort_by(|a, b| a.path.cmp(&b.path));
+    crate::util::sort::sort_by(&mut out, |a, b| a.path.cmp(&b.path));
     out
 }
 
@@ -191,13 +191,8 @@ fn time_segment_indices(files: &[SemanticFile]) -> Vec<Vec<usize>> {
     let gap = time_gap_secs();
     let (mut timed, untimed): (Vec<usize>, Vec<usize>) =
         (0..files.len()).partition(|&i| files[i].time_unix > 0.0);
-    // Stable: files with one capture time (copies) keep their catalog order, which the clusterer's tie-breaks see.
-    timed.sort_by(|&a, &b| {
-        files[a]
-            .time_unix
-            .partial_cmp(&files[b].time_unix)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    // Stable: files with one capture time (copies) keep their catalog order, which the clusterer's tie-breaks see. Every time here is above zero, so `total_cmp` orders as `partial_cmp` did.
+    crate::util::sort::sort_by(&mut timed, |&a, &b| files[a].time_unix.total_cmp(&files[b].time_unix));
     let mut segments: Vec<Vec<usize>> = Vec::new();
     let mut cur: Vec<usize> = Vec::new();
     for &i in &timed {
@@ -329,7 +324,7 @@ fn semantic_classify_profiled(
                             .filter(|t| *t > 0.0)
                             .collect();
                         if !times.is_empty() {
-                            times.sort_by(|a, b| a.total_cmp(b));
+                            crate::util::sort::sort_by(&mut times, f64::total_cmp);
                             let (year, month) =
                                 super::restructure::year_month(times[times.len() / 2]);
                             base = format!("{} {}", super::restructure::month_name(month), year);
@@ -593,7 +588,7 @@ fn tag_frequencies(files: &[&SemanticFile]) -> HashMap<String, usize> {
 
 fn vocab_from_freq(freq: &HashMap<String, usize>, cap: usize) -> HashMap<String, usize> {
     let mut ranked: Vec<(&String, &usize)> = freq.iter().collect();
-    ranked.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    crate::util::sort::sort_by(&mut ranked, |a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
     ranked
         .into_iter()
         .take(cap)
@@ -663,7 +658,7 @@ fn top_k_neighbours(mut hits: Vec<Neighbor>, k: usize) -> Vec<Neighbor> {
         hits.select_nth_unstable_by(k, super::identity_clustering::compare_neighbors);
         hits.truncate(k);
     }
-    hits.sort_by(super::identity_clustering::compare_neighbors);
+    hits.sort_unstable_by(super::identity_clustering::compare_neighbors);
     // `truncate` keeps the capacity of every candidate scored, so a library of lists would each hold the whole candidate vector.
     hits.shrink_to_fit();
     hits
@@ -918,7 +913,8 @@ fn distinctive_terms<'a>(
             (t, tf * (((total / df) as f64).ln().max(0.0) as f32))
         })
         .collect();
-    scored.sort_by(|a, b| {
+    // Scores are finite and terms distinct, so this is a total order.
+    crate::util::sort::sort_by(&mut scored, |a, b| {
         b.1.partial_cmp(&a.1)
             .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| a.0.cmp(b.0))

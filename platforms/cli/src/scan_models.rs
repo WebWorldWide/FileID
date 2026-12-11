@@ -5,8 +5,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use fileid_engine::client::{self, ScanOutcome};
-use fileid_engine::ipc::EventPayload;
+use fileid_engine::client::{self, ScanEvent, ScanOutcome};
 use fileid_engine::models::required::{MissingModel, missing_required};
 use fileid_engine::util::error::{Context as _, Result, bail};
 
@@ -325,10 +324,9 @@ fn clear_progress_line() {
 
 /// Live carriage-return progress at a TTY, coarse lines otherwise; phase
 /// milestones and the face-grouping step clear the bar first.
-fn report_progress(ctx: &Ctx, live: bool, payload: &EventPayload) {
-    match payload {
-        EventPayload::Progress(w) => {
-            let p = &w.inner;
+fn report_progress(ctx: &Ctx, live: bool, event: &ScanEvent) {
+    match event {
+        ScanEvent::Progress(p) => {
             if p.total == 0 {
                 return;
             }
@@ -359,13 +357,13 @@ fn report_progress(ctx: &Ctx, live: bool, payload: &EventPayload) {
                 ));
             }
         }
-        EventPayload::PhaseChanged(w) => {
+        ScanEvent::PhaseChanged(phase) => {
             if live {
                 clear_progress_line();
             }
-            ctx.progress(&format!("  {}", ctx.dim(&format!("phase: {:?}", w.inner))));
+            ctx.progress(&format!("  {}", ctx.dim(&format!("phase: {phase:?}"))));
         }
-        EventPayload::ScanComplete(_) => {
+        ScanEvent::ScanComplete(_) => {
             if live {
                 clear_progress_line();
             }

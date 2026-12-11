@@ -143,13 +143,13 @@ pub(crate) fn write_stored_plan_in(
     total_moves: usize,
 ) -> crate::util::error::Result<(String, Vec<IpcMove>)> {
     let cancel = std::sync::atomic::AtomicBool::new(false);
-    write_stored_plan_in_with_cancel(dir, library_root, moves, total_moves, &cancel)
+    write_stored_plan_in_with_cancel(dir, library_root, &mut moves.into_iter(), total_moves, &cancel)
 }
 
 pub(crate) fn write_stored_plan_in_with_cancel(
     dir: &std::path::Path,
     library_root: &str,
-    moves: impl IntoIterator<Item = crate::util::error::Result<IpcMove>>,
+    moves: &mut dyn Iterator<Item = crate::util::error::Result<IpcMove>>,
     total_moves: usize,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> crate::util::error::Result<(String, Vec<IpcMove>)> {
@@ -651,7 +651,7 @@ pub(crate) fn plan_large_library_in_with_cancel(
             write_stored_plan_in_with_cancel(
                 dir,
                 library_root,
-                rows.map(|row| row.map_err(crate::util::error::Error::from)),
+                &mut rows.map(|row| row.map_err(crate::util::error::Error::from)),
                 total_moves.max(0) as usize,
                 cancel,
             )?
@@ -1129,7 +1129,7 @@ pub fn plan_restructure(
     let encoded = if supports_paged_plans && total_moves > RESTRUCTURE_PREVIEW_CAP {
         plans_dir()
             .and_then(|dir| {
-                write_stored_plan_in_with_cancel(&dir, library_root, moves.map(Ok), total_moves, cancel)
+                write_stored_plan_in_with_cancel(&dir, library_root, &mut moves.map(Ok), total_moves, cancel)
             })
             .map(|(plan_id, preview)| (Some(plan_id), preview, Some(total_moves as u64), true))
     } else {
