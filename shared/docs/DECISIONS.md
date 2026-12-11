@@ -6286,3 +6286,17 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 - A case-only rename on a case-insensitive volume counts as gone when the parent's listing no longer has the old spelling; `exists()` alone answers yes for both names.
 - A forced rescan keeps no `MoveIndex` (as before): it re-analyses every file, and claims there would need the index it skips on purpose.
 
+
+## 2026-12-11 — Shrinking the CLI and TUI after the shared planner (`agent/cli-size`)
+
+**Context.** Moving the Organize Folders planner into `pipeline::restructure_plan` added 447 KB to the stripped CLI. The owner's rule is that a replacement must not be bigger; plans must stay identical.
+
+**Decision.**
+- Keep the planner in-process and cut code elsewhere. The CLI and TUI do not call `planRestructure` over IPC: the CLI starts the engine only for `scan --models`, so that route adds a process launch, makes plan previews need the engine binary, and the engine's plan-spool cleanup would remove the app's saved plan.
+- Scan conversations decode and encode only their own messages (`client::ScanEvent`, `ScanCommand`). The generated `EventPayload`/`CommandPayload` codecs pull every variant into any binary that decodes one event; the CLI and TUI only drive scans. Tests pin both to the full codec's bytes.
+- Lists that are sorted once per plan or per duplicate scan go through `util::sort` (one compiled index sort for all element types) instead of `sort_by` with a closure (5–7 KB each). This revises the 2026-12-10 sort-bloat note only for cold lists: hot planner sorts (`sort_candidates`, neighbour lists, ANN links) stay on `std` for speed. Every converted comparator is a total order, so the stable result is the same; float keys use `total_cmp` where all values are finite and positive.
+- Cancel and hasher callbacks in the duplicate scan are `&dyn Fn`, so the CLI, TUI and engine each compile them once.
+
+**Result.** CLI 5,628,632 B before data-safety → 5,612,696 B; TUI 4,950,232 → 5,017,248 B (planner code 312 KB, other code 278 KB smaller); engine 13,539,216 → 13,473,136 B. Plans byte-identical; plan time unchanged.
+
+**Not taken.** Feature-gating the semantic passes out of the CLI/TUI (plans would differ). `#[inline(never)]` on respect-stage helpers (text 1.5 KB smaller, unwind tables as much bigger).

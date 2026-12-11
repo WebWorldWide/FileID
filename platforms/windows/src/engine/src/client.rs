@@ -447,7 +447,7 @@ mod tests {
 
     #[test]
     fn scan_events_decode_as_ipc_events_and_others_are_skipped() {
-        let progress = r#"{"t":"2026-12-11T00:00:00Z","payload":{"progress":{"_0":{"sessionId":"s","phase":"tagging","total":9,"discovered":9,"processed":3,"failed":1,"filesPerSecond":2.5,"residentMb":10,"availableMb":20}}}}"#;
+        let progress = r#"{"t":"2026-12-11T00:00:00Z","payload":{"progress":{"_0":{"sessionID":"s","phase":"tagging","total":9,"discovered":9,"processed":3,"failed":1,"filesPerSecond":2.5,"residentMB":10,"availableMB":20}}}}"#;
         let progress = fileid_json::from_slice::<IpcEvent>(progress.as_bytes()).unwrap().payload;
         let scan_events = [
             progress,
