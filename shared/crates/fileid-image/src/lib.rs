@@ -18,7 +18,7 @@ mod webp;
 
 pub use bitmap::{Image, Layout, Orientation};
 pub use error::{Error, Result};
-pub use resize::{Filter, fit_dimensions};
+pub use resize::{Filter, fit_dimensions, resize_pixels};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Format {

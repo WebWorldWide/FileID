@@ -1013,16 +1013,16 @@ pub fn resize_rgb_quality(
     if dst_w == 0 || dst_h == 0 {
         return resize_rgb_nearest(rgb, src_w, src_h, dst_w, dst_h);
     }
-    let Some(src) = fileid_image::Image::from_raw(
+    let quality = fileid_image::resize_pixels(
+        rgb,
         src_w as u32,
         src_h as u32,
         fileid_image::Layout::Rgb,
-        rgb.to_vec(),
-    ) else {
-        return resize_rgb_nearest(rgb, src_w, src_h, dst_w, dst_h);
-    };
-    src.resize(dst_w as u32, dst_h as u32, fileid_image::Filter::Triangle)
-        .into_data()
+        dst_w as u32,
+        dst_h as u32,
+        fileid_image::Filter::Triangle,
+    );
+    quality.unwrap_or_else(|| resize_rgb_nearest(rgb, src_w, src_h, dst_w, dst_h))
 }
 
 pub fn compute_dhash_for_path(path: &std::path::Path) -> crate::util::error::Result<i64> {

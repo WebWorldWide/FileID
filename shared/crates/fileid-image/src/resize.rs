@@ -2,7 +2,7 @@
 //! thumbnail. The arithmetic and its order follow image-rs 0.25, so results are bit-identical to it; the loops run
 //! over contiguous rows instead of per-pixel accessors.
 
-use crate::bitmap::Image;
+use crate::bitmap::{Image, Layout};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Filter {
@@ -123,76 +123,83 @@ fn taps(source: u32, target: u32, filter: Filter) -> Taps {
     out
 }
 
-fn vertical(src: &[u8], row_len: usize, height: u32, new_height: u32, filter: Filter) -> Vec<f32> {
-    let taps = taps(height, new_height, filter);
-    let mut out = vec![0.0f32; row_len * new_height as usize];
-    for (y, acc) in out.chunks_exact_mut(row_len).enumerate() {
-        let weights = &taps.weights[y * taps.stride..][..taps.count[y]];
-        for (i, &w) in weights.iter().enumerate() {
-            let row = &src[(taps.start[y] + i) * row_len..][..row_len];
-            for (a, &v) in acc.iter_mut().zip(row) {
-                *a += f32::from(v) * w;
-            }
-        }
-    }
-    out
-}
-
 fn round_u8(t: f32) -> u8 {
     t.clamp(0.0, 255.0).round() as u8
 }
 
-fn horizontal<const C: usize>(src: &[f32], width: u32, height: u32, new_width: u32, filter: Filter) -> Vec<u8> {
-    let taps = taps(width, new_width, filter);
-    let mut out = vec![0u8; new_width as usize * height as usize * C];
-    let in_row = width as usize * C;
+/// Separable resampling one output row at a time: the vertical taps sum into an f32 row, then the horizontal taps
+/// round it to 8 bits. The sums run in the same order as a whole vertical pass followed by a whole horizontal one, so
+/// the output is the same; only the intermediate shrinks from `new_height` rows to one.
+fn resample<const C: usize>(src: &[u8], width: u32, height: u32, new_width: u32, new_height: u32, filter: Filter) -> Vec<u8> {
+    let vertical = taps(height, new_height, filter);
+    let horizontal = taps(width, new_width, filter);
+    let row_len = width as usize * C;
     let out_row = new_width as usize * C;
-    for (row, dst) in src.chunks_exact(in_row).zip(out.chunks_exact_mut(out_row)) {
+    let mut out = vec![0u8; out_row * new_height as usize];
+    let mut acc = vec![0.0f32; row_len];
+    for (y, dst) in out.chunks_exact_mut(out_row).enumerate() {
+        acc.fill(0.0);
+        let weights = &vertical.weights[y * vertical.stride..][..vertical.count[y]];
+        for (i, &w) in weights.iter().enumerate() {
+            let row = &src[(vertical.start[y] + i) * row_len..][..row_len];
+            for (a, &v) in acc.iter_mut().zip(row) {
+                *a += f32::from(v) * w;
+            }
+        }
         for (x, px) in dst.as_chunks_mut::<C>().0.iter_mut().enumerate() {
-            let weights = &taps.weights[x * taps.stride..][..taps.count[x]];
-            let base = taps.start[x] * C;
-            let mut acc = [0.0f32; C];
+            let weights = &horizontal.weights[x * horizontal.stride..][..horizontal.count[x]];
+            let base = horizontal.start[x] * C;
+            let mut sum = [0.0f32; C];
             for (i, &w) in weights.iter().enumerate() {
-                let p = &row[base + i * C..][..C];
+                let p = &acc[base + i * C..][..C];
                 for c in 0..C {
-                    acc[c] += p[c] * w;
+                    sum[c] += p[c] * w;
                 }
             }
             for c in 0..C {
-                px[c] = round_u8(acc[c]);
+                px[c] = round_u8(sum[c]);
             }
         }
     }
     out
+}
+
+/// `Image::resize` over borrowed pixels: `data` is a `width` x `height` image in `layout`, read in place rather than
+/// copied into an [`Image`] first. `None` when `data` is not that size.
+pub fn resize_pixels(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    layout: Layout,
+    new_width: u32,
+    new_height: u32,
+    filter: Filter,
+) -> Option<Vec<u8>> {
+    let channels = layout.channels();
+    if (width as usize).checked_mul(height as usize)?.checked_mul(channels)? != data.len() {
+        return None;
+    }
+    let new_len = (new_width as usize).checked_mul(new_height as usize)?.checked_mul(channels)?;
+    if width == 0 || height == 0 || new_width == 0 || new_height == 0 {
+        return Some(vec![0; new_len]);
+    }
+    if (new_width, new_height) == (width, height) {
+        return Some(data.to_vec());
+    }
+    Some(match channels {
+        1 => resample::<1>(data, width, height, new_width, new_height, filter),
+        2 => resample::<2>(data, width, height, new_width, new_height, filter),
+        3 => resample::<3>(data, width, height, new_width, new_height, filter),
+        _ => resample::<4>(data, width, height, new_width, new_height, filter),
+    })
 }
 
 impl Image {
     /// Resamples to exactly `width` x `height`.
     pub fn resize(&self, width: u32, height: u32, filter: Filter) -> Image {
         let layout = self.layout();
-        if self.width() == 0 || self.height() == 0 {
-            return Image::new(width, height, layout);
-        }
-        if (width, height) == self.dimensions() {
-            return self.clone();
-        }
-        if width == 0 || height == 0 {
-            return Image::new(width, height, layout);
-        }
-        let channels = layout.channels();
-        let tmp = vertical(
-            self.data(),
-            self.width() as usize * channels,
-            self.height(),
-            height,
-            filter,
-        );
-        let data = match channels {
-            1 => horizontal::<1>(&tmp, self.width(), height, width, filter),
-            2 => horizontal::<2>(&tmp, self.width(), height, width, filter),
-            3 => horizontal::<3>(&tmp, self.width(), height, width, filter),
-            _ => horizontal::<4>(&tmp, self.width(), height, width, filter),
-        };
+        let (w, h) = self.dimensions();
+        let data = resize_pixels(self.data(), w, h, layout, width, height, filter).expect("an image's pixels match its size");
         Image::from_raw(width, height, layout, data).expect("resampled buffer matches its size")
     }
 
@@ -311,3 +318,75 @@ impl Image {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The two-pass resampling `resample` replaced: a whole vertical pass into f32, then a whole horizontal pass.
+    fn two_pass(src: &[u8], width: u32, height: u32, channels: usize, new_width: u32, new_height: u32, filter: Filter) -> Vec<u8> {
+        let row_len = width as usize * channels;
+        let t = taps(height, new_height, filter);
+        let mut tmp = vec![0.0f32; row_len * new_height as usize];
+        for (y, acc) in tmp.chunks_exact_mut(row_len).enumerate() {
+            for (i, &w) in t.weights[y * t.stride..][..t.count[y]].iter().enumerate() {
+                for (a, &v) in acc.iter_mut().zip(&src[(t.start[y] + i) * row_len..][..row_len]) {
+                    *a += f32::from(v) * w;
+                }
+            }
+        }
+        let t = taps(width, new_width, filter);
+        let mut out = vec![0u8; new_width as usize * new_height as usize * channels];
+        for (row, dst) in tmp.chunks_exact(row_len).zip(out.chunks_exact_mut(new_width as usize * channels)) {
+            for (x, px) in dst.chunks_exact_mut(channels).enumerate() {
+                let mut acc = [0.0f32; 4];
+                for (i, &w) in t.weights[x * t.stride..][..t.count[x]].iter().enumerate() {
+                    for c in 0..channels {
+                        acc[c] += row[(t.start[x] + i) * channels + c] * w;
+                    }
+                }
+                for c in 0..channels {
+                    px[c] = round_u8(acc[c]);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn row_at_a_time_matches_two_passes() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let layouts = [Layout::Gray, Layout::GrayAlpha, Layout::Rgb, Layout::Rgba];
+        let filters = [Filter::Nearest, Filter::Triangle, Filter::CatmullRom, Filter::Lanczos3];
+        for case in 0..400 {
+            let (w, h) = (1 + (next() % 97) as u32, 1 + (next() % 89) as u32);
+            let (nw, nh) = if case % 3 == 0 {
+                (1 + (next() % 160) as u32, 1 + (next() % 160) as u32)
+            } else {
+                (1 + (next() % 24) as u32, 1 + (next() % 24) as u32)
+            };
+            let layout = layouts[case % 4];
+            let filter = filters[(case / 4) % 4];
+            let data: Vec<u8> = (0..w as usize * h as usize * layout.channels()).map(|_| next() as u8).collect();
+            let got = resize_pixels(&data, w, h, layout, nw, nh, filter).unwrap();
+            let want = if (nw, nh) == (w, h) { data.clone() } else { two_pass(&data, w, h, layout.channels(), nw, nh, filter) };
+            assert_eq!(got, want, "{w}x{h} -> {nw}x{nh} {layout:?} {filter:?}");
+            let image = Image::from_raw(w, h, layout, data).unwrap();
+            assert_eq!(image.resize(nw, nh, filter).data(), &want[..]);
+        }
+    }
+
+    #[test]
+    fn resize_pixels_checks_the_buffer_size() {
+        assert!(resize_pixels(&[0; 11], 2, 2, Layout::Rgb, 1, 1, Filter::Triangle).is_none());
+        assert_eq!(resize_pixels(&[], 0, 3, Layout::Rgb, 2, 1, Filter::Triangle), Some(vec![0; 6]));
+        assert_eq!(resize_pixels(&[7; 12], 2, 2, Layout::Rgb, 0, 5, Filter::Triangle), Some(Vec::new()));
+    }
+}
+
