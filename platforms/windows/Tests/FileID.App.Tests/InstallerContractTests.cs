@@ -140,6 +140,27 @@ public sealed class InstallerContractTests
     }
 
     [Fact]
+    public void Packaging_LeavesOutWebView2AndWin2D()
+    {
+        var packages = File.ReadAllText(PathInRepo("platforms", "windows", "Directory.Packages.props"));
+        var app = File.ReadAllText(PathInRepo("platforms", "windows", "src", "FileID.App", "FileID.App.csproj"));
+        var msi = File.ReadAllText(PathInRepo("platforms", "windows", "installer", "FileID.Msi", "FileID.Msi.wixproj"));
+        var bundle = File.ReadAllText(PathInRepo("platforms", "windows", "build", "publish-bundle.ps1"));
+        var store = File.ReadAllText(PathInRepo("platforms", "windows", "build", "publish-store.ps1"));
+        var storeVerify = File.ReadAllText(PathInRepo("platforms", "windows", "build", "verify-store-package.ps1"));
+
+        Assert.DoesNotContain("Microsoft.Graphics.Win2D", packages, StringComparison.Ordinal);
+        Assert.Contains("<ReferenceCopyLocalPaths Remove=\"@(_FileIDWebView2Asset)\" />", app, StringComparison.Ordinal);
+        Assert.Contains("<ResolvedFileToPublish Remove=\"@(_FileIDWebView2Publish)\" />", app, StringComparison.Ordinal);
+        Assert.Contains("Exists('$(PublishRoot)\\WebView2Loader.dll')", msi, StringComparison.Ordinal);
+        Assert.Contains("Exists('$(PublishRoot)\\Microsoft.Graphics.Canvas.dll')", msi, StringComparison.Ordinal);
+        Assert.Contains("Assert-NoUnusedWinRuntime \"win-x64\" \"x64\"", bundle, StringComparison.Ordinal);
+        Assert.Contains("Assert-NoUnusedWinRuntime \"win-arm64\" \"arm64\"", bundle, StringComparison.Ordinal);
+        Assert.Contains("$_.Name -eq 'WebView2Loader.dll'", store, StringComparison.Ordinal);
+        Assert.Contains("WebView2Loader\\.dll", storeVerify, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WindowsAppRuntimeVersion_MatchesBuildAndBootstrapContract()
     {
         var packages = XDocument.Load(PathInRepo("platforms", "windows", "Directory.Packages.props"));

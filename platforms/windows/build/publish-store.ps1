@@ -77,6 +77,11 @@ foreach ($required in @(
 )) {
     if (-not (Test-Path (Join-Path $stage $required))) { throw "Missing package payload: $required" }
 }
+$unused = @(Get-ChildItem -LiteralPath $stage -Recurse -File |
+    Where-Object { $_.Name -like 'Microsoft.Web.WebView2.*' -or $_.Name -eq 'WebView2Loader.dll' -or $_.Name -like 'Microsoft.Graphics.Canvas*' })
+if ($unused.Count -gt 0) {
+    throw "$($unused[0].Name) is in the package payload. FileID has no WebView and draws with Microsoft.UI.Composition; WebView2 and Win2D must not ship."
+}
 Copy-Item -Path (Join-Path $platformRoot 'store/Assets/*.png') -Destination (Join-Path $stage 'Assets')
 Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination (Join-Path $stage 'LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $repoRoot 'THIRD_PARTY_NOTICES.txt') -Destination (Join-Path $stage 'THIRD_PARTY_NOTICES.txt')

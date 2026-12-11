@@ -446,6 +446,15 @@ function Assert-NoPdfium($rid, $platform) {
     }
 }
 
+function Assert-NoUnusedWinRuntime($rid, $platform) {
+    $publishDir = Resolve-PublishDir $rid $platform
+    $forbidden = @(Get-ChildItem -LiteralPath $publishDir -Recurse -File |
+        Where-Object { $_.Name -like 'Microsoft.Web.WebView2.*' -or $_.Name -eq 'WebView2Loader.dll' -or $_.Name -like 'Microsoft.Graphics.Canvas*' })
+    if ($forbidden.Count -gt 0) {
+        throw "$($forbidden[0].FullName) is in the publish folder. FileID has no WebView and draws with Microsoft.UI.Composition; WebView2 and Win2D must not ship."
+    }
+}
+
 function Stage-LlamaRuntime($rid, $platform, $expectedMachine) {
     $runtimeBundles = Join-Path (Resolve-PublishDir $rid $platform) "RuntimeBundles"
     & pwsh -NoProfile -File $FetchStoreRuntimesScript -OutputRoot $runtimeBundles -Architecture $platform -CacheDir (Join-Path $PlatformDir "dist/runtime-cache")
@@ -460,12 +469,14 @@ function Stage-LlamaRuntime($rid, $platform, $expectedMachine) {
 
 Stage-Engine "x86_64-pc-windows-msvc" "win-x64" "x64"
 Assert-NoPdfium "win-x64" "x64"
+Assert-NoUnusedWinRuntime "win-x64" "x64"
 Stage-LlamaRuntime "win-x64" "x64" 0x8664
 Assert-PeMachine (Join-Path (Resolve-PublishDir "win-x64" "x64") "FileID.exe") 0x8664 "x64"
 Assert-PeMachine (Join-Path (Resolve-PublishDir "win-x64" "x64") "FileIDEngine.exe") 0x8664 "x64"
 if (-not $SkipArm64) {
     Stage-Engine "aarch64-pc-windows-msvc" "win-arm64" "arm64"
     Assert-NoPdfium "win-arm64" "arm64"
+    Assert-NoUnusedWinRuntime "win-arm64" "arm64"
     Stage-LlamaRuntime "win-arm64" "arm64" 0xAA64
     Assert-PeMachine (Join-Path (Resolve-PublishDir "win-arm64" "arm64") "FileID.exe") 0xAA64 "ARM64"
     Assert-PeMachine (Join-Path (Resolve-PublishDir "win-arm64" "arm64") "FileIDEngine.exe") 0xAA64 "ARM64"

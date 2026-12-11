@@ -130,19 +130,7 @@ Microsoft.WindowsAppSDK 1.7.250606001
   distribution: WinUI 3 runtime shipped with the Windows app; Microsoft ships the framework package under its own redistribution terms
   note: Upstream repository microsoft/WindowsAppSDK is MIT; the NuGet package licence text was not re-fetched offline. Confirm on a Windows machine (see shared/docs/LICENSES.md).
 
-Microsoft.Graphics.Win2D 1.3.0
-  NuGet package; licence: MIT
-  Copyright (c) Microsoft Corporation
-  distribution: Microsoft.Graphics.Win2D.dll shipped with the Windows app
-
-Microsoft.Web.WebView2 1.0.2903.40
-  NuGet package; licence: LicenseRef-Microsoft-WebView2
-  Copyright (C) Microsoft Corporation. All rights reserved.
-  https://www.nuget.org/packages/Microsoft.Web.WebView2
-  distribution: transitive dependency of Microsoft.WindowsAppSDK; its managed wrapper may ship with the Windows app
-  note: Redistributed under the licence file inside the package, a short BSD-style grant that requires the copyright notice and licence text to travel with binaries. The package's own LICENSE.txt is not vendored in this repository; compare it with the restored nupkg on a Windows build host before release.
-
-Build-time and test-only packages (not redistributed): Microsoft.Windows.SDK.BuildTools 10.0.26100.4654 (LicenseRef-Microsoft-SDK), Microsoft.NET.Test.Sdk 17.14.2 (MIT), Microsoft.CodeCoverage $(MicrosoftCodeCoverageVersion) (MIT), xunit 2.9.3 (Apache-2.0), xunit.runner.visualstudio 2.8.2 (MIT), WixToolset.UI.wixext 4.0.5 (MS-RL), WixToolset.Bal.wixext 4.0.5 (MS-RL)
+Build-time and test-only packages (not redistributed): Microsoft.Windows.SDK.BuildTools 10.0.26100.4654 (LicenseRef-Microsoft-SDK), Microsoft.Web.WebView2 1.0.2903.40 (LicenseRef-Microsoft-WebView2), Microsoft.NET.Test.Sdk 17.14.2 (MIT), Microsoft.CodeCoverage $(MicrosoftCodeCoverageVersion) (MIT), xunit 2.9.3 (Apache-2.0), xunit.runner.visualstudio 2.8.2 (MIT), WixToolset.UI.wixext 4.0.5 (MS-RL), WixToolset.Bal.wixext 4.0.5 (MS-RL)
 
 
 ==============================================================================

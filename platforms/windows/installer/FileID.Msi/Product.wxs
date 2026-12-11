@@ -23,7 +23,7 @@
       - PublishedFiles: every file from `dotnet publish` (auto-harvested by
         wixproj's HarvestDirectory). Includes FileID.exe, FileIDEngine.exe
         (staged into publish/ by publish-bundle.ps1), the self-contained .NET
-        runtime, Win2D, etc. The framework-dependent Windows App Runtime is a
+        runtime, etc. The framework-dependent Windows App Runtime is a
         prerequisite in the Burn bundle, not duplicated inside this MSI.
       - StartMenuShortcut: one shortcut under "FileID".
 
