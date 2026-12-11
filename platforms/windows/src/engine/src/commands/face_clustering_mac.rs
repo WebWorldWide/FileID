@@ -299,7 +299,7 @@ fn load_partition(conn: &Connection, space: &Space, skip: &HashSet<i64>, min_qua
     }
     // Ids follow the order scans finish; clustering, ties and new person ids follow path and box order instead.
     let mut faces: Vec<(FaceRow, Snapshot)> = partition.rows.drain(..).zip(partition.snapshots.drain(..)).collect();
-    faces.sort_unstable_by(|(_, a), (_, b)| a.path.cmp(&b.path).then_with(|| a.bbox.cmp(&b.bbox)).then_with(|| a.id.cmp(&b.id)));
+    crate::util::sort::sort_by(&mut faces, |(_, a), (_, b)| a.path.cmp(&b.path).then_with(|| a.bbox.cmp(&b.bbox)).then_with(|| a.id.cmp(&b.id)));
     (partition.rows, partition.snapshots) = faces.into_iter().unzip();
     Ok(partition)
 }

@@ -914,7 +914,7 @@ fn run_portable(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> cra
                 }
                 // Ids follow the order scans finish, and pass 2 updates centroids face by face, so faces go in path and
                 // box order.
-                keyed.sort_unstable_by(|a, b| {
+                crate::util::sort::sort_by(&mut keyed, |a, b| {
                     a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.face_id.cmp(&b.2.face_id))
                 });
                 faces = keyed.into_iter().map(|(_, _, face)| face).collect();

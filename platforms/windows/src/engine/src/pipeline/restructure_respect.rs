@@ -410,7 +410,7 @@ pub fn apply(proposed: Vec<ProposedMove>, files: &[FileForClassify], root: &Path
     let loose = loose_event_destinations(&unmatched, root, 8.0 * 3_600.0, 5, &civil_time::Local);
     let mut index_by_id: HashMap<i64, usize> = kept.iter().enumerate().map(|(i, m)| (m.file_id, i)).collect();
     let mut loose_ids: Vec<&i64> = loose.keys().collect();
-    loose_ids.sort_by_key(|id| kinds.get(*id).map(|f| &f.source));
+    crate::util::sort::sort_by_key(&mut loose_ids, |id| kinds.get(*id).map(|f| &f.source));
     for id in loose_ids {
         let (Some(file), Some((target, reason))) = (kinds.get(id), loose.get(id)) else { continue };
         if file.source == *target {
