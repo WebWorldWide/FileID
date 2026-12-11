@@ -221,49 +221,36 @@ fn resolved(path: &Path) -> std::io::Result<PathBuf> {
     Ok(result)
 }
 
-pub fn require_writable_under(path: &Path, roots: &[PathBuf]) -> std::io::Result<()> {
-    let resolved_roots = roots.iter().map(|root| resolved(root)).collect::<std::io::Result<Vec<_>>>()?;
-    check_under(path, roots, &resolved_roots)
-}
-
-fn check_under(path: &Path, roots: &[PathBuf], resolved_roots: &[PathBuf]) -> std::io::Result<()> {
-    let literal = path.to_string_lossy().replace('\\', "/").to_lowercase();
-    let candidate = resolved(path)?.to_string_lossy().replace('\\', "/").to_lowercase();
-    for (root, resolved_root) in roots.iter().zip(resolved_roots) {
-        for (text, subject) in [(root, &literal), (resolved_root, &candidate)] {
-            let text = text.to_string_lossy().replace('\\', "/").to_lowercase();
-            if *subject == text || subject.starts_with(&(text.trim_end_matches('/').to_owned() + "/")) {
-                return Err(refusal(root_name(root)));
-            }
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn refused_as_dangling(result: std::io::Result<PathBuf>) -> bool {
+        result.is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
+    }
+
     #[test]
-    fn blocks_existing_and_future_paths_without_blocking_siblings() {
+    fn resolves_missing_tails_through_links_and_refuses_dangling_links() {
         let base = std::env::temp_dir().join(format!("fileid-read-only-{}", std::process::id()));
         let protected = base.join("example");
         std::fs::create_dir_all(&protected).unwrap();
-        let roots = [protected];
-        assert!(require_writable_under(&roots[0], &roots).is_err());
-        assert!(require_writable_under(&roots[0].join("missing/export.mp4"), &roots).is_err());
-        assert!(require_writable_under(&base.join("example-other/out.mp4"), &roots).is_ok());
+        let canonical = protected.canonicalize().unwrap();
+        assert_eq!(resolved(&protected).unwrap(), canonical);
+        assert_eq!(resolved(&protected.join("missing/export.mp4")).unwrap(), canonical.join("missing/export.mp4"));
         #[cfg(unix)] {
             let alias = base.join("alias");
-            std::os::unix::fs::symlink(&roots[0], &alias).unwrap();
-            assert!(require_writable_under(&alias.join("future/cache.sqlite"), &roots).is_err());
+            std::os::unix::fs::symlink(&protected, &alias).unwrap();
+            assert_eq!(resolved(&alias.join("future/cache.sqlite")).unwrap(), canonical.join("future/cache.sqlite"));
             let file_alias = base.join("output.png");
             let directory_alias = base.join("output-directory");
-            std::os::unix::fs::symlink(roots[0].join("new.png"), &file_alias).unwrap();
-            std::os::unix::fs::symlink(roots[0].join("new-directory"), &directory_alias).unwrap();
-            assert!(require_writable_under(&file_alias, &roots).is_err());
-            assert!(require_writable_under(&directory_alias.join("new.png"), &roots).is_err());
-            assert!(!roots[0].join("new.png").exists());
+            std::os::unix::fs::symlink(protected.join("new.png"), &file_alias).unwrap();
+            std::os::unix::fs::symlink(protected.join("new-directory"), &directory_alias).unwrap();
+            assert!(refused_as_dangling(resolved(&file_alias)));
+            assert!(refused_as_dangling(resolved(&directory_alias.join("new.png"))));
+            let error = require_source_mutation(&file_alias).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+            assert!(error.to_string().contains("missing target"));
+            assert!(!protected.join("new.png").exists());
         }
         std::fs::remove_dir_all(base).unwrap();
     }

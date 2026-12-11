@@ -16,10 +16,6 @@ impl<'a> Cursor<'a> {
         self.data.len() - self.pos
     }
 
-    pub fn position(&self) -> usize {
-        self.pos
-    }
-
     pub fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.checked_add(n).ok_or(Error::Truncated)?;
         let slice = self.data.get(self.pos..end).ok_or(Error::Truncated)?;
@@ -29,12 +25,6 @@ impl<'a> Cursor<'a> {
 
     pub fn skip(&mut self, n: usize) -> Result<()> {
         self.take(n).map(|_| ())
-    }
-
-    pub fn rest(&mut self) -> &'a [u8] {
-        let slice = &self.data[self.pos..];
-        self.pos = self.data.len();
-        slice
     }
 
     pub fn u8(&mut self) -> Result<u8> {

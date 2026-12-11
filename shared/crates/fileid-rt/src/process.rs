@@ -25,15 +25,6 @@ impl Command {
         }
     }
 
-    pub fn as_std(&self) -> &std::process::Command {
-        &self.std
-    }
-
-    /// For platform extensions such as `CommandExt::pre_exec`.
-    pub fn as_std_mut(&mut self) -> &mut std::process::Command {
-        &mut self.std
-    }
-
     pub fn arg(&mut self, arg: impl AsRef<OsStr>) -> &mut Self {
         self.std.arg(arg);
         self
@@ -65,11 +56,6 @@ impl Command {
 
     pub fn env_remove(&mut self, key: impl AsRef<OsStr>) -> &mut Self {
         self.std.env_remove(key);
-        self
-    }
-
-    pub fn env_clear(&mut self) -> &mut Self {
-        self.std.env_clear();
         self
     }
 

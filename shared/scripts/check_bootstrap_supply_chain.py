@@ -40,7 +40,7 @@ REVIEWED_SHELL_SCRIPT_SHA256 = {
     "platforms/apple/scripts/build_corpus.sh": "a5f53f4df77c07dc7aefd4e0c31dbbaa90dac92e68d3e614c789c36320cced87",
     "platforms/apple/scripts/build_dmg.sh": "f94530031b064c8619eba0ee19bfaf5435876ed0913fe0b5fedb63022fa73a7d",
     "platforms/apple/scripts/ensure_mlx_metallib.sh": "397a395600117b92b4a12dcbb9bb8a59b1fe0fe666bf727f6186ae6d4f68c15f",
-    "platforms/apple/scripts/iterate.sh": "d1a8b267f80e4ef1f1ecaa52c32ad9f4a1d906998edfa323cc2c306a68bfa3dc",
+    "platforms/apple/scripts/iterate.sh": "3fa7a96276a75d079e88e21e223946007035b5db20a1e05f480329e27d0bd19b",
     "platforms/apple/scripts/testflight.sh": "0a6b73aa896f6eb225f5c0f7947631d55d99e35d632b05d32140c018ce5a2b9f",
     "platforms/apple/scripts/release.sh": "8a288efe4be4d476f2cc8ac74f8183e31dd097b7e0f813ea55fe70439c0c150c",
     "platforms/apple/scripts/wipe_local_state.sh": "2e5cc7bc43084c64c53bc8e415fd0ccf9beab6207e93126d55fdf6689aada6df",

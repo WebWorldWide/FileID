@@ -379,10 +379,6 @@ impl Model {
         self.gpu.as_ref().and_then(|g| g.model.vulkan_info())
     }
 
-    pub fn vulkan_resident_bytes(&self) -> Option<usize> {
-        self.gpu.as_ref().map(|g| g.model.resident_bytes())
-    }
-
     fn new_cache(&self, max_ctx: usize) -> KvCache {
         let c = &self.config;
         let layers = if self.gpu.is_some() { 0 } else { c.n_layers };
@@ -430,10 +426,6 @@ impl Model {
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.failed = gpu.model.ensure_capacity(max_ctx).err();
         }
-    }
-
-    pub fn kv_bytes(&self) -> usize {
-        self.cache.bytes()
     }
 
     /// Evaluates attention for small batches the way llama.cpp's CPU kernel does, in half
