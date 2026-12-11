@@ -230,7 +230,7 @@ fn portable_video_capabilities() -> Vec<ToolCapability> {
     portable_capabilities().into_iter().skip(2).collect()
 }
 fn portable_capabilities() -> Vec<ToolCapability> {
-    vec![ToolCapability{id:"photo".into(),available:true,input_formats:vec!["png".into(),"jpeg".into()],output_formats:vec!["png".into(),"jpeg".into(),"tiff".into()],detail:"Single-image conversion and bounded resize. Enlarge smaller photos with conventional interpolation when selected; this does not recover missing detail. EXIF orientation is applied. Camera/location metadata is stripped; inputs with embedded ICC profiles are rejected until color-managed conversion is available. Output is 8-bit SDR. JPEG transparency is flattened onto white. HEIC/TIFF inputs are not yet supported on this adapter.".into()},
+    vec![ToolCapability{id:"photo".into(),available:true,input_formats:vec!["png".into(),"jpeg".into(),"heic".into(),"raw".into()],output_formats:vec!["png".into(),"jpeg".into(),"tiff".into()],detail:"Single-image conversion and bounded resize. Enlarge smaller photos with conventional interpolation when selected; this does not recover missing detail. EXIF orientation is applied. Camera/location metadata is stripped; inputs with embedded ICC profiles are rejected until color-managed conversion is available. Output is 8-bit SDR. JPEG transparency is flattened onto white. HEIC and camera RAW photos export the picture a scan reads (for a RAW, its built-in preview). TIFF inputs are not yet supported on this adapter.".into()},
     ToolCapability{id:"chapters".into(),available:true,input_formats:vec!["catalog chapters".into()],output_formats:vec!["json".into(),"vtt".into()],detail:"Export current chapter markers. WebVTT is a chapter cue list, not speech subtitles.".into()},
     ToolCapability{id:"video".into(),available:super::video_export::available(),input_formats:vec!["mp4".into(),"mov".into(),"m4v".into()],output_formats:vec!["mp4".into()],detail:if super::video_export::available() { "Vetted local FFmpeg/OpenH264 runtime exports 1280 or 1920 pixel H.264/AAC MP4. Source, 9:16, 16:9, 1:1 and 4:5 frames fit the entire image with padding. SDR only; one video and at most one audio stream. Originals are preserved.".into() } else { "Re-framing a video into a new H.264 file needs the FFmpeg runtime, which is not installed with this build. Trim, remux and proxy copies of video files work without it.".into() }},
     ToolCapability{id:"videoEnhancement".into(),available:false,input_formats:vec![],output_formats:vec![],detail:"Stabilization, AI upscaling, and tracked reframing are not installed yet.".into()}]
@@ -1009,28 +1009,64 @@ fn validate_image_bytes(bytes: &[u8]) -> Result<()> {
 }
 
 fn validate_image(path: &Path) -> Result<()> {
+    if decoded_like_a_scan(path) {
+        return validate_scan_decoded(path);
+    }
     let bytes = fs::read(path)?;
     validate_image_bytes(&bytes)
+}
+
+const UNREADABLE_PHOTO: &str = "FileID couldn’t read this photo, so it can’t be exported.";
+const NO_RAW_PREVIEW: &str = "This RAW photo has no built-in preview to export. Export it from a RAW editor instead.";
+
+/// HEIC/HEIF and camera RAW photos, which `fileid_image` cannot read, export from the frame a scan decodes.
+fn decoded_like_a_scan(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif") || crate::pipeline::raw_preview::is_raw_extension(e)
+    })
+}
+
+/// Header checks only, like a JPEG's or PNG's: the decode itself runs at export.
+fn validate_scan_decoded(path: &Path) -> Result<()> {
+    use crate::pipeline::decode;
+    if decode::is_heif(path) {
+        if decode::heif_extent(path).is_none() {
+            bail!(UNREADABLE_PHOTO)
+        }
+    } else if cfg!(target_os = "linux") && decode::raw_holds_no_preview(path, None) {
+        bail!(NO_RAW_PREVIEW)
+    }
+    Ok(())
 }
 const UNSUPPORTED_COLOUR_PROFILE: &str = "This photo uses a colour profile FileID can’t convert yet. Export a copy as sRGB from the app that made it, then try again.";
 fn export_photo(source: &Path, file: &mut File, recipe: &ToolRecipe) -> Result<()> {
     if recipe.kind != "photo" || !supports(recipe) {
         bail!("Unsupported photo recipe.")
     }
-    let bytes = fs::read(source)?;
-    validate_image_bytes(&bytes)?;
-    let limits = Limits {
-        max_width: 65536,
-        max_height: 65536,
-        max_pixels: PHOTO_MAX_PIXELS,
-        max_alloc: 512 * 1024 * 1024,
+    let (mut image, profile) = if decoded_like_a_scan(source) {
+        let (rgb, w, h) = crate::pipeline::decode::decode_photo_for_export(source, recipe.max_dimension).map_err(|error| {
+            fileid_log::warn!(%error, "photo export decode failed");
+            let message = if error.is::<crate::pipeline::decode::NoRawPreview>() { NO_RAW_PREVIEW } else { UNREADABLE_PHOTO };
+            crate::util::error::Error::msg(message)
+        })?;
+        (Image::from_raw(w, h, Layout::Rgb, rgb).context(UNREADABLE_PHOTO)?, None)
+    } else {
+        let bytes = fs::read(source)?;
+        validate_image_bytes(&bytes)?;
+        let limits = Limits {
+            max_width: 65536,
+            max_height: 65536,
+            max_pixels: PHOTO_MAX_PIXELS,
+            max_alloc: 512 * 1024 * 1024,
+        };
+        let orientation = crate::pipeline::decode::exif_orientation(&bytes);
+        let profile = fileid_image::icc_profile(&bytes).and_then(|icc| crate::util::icc::Profile::parse(&icc));
+        let mut image = fileid_image::decode(&bytes, &limits)?;
+        if let Some(orientation) = orientation {
+            image = image.oriented(orientation);
+        }
+        (image, profile)
     };
-    let orientation = crate::pipeline::decode::exif_orientation(&bytes);
-    let profile = fileid_image::icc_profile(&bytes).and_then(|icc| crate::util::icc::Profile::parse(&icc));
-    let mut image = fileid_image::decode(&bytes, &limits)?;
-    if let Some(orientation) = orientation {
-        image = image.oriented(orientation);
-    }
     if recipe.allow_upscale == Some(true) || image.width().max(image.height()) > recipe.max_dimension {
         image = image.resize_to_fit(
             recipe.max_dimension,
@@ -1405,6 +1441,95 @@ mod tests {
             .into_layout(Layout::Rgba);
         let pixel = output.pixel(0, 0);
         assert!(pixel[0] > 205 && pixel[1] < 95, "the P3 red must be re-expressed in sRGB: {pixel:?}");
+    }
+
+    fn raw_around(preview: &[u8]) -> Vec<u8> {
+        let mut raw = b"II*\0".to_vec();
+        raw.extend_from_slice(&8u32.to_le_bytes());
+        raw.extend_from_slice(&2u16.to_le_bytes());
+        for (tag, value) in [(0x0201u16, 8 + 2 + 2 * 12 + 4), (0x0202, preview.len() as u32)] {
+            raw.extend_from_slice(&tag.to_le_bytes());
+            raw.extend_from_slice(&4u16.to_le_bytes());
+            raw.extend_from_slice(&1u32.to_le_bytes());
+            raw.extend_from_slice(&value.to_le_bytes());
+        }
+        raw.extend_from_slice(&0u32.to_le_bytes());
+        raw.extend_from_slice(preview);
+        raw
+    }
+
+    fn point_the_file_at(fixture: &mut Fixture, name: &str, bytes: &[u8]) {
+        fixture.source = fixture.root.join(name);
+        fs::write(&fixture.source, bytes).unwrap();
+        let extension = name.rsplit('.').next().unwrap().to_ascii_lowercase();
+        fixture.conn.execute("UPDATE files SET path_text=?1, extension=?2 WHERE id=1", [fixture.source.to_str().unwrap(), &extension]).unwrap();
+    }
+
+    #[test]
+    fn a_raw_photo_exports_its_built_in_preview() {
+        let mut fixture = Fixture::new();
+        let preview = fileid_image::encode_jpeg(&Image::from_pixel(1200, 800, Layout::Rgb, &[210, 30, 30]), 90).unwrap();
+        point_the_file_at(&mut fixture, "DSC0001.ARW", &raw_around(&preview));
+        let request = fixture.request("png");
+        let planned = execute(&mut fixture.conn, &request).unwrap();
+        let done = execute(&mut fixture.conn, &action(planned.operation_id.clone(), "execute")).unwrap();
+        assert_eq!(done.status, "ok", "{}", done.message);
+        let output = fileid_image::open(&done.outputs[0].output_path, &Limits::default()).unwrap().into_layout(Layout::Rgb);
+        assert_eq!(output.width().max(output.height()), 16);
+        let pixel = output.pixel(4, 4);
+        assert!(pixel[0] > 180 && pixel[1] < 70, "the preview's red: {pixel:?}");
+    }
+
+    #[test]
+    fn a_raw_with_no_built_in_preview_is_refused_in_plain_words() {
+        let mut fixture = Fixture::new();
+        let mut sensor_only = b"II*\0\x08\0\0\0\x01\0\x03\x01\x03\0\x01\0\0\0\x07\0\0\0\0\0\0\0".to_vec();
+        sensor_only.resize(4096, 0);
+        point_the_file_at(&mut fixture, "IMG_0001.DNG", &sensor_only);
+        let request = fixture.request("jpeg");
+        let message = match execute(&mut fixture.conn, &request) {
+            Err(refused) => refused.to_string(),
+            Ok(planned) => execute(&mut fixture.conn, &action(planned.operation_id.clone(), "execute")).unwrap().message,
+        };
+        assert_eq!(message, NO_RAW_PREVIEW);
+    }
+
+    #[test]
+    fn an_unreadable_heic_is_refused_in_plain_words_not_as_an_unknown_format() {
+        let mut fixture = Fixture::new();
+        point_the_file_at(&mut fixture, "IMG_0001.HEIC", b"not a heic at all");
+        let request = fixture.request("jpeg");
+        let message = execute(&mut fixture.conn, &request).unwrap_err().to_string();
+        assert_eq!(message, UNREADABLE_PHOTO);
+    }
+
+    #[cfg(all(not(windows), not(target_os = "linux")))]
+    #[test]
+    fn a_heic_photo_exports_the_frame_a_scan_decodes() {
+        let mut fixture = Fixture::new();
+        let png = fixture.root.join("source.png");
+        Image::from_pixel(64, 48, Layout::Rgb, &[30, 40, 210]).save(&png).unwrap();
+        let heic = fixture.root.join("IMG_0002.HEIC");
+        let made = std::process::Command::new("/usr/bin/sips")
+            .args(["-s", "format", "heic"])
+            .arg(&png)
+            .arg("--out")
+            .arg(&heic)
+            .output()
+            .is_ok_and(|output| output.status.success() && heic.exists());
+        if !made {
+            return;
+        }
+        let bytes = fs::read(&heic).unwrap();
+        point_the_file_at(&mut fixture, "IMG_0002.HEIC", &bytes);
+        let request = fixture.request("jpeg");
+        let planned = execute(&mut fixture.conn, &request).unwrap();
+        let done = execute(&mut fixture.conn, &action(planned.operation_id.clone(), "execute")).unwrap();
+        assert_eq!(done.status, "ok", "{}", done.message);
+        let output = fileid_image::open(&done.outputs[0].output_path, &Limits::default()).unwrap().into_layout(Layout::Rgb);
+        assert_eq!((output.width(), output.height()), (16, 12));
+        let pixel = output.pixel(8, 6);
+        assert!(pixel[2] > 170 && pixel[0] < 80, "the photo's blue: {pixel:?}");
     }
 
     #[test]

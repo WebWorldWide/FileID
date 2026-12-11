@@ -160,6 +160,15 @@ public class IpcEventTests
     }
 
     [Fact]
+    public void EngineError_ReadsTheCommandIdOfAnUndecodableCommand()
+    {
+        const string json = """{"t":"2026-12-11T00:00:00Z","payload":{"error":{"_0":{"kind":"command_decode_failed","message":"m","commandID":"cmd-7"}}}}""";
+        var e = Assert.IsType<ErrorEvent>(IpcCoder.Decode<IpcEvent>(json).Payload).Error;
+        Assert.Equal("cmd-7", e.CommandId);
+        Assert.DoesNotContain("commandID", IpcCoder.Encode(IpcEvent.Now(new ErrorEvent(new EngineError("k", "m", null)))));
+    }
+
+    [Fact]
     public void QueueState_WithRunningJob_RoundTrips()
     {
         var qs = new QueueState(

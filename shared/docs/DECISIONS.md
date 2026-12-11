@@ -6264,6 +6264,17 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 **Measured.** 10 scans of a 450-file Adlon copy at decode threads 1–16: base 10 people dumps and 10 plans, branch 1 and 1; same membership and same moves apart from suffixes. People eval scores identical. Clustering 3,925 → 3,828 ms and plan 803 → 778 ms on 45,000 files (10 alternating pairs).
 
 **Left.** The CLIP and text-embedding loads (20k/50k/100k rows), the tag `LIMIT` and the macOS 200k face cap still choose rows in id order once a library passes them.
+## 2026-12-11 — Oversized HEICs, preview-less RAWs and undecodable commands (`agent/formats-errors`)
+
+**Context.** An iPhone panorama (16,000 px wide, over the 50 MP HEIC limit) and two DNGs with no embedded preview were reported unreadable; File Tools refused HEIC/RAW export as "Unknown image format"; the engine's error for a line it could not decode named no command, so clients waited for their timeout.
+
+**Decisions.**
+- HEICs between 50 and 128 MP decode as a 4,096 px long-edge ImageIO thumbnail; the 128 MP source cap stays as the decompression-bomb guard. Under 50 MP the request is byte-for-byte the old one, so hashes do not move. The 9×8 hash grid is sampled from the scaled frame: a panorama's perceptual hash is of its downscale, like every other large image's.
+- A RAW reaches ImageIO only after its preview and the full decoders failed, so every RAW that worked keeps its path. ImageIO develops it with `kCGImageSourceSubsampleFactor` (largest of 8, 4, 2 keeping a 1,024 px long edge) through `CGImageSourceCreateImageAtIndex`; the thumbnail API ignores the subsample factor and peaked at 1.93 GB per worker for a 12 MP DNG whatever the thumbnail size. Factor 2: 0.70 GB, factor 4: 0.40 GB. Orientation is applied after drawing because the image-at-index path does not apply it.
+- Off macOS there is nothing cheap to show for a CFA-only DNG (no JPEG at any size), so it fails with a typed `NoRawPreview`. A full demosaic is not worth its code for a rare file.
+- `EngineError.commandID` (schema 1.34.0) is optional and set only for `command_decode_failed`; the id comes from the raw line's top-level `id`. A `catalogRequest` also gets its own error `catalogResponse` because catalog clients wait on the request id, not the command id.
+
+**Not taken.** A pure-Rust lossless-JPEG + demosaic path for DNG; decoding panoramas at full size (a 52 MP RGBA frame is 208 MB before any model resize).
 
 ## 2026-12-11 — One Organize Folders planner for the app, CLI and TUI; moved rows are claimed per path (`agent/data-safety`)
 

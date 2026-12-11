@@ -919,12 +919,15 @@ public struct EngineError: Codable, Sendable, Error {
     public let path: String?       // file path if applicable
     /// For model install errors (e.g. `mobileclip_s2`): the model id, so the app routes the error to the right install slot. nil when absent.
     public let modelKind: String?
+    /// On `command_decode_failed`: the id of the command the engine could not read, so its waiter fails at once.
+    public let commandID: String?
 
-    public init(kind: String, message: String, path: String? = nil, modelKind: String? = nil) {
+    public init(kind: String, message: String, path: String? = nil, modelKind: String? = nil, commandID: String? = nil) {
         self.kind = kind
         self.message = message
         self.path = path
         self.modelKind = modelKind
+        self.commandID = commandID
     }
 }
 
