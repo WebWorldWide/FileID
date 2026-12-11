@@ -6219,3 +6219,22 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 - Cutting RAM++'s input before the face wait (so the CLIP submit is not delayed by it): peak lower in only 5 of 8 pairs and user CPU higher in 6 of 8.
 - Downscaling frames in the decoder: the face crops sample the whole frame at landmarks known only after YuNet, so any smaller frame changes face embeddings; re-decoding for crops costs a second decode per face photo.
 
+## 2026-12-11 — PNG unfilter per pixel width, rows unfiltered in the inflate buffer (`agent/png16`)
+
+**Context.** After `agent/hash-only-more`, a full decode of Adlon's 16-bit PNGs ran more instructions than the old whole-stream decoder. The owner's rule is that a change must beat the original on every metric.
+
+**Finding.** The cause was the unfilter code, not the copy out of the inflate window. Sub, Average and Paeth for bpp 1, 2, 6 and 8 were plain index loops. LLVM vectorised them only when the dependency distance fit its chosen width, and fell back to bounds-checked scalar code otherwise. Which width it chose changed with the LTO context. In the old build, bpp 8 Sub got an 8-byte vector loop. In the new one it got only a 16-byte loop, so bpp 6 and 8 ran scalar with checks: 3.8 instructions a byte on one 16-bit RGB file. The row copy cost 0.15.
+
+**Decisions.**
+- One `by_pixel::<N>` over `as_chunks` for every possible bpp (1, 2, 3, 4, 6, 8). It needs no bounds checks and does not depend on how LLVM vectorises. Each byte is stored as soon as it is made. Storing the whole pixel at the end let SLP vectorise Paeth for N=4 into more instructions than the old scalar code (510 vs 472M in a micro-benchmark), and it was slower for N=8 too. The SWAR `add4`/`avg4` helpers lost to the plain N=4 loop and are gone.
+- `inflate_with` lets the sink rewrite output that is more than 32 KiB behind the decoder and keep what it still needs. Rows are unfiltered in place, so there is no row copy and no straddling row.
+  - Sliding images keep the window plus two rows.
+  - Frames use one whole-stream buffer and move each row to the front, the same allocation as before hash-only-more.
+  - Copying frame rows into a separate `Vec` was 1% faster in cycles on RGBA. But the frame plus a 288 KiB window costs about 300 KB more peak per decode, and twice the frame for small images. Equal peak was chosen.
+  - Unfiltering rows in place first and moving them afterwards cost 1.5% more cycles than moving each row and then unfiltering it.
+- `Inflater::run` stays out of line. When LTO inlined it into `inflate_with` and its sink, decoding PNGs ran 14% more instructions.
+- 8-bit palette rows copy fixed-size pixels. `copy_from_slice` with the channel count known only at run time was a `memcpy` call per pixel, which was 73% of a palette decode.
+
+**Not taken.** NEON Paeth (it needs `unsafe` in a crate that denies it). For N=4 the scalar code ties the old one. A larger inflate step for frames: 1 and 4 MiB steps measured the same as 256 KiB.
+
+**Revised the same day, against main.** Once hash-only-more was merged, the bar became main, not `0bdc4fed2`. The whole-buffer frame was 15 MB above main on the RGBA8 group peak (482.9 vs 467.8 MB). Frames now copy rows out of the sliding buffer into an exactly sized `Vec` again. That gives main's group peak (468.0 MB) and the fewest instructions of the three layouts: RGBA8 27.42G vs 27.81G in-buffer and 30.61G main. An engine scan with models could not separate the layouts: per-engine peak spread was 300 MB against 18–37 MB differences. The decode harness decided it.
