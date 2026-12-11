@@ -73,9 +73,12 @@ pub struct Output<'a> {
 }
 
 /// The stored pixels a sample grid reads, in the order rows arrive: stored row, stored column, slot in the output.
+/// `strips` marks the MCU rows those rows are converted from: their own and, for chroma upsampling, the ones on
+/// either side. The others need no transform.
 struct SamplePlan {
     points: Vec<(usize, usize, usize)>,
     next: usize,
+    strips: Vec<bool>,
 }
 
 /// Widest tile of a turned or mirrored strip, in pixels: a multiple of the colour kernel's 16 pixels.
@@ -189,7 +192,14 @@ impl Pipeline {
             line_len = tile_w;
         }
         if let Some((xs, ys)) = samples {
-            let plan = sample_plan(orientation, out_w, out_h, xs, ys)?;
+            let mut plan = sample_plan(orientation, out_w, out_h, xs, ys)?;
+            plan.strips = vec![false; mcu_rows];
+            for &(y, ..) in &plan.points {
+                let strip = y / strip_out_rows;
+                for near in strip.saturating_sub(1)..(strip + 2).min(mcu_rows) {
+                    plan.strips[near] = true;
+                }
+            }
             return Ok(Self {
                 comps,
                 transform,
@@ -236,6 +246,16 @@ impl Pipeline {
             mcu_rows,
             samples: None,
         })
+    }
+
+    /// Whether MCU row `mcu_row` can be left untransformed: no sampled pixel is converted from it.
+    #[inline]
+    pub fn skips_strip(&self, mcu_row: usize) -> bool {
+        self.samples.as_deref().is_some_and(|plan| !plan.strips[mcu_row])
+    }
+
+    pub fn sampled(&self) -> bool {
+        self.samples.is_some()
     }
 
     pub fn finish_strip(&mut self, mcu_row: usize) {
@@ -315,10 +335,6 @@ impl Pipeline {
     fn emit(&mut self, mcu_row: usize) {
         let y0 = mcu_row * self.strip_out_rows;
         let y1 = ((mcu_row + 1) * self.strip_out_rows).min(self.out_h);
-        if self.samples.is_some() {
-            self.emit_samples(y1);
-            return;
-        }
         let tile_rows = self.tile_rows();
         let total = self.total();
         if tile_rows == 0 {
@@ -369,10 +385,20 @@ impl Pipeline {
         }
     }
 
-    /// Converts each stored row below `y1` that the sample grid reads, and copies the sampled pixels out of it. Rows
-    /// nothing samples are never upsampled or converted. A row's pixels are those its tile conversion gives.
+    /// `finish_strip` of a sampled decode: the strips it completes are only sampled.
     #[cold]
     #[inline(never)]
+    pub fn finish_sampled_strip(&mut self, mcu_row: usize) {
+        let done = if mcu_row + 1 == self.mcu_rows {
+            mcu_row + 1
+        } else {
+            mcu_row
+        };
+        self.emit_samples((done * self.strip_out_rows).min(self.out_h));
+    }
+
+    /// Converts each stored row below `y1` that the sample grid reads, and copies the sampled pixels out of it. Rows
+    /// nothing samples are never upsampled or converted. A row's pixels are those its tile conversion gives.
     fn emit_samples(&mut self, y1: usize) {
         let Pipeline {
             comps,
@@ -572,7 +598,11 @@ fn sample_plan(orientation: Orientation, w: usize, h: usize, xs: &[u32], ys: &[u
         }
     }
     points.sort_unstable();
-    Ok(SamplePlan { points, next: 0 })
+    Ok(SamplePlan {
+        points,
+        next: 0,
+        strips: Vec::new(),
+    })
 }
 
 /// Where `orientation` puts decoded pixel (x, y) of a `w`×`h` frame, with the same mapping as

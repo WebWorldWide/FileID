@@ -264,7 +264,10 @@ impl<'a> Decoder<'a> {
                         .as_ref()
                         .ok_or(Error::Malformed("scan before frame header"))?;
                     if !frame.progressive && self.coefs.is_none() && scan.comps.len() == frame.comps.len() {
-                        return self.stream_scan(&scan, start);
+                        return match self.samples {
+                            Some(_) => self.stream_scan::<true>(&scan, start),
+                            None => self.stream_scan::<false>(&scan, start),
+                        };
                     }
                     pos = self.coefficient_scan(&scan, start)?;
                     continue;
@@ -497,7 +500,9 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    fn stream_scan(&mut self, scan: &Scan, start: usize) -> Result<Image> {
+    /// `SAMPLED` gives a sampled decode its own copy of the scan loop, so that the one that builds frames is compiled
+    /// as if sampling did not exist.
+    fn stream_scan<const SAMPLED: bool>(&mut self, scan: &Scan, start: usize) -> Result<Image> {
         let quants = self.quants()?;
         let tables = self.tables(scan)?;
         let mut pipe = self.pipeline()?;
@@ -511,10 +516,10 @@ impl<'a> Decoder<'a> {
             restart: self.restart,
         };
         match self.scale {
-            Scale::Full => stream::<8>(&args, &mut br, &mut pipe)?,
-            Scale::Half => stream::<4>(&args, &mut br, &mut pipe)?,
-            Scale::Quarter => stream::<2>(&args, &mut br, &mut pipe)?,
-            Scale::Eighth => stream::<1>(&args, &mut br, &mut pipe)?,
+            Scale::Full => stream::<8, SAMPLED>(&args, &mut br, &mut pipe)?,
+            Scale::Half => stream::<4, SAMPLED>(&args, &mut br, &mut pipe)?,
+            Scale::Quarter => stream::<2, SAMPLED>(&args, &mut br, &mut pipe)?,
+            Scale::Eighth => stream::<1, SAMPLED>(&args, &mut br, &mut pipe)?,
         }
         Ok(self.image(pipe))
     }
@@ -639,13 +644,18 @@ fn decode_block<const S: usize>(
     Ok(k)
 }
 
-fn stream<const S: usize>(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline) -> Result<()> {
+fn stream<const S: usize, const SAMPLED: bool>(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline) -> Result<()> {
     let frame = a.frame;
     let mut preds = [0i32; 4];
     let mut c = [0i16; 64];
     let total = frame.mcus_x * frame.mcus_y;
     let mut done = 0usize;
     for my in 0..frame.mcus_y {
+        if SAMPLED && pipe.skips_strip(my) {
+            skip_row(a, br, &mut preds, &mut done)?;
+            pipe.finish_sampled_strip(my);
+            continue;
+        }
         for mx in 0..frame.mcus_x {
             if a.restart > 0 && done > 0 && done.is_multiple_of(a.restart) {
                 if !br.restart() {
@@ -667,7 +677,7 @@ fn stream<const S: usize>(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline) -
                         let out = &mut strip[by * S * stride + (mx * comp.h + bx) * S..];
                         if k <= 1 {
                             idct::idct_dc::<S>(c[0], q.q[0], out, stride);
-                        } else if S == 8 && k <= 10 {
+                        } else if !SAMPLED && S == 8 && k <= 10 {
                             idct::idct8_corner(&c, q, out, stride);
                             c = [0; 64];
                         } else {
@@ -681,9 +691,42 @@ fn stream<const S: usize>(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline) -
         if br.overrun() {
             return Err(Error::Truncated);
         }
-        pipe.finish_strip(my);
+        if SAMPLED {
+            pipe.finish_sampled_strip(my);
+        } else {
+            pipe.finish_strip(my);
+        }
     }
     debug_assert_eq!(done, total);
+    Ok(())
+}
+
+/// Entropy-decodes one MCU row that no sampled pixel reads: the bit stream and DC predictions advance as `stream`'s
+/// would, but no coefficient is kept and nothing is transformed.
+#[cold]
+#[inline(never)]
+fn skip_row(a: &Stream, br: &mut BitReader, preds: &mut [i32; 4], done: &mut usize) -> Result<()> {
+    let frame = a.frame;
+    let mut c = [0i16; 64];
+    for _ in 0..frame.mcus_x {
+        if a.restart > 0 && *done > 0 && done.is_multiple_of(a.restart) {
+            if !br.restart() {
+                return Err(Error::Malformed("missing restart marker"));
+            }
+            *preds = [0; 4];
+        }
+        *done += 1;
+        for (si, sc) in a.scan.comps.iter().enumerate() {
+            let comp = &frame.comps[sc.idx];
+            let (dc, ac) = (a.tables[si].0.unwrap(), a.tables[si].1.unwrap());
+            for _ in 0..comp.v * comp.h {
+                decode_block::<1>(br, dc, ac, &mut preds[si], &mut c)?;
+            }
+        }
+    }
+    if br.overrun() {
+        return Err(Error::Truncated);
+    }
     Ok(())
 }
 
@@ -861,6 +904,10 @@ fn progressive_block(
 
 fn reconstruct_dc(frame: &Frame, bufs: &[Vec<i16>], quants: &[Quant], pipe: &mut Pipeline) {
     for my in 0..frame.mcus_y {
+        if pipe.sampled() && pipe.skips_strip(my) {
+            pipe.finish_sampled_strip(my);
+            continue;
+        }
         for (ci, comp) in frame.comps.iter().enumerate() {
             let pc = &mut pipe.comps[ci];
             let stride = pc.stride;
@@ -872,12 +919,20 @@ fn reconstruct_dc(frame: &Frame, bufs: &[Vec<i16>], quants: &[Quant], pipe: &mut
                 }
             }
         }
-        pipe.finish_strip(my);
+        if pipe.sampled() {
+            pipe.finish_sampled_strip(my);
+        } else {
+            pipe.finish_strip(my);
+        }
     }
 }
 
 fn reconstruct<const S: usize>(frame: &Frame, bufs: &[Vec<i16>], quants: &[Quant], pipe: &mut Pipeline) {
     for my in 0..frame.mcus_y {
+        if pipe.sampled() && pipe.skips_strip(my) {
+            pipe.finish_sampled_strip(my);
+            continue;
+        }
         for (ci, comp) in frame.comps.iter().enumerate() {
             let pc = &mut pipe.comps[ci];
             let stride = pc.stride;
@@ -895,6 +950,10 @@ fn reconstruct<const S: usize>(frame: &Frame, bufs: &[Vec<i16>], quants: &[Quant
                 }
             }
         }
-        pipe.finish_strip(my);
+        if pipe.sampled() {
+            pipe.finish_sampled_strip(my);
+        } else {
+            pipe.finish_strip(my);
+        }
     }
 }
