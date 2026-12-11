@@ -184,8 +184,61 @@ pub(crate) fn decode_image_sync_with(
         if is_heif && let Ok(out) = decode_heif(path) {
             return Ok(out);
         }
+        // ImageIO develops a RAW with no usable preview, such as a DNG that holds only its sensor data.
+        #[cfg(not(target_os = "linux"))]
+        if is_raw && let Ok(out) = decode_heif(path) {
+            return Ok(out);
+        }
+    }
+    if is_raw {
+        if let Some(out) = decode_raw_preview_at_least(path, bytes, 1, JPEG_SCALED_DECODE_FLOOR_EDGE) {
+            return Ok(out);
+        }
+        if raw_holds_no_preview(path, bytes) {
+            return Err(crate::util::error::Error::msg(NoRawPreview));
+        }
     }
     primary
+}
+
+/// The error for a camera RAW that opens but holds no preview FileID can show, only its sensor data, when no system
+/// decoder developed it either. Its row says so instead of calling the file unreadable.
+#[derive(Debug)]
+pub(crate) struct NoRawPreview;
+
+impl std::fmt::Display for NoRawPreview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the RAW holds no preview to decode")
+    }
+}
+
+/// A HEIC's or camera RAW's frame as a scan decodes it, for File Tools' photo export; a RAW's preview is DCT-scaled no
+/// lower than `floor`, the export's long edge.
+pub(crate) fn decode_photo_for_export(path: &std::path::Path, floor: u32) -> crate::util::error::Result<(Vec<u8>, u32, u32)> {
+    let is_raw = path.extension().and_then(|s| s.to_str()).is_some_and(super::raw_preview::is_raw_extension);
+    if is_raw && let Some(out) = decode_raw_preview_at_least(path, None, RAW_PREVIEW_MIN_EDGE, floor) {
+        return Ok(out);
+    }
+    decode_image_sync(path, None)
+}
+
+pub(crate) fn is_heif(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"))
+}
+
+/// The largest image size a HEIC/HEIF's header lists; `None` when it is not one.
+pub(crate) fn heif_extent(path: &std::path::Path) -> Option<(u32, u32)> {
+    heif_largest_extent(&read_image_head(path).ok()?)
+}
+
+pub(crate) fn raw_holds_no_preview(path: &std::path::Path, bytes: Option<&[u8]>) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match bytes {
+        Some(bytes) => super::raw_preview::holds_no_preview(bytes),
+        None => read_image_bytes(path).is_ok_and(|bytes| super::raw_preview::holds_no_preview(&bytes)),
+    }))
+    .unwrap_or(false)
 }
 
 /// `shell::heic::decode`; inside `decode_image_phash_with` on macOS the worker draws only the rows the perceptual hash
@@ -201,7 +254,8 @@ fn decode_heif(path: &std::path::Path) -> crate::util::error::Result<(Vec<u8>, u
     shell::heic::decode(path)
 }
 
-/// Camera RAW: largest embedded JPEG preview (≥ 1024 px) with the container's orientation; None falls back to the full decoders.
+/// Camera RAW: largest embedded JPEG preview (≥ 1024 px) with the container's orientation; None falls back to the full
+/// decoders, then (on macOS) ImageIO, then a smaller preview.
 pub(crate) fn decode_raw_preview(path: &std::path::Path, bytes: Option<&[u8]>) -> Option<(Vec<u8>, u32, u32)> {
     decode_raw_preview_at_least(path, bytes, RAW_PREVIEW_MIN_EDGE, JPEG_SCALED_DECODE_FLOOR_EDGE)
 }
@@ -1451,6 +1505,53 @@ pub(crate) mod tests {
         std::fs::write(&on_disk, &raw).unwrap();
         assert_eq!(raw_preview_reservation_for(&on_disk, None), Some(reserved), "read in part");
         assert_eq!(decode_raw_preview(&on_disk, None).map(|(_, w, h)| (w, h)), Some((2200, 1450)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_raw_with_no_preview_says_so_and_one_with_only_a_small_preview_decodes_it() {
+        let dir = std::env::temp_dir().join(format!("fileid-raw-no-preview-{}", crate::util::uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // IFD0 of a DNG that holds only its sensor data: 16-bit CFA in lossless JPEG tiles, nothing to show.
+        let mut sensor_only = b"II*\0".to_vec();
+        sensor_only.extend_from_slice(&8u32.to_le_bytes());
+        sensor_only.extend_from_slice(&5u16.to_le_bytes());
+        for (tag, kind, value) in [(0x0100u16, 3u16, 64u32), (0x0101, 3, 48), (0x0103, 3, 7), (0x0106, 3, 32803), (0x0142, 3, 16)] {
+            sensor_only.extend_from_slice(&tag.to_le_bytes());
+            sensor_only.extend_from_slice(&kind.to_le_bytes());
+            sensor_only.extend_from_slice(&1u32.to_le_bytes());
+            sensor_only.extend_from_slice(&value.to_le_bytes());
+        }
+        sensor_only.extend_from_slice(&0u32.to_le_bytes());
+        sensor_only.resize(4096, 0);
+        let dng = dir.join("IMG_0001.DNG");
+        std::fs::write(&dng, &sensor_only).unwrap();
+        for bytes in [None, Some(&sensor_only[..])] {
+            let error = decode_image_sync(&dng, bytes).unwrap_err();
+            assert!(error.is::<NoRawPreview>(), "{error:#}");
+            assert!(decode_image_phash_with(&dng, bytes, None).0.unwrap_err().is::<NoRawPreview>());
+        }
+
+        let thumbnail = jpeg_with_orientation(320, 240, None);
+        let mut small = b"II*\0".to_vec();
+        small.extend_from_slice(&8u32.to_le_bytes());
+        small.extend_from_slice(&2u16.to_le_bytes());
+        for (tag, value) in [(0x0201u16, 8 + 2 + 2 * 12 + 4), (0x0202, thumbnail.len() as u32)] {
+            small.extend_from_slice(&tag.to_le_bytes());
+            small.extend_from_slice(&4u16.to_le_bytes());
+            small.extend_from_slice(&1u32.to_le_bytes());
+            small.extend_from_slice(&value.to_le_bytes());
+        }
+        small.extend_from_slice(&0u32.to_le_bytes());
+        small.extend_from_slice(&thumbnail);
+        let arw = dir.join("DSC0001.ARW");
+        std::fs::write(&arw, &small).unwrap();
+        let (rgb, w, h) = decode_image_sync(&arw, None).expect("the small preview");
+        assert_eq!((w, h, rgb.len()), (320, 240, 320 * 240 * 3));
+
+        std::fs::write(&arw, &small[..small.len() - 100]).unwrap();
+        let error = decode_image_sync(&arw, None).unwrap_err();
+        assert!(!error.is::<NoRawPreview>(), "a cut-short preview is damage: {error:#}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -2620,7 +2620,7 @@ pub mod heic {
 
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub mod heic {
-    //! ImageIO decode to an upright sRGB RGB8 frame at full size. For 8-bit HEICs these are the pixels `sips -s format bmp`
+    //! ImageIO decode to an upright sRGB RGB8 frame at full size (over 50 MP, at 4096 px on the long edge). For 8-bit HEICs these are the pixels `sips -s format bmp`
     //! wrote; for 10-bit Display P3 ones `sips` skips the conversion to sRGB, which this decode does (DECISIONS 2026-12-10).
     //!
     //! The engine decodes in worker copies of itself (`--decode-heic`), kept for the next file, rather than in its own
@@ -2640,6 +2640,12 @@ pub mod heic {
     use std::time::{Duration, Instant};
 
     const MAX_HEIC_PIXELS: u64 = 50_000_000;
+    /// Largest image the worker opens. One over `MAX_HEIC_PIXELS` (an iPhone panorama is about 60 MP) comes back drawn
+    /// at `OVERSIZED_LONG_EDGE`, but ImageIO still decodes it whole inside the worker, so this bounds that decode.
+    const MAX_SOURCE_PIXELS: u64 = 128_000_000;
+    /// Long edge of the frame for an image over `MAX_HEIC_PIXELS`. A scaled JPEG's frame keeps its long edge under
+    /// twice the 2048 px floor, so no model gets less from a panorama than from a large JPEG.
+    const OVERSIZED_LONG_EDGE: i64 = 4096;
     const WORKER_FLAG: &str = "--decode-heic";
     const WORKER_TIMEOUT: Duration = Duration::from_secs(60);
     /// A worker exits after this long without a request; the engine stops reusing one a little earlier.
@@ -2702,8 +2708,8 @@ pub mod heic {
         }
     }
 
-    /// The primary image upright (EXIF orientation applied) in sRGB as RGB8. Images over the pixel limit are refused
-    /// before they are decoded. In the engine the decode runs in a worker process; elsewhere (tests, a host that
+    /// The primary image upright (EXIF orientation applied) in sRGB as RGB8; one over 50 MP drawn at 4096 px on the
+    /// long edge. Images over 128 MP are refused before they are decoded. In the engine the decode runs in a worker process; elsewhere (tests, a host that
     /// never registered) in this one.
     pub fn decode(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
         decode_as(path, false)
@@ -2930,12 +2936,14 @@ pub mod heic {
         ) -> CFTypeRef;
         fn CFDictionaryGetValue(dictionary: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
         fn CFNumberGetValue(number: CFTypeRef, kind: isize, value: *mut c_void) -> u8;
+        fn CFNumberCreate(allocator: CFTypeRef, kind: isize, value: *const c_void) -> CFTypeRef;
     }
 
     /// ImageIO and CoreGraphics, opened on first use so the engine itself never loads them (only its workers do).
     struct Graphics {
         thumbnail_from_image_always: CFTypeRef,
         thumbnail_with_transform: CFTypeRef,
+        thumbnail_max_pixel_size: CFTypeRef,
         pixel_width: CFTypeRef,
         pixel_height: CFTypeRef,
         has_alpha: CFTypeRef,
@@ -2987,6 +2995,7 @@ pub mod heic {
                 Some(Graphics {
                     thumbnail_from_image_always: constant(image_io, c"kCGImageSourceCreateThumbnailFromImageAlways")?,
                     thumbnail_with_transform: constant(image_io, c"kCGImageSourceCreateThumbnailWithTransform")?,
+                    thumbnail_max_pixel_size: constant(image_io, c"kCGImageSourceThumbnailMaxPixelSize")?,
                     pixel_width: constant(image_io, c"kCGImagePropertyPixelWidth")?,
                     pixel_height: constant(image_io, c"kCGImagePropertyPixelHeight")?,
                     has_alpha: constant(image_io, c"kCGImagePropertyHasAlpha")?,
@@ -3084,24 +3093,34 @@ pub mod heic {
         let (Some(width), Some(height)) = (width, height) else {
             bail!("the image has no pixel size");
         };
-        ensure!(width > 0 && height > 0 && width.saturating_mul(height) <= MAX_HEIC_PIXELS, "image exceeds the pixel limit");
+        let pixels = width.saturating_mul(height);
+        ensure!(width > 0 && height > 0 && pixels <= MAX_SOURCE_PIXELS, "image exceeds the pixel limit");
+        let edge = OVERSIZED_LONG_EDGE;
+        // SAFETY: `edge` is an i64, as kCFNumberSInt64Type asks; CFNumberCreate copies it.
+        let long_edge = (pixels > MAX_HEIC_PIXELS)
+            .then(|| unsafe { CFNumberCreate(std::ptr::null(), K_CF_NUMBER_SINT64_TYPE, (&raw const edge).cast()) });
+        let long_edge = match long_edge {
+            Some(number) => Some(Owned::new(number).context("out of memory for decode options")?),
+            None => None,
+        };
 
         // With no size limit the thumbnail is the full image; WithTransform applies its orientation.
-        // SAFETY: the keys and values are constant CF objects, which the dictionary retains.
+        // SAFETY: the keys and values are live CF objects, which the dictionary retains.
         let Some(options) = Owned::new(unsafe {
-            let keys = [cg.thumbnail_from_image_always, cg.thumbnail_with_transform];
-            let values = [kCFBooleanTrue, kCFBooleanTrue];
+            let keys = [cg.thumbnail_from_image_always, cg.thumbnail_with_transform, cg.thumbnail_max_pixel_size];
+            let values = [kCFBooleanTrue, kCFBooleanTrue, long_edge.as_ref().map_or(std::ptr::null(), |number| number.0)];
             CFDictionaryCreate(
                 std::ptr::null(),
                 keys.as_ptr(),
                 values.as_ptr(),
-                keys.len() as isize,
+                if long_edge.is_some() { 3 } else { 2 },
                 &raw const kCFTypeDictionaryKeyCallBacks,
                 &raw const kCFTypeDictionaryValueCallBacks,
             )
         }) else {
             bail!("out of memory for decode options");
         };
+        drop(long_edge);
         // SAFETY: `source` and `options` are live.
         let Some(image) = Owned::new(unsafe { (cg.source_create_thumbnail_at_index)(source.0, index, options.0) }) else {
             bail!("the system could not decode the image");
@@ -3268,6 +3287,27 @@ pub mod heic {
                 assert_eq!(samples, expected, "{width}x{height}");
             }
             assert!(super::decode_grid(&dir.join("missing.heic")).is_err());
+            let _ = std::fs::remove_dir_all(dir);
+        }
+
+        #[test]
+        fn a_panorama_over_the_pixel_limit_decodes_at_the_oversized_edge() {
+            let dir = scratch();
+            let (small, png, heic) = (dir.join("small.png"), dir.join("wide.png"), dir.join("wide.heic"));
+            gradient(64, 13).save(&small).unwrap();
+            // 16,000 × 3,250: 52 MP, a panorama's shape.
+            if sips(&["-z", "3250", "16000"], &small, &png) && sips(&["-s", "format", "heic"], &png, &heic) {
+                let (rgb, w, h) = super::decode(&heic).unwrap();
+                assert_eq!((w, h), (4096, 832));
+                assert_eq!(rgb.len(), 4096 * 832 * 3);
+                let (samples, gw, gh) = super::decode_grid(&heic).unwrap();
+                assert_eq!((gw, gh), (w, h), "the hash-only scan sees the same frame size");
+                let (columns, rows) = crate::pipeline::decode::dhash_grid(w as usize, h as usize);
+                let rgb = &rgb;
+                let expected: Vec<u8> =
+                    rows.iter().flat_map(|y| columns.iter().flat_map(move |x| rgb[(y * w as usize + x) * 3..][..3].to_vec())).collect();
+                assert_eq!(samples, expected, "and the same hash");
+            }
             let _ = std::fs::remove_dir_all(dir);
         }
 

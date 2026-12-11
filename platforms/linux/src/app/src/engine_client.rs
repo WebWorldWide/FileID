@@ -1645,12 +1645,14 @@ mod tests {
             message: "Install models before scanning".to_owned(),
             path: None,
             model_kind: None,
+            command_id: None,
         })));
         let busy = IpcEvent::now(EventPayload::Error(Wrap::new(EngineError {
             kind: "face_clustering_busy".to_owned(),
             message: "busy".to_owned(),
             path: None,
             model_kind: None,
+            command_id: None,
         })));
         let stream = format!(
             "{{\"t\":\"2026-01-01T00:00:00Z\",\"payload\":{{\"futureEvent\":{{\"message\":\"ready\"}}}}}}\n\n{}\n{}\n{}\n{}\n{}\n",
@@ -1688,6 +1690,7 @@ mod tests {
             message: "FileID will finish grouping faces after the scan.".to_owned(),
             path: None,
             model_kind: None,
+            command_id: None,
         })));
         let events = drain(format!("{}\n", fileid_json::to_string(&cancelled).unwrap()));
         assert!(
