@@ -172,11 +172,6 @@ impl LinearWeights {
         }
     }
 
-    /// The scratch [`Self::run`] takes for an input of `len` floats.
-    pub fn scratch(&self, len: usize) -> Vec<usize> {
-        vec![gemm::gemm_a_scratch_len(len / self.k.max(1), &self.weight)]
-    }
-
     pub fn run(&self, ctx: &mut Ctx, x: &Tensor, shape: Vec<usize>) -> Result<Tensor> {
         let data = x.as_f32()?;
         let m = data.len() / self.k.max(1);
@@ -190,21 +185,25 @@ impl LinearWeights {
                 FusedAct::Prelu(s) => Act::PreluCol(s),
             },
         };
-        let scratch = ctx.alloc(gemm::gemm_a_scratch_len(m, &self.weight));
-        let scratch = gemm::gemm_a_in(
-            Strided {
-                data,
-                rs: self.k,
-                cs: 1,
-            },
-            m,
-            &self.weight,
-            &mut out,
-            self.n,
-            &epilogue,
-            scratch,
-        );
-        ctx.give_back(scratch);
+        let band = gemm::a_band_rows(m, &self.weight);
+        for r0 in (0..m).step_by(band) {
+            let rows = band.min(m - r0);
+            let scratch = ctx.scratch(gemm::gemm_a_scratch_len(rows, &self.weight));
+            let scratch = gemm::gemm_a_in(
+                Strided {
+                    data: &data[r0 * self.k..],
+                    rs: self.k,
+                    cs: 1,
+                },
+                rows,
+                &self.weight,
+                &mut out[r0 * self.n..],
+                self.n,
+                &epilogue,
+                scratch,
+            );
+            ctx.keep_scratch(scratch);
+        }
         Ok(Tensor::f32(shape, out))
     }
 }
@@ -332,25 +331,6 @@ impl ConvWeights {
         Ok(vec![x[0], co, dim(0, kh)?, dim(1, kw)?])
     }
 
-    /// The patch buffers [`Self::run`] takes, one after another, for input shape `x` and output
-    /// `out` on a pool `width` threads wide; `None` for weights only known at run time.
-    pub fn scratch(&self, x: &[usize], out: &[usize], width: usize) -> Option<Vec<usize>> {
-        let packed = self.packed.as_ref()?;
-        let ConvKernel::Gemm(groups) = &packed.kernel else {
-            return Some(Vec::new());
-        };
-        let plane_out = out[2] * out[3];
-        let mut scratch = Vec::new();
-        for _ in 0..x[0] {
-            for wg in groups {
-                if !column_blocks(wg, plane_out, width) {
-                    scratch.push(Packed::buffer_len(plane_out, wg.depth, gemm::b_panel_for(wg)));
-                }
-            }
-        }
-        Some(scratch)
-    }
-
     pub fn run(
         &self,
         ctx: &mut Ctx,
@@ -433,7 +413,8 @@ impl ConvWeights {
                             },
                         };
                         let dst = &mut out[(img * co + gi * cog) * plane_out..(img * co + (gi + 1) * cog) * plane_out];
-                        if column_blocks(wg, plane_out, pool::width()) {
+                        let panels = plane_out.div_ceil(gemm::b_panel_for(wg));
+                        if wg.len * wg.depth <= COLUMN_BLOCK_WEIGHTS && panels >= 4 * pool::width() {
                             let fill =
                                 |j0: usize, j1: usize, rows: &mut [f32]| im2col_block(xs, cig, &geo, j0, j1, rows);
                             let columns = if geo.is_pointwise() {
@@ -448,11 +429,11 @@ impl ConvWeights {
                             continue;
                         }
                         let nr = gemm::b_panel_for(wg);
-                        let buffer = ctx.alloc(Packed::buffer_len(plane_out, wg.depth, nr));
+                        let buffer = ctx.scratch(Packed::buffer_len(plane_out, wg.depth, nr));
                         let patches = im2col(buffer, xs, cig, &geo, nr);
                         gemm::gemm(wg, &patches, dst, plane_out, &epilogue);
                         if let Some(buffer) = patches.into_buffer() {
-                            ctx.give_back(buffer);
+                            ctx.keep_scratch(buffer);
                         }
                     }
                 }
@@ -473,11 +454,6 @@ impl Geometry {
             && self.oh == self.h
             && self.ow == self.w
     }
-}
-
-/// Whether a group's product builds its patches a column block at a time instead of all at once.
-fn column_blocks(wg: &Packed, plane_out: usize, width: usize) -> bool {
-    wg.len * wg.depth <= COLUMN_BLOCK_WEIGHTS && plane_out.div_ceil(gemm::b_panel_for(wg)) >= 4 * width
 }
 
 /// Weights (output channels × patch depth) small enough to stay cached while column blocks of the

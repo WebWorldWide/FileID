@@ -599,10 +599,7 @@ pub fn gemm(a: &Packed, b: &Packed, c: &mut [f32], ldc: usize, epilogue: &Epilog
     let (mr, pm, pn) = (isa.mr(), a.panels(), b.panels());
     let threads = pool::width();
     let flops = m * n * k;
-    // Half-precision B panels are widened once per task, so tasks over half weights take more rows
-    // each to spread that cost over more products.
-    let block_rows = if b.is_half() { 1024 } else { 128 };
-    let m_block = pm.min((block_rows / mr).max(1));
+    let m_block = pm.min(row_block(b, mr));
     let tm = pm.div_ceil(m_block);
     let wanted = if flops < 1 << 16 { 1 } else { threads * 3 };
     let tn = wanted.div_ceil(tm).clamp(1, pn);
@@ -858,6 +855,26 @@ pub fn gemm_a(a: Strided<'_>, m: usize, b: &Packed, c: &mut [f32], ldc: usize, e
     with_scratch(&SCRATCH_A, a, m, b.depth, mr, |packed| {
         gemm(packed, b, c, ldc, epilogue)
     });
+}
+
+/// A panels per task: half-precision B panels are widened once per task, so tasks over half
+/// weights take more rows each to spread that cost over more products.
+fn row_block(b: &Packed, mr: usize) -> usize {
+    (if b.is_half() { 1024 } else { 128 } / mr).max(1)
+}
+
+/// Packed `A` floats a product keeps at once; a larger `A` is packed and multiplied a band of rows
+/// at a time.
+const A_BAND_FLOATS: usize = 1 << 22;
+
+/// Rows of an `m`-row `A` to pack and multiply by `b` per [`gemm_a_in`] call: all of them, or a
+/// whole number of the product's row blocks keeping the packed band under `A_BAND_FLOATS`. Rows
+/// are independent and each tile sums its depth in the same order, so banding leaves `C` unchanged.
+pub fn a_band_rows(m: usize, b: &Packed) -> usize {
+    let mr = isa_with(None, Some(b.panel)).mr();
+    let block = row_block(b, mr) * mr;
+    let band = (A_BAND_FLOATS / b.depth.max(1) / block).max(1) * block;
+    band.min(m).max(1)
 }
 
 /// Floats [`gemm_a_in`] packs `m` rows of `A` into for `b`.

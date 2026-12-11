@@ -92,17 +92,34 @@ impl Arg<'_> {
     }
 }
 
-/// Per-session scratch. A run that follows its plan's [`Layout`] takes every buffer from the
-/// session's slots; a run without one (folding constants, or a plan whose requests could not be
-/// foreseen) reuses buffers of dead values from a free list.
+/// Per-session buffers. A run that follows its plan's [`Layout`] takes every value's buffer from
+/// the session's slots; a run without one (folding constants, or a plan whose requests could not
+/// be foreseen) reuses buffers of dead values from a free list. Scratch an operator takes and
+/// returns before it ends is one buffer of its own.
 #[derive(Default)]
 pub struct Ctx {
     free: Vec<Vec<f32>>,
     slots: Slots,
     replay: Option<Replay>,
+    scratch: Vec<f32>,
 }
 
 impl Ctx {
+    /// The session's scratch buffer at `len` floats, contents unspecified; hand it back with
+    /// [`Self::keep_scratch`].
+    pub fn scratch(&mut self, len: usize) -> Vec<f32> {
+        let mut buffer = std::mem::take(&mut self.scratch);
+        if buffer.capacity() < len {
+            buffer = Vec::new();
+        }
+        buffer.resize(len, 0.0);
+        buffer
+    }
+
+    pub fn keep_scratch(&mut self, buffer: Vec<f32>) {
+        self.scratch = buffer;
+    }
+
     /// A buffer of `len` floats whose contents are unspecified (left over from an earlier value).
     pub fn alloc(&mut self, len: usize) -> Vec<f32> {
         if let Some(replay) = self.replay.as_mut().filter(|r| !r.diverged) {
@@ -162,15 +179,15 @@ impl Ctx {
         self.replay = None;
         match layout {
             Some(layout) => {
-                self.slots.fit(&layout, &mut self.free);
                 self.free.clear();
+                self.slots.fit(&layout);
                 self.replay = Some(Replay {
                     layout,
                     next: 0,
                     diverged: false,
                 });
             }
-            None => self.slots.release(&mut self.free),
+            None => self.slots = Slots::default(),
         }
     }
 
@@ -739,41 +756,23 @@ impl Op {
         }
     }
 
-    /// The session buffers [`Self::run`] asks `ctx` for, given each input's type, shape and
-    /// value when constant, which inputs it owns, and the pool width: where output 0's buffer
-    /// comes from, and the scratch it takes and returns, in order. `None` when that depends on
-    /// something only known while running.
-    pub fn buffers(
-        &self,
-        inputs: &[Option<(DType, &[usize], Option<&Tensor>)>],
-        own: &[bool],
-        out: &[(DType, Vec<usize>)],
-        width: usize,
-    ) -> Option<(Source, Vec<usize>)> {
+    /// Where [`Self::run`] takes output 0's buffer from, given each input's type, shape and value
+    /// when constant, and which inputs it owns; `None` when that is only known while running.
+    pub fn buffers(&self, inputs: &[Option<(DType, &[usize], Option<&Tensor>)>], own: &[bool], out: &[usize]) -> Option<Source> {
         let (dtype, shape, _) = (*inputs.first()?)?;
-        let owned = |i: usize| own.get(i).copied().unwrap_or(false);
+        let owned = |i: usize| own.get(i) == Some(&true);
+        let moved = if owned(0) { Source::Reuse(0) } else { Source::Elsewhere };
         let f32_in = dtype == DType::F32;
-        let in_place = || {
-            if !f32_in {
-                Source::Elsewhere
-            } else if owned(0) {
-                Source::Reuse(0)
-            } else {
-                Source::Alloc
-            }
-        };
-        let moved = || if owned(0) { Source::Reuse(0) } else { Source::Elsewhere };
-        let new_if_f32 = || if f32_in { Source::Alloc } else { Source::Elsewhere };
-        let source = match self {
-            Op::Identity | Op::Reshape { .. } | Op::Flatten { .. } | Op::Squeeze { .. } | Op::Unsqueeze { .. } => {
-                moved()
-            }
-            Op::Cast(to) if *to == dtype => moved(),
-            Op::Cast(_) | Op::Shape { .. } | Op::ConstantOfShape(_) | Op::Range | Op::ArgMax { .. } => {
-                Source::Elsewhere
-            }
+        Some(match self {
+            Op::Identity | Op::Reshape { .. } | Op::Flatten { .. } | Op::Squeeze { .. } | Op::Unsqueeze { .. } => moved,
+            Op::Cast(to) if *to == dtype => moved,
+            Op::Cast(_) | Op::Shape { .. } | Op::ConstantOfShape(_) | Op::Range | Op::ArgMax { .. } => Source::Elsewhere,
             Op::Unary(_) | Op::PRelu | Op::Affine(_) | Op::BatchNorm { .. } | Op::LayerNorm { .. } | Op::Softmax { .. } => {
-                in_place()
+                match (f32_in, owned(0)) {
+                    (true, true) => Source::Reuse(0),
+                    (true, false) => Source::Alloc,
+                    _ => Source::Elsewhere,
+                }
             }
             Op::Binary(op) => {
                 let (b_dtype, b_shape, b_value) = (*inputs.get(1)?)?;
@@ -784,10 +783,10 @@ impl Op {
                     && matches!(*b_value?.as_f32().ok()?.first()?, 2.0 | 0.5 | 1.0)
                 {
                     // A square, square root or identity runs on `a` in place or on a copy of it.
-                    if owned(0) { Source::Reuse(0) } else { Source::Elsewhere }
-                } else if shape == out[0].1.as_slice() && owned(0) {
+                    moved
+                } else if shape == out && owned(0) {
                     Source::Reuse(0)
-                } else if b_shape == out[0].1.as_slice() && owned(1) {
+                } else if b_shape == out && owned(1) {
                     Source::Reuse(1)
                 } else {
                     Source::Alloc
@@ -797,32 +796,18 @@ impl Op {
                 Some((DType::F32, ..)) => Source::Alloc,
                 _ => Source::Elsewhere,
             },
-            Op::Transpose { .. } | Op::Concat { .. } | Op::Slice { .. } | Op::Gather { .. } | Op::Expand => {
-                new_if_f32()
+            Op::Transpose { .. } | Op::Concat { .. } | Op::Slice { .. } | Op::Gather { .. } | Op::Expand if !f32_in => {
+                Source::Elsewhere
             }
-            Op::MatMul
-            | Op::Gemm { .. }
-            | Op::MaxPool { .. }
-            | Op::GlobalAveragePool
-            | Op::Resize
-            | Op::Pad
-            | Op::Reduce { .. }
-            | Op::WeightedSum(_) => Source::Alloc,
-            Op::Linear(w) => return Some((Source::Alloc, w.scratch(crate::tensor::numel(shape)))),
-            Op::Conv(w) => {
-                let scratch = w.scratch(shape, &out[0].1, width)?;
-                if !w.residual {
-                    return Some((Source::Alloc, scratch));
-                }
+            Op::Conv(w) if w.residual => {
                 let (z_dtype, z_shape, _) = (*inputs.get(1)?)?;
-                if z_shape != out[0].1.as_slice() || z_dtype != DType::F32 {
+                if z_shape != out || z_dtype != DType::F32 {
                     return None;
                 }
-                let source = if owned(1) { Source::Reuse(1) } else { Source::Elsewhere };
-                return Some((source, scratch));
+                if owned(1) { Source::Reuse(1) } else { Source::Elsewhere }
             }
-        };
-        Some((source, Vec::new()))
+            _ => Source::Alloc,
+        })
     }
 
     /// Runs the operator. Owned inputs it did not reuse go back to `ctx` for later outputs, so a

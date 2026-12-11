@@ -850,16 +850,18 @@ impl Graph {
 
     fn report_weights(&self) {
         let consts: usize = self.consts.iter().flatten().map(|t| t.len() * 4).sum();
-        let mut by_op: HashMap<&str, usize> = HashMap::new();
+        let mut big: Vec<(&str, usize)> = Vec::new();
         for node in &self.nodes {
             let bytes = match &node.op {
                 Op::Linear(w) => w.weight.bytes(),
                 Op::WeightedSum(w) => w.table.len() * if matches!(w.table, Data::F16(_)) { 2 } else { 4 },
-                _ => 0,
+                _ => continue,
             };
-            *by_op.entry(node.op.name()).or_default() += bytes;
+            match big.iter_mut().find(|(op, _)| *op == node.op.name()) {
+                Some((_, total)) => *total += bytes,
+                None => big.push((node.op.name(), bytes)),
+            }
         }
-        let big: Vec<_> = by_op.iter().filter(|(_, b)| **b > 0).collect();
         eprintln!("fileid-nn weights: consts {} MB, fused {big:?}", consts >> 20);
     }
 

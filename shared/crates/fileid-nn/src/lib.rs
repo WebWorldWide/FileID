@@ -116,6 +116,7 @@ impl Session {
 
     /// Runs the model on `inputs`, given in the order of [`Model::inputs`]; returns the outputs in
     /// the order of [`Model::outputs`].
+    #[inline(never)]
     pub fn run(&mut self, inputs: Vec<Tensor>) -> Result<Vec<Tensor>> {
         let key: Vec<(DType, Vec<usize>)> = inputs.iter().map(|t| (t.dtype(), t.shape.clone())).collect();
         for t in &inputs {

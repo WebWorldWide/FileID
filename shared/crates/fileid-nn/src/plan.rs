@@ -2,7 +2,8 @@
 //! every remaining node gets its output shapes, and each value's last reader is recorded so the
 //! executor can hand buffers on and recycle them.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::arena::Layout;
 use crate::error::{Result, bail, ensure};
@@ -28,10 +29,10 @@ pub struct Plan {
     steps: Vec<Step>,
     folded: Vec<Option<Arc<Tensor>>>,
     outputs: Vec<ValueId>,
-    /// Buffer layouts per pool width (an operator may take a different path, and ask for different
-    /// scratch, when it runs on one thread); `None` where the requests cannot be foreseen or a run
-    /// left the layout.
-    layouts: Mutex<Vec<(usize, Option<Arc<Layout>>)>>,
+    /// Where each run takes its buffers; `None` when that cannot be foreseen.
+    layout: Option<Arc<Layout>>,
+    /// A run asked for something the layout did not foresee; later runs use the free list.
+    left: AtomicBool,
 }
 
 impl Plan {
@@ -169,43 +170,25 @@ impl Plan {
             release.dedup();
             step.release = release;
         }
-        Ok(Plan {
+        let mut plan = Plan {
             key: inputs.to_vec(),
             steps,
             folded,
             outputs,
-            layouts: Mutex::new(Vec::new()),
-        })
+            layout: None,
+            left: AtomicBool::new(false),
+        };
+        plan.layout = plan.requests(graph).map(|r| Arc::new(Layout::plan(&r)));
+        Ok(plan)
     }
 
-    fn layouts(&self) -> std::sync::MutexGuard<'_, Vec<(usize, Option<Arc<Layout>>)>> {
-        self.layouts.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// The layout for runs on a pool `width` threads wide, planned on first use.
-    fn layout(&self, graph: &Graph, width: usize) -> Option<Arc<Layout>> {
-        if let Some((_, layout)) = self.layouts().iter().find(|(w, _)| *w == width) {
-            return layout.clone();
-        }
-        let layout = self.requests(graph, width).map(|r| Arc::new(Layout::plan(&r)));
-        let mut layouts = self.layouts();
-        if !layouts.iter().any(|(w, _)| *w == width) {
-            layouts.push((width, layout.clone()));
-        }
-        layout
-    }
-
-    /// Every buffer a run asks the session for, in order: its length, and the ticks it is taken
-    /// and given back (`None` for a buffer that outlives the run).
-    fn requests(&self, graph: &Graph, width: usize) -> Option<Vec<(usize, usize, Option<usize>)>> {
+    /// Every buffer a run takes from the session for a value, in order: its length, and the ticks
+    /// it is taken and given back (`None` for a buffer that outlives the run).
+    fn requests(&self, graph: &Graph) -> Option<Vec<(usize, usize, Option<usize>)>> {
         // The request whose buffer holds each value now.
         let mut holder: Vec<Option<usize>> = vec![None; graph.names.len()];
         let mut requests: Vec<(usize, usize, Option<usize>)> = Vec::new();
         let mut clock = 0;
-        let mut tick = || {
-            clock += 1;
-            clock - 1
-        };
         for step in &self.steps {
             let inputs: Vec<Option<(DType, &[usize], Option<&Tensor>)>> = step
                 .inputs
@@ -213,37 +196,27 @@ impl Plan {
                 .zip(&step.in_metas)
                 .map(|(v, meta)| {
                     let (v, (dtype, shape)) = ((*v)?, meta.as_ref()?);
-                    let value = graph.consts[v].as_deref().or(self.folded[v].as_deref());
-                    Some((*dtype, shape.as_slice(), value))
+                    Some((*dtype, shape.as_slice(), graph.consts[v].as_deref().or(self.folded[v].as_deref())))
                 })
                 .collect();
-            let node = &graph.nodes[step.node];
-            let (source, scratch) = node.op.buffers(&inputs, &step.own, &step.metas, width)?;
-            let output = match source {
+            let out = &step.metas[0].1;
+            let output = match graph.nodes[step.node].op.buffers(&inputs, &step.own, out)? {
                 Source::Alloc => {
-                    requests.push((crate::tensor::numel(&step.metas[0].1), tick(), None));
+                    requests.push((crate::tensor::numel(out), clock, None));
                     Some(requests.len() - 1)
                 }
-                Source::Reuse(i) if step.own.get(i) == Some(&true) => step.inputs[i].and_then(|v| holder[v].take()),
-                Source::Reuse(_) => return None,
+                Source::Reuse(i) => holder[step.inputs[i]?].take(),
                 Source::Elsewhere => None,
             };
-            for len in scratch {
-                let taken = tick();
-                requests.push((len, taken, Some(tick())));
-            }
-            for (v, own) in step.inputs.iter().zip(&step.own) {
-                if let (Some(v), true) = (v, own)
-                    && let Some(r) = holder[*v].take()
-                {
-                    requests[r].2 = Some(tick());
-                }
-            }
-            for v in &step.release {
+            // Owned inputs not written in place, then values read for the last time, go back.
+            let owned = step.inputs.iter().zip(&step.own).filter(|(_, own)| **own).map(|(v, _)| v);
+            for v in owned.flatten().chain(&step.release) {
                 if let Some(r) = holder[*v].take() {
-                    requests[r].2 = Some(tick());
+                    clock += 1;
+                    requests[r].2 = Some(clock);
                 }
             }
+            clock += 1;
             holder[step.outputs[0]] = output;
         }
         Some(requests)
@@ -261,16 +234,12 @@ impl Plan {
         for ((id, _), t) in graph.inputs.iter().zip(inputs) {
             values[*id] = Some(t);
         }
-        let width = crate::pool::width();
-        ctx.begin(self.layout(graph, width));
+        let layout = self.layout.as_ref().filter(|_| !self.left.load(Ordering::Relaxed));
+        ctx.begin(layout.cloned());
         let outputs = self.execute(graph, ctx, values);
         if ctx.end() {
             debug_assert!(outputs.is_err(), "a run left its plan's buffer layout");
-            for (w, layout) in self.layouts().iter_mut() {
-                if *w == width {
-                    *layout = None;
-                }
-            }
+            self.left.store(true, Ordering::Relaxed);
         }
         outputs
     }
@@ -375,26 +344,30 @@ fn slowest_first(rows: &mut [(&str, (f64, usize))]) {
     }
 }
 
+/// Adds `ms` to `key`'s row. Profile reports have a few hundred rows, so a list, not a map.
+fn tally<'a>(rows: &mut Vec<(&'a str, (f64, usize))>, key: &'a str, ms: f64) {
+    match rows.iter_mut().find(|(k, _)| *k == key) {
+        Some((_, (total, n))) => {
+            *total += ms;
+            *n += 1;
+        }
+        None => rows.push((key, (ms, 1))),
+    }
+}
+
 fn report(timings: &[(String, f64)]) {
-    let mut by_op: std::collections::BTreeMap<&str, (f64, usize)> = std::collections::BTreeMap::new();
-    let mut by_shape: std::collections::BTreeMap<&str, (f64, usize)> = std::collections::BTreeMap::new();
+    let mut ops: Vec<(&str, (f64, usize))> = Vec::new();
+    let mut shapes: Vec<(&str, (f64, usize))> = Vec::new();
     for (key, ms) in timings {
-        let op = key.split(' ').next().unwrap_or("");
-        let e = by_op.entry(op).or_default();
-        e.0 += ms;
-        e.1 += 1;
-        let e = by_shape.entry(key.as_str()).or_default();
-        e.0 += ms;
-        e.1 += 1;
+        tally(&mut ops, key.split(' ').next().unwrap_or(""), *ms);
+        tally(&mut shapes, key, *ms);
     }
     let total: f64 = timings.iter().map(|(_, ms)| ms).sum();
-    let mut ops: Vec<_> = by_op.into_iter().collect();
     slowest_first(&mut ops);
     eprintln!("fileid-nn profile: {total:.2} ms in {} steps", timings.len());
     for (op, (ms, n)) in ops {
         eprintln!("  {ms:9.3} ms {n:5}x {op}");
     }
-    let mut shapes: Vec<_> = by_shape.into_iter().collect();
     slowest_first(&mut shapes);
     for (key, (ms, n)) in shapes.into_iter().take(12) {
         eprintln!("  {ms:9.3} ms {n:5}x {key}");
