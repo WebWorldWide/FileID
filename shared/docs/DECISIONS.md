@@ -6124,3 +6124,22 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 - **Measured and dropped:** a 64 KiB read-ahead. It used 0.24 MB less RSS but ran 11% slower on loopback (2,018 against 2,246 MiB/s).
 - **Not changed, after checking:** socket read sizes. rustls already reads full records back to back (63,008 of 66,371 loopback reads were 16 KiB records). `TCP_NODELAY` affects only sends, and macOS auto-tunes the receive buffer up to 4 MiB. Throughput at 32 MiB/s paced and on the home link already matched, so a larger `SO_RCVBUF` or a `BufReader` under rustls has nothing to win (the `BufReader` lost 6% single stream on 2026-12-09).
 - **Cost.** Peak RSS on the async path is 0.3–0.9 MB higher than before, still 0.88x (loopback) to 0.95x (live) of reqwest. The stripped bench binary grew by 8 B.
+
+## 2026-12-11 — Scan footprint from JPEG decoding: hash-only decodes when no model reads pixels, resizes over borrowed pixels (`agent/jpeg-buffers`)
+
+**Context.** A `MallocStackLogging` snapshot at the peak of the 723-file ARW scan without models (440 MB footprint) held 9 frame-class blocks of 32 MiB + 16 KiB (302 MB: half-scale previews, 24.5 MB each, built by the decoders or waiting in the read-ahead) and 8 preview-read blocks of 8 MiB + 16 KiB (67 MB). Without models, the only reader of a frame is the perceptual hash, which samples 72 pixels (a 9×8 grid). With models, CLIP and RAM++ each copied the whole frame (`rgb.to_vec()`, 36 MB for a 12 MP photo) before resizing it, and the resize kept a full vertical pass in f32 (`new_height` × source width × channels × 4 bytes).
+
+**Decisions.**
+- `fileid_jpeg::decode_samples` decodes the pixels at given columns and rows of the turned frame and allocates no frame. Rows are converted only where a sample lies. MCU rows that no converted row reads (their own, plus the rows on either side for chroma upsampling) are entropy-decoded but not transformed. Sampled pixels equal the frame's pixels at every scale and orientation, progressive included: fixture tests, plus 13,400 grids on 336 real JPEGs.
+- `stream_scan` is generic over sampling, and the sampled loop (`stream_sampled`) is one copy for every scale. A first version put the sampled loop next to the frame loop in one function. That changed LLVM's inlining, and the frame decode ran 3% more instructions (121.5G against 117.9G on the harness). With the generic version the frame decode runs the same instructions as before (117.70G against 117.63–117.83G). The sample plan uses a counting sort by row, so no comparison sort is instantiated for it.
+- The engine uses it only when nothing else reads the frame. A worker whose model stack reads no frames (no Apple scan, faces, CLIP or RAM++) marks the predecode budget (`PredecodeBudget::frames_unread`). From then on a JPEG that `fileid_jpeg` decodes (whole file, MPF or RAW preview) yields its perceptual hash and size, and an empty frame. Two cases still decode the whole frame: a file that `ocr_gate` would OCR, and every decoder other than `fileid_jpeg`. The hash is `compute_dhash` of the same pixels (`dhash_grid`), so catalogs are identical.
+- `fileid_image::resize_pixels` resizes borrowed pixels one output row at a time: one f32 row instead of a whole vertical pass. The sums run in the same order, so output is bit-identical (400 random cases against the old two passes). `resize_rgb_quality` and RAM++'s `resize_to_input` call it, with no frame copy. Eight resizes of 2–12 MP photos to 224 and 384: 69–72 ms and 182 MB peak before, 57–60 ms and 106 MB after.
+
+**Not taken.**
+- Raising the scaled-decode floor so that frames fall into smaller size classes. Floors at 64 MiB and 32 MiB measured as noise and would change catalogs.
+- Streaming the preview read (the 8 MiB blocks). It would need mmap, which the SIGBUS policy rules out.
+- Gating pre-reads on budget room.
+
+**Result.** The ARW scan without models: peak 489 → 155 MB, wall 3.60 → 2.98 s, user CPU 31.7 → 26.9 s (medians of 8 pairs). Mixed photos with models: engine peak 4,176 → 3,899 MB; wall and CPU within noise (`STATE.md`).
+
+**Cost.** The stripped engine grew by one 16 KiB `__TEXT` page (14,150,744 → 14,167,248 B; `__text` +13,056 B). Nearly all of it is the sampled decode and the hash-only plumbing; the resize rework is +36 B net.

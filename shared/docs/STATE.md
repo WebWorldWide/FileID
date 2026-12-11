@@ -1,5 +1,36 @@
 # FileID — State
 
+## 2026-12-11 — JPEG decoding in scans: hash-only decodes with no models, peak −68%; resizes stop copying frames (`agent/jpeg-buffers`)
+
+- **Where the memory went.** A `MallocStackLogging` snapshot was taken at the peak of the 723-file ARW scan without models (440 MB). It held 9 frame-class blocks of 32 MiB + 16 KiB (302 MB of half-scale previews) and 8 preview-read blocks of 8 MiB (67 MB). Without models, only the perceptual hash reads a frame, and it reads 72 pixels. With models, CLIP and RAM++ each copied the whole frame before resizing it, and the resize kept a full f32 vertical pass.
+- **Changes.**
+  - `fileid_jpeg::decode_samples` decodes the pixels at given columns and rows of the turned frame with no frame buffer. MCU rows that no sample reads are entropy-decoded only. Row skipping makes the sampled decode 5–17% faster.
+  - Once a worker's models read no frames, the engine's predecode asks for the hash only, for files `fileid_jpeg` decodes and `ocr_gate` would not OCR.
+  - `fileid_image::resize_pixels` resizes borrowed pixels one row at a time. CLIP and RAM++ inputs use it.
+  - The frame decode is unchanged: 117.70G instructions against 117.63–117.83G on the 336-file harness.
+- **Measured** (M1 Pro; isolated scans of Adlon copies; `phys_footprint` peak; alternating pairs):
+
+  | | base (`agent/integrate-11` 286306d31) | branch |
+  |---|---:|---:|
+  | ARW, no models, 8 pairs (load 4–20): peak, median | 489 MB | 155 MB (lower 8/8) |
+  | — wall, median | 3.60 s | 2.98 s (lower 7/8; +0.60 s in one) |
+  | — user CPU, median | 31.74 s | 26.91 s (lower 8/8) |
+  | — system CPU, median | 0.89 s | 0.80 s (lower 8/8) |
+  | 289 mixed photos, models, 5 pairs (load 11–28): engine peak, median | 4,176 MB | 3,899 MB (lower 5/5) |
+  | — peak incl. HEIC workers, median | 4,455 MB | 4,204 MB (lower 5/5) |
+  | — wall, median | 75.7 s | 77.1 s (lower 3/5; +1.6 s and +0.8 s in two, worse) |
+  | — user CPU, median | 551.0 s | 548.5 s (lower 3/5; +1.0 s and +1.8 s in two, worse) |
+  | — system CPU, median | 10.4 s | 9.9 s (lower 4/5; +0.1 s in one) |
+  | Engine, stripped | 14,150,744 B | 14,167,248 B (+16,504 B, worse) |
+
+  With models, the hash-only path does not apply, so only the resize change acts. The mixed-corpus wall and CPU differences are within the noise of a machine at load 11–28. The same resize work, measured alone (8 resizes of 2–12 MP to 224 and 384), took 69–72 ms at 182 MB peak before and 57–60 ms at 106 MB after, with identical output.
+- **Same results.**
+  - Frames from 336 real JPEGs (progressive included, all scales and orientations) hash-identical to base.
+  - 13,400 sample grids equal to the frame's pixels.
+  - 1,276 Adlon files: hash-only and whole-frame hashes equal (1,232 hash-only, 44 whole frame).
+  - Catalog dumps identical in every scan: 16 ARW and 10 mixed.
+- **Stripped size.** The growth is one 16 KiB `__TEXT` page (`__text` +13,056 B), nearly all of it the sampled decode and its engine plumbing. Base had 5,982 B of page slack.
+- **Not done:** the frames themselves while models run, the 8 MiB preview reads, and hash-only decoding of HEIC and PNG.
 ## 2026-12-10 — Scan with models: peak footprint −15%, wall −4%, CPU −3% (`agent/model-footprint`)
 
 - **Where the GB went** (plain engine, isolated scan of a 289-file Adlon copy with every fileid-nn model installed; `heap`/`malloc_history` with MallocStackLogging 45 s in, 4.0 GB footprint). Weights are loaded once per model and shared by every session (`inference.rs` compiled-model cache), not copied per worker and not widened: RAM++ keeps its f16 weights half (627 MB packed + a 228 MB f32 label table), MobileCLIP 341 MB, CLIP text 152 MB + 96 MB of constants, BGE 54 MB. The rest: per-thread GEMM packing scratch grown to the largest product and kept by every pool thread (552 MB in 20 blocks), decoded frames waiting for RAM++ (the 768 MB read-ahead was always full), JPEG decoder buffers (477 MB, `fileid-jpeg`, not touched), HEIC worker replies (209 MB), and about 1.1 GB of freed blocks in malloc's large cache, mostly fileid-nn: every RAM++ run allocated and freed 680 blocks (2.2 GB), and loading a model held each weight unpacked next to its panels.
