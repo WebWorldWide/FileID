@@ -1,5 +1,9 @@
 # FileID — State
 
+## 2026-12-11 — Flaky resident-size test waits for the exec'd child (coordinator)
+
+On main after #441, Linux CI failed `platform::mem::tests::another_process_reports_its_own_resident_size` with `resident 331239424`. The test reads `/proc/<pid>/statm` once right after spawning `sleep`, and the child can still report the parent's pages at that moment. It now polls for up to 5 s until the child reports under 256 MB, then asserts as before. Test-only change. `platform.rs`'s digest was refreshed in `check_runtime_egress.py`: the existing `sleep` spawn is unchanged, and no URL, socket, HTTP client or process launch was added.
+
 ## 2026-12-11 — CLI and TUI plan Organize Folders through the app's planner; a copy can no longer take a renamed file's row (`agent/data-safety`)
 
 - **CLI/TUI respect stage.** The whole `planRestructure` handler body moved to `pipeline::restructure_plan::plan_restructure` (synchronous, `PlanFailure` per outcome); the IPC handler, `fileid restructure` and the TUI preview all call it, so all three get the semantic passes, rule cascade, feedback boost, respect stage, folder tiers and the large-library planner. To reach it without the `ml` feature, `naming_context`, `normalized` and the face-space helpers (`face_align::{processing, current_model, sface_weights_path}`) left `ml`-only modules. The CLI keeps a private 0700 plan folder per run, applies the full stored plan, prints each move's tier, and refuses `--apply` on a read-only root before planning. The TUI computes the plan after load ("Computing the plan…"), shows the first 3,000 moves and the real total. Unused `PLAN_FILES_BY_PATH_SQL` removed.
