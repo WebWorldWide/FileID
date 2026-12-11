@@ -13,7 +13,7 @@ use crate::ipc::{
 };
 use crate::pipeline::discovery::FileKind;
 use crate::db::read::restructure::{
-    plan_root_bounds, plan_row_to_file, PLAN_FILES_PAGE_SQL, PLAN_FILES_SQL,
+    into_path_order, plan_root_bounds, plan_row_to_file, PLAN_FILES_PAGE_SQL, PLAN_FILES_SQL,
 };
 #[cfg(test)]
 use crate::db::read::restructure::unambiguous_person_name;
@@ -1078,6 +1078,7 @@ pub(crate) async fn handle_plan_restructure(
                 }
                 files.push(row?);
             }
+            into_path_order(&mut files);
             crate::pipeline::naming_context::apply_reviewed_names(&conn, &mut files);
             Ok(files)
         })

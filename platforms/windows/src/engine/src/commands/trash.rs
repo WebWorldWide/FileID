@@ -1214,10 +1214,13 @@ mod tests {
                 representative_face_id INTEGER,
                 created_at DOUBLE NOT NULL
              );
+             CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT);
              CREATE TABLE face_prints (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 file_id INTEGER NOT NULL,
                 person_id INTEGER,
+                bbox TEXT,
+                face_quality DOUBLE,
                 excluded INTEGER NOT NULL DEFAULT 0
              );
              CREATE TABLE face_verifications (

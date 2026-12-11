@@ -32,7 +32,7 @@ pub fn persons_of_files(conn: &Connection, file_ids: &[i64]) -> fileid_sqlite::R
 /// A person whose representative face is gone gets the face clustering would pick: best quality, then path and box, so
 /// the choice does not depend on the order files were scanned. Binds `?1` (person id).
 pub const REPRESENTATIVE_FALLBACK: &str = "UPDATE persons SET representative_face_id = \
-     (SELECT fp.id FROM face_prints fp JOIN files f ON f.id = fp.file_id WHERE fp.person_id = ?1 \
+     (SELECT fp.id FROM face_prints fp LEFT JOIN files f ON f.id = fp.file_id WHERE fp.person_id = ?1 \
       ORDER BY COALESCE(fp.face_quality, 0) DESC, f.path_text, fp.bbox, fp.id LIMIT 1) \
      WHERE id = ?1 AND (representative_face_id IS NULL OR representative_face_id NOT IN \
      (SELECT id FROM face_prints WHERE person_id = ?1))";
@@ -112,5 +112,22 @@ mod tests {
         assert_eq!(counts(&conn), vec![(1, 2), (2, 99), (3, 99), (4, 99)]);
         let rep: Option<i64> = conn.query_row("SELECT representative_face_id FROM persons WHERE id = 1", [], |r| r.get(0)).unwrap();
         assert_eq!(rep, Some(1));
+    }
+
+    #[test]
+    fn a_repaired_representative_is_the_best_face_then_the_first_by_path() {
+        let conn = seed();
+        conn.execute("UPDATE face_prints SET face_quality = 0.5", []).unwrap();
+        reconcile(&conn, &[1]).unwrap();
+        let rep = |conn: &Connection| -> i64 { conn.query_row("SELECT representative_face_id FROM persons WHERE id = 1", [], |r| r.get(0)).unwrap() };
+        assert_eq!(rep(&conn), 1, "equal quality: the first path, then the first box");
+        conn.execute("UPDATE face_prints SET bbox = '[0]' WHERE id = 2", []).unwrap();
+        conn.execute("UPDATE persons SET representative_face_id = NULL WHERE id = 1", []).unwrap();
+        reconcile(&conn, &[1]).unwrap();
+        assert_eq!(rep(&conn), 2, "box order, not id order, inside one photo");
+        conn.execute("UPDATE face_prints SET face_quality = 0.9 WHERE id = 4", []).unwrap();
+        conn.execute("UPDATE persons SET representative_face_id = NULL WHERE id = 1", []).unwrap();
+        reconcile(&conn, &[1]).unwrap();
+        assert_eq!(rep(&conn), 4, "the best face wins over path order");
     }
 }

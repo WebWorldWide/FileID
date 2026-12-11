@@ -9,9 +9,7 @@ use crate::pipeline::restructure::{FileForClassify, PlannedIdentity};
 /// Person names come from a deduped, ordered correlated subquery, NOT `GROUP_CONCAT(DISTINCT p.name, char(31))` (SQLite
 /// rejects it: "DISTINCT aggregates must have exactly one argument"). `names` (column 8) is char(31)-separated; only an
 /// unambiguous single-person result enables the People rule so group photos are not filed under an arbitrary name. Bind
-/// `(root, prefix, upper)` from [`plan_root_bounds`]; an empty root selects every active file. Rows come in path order:
-/// ids follow the order a scan finishes files, and the planner's clustering, tie-breaks and collision suffixes follow
-/// the order it is given.
+/// `(root, prefix, upper)` from [`plan_root_bounds`]; an empty root selects every active file.
 pub const PLAN_FILES_SQL: &str = "SELECT
    f.id, f.path_text, f.kind, f.modified_at, f.created_at,
    f.location_lat, f.location_lon, f.has_text,
@@ -37,7 +35,7 @@ pub const PLAN_FILES_SQL: &str = "SELECT
  WHERE f.failed = 0
    AND (?1 = '' OR f.path_text COLLATE NOCASE = ?1
         OR (f.path_text COLLATE NOCASE >= ?2 AND f.path_text COLLATE NOCASE < ?3))
- ORDER BY f.path_text";
+ ORDER BY f.id";
 
 /// Also binds `?4` (last id) and `?5` (limit).
 pub const PLAN_FILES_PAGE_SQL: &str = "SELECT
@@ -68,6 +66,13 @@ pub const PLAN_FILES_PAGE_SQL: &str = "SELECT
    AND f.id > ?4
  ORDER BY f.id
  LIMIT ?5";
+
+/// Ids follow the order a scan finishes files, and the planner's clustering, tie-breaks and collision suffixes follow
+/// the order it is given, so it is given path order. Sorted here rather than in SQL: walking the path index reads the
+/// table in random order and cost more than this sort.
+pub fn into_path_order(files: &mut [FileForClassify]) {
+    files.sort_unstable_by(|a, b| a.source.as_os_str().as_encoded_bytes().cmp(b.source.as_os_str().as_encoded_bytes()));
+}
 
 pub fn plan_root_bounds(root: &str) -> (String, String, String) {
     // Take the separator from the ORIGINAL root: a trimmed drive root like "C:" has no backslash left and would build a

@@ -986,7 +986,7 @@ fn apply(tx: &Connection, clusters: &[Planned], pool: &HashSet<i64>, preserved: 
     }
     tx.execute("UPDATE persons SET file_count=(SELECT COUNT(DISTINCT file_id) FROM face_prints WHERE person_id=persons.id AND COALESCE(excluded,0)=0)", [])?;
     tx.execute(
-        "UPDATE persons SET representative_face_id=(SELECT fp.id FROM face_prints fp JOIN files f ON f.id=fp.file_id WHERE fp.person_id=persons.id \
+        "UPDATE persons SET representative_face_id=(SELECT fp.id FROM face_prints fp LEFT JOIN files f ON f.id=fp.file_id WHERE fp.person_id=persons.id \
            ORDER BY COALESCE(fp.face_quality,0) DESC,f.path_text,fp.bbox,fp.id LIMIT 1) \
          WHERE representative_face_id IS NULL OR representative_face_id NOT IN (SELECT id FROM face_prints WHERE person_id=persons.id)",
         [],
