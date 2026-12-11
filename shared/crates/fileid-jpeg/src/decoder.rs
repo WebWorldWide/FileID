@@ -155,6 +155,7 @@ pub(crate) struct Decoder<'a> {
     jfif: bool,
     frame: Option<Frame>,
     coefs: Option<Vec<Vec<i16>>>,
+    samples: Option<(&'a [u32], &'a [u32])>,
 }
 
 impl<'a> Decoder<'a> {
@@ -172,7 +173,14 @@ impl<'a> Decoder<'a> {
             jfif: false,
             frame: None,
             coefs: None,
+            samples: None,
         }
+    }
+
+    /// Keeps only the pixels at columns `xs` of rows `ys` of the turned frame instead of building it.
+    pub(crate) fn sampling(mut self, xs: &'a [u32], ys: &'a [u32]) -> Self {
+        self.samples = Some((xs, ys));
+        self
     }
 
     fn skip_soi(&self) -> Result<()> {
@@ -455,6 +463,7 @@ impl<'a> Decoder<'a> {
             Output {
                 max_bytes: self.limits.max_output_bytes,
                 orientation: self.orientation,
+                samples: self.samples,
             },
         )
     }

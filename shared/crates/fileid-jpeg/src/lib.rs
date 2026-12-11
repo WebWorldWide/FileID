@@ -124,6 +124,23 @@ pub fn decode_oriented(data: &[u8], scale: Scale, limits: &Limits, orientation: 
     decoder::Decoder::new(data, limits, scale, orientation).decode()
 }
 
+/// The pixels `decode_oriented` would return at columns `xs` of rows `ys`, without building the frame: rows the grid
+/// does not read are entropy-decoded and transformed but never upsampled or colour-converted. `pixels` holds the grid
+/// row by row, `xs.len()` pixels each; `width` and `height` are the whole frame's. A point outside the frame is an
+/// error.
+pub fn decode_samples(
+    data: &[u8],
+    scale: Scale,
+    limits: &Limits,
+    orientation: Orientation,
+    xs: &[u32],
+    ys: &[u32],
+) -> Result<Image> {
+    decoder::Decoder::new(data, limits, scale, orientation)
+        .sampling(xs, ys)
+        .decode()
+}
+
 /// The transform that turns the stored pixels upright, in EXIF order (values 1 to 8).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Orientation {
