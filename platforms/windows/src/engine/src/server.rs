@@ -1180,7 +1180,7 @@ fn undecodable_tool_request_response(request_id: &str, err: &fileid_json::Error)
 /// The `id` of a command line that failed to decode as a command, when it is still a JSON object with a string `id`.
 fn undecodable_command_id(line: &str) -> Option<String> {
     let value: fileid_json::Value = fileid_json::from_str(line).ok()?;
-    Some(value.get("id")?.as_str()?.to_owned())
+    Some(value.pointer("/id")?.as_str()?.to_owned())
 }
 
 /// Emits command_decode_failed, naming the command's id when the line carried one, so a slightly newer app learns its command was dropped and the request waiting on it fails at once; the C# app treats it as a non-fatal warning. fileid-json's error carries position, not line content, so no user path can leak.

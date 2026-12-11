@@ -6238,3 +6238,15 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 **Not taken.** NEON Paeth (it needs `unsafe` in a crate that denies it). For N=4 the scalar code ties the old one. A larger inflate step for frames: 1 and 4 MiB steps measured the same as 256 KiB.
 
 **Revised the same day, against main.** Once hash-only-more was merged, the bar became main, not `0bdc4fed2`. The whole-buffer frame was 15 MB above main on the RGBA8 group peak (482.9 vs 467.8 MB). Frames now copy rows out of the sliding buffer into an exactly sized `Vec` again. That gives main's group peak (468.0 MB) and the fewest instructions of the three layouts: RGBA8 27.42G vs 27.81G in-buffer and 30.61G main. An engine scan with models could not separate the layouts: per-engine peak spread was 300 MB against 18–37 MB differences. The decode harness decided it.
+
+## 2026-12-11 — Oversized HEICs, preview-less RAWs and undecodable commands (`agent/formats-errors`)
+
+**Context.** An iPhone panorama (16,000 px wide, over the 50 MP HEIC limit) and two DNGs with no embedded preview were reported unreadable; File Tools refused HEIC/RAW export as "Unknown image format"; the engine's error for a line it could not decode named no command, so clients waited for their timeout.
+
+**Decisions.**
+- HEICs between 50 and 128 MP decode as a 4,096 px long-edge ImageIO thumbnail; the 128 MP source cap stays as the decompression-bomb guard. Under 50 MP the request is byte-for-byte the old one, so hashes do not move. The 9×8 hash grid is sampled from the scaled frame: a panorama's perceptual hash is of its downscale, like every other large image's.
+- A RAW reaches ImageIO only after its preview and the full decoders failed, so every RAW that worked keeps its path. ImageIO develops it with `kCGImageSourceSubsampleFactor` (largest of 8, 4, 2 keeping a 1,024 px long edge) through `CGImageSourceCreateImageAtIndex`; the thumbnail API ignores the subsample factor and peaked at 1.93 GB per worker for a 12 MP DNG whatever the thumbnail size. Factor 2: 0.70 GB, factor 4: 0.40 GB. Orientation is applied after drawing because the image-at-index path does not apply it.
+- Off macOS there is nothing cheap to show for a CFA-only DNG (no JPEG at any size), so it fails with a typed `NoRawPreview`. A full demosaic is not worth its code for a rare file.
+- `EngineError.commandID` (schema 1.34.0) is optional and set only for `command_decode_failed`; the id comes from the raw line's top-level `id`. A `catalogRequest` also gets its own error `catalogResponse` because catalog clients wait on the request id, not the command id.
+
+**Not taken.** A pure-Rust lossless-JPEG + demosaic path for DNG; decoding panoramas at full size (a 52 MP RGBA frame is 208 MB before any model resize).

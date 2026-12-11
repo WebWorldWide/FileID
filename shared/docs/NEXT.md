@@ -19,6 +19,11 @@ SFace (Apache-2.0, 128-d) cannot separate look-alike family members, so large pe
 
 ### 3. Follow-ups
 
+- [x] **HEIC panoramas over 50 MP, preview-less DNGs, File Tools HEIC/RAW export, undecodable-command error ids** (2026-12-11, `agent/formats-errors`, `STATE.md`). Left open:
+  - [ ] Give preview-less RAW rows a distinct "no preview available" message: map `decode::NoRawPreview` in `pipeline/tagging.rs` (where `UNDECODABLE_IMAGE_MESSAGE` is set) once PR #442 lands; today they show the generic unreadable-image text off macOS.
+  - [ ] Windows WIC and Linux `heif-dec` still refuse HEICs over 50 MP; give them the same 4,096 px scaled decode up to 128 MP.
+  - [ ] Build and click the Swift and WinUI bulk-wait change (fails on `command_decode_failed` with a matching `commandID`); compiled only as far as `FileIDShared` and the C# schema project.
+  - [ ] Other client waits keyed by a request id (catalog, tools) rely on the engine's per-request replies; key any new timed wait by `commandID` too.
 - [x] **fileid-http single-stream throughput on a real link** (2026-12-10, `agent/http-stream`). 22 live pairs before the fix: a tie (ahead in 10, median pair −2.1%, mean +5.6%). The async `chunk()` path cost a thread hop per TLS record; it now reads ahead on one thread (loopback 1,396 → 2,384 MiB/s against reqwest's 912). After the fix, live is a tie (ahead in 11 of 20) with 0.70x CPU. The app's downloader path (`chunk_blocking`) was never affected. Left open: re-time on a link faster than the home connection's ~35 MiB/s, where the client and not the link would be the bound.
 - [ ] **Split GGUF install** (a model whose weights come in several files).
 - [ ] **Cleanup leftovers** (`agent/cleanup-3`, 2026-12-11). `FileIDShared.CLIPTokenizer` has no caller outside its own tests (the app is barred from it); remove it with its tests and the `check_runtime_egress.py` inventory entry in a Swift pass. The WinUI `gpuExecutionProviderOverride` allow-list still accepts the old ONNX Runtime provider names; only `cpu` changes anything, so it could narrow to `auto`/`cpu` once the App.Tests can run (a saved old name would then be dropped to auto, which is what the engine already does with it).
