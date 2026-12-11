@@ -295,6 +295,16 @@ impl Expander<'_> {
         let h = self.header;
         let depth = h.depth;
         match h.color {
+            Color::Indexed if depth == 8 && self.layout.channels() == 4 => {
+                for (px, &index) in out.as_chunks_mut::<4>().0.iter_mut().zip(row).take(width) {
+                    *px = self.palette[usize::from(index)];
+                }
+            }
+            Color::Indexed if depth == 8 => {
+                for (px, &index) in out.as_chunks_mut::<3>().0.iter_mut().zip(row).take(width) {
+                    px.copy_from_slice(&self.palette[usize::from(index)][..3]);
+                }
+            }
             Color::Indexed => {
                 let channels = self.layout.channels();
                 for (x, px) in out.chunks_exact_mut(channels).take(width).enumerate() {
