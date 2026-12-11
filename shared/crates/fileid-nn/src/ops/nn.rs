@@ -185,7 +185,7 @@ impl LinearWeights {
                 FusedAct::Prelu(s) => Act::PreluCol(s),
             },
         };
-        let scratch = ctx.scratch(gemm::gemm_a_scratch_len(m, &self.weight));
+        let scratch = ctx.scratch();
         let scratch = gemm::gemm_a_in(
             Strided {
                 data,
@@ -425,7 +425,7 @@ impl ConvWeights {
                             continue;
                         }
                         let nr = gemm::b_panel_for(wg);
-                        let buffer = ctx.scratch(Packed::buffer_len(plane_out, wg.depth, nr));
+                        let buffer = ctx.scratch();
                         let patches = im2col(buffer, xs, cig, &geo, nr);
                         gemm::gemm(wg, &patches, dst, plane_out, &epilogue);
                         if let Some(buffer) = patches.into_buffer() {

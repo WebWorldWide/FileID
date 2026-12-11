@@ -865,7 +865,7 @@ fn row_block(b: &Packed, mr: usize) -> usize {
 
 /// Packed `A` floats a product keeps at once; a larger `A` is packed and multiplied a band of rows
 /// at a time.
-const A_BAND_FLOATS: usize = 1 << 22;
+const A_BAND_FLOATS: usize = 1 << 23;
 
 /// Rows of an `m`-row `A` [`gemm_a_in`] packs and multiplies by `b` at once: all of them, or a
 /// whole number of the product's row blocks keeping the packed band under `A_BAND_FLOATS`. Rows
@@ -873,12 +873,6 @@ const A_BAND_FLOATS: usize = 1 << 22;
 fn a_band_rows(m: usize, b: &Packed, mr: usize) -> usize {
     let block = row_block(b, mr) * mr;
     ((A_BAND_FLOATS / b.depth.max(1) / block).max(1) * block).min(m).max(1)
-}
-
-/// Floats [`gemm_a_in`] packs `A` into for `m` rows and `b`.
-pub fn gemm_a_scratch_len(m: usize, b: &Packed) -> usize {
-    let mr = isa_with(None, Some(b.panel)).mr();
-    Packed::buffer_len(a_band_rows(m, b, mr), b.depth, mr)
 }
 
 /// [`gemm_a`] packing `A` into `scratch` (a recycled allocation whose contents do not matter) a

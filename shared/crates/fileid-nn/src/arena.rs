@@ -1,10 +1,9 @@
 //! Planned activation memory. From a plan's steps and where each operator's output buffer comes
 //! from ([`crate::ops::Op::buffers`]: a new one, or an owned input's, written in place), every
 //! buffer a run takes from the session gets a lifetime interval. The buffers are placed, longest
-//! first, into the fewest slots whose earlier occupants are dead by then (best fit by size over
-//! the intervals), and each run takes every request from its slot. A session keeps one buffer per
-//! slot, sized to the longest request any of its plans puts there, instead of a free list that
-//! grows to every size it was ever asked for.
+//! first, into the fewest slots whose earlier occupants are dead by then, and each run takes every
+//! request from its slot. A session keeps one buffer per slot, sized to the longest request any of
+//! its plans puts there, instead of a free list that grows to every size it was ever asked for.
 
 use std::sync::Arc;
 
@@ -33,15 +32,30 @@ impl Layout {
         {
             let (len, from, to) = requests[i];
             let to = to.unwrap_or(usize::MAX);
-            let busy = |s: usize| {
+            // Per slot: whether it is busy during the request, and when its last occupant before the
+            // request let go of it.
+            let state = |s: usize| {
                 (0..requests.len())
-                    .any(|j| assigned[j] as usize == s && requests[j].1 <= to && from <= requests[j].2.unwrap_or(0))
+                    .filter(|j| assigned[*j] as usize == s)
+                    .fold((false, 0), |(busy, last), j| {
+                        let (a, b) = (requests[j].1, requests[j].2.unwrap_or(0));
+                        (
+                            busy || (a <= to && from <= b),
+                            if b < from { last.max(b) } else { last },
+                        )
+                    })
             };
-            // Slots are made longest first, so the last free one fits best.
-            let slot = (0..slots.len()).rev().find(|s| !busy(*s)).unwrap_or_else(|| {
-                slots.push(len);
-                slots.len() - 1
-            });
+            // Every slot fits, since slots are made longest first. The one let go of last is the
+            // likeliest to be in the caches; on RAM++ the smallest one (best fit) cost 2-3% more CPU.
+            let slot = (0..slots.len())
+                .map(|s| (state(s), s))
+                .filter(|((busy, _), _)| !busy)
+                .max_by_key(|((_, last), s)| (*last, *s))
+                .map(|(_, s)| s)
+                .unwrap_or_else(|| {
+                    slots.push(len);
+                    slots.len() - 1
+                });
             assigned[i] = slot as u32;
         }
         Layout {
@@ -93,15 +107,29 @@ impl Slots {
         if slot == OWN {
             return Some(vec![0f32; len]);
         }
-        let mut buffer = self.0.get_mut(slot as usize)?.0.take()?;
-        buffer.resize(len, 0.0);
+        let slot = self.0.get_mut(slot as usize)?;
+        let mut buffer = slot.0.take()?;
+        if len <= slot.2 {
+            // SAFETY: the first `slot.2` floats are written. `fit` wrote them; `put` takes back
+            // only a buffer at the address `fit` allocated with at least that capacity, which is
+            // that allocation (nothing in the crate shrinks one) or a later `vec!` written up to
+            // its capacity. Any bit pattern is an f32. `resize` would clear what the operator
+            // overwrites anyway, about 600 MB a RAM++ run.
+            unsafe { buffer.set_len(len) };
+        } else {
+            buffer.resize(len, 0.0);
+        }
         Some(buffer)
     }
 
     /// Puts a returned buffer back in its slot; frees any other.
     pub fn put(&mut self, buffer: Vec<f32>) {
         let at = buffer.as_ptr() as usize;
-        if let Some(slot) = self.0.iter_mut().find(|s| s.1 == at && s.0.is_none() && buffer.capacity() >= s.2) {
+        if let Some(slot) = self
+            .0
+            .iter_mut()
+            .find(|s| s.1 == at && s.0.is_none() && buffer.capacity() >= s.2)
+        {
             slot.0 = Some(buffer);
         }
     }
@@ -126,10 +154,10 @@ mod tests {
     }
 
     #[test]
-    fn best_fit_takes_the_smallest_free_slot() {
-        // Two slots exist (100, 60); a later 50 that overlaps neither takes the 60.
-        let layout = Layout::plan(&[(100, 0, Some(2)), (60, 1, Some(3)), (50, 4, Some(5))]);
-        assert_eq!(layout.requests[2], (50, 1));
+    fn a_request_takes_the_free_slot_let_go_of_last() {
+        // a [0, 3] and b [1, 2] make two slots; c [4, 5] fits either and takes a's, freed later.
+        let layout = Layout::plan(&[(100, 0, Some(3)), (60, 1, Some(2)), (50, 4, Some(5))]);
+        assert_eq!(layout.requests[2], (50, 0));
         assert_eq!(layout.slots, [100, 60]);
     }
 

@@ -8,8 +8,8 @@ mod nn;
 
 use std::sync::Arc;
 
-use crate::error::{Result, bail, ensure};
 use crate::arena::{Layout, Replay, Slots};
+use crate::error::{Result, bail, ensure};
 use crate::onnx;
 use crate::tensor::{DType, Data, Tensor};
 
@@ -104,15 +104,10 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    /// The session's scratch buffer at `len` floats, contents unspecified; hand it back with
-    /// [`Self::keep_scratch`].
-    pub fn scratch(&mut self, len: usize) -> Vec<f32> {
-        let mut buffer = std::mem::take(&mut self.scratch);
-        if buffer.capacity() < len {
-            buffer = Vec::new();
-        }
-        buffer.resize(len, 0.0);
-        buffer
+    /// The session's scratch buffer, of any length and contents (a [`crate::gemm::Packed`] sizes
+    /// it); hand it back with [`Self::keep_scratch`].
+    pub fn scratch(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.scratch)
     }
 
     pub fn keep_scratch(&mut self, buffer: Vec<f32>) {
@@ -723,7 +718,13 @@ impl Op {
 
     /// Where [`Self::run`] takes output 0's buffer from, given its inputs, what is `known` of each
     /// value and which inputs it owns; `None` when that is only known while running.
-    pub fn buffers(&self, inputs: &[Option<usize>], known: &[Option<Known>], own: &[bool], out: &[usize]) -> Option<Source> {
+    pub fn buffers(
+        &self,
+        inputs: &[Option<usize>],
+        known: &[Option<Known>],
+        own: &[bool],
+        out: &[usize],
+    ) -> Option<Source> {
         let arg = |i: usize| known[(*inputs.get(i)?)?].as_ref();
         let (dtype, shape) = (arg(0)?.dtype(), arg(0)?.shape());
         let owned = |i: usize| own.get(i) == Some(&true);
@@ -732,14 +733,19 @@ impl Op {
         Some(match self {
             Op::Identity | Op::Reshape { .. } | Op::Flatten { .. } | Op::Squeeze { .. } | Op::Unsqueeze { .. } => moved,
             Op::Cast(to) if *to == dtype => moved,
-            Op::Cast(_) | Op::Shape { .. } | Op::ConstantOfShape(_) | Op::Range | Op::ArgMax { .. } => Source::Elsewhere,
-            Op::Unary(_) | Op::PRelu | Op::Affine(_) | Op::BatchNorm { .. } | Op::LayerNorm { .. } | Op::Softmax { .. } => {
-                match (f32_in, owned(0)) {
-                    (true, true) => Source::Reuse(0),
-                    (true, false) => Source::Alloc,
-                    _ => Source::Elsewhere,
-                }
+            Op::Cast(_) | Op::Shape { .. } | Op::ConstantOfShape(_) | Op::Range | Op::ArgMax { .. } => {
+                Source::Elsewhere
             }
+            Op::Unary(_)
+            | Op::PRelu
+            | Op::Affine(_)
+            | Op::BatchNorm { .. }
+            | Op::LayerNorm { .. }
+            | Op::Softmax { .. } => match (f32_in, owned(0)) {
+                (true, true) => Source::Reuse(0),
+                (true, false) => Source::Alloc,
+                _ => Source::Elsewhere,
+            },
             Op::Binary(op) => {
                 let (b_dtype, b_shape, b_value) = (arg(1)?.dtype(), arg(1)?.shape(), arg(1)?.value());
                 if matches!(op, Bin::Equal | Bin::Less | Bin::Greater) || !f32_in || b_dtype != DType::F32 {

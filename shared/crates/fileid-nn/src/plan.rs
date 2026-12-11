@@ -29,7 +29,7 @@ pub struct Plan {
     outputs: Vec<ValueId>,
     /// Where each run takes its buffers; `None` when that cannot be foreseen.
     layout: Option<Arc<Layout>>,
-    /// A run asked for something the layout did not foresee; later runs use the free list.
+    /// A run asked for something the layout did not foresee; later runs allocate instead.
     left: AtomicBool,
 }
 
@@ -318,7 +318,12 @@ fn requests(steps: &[Step], graph: &Graph, known: &[Option<Known>]) -> Option<Ve
             Source::Elsewhere => None,
         };
         // Owned inputs not written in place, then values read for the last time, go back.
-        let owned = step.inputs.iter().zip(&step.own).filter(|(_, own)| **own).map(|(v, _)| v);
+        let owned = step
+            .inputs
+            .iter()
+            .zip(&step.own)
+            .filter(|(_, own)| **own)
+            .map(|(v, _)| v);
         for v in owned.flatten().chain(&step.release) {
             if let Some(r) = holder[*v].take() {
                 clock += 1;
