@@ -6,6 +6,11 @@ use crate::util::error::{ensure, Context};
 
 use crate::ipc::{self, sink::Sink, EngineError, EventPayload, IpcEvent, RestructureMove as IpcMove, Wrap};
 use crate::pipeline::restructure_apply::{RestructureApply, UnusableNames};
+use crate::pipeline::restructure_plan::{
+    open_stored_plan_in, plan_restructure, PlanFailure, StoredPlanMoveIter, StoredPlanTiers,
+};
+#[cfg(test)]
+#[allow(clippy::wildcard_imports)]
 use crate::pipeline::restructure_plan::*;
 #[cfg(test)]
 use crate::db::read::restructure::{

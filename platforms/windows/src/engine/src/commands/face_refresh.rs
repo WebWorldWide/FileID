@@ -19,7 +19,7 @@ use crate::ipc::{CatalogRequest, CatalogResponse, EventPayload, FaceRefreshStatu
 pub const JOB_ID: &str = "face-refresh";
 pub const JOB_KIND: &str = "faceRefresh";
 pub use crate::models::face_align::{current_model, processing, PORTABLE_PROCESSING};
-#[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(unused_imports))]
+#[allow(unused_imports)]
 pub use crate::models::face_align::{MAC_BBOX_PROCESSING, MAC_PROCESSING};
 const REPORT_ONLY: &str = "Updating faces isn't available on this computer yet. Your People and names are unchanged.";
 const BATCH: usize = 64;
