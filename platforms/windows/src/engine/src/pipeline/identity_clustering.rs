@@ -139,7 +139,7 @@ fn sort_candidates(candidates: &mut [(f32, usize, usize)]) {
 }
 
 fn sort_groups(groups: &mut [(usize, Vec<usize>)]) {
-    groups.sort_by_key(|(root, _)| *root);
+    crate::util::sort::sort_by_key(groups, |(root, _)| *root);
 }
 
 pub fn cluster_with_options<E, F>(

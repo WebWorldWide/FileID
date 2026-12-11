@@ -562,7 +562,7 @@ fn load_dupes_until(
         max_candidates: DUP_CANDIDATE_CAP as u64,
         max_bytes: DUP_READ_BUDGET_BYTES,
     };
-    let mut listing = dupes::exact_groups(conn, caps, should_cancel)?;
+    let mut listing = dupes::exact_groups(conn, caps, &should_cancel)?;
     dupes::put_originals_first(conn, &mut listing.groups)?;
     let candidate_count = (listing.admitted + listing.skipped_candidates) as i64;
     let partial = listing.is_partial() || listing.unreadable > 0;
@@ -580,7 +580,7 @@ fn load_dupes_until(
                 .collect(),
         })
         .collect();
-    groups.sort_by(|a, b| b.copies.cmp(&a.copies).then_with(|| a.paths.cmp(&b.paths)));
+    fileid_engine::util::sort::sort_by(&mut groups, |a, b| b.copies.cmp(&a.copies).then_with(|| a.paths.cmp(&b.paths)));
     let group_truncated = groups.len() > DUP_GROUP_CAP;
     groups.truncate(DUP_GROUP_CAP);
     Ok((groups, partial || group_truncated, candidate_count))

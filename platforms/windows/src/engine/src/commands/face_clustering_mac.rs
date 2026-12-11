@@ -583,7 +583,7 @@ fn cluster(vectors: &[Vec<f32>], files: &[i64], cancelled: &(dyn Fn() -> bool + 
                 hits.select_nth_unstable_by(k, compare);
                 hits.truncate(k);
             }
-            hits.sort_by(compare);
+            hits.sort_unstable_by(compare);
             hits.retain(|hit| hit.idx != i);
             hits
         },

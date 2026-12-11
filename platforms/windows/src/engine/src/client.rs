@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use crate::util::error::{Context as _, Result};
 
 use crate::ipc::{
-    Empty, EventPayload, FaceClusteringResult, IpcEvent, ScanComplete, StartScanPayload,
+    DiscoveryCompletePayload, Empty, EngineError, FaceClusteringResult, IpcEvent, ScanComplete, ScanPhase, ScanProgress,
+    StartScanPayload, Wrap,
 };
 use crate::util::civil_time::Timestamp;
 
@@ -189,40 +190,52 @@ fn read_lines<R: BufRead>(mut reader: R, max_bytes: usize, mut on_line: impl FnM
     }
 }
 
-/// An engine event as a scan conversation reads it. The payloads [`drive_scan`] and its callers act on decode as
-/// they would in an [`IpcEvent`]; any other payload is skipped undecoded (`None`), so a front end that only
-/// drives scans does not link every event's decoder.
-struct ScanEvent {
+/// The engine events a scan conversation acts on, decoded as they are in an [`IpcEvent`]. [`drive_scan`] skips every
+/// other event without decoding it, so a front end that only drives scans does not link every event's decoder.
+pub enum ScanEvent {
+    Progress(ScanProgress),
+    PhaseChanged(ScanPhase),
+    DiscoveryComplete(DiscoveryCompletePayload),
+    ScanComplete(ScanComplete),
+    Error(EngineError),
+    FaceClusteringComplete(FaceClusteringResult),
+}
+
+struct ScanFrame {
     _t: Timestamp,
     payload: ScanPayload,
 }
 
-fileid_json::object!(de ScanEvent {
+fileid_json::object!(de ScanFrame {
     _t: "t",
     payload: "payload",
 });
 
-struct ScanPayload(Option<EventPayload>);
+struct ScanPayload(Option<ScanEvent>);
 
 const SCAN_EVENT_TAGS: [&str; 6] = ["progress", "phaseChanged", "discoveryComplete", "scanComplete", "error", "faceClusteringComplete"];
+
+fn unwrap<T: fileid_json::FromJson>(p: &mut fileid_json::Parser<'_>) -> fileid_json::Result<T> {
+    <Wrap<T> as fileid_json::FromJson>::from_json(p).map(|wrapped| wrapped.inner)
+}
 
 impl fileid_json::FromJson for ScanPayload {
     fn from_json(p: &mut fileid_json::Parser<'_>) -> fileid_json::Result<Self> {
         let tag = p.begin_tagged(&SCAN_EVENT_TAGS)?;
-        let payload = match &*tag {
-            "progress" => Some(EventPayload::Progress(fileid_json::FromJson::from_json(p)?)),
-            "phaseChanged" => Some(EventPayload::PhaseChanged(fileid_json::FromJson::from_json(p)?)),
-            "discoveryComplete" => Some(EventPayload::DiscoveryComplete(fileid_json::FromJson::from_json(p)?)),
-            "scanComplete" => Some(EventPayload::ScanComplete(fileid_json::FromJson::from_json(p)?)),
-            "error" => Some(EventPayload::Error(fileid_json::FromJson::from_json(p)?)),
-            "faceClusteringComplete" => Some(EventPayload::FaceClusteringComplete(fileid_json::FromJson::from_json(p)?)),
+        let event = match &*tag {
+            "progress" => Some(ScanEvent::Progress(unwrap(p)?)),
+            "phaseChanged" => Some(ScanEvent::PhaseChanged(unwrap(p)?)),
+            "discoveryComplete" => Some(ScanEvent::DiscoveryComplete(fileid_json::FromJson::from_json(p)?)),
+            "scanComplete" => Some(ScanEvent::ScanComplete(unwrap(p)?)),
+            "error" => Some(ScanEvent::Error(unwrap(p)?)),
+            "faceClusteringComplete" => Some(ScanEvent::FaceClusteringComplete(unwrap(p)?)),
             _ => {
                 p.skip_value()?;
                 None
             }
         };
         p.end_tagged()?;
-        Ok(Self(payload))
+        Ok(Self(event))
     }
 }
 
@@ -246,18 +259,18 @@ pub fn drive_scan<R: Read, W: Write>(
     stdout: R,
     stdin: &mut W,
     request_id: &str,
-    mut on_event: impl FnMut(&EventPayload),
+    mut on_event: impl FnMut(&ScanEvent),
 ) -> ScanOutcome {
     let mut scan: Option<ScanComplete> = None;
     let mut outcome = None;
     let read = read_lines(BufReader::new(stdout), MAX_FRAME_BYTES, |line| {
-        let Some(Ok(ScanEvent { payload: ScanPayload(Some(payload)), .. })) = line.map(fileid_json::from_slice::<ScanEvent>) else {
+        let Some(Ok(ScanFrame { payload: ScanPayload(Some(event)), .. })) = line.map(fileid_json::from_slice::<ScanFrame>) else {
             return true;
         };
-        on_event(&payload);
-        match payload {
-            EventPayload::ScanComplete(complete) => {
-                scan = Some(complete.inner);
+        on_event(&event);
+        match event {
+            ScanEvent::ScanComplete(complete) => {
+                scan = Some(complete);
                 let command = ScanCommand::RunFaceClustering {
                     id: format!("{request_id}-face-clustering"),
                 };
@@ -268,18 +281,18 @@ pub fn drive_scan<R: Read, W: Write>(
                     });
                 }
             }
-            EventPayload::FaceClusteringComplete(result) => {
+            ScanEvent::FaceClusteringComplete(result) => {
                 if let Some(scan) = scan.take() {
                     outcome = Some(ScanOutcome::Complete {
                         scan,
-                        clustering: result.inner,
+                        clustering: result,
                     });
                 }
             }
-            EventPayload::Error(error) => {
+            ScanEvent::Error(error) => {
                 outcome = Some(ScanOutcome::Error {
-                    kind: error.inner.kind,
-                    message: error.inner.message,
+                    kind: error.kind,
+                    message: error.message,
                 });
             }
             _ => {}
@@ -320,7 +333,7 @@ pub fn wait_briefly(child: &mut Child, timeout: Duration) -> std::io::Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ipc::{CommandPayload, DiscoveryCompletePayload, EngineError, IpcCommand, ScanPhase, Wrap};
+    use crate::ipc::{CommandPayload, EventPayload, IpcCommand};
 
     fn stream(events: &[EventPayload]) -> String {
         events
@@ -417,9 +430,27 @@ mod tests {
         assert_eq!(fileid_json::to_vec(&cluster).unwrap(), fileid_json::to_vec(&full).unwrap());
     }
 
+    fn as_payload(event: ScanEvent) -> EventPayload {
+        match event {
+            ScanEvent::Progress(p) => EventPayload::Progress(Wrap::new(p)),
+            ScanEvent::PhaseChanged(p) => EventPayload::PhaseChanged(Wrap::new(p)),
+            ScanEvent::DiscoveryComplete(p) => EventPayload::DiscoveryComplete(p),
+            ScanEvent::ScanComplete(p) => EventPayload::ScanComplete(Wrap::new(p)),
+            ScanEvent::Error(p) => EventPayload::Error(Wrap::new(p)),
+            ScanEvent::FaceClusteringComplete(p) => EventPayload::FaceClusteringComplete(Wrap::new(p)),
+        }
+    }
+
+    fn scan_frame(line: &str) -> fileid_json::Result<Option<ScanEvent>> {
+        fileid_json::from_slice::<ScanFrame>(line.as_bytes()).map(|frame| frame.payload.0)
+    }
+
     #[test]
     fn scan_events_decode_as_ipc_events_and_others_are_skipped() {
+        let progress = r#"{"t":"2026-12-11T00:00:00Z","payload":{"progress":{"_0":{"sessionId":"s","phase":"tagging","total":9,"discovered":9,"processed":3,"failed":1,"filesPerSecond":2.5,"residentMb":10,"availableMb":20}}}}"#;
+        let progress = fileid_json::from_slice::<IpcEvent>(progress.as_bytes()).unwrap().payload;
         let scan_events = [
+            progress,
             EventPayload::PhaseChanged(Wrap::new(ScanPhase::Tagging)),
             EventPayload::DiscoveryComplete(DiscoveryCompletePayload { total_files: 7 }),
             complete(),
@@ -428,16 +459,15 @@ mod tests {
         ];
         for payload in &scan_events {
             let line = fileid_json::to_string(&IpcEvent::now(payload.clone())).unwrap();
-            let narrow = fileid_json::from_slice::<ScanEvent>(line.as_bytes()).unwrap().payload.0.unwrap();
+            let narrow = as_payload(scan_frame(&line).unwrap().unwrap());
             let full = fileid_json::from_slice::<IpcEvent>(line.as_bytes()).unwrap().payload;
             assert_eq!(fileid_json::to_string(&narrow).unwrap(), fileid_json::to_string(&full).unwrap());
         }
-        let other = fileid_json::to_string(&IpcEvent::now(EventPayload::LibraryWiped(Wrap::new(crate::ipc::LibraryWiped { ok: true, message: None })))).unwrap();
-        assert!(fileid_json::from_slice::<ScanEvent>(other.as_bytes()).unwrap().payload.0.is_none());
-        let unknown = r#"{"t":"2026-12-11T00:00:00Z","payload":{"notAnEvent":{"x":[1,{"y":2}]}}}"#;
-        assert!(fileid_json::from_slice::<ScanEvent>(unknown.as_bytes()).unwrap().payload.0.is_none());
+        let other = EventPayload::LibraryWiped(Wrap::new(crate::ipc::LibraryWiped { ok: true, message: None }));
+        assert!(scan_frame(&fileid_json::to_string(&IpcEvent::now(other)).unwrap()).unwrap().is_none());
+        assert!(scan_frame(r#"{"t":"2026-12-11T00:00:00Z","payload":{"notAnEvent":{"x":[1,{"y":2}]}}}"#).unwrap().is_none());
         for bad in [r#"{"payload":{"scanComplete":{"_0":{}}}}"#, r#"{"t":"2026-12-11T00:00:00Z","payload":{"progress":{"_0":1}}}"#] {
-            assert!(fileid_json::from_slice::<ScanEvent>(bad.as_bytes()).is_err());
+            assert!(scan_frame(bad).is_err());
             assert!(fileid_json::from_slice::<IpcEvent>(bad.as_bytes()).is_err());
         }
     }

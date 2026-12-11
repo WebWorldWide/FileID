@@ -7,8 +7,8 @@ use std::sync::mpsc::SyncSender as Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fileid_engine::client::{self, ScanOutcome};
-use fileid_engine::ipc::{EventPayload, ScanPhase};
+use fileid_engine::client::{self, ScanEvent, ScanOutcome};
+use fileid_engine::ipc::ScanPhase;
 use fileid_engine::models::required::{MissingModel, missing_required};
 use fileid_engine::util::display::file_size;
 use fileid_engine::util::error::{Context as _, Result, bail};
@@ -190,10 +190,9 @@ fn run_scan(
 /// standalone text: `Failed`/`Cancelled` would read as the last word when the
 /// real reason is the error outcome, and `Completed` is superseded by the
 /// summary.
-fn scan_status(payload: &EventPayload) -> Option<String> {
-    match payload {
-        EventPayload::Progress(w) => {
-            let p = &w.inner;
+fn scan_status(event: &ScanEvent) -> Option<String> {
+    match event {
+        ScanEvent::Progress(p) => {
             Some(if p.total > 0 {
                 let failed = if p.failed > 0 {
                     format!(" · {} failed", p.failed)
@@ -208,16 +207,16 @@ fn scan_status(payload: &EventPayload) -> Option<String> {
                 format!("Scanning [{:?}]…", p.phase)
             })
         }
-        EventPayload::PhaseChanged(w) => match w.inner {
+        ScanEvent::PhaseChanged(phase) => match phase {
             ScanPhase::Discovering | ScanPhase::Tagging | ScanPhase::PostScan => {
-                Some(format!("Scan phase: {:?}", w.inner))
+                Some(format!("Scan phase: {phase:?}"))
             }
             ScanPhase::Idle | ScanPhase::Completed | ScanPhase::Cancelled | ScanPhase::Failed => {
                 None
             }
         },
-        EventPayload::DiscoveryComplete(d) => Some(format!("Discovered {} files…", d.total_files)),
-        EventPayload::ScanComplete(_) => Some("Grouping detected faces…".to_string()),
+        ScanEvent::DiscoveryComplete(d) => Some(format!("Discovered {} files…", d.total_files)),
+        ScanEvent::ScanComplete(_) => Some("Grouping detected faces…".to_string()),
         _ => None,
     }
 }
