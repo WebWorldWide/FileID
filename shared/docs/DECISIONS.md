@@ -6035,3 +6035,14 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 ## 2026-12-10 — WinUI PDF pages: learn the display scale from the first render
 
 `Windows.Data.Pdf` `DestinationWidth/Height` are DIPs, so a page asked for at 1024 came back 1843 px on a 180 % monitor. The scale is per process and per monitor and not exposed to a windowless engine, so the renderer asks for the DIP size divided by the scale observed on the previous render (clamped to 0.25–8) and resamples any remaining difference. The first page on a scaled display is drawn once at the wrong size and resampled; later pages come out exact.
+
+## 2026-12-10 — The TLS pinning escape hatch is gone, and with it the OS trust-store loader (`agent/drop-tls-hatch`)
+
+The owner decided to drop `FILEID_DISABLE_TLS_PINNING=1` rather than write an in-house OS trust-store loader. It was the only caller of `TrustRoots::system()`, and that was the only use of `rustls-native-certs`, which brought `schannel` and `windows-sys` 0.61 on Windows, `openssl-probe` on Linux and `security-framework`, `security-framework-sys`, `core-foundation`, `core-foundation-sys` and `bitflags` on macOS. `ring` and `rustls` stay as the vetted crypto.
+
+- Model downloads trust only the 11 pinned roots in `shared/security/tls-pins.json`, with no switch to turn that off. On a network that intercepts HTTPS, downloads fail closed; the remedy is the rotation runbook in `SECURITY.md` (add the new root and ship a release), not a user setting.
+- `TrustRoots::system()` is removed. A `fileid-http` client built without `.trust_roots(...)` now trusts no roots, the same as `TrustRoots::empty()`, so forgetting the call fails closed instead of reading the OS store. Every production client already names its roots: the download client the pinned set, the fail-closed fallback and the llama-server loopback client none.
+- The `shared/bench` `old_roots`/`new_roots` pair is removed with it: it compared stores built from the OS certificates, which nothing ships now. The `agent/deps-next` numbers above stay as measured. The bench lockfile still resolves `rustls-native-certs` and `webpki-roots` through the old side's pinned `reqwest` 0.12 (the "before" of the `fileid-http` comparison), which no product links.
+- `check_runtime_egress.py`: only the digest of `platforms/windows/src/engine/src/downloader.rs` changed (the hatch branch and its doc sentence removed). The reviewed builder strings are unchanged.
+
+Effect (`cargo tree -e normal,no-proc-macro --target <triple>`, local `fileid-*` crates left out): engine, CLI and TUI link 19 third-party crates on Windows (was 22), 11 on Linux (was 13) and 11 on macOS (was 17); the GTK app 45 on Linux (was 47; `bitflags` stays through gtk-rs). Lockfiles: engine, CLI and TUI 49 → 40 registry packages, Linux 109 → 101, `fileid-http` 35 → 25; `THIRD_PARTY_NOTICES.txt` 119 → 109 crates; the Flatpak `cargo-sources.json` lost 8 crates.
