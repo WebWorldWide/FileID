@@ -6088,3 +6088,13 @@ Lockfiles: engine, CLI and TUI 50 → 49 registry packages, Linux 110 → 109; `
 - One `sort_by` per element type with a `dyn` comparator (not built): it still compiles one sort per element type, and pays the same indirect call per comparison.
 - `bulk.rs`, `vlm.rs` and `restructure_apply.rs` are digest-locked in `check_runtime_egress.py`; their sorts were left alone rather than refreshing the digests.
 - Comparators that can see NaN through `partial_cmp(..).unwrap_or(Equal)` stay on the standard sort: a property test found inputs where the index sort and the element sort order differently (or only one panics), because the small-sort paths differ by element type once the order is not total.
+
+## 2026-12-10 — fileid-http: async body reads go through one read-ahead thread (`agent/http-stream`)
+
+- **Problem.** `Response::chunk()` ran one `spawn_blocking` per call. Over TLS a call returns at most one 16 KiB record (on the live CDN, 12 KiB on average), so a 352 MB download made about 29,000 pool hops, each a condvar wake and a future wake. On loopback this capped the async single stream at about 1,400 MiB/s with 0.67 CPU s/GiB. The engine's downloader was unaffected because it already reads through `chunk_blocking()` on one thread.
+- **Choice.** On the first `chunk()` that needs I/O, the body moves to one blocking-pool thread. It reads up to 256 KiB ahead into a shared buffer, and each `chunk()` takes all of it. Loopback: 2,384 MiB/s and 0.48 CPU s/GiB, against reqwest's 912 MiB/s and 1.22. A 32 MiB/s paced link: 2.15 against 3.05 CPU s/GiB.
+  - A finished body still returns its connection to the pool, but only while the response is alive. If the response is dropped first, the reader drops the connection, so a late shutdown can never hit a pooled socket.
+  - Dropping a `chunk()` future no longer poisons the response. The bytes stay in the buffer for the next call.
+- **Measured and dropped:** a 64 KiB read-ahead. It used 0.24 MB less RSS but ran 11% slower on loopback (2,018 against 2,246 MiB/s).
+- **Not changed, after checking:** socket read sizes. rustls already reads full records back to back (63,008 of 66,371 loopback reads were 16 KiB records). `TCP_NODELAY` affects only sends, and macOS auto-tunes the receive buffer up to 4 MiB. Throughput at 32 MiB/s paced and on the home link already matched, so a larger `SO_RCVBUF` or a `BufReader` under rustls has nothing to win (the `BufReader` lost 6% single stream on 2026-12-09).
+- **Cost.** Peak RSS on the async path is 0.3–0.9 MB higher than before, still 0.88x (loopback) to 0.95x (live) of reqwest. The stripped bench binary grew by 8 B.

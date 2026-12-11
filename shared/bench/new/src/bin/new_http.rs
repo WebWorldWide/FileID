@@ -25,9 +25,13 @@ async fn download(client: &Client, url: &str, range: Option<(u64, u64)>) -> u64 
     total
 }
 
-/// The engine's parallel-download path: each range streams on a blocking-pool thread.
-fn download_blocking(client: &Client, url: &str, (start, end): (u64, u64)) -> u64 {
-    let mut response = client.get(url).header("range", &format!("bytes={start}-{end}")).send_blocking().unwrap();
+/// The engine's download path: the body streams on one blocking-pool thread.
+fn download_blocking(client: &Client, url: &str, range: Option<(u64, u64)>) -> u64 {
+    let mut request = client.get(url);
+    if let Some((start, end)) = range {
+        request = request.header("range", &format!("bytes={start}-{end}"));
+    }
+    let mut response = request.send_blocking().unwrap();
     assert!(response.status().is_success());
     let mut total = 0;
     while let Some(chunk) = response.chunk_blocking().unwrap() {
@@ -59,18 +63,21 @@ async fn main() {
                 "fresh_connection_request_p99_ms" => quantile(&first, 0.99), "reused_connection_request_ms" => quantile(&warm, 0.5), "runs" => build.len(),
                 "load_start" => load, "load_end" => load_average());
         }
-        mode @ ("single" | "ranged4") => {
+        mode @ ("single" | "single_blocking" | "ranged4") => {
             let client = client(&pem);
             let (cpu, start) = (cpu_seconds(), Instant::now());
             let total = if mode == "single" {
                 download(&client, &url, None).await
+            } else if mode == "single_blocking" {
+                let (client, url) = (client.clone(), url.clone());
+                fileid_rt::task::spawn_blocking(move || download_blocking(&client, &url, None)).await.unwrap()
             } else {
                 let part = size / 4;
                 let tasks: Vec<_> = (0..4u64)
                     .map(|i| {
                         let (client, url) = (client.clone(), url.clone());
                         let end = if i == 3 { size - 1 } else { (i + 1) * part - 1 };
-                        fileid_rt::task::spawn_blocking(move || download_blocking(&client, &url, (i * part, end)))
+                        fileid_rt::task::spawn_blocking(move || download_blocking(&client, &url, Some((i * part, end))))
                     })
                     .collect();
                 let mut total = 0;
