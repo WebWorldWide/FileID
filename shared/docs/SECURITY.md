@@ -51,8 +51,8 @@ changed (rationale in `DECISIONS.md`).
 CA-allowlist pinning (root SPKI set + backups, NOT leaf pins) for the model-download hosts.
 Pins live in `shared/security/tls-pins.json` + `pinned-roots/*.pem` (11 roots covering
 huggingface.co, its CDNs, and GitHub releases); `shared/scripts/check_tls_pins.sh` asserts the
-two representations match in CI. macOS: the shared Rust engine's `fileid-http` client does the downloading, the Swift app opens no connection. Windows: `fileid-http` built with only the embedded roots as trust anchors; the fail-closed fallback client has no roots at all. Escape hatch
-`FILEID_DISABLE_TLS_PINNING=1` logs loudly and changes no egress. SHA256 above remains the
+two representations match in CI. macOS: the shared Rust engine's `fileid-http` client does the downloading, the Swift app opens no connection. Windows: `fileid-http` built with only the embedded roots as trust anchors; the fail-closed fallback client has no roots at all. There is
+no switch that turns pinning off (the `FILEID_DISABLE_TLS_PINNING` hatch was removed 2026-12-10). SHA256 above remains the
 primary integrity control; pinning is defense-in-depth.
 
 **Rotation runbook:** if a download host rotates to a CA outside the pin set, downloads fail
@@ -60,7 +60,7 @@ with the distinct pin error (`download_tls_pin_failed` / `pinningFailed`). Recov
 the live chains (`openssl s_client -showcerts` against each host in `tls-pins.json`, including
 the `cdn-lfs*` and `objects.githubusercontent.com` redirect targets), add the new root PEM to
 `shared/security/pinned-roots/`, regenerate the SPKI entry in `tls-pins.json`, run
-`check_tls_pins.sh`, ship a point release. Users mid-outage can set the escape hatch.
+`check_tls_pins.sh`, ship a point release. Until then, downloads to that host fail closed.
 
 ### Tokenizer input bounds — live on both platforms (2026-06-10)
 

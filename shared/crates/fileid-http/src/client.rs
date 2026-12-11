@@ -68,7 +68,7 @@ pub struct ClientBuilder {
     timeout: Option<Duration>,
     redirect: RedirectPolicy,
     proxy: Option<ProxyConfig>,
-    roots: Option<TrustRoots>,
+    roots: TrustRoots,
     pool_max_idle_per_host: usize,
     pool_idle_timeout: Duration,
 }
@@ -82,7 +82,7 @@ impl Client {
             timeout: None,
             redirect: RedirectPolicy::none(),
             proxy: None,
-            roots: None,
+            roots: TrustRoots::empty(),
             pool_max_idle_per_host: 8,
             pool_idle_timeout: Duration::from_secs(60),
         }
@@ -150,9 +150,9 @@ impl ClientBuilder {
         self.proxy(ProxyConfig::none())
     }
 
-    /// Without this call the client trusts the system roots.
+    /// Without this call the client trusts no roots, so every https request fails.
     pub fn trust_roots(mut self, roots: TrustRoots) -> Self {
-        self.roots = Some(roots);
+        self.roots = roots;
         self
     }
 
@@ -172,10 +172,7 @@ impl ClientBuilder {
             Some(proxy) => proxy,
             None => ProxyConfig::from_env()?,
         };
-        let tls = self
-            .roots
-            .unwrap_or_else(TrustRoots::system)
-            .client_config()?;
+        let tls = self.roots.client_config()?;
         Ok(Client {
             inner: Arc::new(Inner {
                 user_agent: self.user_agent,

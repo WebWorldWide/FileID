@@ -33,7 +33,6 @@ meta = ["dep:kamadak-exif"]
 audio = ["dep:symphonia"]
 uuid = ["dep:uuid"]
 blake3 = ["dep:blake3"]
-roots = ["dep:rustls", "dep:rustls-pki-types", "dep:rustls-native-certs", "dep:webpki-roots"]
 all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn", "json"]
 
 [dependencies]
@@ -70,10 +69,6 @@ tract-onnx = { version = "=0.23.11", optional = true }
 tract-linalg = { version = "=0.23.11", features = ["multithread-mm"], optional = true }
 getrandom = { version = "=0.4.2", optional = true }
 blake3 = { version = "=1.8.8", optional = true }
-rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"], optional = true }
-rustls-pki-types = { version = "=1.14.1", features = ["std"], optional = true }
-rustls-native-certs = { version = "=0.8.3", optional = true }
-webpki-roots = { version = "=1.0.10", optional = true }
 
 [[bin]]
 name = "old_http"
@@ -209,8 +204,3 @@ required-features = ["uuid"]
 name = "old_blake3"
 path = "src/bin/old_blake3.rs"
 required-features = ["blake3"]
-
-[[bin]]
-name = "old_roots"
-path = "src/bin/old_roots.rs"
-required-features = ["roots"]

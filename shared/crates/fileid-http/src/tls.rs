@@ -40,15 +40,6 @@ impl TrustRoots {
         Ok(Self { store })
     }
 
-    /// The operating system's trust store.
-    pub fn system() -> Self {
-        let mut store = RootCertStore::empty();
-        for der in rustls_native_certs::load_native_certs().certs {
-            let _ = store.add(der);
-        }
-        Self { store }
-    }
-
     pub(crate) fn client_config(self) -> Result<Arc<rustls::ClientConfig>> {
         let provider = Arc::new(ring::default_provider());
         let mut config = rustls::ClientConfig::builder_with_provider(provider)

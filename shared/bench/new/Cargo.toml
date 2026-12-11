@@ -30,7 +30,6 @@ meta = ["dep:fileid-meta"]
 audio = ["dep:fileid-audio"]
 uuid = ["dep:libc"]
 blake3 = []
-roots = ["dep:rustls", "dep:rustls-pki-types", "dep:rustls-native-certs"]
 all = ["http", "ann", "walk", "log", "mem", "hex", "hash", "zip", "jpeg", "image", "base64", "dirlist", "mpmc", "civil_time", "locks", "parallel", "nn", "json", "sqlite", "meta", "audio", "uuid", "blake3"]
 
 [dependencies]
@@ -51,9 +50,6 @@ fileid-json = { path = "../../crates/fileid-json", optional = true }
 fileid-sqlite = { path = "../../crates/fileid-sqlite", optional = true }
 fileid-meta = { path = "../../crates/fileid-meta", optional = true }
 fileid-audio = { path = "../../crates/fileid-audio", optional = true }
-rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"], optional = true }
-rustls-pki-types = { version = "=1.14.1", features = ["std"], optional = true }
-rustls-native-certs = { version = "=0.8.3", optional = true }
 
 [[bin]]
 name = "new_http"
@@ -169,8 +165,3 @@ required-features = ["uuid"]
 name = "new_blake3"
 path = "src/bin/new_blake3.rs"
 required-features = ["blake3"]
-
-[[bin]]
-name = "new_roots"
-path = "src/bin/new_roots.rs"
-required-features = ["roots"]
