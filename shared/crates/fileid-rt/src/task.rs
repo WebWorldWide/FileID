@@ -440,7 +440,12 @@ fn spawn_blocking_boxed<R: Send + 'static>(f: Box<dyn FnOnce() -> R + Send>) -> 
 }
 
 /// The part of a blocking job that does not depend on its closure, compiled once.
-fn run_blocking(id: u64, aborted: &AtomicBool, context: Option<Handle>, call: &mut dyn FnMut()) -> Result<(), JoinError> {
+fn run_blocking(
+    id: u64,
+    aborted: &AtomicBool,
+    context: Option<Handle>,
+    call: &mut dyn FnMut(),
+) -> Result<(), JoinError> {
     if aborted.load(Ordering::Acquire) {
         return Err(JoinError::cancelled(id));
     }
