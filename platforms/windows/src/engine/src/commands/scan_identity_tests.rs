@@ -14,7 +14,8 @@ const ORIGINALS: usize = 48;
 fn folder(tag: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("fileid-identity-{tag}-{}-{}", std::process::id(), crate::util::uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&folder).unwrap();
-    folder.canonicalize().unwrap()
+    // The engine stores the plain long form; on Windows canonicalize adds `\\?\` (and expands 8.3 names).
+    crate::util::path_safety::strip_extended_length(&folder.canonicalize().unwrap())
 }
 
 async fn scan(folder: &Path, db: &Arc<Mutex<Connection>>, rescan: bool) {
