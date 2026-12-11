@@ -25,6 +25,8 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+# Shipped code names its sources fileid/…, cargo/… or ~/…, never the builder's home folder or checkout.
+source "$PROJECT_DIR/../../shared/scripts/remap-paths.sh"
 APP_BUNDLE="${1:?usage: assemble_app.sh <bundle-path> [version] [build]}"
 VERSION_FILE="$PROJECT_DIR/../windows/VERSION"
 [ -f "$VERSION_FILE" ] || { echo "❌ canonical version file missing: $VERSION_FILE"; exit 1; }
@@ -96,6 +98,10 @@ APPLE_KIT="$BUILD_DIR/libFileIDAppleKit.dylib"
 read -r -a SWIFT_EXTRA_ARGS <<< "${FILEID_SWIFT_BUILD_ARGS:-}"
 # The App Store variant builds every module with the same flag (testflight.sh builds the app so).
 [ "${FILEID_APP_STORE:-0}" = "1" ] && SWIFT_EXTRA_ARGS+=(-Xswiftc -DFILEID_APP_STORE)
+# MLX's C++ keeps __FILE__ in its error messages; clang applies the longest matching prefix.
+for remap in "${FILEID_REMAP_PAIRS[@]}" "$SWIFT_SCRATCH=swiftpm"; do
+    SWIFT_EXTRA_ARGS+=(-Xcc "-ffile-prefix-map=$remap" -Xcxx "-ffile-prefix-map=$remap")
+done
 # fileidd calls only the @_cdecl fileid_* functions; exporting nothing else lets the linker drop what they never reach.
 swift build --package-path "$PROJECT_DIR" --scratch-path "$SWIFT_SCRATCH" \
     -c "$BUILD_CONFIGURATION" --product FileIDAppleKit -Xlinker -exported_symbol -Xlinker '_fileid_*' \
@@ -110,7 +116,7 @@ if [ -z "$RUST_ENGINE" ]; then
     [ "$BUILD_CONFIGURATION" = "release" ] && CARGO_PROFILE_ARGS=(--release)
     (cd "$PROJECT_DIR/../windows/src/engine" && \
         LIBRARY_PATH="$BUILD_DIR" CARGO_TARGET_DIR="$RUST_TARGET_DIR" \
-        cargo build --locked "${CARGO_PROFILE_ARGS[@]}" --features apple-adapters)
+        cargo build --locked "${CARGO_PROFILE_ARGS[@]}" --features apple-adapters --config "$FILEID_CARGO_REMAP")
     RUST_ENGINE="$RUST_TARGET_DIR/$BUILD_CONFIGURATION/FileIDEngine"
 fi
 [ -x "$RUST_ENGINE" ] || { echo "❌ Rust engine missing: $RUST_ENGINE"; exit 1; }

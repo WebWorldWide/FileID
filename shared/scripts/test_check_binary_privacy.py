@@ -1,11 +1,13 @@
 import codecs
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from check_binary_privacy import FORBIDDEN, check_ort_runtime, scan, scan_binary_paths
+from check_binary_privacy import FORBIDDEN, check_ort_runtime, local_build_paths, scan, scan_binary_paths
 
 TELEMETRY_GROUP = bytes.fromhex("1a73504fcf898247b3e0dce8c90476ba")
 
@@ -217,6 +219,129 @@ class BinaryPrivacyTests(unittest.TestCase):
                     "check_binary_privacy.py",
                     (root / relative).read_text(encoding="utf-8").replace("\r\n", "\n"),
                 )
+
+
+    def test_rejects_absolute_build_paths_in_every_encoding(self) -> None:
+        fixtures = {
+            "/Users/alice/FileID/shared/crates/fileid-rt/src/lib.rs": "a macOS home folder",
+            "/home/runner/work/FileID/FileID/shared/crates/fileid-rt/src/lib.rs": "the CI runner's home folder",
+            "C:\\Users\\runneradmin\\.cargo\\registry\\src\\ring-0.17.14\\src\\lib.rs": "a Windows home folder",
+            "d:/users/bob/src/main.rs": "a Windows home folder",
+            "/opt/ci/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.17.14/src/lib.rs": "a Cargo home",
+            "E:\\ci\\.cargo\\git\\checkouts\\x\\src\\lib.rs": "a Cargo home",
+            "/opt/ci/.rustup/toolchains/1.100-x86_64-unknown-linux-gnu/lib/rustlib/src/lib.rs": "a rustup toolchain",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "FileIDEngine.exe"
+            for text, name in fixtures.items():
+                for encoding in ("ascii", "utf-16le", "utf-16be"):
+                    with self.subTest(text=text, encoding=encoding):
+                        binary.write_bytes(b"\x7f\x00panicked at " + text.encode(encoding) + b":12:5\x00")
+                        failures = scan([binary], local_markers=[])
+                        self.assertTrue(failures, text)
+                        self.assertTrue(all("absolute build path" in failure for failure in failures), failures)
+                        self.assertTrue(any(name in failure for failure in failures), failures)
+
+    def test_accepts_remapped_and_look_alike_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "FileIDEngine"
+            binary.write_bytes(
+                b"fileid/shared/crates/fileid-rt/src/lib.rs\x00"
+                b"cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.17.14/src/aead.rs\x00"
+                b"rustup/toolchains/1.100-aarch64-apple-darwin/lib.rs\x00~/scratch/target/release/out.rs\x00"
+                b"src/pipeline/decode.rs\x00/rustc/0123456789abcdef/library/core/src/option.rs\x00"
+                b"A page name starts with a slash, e.g \"/Users/Edit\".\x00https://example.invalid/api/users/42/\x00"
+                + "/Users/Shared".encode("utf-16le")
+            )
+            self.assertEqual(scan([binary], local_markers=[]), [])
+
+    def test_rejects_this_machines_home_and_checkout(self) -> None:
+        markers = local_build_paths((Path("/srv/build/alice"), Path("/srv/ci/FileID/"), Path("/")))
+        self.assertIn(b"/srv/build/alice/", markers)
+        self.assertIn(b"/srv/ci/fileid\\", markers)
+        self.assertNotIn(b"//", markers)
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "fileid"
+            binary.write_bytes(b"/SRV/CI/FileID/shared/crates/fileid-http/src/conn.rs\x00")
+            failures = scan([binary], local_markers=markers)
+            self.assertEqual(failures, [f"{binary}: absolute build path, this machine's folder /srv/ci/fileid"])
+            binary.write_bytes(b"/srv/ci/FileIDs/notes.rs\x00/srv/build/alicea/x.rs\x00")
+            self.assertEqual(scan([binary], local_markers=markers), [])
+
+    def test_build_paths_can_be_skipped_for_debug_builds_only_by_flag(self) -> None:
+        scanner = Path(__file__).with_name("check_binary_privacy.py")
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "fileid-linux"
+            binary.write_bytes(b"/home/runner/work/FileID/FileID/platforms/linux/src/main.rs\x00")
+            self.assertEqual(scan([binary], build_paths=False), [])
+            strict = subprocess.run([sys.executable, str(scanner), str(binary)], capture_output=True, text=True, check=False)
+            self.assertEqual(strict.returncode, 1)
+            self.assertIn("absolute build path", strict.stdout)
+            lenient = subprocess.run([sys.executable, str(scanner), "--allow-build-paths", str(binary)],
+                                     capture_output=True, text=True, check=False)
+            self.assertEqual(lenient.returncode, 0, lenient.stdout)
+            binary.write_bytes(b"/home/runner/x\x00sentry.io")
+            lenient = subprocess.run([sys.executable, str(scanner), "--allow-build-paths", str(binary)],
+                                     capture_output=True, text=True, check=False)
+            self.assertEqual(lenient.returncode, 1)
+
+    @unittest.skipIf(os.name == "nt" or shutil.which("bash") is None, "the bash helper runs on macOS and Linux")
+    def test_remap_helper_maps_general_to_specific_and_keeps_config_rustflags(self) -> None:
+        helper = Path(__file__).with_name("remap-paths.sh")
+        root = Path(__file__).resolve().parents[2]
+        script = 'set -euo pipefail; source "$1"; printf "%s\\n" "${FILEID_REMAP_PAIRS[@]}"; printf "%s\\n" "$FILEID_CARGO_REMAP"'
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": "/srv/home/alice", "RUSTUP_HOME": "/opt/rustup",
+               "CARGO_TARGET_DIR": "/srv/scratch/target/"}
+        result = subprocess.run(["bash", "-c", script, "remap", str(helper)], env=env, capture_output=True,
+                                text=True, check=True)
+        *pairs, config = result.stdout.splitlines()
+        self.assertEqual(pairs, [
+            "/srv/home/alice=~", "/opt/rustup=rustup", "/srv/home/alice/.cargo=cargo", "/srv/scratch/target=target",
+            f"{root}=fileid",
+        ])
+        self.assertEqual(config, "target.'cfg(all())'.rustflags=[" + "".join(
+            f"'--remap-path-prefix={pair}'," for pair in pairs) + "]")
+        env["CARGO_HOME"] = "/srv/it's/cargo"
+        failed = subprocess.run(["bash", "-c", script, "remap", str(helper)], env=env, capture_output=True,
+                                text=True, check=False)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("single quote", failed.stderr)
+
+    def test_every_release_build_remaps_build_paths(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        shell = Path(__file__).with_name("remap-paths.sh").read_text(encoding="utf-8")
+        powershell = Path(__file__).with_name("remap-paths.ps1").read_text(encoding="utf-8")
+        for name in ('"~"', "rustup", "cargo", "target", "fileid"):
+            self.assertIn(name.strip('"'), powershell)
+            self.assertIn(name, shell)
+        self.assertIn("target.'cfg(all())'.rustflags=[", powershell)
+        builders = {
+            ".github/workflows/release.yml": ("remap-paths.sh", "remap-paths.ps1"),
+            ".github/workflows/tools-verify.yml": ("remap-paths.sh", "remap-paths.ps1"),
+            ".github/workflows/linux.yml": ("remap-paths.sh",),
+            ".github/workflows/windows-engine.yml": ("remap-paths.ps1",),
+            "platforms/apple/scripts/assemble_app.sh": ("remap-paths.sh", "-ffile-prefix-map="),
+            "platforms/linux/build/build.sh": ("remap-paths.sh",),
+            "packaging/appimage/build-appimage.sh": ("remap-paths.sh",),
+            "scripts/build-tools.sh": ("remap-paths.sh",),
+            "platforms/windows/build/publish-bundle.ps1": ("remap-paths.ps1",),
+            "platforms/windows/build/iterate.ps1": ("remap-paths.ps1",),
+            "platforms/windows/build/build.ps1": ("remap-paths.ps1",),
+            "platforms/windows/build/build-all.ps1": ("remap-paths.ps1",),
+        }
+        for relative, needles in builders.items():
+            text = (root / relative).read_text(encoding="utf-8")
+            with self.subTest(builder=relative):
+                for needle in needles:
+                    self.assertIn(needle, text)
+                for line in text.splitlines():
+                    if line.lstrip().startswith("#"):
+                        continue
+                    if "cargo build" in line and ("--release" in line or "release-debuginfo" in line):
+                        self.assertTrue("--config" in line or "@remapArgs" in line, line)
+        for relative in (".github/workflows/release.yml", ".github/workflows/tools-verify.yml"):
+            text = (root / relative).read_text(encoding="utf-8")
+            self.assertNotIn("RUSTFLAGS", text)
 
 
 if __name__ == "__main__":

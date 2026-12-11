@@ -39,6 +39,15 @@ APP_TARGET_DIR="${CARGO_TARGET_DIR:-$PLATFORM_DIR/target}"
 [[ "$ENGINE_TARGET_DIR" = /* ]] || ENGINE_TARGET_DIR="$ENGINE_DIR/$ENGINE_TARGET_DIR"
 [[ "$APP_TARGET_DIR" = /* ]] || APP_TARGET_DIR="$APP_DIR/$APP_TARGET_DIR"
 
+# Release binaries name their sources fileid/…, cargo/… or ~/…, never this machine's home folder or checkout.
+# Debug builds keep absolute paths in their debug info; they never ship, so the gate below skips that check.
+PRIVACY_ARGS=(--allow-build-paths)
+if [[ "$PROFILE" = release ]]; then
+  source "$REPO_ROOT/shared/scripts/remap-paths.sh"
+  BUILD_ARGS+=(--config "$FILEID_CARGO_REMAP")
+  PRIVACY_ARGS=()
+fi
+
 step "Building shared engine ($PROFILE)"
 ( cd "$ENGINE_DIR" && cargo build "${BUILD_ARGS[@]}" ) || fail "engine build failed"
 ENGINE_BIN="$ENGINE_TARGET_DIR/$PROFILE/FileIDEngine"
@@ -124,7 +133,7 @@ if [[ -n "${FILEID_LINUX_LLAMA_DIR:-}" ]]; then
   ok "llama.cpp runtime: $llama_dest"
 fi
 step "Privacy gate — checking telemetry markers"
-python3 "$REPO_ROOT/shared/scripts/check_binary_privacy.py" "$DIST_DIR/fileid-linux" "$DIST_DIR/FileIDEngine" || fail "privacy gate failed"
+python3 "$REPO_ROOT/shared/scripts/check_binary_privacy.py" ${PRIVACY_ARGS[@]+"${PRIVACY_ARGS[@]}"} "$DIST_DIR/fileid-linux" "$DIST_DIR/FileIDEngine" || fail "privacy gate failed"
 ok  "privacy gate clean"
 
 step "Done."

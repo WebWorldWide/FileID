@@ -94,9 +94,11 @@ fetch_source \
 
 # --- 2. Build the workspace (release) -----------------------------------------
 echo "Building fileid-linux + FileIDEngine (release)…"
+# The binaries name their sources fileid/…, cargo/… or ~/…, never this machine's home folder or checkout.
+source "${REPO_ROOT}/shared/scripts/remap-paths.sh"
 ( cd "${REPO_ROOT}/platforms/linux" \
-    && cargo build --release --locked \
-    && cargo build --release --locked -p fileid-engine -p fileid-linux --features fileid-linux/engine --bin FileIDEngine )
+    && cargo build --release --locked --config "${FILEID_CARGO_REMAP}" \
+    && cargo build --release --locked --config "${FILEID_CARGO_REMAP}" -p fileid-engine -p fileid-linux --features fileid-linux/engine --bin FileIDEngine )
 
 TARGET="${REPO_ROOT}/platforms/linux/target/release"
 
