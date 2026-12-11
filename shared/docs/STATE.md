@@ -24,7 +24,7 @@
   - Hash-only sampled path, base → branch: 16-bit 12.81 → 11.55G instructions, RGBA 30.43 → 26.10G, RGB 14.30 → 13.92G. Cycles and wall are lower in 5/5 rounds, and peak is equal.
   - Stripped engine 13,539,192 → 13,539,184 B (`__text` +896 B, inside the page).
 - **Same results.** New frames are byte-identical to the old decoder on all 1,461 Adlon PNG copies (45 non-PNGs are refused alike) and 796 synthetic files covering every colour type, bit depth, tRNS and Adam7. 15,300 mutated files give the same frame or the same error as old. Sampled outputs are identical to base's for all of them.
-- **Checks.** fileid-image and fileid-zip tests (release and debug), clippy, fmt; engine clippy (plain, `apple-adapters`), fmt, `cargo test --all-targets`.
+- **Checks.** fileid-image and fileid-zip tests (release and debug), clippy, fmt; engine clippy (plain, `apple-adapters`), fmt, `cargo test --all-targets` (2,245 passed, 31 ignored); release gates; privacy scan of the stripped engine.
 
 ## 2026-12-11 — PNG and HEIC in hash-only scans: phone-folder peak −58%, wall −29% (`agent/hash-only-more`)
 
