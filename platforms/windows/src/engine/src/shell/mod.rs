@@ -2616,7 +2616,9 @@ pub mod heic {
 
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub mod heic {
-    //! ImageIO decode to an upright sRGB RGB8 frame at full size, the same pixels `sips -s format bmp` wrote.
+    //! ImageIO decode to an upright sRGB RGB8 frame at full size. For 8-bit HEICs these are the pixels
+    //! `sips -s format bmp` wrote; for 10-bit Display P3 ones `sips` skips the sRGB conversion and this decode is the
+    //! accurate one.
     //!
     //! The engine decodes in worker copies of itself (`--decode-heic`), kept for the next file, rather than in its own
     //! heap. In process, ImageIO's freed buffers stay in malloc's large-block cache, which no API drains: 4.7–5.1 GB
