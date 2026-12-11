@@ -13,7 +13,7 @@ use crate::ipc::{
 };
 use crate::pipeline::discovery::FileKind;
 use crate::db::read::restructure::{
-    plan_root_bounds, plan_row_to_file, PLAN_FILES_PAGE_SQL, PLAN_FILES_SQL,
+    into_path_order, plan_root_bounds, plan_row_to_file, PLAN_FILES_PAGE_SQL, PLAN_FILES_SQL,
 };
 #[cfg(test)]
 use crate::db::read::restructure::unambiguous_person_name;
@@ -801,7 +801,7 @@ fn plan_large_library_in_with_cancel(
                         r.confidence,r.reason,r.content_hash,r.size_bytes,r.file_ref,r.modified_at
                  FROM raw_moves r JOIN folder_tiers t ON t.folder=r.source_folder
                  WHERE t.tier <> 'Anchor'
-                 ORDER BY r.seq",
+                 ORDER BY r.source",
             )?;
             let rows = stmt.query_map([], |row| {
                 Ok(IpcMove {
@@ -1078,6 +1078,7 @@ pub(crate) async fn handle_plan_restructure(
                 }
                 files.push(row?);
             }
+            into_path_order(&mut files);
             crate::pipeline::naming_context::apply_reviewed_names(&conn, &mut files);
             Ok(files)
         })
@@ -1683,6 +1684,10 @@ pub(crate) async fn handle_apply_restructure(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "restructure_order_tests.rs"]
+mod order_tests;
 
 #[cfg(test)]
 mod tests {

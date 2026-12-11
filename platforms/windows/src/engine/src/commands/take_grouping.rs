@@ -397,6 +397,8 @@ fn plan(conn: &Connection) -> Result<Plan> {
 
 fn eligible(conn: &Connection) -> Result<Vec<(&'static str, File)>> {
     let subjects = subjects(conn)?;
+    // Capture time then path, never id alone: ids follow the order files finish scanning, so the copy kept per content
+    // and the greedy clustering order would change from one scan of the same folder to the next.
     let mut statement = conn.prepare(
         "SELECT f.id,f.path_text,f.created_at,f.kind,f.size_bytes,f.modified_at,f.camera_model,f.content_hash
          FROM files f JOIN clip_embeddings e ON e.file_id=f.id
@@ -404,7 +406,7 @@ fn eligible(conn: &Connection) -> Result<Vec<(&'static str, File)>> {
            AND e.model=?1 AND length(e.embedding)=?2
            AND NOT EXISTS (SELECT 1 FROM catalog_assets a WHERE a.derived_id=f.id)
            AND NOT EXISTS (SELECT 1 FROM catalog_event_files ef WHERE ef.file_id=f.id)
-         ORDER BY f.id",
+         ORDER BY f.created_at,f.path_text,f.id",
     )?;
     let mut rows = statement.query(params![model(), (DIMENSION * 4) as i64])?;
     let mut hashes: HashSet<(Vec<u8>, i64)> = HashSet::new();
@@ -474,7 +476,7 @@ fn sessions(files: Vec<(&'static str, File)>) -> Vec<Session> {
     let mut result = Vec::new();
     for media in ["photos", "videos"] {
         let mut ordered: Vec<File> = files.iter().filter(|(m, _)| *m == media).map(|(_, f)| f.clone()).collect();
-        ordered.sort_by(|a, b| a.time.total_cmp(&b.time).then(a.id.cmp(&b.id)));
+        ordered.sort_by(|a, b| a.time.total_cmp(&b.time).then_with(|| a.path.cmp(&b.path)).then(a.id.cmp(&b.id)));
         let mut current: Vec<File> = Vec::new();
         for file in ordered {
             let split = current.last().is_some_and(|last| file.time - last.time > SESSION_GAP)

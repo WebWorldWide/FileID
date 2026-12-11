@@ -97,11 +97,22 @@ pub fn logs_dir()     -> Result<PathBuf> { Ok(root()?.join("logs")) }
 /// the same path.
 pub fn models_dir() -> Result<PathBuf> {
     if let Some(over) = std::env::var_os("FILEID_MODELS_DIR")
-        && !over.is_empty() {
+        && !over.is_empty()
+        && models_override_allowed(Path::new(&over)) {
             return Ok(PathBuf::from(over));
         }
     default_models_dir()
 }
+
+/// Unit tests install and delete model files, so they honour an override only inside the temp dir: a shell that
+/// points `FILEID_MODELS_DIR` at real or scratch weights for a scan must not lose them to `cargo test`.
+#[cfg(test)]
+fn models_override_allowed(dir: &Path) -> bool {
+    dir.starts_with(std::env::temp_dir())
+}
+
+#[cfg(not(test))]
+fn models_override_allowed(_: &Path) -> bool { true }
 
 /// Always `<root>/Models`, ignoring `FILEID_MODELS_DIR` and the macOS desktop-app preference; distinct from the Mac
 /// app's read-only CoreML `~/Library/Application Support/FileID/Models`. The CLI exports it as `FILEID_MODELS_DIR`.
@@ -334,6 +345,22 @@ mod tests {
         for (key, value) in saved {
             restore(key, value);
         }
+    }
+
+    #[test]
+    fn unit_tests_ignore_a_models_override_outside_the_temp_dir() {
+        let _g = TEST_ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let saved = std::env::var_os("FILEID_MODELS_DIR");
+        let outside = PathBuf::from("/fileid-models-guard-not-under-temp");
+        unsafe { std::env::set_var("FILEID_MODELS_DIR", &outside) };
+        let resolved = models_dir().unwrap();
+        let inside = std::env::temp_dir().join("fileid-models-guard");
+        unsafe { std::env::set_var("FILEID_MODELS_DIR", &inside) };
+        let honoured = models_dir().unwrap();
+        restore("FILEID_MODELS_DIR", saved);
+        assert_ne!(resolved, outside);
+        assert!(resolved.starts_with(std::env::temp_dir()));
+        assert_eq!(honoured, inside);
     }
 
     #[test]

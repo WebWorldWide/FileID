@@ -41,6 +41,8 @@ jobs:
       - name: Install the Vulkan loader, lavapipe and glslang
         # The loader and the software driver are test fixtures here; nothing is shipped from this job.
         run: |
+          # Ubuntu packages only; the image's Microsoft repo has failed signing checks.
+          { grep -l 'packages.microsoft.com' /etc/apt/sources.list.d/* 2>/dev/null || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers glslang-tools
 
