@@ -64,7 +64,7 @@ pub(crate) async fn analyze_file(
     mode: AnalyzeMode,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     context: &NamingContext,
-    on_token: impl FnMut(&str),
+    on_token: &mut (dyn FnMut(&str) + Send),
 ) -> crate::util::error::Result<AnalyzeOutcome> {
     analyze_file_scoped(db, runner, file_id, model_kind, mode, cancel, context, on_token, None).await
 }
@@ -77,7 +77,7 @@ pub(crate) async fn analyze_file_scoped(
     mode: AnalyzeMode,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     context: &NamingContext,
-    mut on_token: impl FnMut(&str),
+    on_token: &mut (dyn FnMut(&str) + Send),
     scope: Option<&crate::commands::deep_scope::DeepScope>,
 ) -> crate::util::error::Result<AnalyzeOutcome> {
     use crate::models::vlm::{self, CaptionRequest};
@@ -128,7 +128,7 @@ pub(crate) async fn analyze_file_scoped(
             max_tokens: 80,
             greedy: true,
         };
-        let result = vlm::caption(runner, &req, cancel.clone(), &mut on_token).await?;
+        let result = vlm::caption(runner, &req, cancel.clone(), &mut *on_token).await?;
         description = Some(result.text);
     }
     // VLM scene/content tags (source='vlm'), generated in "Both" and "TagsOnly" so a Deep Analyze run produces the chip tags that replace CLIP zero-shot if the user drops CLIP. Clones the weights and rasterized frame so the rename branch below can still take ownership.
@@ -582,7 +582,7 @@ pub(crate) async fn analyze_file_via_server(
     mode: AnalyzeMode,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     context: &NamingContext,
-    mut on_token: impl FnMut(&str),
+    on_token: &mut (dyn FnMut(&str) + Send),
     scope: Option<&crate::commands::deep_scope::DeepScope>,
 ) -> crate::util::error::Result<AnalyzeOutcome> {
     let face_names = &context.subjects[..];
@@ -591,7 +591,7 @@ pub(crate) async fn analyze_file_via_server(
         bail!("cancelled");
     }
     if let Some(outcome) =
-        analyze_document_via_server(&db, server, file_id, model_kind, mode, &cancel, &mut on_token, context, scope, false).await?
+        analyze_document_via_server(&db, server, file_id, model_kind, mode, &cancel, on_token, context, scope, false).await?
     {
         return Ok(outcome);
     }
@@ -610,7 +610,7 @@ pub(crate) async fn analyze_file_via_server(
             }
             // A born-digital PDF with no page picture is read from its text layer, as a document is.
             if let Some(outcome) =
-                analyze_document_via_server(&db, server, file_id, model_kind, mode, &cancel, &mut on_token, context, scope, true).await?
+                analyze_document_via_server(&db, server, file_id, model_kind, mode, &cancel, on_token, context, scope, true).await?
             {
                 return Ok(outcome);
             }
@@ -791,7 +791,7 @@ async fn analyze_document_via_server(
     model_kind: &str,
     mode: AnalyzeMode,
     cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
-    on_token: &mut impl FnMut(&str),
+    on_token: &mut (dyn FnMut(&str) + Send),
     context: &NamingContext,
     scope: Option<&crate::commands::deep_scope::DeepScope>,
     text_only_pdf: bool,

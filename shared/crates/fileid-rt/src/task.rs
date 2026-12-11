@@ -170,20 +170,20 @@ trait JoinTarget<T>: Send + Sync {
     fn detach(&self);
 }
 
-struct TaskCell<F: Future> {
+type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+// Generic over the output only: every spawned future with the same output shares one compiled scheduler path, and
+// the future's own poll is one indirect call away.
+struct TaskCell<T> {
     id: u64,
     shared: Arc<Shared>,
     state: AtomicU8,
     aborted: AtomicBool,
-    future: Mutex<Option<Pin<Box<F>>>>,
-    output: Mutex<Output<F::Output>>,
+    future: Mutex<Option<BoxFuture<T>>>,
+    output: Mutex<Output<T>>,
 }
 
-impl<F> TaskCell<F>
-where
-    F: Future + Send + 'static,
-    F::Output: Send + 'static,
-{
+impl<T: Send + 'static> TaskCell<T> {
     fn wake_task(self: &Arc<Self>) {
         let mut current = self.state.load(Ordering::Acquire);
         loop {
@@ -207,7 +207,7 @@ where
         }
     }
 
-    fn finish(&self, result: Result<F::Output, JoinError>) {
+    fn finish(&self, result: Result<T, JoinError>) {
         self.state.store(DONE, Ordering::Release);
         store(&self.output, result);
         self.shared.unregister(self.id);
@@ -218,11 +218,7 @@ fn drop_quietly<T>(value: T) {
     let _ = catch_unwind(AssertUnwindSafe(move || drop(value)));
 }
 
-impl<F> Wake for TaskCell<F>
-where
-    F: Future + Send + 'static,
-    F::Output: Send + 'static,
-{
+impl<T: Send + 'static> Wake for TaskCell<T> {
     fn wake(self: Arc<Self>) {
         self.wake_task();
     }
@@ -232,11 +228,7 @@ where
     }
 }
 
-impl<F> Runnable for TaskCell<F>
-where
-    F: Future + Send + 'static,
-    F::Output: Send + 'static,
-{
+impl<T: Send + 'static> Runnable for TaskCell<T> {
     fn run(self: Arc<Self>) {
         self.state.store(RUNNING, Ordering::Release);
         let Some(mut future) = lock(&self.future).take() else {
@@ -295,12 +287,8 @@ where
     }
 }
 
-impl<F> JoinTarget<F::Output> for TaskCell<F>
-where
-    F: Future + Send + 'static,
-    F::Output: Send + 'static,
-{
-    fn poll_join(&self, cx: &mut Context<'_>) -> Poll<Result<F::Output, JoinError>> {
+impl<T: Send + 'static> JoinTarget<T> for TaskCell<T> {
+    fn poll_join(&self, cx: &mut Context<'_>) -> Poll<Result<T, JoinError>> {
         poll_output(&self.output, cx)
     }
 
@@ -387,13 +375,17 @@ where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
 {
+    spawn_boxed(shared, Box::pin(future))
+}
+
+fn spawn_boxed<T: Send + 'static>(shared: &Arc<Shared>, future: BoxFuture<T>) -> JoinHandle<T> {
     let id = next_id();
     let cell = Arc::new(TaskCell {
         id,
         shared: shared.clone(),
         state: AtomicU8::new(SCHEDULED),
         aborted: AtomicBool::new(false),
-        future: Mutex::new(Some(Box::pin(future))),
+        future: Mutex::new(Some(future)),
         output: Output::new(),
     });
     shared.register(id, cell.clone());
@@ -410,8 +402,9 @@ where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
 {
+    let future: BoxFuture<F::Output> = Box::pin(future);
     Handle::with_current(|handle| match handle {
-        Some(handle) => spawn_on(&handle.shared, future),
+        Some(handle) => spawn_boxed(&handle.shared, future),
         None => panic!("fileid_rt::spawn called outside a fileid-rt runtime"),
     })
 }
@@ -422,6 +415,11 @@ where
     F: FnOnce() -> R + Send + 'static,
     R: Send + 'static,
 {
+    spawn_blocking_boxed(Box::new(f))
+}
+
+// Generic over the output only, like `TaskCell`: the closure is one indirect call away.
+fn spawn_blocking_boxed<R: Send + 'static>(f: Box<dyn FnOnce() -> R + Send>) -> JoinHandle<R> {
     let id = next_id();
     let cell = Arc::new(BlockingCell {
         aborted: AtomicBool::new(false),
@@ -430,15 +428,29 @@ where
     let context = Handle::try_current().ok();
     let job = cell.clone();
     crate::blocking::submit(Box::new(move || {
-        if job.aborted.load(Ordering::Acquire) {
-            store(&job.output, Err(JoinError::cancelled(id)));
-            return;
-        }
-        let _context = context.as_ref().map(Handle::enter);
-        let result = catch_unwind(AssertUnwindSafe(f)).map_err(|payload| JoinError::panicked(id, payload));
+        let mut f = Some(f);
+        let mut value = None;
+        let result = match run_blocking(id, &job.aborted, context, &mut || value = f.take().map(|f| f())) {
+            Ok(()) => value.ok_or_else(|| JoinError::cancelled(id)),
+            Err(error) => Err(error),
+        };
         store(&job.output, result);
     }));
     JoinHandle { raw: cell, id }
+}
+
+/// The part of a blocking job that does not depend on its closure, compiled once.
+fn run_blocking(
+    id: u64,
+    aborted: &AtomicBool,
+    context: Option<Handle>,
+    call: &mut dyn FnMut(),
+) -> Result<(), JoinError> {
+    if aborted.load(Ordering::Acquire) {
+        return Err(JoinError::cancelled(id));
+    }
+    let _context = context.as_ref().map(Handle::enter);
+    catch_unwind(AssertUnwindSafe(call)).map_err(|payload| JoinError::panicked(id, payload))
 }
 
 /// Runs blocking `f` on this worker thread and lets another worker take over the runtime's queue meanwhile.

@@ -217,6 +217,9 @@ fn is_usable_scan_root(path: &str) -> bool {
     Path::new(path).is_absolute() && !path.contains('\0')
 }
 
+// One function item for both session runs, so `ScanSession::run` compiles once.
+fn ignore_phase(_: crate::scan_session::SessionPhase) {}
+
 pub(crate) async fn handle_start_scan(
     sink: Sink,
     db: Arc<Mutex<fileid_sqlite::Connection>>,
@@ -393,7 +396,7 @@ pub(crate) async fn handle_start_scan(
     let root = PathBuf::from(payload.root_path.clone());
 
     let models_for_keep = models.clone();
-    let mut outcome = session.run(&root, |_| {}).await;
+    let mut outcome = session.run(&root, ignore_phase).await;
     let mut round = 0;
     while let Ok(previous) = &outcome
         && previous.needs_follow_up
@@ -418,7 +421,7 @@ pub(crate) async fn handle_start_scan(
         .with_session_id(session_id.clone())
         .with_root_display(payload.root_display.clone())
         .follow_up(previous, round)
-        .run(&root, |_| {})
+        .run(&root, ignore_phase)
         .await;
     }
     let result = match outcome {
