@@ -150,6 +150,17 @@ impl LinearWeights {
         }
     }
 
+    /// Weights already packed for the B role.
+    pub fn packed(weight: Packed, k: usize, n: usize, bias: Option<Vec<f32>>) -> Self {
+        Self {
+            k,
+            n,
+            weight,
+            bias,
+            act: FusedAct::None,
+        }
+    }
+
     /// [`Self::new`] for a half-precision weight, which stays half precision in memory.
     pub fn new_half(w: &[u16], k: usize, n: usize, rs: usize, cs: usize, bias: Option<Vec<f32>>) -> Self {
         Self {
@@ -174,7 +185,8 @@ impl LinearWeights {
                 FusedAct::Prelu(s) => Act::PreluCol(s),
             },
         };
-        gemm::gemm_a(
+        let scratch = ctx.alloc(gemm::gemm_a_scratch_len(m, &self.weight));
+        let scratch = gemm::gemm_a_in(
             Strided {
                 data,
                 rs: self.k,
@@ -185,7 +197,9 @@ impl LinearWeights {
             &mut out,
             self.n,
             &epilogue,
+            scratch,
         );
+        ctx.give_back(scratch);
         Ok(Tensor::f32(shape, out))
     }
 }

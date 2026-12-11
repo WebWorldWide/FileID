@@ -287,7 +287,8 @@ fn subset(set: &TrainingSet, groups: &[u32]) -> TrainingSet {
             out.group.push(*group);
         }
     }
-    out.confirmed = set.confirmed.iter().filter(|(g, _)| keep.contains(g)).map(|(g, c)| (*g, *c)).collect();
+    out.confirmed.clone_from(&set.confirmed);
+    out.confirmed.retain(|g, _| keep.contains(g));
     out.apart = set.apart.iter().copied().filter(|(a, b)| keep.contains(a) && keep.contains(b)).collect();
     out
 }

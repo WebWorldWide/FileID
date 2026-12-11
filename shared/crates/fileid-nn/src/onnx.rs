@@ -19,6 +19,8 @@ pub struct Model {
 pub struct Graph {
     pub nodes: Vec<Node>,
     pub initializers: Vec<(String, Tensor)>,
+    /// Large float initializers [`parse_model_file_lazy`] left on disk.
+    pub lazy: Vec<(String, LazyTensor)>,
     pub inputs: Vec<ValueInfo>,
     pub outputs: Vec<ValueInfo>,
 }
@@ -88,13 +90,19 @@ pub fn parse_model(bytes: &[u8]) -> Result<Model> {
 /// [`parse_model`] reading from a file: tensor payloads are decoded straight from disk, so the
 /// file is never held in memory next to its weights.
 pub fn parse_model_file(path: &std::path::Path) -> Result<Model> {
+    Ok(parse_model_file_lazy(path, u64::MAX)?.0)
+}
+
+/// [`parse_model_file`] leaving f32 and f16 initializers of at least `lazy_bytes` on disk (in
+/// [`Graph::lazy`]), to be read through the returned file when a load pass needs them.
+pub(crate) fn parse_model_file_lazy(path: &std::path::Path, lazy_bytes: u64) -> Result<(Model, FileSource)> {
     let mut src = FileSource::open(path)?;
     let (mut pos, end) = (0, src.len());
     let mut graph = None;
     let mut opset = None;
     while let Some((number, field)) = src.next_field(&mut pos, end)? {
         match (number, field) {
-            (7, Located::Bytes { offset, len }) => graph = Some(parse_graph_file(&mut src, offset, len)?),
+            (7, Located::Bytes { offset, len }) => graph = Some(parse_graph_file(&mut src, offset, len, lazy_bytes)?),
             (8, Located::Bytes { offset, len }) => opset_field(&src.read(offset, len)?, &mut opset)?,
             (7 | 8, _) => bail!("ONNX: field {number} must be a message"),
             _ => {}
@@ -103,10 +111,13 @@ pub fn parse_model_file(path: &std::path::Path) -> Result<Model> {
     let Some(graph) = graph else {
         bail!("ONNX: the model has no graph")
     };
-    Ok(Model {
-        opset: opset.unwrap_or(1),
-        graph,
-    })
+    Ok((
+        Model {
+            opset: opset.unwrap_or(1),
+            graph,
+        },
+        src,
+    ))
 }
 
 fn opset_field(bytes: &[u8], opset: &mut Option<i64>) -> Result<()> {
@@ -143,14 +154,15 @@ fn parse_graph(bytes: &[u8]) -> Result<Graph> {
     Ok(graph)
 }
 
-fn parse_graph_file(src: &mut FileSource, offset: u64, len: u64) -> Result<Graph> {
+fn parse_graph_file(src: &mut FileSource, offset: u64, len: u64, lazy_bytes: u64) -> Result<Graph> {
     let mut graph = Graph::default();
     let (mut pos, end) = (offset, offset + len);
     while let Some((number, field)) = src.next_field(&mut pos, end)? {
         match field {
-            Located::Bytes { offset, len } if number == 5 => {
-                graph.initializers.push(parse_tensor_file(src, offset, len)?)
-            }
+            Located::Bytes { offset, len } if number == 5 => match parse_tensor_file(src, offset, len, lazy_bytes)? {
+                (name, Initializer::Read(t)) => graph.initializers.push((name, t)),
+                (name, Initializer::Lazy(t)) => graph.lazy.push((name, t)),
+            },
             Located::Bytes { offset, len } if matches!(number, 1 | 11 | 12 | 15) => {
                 graph_field(&mut graph, number, Field::Bytes(&src.read(offset, len)?))?
             }
@@ -420,7 +432,110 @@ pub fn parse_tensor(bytes: &[u8]) -> Result<(String, Tensor)> {
     Ok((name, Tensor { shape, data }))
 }
 
-fn parse_tensor_file(src: &mut FileSource, offset: u64, len: u64) -> Result<(String, Tensor)> {
+/// An f32 or f16 initializer whose raw payload is still in the file.
+#[derive(Debug, Clone)]
+pub struct LazyTensor {
+    pub shape: Vec<usize>,
+    data_type: i64,
+    count: usize,
+    offset: u64,
+    len: u64,
+}
+
+impl LazyTensor {
+    pub fn is_half(&self) -> bool {
+        self.data_type == FLOAT16
+    }
+
+    /// Reads the values into `buffer`, which keeps its allocation when it already holds this
+    /// tensor's element type; the result equals what [`parse_model_file`] reads.
+    pub(crate) fn read(&self, src: &mut FileSource, buffer: &mut Data) -> Result<()> {
+        match (self.data_type, &mut *buffer) {
+            (FLOAT, Data::F32(v)) => {
+                v.clear();
+                v.reserve_exact(self.count);
+            }
+            (FLOAT16, Data::F16(v)) => {
+                v.clear();
+                v.reserve_exact(self.count);
+            }
+            (FLOAT, _) => *buffer = Data::F32(Vec::with_capacity(self.count)),
+            _ => *buffer = Data::F16(Vec::with_capacity(self.count)),
+        }
+        read_raw(src, self.data_type, self.offset, self.len, buffer)
+    }
+}
+
+impl LazyTensor {
+    /// Reads stored elements `start..start + out.len()` of an f32 tensor through `bytes`.
+    pub(crate) fn read_f32(
+        &self,
+        src: &mut FileSource,
+        start: usize,
+        out: &mut [f32],
+        bytes: &mut Vec<u8>,
+    ) -> Result<()> {
+        ensure!(self.data_type == FLOAT, "ONNX: tensor is not f32");
+        self.read_bytes(src, start, out.len(), 4, bytes)?;
+        for (v, c) in out.iter_mut().zip(bytes.as_chunks::<4>().0) {
+            *v = f32::from_le_bytes(*c);
+        }
+        Ok(())
+    }
+
+    /// [`LazyTensor::read_f32`] for an f16 tensor, as half bits.
+    pub(crate) fn read_half(
+        &self,
+        src: &mut FileSource,
+        start: usize,
+        out: &mut [u16],
+        bytes: &mut Vec<u8>,
+    ) -> Result<()> {
+        ensure!(self.data_type == FLOAT16, "ONNX: tensor is not f16");
+        self.read_bytes(src, start, out.len(), 2, bytes)?;
+        for (v, c) in out.iter_mut().zip(bytes.as_chunks::<2>().0) {
+            *v = u16::from_le_bytes(*c);
+        }
+        Ok(())
+    }
+
+    fn read_bytes(
+        &self,
+        src: &mut FileSource,
+        start: usize,
+        count: usize,
+        size: usize,
+        bytes: &mut Vec<u8>,
+    ) -> Result<()> {
+        ensure!(
+            start.checked_add(count).is_some_and(|end| end <= self.count),
+            "ONNX: read past the end of a tensor"
+        );
+        bytes.resize(count * size, 0);
+        src.read_into(self.offset + (start * size) as u64, bytes)
+    }
+}
+
+enum Initializer {
+    Read(Tensor),
+    Lazy(LazyTensor),
+}
+
+fn read_raw(src: &mut FileSource, data_type: i64, offset: u64, len: u64, data: &mut Data) -> Result<()> {
+    let size = element_size(data_type)?;
+    let mut chunk = vec![0u8; len.min(1 << 20) as usize];
+    let mut done = 0u64;
+    while done < len {
+        let take = (len - done).min(chunk.len() as u64) as usize;
+        src.read_into(offset + done, &mut chunk[..take])?;
+        debug_assert_eq!(take % size, 0);
+        decode_raw(data_type, &chunk[..take], data)?;
+        done += take as u64;
+    }
+    Ok(())
+}
+
+fn parse_tensor_file(src: &mut FileSource, offset: u64, len: u64, lazy_bytes: u64) -> Result<(String, Initializer)> {
     let mut fields = TensorFields::default();
     let mut raw = None;
     let (mut pos, end) = (offset, offset + len);
@@ -435,22 +550,32 @@ fn parse_tensor_file(src: &mut FileSource, offset: u64, len: u64) -> Result<(Str
     let name = fields.name.clone();
     let data = match raw {
         Some((offset, len)) => {
-            let mut data = fields.raw_target(count, len)?;
-            let size = element_size(fields.data_type)?;
-            let mut chunk = vec![0u8; (1 << 20) / 8 * 8];
-            let mut done = 0u64;
-            while done < len {
-                let take = (len - done).min(chunk.len() as u64) as usize;
-                src.read_into(offset + done, &mut chunk[..take])?;
-                debug_assert_eq!(take % size, 0);
-                decode_raw(fields.data_type, &chunk[..take], &mut data)?;
-                done += take as u64;
+            if len >= lazy_bytes && matches!(fields.data_type, FLOAT | FLOAT16) {
+                let size = element_size(fields.data_type)?;
+                ensure!(
+                    len == (count * size) as u64,
+                    "ONNX: tensor {name:?} has {len} data bytes for {count} elements of {size} bytes"
+                );
+                ensure!(
+                    offset.checked_add(len).is_some_and(|end| end <= src.len()),
+                    "protobuf: read past the end of the file"
+                );
+                let lazy = LazyTensor {
+                    shape,
+                    data_type: fields.data_type,
+                    count,
+                    offset,
+                    len,
+                };
+                return Ok((name, Initializer::Lazy(lazy)));
             }
+            let mut data = fields.raw_target(count, len)?;
+            read_raw(src, fields.data_type, offset, len, &mut data)?;
             data
         }
         None => fields.typed_values(count)?,
     };
-    Ok((name, Tensor { shape, data }))
+    Ok((name, Initializer::Read(Tensor { shape, data })))
 }
 
 /// Appends the little-endian `raw` elements to `out`, which [`TensorFields::raw_target`] typed.

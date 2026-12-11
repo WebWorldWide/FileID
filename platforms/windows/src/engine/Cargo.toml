@@ -30,6 +30,9 @@ fileid-rt = { version = "0.1.0", path = "../../../../shared/crates/fileid-rt" }
 # JSON for the IPC protocol, settings and structured logs (shared/crates/fileid-json, zero dependencies).
 fileid-json = { version = "0.1.0", path = "../../../../shared/crates/fileid-json" }
 
+# NFC and grapheme counting, Unicode 17 (shared/crates/fileid-unicode, zero dependencies).
+fileid-unicode = { version = "0.1.0", path = "../../../../shared/crates/fileid-unicode" }
+
 # SQLite: the bundled 3.54.1 amalgamation (FTS5, JSON, R-tree, STAT4) behind a rusqlite-shaped binding
 # (shared/crates/fileid-sqlite, no Rust dependencies).
 fileid-sqlite = { version = "0.1.0", path = "../../../../shared/crates/fileid-sqlite" }

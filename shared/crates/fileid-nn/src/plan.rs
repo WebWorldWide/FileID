@@ -269,6 +269,17 @@ fn profiling() -> bool {
     *ON.get_or_init(|| std::env::var_os("FILEID_NN_PROFILE").is_some())
 }
 
+/// Stable, like `sort_by`; the profile report is opt-in and short, so insertion sort instead of a `slice::sort` copy.
+fn slowest_first(rows: &mut [(&str, (f64, usize))]) {
+    for i in 1..rows.len() {
+        let mut j = i;
+        while j > 0 && rows[j - 1].1.0.total_cmp(&rows[j].1.0).is_lt() {
+            rows.swap(j - 1, j);
+            j -= 1;
+        }
+    }
+}
+
 fn report(timings: &[(String, f64)]) {
     let mut by_op: std::collections::BTreeMap<&str, (f64, usize)> = std::collections::BTreeMap::new();
     let mut by_shape: std::collections::BTreeMap<&str, (f64, usize)> = std::collections::BTreeMap::new();
@@ -283,13 +294,13 @@ fn report(timings: &[(String, f64)]) {
     }
     let total: f64 = timings.iter().map(|(_, ms)| ms).sum();
     let mut ops: Vec<_> = by_op.into_iter().collect();
-    ops.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+    slowest_first(&mut ops);
     eprintln!("fileid-nn profile: {total:.2} ms in {} steps", timings.len());
     for (op, (ms, n)) in ops {
         eprintln!("  {ms:9.3} ms {n:5}x {op}");
     }
     let mut shapes: Vec<_> = by_shape.into_iter().collect();
-    shapes.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+    slowest_first(&mut shapes);
     for (key, (ms, n)) in shapes.into_iter().take(12) {
         eprintln!("  {ms:9.3} ms {n:5}x {key}");
     }

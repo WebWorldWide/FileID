@@ -75,7 +75,8 @@ impl Frame {
 #[test]
 fn every_orientation_matches_the_upright_decode_turned_afterwards() {
     let mut checked = 0;
-    for (name, data) in fixtures() {
+    // The repository's photographs are wide enough to be placed in tiles; the fixtures are placed a row at a time.
+    for (name, data) in fixtures().into_iter().chain(repo_jpegs()) {
         for scale in SCALES {
             let Ok(upright) = decode(&data, scale, &limits()) else {
                 continue;

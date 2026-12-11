@@ -39,7 +39,7 @@ pub(super) fn content_identity(hash: Option<Vec<u8>>, size: Option<i64>) -> Opti
 /// Copies of one file are one try: keep the lowest file id per content identity (as Duplicates verifies).
 fn distinct_contents<'a>(members: Vec<&'a Item>, contents: &HashMap<i64, (Vec<u8>, i64)>) -> Vec<&'a Item> {
     let mut by_id: Vec<&Item> = members.clone();
-    by_id.sort_by_key(|m| m.id);
+    crate::util::sort::sort_by_key(&mut by_id, |m| m.id);
     let mut seen: HashSet<&(Vec<u8>, i64)> = HashSet::new();
     let mut keep: HashSet<i64> = HashSet::new();
     for member in by_id {
@@ -219,7 +219,7 @@ pub fn shots(items: &[&Item]) -> Vec<CatalogTakeShot> {
         .iter()
         .filter_map(|stem| {
             let mut files = by_stem.get(stem)?.clone();
-            files.sort_by(|a, b| ndg::is_raw(&a.path).cmp(&ndg::is_raw(&b.path)).then(a.id.cmp(&b.id)));
+            crate::util::sort::sort_by(&mut files, |a, b| ndg::is_raw(&a.path).cmp(&ndg::is_raw(&b.path)).then(a.id.cmp(&b.id)));
             Some(CatalogTakeShot {
                 primary_file_id: files[0].id,
                 file_ids: files.iter().map(|f| f.id).take(8).collect(),
@@ -228,7 +228,7 @@ pub fn shots(items: &[&Item]) -> Vec<CatalogTakeShot> {
             })
         })
         .collect();
-    shots.sort_by(|a, b| {
+    crate::util::sort::sort_by(&mut shots, |a, b| {
         a.captured_at
             .unwrap_or(0.0)
             .total_cmp(&b.captured_at.unwrap_or(0.0))

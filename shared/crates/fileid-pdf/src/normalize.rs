@@ -85,9 +85,38 @@ fn order_marks(chars: &mut [char]) {
             .iter()
             .position(|&c| combining_class(c) == 0)
             .map_or(chars.len(), |len| start + len);
-        chars[start..end].sort_by_key(|&c| combining_class(c));
+        sort_marks(&mut chars[start..end]);
         start = end;
     }
+}
+
+/// A stable sort of one run of marks by combining class. Runs are short, so insertion sort; a long run (mark spam)
+/// takes a counting sort over the 256 classes, still linear. No `slice::sort` copy is compiled for it.
+fn sort_marks(run: &mut [char]) {
+    if run.len() <= 16 {
+        for i in 1..run.len() {
+            let mut j = i;
+            while j > 0 && combining_class(run[j - 1]) > combining_class(run[j]) {
+                run.swap(j - 1, j);
+                j -= 1;
+            }
+        }
+        return;
+    }
+    let mut starts = [0usize; 257];
+    for &c in run.iter() {
+        starts[usize::from(combining_class(c)) + 1] += 1;
+    }
+    for class in 1..starts.len() {
+        starts[class] += starts[class - 1];
+    }
+    let mut sorted = vec!['\0'; run.len()];
+    for &c in run.iter() {
+        let slot = &mut starts[usize::from(combining_class(c))];
+        sorted[*slot] = c;
+        *slot += 1;
+    }
+    run.copy_from_slice(&sorted);
 }
 
 fn compose(chars: &[char]) -> Vec<char> {
@@ -154,6 +183,32 @@ mod tests {
             "T\u{1ec6}NG VI\u{1ec6}T cafe"
         );
         assert!(matches!(nfc("plain ascii"), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn mark_runs_sort_like_the_standard_stable_sort() {
+        let marks: Vec<char> = COMBINING_CLASSES
+            .iter()
+            .flat_map(|&(lo, hi, _)| [lo, hi])
+            .collect();
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        for len in (0..40).chain([200, 1_000]) {
+            for _ in 0..50 {
+                let run: Vec<char> = (0..len)
+                    .map(|_| {
+                        seed ^= seed << 13;
+                        seed ^= seed >> 7;
+                        seed ^= seed << 17;
+                        marks[(seed % marks.len() as u64) as usize]
+                    })
+                    .collect();
+                let mut expected = run.clone();
+                expected.sort_by_key(|&c| combining_class(c));
+                let mut got = run;
+                sort_marks(&mut got);
+                assert_eq!(got, expected);
+            }
+        }
     }
 
     #[test]

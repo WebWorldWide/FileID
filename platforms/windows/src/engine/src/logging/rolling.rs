@@ -201,7 +201,7 @@ fn prune(dir: &Path, prefix: &str, keep: usize) {
             Some((Date::parse_ymd(date)?, entry.path()))
         })
         .collect();
-    dated.sort();
+    crate::util::sort::sort(&mut dated);
     let surplus = dated.len().saturating_sub(keep);
     for (_, path) in dated.into_iter().take(surplus) {
         let _ = std::fs::remove_file(path);

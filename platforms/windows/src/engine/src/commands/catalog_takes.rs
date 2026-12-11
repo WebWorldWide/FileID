@@ -338,7 +338,7 @@ fn recommend(event: &CatalogEvent, takes: &[CatalogTake]) -> CatalogTakeRecommen
     }
     if leaders.iter().all(|t| t.quality_score.is_some()) {
         let mut ranked = leaders.clone();
-        ranked.sort_by(|a, b| {
+        crate::util::sort::sort_by(&mut ranked, |a, b| {
             b.quality_score
                 .unwrap_or(0.0)
                 .total_cmp(&a.quality_score.unwrap_or(0.0))

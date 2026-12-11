@@ -143,7 +143,7 @@ fn put_original_first(files: &mut [ExactDuplicateCandidate], modified_at: &HashM
     let modified = |file: &ExactDuplicateCandidate| {
         modified_at.get(&file.id).copied().unwrap_or(f64::INFINITY)
     };
-    files.sort_by(|a, b| {
+    crate::util::sort::sort_by(files, |a, b| {
         looks_like_a_copy(&a.path)
             .cmp(&looks_like_a_copy(&b.path))
             .then_with(|| modified(a).total_cmp(&modified(b)))

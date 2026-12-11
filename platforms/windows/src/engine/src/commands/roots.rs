@@ -61,7 +61,7 @@ impl RootScope {
             .map(|other| subtree_bounds(other))
             .filter(|other| other.0 != bounds.0 && within(&bounds, &other.0))
             .collect();
-        deeper.sort();
+        crate::util::sort::sort(&mut deeper);
         deeper.dedup();
         let nested: Vec<[&String; 3]> = deeper.iter().map(|(exact, low, high)| [exact, low, high]).collect();
         let param = fileid_json::json!([bounds.0, bounds.1, bounds.2, nested]).to_string();

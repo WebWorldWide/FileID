@@ -30,6 +30,9 @@ pub use tensor::{DType, Data, Tensor};
 use graph::Graph;
 use plan::Plan;
 
+/// Initializers of at least this many bytes are read from the file when their weights are packed.
+const LAZY_WEIGHT_BYTES: u64 = 1 << 20;
+
 /// Plans kept per model; a dynamic sequence axis makes one per distinct length.
 const PLAN_CACHE: usize = 32;
 
@@ -40,9 +43,9 @@ pub struct Model {
 
 impl Model {
     pub fn load(path: impl AsRef<Path>) -> Result<Model> {
-        let model = onnx::parse_model_file(path.as_ref())?;
+        let (model, source) = onnx::parse_model_file_lazy(path.as_ref(), LAZY_WEIGHT_BYTES)?;
         Ok(Model {
-            graph: Graph::build(model)?,
+            graph: Graph::build_from(model, Some(source))?,
             plans: Mutex::new(Vec::new()),
         })
     }

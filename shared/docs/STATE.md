@@ -1,5 +1,24 @@
 # FileID — State
 
+## 2026-12-10 — Scan with models: peak footprint −15%, wall −4%, CPU −3% (`agent/model-footprint`)
+
+- **Where the GB went** (plain engine, isolated scan of a 289-file Adlon copy with every fileid-nn model installed; `heap`/`malloc_history` with MallocStackLogging 45 s in, 4.0 GB footprint). Weights are loaded once per model and shared by every session (`inference.rs` compiled-model cache), not copied per worker and not widened: RAM++ keeps its f16 weights half (627 MB packed + a 228 MB f32 label table), MobileCLIP 341 MB, CLIP text 152 MB + 96 MB of constants, BGE 54 MB. The rest: per-thread GEMM packing scratch grown to the largest product and kept by every pool thread (552 MB in 20 blocks), decoded frames waiting for RAM++ (the 768 MB read-ahead was always full), JPEG decoder buffers (477 MB, `fileid-jpeg`, not touched), HEIC worker replies (209 MB), and about 1.1 GB of freed blocks in malloc's large cache, mostly fileid-nn: every RAM++ run allocated and freed 680 blocks (2.2 GB), and loading a model held each weight unpacked next to its panels.
+- **Changes.** `fileid-nn`: an operator's owned inputs it did not reuse go back to the session's buffer pool (RAM++ per run: 680 → 3 large allocations, outputs identical); `Slice` no longer clones its data input to compute bounds; a `Linear` product packs its activations into a session buffer instead of a per-thread one; weights of 1 MiB or more are left on disk at parse and packed a 256 Ki-element block at a time straight from the file. Load footprint (single model, `MallocLargeCache` on): RAM++ 1,222 → 920 MB, MobileCLIP 642 → 361, CLIP text 363 → 249; load time 0.19–0.41 → 0.07–0.28 s. Engine: once RAM++ runs on fileid-nn the scan's read-ahead budget drops from 768 to 512 MB.
+- **Measured** (M1 Pro, 5 alternating pairs, load 2–13; engine `phys_footprint` peak from `time -l`, tree = engine plus HEIC workers sampled every 50 ms):
+
+  | | base (`agent/integrate-11` 8cf2a155) | branch |
+  |---|---:|---:|
+  | Peak footprint, median | 4,928 MB | 4,181 MB (lower 5/5) |
+  | Peak footprint incl. workers, median | 5,150 MB | 4,465 MB (lower 5/5) |
+  | Wall, median | 67.8 s | 64.8 s (lower 5/5) |
+  | User CPU, median | 562.1 s | 545.2 s (lower 5/5) |
+  | System CPU, median | 11.9 s | 8.1 s (lower 5/5) |
+  | Engine, stripped | 14,150,664 B | 14,150,712 B (+48 B, worse) |
+
+  The fileid-nn changes alone (4 pairs, load 12–21): peak 4.71–5.17 → 4.50–4.60 GB, user CPU −8 to −22 s, wall lower in 3 of 4 (+1.1 s in one). Read-ahead sweep on top (2–3 runs each): 768 MB 4.58–4.72 GB / 64.5–70.0 s, 512 MB 3.90–4.06 GB / 64.2–64.3 s, 384 MB 3.50–3.91 GB but 0.3–1.3 s slower, 192 MB 3.4 GB and 4–6 s slower.
+- **Same results.** Every model's outputs are bit-identical to base on fixed inputs (MobileCLIP, CLIP text, SFace, YuNet, face mesh, RAM++; 3 runs each). Catalog dumps (every table, ids mapped to paths, vectors hashed): all 18 branch scans identical; base itself gave 3 variants in 13 scans (take proposals), and every branch scan matches the common one.
+- **Stripped size.** +48 B, all in `LC_FUNCTION_STARTS` (the new streaming and recycling functions); `__TEXT` grew 7 KB inside its page padding.
+- **The app's `fileidd`** (code read, not run): with the Mac adapters, CLIP and RAM++ run on MLX and faces on Vision, so fileid-nn loads only BGE and CLIP text and keeps the 768 MB read-ahead; it gets the smaller CLIP text load. Not traced here.
 ## 2026-12-10 — Windows and Linux apps seen on screen; integration of the hardware pass (`agent/integration`)
 
 First run of WinUI on the Windows dev PC since 2026-11-12 (Ryzen 9 9900X, Windows 11 26300, 180 % scale; .NET SDK 10.0.116 and VS 2022 Build Tools MSBuild 17.14, as in CI) and of GTK under WSL2 Ubuntu 24.04 with Xvfb and DejaVu Sans. Synthetic corpus only (`gen-corpus.ps1`, 5,000 files), isolated state roots, no models installed or downloaded.
@@ -27,6 +46,91 @@ First run of WinUI on the Windows dev PC since 2026-11-12 (Ryzen 9 9900X, Window
 - **Verified here** (macOS, Rust 1.100): plain engine, CLI and TUI release builds, and a full `assemble_app.sh` bundle (`fileidd` with `apple-adapters`, the dylib and the app; SwiftPM offline under a no-network sandbox) all pass the gate with zero path strings; the same builds without the remap fail it. Stripped sizes: engine −16,512 B, CLI −16,512, `fileidd` −16,416, TUI and dylib unchanged (page rounding). Start to `ready` 77.4 vs 77.0 ms. Engine clippy (plain, apple-adapters), `cargo test --all-targets` and fmt clean.
 - **Not run here:** `remap-paths.ps1` and the Linux and Windows workflow steps (no PowerShell or Linux box); their CI privacy scans prove them (`NEXT.md`).
 - Digest locks refreshed: `assemble_app.sh`, `build-tools.sh`, `platforms/linux/build/build.sh`, `build-appimage.sh`; new `remap-paths.sh`.
+## 2026-12-10 — fileid-http single stream re-timed; async body reads no longer hop threads per record (`agent/http-stream`)
+
+- **Live re-measure first** (`shared/bench` `new_http` against `old_http`, reqwest 0.12; `clip-vit-base-patch32` `onnx/vision_model.onnx` at the pinned revision, 351,685,709 B, from the `us.aws.cdn.hf.co` URL; 22 alternating pairs, load 7–51): fileid-http 28.0 MiB/s median against 27.5 (5.4–33.4 against 11.0–34.0). It was ahead in 10 of 22 pairs: median pair −2.1%, mean +5.6%, inside the link's spread. CPU 3.93 against 4.47 s/GiB; RSS 9.3 against 10.7 MB.
+- **Cause found on loopback.** The bench's `single` mode reads with the async `Response::chunk()`, which made one blocking-pool hop per call. Over TLS a call returns one record (at most 16 KiB): on the CDN, 29,301 socket reads for 352 MB, averaging 12 KiB. A `sample` of the loopback run showed the process mostly in `psynch_cvwait` and `semaphore_wait`, not in AES or `recvfrom`. The engine's downloader already streams through `chunk_blocking()` on one thread, so app model downloads were never on this path; only the VLM loopback client and the bench used it.
+- **Fix** (`fileid-http/src/response.rs`). The first `chunk()` that needs the socket hands the body to one blocking-pool thread that reads up to 256 KiB ahead. Each `chunk()` returns everything that has arrived. A dropped `chunk()` future now loses nothing; dropping the response shuts the socket down; a fully read body still goes back to the pool. Two new tests cover these (69 tests in all).
+- **Loopback, 1 GiB over TLS, 8 rounds, load 8–11:**
+
+  | Single stream | before | now | reqwest |
+  |---|---:|---:|---:|
+  | async `chunk()`, MiB/s | 1,396 | 2,384 (2,246 in a second run) | 912 (902) |
+  | CPU s/GiB | 0.67 | 0.48 | 1.22 |
+  | peak RSS | 7.5 MB | 7.9 MB | 8.9 MB |
+  | engine path (`chunk_blocking`, new `single_blocking` mode), MiB/s | 2,258 | 2,298 | — |
+
+  Four ranges are unchanged: 3,852 against reqwest's 3,890 MiB/s, a tie as before (ahead in 4 of 8). CPU is 0.60 against 0.75 s/GiB and RSS 7.9 against 10.0 MB.
+- **Paced loopback** (`bench-server` takes an optional MiB/s rate and sends 64 KiB bursts; 32 MiB/s, 128 MiB, 6 rounds): every client runs at the pace (31.96–31.99 MiB/s). CPU s/GiB: before 3.05, now 2.15, engine path 1.63, reqwest 3.60. RSS: 7.1 / 7.8 / 7.0 / 8.4 MB.
+- **Live after the fix** (20 rotating rounds of three arms, `bge-small-en-v1.5` `onnx/model.onnx` at its pinned revision, 133 MB, load 8–24; the download budget did not allow 20 more rounds of the 352 MB file):
+  - Async path: 28.3 against 27.6 MiB/s, ahead in 11 of 20, median pair +0.2%.
+  - Engine path: 28.4 MiB/s, ahead in 9 of 20, median −0.15%, mean +1.6%.
+  - CPU s/GiB: 3.69 (async) and 3.14 (engine) against 5.29.
+  - RSS: 10.2 and 9.2 MB against 10.7.
+- **Verdict.** On the home link both clients are bound by the connection, and no throughput gap survives 20 pairs in either direction. On the paced link and on loopback fileid-http is equal or ahead, with less CPU and memory. Stripped bench binary: 1,531,664 B (+8 B) against reqwest's 2,757,400.
+- **Worse, with numbers.** Peak RSS on the async path rose 0.3–0.9 MB (the 256 KiB read-ahead and its thread). It stays below reqwest: 0.88x on loopback, 0.95x live. A 64 KiB read-ahead cost 11% loopback throughput (2,018 against 2,246 MiB/s) to save 0.24 MB, so 256 KiB stays.
+- Gates: fileid-http fmt, clippy and tests (all features); engine fmt, clippy (plain and `apple-adapters`) and `cargo test --all-targets`; `check_runtime_egress.py` and its tests, and the other AGENT_RULES gates. No digest-locked file changed (`conn.rs` and `testing.rs` are untouched).
+
+## 2026-12-10 — Turned JPEGs decode in x-tiles: 90° −17% instructions, 180° −21%, output bit-identical (`agent/jpeg-rotate`)
+
+- **Change** (`shared/crates/fileid-jpeg/src/pipeline.rs`). EXIF-turned and mirrored JPEGs were converted a row at a time and each row placed pixel by pixel. Now each strip is upsampled and converted in tiles up to 384 pixels wide straight from the component rings, and NEON transposes 8×8 and 8×4 blocks into the turned frame. Mirrored rows are reversed 16 pixels at a time, FlipVertical rows go straight to their final row, and frames that tiles fill are no longer cleared first. A tile is never larger than the row buffer it replaces. Strips 1 or 2 rows high (eighth scale, some quarter scales) stay a row at a time, now with NEON lane stores. Upright code is unchanged, and `Pipeline` keeps its old size because a larger one shifted the decoder's hot loop (`DECISIONS.md`).
+- **Same output.** 450 Adlon JPEG copies (4:2:0, 4:2:2, 4:4:4, grey, CMYK; orientations 2, 4, 5 and 7 synthesized): 14,400 decodes at full, 1/2, 1/4 and 1/8 scale in all 8 orientations hash identical to the base (the same 2 files fail in both). A new unit test compares every orientation, scale and 10 sampling layouts against the upright rows turned; mutating the tile overlap, the transpose lanes, the 8×4 tables, the reversal or the lane stores makes it fail.
+- **Decode** (180 files, harness, 3 alternating runs, load 5–35; G instructions / G cycles, base → branch):
+
+  | | upright | 90° (6) | 270° (8) | 180° (3) | mirror (2) | transpose (5) |
+  |---|---|---|---|---|---|---|
+  | engine scale | 45.1→44.8 / tie | 61.0→50.3 / 18.7–20.2→16.5–18.0 | 61.0→50.3 / 18.2→15.6–16.2 | 61.0→48.1 / 16.7→15.1 | 61.0→48.1 / 16.7→15.2 | 61.0→50.3 / 18.3→15.8–16.1 |
+  | full | 53.9→53.7 / tie | 77.5→61.1 / 23.3–23.9→18.7–19.1 | | | | |
+  | 1/2 | 34.9→34.6 / tie | 40.8→36.7 / 13.5→13.0 | | | | |
+  | 1/4 | 89.4→89.4 / tie (33.75→33.80) | 93.8→90.4 / tie | | | | |
+  | 1/8 | 55.7→55.7 / tie | 56.8→55.9 / tie | | | | |
+
+- **Memory.** Peak heap per decode of the 12 largest files, every orientation and scale: never higher, up to 53 KB lower. phys_footprint of a 33 MP turned decode: lower at every scale. Scan peak footprint is a tie within noise (median 715.5 → 725 MB, lower in 9 of 18 pairs, spread 649–782 MB).
+- **Scan** (isolated engine, no models, 450 copies chosen to be mostly turned, 18 alternating pairs, load 13–31): wall median 1.81 → 1.66 s (faster in 15 of 18), instructions 131.7 → 114.6 G, cycles 42.4 → 39.1 G (lower in 18 of 18), user CPU 14.3 → 13.2 s. Catalog rows identical in all 36 scans, apart from the per-run vector-state ids.
+- **Size.** Decoder code +7.9 KB; the stripped engine is 16,544 bytes larger (14,349,112 → 14,365,656), because the text segment crosses one more 16 KB page. This is the one metric that is worse.
+- **Tests.** fileid-jpeg release, debug and x86_64 (Rosetta); engine clippy (plain and `apple-adapters`), `cargo test --all-targets` and fmt; the repository gates.
+## 2026-12-10 — In-house Unicode 17: full NFC and Swift's grapheme clusters, no new dependency (`agent/unicode`)
+
+- **What.** New path crate `shared/crates/fileid-unicode` (no dependencies): NFC (canonical decomposition, ordering, composition, Hangul) and extended grapheme clusters (UAX #29 GB3–GB13 with InCB conjuncts), Unicode 17.0. The engine's `nfc_path_search` (the `path_search` column, planner filename tokens and so invented folder names) uses it instead of the 230 Latin pairs and now returns `Cow`; the reviewed-label check counts clusters and splits words by cluster, as Swift's `text.count` and `Character` split do. `name_sort` keys are unchanged.
+- **How the data was derived.** NFC from Python 3.15's `unicodedata` (17.0.0); grapheme classes read off Swift 6.4.2's `String.count` by a checked-in probe, because `unicodedata` has no break properties. Swift departs from UAX #29 17.0 for Kirat Rai vowels and the 14 newer viramas; the tables follow Swift. Generator, probe, oracles and the verifier live in the crate's `tools/`.
+- **Verified.** Grapheme counts equal Swift's on every scalar, 1.6 M constructed sequences, the GraphemeBreakTest cases and 189,804 Adlon names (as on disk and NFD); NFC equals Python's everywhere and Foundation's except three Foundation gaps (Hangul LV + trailing jamo, Tibetan U+0F73/75/81 ordering, Todhri), listed in DECISIONS.
+- **Measured** (M1 Pro, load 8, 3 rounds): `nfc_path_search` 31 → 12 ns on ASCII paths, ~3.6 µs → ~157 ns on non-ASCII paths; the reviewed-label check is equal or faster on all three label sets (ASCII 173–176 → 168–169 ns, non-ASCII 305–312 → 292–312 ns, short 111–146 → 100–130 ns); `grapheme_count` is 16× faster than unicode-segmentation; stripped engine +17,328 B (+0.10%, worse; tables cut from 21,342 to 18,412 B, but 16 KB segment padding hides it: the full Unicode data).
+- **Changed output.** 4 of 195,314 Adlon paths now compose (Greek Η + acute, `=` + long solidus → ≠). Engine tests (2,233), CLI tests, both clippy builds and 127 conformance cases pass. Rows written before keep their old `path_search` until rewritten.
+## 2026-12-10 — Organize Folders plans in time linear in the file count, same plans (`agent/plan-scale`)
+
+- **Where the time went.** On generated libraries (`make_synthetic_library.py`, paths moved under a real root) almost all planning time was the non-image pass's nearest-neighbour search: a 773-dimension dense dot product per scored pair, over every pair up to 10,000 files and about 3,000 candidates per file above. Two thirds of each vector was a tag block weighted 0, and the rest held about 15 nonzero entries.
+- **Change** (`pipeline/restructure_semantic.rs`, `util/vector_math.rs`): pairs are scored over the candidate's nonzero entries with `dot_sparse`, which adds the same products into the same eight lanes in the same order as `dot`, so every similarity has the same bits (unit test against `dot`). The all-zero tag block is left out in whole lanes (a third less memory per vector, same bits). Up to 10,000 files the search scores only files sharing a token with the file, and falls back to every file when the 12th best of those does not beat the largest similarity time features alone can give (Cauchy-Schwarz bound): the lists equal the dense all-pairs lists (unit test). Above 10,000 files the candidate windows are unchanged.
+- **Same plans.** Plan JSON identical move for move at 3,000, 10,000, 20,000, 50,000 and 100,000 files with the respect stage on and with `FILEID_RESTRUCTURE_RESPECT=0` (10 libraries × settings, plus all 30 benchmark runs); conformance `restructure-*` and `swift-written-restructure-apply`: 19 pass.
+- **Measured** (release engine, 3 alternating pairs per size, load 10–15, Apple M1 Pro; wall = request to plan event, CPU and peak footprint = whole engine process):
+
+  | Files | Wall before → after | CPU (user+sys) | Peak footprint |
+  |---:|---:|---:|---:|
+  | 3,000 | 0.203 → 0.159 s | 0.57 → 0.22 s | 30.6 → 25.6 MB |
+  | 10,000 | 1.29 → 0.55 s | 6.65 → 1.17 s | 81.0 → 61.2 MB |
+  | 20,000 | 2.09 → 1.10 s | 9.71 → 2.40 s | 148 → 115 MB |
+  | 50,000 | 6.00 → 2.79 s | 29.6 → 5.8 s | 359 → 276 MB |
+  | 100,000 | 15.1 → 5.7 s | 85.4 → 14.3 s | 599 → 456 MB |
+
+  Better in every pair on wall, CPU and footprint. Wall per 1,000 files is now 0.053–0.057 s from 3,000 to 100,000 files (before: 0.068 at 3,000, 0.15 at 100,000). Stripped engine (`strip -x`) 14,359,520 → 14,359,520 B: `__text` grows 1,792 B and stays inside the segment's page padding.
+- **Not covered.** The image and document passes (dense CLIP and BGE vectors, HNSW above 5,000 files) are unchanged and untimed here: the generated libraries have no embeddings. The Swift engine was not touched.
+## 2026-12-10 — Engine binary 248 KB smaller from sort code, no measured slowdown (`agent/sort-bloat`)
+
+- **Where the sort code was.** Unstripped release `FileIDEngine`, `nm` gaps, v0 names, callers from the disassembly: 823 KB of `core::slice::sort` in 159 instantiations (5–7 KB each), one per element type and comparator. Details in `DECISIONS.md`.
+- **Changes** (stripped bytes, system `strip`, default features, Apple Silicon):
+
+  | Build | Stripped engine | Δ | Sort code |
+  |---|---:|---:|---:|
+  | base (`agent/integrate-10` 2f5630e2) | 14,349,136 | | 823,456 |
+  | 46 cold small-list sorts through one shared index sort (`util::sort`), small `BTreeMap`/`BTreeSet` collects replaced, clustering comparators named once and shared across generic callers | 14,134,168 | −214,968 | 601,728 |
+  | insertion and counting sorts in `fileid-pdf`, `fileid-nn`, `fileid-video` | 14,101,096 | −33,072 | 570,380 |
+  | digest-locked `bulk.rs`, `vlm.rs`, `restructure_apply.rs` left as they were | 14,101,104 | +8 | 573,792 |
+  | **total** | **14,101,104** | **−248,032 (−1.7%)** | **−249,664** |
+
+  Removed instantiations by group: engine cold sites 171 KB, clustering sharing 90 KB, shared crates 31 KB (293 KB gone, 45 KB of new shared ones).
+- **Kept on std on purpose.** The shared sort is 1.1–2.8x slower than an inlined `sort_by` at 100k items and about 2x on 12-item lists, so every sort whose list grows with the library or runs per file stays as it was. A first pass that converted those too reached −331 KB and was reverted. `bulk.rs`, `vlm.rs` and `restructure_apply.rs` are digest-locked and were left untouched.
+- **Speed.** Isolated scan of a 289-file Adlon copy (JPEG, HEIC, video, audio, PDF, Office; models on) plus 10 follow-up IPC commands, 9 alternating pairs in two sets at load 8–95 (other agents building): wall median 95.5 vs 90.4 s and 150.2 vs 123.7 s, user CPU 559.0 vs 558.0 s and 560.0 vs 551.5 s, peak footprint 4.15 vs 4.11 GB and 4.50 vs 4.37 GB (base vs branch). `face_clustering_5k`, 8 interleaved rounds with a control build whose clustering code is identical to base: medians 881.0 (base), 884.8 (control), 888.9 ms (branch), branch faster in 4 of 8; an earlier 4-round run at falling load showed the branch 4–10% slower, which the control did not support.
+- **Same results.** Catalog dumps (ids mapped to paths, faces to path+box, persons to member sets): every table outside face detection and clustering is identical across all 8 scans of the second set. Face detection itself varies run to run in base too (3 distinct face sets in 4 base scans); whenever a branch scan matched a base scan's faces, its persons, members and merge suggestions matched too. Person centroids differ in the last float bits between base runs as well.
+- **Checks.** Engine clippy (plain, `apple-adapters`), fmt, `cargo test --all-targets`; CLI and TUI build, clippy and fmt; `fileid-pdf`, `fileid-nn`, `fileid-video` tests and clippy; all release gates pass.
 
 ## 2026-12-10 — Engine binary 1.42 MB smaller, no measured slowdown (`agent/size-audit`)
 

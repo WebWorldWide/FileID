@@ -106,9 +106,9 @@ jobs:
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --release --locked
 
-      - name: Async runtime and HTTP client crates — clippy and tests
+      - name: Async runtime, HTTP client and Unicode crates — clippy and tests
         run: |
-          for crate in fileid-rt fileid-http; do
+          for crate in fileid-rt fileid-http fileid-unicode; do
             (cd "$GITHUB_WORKSPACE/shared/crates/$crate" && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
           done
       - name: SQLite binding crate — clippy and tests

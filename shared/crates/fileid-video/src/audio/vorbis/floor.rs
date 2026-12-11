@@ -230,7 +230,14 @@ impl Floor1 {
             return Err(Error::Malformed("vorbis floor 1 point count"));
         }
         let mut order: Vec<usize> = (0..x.len()).collect();
-        order.sort_by_key(|&i| x[i]);
+        // At most 65 points: insertion sort, stable like `sort_by_key`, without compiling a `slice::sort` copy.
+        for i in 1..order.len() {
+            let mut j = i;
+            while j > 0 && x[order[j - 1]] > x[order[j]] {
+                order.swap(j - 1, j);
+                j -= 1;
+            }
+        }
         if order.windows(2).any(|w| x[w[0]] == x[w[1]]) {
             return Err(Error::Malformed("vorbis floor 1 duplicate point"));
         }

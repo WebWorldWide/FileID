@@ -1061,7 +1061,7 @@ pub(crate) fn apply_person_prefix(name: &str, person_names: &[String]) -> String
     if tokens.is_empty() {
         return name.to_string();
     }
-    tokens.sort();
+    crate::util::sort::sort(&mut tokens);
     tokens.truncate(3);
     sanitize_proposed_name(&format!("{} {}", tokens.join(" "), name))
 }

@@ -14,7 +14,7 @@ use fileid_sqlite::{params, Connection, OptionalExtension};
 
 use super::face_review;
 use crate::ipc::FaceClusteringResult;
-use crate::pipeline::identity_clustering::{self, Hyperparameters, Neighbor};
+use crate::pipeline::identity_clustering::{self, compare_neighbors as compare, Hyperparameters, Neighbor};
 
 pub(crate) const MAC_PREFIX: &str = "macos-";
 const MAX_PERSONS: usize = 8000;
@@ -472,10 +472,6 @@ fn hyperparameters() -> (Hyperparameters, bool) {
         },
         env_bool("FILEID_FACE_MUTUAL_KNN", true),
     )
-}
-
-fn compare(a: &Neighbor, b: &Neighbor) -> std::cmp::Ordering {
-    b.similarity.total_cmp(&a.similarity).then_with(|| a.idx.cmp(&b.idx))
 }
 
 fn l2_cosine(a: &[f32], b: &[f32]) -> f32 {

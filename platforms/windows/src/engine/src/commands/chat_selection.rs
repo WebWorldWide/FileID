@@ -50,7 +50,7 @@ const STOP: &[&str] = &[
 pub(crate) fn criteria(text: &str) -> String {
     let mut rest = text.trim().trim_end_matches(['?', '.', '!', ' ']).trim().to_owned();
     let mut phrases = LEADING.to_vec();
-    phrases.sort_by_key(|phrase| std::cmp::Reverse(phrase.len()));
+    crate::util::sort::sort_by_key(&mut phrases, |phrase| std::cmp::Reverse(phrase.len()));
     loop {
         let lower = rest.to_lowercase();
         let found = phrases.iter().find(|phrase| {
