@@ -824,6 +824,41 @@ mod tests {
     }
 
     #[test]
+    fn streamed_output_matches_whole_output_at_every_limit() {
+        let mut rng = Rng(31);
+        for round in 0..400 {
+            let size = [0, 1, 300, 70_000, 300_000, 900_000][round % 6] + rng.below(5000);
+            let data = payload(rng.below(4), size, &mut rng);
+            let mut stream = encode(&data, rng.below(10) as u32);
+            if round % 3 == 2 && !stream.is_empty() {
+                let at = rng.below(stream.len());
+                stream[at] ^= 1 << rng.below(8);
+            }
+            let limits = [size, size.saturating_sub(1), size / 2, size + 1, 0, 290_000, 1 << 30];
+            for limit in limits {
+                let whole = crate::inflate(&stream, limit);
+                let mut streamed = Vec::new();
+                let finished = crate::inflate_to(&stream, limit, &mut |part| streamed.extend_from_slice(part));
+                match (whole, finished) {
+                    (Ok((want, want_finished)), Ok(got_finished)) => {
+                        assert!(
+                            want == streamed && want_finished == got_finished,
+                            "round {round} limit {limit}"
+                        );
+                    }
+                    (Err(want), Err(got)) => {
+                        assert_eq!(want.to_string(), got.to_string(), "round {round} limit {limit}")
+                    }
+                    (want, got) => panic!(
+                        "round {round} limit {limit}: {:?} against {got:?}",
+                        want.map(|(_, f)| f)
+                    ),
+                }
+            }
+        }
+    }
+
+    #[test]
     fn random_bytes_never_panic() {
         let mut rng = Rng(5);
         for _ in 0..20_000 {

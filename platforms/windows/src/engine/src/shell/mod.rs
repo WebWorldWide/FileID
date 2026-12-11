@@ -2073,6 +2073,8 @@ pub mod ocr {
     pub const NEEDS_VISION_MODEL: &str =
         "Reading text in images needs a vision model. Install one from Settings, then run Deep Analyze.";
 
+    pub const READS_PIXELS: bool = false;
+
     /// Scans carry no inline OCR on Linux: there is no OS text reader, and loading the vision model per image would stall the scan. Deep Analyze reads text-bearing images through the model instead (`text_reading::read_text_with_model`). Empty text keeps scans quiet.
     pub fn recognize(_rgb: &[u8], _width: u32, _height: u32) -> Result<String> {
         Ok(String::new())
@@ -2116,6 +2118,8 @@ pub mod ocr {
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub mod ocr {
     use crate::util::error::Result;
+
+    pub const READS_PIXELS: bool = false;
 
     /// No OCR backend ships with the Rust engine on macOS. Empty text keeps
     /// scans quiet (an error here was logged once per image) while one notice
@@ -2663,8 +2667,12 @@ pub mod heic {
         IS_ENGINE.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// A request's length with this bit set asks for [`decode_grid`]'s samples instead of the frame.
+    const GRID_REQUEST: u32 = 1 << 31;
+    const GRID_BYTES: usize = 9 * 8 * 3;
+
     /// Requests on stdin: a little-endian u32 length and that many path bytes. Each reply is one status byte, then for
-    /// status 0 the width and height (little-endian u32) and the RGB8 frame.
+    /// status 0 the width and height (little-endian u32) and the RGB8 frame, or the grid's samples.
     fn serve() -> std::io::Result<()> {
         let mut input = std::io::stdin().lock();
         let mut output = std::io::stdout().lock();
@@ -2678,9 +2686,10 @@ pub mod heic {
             if input.read_exact(&mut length).is_err() {
                 return Ok(());
             }
-            let mut path = vec![0u8; u32::from_le_bytes(length) as usize];
+            let length = u32::from_le_bytes(length);
+            let mut path = vec![0u8; (length & !GRID_REQUEST) as usize];
             input.read_exact(&mut path)?;
-            match decode_in_process(Path::new(OsStr::from_bytes(&path))) {
+            match decode_in_process_as(Path::new(OsStr::from_bytes(&path)), length & GRID_REQUEST != 0) {
                 Ok((rgb, width, height)) => {
                     output.write_all(&[0])?;
                     output.write_all(&width.to_le_bytes())?;
@@ -2697,13 +2706,24 @@ pub mod heic {
     /// before they are decoded. In the engine the decode runs in a worker process; elsewhere (tests, a host that
     /// never registered) in this one.
     pub fn decode(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
+        decode_as(path, false)
+    }
+
+    /// The perceptual hash's 9×8 samples of [`decode`]'s frame (RGB8, rows of the `dhash_grid`), and the frame's size.
+    /// Only those rows are drawn, and only the samples leave the worker.
+    pub fn decode_grid(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
+        decode_as(path, true)
+    }
+
+    #[inline(never)]
+    fn decode_as(path: &Path, grid: bool) -> Result<(Vec<u8>, u32, u32)> {
         let worker = IS_ENGINE
             .load(std::sync::atomic::Ordering::Relaxed)
             .then(|| WORKER_EXE.get_or_init(|| std::env::current_exe().ok()).as_deref())
             .flatten();
         match worker {
-            Some(exe) => decode_in_worker(exe, path),
-            None => decode_in_process(path),
+            Some(exe) => decode_in_worker(exe, path, grid),
+            None => decode_in_process_as(path, grid),
         }
     }
 
@@ -2728,7 +2748,7 @@ pub mod heic {
     }
 
     /// [`decode`] through a pooled worker started from `exe`.
-    pub fn decode_in_worker(exe: &Path, path: &Path) -> Result<(Vec<u8>, u32, u32)> {
+    pub fn decode_in_worker(exe: &Path, path: &Path, grid: bool) -> Result<(Vec<u8>, u32, u32)> {
         let reusable = {
             let mut idle = IDLE.lock();
             let (keep, stale): (Vec<_>, Vec<_>) =
@@ -2740,7 +2760,7 @@ pub mod heic {
             reusable
         };
         if let Some(worker) = reusable {
-            match request(worker, path) {
+            match request(worker, path, grid) {
                 Ok(frame) => return Ok(frame),
                 Err(Failure::Failed(error)) => return Err(error),
                 Err(Failure::Gone) => {}
@@ -2760,7 +2780,7 @@ pub mod heic {
             bail!("the heic decoder has no pipes");
         };
         let worker = Worker { child, stdin, stdout: Some(stdout), last_used: Instant::now() };
-        match request(worker, path) {
+        match request(worker, path, grid) {
             Ok(frame) => Ok(frame),
             Err(Failure::Gone) => bail!("the system could not decode the image"),
             Err(Failure::Failed(error)) => Err(error),
@@ -2774,11 +2794,12 @@ pub mod heic {
         Broken(crate::util::error::Error),
     }
 
-    fn request(mut worker: Worker, path: &Path) -> std::result::Result<(Vec<u8>, u32, u32), Failure> {
+    fn request(mut worker: Worker, path: &Path, grid: bool) -> std::result::Result<(Vec<u8>, u32, u32), Failure> {
         let bytes = path.as_os_str().as_bytes();
-        let Ok(length) = u32::try_from(bytes.len()) else {
+        let Some(length) = u32::try_from(bytes.len()).ok().filter(|&length| length < GRID_REQUEST) else {
             return Err(Failure::Failed(format_err!("path too long for the heic decoder")));
         };
+        let length = if grid { length | GRID_REQUEST } else { length };
         let sent = worker.stdin.write_all(&length.to_le_bytes()).and_then(|()| worker.stdin.write_all(bytes));
         if sent.and_then(|()| worker.stdin.flush()).is_err() {
             return Err(Failure::Gone);
@@ -2788,7 +2809,7 @@ pub mod heic {
         };
         let (send, receive) = std::sync::mpsc::sync_channel(1);
         std::thread::spawn(move || {
-            let reply = read_reply(&mut stdout);
+            let reply = read_reply(&mut stdout, grid);
             let _ = send.send((stdout, reply));
         });
         // On a timeout dropping `worker` kills it, which ends the reader thread.
@@ -2848,12 +2869,12 @@ pub mod heic {
         }
     }
 
-    fn read_reply(stdout: &mut impl Read) -> Reply {
+    fn read_reply(stdout: &mut impl Read, grid: bool) -> Reply {
         let mut status = [0u8; 1];
         match stdout.read(&mut status) {
             Ok(0) | Err(_) => Reply::Gone,
             Ok(_) if status[0] == 1 => Reply::Refused,
-            Ok(_) if status[0] == 0 => match read_frame(stdout) {
+            Ok(_) if status[0] == 0 => match read_frame(stdout, grid) {
                 Ok(frame) => Reply::Frame(frame),
                 Err(error) => Reply::Broken(error),
             },
@@ -2861,14 +2882,14 @@ pub mod heic {
         }
     }
 
-    fn read_frame(stdout: &mut impl Read) -> Result<(Vec<u8>, u32, u32)> {
+    fn read_frame(stdout: &mut impl Read, grid: bool) -> Result<(Vec<u8>, u32, u32)> {
         let mut header = [0u8; 8];
         stdout.read_exact(&mut header).context("the heic decoder stopped early")?;
         let width = u32::from_le_bytes(header[..4].try_into().expect("four bytes"));
         let height = u32::from_le_bytes(header[4..].try_into().expect("four bytes"));
         let pixels = u64::from(width) * u64::from(height);
         ensure!(pixels > 0 && pixels <= MAX_HEIC_PIXELS, "decoded image exceeds the pixel limit");
-        let length = usize::try_from(pixels * 3).context("decoded image exceeds the pixel limit")?;
+        let length = if grid { GRID_BYTES } else { usize::try_from(pixels * 3).context("decoded image exceeds the pixel limit")? };
         let mut rgb = Vec::new();
         rgb.try_reserve_exact(length).map_err(|_| format_err!("out of memory for the decoded image"))?;
         stdout.take(length as u64).read_to_end(&mut rgb).context("read the decoded image")?;
@@ -3019,23 +3040,23 @@ pub mod heic {
 
     /// [`decode`] in this process.
     pub fn decode_in_process(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
-        decode_bytes(&crate::pipeline::decode::read_image_bytes(path).context("read heic")?)
+        decode_in_process_as(path, false)
     }
 
-    fn decode_bytes(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
-        let (mut rgb, width, height) = decode_rgbx(bytes)?;
-        let pixels = width as usize * height as usize;
-        for i in 1..pixels {
-            rgb.copy_within(i * 4..i * 4 + 3, i * 3);
-        }
-        rgb.truncate(pixels * 3);
-        rgb.shrink_to_fit();
-        Ok((rgb, width, height))
+    /// [`decode_grid`] in this process.
+    pub fn decode_grid_in_process(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
+        decode_in_process_as(path, true)
     }
 
-    /// The decoded frame as RGBX: four bytes a pixel, the fourth unused. Transparent pixels keep their colour (within
-    /// rounding), as `sips`'s BMP did, rather than being darkened toward black.
-    fn decode_rgbx(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
+    fn decode_in_process_as(path: &Path, grid: bool) -> Result<(Vec<u8>, u32, u32)> {
+        let bytes = crate::pipeline::decode::read_image_bytes(path).context("read heic")?;
+        decode_bytes(&bytes, grid)
+    }
+
+    /// The decoded frame as RGB. Transparent pixels keep their colour (within rounding), as `sips`'s BMP did, rather
+    /// than being darkened toward black. With `grid`, [`decode_grid`]'s samples instead: each sampled row is drawn alone
+    /// into one row of zeros, as the whole frame is drawn into zeros (a drawing blends with what is underneath).
+    fn decode_bytes(bytes: &[u8], grid: bool) -> Result<(Vec<u8>, u32, u32)> {
         let cg = graphics()?;
         let length = isize::try_from(bytes.len()).context("heic too large")?;
         // SAFETY: `bytes` is valid for `length` bytes; CFDataCreate copies them.
@@ -3093,20 +3114,22 @@ pub mod heic {
         let has_alpha = says_alpha && matches!(alpha, 1..=4 | 7);
         ensure!(w > 0 && h > 0 && (w as u64).saturating_mul(h as u64) <= MAX_HEIC_PIXELS, "decoded image exceeds the pixel limit");
 
-        let pixels = w * h;
+        let (columns, rows) = crate::pipeline::decode::dhash_grid(w, h);
+        let (bands, band, columns): (&[usize], usize, &[usize]) = if grid { (&rows, 1, &columns) } else { (&[0], h, &[]) };
         let mut rgb = Vec::new();
-        rgb.try_reserve_exact(pixels * 4).map_err(|_| format_err!("out of memory for the decoded image"))?;
-        rgb.resize(pixels * 4, 0u8);
+        rgb.try_reserve_exact(w * band * 4).map_err(|_| format_err!("out of memory for the decoded image"))?;
+        rgb.resize(w * band * 4, 0u8);
         // SAFETY: `srgb_name` is kCGColorSpaceSRGB, a built-in colour space.
         let Some(srgb) = Owned::new(unsafe { (cg.color_space_create_with_name)(cg.srgb_name) }) else {
             bail!("no sRGB colour space");
         };
-        // SAFETY: `rgb` holds `h` rows of `w * 4` bytes and outlives the context, which is released below.
+        // SAFETY: `rgb` holds `band` rows of `w * 4` bytes, is never reallocated, and outlives the context, which is
+        // released below.
         let Some(context) =
             Owned::new(unsafe { (cg.bitmap_context_create)(
                 rgb.as_mut_ptr().cast(),
                 w,
-                h,
+                band,
                 8,
                 w * 4,
                 srgb.0,
@@ -3115,22 +3138,53 @@ pub mod heic {
         else {
             bail!("could not create a drawing context");
         };
-        let rect = CGRect { x: 0.0, y: 0.0, width: w as f64, height: h as f64 };
-        // SAFETY: `context` draws into `rgb`; `image` is live.
-        unsafe { (cg.context_draw_image)(context.0, rect, image.0) };
+        let (mut samples, mut taken) = ([0u8; GRID_BYTES], 0);
+        for (i, &y) in bands.iter().enumerate() {
+            // Row `y` of the image lands on the context's top row; CoreGraphics counts y upward from the bottom.
+            let rect = CGRect { x: 0.0, y: (y + band) as f64 - h as f64, width: w as f64, height: h as f64 };
+            // SAFETY: `context` draws into `rgb`; `image` is live.
+            unsafe { draw(cg, context.0, image.0, rect, &mut rgb, i > 0, has_alpha) };
+            for x in columns {
+                samples[taken..taken + 3].copy_from_slice(&rgb[x * 4..x * 4 + 3]);
+                taken += 3;
+            }
+        }
         drop((context, srgb, image));
-        if has_alpha {
-            for pixel in rgb.as_chunks_mut::<4>().0 {
-                let a = u16::from(pixel[3]);
-                if a != 0 && a != 255 {
-                    for channel in &mut pixel[..3] {
-                        *channel = ((u16::from(*channel) * 255 + a / 2) / a).min(255) as u8;
-                    }
+        if grid {
+            return Ok((samples.to_vec(), w as u32, h as u32));
+        }
+        let pixels = w * h;
+        for i in 1..pixels {
+            rgb.copy_within(i * 4..i * 4 + 3, i * 3);
+        }
+        rgb.truncate(pixels * 3);
+        rgb.shrink_to_fit();
+        Ok((rgb, w as u32, h as u32))
+    }
+
+    /// Draws `image` at `rect` into `context`, whose pixels are `rgba` (cleared first if `clear`), and undoes the
+    /// premultiplied alpha.
+    ///
+    /// # Safety
+    /// `context` and `image` are live, and `context` draws into `rgba`.
+    #[inline(never)]
+    unsafe fn draw(cg: &Graphics, context: CFTypeRef, image: CFTypeRef, rect: CGRect, rgba: &mut [u8], clear: bool, has_alpha: bool) {
+        if clear {
+            rgba.fill(0);
+        }
+        // SAFETY: as the caller promises.
+        unsafe { (cg.context_draw_image)(context, rect, image) };
+        if !has_alpha {
+            return;
+        }
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            let a = u16::from(pixel[3]);
+            if a != 0 && a != 255 {
+                for channel in &mut pixel[..3] {
+                    *channel = ((u16::from(*channel) * 255 + a / 2) / a).min(255) as u8;
                 }
             }
         }
-
-        Ok((rgb, w as u32, h as u32))
     }
 
     #[cfg(test)]
@@ -3180,9 +3234,40 @@ pub mod heic {
                 assert_eq!(rgb.len(), 64 * 48 * 3);
                 assert!(rgb[0] > 150 && rgb[1] < 100, "colour survived: {:?}", &rgb[..3]);
                 let bytes = std::fs::read(&heic).unwrap();
-                assert_eq!(super::decode_bytes(&bytes).unwrap(), (rgb, width, height), "same frame from bytes");
+                assert_eq!(super::decode_bytes(&bytes, false).unwrap(), (rgb, width, height), "same frame from bytes");
             }
             assert!(super::decode(&dir.join("missing.heic")).is_err());
+            let _ = std::fs::remove_dir_all(dir);
+        }
+
+        #[test]
+        fn the_grid_is_the_frames_pixels_at_the_perceptual_hash_samples() {
+            let dir = scratch();
+            let png = dir.join("source.png");
+            let heic = dir.join("photo.heic");
+            for (width, height, alpha) in [(64, 48, false), (5, 3, false), (31, 97, false), (40, 90, true)] {
+                let image = gradient(width, height);
+                if alpha {
+                    // Rows of falling alpha: a row drawn over the one before it would come out changed.
+                    let rgba = image.data().as_chunks::<3>().0.iter().enumerate();
+                    let rgba = rgba.flat_map(|(i, p)| [p[0], p[1], p[2], (255 - i as u32 / width * 2) as u8]).collect();
+                    fileid_image::Image::from_raw(width, height, fileid_image::Layout::Rgba, rgba).unwrap().save(&png).unwrap();
+                } else {
+                    image.save(&png).unwrap();
+                }
+                if !sips(&["-s", "format", "heic"], &png, &heic) {
+                    continue;
+                }
+                let (rgb, w, h) = super::decode(&heic).unwrap();
+                let (samples, gw, gh) = super::decode_grid(&heic).unwrap();
+                assert_eq!((gw, gh), (w, h));
+                let (columns, rows) = crate::pipeline::decode::dhash_grid(w as usize, h as usize);
+                let rgb = &rgb;
+                let expected: Vec<u8> =
+                    rows.iter().flat_map(|y| columns.iter().flat_map(move |x| rgb[(y * w as usize + x) * 3..][..3].to_vec())).collect();
+                assert_eq!(samples, expected, "{width}x{height}");
+            }
+            assert!(super::decode_grid(&dir.join("missing.heic")).is_err());
             let _ = std::fs::remove_dir_all(dir);
         }
 
@@ -3242,7 +3327,7 @@ pub mod heic {
                 bytes.extend_from_slice(&h.to_le_bytes());
                 bytes.resize(9 + body, 7);
                 let mut stream = &bytes[..];
-                let reply = super::read_reply(&mut stream);
+                let reply = super::read_reply(&mut stream, false);
                 (reply, stream.len())
             };
             assert!(matches!(reply(0, 2, 1, 6), (super::Reply::Frame((rgb, 2, 1)), 0) if rgb == vec![7; 6]));
@@ -3250,9 +3335,16 @@ pub mod heic {
             assert!(matches!(reply(0, 2, 1, 5).0, super::Reply::Broken(_)), "short");
             assert!(matches!(reply(0, 0, 1, 0).0, super::Reply::Broken(_)), "empty");
             assert!(matches!(reply(0, 10_000, 10_000, 0).0, super::Reply::Broken(_)), "over the pixel limit, refused before allocating");
-            assert!(matches!(super::read_reply(&mut &[1u8][..]), super::Reply::Refused));
-            assert!(matches!(super::read_reply(&mut &[][..]), super::Reply::Gone));
-            assert!(matches!(super::read_reply(&mut &[9u8][..]), super::Reply::Broken(_)));
+            assert!(matches!(super::read_reply(&mut &[1u8][..], false), super::Reply::Refused));
+            assert!(matches!(super::read_reply(&mut &[][..], false), super::Reply::Gone));
+            assert!(matches!(super::read_reply(&mut &[9u8][..], false), super::Reply::Broken(_)));
+            let mut grid = vec![0u8];
+            grid.extend_from_slice(&4000u32.to_le_bytes());
+            grid.extend_from_slice(&3000u32.to_le_bytes());
+            grid.resize(9 + super::GRID_BYTES + 5, 7);
+            let mut stream = &grid[..];
+            assert!(matches!(super::read_reply(&mut stream, true), super::Reply::Frame((samples, 4000, 3000)) if samples.len() == super::GRID_BYTES));
+            assert_eq!(stream.len(), 5, "a grid reply is its samples, not the frame");
         }
 
         #[test]
@@ -3264,17 +3356,17 @@ pub mod heic {
             if sips(&["-s", "format", "heic"], &png, &heic) {
                 let bytes = std::fs::read(&heic).unwrap();
                 for cut in 0..bytes.len() {
-                    let _ = super::decode_bytes(&bytes[..cut]);
+                    let _ = super::decode_bytes(&bytes[..cut], false);
                 }
                 let mut flipped = bytes.clone();
                 for i in 0..flipped.len() {
                     flipped[i] ^= 0xFF;
-                    let _ = super::decode_bytes(&flipped);
+                    let _ = super::decode_bytes(&flipped, false);
                     flipped[i] ^= 0xFF;
                 }
             }
-            assert!(super::decode_bytes(b"").is_err());
-            assert!(super::decode_bytes(b"not an image at all").is_err());
+            assert!(super::decode_bytes(b"", false).is_err());
+            assert!(super::decode_bytes(b"not an image at all", false).is_err());
             let _ = std::fs::remove_dir_all(dir);
         }
     }

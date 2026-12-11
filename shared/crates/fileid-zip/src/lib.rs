@@ -90,3 +90,32 @@ pub fn inflate(input: &[u8], limit: usize) -> Result<(Vec<u8>, bool)> {
     out.truncate(pos.min(limit));
     Ok((out, finished && pos <= limit))
 }
+
+/// [`inflate`] that hands the output to `sink` in order as it is produced instead of returning it, holding only the
+/// 32 KiB match window and a 256 KiB buffer. The same bytes, the same result and the same errors.
+pub fn inflate_to(input: &[u8], limit: usize, sink: &mut dyn FnMut(&[u8])) -> Result<bool> {
+    const CHUNK: usize = 256 * 1024;
+    let room = limit
+        .checked_add(inflate::MIN_ROOM)
+        .ok_or(Error::TooLarge("inflate limit"))?;
+    let mut buffer = vec![0u8; room.min(inflate::WINDOW + CHUNK + inflate::MIN_ROOM)];
+    let mut inflater = inflate::Inflater::new();
+    let (mut used, mut base, mut pos) = (0, 0, 0);
+    loop {
+        let start = pos;
+        let end = buffer.len().min(room - base);
+        let (n, status) = inflater.run(&input[used..], true, &mut buffer[..end], &mut pos)?;
+        used += n;
+        sink(&buffer[start..pos.min(limit - base).max(start)]);
+        match status {
+            inflate::Status::Done => return Ok(base + pos <= limit),
+            inflate::Status::NeedInput => return Err(Error::Invalid("deflate stream ends early")),
+            inflate::Status::NeedOutput if end == room - base => return Ok(false),
+            inflate::Status::NeedOutput => {
+                buffer.copy_within(pos - inflate::WINDOW..pos, 0);
+                base += pos - inflate::WINDOW;
+                pos = inflate::WINDOW;
+            }
+        }
+    }
+}
