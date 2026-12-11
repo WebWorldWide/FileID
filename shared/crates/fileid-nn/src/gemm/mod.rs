@@ -274,6 +274,111 @@ pub fn pack_b_half(data: &[u16], k: usize, n: usize, rs: usize, cs: usize) -> Pa
 
 impl Packed {}
 
+/// Stored elements a streamed pack reads at a time.
+const STREAM_BLOCK: usize = 1 << 18;
+
+/// Whether [`pack_b_streamed`] can read a `k × n` weight with these strides in stored order.
+pub fn streams(k: usize, n: usize, rs: usize, cs: usize) -> bool {
+    (cs == 1 && rs == n) || (rs == 1 && cs == k)
+}
+
+/// [`pack_b`] reading the weight in blocks of whole stored rows: `read(start, block)` fills
+/// `block` with stored elements `start..start + block.len()`, so the whole weight is never held
+/// next to its panels. `block` is the caller's reusable read buffer. Needs [`streams`].
+pub fn pack_b_streamed<E>(
+    k: usize,
+    n: usize,
+    rs: usize,
+    cs: usize,
+    block: &mut Vec<f32>,
+    read: impl FnMut(usize, &mut [f32]) -> Result<(), E>,
+) -> Result<Packed, E> {
+    let panel = isa().nr();
+    let (mut data, start) = aligned(n.div_ceil(panel) * k * panel);
+    fill_b_streamed(&mut data[start..], k, n, rs, cs, panel, block, read)?;
+    Ok(Packed {
+        len: n,
+        depth: k,
+        panel,
+        store: Store::F32 { data, start },
+    })
+}
+
+/// [`pack_b_streamed`] for a half-precision weight, packed as [`pack_b_half`] packs it.
+pub fn pack_b_half_streamed<E>(
+    k: usize,
+    n: usize,
+    rs: usize,
+    cs: usize,
+    block: &mut Vec<u16>,
+    read: impl FnMut(usize, &mut [u16]) -> Result<(), E>,
+) -> Result<Packed, E> {
+    let panel = isa().nr();
+    let mut store = vec![0u16; n.div_ceil(panel) * k * panel];
+    fill_b_streamed(&mut store, k, n, rs, cs, panel, block, read)?;
+    Ok(Packed {
+        len: n,
+        depth: k,
+        panel,
+        store: Store::F16(store),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fill_b_streamed<T: Copy + Default + Send + Sync, E>(
+    out: &mut [T],
+    k: usize,
+    n: usize,
+    rs: usize,
+    cs: usize,
+    panel: usize,
+    block: &mut Vec<T>,
+    mut read: impl FnMut(usize, &mut [T]) -> Result<(), E>,
+) -> Result<(), E> {
+    assert!(streams(k, n, rs, cs), "a weight streamed in an order it is not stored in");
+    let per_panel = k * panel;
+    let out = &mut out[..n.div_ceil(panel) * per_panel];
+    block.reserve(STREAM_BLOCK.saturating_sub(block.len()));
+    if cs == 1 {
+        let rows = (STREAM_BLOCK / n.max(1)).clamp(1, k.max(1));
+        let mut p0 = 0;
+        while p0 < k {
+            let p1 = (p0 + rows).min(k);
+            block.resize((p1 - p0) * n, T::default());
+            read(p0 * n, block)?;
+            let src = Strided {
+                data: block,
+                rs: 1,
+                cs: n,
+            };
+            let per_chunk = pool::chunk_len(n.div_ceil(panel), 1);
+            pool::for_each_chunk_mut(out, per_chunk * per_panel, &|chunk_index, chunk| {
+                for (j, panel_data) in chunk.chunks_mut(per_panel).enumerate() {
+                    let slab = &mut panel_data[p0 * panel..p1 * panel];
+                    pack_panel(src, n, p1 - p0, panel, chunk_index * per_chunk + j, slab);
+                }
+            });
+            p0 = p1;
+        }
+    } else {
+        let rows = (STREAM_BLOCK / k.max(1) / panel).max(1) * panel;
+        let mut j0 = 0;
+        while j0 < n {
+            let j1 = (j0 + rows).min(n);
+            block.resize((j1 - j0) * k, T::default());
+            read(j0 * k, block)?;
+            let src = Strided {
+                data: block,
+                rs: k,
+                cs: 1,
+            };
+            pack_into(src, j1 - j0, k, panel, &mut out[j0 / panel * per_panel..]);
+            j0 = j1;
+        }
+    }
+    Ok(())
+}
+
 /// A full panel of `N` contiguous source columns per depth step, copied with a fixed size so the
 /// copies inline instead of calling `memmove` for every few bytes.
 fn copy_columns<T: Copy, const N: usize>(src: Strided<'_, T>, i0: usize, depth: usize, chunk: &mut [T]) -> bool {
@@ -750,6 +855,29 @@ pub fn gemm_a(a: Strided<'_>, m: usize, b: &Packed, c: &mut [f32], ldc: usize, e
     with_scratch(&SCRATCH_A, a, m, b.depth, mr, |packed| {
         gemm(packed, b, c, ldc, epilogue)
     });
+}
+
+/// Floats [`gemm_a_in`] packs `m` rows of `A` into for `b`.
+pub fn gemm_a_scratch_len(m: usize, b: &Packed) -> usize {
+    Packed::buffer_len(m, b.depth, isa_with(None, Some(b.panel)).mr())
+}
+
+/// [`gemm_a`] packing `A` into `scratch` (a recycled allocation whose contents do not matter),
+/// which it hands back, so the caller's session rather than the calling thread keeps it.
+pub fn gemm_a_in(
+    a: Strided<'_>,
+    m: usize,
+    b: &Packed,
+    c: &mut [f32],
+    ldc: usize,
+    epilogue: &Epilogue<'_>,
+    scratch: Vec<f32>,
+) -> Vec<f32> {
+    let mr = isa_with(None, Some(b.panel)).mr();
+    let mut packed = Packed::in_buffer(scratch, m, b.depth, mr);
+    pack_into(a, m, b.depth, mr, packed.panels_mut());
+    gemm(&packed, b, c, ldc, epilogue);
+    packed.into_buffer().unwrap_or_default()
 }
 
 thread_local! {
