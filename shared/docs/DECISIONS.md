@@ -6202,6 +6202,18 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 - Erasing the output type too (results as `Box<dyn Any>`): one more allocation and a downcast per task for the remaining 34 KB of `spawn_blocking_boxed` copies.
 - Drop glue (579 KB, half of it async state machines), `ipc::generated` codecs (one per type, inlined into the event and request enums), hashbrown's `reserve_rehash` per table type (103 KB) and std's backtrace symbolizer (about 145 KB, reachable from the default panic hook) are per-type or per-function code, not duplicates.
 
+## 2026-12-11 — After-scan groupings break ties on path, never on file id (`agent/take-order`)
+
+**Context.** File ids follow the order files finish scanning, which changes with thread timing. Related-take grouping (`take_proposals`) is greedy and anchored on each group's first file, and it ordered files with the same capture time by id, so RAW+JPEG pairs, bursts without sub-second times, folders copied without EXIF and duplicate copies could group differently from one scan of the same folder to the next.
+
+**Decision.**
+- Canonical order is capture time, then path, then id. Paths are unique in `files`, so the id never decides; it stays only as a total order. Path order is also the shooting order for camera-numbered files, so ties resolve the way the photographer took them. A content hash was not added to the key: identical content is deduplicated first, and the copy kept is the first by time, then path.
+- The same tie-break goes into every grouping where it was a one-line change: Find related tries, auto take groups (query order, kept copy, shot primary, shot order and therefore the adjacent-primary similarity), the Cleanup duplicate keeper (after name, modification time and path length) and look-alike anchors (equal counts now fall back to the lowest hash; the anchors come out of a `BTreeMap` and the sort is stable).
+- Face clustering and Organize Folders have the same dependence but need either an eval run (people) or a change near the digest-locked restructure code; they are in `NEXT.md`.
+
+**Measured.** 447-file Adlon copy (mixed set, a baseball burst with RAW+JPEG pairs), CLIP only, decode threads 1–16: base 2 distinct `take_proposals` dumps in 13 scans, branch 1 in 12. Branch against base: 28 groups / 194 files against 27 / 193; both differences are tie artifacts (which RAW or JPEG anchors a burst; which of 24 files with one shared timestamp anchors their group). Full regroup of a 75,200-file synthetic catalog, 15 alternating reps each at load 4–9: median 2,410 ms base, 2,359 ms branch (no slowdown; SQLite's sort for `ORDER BY created_at,path_text` costs less than the noise). Stripped engine 13,555,688 B both.
+
+**Consequence.** Stored proposals stay until their capture session changes (reruns redo only changed sessions); a redone session may group tied files differently once, then stays put. Saved Keep all / Skip choices are keyed by file ids and still apply to proposals with the same members.
 ## 2026-12-11 — Scan with models: the frame goes when the faces are done (`agent/model-frames`)
 
 **Attribution.** A scratch build counted frame bytes per worker stage every 50 ms during a scan of the 289-file Adlon copy with every fileid-nn model. At the footprint peak the 512 MB read-ahead budget was full: 81–121 MB of it in workers already past the face stage (waiting for the CLIP batch or a RAM++ session, the scan's slowest stage), 36–81 MB in workers waiting for the face stage, and 300–350 MB queued or decoding.

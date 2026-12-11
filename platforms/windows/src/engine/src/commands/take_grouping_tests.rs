@@ -285,3 +285,103 @@ fn a_negative_offset_is_refused() {
     let conn = crate::db::test_support::memory_db();
     assert!(proposals(&conn, &page_request("takeGroupProposals", -1, 10)).is_err());
 }
+
+type Shot = (&'static str, f64, Option<&'static str>, (f32, f32), u8);
+
+fn tied_library() -> Vec<Shot> {
+    let (a, b) = (20f32.to_radians(), 40f32.to_radians());
+    vec![
+        ("/shoot/x.jpg", 1000.0, Some("Phone A"), (1.0, 0.0), 1),
+        ("/shoot/y.jpg", 1000.0, Some("Phone A"), (a.cos(), a.sin()), 2),
+        ("/shoot/z.jpg", 1000.0, Some("Phone A"), (b.cos(), b.sin()), 3),
+        ("/shoot/p1.jpg", 5000.0, Some("Phone A"), (1.0, 0.0), 4),
+        ("/backup/p1.jpg", 5000.0, Some("Phone A"), (1.0, 0.0), 4),
+        ("/shoot/p2.jpg", 5010.0, Some("Phone A"), (0.96, 0.28), 5),
+        ("/cam1/IMG_1.jpg", 9000.0, Some("Camera A"), (1.0, 0.0), 6),
+        ("/cam2/IMG_1.jpg", 9000.0, Some("Camera B"), (1.0, 0.0), 7),
+        ("/cam1/IMG_2.jpg", 9030.0, Some("Camera A"), (0.98, 0.2), 8),
+        ("/raw/DSC1.ARW", 20000.0, Some("Camera A"), (1.0, 0.0), 9),
+        ("/raw/DSC1.JPG", 20000.0, Some("Camera A"), (1.0, 0.0), 10),
+        ("/raw/DSC2.JPG", 20000.0, Some("Camera A"), (0.95, 0.31), 11),
+    ]
+}
+
+fn grouped_in_id_order(order: &[usize]) -> Vec<(String, Vec<String>, String, u64, u64)> {
+    let shots = tied_library();
+    let mut conn = crate::db::test_support::memory_db();
+    for (position, &index) in order.iter().enumerate() {
+        let (path, time, camera, vector, content) = shots[index];
+        let id = position as i64 + 1;
+        conn.execute(
+            "INSERT INTO files(id,path_text,path_hash,size_bytes,created_at,modified_at,scanned_at,kind,extension,camera_model,content_hash) VALUES(?1,?2,?1,100,?3,10,0,'image','x',?4,?5)",
+            params![id, path, time, camera, vec![content]],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO clip_embeddings(file_id,embedding,model) VALUES(?1,?2,?3)",
+            params![id, blob(vector.0, vector.1), model()],
+        )
+        .unwrap();
+    }
+    rerun(&mut conn);
+    let paths: HashMap<i64, String> = conn
+        .prepare("SELECT id,path_text FROM files")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<fileid_sqlite::Result<_>>()
+        .unwrap();
+    let mut rows: Vec<(String, Vec<String>, String, u64, u64)> = conn
+        .prepare("SELECT relation,file_ids_json,evidence_json,similarity,captured_at FROM take_proposals")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get::<_, f64>(3)?, r.get::<_, f64>(4)?)))
+        .unwrap()
+        .map(|row| {
+            let (relation, ids, evidence, similarity, captured_at) = row.unwrap();
+            let mut members: Vec<String> =
+                fileid_json::from_str::<Vec<i64>>(&ids).unwrap().iter().map(|id| paths[id].clone()).collect();
+            members.sort();
+            (relation, members, evidence, similarity.to_bits(), captured_at.to_bits())
+        })
+        .collect();
+    rows.sort();
+    let shots = proposals(&conn, &request("takeGroupProposals")).unwrap().take_groups.unwrap();
+    for group in shots {
+        let primaries: Vec<String> = group.shots.iter().map(|s| paths[&s.primary_file_id].clone()).collect();
+        rows.push(("shots".into(), primaries, String::new(), 0, 0));
+    }
+    rows
+}
+
+#[test]
+fn proposals_do_not_depend_on_the_order_files_got_their_ids() {
+    let count = tied_library().len();
+    let forward: Vec<usize> = (0..count).collect();
+    let expected = grouped_in_id_order(&forward);
+    let members: Vec<&[String]> = expected.iter().filter(|row| row.0 != "shots").map(|row| row.1.as_slice()).collect();
+    assert_eq!(
+        members,
+        vec![
+            &["/backup/p1.jpg".to_string(), "/shoot/p2.jpg".into()][..],
+            &["/cam1/IMG_1.jpg".to_string(), "/cam1/IMG_2.jpg".into(), "/cam2/IMG_1.jpg".into()][..],
+            &["/raw/DSC1.ARW".to_string(), "/raw/DSC1.JPG".into(), "/raw/DSC2.JPG".into()][..],
+            &["/shoot/x.jpg".to_string(), "/shoot/y.jpg".into()][..],
+        ]
+    );
+    assert!(expected.iter().any(|row| row.1.first().map(String::as_str) == Some("/cam1/IMG_1.jpg") && row.0 == "repeatedAttempts"));
+    let mut orders = vec![forward.iter().rev().copied().collect::<Vec<_>>()];
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    for _ in 0..8 {
+        let mut order = forward.clone();
+        for index in (1..order.len()).rev() {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            order.swap(index, (state % (index as u64 + 1)) as usize);
+        }
+        orders.push(order);
+    }
+    for order in orders {
+        assert_eq!(grouped_in_id_order(&order), expected, "id order {order:?}");
+    }
+}
