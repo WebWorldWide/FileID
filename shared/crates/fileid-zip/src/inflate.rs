@@ -291,6 +291,8 @@ impl Inflater {
 
     /// Decodes from `input` into `out[*out_pos..]`, returning how many input bytes were used and why it stopped.
     /// `last_input` says no more input follows `input`.
+    // Inlined into `inflate_with` and its sink, the decode loop ran 14% more instructions on PNGs.
+    #[inline(never)]
     pub(crate) fn run(
         &mut self,
         input: &[u8],
@@ -838,9 +840,15 @@ mod tests {
             for limit in limits {
                 let whole = crate::inflate(&stream, limit);
                 let mut streamed = Vec::new();
-                let finished = crate::inflate_to(&stream, limit, &mut |part| streamed.extend_from_slice(part));
+                let hold = [0, 1, 40_000, usize::MAX][round % 4];
+                let finished = crate::inflate_with(&stream, limit, hold, &mut |buffer, base, ready| {
+                    let seen = streamed.len() - base;
+                    streamed.extend_from_slice(&buffer[seen..ready]);
+                    buffer[..ready].fill(0xA5);
+                    base + ready - hold.min(ready) / 2
+                });
                 match (whole, finished) {
-                    (Ok((want, want_finished)), Ok(got_finished)) => {
+                    (Ok((want, want_finished)), Ok((_, got_finished))) => {
                         assert!(
                             want == streamed && want_finished == got_finished,
                             "round {round} limit {limit}"
