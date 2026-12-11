@@ -130,7 +130,14 @@ fn round_u8(t: f32) -> u8 {
 /// Separable resampling one output row at a time: the vertical taps sum into an f32 row, then the horizontal taps
 /// round it to 8 bits. The sums run in the same order as a whole vertical pass followed by a whole horizontal one, so
 /// the output is the same; only the intermediate shrinks from `new_height` rows to one.
-fn resample<const C: usize>(src: &[u8], width: u32, height: u32, new_width: u32, new_height: u32, filter: Filter) -> Vec<u8> {
+fn resample<const C: usize>(
+    src: &[u8],
+    width: u32,
+    height: u32,
+    new_width: u32,
+    new_height: u32,
+    filter: Filter,
+) -> Vec<u8> {
     let vertical = taps(height, new_height, filter);
     let horizontal = taps(width, new_width, filter);
     let row_len = width as usize * C;
@@ -179,7 +186,9 @@ pub fn resize_pixels(
     if (width as usize).checked_mul(height as usize)?.checked_mul(channels)? != data.len() {
         return None;
     }
-    let new_len = (new_width as usize).checked_mul(new_height as usize)?.checked_mul(channels)?;
+    let new_len = (new_width as usize)
+        .checked_mul(new_height as usize)?
+        .checked_mul(channels)?;
     if width == 0 || height == 0 || new_width == 0 || new_height == 0 {
         return Some(vec![0; new_len]);
     }
@@ -199,7 +208,8 @@ impl Image {
     pub fn resize(&self, width: u32, height: u32, filter: Filter) -> Image {
         let layout = self.layout();
         let (w, h) = self.dimensions();
-        let data = resize_pixels(self.data(), w, h, layout, width, height, filter).expect("an image's pixels match its size");
+        let data =
+            resize_pixels(self.data(), w, h, layout, width, height, filter).expect("an image's pixels match its size");
         Image::from_raw(width, height, layout, data).expect("resampled buffer matches its size")
     }
 
@@ -324,7 +334,15 @@ mod tests {
     use super::*;
 
     /// The two-pass resampling `resample` replaced: a whole vertical pass into f32, then a whole horizontal pass.
-    fn two_pass(src: &[u8], width: u32, height: u32, channels: usize, new_width: u32, new_height: u32, filter: Filter) -> Vec<u8> {
+    fn two_pass(
+        src: &[u8],
+        width: u32,
+        height: u32,
+        channels: usize,
+        new_width: u32,
+        new_height: u32,
+        filter: Filter,
+    ) -> Vec<u8> {
         let row_len = width as usize * channels;
         let t = taps(height, new_height, filter);
         let mut tmp = vec![0.0f32; row_len * new_height as usize];
@@ -337,7 +355,10 @@ mod tests {
         }
         let t = taps(width, new_width, filter);
         let mut out = vec![0u8; new_width as usize * new_height as usize * channels];
-        for (row, dst) in tmp.chunks_exact(row_len).zip(out.chunks_exact_mut(new_width as usize * channels)) {
+        for (row, dst) in tmp
+            .chunks_exact(row_len)
+            .zip(out.chunks_exact_mut(new_width as usize * channels))
+        {
             for (x, px) in dst.chunks_exact_mut(channels).enumerate() {
                 let mut acc = [0.0f32; 4];
                 for (i, &w) in t.weights[x * t.stride..][..t.count[x]].iter().enumerate() {
@@ -373,9 +394,15 @@ mod tests {
             };
             let layout = layouts[case % 4];
             let filter = filters[(case / 4) % 4];
-            let data: Vec<u8> = (0..w as usize * h as usize * layout.channels()).map(|_| next() as u8).collect();
+            let data: Vec<u8> = (0..w as usize * h as usize * layout.channels())
+                .map(|_| next() as u8)
+                .collect();
             let got = resize_pixels(&data, w, h, layout, nw, nh, filter).unwrap();
-            let want = if (nw, nh) == (w, h) { data.clone() } else { two_pass(&data, w, h, layout.channels(), nw, nh, filter) };
+            let want = if (nw, nh) == (w, h) {
+                data.clone()
+            } else {
+                two_pass(&data, w, h, layout.channels(), nw, nh, filter)
+            };
             assert_eq!(got, want, "{w}x{h} -> {nw}x{nh} {layout:?} {filter:?}");
             let image = Image::from_raw(w, h, layout, data).unwrap();
             assert_eq!(image.resize(nw, nh, filter).data(), &want[..]);
@@ -385,8 +412,13 @@ mod tests {
     #[test]
     fn resize_pixels_checks_the_buffer_size() {
         assert!(resize_pixels(&[0; 11], 2, 2, Layout::Rgb, 1, 1, Filter::Triangle).is_none());
-        assert_eq!(resize_pixels(&[], 0, 3, Layout::Rgb, 2, 1, Filter::Triangle), Some(vec![0; 6]));
-        assert_eq!(resize_pixels(&[7; 12], 2, 2, Layout::Rgb, 0, 5, Filter::Triangle), Some(Vec::new()));
+        assert_eq!(
+            resize_pixels(&[], 0, 3, Layout::Rgb, 2, 1, Filter::Triangle),
+            Some(vec![0; 6])
+        );
+        assert_eq!(
+            resize_pixels(&[7; 12], 2, 2, Layout::Rgb, 0, 5, Filter::Triangle),
+            Some(Vec::new())
+        );
     }
 }
-
