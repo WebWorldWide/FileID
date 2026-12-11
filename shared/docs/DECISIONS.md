@@ -6155,3 +6155,21 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 **Result.** The ARW scan without models: peak 489 → 155 MB, wall 3.60 → 2.98 s, user CPU 31.7 → 26.9 s (medians of 8 pairs). Mixed photos with models: engine peak 4,176 → 3,899 MB; wall and CPU within noise (`STATE.md`).
 
 **Cost.** The stripped engine grew by one 16 KiB `__TEXT` page (14,150,744 → 14,167,248 B; `__text` +13,056 B). Nearly all of it is the sampled decode and the hash-only plumbing; the resize rework is +36 B net.
+
+## 2026-12-11 — Hash-only PNG and HEIC: rows streamed from a windowed inflate, HEIC grids drawn by the worker (`agent/hash-only-more`)
+
+**Context.** After `agent/jpeg-buffers`, a scan without models decoded only JPEGs for their 72-pixel hash. PNGs and HEICs were still decoded whole. The phone folder's peak was about 1.9 GB, most of it HEIC worker replies and whole frames. `ocr_gate` also forced whole frames for every non-camera PNG, but on macOS and Linux `shell::ocr::recognize` is a stub that reads nothing.
+
+**Decisions.**
+- `fileid_zip::inflate_to` keeps the resumable inflater's 32 KiB history in a 288 KiB buffer and passes each new piece of output to a sink. Output and errors are equal to `inflate` at every limit (400 random rounds, corrupt streams included).
+- The PNG decoder has one row loop (`Parsed::rows`). Chunk parsing and limits are shared by the full decode and the sampled decode, so both accept and refuse the same files. The old error order is kept: an inflate error first, then a short stream, then a bad filter.
+- A full decode of an 8-bit grey/RGB(A) PNG that is not interlaced appends each row to the frame and unfilters it there, which replaces the whole-stream buffer and its compaction. The other cases expand each row from a two-row buffer. This was chosen over keeping the old whole-buffer path next to the streamed one: that version cost one 16 KiB `__TEXT` page. The streamed version uses 21% less peak on 16-bit files, but runs 3.4% more instructions, because it copies each row out of the inflate window.
+- HEIC grids are drawn in the worker. A grid request sets bit 31 of the path length, so the protocol stays one frame per request. ImageIO draws each sampled row into a one-row bitmap context whose origin puts that row at the top. Each row must be cleared first, because CoreGraphics composites onto what is already there: drawing over the previous row changed one alpha HEIC's hash. With rows cleared, all 3,456 Adlon HEICs give grids equal to their frames' pixels.
+- `shell::ocr::READS_PIXELS` says whether `recognize` can use a frame (Windows only). Where it cannot, `ocr_gate` no longer turns a hash-only decode into a whole one.
+- Size was held to the page: `__text` grew 1,984 B, inside `__TEXT`'s slack, so the stripped engine is unchanged at 14,167,256 B. This took several steps:
+  - `dhash_grid` and the worker selection (`heic::decode_as`) are out of line, so each has a single copy.
+  - The row-drawing loop calls one out-of-line `draw`, so LLVM does not duplicate it for every alpha and grid case.
+  - The `decode_png_samples` call shares `into_rgb` with the full decode.
+
+**Not taken.** Exact-size or per-worker RAW preview reads (see `STATE.md`); a fused copy-and-unfilter, which would win back the 16-bit copy but needs a second unfilter in `__text`, where no room is left.
+

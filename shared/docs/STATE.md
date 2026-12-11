@@ -1,5 +1,38 @@
 # FileID — State
 
+## 2026-12-11 — PNG and HEIC in hash-only scans: phone-folder peak −58%, wall −29% (`agent/hash-only-more`)
+
+- **Changes.**
+  - `fileid_zip::inflate_to` inflates through a 288 KiB window and hands each piece of output to a callback.
+  - `fileid_image::decode_png_samples` streams the PNG two rows at a time and keeps only the requested pixels. It accepts and refuses exactly what `decode` does, with the same errors.
+  - `png::decode` streams too, through the same row loop. Rows of 8-bit grey/RGB(A) images that are not interlaced are unfiltered in place in the frame, so the inflated stream is never held whole.
+  - HEIC on macOS: the worker takes a grid request (bit 31 of the path length) and replies with the 72 sampled pixels. ImageIO draws each sampled row into a one-row context, cleared to zeros first, because a drawing blends with what is underneath. That blending showed up as a different hash on one alpha HEIC until rows were cleared.
+  - `decode_image_phash_with` now returns a hash and an empty frame for an upright PNG and, on macOS, a HEIC.
+  - `shell::ocr::READS_PIXELS` is false on macOS and Linux, where `recognize` is a stub. `ocr_gate` no longer forces whole-frame decodes of screenshots there.
+- **Measured** (M1 Pro; isolated scans of Adlon copies, no models; alternating pairs; `phys_footprint` peak includes HEIC workers):
+
+  | | base (main 0bdc4fed2) | branch |
+  |---|---:|---:|
+  | phone folder (765 files: 477 HEIC, 230 PNG), 7 pairs (load 2.6–12.7): peak, median | 1,898 MB | 802 MB (lower 7/7) |
+  | — engine-only peak, median | 876 MB | 232 MB (lower 7/7) |
+  | — wall, median | 57.06 s | 40.67 s (lower 7/7) |
+  | — user CPU, median | 3.31 s | 2.47 s (lower 6/7; +0.21 s in one, worse) |
+  | — system CPU, median | 5.63 s | 1.02 s (lower 7/7) |
+  | ARW folder (723 files), 7 pairs (load 3.7–12.7): peak, median | 162 MB | 162 MB (lower 3/7, higher 4/7 by 3–26 MB) |
+  | — wall / user / system, median | 3.01 / 26.94 / 0.76 s | 2.98 / 26.93 / 0.77 s (noise both ways) |
+  | Engine, stripped | 14,167,256 B | 14,167,256 B (`__text` +1,984 B, inside the page slack) |
+
+  The ARW folder decodes only JPEGs, which this branch does not touch.
+- **Full PNG decode** (no scan path without models uses it now). Measured with an old/new harness, 3 runs each:
+  - 230 phone PNGs: wall and user equal; instructions 16.55G against 16.57–16.60G.
+  - 13 palette PNGs: wall and user equal; instructions +0.6%.
+  - 117 16-bit PNGs: wall 1.90 s for both. Peak is 116 MB against 147 MB, but instructions are +3.4% (16.76G against 16.21G) and user CPU is +0.01 s (worse). The cost is the copy from the inflate window into the row, which the whole-buffer inflate avoided.
+- **Same results.**
+  - All 1,461 Adlon PNGs and 313 synthetic variants (interlaced, palette, 1–16-bit grey, tRNS, 16-bit alpha): new frames are equal to the old decoder's, and the samples are equal to the frame's pixels.
+  - Fuzzing (about 11,000 mutated files): every file is accepted or refused alike, with the same error. The exception is a broken signature, which the engine never sends to the PNG decoder.
+  - All 3,456 Adlon HEICs: the worker's grid is equal to its frame's pixels at the grid.
+  - Catalog dumps are identical for the phone folder, all PNGs, all HEICs (3,452 hashes) and every benchmark scan.
+- **Not done.** RAW preview reads already reserve a power-of-two size class and touch only the preview's length. Sizing them exactly would leave blocks of every size in malloc's large cache, which is what `read_head` avoids. A per-worker buffer would hold the same 8 MiB a worker and save only the zero-fill. Neither lowers the peak, and there was no `__TEXT` room for the code.
 ## 2026-12-11 — JPEG decoding in scans: hash-only decodes with no models, peak −68%; resizes stop copying frames (`agent/jpeg-buffers`)
 
 - **Where the memory went.** A `MallocStackLogging` snapshot was taken at the peak of the 723-file ARW scan without models (440 MB). It held 9 frame-class blocks of 32 MiB + 16 KiB (302 MB of half-scale previews) and 8 preview-read blocks of 8 MiB (67 MB). Without models, only the perceptual hash reads a frame, and it reads 72 pixels. With models, CLIP and RAM++ each copied the whole frame before resizing it, and the resize kept a full f32 vertical pass.
