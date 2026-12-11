@@ -182,7 +182,7 @@ pub(crate) async fn handle_deep_analyze_file(
             .map_err(Error::from)
             .and_then(|loaded| loaded)
     };
-    let on_token = move |chunk: &str| {
+    let mut on_token = move |chunk: &str| {
             // try_send + drop-on-overflow: tokens can fire 50+/sec and spawning an awaiting send per token would pile
             // up tasks if the sink filled; the UI gets the next chunk a few ms later.
             append_caption_chunk(&caption_buf_cb, chunk);
@@ -218,10 +218,10 @@ pub(crate) async fn handle_deep_analyze_file(
             Err(format_err!(SOURCE_CHANGED))
         }
         (SingleFileBackend::Cli(runner), Ok(context)) => {
-            analyze_file(db, runner, file_id, &model_kind, AnalyzeMode::Both, cancel.clone(), context, on_token).await
+            analyze_file(db, runner, file_id, &model_kind, AnalyzeMode::Both, cancel.clone(), context, &mut on_token).await
         }
         (SingleFileBackend::Server(server), Ok(context)) => {
-            analyze_file_via_server(db, server, file_id, &model_kind, AnalyzeMode::Both, cancel.clone(), context, on_token, None).await
+            analyze_file_via_server(db, server, file_id, &model_kind, AnalyzeMode::Both, cancel.clone(), context, &mut on_token, None).await
         }
     };
     if let SingleFileBackend::Server(server) = backend
@@ -917,7 +917,7 @@ async fn run_deep_analyze_batch(
         let last_emit = Arc::new(Mutex::new(Instant::now().checked_sub(Duration::from_millis(500)).unwrap_or_else(Instant::now)));
         let caption_buf_cb = caption_buf.clone();
         let last_emit_cb = last_emit.clone();
-        let on_token = move |chunk: &str| {
+        let mut on_token = move |chunk: &str| {
             append_caption_chunk(&caption_buf_cb, chunk);
             let now = Instant::now();
             let should_emit = {
@@ -989,7 +989,7 @@ async fn run_deep_analyze_batch(
                 mode,
                 cancel.clone(),
                 &context,
-                on_token,
+                &mut on_token,
                 scope.as_ref(),
             )
             .await
@@ -1002,7 +1002,7 @@ async fn run_deep_analyze_batch(
                 mode,
                 cancel.clone(),
                 &context,
-                on_token,
+                &mut on_token,
                 scope.as_ref(),
             )
             .await
