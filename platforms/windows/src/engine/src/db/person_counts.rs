@@ -29,19 +29,21 @@ pub fn persons_of_files(conn: &Connection, file_ids: &[i64]) -> fileid_sqlite::R
     Ok(out)
 }
 
+/// A person whose representative face is gone gets the face clustering would pick: best quality, then path and box, so
+/// the choice does not depend on the order files were scanned. Binds `?1` (person id).
+pub const REPRESENTATIVE_FALLBACK: &str = "UPDATE persons SET representative_face_id = \
+     (SELECT fp.id FROM face_prints fp JOIN files f ON f.id = fp.file_id WHERE fp.person_id = ?1 \
+      ORDER BY COALESCE(fp.face_quality, 0) DESC, f.path_text, fp.bbox, fp.id LIMIT 1) \
+     WHERE id = ?1 AND (representative_face_id IS NULL OR representative_face_id NOT IN \
+     (SELECT id FROM face_prints WHERE person_id = ?1))";
+
 pub fn reconcile(conn: &Connection, person_ids: &[i64]) -> fileid_sqlite::Result<()> {
     for pid in person_ids {
         conn.execute(
             &format!("UPDATE persons SET file_count = {COUNT} WHERE id = ?1"),
             params![pid],
         )?;
-        conn.execute(
-            "UPDATE persons SET representative_face_id = \
-             (SELECT id FROM face_prints WHERE person_id = ?1 ORDER BY id LIMIT 1) \
-             WHERE id = ?1 AND (representative_face_id IS NULL OR representative_face_id NOT IN \
-             (SELECT id FROM face_prints WHERE person_id = ?1))",
-            params![pid],
-        )?;
+        conn.execute(REPRESENTATIVE_FALLBACK, params![pid])?;
     }
     Ok(())
 }

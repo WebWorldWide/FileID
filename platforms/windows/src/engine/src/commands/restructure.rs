@@ -801,7 +801,7 @@ fn plan_large_library_in_with_cancel(
                         r.confidence,r.reason,r.content_hash,r.size_bytes,r.file_ref,r.modified_at
                  FROM raw_moves r JOIN folder_tiers t ON t.folder=r.source_folder
                  WHERE t.tier <> 'Anchor'
-                 ORDER BY r.seq",
+                 ORDER BY r.source",
             )?;
             let rows = stmt.query_map([], |row| {
                 Ok(IpcMove {
@@ -1683,6 +1683,10 @@ pub(crate) async fn handle_apply_restructure(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "restructure_order_tests.rs"]
+mod order_tests;
 
 #[cfg(test)]
 mod tests {

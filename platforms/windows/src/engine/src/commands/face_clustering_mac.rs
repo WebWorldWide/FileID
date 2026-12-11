@@ -297,6 +297,10 @@ fn load_partition(conn: &Connection, space: &Space, skip: &HashSet<i64>, min_qua
             revision,
         });
     }
+    // Ids follow the order scans finish; clustering, ties and new person ids follow path and box order instead.
+    let mut faces: Vec<(FaceRow, Snapshot)> = partition.rows.drain(..).zip(partition.snapshots.drain(..)).collect();
+    faces.sort_unstable_by(|(_, a), (_, b)| a.path.cmp(&b.path).then_with(|| a.bbox.cmp(&b.bbox)).then_with(|| a.id.cmp(&b.id)));
+    (partition.rows, partition.snapshots) = faces.into_iter().unzip();
     Ok(partition)
 }
 
@@ -697,17 +701,9 @@ fn partition_protected(
         if !remainder.is_empty() {
             buckets.push(remainder);
         }
-        for face in &alone {
-            if let Some(&dense) = dense_by_face.get(face) {
-                buckets.push(vec![dense]);
-            }
-        }
+        buckets.extend(in_dense_order(&alone, &dense_by_face).into_iter().map(|dense| vec![dense]));
     }
-    for face in &ownerless {
-        if let Some(&dense) = dense_by_face.get(face) {
-            buckets.push(vec![dense]);
-        }
-    }
+    buckets.extend(in_dense_order(&ownerless, &dense_by_face).into_iter().map(|dense| vec![dense]));
     for members in raw.values() {
         let kept: Vec<usize> = members
             .iter()
@@ -723,7 +719,7 @@ fn partition_protected(
     }
     let mut clusters = BTreeMap::new();
     for (id, mut members) in buckets.into_iter().enumerate() {
-        members.sort_by_key(|dense| face_ids[*dense]);
+        members.sort_unstable();
         clusters.insert(id, members);
     }
     let mut faces: HashSet<i64> = bucket_owner.keys().copied().collect();
@@ -733,6 +729,12 @@ fn partition_protected(
     }
     faces.retain(|face| !excluded.contains(face) && dense_by_face.contains_key(face));
     Protected { clusters, faces }
+}
+
+fn in_dense_order(faces: &BTreeSet<i64>, dense_by_face: &HashMap<i64, usize>) -> Vec<usize> {
+    let mut dense: Vec<usize> = faces.iter().filter_map(|face| dense_by_face.get(face).copied()).collect();
+    dense.sort_unstable();
+    dense
 }
 
 fn suppress(
@@ -984,7 +986,8 @@ fn apply(tx: &Connection, clusters: &[Planned], pool: &HashSet<i64>, preserved: 
     }
     tx.execute("UPDATE persons SET file_count=(SELECT COUNT(DISTINCT file_id) FROM face_prints WHERE person_id=persons.id AND COALESCE(excluded,0)=0)", [])?;
     tx.execute(
-        "UPDATE persons SET representative_face_id=(SELECT id FROM face_prints WHERE person_id=persons.id ORDER BY id LIMIT 1) \
+        "UPDATE persons SET representative_face_id=(SELECT fp.id FROM face_prints fp JOIN files f ON f.id=fp.file_id WHERE fp.person_id=persons.id \
+           ORDER BY COALESCE(fp.face_quality,0) DESC,f.path_text,fp.bbox,fp.id LIMIT 1) \
          WHERE representative_face_id IS NULL OR representative_face_id NOT IN (SELECT id FROM face_prints WHERE person_id=persons.id)",
         [],
     )?;
