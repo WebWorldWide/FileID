@@ -117,6 +117,13 @@ impl Ctx {
         }
     }
 
+    /// Recycles the argument's buffer if it is owned.
+    pub fn reclaim(&mut self, arg: Arg<'_>) {
+        if let Arg::Own(t) = arg {
+            self.recycle(t);
+        }
+    }
+
     pub fn recycle(&mut self, tensor: Tensor) {
         if let Data::F32(v) = tensor.data
             && v.capacity() >= 1024
@@ -681,10 +688,25 @@ impl Op {
         }
     }
 
+    /// Runs the operator. Owned inputs it did not reuse go back to `ctx` for later outputs, so a
+    /// session's runs reuse its buffers instead of returning them to the allocator.
     pub fn run(
         &self,
         ctx: &mut Ctx,
         mut args: Vec<Option<Arg<'_>>>,
+        out: &[(DType, Vec<usize>)],
+    ) -> Result<Vec<Tensor>> {
+        let result = self.run_args(ctx, &mut args, out);
+        for arg in args.into_iter().flatten() {
+            ctx.reclaim(arg);
+        }
+        result
+    }
+
+    fn run_args(
+        &self,
+        ctx: &mut Ctx,
+        args: &mut Vec<Option<Arg<'_>>>,
         out: &[(DType, Vec<usize>)],
     ) -> Result<Vec<Tensor>> {
         let take = |args: &mut Vec<Option<Arg<'_>>>, i: usize| -> Result<()> {
@@ -695,7 +717,7 @@ impl Op {
             );
             Ok(())
         };
-        take(&mut args, 0)?;
+        take(args, 0)?;
         let shape = || out[0].1.clone();
         let single = |t: Tensor| Ok(vec![t]);
         macro_rules! arg {
@@ -753,7 +775,7 @@ impl Op {
             }
             Op::Linear(w) => single(w.run(ctx, arg!(0), shape())?),
             Op::Conv(w) if w.residual => {
-                take(&mut args, 1)?;
+                take(args, 1)?;
                 let mut z = args[1].take();
                 if let Some(r) = z.as_ref().filter(|r| r.t().shape != out[0].1) {
                     let mut zeros = ctx.alloc(crate::tensor::numel(&out[0].1));
@@ -786,7 +808,7 @@ impl Op {
                 single(layout::pad(ctx, arg!(0), &pads, axes.as_deref(), value, shape())?)
             }
             Op::LayerNorm { axis, epsilon } => {
-                let mut it = args.into_iter();
+                let mut it = std::mem::take(args).into_iter();
                 let x = it
                     .next()
                     .flatten()
@@ -836,7 +858,14 @@ impl Op {
             Op::Slice { attrs } => {
                 let known: Vec<Option<Known>> = args
                     .iter()
-                    .map(|a| a.as_ref().map(|a| Known::Const(Arc::new(a.t().clone()))))
+                    .enumerate()
+                    .map(|(i, a)| {
+                        let a = a.as_ref()?;
+                        Some(match i {
+                            0 => Known::Meta(a.t().dtype(), a.t().shape.clone()),
+                            _ => Known::Const(Arc::new(a.t().clone())),
+                        })
+                    })
                     .collect();
                 let x = arg!(0);
                 let params = layout::slice_params(attrs.as_ref(), &known, &x.shape)?;

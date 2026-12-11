@@ -363,6 +363,11 @@ impl ModelStack {
         Self::load_default(worker_count)
     }
 
+    /// RAM++ runs on fileid-nn (the Mac adapters' MLX copy fills neither field), the slowest stage of a CPU scan.
+    fn ram_plus_on_cpu(&self) -> bool {
+        self.ram_plus.is_some() || self.ram_plus_batch.is_some()
+    }
+
     pub fn empty() -> Self {
         Self {
             arcface: None,
@@ -540,7 +545,7 @@ const TWIN_RECLAIM_LIMIT: u32 = 2;
 
 /// At most pool-1 workers may wait for a twin: a copy can reach a worker before its owner (still decoding), and with every worker waiting nothing would pick the owner up until the waits ran out.
 struct TwinWaiters {
-    waiting: std::sync::atomic::AtomicUsize,
+    waiting: AtomicUsize,
     limit: usize,
 }
 
@@ -548,7 +553,7 @@ struct TwinWaiting(Arc<TwinWaiters>);
 
 impl TwinWaiters {
     fn new(workers: usize) -> Arc<Self> {
-        Arc::new(Self { waiting: std::sync::atomic::AtomicUsize::new(0), limit: workers.saturating_sub(1) })
+        Arc::new(Self { waiting: AtomicUsize::new(0), limit: workers.saturating_sub(1) })
     }
 
     fn enter(self: &Arc<Self>) -> Option<TwinWaiting> {
@@ -818,7 +823,13 @@ impl Tagger {
                     }
                     // Models load on the first file that needs them; if they can't, no file is written as analysed: the scan stops and reports why.
                     let loaded = worker_models_cell
-                        .get_or_init(|| async { source.get().await.map(worker_models) })
+                        .get_or_init(|| async {
+                            let models = source.get().await?;
+                            if models.ram_plus_on_cpu() {
+                                budget.limit(CPU_RAM_PLUS_PREDECODE_BYTES);
+                            }
+                            Some(worker_models(models))
+                        })
                         .await
                         .clone();
                     let Some(WorkerModels { models, vision_sem, clip_sem }) = loaded else {
@@ -1073,9 +1084,14 @@ impl PreDecoded {
     }
 }
 
+/// Read-ahead once RAM++ runs on fileid-nn, the scan's slowest stage: the decoders keep any budget full, so 768 MB of
+/// frames waited for a session and set the peak footprint. 512 MB cut the peak 500–700 MB at the same wall time; 384 MB
+/// was 0.3–1.3 s slower and 192 MB 4–6 s (DECISIONS 2026-12-10).
+const CPU_RAM_PLUS_PREDECODE_BYTES: usize = 512 * 1024 * 1024;
+
 /// Byte-weighted read-ahead budget: decoders reserve their heap peak (the full capacity for an uncertain codec) before any full-frame allocation, then shrink to retained RGB bytes.
 struct PredecodeBudget {
-    capacity: usize,
+    capacity: AtomicUsize,
     used: Mutex<usize>,
     freed: crate::util::sync::Condvar,
 }
@@ -1083,10 +1099,16 @@ struct PredecodeBudget {
 impl PredecodeBudget {
     fn new(capacity: usize) -> Arc<Self> {
         Arc::new(Self {
-            capacity,
+            capacity: AtomicUsize::new(capacity),
             used: Mutex::new(0),
             freed: crate::util::sync::Condvar::new(),
         })
+    }
+
+    /// Lowers the capacity to at most `bytes`; frames already reserved keep theirs, and new reservations wait until
+    /// the total fits again.
+    fn limit(&self, bytes: usize) {
+        self.capacity.fetch_min(bytes, Ordering::AcqRel);
     }
 
     /// Blocks the decoder thread until `bytes` fit; a frame larger than the budget clamps to capacity so it is admitted alone instead of deadlocking. `None` if the scan is cancelled.
@@ -1095,7 +1117,7 @@ impl PredecodeBudget {
         bytes: usize,
         coord: &ScanCoordinator,
     ) -> Option<PredecodeBudgetGuard> {
-        let bytes = bytes.min(self.capacity);
+        let bytes = bytes.min(self.capacity());
         let mut used = self.used.lock();
         loop {
             if coord.is_cancelled() {
@@ -1103,7 +1125,7 @@ impl PredecodeBudget {
             }
             if used
                 .checked_add(bytes)
-                .is_some_and(|total| total <= self.capacity)
+                .is_some_and(|total| total <= self.capacity())
             {
                 break;
             }
@@ -1120,7 +1142,7 @@ impl PredecodeBudget {
     }
 
     fn capacity(&self) -> usize {
-        self.capacity
+        self.capacity.load(Ordering::Acquire)
     }
 
     fn release(&self, bytes: usize) {
@@ -1137,7 +1159,7 @@ struct PredecodeBudgetGuard {
 
 impl PredecodeBudgetGuard {
     fn shrink_to(&mut self, bytes: usize) -> bool {
-        let bytes = bytes.min(self.budget.capacity);
+        let bytes = bytes.min(self.budget.capacity());
         if bytes > self.bytes {
             return false;
         }
@@ -2958,6 +2980,25 @@ mod tests {
             started.elapsed() >= Duration::from_millis(100),
             "third acquire must have blocked on the full budget"
         );
+        releaser.join().unwrap();
+    }
+
+    #[test]
+    fn a_limited_budget_admits_new_frames_only_once_held_ones_fit_under_it() {
+        let coord = ScanCoordinator::new();
+        let budget = PredecodeBudget::new(100);
+        let held = budget.acquire(80, &coord).expect("fits the full budget");
+        budget.limit(50);
+        budget.limit(90);
+        assert_eq!(budget.capacity(), 50, "a limit never raises the capacity");
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(held);
+        });
+        let started = std::time::Instant::now();
+        let whole = budget.acquire(100, &coord).expect("clamped to the new capacity once the held frame is gone");
+        assert!(started.elapsed() >= Duration::from_millis(100), "waited for the held frame");
+        assert_eq!(whole.bytes, 50);
         releaser.join().unwrap();
     }
 

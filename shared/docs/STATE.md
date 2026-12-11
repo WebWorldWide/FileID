@@ -1,5 +1,24 @@
 # FileID — State
 
+## 2026-12-10 — Scan with models: peak footprint −15%, wall −4%, CPU −3% (`agent/model-footprint`)
+
+- **Where the GB went** (plain engine, isolated scan of a 289-file Adlon copy with every fileid-nn model installed; `heap`/`malloc_history` with MallocStackLogging 45 s in, 4.0 GB footprint). Weights are loaded once per model and shared by every session (`inference.rs` compiled-model cache), not copied per worker and not widened: RAM++ keeps its f16 weights half (627 MB packed + a 228 MB f32 label table), MobileCLIP 341 MB, CLIP text 152 MB + 96 MB of constants, BGE 54 MB. The rest: per-thread GEMM packing scratch grown to the largest product and kept by every pool thread (552 MB in 20 blocks), decoded frames waiting for RAM++ (the 768 MB read-ahead was always full), JPEG decoder buffers (477 MB, `fileid-jpeg`, not touched), HEIC worker replies (209 MB), and about 1.1 GB of freed blocks in malloc's large cache, mostly fileid-nn: every RAM++ run allocated and freed 680 blocks (2.2 GB), and loading a model held each weight unpacked next to its panels.
+- **Changes.** `fileid-nn`: an operator's owned inputs it did not reuse go back to the session's buffer pool (RAM++ per run: 680 → 3 large allocations, outputs identical); `Slice` no longer clones its data input to compute bounds; a `Linear` product packs its activations into a session buffer instead of a per-thread one; weights of 1 MiB or more are left on disk at parse and packed a 256 Ki-element block at a time straight from the file. Load footprint (single model, `MallocLargeCache` on): RAM++ 1,222 → 920 MB, MobileCLIP 642 → 361, CLIP text 363 → 249; load time 0.19–0.41 → 0.07–0.28 s. Engine: once RAM++ runs on fileid-nn the scan's read-ahead budget drops from 768 to 512 MB.
+- **Measured** (M1 Pro, 5 alternating pairs, load 2–13; engine `phys_footprint` peak from `time -l`, tree = engine plus HEIC workers sampled every 50 ms):
+
+  | | base (`agent/integrate-11` 8cf2a155) | branch |
+  |---|---:|---:|
+  | Peak footprint, median | 4,928 MB | 4,181 MB (lower 5/5) |
+  | Peak footprint incl. workers, median | 5,150 MB | 4,465 MB (lower 5/5) |
+  | Wall, median | 67.8 s | 64.8 s (lower 5/5) |
+  | User CPU, median | 562.1 s | 545.2 s (lower 5/5) |
+  | System CPU, median | 11.9 s | 8.1 s (lower 5/5) |
+  | Engine, stripped | 14,150,664 B | 14,150,712 B (+48 B, worse) |
+
+  The fileid-nn changes alone (4 pairs, load 12–21): peak 4.71–5.17 → 4.50–4.60 GB, user CPU −8 to −22 s, wall lower in 3 of 4 (+1.1 s in one). Read-ahead sweep on top (2–3 runs each): 768 MB 4.58–4.72 GB / 64.5–70.0 s, 512 MB 3.90–4.06 GB / 64.2–64.3 s, 384 MB 3.50–3.91 GB but 0.3–1.3 s slower, 192 MB 3.4 GB and 4–6 s slower.
+- **Same results.** Every model's outputs are bit-identical to base on fixed inputs (MobileCLIP, CLIP text, SFace, YuNet, face mesh, RAM++; 3 runs each). Catalog dumps (every table, ids mapped to paths, vectors hashed): all 18 branch scans identical; base itself gave 3 variants in 13 scans (take proposals), and every branch scan matches the common one.
+- **Stripped size.** +48 B, all in `LC_FUNCTION_STARTS` (the new streaming and recycling functions); `__TEXT` grew 7 KB inside its page padding.
+- **The app's `fileidd`** (code read, not run): with the Mac adapters, CLIP and RAM++ run on MLX and faces on Vision, so fileid-nn loads only BGE and CLIP text and keeps the 768 MB read-ahead; it gets the smaller CLIP text load. Not traced here.
 ## 2026-12-10 — Windows and Linux apps seen on screen; integration of the hardware pass (`agent/integration`)
 
 First run of WinUI on the Windows dev PC since 2026-11-12 (Ryzen 9 9900X, Windows 11 26300, 180 % scale; .NET SDK 10.0.116 and VS 2022 Build Tools MSBuild 17.14, as in CI) and of GTK under WSL2 Ubuntu 24.04 with Xvfb and DejaVu Sans. Synthetic corpus only (`gen-corpus.ps1`, 5,000 files), isolated state roots, no models installed or downloaded.
