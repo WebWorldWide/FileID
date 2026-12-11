@@ -87,7 +87,9 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         };
         AutomationProperties.SetName(_messageScroll, "Conversation");
         BuildEmptyState();
+        BuildNeedsScanState();
         Inputs.Children.Add(_empty);
+        Inputs.Children.Add(_needsScan);
         Inputs.Children.Add(_messageScroll);
         var busyText = Meta("Searching your library…");
         busyText.Foreground = _ai;
@@ -111,6 +113,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         Inputs.Children.Add(Row(_input, _send));
         ToolTipService.SetToolTip(_useModel, "Written answers need a local AI chat model, which isn't available on Windows yet");
         Inputs.Children.Add(Row(_useModel, Ghost(ActionButton("Refresh history", HistoryAsync))));
+        Inputs.Children.Add(_readingNote);
         Inputs.Children.Add(Meta("Answers list matching files only. Written answers from local AI and stopping a running answer aren't available on Windows yet. Check the sources, since FileID can miss things. Wait for an answer to finish before sending again or clearing."));
 
         var sources = new Grid { Padding = new Thickness(0) };
@@ -162,6 +165,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         AppViewModel.Instance.ChatScopeChanged += OnChatScopeChanged;
         UseChatDraft();
         SyncScope();
+        OpenScanFirst();
         Run(async ct =>
         {
             var id = await ChatConversationStore.LoadOrCreateAsync(Path.Combine(AppPaths.Root, "chat-conversation-id.txt"), ct);
@@ -178,6 +182,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         Engine.PropertyChanged -= OnEngineChanged;
         AppViewModel.Instance.ChatDraftRequested -= OnChatDraftRequested;
         AppViewModel.Instance.ChatScopeChanged -= OnChatScopeChanged;
+        CloseScanFirst();
         DisposeSelection();
         _presentation.Invalidate();
         _request.Reset();
@@ -192,10 +197,10 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
     private void SyncSend()
     {
         var text = _input.Text.Trim();
-        _send.IsEnabled = text.Length > 0 && _input.Text.Length <= 2000;
-        ToolTipService.SetToolTip(_send, text.Length == 0
+        _send.IsEnabled = _readiness.HasFiles() && text.Length > 0 && _input.Text.Length <= 2000;
+        ToolTipService.SetToolTip(_send, _readiness.ChatComposerPlaceholder() ?? (text.Length == 0
             ? "Type a question first"
-            : _input.Text.Length > 2000 ? "Shorten the question to 2,000 characters" : "Send");
+            : _input.Text.Length > 2000 ? "Shorten the question to 2,000 characters" : "Send"));
     }
     private void BuildEmptyState()
     {
@@ -326,6 +331,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
     }
     private Task SendAsync(CancellationToken ct)
     {
+        if (_readiness.ChatComposerPlaceholder() is { } waiting) throw new InvalidOperationException(waiting);
         var text = _input.Text.Trim();
         if (string.IsNullOrWhiteSpace(text) || text.Length > 2000) throw new InvalidOperationException("Type a question of up to 2,000 characters.");
         return RequestAsync("send", text, ct);
@@ -419,7 +425,8 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         if (response.Status == "error") return;
         RenderMessages(response.Messages);
         _messageScroll.Visibility = response.Messages.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _empty.Visibility = response.Messages.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        _hasMessages = response.Messages.Count > 0;
+        SyncReadiness();
         SyncClear(response.Messages.Count > 0 || response.Hits.Count > 0);
         if (ChatFrontendPolicy.ShouldReplaceCitations(action, response))
         {

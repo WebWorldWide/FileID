@@ -219,6 +219,13 @@ fn enclosed_names_match_the_zip_crate_for_hostile_names() {
     for (index, want) in expected.iter().enumerate() {
         let info = ours.get(index).unwrap();
         let network_prefix = want.name.starts_with(['/', '\\']) && want.name[1..].starts_with(['/', '\\']);
+        let bytes = want.name.as_bytes();
+        let after_drive = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            &bytes[2..]
+        } else {
+            bytes
+        };
+        let windows_colon = cfg!(windows) && after_drive.contains(&b':');
         if network_prefix {
             assert!(
                 info.enclosed_name().is_none(),
@@ -226,6 +233,12 @@ fn enclosed_names_match_the_zip_crate_for_hostile_names() {
                 want.name
             );
             refused += 1;
+        } else if windows_colon {
+            assert!(
+                info.enclosed_name().is_none(),
+                "a colon past the drive is refused on Windows: {:?}",
+                want.name
+            );
         } else {
             assert_eq!(info.enclosed_name(), want.enclosed, "enclosed name of {:?}", want.name);
         }

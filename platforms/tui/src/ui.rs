@@ -80,6 +80,9 @@ pub fn render(f: &mut Frame, app: &App) {
     if app.input_active {
         render_input(f, app, area);
     }
+    if let Some(offer) = &app.download_offer {
+        render_download_offer(f, offer, area);
+    }
 }
 
 /// Header: brand and numbered tabs on row 0, then a hairline with a gold underline under the active tab.
@@ -393,13 +396,13 @@ fn render_welcome(f: &mut Frame, app: &App, area: Rect) {
             Style::default().fg(FAINT),
         )));
         lines.push(Line::from(Span::styled(
-            format!("scratch: {}", terminal_text(&app.db_label)),
+            format!("scratch: {}", short(&app.db_label)),
             Style::default().fg(FAINT),
         )));
     } else {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
-            format!("Resolved path: {}", terminal_text(&app.db_label)),
+            format!("Resolved path: {}", short(&app.db_label)),
             Style::default().fg(FAINT),
         )));
         lines.push(Line::from(Span::styled(
@@ -438,18 +441,12 @@ fn render_library(f: &mut Frame, app: &App, area: Rect) {
                 Span::styled("█", Style::default().fg(GOLD)),
             ]
         } else if !app.search.is_empty() {
-            let matches = if app.data.files_truncated {
-                format!("{}+ matches", visible.len())
-            } else {
-                plural(visible.len(), "match", "matches")
-            };
             vec![
                 Span::styled("⌕ ", Style::default().fg(CYAN)),
                 Span::styled(
                     format!("/{}", terminal_text(&app.search)),
                     Style::default().fg(FG),
                 ),
-                Span::styled(format!("   {matches}"), Style::default().fg(DIM)),
             ]
         } else {
             vec![
@@ -462,7 +459,7 @@ fn render_library(f: &mut Frame, app: &App, area: Rect) {
         };
         let count = library_count_label(
             app.search.is_empty(),
-            app.data.files_truncated,
+            app.visible_truncated(),
             app.data.total_files,
             app.data.files.len(),
             visible.len(),
@@ -1073,7 +1070,11 @@ fn render_key_bar(f: &mut Frame, app: &App, area: Rect) {
 
     // The `press ? for all keys` tail is for the normal tab views only — modal
     // states already pin their own keys and need the full width.
-    let modal = app.show_help || app.input_active || app.browser.is_some() || app.search_active;
+    let modal = app.show_help
+        || app.input_active
+        || app.browser.is_some()
+        || app.search_active
+        || app.download_offer.is_some();
     const TAIL_W: u16 = 22;
     if !modal && area.width > 40 + TAIL_W {
         let parts =
@@ -1106,6 +1107,9 @@ fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             ("Esc", "close help"),
             ("Ctrl-C", "quit"),
         ];
+    }
+    if app.download_offer.is_some() {
+        return vec![("Enter", "download"), ("Esc", "cancel"), ("Ctrl-C", "quit")];
     }
     if app.input_active {
         return vec![
@@ -1301,12 +1305,19 @@ fn render_browser(f: &mut Frame, browser: &Browser, area: Rect) {
                     Style::default().fg(LAVENDER),
                 )],
                 BrowseRow::Dir(p) => {
+                    let label = dir_label(p);
+                    let name = if label.ends_with(['/', '\\']) {
+                        label
+                    } else {
+                        format!("{label}/")
+                    };
+                    // Drive roots are not counted: a sleeping disk or a dropped network share would stall the frame.
                     let counts = if browser.virtual_drives {
-                        None
+                        Some(String::new())
                     } else {
                         browser.count_for(p).map(|c| count_summary(&c))
                     };
-                    dir_row(&format!("{}/", dir_label(p)), counts.as_deref(), cw)
+                    dir_row(&name, counts.as_deref(), cw)
                 }
             };
             calm_item(selected, content)
@@ -1475,6 +1486,75 @@ fn render_input(f: &mut Frame, app: &App, area: Rect) {
         Paragraph::new(Text::from(lines)).block(overlay_block("Scan folder")),
         popup,
     );
+}
+
+/// The consent prompt `D` opens: what downloads, how big, from where, and that it is once. Copy follows the
+/// macOS app's model sheets.
+fn render_download_offer(f: &mut Frame, offer: &crate::models::DownloadOffer, area: Rect) {
+    let w = 64.min(area.width.saturating_sub(4)).max(24);
+    let inner = w.saturating_sub(2) as usize;
+    let text = |s: &str, color: Color| -> Vec<Line<'static>> {
+        wrap_words(s, inner)
+            .into_iter()
+            .map(|row| Line::from(Span::styled(row, Style::default().fg(color))))
+            .collect()
+    };
+    let mut lines = text(
+        "FileID needs these AI models to tag and search your files:",
+        FG,
+    );
+    for name in &offer.models {
+        lines.push(Line::from(vec![
+            Span::styled("  • ", Style::default().fg(GOLD)),
+            Span::styled(
+                truncate(name, inner.saturating_sub(4)),
+                Style::default().fg(SECONDARY),
+            ),
+        ]));
+    }
+    lines.push(Line::from(""));
+    lines.extend(text(
+        &format!(
+            "About {}. It downloads once from the internet (huggingface.co) and then works without a connection.",
+            display::file_size(offer.bytes)
+        ),
+        FG,
+    ));
+    lines.extend(text(
+        "The AI runs on this computer. Your files never leave it.",
+        DIM,
+    ));
+    lines.push(Line::from(""));
+    lines.extend(text("Enter / y download · Esc / n cancel", FAINT));
+    let h = (lines.len() as u16 + 2).min(area.height);
+    let popup = centered(area, w, h);
+    overlay_bg(f, popup);
+    f.render_widget(
+        Paragraph::new(Text::from(lines)).block(overlay_block("Download AI models?")),
+        popup,
+    );
+}
+
+/// Greedy word wrap by character count; a word longer than `width` is cut.
+fn wrap_words(s: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut rows = Vec::new();
+    let mut row = String::new();
+    for word in terminal_text(s).split_whitespace() {
+        let word = truncate(word, width);
+        let len = row.chars().count();
+        if len > 0 && len + 1 + word.chars().count() > width {
+            rows.push(std::mem::take(&mut row));
+        }
+        if !row.is_empty() {
+            row.push(' ');
+        }
+        row.push_str(&word);
+    }
+    if !row.is_empty() || rows.is_empty() {
+        rows.push(row);
+    }
+    rows
 }
 
 /// A plain-language context strip under the tabs: left description spans, with an
@@ -1902,6 +1982,16 @@ mod tests {
         assert_eq!(basename("/a/b/c.txt"), "c.txt");
         assert_eq!(basename("C:\\a\\b\\c.txt"), "c.txt");
         assert_eq!(basename("noslash"), "noslash");
+    }
+
+    #[test]
+    fn wrap_words_fills_rows_without_splitting_words() {
+        assert_eq!(
+            wrap_words("one two three four", 9),
+            vec!["one two", "three", "four"]
+        );
+        assert_eq!(wrap_words("abcdefghij", 4), vec!["abc…"]);
+        assert_eq!(wrap_words("", 10), vec![""]);
     }
 
     #[test]

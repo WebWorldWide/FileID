@@ -24,12 +24,12 @@ public sealed class FaceGroupingOptInTests
     }
 
     [Fact]
-    public void PeopleShowsTheCardInsteadOfGroupsOnlyWhenOffOrInstalling()
+    public void PeopleShowsTheCardOnlyWhenOffOrInstalling()
     {
-        Assert.True(FaceGroupingCard.HidesGroups(FaceGroupingCardState.Offer));
-        Assert.True(FaceGroupingCard.HidesGroups(FaceGroupingCardState.Installing));
-        Assert.False(FaceGroupingCard.HidesGroups(FaceGroupingCardState.Ready));
-        Assert.False(FaceGroupingCard.HidesGroups(FaceGroupingCardState.Choose));
+        Assert.True(FaceGroupingCard.ModelMissing(FaceGroupingCardState.Offer));
+        Assert.True(FaceGroupingCard.ModelMissing(FaceGroupingCardState.Installing));
+        Assert.False(FaceGroupingCard.ModelMissing(FaceGroupingCardState.Ready));
+        Assert.False(FaceGroupingCard.ModelMissing(FaceGroupingCardState.Choose));
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class FaceGroupingOptInTests
         Assert.DoesNotContain("Svc.FaceMesh", settings, StringComparison.Ordinal);
         Assert.Contains("new FileID.Views.FaceGrouping.FaceGroupingCardControl()", settingsCode, StringComparison.Ordinal);
         Assert.Contains("new FileID.Views.FaceGrouping.FaceGroupingCardControl()", peopleCode, StringComparison.Ordinal);
-        Assert.Contains("FaceGroupingCard.HidesGroups(state)", peopleCode, StringComparison.Ordinal);
+        Assert.Contains("FaceGroupingCard.ModelMissing(state)", peopleCode, StringComparison.Ordinal);
     }
 
     [Fact]

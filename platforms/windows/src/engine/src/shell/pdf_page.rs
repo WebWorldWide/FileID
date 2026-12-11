@@ -3,6 +3,7 @@
 use crate::util::error::{bail, Context, Result};
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use windows::core::HSTRING;
 use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
@@ -37,9 +38,13 @@ pub fn render_first_page(path: &Path, edge: u32) -> Result<fileid_image::Image> 
     let size = page.Size().context("page size")?;
     let (width, height) = fit(size.Width, size.Height, edge).context("PDF page has no area")?;
 
+    // The destination size is in DIPs, so Windows multiplies it by the display scale (1.8x on a 180% monitor). Ask for
+    // the size divided by the scale seen last time, then resample whatever comes back to the exact size.
+    let scale = f32::from_bits(DIP_SCALE.load(Ordering::Relaxed));
+    let dips = |v: u32| ((v as f32 / scale).round() as u32).max(1);
     let options = PdfPageRenderOptions::new().context("PdfPageRenderOptions")?;
-    options.SetDestinationWidth(width)?;
-    options.SetDestinationHeight(height)?;
+    options.SetDestinationWidth(dips(width))?;
+    options.SetDestinationHeight(dips(height))?;
     options.SetBitmapEncoderId(BitmapEncoder::BmpEncoderId()?)?;
     let stream = InMemoryRandomAccessStream::new().context("InMemoryRandomAccessStream")?;
     page.RenderWithOptionsToStreamAsync(&stream, &options)
@@ -75,8 +80,23 @@ pub fn render_first_page(path: &Path, edge: u32) -> Result<fileid_image::Image> 
     for px in bgra.as_chunks::<4>().0.iter().take(pixels) {
         rgb.extend_from_slice(&[px[2], px[1], px[0]]);
     }
-    fileid_image::Image::from_raw(pw, ph, fileid_image::Layout::Rgb, rgb).context("pdf render: pixel buffer mismatch")
+    let image = fileid_image::Image::from_raw(pw, ph, fileid_image::Layout::Rgb, rgb)
+        .context("pdf render: pixel buffer mismatch")?;
+    let requested = dips(width.max(height));
+    let rendered = pw.max(ph);
+    if requested > 0 && rendered > 0 {
+        let observed = rendered as f32 / requested as f32;
+        if observed.is_finite() && (0.25..=8.0).contains(&observed) {
+            DIP_SCALE.store(observed.to_bits(), Ordering::Relaxed);
+        }
+    }
+    if (pw, ph) == (width, height) {
+        return Ok(image);
+    }
+    Ok(image.resize(width, height, fileid_image::Filter::Triangle))
 }
+
+static DIP_SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
 fn fit(width: f32, height: f32, edge: u32) -> Option<(u32, u32)> {
     if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0) {
@@ -158,6 +178,16 @@ mod tests {
         let right = page.pixel(900, 400);
         assert!(left[2] > 200 && left[0] < 60, "left half is blue: {left:?}");
         assert!(right.iter().all(|c| *c > 240), "right half is white: {right:?}");
+    }
+
+    #[test]
+    fn repeated_renders_keep_the_requested_size_on_a_scaled_display() {
+        let path = scratch("repeat", &one_page_pdf("0 0 612 792", "0 0 0 rg 100 100 200 400 re f"));
+        let sizes: Vec<(u32, u32)> = (0..3)
+            .map(|_| render_first_page(&path, 1024).expect("Windows.Data.Pdf renders the page").dimensions())
+            .collect();
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert!(sizes.iter().all(|s| *s == (791, 1024)), "every render is exactly the fitted size: {sizes:?}");
     }
 
     #[test]

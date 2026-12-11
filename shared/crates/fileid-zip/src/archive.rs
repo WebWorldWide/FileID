@@ -508,6 +508,9 @@ impl EntryInfo<'_> {
                     depth = depth.checked_sub(1)?;
                     path.pop();
                 }
+                // On Windows a colon names a drive (PathBuf::push would then replace the whole path, e.g. `a/C:/x`
+                // becomes `C:x`) or an NTFS alternate data stream, never part of a file name.
+                normal if cfg!(windows) && normal.contains(':') => return None,
                 normal => {
                     depth += 1;
                     path.push(normal);

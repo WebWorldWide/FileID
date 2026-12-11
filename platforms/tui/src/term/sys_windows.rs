@@ -21,6 +21,8 @@ use windows::Win32::System::Console::{
 };
 use windows::Win32::System::Threading::WaitForSingleObject;
 
+const VK_MENU: u16 = 0x12;
+
 struct Saved {
     input: CONSOLE_MODE,
     output: CONSOLE_MODE,
@@ -181,7 +183,9 @@ pub fn read(into: &mut Vec<u8>, timeout: Duration) -> io::Result<Wake> {
                 let key = unsafe { record.Event.KeyEvent };
                 // SAFETY: both union views are plain integers.
                 let unit = unsafe { key.uChar.UnicodeChar };
-                if key.bKeyDown.as_bool() && unit != 0 {
+                // The console types a character it has no key for (each half of a surrogate pair, an
+                // Alt+Numpad code) as Alt+Numpad presses and delivers it on the Alt key-up.
+                if unit != 0 && (key.bKeyDown.as_bool() || key.wVirtualKeyCode == VK_MENU) {
                     for _ in 0..key.wRepeatCount.max(1) {
                         units.push(unit);
                     }

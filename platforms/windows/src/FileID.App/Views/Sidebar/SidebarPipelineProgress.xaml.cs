@@ -1,4 +1,4 @@
-﻿// SidebarPipelineProgress code-behind. Five capsule segments plus a "Step N of 5 · Stage" line in the scan card; the stage comes from live engine signals over a DB-derived launch floor.
+﻿// SidebarPipelineProgress code-behind. Five capsule segments plus the step line in the scan card (PipelineSteps); the stage comes from live engine signals over a DB-derived launch floor.
 
 using System.ComponentModel;
 using System.Threading.Tasks;
@@ -13,16 +13,7 @@ namespace FileID.Views.Sidebar;
 
 public sealed partial class SidebarPipelineProgress : UserControl
 {
-    private static readonly (string Label, int Index)[] Stages =
-    {
-        ("Find files", 0),
-        ("Tag", 1),
-        ("Faces", 2),
-        ("Describe (optional)", 3),
-        ("Done", 4),
-    };
-
-    private readonly Border[] _segments = new Border[Stages.Length];
+    private readonly Border[] _segments = new Border[PipelineSteps.Labels.Length];
 
     // Cached once in the ctor (UI thread): SyncStage fires ~10 Hz during a scan and must never allocate DispatcherObjects.
     private readonly Brush _goldBrush;
@@ -53,37 +44,37 @@ public sealed partial class SidebarPipelineProgress : UserControl
         SeedFromPersistedState();
     }
 
-    // DB-derived launch floor. -1 = no persisted state (fresh library or DB not yet created); otherwise the post-scan stage to fall back to when no live engine signal has arrived.
-    private int _dbDerivedIndex = -1;
+    // DB-derived launch floor: true once the catalog holds files, so a relaunch shows Done before any live engine signal arrives.
+    private bool _dbHasFiles;
 
     private void SeedFromPersistedState()
     {
         var ui = DispatcherQueue;
         _ = DebugLog.SafeRunAsync(nameof(SeedFromPersistedState), async () =>
         {
-            int derived = await Task.Run(async () =>
+            bool derived = await Task.Run(async () =>
             {
                 try
                 {
                     await using var store = new ReadStore(AppPaths.DbPath);
                     await store.OpenAsync().ConfigureAwait(false);
-                    if (!store.IsOpen) return -1; // first launch: engine hasn't created the DB
+                    if (!store.IsOpen) return false; // first launch: engine hasn't created the DB
                     var counts = await store.KindCountsAsync(default).ConfigureAwait(false);
                     int total = 0;
                     foreach (var n in counts.Values) total += n;
-                    return total > 0 ? 2 : -1;
+                    return total > 0;
                 }
                 catch
                 {
-                    return -1; // locked/unreadable DB: leave the strip on live state
+                    return false; // locked/unreadable DB: leave the strip on live state
                 }
             }).ConfigureAwait(false);
 
-            if (derived < 0) return;
+            if (!derived) return;
             ui.TryEnqueue(() =>
             {
-                if (derived <= _dbDerivedIndex) return;
-                _dbDerivedIndex = derived;
+                if (_dbHasFiles) return;
+                _dbHasFiles = true;
                 SyncStage();
             });
         });
@@ -91,7 +82,7 @@ public sealed partial class SidebarPipelineProgress : UserControl
 
     private void BuildStages()
     {
-        for (int i = 0; i < Stages.Length; i++)
+        for (int i = 0; i < _segments.Length; i++)
         {
             StagesRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var segment = new Border
@@ -114,6 +105,7 @@ public sealed partial class SidebarPipelineProgress : UserControl
                               or nameof(EngineClient.DeepAnalyzeComplete)
                               or nameof(EngineClient.DeepAnalyzeProgress)
                               or nameof(EngineClient.DeepAnalyzeStarting)
+                              or nameof(EngineClient.QueueState)
                               or nameof(EngineClient.LastProgress))
             {
                 DebugLog.Info($"[ENGINE-SUB:SidebarPipelineProgress] {e.PropertyName}");
@@ -138,81 +130,59 @@ public sealed partial class SidebarPipelineProgress : UserControl
         var ui = DispatcherQueue;
         _ = DebugLog.SafeRunAsync(nameof(ReseedFloorFromDb), async () =>
         {
-            int derived = await Task.Run(async () =>
+            bool derived = await Task.Run(async () =>
             {
                 try
                 {
                     await using var store = new ReadStore(AppPaths.DbPath);
                     await store.OpenAsync().ConfigureAwait(false);
-                    if (!store.IsOpen) return -1; // wiped/absent DB
+                    if (!store.IsOpen) return false; // wiped/absent DB
                     var counts = await store.KindCountsAsync(default).ConfigureAwait(false);
                     int total = 0;
                     foreach (var n in counts.Values) total += n;
-                    return total > 0 ? 2 : -1;
+                    return total > 0;
                 }
                 catch
                 {
-                    return -1;
+                    return false;
                 }
             }).ConfigureAwait(false);
 
             ui.TryEnqueue(() =>
             {
-                _dbDerivedIndex = derived;
-                _lastRenderedIndex = int.MinValue;
+                _dbHasFiles = derived;
+                _lastRendered = null;
                 SyncStage();
             });
         });
     }
 
-    private int _lastRenderedIndex = int.MinValue;
+    private (int Stage, Brush Accent, string Text)? _lastRendered;
 
     private void SyncStage()
     {
-        var phase = EngineClient.Instance.Phase ?? EngineClient.Instance.LastProgress?.Phase;
-        bool peopleDone = EngineClient.Instance.LastFaceClustering is not null;
-        bool captionsRunning = EngineClient.Instance.DeepAnalyzeProgress is not null
-                            || EngineClient.Instance.DeepAnalyzeStarting is not null;
-        // any DeepAnalyzeComplete event (cancelled or finished) is a terminal state — flip the strip to "Done" rather than freezing at Captions when the user cancels.
-        bool captionsDone = EngineClient.Instance.DeepAnalyzeComplete is not null;
+        var engine = EngineClient.Instance;
+        var phase = engine.Phase ?? engine.LastProgress?.Phase;
+        bool grouping = engine.QueueState?.Running?.Category == JobCategory.FaceCluster;
+        bool captionsRunning = engine.DeepAnalyzeProgress is not null || engine.DeepAnalyzeStarting is not null;
+        bool hasFiles = _dbHasFiles || engine.LastScanProcessedFiles > 0;
 
-        int activeIndex = phase switch
+        int stage = PipelineSteps.Stage(phase, grouping, hasFiles);
+        var text = PipelineSteps.StepText(stage, phase, captionsRunning);
+        var accent = stage == PipelineSteps.Done ? _delightBrush
+            : grouping || (captionsRunning && !PipelineSteps.ScanRunning(phase)) ? _aiBrush
+            : _goldBrush;
+
+        // LastProgress fires ~10 Hz throughout a scan while the strip changes only a handful of times.
+        if (_lastRendered is { } last && last.Stage == stage && ReferenceEquals(last.Accent, accent) && last.Text == text) return;
+        _lastRendered = (stage, accent, text);
+
+        for (int i = 0; i < _segments.Length; i++)
         {
-            ScanPhase.Discovering => 0,
-            ScanPhase.Tagging => 1,
-            ScanPhase.PostScan => 2,
-            _ => -1,
-        };
-        if (activeIndex < 0)
-        {
-            if (captionsDone) activeIndex = 4;
-            else if (captionsRunning) activeIndex = 3;
-            else if (peopleDone) activeIndex = 2;
-            else if (phase == ScanPhase.Completed) activeIndex = 2;
-            else if (_dbDerivedIndex >= 0) activeIndex = _dbDerivedIndex;
+            _segments[i].Background = i == stage ? accent : i < stage ? _doneBrush : _pendingBrush;
         }
 
-        // The rendered strip is a pure function of activeIndex, but LastProgress fires ~10 Hz throughout a scan while activeIndex changes only a handful of times.
-        if (activeIndex == _lastRenderedIndex) return;
-        _lastRenderedIndex = activeIndex;
-
-        var current = Math.Max(activeIndex, 0);
-        for (int i = 0; i < Stages.Length; i++)
-        {
-            bool done = activeIndex >= 0 && i < activeIndex;
-            bool active = i == activeIndex;
-            _segments[i].Background = active
-                ? activeIndex switch
-                {
-                    3 => _aiBrush,
-                    4 => _delightBrush,
-                    _ => _goldBrush,
-                }
-                : done ? _doneBrush : _pendingBrush;
-        }
-
-        var stepLabel = $"Step {current + 1} of {Stages.Length} · {Stages[current].Label}";
-        StepText.Text = stepLabel;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, $"Pipeline, {stepLabel}");
+        StepText.Text = text;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, $"Pipeline, {text}");
     }
 }

@@ -935,7 +935,8 @@ fn empty_text(images: i64) -> (&'static str, String) {
         (
             "No faces found",
             format!(
-                "FileID looked at {images} photo{} in this library and didn't find any faces. People appear here when a scanned photo has one.",
+                "FileID looked at {} photo{} in this library and didn't find any faces. People appear here when a scanned photo has one.",
+                crate::shell::grouped(images.max(0) as u64),
                 plural(images)
             ),
         )
@@ -3641,10 +3642,16 @@ fn sim_markup(s: f32) -> String {
 mod tests {
     use super::{
         BoundedLru, FaceClusteringLifecycle, PersonActionGate, PersonDialogLifecycle,
-        PersonDialogOperation, PersonFace, RenameTerminal, classify_rename_terminal,
+        PersonDialogOperation, PersonFace, RenameTerminal, classify_rename_terminal, empty_text,
         face_thumbnail_source_in, first_waiting, person_photos_changed,
     };
     use fileid_engine::ipc::{BulkActionItem, BulkActionResult};
+
+    #[test]
+    fn the_no_faces_note_groups_thousands() {
+        let (_, text) = empty_text(4000);
+        assert!(text.starts_with("FileID looked at 4,000 photos in this library"));
+    }
 
     #[test]
     fn review_dialog_opens_on_the_first_queue_with_suggestions() {

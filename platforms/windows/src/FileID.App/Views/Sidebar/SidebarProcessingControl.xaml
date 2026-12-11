@@ -176,9 +176,9 @@
                          MinHeight="22"
                          HorizontalAlignment="Left"
                          Visibility="Collapsed"
-                         ToolTipService.ToolTip="Optional: write a description and a clearer name for each file"
-                         AutomationProperties.Name="Next: describe files">
-            <TextBlock Text="Next: describe files &#x2192;"
+                         ToolTipService.ToolTip="Write a description and a clearer name for each file. You can skip this."
+                         AutomationProperties.Name="Optional: describe your files">
+            <TextBlock Text="Optional: describe your files &#x2192;"
                        FontFamily="{StaticResource BodyFontFamily}"
                        FontSize="12"
                        FontWeight="Medium"

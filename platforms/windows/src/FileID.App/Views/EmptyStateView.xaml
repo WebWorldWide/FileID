@@ -1,5 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<!-- EmptyStateView: reusable empty state with a gold glyph, title, body, optional secondary line and optional action button (Glyph, Title, Body, Secondary, ActionLabel, ActionGlyph, ActionInvoked). -->
+<!-- EmptyStateView: reusable empty state with a gold glyph, title, body, optional secondary line, optional progress line and optional action button (Glyph, Title, Body, Secondary, ProgressLabel, ActionLabel, ActionGlyph, ActionInvoked). -->
 <UserControl
     x:Class="FileID.Views.EmptyStateView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -37,6 +37,19 @@
                    TextAlignment="Center"
                    TextWrapping="Wrap"
                    Visibility="Collapsed" />
+        <StackPanel x:Name="ProgressPanel"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    Margin="0,6,0,0"
+                    HorizontalAlignment="Center"
+                    Visibility="Collapsed">
+            <ProgressRing x:Name="ProgressIndicator" Width="16" Height="16" IsActive="False" />
+            <TextBlock x:Name="ProgressText"
+                       FontSize="13"
+                       Opacity="0.7"
+                       VerticalAlignment="Center"
+                       AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
         <Button x:Name="ActionButton"
                 Click="OnActionClicked"
                 Style="{StaticResource GoldButtonStyle}"

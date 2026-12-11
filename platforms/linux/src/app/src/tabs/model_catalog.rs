@@ -442,6 +442,7 @@ mod tests {
         if !crate::display_test::init() {
             return;
         }
+        crate::theme::install();
         let engine = Rc::new(RefCell::new(EngineClient::new()));
         let settings = super::super::settings::build(engine);
         let (minimum, _, _, _) = settings.measure(gtk::Orientation::Horizontal, -1);

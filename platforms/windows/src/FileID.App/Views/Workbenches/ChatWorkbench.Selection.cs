@@ -35,7 +35,7 @@ internal sealed partial class ChatWorkbench
         var scope = AppViewModel.Instance.ChatScope;
         _scopeRow.Children.Clear();
         _scopeRow.Visibility = scope is null ? Visibility.Collapsed : Visibility.Visible;
-        _input.PlaceholderText = scope is null ? "Ask about your files (up to 2,000 characters)" : "Ask about the selected files";
+        SyncPlaceholder();
         if (scope is null) return;
         var label = TextLine(scope.Label, 12, _gold);
         label.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
