@@ -1,5 +1,29 @@
 # FileID — State
 
+## 2026-12-11 — Engine binary 628 KB smaller from shared async and blocking scaffolding, no measured slowdown (`agent/size-audit-2`)
+
+- **Where the code was.** Unstripped release `FileIDEngine` (same build as shipped: engine directory, `remap-paths.sh` config), `nm -n` gaps, v0 names demangled with `c++filt`, grouped by function with generic arguments stripped. The largest duplicated families: `fileid-rt`'s per-future `TaskCell::run`/`cancel`/`abort`/waker code (64 copies, about 1.5 KB of scheduler each around the inlined poll) and `store` per output type (67); `spawn_blocking`'s job closure per closure type (151 shims, catch_unwind and context entry each); the gate-and-panic wrapper around every mutation (22 copies) and guarded handler (12); `ScanSession::run` and `analyze_file_scoped` compiled twice each (about 40 KB a copy); the whole `CommandPayload` encoder (38 KB) kept alive by one retry line. Details in `DECISIONS.md`.
+- **Changes** (stripped bytes, system `strip`, default features, Apple Silicon, each on top of the one before):
+
+  | Change | Stripped engine | Δ |
+  |---|---:|---:|
+  | base (`origin/main` 0bdc4fed2) | 14,167,248 | |
+  | `fileid-rt` tasks generic over their output only (boxed `dyn Future`); blocking jobs share one runner | 13,968,928 | −198,320 |
+  | one `ScanSession::run` (shared no-op phase callback) and one deep-analyze path (`dyn FnMut` token callback) | 13,869,728 | −99,200 |
+  | mutations and guarded handlers share one compiled wrapper; the timed-out-files retry builds its line as a tree, so no `CommandPayload` encoder | 13,704,480 | −165,248 |
+  | blocking closures boxed once, jobs generic over their output only | 13,605,168 | −99,312 |
+  | one restructure apply loop (`dyn Iterator`), one `download_simple` (`dyn FnMut` progress), dispatcher preludes compiled once | 13,539,184 | −65,984 |
+  | **total** | **13,539,184** | **−628,064 (−4.4%)** |
+
+  `__text` 10,993,656 → 10,447,160 B, `__gcc_except_tab` 446,772 → 386,676 B, drop glue 643 → 579 KB.
+- **Speed** (M1 Pro, load 3.7–6.7 from other agents, base vs branch, alternating):
+  - Isolated scan of 281 Adlon files copied to scratch (JPEG, HEIC, PNG, ARW, PDF, Office, audio, video; no models), 10 pairs: wall 2.82 vs 2.76 s (branch faster in 8/10), user CPU 4.08 vs 4.08 s (≤ in 8/10), system 0.45 vs 0.45 s (≤ in 6/10), peak RSS 567 vs 570 MB median (≤ in 6/10; ranges 546–636 vs 540–592 MB, within noise).
+  - Startup to `ready`, 15 runs each in both orders: 23.5/23.5 ms vs 23.5/23.6 ms median.
+  - IPC round trips on the scanned catalog, 40 engine runs × 60 rounds each, per-run medians: `healthCheck` 0.028 vs 0.028 ms (≤ in 23/40), `listRoots` 0.381 vs 0.384 ms (≤ in 22/40), catalog `search` 3.661 vs 3.642 ms (≤ in 31/40), `applyTags` (a gated mutation) 0.219 vs 0.216 ms (≤ in 26/40).
+- **Same results.** Catalog dumps of all 20 scans are byte-identical.
+- **Not taken.** `opt-level = "s"` for `rustls` and `rustls-webpki`: −82 KB, but a loopback HTTPS download through `fileid-http` was 2–5% slower (2,151–2,208 vs 2,257–2,274 MiB/s, 3 pairs).
+- **Checks.** Engine clippy (plain, `apple-adapters`), fmt, `cargo test --all-targets` (2,238 passed; one source-contract test follows the deep-analyze guard into the boxed arm); `fileid-rt` and `fileid-http` tests and clippy; CLI and TUI build, clippy and fmt; release gates; privacy scan of the stripped engine; conformance against the stripped engine (127 pass, 38 skip). Reviewed digests refreshed for `server.rs`, `downloader.rs` and `restructure_apply.rs` (no URL, socket, HTTP client or process launch added).
+
 ## 2026-12-11 — fileid-nn plans each shape's buffers: scan peak footprint −7%, RAM++ session −118 MB, outputs identical (`agent/nn-arena`)
 
 - **Changes** (`shared/crates/fileid-nn`: new `src/arena.rs`; `ops/mod.rs`, `ops/nn.rs`, `plan.rs`, `gemm/mod.rs`, `graph.rs`, `lib.rs`).
