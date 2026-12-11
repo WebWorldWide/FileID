@@ -225,6 +225,7 @@ fn resolved(path: &Path) -> std::io::Result<PathBuf> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn refused_as_dangling(result: std::io::Result<PathBuf>) -> bool {
         result.is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
     }
