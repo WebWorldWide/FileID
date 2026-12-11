@@ -204,6 +204,8 @@ pub struct DiscoveredFile {
 pub(crate) struct MoveIndex {
     rows: Vec<(u64, i64, f64, i64)>,
     conn: Arc<Mutex<fileid_sqlite::Connection>>,
+    /// Row id to the path that claimed it as a move: one row goes to one file (two hard links of a moved file do not both take it), and the writer never gives a claimed row to a byte-identical copy.
+    claims: Mutex<HashMap<i64, String>>,
 }
 
 impl MoveIndex {
@@ -228,7 +230,7 @@ impl MoveIndex {
         }
         rows.sort_unstable_by_key(|row| row.0);
         rows.shrink_to_fit();
-        Some(Arc::new(Self { rows, conn: conn.clone() }))
+        Some(Arc::new(Self { rows, conn: conn.clone(), claims: Mutex::new(HashMap::new()) }))
     }
 
     fn candidates(&self, file_ref: u64, size: u64, modified: f64) -> Vec<i64> {
@@ -242,13 +244,13 @@ impl MoveIndex {
             .collect()
     }
 
-    /// True when no row sits at `path` and a successfully scanned row with the same file id, size and date sits at a path that is gone from disk. Any error means "not a move".
+    /// True when no row sits at `path` and a successfully scanned row with the same file id, size and date sits at a path that is gone from disk, and no other path claimed that row first. Any error means "not a move".
     pub(crate) fn is_move(&self, path: &str, file_ref: u64, size: u64, modified: f64) -> bool {
         let ids = self.candidates(file_ref, size, modified);
         if ids.is_empty() {
             return false;
         }
-        let old_paths: Vec<String> = {
+        let old_rows: Vec<(i64, String)> = {
             let db = self.conn.lock();
             let occupied = db
                 .prepare_cached("SELECT EXISTS(SELECT 1 FROM files WHERE path_text = ?1)")
@@ -265,12 +267,71 @@ impl MoveIndex {
             };
             ids.iter()
                 .filter_map(|id| {
-                    stmt.query_row(fileid_sqlite::params![id, file_ref as i64, size as i64, path], |r| r.get(0)).ok()
+                    stmt.query_row(fileid_sqlite::params![id, file_ref as i64, size as i64, path], |r| r.get(0))
+                        .ok()
+                        .map(|old| (*id, old))
                 })
                 .collect()
         };
-        old_paths.iter().any(|old| path_is_gone(old))
+        let new = std::path::Path::new(path);
+        let gone: Vec<i64> = old_rows
+            .into_iter()
+            .filter(|(_, old)| name_is_gone(std::path::Path::new(old), new))
+            .map(|(id, _)| id)
+            .collect();
+        let mut claims = self.claims.lock();
+        for id in gone {
+            match claims.entry(id) {
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    slot.insert(path.to_owned());
+                    return true;
+                }
+                std::collections::hash_map::Entry::Occupied(claim) if claim.get() == path => return true,
+                std::collections::hash_map::Entry::Occupied(_) => {}
+            }
+        }
+        false
     }
+
+    /// The path that claimed row `id` as its move during this walk, if any.
+    pub(crate) fn claimant(&self, id: i64) -> Option<String> {
+        self.claims.lock().get(&id).cloned()
+    }
+}
+
+/// The catalogued name `old` no longer names a file. On a case- or normalization-insensitive volume (APFS, NTFS) a rename that only changed case leaves `old` resolving to the renamed file `new`, so there `old` counts as gone when the folder no longer lists that exact name.
+pub(crate) fn name_is_gone(old: &std::path::Path, new: &std::path::Path) -> bool {
+    path_is_gone(&old.to_string_lossy()) || case_alias_is_gone(old, new)
+}
+
+/// `old` differs from the existing `new` only by case or Unicode normalization, and its folder no longer lists that exact name.
+pub(crate) fn case_alias_is_gone(old: &std::path::Path, new: &std::path::Path) -> bool {
+    let (old_text, new_text) = (old.to_string_lossy(), new.to_string_lossy());
+    if old_text == new_text || fold(&old_text) != fold(&new_text) {
+        return false;
+    }
+    // Same path but for case: check each differing name against its folder's listing, under the folder's new spelling (which exists).
+    let mut old_part = Some(old);
+    let mut new_part = Some(new);
+    while let (Some(o), Some(n)) = (old_part, new_part) {
+        if let (Some(old_name), Some(folder)) = (o.file_name(), n.parent())
+            && Some(old_name) != n.file_name()
+        {
+            let listed = std::fs::read_dir(crate::util::path_safety::to_extended_length(folder))
+                .map(|entries| entries.flatten().any(|entry| entry.file_name() == old_name))
+                .unwrap_or(true);
+            if !listed {
+                return true;
+            }
+        }
+        old_part = o.parent();
+        new_part = n.parent();
+    }
+    false
+}
+
+fn fold(path: &str) -> String {
+    fileid_unicode::nfc(path).to_lowercase()
 }
 
 /// `lstat` says the path does not exist. A dangling symlink is present, and a dead mount (any other error) proves nothing.

@@ -391,6 +391,8 @@ impl ScanSession {
         } else {
             std::collections::HashMap::new()
         };
+        // A forced rescan analyses everything again, moved files included.
+        let moves = if self.rescan { None } else { crate::pipeline::discovery::MoveIndex::load(&self.db_conn) };
         let discovery = Discovery::new_with_skip_and_exclusions(
             root,
             self.coordinator.clone(),
@@ -398,12 +400,7 @@ impl ScanSession {
             Arc::new(excl_norm),
         )
         .with_known_placeholders(known_placeholders)
-        // A forced rescan analyses everything again, moved files included.
-        .with_move_index(if self.rescan {
-            None
-        } else {
-            crate::pipeline::discovery::MoveIndex::load(&self.db_conn)
-        });
+        .with_move_index(moves.clone());
         let handle = discovery.spawn();
         let discovered_count = handle.count.clone();
         let discovered_heavy = handle.heavy_count.clone();
@@ -537,7 +534,9 @@ impl ScanSession {
 
         on_phase(SessionPhase::Tagging);
         emit_phase(SessionPhase::Tagging);
-        let writer = DbWriter::new(self.db_conn.clone(), self.coordinator.clone()).with_timeouts_retried(self.retry_round < TIMEOUT_RETRY_ROUNDS);
+        let writer = DbWriter::new(self.db_conn.clone(), self.coordinator.clone())
+            .with_timeouts_retried(self.retry_round < TIMEOUT_RETRY_ROUNDS)
+            .with_move_claims(moves, discovered_done_post.clone());
         let known_twins = {
             let conn = self.db_conn.lock();
             crate::pipeline::twin_reuse::known_image_hashes(&conn, clip_can_embed()).unwrap_or_default()
