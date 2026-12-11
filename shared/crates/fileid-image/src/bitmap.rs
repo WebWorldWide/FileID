@@ -285,9 +285,14 @@ impl Image {
         Ok(())
     }
 
+    /// [`crate::encode`]'s bytes written to `writer`. PNG and TIFF go out as they are made, so a large frame's encoded
+    /// copy is never held whole; a failed write leaves a partial file.
     pub fn write_to<W: std::io::Write>(&self, writer: &mut W, format: crate::Format) -> Result<()> {
-        let bytes = crate::encode(self, format)?;
-        writer.write_all(&bytes)?;
+        match format {
+            crate::Format::Png => crate::png::write(self, writer)?,
+            crate::Format::Tiff => crate::tiff::write(self, writer)?,
+            _ => writer.write_all(&crate::encode(self, format)?)?,
+        }
         Ok(())
     }
 

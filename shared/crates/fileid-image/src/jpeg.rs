@@ -35,6 +35,15 @@ fn blinn(x: u8, y: u8) -> u8 {
     ((t + (t >> 8)) >> 8) as u8
 }
 
+pub(crate) fn check_limits(bytes: &[u8], limits: &Limits) -> Result<()> {
+    let info = fileid_jpeg::info(bytes)?;
+    limits.check(info.width, info.height, if info.components == 1 { 1 } else { 3 })?;
+    if info.coefficient_bytes(fileid_jpeg::Scale::Full) > limits.max_alloc {
+        return Err(Error::LimitExceeded("JPEG size"));
+    }
+    Ok(())
+}
+
 pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
     let info = fileid_jpeg::info(bytes)?;
     limits.check(info.width, info.height, if info.components == 1 { 1 } else { 3 })?;
@@ -396,6 +405,23 @@ pub(crate) fn encode(image: &Image, quality: u8) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_limits_counts_a_progressive_files_coefficients() {
+        let frame = |marker: u8, w: u16, h: u16| {
+            let mut out = vec![0xFF, 0xD8, 0xFF, marker, 0, 17, 8];
+            out.extend(h.to_be_bytes());
+            out.extend(w.to_be_bytes());
+            out.extend([3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0]);
+            out.extend([0xFF, 0xD9]);
+            out
+        };
+        let limits = Limits { max_pixels: 100_000_000, ..Limits::default() };
+        // 10,000 × 10,000: a 300 MB frame fits in 512 MiB, but 1,252² blocks × 3 components × 128 bytes do not.
+        assert_eq!(crate::check_limits(&frame(0xC0, 10_000, 10_000), &limits), Ok(()));
+        assert_eq!(crate::check_limits(&frame(0xC2, 10_000, 10_000), &limits), Err(Error::LimitExceeded("JPEG size")));
+        assert_eq!(crate::check_limits(&frame(0xC2, 8_000, 8_000), &limits), Ok(()));
+    }
 
     #[test]
     fn encoded_images_decode_close_to_their_source() {
