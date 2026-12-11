@@ -5425,7 +5425,6 @@ def isolated_environment(
     db_path: Path,
     models: Path,
     runtime_temp: Path,
-    ort_dylib_path: Path | None,
 ) -> tuple[dict[str, str], list[str]]:
     stripped: list[str] = []
     environment: dict[str, str] = {}
@@ -5438,8 +5437,6 @@ def isolated_environment(
             stripped.append(name)
             continue
         environment[name] = value
-    if ort_dylib_path is not None:
-        environment["ORT_DYLIB_PATH"] = str(ort_dylib_path)
     environment["LOCALAPPDATA"] = str(state)
     environment["FILEID_DB"] = str(db_path)
     environment["FILEID_MODELS_DIR"] = str(models)
@@ -5586,7 +5583,6 @@ def parse_args() -> argparse.Namespace:
             "of copying it into the disposable state directory"
         ),
     )
-    parser.add_argument("--ort-dylib-path", type=Path)
     parser.add_argument("--artifacts", type=Path)
     parser.add_argument("--state-directory", type=Path)
     parser.add_argument(
@@ -5654,9 +5650,6 @@ def run_validation() -> int:
     seed_db = args.seed_db.resolve(strict=True)
     engine = args.engine.resolve(strict=True)
     models = args.models.resolve(strict=True)
-    ort_dylib_path = (
-        args.ort_dylib_path.resolve(strict=True) if args.ort_dylib_path else None
-    )
     source_face_crops = (
         args.face_crops.resolve(strict=True) if args.face_crops else None
     )
@@ -5668,8 +5661,6 @@ def run_validation() -> int:
         raise ValueError(f"engine is not a file: {engine}")
     if not models.is_dir():
         raise ValueError(f"models directory is not a directory: {models}")
-    if ort_dylib_path is not None and not ort_dylib_path.is_file():
-        raise ValueError(f"ORT dylib is not a file: {ort_dylib_path}")
     if source_face_crops is not None and not source_face_crops.is_dir():
         raise ValueError(
             f"face-crops directory is not a directory: {source_face_crops}"
@@ -5752,17 +5743,6 @@ def run_validation() -> int:
     source_engine_runtime_files = sorted(
         source_engine.parent.glob("*.dll"), key=lambda path: path.name.lower()
     )
-    source_ort_dylib_path = ort_dylib_path
-    colocated_ort = source_engine.parent / "onnxruntime.dll"
-    if source_ort_dylib_path is None and colocated_ort.is_file():
-        source_ort_dylib_path = colocated_ort.resolve(strict=True)
-    if source_ort_dylib_path is not None and not (
-        under_root(source_ort_dylib_path, source_models)
-        or source_ort_dylib_path.parent == source_engine.parent
-    ):
-        raise ValueError(
-            "ORT dylib must be inside the source models directory or colocated with the source engine"
-        )
     protected_inputs = [
         corpus,
         seed_db,
@@ -5882,15 +5862,6 @@ def run_validation() -> int:
         for name, source in source_engine_runtime_before.items()
     ):
         raise RuntimeError("isolated engine runtime clone does not match source runtime")
-
-    if source_ort_dylib_path is not None:
-        if under_root(source_ort_dylib_path, source_models):
-            ort_relative = source_ort_dylib_path.relative_to(source_models)
-            ort_dylib_path = (models / ort_relative).resolve(strict=True)
-        else:
-            ort_dylib_path = (engine_directory / source_ort_dylib_path.name).resolve(
-                strict=True
-            )
 
     model_copy = {
         "mode": (
@@ -6082,8 +6053,6 @@ def run_validation() -> int:
             "caseVariantDBPaths": case_variant_count,
         },
         "environment": {
-            "ortDylibPath": str(ort_dylib_path) if ort_dylib_path else None,
-            "ortDylibPathRemoved": ort_dylib_path is None,
             "allowedTuningVariables": sorted(allowed_fileid_environment),
         },
     }
@@ -6096,7 +6065,6 @@ def run_validation() -> int:
         db_path=db_path,
         models=models,
         runtime_temp=runtime_temp,
-        ort_dylib_path=ort_dylib_path,
     )
     summary["environment"]["strippedInheritedVariables"] = stripped_environment
 
@@ -7374,9 +7342,6 @@ def run_validation() -> int:
             ),
             "databaseInsideIsolatedState": under_root(db_path, state),
             "runtimeTempInsideIsolatedState": under_root(runtime_temp, state),
-            "ortInsideIsolatedRuntime": ort_dylib_path is None
-            or under_root(ort_dylib_path, models)
-            or ort_dylib_path.parent == engine_directory,
             "sourceModelsOutsideCorpus": not under_root(source_models, corpus),
             "sourceEngineOutsideCorpus": not under_root(source_engine, corpus),
             "seedOutsideCorpus": not under_root(seed_db, corpus),
