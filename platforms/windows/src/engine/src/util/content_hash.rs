@@ -198,7 +198,7 @@ fn sample_sha256(path: &Path, expected_size: u64) -> std::io::Result<[u8; 32]> {
 fn hash_in_pool<T: Sync>(
     work: &[T],
     should_cancel: &dyn Fn() -> bool,
-    hash: impl Fn(&T, &std::sync::atomic::AtomicBool) -> Option<[u8; 32]> + Sync,
+    hash: &(dyn Fn(&T, &std::sync::atomic::AtomicBool) -> Option<[u8; 32]> + Sync),
 ) -> Vec<Option<[u8; 32]>> {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     let hashes = crate::util::sync::Mutex::new(vec![None; work.len()]);
@@ -248,7 +248,7 @@ pub fn group_exact_duplicates_until(
         .filter(|(_, files)| files.len() > 1)
         .flat_map(|(size, files)| files.into_iter().map(move |file| (size, file)))
         .partition(|(size, _)| *size > SAMPLE_MIN_BYTES);
-    let samples = hash_in_pool(&large, should_cancel, |(size, candidate), _| sample_sha256(&candidate.path, *size).ok());
+    let samples = hash_in_pool(&large, should_cancel, &|(size, candidate), _| sample_sha256(&candidate.path, *size).ok());
     let mut by_sample: BTreeMap<(u64, [u8; 32]), Vec<ExactDuplicateCandidate>> = BTreeMap::new();
     for ((size, candidate), sample) in large.into_iter().zip(samples) {
         match sample {
@@ -262,7 +262,7 @@ pub fn group_exact_duplicates_until(
             .filter(|(_, files)| files.len() > 1)
             .flat_map(|((size, _), files)| files.into_iter().map(move |file| (size, file))),
     );
-    let hashes = hash_in_pool(&work, should_cancel, |(size, candidate), cancelled| {
+    let hashes = hash_in_pool(&work, should_cancel, &|(size, candidate), cancelled| {
         exact_file_sha256_until(&candidate.path, *size, || cancelled.load(Ordering::Relaxed)).ok()
     });
     let mut by_digest: BTreeMap<(u64, [u8; 32]), Vec<ExactDuplicateCandidate>> =

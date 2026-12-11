@@ -81,7 +81,7 @@ pub fn run(ctx: &Ctx, terms: &[String], similar: Option<&str>, limit: usize) -> 
     collect_filename(&conn, raw, limit, &mut hits)?;
 
     let mut rows: Vec<Hit> = hits.into_values().collect();
-    rows.sort_by_key(|h| (source_rank(h.source), h.ordinal, h.id));
+    fileid_engine::util::sort::sort_by_key(&mut rows, |h| (source_rank(h.source), h.ordinal, h.id));
     rows.truncate(limit);
 
     if ctx.json {
