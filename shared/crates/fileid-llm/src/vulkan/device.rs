@@ -39,12 +39,6 @@ pub struct DeviceInfo {
     pub unified_memory: bool,
 }
 
-impl DeviceInfo {
-    pub fn is_cpu(&self) -> bool {
-        self.device_type == DEVICE_TYPE_CPU
-    }
-}
-
 /// A Vulkan instance and one compute device with its queue.
 pub struct Context {
     fns: Functions,

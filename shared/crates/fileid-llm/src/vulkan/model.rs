@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::device::{Bindings, Buffer, Context, DeviceInfo, Kind, Recorder};
 use super::kernels::Kernels;
-use super::matrix::{Act, Format, Matrix};
+use super::matrix::{Act, Matrix};
 use crate::error::{LlmError, Result};
 use crate::gguf::{GgmlType, Gguf};
 use crate::model::{Arch, Config, RopeMode};
@@ -317,10 +317,6 @@ impl GpuModel {
         self.capacity
     }
 
-    pub fn head_format(&self) -> Format {
-        self.head.format
-    }
-
     /// Makes room for `positions` cached tokens. Growing drops what the cache held.
     pub fn ensure_capacity(&mut self, positions: usize) -> Result<()> {
         if positions <= self.capacity && self.capacity > 0 {
@@ -346,19 +342,6 @@ impl GpuModel {
         }
         self.capacity = capacity;
         Ok(())
-    }
-
-    /// Bytes of GPU memory the weights and cache occupy, for reports.
-    pub fn resident_bytes(&self) -> usize {
-        let c = &self.config;
-        let weights: usize = self
-            .layers
-            .iter()
-            .flat_map(|l| [&l.wq, &l.wk, &l.wv, &l.wo, &l.gate, &l.up, &l.down])
-            .chain([&self.head])
-            .map(|m| m.rows * m.cols * 9 / 8)
-            .sum();
-        weights + 2 * c.n_layers * c.n_kv_heads * self.capacity * c.head_dim * 2
     }
 
     /// Runs `x` (`rows * hidden` floats, one rotation `(cos, sin)` per row) through every layer

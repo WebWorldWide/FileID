@@ -114,7 +114,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/apple/app/Sources/FileID/EngineClient.swift": "2e4a2aeb51f219281112befeb4c4b4fe6a3d9919a102bab76b7c0e527aad5f95",
   "platforms/apple/app/Sources/FileID/Services/CLIPModelInstaller.swift": "9151ff97915cc4b9e6bf6422b084ed111c007babf03626ac31f83f3ff1822774",
   "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift": "2f215917fa9b8ac093e599c621ebc0401b269eb176c7969d9d0920b5897d8dc4",
-  "platforms/apple/shared/Sources/FileIDShared/CLIPTokenizer.swift": "cd8639c15375f192d89756dc509dcc8308c30e70e55926baa4c237c29e4d6d50",
+  "platforms/apple/shared/Sources/FileIDShared/CLIPTokenizer.swift": "9b72456409801e961e1a931fe064c807396da0edc01d77162af53d6b7940f51c",
   "platforms/apple/shared/Sources/FileIDModelInfo/ModelLicenseAcceptance.swift": "371c99d32a06dee16f7f80a1f3841fdf3307b8bce2f9112313a225448335329a",
   "platforms/linux/src/app/src/engine_client.rs": "c67025e3c0e3f707923b07d373356533a7022fbe4cae91827336c3caa7bf4834",
   "platforms/linux/src/app/src/tabs/settings.rs": "a578ddd87e7eb0e1c038590b1e7f66c008ab9e751b9cf1b0e4466744602ea675",
@@ -157,7 +157,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/util/civil_time.rs": "040a678871b0de99eaca81e9135131b5fbb563bb1d08ed7b266749d7b08ec3eb",
   "platforms/tui/src/term/sys_unix.rs": "f93a38c5bc50a61299dfea32758916f04f0783b6ecc16da5c75d152dc89037bc",
   "platforms/tui/src/term/sys_windows.rs": "357b63c0457a898412f64acff7006d9efa544b70a00f0c8b338c3ff1c7cd1aef",
-  "shared/crates/fileid-rt/src/process.rs": "d3d0cd8f855765694ea64190abe20595efc15be6a8ad5fd61450074a57a4bf5c",
+  "shared/crates/fileid-rt/src/process.rs": "17edc6c895d1fcd946fa095c69176f825f2dfd52d1cc2845e3be51e150d29c43",
   "shared/crates/fileid-sqlite/src/ffi.rs": "026b14596ac1a80055be8e8c94cfa931f30ebb4e50a81e68d8efc05458d1a963",
 }
 SAFE_NETWORK_CALLER_FILES = {

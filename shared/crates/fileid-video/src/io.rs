@@ -92,10 +92,6 @@ impl<R: Read + Seek> BoundedReader<R> {
         Ok(self.read_array_at::<1>(offset)?[0])
     }
 
-    pub fn read_u32_be_at(&mut self, offset: u64) -> Result<u32> {
-        Ok(u32::from_be_bytes(self.read_array_at(offset)?))
-    }
-
     fn fill_window(&mut self, offset: u64, end: u64) -> Result<()> {
         let window_end = self.window_start + self.window.len() as u64;
         if !self.window.is_empty() && offset >= self.window_start && end <= window_end {
@@ -136,7 +132,7 @@ mod tests {
     fn read_past_end_is_truncated_not_a_panic() {
         let mut r = reader(vec![1, 2, 3]);
         assert!(matches!(r.read_vec_at(1, 3), Err(Error::Truncated)));
-        assert!(matches!(r.read_u32_be_at(0), Err(Error::Truncated)));
+        assert!(matches!(r.read_array_at::<4>(0), Err(Error::Truncated)));
         assert!(matches!(r.read_vec_at(u64::MAX, 2), Err(Error::Truncated)));
         assert!(matches!(r.read_vec_at(0, u64::MAX), Err(Error::Truncated)));
     }
@@ -145,7 +141,7 @@ mod tests {
     fn small_reads_come_from_the_window() {
         let mut r = reader((0..=255).collect());
         assert_eq!(r.read_u8_at(7).unwrap(), 7);
-        assert_eq!(r.read_u32_be_at(1).unwrap(), 0x0102_0304);
+        assert_eq!(r.read_array_at::<4>(1).unwrap(), [1, 2, 3, 4]);
         assert_eq!(
             r.read_vec_at(250, 6).unwrap(),
             vec![250, 251, 252, 253, 254, 255]

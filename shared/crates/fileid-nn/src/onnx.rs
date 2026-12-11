@@ -88,13 +88,9 @@ pub fn parse_model(bytes: &[u8]) -> Result<Model> {
 }
 
 /// [`parse_model`] reading from a file: tensor payloads are decoded straight from disk, so the
-/// file is never held in memory next to its weights.
-pub fn parse_model_file(path: &std::path::Path) -> Result<Model> {
-    Ok(parse_model_file_lazy(path, u64::MAX)?.0)
-}
-
-/// [`parse_model_file`] leaving f32 and f16 initializers of at least `lazy_bytes` on disk (in
-/// [`Graph::lazy`]), to be read through the returned file when a load pass needs them.
+/// file is never held in memory next to its weights. f32 and f16 initializers of at least
+/// `lazy_bytes` stay on disk (in [`Graph::lazy`]), to be read through the returned file when a
+/// load pass needs them.
 pub(crate) fn parse_model_file_lazy(path: &std::path::Path, lazy_bytes: u64) -> Result<(Model, FileSource)> {
     let mut src = FileSource::open(path)?;
     let (mut pos, end) = (0, src.len());
@@ -448,7 +444,7 @@ impl LazyTensor {
     }
 
     /// Reads the values into `buffer`, which keeps its allocation when it already holds this
-    /// tensor's element type; the result equals what [`parse_model_file`] reads.
+    /// tensor's element type; the result equals what [`parse_model`] reads from the same bytes.
     pub(crate) fn read(&self, src: &mut FileSource, buffer: &mut Data) -> Result<()> {
         match (self.data_type, &mut *buffer) {
             (FLOAT, Data::F32(v)) => {

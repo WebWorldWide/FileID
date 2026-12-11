@@ -203,6 +203,11 @@ impl RamPlusTagger {
     /// Resize + ImageNet-normalize, split from [`tag`] so a caller can run it outside the per-session Mutex while
     /// another worker's forward pass runs.
     pub fn preprocess_tensor(rgb: &[u8], width: u32, height: u32) -> Result<Array4<f32>> {
+        Self::checked_input(rgb, width, height).map(|resized| Self::tensor_of_input(&resized))
+    }
+
+    /// The 384×384 RGB that `preprocess_tensor` normalizes, after the same size check.
+    pub fn checked_input(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
         let expected = (width as usize) * (height as usize) * 3;
         if rgb.len() != expected {
             bail!(
@@ -213,7 +218,7 @@ impl RamPlusTagger {
                 rgb.len()
             );
         }
-        Self::preprocess(rgb, width, height)
+        Self::resize_to_input(rgb, width, height)
     }
 
     /// The only part that needs `&mut self.session`, so callers serialize it under the pool Mutex.
@@ -296,11 +301,15 @@ impl RamPlusTagger {
 
     /// Bilinear, not nearest: tag quality is sensitive to resampling; matches the export script's PIL BILINEAR.
     fn preprocess(rgb: &[u8], width: u32, height: u32) -> Result<Array4<f32>> {
-        let resized = Self::resize_to_input(rgb, width, height)?;
+        Self::resize_to_input(rgb, width, height).map(|resized| Self::tensor_of_input(&resized))
+    }
+
+    /// `resized` is `INPUT_SIZE`² RGB, as `resize_to_input` returns it.
+    pub fn tensor_of_input(resized: &[u8]) -> Array4<f32> {
         let n = INPUT_SIZE as usize;
         let mut chw = Array4::<f32>::zeros([1, 3, n, n]);
-        fill_imagenet_chw(&mut chw, 0, &resized, n);
-        Ok(chw)
+        fill_imagenet_chw(&mut chw, 0, resized, n);
+        chw
     }
 
     /// `resize` is a plain copy at equal dimensions, so feeding the result back through `preprocess` yields the same

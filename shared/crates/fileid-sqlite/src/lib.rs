@@ -478,10 +478,6 @@ impl Connection {
         self.cache.set_capacity(capacity);
     }
 
-    pub fn flush_prepared_statement_cache(&self) {
-        self.cache.flush();
-    }
-
     /// Runs every statement in `sql` in turn, ignoring any rows they return; stops at the first error.
     pub fn execute_batch(&self, sql: &str) -> Result<()> {
         let mut sql = sql;

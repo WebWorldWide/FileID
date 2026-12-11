@@ -1106,6 +1106,9 @@ impl PreDecoded {
 /// was 0.3–1.3 s slower and 192 MB 4–6 s (DECISIONS 2026-12-10).
 const CPU_RAM_PLUS_PREDECODE_BYTES: usize = 512 * 1024 * 1024;
 
+/// Only Windows has an inline OCR that reads a scan's frame (`shell::ocr`); elsewhere it returns empty text.
+const OCR_READS_PIXELS: bool = cfg!(windows);
+
 /// Byte-weighted read-ahead budget: decoders reserve their heap peak (the full capacity for an uncertain codec) before any full-frame allocation, then shrink to retained RGB bytes.
 struct PredecodeBudget {
     capacity: AtomicUsize,
@@ -1880,12 +1883,29 @@ async fn process_file_predecoded(
                     gpu_alive && models.scrfd.is_some() && models.arcface.is_some() && !coord.is_gpu_dead();
                 tagged.has_faces = !tagged.faces.is_empty();
 
-                if !coord.is_gpu_dead() {
+                // Deferred mode leaves RAM++ (and the text read its tags decide) to the catch-up pass; the row gets the scene labels now.
+                defer_ram = matches!(file.kind, FileKind::Image)
+                    && crate::pipeline::catch_up::ram_plus_deferred(false)
+                    && (models.ram_plus.is_some() || models.ram_plus_batch.is_some());
+                // The faces were the last stage to need the whole frame: the CLIP and RAM++ inputs are cut from it now and,
+                // unless the OCR may still read it, it is freed before their waits (several frames sat there at a scan's peak).
+                let clip_input = (!coord.is_gpu_dead() && (models.mobileclip_pool.is_some() || models.mobileclip_batch.is_some()))
+                    .then(|| resize_rgb_quality(&rgb, w as usize, h as usize, 224, 224));
+                let ram_input = (!coord.is_gpu_dead() && !defer_ram).then(|| {
+                    if models.ram_plus_batch.is_some() {
+                        Some(crate::models::ram_plus::RamPlusTagger::resize_to_input(&rgb, w, h))
+                    } else {
+                        models.ram_plus.as_ref().map(|_| crate::models::ram_plus::RamPlusTagger::checked_input(&rgb, w, h))
+                    }
+                }).flatten();
+                let ocr_frame = (OCR_READS_PIXELS && matches!(file.kind, FileKind::Image) && !defer_ram).then_some(rgb);
+
+                if !coord.is_gpu_dead()
+                    && let Some(resized) = clip_input {
                 if let Some(clip_pool) = &models.mobileclip_pool {
                     let permit = clip_sem.acquire().await;
                     let clip_started = Instant::now();
                     if permit.is_ok() && !coord.is_gpu_dead() {
-                        let resized = resize_rgb_quality(&rgb, w as usize, h as usize, 224, 224);
                         let embed_result = {
                             let mut c = crate::models::checkout(clip_pool, worker_idx);
                             c.embed(&resized)
@@ -1908,7 +1928,6 @@ async fn process_file_predecoded(
                     perf_trace("clip_done", &file.path, clip_started.elapsed().as_secs_f64() * 1000.0);
                 } else if let Some(clip_coord) = &models.mobileclip_batch {
                     let clip_started = Instant::now();
-                    let resized = resize_rgb_quality(&rgb, w as usize, h as usize, 224, 224);
                     match clip_coord.embed(resized).await {
                         Ok(emb) => tagged.clip_embedding = Some(emb),
                         Err(err) => {
@@ -1930,25 +1949,20 @@ async fn process_file_predecoded(
                 // RAM++ is the primary in-scan tagger (4585-tag vocabulary); it supersedes the CLIP zero-shot labeler (gated on !ram_plus_ran) and runs after the MobileCLIP embed so semantic-search embeddings are always computed.
                 // `vision_sem` GPU budget; device-removed → cancel the scan.
                 ram_plus_ran = false;
-                // Deferred mode leaves RAM++ (and the text read its tags decide) to the catch-up pass; the row gets the scene labels now.
-                defer_ram = matches!(file.kind, FileKind::Image)
-                    && crate::pipeline::catch_up::ram_plus_deferred(false)
-                    && (models.ram_plus.is_some() || models.ram_plus_batch.is_some());
-                if !coord.is_gpu_dead() && !defer_ram {
+                if !coord.is_gpu_dead()
+                    && let Some(ram_input) = ram_input {
                     // The batch coordinator and the per-worker pool yield the same Result; the batch path needs no vision_sem since the coordinator serializes batches.
                     let ram_started = Instant::now();
                     let tag_result: Option<crate::util::error::Result<Vec<(String, f32)>>> =
                         if let Some(ram_coord) = &models.ram_plus_batch {
                             let side = crate::models::ram_plus::INPUT_SIZE;
-                            match crate::models::ram_plus::RamPlusTagger::resize_to_input(&rgb, w, h) {
+                            match ram_input {
                                 Ok(input) => Some(ram_coord.tag(input, side, side).await),
                                 Err(e) => Some(Err(e)),
                             }
                         } else if let Some(ram_pool) = &models.ram_plus {
-                            // Run the CPU preprocess (resize + ImageNet-normalize) BEFORE acquiring the GPU permit and session Mutex so it overlaps other workers' forwards; the lock and permit wrap only the forward pass.
-                            match crate::models::ram_plus::RamPlusTagger::preprocess_tensor(
-                                &rgb, w, h,
-                            ) {
+                            // The ImageNet normalization runs BEFORE acquiring the GPU permit and session Mutex so it overlaps other workers' forwards; the lock and permit wrap only the forward pass.
+                            match ram_input.map(|input| crate::models::ram_plus::RamPlusTagger::tensor_of_input(&input)) {
                                 Ok(chw) => {
                                     let rwait = Instant::now();
                                     let permit = vision_sem.acquire().await;
@@ -2061,8 +2075,7 @@ async fn process_file_predecoded(
                     // Stage ran whether or not text came back, so the dbwriter can clear stale ocr_text/ocr_fts on a re-process that yields nothing.
                     tagged.ocr_stage_ran = true;
                     let ocr_started = Instant::now();
-                    // Moved, not cloned: this is the last use of `rgb` in the block.
-                    if let Ok(Some(text)) = run_ocr_blocking(rgb, w, h).await
+                    if let Ok(Some(text)) = run_ocr_blocking(ocr_frame.unwrap_or_default(), w, h).await
                         && !text.trim().is_empty() {
                             tagged.has_text = true;
                             tagged.ocr_text = Some(text);

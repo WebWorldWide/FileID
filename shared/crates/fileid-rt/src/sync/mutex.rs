@@ -106,11 +106,6 @@ impl<T> Mutex<T> {
         }
     }
 
-    /// Locks from synchronous code by blocking the thread. Never call it on a runtime worker.
-    pub fn blocking_lock(&self) -> MutexGuard<'_, T> {
-        crate::park::block_on(self.lock())
-    }
-
     pub fn get_mut(&mut self) -> &mut T {
         self.value
             .get_mut()

@@ -5,7 +5,7 @@ use std::ffi::{CString, c_void};
 
 use super::ffi::{
     AutoreleasePool, Id, MTLCreateSystemDefaultDevice, MtlSize, class, error_text, msg, ns_string,
-    release, string_of,
+    release,
 };
 use crate::error::{LlmError, Result};
 
@@ -23,7 +23,6 @@ fn unsupported(what: impl Into<String>) -> LlmError {
 pub struct Device {
     device: Id,
     queue: Id,
-    name: String,
 }
 
 // SAFETY: MTLDevice and MTLCommandQueue are documented as thread-safe; the wrapper hands out no
@@ -48,26 +47,13 @@ impl Device {
             release(device);
             return Err(unsupported("the GPU is older than the Apple7 family"));
         }
-        // SAFETY: `newCommandQueue` returns a +1 queue or nil; `name` an autoreleased NSString.
-        let (queue, name) = unsafe {
-            (
-                msg!(() -> Id, device, "newCommandQueue"),
-                string_of(msg!(() -> Id, device, "name")),
-            )
-        };
+        // SAFETY: `newCommandQueue` returns a +1 queue or nil.
+        let queue = unsafe { msg!(() -> Id, device, "newCommandQueue") };
         if queue.is_null() {
             release(device);
             return Err(unsupported("no command queue"));
         }
-        Ok(Self {
-            device,
-            queue,
-            name,
-        })
-    }
-
-    pub fn name(&self) -> &str {
-        &self.name
+        Ok(Self { device, queue })
     }
 
     /// Zero-filled shared-storage memory, visible to the CPU and the GPU at the same address.
@@ -203,10 +189,6 @@ unsafe impl Send for Buffer {}
 unsafe impl Sync for Buffer {}
 
 impl Buffer {
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
     pub fn write(&self, offset: usize, data: &[u8]) {
         assert!(
             offset

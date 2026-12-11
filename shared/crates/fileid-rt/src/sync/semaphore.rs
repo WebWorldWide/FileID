@@ -280,10 +280,6 @@ impl SemaphorePermit<'_> {
     pub fn forget(mut self) {
         self.permits = 0;
     }
-
-    pub fn num_permits(&self) -> usize {
-        self.permits
-    }
 }
 
 impl Drop for SemaphorePermit<'_> {
@@ -304,14 +300,6 @@ pub struct OwnedSemaphorePermit {
 impl OwnedSemaphorePermit {
     pub fn forget(mut self) {
         self.permits = 0;
-    }
-
-    pub fn num_permits(&self) -> usize {
-        self.permits
-    }
-
-    pub fn semaphore(&self) -> &Arc<Semaphore> {
-        &self.semaphore
     }
 }
 

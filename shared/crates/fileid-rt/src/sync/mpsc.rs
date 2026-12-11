@@ -274,14 +274,6 @@ impl<T> Sender<T> {
             .as_ref()
             .map_or(0, |(_, permits)| permits.available_permits())
     }
-
-    pub fn max_capacity(&self) -> usize {
-        self.chan.capacity.as_ref().map_or(0, |(n, _)| *n)
-    }
-
-    pub fn same_channel(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.chan, &other.chan)
-    }
 }
 
 impl<T> Clone for Sender<T> {
@@ -352,10 +344,6 @@ impl<T> Receiver<T> {
             .as_ref()
             .map_or(0, |(_, permits)| permits.available_permits())
     }
-
-    pub fn max_capacity(&self) -> usize {
-        self.chan.capacity.as_ref().map_or(0, |(n, _)| *n)
-    }
 }
 
 impl<T> Drop for Receiver<T> {
@@ -381,10 +369,6 @@ impl<T> UnboundedSender<T> {
 
     pub fn is_closed(&self) -> bool {
         self.chan.is_closed()
-    }
-
-    pub fn same_channel(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.chan, &other.chan)
     }
 }
 
