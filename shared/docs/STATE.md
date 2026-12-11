@@ -1,5 +1,27 @@
 # FileID — State
 
+## 2026-12-11 — Scan with models: a worker frees its frame once the faces are done, peak footprint −167 MB, outputs identical (`agent/model-frames`)
+
+- **Where the frames were** (scratch build counting frame bytes per stage every 50 ms, plain engine, 289-file Adlon copy, every fileid-nn model, load about 60). At the scan's eight highest footprint samples the read-ahead budget held 472–507 MB of frames. Of those, 4–6 workers held 81–121 MB past the face stage, waiting for the CLIP batch or a RAM++ session; 2–4 workers held 36–81 MB waiting for the face stage; the other 300–350 MB was queued or being decoded. Only the faces need the whole frame after the decoder: YuNet's 640 input, and the SFace crops, which are cut at the detected landmarks. CLIP (224) and RAM++ (384) read it only to resize, and the inline OCR reads it only on Windows (`shell::ocr` returns empty text elsewhere).
+- **Change** (`pipeline/tagging.rs`, `models/ram_plus.rs`). Right after the face stage a worker cuts the CLIP 224 input and RAM++'s 384 input (`RamPlusTagger::checked_input`; the ImageNet normalization, `tensor_of_input`, still runs just before the RAM++ permit) and drops the frame, except on Windows for an image whose OCR may still run. The predecode reservation is kept until the file is done, so the decoders are admitted exactly as before.
+- **Measured** (M1 Pro, `phys_footprint` from `time -l`, alternating pairs, base `origin/main` f7b27aa47):
+
+  | 18 pairs, load 4–18 | base | branch |
+  |---|---:|---:|
+  | Peak footprint, median | 3,647 MB | 3,481 MB (lower 17/18) |
+  | Peak incl. HEIC workers, median | 3,991 MB | 3,826 MB (lower 16/18) |
+  | Wall, median | 65.1 s | 64.8 s (lower 13/18) |
+  | User CPU, median | 542.2 s | 541.4 s (lower 10/18) |
+  | System CPU, median | 8.4 s | 8.3 s (lower 10/18) |
+  | Instructions retired, median | 2,182.6 G | 2,182.1 G (lower 12/18) |
+  | Engine, stripped | 13,555,696 B | 13,555,688 B (−8 B) |
+
+  Under load 17–117 (16 more pairs while other agents ran) the peak was again lower (3,481 → 3,269 MB, 13/16), but user CPU was higher in 10 of 16 (median 539.0 → 546.0 s) and wall higher by median (121.4 → 127.7 s, though lower in 10/16). Instructions were not recorded in those runs; at load 4–18 they are equal or lower, so the difference is read as contention noise, not more work.
+- **Same results.** Catalog dumps (every table, ids mapped to paths, vectors hashed) of all 84 scans are identical outside `take_proposals`. `take_proposals` differed in 1 of 34 base scans and 5 of 34 branch scans (14–16 groups over the same 97 files): take grouping clusters greedily in file-id order, and file ids follow the order files finish, so it varies with timing (`NEXT.md`).
+- **Measured and dropped.** (b) Also releasing the frame's reservation and lowering the CPU-RAM++ read-ahead to 384 MB (8 pairs, load 14–117): peak −268 MB, wall lower 5/8, but user CPU higher in 6/8. (c) Cutting RAM++'s input before the face wait instead of after it (8 pairs, load 4–16): peak lower in only 5/8, user CPU higher in 6/8.
+- **Checks.** Engine fmt; clippy plain and `--features apple-adapters` with the CI flags; `cargo test --all-targets` (2,238 + 4 + 2 passed, 29 ignored); all nine AGENT_RULES gates (privacy scan on the stripped engine with `--allow-build-paths`, built without the remap). No digest-locked file changed.
+- **Not traced:** the Mac app's `fileidd` (Apple adapters: frames are CGImages in `tagging_mac.rs`), and Windows, where an image keeps its frame for the OCR.
+
 ## 2026-12-11 — Engine binary 628 KB smaller from shared async and blocking scaffolding, no measured slowdown (`agent/size-audit-2`)
 
 - **Where the code was.** Unstripped release `FileIDEngine` (same build as shipped: engine directory, `remap-paths.sh` config), `nm -n` gaps, v0 names demangled with `c++filt`, grouped by function with generic arguments stripped. The largest duplicated families: `fileid-rt`'s per-future `TaskCell::run`/`cancel`/`abort`/waker code (64 copies, about 1.5 KB of scheduler each around the inlined poll) and `store` per output type (67); `spawn_blocking`'s job closure per closure type (151 shims, catch_unwind and context entry each); the gate-and-panic wrapper around every mutation (22 copies) and guarded handler (12); `ScanSession::run` and `analyze_file_scoped` compiled twice each (about 40 KB a copy); the whole `CommandPayload` encoder (38 KB) kept alive by one retry line. Details in `DECISIONS.md`.

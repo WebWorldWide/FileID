@@ -6184,3 +6184,21 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 - `[profile.release.package.rustls]`/`rustls-webpki` `opt-level = "s"`: −82 KB, but loopback HTTPS through `fileid-http`'s test server (client and server in one process, 512 MiB bodies) ran at 2,151–2,208 against 2,257–2,274 MiB/s in 3 pairs, 2–5% slower, and CPU per GiB rose the same. Downloads are network-bound today, but the rule is no measurable slowdown, so TLS stays at `opt-level = 3`. No other crate is cold enough to try: `fileid-video`, `fileid-pdf`, `fileid-zip` and `fileid-meta` all run per file in scans.
 - Erasing the output type too (results as `Box<dyn Any>`): one more allocation and a downcast per task for the remaining 34 KB of `spawn_blocking_boxed` copies.
 - Drop glue (579 KB, half of it async state machines), `ipc::generated` codecs (one per type, inlined into the event and request enums), hashbrown's `reserve_rehash` per table type (103 KB) and std's backtrace symbolizer (about 145 KB, reachable from the default panic hook) are per-type or per-function code, not duplicates.
+
+## 2026-12-11 — Scan with models: the frame goes when the faces are done (`agent/model-frames`)
+
+**Attribution.** A scratch build counted frame bytes per worker stage every 50 ms during a scan of the 289-file Adlon copy with every fileid-nn model. At the footprint peak the 512 MB read-ahead budget was full: 81–121 MB of it in workers already past the face stage (waiting for the CLIP batch or a RAM++ session, the scan's slowest stage), 36–81 MB in workers waiting for the face stage, and 300–350 MB queued or decoding.
+
+**Decision.**
+- Only the face stage needs the whole frame (YuNet's input and the SFace crops at the detected landmarks). Right after it, the worker cuts the CLIP 224 input and RAM++'s 384 RGB input and drops the frame. RAM++'s ImageNet normalization (`RamPlusTagger::tensor_of_input`) stays just before its permit, so the 1.8 MB tensor is not held through the CLIP wait.
+- The frame's predecode reservation is held until the file is done, as before, so decoder admission and read-ahead depth are unchanged; the saving is the memory those workers no longer hold.
+- On Windows an image keeps its frame for the inline OCR, which is gated on RAM++'s tags (`OCR_READS_PIXELS`); elsewhere `shell::ocr` returns empty text and reads nothing.
+- Every input is cut from the same frame with the same resize, so outputs are bit-identical; catalog dumps match outside the timing-dependent `take_proposals`.
+
+**Measured** (18 alternating pairs, load 4–18): engine peak 3,647 → 3,481 MB median (lower 17/18), wall 65.1 → 64.8 s, user CPU 542.2 → 541.4 s, system 8.4 → 8.3 s, instructions 2,182.6 → 2,182.1 G, stripped engine −8 B. Under load 17–117 (16 pairs) the peak fell too (3,481 → 3,269 MB) but user CPU was higher in 10 of 16 (median +7 s of 539); recorded as contention noise because instructions are equal at low load, not proved.
+
+**Not taken.**
+- Releasing the reservation when the frame goes and lowering the CPU-RAM++ read-ahead to 384 MB: peak −268 MB, but user CPU higher in 6 of 8 pairs.
+- Cutting RAM++'s input before the face wait (so the CLIP submit is not delayed by it): peak lower in only 5 of 8 pairs and user CPU higher in 6 of 8.
+- Downscaling frames in the decoder: the face crops sample the whole frame at landmarks known only after YuNet, so any smaller frame changes face embeddings; re-decoding for crops costs a second decode per face photo.
+
