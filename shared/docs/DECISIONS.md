@@ -6201,3 +6201,22 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 - `[profile.release.package.rustls]`/`rustls-webpki` `opt-level = "s"`: −82 KB, but loopback HTTPS through `fileid-http`'s test server (client and server in one process, 512 MiB bodies) ran at 2,151–2,208 against 2,257–2,274 MiB/s in 3 pairs, 2–5% slower, and CPU per GiB rose the same. Downloads are network-bound today, but the rule is no measurable slowdown, so TLS stays at `opt-level = 3`. No other crate is cold enough to try: `fileid-video`, `fileid-pdf`, `fileid-zip` and `fileid-meta` all run per file in scans.
 - Erasing the output type too (results as `Box<dyn Any>`): one more allocation and a downcast per task for the remaining 34 KB of `spawn_blocking_boxed` copies.
 - Drop glue (579 KB, half of it async state machines), `ipc::generated` codecs (one per type, inlined into the event and request enums), hashbrown's `reserve_rehash` per table type (103 KB) and std's backtrace symbolizer (about 145 KB, reachable from the default panic hook) are per-type or per-function code, not duplicates.
+
+## 2026-12-11 — PNG unfilter per pixel width, rows unfiltered in the inflate buffer (`agent/png16`)
+
+**Context.** After `agent/hash-only-more`, a full decode of Adlon's 16-bit PNGs ran more instructions than the old whole-stream decoder. The owner's rule is that a change must beat the original on every metric.
+
+**Finding.** The cause was the unfilter code, not the copy out of the inflate window. Sub, Average and Paeth for bpp 1, 2, 6 and 8 were plain index loops. LLVM vectorised them only when the dependency distance fit its chosen width, and fell back to bounds-checked scalar code otherwise. Which width it chose changed with the LTO context. In the old build, bpp 8 Sub got an 8-byte vector loop. In the new one it got only a 16-byte loop, so bpp 6 and 8 ran scalar with checks: 3.8 instructions a byte on one 16-bit RGB file. The row copy cost 0.15.
+
+**Decisions.**
+- One `by_pixel::<N>` over `as_chunks` for every possible bpp (1, 2, 3, 4, 6, 8). It needs no bounds checks and does not depend on how LLVM vectorises. Each byte is stored as soon as it is made. Storing the whole pixel at the end let SLP vectorise Paeth for N=4 into more instructions than the old scalar code (510 vs 472M in a micro-benchmark), and it was slower for N=8 too. The SWAR `add4`/`avg4` helpers lost to the plain N=4 loop and are gone.
+- `inflate_with` lets the sink rewrite output that is more than 32 KiB behind the decoder and keep what it still needs. Rows are unfiltered in place, so there is no row copy and no straddling row.
+  - Sliding images keep the window plus two rows.
+  - Frames use one whole-stream buffer and move each row to the front, the same allocation as before hash-only-more.
+  - Copying frame rows into a separate `Vec` was 1% faster in cycles on RGBA. But the frame plus a 288 KiB window costs about 300 KB more peak per decode, and twice the frame for small images. Equal peak was chosen.
+  - Unfiltering rows in place first and moving them afterwards cost 1.5% more cycles than moving each row and then unfiltering it.
+- `Inflater::run` stays out of line. When LTO inlined it into `inflate_with` and its sink, decoding PNGs ran 14% more instructions.
+- 8-bit palette rows copy fixed-size pixels. `copy_from_slice` with the channel count known only at run time was a `memcpy` call per pixel, which was 73% of a palette decode.
+
+**Not taken.** NEON Paeth (it needs `unsafe` in a crate that denies it). For N=4 the scalar code ties the old one. A larger inflate step for frames: 1 and 4 MiB steps measured the same as 256 KiB.
+

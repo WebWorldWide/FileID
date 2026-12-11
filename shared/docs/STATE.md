@@ -1,5 +1,31 @@
 # FileID — State
 
+## 2026-12-11 — PNG full decode faster than before hash-only-more for every type; 16-bit −13% instructions, palette −73% (`agent/png16`)
+
+- **Cause.** The 16-bit regression was not the row copy. `unfilter`'s generic Sub/Average/Paeth loops (bpp 1, 2, 6, 8) compiled to scalar code with a bounds check per byte, and the exact code depended on where LTO inlined it. The new call site made bpp 6 and 8 worse than in the old build. Measured by phase on one 16-bit RGB file (30 decodes): unfilter alone took 2.46G of 4.32G instructions.
+- **Changes** (`shared/crates/fileid-image/src/png.rs`, `shared/crates/fileid-zip/src/{lib,inflate}.rs`).
+  - One generic `by_pixel::<N>` for N = 1, 2, 3, 4, 6, 8 replaces the per-bpp code and the SWAR helpers. Each byte is stored as it is made, which gave the fewest instructions for every N.
+  - `fileid_zip::inflate_with` replaces `inflate_to`. The sink may rewrite output the decoder no longer reads and says how much it still needs. Rows are unfiltered in place in the inflate buffer, so there is no copy into a row buffer. Sliding images hold the 32 KiB window plus two rows. Frames (8-bit grey/RGB(A), not interlaced) inflate into one whole-stream buffer, as before hash-only-more, so their peak is the old one again.
+  - `Inflater::run` is `#[inline(never)]`. Inlined into `inflate_with` and its sink, decoding ran 14% more instructions. Whole-buffer `inflate` also gains (1.32 → 1.20G on one stream). Archive reads are unchanged: `run` was already out of line there.
+  - 8-bit palette rows expand by whole pixels. The old per-pixel copy of variable length was a `memcpy` call per pixel.
+- **Measured** (M1 Pro; release harness with fat LTO over Adlon copies; 5 alternating rounds, load 3.2–10.4; medians; old = `0bdc4fed2`, base = `f5d6eaccc`):
+
+  | | old | base | branch |
+  |---|---:|---:|---:|
+  | 117 16-bit PNGs: instructions / cycles | 14.89G / 5.84G | 14.23G / 5.78G | 12.98G / 5.47G |
+  | — wall / user / peak | 1.86 s / 1.79 s / 150 MB | 1.85 / 1.79 / 129 | 1.74 / 1.68 / 128 |
+  | 305 8-bit RGB: instructions / cycles / wall | 15.47G / 5.61G / 1.77 s | 14.46G / 5.57G / 1.79 | 14.51G / 5.57G / 1.77 |
+  | 979 8-bit RGBA: instructions / cycles / wall | 32.56G / 13.52G / 4.23 s | 30.46G / 13.30G / 4.16 | 27.74G / 11.61G / 3.62 |
+  | 13 palette ×5: instructions / cycles / wall | 2.38G / 0.62G / 0.19 s | 2.39G / 0.62G / 0.19 | 0.64G / 0.15G / 0.04 |
+  | 2 interlaced ×50: instructions / cycles | 1.37G / 0.37G | 0.84G / 0.25G | 0.82G / 0.24G |
+
+  - The branch has fewer instructions and cycles than old in 5 of 5 rounds for every group and for each of 16 synthetic 640×480 types (grey 1/4/8/16-bit, grey+alpha 8/16, 16-bit RGB with tRNS, palette 4/8-bit, Adam7 RGB/RGBA/grey/palette; 20 decodes each): −5% (8-bit grey with tRNS) to −60% (palette with tRNS).
+  - Per file (1,300 frame-path files, one decode in a fresh process): peak equal to old, within one or two 16 KiB pages (base was +304 KB median, from its 288 KiB window). Group peaks follow malloc's cache: 8-bit RGB 473.7 vs 473.6 MB, RGBA 480.6 vs 480.6 (base 477.2 and 465.6).
+  - Hash-only sampled path, base → branch: 16-bit 12.81 → 11.55G instructions, RGBA 30.43 → 26.10G, RGB 14.30 → 13.92G. Cycles and wall are lower in 5/5 rounds, and peak is equal.
+  - Stripped engine 13,539,192 → 13,539,184 B (`__text` +896 B, inside the page).
+- **Same results.** New frames are byte-identical to the old decoder on all 1,461 Adlon PNG copies (45 non-PNGs are refused alike) and 796 synthetic files covering every colour type, bit depth, tRNS and Adam7. 15,300 mutated files give the same frame or the same error as old. Sampled outputs are identical to base's for all of them.
+- **Checks.** fileid-image and fileid-zip tests (release and debug), clippy, fmt; engine clippy (plain, `apple-adapters`), fmt, `cargo test --all-targets`.
+
 ## 2026-12-11 — PNG and HEIC in hash-only scans: phone-folder peak −58%, wall −29% (`agent/hash-only-more`)
 
 - **Changes.**
