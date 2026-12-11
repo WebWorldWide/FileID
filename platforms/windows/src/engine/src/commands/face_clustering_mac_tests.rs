@@ -884,3 +884,100 @@ fn a_pass_stopped_at_any_point_leaves_the_catalog_untouched_or_fully_grouped() {
         }
     }
 }
+
+impl Catalog {
+    fn named_face(&self, id: i64, name: &str, vector: &[u8], quality: f64) {
+        let path = self.dir.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, format!("photo {name}")).unwrap();
+        let metadata = std::fs::metadata(&path).unwrap();
+        let (size, modified) = (metadata.len() as i64, catalog_mtime(&metadata).unwrap());
+        let revision = source_revision(size, modified);
+        self.conn
+            .execute(
+                "INSERT INTO files(id,path_text,path_hash,size_bytes,modified_at,scanned_at,kind,extension) VALUES(?1,?2,?1,?3,?4,0,'image','jpg')",
+                params![id, path.to_string_lossy(), size, modified],
+            )
+            .unwrap();
+        self.conn
+            .execute("INSERT INTO catalog_revisions(file_id,revision,processing_version,updated_at) VALUES(?1,?2,'file-stat-v1',0)", params![id, revision])
+            .unwrap();
+        self.conn
+            .execute(
+                "INSERT INTO face_prints(id,file_id,print_data,bbox,arcface_embedding,face_quality,embedding_model,processing_version,source_revision) \
+                 VALUES(?1,?1,X'00','0.1,0.1,0.2,0.2',?2,?3,?4,?5,?6)",
+                params![id, vector, quality, MODEL, space().processing, revision],
+            )
+            .unwrap();
+    }
+}
+
+/// Three people, a copy of the best face in a second folder, and qualities that tie within each person.
+fn people_with_ids_in(order: &[usize]) -> Vec<String> {
+    let mut faces: Vec<(String, Vec<u8>, f64)> = Vec::new();
+    for identity in 0..3 {
+        for face in 0..5 {
+            faces.push((format!("event/p{identity}_{face}.jpg"), vector(identity, face, 0.05 + 0.01 * face as f32), 0.6 + 0.1 * (face % 2) as f64));
+        }
+    }
+    faces.push(("backup/p0_1.jpg".into(), vector(0, 1, 0.06), 0.7));
+    let catalog = Catalog::new();
+    for (id, &index) in (1..).zip(order) {
+        let (name, vector, quality) = &faces[index];
+        catalog.named_face(id, name, vector, *quality);
+    }
+    let (catalog, outcome) = catalog.run();
+    assert!(outcome.error.is_none());
+    let root = catalog.dir.0.to_string_lossy().into_owned();
+    let key: HashMap<i64, String> = catalog
+        .conn
+        .prepare("SELECT fp.id, f.path_text FROM face_prints fp JOIN files f ON f.id = fp.file_id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))
+        .unwrap()
+        .map(|row| row.map(|(id, path)| (id, path.trim_start_matches(&root).to_string())))
+        .collect::<fileid_sqlite::Result<_>>()
+        .unwrap();
+    let mut members: BTreeMap<i64, Vec<String>> = BTreeMap::new();
+    for (face, person) in catalog.assignments() {
+        members.entry(person.unwrap_or(0)).or_default().push(key[&face].clone());
+    }
+    let mut out: Vec<String> = catalog
+        .conn
+        .prepare("SELECT id, representative_face_id, centroid, anchor_radius FROM persons ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, Vec<u8>>(2)?, row.get::<_, f64>(3)?)))
+        .unwrap()
+        .flatten()
+        .map(|(person, representative, centroid, radius)| {
+            let mut faces = members.remove(&person).unwrap_or_default();
+            faces.sort();
+            format!("{person} rep={} radius={} centroid={centroid:?} :: {faces:?}", key[&representative], radius.to_bits())
+        })
+        .collect();
+    out.extend(members.into_iter().map(|(person, faces)| format!("unassigned {person} :: {faces:?}")));
+    out
+}
+
+#[test]
+fn people_do_not_depend_on_the_order_faces_got_their_ids() {
+    let count = 16;
+    let forward: Vec<usize> = (0..count).collect();
+    let expected = people_with_ids_in(&forward);
+    assert_eq!(expected.len(), 3, "{expected:#?}");
+    let mut orders = vec![forward.iter().rev().copied().collect::<Vec<_>>()];
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    for _ in 0..8 {
+        let mut order = forward.clone();
+        for index in (1..order.len()).rev() {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            order.swap(index, (state % (index as u64 + 1)) as usize);
+        }
+        orders.push(order);
+    }
+    for order in orders {
+        assert_eq!(people_with_ids_in(&order), expected, "id order {order:?}");
+    }
+}

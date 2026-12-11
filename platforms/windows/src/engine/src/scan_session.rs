@@ -1808,11 +1808,7 @@ pub(crate) fn purge_expired_hidden_rows(
                     "UPDATE persons SET file_count = (SELECT COUNT(DISTINCT file_id) FROM face_prints WHERE person_id = ?1 AND COALESCE(excluded,0)=0) WHERE id = ?1",
                     [pid],
                 )?;
-                tx.execute(
-                    "UPDATE persons SET representative_face_id = (SELECT id FROM face_prints WHERE person_id = ?1 ORDER BY id LIMIT 1) \
-                     WHERE id = ?1 AND (representative_face_id IS NULL OR representative_face_id NOT IN (SELECT id FROM face_prints WHERE person_id = ?1))",
-                    [pid],
-                )?;
+                tx.execute(crate::db::person_counts::REPRESENTATIVE_FALLBACK, [pid])?;
             }
             tx.commit()?;
             for id in crops {
