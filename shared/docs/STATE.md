@@ -26,6 +26,53 @@
 - **Left on purpose.** `util::read_only::require_writable_under` is test-only since 44bd80fd4, but its test is the only coverage of the dangling-symlink refusal in `resolved()`. Test-only helpers (`Tagger::new`, `identity_clustering::cluster`, `would_enable`, …) stay. fileid-llm and fileid-video unused accessors stay (active lanes). Digest-locked files were not edited (fileid-rt `process.rs` has three unused methods; `iterate.sh` and `CLIPTokenizer.swift` comments name scripts that are not in the repo). `real_data_validation.py` still carries an `--ort-dylib-path` option and the WinUI/GTK settings a `gpuExecutionProviderOverride` key; neither app builds here.
 - **Size.** Stripped release `FileIDEngine` (remap config, Apple Silicon) 13,566,112 → 13,566,112 B: the removed code was never linked.
 - **Checks.** Engine fmt, clippy (plain and `apple-adapters`, CI flags), `cargo test --all-targets` (2,238 passed); CLI and TUI fmt, clippy, build; fileid-rt, fileid-sqlite, fileid-json, fileid-nn, fileid-zip fmt, clippy `-D warnings` and tests; all AGENT_RULES gates plus `check_release_licence_scope.py`, `check_app_command_coverage.py`, `gen_third_party_notices.py --check`; privacy scan of the stripped engine.
+## 2026-12-11 — PNG full decode faster than before hash-only-more for every type; 16-bit −13% instructions, palette −73% (`agent/png16`)
+
+- **Follow-up against main (`a74947eee`, which contains hash-only-more).** The branch was rebased onto main. Frames had used the whole inflate buffer, which left the RGBA8 group decode peak 15 MB above main. 8-bit frames now go back to main's layout: each whole row is appended to an exactly sized frame and unfiltered there.
+  - Engine scan **with models** of a scratch copy of Adlon `Family Media/Photos/2023/Screenshots` (203 RGBA8 PNGs). `scan3.py` `phys_footprint` peak; 6 alternating rounds; load 26–87; medians:
+
+    | engine | peak MB | wall s | user s | sys s |
+    |---|---:|---:|---:|---:|
+    | main | 2,669 | 125.4 | 509.6 | 10.5 |
+    | branch, frames in the inflate buffer | 2,687 | 128.5 | 512.5 | 12.0 |
+    | branch, frames copied out (shipped) | 2,706 | 122.6 | 509.0 | 11.4 |
+
+    These differences are noise. The peak of a single engine ranged over 300 MB (main 2,634–2,945), from model arenas and timing. No variant beats main on all four, and none is reliably worse.
+  - The decode harness on the same files and on the Adlon groups settles it (5 alternating rounds, load 40–69, medians; main / in-buffer / copied out):
+
+    | | main | in buffer | copied out |
+    |---|---:|---:|---:|
+    | 979 RGBA8: instructions / cycles | 30.61G / 13.76G | 27.81G / 11.94G | 27.42G / 11.89G |
+    | — peak | 467.8 MB | 482.9 | 468.0 |
+    | 305 RGB8: instructions / cycles | 14.48G / 5.74G | 14.52G / 5.70G | 14.45G / 5.71G |
+    | — peak | 478.6 MB | 476.8 | 479.2 |
+    | 203 scan files ×3: instructions / cycles / peak | 15.21G / 6.48G / 139.9 MB | 13.96G / 5.79G / 137.7 | 13.54G / 5.81G / 138.6 |
+
+    RGB8 peaks move ±2 MB between rounds. Frames are byte-identical for all three on the 1,284 group files, the 203 scan files and the 796 synthetic files. The sampled hash-only path is unchanged. Stripped engine: 13,539,176 B (main 13,539,184).
+
+- **Cause.** The 16-bit regression was not the row copy. `unfilter`'s generic Sub/Average/Paeth loops (bpp 1, 2, 6, 8) compiled to scalar code with a bounds check per byte, and the exact code depended on where LTO inlined it. The new call site made bpp 6 and 8 worse than in the old build. Measured by phase on one 16-bit RGB file (30 decodes): unfilter alone took 2.46G of 4.32G instructions.
+- **Changes** (`shared/crates/fileid-image/src/png.rs`, `shared/crates/fileid-zip/src/{lib,inflate}.rs`).
+  - One generic `by_pixel::<N>` for N = 1, 2, 3, 4, 6, 8 replaces the per-bpp code and the SWAR helpers. Each byte is stored as it is made, which gave the fewest instructions for every N.
+  - `fileid_zip::inflate_with` replaces `inflate_to`. The sink may rewrite output the decoder no longer reads and says how much it still needs. Rows are unfiltered in place in the inflate buffer, so there is no copy into a row buffer. Sliding images hold the 32 KiB window plus two rows. Frames (8-bit grey/RGB(A), not interlaced) were first unfiltered in one whole-stream buffer. The follow-up above returned them to main's copy-out layout.
+  - `Inflater::run` is `#[inline(never)]`. Inlined into `inflate_with` and its sink, decoding ran 14% more instructions. Whole-buffer `inflate` also gains (1.32 → 1.20G on one stream). Archive reads are unchanged: `run` was already out of line there.
+  - 8-bit palette rows expand by whole pixels. The old per-pixel copy of variable length was a `memcpy` call per pixel.
+- **Measured** (M1 Pro; release harness with fat LTO over Adlon copies; 5 alternating rounds, load 3.2–10.4; medians; old = `0bdc4fed2`, base = `f5d6eaccc`):
+
+  | | old | base | branch |
+  |---|---:|---:|---:|
+  | 117 16-bit PNGs: instructions / cycles | 14.89G / 5.84G | 14.23G / 5.78G | 12.98G / 5.47G |
+  | — wall / user / peak | 1.86 s / 1.79 s / 150 MB | 1.85 / 1.79 / 129 | 1.74 / 1.68 / 128 |
+  | 305 8-bit RGB: instructions / cycles / wall | 15.47G / 5.61G / 1.77 s | 14.46G / 5.57G / 1.79 | 14.51G / 5.57G / 1.77 |
+  | 979 8-bit RGBA: instructions / cycles / wall | 32.56G / 13.52G / 4.23 s | 30.46G / 13.30G / 4.16 | 27.74G / 11.61G / 3.62 |
+  | 13 palette ×5: instructions / cycles / wall | 2.38G / 0.62G / 0.19 s | 2.39G / 0.62G / 0.19 | 0.64G / 0.15G / 0.04 |
+  | 2 interlaced ×50: instructions / cycles | 1.37G / 0.37G | 0.84G / 0.25G | 0.82G / 0.24G |
+
+  - The branch has fewer instructions and cycles than old in 5 of 5 rounds for every group and for each of 16 synthetic 640×480 types (grey 1/4/8/16-bit, grey+alpha 8/16, 16-bit RGB with tRNS, palette 4/8-bit, Adam7 RGB/RGBA/grey/palette; 20 decodes each): −5% (8-bit grey with tRNS) to −60% (palette with tRNS).
+  - Per file (1,300 frame-path files, one decode in a fresh process): peak equal to old, within one or two 16 KiB pages (base was +304 KB median, from its 288 KiB window). Group peaks follow malloc's cache: 8-bit RGB 473.7 vs 473.6 MB, RGBA 480.6 vs 480.6 (base 477.2 and 465.6).
+  - Hash-only sampled path, base → branch: 16-bit 12.81 → 11.55G instructions, RGBA 30.43 → 26.10G, RGB 14.30 → 13.92G. Cycles and wall are lower in 5/5 rounds, and peak is equal.
+  - Stripped engine 13,539,192 → 13,539,184 B (`__text` +896 B, inside the page).
+- **Same results.** New frames are byte-identical to the old decoder on all 1,461 Adlon PNG copies (45 non-PNGs are refused alike) and 796 synthetic files covering every colour type, bit depth, tRNS and Adam7. 15,300 mutated files give the same frame or the same error as old. Sampled outputs are identical to base's for all of them.
+- **Checks.** fileid-image and fileid-zip tests (release and debug), clippy, fmt; engine clippy (plain, `apple-adapters`), fmt, `cargo test --all-targets` (2,245 passed, 31 ignored); release gates; privacy scan of the stripped engine.
 
 ## 2026-12-11 — PNG and HEIC in hash-only scans: phone-folder peak −58%, wall −29% (`agent/hash-only-more`)
 
