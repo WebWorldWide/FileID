@@ -1157,10 +1157,11 @@ impl Dispatcher {
     }
 }
 
-/// The `requestID` of a `toolRequest` command whose body failed to decode, so the refusal can reach the request that sent it.
-fn tool_request_id(line: &str) -> Option<String> {
+/// The `requestID` of a `toolRequest` or `catalogRequest` command whose body failed to decode, so the refusal can reach
+/// the request that sent it.
+fn request_id(line: &str, command: &str) -> Option<String> {
     let value: fileid_json::Value = fileid_json::from_str(line).ok()?;
-    Some(value.pointer("/payload/toolRequest/request/requestID")?.as_str()?.to_owned())
+    Some(value.pointer(&format!("/payload/{command}/request/requestID"))?.as_str()?.to_owned())
 }
 
 fn undecodable_tool_request_response(request_id: &str, err: &fileid_json::Error) -> IpcEvent {
@@ -1185,11 +1186,16 @@ fn undecodable_command_id(line: &str) -> Option<String> {
 /// Emits command_decode_failed, naming the command's id when the line carried one, so a slightly newer app learns its command was dropped and the request waiting on it fails at once; the C# app treats it as a non-fatal warning. fileid-json's error carries position, not line content, so no user path can leak.
 async fn refuse_undecodable(d: &Dispatcher, line: &str, err: &fileid_json::Error) {
     fileid_log::warn!(%err, "ipc decode failed");
-    if let Some(request_id) = tool_request_id(line) {
+    if let Some(request_id) = request_id(line, "toolRequest") {
         d.sink.send(undecodable_tool_request_response(&request_id, err)).await;
         return;
     }
     d.sink.send(undecodable_command_error(line)).await;
+    if let Some(request_id) = request_id(line, "catalogRequest") {
+        let message = "FileID's helper couldn't read that library request.".to_owned();
+        let response = crate::commands::catalog::response(&request_id, "error", Some(message));
+        d.sink.send(IpcEvent::now(EventPayload::CatalogResponse(Wrap::new(response)))).await;
+    }
 }
 
 fn undecodable_command_error(line: &str) -> IpcEvent {
@@ -1893,6 +1899,14 @@ mod tests {
                 }
                 other => panic!("expected command_decode_failed for {line}, got {other:?}"),
             }
+        }
+        handle_line(&d, r#"{"id":"cmd-cat","payload":{"catalogRequest":{"request":{"requestID":"search-1","limit":"ten"}}}}"#).await;
+        assert!(matches!(next_event(&mut events).await, EventPayload::Error(error) if error.inner.command_id.as_deref() == Some("cmd-cat")));
+        match next_event(&mut events).await {
+            EventPayload::CatalogResponse(response) => {
+                assert_eq!((response.inner.request_id.as_str(), response.inner.status.as_str()), ("search-1", "error"));
+            }
+            other => panic!("expected the catalog request's own reply, got {other:?}"),
         }
     }
 
