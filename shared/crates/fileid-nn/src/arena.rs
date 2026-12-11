@@ -9,7 +9,6 @@
 use std::sync::Arc;
 
 /// Where each request of a run goes.
-#[derive(Debug)]
 pub struct Layout {
     /// Per request, in order: its length in floats and its slot, or [`OWN`] for a buffer that
     /// leaves the run (a graph output) and so gets an allocation of its own.
@@ -24,15 +23,14 @@ impl Layout {
     /// `requests[i]` is request `i`'s length and the clock ticks of its request and its return
     /// (`None` when it never comes back). Ticks are distinct and increase through the run.
     pub fn plan(requests: &[(usize, usize, Option<usize>)]) -> Layout {
-        // Longest first, earliest first among equals. A plan is made once per shape from a few
-        // hundred requests, so an insertion into place rather than another `slice::sort` copy.
-        let mut order: Vec<usize> = Vec::new();
-        for (i, r) in requests.iter().enumerate().filter(|(_, r)| r.2.is_some()) {
-            order.insert(order.partition_point(|&j| requests[j].0 >= r.0), i);
-        }
         let mut slots: Vec<usize> = Vec::new();
         let mut assigned = vec![OWN; requests.len()];
-        for i in order {
+        // Longest first, earliest first among equals: a plan is made once per shape from a few
+        // hundred requests, so a selection rather than another `slice::sort` copy.
+        while let Some(i) = (0..requests.len())
+            .filter(|i| assigned[*i] == OWN && requests[*i].2.is_some())
+            .min_by_key(|i| (usize::MAX - requests[*i].0, *i))
+        {
             let (len, from, to) = requests[i];
             let to = to.unwrap_or(usize::MAX);
             let busy = |s: usize| {
@@ -100,15 +98,11 @@ impl Slots {
         Some(buffer)
     }
 
-    /// Puts a returned buffer back in its slot; hands back any other.
-    pub fn put(&mut self, buffer: Vec<f32>) -> Option<Vec<f32>> {
+    /// Puts a returned buffer back in its slot; frees any other.
+    pub fn put(&mut self, buffer: Vec<f32>) {
         let at = buffer.as_ptr() as usize;
-        match self.0.iter_mut().find(|s| s.1 == at && s.0.is_none() && buffer.capacity() >= s.2) {
-            Some(slot) => {
-                slot.0 = Some(buffer);
-                None
-            }
-            None => Some(buffer),
+        if let Some(slot) = self.0.iter_mut().find(|s| s.1 == at && s.0.is_none() && buffer.capacity() >= s.2) {
+            slot.0 = Some(buffer);
         }
     }
 }
@@ -150,10 +144,12 @@ mod tests {
             diverged: false,
         };
         let a = slots.take(&mut replay, 8).unwrap();
-        assert!(slots.put(a).is_none());
+        let at = a.as_ptr();
+        slots.put(a);
         let own = slots.take(&mut replay, 4).unwrap();
         assert_eq!(own.len(), 4);
-        assert!(slots.put(own).is_some());
+        slots.put(own);
+        assert_eq!(slots.0[0].0.as_ref().map(|b| b.as_ptr()), Some(at));
         let mut again = Replay {
             layout,
             next: 0,

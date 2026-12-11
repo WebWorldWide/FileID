@@ -94,11 +94,10 @@ impl Arg<'_> {
 
 /// Per-session buffers. A run that follows its plan's [`Layout`] takes every value's buffer from
 /// the session's slots; a run without one (folding constants, or a plan whose requests could not
-/// be foreseen) reuses buffers of dead values from a free list. Scratch an operator takes and
-/// returns before it ends is one buffer of its own.
+/// be foreseen) allocates. Scratch an operator takes and returns before it ends is one buffer of
+/// its own.
 #[derive(Default)]
 pub struct Ctx {
-    free: Vec<Vec<f32>>,
     slots: Slots,
     replay: Option<Replay>,
     scratch: Vec<f32>,
@@ -128,37 +127,12 @@ impl Ctx {
             }
             replay.diverged = true;
         }
-        let best = self
-            .free
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| v.capacity() >= len)
-            .min_by_key(|(_, v)| v.capacity())
-            .map(|(i, _)| i);
-        match best {
-            Some(i) => {
-                let mut v = self.free.swap_remove(i);
-                if v.len() >= len {
-                    v.truncate(len);
-                } else {
-                    v.resize(len, 0.0);
-                }
-                v
-            }
-            None => vec![0.0; len],
-        }
+        vec![0.0; len]
     }
 
-    /// Returns a scratch buffer for later `alloc`s.
+    /// Returns a buffer taken with `alloc` to its slot; any other is freed.
     pub fn give_back(&mut self, buffer: Vec<f32>) {
-        let Some(buffer) = self.slots.put(buffer) else {
-            return;
-        };
-        // A run following a layout keeps only its slots; anything else it is handed (its inputs)
-        // goes back to the allocator.
-        if buffer.capacity() >= 1024 && self.replay.as_ref().is_none_or(|r| r.diverged) {
-            self.free.push(buffer);
-        }
+        self.slots.put(buffer);
     }
 
     /// Recycles the argument's buffer if it is owned.
@@ -174,30 +148,21 @@ impl Ctx {
         }
     }
 
-    /// Starts a run that follows `layout`, or one that uses the free list.
+    /// Starts a run that follows `layout`, or one that allocates.
     pub fn begin(&mut self, layout: Option<Arc<Layout>>) {
-        self.replay = None;
-        match layout {
-            Some(layout) => {
-                self.free.clear();
-                self.slots.fit(&layout);
-                self.replay = Some(Replay {
-                    layout,
-                    next: 0,
-                    diverged: false,
-                });
+        self.replay = layout.map(|layout| {
+            self.slots.fit(&layout);
+            Replay {
+                layout,
+                next: 0,
+                diverged: false,
             }
-            None => self.slots = Slots::default(),
-        }
+        });
     }
 
     /// Ends a run; true when a run that followed a layout had to leave it.
     pub fn end(&mut self) -> bool {
-        let diverged = self.replay.take().is_some_and(|r| r.diverged);
-        if diverged {
-            self.free.clear();
-        }
-        diverged
+        self.replay.take().is_some_and(|r| r.diverged)
     }
 }
 
@@ -756,10 +721,11 @@ impl Op {
         }
     }
 
-    /// Where [`Self::run`] takes output 0's buffer from, given each input's type, shape and value
-    /// when constant, and which inputs it owns; `None` when that is only known while running.
-    pub fn buffers(&self, inputs: &[Option<(DType, &[usize], Option<&Tensor>)>], own: &[bool], out: &[usize]) -> Option<Source> {
-        let (dtype, shape, _) = (*inputs.first()?)?;
+    /// Where [`Self::run`] takes output 0's buffer from, given its inputs, what is `known` of each
+    /// value and which inputs it owns; `None` when that is only known while running.
+    pub fn buffers(&self, inputs: &[Option<usize>], known: &[Option<Known>], own: &[bool], out: &[usize]) -> Option<Source> {
+        let arg = |i: usize| known[(*inputs.get(i)?)?].as_ref();
+        let (dtype, shape) = (arg(0)?.dtype(), arg(0)?.shape());
         let owned = |i: usize| own.get(i) == Some(&true);
         let moved = if owned(0) { Source::Reuse(0) } else { Source::Elsewhere };
         let f32_in = dtype == DType::F32;
@@ -775,7 +741,7 @@ impl Op {
                 }
             }
             Op::Binary(op) => {
-                let (b_dtype, b_shape, b_value) = (*inputs.get(1)?)?;
+                let (b_dtype, b_shape, b_value) = (arg(1)?.dtype(), arg(1)?.shape(), arg(1)?.value());
                 if matches!(op, Bin::Equal | Bin::Less | Bin::Greater) || !f32_in || b_dtype != DType::F32 {
                     Source::Elsewhere
                 } else if *op == Bin::Pow
@@ -792,15 +758,13 @@ impl Op {
                     Source::Alloc
                 }
             }
-            Op::Where => match inputs.get(1).copied().flatten() {
-                Some((DType::F32, ..)) => Source::Alloc,
-                _ => Source::Elsewhere,
-            },
+            Op::Where if arg(1)?.dtype() == DType::F32 => Source::Alloc,
+            Op::Where => Source::Elsewhere,
             Op::Transpose { .. } | Op::Concat { .. } | Op::Slice { .. } | Op::Gather { .. } | Op::Expand if !f32_in => {
                 Source::Elsewhere
             }
             Op::Conv(w) if w.residual => {
-                let (z_dtype, z_shape, _) = (*inputs.get(1)?)?;
+                let (z_dtype, z_shape) = (arg(1)?.dtype(), arg(1)?.shape());
                 if z_shape != out || z_dtype != DType::F32 {
                     return None;
                 }

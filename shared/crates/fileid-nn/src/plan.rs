@@ -16,8 +16,6 @@ pub struct Step {
     inputs: Vec<Option<ValueId>>,
     outputs: Vec<ValueId>,
     metas: Vec<(DType, Vec<usize>)>,
-    /// Per input: its type and shape.
-    in_metas: Vec<Option<(DType, Vec<usize>)>>,
     /// Per input: this step is its last reader and reads it once, so it may take the buffer.
     own: Vec<bool>,
     /// Runtime inputs whose last reader is this step.
@@ -126,7 +124,6 @@ impl Plan {
                 inputs: node.inputs.clone(),
                 outputs: node.outputs.clone(),
                 metas,
-                in_metas: args.iter().map(|k| k.as_ref().map(|k| (k.dtype(), k.shape().to_vec()))).collect(),
                 own: Vec::new(),
                 release: Vec::new(),
             });
@@ -170,56 +167,15 @@ impl Plan {
             release.dedup();
             step.release = release;
         }
-        let mut plan = Plan {
+        let layout = requests(&steps, graph, &known).map(|r| Arc::new(Layout::plan(&r)));
+        Ok(Plan {
             key: inputs.to_vec(),
             steps,
             folded,
             outputs,
-            layout: None,
+            layout,
             left: AtomicBool::new(false),
-        };
-        plan.layout = plan.requests(graph).map(|r| Arc::new(Layout::plan(&r)));
-        Ok(plan)
-    }
-
-    /// Every buffer a run takes from the session for a value, in order: its length, and the ticks
-    /// it is taken and given back (`None` for a buffer that outlives the run).
-    fn requests(&self, graph: &Graph) -> Option<Vec<(usize, usize, Option<usize>)>> {
-        // The request whose buffer holds each value now.
-        let mut holder: Vec<Option<usize>> = vec![None; graph.names.len()];
-        let mut requests: Vec<(usize, usize, Option<usize>)> = Vec::new();
-        let mut clock = 0;
-        for step in &self.steps {
-            let inputs: Vec<Option<(DType, &[usize], Option<&Tensor>)>> = step
-                .inputs
-                .iter()
-                .zip(&step.in_metas)
-                .map(|(v, meta)| {
-                    let (v, (dtype, shape)) = ((*v)?, meta.as_ref()?);
-                    Some((*dtype, shape.as_slice(), graph.consts[v].as_deref().or(self.folded[v].as_deref())))
-                })
-                .collect();
-            let out = &step.metas[0].1;
-            let output = match graph.nodes[step.node].op.buffers(&inputs, &step.own, out)? {
-                Source::Alloc => {
-                    requests.push((crate::tensor::numel(out), clock, None));
-                    Some(requests.len() - 1)
-                }
-                Source::Reuse(i) => holder[step.inputs[i]?].take(),
-                Source::Elsewhere => None,
-            };
-            // Owned inputs not written in place, then values read for the last time, go back.
-            let owned = step.inputs.iter().zip(&step.own).filter(|(_, own)| **own).map(|(v, _)| v);
-            for v in owned.flatten().chain(&step.release) {
-                if let Some(r) = holder[*v].take() {
-                    clock += 1;
-                    requests[r].2 = Some(clock);
-                }
-            }
-            clock += 1;
-            holder[step.outputs[0]] = output;
-        }
-        Some(requests)
+        })
     }
 
     pub fn run(
@@ -342,6 +298,37 @@ fn slowest_first(rows: &mut [(&str, (f64, usize))]) {
             j -= 1;
         }
     }
+}
+
+/// Every buffer a run of `steps` takes from the session for a value, in order: its length, and the
+/// ticks it is taken and given back (`None` for a buffer that outlives the run).
+fn requests(steps: &[Step], graph: &Graph, known: &[Option<Known>]) -> Option<Vec<(usize, usize, Option<usize>)>> {
+    // The request whose buffer holds each value now.
+    let mut holder: Vec<Option<usize>> = vec![None; known.len()];
+    let mut requests: Vec<(usize, usize, Option<usize>)> = Vec::new();
+    let mut clock = 0;
+    for step in steps {
+        let out = &step.metas[0].1;
+        let output = match graph.nodes[step.node].op.buffers(&step.inputs, known, &step.own, out)? {
+            Source::Alloc => {
+                requests.push((crate::tensor::numel(out), clock, None));
+                Some(requests.len() - 1)
+            }
+            Source::Reuse(i) => holder[step.inputs[i]?].take(),
+            Source::Elsewhere => None,
+        };
+        // Owned inputs not written in place, then values read for the last time, go back.
+        let owned = step.inputs.iter().zip(&step.own).filter(|(_, own)| **own).map(|(v, _)| v);
+        for v in owned.flatten().chain(&step.release) {
+            if let Some(r) = holder[*v].take() {
+                clock += 1;
+                requests[r].2 = Some(clock);
+            }
+        }
+        clock += 1;
+        holder[step.outputs[0]] = output;
+    }
+    Some(requests)
 }
 
 /// Adds `ms` to `key`'s row. Profile reports have a few hundred rows, so a list, not a map.

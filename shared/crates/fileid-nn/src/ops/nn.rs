@@ -185,25 +185,21 @@ impl LinearWeights {
                 FusedAct::Prelu(s) => Act::PreluCol(s),
             },
         };
-        let band = gemm::a_band_rows(m, &self.weight);
-        for r0 in (0..m).step_by(band) {
-            let rows = band.min(m - r0);
-            let scratch = ctx.scratch(gemm::gemm_a_scratch_len(rows, &self.weight));
-            let scratch = gemm::gemm_a_in(
-                Strided {
-                    data: &data[r0 * self.k..],
-                    rs: self.k,
-                    cs: 1,
-                },
-                rows,
-                &self.weight,
-                &mut out[r0 * self.n..],
-                self.n,
-                &epilogue,
-                scratch,
-            );
-            ctx.keep_scratch(scratch);
-        }
+        let scratch = ctx.scratch(gemm::gemm_a_scratch_len(m, &self.weight));
+        let scratch = gemm::gemm_a_in(
+            Strided {
+                data,
+                rs: self.k,
+                cs: 1,
+            },
+            m,
+            &self.weight,
+            &mut out,
+            self.n,
+            &epilogue,
+            scratch,
+        );
+        ctx.keep_scratch(scratch);
         Ok(Tensor::f32(shape, out))
     }
 }

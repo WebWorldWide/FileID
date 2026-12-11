@@ -867,23 +867,23 @@ fn row_block(b: &Packed, mr: usize) -> usize {
 /// at a time.
 const A_BAND_FLOATS: usize = 1 << 22;
 
-/// Rows of an `m`-row `A` to pack and multiply by `b` per [`gemm_a_in`] call: all of them, or a
+/// Rows of an `m`-row `A` [`gemm_a_in`] packs and multiplies by `b` at once: all of them, or a
 /// whole number of the product's row blocks keeping the packed band under `A_BAND_FLOATS`. Rows
 /// are independent and each tile sums its depth in the same order, so banding leaves `C` unchanged.
-pub fn a_band_rows(m: usize, b: &Packed) -> usize {
-    let mr = isa_with(None, Some(b.panel)).mr();
+fn a_band_rows(m: usize, b: &Packed, mr: usize) -> usize {
     let block = row_block(b, mr) * mr;
-    let band = (A_BAND_FLOATS / b.depth.max(1) / block).max(1) * block;
-    band.min(m).max(1)
+    ((A_BAND_FLOATS / b.depth.max(1) / block).max(1) * block).min(m).max(1)
 }
 
-/// Floats [`gemm_a_in`] packs `m` rows of `A` into for `b`.
+/// Floats [`gemm_a_in`] packs `A` into for `m` rows and `b`.
 pub fn gemm_a_scratch_len(m: usize, b: &Packed) -> usize {
-    Packed::buffer_len(m, b.depth, isa_with(None, Some(b.panel)).mr())
+    let mr = isa_with(None, Some(b.panel)).mr();
+    Packed::buffer_len(a_band_rows(m, b, mr), b.depth, mr)
 }
 
-/// [`gemm_a`] packing `A` into `scratch` (a recycled allocation whose contents do not matter),
-/// which it hands back, so the caller's session rather than the calling thread keeps it.
+/// [`gemm_a`] packing `A` into `scratch` (a recycled allocation whose contents do not matter) a
+/// band of rows at a time, which it hands back so the caller's session rather than the calling
+/// thread keeps it. The epilogue must not depend on the row.
 pub fn gemm_a_in(
     a: Strided<'_>,
     m: usize,
@@ -893,11 +893,22 @@ pub fn gemm_a_in(
     epilogue: &Epilogue<'_>,
     scratch: Vec<f32>,
 ) -> Vec<f32> {
+    debug_assert!(!matches!(epilogue.bias, Bias::Row(_)) && !matches!(epilogue.act, Act::PreluRow(_)));
     let mr = isa_with(None, Some(b.panel)).mr();
-    let mut packed = Packed::in_buffer(scratch, m, b.depth, mr);
-    pack_into(a, m, b.depth, mr, packed.panels_mut());
-    gemm(&packed, b, c, ldc, epilogue);
-    packed.into_buffer().unwrap_or_default()
+    let band = a_band_rows(m, b, mr);
+    let mut scratch = scratch;
+    for r0 in (0..m).step_by(band) {
+        let rows = band.min(m - r0);
+        let a = Strided {
+            data: &a.data[r0 * a.rs..],
+            ..a
+        };
+        let mut packed = Packed::in_buffer(scratch, rows, b.depth, mr);
+        pack_into(a, rows, b.depth, mr, packed.panels_mut());
+        gemm(&packed, b, &mut c[r0 * ldc..], ldc, epilogue);
+        scratch = packed.into_buffer().unwrap_or_default();
+    }
+    scratch
 }
 
 thread_local! {
