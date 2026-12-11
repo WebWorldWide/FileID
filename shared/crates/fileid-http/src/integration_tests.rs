@@ -113,6 +113,45 @@ async fn a_body_dropped_early_does_not_poison_the_next_request() {
 }
 
 #[fileid_rt::test]
+async fn a_body_read_ahead_returns_its_connection_to_the_pool() {
+    let data = sample(1_500_000);
+    let server = TestServer::https(file_handler(data.clone())).await;
+    let client = trusting_test_ca().build().unwrap();
+    for _ in 0..2 {
+        let response = client.get(&server.url("/f")).send().await.unwrap();
+        assert_eq!(read_all(response).await.unwrap(), *data);
+    }
+    assert_eq!(server.stats.connections.load(Ordering::SeqCst), 1);
+}
+
+#[fileid_rt::test]
+async fn a_dropped_chunk_future_loses_no_bytes() {
+    let data = sample(2_000_000);
+    let server = TestServer::https(file_handler(data.clone())).await;
+    let client = trusting_test_ca().build().unwrap();
+    let mut response = client.get(&server.url("/f")).send().await.unwrap();
+    let mut body = Vec::new();
+    let mut dropped = 0;
+    while body.len() < data.len() / 2 {
+        match fileid_rt::time::timeout(Duration::ZERO, response.chunk()).await {
+            Ok(piece) => body.extend_from_slice(&piece.unwrap().unwrap()),
+            Err(_) => dropped += 1,
+        }
+    }
+    assert!(dropped > 0);
+    let (mut response, body) = fileid_rt::task::spawn_blocking(move || {
+        while let Some(piece) = response.chunk_blocking().unwrap() {
+            body.extend_from_slice(&piece);
+        }
+        (response, body)
+    })
+    .await
+    .unwrap();
+    assert_eq!(body, *data);
+    assert_eq!(response.chunk().await.unwrap(), None);
+}
+
+#[fileid_rt::test]
 async fn chunked_bodies_are_reassembled() {
     let payload = sample(100_000);
     let body = payload.to_vec();
