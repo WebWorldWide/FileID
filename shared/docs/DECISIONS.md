@@ -6023,6 +6023,27 @@ Lockfiles: engine, CLI and TUI 50 → 49 registry packages, Linux 110 → 109; `
 - *A strip at a time.* A quarter turn writes each input row down an output column, touching a new cache line per pixel. Converting a whole strip (up to 16 rows) and writing each column's run together cut turned-decode cycles 10% (29.6 → 26.6 G on 180 files), but the strip buffer raised the peak of a 33 MP turned full-size decode by 0.35–0.7 MB. Not kept under the every-metric rule. Doing it within today's memory needs x-tiles: upsample and convert each tile's rows straight from the component rings (they already hold the strip), with one sample of overlap for the triangle filter.
 - *No clearing of turned frames.* Writing turned rows into an uncleared frame faults its pages where the scattered pixels land, which was slower (29.6 against 28.8–29.0 G cycles) than clearing the frame first, which faults them in order. Turned frames are still cleared up front.
 
+## 2026-12-10 — Turned and mirrored JPEGs placed in x-tiles from the component rings (`agent/jpeg-rotate`)
+
+**Design.** A quarter turn writes each input row down an output column. The strip version of `agent/jpeg-color` held up to 16 converted full-width rows; this one holds a tile: up to 384 pixels of a strip's rows, upsampled and converted straight from the component rings, which already hold the strip. The triangle filter reads one neighbour on each side, so a tile's chroma input runs one sample past it on each side and the extra outputs are dropped; at the image's edges the filter's own edge rule applies as for a whole row, so tiles are bit-identical to rows. A tile is never larger than the one converted row it replaces (width capped at `out_w / rows`), and its upsampling lines and sums shrink to the tile's width, so turned decodes now hold less memory than before.
+
+**Which path each orientation takes.**
+- Upright: unchanged code. FlipVertical: rows converted straight into their final row, no copy.
+- FlipHorizontal and Rotate180: tiles one row high; NEON copies 16 pixels reversed at a time.
+- Quarter turns with 4, 8, 16 or 32 rows per strip: tiles of all the strip's rows; NEON transposes 8×8 and 8×4 pixel blocks and stores each column's run with one `st3` (8 rows) or one table lookup and two stores (4 rows). A run that goes up the output row loads the tile's rows in reverse instead of reversing lanes.
+- Quarter turns with 1 or 2 rows per strip (eighth scale, quarter scale without vertical subsampling): a row at a time as before; NEON stores 8 pixels with `st3` lane stores.
+
+**No clearing for tiles.** Turned frames were cleared before being written row by row because faulting pages where scattered pixels land was slower (`agent/jpeg-color`). Tiles and mirrored rows write every byte of the frame and fault its pages in sequence, and skipping the clear was faster: 180° at full size 74.2 → 65.4 G instructions and 20.2 → 18.9 G cycles on 180 files, 90° 66.1 → 65.6 G instructions. Rows that never arrive (a truncated file) are zeroed by a cold path. Quarter turns that stay a row at a time are still cleared first.
+
+**Kept the pipeline's size.** Three extra `usize` fields made upright quarter-scale decodes ~1.2% slower in cycles with fewer instructions. Adding the same three unused fields to the old code did the same, and keeping `Pipeline` at 168 bytes (`u32` counters, derived total and tile height) removed it, so the cost was code layout in the decoder's hot loop, not work.
+
+**Tried and dropped.**
+- 96-pixel tiles: 70.6 G instructions on 180 files turned 90° at full size, against 65.6 G for 384 (the old row path: 77.5 G). 192 was between them; 4096 matched 384 in instructions and was 1% slower in cycles.
+- Scalar column placement: about 9% more instructions than the old row path, though fewer cycles; the NEON transposes are what make tiles beat it on both.
+- Routing upright rows through the tile helpers: 37.14 against 36.93 G instructions at eighth scale, and +0.5% again when only the upsampling was shared, so upright keeps its own inlined loop.
+- Making the placer `#[inline(never)]`: 180° at full size went from 60.3 to 73.3 G instructions.
+
+**Size.** The decoder's code grows by 7.9 KB, mostly the NEON placer and the out-of-line tile helpers (it was +15 KB before trimming: one runtime-channel placer for grey and CMYK, block-level bounds checks with one shared cold panic, reversed row loads instead of lane reversal). That tips the engine's text segment over one more 16 KB page, so the stripped engine is 16,544 bytes larger (14,349,112 → 14,365,656). This is the one metric that is worse.
 
 ## 2026-12-10 — `fileid-unicode`: in-house Unicode 17 NFC and grapheme clusters, matching Swift (`agent/unicode`)
 
