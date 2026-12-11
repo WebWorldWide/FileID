@@ -196,9 +196,7 @@ impl Pipeline {
             plan.strips = vec![false; mcu_rows];
             for &(y, ..) in &plan.points {
                 let strip = y / strip_out_rows;
-                for near in strip.saturating_sub(1)..(strip + 2).min(mcu_rows) {
-                    plan.strips[near] = true;
-                }
+                plan.strips[strip.saturating_sub(1)..(strip + 2).min(mcu_rows)].fill(true);
             }
             return Ok(Self {
                 comps,
@@ -580,7 +578,7 @@ fn sample_plan(orientation: Orientation, w: usize, h: usize, xs: &[u32], ys: &[u
     if xs.iter().any(|&x| x as usize >= ow) || ys.iter().any(|&y| y as usize >= oh) {
         return Err(Error::Unsupported("sample outside the image"));
     }
-    let mut points = Vec::with_capacity(xs.len() * ys.len());
+    let mut grid = Vec::with_capacity(xs.len() * ys.len());
     for (j, &oy) in ys.iter().enumerate() {
         for (i, &ox) in xs.iter().enumerate() {
             let (ox, oy) = (ox as usize, oy as usize);
@@ -594,10 +592,22 @@ fn sample_plan(orientation: Orientation, w: usize, h: usize, xs: &[u32], ys: &[u
                 Orientation::Rotate90FlipH => (oy, ox),
                 Orientation::Rotate270FlipH => (w - 1 - oy, h - 1 - ox),
             };
-            points.push((y, x, j * xs.len() + i));
+            grid.push((y, x, j * xs.len() + i));
         }
     }
-    points.sort_unstable();
+    // A counting sort by row: it needs no comparison sort in the binary, and the order within a row does not matter.
+    let mut at = vec![0usize; h + 1];
+    for &(y, ..) in &grid {
+        at[y + 1] += 1;
+    }
+    for y in 1..=h {
+        at[y] += at[y - 1];
+    }
+    let mut points = vec![(0, 0, 0); grid.len()];
+    for point in grid {
+        points[at[point.0]] = point;
+        at[point.0] += 1;
+    }
     Ok(SamplePlan {
         points,
         next: 0,

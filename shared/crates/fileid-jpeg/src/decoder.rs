@@ -500,8 +500,7 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    /// `SAMPLED` gives a sampled decode its own copy of the scan loop, so that the one that builds frames is compiled
-    /// as if sampling did not exist.
+    /// Generic over sampling, so that the copy that builds frames is compiled as if sampling did not exist.
     fn stream_scan<const SAMPLED: bool>(&mut self, scan: &Scan, start: usize) -> Result<Image> {
         let quants = self.quants()?;
         let tables = self.tables(scan)?;
@@ -516,10 +515,11 @@ impl<'a> Decoder<'a> {
             restart: self.restart,
         };
         match self.scale {
-            Scale::Full => stream::<8, SAMPLED>(&args, &mut br, &mut pipe)?,
-            Scale::Half => stream::<4, SAMPLED>(&args, &mut br, &mut pipe)?,
-            Scale::Quarter => stream::<2, SAMPLED>(&args, &mut br, &mut pipe)?,
-            Scale::Eighth => stream::<1, SAMPLED>(&args, &mut br, &mut pipe)?,
+            _ if SAMPLED => stream_sampled(&args, &mut br, &mut pipe, self.scale)?,
+            Scale::Full => stream::<8>(&args, &mut br, &mut pipe)?,
+            Scale::Half => stream::<4>(&args, &mut br, &mut pipe)?,
+            Scale::Quarter => stream::<2>(&args, &mut br, &mut pipe)?,
+            Scale::Eighth => stream::<1>(&args, &mut br, &mut pipe)?,
         }
         Ok(self.image(pipe))
     }
@@ -644,18 +644,13 @@ fn decode_block<const S: usize>(
     Ok(k)
 }
 
-fn stream<const S: usize, const SAMPLED: bool>(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline) -> Result<()> {
+fn stream<const S: usize>(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline) -> Result<()> {
     let frame = a.frame;
     let mut preds = [0i32; 4];
     let mut c = [0i16; 64];
     let total = frame.mcus_x * frame.mcus_y;
     let mut done = 0usize;
     for my in 0..frame.mcus_y {
-        if SAMPLED && pipe.skips_strip(my) {
-            skip_row(a, br, &mut preds, &mut done)?;
-            pipe.finish_sampled_strip(my);
-            continue;
-        }
         for mx in 0..frame.mcus_x {
             if a.restart > 0 && done > 0 && done.is_multiple_of(a.restart) {
                 if !br.restart() {
@@ -677,7 +672,7 @@ fn stream<const S: usize, const SAMPLED: bool>(a: &Stream, br: &mut BitReader, p
                         let out = &mut strip[by * S * stride + (mx * comp.h + bx) * S..];
                         if k <= 1 {
                             idct::idct_dc::<S>(c[0], q.q[0], out, stride);
-                        } else if !SAMPLED && S == 8 && k <= 10 {
+                        } else if S == 8 && k <= 10 {
                             idct::idct8_corner(&c, q, out, stride);
                             c = [0; 64];
                         } else {
@@ -691,41 +686,65 @@ fn stream<const S: usize, const SAMPLED: bool>(a: &Stream, br: &mut BitReader, p
         if br.overrun() {
             return Err(Error::Truncated);
         }
-        if SAMPLED {
-            pipe.finish_sampled_strip(my);
-        } else {
-            pipe.finish_strip(my);
-        }
+        pipe.finish_strip(my);
     }
     debug_assert_eq!(done, total);
     Ok(())
 }
 
-/// Entropy-decodes one MCU row that no sampled pixel reads: the bit stream and DC predictions advance as `stream`'s
-/// would, but no coefficient is kept and nothing is transformed.
-#[cold]
+/// `stream` for a sampled decode, one copy for every scale: MCU rows no sample reads are entropy-decoded and left
+/// untransformed.
 #[inline(never)]
-fn skip_row(a: &Stream, br: &mut BitReader, preds: &mut [i32; 4], done: &mut usize) -> Result<()> {
+fn stream_sampled(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline, scale: Scale) -> Result<()> {
     let frame = a.frame;
+    let size = scale.size();
+    let mut preds = [0i32; 4];
     let mut c = [0i16; 64];
-    for _ in 0..frame.mcus_x {
-        if a.restart > 0 && *done > 0 && done.is_multiple_of(a.restart) {
-            if !br.restart() {
-                return Err(Error::Malformed("missing restart marker"));
+    let mut done = 0usize;
+    for my in 0..frame.mcus_y {
+        let keep = !pipe.skips_strip(my);
+        for mx in 0..frame.mcus_x {
+            if a.restart > 0 && done > 0 && done.is_multiple_of(a.restart) {
+                if !br.restart() {
+                    return Err(Error::Malformed("missing restart marker"));
+                }
+                preds = [0; 4];
             }
-            *preds = [0; 4];
-        }
-        *done += 1;
-        for (si, sc) in a.scan.comps.iter().enumerate() {
-            let comp = &frame.comps[sc.idx];
-            let (dc, ac) = (a.tables[si].0.unwrap(), a.tables[si].1.unwrap());
-            for _ in 0..comp.v * comp.h {
-                decode_block::<1>(br, dc, ac, &mut preds[si], &mut c)?;
+            done += 1;
+            for (si, sc) in a.scan.comps.iter().enumerate() {
+                let comp = &frame.comps[sc.idx];
+                let (dc, ac) = (a.tables[si].0.unwrap(), a.tables[si].1.unwrap());
+                let pc = &mut pipe.comps[sc.idx];
+                let stride = pc.stride;
+                let q = &a.quants[sc.idx];
+                let strip = pc.strip_mut(my);
+                for by in 0..comp.v {
+                    for bx in 0..comp.h {
+                        let k = decode_block::<8>(br, dc, ac, &mut preds[si], &mut c)?;
+                        if keep {
+                            let out = &mut strip[by * size * stride + (mx * comp.h + bx) * size..];
+                            match (scale, k <= 1) {
+                                (Scale::Full, true) => idct::idct_dc::<8>(c[0], q.q[0], out, stride),
+                                (Scale::Half, true) => idct::idct_dc::<4>(c[0], q.q[0], out, stride),
+                                (Scale::Quarter, true) => idct::idct_dc::<2>(c[0], q.q[0], out, stride),
+                                (Scale::Eighth, true) => idct::idct_dc::<1>(c[0], q.q[0], out, stride),
+                                (Scale::Full, false) => idct::idct::<8>(&c, q, out, stride),
+                                (Scale::Half, false) => idct::idct::<4>(&c, q, out, stride),
+                                (Scale::Quarter, false) => idct::idct::<2>(&c, q, out, stride),
+                                (Scale::Eighth, false) => idct::idct::<1>(&c, q, out, stride),
+                            }
+                        }
+                        if k > 1 {
+                            c = [0; 64];
+                        }
+                    }
+                }
             }
         }
-    }
-    if br.overrun() {
-        return Err(Error::Truncated);
+        if br.overrun() {
+            return Err(Error::Truncated);
+        }
+        pipe.finish_sampled_strip(my);
     }
     Ok(())
 }
