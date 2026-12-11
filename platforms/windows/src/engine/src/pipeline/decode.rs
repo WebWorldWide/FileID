@@ -181,11 +181,24 @@ pub(crate) fn decode_image_sync_with(
             .extension()
             .and_then(|s| s.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"));
-        if is_heif && let Ok(out) = shell::heic::decode(path) {
+        if is_heif && let Ok(out) = decode_heif(path) {
             return Ok(out);
         }
     }
     primary
+}
+
+/// `shell::heic::decode`; inside `decode_image_phash_with` on macOS the worker draws only the rows the perceptual hash
+/// samples and sends back those pixels, and this returns an empty frame of the same size.
+#[cfg(not(windows))]
+fn decode_heif(path: &std::path::Path) -> crate::util::error::Result<(Vec<u8>, u32, u32)> {
+    #[cfg(not(target_os = "linux"))]
+    if matches!(PHASH_ONLY.get(), PhashOnly::Wanted) {
+        let (samples, w, h) = shell::heic::decode_grid(path)?;
+        PHASH_ONLY.set(PhashOnly::Hashed(compute_dhash(&samples, 9, 8)));
+        return Ok((Vec::new(), w, h));
+    }
+    shell::heic::decode(path)
 }
 
 /// Camera RAW: largest embedded JPEG preview (≥ 1024 px) with the container's orientation; None falls back to the full decoders.
@@ -627,9 +640,9 @@ thread_local! {
 }
 
 /// `decode_image_sync_with` for a scan whose only use of the frame is its perceptual hash and size. A JPEG that
-/// `fileid_jpeg` decodes (whole file, MPF or RAW preview, any scale) comes back as an empty frame with the hash
-/// `compute_dhash` would give its frame: only the 72 pixels the hash reads are converted, and no frame is allocated.
-/// Every other decoder returns its frame and no hash.
+/// `fileid_jpeg` decodes (whole file, MPF or RAW preview, any scale), an upright PNG and, on macOS, a HEIC come back as
+/// an empty frame with the hash `compute_dhash` would give their frame: only the 72 pixels the hash reads are kept, and
+/// no frame is allocated. Every other decoder returns its frame and no hash.
 pub(crate) fn decode_image_phash_with(
     path: &std::path::Path,
     bytes: Option<&[u8]>,
@@ -743,10 +756,27 @@ pub(crate) fn decode_image_sync_imagecrate(
             max_pixels: MAX_DECODED_PIXELS,
             ..fileid_image::Limits::default()
         };
-        let img = fileid_image::decode(bytes, &limits)
-            .map_err(|e| format_err!("decode: {e}"))?;
+        // A PNG whose frame only the perceptual hash reads is decoded two rows at a time, keeping the 72 sampled pixels.
+        let mut sampled = None;
+        if info.format == fileid_image::Format::Png
+            && orientation.is_none_or(|o| o == fileid_image::Orientation::NoTransforms)
+            && matches!(PHASH_ONLY.get(), PhashOnly::Wanted)
+        {
+            let (columns, rows) = dhash_grid(pw as usize, ph as usize);
+            sampled = fileid_image::decode_png_samples(bytes, &limits, &columns, &rows).ok();
+        }
+        let hashed = sampled.is_some();
+        let img = match sampled {
+            Some(samples) => samples,
+            None => fileid_image::decode(bytes, &limits).map_err(|e| format_err!("decode: {e}"))?,
+        };
         let (w, h) = img.dimensions();
-        apply_exif_orientation(img.into_rgb(), w, h, orientation)
+        let rgb = img.into_rgb();
+        if hashed {
+            PHASH_ONLY.set(PhashOnly::Hashed(compute_dhash(&rgb, 9, 8)));
+            return Ok((Vec::new(), pw, ph));
+        }
+        apply_exif_orientation(rgb, w, h, orientation)
     }));
     match result {
         Ok(r) => r,
@@ -1113,7 +1143,8 @@ pub fn compute_dhash_for_path(path: &std::path::Path) -> crate::util::error::Res
 
 /// The columns and rows `compute_dhash` reads: the pixels `resize_rgb_nearest(rgb, width, height, 9, 8)` keeps. On a
 /// 9×8 image they are every pixel, so the hash of those pixels alone is the frame's.
-fn dhash_grid(width: usize, height: usize) -> ([usize; 9], [usize; 8]) {
+#[inline(never)]
+pub(crate) fn dhash_grid(width: usize, height: usize) -> ([usize; 9], [usize; 8]) {
     let column = |dx: usize| (((dx as f32 + 0.5) * (width as f32 / 9.0)) as usize).min(width - 1);
     let row = |dy: usize| (((dy as f32 + 0.5) * (height as f32 / 8.0)) as usize).min(height - 1);
     (std::array::from_fn(column), std::array::from_fn(row))
@@ -1496,7 +1527,16 @@ pub(crate) mod tests {
         let primary = noisy_jpeg(3000, 2000, fileid_image::Layout::Rgb, None);
         let preview = noisy_jpeg(1500, 1000, fileid_image::Layout::Rgb, None);
         assert!(assert_phash_matches_frame(path, Some(&jpeg_with_mpf_preview(&primary, &preview, true))), "MPF preview");
-        assert!(!assert_phash_matches_frame(std::path::Path::new("tiny.png"), Some(&tiny_png())), "PNG keeps its frame");
+        let png = std::path::Path::new("photo.png");
+        for layout in [fileid_image::Layout::Rgb, fileid_image::Layout::Rgba, fileid_image::Layout::Gray, fileid_image::Layout::GrayAlpha] {
+            for (w, h) in [(8, 8), (5, 3), (301, 203), (37, 450)] {
+                let image = fileid_image::Image::from_fn(w, h, layout, |x, y| [(x * 7) as u8, (y * 11) as u8, (x ^ y) as u8, (x + y) as u8]);
+                assert!(assert_phash_matches_frame(png, Some(&fileid_image::encode_png(&image))), "{layout:?} PNG {w}x{h}");
+            }
+        }
+        let mut cut = tiny_png();
+        cut.truncate(cut.len() - 20);
+        assert!(!assert_phash_matches_frame(png, Some(&cut)), "a PNG the full decoder refuses is refused alike");
         assert!(!assert_phash_matches_frame(path, Some(b"not an image")));
         let (rgb, w, h) = decode_jpeg_rgb(&primary, fileid_jpeg::Scale::Full, None).unwrap();
         assert_eq!(rgb.len(), w as usize * h as usize * 3, "frames come back whole outside a hash-only decode");

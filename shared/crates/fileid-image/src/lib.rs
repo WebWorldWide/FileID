@@ -171,6 +171,13 @@ pub fn decode_as(bytes: &[u8], format: Format, limits: &Limits) -> Result<Image>
     }
 }
 
+/// The pixels of a PNG's decoded image at each of `columns` in each of `rows` (all inside the image), as an image of
+/// `columns.len()` × `rows.len()` in the layout [`decode`] gives. It holds two rows of the image, not the whole frame,
+/// and accepts and refuses exactly the files [`decode`] does.
+pub fn decode_png_samples(bytes: &[u8], limits: &Limits, columns: &[usize], rows: &[usize]) -> Result<Image> {
+    png::decode_samples(bytes, limits, columns, rows)
+}
+
 /// The embedded ICC profile of a PNG, JPEG, WebP or TIFF file, if it has one.
 pub fn icc_profile(bytes: &[u8]) -> Option<Vec<u8>> {
     match guess_format(bytes)? {

@@ -177,8 +177,12 @@ const ADAM7: [(u32, u32, u32, u32); 7] = [
     (0, 1, 1, 2),
 ];
 
-fn pass_size(header: &Header, pass: usize) -> (u32, u32) {
-    let (x0, y0, dx, dy) = ADAM7[pass];
+/// The passes the image data holds, as (x0, y0, dx, dy): one for a plain image, Adam7's seven for an interlaced one.
+fn passes(header: &Header) -> &'static [(u32, u32, u32, u32)] {
+    if header.interlaced { &ADAM7 } else { &[(0, 0, 1, 1)] }
+}
+
+fn pass_size(header: &Header, (x0, y0, dx, dy): (u32, u32, u32, u32)) -> (u32, u32) {
     let w = if header.width > x0 {
         (header.width - x0).div_ceil(dx)
     } else {
@@ -193,11 +197,8 @@ fn pass_size(header: &Header, pass: usize) -> (u32, u32) {
 }
 
 fn raw_size(header: &Header) -> Option<usize> {
-    if !header.interlaced {
-        return (row_bytes(header.width, header) + 1).checked_mul(header.height as usize);
-    }
     let mut total = 0usize;
-    for pass in 0..7 {
+    for &pass in passes(header) {
         let (w, h) = pass_size(header, pass);
         if w > 0 && h > 0 {
             total = total.checked_add((row_bytes(w, header) + 1).checked_mul(h as usize)?)?;
@@ -466,7 +467,28 @@ fn rgba_palette(palette: &[u8], trns: &[u8]) -> [[u8; 4]; 256] {
     out
 }
 
-pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
+/// Takes an unfiltered row with its place: `(y, x0, dx, width, row)`.
+type Row<'a> = dyn FnMut(u32, u32, u32, usize, &[u8]) + 'a;
+
+/// Where `Parsed::rows` puts each unfiltered row.
+enum Rows<'a> {
+    /// Appended: for an image that is not interlaced, the rows back to back.
+    Frame(&'a mut Vec<u8>),
+    /// Handed over.
+    Each(&'a mut Row<'a>),
+}
+
+/// A PNG's header, colour tables and image data, accepted by the same checks whichever way its pixels are decoded.
+struct Parsed<'a> {
+    header: Header,
+    palette: Option<&'a [u8]>,
+    trns: Option<Vec<u8>>,
+    idat: Vec<&'a [u8]>,
+    layout: Layout,
+    raw_len: usize,
+}
+
+fn parse<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Parsed<'a>> {
     let header = header(bytes)?;
     let mut palette: Option<&[u8]> = None;
     let mut trns: Option<Vec<u8>> = None;
@@ -513,102 +535,163 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
     if (raw_len as u64).saturating_add(u64::from(header.width) * u64::from(header.height) * out_px) > limits.max_alloc {
         return Err(Error::LimitExceeded("image allocation"));
     }
+    Ok(Parsed {
+        header,
+        palette,
+        trns,
+        idat,
+        layout,
+        raw_len,
+    })
+}
 
-    let joined;
-    let stream: &[u8] = if idat.len() == 1 {
-        idat[0]
-    } else {
-        joined = idat.concat();
-        &joined
-    };
-    let (mut raw, _) =
-        fileid_zip::inflate(zlib_payload(stream)?, raw_len).map_err(|_| Error::Invalid("PNG image data"))?;
-    if raw.len() < raw_len {
-        return Err(Error::Truncated);
+impl Parsed<'_> {
+    fn expander(&self) -> Expander<'_> {
+        Expander {
+            header: &self.header,
+            trns: self.trns.as_deref(),
+            palette: rgba_palette(self.palette.unwrap_or(&[]), self.trns.as_deref().unwrap_or(&[])),
+            layout: self.layout,
+        }
     }
 
-    let expander = Expander {
-        header: &header,
-        trns: trns.as_deref(),
-        palette: rgba_palette(palette.unwrap_or(&[]), trns.as_deref().unwrap_or(&[])),
-        layout,
-    };
-    let channels = layout.channels();
-    let bpp = (header.color.samples() * usize::from(header.depth)).div_ceil(8).max(1);
-    let out_stride = header.width as usize * channels;
-
-    if !header.interlaced {
-        let stride = row_bytes(header.width, &header);
-        if header.depth == 8 && trns.is_none() && header.color != Color::Indexed && stride == out_stride {
-            let zero = vec![0u8; stride];
-            for y in 0..header.height as usize {
-                let kind = raw[y * (stride + 1)];
-                let src_start = y * (stride + 1) + 1;
-                let dst_start = y * stride;
-                let (done, rest) = raw.split_at_mut(src_start);
-                let prev = if y == 0 {
-                    &zero[..]
-                } else {
-                    &done[(y - 1) * stride..y * stride]
-                };
-                unfilter(kind, &mut rest[..stride], prev, bpp)?;
-                raw.copy_within(src_start..src_start + stride, dst_start);
+    /// Inflates and unfilters the image data a row at a time, holding at most two rows besides `to`. An inflate error
+    /// comes first, then a short stream, then a bad filter, as when the whole stream was inflated before any row was
+    /// unfiltered.
+    fn rows(&self, mut to: Rows<'_>) -> Result<()> {
+        let header = &self.header;
+        let joined;
+        let stream: &[u8] = if self.idat.len() == 1 {
+            self.idat[0]
+        } else {
+            joined = self.idat.concat();
+            &joined
+        };
+        let bpp = (header.color.samples() * usize::from(header.depth)).div_ceil(8).max(1);
+        let mut passes = passes(header).iter().map(|&pass| (pass, pass_size(header, pass)));
+        let mut pass = passes.next();
+        let full = row_bytes(header.width, header);
+        let (mut current, mut previous) = (vec![0u8; full], vec![0u8; full]);
+        let (mut kind, mut filled, mut r, mut total) = (0, 0, 0, 0);
+        let mut failed = false;
+        let mut sink = |mut part: &[u8]| {
+            total += part.len();
+            while let Some(((x0, y0, dx, dy), (w, h))) = pass
+                && let Some((&first, rest)) = part.split_first()
+            {
+                if w == 0 || h == 0 {
+                    pass = passes.next();
+                    continue;
+                }
+                if filled == 0 {
+                    (kind, part, filled) = (first, rest, 1);
+                    continue;
+                }
+                let stride = row_bytes(w, header);
+                let take = (stride + 1 - filled).min(part.len());
+                match &mut to {
+                    Rows::Frame(frame) => frame.extend_from_slice(&part[..take]),
+                    Rows::Each(_) => current[filled - 1..filled - 1 + take].copy_from_slice(&part[..take]),
+                }
+                (filled, part) = (filled + take, &part[take..]);
+                if filled <= stride {
+                    break;
+                }
+                filled = 0;
+                if !failed {
+                    match &mut to {
+                        Rows::Frame(frame) => {
+                            let (done, line) = frame.split_at_mut(r as usize * stride);
+                            let prev = if r > 0 {
+                                &done[done.len() - stride..]
+                            } else {
+                                &previous[..stride]
+                            };
+                            failed = unfilter(kind, line, prev, bpp).is_err();
+                        }
+                        Rows::Each(row) => {
+                            let line = &mut current[..stride];
+                            failed = unfilter(kind, line, &previous[..stride], bpp).is_err();
+                            if !failed {
+                                row(y0 + r * dy, x0, dx, w as usize, line);
+                            }
+                        }
+                    }
+                }
+                std::mem::swap(&mut current, &mut previous);
+                r += 1;
+                if r == h {
+                    (r, pass) = (0, passes.next());
+                    previous.fill(0);
+                }
             }
-            raw.truncate(header.height as usize * out_stride);
-            return Image::from_raw(header.width, header.height, layout, raw)
-                .ok_or(Error::Invalid("PNG size mismatch"));
+        };
+        fileid_zip::inflate_to(zlib_payload(stream)?, self.raw_len, &mut sink)
+            .map_err(|_| Error::Invalid("PNG image data"))?;
+        if total < self.raw_len {
+            return Err(Error::Truncated);
         }
-        let mut image = Image::new(header.width, header.height, layout);
-        let zero = vec![0u8; stride];
-        let out = image.data_mut();
-        for y in 0..header.height as usize {
-            let (done, rest) = raw.split_at_mut(y * (stride + 1));
-            let prev = if y == 0 {
-                &zero[..]
-            } else {
-                &done[done.len() - stride..]
-            };
-            let (kind, row) = rest[..stride + 1].split_first_mut().unwrap();
-            unfilter(*kind, row, prev, bpp)?;
+        if failed {
+            return Err(Error::Invalid("PNG filter type"));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
+    let png = parse(bytes, limits)?;
+    let (header, layout) = (&png.header, png.layout);
+    let channels = layout.channels();
+    let out_stride = header.width as usize * channels;
+    // Grey, RGB and their alpha forms at 8 bits, not interlaced: the unfiltered rows are the frame.
+    if !header.interlaced && header.depth == 8 && png.trns.is_none() && header.color != Color::Indexed {
+        let mut frame = Vec::with_capacity(header.height as usize * out_stride);
+        png.rows(Rows::Frame(&mut frame))?;
+        return Image::from_raw(header.width, header.height, layout, frame).ok_or(Error::Invalid("PNG size mismatch"));
+    }
+    let mut image = Image::new(header.width, header.height, layout);
+    let expander = png.expander();
+    let mut line = vec![0u8; out_stride];
+    png.rows(Rows::Each(&mut |y, x0, dx, width, row| {
+        if dx == 1 {
             expander.expand(
                 row,
-                header.width as usize,
-                &mut out[y * out_stride..(y + 1) * out_stride],
+                width,
+                &mut image.data_mut()[y as usize * out_stride..][..out_stride],
             );
+            return;
         }
-        return Ok(image);
-    }
+        expander.expand(row, width, &mut line);
+        for (i, pixel) in line.chunks_exact(channels).take(width).enumerate() {
+            image.set_pixel(x0 + i as u32 * dx, y, pixel);
+        }
+    }))?;
+    Ok(image)
+}
 
-    let mut image = Image::new(header.width, header.height, layout);
-    let mut offset = 0;
-    let mut line = vec![0u8; out_stride];
-    for (pass, &(x0, y0, dx, dy)) in ADAM7.iter().enumerate() {
-        let (w, h) = pass_size(&header, pass);
-        if w == 0 || h == 0 {
-            continue;
+/// `decode`'s pixels at each of `columns` (all under the width) in each of `rows` (all under the height), as an image
+/// of `columns.len()` × `rows.len()`. Only two rows of the image are held at a time.
+pub(crate) fn decode_samples(bytes: &[u8], limits: &Limits, columns: &[usize], rows: &[usize]) -> Result<Image> {
+    let png = parse(bytes, limits)?;
+    let expander = png.expander();
+    let channels = png.layout.channels();
+    let mut line = vec![0u8; png.header.width as usize * channels];
+    let mut out = Image::new(columns.len() as u32, rows.len() as u32, png.layout);
+    png.rows(Rows::Each(&mut |y, x0, dx, width, row| {
+        let (y, x0, dx) = (y as usize, x0 as usize, dx as usize);
+        if !rows.contains(&y) {
+            return;
         }
-        let stride = row_bytes(w, &header);
-        let zero = vec![0u8; stride];
-        let block = &mut raw[offset..offset + h as usize * (stride + 1)];
-        offset += h as usize * (stride + 1);
-        for r in 0..h as usize {
-            let (done, rest) = block.split_at_mut(r * (stride + 1));
-            let prev = if r == 0 {
-                &zero[..]
-            } else {
-                &done[done.len() - stride..]
-            };
-            let (kind, row) = rest[..stride + 1].split_first_mut().unwrap();
-            unfilter(*kind, row, prev, bpp)?;
-            expander.expand(row, w as usize, &mut line);
-            let y = y0 + r as u32 * dy;
-            for i in 0..w {
-                let x = x0 + i * dx;
-                image.set_pixel(x, y, &line[i as usize * channels..(i as usize + 1) * channels]);
+        expander.expand(row, width, &mut line);
+        for (r, _) in rows.iter().enumerate().filter(|&(_, &sampled)| sampled == y) {
+            for (c, &x) in columns.iter().enumerate() {
+                if x >= x0 && (x - x0) % dx == 0 {
+                    out.set_pixel(c as u32, r as u32, &line[(x - x0) / dx * channels..]);
+                }
             }
         }
-    }
-    Ok(image)
+    }))?;
+    Ok(out)
 }
 
 pub(crate) fn icc_profile(bytes: &[u8]) -> Option<Vec<u8>> {
