@@ -89,16 +89,6 @@ impl File {
         }
     }
 
-    /// Waits for queued writes, then hands back the `std` file.
-    pub async fn into_std(mut self) -> std::fs::File {
-        let _ = std::future::poll_fn(|cx| Pin::new(&mut self.inner).poll_flush(cx)).await;
-        self.inner
-            .get_mut()
-            .map(|file| file.try_clone())
-            .and_then(Result::ok)
-            .expect("file is idle after flush")
-    }
-
     pub async fn sync_all(&mut self) -> io::Result<()> {
         std::future::poll_fn(|cx| Pin::new(&mut self.inner).poll_flush(cx)).await?;
         let file = self

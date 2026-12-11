@@ -1,5 +1,48 @@
 # FileID — State
 
+## 2026-12-11 — Cleanup pass: dead public API removed, stale doc references fixed, nothing else changed (`agent/cleanup-2`)
+
+- **How dead code was found.** A scratch copy of the engine with every `pub` item made `pub(crate)` (entry points kept), checked on macOS plain and `apple-adapters`, lib and `cfg(test)`; each flagged item was then searched for in the CLI, TUI, GTK app, `shared/bench`, the engine's tests, benches and examples, and under Windows/Linux `cfg`s. The shared crates had the same treatment, downgrading only items no other file names.
+- **Removed.** Engine: `TwinRegistry::len/is_empty`, `util::sync::Condvar::notify_one`, the never-read `Trained.validation`, an orphaned blake3 comment in `Cargo.toml`. fileid-rt: 16 unused tokio-shaped methods (`into_std`, `shutdown_background`, `blocking_lock`, watch/mpsc `same_channel`, `max_capacity`, `num_permits`, `is_elapsed`, `Interval::period`, …). fileid-sqlite: `flush_prepared_statement_cache`, `get_unwrap`, `get_ref_unwrap`, `as_*_or_null`. fileid-json: `to_writer_pretty`, `Value::is_boolean/is_array/as_null`. fileid-nn: `onnx::parse_model_file`. fileid-zip tests: an unused-import workaround.
+- **Docs.** Current docs that still said ONNX models run on tract (SHIP, TEST, PRIVACY, ARCHITECTURE, LICENSES, the Windows CLAUDE.md, the IPC README), that rusqlite stays third party (OWNED-STACK), or that pointed at deleted Swift engine sources (ARCHITECTURE, CHAT, RESTRUCTURE, BUGS) or a nonexistent `shell/trash_linux.rs` (Linux CLAUDE.md) now match the tree. Log entries were not touched.
+- **Checked and kept.** No tracked sync-conflict copies or OS junk: the three `* 1.svg`/`* 2.svg` files in `FileID.icon` are Icon Composer layers named in `icon.json`. Scripts with no reference outside the logs (`audit_onhw.ps1`, `perf_bench.ps1`, `enable-crash-dumps.ps1`, the `stage-real-data-sandbox.ps1` harness, `e2e/crash_safety.py`, `test_benchmark_catalog_search.py`) still match the engine and are kept as on-hardware or manual harnesses. Every `[features]` entry and dev-dependency is used.
+- **Left on purpose.** `util::read_only::require_writable_under` is test-only since 44bd80fd4, but its test is the only coverage of the dangling-symlink refusal in `resolved()`. Test-only helpers (`Tagger::new`, `identity_clustering::cluster`, `would_enable`, …) stay. fileid-llm and fileid-video unused accessors stay (active lanes). Digest-locked files were not edited (fileid-rt `process.rs` has three unused methods; `iterate.sh` and `CLIPTokenizer.swift` comments name scripts that are not in the repo). `real_data_validation.py` still carries an `--ort-dylib-path` option and the WinUI/GTK settings a `gpuExecutionProviderOverride` key; neither app builds here.
+- **Size.** Stripped release `FileIDEngine` (remap config, Apple Silicon) 13,566,112 → 13,566,112 B: the removed code was never linked.
+- **Checks.** Engine fmt, clippy (plain and `apple-adapters`, CI flags), `cargo test --all-targets` (2,238 passed); CLI and TUI fmt, clippy, build; fileid-rt, fileid-sqlite, fileid-json, fileid-nn, fileid-zip fmt, clippy `-D warnings` and tests; all AGENT_RULES gates plus `check_release_licence_scope.py`, `check_app_command_coverage.py`, `gen_third_party_notices.py --check`; privacy scan of the stripped engine.
+
+## 2026-12-11 — PNG and HEIC in hash-only scans: phone-folder peak −58%, wall −29% (`agent/hash-only-more`)
+
+- **Changes.**
+  - `fileid_zip::inflate_to` inflates through a 288 KiB window and hands each piece of output to a callback.
+  - `fileid_image::decode_png_samples` streams the PNG two rows at a time and keeps only the requested pixels. It accepts and refuses exactly what `decode` does, with the same errors.
+  - `png::decode` streams too, through the same row loop. Rows of 8-bit grey/RGB(A) images that are not interlaced are unfiltered in place in the frame, so the inflated stream is never held whole.
+  - HEIC on macOS: the worker takes a grid request (bit 31 of the path length) and replies with the 72 sampled pixels. ImageIO draws each sampled row into a one-row context, cleared to zeros first, because a drawing blends with what is underneath. That blending showed up as a different hash on one alpha HEIC until rows were cleared.
+  - `decode_image_phash_with` now returns a hash and an empty frame for an upright PNG and, on macOS, a HEIC.
+  - `shell::ocr::READS_PIXELS` is false on macOS and Linux, where `recognize` is a stub. `ocr_gate` no longer forces whole-frame decodes of screenshots there.
+- **Measured** (M1 Pro; isolated scans of Adlon copies, no models; alternating pairs; `phys_footprint` peak includes HEIC workers):
+
+  | | base (main 0bdc4fed2) | branch |
+  |---|---:|---:|
+  | phone folder (765 files: 477 HEIC, 230 PNG), 7 pairs (load 2.6–12.7): peak, median | 1,898 MB | 802 MB (lower 7/7) |
+  | — engine-only peak, median | 876 MB | 232 MB (lower 7/7) |
+  | — wall, median | 57.06 s | 40.67 s (lower 7/7) |
+  | — user CPU, median | 3.31 s | 2.47 s (lower 6/7; +0.21 s in one, worse) |
+  | — system CPU, median | 5.63 s | 1.02 s (lower 7/7) |
+  | ARW folder (723 files), 7 pairs (load 3.7–12.7): peak, median | 162 MB | 162 MB (lower 3/7, higher 4/7 by 3–26 MB) |
+  | — wall / user / system, median | 3.01 / 26.94 / 0.76 s | 2.98 / 26.93 / 0.77 s (noise both ways) |
+  | Engine, stripped | 14,167,256 B | 14,167,256 B (`__text` +1,984 B, inside the page slack) |
+
+  The ARW folder decodes only JPEGs, which this branch does not touch.
+- **Full PNG decode** (no scan path without models uses it now). Measured with an old/new harness, 3 runs each:
+  - 230 phone PNGs: wall and user equal; instructions 16.55G against 16.57–16.60G.
+  - 13 palette PNGs: wall and user equal; instructions +0.6%.
+  - 117 16-bit PNGs: wall 1.90 s for both. Peak is 116 MB against 147 MB, but instructions are +3.4% (16.76G against 16.21G) and user CPU is +0.01 s (worse). The cost is the copy from the inflate window into the row, which the whole-buffer inflate avoided.
+- **Same results.**
+  - All 1,461 Adlon PNGs and 313 synthetic variants (interlaced, palette, 1–16-bit grey, tRNS, 16-bit alpha): new frames are equal to the old decoder's, and the samples are equal to the frame's pixels.
+  - Fuzzing (about 11,000 mutated files): every file is accepted or refused alike, with the same error. The exception is a broken signature, which the engine never sends to the PNG decoder.
+  - All 3,456 Adlon HEICs: the worker's grid is equal to its frame's pixels at the grid.
+  - Catalog dumps are identical for the phone folder, all PNGs, all HEICs (3,452 hashes) and every benchmark scan.
+- **Not done.** RAW preview reads already reserve a power-of-two size class and touch only the preview's length. Sizing them exactly would leave blocks of every size in malloc's large cache, which is what `read_head` avoids. A per-worker buffer would hold the same 8 MiB a worker and save only the zero-fill. Neither lowers the peak, and there was no `__TEXT` room for the code.
 ## 2026-12-11 — Scan with models: a worker frees its frame once the faces are done, peak footprint −167 MB, outputs identical (`agent/model-frames`)
 
 - **Where the frames were** (scratch build counting frame bytes per stage every 50 ms, plain engine, 289-file Adlon copy, every fileid-nn model, load about 60). At the scan's eight highest footprint samples the read-ahead budget held 472–507 MB of frames. Of those, 4–6 workers held 81–121 MB past the face stage, waiting for the CLIP batch or a RAM++ session; 2–4 workers held 36–81 MB waiting for the face stage; the other 300–350 MB was queued or being decoded. Only the faces need the whole frame after the decoder: YuNet's 640 input, and the SFace crops, which are cut at the detected landmarks. CLIP (224) and RAM++ (384) read it only to resize, and the inline OCR reads it only on Windows (`shell::ocr` returns empty text elsewhere).

@@ -22,9 +22,8 @@ _None open._
 - [ ] **SFace identity clustering — bridge faces can chain two people** (cross-platform;
   Windows `pipeline/identity_clustering.rs` is the source of truth for the shared
   algorithm). Pass 1 joins faces along a nearest-neighbour graph. The shared Rust
-  engine already uses mutual-kNN edges (k = 32, on by default since the 2026-08-08
-  calibration); the Swift engine and the Mac-hosted Rust adapter use plain
-  single linkage with k = 10. On the labelled People set (847 faces, 126
+  engine, which the Mac app also hosts, already uses mutual-kNN edges (k = 32, on
+  by default since the 2026-08-08 calibration). On the labelled People set (847 faces, 126
   identities) mutual-kNN at k = 32 gives the same clusters as single linkage,
   so that set cannot show chaining. Measured 2026-11-14: tighter mutual gates
   (top-10, top-5) cut synthetic bridges but cost recall (0.05 to 0.17); a

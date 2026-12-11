@@ -21,6 +21,9 @@ fn with_com<R>(body: impl FnOnce() -> R) -> R {
     }
 }
 
+/// Whether [`recognize`] reads the frame; where it does not, a scan need not decode one for it.
+pub const READS_PIXELS: bool = true;
+
 /// Runs OCR on a tightly-packed RGB buffer; empty text means nothing matched.
 pub fn recognize(rgb: &[u8], width: u32, height: u32) -> Result<String> {
     // Caps each side so `width * height * 4` cannot overflow u32 and the i32 dimensions of `CreateCopyFromBuffer` stay in range.

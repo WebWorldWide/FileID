@@ -85,14 +85,6 @@ impl<'a> ValueRef<'a> {
         }
     }
 
-    pub fn as_i64_or_null(&self) -> FromSqlResult<Option<i64>> {
-        match *self {
-            Self::Null => Ok(None),
-            Self::Integer(i) => Ok(Some(i)),
-            _ => Err(FromSqlError::InvalidType),
-        }
-    }
-
     pub fn as_f64(&self) -> FromSqlResult<f64> {
         match *self {
             Self::Real(f) => Ok(f),
@@ -107,25 +99,9 @@ impl<'a> ValueRef<'a> {
         }
     }
 
-    pub fn as_str_or_null(&self) -> FromSqlResult<Option<&'a str>> {
-        match *self {
-            Self::Null => Ok(None),
-            Self::Text(t) => Ok(Some(std::str::from_utf8(t)?)),
-            _ => Err(FromSqlError::InvalidType),
-        }
-    }
-
     pub fn as_blob(&self) -> FromSqlResult<&'a [u8]> {
         match *self {
             Self::Blob(b) => Ok(b),
-            _ => Err(FromSqlError::InvalidType),
-        }
-    }
-
-    pub fn as_blob_or_null(&self) -> FromSqlResult<Option<&'a [u8]>> {
-        match *self {
-            Self::Null => Ok(None),
-            Self::Blob(b) => Ok(Some(b)),
             _ => Err(FromSqlError::InvalidType),
         }
     }

@@ -1444,7 +1444,9 @@ fn predecode_one(
                         let (decoded, hashed) = decode_image_phash_with(&file.path, file_bytes.as_deref(), primary_exif.as_ref());
                         // The worker's OCR gate with no tags (no model makes any): a frame it would read is decoded whole.
                         match (decoded, hashed) {
-                            (Ok((_, w, h)), Some(_)) if ocr_gate(&file.path, &[], w, h, has_camera) => decode(),
+                            (Ok((_, w, h)), Some(_)) if shell::ocr::READS_PIXELS && ocr_gate(&file.path, &[], w, h, has_camera) => {
+                                decode()
+                            }
                             (decoded, hashed) => {
                                 phash = hashed;
                                 decoded
