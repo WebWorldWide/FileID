@@ -1,5 +1,12 @@
 # FileID — State
 
+## 2026-12-10 — Win2D and WebView2 out of the Windows app; NuGet lock files enforced in CI (`agent/no-win2d`)
+
+- **Win2D removed.** IridescentBorder is now Microsoft.UI.Composition: eight gradient-stroked shapes (four runs, four quarter arcs) whose stops follow a true sweep of gold → delight → ai → info, turned by one compositor animation every 14 s; pauses while hidden; static gold under Reduce Motion. The old Win2D version drew concentric radial bands, not a sweep; no page uses the control yet. LavaLampBackground was already on Composition and is unchanged.
+- **WebView2 DLLs left out.** Two targets in `FileID.App.csproj` keep `Microsoft.Web.WebView2.Core(.Projection).dll` and `WebView2Loader.dll` out of build and publish; the bundle, Store and MSI packaging refuse them and `Microsoft.Graphics.Canvas*`, as they refuse pdfium. x64 self-contained publish: 236 → 231 files, −6.74 MB. The Debug and published app start and open every page with no WebView2 errors.
+- **NuGet lock files were never enforced in CI.** `RestoreLockedMode` was conditioned on `ContinuousIntegrationBuild` before that property was set. Fixed; the app, theme, IpcSchema and Sqlite now declare `win-x64;win-arm64` so their lock files hold both sections. Every CI and packaging restore replayed locked with `GITHUB_ACTIONS=true` (x64 and arm64), including a real self-contained ReadyToRun publish, which failed NU1004 before.
+- CI mirror: IPC 70, SQLite 34, App 1,099, format clean. Not tested: ARM64 on hardware, MSI/MSIX builds, a live Reduce Motion toggle.
+
 ## 2026-12-10 — Windows and Linux apps seen on screen; integration of the hardware pass (`agent/integration`)
 
 First run of WinUI on the Windows dev PC since 2026-11-12 (Ryzen 9 9900X, Windows 11 26300, 180 % scale; .NET SDK 10.0.116 and VS 2022 Build Tools MSBuild 17.14, as in CI) and of GTK under WSL2 Ubuntu 24.04 with Xvfb and DejaVu Sans. Synthetic corpus only (`gen-corpus.ps1`, 5,000 files), isolated state roots, no models installed or downloaded.
