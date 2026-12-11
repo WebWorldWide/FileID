@@ -444,15 +444,25 @@ mod tests {
              failed INTEGER NOT NULL DEFAULT 0, path_search TEXT);",
         )
         .unwrap();
-        for (id, name) in [(1, "/seed/Cafe\u{301} decomposed.jpg"), (2, "/seed/Caf\u{e9} composed.jpg")] {
+        for (id, name) in [
+            (1, "/seed/Cafe\u{301} decomposed.jpg"),
+            (2, "/seed/Caf\u{e9} composed.jpg"),
+        ] {
             let search = fileid_engine::pipeline::dbwriter::nfc_path_search(name).into_owned();
-            conn.execute("INSERT INTO files (id, path_text, path_search) VALUES (?1, ?2, ?3)", params![id, name, search])
-                .unwrap();
+            conn.execute(
+                "INSERT INTO files (id, path_text, path_search) VALUES (?1, ?2, ?3)",
+                params![id, name, search],
+            )
+            .unwrap();
         }
         for query in ["caf\u{e9}", "CAFE\u{301}"] {
             let mut hits = BTreeMap::new();
             collect_filename(&conn, query, 10, &mut hits).unwrap();
-            assert_eq!(hits.keys().copied().collect::<Vec<_>>(), [1, 2], "{query:?}");
+            assert_eq!(
+                hits.keys().copied().collect::<Vec<_>>(),
+                [1, 2],
+                "{query:?}"
+            );
         }
         let mut hits = BTreeMap::new();
         collect_filename(&conn, "cafe ", 10, &mut hits).unwrap();
