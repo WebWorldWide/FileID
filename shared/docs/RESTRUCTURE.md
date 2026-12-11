@@ -105,7 +105,7 @@ Make the Sankey world-class:
 - **Color links by DESTINATION category** (the question is "what ends up in Invoices?"); neutral/gray source nodes; **Okabe-Ito CVD-safe palette** capped at ~8 hues (brand gold/lavender/cyan/pink for chrome only — 4 hues, not CVD-validated). Link opacity 0.4-0.6, → 0.9 on hover.
 - **Hover = end-to-end path highlight + fade**, tooltip with count / size / % of source / example filenames. Node labels always on; link detail on hover.
 - **Drill-down:** click a category → expand `Other`/subcategories; click a source → filter the side-by-side tree to that folder; animate layout transitions (~300-500 ms).
-- On-device: aggregated graph is tens of nodes → trivial 60 fps in **Win2D** (native, not WebView); barycentre layout is sub-ms; ship coordinates over the existing IPC. Mirrors the macOS Sankey reference.
+- On-device: aggregated graph is tens of nodes → trivial 60 fps in **Microsoft.UI.Composition** (native, not WebView); barycentre layout is sub-ms; ship coordinates over the existing IPC. Mirrors the macOS Sankey reference.
 
 ## Phased implementation plan
 
@@ -118,7 +118,7 @@ threshold tuning pending (owner UAT).** See `STATE.md` / `NEXT.md`.
 - **R1 — non-image extension. ✅ Done (both engines).** P1 ran on images only; R1 adds an *additive* filename+tag bag-of-words pass (`classify_non_image`, separate tighter `nonImageProfile`) so documents/video/audio cluster by content too, while the image path stays byte-identical. Generic dumping-ground folders are barred from being learn-your-style prototypes. Env-tunable (`FILEID_RESTRUCTURE_NI_*`, kill-switch `FILEID_RESTRUCTURE_NONIMAGE`); threshold calibration on a real library pending. See `DECISIONS.md` 2026-06-16.
 - **P2 — naming. ◑ Partial.** c-TF-IDF distinctive-term group naming is live (the always-on de-bland win). Live local-VLM naming (Qwen2.5-VL label-then-reason, constrained, cached) is **deferred to a background pass** — a per-call `llama-mtmd-cli` subprocess reloads the model, too slow for an interactive plan. The cluster-profile inputs (distinctive terms + representatives) are the drop-in.
 - **P3 — confidence tiers. ✅ Done (Windows); ◑ corrections pending.** 3-band routing (auto/review/ask) from folder-match strength + top-1−top-2 margin + cohesion, plain-language reasons, selective apply (holds "ask" back). Bands are provisional cosine thresholds — calibrate to *measured* accuracy. Learn-from-corrections + earned-autonomy promotions + command-journal undo are the follow-on.
-- **P4 — visualization. ◑ Partial.** Sankey gained the Okabe-Ito CVD-safe palette + an "Other" long-tail node (no silent drop); barycentre ordering + hover highlight + drill-down already existed. Win2D upgrade, before/after tree, and weight sliders remain.
+- **P4 — visualization. ◑ Partial.** Sankey gained the Okabe-Ito CVD-safe palette + an "Other" long-tail node (no silent drop); barycentre ordering + hover highlight + drill-down already existed. Composition upgrade, before/after tree, and weight sliders remain.
 - **macOS — ✅ Built + verified.** `RestructureSemantic.swift` mirrors the Rust engine byte-faithfully (`swift build` + `swift test` green on Xcode 26.5); `proposeAll` + IPC carry confidence/reason. The R1 non-image pass landed in lockstep with the Rust engine.
 
 ## Sources

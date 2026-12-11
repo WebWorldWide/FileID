@@ -164,7 +164,7 @@ Every ONNX model runs on fileid-nn (`shared/crates/fileid-nn`) on the CPU, the s
 
 ## Visual language
 
-Single palette across platforms. Documented in `shared/docs/VISUAL-LANGUAGE.md`. Per-platform Theme files (`Theme.swift`, `Theme.xaml`) reference the same hex values. Custom motion primitives (Shimmer, CompletionRipple, IridescentBorder, LavaLamp) are visually identical across platforms; their implementations differ (SwiftUI Canvas / Win2D / Skia) but their parameters (colors, durations, easings) match.
+Single palette across platforms. Documented in `shared/docs/VISUAL-LANGUAGE.md`. Per-platform Theme files (`Theme.swift`, `Theme.xaml`) reference the same hex values. Custom motion primitives (Shimmer, CompletionRipple, IridescentBorder, LavaLamp) are visually identical across platforms; their implementations differ (SwiftUI Canvas / Microsoft.UI.Composition / GTK snapshot) but their parameters (colors, durations, easings) match.
 
 ## Privacy & security
 

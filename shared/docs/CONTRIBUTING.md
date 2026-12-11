@@ -89,7 +89,7 @@ On-hardware verification (the third TESTING.md layer) runs on an RTX 2060 agains
 4. **Single-writer DB.** The engine owns the only writer connection. The app reads through ephemeral read-only connections. Migrations (Rust `db/`) are append-only.
 5. **No `--no-verify`, no `--no-gpg-sign`, no skipping hooks.** If a hook fails, fix the underlying issue.
 6. **No `#[allow(dead_code)]` / `#pragma warning disable` / `// swiftlint:disable` without a comment explaining why.** Silent suppression is a lint failure.
-7. **`LavaLampBackground` is off-limits** (Swift `LavaLampBackground.swift` + the Win2D `LavaLampBackground.cs`). User's favorite touch; do not change without explicit sign-off.
+7. **`LavaLampBackground` is off-limits** (Swift `LavaLampBackground.swift` + the Composition `LavaLampBackground.cs`). User's favorite touch; do not change without explicit sign-off.
 
 ## Common contribution recipes
 

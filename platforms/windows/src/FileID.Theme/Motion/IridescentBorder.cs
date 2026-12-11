@@ -1,28 +1,21 @@
-﻿// IridescentBorder — rotating angular gradient border. 14s linear loop.
-// Frozen to gold under reduced-motion.
+﻿// IridescentBorder — a rounded-rectangle stroke painted with a sweep (conic) gradient that turns once every 14 s.
+// Stops gold → delight → ai → info → gold, starting at 3 o'clock and running clockwise, as SwiftUI's AngularGradient.
+// Frozen to gold under reduced motion; paused while the window is occluded.
 //
-// 5-stop gradient: gold → delight → ai → info → gold, rotated 360° over 14s.
-// WinUI 3 has no angular gradient brush, so the stroke is drawn with a Win2D
-// CanvasRadialGradientBrush that approximates a sweep.
+// Composition has no sweep brush, so each straight run and corner arc of the stroke gets a linear gradient whose
+// stops sample the sweep at their angle from the centre, all driven on the compositor by one shared phase.
 //
 // Usage:
-//   <Border CornerRadius="12">
-//       <motion:IridescentBorder x:Name="Iridescent" StrokeThickness="2" />
+//   <Grid CornerRadius="12">
+//       <motion:IridescentBorder StrokeThickness="2" Radius="12" />
 //       <ContentControl Content="..." />
-//   </Border>
-//
-// The control sizes itself to the parent and renders only the stroke.
+//   </Grid>
 
-using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Brushes;
-using Microsoft.Graphics.Canvas.Geometry;
-using Microsoft.Graphics.Canvas.UI;
-using Microsoft.Graphics.Canvas.UI.Xaml;
-using Microsoft.UI;
+using System.Numerics;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using System.Numerics;
+using Microsoft.UI.Xaml.Hosting;
 using Windows.UI;
 
 namespace FileID.Theme.Motion;
@@ -31,7 +24,7 @@ public sealed class IridescentBorder : Control
 {
     public static readonly DependencyProperty StrokeThicknessProperty =
         DependencyProperty.Register(nameof(StrokeThickness), typeof(double), typeof(IridescentBorder),
-            new PropertyMetadata(2.0));
+            new PropertyMetadata(2.0, OnGeometryChanged));
 
     /// <summary>
     /// Corner radius of the rendered ring. Named Radius to avoid shadowing
@@ -39,10 +32,19 @@ public sealed class IridescentBorder : Control
     /// </summary>
     public static readonly DependencyProperty RadiusProperty =
         DependencyProperty.Register(nameof(Radius), typeof(double), typeof(IridescentBorder),
-            new PropertyMetadata(12.0));
+            new PropertyMetadata(12.0, OnGeometryChanged));
 
-    private CanvasControl? _canvas;
-    private DateTime _animationStart;
+    private const float PeriodSeconds = 14f;
+
+    private const string SweepExpression =
+        "(Mod(angle - clock.Phase + 1, 1) < 0.25) ? ColorLerpRGB(c0, c1, Mod(angle - clock.Phase + 1, 1) * 4) : " +
+        "(Mod(angle - clock.Phase + 1, 1) < 0.5) ? ColorLerpRGB(c1, c2, Mod(angle - clock.Phase + 1, 1) * 4 - 1) : " +
+        "(Mod(angle - clock.Phase + 1, 1) < 0.75) ? ColorLerpRGB(c2, c3, Mod(angle - clock.Phase + 1, 1) * 4 - 2) : " +
+        "ColorLerpRGB(c3, c0, Mod(angle - clock.Phase + 1, 1) * 4 - 3)";
+
+    private ShapeVisual? _ring;
+    private CompositionPropertySet? _clock;
+    private bool _paused;
 
     public IridescentBorder()
     {
@@ -50,6 +52,7 @@ public sealed class IridescentBorder : Control
         IsHitTestVisible = false;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+        SizeChanged += (_, _) => Rebuild();
     }
 
     public double StrokeThickness
@@ -64,125 +67,142 @@ public sealed class IridescentBorder : Control
         set => SetValue(RadiusProperty, value);
     }
 
-    protected override void OnApplyTemplate()
-    {
-        base.OnApplyTemplate();
-        _canvas = GetTemplateChild("PART_Canvas") as CanvasControl;
-        if (_canvas is not null)
-        {
-            _canvas.Draw += OnDraw;
-        }
-    }
+    private static void OnGeometryChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        => ((IridescentBorder)d).Rebuild();
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        _animationStart = DateTime.UtcNow;
-        // Driven at vsync via CompositionTarget.Rendering.
-        CompositionTarget.Rendering += OnRendering;
+        if (_ring is not null) return;
+        _ring = ElementCompositionPreview.GetElementVisual(this).Compositor.CreateShapeVisual();
+        ElementCompositionPreview.SetElementChildVisual(this, _ring);
         ReducedMotion.Instance.PropertyChanged += OnReducedMotionChanged;
+        if (XamlRoot is { } root) root.Changed += OnXamlRootChanged;
+        Rebuild();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        CompositionTarget.Rendering -= OnRendering;
         ReducedMotion.Instance.PropertyChanged -= OnReducedMotionChanged;
-        if (_canvas is not null)
-        {
-            _canvas.RemoveFromVisualTree();
-            _canvas = null;
-        }
+        if (XamlRoot is { } root) root.Changed -= OnXamlRootChanged;
+        ElementCompositionPreview.SetElementChildVisual(this, null);
+        _ring?.Dispose();
+        _ring = null;
+        StopClock();
     }
 
     private void OnReducedMotionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        // One redraw switches to or from the static gold ring.
-        DispatcherQueue.TryEnqueue(() => _canvas?.Invalidate());
-    }
+        => DispatcherQueue.TryEnqueue(Rebuild);
 
-    private void OnRendering(object? sender, object e)
+    private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => ApplyPause();
+
+    private void Rebuild()
     {
+        if (_ring is null) return;
+        var compositor = _ring.Compositor;
+        var width = (float)ActualWidth;
+        var height = (float)ActualHeight;
+        _ring.Size = new Vector2(width, height);
+        foreach (var old in _ring.Shapes) old.Dispose();
+        _ring.Shapes.Clear();
+        if (width <= 0 || height <= 0) return;
+
+        var gold = ResolveColor("GoldColor", Color.FromArgb(0xFF, 0xFF, 0xCC, 0x00));
+        ExpressionAnimation? sweep = null;
         if (ReducedMotion.Instance.IsReduced)
         {
-            return;
-        }
-        _canvas?.Invalidate();
-    }
-
-    private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
-    {
-        var width = (float)sender.ActualWidth;
-        var height = (float)sender.ActualHeight;
-        if (width <= 0 || height <= 0)
-        {
-            return;
-        }
-
-        var stroke = (float)StrokeThickness;
-        var radius = (float)Radius;
-
-        // Inset by half the stroke so the line sits inside the bounds.
-        var rect = new Windows.Foundation.Rect(
-            stroke / 2, stroke / 2,
-            Math.Max(width - stroke, 0),
-            Math.Max(height - stroke, 0));
-
-        using var path = CanvasGeometry.CreateRoundedRectangle(sender, rect, radius, radius);
-
-        if (ReducedMotion.Instance.IsReduced)
-        {
-            using var staticBrush = CreateStaticGoldBrush(sender);
-            args.DrawingSession.DrawGeometry(path, staticBrush, stroke);
+            StopClock();
         }
         else
         {
-            using var rotating = CreateRotatingSweepBrush(sender, width, height);
-            args.DrawingSession.DrawGeometry(path, rotating, stroke);
+            sweep = compositor.CreateExpressionAnimation(SweepExpression);
+            sweep.SetReferenceParameter("clock", EnsureClock(compositor));
+            sweep.SetColorParameter("c0", gold);
+            sweep.SetColorParameter("c1", ResolveColor("DelightColor", Color.FromArgb(0xFF, 0xF2, 0xA6, 0xC0)));
+            sweep.SetColorParameter("c2", ResolveColor("AiColor", Color.FromArgb(0xFF, 0xB1, 0x9B, 0xCE)));
+            sweep.SetColorParameter("c3", ResolveColor("InfoColor", Color.FromArgb(0xFF, 0xA0, 0xE2, 0xEA)));
         }
+
+        var stroke = (float)StrokeThickness;
+        foreach (var run in IridescentRing.Trace(width, height, stroke, (float)Radius))
+        {
+            CompositionGeometry geometry;
+            if (run.ArcRadius > 0)
+            {
+                var arc = compositor.CreateEllipseGeometry();
+                arc.Center = run.ArcCenter;
+                arc.Radius = new Vector2(run.ArcRadius);
+                arc.TrimEnd = 0.25f;
+                arc.TrimOffset = run.ArcTrimOffset;
+                geometry = arc;
+            }
+            else
+            {
+                var line = compositor.CreateLineGeometry();
+                line.Start = run.From - run.Overlap * Vector2.Normalize(run.To - run.From);
+                line.End = run.To + run.Overlap * Vector2.Normalize(run.To - run.From);
+                geometry = line;
+            }
+            var brush = compositor.CreateLinearGradientBrush();
+            brush.MappingMode = CompositionMappingMode.Absolute;
+            brush.StartPoint = run.From;
+            brush.EndPoint = run.To;
+            foreach (var stop in run.Stops)
+            {
+                var colorStop = compositor.CreateColorGradientStop(stop.Offset, gold);
+                if (sweep is not null)
+                {
+                    sweep.SetScalarParameter("angle", stop.Angle);
+                    colorStop.StartAnimation("Color", sweep);
+                }
+                brush.ColorStops.Add(colorStop);
+            }
+            var shape = compositor.CreateSpriteShape(geometry);
+            shape.StrokeBrush = brush;
+            shape.StrokeThickness = stroke;
+            shape.StrokeStartCap = run.Cap;
+            shape.StrokeEndCap = run.Cap;
+            _ring.Shapes.Add(shape);
+        }
+        ApplyPause();
     }
 
-    private static CanvasSolidColorBrush CreateStaticGoldBrush(CanvasControl device) =>
-        new(device, ResolveColor("GoldColor", Color.FromArgb(0xFF, 0xFF, 0xCC, 0x00)));
-
-    private CanvasRadialGradientBrush CreateRotatingSweepBrush(CanvasControl device, float width, float height)
+    private CompositionPropertySet EnsureClock(Compositor compositor)
     {
-        double elapsed = (DateTime.UtcNow - _animationStart).TotalSeconds;
-        const double period = 14.0;
-        float phase = (float)((elapsed % period) / period);
+        if (_clock is not null) return _clock;
+        _clock = compositor.CreatePropertySet();
+        _clock.InsertScalar("Phase", 0f);
+        var linear = compositor.CreateLinearEasingFunction();
+        var spin = compositor.CreateScalarKeyFrameAnimation();
+        spin.InsertKeyFrame(0f, 0f, linear);
+        spin.InsertKeyFrame(1f, 1f, linear);
+        spin.Duration = TimeSpan.FromSeconds(PeriodSeconds);
+        spin.IterationBehavior = AnimationIterationBehavior.Forever;
+        _clock.StartAnimation("Phase", spin);
+        _paused = false;
+        return _clock;
+    }
 
-        // A center-anchored radial brush with several stops approximates a sweep without a custom shader.
-        var center = new Vector2(width / 2, height / 2);
+    private void StopClock()
+    {
+        _clock?.StopAnimation("Phase");
+        _clock?.Dispose();
+        _clock = null;
+        _paused = false;
+    }
 
-        var gold = ResolveColor("GoldColor", Color.FromArgb(0xFF, 0xFF, 0xCC, 0x00));
-        var delight = ResolveColor("DelightColor", Color.FromArgb(0xFF, 0xF2, 0xA6, 0xC0));
-        var ai = ResolveColor("AiColor", Color.FromArgb(0xFF, 0xB1, 0x9B, 0xCE));
-        var info = ResolveColor("InfoColor", Color.FromArgb(0xFF, 0xA0, 0xE2, 0xEA));
-
-        var stops = new[]
-        {
-            new CanvasGradientStop { Position = (phase + 0.0f) % 1f, Color = gold },
-            new CanvasGradientStop { Position = (phase + 0.25f) % 1f, Color = delight },
-            new CanvasGradientStop { Position = (phase + 0.5f) % 1f, Color = ai },
-            new CanvasGradientStop { Position = (phase + 0.75f) % 1f, Color = info },
-            new CanvasGradientStop { Position = (phase + 1.0f) % 1f, Color = gold },
-        };
-        // The brush requires monotonic stop positions.
-        Array.Sort(stops, (a, b) => a.Position.CompareTo(b.Position));
-
-        return new CanvasRadialGradientBrush(device, stops)
-        {
-            Center = center,
-            OriginOffset = Vector2.Zero,
-            RadiusX = Math.Max(width, height),
-            RadiusY = Math.Max(width, height),
-        };
+    private void ApplyPause()
+    {
+        if (_clock?.TryGetAnimationController("Phase") is not { } controller) return;
+        bool hidden = !(XamlRoot?.IsHostVisible ?? true);
+        if (hidden == _paused) return;
+        if (hidden) controller.Pause();
+        else controller.Resume();
+        _paused = hidden;
     }
 
     private static Color ResolveColor(string key, Color fallback)
     {
-        if (Application.Current?.Resources[key] is Color c)
-        {
-            return c;
-        }
+        if (Application.Current?.Resources[key] is Color c) return c;
         return fallback;
     }
 }
