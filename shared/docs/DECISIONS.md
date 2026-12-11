@@ -6220,3 +6220,4 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 
 **Not taken.** NEON Paeth (it needs `unsafe` in a crate that denies it). For N=4 the scalar code ties the old one. A larger inflate step for frames: 1 and 4 MiB steps measured the same as 256 KiB.
 
+**Revised the same day, against main.** Once hash-only-more was merged, the bar became main, not `0bdc4fed2`. The whole-buffer frame was 15 MB above main on the RGBA8 group peak (482.9 vs 467.8 MB). Frames now copy rows out of the sliding buffer into an exactly sized `Vec` again. That gives main's group peak (468.0 MB) and the fewest instructions of the three layouts: RGBA8 27.42G vs 27.81G in-buffer and 30.61G main. An engine scan with models could not separate the layouts: per-engine peak spread was 300 MB against 18–37 MB differences. The decode harness decided it.
