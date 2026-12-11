@@ -141,9 +141,15 @@ fn large_model() -> Vec<u8> {
         field_bytes(9, &raw, &mut t);
         t
     };
-    let w1: Vec<u8> = (0..512 * 600).flat_map(|i| ((i % 613) as f32 * 0.003 - 0.9).to_le_bytes()).collect();
-    let w2: Vec<u8> = (0..1024 * 600).flat_map(|i| (0x3000u16 + (i % 2048) as u16).to_le_bytes()).collect();
-    let c: Vec<u8> = (0..2 * 600 * 256).flat_map(|i| ((i % 97) as f32 * 0.01).to_le_bytes()).collect();
+    let w1: Vec<u8> = (0..512 * 600)
+        .flat_map(|i| ((i % 613) as f32 * 0.003 - 0.9).to_le_bytes())
+        .collect();
+    let w2: Vec<u8> = (0..1024 * 600)
+        .flat_map(|i| (0x3000u16 + (i % 2048) as u16).to_le_bytes())
+        .collect();
+    let c: Vec<u8> = (0..2 * 600 * 256)
+        .flat_map(|i| ((i % 97) as f32 * 0.01).to_le_bytes())
+        .collect();
     let mut gemm = node("Gemm", &["s", "W2"], &["y"]);
     let mut attr = Vec::new();
     field_bytes(1, b"transB", &mut attr);
@@ -186,8 +192,12 @@ fn weights_packed_from_the_file_equal_weights_parsed_in_memory() {
     let path = std::env::temp_dir().join(format!("fileid-nn-large-{}.onnx", std::process::id()));
     std::fs::write(&path, &bytes).unwrap();
     let x = Tensor::f32(vec![2, 512], (0..1024).map(|i| (i % 29) as f32 * 0.1 - 1.4).collect());
-    let from_file = Session::new(Arc::new(Model::load(&path).unwrap())).run(vec![x.clone()]).unwrap();
-    let from_bytes = Session::new(Arc::new(Model::from_bytes(&bytes).unwrap())).run(vec![x]).unwrap();
+    let from_file = Session::new(Arc::new(Model::load(&path).unwrap()))
+        .run(vec![x.clone()])
+        .unwrap();
+    let from_bytes = Session::new(Arc::new(Model::from_bytes(&bytes).unwrap()))
+        .run(vec![x])
+        .unwrap();
     assert_eq!(from_file[0].shape, [2, 1024]);
     let bits = |t: &Tensor| t.as_f32().unwrap().iter().map(|v| v.to_bits()).collect::<Vec<u32>>();
     assert_eq!(bits(&from_file[0]), bits(&from_bytes[0]));

@@ -335,7 +335,10 @@ fn fill_b_streamed<T: Copy + Default + Send + Sync, E>(
     block: &mut Vec<T>,
     mut read: impl FnMut(usize, &mut [T]) -> Result<(), E>,
 ) -> Result<(), E> {
-    assert!(streams(k, n, rs, cs), "a weight streamed in an order it is not stored in");
+    assert!(
+        streams(k, n, rs, cs),
+        "a weight streamed in an order it is not stored in"
+    );
     let per_panel = k * panel;
     let out = &mut out[..n.div_ceil(panel) * per_panel];
     block.reserve(STREAM_BLOCK.saturating_sub(block.len()));

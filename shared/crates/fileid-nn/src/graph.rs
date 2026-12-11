@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use crate::error::{Result, bail, ensure};
 use crate::onnx;
-use crate::proto::FileSource;
 use crate::ops::{
     Bin, ConvWeights, Ctx, FusedAct, Known, LinearWeights, Op, ReduceKind, Un, WeightedSum, batchnorm_params,
     dtype_from_onnx,
 };
+use crate::proto::FileSource;
 use crate::tensor::{DType, Data, Tensor};
 
 pub type ValueId = usize;
@@ -552,7 +552,9 @@ impl Graph {
                     let (Some(x), Some(wv)) = (node.inputs[0], node.inputs[1]) else {
                         continue;
                     };
-                    let Some((shape, dtype)) = self.weight_meta(wv) else { continue };
+                    let Some((shape, dtype)) = self.weight_meta(wv) else {
+                        continue;
+                    };
                     if shape.len() != 2 || dtype != DType::F32 || self.dtypes[x] != Some(DType::F32) {
                         continue;
                     }
@@ -568,7 +570,9 @@ impl Graph {
                     let (Some(x), Some(wv)) = (node.inputs[0], node.inputs[1]) else {
                         continue;
                     };
-                    let Some((shape, _)) = self.weight_meta(wv) else { continue };
+                    let Some((shape, _)) = self.weight_meta(wv) else {
+                        continue;
+                    };
                     if shape.len() != 2 {
                         continue;
                     }
@@ -610,7 +614,11 @@ impl Graph {
                 dead[r] = true;
                 out = self.nodes[r].outputs[0];
             }
-            let packed = if alpha == 1.0 { self.pack_lazy(wv, k, n, rs, cs)? } else { None };
+            let packed = if alpha == 1.0 {
+                self.pack_lazy(wv, k, n, rs, cs)?
+            } else {
+                None
+            };
             let mut weights = match packed {
                 Some(packed) => LinearWeights::packed(packed, k, n, bias),
                 None => {
@@ -641,9 +649,8 @@ impl Graph {
             };
         }
         self.remove(&dead);
-        let consumers = self.consumers();
-        for v in 0..self.names.len() {
-            if !consumers[v].is_empty() || self.is_output(v) {
+        for (v, readers) in self.consumers().iter().enumerate() {
+            if !readers.is_empty() || self.is_output(v) {
                 self.read_lazy(v)?;
             }
         }
@@ -898,7 +905,10 @@ impl Graph {
     fn read_lazy(&mut self, v: ValueId) -> Result<()> {
         if let Some(t) = self.lazy.tensors[v].take() {
             let mut data = Data::F32(Vec::new());
-            t.read(self.lazy.source.as_mut().expect("lazy tensors keep their file"), &mut data)?;
+            t.read(
+                self.lazy.source.as_mut().expect("lazy tensors keep their file"),
+                &mut data,
+            )?;
             self.consts[v] = Some(Arc::new(Tensor { shape: t.shape, data }));
         }
         Ok(())
@@ -917,8 +927,8 @@ impl Graph {
         for (o, _) in &self.outputs {
             weight_only[*o] = false;
         }
-        for v in 0..self.names.len() {
-            if !weight_only[v] {
+        for (v, weight) in weight_only.into_iter().enumerate() {
+            if !weight {
                 self.read_lazy(v)?;
             }
         }
@@ -936,8 +946,17 @@ impl Graph {
 
     /// Packs lazy weight `v` straight from the file, or `None` when it is not stored in an order
     /// [`gemm::pack_b_streamed`] reads.
-    fn pack_lazy(&mut self, v: ValueId, k: usize, n: usize, rs: usize, cs: usize) -> Result<Option<crate::gemm::Packed>> {
-        let Some(t) = self.lazy.tensors[v].clone() else { return Ok(None) };
+    fn pack_lazy(
+        &mut self,
+        v: ValueId,
+        k: usize,
+        n: usize,
+        rs: usize,
+        cs: usize,
+    ) -> Result<Option<crate::gemm::Packed>> {
+        let Some(t) = self.lazy.tensors[v].clone() else {
+            return Ok(None);
+        };
         if self.consts[v].is_some() || !crate::gemm::streams(k, n, rs, cs) {
             return Ok(None);
         }

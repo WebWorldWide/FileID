@@ -159,12 +159,10 @@ fn parse_graph_file(src: &mut FileSource, offset: u64, len: u64, lazy_bytes: u64
     let (mut pos, end) = (offset, offset + len);
     while let Some((number, field)) = src.next_field(&mut pos, end)? {
         match field {
-            Located::Bytes { offset, len } if number == 5 => {
-                match parse_tensor_file(src, offset, len, lazy_bytes)? {
-                    (name, Initializer::Read(t)) => graph.initializers.push((name, t)),
-                    (name, Initializer::Lazy(t)) => graph.lazy.push((name, t)),
-                }
-            }
+            Located::Bytes { offset, len } if number == 5 => match parse_tensor_file(src, offset, len, lazy_bytes)? {
+                (name, Initializer::Read(t)) => graph.initializers.push((name, t)),
+                (name, Initializer::Lazy(t)) => graph.lazy.push((name, t)),
+            },
             Located::Bytes { offset, len } if matches!(number, 1 | 11 | 12 | 15) => {
                 graph_field(&mut graph, number, Field::Bytes(&src.read(offset, len)?))?
             }
@@ -470,7 +468,13 @@ impl LazyTensor {
 
 impl LazyTensor {
     /// Reads stored elements `start..start + out.len()` of an f32 tensor through `bytes`.
-    pub(crate) fn read_f32(&self, src: &mut FileSource, start: usize, out: &mut [f32], bytes: &mut Vec<u8>) -> Result<()> {
+    pub(crate) fn read_f32(
+        &self,
+        src: &mut FileSource,
+        start: usize,
+        out: &mut [f32],
+        bytes: &mut Vec<u8>,
+    ) -> Result<()> {
         ensure!(self.data_type == FLOAT, "ONNX: tensor is not f32");
         self.read_bytes(src, start, out.len(), 4, bytes)?;
         for (v, c) in out.iter_mut().zip(bytes.as_chunks::<4>().0) {
@@ -480,7 +484,13 @@ impl LazyTensor {
     }
 
     /// [`LazyTensor::read_f32`] for an f16 tensor, as half bits.
-    pub(crate) fn read_half(&self, src: &mut FileSource, start: usize, out: &mut [u16], bytes: &mut Vec<u8>) -> Result<()> {
+    pub(crate) fn read_half(
+        &self,
+        src: &mut FileSource,
+        start: usize,
+        out: &mut [u16],
+        bytes: &mut Vec<u8>,
+    ) -> Result<()> {
         ensure!(self.data_type == FLOAT16, "ONNX: tensor is not f16");
         self.read_bytes(src, start, out.len(), 2, bytes)?;
         for (v, c) in out.iter_mut().zip(bytes.as_chunks::<2>().0) {
@@ -489,7 +499,14 @@ impl LazyTensor {
         Ok(())
     }
 
-    fn read_bytes(&self, src: &mut FileSource, start: usize, count: usize, size: usize, bytes: &mut Vec<u8>) -> Result<()> {
+    fn read_bytes(
+        &self,
+        src: &mut FileSource,
+        start: usize,
+        count: usize,
+        size: usize,
+        bytes: &mut Vec<u8>,
+    ) -> Result<()> {
         ensure!(
             start.checked_add(count).is_some_and(|end| end <= self.count),
             "ONNX: read past the end of a tensor"
