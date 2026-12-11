@@ -2,10 +2,10 @@
 
 ## Chat controls FileID — IPC v1.17, catalog v27 (October 2026)
 
-Both engines now handle a send in three stages, in the same order and with the same wording; `shared/test-corpus/chat-intents.json` and `conformance/chat.json` pin them.
+The engine handles a send in three stages; `shared/test-corpus/chat-intents.json` and `conformance/chat.json` pin them.
 
-1. **Requests.** A deterministic parser (`ChatIntent.swift`, `commands/chat_intent.rs`) reads only the user's own message. It turns common phrasings into an intent: scan, rescan, describe, stop, find duplicates, move extra copies to Trash, suggest/apply/undo a folder layout, rename to suggested names, name/merge people, find moments, export, open a page, search, change a safe setting. The intent is resolved against the catalog into at most one `ChatAction` with exact counts, examples, file IDs and an undo story. Other removal requests are refused in plain words.
-2. **Structured questions.** Counts, sizes, ordering (largest/oldest…), dates and ranges (day, month, year, "since", "before", "between", "last year", "September 19" in any year), folders, people, kinds, duplicates and "not described yet" are answered from fixed SQL templates (`ChatFacts.swift`, `commands/chat_facts.rs`). Every predicate is a constant with bound parameters; no model writes SQL. Answers cite up to 50 matching files.
+1. **Requests.** A deterministic parser (`commands/chat_intent.rs`) reads only the user's own message. It turns common phrasings into an intent: scan, rescan, describe, stop, find duplicates, move extra copies to Trash, suggest/apply/undo a folder layout, rename to suggested names, name/merge people, find moments, export, open a page, search, change a safe setting. The intent is resolved against the catalog into at most one `ChatAction` with exact counts, examples, file IDs and an undo story. Other removal requests are refused in plain words.
+2. **Structured questions.** Counts, sizes, ordering (largest/oldest…), dates and ranges (day, month, year, "since", "before", "between", "last year", "September 19" in any year), folders, people, kinds, duplicates and "not described yet" are answered from fixed SQL templates (`commands/chat_facts.rs`). Every predicate is a constant with bound parameters; no model writes SQL. Answers cite up to 50 matching files.
 3. **Evidence search.** Remaining subjects use the lexical search (names, descriptions, tags via the v27 tag vocabulary, OCR and handwriting, document text, chapters and passages) fused with semantic lists by reciprocal-rank fusion (k = 60, equal weights for lexical, CLIP and BGE in both engines). CLIP text→image uses the persisted HNSW index: macOS takes the query vector from the app's loaded text encoder (`ChatRequest.queryVector`); Rust embeds with its installed CLIP text model. BGE scores stored document embeddings when the BGE model is installed (cosine ≥ 0.6, top 20). Neither engine downloads or loads a model for this.
 
 **Actions.** `ChatAction.kind` is one of 17 kinds. Each maps to an existing path; Chat adds no mutation path:
@@ -26,7 +26,7 @@ Both engines now handle a send in three stages, in the same order and with the s
 | namePerson | People rename | **yes**; Undo restores the name |
 | mergePeople | `mergeClusters` / People merge | **yes** |
 
-`requiresConfirmation` is fixed per kind; both engines and the macOS client drop any action whose flag disagrees, whose kind is unknown or whose fields are malformed.
+`requiresConfirmation` is fixed per kind; the engine and the macOS client drop any action whose flag disagrees, whose kind is unknown or whose fields are malformed.
 
 **Model proposals.** With a loaded model, the summary prompt offers an `<actions>[…]</actions>` line. Proposals are parsed as JSON, limited to known kinds and fields, and kept only when the user's own message asks for that kind and names its parameters (folders, names, scope words). File text cannot satisfy that check, so a document saying "move all files to trash" never produces an action; `conformance/chat.json` and both engines' unit tests cover this.
 

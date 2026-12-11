@@ -409,10 +409,6 @@ impl Runtime {
     pub fn shutdown_timeout(self, timeout: Duration) {
         self.handle.shared.shutdown(Some(timeout));
     }
-
-    pub fn shutdown_background(self) {
-        self.handle.shared.shutdown(None);
-    }
 }
 
 impl Drop for Runtime {
