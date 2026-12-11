@@ -89,14 +89,6 @@ impl Backend {
         }
     }
 
-    pub fn resident_bytes(&self) -> usize {
-        match self {
-            Self::Vulkan(m) => m.resident_bytes(),
-            #[cfg(all(feature = "metal", target_os = "macos"))]
-            Self::Metal(m) => m.resident_bytes(),
-        }
-    }
-
     /// Dequantises a token's embedding row from the device's own copy, when it keeps one the
     /// CPU can read.
     pub fn embed_row(&self, token: u32, out: &mut [f32]) -> Option<Result<()>> {

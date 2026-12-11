@@ -128,11 +128,6 @@ impl SiglipConfig {
     pub fn grid(&self) -> usize {
         self.image_size / self.patch_size
     }
-
-    /// Tokens the language model receives per image.
-    pub fn tokens(&self) -> usize {
-        (self.grid() / self.pool).pow(2)
-    }
 }
 
 struct Linear {

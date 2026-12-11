@@ -202,10 +202,6 @@ impl MetalModel {
         Ok(model)
     }
 
-    pub fn device_name(&self) -> &str {
-        self.device.name()
-    }
-
     pub fn capacity(&self) -> usize {
         self.capacity
     }
@@ -213,24 +209,6 @@ impl MetalModel {
     /// GPU time of every command buffer so far, in seconds.
     pub fn gpu_seconds(&self) -> f64 {
         self.gpu_seconds
-    }
-
-    /// Bytes of weights and cache held in GPU-visible memory.
-    pub fn resident_bytes(&self) -> usize {
-        let weights: usize = self
-            .layers
-            .iter()
-            .flat_map(|l| [&l.wq, &l.wk, &l.wv, &l.wo, &l.gate, &l.up, &l.down])
-            .chain([&self.embedding])
-            .chain(&self.output)
-            .map(Matrix::bytes)
-            .sum();
-        weights
-            + self
-                .caches
-                .iter()
-                .map(|c| c.keys.len() + c.values.len())
-                .sum::<usize>()
     }
 
     /// Dequantises the embedding row of `token` on the CPU, reading the device copy in place.

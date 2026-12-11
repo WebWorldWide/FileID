@@ -53,10 +53,6 @@ impl Model {
         self.prefix.clear();
     }
 
-    pub fn prefix_cache_enabled(&self) -> bool {
-        self.prefix.enabled
-    }
-
     /// Starts a new sequence with room for `capacity` positions and feeds `head` as its first run
     /// of text tokens, as `resize_context` followed by `forward_embeddings` of `head` at text
     /// positions `0..head.len()` would. When `head` equals the opening run of the last sequence
