@@ -681,7 +681,9 @@ fn retry_timed_out_files_when_idle(d: Dispatcher, payload: ipc::StartScanPayload
             return;
         }
         fileid_log::info!("[SCAN] reading timed-out files again now that the machine is idle");
-        let command = IpcCommand { id: crate::util::uuid::Uuid::new_v4().to_string(), payload: CommandPayload::StartScan(ipc::StartScanPayload { rescan: false, ..payload }) };
+        // Built as a tree so the engine links no encoder for the whole command enum, which nothing else writes.
+        let start = ipc::StartScanPayload { rescan: false, ..payload };
+        let command = fileid_json::json!({"id": crate::util::uuid::Uuid::new_v4().to_string(), "payload": {"startScan": start}});
         let Ok(line) = fileid_json::to_string(&command) else { return };
         handle_scan_line(d, line).await;
     });
@@ -774,55 +776,71 @@ async fn emit_deep_analyze_gpu_blocked(sink: &Sink, model_kind: String) {
     commands::deep_analyze::send_gpu_failure_complete(sink, &model_kind, 0, 1, 0.0).await;
 }
 
-async fn spawn_mutation<F>(
-    gate: &Arc<fileid_rt::sync::Mutex<()>>,
-    sink: &Sink,
-    scan_state: &Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
+type BoxedOperation = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+
+fn spawn_mutation<'a, F>(
+    gate: &'a Arc<fileid_rt::sync::Mutex<()>>,
+    sink: &'a Sink,
+    scan_state: &'a Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
     operation: F,
-) where
+) -> impl std::future::Future<Output = ()> + 'a
+where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
-    spawn_mutation_with_interval(
+    spawn_boxed_mutation(
         gate,
         sink,
         scan_state,
         Some(scan_rejection_event()),
-        operation,
+        Box::pin(operation),
         std::time::Duration::from_secs(2),
     )
-    .await;
 }
 
-async fn spawn_mutation_with_rejection<F>(
-    gate: &Arc<fileid_rt::sync::Mutex<()>>,
-    sink: &Sink,
-    scan_state: &Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
+fn spawn_mutation_with_rejection<'a, F>(
+    gate: &'a Arc<fileid_rt::sync::Mutex<()>>,
+    sink: &'a Sink,
+    scan_state: &'a Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
     rejection_event: IpcEvent,
     operation: F,
-) where
+) -> impl std::future::Future<Output = ()> + 'a
+where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
-    spawn_mutation_with_interval(
+    spawn_boxed_mutation(
         gate,
         sink,
         scan_state,
         Some(rejection_event),
-        operation,
+        Box::pin(operation),
         std::time::Duration::from_secs(2),
     )
-    .await;
 }
 
-async fn spawn_mutation_with_interval<F>(
+#[cfg(test)]
+fn spawn_mutation_with_interval<'a, F>(
+    gate: &'a Arc<fileid_rt::sync::Mutex<()>>,
+    sink: &'a Sink,
+    scan_state: &'a Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
+    rejection_event: Option<IpcEvent>,
+    operation: F,
+    status_interval: std::time::Duration,
+) -> impl std::future::Future<Output = ()> + 'a
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    spawn_boxed_mutation(gate, sink, scan_state, rejection_event, Box::pin(operation), status_interval)
+}
+
+// Every mutation shares this one compiled gate-and-panic wrapper; only the boxed operation differs.
+async fn spawn_boxed_mutation(
     gate: &Arc<fileid_rt::sync::Mutex<()>>,
     sink: &Sink,
     scan_state: &Arc<crate::util::sync::Mutex<Option<coordinator::ScanCoordinator>>>,
     rejection_event: Option<IpcEvent>,
-    operation: F,
+    operation: BoxedOperation,
     status_interval: std::time::Duration,
-) where
-    F: std::future::Future<Output = ()> + Send + 'static,
-{
+) {
     let gate = gate.clone();
     let sink = sink.clone();
     let scan_state = scan_state.clone();
@@ -896,6 +914,7 @@ where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
     let sink = sink.clone();
+    let handler: BoxedOperation = Box::pin(handler);
     fileid_rt::spawn(async move {
         if crate::util::panic_guard::catch_panic(handler).await.is_err()
         {
