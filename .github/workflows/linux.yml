@@ -246,6 +246,8 @@ jobs:
         # build-essential compiles the engine's bundled SQLite and the gtk-rs -sys crates.
         run: |
           set -euo pipefail
+          # Ubuntu packages only; the image's Microsoft repo has failed signing checks.
+          { grep -l 'packages.microsoft.com' /etc/apt/sources.list.d/* 2>/dev/null || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgtk-4-dev \
