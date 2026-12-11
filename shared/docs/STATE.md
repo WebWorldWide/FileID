@@ -1,5 +1,35 @@
 # FileID — State
 
+## 2026-12-11 — fileid-nn plans each shape's buffers: scan peak footprint −7%, RAM++ session −118 MB, outputs identical (`agent/nn-arena`)
+
+- **Changes** (`shared/crates/fileid-nn`: new `src/arena.rs`; `ops/mod.rs`, `ops/nn.rs`, `plan.rs`, `gemm/mod.rs`, `graph.rs`, `lib.rs`).
+  - **Buffer layout per plan.** When a plan is built, `Op::buffers` says where each step's output buffer comes from. That gives every buffer a lifetime interval, and `Layout::plan` packs the intervals longest first into slots shared by buffers never alive at once. A buffer takes the free slot let go of most recently.
+  - **Session buffers.** A session keeps one buffer per slot and reuses it without clearing. The free list is gone. A run that leaves the layout makes its plan allocate from then on; no model did.
+  - **Scratch.** The packing scratch of `Linear` and `Conv` is one buffer per session, and `gemm_a_in` packs `A` in 32 MB bands of rows.
+  - **Slots over 1 MiB are allocated one float past 2 MiB on macOS.** This fixed a BGE slowdown at 4×64 and 8 threads (see below).
+  - **Smaller code.** The profile report and `report_weights` use lists, not BTreeMap/HashMap.
+- **Scan** (plain engine, 289-file Adlon copy, every fileid-nn model; 12 alternating pairs, load 1.7–15; base `286306d31`):
+
+  | | base | branch |
+  |---|---:|---:|
+  | Peak footprint, median | 4,315 MB | 4,033 MB (lower 12/12) |
+  | Wall, median | 63.2 s | 63.4 s (lower 6/12) |
+  | User CPU, median | 541.1 s | 540.5 s (lower 9/12) |
+  | System CPU, median | 7.7 s | 7.5 s (lower 6/12) |
+
+  Wall and system CPU are even (each lower in 6 of 12 pairs).
+
+  An earlier 5-pair run of the branch before the 2 MiB rule (load 10–16) gave peak 4,411 → 4,196 MB, wall 72.8 → 68.6 s, user 554.2 → 551.7 s, system 9.9 → 8.8 s.
+- **Per model** (probe on fixed inputs, 3 alternating rounds, load 2–4, phys_footprint peak):
+  - RAM++: 1,184–1,188 → 1,065–1,071 MB, latency equal (T=1 1,055 → 1,048 ms; T=8 326 → 327 ms; 6 more rounds at T=8: 325.3 → 325.0 ms).
+  - MobileCLIP ×4: 382 → 370–372 MB.
+  - Latency is equal or lower for BGE, CLIP text, face mesh, SFace and YuNet at 1 and 8 threads.
+  - MobileCLIP ×4 at 8 threads: the branch probe measured +0.6% (35.1 → 35.3 ms). A second build of the same logic measured 34.8 ms against base 34.9 in the same session, so this is build layout, not the change.
+- **BGE 4×64 at 8 threads, settled.** It runs in one of two modes per process, about 15 or 17 ms. Base is in the slow mode too in some processes (6 of 20). Before the fix the branch was slow in 15 of 20 (load 2.6–4.5). In the slow mode the attention scores' in-place `Div` and `Add` ran 4–8× slower. The cause was their 1.5 MB slot being a block in libmalloc's medium regions: at exactly 2 MiB the slot was still slow in 3 of 4 processes, one float more was fast in 4 of 4. Padding slots, sharing them less, or changing the slot choice made no difference below that line. With the fix, 12 alternating rounds (load 2.7–5.0) gave 15.05 → 14.35 ms, faster in 11 of 12, user CPU 7.37 → 7.06 s.
+- **Same results.** Every model's outputs are bit-identical to base (BGE, CLIP text, face mesh, MobileCLIP ×1/×4, RAM++, SFace, YuNet). Checked at 1 and 8 threads, with AMX, `FILEID_NN_NO_AMX=1` and `FILEID_NN_SCALAR=1`. Catalog dumps: every model-derived table is identical in all scans. One scan in the 28 of this session differed only in `take_proposals` (14 groups against 15, same 218 files); it is the after-scan take-grouping job, which reads no fileid-nn output directly.
+- **Checks.** fileid-nn: 32 + 6 tests pass (release, debug, `FILEID_NN_SCALAR=1`), fmt clean. Clippy with the CI flags reports the same 8 float_cmp hits as base. Engine `cargo test --all-targets` passes (2,237 + 4 + 2; 28 ignored). Engine fmt and clippy pass, plain and `--features apple-adapters`. All nine AGENT_RULES gates pass. Stripped engine 14,150,744 → 14,150,720 B (−24 B).
+- **Measured and kept as before.** One RAM++ session: peak −390 MB, but wall +21%, user CPU +5.5%, system +46%. RAM++'s label table is already f16 (the 2026-12-10 entry below said f32; corrected).
+
 ## 2026-12-10 — Scan with models: peak footprint −15%, wall −4%, CPU −3% (`agent/model-footprint`)
 
 - **Where the GB went** (plain engine, isolated scan of a 289-file Adlon copy with every fileid-nn model installed; `heap`/`malloc_history` with MallocStackLogging 45 s in, 4.0 GB footprint). Weights are loaded once per model and shared by every session (`inference.rs` compiled-model cache), not copied per worker and not widened: RAM++ keeps its f16 weights half (627 MB packed + a 228 MB f16 label table), MobileCLIP 341 MB, CLIP text 152 MB + 96 MB of constants, BGE 54 MB. The rest: per-thread GEMM packing scratch grown to the largest product and kept by every pool thread (552 MB in 20 blocks), decoded frames waiting for RAM++ (the 768 MB read-ahead was always full), JPEG decoder buffers (477 MB, `fileid-jpeg`, not touched), HEIC worker replies (209 MB), and about 1.1 GB of freed blocks in malloc's large cache, mostly fileid-nn: every RAM++ run allocated and freed 680 blocks (2.2 GB), and loading a model held each weight unpacked next to its panels.
