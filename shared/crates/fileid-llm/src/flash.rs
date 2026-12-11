@@ -75,14 +75,6 @@ impl TiledKv {
             values,
         }
     }
-
-    pub fn len(&self) -> usize {
-        self.n_kv
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.n_kv == 0
-    }
 }
 
 /// The exponential approximation of llama.cpp's NEON kernels (maximum error about 1.95 ulp),
