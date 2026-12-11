@@ -138,7 +138,7 @@ fn looks_like_a_copy(path: &Path) -> bool {
             .any(|part| named_copy(&part.as_os_str().to_string_lossy()))
 }
 
-/// Puts the original first: not a copy by name, then the oldest modification time, the shortest path, the lowest id.
+/// Puts the original first: not a copy by name, then the oldest modification time, the shortest path, the first path.
 fn put_original_first(files: &mut [ExactDuplicateCandidate], modified_at: &HashMap<i64, f64>) {
     let modified = |file: &ExactDuplicateCandidate| {
         modified_at.get(&file.id).copied().unwrap_or(f64::INFINITY)
@@ -148,6 +148,7 @@ fn put_original_first(files: &mut [ExactDuplicateCandidate], modified_at: &HashM
             .cmp(&looks_like_a_copy(&b.path))
             .then_with(|| modified(a).total_cmp(&modified(b)))
             .then_with(|| a.path.as_os_str().len().cmp(&b.path.as_os_str().len()))
+            .then_with(|| a.path.cmp(&b.path))
             .then_with(|| a.id.cmp(&b.id))
     });
 }
@@ -209,15 +210,16 @@ pub fn similar_groups(conn: &Connection, threshold: u32, cancel: impl Fn() -> bo
     Ok(Some(without_raw_twins(groups, &paths, &hashes, threshold)))
 }
 
-/// Splits one connected component into groups around anchors, most-repeated hash first: each group takes every
-/// still-unassigned file within `threshold` bits of its anchor. Groups of one file are dropped.
+/// Splits one connected component into groups around anchors, most-repeated hash first, then lowest hash (never id,
+/// which follows scan finish order): each group takes every still-unassigned file within `threshold` bits of its
+/// anchor. Groups of one file are dropped.
 fn anchored_groups(component: Vec<i64>, hashes: &HashMap<i64, i64>, threshold: u32) -> Vec<Vec<i64>> {
     let mut by_hash: BTreeMap<u64, Vec<i64>> = BTreeMap::new();
     for id in component {
         by_hash.entry(hashes[&id] as u64).or_default().push(id);
     }
     let mut anchors: Vec<(u64, Vec<i64>)> = by_hash.into_iter().collect();
-    anchors.sort_by_key(|(_, ids)| (std::cmp::Reverse(ids.len()), ids.iter().min().copied()));
+    anchors.sort_by_key(|(_, ids)| std::cmp::Reverse(ids.len()));
     let mut waiting: std::collections::VecDeque<(u64, Vec<i64>)> = anchors.into();
     let mut groups = Vec::new();
     while let Some((anchor, mut ids)) = waiting.pop_front() {
