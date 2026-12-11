@@ -449,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn among_plain_names_the_oldest_then_the_shortest_path_then_the_lowest_id_wins() {
+    fn among_plain_names_the_oldest_then_the_shortest_path_then_the_first_path_wins() {
         let times = HashMap::from([(1, 300.0), (2, 100.0), (3, 100.0), (4, 100.0)]);
         let mut files = vec![
             candidate(1, "/a/one.jpg"),
@@ -459,7 +459,31 @@ mod tests {
         ];
         put_original_first(&mut files, &times);
         let order: Vec<i64> = files.iter().map(|file| file.id).collect();
-        assert_eq!(order, [2, 4, 3, 1]);
+        assert_eq!(order, [4, 2, 3, 1]);
+        let mut swapped = vec![candidate(1, "/b/x.jpg"), candidate(2, "/a/x.jpg")];
+        put_original_first(&mut swapped, &HashMap::from([(1, 100.0), (2, 100.0)]));
+        assert_eq!(swapped[0].path, PathBuf::from("/a/x.jpg"));
+    }
+
+    #[test]
+    fn look_alike_anchors_do_not_depend_on_file_ids() {
+        let chain = [0u64, 0x3f, 0xfff];
+        let mut partitions = Vec::new();
+        for ids in [[1, 2, 3], [3, 2, 1], [2, 3, 1]] {
+            let hashes: HashMap<i64, i64> = ids.iter().zip(chain).map(|(id, hash)| (*id, hash as i64)).collect();
+            let mut groups: Vec<Vec<u64>> = anchored_groups(ids.to_vec(), &hashes, 8)
+                .iter()
+                .map(|group| {
+                    let mut members: Vec<u64> = group.iter().map(|id| hashes[id] as u64).collect();
+                    members.sort_unstable();
+                    members
+                })
+                .collect();
+            groups.sort();
+            partitions.push(groups);
+        }
+        assert_eq!(partitions[0], vec![vec![0, 0x3f]]);
+        assert!(partitions.iter().all(|p| *p == partitions[0]), "{partitions:?}");
     }
 
     fn components(rows: &[(i64, i64)], threshold: u32) -> Result<Vec<Vec<i64>>> {
