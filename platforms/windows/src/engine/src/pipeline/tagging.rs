@@ -1149,20 +1149,20 @@ impl PredecodeBudget {
         bytes: usize,
         coord: &ScanCoordinator,
     ) -> Option<PredecodeBudgetGuard> {
-        let bytes = bytes.min(self.capacity());
         let mut used = self.used.lock();
-        loop {
+        // Clamped on every pass: a limit set while this decoder waits (RAM++ loading on the CPU) would otherwise leave a
+        // whole-budget request above the capacity forever and hang the scan.
+        let bytes = loop {
             if coord.is_cancelled() {
                 return None;
             }
-            if used
-                .checked_add(bytes)
-                .is_some_and(|total| total <= self.capacity())
-            {
-                break;
+            let capacity = self.capacity();
+            let bytes = bytes.min(capacity);
+            if used.checked_add(bytes).is_some_and(|total| total <= capacity) {
+                break bytes;
             }
             used = self.freed.wait_timeout(used, std::time::Duration::from_millis(100)).0;
-        }
+        };
         if coord.is_cancelled() {
             return None;
         }
@@ -3056,6 +3056,29 @@ mod tests {
         assert!(started.elapsed() >= Duration::from_millis(100), "waited for the held frame");
         assert_eq!(whole.bytes, 50);
         releaser.join().unwrap();
+    }
+
+    #[test]
+    fn a_whole_budget_request_waiting_when_the_capacity_drops_is_admitted_at_the_new_capacity() {
+        let coord = ScanCoordinator::new();
+        let budget = PredecodeBudget::new(100);
+        let held = budget.acquire(30, &coord).expect("fits the full budget");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let waiter = {
+            let (budget, coord) = (budget.clone(), coord.clone());
+            std::thread::spawn(move || {
+                sender.send(budget.acquire(100, &coord).map(|whole| whole.bytes)).unwrap();
+            })
+        };
+        std::thread::sleep(Duration::from_millis(150));
+        budget.limit(50);
+        drop(held);
+        let admitted = receiver.recv_timeout(Duration::from_secs(5));
+        if admitted.is_err() {
+            coord.request_cancel();
+        }
+        waiter.join().unwrap();
+        assert_eq!(admitted, Ok(Some(50)), "a request made before the limit must not wait forever");
     }
 
     #[test]
