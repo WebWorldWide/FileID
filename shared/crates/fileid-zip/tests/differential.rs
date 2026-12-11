@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Reference, Rng, payload, reference, zip_crate_archive};
+use common::{Rng, payload, reference, zip_crate_archive};
 use fileid_zip::{Archive, Limits};
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -187,9 +187,6 @@ fn real_archives_on_this_machine_read_identically_to_the_zip_crate() {
         assert!(compared > 0, "found archives but none could be compared");
     }
 }
-
-#[allow(dead_code)]
-fn _use(_: Reference) {}
 
 #[test]
 fn enclosed_names_match_the_zip_crate_for_hostile_names() {

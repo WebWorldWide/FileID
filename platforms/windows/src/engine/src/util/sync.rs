@@ -129,11 +129,6 @@ impl Condvar {
     }
 
     #[inline]
-    pub fn notify_one(&self) {
-        self.0.notify_one();
-    }
-
-    #[inline]
     pub fn notify_all(&self) {
         self.0.notify_all();
     }

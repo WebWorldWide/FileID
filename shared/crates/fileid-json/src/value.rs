@@ -127,17 +127,11 @@ impl Value {
     pub fn is_null(&self) -> bool {
         matches!(self, Value::Null)
     }
-    pub fn is_boolean(&self) -> bool {
-        matches!(self, Value::Bool(_))
-    }
     pub fn is_number(&self) -> bool {
         matches!(self, Value::Number(_))
     }
     pub fn is_string(&self) -> bool {
         matches!(self, Value::String(_))
-    }
-    pub fn is_array(&self) -> bool {
-        matches!(self, Value::Array(_))
     }
     pub fn is_object(&self) -> bool {
         matches!(self, Value::Object(_))
@@ -152,9 +146,6 @@ impl Value {
         matches!(self, Value::Number(n) if n.is_f64())
     }
 
-    pub fn as_null(&self) -> Option<()> {
-        self.is_null().then_some(())
-    }
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Value::Bool(b) => Some(*b),

@@ -344,7 +344,6 @@ pub fn evaluate(adapter: &Adapter, vectors: &[Vec<f32>], identity: &[u32]) -> Ve
 pub struct Trained {
     pub adapter: Adapter,
     pub positive_pairs: usize,
-    pub validation: Vec<Evaluation>,
 }
 
 /// Fits on every confirmed identity but adopts the result only if an adapter fitted on 70% of the identities raises
@@ -380,7 +379,7 @@ pub fn train_with_report(set: &TrainingSet, config: &Config) -> (Vec<Evaluation>
         return (validation, None);
     }
     let adapter = fit(set, config);
-    let trained = Trained { adapter, positive_pairs: positive_pair_count(set), validation: validation.clone() };
+    let trained = Trained { adapter, positive_pairs: positive_pair_count(set) };
     (validation, Some(trained))
 }
 

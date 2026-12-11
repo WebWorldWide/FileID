@@ -234,14 +234,6 @@ impl<T> Receiver<T> {
         Ok(changed)
     }
 
-    pub fn mark_changed(&mut self) {
-        self.seen = self.shared.version.load(Ordering::SeqCst).wrapping_sub(1);
-    }
-
-    pub fn mark_unchanged(&mut self) {
-        self.seen = self.shared.version.load(Ordering::SeqCst);
-    }
-
     /// Waits for a value this receiver has not seen, and marks it seen. Fails once the sender is gone and nothing new
     /// is left.
     pub async fn changed(&mut self) -> Result<(), RecvError> {
@@ -278,10 +270,6 @@ impl<T> Receiver<T> {
             }
             notified.await;
         }
-    }
-
-    pub fn same_channel(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.shared, &other.shared)
     }
 }
 

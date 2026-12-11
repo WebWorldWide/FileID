@@ -9,9 +9,9 @@ Surfaces × OS:
 | Desktop app | Swift/SwiftUI + MLX/CoreML | WinUI 3 / .NET 10 | GTK4 + libadwaita |
 | CLI (`fileid`) | ✓ (engine, ONNX) | ✓ | ✓ |
 | TUI (`fileid-tui`) | ✓ (engine, ONNX) | ✓ | ✓ |
-| Engine (`FileIDEngine`) | tract (CPU)¹ | tract (CPU) | tract (CPU) |
+| Engine (`FileIDEngine`) | fileid-nn (CPU)¹ | fileid-nn (CPU) | fileid-nn (CPU) |
 
-¹ tract is compiled into the engine; there is nothing to provision. The macOS **desktop app** runs scan CLIP and RAM++ on MLX through the engine's adapters. See [Per-OS prerequisites](#per-os-prerequisites).
+¹ fileid-nn is compiled into the engine; there is nothing to provision. The macOS **desktop app** runs scan CLIP and RAM++ on MLX through the engine's adapters. See [Per-OS prerequisites](#per-os-prerequisites).
 
 ---
 
@@ -187,11 +187,11 @@ These need the real OS + GPU/NPU; they cannot be verified headlessly. For each, 
 ### macOS (Swift / MLX / CoreML) — `platforms/apple`
 - Build/run from Xcode (or `swift build`); for a clean scratch run use the scratch `run.sh` (NEVER against the real library).
 - E2E: pick a copied photo folder → scan → watch live progress (target throughput on the ref box; RAM++ Swin-L bounds it to ~1 file/s, that's expected) → tags appear (verify real RAM++ tags, not the 4585-count fallback) → People clusters faces → preview opens, **arrow-keys + click navigate between photos** → Cleanup finds dupes → Restructure previews a plan and **only moves on explicit apply** → Settings toggles persist.
-- This app uses MLX/CoreML for scan CLIP and RAM++, and the engine's tract runtime for the rest, so it needs no runtime install and no `fileid models download`.
+- This app uses MLX/CoreML for scan CLIP and RAM++, and the engine's fileid-nn runtime for the rest, so it needs no runtime install and no `fileid models download`.
 
 ### Windows (WinUI 3 / .NET 10) — `platforms/windows`
-- `dotnet build`; run the packaged app. The engine runs its models on tract (CPU); the current dev box has an RTX 5080, used by llama.cpp only.
-- E2E: same six-tab walk. Verify the Win2D `LavaLampBackground` port renders, springs feel right, and the gold palette. Run `iterate.ps1 -Corpus <path>` + `scan_assertions.py` against the current copied corpus for accuracy and throughput; record the tract CPU result (≥140 files/s remains the target, not a measured result).
+- `dotnet build`; run the packaged app. The engine runs its models on fileid-nn (CPU); the current dev box has an RTX 5080, used by llama.cpp only.
+- E2E: same six-tab walk. Verify the Win2D `LavaLampBackground` port renders, springs feel right, and the gold palette. Run `iterate.ps1 -Corpus <path>` + `scan_assertions.py` against the current copied corpus for accuracy and throughput; record the fileid-nn CPU result (≥140 files/s remains the target, not a measured result).
 - Pre-push gate: `dotnet build` + `dotnet test` + `dotnet format --verify-no-changes`.
 
 ### Linux (GTK4 + libadwaita) — `platforms/linux`
