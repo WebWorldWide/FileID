@@ -161,6 +161,7 @@ pub(crate) const TIMED_OUT_MESSAGE: &str = "FileID ran out of time reading this 
 pub(crate) const BUSY_MESSAGE: &str = "FileID was too busy or low on memory to read this file; it will try again";
 /// What a row says when a decoder rejected the image; the codec's own text goes to the log only.
 pub(crate) const UNDECODABLE_IMAGE_MESSAGE: &str = "FileID couldn't read this image; the file may be damaged or in a format it doesn't support";
+pub(crate) const NO_RAW_PREVIEW_MESSAGE: &str = "This RAW photo holds only sensor data and no preview FileID can read; open it in a RAW editor to see it";
 /// The wording earlier builds stored for the same failure; catalogs written by them still hold it.
 const LEGACY_TIMEOUT_MESSAGES: [&str; 2] = ["per-file timeout after 60s", "Vision pass timed out"];
 /// Stored `error_message` of a row that failed only because the machine was too busy, so a retry may succeed.

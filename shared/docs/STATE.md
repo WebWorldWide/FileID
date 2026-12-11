@@ -1,5 +1,9 @@
 # FileID — State
 
+## 2026-12-11 — Preview-less RAW rows get their own message (coordinator)
+
+The follow-up `agent/formats-errors` left for after #442: a scan row for a RAW that `decode` refuses with `NoRawPreview` (sensor data only, and no system decoder developed it) now stores `NO_RAW_PREVIEW_MESSAGE` instead of the generic "couldn't read this image". It reaches Windows and Linux, since macOS develops these through ImageIO. New test `a_raw_without_a_preview_is_not_called_unreadable`; the stored-message wording test now covers the new message.
+
 ## 2026-12-11 — Flaky resident-size test waits for the exec'd child (coordinator)
 
 On main after #441, Linux CI failed `platform::mem::tests::another_process_reports_its_own_resident_size` with `resident 331239424`. The test reads `/proc/<pid>/statm` once right after spawning `sleep`, and the child can still report the parent's pages at that moment. It now polls for up to 5 s until the child reports under 256 MB, then asserts as before. Test-only change. `platform.rs`'s digest was refreshed in `check_runtime_egress.py`: the existing `sleep` spawn is unchanged, and no URL, socket, HTTP client or process launch was added.
