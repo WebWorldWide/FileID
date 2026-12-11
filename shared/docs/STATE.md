@@ -1,5 +1,9 @@
 # FileID — State
 
+## 2026-12-11 — Unit tests can no longer delete models outside the temp dir (coordinator)
+
+`agent/order-2` found that `face_grouping::tests::removal_deletes_model_files_in_both_layouts` deletes the face models wherever `paths::models_dir()` points. That emptied its scratch model copy while `FILEID_MODELS_DIR` was set for scans. The default path was never at risk, because in `cfg(test)` builds `paths::root()` and the default models folder are a per-process temp dir. In `cfg(test)` builds, `models_dir()` now honours `FILEID_MODELS_DIR` only under `std::env::temp_dir()`; release and app builds are unchanged. New test `unit_tests_ignore_a_models_override_outside_the_temp_dir`. Proof: the removal test, run with the override pointed at a canary folder in the session scratchpad (outside `$TMPDIR`), left the folder untouched. The owner's Models folder was last modified 2026-12-07.
+
 ## 2026-12-11 — Cleanup pass 3: cleanup-2's leftovers removed, nothing else changed (`agent/cleanup-3`)
 
 - **Removed.**
