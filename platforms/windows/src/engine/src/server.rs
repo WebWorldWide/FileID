@@ -987,6 +987,8 @@ fn idle_deep_analyze_rejection_event(
 
 type Writer = Arc<crate::util::sync::Mutex<fileid_sqlite::Connection>>;
 type Flag = Arc<std::sync::atomic::AtomicBool>;
+type MutationStart = Box<dyn FnOnce(Sink, Writer) -> BoxedOperation + Send>;
+type FlaggedStart = Box<dyn FnOnce(Sink, Writer, Flag) -> BoxedOperation + Send>;
 
 #[derive(Clone)]
 struct Dispatcher {
@@ -1015,12 +1017,25 @@ impl Dispatcher {
         Self { sink: self.sink.for_command(id), ..self.clone() }
     }
 
-    async fn dispatch_mutation<P, F, Fut>(&self, action: &str, ids: &[i64], phrase: &str, payload: P, handler: F)
+    // The generic entry points only box the handler; the checks and the spawn are compiled once in the `*_boxed` fns.
+    fn dispatch_mutation<'a, P, F, Fut>(
+        &'a self,
+        action: &'a str,
+        ids: &'a [i64],
+        phrase: &'a str,
+        payload: P,
+        handler: F,
+    ) -> impl std::future::Future<Output = ()> + 'a
     where
         P: Send + 'static,
         F: FnOnce(Sink, Writer, P) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = ()> + Send,
     {
+        let start: MutationStart = Box::new(move |sink, db| Box::pin(async move { handler(sink, db, payload).await }));
+        self.dispatch_boxed_mutation(action, ids, phrase, start)
+    }
+
+    async fn dispatch_boxed_mutation(&self, action: &str, ids: &[i64], phrase: &str, start: MutationStart) {
         let Some(db) = &self.db else {
             emit_db_unavailable(&self.sink, action).await;
             let message = format!("{phrase} because FileID couldn't open its library. Quit and reopen FileID.");
@@ -1028,19 +1043,30 @@ impl Dispatcher {
             return;
         };
         let rejection = bulk_rejection_event(action, ids, &format!("{phrase} while the library scan is paused."));
-        let (sink, db) = (self.sink.clone(), db.clone());
-        spawn_mutation_with_rejection(&self.mutation_gate, &self.sink, &self.scan_state, rejection, async move {
-            handler(sink, db, payload).await;
-        })
-        .await;
+        let operation = start(self.sink.clone(), db.clone());
+        let interval = std::time::Duration::from_secs(2);
+        spawn_boxed_mutation(&self.mutation_gate, &self.sink, &self.scan_state, Some(rejection), operation, interval).await;
     }
 
-    async fn restructure_mutation<P, F, Fut>(&self, command: &str, kind: &str, phrase: &str, payload: P, handler: F)
+    fn restructure_mutation<'a, P, F, Fut>(
+        &'a self,
+        command: &'a str,
+        kind: &'a str,
+        phrase: &'a str,
+        payload: P,
+        handler: F,
+    ) -> impl std::future::Future<Output = ()> + 'a
     where
         P: Send + 'static,
         F: FnOnce(Sink, Writer, P, Flag) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = ()> + Send,
     {
+        let start: FlaggedStart =
+            Box::new(move |sink, db, cancel| Box::pin(async move { handler(sink, db, payload, cancel).await }));
+        self.restructure_boxed_mutation(command, kind, phrase, start)
+    }
+
+    async fn restructure_boxed_mutation(&self, command: &str, kind: &str, phrase: &str, start: FlaggedStart) {
         let Some(db) = &self.db else {
             emit_db_unavailable(&self.sink, command).await;
             let message = format!("{phrase} because FileID couldn't open its library. Quit and reopen FileID.");
@@ -1069,20 +1095,34 @@ impl Dispatcher {
         let sink = self.sink.releasing_before(|payload| matches!(payload, EventPayload::RestructureApplyResult(_)), move || slot.release());
         let (db, cancel) = (db.clone(), cancel_guard.token());
         let rejection = EngineError::event(kind, format!("{phrase} while the library scan is paused."));
+        let operation = start(sink, db, cancel);
         spawn_mutation_with_rejection(&self.mutation_gate, &self.sink, &self.scan_state, rejection, async move {
             let _guard = guard;
             let _cancel_guard = cancel_guard;
-            handler(sink, db, payload, cancel).await;
+            operation.await;
         })
         .await;
     }
 
-    async fn deep_analyze_arm<P, F, Fut>(&self, command: &str, model_kind: String, label: &str, payload: P, handler: F)
+    fn deep_analyze_arm<'a, P, F, Fut>(
+        &'a self,
+        command: &'a str,
+        model_kind: String,
+        label: &'a str,
+        payload: P,
+        handler: F,
+    ) -> impl std::future::Future<Output = ()> + 'a
     where
         P: Send + 'static,
         F: FnOnce(Sink, Writer, P, Flag) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = ()> + Send,
     {
+        let start: FlaggedStart =
+            Box::new(move |sink, db, cancel| Box::pin(async move { handler(sink, db, payload, cancel).await }));
+        self.deep_analyze_boxed_arm(command, model_kind, label, start)
+    }
+
+    async fn deep_analyze_boxed_arm(&self, command: &str, model_kind: String, label: &str, start: FlaggedStart) {
         let Some(db) = &self.db else {
             emit_db_unavailable(&self.sink, command).await;
             self.sink.send(deep_analyze_rejection_event(&model_kind)).await;
@@ -1107,10 +1147,11 @@ impl Dispatcher {
         let sink = self.sink.releasing_before(|payload| matches!(payload, EventPayload::DeepAnalyzeComplete(_)), move || slot.release());
         let (db, cancel) = (db.clone(), self.deep_analyze_cancel.clone());
         let rejection = deep_analyze_rejection_event(&model_kind);
+        let operation = start(sink, db, cancel);
         spawn_mutation_with_rejection(&self.mutation_gate, &self.sink, &self.scan_state, rejection, async move {
             let _guard = guard;
             let _track = track;
-            handler(sink, db, payload, cancel).await;
+            operation.await;
         })
         .await;
     }
