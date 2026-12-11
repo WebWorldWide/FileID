@@ -83,7 +83,23 @@ fn is_current(
         && modified.is_finite()
         && Some(source) == catalog
         && source == source_revision(size, Some(modified))
-        && crate::commands::catalog_names::normalized(embedding)
+        && normalized(embedding)
+}
+
+/// A stored 128-float face vector of unit length.
+pub(crate) fn normalized(blob: &[u8]) -> bool {
+    if blob.len() != 512 {
+        return false;
+    }
+    let mut sum = 0.0f64;
+    for chunk in blob.as_chunks::<4>().0 {
+        let value = f32::from_le_bytes(*chunk);
+        if !value.is_finite() {
+            return false;
+        }
+        sum += f64::from(value) * f64::from(value);
+    }
+    (0.95..=1.05).contains(&sum)
 }
 
 fn placeholder(name: &str) -> bool {
@@ -321,7 +337,7 @@ fn labelled_files(
 }
 
 pub(crate) fn selected_space() -> (Option<String>, &'static str) {
-    (crate::commands::face_refresh::current_model(), crate::commands::face_refresh::processing())
+    (crate::models::face_align::current_model(), crate::models::face_align::processing())
 }
 
 #[cfg(test)]

@@ -562,20 +562,7 @@ fn confirmed_people(conn: &Connection, id: i64, revision: &str, failed: bool) ->
     Ok(tokens)
 }
 
-pub(crate) fn normalized(blob: &[u8]) -> bool {
-    if blob.len() != 512 {
-        return false;
-    }
-    let mut sum = 0.0f64;
-    for chunk in blob.as_chunks::<4>().0 {
-        let value = f32::from_le_bytes(*chunk);
-        if !value.is_finite() {
-            return false;
-        }
-        sum += f64::from(value) * f64::from(value);
-    }
-    (0.95..=1.05).contains(&sum)
-}
+pub(crate) use crate::pipeline::naming_context::normalized;
 
 fn capture_date(created: f64) -> Option<String> {
     if !created.is_finite() || created <= 0.0 {

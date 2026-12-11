@@ -21,7 +21,6 @@ pub mod face_adapter;
 pub mod deep_analyze;
 #[cfg(feature = "ml")]
 pub(crate) mod deep_analyze_naming;
-#[cfg(feature = "ml")]
 pub(crate) mod naming_context;
 pub mod near_duplicate_grouping;
 pub mod take_scoring;
@@ -34,6 +33,7 @@ mod restructure_case_tests;
 mod restructure_folder_tests;
 pub mod restructure_feedback;
 pub mod restructure_respect;
+pub mod restructure_plan;
 pub mod raw_preview;
 pub mod mpf_preview;
 pub mod restructure_semantic;

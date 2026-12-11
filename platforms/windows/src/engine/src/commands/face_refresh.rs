@@ -1,7 +1,6 @@
 //! Durable face refresh backlog: a `faceRefresh` catalog job re-embedding faces whose stored vector is missing or from
 //! another model, processing or file version, one namespace at a time.
 
-use crate::util::hex;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -19,11 +18,9 @@ use crate::ipc::{CatalogRequest, CatalogResponse, EventPayload, FaceRefreshStatu
 
 pub const JOB_ID: &str = "face-refresh";
 pub const JOB_KIND: &str = "faceRefresh";
-pub use crate::models::face_align::PORTABLE_PROCESSING;
-#[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
-pub const MAC_PROCESSING: &str = "macos-landmark-overlap-v3-orientation";
-#[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
-pub const MAC_BBOX_PROCESSING: &str = "macos-bbox-crop-v3-orientation";
+pub use crate::models::face_align::{current_model, processing, PORTABLE_PROCESSING};
+#[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(unused_imports))]
+pub use crate::models::face_align::{MAC_BBOX_PROCESSING, MAC_PROCESSING};
 const REPORT_ONLY: &str = "Updating faces isn't available on this computer yet. Your People and names are unchanged.";
 const BATCH: usize = 64;
 const NO_MODEL: &str = "Install the face recognition model in Settings, then update faces again.";
@@ -52,43 +49,8 @@ const OUTDATED: &str = "FROM face_prints fp JOIN files f ON f.id=fp.file_id LEFT
        OR fp.processing_version IS NULL OR fp.processing_version<>?2 OR fp.source_revision IS NULL OR r.revision IS NULL \
        OR fp.source_revision<>r.revision)";
 
-/// The Mac-hosted engine keeps the namespace the retired Swift engine used, so older catalogs show no refresh backlog;
-/// elsewhere the portable pipeline's.
-pub(crate) fn processing() -> &'static str {
-    #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
-    {
-        if std::env::var("FILEID_FACE_ALIGN").as_deref() == Ok("0") { MAC_BBOX_PROCESSING } else { MAC_PROCESSING }
-    }
-    #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
-    {
-        PORTABLE_PROCESSING
-    }
-}
-
 pub(crate) fn refresh_supported() -> bool {
     processing() == PORTABLE_PROCESSING || cfg!(all(target_os = "macos", feature = "apple-adapters"))
-}
-
-pub(crate) fn current_model() -> Option<String> {
-    static CACHE: Mutex<Option<(PathBuf, u64, std::time::SystemTime, String)>> = Mutex::new(None);
-    let path = crate::models::sface::default_weights_path().ok()?;
-    let metadata = std::fs::metadata(&path).ok()?;
-    let (size, modified) = (metadata.len(), metadata.modified().ok()?);
-    if !(1..=128 * 1024 * 1024).contains(&size) {
-        return None;
-    }
-    let mut cache = CACHE.lock();
-    if let Some((cached, len, at, model)) = cache.as_ref()
-        && *cached == path
-        && *len == size
-        && *at == modified
-    {
-        return Some(model.clone());
-    }
-    let digest = crate::util::content_hash::exact_file_sha256(&path, size).ok()?;
-    let model = format!("sface128-sha256:{}", hex::encode(digest));
-    *cache = Some((path, size, modified, model.clone()));
-    Some(model)
 }
 
 /// A scan inserts faces with empty vectors and embeds them afterwards; those are waiting to be grouped, not saved by an earlier version.

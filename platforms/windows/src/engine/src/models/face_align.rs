@@ -6,6 +6,53 @@ const OUT: usize = 112;
 /// Stored on every face the portable pipeline embeds, so a change of alignment or embedder can be told from the rows it made.
 pub const PORTABLE_PROCESSING: &str = "rust-align112-v1";
 
+#[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
+pub const MAC_PROCESSING: &str = "macos-landmark-overlap-v3-orientation";
+#[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
+pub const MAC_BBOX_PROCESSING: &str = "macos-bbox-crop-v3-orientation";
+
+/// The Mac-hosted engine keeps the namespace the retired Swift engine used, so older catalogs show no refresh backlog;
+/// elsewhere the portable pipeline's.
+pub fn processing() -> &'static str {
+    #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
+    {
+        if std::env::var("FILEID_FACE_ALIGN").as_deref() == Ok("0") { MAC_BBOX_PROCESSING } else { MAC_PROCESSING }
+    }
+    #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
+    {
+        PORTABLE_PROCESSING
+    }
+}
+
+/// The SFace weights file a scan embeds faces with.
+pub fn sface_weights_path() -> crate::util::error::Result<std::path::PathBuf> {
+    Ok(crate::paths::installed_model_file(
+        &crate::paths::models_dir()?.join("sface").join("face_recognition_sface_2021dec.onnx"),
+    ))
+}
+
+pub fn current_model() -> Option<String> {
+    static CACHE: crate::util::sync::Mutex<Option<(std::path::PathBuf, u64, std::time::SystemTime, String)>> = crate::util::sync::Mutex::new(None);
+    let path = sface_weights_path().ok()?;
+    let metadata = std::fs::metadata(&path).ok()?;
+    let (size, modified) = (metadata.len(), metadata.modified().ok()?);
+    if !(1..=128 * 1024 * 1024).contains(&size) {
+        return None;
+    }
+    let mut cache = CACHE.lock();
+    if let Some((cached, len, at, model)) = cache.as_ref()
+        && *cached == path
+        && *len == size
+        && *at == modified
+    {
+        return Some(model.clone());
+    }
+    let digest = crate::util::content_hash::exact_file_sha256(&path, size).ok()?;
+    let model = format!("sface128-sha256:{}", crate::util::hex::encode(digest));
+    *cache = Some((path, size, modified, model.clone()));
+    Some(model)
+}
+
 /// Reject the crop when more than this fraction of pixels sample outside the source: edge-clamp replication smears
 /// corrupt the SFace embedding, and the caller falls back to the bbox crop. Env-overridable.
 fn max_out_of_bounds_fraction() -> f32 {
