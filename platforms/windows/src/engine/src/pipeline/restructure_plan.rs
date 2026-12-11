@@ -301,8 +301,8 @@ pub(crate) fn open_stored_plan_in(
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
-        options.share_mode(FILE_SHARE_READ.0);
+        const FILE_SHARE_READ: u32 = 0x1;
+        options.share_mode(FILE_SHARE_READ);
     }
     let file = options
         .open(&path)

@@ -6264,3 +6264,14 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 **Measured.** 10 scans of a 450-file Adlon copy at decode threads 1–16: base 10 people dumps and 10 plans, branch 1 and 1; same membership and same moves apart from suffixes. People eval scores identical. Clustering 3,925 → 3,828 ms and plan 803 → 778 ms on 45,000 files (10 alternating pairs).
 
 **Left.** The CLIP and text-embedding loads (20k/50k/100k rows), the tag `LIMIT` and the macOS 200k face cap still choose rows in id order once a library passes them.
+
+## 2026-12-11 — One Organize Folders planner for the app, CLI and TUI; moved rows are claimed per path (`agent/data-safety`)
+
+**Context.** `fileid restructure` and the TUI preview ran only the rule cascade, so they planned moves out of named folders the app leaves alone (`--apply` would reorganize them). Separately, a copy made before its original was renamed could take the original's row by content hash during a rescan, because both files raced to the writer and only the file-ref heal knew the old path was gone.
+
+**Decision.**
+- The planner lives in `pipeline::restructure_plan` as one synchronous `plan_restructure`; the IPC handler only maps `PlanFailure` to its events. The CLI and TUI call it with paged plans in a private 0700 folder. This adds 447 KB to the stripped CLI, all of it planner code; a second, lighter planner would drift again. CLI apply semantics are unchanged (it applies the whole plan); a read-only root is refused before planning so nothing is computed for a plan that cannot run.
+- Discovery claims each moved row for one path, and the writer skips candidates claimed by another path. A file whose only heal is a hash match on a row that has a `file_ref` waits until the walk ends (the renamed original, a cheap heal-only file, arrives first); the hold is capped at 64 MiB of estimated rows, beyond which files heal at once as before. Holding until the walk ends costs nothing measurable (24 alternating pairs) and needs no ordering between workers.
+- A case-only rename on a case-insensitive volume counts as gone when the parent's listing no longer has the old spelling; `exists()` alone answers yes for both names.
+- A forced rescan keeps no `MoveIndex` (as before): it re-analyses every file, and claims there would need the index it skips on purpose.
+

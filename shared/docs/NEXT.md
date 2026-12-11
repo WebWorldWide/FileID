@@ -19,6 +19,8 @@ SFace (Apache-2.0, 128-d) cannot separate look-alike family members, so large pe
 
 ### 3. Follow-ups
 
+- [x] **CLI `restructure` ignored the respect stage** (found by `agent/e2e-main`; fixed 2026-12-11, `agent/data-safety`). The CLI and TUI plan through the engine's `plan_restructure`; same moves as `planRestructure` on an Adlon copy.
+- [x] **Rename plus copy before a rescan** (found by `agent/e2e-main`; fixed 2026-12-11, `agent/data-safety`). Moved rows are claimed per path and a copy's hash-only heal waits for the walk. A forced rescan still has no move claims.
 - [x] **fileid-http single-stream throughput on a real link** (2026-12-10, `agent/http-stream`). 22 live pairs before the fix: a tie (ahead in 10, median pair −2.1%, mean +5.6%). The async `chunk()` path cost a thread hop per TLS record; it now reads ahead on one thread (loopback 1,396 → 2,384 MiB/s against reqwest's 912). After the fix, live is a tie (ahead in 11 of 20) with 0.70x CPU. The app's downloader path (`chunk_blocking`) was never affected. Left open: re-time on a link faster than the home connection's ~35 MiB/s, where the client and not the link would be the bound.
 - [ ] **Split GGUF install** (a model whose weights come in several files).
 - [ ] **Cleanup leftovers** (`agent/cleanup-3`, 2026-12-11). `FileIDShared.CLIPTokenizer` has no caller outside its own tests (the app is barred from it); remove it with its tests and the `check_runtime_egress.py` inventory entry in a Swift pass. The WinUI `gpuExecutionProviderOverride` allow-list still accepts the old ONNX Runtime provider names; only `cpu` changes anything, so it could narrow to `auto`/`cpu` once the App.Tests can run (a saved old name would then be dropped to auto, which is what the engine already does with it).

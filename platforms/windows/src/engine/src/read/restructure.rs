@@ -43,10 +43,6 @@ macro_rules! plan_files_select {
 /// `(root, prefix, upper)` from [`plan_root_bounds`]; an empty root selects every active file.
 pub const PLAN_FILES_SQL: &str = concat!(plan_files_select!(), " ORDER BY f.id");
 
-/// [`PLAN_FILES_SQL`] in path order, for callers that stream or cap the rows and so cannot sort them afterwards.
-/// The engine loads by id and sorts with [`into_path_order`], which costs less than walking the path index.
-pub const PLAN_FILES_BY_PATH_SQL: &str = concat!(plan_files_select!(), " ORDER BY f.path_text");
-
 /// Also binds `?4` (last id) and `?5` (limit).
 pub const PLAN_FILES_PAGE_SQL: &str = concat!(plan_files_select!(), "   AND f.id > ?4\n ORDER BY f.id\n LIMIT ?5");
 
