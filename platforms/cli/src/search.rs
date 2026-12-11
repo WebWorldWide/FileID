@@ -173,11 +173,13 @@ fn collect_filename(
     limit: usize,
     out: &mut BTreeMap<i64, Hit>,
 ) -> Result<()> {
-    // Escape LIKE metacharacters so a literal `%` or `_` matches itself; lowercase first to match `lower(path_text)`.
-    let like = format!("%{}%", escape_like(&raw.to_lowercase()));
+    // Escape LIKE metacharacters so a literal `%` or `_` matches itself; lowercase first to match `lower(…)`. Both sides are
+    // NFC (`path_search` is the path's NFC shadow), so "Café" finds a name stored decomposed and the other way round.
+    let query = fileid_engine::pipeline::dbwriter::nfc_path_search(raw).to_lowercase();
+    let like = format!("%{}%", escape_like(&query));
     let mut stmt = conn.prepare(
         "SELECT id, path_text, kind, size_bytes FROM files \
-         WHERE failed = 0 AND lower(path_text) LIKE ?1 ESCAPE '\\' LIMIT ?2",
+         WHERE failed = 0 AND lower(COALESCE(path_search, path_text)) LIKE ?1 ESCAPE '\\' LIMIT ?2",
     )?;
     let rows = stmt.query_map(params![like, limit as i64], |r| {
         Ok(Hit {
@@ -412,7 +414,7 @@ mod tests {
         conn.execute_batch(
             "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, \
              kind TEXT NOT NULL DEFAULT 'other', size_bytes INTEGER NOT NULL DEFAULT 0, \
-             failed INTEGER NOT NULL DEFAULT 0);\
+             failed INTEGER NOT NULL DEFAULT 0, path_search TEXT);\
              INSERT INTO files (id, path_text) VALUES (1, '/seed/reportX2023.pdf');",
         )
         .unwrap();
@@ -431,6 +433,30 @@ mod tests {
         collect_filename(&conn, "report_2023", 10, &mut hits).unwrap();
         assert_eq!(hits.len(), 1);
         assert!(hits.contains_key(&2));
+    }
+
+    #[test]
+    fn filename_search_matches_composed_and_decomposed_names() {
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, \
+             kind TEXT NOT NULL DEFAULT 'other', size_bytes INTEGER NOT NULL DEFAULT 0, \
+             failed INTEGER NOT NULL DEFAULT 0, path_search TEXT);",
+        )
+        .unwrap();
+        for (id, name) in [(1, "/seed/Cafe\u{301} decomposed.jpg"), (2, "/seed/Caf\u{e9} composed.jpg")] {
+            let search = fileid_engine::pipeline::dbwriter::nfc_path_search(name).into_owned();
+            conn.execute("INSERT INTO files (id, path_text, path_search) VALUES (?1, ?2, ?3)", params![id, name, search])
+                .unwrap();
+        }
+        for query in ["caf\u{e9}", "CAFE\u{301}"] {
+            let mut hits = BTreeMap::new();
+            collect_filename(&conn, query, 10, &mut hits).unwrap();
+            assert_eq!(hits.keys().copied().collect::<Vec<_>>(), [1, 2], "{query:?}");
+        }
+        let mut hits = BTreeMap::new();
+        collect_filename(&conn, "cafe ", 10, &mut hits).unwrap();
+        assert!(hits.is_empty(), "an accented name is not a plain-e match");
     }
 
     #[test]
