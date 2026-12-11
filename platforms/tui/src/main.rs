@@ -10,7 +10,7 @@ mod scan;
 mod term;
 mod ui;
 
-use std::io::Stdout;
+use std::io::{IsTerminal as _, Stdout};
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, SyncSender as Sender};
 use std::time::Duration;
@@ -39,7 +39,7 @@ fn main() -> ExitCode {
     // Must run before any worker thread (`set_var` races env reads). On macOS it keeps the model gate and the engine off the desktop app's CoreML dir, which the Rust engine cannot load.
     ensure_engine_models_dir();
 
-    match context::parse_args(std::env::args().skip(1)) {
+    match context::parse_os_args(std::env::args_os().skip(1)) {
         Invocation::Print(text) => {
             println!("{text}");
             ExitCode::SUCCESS
@@ -47,6 +47,15 @@ fn main() -> ExitCode {
         Invocation::Error(msg) => {
             eprintln!("error: {}", terminal_text(&msg));
             eprintln!("try `fileid-tui --help`");
+            ExitCode::from(2)
+        }
+        Invocation::Run { .. } if !std::io::stdout().is_terminal() => {
+            eprintln!(
+                "error: fileid-tui needs a terminal, but its output is redirected to a file or pipe."
+            );
+            eprintln!(
+                "Run it directly in a terminal window, or use `fileid` for scriptable output."
+            );
             ExitCode::from(2)
         }
         Invocation::Run { db } => match run(db) {

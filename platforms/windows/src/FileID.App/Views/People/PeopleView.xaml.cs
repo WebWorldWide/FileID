@@ -45,32 +45,104 @@ public sealed partial class PeopleView : UserControl, INotifyPropertyChanged
         var faceGrouping = new FileID.Views.FaceGrouping.FaceGroupingCardControl();
         faceGrouping.StateChanged += OnFaceGroupingStateChanged;
         FaceGroupingHost.Content = faceGrouping;
+        // The card raised its first state in its constructor, before this subscription, and only re-raises once loaded; a collapsed host never loads it.
+        _modelMissing = FaceGroupingCard.ModelMissing(FaceGroupingController.State());
+        _grouping = IsGroupingFaces();
+        PeopleEmptyState.ActionInvoked += OnEmptyStateActionInvoked;
         // The _unloaded guard stops a late dispatcher continuation from touching disposed state.
         FileID.ViewModels.EngineClient.Instance.PropertyChanged += OnEngineClientChanged;
         _undonePeopleChanges = UndonePeopleChanges();
         ChangeLog.Instance.Changed += OnChangeLogChanged;
         Loaded += OnLoadedAsync;
         Unloaded += OnUnloaded;
+        ApplyContent();
     }
 
     private int _undonePeopleChanges;
 
-    private bool _facesWereHidden;
+    private bool _modelMissing;
+    private bool _grouping;
+    private long _reviewTotal;
+    private bool _contentPending;
 
     private void OnFaceGroupingStateChanged(FaceGroupingCardState state)
     {
-        var hides = FaceGroupingCard.HidesGroups(state);
-        FaceGroupingHost.Visibility = hides ? Visibility.Visible : Visibility.Collapsed;
-        if (_facesWereHidden == hides) return;
-        _facesWereHidden = hides;
-        if (!hides || _unloaded) return;
+        var missing = FaceGroupingCard.ModelMissing(state);
+        if (_modelMissing == missing || _unloaded) return;
+        _modelMissing = missing;
+        ApplyContent();
         DispatcherQueue.TryEnqueue(async () =>
         {
             if (_unloaded) return;
             try { await ViewModel.RefreshAsync(CancellationToken.None); }
-            catch (Exception ex) { DebugLog.Warn("PeopleView refresh after removing face grouping threw: " + ex.Message); }
+            catch (Exception ex) { DebugLog.Warn("PeopleView refresh after a face grouping change threw: " + ex.Message); }
         });
     }
+
+    private static bool IsGroupingFaces() =>
+        FileID.ViewModels.EngineClient.Instance.QueueState?.Running?.Category == JobCategory.FaceCluster;
+
+    private void ScheduleApplyContent()
+    {
+        if (_contentPending || _unloaded) return;
+        _contentPending = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _contentPending = false;
+            ApplyContent();
+        });
+    }
+
+    /// <summary>Shows the card, an empty state, or the people grid, the way macOS resolves PeopleContent.</summary>
+    private void ApplyContent()
+    {
+        if (_unloaded) return;
+        var people = ViewModel.Clusters.Count;
+        var faces = ViewModel.TotalFaces;
+        var content = PeopleContent.Resolve(!_modelMissing, people, faces);
+        var loaded = ViewModel.HasLoaded || _modelMissing;
+        var unnamed = 0;
+        foreach (var c in ViewModel.Clusters) if (!c.HasName) unnamed++;
+
+        var countLine = PeopleHeaderText.CountLine(people, unnamed, faces, _grouping);
+        CountLineText.Text = countLine;
+        CountLineText.Visibility = countLine.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var showsHeader = PeopleHeaderText.ShowsHeader(people, faces, ViewModel.IsSelectMode, _reviewTotal,
+            FileID.ViewModels.EngineClient.Instance.LastFaceClustering?.DeferredFaces);
+        HeaderActions.Visibility = showsHeader ? Visibility.Visible : Visibility.Collapsed;
+
+        var showsGrid = loaded && content.Kind is PeopleContentKind.People or PeopleContentKind.ModelMissing;
+        ClustersScroller.Visibility = showsGrid ? Visibility.Visible : Visibility.Collapsed;
+        FaceGroupingHost.Visibility = content.ModelMissing ? Visibility.Visible : Visibility.Collapsed;
+        FaceGroupingHost.Margin = new Thickness(0, people == 0 ? 40 : 0, 0, 0);
+
+        var showsEmpty = loaded && content.Kind is PeopleContentKind.Empty or PeopleContentKind.Ungrouped;
+        PeopleEmptyState.Visibility = showsEmpty ? Visibility.Visible : Visibility.Collapsed;
+        if (content.Kind == PeopleContentKind.Empty)
+        {
+            var images = ViewModel.TotalImages;
+            PeopleEmptyState.Glyph = "\uE716";
+            PeopleEmptyState.Title = PeopleHeaderText.EmptyTitle(images);
+            PeopleEmptyState.Body = PeopleHeaderText.EmptyMessage(images);
+            PeopleEmptyState.Secondary = string.Empty;
+            PeopleEmptyState.ProgressLabel = string.Empty;
+            PeopleEmptyState.ActionLabel = string.Empty;
+        }
+        else if (content.Kind == PeopleContentKind.Ungrouped)
+        {
+            PeopleEmptyState.Glyph = "\uE77B";
+            PeopleEmptyState.Title = PeopleHeaderText.UngroupedTitle(faces);
+            PeopleEmptyState.Body = PeopleHeaderText.UngroupedMessage(_grouping);
+            PeopleEmptyState.Secondary = PeopleHeaderText.UngroupedSecondary;
+            PeopleEmptyState.ProgressLabel = _grouping ? PeopleHeaderText.GroupingProgress : string.Empty;
+            PeopleEmptyState.ActionLabel = _grouping ? string.Empty : PeopleHeaderText.GroupFacesAction;
+        }
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(FooterVisibility));
+    }
+
+    private void OnEmptyStateActionInvoked(object? sender, EventArgs e)
+        => OnRefreshClicked(sender ?? this, new RoutedEventArgs());
 
     private static int UndonePeopleChanges()
     {
@@ -106,6 +178,19 @@ public sealed partial class PeopleView : UserControl, INotifyPropertyChanged
                 OnFaceRefreshEngineChanged(e);
                 return;
             }
+            if (e.PropertyName == nameof(FileID.ViewModels.EngineClient.QueueState))
+            {
+                var grouping = IsGroupingFaces();
+                if (grouping == _grouping) return;
+                DebugLog.Info($"[ENGINE-SUB:PeopleView] {e.PropertyName}");
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (_unloaded) return;
+                    _grouping = grouping;
+                    ApplyContent();
+                });
+                return;
+            }
             if (e.PropertyName != nameof(FileID.ViewModels.EngineClient.LastFaceClustering)) return;
             DebugLog.Info($"[ENGINE-SUB:PeopleView] {e.PropertyName}");
             DispatcherQueue.TryEnqueue(async () =>
@@ -113,7 +198,7 @@ public sealed partial class PeopleView : UserControl, INotifyPropertyChanged
                 if (_unloaded) return;
                 try { await ViewModel.RefreshAsync(CancellationToken.None); }
                 catch (Exception ex) { DebugLog.Warn("PeopleView post-clustering refresh threw: " + ex.Message); }
-                if (!_unloaded) OnPropertyChanged(nameof(StatusText));
+                ApplyContent();
                 await RefreshReviewCountAsync();
                 await RefreshFaceRefreshStatusAsync();
             });
@@ -157,6 +242,8 @@ public sealed partial class PeopleView : UserControl, INotifyPropertyChanged
 
     private void RenderReviewCount(long total)
     {
+        _reviewTotal = total;
+        ScheduleApplyContent();
         ReviewSuggestionsButton.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
         ReviewSuggestionsText.Text = FaceReviewPolicy.ButtonText(total);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ReviewSuggestionsButton, FaceReviewPolicy.Header(total));
@@ -300,13 +387,17 @@ public sealed partial class PeopleView : UserControl, INotifyPropertyChanged
         if (_unloaded) return;
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(FooterVisibility));
+        if (e.PropertyName is nameof(PeopleViewModel.TotalFaces) or nameof(PeopleViewModel.TotalImages)
+            or nameof(PeopleViewModel.HasLoaded) or nameof(PeopleViewModel.IsSelectMode))
+        {
+            ScheduleApplyContent();
+        }
     }
 
     private void OnClustersCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
         if (_unloaded) return;
-        OnPropertyChanged(nameof(StatusText));
-        OnPropertyChanged(nameof(FooterVisibility));
+        ScheduleApplyContent();
         RefreshContinueToDeepAnalyzeBanner();
 
         // A re-cluster mid-selection must re-wire checkboxes and the count.
@@ -364,19 +455,14 @@ public sealed partial class PeopleView : UserControl, INotifyPropertyChanged
             {
                 return "Loading people…";
             }
-            string coverage = ViewModels.PeopleViewModel.DeferredFaceStatus(ViewModels.EngineClient.Instance.LastFaceClustering?.DeferredFaces);
-            if (ViewModel.Clusters.Count == 0)
-            {
-                return string.IsNullOrEmpty(coverage) ? "No people yet. Scan a folder with photos; faces are grouped into one card per person." : coverage;
-            }
-            return $"{ViewModel.Clusters.Count:N0} {(ViewModel.Clusters.Count == 1 ? "person" : "people")}" + (string.IsNullOrEmpty(coverage) ? string.Empty : $" · {coverage}");
+            return ViewModels.PeopleViewModel.DeferredFaceStatus(ViewModels.EngineClient.Instance.LastFaceClustering?.DeferredFaces);
         }
     }
 
     public Visibility FooterVisibility =>
-        ViewModel.IsLoading
+        (ViewModel.IsLoading && !ViewModel.HasLoaded)
         || !string.IsNullOrEmpty(ViewModel.ErrorMessage)
-        || ViewModel.Clusters.Count == 0
+        || (!ViewModel.IsLoading && StatusText.Length > 0)
             ? Visibility.Visible : Visibility.Collapsed;
 
     private async void OnContextOpenDetails(object sender, RoutedEventArgs e)

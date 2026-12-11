@@ -6,3 +6,23 @@ packaging/aur/PKGBUILD text eol=lf
 # Windows native sources use the documented CRLF checkout format.
 *.cs whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 *.xaml whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+tools/git-hooks/* text eol=lf
+*.patch text eol=lf
+
+# Binary formats: autocrlf guesses mostly-ASCII PDFs and some JPEGs are text and
+# rewrites LF to CRLF, which corrupts encrypted streams and xref offsets.
+*.pdf binary
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.heic binary
+*.spv binary
+
+# Byte-exact inputs: shader sources are pinned by DIGESTS, and fixtures are
+# compared or hashed as written on macOS and Linux.
+*.comp text eol=lf
+*.glsl text eol=lf
+DIGESTS text eol=lf
+shared/test-corpus/** -text
+shared/crates/*/testdata/** -text
+shared/crates/*/tests/encrypted/** binary

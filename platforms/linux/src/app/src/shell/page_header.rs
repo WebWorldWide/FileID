@@ -49,8 +49,22 @@ pub fn wrap(page: &Page, content: &gtk::Widget) -> (gtk::Box, PageHeader) {
     column.append(&header.root);
     content.set_vexpand(true);
     content.set_hexpand(true);
-    column.append(content);
+    column.append(&sideways(content));
     (column, header)
+}
+
+/// A page wider than the window scrolls sideways in its own area. Without this
+/// its minimum width becomes the window's, and the window grows past the screen
+/// and cuts off the title bar and its close button.
+fn sideways(content: &gtk::Widget) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_width(true)
+        .hexpand(true)
+        .vexpand(true)
+        .child(content)
+        .build()
 }
 
 #[cfg(test)]
@@ -72,5 +86,19 @@ mod tests {
             .expect("breadcrumb label");
         assert_eq!(crumb.text(), "FILEID / SETTINGS");
         assert_eq!(crumb.ellipsize(), gtk::pango::EllipsizeMode::None);
+    }
+
+    #[test]
+    #[ignore = "requires a display; run alone with XDG_DATA_HOME pointing at scratch"]
+    fn a_page_wider_than_the_window_scrolls_instead_of_widening_it() {
+        if !crate::display_test::init() {
+            return;
+        }
+        let wide = gtk::Label::builder().width_request(2000).build();
+        let (column, header) = wrap(super::super::page("tools").unwrap(), wide.upcast_ref());
+        let (minimum, natural, _, _) = column.measure(gtk::Orientation::Horizontal, -1);
+        let (header_minimum, _, _, _) = header.root.measure(gtk::Orientation::Horizontal, -1);
+        assert_eq!(minimum, header_minimum);
+        assert_eq!(natural, 2000);
     }
 }

@@ -29,7 +29,7 @@ internal static class FaceGroupingCard
         return installing ? FaceGroupingCardState.Installing : FaceGroupingCardState.Offer;
     }
 
-    /// <summary>Without face grouping the People page is the card alone.</summary>
-    internal static bool HidesGroups(FaceGroupingCardState state) =>
+    /// <summary>Face grouping is not installed yet: People shows the card, above any people already found.</summary>
+    internal static bool ModelMissing(FaceGroupingCardState state) =>
         state is FaceGroupingCardState.Offer or FaceGroupingCardState.Installing;
 }

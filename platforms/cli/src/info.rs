@@ -104,11 +104,21 @@ pub fn run(ctx: &Ctx, target: &str) -> Result<()> {
     if let (Some(la), Some(lo)) = (row.lat, row.lon) {
         println!("  location:  {la:.5}, {lo:.5}");
     }
+    let flags: Vec<&str> = [
+        (row.has_text, "text"),
+        (row.has_faces, "faces"),
+        (row.failed, "FAILED"),
+    ]
+    .into_iter()
+    .filter_map(|(set, name)| set.then_some(name))
+    .collect();
     println!(
-        "  flags:     {}{}{}",
-        if row.has_text { "text " } else { "" },
-        if row.has_faces { "faces " } else { "" },
-        if row.failed { "FAILED" } else { "" }
+        "  flags:     {}",
+        if flags.is_empty() {
+            "none".to_string()
+        } else {
+            flags.join(" ")
+        }
     );
     if let Some(e) = &row.error {
         println!("  error:     {}", terminal_text(e));

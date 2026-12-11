@@ -143,6 +143,9 @@ pub fn open_writer(db_path: &Path) -> Result<Connection> {
             fileid_log::warn!(error = %e, "open_writer: sweeping orphaned 'running' scan_sessions failed");
         }
     }
+    if let Err(e) = conn.execute("UPDATE library_roots SET last_status = 'failed' WHERE last_status = 'running'", []) {
+        fileid_log::warn!(error = %e, "open_writer: sweeping orphaned 'running' library_roots failed");
+    }
 
     #[cfg(feature = "ml")]
     {
@@ -482,6 +485,32 @@ mod tests {
             let _ = std::fs::remove_file(self.0.with_extension("sqlite-wal"));
             let _ = std::fs::remove_file(self.0.with_extension("sqlite-shm"));
         }
+    }
+
+    #[test]
+    fn a_location_left_running_by_a_killed_engine_reads_failed_on_the_next_open() {
+        let path = std::env::temp_dir().join(format!(
+            "fileid-stale-root-{}-{:?}.sqlite",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _guard = TempDb(path.clone());
+        {
+            let w = open_writer(&path).expect("open_writer");
+            w.execute(
+                "INSERT INTO library_roots(path,display,kind,added_at,last_status) VALUES \
+                 ('C:\\killed','killed','internal',1.0,'running'), ('C:\\done','done','internal',1.0,'completed')",
+                [],
+            )
+            .expect("insert roots");
+        }
+        let w = open_writer(&path).expect("reopen");
+        let status = |root: &str| -> String {
+            w.query_row("SELECT last_status FROM library_roots WHERE path = ?1", [root], |row| row.get(0))
+                .expect("status")
+        };
+        assert_eq!(status("C:\\killed"), "failed");
+        assert_eq!(status("C:\\done"), "completed");
     }
 
     #[test]

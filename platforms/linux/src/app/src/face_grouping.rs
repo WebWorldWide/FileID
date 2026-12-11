@@ -113,6 +113,7 @@ impl FaceCard {
                     size_label()
                 ))
                 .xalign(0.0)
+                .wrap(true)
                 .css_classes(["dim-label"])
                 .build(),
         );

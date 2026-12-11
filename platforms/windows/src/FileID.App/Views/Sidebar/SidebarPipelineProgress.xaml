@@ -1,9 +1,9 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <!--
-    SidebarPipelineProgress — the scan card's five-step indicator: Scan → Tag → Faces → Captions → Done as five 3 px
-    capsule segments plus "Step N of 5 · Stage". Finished steps are muted,
-    the current step takes the stage colour (gold, lavender while captions
-    run, pink when done). 1:1 port of the macOS PipelineBlock step strip.
+    SidebarPipelineProgress — the scan card's step indicator: Find files → Tag → Finish up → Faces → Done as five 3 px
+    capsule segments plus "Step N of 4 · Stage" ("4 of 4 steps finished" once done). Finished steps are muted,
+    the current step takes the stage colour (gold, lavender while faces are grouped
+    or files are described, pink when done). 1:1 port of the macOS PipelineBlock step strip.
 -->
 <UserControl
     x:Class="FileID.Views.Sidebar.SidebarPipelineProgress"
@@ -16,7 +16,7 @@
     <StackPanel Spacing="6">
         <Grid x:Name="StagesRow" Height="3" ColumnSpacing="4" />
         <TextBlock x:Name="StepText"
-                   Text="Step 1 of 5 · Find files"
+                   Text="Step 1 of 4 · Find files"
                    FontFamily="{StaticResource BodyFontFamily}"
                    FontSize="12"
                    Foreground="{ThemeResource Text2Brush}"

@@ -6023,6 +6023,18 @@ Lockfiles: engine, CLI and TUI 50 → 49 registry packages, Linux 110 → 109; `
 - *A strip at a time.* A quarter turn writes each input row down an output column, touching a new cache line per pixel. Converting a whole strip (up to 16 rows) and writing each column's run together cut turned-decode cycles 10% (29.6 → 26.6 G on 180 files), but the strip buffer raised the peak of a 33 MP turned full-size decode by 0.35–0.7 MB. Not kept under the every-metric rule. Doing it within today's memory needs x-tiles: upsample and convert each tile's rows straight from the component rings (they already hold the strip), with one sample of overlap for the triangle filter.
 - *No clearing of turned frames.* Writing turned rows into an uncleared frame faults its pages where the scattered pixels land, which was slower (29.6 against 28.8–29.0 G cycles) than clearing the frame first, which faults them in order. Turned frames are still cleared up front.
 
+
+## 2026-12-10 — One rule for scans interrupted by a killed process: the engine marks them failed
+
+A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Two fixes were written in parallel: the CLI marked such folders `cancelled` before its next scan, and `db::open_writer` marked them `failed` on open. Every client that writes opens through `open_writer`, so the engine rule always runs first and covers the apps, the CLI and the TUI alike. It also uses the same word as the orphaned `scan_sessions` row the same sweep already marks failed, so Settings ▸ Recent scans and the location agree. The process cannot tell a Ctrl-C from a crash after the fact, so "failed" is the honest label. The CLI sweep was removed.
+
+## 2026-12-10 — A TUI with redirected output exits instead of drawing into the pipe
+
+`fileid-tui | less` or a captured run wrote screen frames into the pipe and never exited. The TUI now checks stdout is a terminal before opening the library and exits with code 2, pointing at `fileid` for scriptable output. `--help` and usage errors still print.
+
+## 2026-12-10 — WinUI PDF pages: learn the display scale from the first render
+
+`Windows.Data.Pdf` `DestinationWidth/Height` are DIPs, so a page asked for at 1024 came back 1843 px on a 180 % monitor. The scale is per process and per monitor and not exposed to a windowless engine, so the renderer asks for the DIP size divided by the scale observed on the previous render (clamped to 0.25–8) and resamples any remaining difference. The first page on a scaled display is drawn once at the wrong size and resampled; later pages come out exact.
 ## 2026-12-10 — Turned and mirrored JPEGs placed in x-tiles from the component rings (`agent/jpeg-rotate`)
 
 **Design.** A quarter turn writes each input row down an output column. The strip version of `agent/jpeg-color` held up to 16 converted full-width rows; this one holds a tile: up to 384 pixels of a strip's rows, upsampled and converted straight from the component rings, which already hold the strip. The triangle filter reads one neighbour on each side, so a tile's chroma input runs one sample past it on each side and the extra outputs are dropped; at the image's edges the filter's own edge rule applies as for a whole row, so tiles are bit-identical to rows. A tile is never larger than the one converted row it replaces (width capped at `out_w / rows`), and its upsampling lines and sums shrink to the tile's width, so turned decodes now hold less memory than before.

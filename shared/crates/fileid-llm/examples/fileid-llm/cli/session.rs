@@ -97,12 +97,14 @@ pub fn load_average() -> f64 {
         .unwrap_or(f64::NAN)
 }
 
+#[cfg(not(windows))]
 #[repr(C)]
 struct Timeval {
     seconds: i64,
     micros: i32,
 }
 
+#[cfg(not(windows))]
 #[repr(C)]
 struct Rusage {
     user: Timeval,
@@ -110,12 +112,57 @@ struct Rusage {
     rest: [i64; 14],
 }
 
+#[cfg(not(windows))]
 unsafe extern "C" {
     fn getrusage(who: i32, usage: *mut Rusage) -> i32;
 }
 
 /// User plus system CPU seconds this process has used on every thread, or `NaN` when unknown.
 /// Unlike wall time it does not grow when other processes crowd the cores.
+#[cfg(windows)]
+pub fn cpu_seconds() -> f64 {
+    #[repr(C)]
+    #[derive(Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut core::ffi::c_void;
+        fn GetProcessTimes(
+            process: *mut core::ffi::c_void,
+            creation: *mut FileTime,
+            exit: *mut FileTime,
+            kernel: *mut FileTime,
+            user: *mut FileTime,
+        ) -> i32;
+    }
+    let (mut creation, mut exit, mut kernel, mut user) = (
+        FileTime::default(),
+        FileTime::default(),
+        FileTime::default(),
+        FileTime::default(),
+    );
+    // SAFETY: the pseudo-handle from GetCurrentProcess needs no closing, and each FILETIME outlives the call.
+    if unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    } == 0
+    {
+        return f64::NAN;
+    }
+    let seconds = |t: &FileTime| ((u64::from(t.high) << 32) | u64::from(t.low)) as f64 * 1e-7;
+    seconds(&kernel) + seconds(&user)
+}
+
+/// User plus system CPU seconds this process has used on every thread, or `NaN` when unknown.
+/// Unlike wall time it does not grow when other processes crowd the cores.
+#[cfg(not(windows))]
 pub fn cpu_seconds() -> f64 {
     let mut usage = Rusage {
         user: Timeval {

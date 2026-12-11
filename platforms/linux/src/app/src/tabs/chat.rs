@@ -563,7 +563,7 @@ fn build(engine: Engine, inspector: Option<Rc<dyn Fn()>>) -> gtk::Widget {
     empty.append(&suggestions);
     let intro = v3::vbox(10);
     intro.set_visible(false);
-    intro.append(&v3::label(
+    intro.append(&v3::wrapped(
         "Scan a folder to start chatting",
         &["v3-serif-34"],
     ));

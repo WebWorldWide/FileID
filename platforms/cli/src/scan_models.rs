@@ -13,7 +13,7 @@ use fileid_engine::util::error::{Context as _, Result, bail};
 use crate::context::{Ctx, display_path, print_json};
 
 pub fn run(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
-    let root_abs = std::fs::canonicalize(root)
+    let root_abs = crate::scan::canonical_root(root)
         .with_context(|| format!("resolving scan root {}", root.display()))?;
     if !root_abs.is_dir() {
         bail!("scan root is not a directory: {}", root_abs.display());
