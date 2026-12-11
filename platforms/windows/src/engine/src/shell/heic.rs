@@ -64,6 +64,10 @@ fn decoder_creation_error(error: windows::core::Error) -> Error {
     }
 }
 
+/// Same per-worker decode budget as the rest of the pipeline (50 MP is about 150 MB of RGB8); HEIC's only size guard.
+/// File Tools refuses a larger HEIC before exporting it.
+pub(crate) const MAX_SOURCE_PIXELS: u64 = 50_000_000;
+
 pub fn decode(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
     // Held for the whole function: the async decoder ops need the apartment live.
     let _com = ComScope::enter();
@@ -93,11 +97,9 @@ pub fn decode(path: &Path) -> Result<(Vec<u8>, u32, u32)> {
     if pw == 0 || ph == 0 {
         bail!("heic decode: zero-dimension image");
     }
-    // Same per-worker decode budget as the rest of the pipeline (50 MP is about 150 MB of RGB8); HEIC's only size guard.
-    const MAX_PIXELS: u64 = 50_000_000;
-    if (pw as u64) * (ph as u64) > MAX_PIXELS {
+    if (pw as u64) * (ph as u64) > MAX_SOURCE_PIXELS {
         bail!(
-            "heic decode: dimensions {pw}x{ph} exceed cap of {MAX_PIXELS} pixels"
+            "heic decode: dimensions {pw}x{ph} exceed cap of {MAX_SOURCE_PIXELS} pixels"
         );
     }
 

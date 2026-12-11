@@ -2439,6 +2439,8 @@ pub mod heic {
     use std::time::{Duration, Instant};
 
     const MAX_HEIC_PIXELS: u64 = 50_000_000;
+    /// Largest HEIC `decode` reads; File Tools refuses a larger one before exporting it.
+    pub(crate) const MAX_SOURCE_PIXELS: u64 = MAX_HEIC_PIXELS;
     const MAX_CONVERTED_PNG_BYTES: u64 = 256 * 1024 * 1024;
     const MAX_CONVERTED_FILES: usize = 64;
 
@@ -2642,7 +2644,7 @@ pub mod heic {
     const MAX_HEIC_PIXELS: u64 = 50_000_000;
     /// Largest image the worker opens. One over `MAX_HEIC_PIXELS` (an iPhone panorama is about 60 MP) comes back drawn
     /// at `OVERSIZED_LONG_EDGE`, but ImageIO still decodes it whole inside the worker, so this bounds that decode.
-    const MAX_SOURCE_PIXELS: u64 = 128_000_000;
+    pub(crate) const MAX_SOURCE_PIXELS: u64 = 128_000_000;
     /// Long edge of the frame for an image over `MAX_HEIC_PIXELS`. A scaled JPEG's frame keeps its long edge under
     /// twice the 2048 px floor, so no model gets less from a panorama than from a large JPEG.
     const OVERSIZED_LONG_EDGE: i64 = 4096;
