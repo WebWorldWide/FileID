@@ -6202,6 +6202,18 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 - Erasing the output type too (results as `Box<dyn Any>`): one more allocation and a downcast per task for the remaining 34 KB of `spawn_blocking_boxed` copies.
 - Drop glue (579 KB, half of it async state machines), `ipc::generated` codecs (one per type, inlined into the event and request enums), hashbrown's `reserve_rehash` per table type (103 KB) and std's backtrace symbolizer (about 145 KB, reachable from the default panic hook) are per-type or per-function code, not duplicates.
 
+## 2026-12-11 — After-scan groupings break ties on path, never on file id (`agent/take-order`)
+
+**Context.** File ids follow the order files finish scanning, which changes with thread timing. Related-take grouping (`take_proposals`) is greedy and anchored on each group's first file, and it ordered files with the same capture time by id, so RAW+JPEG pairs, bursts without sub-second times, folders copied without EXIF and duplicate copies could group differently from one scan of the same folder to the next.
+
+**Decision.**
+- Canonical order is capture time, then path, then id. Paths are unique in `files`, so the id never decides; it stays only as a total order. Path order is also the shooting order for camera-numbered files, so ties resolve the way the photographer took them. A content hash was not added to the key: identical content is deduplicated first, and the copy kept is the first by time, then path.
+- The same tie-break goes into every grouping where it was a one-line change: Find related tries, auto take groups (query order, kept copy, shot primary, shot order and therefore the adjacent-primary similarity), the Cleanup duplicate keeper (after name, modification time and path length) and look-alike anchors (equal counts now fall back to the lowest hash; the anchors come out of a `BTreeMap` and the sort is stable).
+- Face clustering and Organize Folders have the same dependence but need either an eval run (people) or a change near the digest-locked restructure code; they are in `NEXT.md`.
+
+**Measured.** 447-file Adlon copy (mixed set, a baseball burst with RAW+JPEG pairs), CLIP only, decode threads 1–16: base 2 distinct `take_proposals` dumps in 13 scans, branch 1 in 12. Branch against base: 28 groups / 194 files against 27 / 193; both differences are tie artifacts (which RAW or JPEG anchors a burst; which of 24 files with one shared timestamp anchors their group). Full regroup of a 75,200-file synthetic catalog, 15 alternating reps each at load 4–9: median 2,410 ms base, 2,359 ms branch (no slowdown; SQLite's sort for `ORDER BY created_at,path_text` costs less than the noise). Stripped engine 13,555,688 B both.
+
+**Consequence.** Stored proposals stay until their capture session changes (reruns redo only changed sessions); a redone session may group tied files differently once, then stays put. Saved Keep all / Skip choices are keyed by file ids and still apply to proposals with the same members.
 ## 2026-12-11 — Scan with models: the frame goes when the faces are done (`agent/model-frames`)
 
 **Attribution.** A scratch build counted frame bytes per worker stage every 50 ms during a scan of the 289-file Adlon copy with every fileid-nn model. At the footprint peak the 512 MB read-ahead budget was full: 81–121 MB of it in workers already past the face stage (waiting for the CLIP batch or a RAM++ session, the scan's slowest stage), 36–81 MB in workers waiting for the face stage, and 300–350 MB queued or decoding.
@@ -6238,3 +6250,17 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 **Not taken.** NEON Paeth (it needs `unsafe` in a crate that denies it). For N=4 the scalar code ties the old one. A larger inflate step for frames: 1 and 4 MiB steps measured the same as 256 KiB.
 
 **Revised the same day, against main.** Once hash-only-more was merged, the bar became main, not `0bdc4fed2`. The whole-buffer frame was 15 MB above main on the RGBA8 group peak (482.9 vs 467.8 MB). Frames now copy rows out of the sliding buffer into an exactly sized `Vec` again. That gives main's group peak (468.0 MB) and the fewest instructions of the three layouts: RGBA8 27.42G vs 27.81G in-buffer and 30.61G main. An engine scan with models could not separate the layouts: per-engine peak spread was 300 MB against 18–37 MB differences. The decode harness decided it.
+
+## 2026-12-11 — Face grouping and Organize plans run in path order, not file-id order (`agent/order-2`)
+
+**Context.** File and face ids follow the order a scan finishes files, so they change with thread timing. Face clustering's pass 2 moves each core's centroid as it assigns faces, and many later stages break ties on face id (representatives, merge candidates, the order new people are numbered). The Organize planner's greedy clustering, folder numbering and collision suffixes follow its input order, which was id order.
+
+**Decision.**
+- The portable face path sorts faces by (path, box, id) and hands every grouping stage each face's rank in that order instead of its id; real ids come back before anything is written. This keeps the algorithm and every tie-break rule as they were, only on a key that a rescan reproduces, and avoids touching each stage's own id comparisons. The macOS path sorts its rows the same way and orders partition members by dense index.
+- People are still matched to stored persons by face overlap, so a named person keeps its id; `GROUPING_RULES` changes so each library regroups once.
+- A representative that has to be re-picked is the best face, then the first by path and box (one SQL constant used by the scan writer, `reconcile` and the macOS path).
+- The engine loads plan files by id and sorts them in memory by path bytes. Ordering in SQL walks the `path_text` index and reads the table in random order: 57.2 ms against 50.7 ms + 3 ms of sorting for 18,000 rows. The CLI streams rows in chunks and the TUI caps them, so they order in SQL. New sorts go through `util::sort`, so the stripped engine grows 48 B, not 33 KB.
+
+**Measured.** 10 scans of a 450-file Adlon copy at decode threads 1–16: base 10 people dumps and 10 plans, branch 1 and 1; same membership and same moves apart from suffixes. People eval scores identical. Clustering 3,925 → 3,828 ms and plan 803 → 778 ms on 45,000 files (10 alternating pairs).
+
+**Left.** The CLIP and text-embedding loads (20k/50k/100k rows), the tag `LIMIT` and the macOS 200k face cap still choose rows in id order once a library passes them.

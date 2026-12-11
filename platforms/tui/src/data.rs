@@ -11,7 +11,7 @@ use fileid_sqlite::params;
 use fileid_engine::pipeline::restructure;
 pub use fileid_engine::read::people::Person;
 use fileid_engine::read::people::active_people;
-use fileid_engine::read::restructure::{PLAN_FILES_SQL, library_root, plan_row_to_file};
+use fileid_engine::read::restructure::{PLAN_FILES_BY_PATH_SQL, library_root, plan_row_to_file};
 use fileid_engine::read::text::{escape_like, fts_phrase_query};
 use fileid_engine::read::{dupes, dupes::ExactCaps};
 
@@ -566,7 +566,7 @@ fn compute_plan(conn: &fileid_sqlite::Connection) -> Result<(Vec<PlanRow>, bool,
     let Some((root, candidate_count)) = library_root(conn)? else {
         return Ok((Vec::new(), false, 0));
     };
-    let mut stmt = conn.prepare(PLAN_FILES_SQL)?;
+    let mut stmt = conn.prepare(PLAN_FILES_BY_PATH_SQL)?;
     let files = stmt
         .query_map(params!["", "", ""], plan_row_to_file)?
         .take(PLAN_CAP)

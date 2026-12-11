@@ -15,7 +15,7 @@ const VERSION: &str = "face-clustering-fingerprint-1";
 
 /// Names the grouping rules; change it whenever the rules change so the next pass regroups instead of returning the
 /// summary of a pass run under the old ones.
-const GROUPING_RULES: &str = "grouping-rules-2";
+const GROUPING_RULES: &str = "grouping-rules-3";
 
 const TABLES: [&str; 9] = [
     "SELECT fp.id,fp.file_id,fp.person_id,fp.bbox,fp.face_quality,fp.excluded,fp.arcface_embedding,fp.embedding_model,\

@@ -276,7 +276,7 @@ pub fn loose_event_destinations(
         .map(|f| (f, f.date_unix()))
         .filter(|(_, t)| *t >= super::restructure::MIN_PLAUSIBLE_UNIX)
         .collect();
-    loose.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.file_id.cmp(&b.0.file_id)));
+    loose.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.source.cmp(&b.0.source)));
     let mut groups: Vec<Vec<(&FileForClassify, f64)>> = Vec::new();
     for item in loose {
         match groups.last_mut() {
@@ -410,7 +410,7 @@ pub fn apply(proposed: Vec<ProposedMove>, files: &[FileForClassify], root: &Path
     let loose = loose_event_destinations(&unmatched, root, 8.0 * 3_600.0, 5, &civil_time::Local);
     let mut index_by_id: HashMap<i64, usize> = kept.iter().enumerate().map(|(i, m)| (m.file_id, i)).collect();
     let mut loose_ids: Vec<&i64> = loose.keys().collect();
-    loose_ids.sort();
+    crate::util::sort::sort_by_key(&mut loose_ids, |id| kinds.get(*id).map(|f| &f.source));
     for id in loose_ids {
         let (Some(file), Some((target, reason))) = (kinds.get(id), loose.get(id)) else { continue };
         if file.source == *target {
