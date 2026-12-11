@@ -206,12 +206,14 @@ pub(crate) struct MoveIndex {
     conn: Arc<Mutex<fileid_sqlite::Connection>>,
     /// Row id to the path that claimed it as a move: one row goes to one file (two hard links of a moved file do not both take it), and the writer never gives a claimed row to a byte-identical copy.
     claims: Mutex<HashMap<i64, String>>,
+    /// False for a forced rescan: moves are still claimed, so a copy cannot take a renamed file's row, but every file is analysed again.
+    heal_moved: bool,
 }
 
 impl MoveIndex {
     const CANDIDATE_LIMIT: usize = 8;
 
-    pub(crate) fn load(conn: &Arc<Mutex<fileid_sqlite::Connection>>) -> Option<Arc<Self>> {
+    pub(crate) fn load(conn: &Arc<Mutex<fileid_sqlite::Connection>>, heal_moved: bool) -> Option<Arc<Self>> {
         let mut rows: Vec<(u64, i64, f64, i64)> = {
             let db = conn.lock();
             let mut stmt = db
@@ -230,7 +232,7 @@ impl MoveIndex {
         }
         rows.sort_unstable_by_key(|row| row.0);
         rows.shrink_to_fit();
-        Some(Arc::new(Self { rows, conn: conn.clone(), claims: Mutex::new(HashMap::new()) }))
+        Some(Arc::new(Self { rows, conn: conn.clone(), claims: Mutex::new(HashMap::new()), heal_moved }))
     }
 
     fn candidates(&self, file_ref: u64, size: u64, modified: f64) -> Vec<i64> {
@@ -874,7 +876,7 @@ fn classify_entry_in(entry_path: &std::path::Path, context: &WalkContext) -> Cla
     let file_ref = crate::platform::file_ref(entry_path);
     let moved_from_known_row = match (file_ref, context.moves.as_deref()) {
         (Some(file_ref), Some(moves)) if !online_only => {
-            moves.is_move(&path.to_string_lossy(), file_ref, size, modified)
+            moves.is_move(&path.to_string_lossy(), file_ref, size, modified) && moves.heal_moved
         }
         _ => false,
     };
@@ -1064,9 +1066,9 @@ mod tests {
     #[test]
     fn move_index_is_absent_for_a_catalog_without_file_ids() {
         let conn = move_catalog();
-        assert!(MoveIndex::load(&conn).is_none());
+        assert!(MoveIndex::load(&conn, true).is_none());
         conn.lock().execute("INSERT INTO files (path_text, size_bytes, modified_at) VALUES ('/a', 1, 1.0)", []).unwrap();
-        assert!(MoveIndex::load(&conn).is_none());
+        assert!(MoveIndex::load(&conn, true).is_none());
     }
 
     #[test]
@@ -1083,7 +1085,7 @@ mod tests {
         insert_row(&conn, &still_here.to_string_lossy(), 200, 60.0, 0, 8);
         insert_row(&conn, &dir.join("failed-before.jpg").to_string_lossy(), 300, 70.0, 1, 9);
         insert_row(&conn, &dir.join("high-gone.jpg").to_string_lossy(), 400, 80.0, 0, u64::MAX - 5);
-        let index = MoveIndex::load(&conn).expect("rows with file ids");
+        let index = MoveIndex::load(&conn, true).expect("rows with file ids");
 
         assert!(index.is_move(&new_path, 7, 100, 50.0));
         assert!(index.is_move(&new_path, 7, 100, 50.000_000_4), "dates compare within a microsecond");
@@ -1119,7 +1121,7 @@ mod tests {
         std::fs::write(&fresh, b"jpegbytes").unwrap();
 
         let mut context = WalkContext::for_skip(&HashMap::new());
-        context.moves = MoveIndex::load(&conn);
+        context.moves = MoveIndex::load(&conn, true);
         let moved = classify_entry_in(&renamed, &context).discovered.unwrap();
         assert!(moved.moved_from_known_row);
         assert!(!classify_entry_in(&fresh, &context).discovered.unwrap().moved_from_known_row);

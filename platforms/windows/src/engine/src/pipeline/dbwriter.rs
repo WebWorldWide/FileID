@@ -1065,6 +1065,7 @@ const INSERT_FILE_RETURNING_ID_SQL: &str = r#"
 
 // Rename/move heal lookup (v8 identity): an existing row whose `file_ref` (volume-local) or `content_hash` (cross-volume) matches at a DIFFERENT path; NULL identity never matches. Returns `path_text` and a `by_ref` flag distinguishing a true move from a coexisting byte-identical copy (see the call site).
 // ?4/?6 are the legacy BLAKE3 digests of rows stamped by pre-SHA-256 builds (v0.0.1): ?4 the v0.0.1 recipe (full-file at or under the cap, head ‖ interior samples ‖ tail ‖ size over it), ?6 the pre-interior-sample over-cap composite (NULL at or under the cap). Without them the recipe change would orphan every legacy row on its first move; the upsert re-stamps the current recipe.
+// A file id match whose stored and current digests are both known and differ is a reused id (ext4 and tmpfs give a deleted file's inode to the next new file), not a move, so it never matches.
 const HEAL_LOOKUP_SQL: &str = r#"
     SELECT id, path_text,
            (?1 IS NOT NULL AND file_ref IS NOT NULL AND file_ref = ?1 AND size_bytes = ?5) AS by_ref,
@@ -1072,7 +1073,8 @@ const HEAL_LOOKUP_SQL: &str = r#"
     FROM files
     WHERE path_text != ?3
       AND (
-          (file_ref IS NOT NULL AND file_ref = ?1 AND size_bytes = ?5)
+          (file_ref IS NOT NULL AND file_ref = ?1 AND size_bytes = ?5
+              AND (content_hash IS NULL OR ?2 IS NULL OR content_hash IN (?2, ?4, ?6)) IS 1)
           OR (content_hash IS NOT NULL AND content_hash IN (?2, ?4, ?6))
       )
     ORDER BY by_ref DESC
@@ -1758,7 +1760,7 @@ mod tests {
         let id: i64 = conn.lock().query_row("SELECT id FROM files", [], |r| r.get(0)).unwrap();
         conn.lock().execute("INSERT INTO tags (file_id, tag, source) VALUES (?1, 'family', 'user')", [id]).unwrap();
 
-        let moves = crate::pipeline::discovery::MoveIndex::load(&conn).unwrap();
+        let moves = crate::pipeline::discovery::MoveIndex::load(&conn, true).unwrap();
         let walk_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let writer = DbWriter::new(conn.clone(), ScanCoordinator::new()).with_move_claims(Some(moves.clone()), walk_done.clone());
         let mut copied = fixture(copy.to_str().unwrap());
@@ -1800,7 +1802,7 @@ mod tests {
         DbWriter::new(conn.clone(), ScanCoordinator::new()).flush(&mut vec![original], &mut 0, &mut 0, &mut 0, 0).unwrap();
         let id: i64 = conn.lock().query_row("SELECT id FROM files", [], |r| r.get(0)).unwrap();
 
-        let moves = crate::pipeline::discovery::MoveIndex::load(&conn);
+        let moves = crate::pipeline::discovery::MoveIndex::load(&conn, true);
         let walk_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let writer = DbWriter::new(conn.clone(), ScanCoordinator::new()).with_move_claims(moves, walk_done.clone());
         let mut copied = fixture(copy.to_str().unwrap());
@@ -1813,6 +1815,44 @@ mod tests {
         assert_eq!(total, 1);
         let healed: i64 = conn.lock().query_row("SELECT id FROM files WHERE path_text = ?1", [copy.to_string_lossy()], |r| r.get(0)).unwrap();
         assert_eq!(healed, id, "copy plus delete is a move");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ext4 and tmpfs give a deleted file's inode to the next new file: a copy of B made after A was deleted can carry A's file id. Content decides, so B's copy takes B's row, A's copy takes A's, and an unrelated file on a reused id is new.
+    #[test]
+    fn a_reused_file_id_never_gives_one_files_row_to_another() {
+        let dir = unique_tmp_dir("reused_ref");
+        let conn = Arc::new(Mutex::new(crate::db::test_support::memory_db()));
+        let mut rows = Vec::new();
+        for (name, file_ref, byte) in [("a.txt", 41, 1u8), ("b.txt", 42, 2), ("c.txt", 44, 3)] {
+            let mut original = fixture(dir.join(name).to_str().unwrap());
+            original.file_ref = Some(file_ref);
+            original.content_hash = Some([byte; 32]);
+            rows.push(original);
+        }
+        DbWriter::new(conn.clone(), ScanCoordinator::new()).flush(&mut rows, &mut 0, &mut 0, &mut 0, 0).unwrap();
+        let id_at = |path: &std::path::Path| -> Option<i64> {
+            conn.lock().query_row("SELECT id FROM files WHERE path_text = ?1", [path.to_string_lossy()], |r| r.get(0)).ok()
+        };
+        let (id_a, id_b, id_c) = (id_at(&dir.join("a.txt")).unwrap(), id_at(&dir.join("b.txt")).unwrap(), id_at(&dir.join("c.txt")).unwrap());
+
+        let mut files = Vec::new();
+        for (name, file_ref, byte) in [("copy-of-b.txt", 41, 2u8), ("copy-of-a.txt", 43, 1), ("unrelated.txt", 44, 9)] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+            let mut file = fixture(dir.join(name).to_str().unwrap());
+            file.file_ref = Some(file_ref);
+            file.content_hash = Some([byte; 32]);
+            files.push(file);
+        }
+        let walk_done = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let writer = DbWriter::new(conn.clone(), ScanCoordinator::new()).with_move_claims(crate::pipeline::discovery::MoveIndex::load(&conn, true), walk_done);
+        writer.flush(&mut files, &mut 0, &mut 0, &mut 0, 1).unwrap();
+
+        assert_eq!(id_at(&dir.join("copy-of-b.txt")), Some(id_b), "B's bytes on A's reused file id are B");
+        assert_eq!(id_at(&dir.join("copy-of-a.txt")), Some(id_a));
+        let unrelated = id_at(&dir.join("unrelated.txt")).unwrap();
+        assert_ne!(unrelated, id_c, "other bytes on a reused file id are a new file");
+        assert_eq!(id_at(&dir.join("c.txt")), Some(id_c), "the deleted file's row is left for the orphan sweep");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

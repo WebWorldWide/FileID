@@ -17,13 +17,13 @@ fn folder(tag: &str) -> PathBuf {
     folder.canonicalize().unwrap()
 }
 
-async fn scan(folder: &Path, db: &Arc<Mutex<Connection>>) {
+async fn scan(folder: &Path, db: &Arc<Mutex<Connection>>, rescan: bool) {
     let (sink, _events) = Sink::channel_for_test(65_536);
     let payload = ipc::StartScanPayload {
         root_path: folder.to_string_lossy().into_owned(),
         root_bookmark: None,
         root_display: None,
-        rescan: false,
+        rescan,
         excluded_paths: None,
     };
     assert!(handle_start_scan(sink, db.clone(), Arc::new(Mutex::new(None)), payload, Arc::new(AtomicBool::new(false)), None, None).await);
@@ -45,14 +45,14 @@ fn active_rows(db: &Arc<Mutex<Connection>>) -> i64 {
     db.lock().query_row("SELECT COUNT(*) FROM files WHERE failed = 0", [], |row| row.get(0)).unwrap()
 }
 
-/// Scans `ORIGINALS` files, tags each, runs `change` on each, rescans once, and returns (original id, its user tag) per file.
-async fn scan_change_rescan(tag: &str, change: impl Fn(&Path, usize)) -> (PathBuf, Arc<Mutex<Connection>>, Vec<i64>) {
+/// Scans `ORIGINALS` files, tags each, runs `change` on each, rescans once (forced when `rescan`), and returns the original ids.
+async fn scan_change_rescan(tag: &str, rescan: bool, change: impl Fn(&Path, usize)) -> (PathBuf, Arc<Mutex<Connection>>, Vec<i64>) {
     let folder = folder(tag);
     for i in 0..ORIGINALS {
         std::fs::write(folder.join(format!("photo-{i}.txt")), format!("the original bytes of file number {i}\n")).unwrap();
     }
     let db = Arc::new(Mutex::new(crate::db::test_support::memory_db()));
-    scan(&folder, &db).await;
+    scan(&folder, &db, false).await;
     let mut ids = Vec::new();
     for i in 0..ORIGINALS {
         let id = id_at(&db, &folder.join(format!("photo-{i}.txt"))).expect("first scan catalogued the original");
@@ -64,7 +64,7 @@ async fn scan_change_rescan(tag: &str, change: impl Fn(&Path, usize)) -> (PathBu
     for i in 0..ORIGINALS {
         change(&folder, i);
     }
-    scan(&folder, &db).await;
+    scan(&folder, &db, rescan).await;
     (folder, db, ids)
 }
 
@@ -80,9 +80,8 @@ fn assert_renamed_original_kept_identity(db: &Arc<Mutex<Connection>>, ids: &[i64
     }
 }
 
-#[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_copy_then_a_rename_before_a_rescan_leaves_the_original_its_row() {
-    let (folder, db, ids) = scan_change_rescan("copy-rename", |folder, i| {
+async fn a_copy_then_a_rename_before_a_rescan_leaves_the_original_its_row(rescan: bool) {
+    let (folder, db, ids) = scan_change_rescan(&format!("copy-rename-{rescan}"), rescan, |folder, i| {
         std::fs::copy(folder.join(format!("photo-{i}.txt")), folder.join(format!("a-copy-{i}.txt"))).unwrap();
         std::fs::rename(folder.join(format!("photo-{i}.txt")), folder.join(format!("renamed-{i}.txt"))).unwrap();
     })
@@ -92,9 +91,8 @@ async fn a_copy_then_a_rename_before_a_rescan_leaves_the_original_its_row() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-#[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_copy_then_a_move_to_another_folder_leaves_the_original_its_row() {
-    let (folder, db, ids) = scan_change_rescan("copy-move", |folder, i| {
+async fn a_copy_then_a_move_to_another_folder_leaves_the_original_its_row(rescan: bool) {
+    let (folder, db, ids) = scan_change_rescan(&format!("copy-move-{rescan}"), rescan, |folder, i| {
         std::fs::create_dir_all(folder.join("zz-moved")).unwrap();
         std::fs::copy(folder.join(format!("photo-{i}.txt")), folder.join(format!("photo-copy-{i}.txt"))).unwrap();
         std::fs::rename(folder.join(format!("photo-{i}.txt")), folder.join("zz-moved").join(format!("photo-{i}.txt"))).unwrap();
@@ -105,9 +103,8 @@ async fn a_copy_then_a_move_to_another_folder_leaves_the_original_its_row() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-#[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_copy_whose_original_was_deleted_is_the_moved_file() {
-    let (folder, db, ids) = scan_change_rescan("copy-delete", |folder, i| {
+async fn a_copy_whose_original_was_deleted_is_the_moved_file(rescan: bool) {
+    let (folder, db, ids) = scan_change_rescan(&format!("copy-delete-{rescan}"), rescan, |folder, i| {
         std::fs::copy(folder.join(format!("photo-{i}.txt")), folder.join(format!("moved-by-copy-{i}.txt"))).unwrap();
         std::fs::remove_file(folder.join(format!("photo-{i}.txt"))).unwrap();
     })
@@ -121,9 +118,8 @@ async fn a_copy_whose_original_was_deleted_is_the_moved_file() {
 }
 
 #[cfg(unix)]
-#[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_hard_link_is_a_second_file_and_the_original_keeps_its_row() {
-    let (folder, db, ids) = scan_change_rescan("hardlink", |folder, i| {
+async fn a_hard_link_is_a_second_file_and_the_original_keeps_its_row(rescan: bool) {
+    let (folder, db, ids) = scan_change_rescan(&format!("hardlink-{rescan}"), rescan, |folder, i| {
         std::fs::hard_link(folder.join(format!("photo-{i}.txt")), folder.join(format!("a-link-{i}.txt"))).unwrap();
     })
     .await;
@@ -132,9 +128,8 @@ async fn a_hard_link_is_a_second_file_and_the_original_keeps_its_row() {
 }
 
 #[cfg(unix)]
-#[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_hard_link_then_a_rename_leaves_the_original_its_row() {
-    let (folder, db, ids) = scan_change_rescan("hardlink-rename", |folder, i| {
+async fn a_hard_link_then_a_rename_leaves_the_original_its_row(rescan: bool) {
+    let (folder, db, ids) = scan_change_rescan(&format!("hardlink-rename-{rescan}"), rescan, |folder, i| {
         std::fs::hard_link(folder.join(format!("photo-{i}.txt")), folder.join(format!("a-link-{i}.txt"))).unwrap();
         std::fs::rename(folder.join(format!("photo-{i}.txt")), folder.join(format!("renamed-{i}.txt"))).unwrap();
     })
@@ -151,9 +146,8 @@ async fn a_hard_link_then_a_rename_leaves_the_original_its_row() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-#[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_case_only_rename_keeps_the_row() {
-    let (folder, db, ids) = scan_change_rescan("case-rename", |folder, i| {
+async fn a_case_only_rename_keeps_the_row(rescan: bool) {
+    let (folder, db, ids) = scan_change_rescan(&format!("case-rename-{rescan}"), rescan, |folder, i| {
         let from = folder.join(format!("photo-{i}.txt"));
         let via = folder.join(format!("photo-{i}.tmp-case"));
         std::fs::rename(&from, &via).unwrap();
@@ -168,9 +162,8 @@ async fn a_case_only_rename_keeps_the_row() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-#[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_direct_case_only_rename_keeps_the_row() {
-    let (folder, db, ids) = scan_change_rescan("case-direct", |folder, i| {
+async fn a_direct_case_only_rename_keeps_the_row(rescan: bool) {
+    let (folder, db, ids) = scan_change_rescan(&format!("case-direct-{rescan}"), rescan, |folder, i| {
         std::fs::rename(folder.join(format!("photo-{i}.txt")), folder.join(format!("Photo-{i}.txt"))).unwrap();
     })
     .await;
@@ -180,4 +173,84 @@ async fn a_direct_case_only_rename_keeps_the_row() {
     }
     assert_eq!(active_rows(&db), ORIGINALS as i64);
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Incremental rescans: unchanged files are skipped and a moved file's row is re-bound without reading it.
+mod incremental {
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_copy_then_a_rename_before_a_rescan_leaves_the_original_its_row() {
+        super::a_copy_then_a_rename_before_a_rescan_leaves_the_original_its_row(false).await;
+    }
+
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_copy_then_a_move_to_another_folder_leaves_the_original_its_row() {
+        super::a_copy_then_a_move_to_another_folder_leaves_the_original_its_row(false).await;
+    }
+
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_copy_whose_original_was_deleted_is_the_moved_file() {
+        super::a_copy_whose_original_was_deleted_is_the_moved_file(false).await;
+    }
+
+    #[cfg(unix)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_hard_link_is_a_second_file_and_the_original_keeps_its_row() {
+        super::a_hard_link_is_a_second_file_and_the_original_keeps_its_row(false).await;
+    }
+
+    #[cfg(unix)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_hard_link_then_a_rename_leaves_the_original_its_row() {
+        super::a_hard_link_then_a_rename_leaves_the_original_its_row(false).await;
+    }
+
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_case_only_rename_keeps_the_row() {
+        super::a_case_only_rename_keeps_the_row(false).await;
+    }
+
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_direct_case_only_rename_keeps_the_row() {
+        super::a_direct_case_only_rename_keeps_the_row(false).await;
+    }
+}
+
+/// Forced rescans: every file is analysed again, and moved rows are still claimed by the file that moved.
+mod forced {
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_copy_then_a_rename_before_a_rescan_leaves_the_original_its_row() {
+        super::a_copy_then_a_rename_before_a_rescan_leaves_the_original_its_row(true).await;
+    }
+
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_copy_then_a_move_to_another_folder_leaves_the_original_its_row() {
+        super::a_copy_then_a_move_to_another_folder_leaves_the_original_its_row(true).await;
+    }
+
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_copy_whose_original_was_deleted_is_the_moved_file() {
+        super::a_copy_whose_original_was_deleted_is_the_moved_file(true).await;
+    }
+
+    #[cfg(unix)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_hard_link_is_a_second_file_and_the_original_keeps_its_row() {
+        super::a_hard_link_is_a_second_file_and_the_original_keeps_its_row(true).await;
+    }
+
+    #[cfg(unix)]
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_hard_link_then_a_rename_leaves_the_original_its_row() {
+        super::a_hard_link_then_a_rename_leaves_the_original_its_row(true).await;
+    }
+
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_case_only_rename_keeps_the_row() {
+        super::a_case_only_rename_keeps_the_row(true).await;
+    }
+
+    #[fileid_rt::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_direct_case_only_rename_keeps_the_row() {
+        super::a_direct_case_only_rename_keeps_the_row(true).await;
+    }
 }
