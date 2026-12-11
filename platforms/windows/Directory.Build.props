@@ -67,7 +67,6 @@
 
     <!-- Reproducible restores: any drift in transitive deps fails the build. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <RestoreLockedMode Condition="'$(ContinuousIntegrationBuild)' == 'true'">true</RestoreLockedMode>
 
     <!-- Symbols + sourcelink for crash log readability. Local-only logs;
          no external symbol server. -->
@@ -78,6 +77,8 @@
     <!-- Build determinism. -->
     <Deterministic>true</Deterministic>
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <!-- After ContinuousIntegrationBuild: MSBuild reads properties in order, so above it this was never true. -->
+    <RestoreLockedMode Condition="'$(ContinuousIntegrationBuild)' == 'true'">true</RestoreLockedMode>
 
     <!-- The Windows project tree pins to .NET 10 LTS. The SDK pin lives
          in global.json (8.0.100, rollForward = latestFeature) so any
