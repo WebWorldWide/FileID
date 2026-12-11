@@ -1,9 +1,9 @@
 // Pure-Swift port of OpenAI's CLIP BPE tokenizer.
 // Reference: github.com/openai/CLIP/blob/main/clip/simple_tokenizer.py
 //
-// Reads `vocab.json` + `merges.txt` from OpenAI's CLIP release at
-// ~/Library/Application Support/FileID/Models/clip_text/ (run
-// scripts/fetch_clip_vocab.sh once to download).
+// Reads `vocab.json` + `merges.txt` from OpenAI's CLIP release
+// (`clip_bpe_vocab` and `clip_bpe_merges` in shared/models/manifest.json),
+// installed in ~/Library/Application Support/FileID/Models/clip_text/.
 import Foundation
 
 public final class CLIPTokenizer: @unchecked Sendable {

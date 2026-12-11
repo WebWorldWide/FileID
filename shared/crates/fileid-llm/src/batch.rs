@@ -54,11 +54,6 @@ impl<K> Batch<K> {
     pub fn is_empty(&self) -> bool {
         self.live.is_empty()
     }
-
-    /// Bytes of key/value cache the sequences hold.
-    pub fn kv_bytes(&self) -> usize {
-        self.live.iter().map(|l| l.sequence.kv_bytes()).sum()
-    }
 }
 
 /// Whether the token just chosen ends the sequence.

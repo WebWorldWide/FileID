@@ -58,10 +58,6 @@ impl KvCache {
         self.len = 0;
     }
 
-    pub fn bytes(&self) -> usize {
-        (self.keys.len() + self.values.len()) * 2
-    }
-
     fn base(&self, layer: usize, head: usize, pos: usize) -> usize {
         ((layer * self.n_kv_heads + head) * self.max_ctx + pos) * self.head_dim
     }
@@ -245,6 +241,6 @@ mod tests {
         cache.reset();
         assert!(cache.is_empty());
         assert_eq!(cache.capacity(), 2);
-        assert_eq!(cache.bytes(), 16);
+        assert_eq!(cache.keys.len() + cache.values.len(), 8);
     }
 }
