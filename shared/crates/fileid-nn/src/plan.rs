@@ -3,10 +3,12 @@
 //! executor can hand buffers on and recycle them.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::arena::Layout;
 use crate::error::{Result, bail, ensure};
 use crate::graph::{Graph, ValueId};
-use crate::ops::{Arg, Ctx, Known, Op};
+use crate::ops::{Arg, Ctx, Known, Op, Source};
 use crate::tensor::{DType, Tensor};
 
 pub struct Step {
@@ -25,6 +27,10 @@ pub struct Plan {
     steps: Vec<Step>,
     folded: Vec<Option<Arc<Tensor>>>,
     outputs: Vec<ValueId>,
+    /// Where each run takes its buffers; `None` when that cannot be foreseen.
+    layout: Option<Arc<Layout>>,
+    /// A run asked for something the layout did not foresee; later runs allocate instead.
+    left: AtomicBool,
 }
 
 impl Plan {
@@ -161,11 +167,14 @@ impl Plan {
             release.dedup();
             step.release = release;
         }
+        let layout = requests(&steps, graph, &known).map(|r| Arc::new(Layout::plan(&r)));
         Ok(Plan {
             key: inputs.to_vec(),
             steps,
             folded,
             outputs,
+            layout,
+            left: AtomicBool::new(false),
         })
     }
 
@@ -181,6 +190,17 @@ impl Plan {
         for ((id, _), t) in graph.inputs.iter().zip(inputs) {
             values[*id] = Some(t);
         }
+        let layout = self.layout.as_ref().filter(|_| !self.left.load(Ordering::Relaxed));
+        ctx.begin(layout.cloned());
+        let outputs = self.execute(graph, ctx, values);
+        if ctx.end() {
+            debug_assert!(outputs.is_err(), "a run left its plan's buffer layout");
+            self.left.store(true, Ordering::Relaxed);
+        }
+        outputs
+    }
+
+    fn execute(&self, graph: &Graph, ctx: &mut Ctx, values: &mut [Option<Tensor>]) -> Result<Vec<Tensor>> {
         let profile = profiling();
         let mut timings: Vec<(String, f64)> = Vec::new();
         for step in &self.steps {
@@ -280,26 +300,66 @@ fn slowest_first(rows: &mut [(&str, (f64, usize))]) {
     }
 }
 
+/// Every buffer a run of `steps` takes from the session for a value, in order: its length, and the
+/// ticks it is taken and given back (`None` for a buffer that outlives the run).
+fn requests(steps: &[Step], graph: &Graph, known: &[Option<Known>]) -> Option<Vec<(usize, usize, Option<usize>)>> {
+    // The request whose buffer holds each value now.
+    let mut holder: Vec<Option<usize>> = vec![None; known.len()];
+    let mut requests: Vec<(usize, usize, Option<usize>)> = Vec::new();
+    let mut clock = 0;
+    for step in steps {
+        let out = &step.metas[0].1;
+        let output = match graph.nodes[step.node].op.buffers(&step.inputs, known, &step.own, out)? {
+            Source::Alloc => {
+                requests.push((crate::tensor::numel(out), clock, None));
+                Some(requests.len() - 1)
+            }
+            Source::Reuse(i) => holder[step.inputs[i]?].take(),
+            Source::Elsewhere => None,
+        };
+        // Owned inputs not written in place, then values read for the last time, go back.
+        let owned = step
+            .inputs
+            .iter()
+            .zip(&step.own)
+            .filter(|(_, own)| **own)
+            .map(|(v, _)| v);
+        for v in owned.flatten().chain(&step.release) {
+            if let Some(r) = holder[*v].take() {
+                clock += 1;
+                requests[r].2 = Some(clock);
+            }
+        }
+        clock += 1;
+        holder[step.outputs[0]] = output;
+    }
+    Some(requests)
+}
+
+/// Adds `ms` to `key`'s row. Profile reports have a few hundred rows, so a list, not a map.
+fn tally<'a>(rows: &mut Vec<(&'a str, (f64, usize))>, key: &'a str, ms: f64) {
+    match rows.iter_mut().find(|(k, _)| *k == key) {
+        Some((_, (total, n))) => {
+            *total += ms;
+            *n += 1;
+        }
+        None => rows.push((key, (ms, 1))),
+    }
+}
+
 fn report(timings: &[(String, f64)]) {
-    let mut by_op: std::collections::BTreeMap<&str, (f64, usize)> = std::collections::BTreeMap::new();
-    let mut by_shape: std::collections::BTreeMap<&str, (f64, usize)> = std::collections::BTreeMap::new();
+    let mut ops: Vec<(&str, (f64, usize))> = Vec::new();
+    let mut shapes: Vec<(&str, (f64, usize))> = Vec::new();
     for (key, ms) in timings {
-        let op = key.split(' ').next().unwrap_or("");
-        let e = by_op.entry(op).or_default();
-        e.0 += ms;
-        e.1 += 1;
-        let e = by_shape.entry(key.as_str()).or_default();
-        e.0 += ms;
-        e.1 += 1;
+        tally(&mut ops, key.split(' ').next().unwrap_or(""), *ms);
+        tally(&mut shapes, key, *ms);
     }
     let total: f64 = timings.iter().map(|(_, ms)| ms).sum();
-    let mut ops: Vec<_> = by_op.into_iter().collect();
     slowest_first(&mut ops);
     eprintln!("fileid-nn profile: {total:.2} ms in {} steps", timings.len());
     for (op, (ms, n)) in ops {
         eprintln!("  {ms:9.3} ms {n:5}x {op}");
     }
-    let mut shapes: Vec<_> = by_shape.into_iter().collect();
     slowest_first(&mut shapes);
     for (key, (ms, n)) in shapes.into_iter().take(12) {
         eprintln!("  {ms:9.3} ms {n:5}x {key}");

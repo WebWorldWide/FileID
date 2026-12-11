@@ -599,10 +599,7 @@ pub fn gemm(a: &Packed, b: &Packed, c: &mut [f32], ldc: usize, epilogue: &Epilog
     let (mr, pm, pn) = (isa.mr(), a.panels(), b.panels());
     let threads = pool::width();
     let flops = m * n * k;
-    // Half-precision B panels are widened once per task, so tasks over half weights take more rows
-    // each to spread that cost over more products.
-    let block_rows = if b.is_half() { 1024 } else { 128 };
-    let m_block = pm.min((block_rows / mr).max(1));
+    let m_block = pm.min(row_block(b, mr));
     let tm = pm.div_ceil(m_block);
     let wanted = if flops < 1 << 16 { 1 } else { threads * 3 };
     let tn = wanted.div_ceil(tm).clamp(1, pn);
@@ -860,13 +857,27 @@ pub fn gemm_a(a: Strided<'_>, m: usize, b: &Packed, c: &mut [f32], ldc: usize, e
     });
 }
 
-/// Floats [`gemm_a_in`] packs `m` rows of `A` into for `b`.
-pub fn gemm_a_scratch_len(m: usize, b: &Packed) -> usize {
-    Packed::buffer_len(m, b.depth, isa_with(None, Some(b.panel)).mr())
+/// A panels per task: half-precision B panels are widened once per task, so tasks over half
+/// weights take more rows each to spread that cost over more products.
+fn row_block(b: &Packed, mr: usize) -> usize {
+    (if b.is_half() { 1024 } else { 128 } / mr).max(1)
 }
 
-/// [`gemm_a`] packing `A` into `scratch` (a recycled allocation whose contents do not matter),
-/// which it hands back, so the caller's session rather than the calling thread keeps it.
+/// Packed `A` floats a product keeps at once; a larger `A` is packed and multiplied a band of rows
+/// at a time.
+const A_BAND_FLOATS: usize = 1 << 23;
+
+/// Rows of an `m`-row `A` [`gemm_a_in`] packs and multiplies by `b` at once: all of them, or a
+/// whole number of the product's row blocks keeping the packed band under `A_BAND_FLOATS`. Rows
+/// are independent and each tile sums its depth in the same order, so banding leaves `C` unchanged.
+fn a_band_rows(m: usize, b: &Packed, mr: usize) -> usize {
+    let block = row_block(b, mr) * mr;
+    ((A_BAND_FLOATS / b.depth.max(1) / block).max(1) * block).min(m).max(1)
+}
+
+/// [`gemm_a`] packing `A` into `scratch` (a recycled allocation whose contents do not matter) a
+/// band of rows at a time, which it hands back so the caller's session rather than the calling
+/// thread keeps it. The epilogue must not depend on the row.
 pub fn gemm_a_in(
     a: Strided<'_>,
     m: usize,
@@ -876,11 +887,22 @@ pub fn gemm_a_in(
     epilogue: &Epilogue<'_>,
     scratch: Vec<f32>,
 ) -> Vec<f32> {
+    debug_assert!(!matches!(epilogue.bias, Bias::Row(_)) && !matches!(epilogue.act, Act::PreluRow(_)));
     let mr = isa_with(None, Some(b.panel)).mr();
-    let mut packed = Packed::in_buffer(scratch, m, b.depth, mr);
-    pack_into(a, m, b.depth, mr, packed.panels_mut());
-    gemm(&packed, b, c, ldc, epilogue);
-    packed.into_buffer().unwrap_or_default()
+    let band = a_band_rows(m, b, mr);
+    let mut scratch = scratch;
+    for r0 in (0..m).step_by(band) {
+        let rows = band.min(m - r0);
+        let a = Strided {
+            data: &a.data[r0 * a.rs..],
+            ..a
+        };
+        let mut packed = Packed::in_buffer(scratch, rows, b.depth, mr);
+        pack_into(a, rows, b.depth, mr, packed.panels_mut());
+        gemm(&packed, b, &mut c[r0 * ldc..], ldc, epilogue);
+        scratch = packed.into_buffer().unwrap_or_default();
+    }
+    scratch
 }
 
 thread_local! {
