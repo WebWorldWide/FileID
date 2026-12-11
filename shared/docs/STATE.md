@@ -1,5 +1,24 @@
 # FileID — State
 
+## 2026-12-10 — Turned JPEGs decode in x-tiles: 90° −17% instructions, 180° −21%, output bit-identical (`agent/jpeg-rotate`)
+
+- **Change** (`shared/crates/fileid-jpeg/src/pipeline.rs`). EXIF-turned and mirrored JPEGs were converted a row at a time and each row placed pixel by pixel. Now each strip is upsampled and converted in tiles up to 384 pixels wide straight from the component rings, and NEON transposes 8×8 and 8×4 blocks into the turned frame. Mirrored rows are reversed 16 pixels at a time, FlipVertical rows go straight to their final row, and frames that tiles fill are no longer cleared first. A tile is never larger than the row buffer it replaces. Strips 1 or 2 rows high (eighth scale, some quarter scales) stay a row at a time, now with NEON lane stores. Upright code is unchanged, and `Pipeline` keeps its old size because a larger one shifted the decoder's hot loop (`DECISIONS.md`).
+- **Same output.** 450 Adlon JPEG copies (4:2:0, 4:2:2, 4:4:4, grey, CMYK; orientations 2, 4, 5 and 7 synthesized): 14,400 decodes at full, 1/2, 1/4 and 1/8 scale in all 8 orientations hash identical to the base (the same 2 files fail in both). A new unit test compares every orientation, scale and 10 sampling layouts against the upright rows turned; mutating the tile overlap, the transpose lanes, the 8×4 tables, the reversal or the lane stores makes it fail.
+- **Decode** (180 files, harness, 3 alternating runs, load 5–35; G instructions / G cycles, base → branch):
+
+  | | upright | 90° (6) | 270° (8) | 180° (3) | mirror (2) | transpose (5) |
+  |---|---|---|---|---|---|---|
+  | engine scale | 45.1→44.8 / tie | 61.0→50.3 / 18.7–20.2→16.5–18.0 | 61.0→50.3 / 18.2→15.6–16.2 | 61.0→48.1 / 16.7→15.1 | 61.0→48.1 / 16.7→15.2 | 61.0→50.3 / 18.3→15.8–16.1 |
+  | full | 53.9→53.7 / tie | 77.5→61.1 / 23.3–23.9→18.7–19.1 | | | | |
+  | 1/2 | 34.9→34.6 / tie | 40.8→36.7 / 13.5→13.0 | | | | |
+  | 1/4 | 89.4→89.4 / tie (33.75→33.80) | 93.8→90.4 / tie | | | | |
+  | 1/8 | 55.7→55.7 / tie | 56.8→55.9 / tie | | | | |
+
+- **Memory.** Peak heap per decode of the 12 largest files, every orientation and scale: never higher, up to 53 KB lower. phys_footprint of a 33 MP turned decode: lower at every scale. Scan peak footprint is a tie within noise (median 715.5 → 725 MB, lower in 9 of 18 pairs, spread 649–782 MB).
+- **Scan** (isolated engine, no models, 450 copies chosen to be mostly turned, 18 alternating pairs, load 13–31): wall median 1.81 → 1.66 s (faster in 15 of 18), instructions 131.7 → 114.6 G, cycles 42.4 → 39.1 G (lower in 18 of 18), user CPU 14.3 → 13.2 s. Catalog rows identical in all 36 scans, apart from the per-run vector-state ids.
+- **Size.** Decoder code +7.9 KB; the stripped engine is 16,544 bytes larger (14,349,112 → 14,365,656), because the text segment crosses one more 16 KB page. This is the one metric that is worse.
+- **Tests.** fileid-jpeg release, debug and x86_64 (Rosetta); engine clippy (plain and `apple-adapters`), `cargo test --all-targets` and fmt; the repository gates.
+
 ## 2026-12-10 — Engine binary 1.42 MB smaller, no measured slowdown (`agent/size-audit`)
 
 - **Where the 15.77 MB goes** (stripped `FileIDEngine`, default features, Apple Silicon; `nm` symbol gaps plus a content scan of the constant sections; full list in `DECISIONS.md`): our engine code 4.18 MB, `core` generics 1.88 MB (832 KB of it ~900 sort instantiations, 642 KB drop glue), `fileid-rt` task bodies 0.90 MB, SQLite 0.87 MB, `__eh_frame` 0.78 MB, the pretty-printed `catalog.json` 0.65 MB, `fileid-video` 0.47 MB, landing pads 0.45 MB, zero-filled model warm-up frames 0.38 MB, the scene-label embeddings 0.34 MB.
