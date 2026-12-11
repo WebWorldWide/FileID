@@ -64,10 +64,21 @@ impl PComp {
     }
 }
 
-/// Where the pipeline's pixels go: at most `max_bytes` of them, turned by `orientation`.
-pub struct Output {
+/// Where the pipeline's pixels go: at most `max_bytes` of them, turned by `orientation`. With `samples`, only the
+/// pixels at columns `.0` of rows `.1` of the turned frame are kept, row by row, and no frame is built.
+pub struct Output<'a> {
     pub max_bytes: usize,
     pub orientation: Orientation,
+    pub samples: Option<(&'a [u32], &'a [u32])>,
+}
+
+/// The stored pixels a sample grid reads, in the order rows arrive: stored row, stored column, slot in the output.
+/// `strips` marks the MCU rows those rows are converted from: their own and, for chroma upsampling, the ones on
+/// either side. The others need no transform.
+struct SamplePlan {
+    points: Vec<(usize, usize, usize)>,
+    next: usize,
+    strips: Vec<bool>,
 }
 
 /// Widest tile of a turned or mirrored strip, in pixels: a multiple of the colour kernel's 16 pixels.
@@ -93,6 +104,7 @@ pub struct Pipeline {
     sums: Vec<u16>,
     strip_out_rows: usize,
     mcu_rows: usize,
+    samples: Option<Box<SamplePlan>>,
 }
 
 fn ceil_div(a: usize, b: usize) -> usize {
@@ -112,6 +124,7 @@ impl Pipeline {
         let Output {
             max_bytes: max_output,
             orientation,
+            samples,
         } = output;
         let hmax = geometry.iter().map(|g| g.h).max().unwrap_or(1);
         let vmax = geometry.iter().map(|g| g.v).max().unwrap_or(1);
@@ -167,6 +180,7 @@ impl Pipeline {
         // each output row at once instead of one; a tile holds no more than the one converted row it replaces. Strips
         // of one or two rows (eighth scale, or quarter scale with no vertical subsampling) stay rows.
         let (tile_w, tile_rows) = match orientation {
+            _ if samples.is_some() => (out_w, 0),
             Orientation::Upright | Orientation::FlipVertical => (out_w, 0),
             Orientation::FlipHorizontal | Orientation::Rotate180 => (TILE.min(out_w), 1),
             _ => match TILE.min(out_w / strip_out_rows) / 16 * 16 {
@@ -176,6 +190,30 @@ impl Pipeline {
         };
         if tile_rows > 0 {
             line_len = tile_w;
+        }
+        if let Some((xs, ys)) = samples {
+            let mut plan = sample_plan(orientation, out_w, out_h, xs, ys)?;
+            plan.strips = vec![false; mcu_rows];
+            for &(y, ..) in &plan.points {
+                let strip = y / strip_out_rows;
+                plan.strips[strip.saturating_sub(1)..(strip + 2).min(mcu_rows)].fill(true);
+            }
+            return Ok(Self {
+                comps,
+                transform,
+                out_w,
+                out_h,
+                out: vec![0; xs.len() * ys.len() * channels],
+                orientation,
+                tile: vec![MaybeUninit::uninit(); out_w * channels],
+                tile_w: tile_w as u32,
+                placed: 0,
+                lines: (0..geometry.len()).map(|_| vec![0; line_len + 32]).collect(),
+                sums: vec![0; line_len + 40],
+                strip_out_rows,
+                mcu_rows,
+                samples: Some(Box::new(plan)),
+            });
         }
         Ok(Self {
             comps,
@@ -204,7 +242,18 @@ impl Pipeline {
             sums: vec![0; line_len + 40],
             strip_out_rows,
             mcu_rows,
+            samples: None,
         })
+    }
+
+    /// Whether MCU row `mcu_row` can be left untransformed: no sampled pixel is converted from it.
+    #[inline]
+    pub fn skips_strip(&self, mcu_row: usize) -> bool {
+        self.samples.as_deref().is_some_and(|plan| !plan.strips[mcu_row])
+    }
+
+    pub fn sampled(&self) -> bool {
+        self.samples.is_some()
     }
 
     pub fn finish_strip(&mut self, mcu_row: usize) {
@@ -240,6 +289,9 @@ impl Pipeline {
     }
 
     pub fn into_output(mut self) -> Vec<u8> {
+        if self.samples.is_some() {
+            return self.out;
+        }
         let total = self.total();
         if self.orientation == Orientation::Upright {
             self.out.resize(total, 0);
@@ -328,6 +380,60 @@ impl Pipeline {
                 let first = origin + x0 as isize * x_step + ty as isize * y_step;
                 place(channels, px, n, out, first, x_step, y_step);
             }
+        }
+    }
+
+    /// `finish_strip` of a sampled decode: the strips it completes are only sampled.
+    #[cold]
+    #[inline(never)]
+    pub fn finish_sampled_strip(&mut self, mcu_row: usize) {
+        let done = if mcu_row + 1 == self.mcu_rows {
+            mcu_row + 1
+        } else {
+            mcu_row
+        };
+        self.emit_samples((done * self.strip_out_rows).min(self.out_h));
+    }
+
+    /// Converts each stored row below `y1` that the sample grid reads, and copies the sampled pixels out of it. Rows
+    /// nothing samples are never upsampled or converted. A row's pixels are those its tile conversion gives.
+    fn emit_samples(&mut self, y1: usize) {
+        let Pipeline {
+            comps,
+            transform,
+            out_w,
+            out,
+            tile,
+            placed,
+            lines,
+            sums,
+            samples,
+            ..
+        } = self;
+        *placed = y1 as u32;
+        let Some(plan) = samples.as_deref_mut() else {
+            return;
+        };
+        let channels = transform.channels();
+        let row_len = *out_w * channels;
+        let mut converted = None;
+        while let Some(&(y, x, slot)) = plan.points.get(plan.next) {
+            if y >= y1 {
+                break;
+            }
+            if converted != Some(y) {
+                let mut src: [&[u8]; 4] = [&[]; 4];
+                for (s, (c, line)) in src.iter_mut().zip(comps.iter().zip(lines.iter_mut())) {
+                    *s = upsampled(c, line, sums, y, 0, *out_w);
+                }
+                convert(*transform, &src, &mut tile[..row_len]);
+                converted = Some(y);
+            }
+            // SAFETY: the conversion above wrote all `row_len` bytes of the tile.
+            #[allow(unsafe_code)]
+            let row = unsafe { core::slice::from_raw_parts(tile.as_ptr().cast::<u8>(), row_len) };
+            out[slot * channels..][..channels].copy_from_slice(&row[x * channels..][..channels]);
+            plan.next += 1;
         }
     }
 
@@ -463,6 +569,50 @@ fn convert(transform: Transform, src: &[&[u8]; 4], dst: &mut [MaybeUninit<u8>]) 
         Transform::Cmyk => color::cmyk_row(src[0], src[1], src[2], src[3], dst),
         Transform::Ycck => color::ycck_row(src[0], src[1], src[2], src[3], dst),
     }
+}
+
+/// The stored pixel behind each point of the turned frame's grid (columns `xs` of rows `ys`), sorted by stored row: the
+/// inverse of `steps`. A point outside the turned `w`×`h` frame is an error.
+fn sample_plan(orientation: Orientation, w: usize, h: usize, xs: &[u32], ys: &[u32]) -> Result<SamplePlan> {
+    let (ow, oh) = if orientation.swaps_axes() { (h, w) } else { (w, h) };
+    if xs.iter().any(|&x| x as usize >= ow) || ys.iter().any(|&y| y as usize >= oh) {
+        return Err(Error::Unsupported("sample outside the image"));
+    }
+    let mut grid = Vec::with_capacity(xs.len() * ys.len());
+    for (j, &oy) in ys.iter().enumerate() {
+        for (i, &ox) in xs.iter().enumerate() {
+            let (ox, oy) = (ox as usize, oy as usize);
+            let (x, y) = match orientation {
+                Orientation::Upright => (ox, oy),
+                Orientation::FlipHorizontal => (w - 1 - ox, oy),
+                Orientation::FlipVertical => (ox, h - 1 - oy),
+                Orientation::Rotate180 => (w - 1 - ox, h - 1 - oy),
+                Orientation::Rotate90 => (oy, h - 1 - ox),
+                Orientation::Rotate270 => (w - 1 - oy, ox),
+                Orientation::Rotate90FlipH => (oy, ox),
+                Orientation::Rotate270FlipH => (w - 1 - oy, h - 1 - ox),
+            };
+            grid.push((y, x, j * xs.len() + i));
+        }
+    }
+    // A counting sort by row: it needs no comparison sort in the binary, and the order within a row does not matter.
+    let mut at = vec![0usize; h + 1];
+    for &(y, ..) in &grid {
+        at[y + 1] += 1;
+    }
+    for y in 1..=h {
+        at[y] += at[y - 1];
+    }
+    let mut points = vec![(0, 0, 0); grid.len()];
+    for point in grid {
+        points[at[point.0]] = point;
+        at[point.0] += 1;
+    }
+    Ok(SamplePlan {
+        points,
+        next: 0,
+        strips: Vec::new(),
+    })
 }
 
 /// Where `orientation` puts decoded pixel (x, y) of a `w`×`h` frame, with the same mapping as
@@ -800,6 +950,7 @@ mod tests {
         let output = Output {
             max_bytes: 1 << 20,
             orientation,
+            samples: None,
         };
         Pipeline::new(width, height, 8, &geometry, Transform::Gray, mcu_rows, output).unwrap()
     }
@@ -861,6 +1012,7 @@ mod tests {
         let output = Output {
             max_bytes: 1 << 30,
             orientation,
+            samples: None,
         };
         let mut pipe = Pipeline::new(width, height, scale, &geometry, transform, mcu_rows, output).unwrap();
         let mut seed = 0x9e37_79b9u32;

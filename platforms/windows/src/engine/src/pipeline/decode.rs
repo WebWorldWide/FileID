@@ -591,8 +591,14 @@ fn decode_jpeg_scaled_upright(bytes: &[u8], floor: u32, orientation: Option<file
 
 /// Upright RGB8 of a grey or colour JPEG at `scale`; None for CMYK, anything over the pixel cap, or any decode error.
 /// The decoder writes each pixel to its turned place, so a turned photo never needs a second frame.
+/// Inside `decode_image_phash_with` it returns an empty frame of the same size and leaves the frame's perceptual hash.
 fn decode_jpeg_rgb(bytes: &[u8], scale: fileid_jpeg::Scale, orientation: Option<fileid_image::Orientation>) -> Option<(Vec<u8>, u32, u32)> {
     let limits = fileid_jpeg::Limits { max_pixels: MAX_DECODED_PIXELS, ..fileid_jpeg::Limits::default() };
+    if matches!(PHASH_ONLY.get(), PhashOnly::Wanted) {
+        let (phash, w, h) = decode_jpeg_phash(bytes, scale, &limits, jpeg_orientation(orientation))?;
+        PHASH_ONLY.set(PhashOnly::Hashed(phash));
+        return Some((Vec::new(), w, h));
+    }
     let image = fileid_jpeg::decode_oriented(bytes, scale, &limits, jpeg_orientation(orientation)).ok()?;
     let (w, h) = (image.width, image.height);
     let rgb = match image.format {
@@ -607,6 +613,67 @@ fn decode_jpeg_rgb(bytes: &[u8], scale: fileid_jpeg::Scale, orientation: Option<
         fileid_jpeg::PixelFormat::Cmyk8 => return None,
     };
     Some((rgb, w, h))
+}
+
+#[derive(Clone, Copy)]
+enum PhashOnly {
+    Off,
+    Wanted,
+    Hashed(i64),
+}
+
+thread_local! {
+    static PHASH_ONLY: std::cell::Cell<PhashOnly> = const { std::cell::Cell::new(PhashOnly::Off) };
+}
+
+/// `decode_image_sync_with` for a scan whose only use of the frame is its perceptual hash and size. A JPEG that
+/// `fileid_jpeg` decodes (whole file, MPF or RAW preview, any scale) comes back as an empty frame with the hash
+/// `compute_dhash` would give its frame: only the 72 pixels the hash reads are converted, and no frame is allocated.
+/// Every other decoder returns its frame and no hash.
+pub(crate) fn decode_image_phash_with(
+    path: &std::path::Path,
+    bytes: Option<&[u8]>,
+    exif: Option<&PrimaryExif>,
+) -> (crate::util::error::Result<(Vec<u8>, u32, u32)>, Option<i64>) {
+    struct Off;
+    impl Drop for Off {
+        fn drop(&mut self) {
+            PHASH_ONLY.set(PhashOnly::Off);
+        }
+    }
+    let _off = Off;
+    PHASH_ONLY.set(PhashOnly::Wanted);
+    let decoded = decode_image_sync_with(path, bytes, exif);
+    match PHASH_ONLY.replace(PhashOnly::Off) {
+        PhashOnly::Hashed(phash) if decoded.as_ref().is_ok_and(|(rgb, _, _)| rgb.is_empty()) => (decoded, Some(phash)),
+        _ => (decoded, None),
+    }
+}
+
+/// The perceptual hash and size of `decode_jpeg_rgb`'s frame, from the pixels `compute_dhash` samples.
+fn decode_jpeg_phash(
+    bytes: &[u8],
+    scale: fileid_jpeg::Scale,
+    limits: &fileid_jpeg::Limits,
+    orientation: fileid_jpeg::Orientation,
+) -> Option<(i64, u32, u32)> {
+    let info = fileid_jpeg::info(bytes).ok()?;
+    let (mut w, mut h) = (scale.output_len(info.width), scale.output_len(info.height));
+    if orientation.swaps_axes() {
+        (w, h) = (h, w);
+    }
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let (xs, ys) = dhash_grid(w as usize, h as usize);
+    let (xs, ys) = (xs.map(|x| x as u32), ys.map(|y| y as u32));
+    let samples = fileid_jpeg::decode_samples(bytes, scale, limits, orientation, &xs, &ys).ok()?;
+    let rgb: Vec<u8> = match samples.format {
+        fileid_jpeg::PixelFormat::Rgb8 => samples.pixels,
+        fileid_jpeg::PixelFormat::Gray8 => samples.pixels.iter().flat_map(|&l| [l, l, l]).collect(),
+        fileid_jpeg::PixelFormat::Cmyk8 => return None,
+    };
+    (samples.width == w && samples.height == h).then(|| (compute_dhash(&rgb, 9, 8), w, h))
 }
 
 fn jpeg_orientation(orientation: Option<fileid_image::Orientation>) -> fileid_jpeg::Orientation {
@@ -1013,16 +1080,16 @@ pub fn resize_rgb_quality(
     if dst_w == 0 || dst_h == 0 {
         return resize_rgb_nearest(rgb, src_w, src_h, dst_w, dst_h);
     }
-    let Some(src) = fileid_image::Image::from_raw(
+    let quality = fileid_image::resize_pixels(
+        rgb,
         src_w as u32,
         src_h as u32,
         fileid_image::Layout::Rgb,
-        rgb.to_vec(),
-    ) else {
-        return resize_rgb_nearest(rgb, src_w, src_h, dst_w, dst_h);
-    };
-    src.resize(dst_w as u32, dst_h as u32, fileid_image::Filter::Triangle)
-        .into_data()
+        dst_w as u32,
+        dst_h as u32,
+        fileid_image::Filter::Triangle,
+    );
+    quality.unwrap_or_else(|| resize_rgb_nearest(rgb, src_w, src_h, dst_w, dst_h))
 }
 
 pub fn compute_dhash_for_path(path: &std::path::Path) -> crate::util::error::Result<i64> {
@@ -1044,17 +1111,22 @@ pub fn compute_dhash_for_path(path: &std::path::Path) -> crate::util::error::Res
     ))
 }
 
+/// The columns and rows `compute_dhash` reads: the pixels `resize_rgb_nearest(rgb, width, height, 9, 8)` keeps. On a
+/// 9×8 image they are every pixel, so the hash of those pixels alone is the frame's.
+fn dhash_grid(width: usize, height: usize) -> ([usize; 9], [usize; 8]) {
+    let column = |dx: usize| (((dx as f32 + 0.5) * (width as f32 / 9.0)) as usize).min(width - 1);
+    let row = |dy: usize| (((dy as f32 + 0.5) * (height as f32 / 8.0)) as usize).min(height - 1);
+    (std::array::from_fn(column), std::array::from_fn(row))
+}
+
 /// Difference hash: 9×8 grayscale → 64 bits, one per horizontal-adjacent comparison.
 pub fn compute_dhash(rgb: &[u8], width: usize, height: usize) -> i64 {
     if width == 0 || height == 0 || rgb.len() < width * height * 3 {
         return 0;
     }
-    // Samples the same pixels as `resize_rgb_nearest(rgb, width, height, 9, 8)` without allocating.
-    let column = |dx: usize| (((dx as f32 + 0.5) * (width as f32 / 9.0)) as usize).min(width - 1);
-    let columns: [usize; 9] = std::array::from_fn(column);
+    let (columns, rows) = dhash_grid(width, height);
     let mut bits: u64 = 0;
-    for y in 0..8 {
-        let sy = (((y as f32 + 0.5) * (height as f32 / 8.0)) as usize).min(height - 1);
+    for (y, &sy) in rows.iter().enumerate() {
         let row = &rgb[sy * width * 3..];
         let luma: [u8; 9] = std::array::from_fn(|x| grayscale(row, 0, columns[x], 0));
         for x in 0..8 {
@@ -1369,6 +1441,84 @@ pub(crate) mod tests {
             }
         }
         println!("read in part {in_part}, whole file {whole_file}");
+    }
+
+    /// A noisy colour or grey JPEG, so every perceptual-hash bit depends on the pixels it samples.
+    fn noisy_jpeg(width: u32, height: u32, layout: fileid_image::Layout, orientation: Option<u8>) -> Vec<u8> {
+        let img = fileid_image::Image::from_fn(width, height, layout, |x, y| {
+            let v = x.wrapping_mul(2_654_435_761).wrapping_add(y.wrapping_mul(40_503)).rotate_left(x % 13) >> 7;
+            [v as u8, (v >> 8) as u8, (v >> 16) as u8, 255]
+        });
+        let encoded = fileid_image::encode_jpeg(&img, 90).unwrap();
+        let Some(value) = orientation else { return encoded };
+        let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x22];
+        out.extend_from_slice(b"Exif\0\0");
+        out.extend_from_slice(&[0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00]);
+        out.extend_from_slice(&[0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, value, 0x00, 0x00, 0x00]);
+        out.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]);
+        out.extend_from_slice(&encoded[2..]);
+        out
+    }
+
+    /// `decode_image_phash_with` against the frame `decode_image_sync_with` returns for the same input.
+    fn assert_phash_matches_frame(path: &std::path::Path, bytes: Option<&[u8]>) -> bool {
+        let exif = bytes.map(read_primary_exif);
+        let frame = decode_image_sync_with(path, bytes, exif.as_ref());
+        let (decoded, phash) = decode_image_phash_with(path, bytes, exif.as_ref());
+        match (frame, decoded, phash) {
+            (Ok((rgb, w, h)), Ok((empty, pw, ph)), Some(phash)) => {
+                assert!(empty.is_empty(), "{}", path.display());
+                assert_eq!((pw, ph), (w, h), "{}", path.display());
+                assert_eq!(phash, compute_dhash(&rgb, w as usize, h as usize), "{}", path.display());
+                true
+            }
+            (frame, decoded, None) => {
+                assert_eq!(frame.ok(), decoded.ok(), "{}: a decoder that keeps its frame", path.display());
+                false
+            }
+            (frame, _, Some(_)) => panic!("{}: a hash without a frame ({:?})", path.display(), frame.err()),
+        }
+    }
+
+    #[test]
+    fn a_hash_only_decode_matches_the_frames_hash_on_every_jpeg_path() {
+        use crate::pipeline::mpf_preview::test_support::jpeg_with_mpf_preview;
+        let path = std::path::Path::new("photo.jpg");
+        let mut hashed = 0;
+        for layout in [fileid_image::Layout::Rgb, fileid_image::Layout::Gray] {
+            for orientation in [None, Some(2), Some(3), Some(4), Some(5), Some(6), Some(7), Some(8)] {
+                for (w, h) in [(301, 203), (37, 450), (4200, 640)] {
+                    hashed += usize::from(assert_phash_matches_frame(path, Some(&noisy_jpeg(w, h, layout, orientation))));
+                }
+            }
+        }
+        assert_eq!(hashed, 48, "full and DCT-scaled decodes of grey and colour JPEGs in every orientation");
+        let primary = noisy_jpeg(3000, 2000, fileid_image::Layout::Rgb, None);
+        let preview = noisy_jpeg(1500, 1000, fileid_image::Layout::Rgb, None);
+        assert!(assert_phash_matches_frame(path, Some(&jpeg_with_mpf_preview(&primary, &preview, true))), "MPF preview");
+        assert!(!assert_phash_matches_frame(std::path::Path::new("tiny.png"), Some(&tiny_png())), "PNG keeps its frame");
+        assert!(!assert_phash_matches_frame(path, Some(b"not an image")));
+        let (rgb, w, h) = decode_jpeg_rgb(&primary, fileid_jpeg::Scale::Full, None).unwrap();
+        assert_eq!(rgb.len(), w as usize * h as usize * 3, "frames come back whole outside a hash-only decode");
+    }
+
+    /// FILEID_PHASH_EQUIVALENCE_LIST names one image per line; a hash-only decode of each must give the size and
+    /// perceptual hash of its frame, read whole up to 16 MiB as the scan does and from its path above.
+    #[test]
+    #[ignore = "needs a list of real photos in FILEID_PHASH_EQUIVALENCE_LIST"]
+    fn a_hash_only_decode_matches_the_frames_hash_on_real_photos() {
+        let list = std::fs::read_to_string(std::env::var("FILEID_PHASH_EQUIVALENCE_LIST").unwrap()).unwrap();
+        let (mut hashed, mut framed) = (0, 0);
+        for path in list.lines().filter(|l| !l.is_empty()).map(std::path::Path::new) {
+            let small = std::fs::metadata(path).unwrap().len() <= crate::util::content_hash::FULL_HASH_MAX_BYTES;
+            let bytes = small.then(|| read_image_bytes(path).unwrap());
+            if assert_phash_matches_frame(path, bytes.as_deref()) {
+                hashed += 1;
+            } else {
+                framed += 1;
+            }
+        }
+        println!("hash only {hashed}, whole frame {framed}");
     }
 
     /// FILEID_RAW_EQUIVALENCE_LIST names one RAW per line; each must give the same preview and orientation read in part.

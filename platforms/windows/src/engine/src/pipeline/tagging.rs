@@ -2,7 +2,7 @@
 
 use crate::util::error::format_err;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -38,7 +38,7 @@ use crate::coordinator::ScanCoordinator;
 pub(crate) use super::tagged::{perf_trace_enabled, BUSY_MESSAGE, TIMED_OUT_MESSAGE, UNDECODABLE_IMAGE_MESSAGE};
 pub use super::tagged::{DetectedFace, TaggedFile, VisionFace};
 use super::decode::{
-    STATS_MPF_PREVIEWS, compute_dhash, crop_and_resize_face, decode_image_sync, decode_image_sync_with, decode_video_keyframe_sync,
+    STATS_MPF_PREVIEWS, compute_dhash, crop_and_resize_face, decode_image_phash_with, decode_image_sync, decode_image_sync_with, decode_video_keyframe_sync,
     exif_of_head, heif_decode_reservation_for, open_image_file, per_file_capacity, raw_preview_reservation_for, probe_image_decode_reservation_bytes, read_image_head, read_primary_exif,
     resize_rgb_quality, scaled_jpeg_reservation_for, scaled_jpeg_reservation_of_head, video_capture_fields, ExifFields,
 };
@@ -366,6 +366,17 @@ impl ModelStack {
     /// RAM++ runs on fileid-nn (the Mac adapters' MLX copy fills neither field), the slowest stage of a CPU scan.
     fn ram_plus_on_cpu(&self) -> bool {
         self.ram_plus.is_some() || self.ram_plus_batch.is_some()
+    }
+
+    /// Whether any model of the stack reads an image's pixels. Without one, a scan uses a decoded frame only for its
+    /// size, its perceptual hash and the OCR.
+    fn reads_frames(&self) -> bool {
+        self.apple_scan
+            || self.scrfd.is_some() && self.arcface.is_some()
+            || self.mobileclip_pool.is_some()
+            || self.mobileclip_batch.is_some()
+            || self.ram_plus.is_some()
+            || self.ram_plus_batch.is_some()
     }
 
     pub fn empty() -> Self {
@@ -828,6 +839,9 @@ impl Tagger {
                             if models.ram_plus_on_cpu() {
                                 budget.limit(CPU_RAM_PLUS_PREDECODE_BYTES);
                             }
+                            if !models.reads_frames() {
+                                budget.frames_unread();
+                            }
                             Some(worker_models(models))
                         })
                         .await
@@ -1050,6 +1064,8 @@ pub struct PreDecoded {
     pub legacy_hashes: Option<LegacyHashes>,
     pub exif: Option<ExifFields>,
     pub twin: TwinClaim,
+    /// The frame's perceptual hash, when the decoder kept only that and `decoded` holds an empty frame of its size.
+    pub phash: Option<i64>,
     budget: Option<PredecodeBudgetGuard>,
     #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
     mac: Option<MacFrame>,
@@ -1078,6 +1094,7 @@ impl PreDecoded {
             legacy_hashes: None,
             exif: None,
             twin: TwinClaim::None,
+            phash: None,
             budget: None,
             mac: None,
         }
@@ -1094,6 +1111,9 @@ struct PredecodeBudget {
     capacity: AtomicUsize,
     used: Mutex<usize>,
     freed: crate::util::sync::Condvar,
+    /// Set once the workers' models are loaded and none of them reads pixels: decoders then keep a JPEG's perceptual
+    /// hash instead of its frame.
+    frames_unread: AtomicBool,
 }
 
 impl PredecodeBudget {
@@ -1102,7 +1122,16 @@ impl PredecodeBudget {
             capacity: AtomicUsize::new(capacity),
             used: Mutex::new(0),
             freed: crate::util::sync::Condvar::new(),
+            frames_unread: AtomicBool::new(false),
         })
+    }
+
+    fn frames_unread(&self) {
+        self.frames_unread.store(true, Ordering::Release);
+    }
+
+    fn only_phash_wanted(&self) -> bool {
+        self.frames_unread.load(Ordering::Acquire)
     }
 
     /// Lowers the capacity to at most `bytes`; frames already reserved keep theirs, and new reservations wait until
@@ -1370,6 +1399,7 @@ fn predecode_one(
             }
         }
 
+        let mut phash = None;
         // Reserve before every full-frame allocation. Header-probeable images charge source buffer plus final RGB and HEIC/HEIF its `ispe` extent times the OS fallback's peak; large/path-backed or unsupported images (incl. HEIC without a readable `ispe`) and videos take the whole budget exclusively, bounding the unaccounted BGRA/RGB peak to one decoder. The guard shrinks to retained RGB after success.
         let mut budget_guard = None;
 
@@ -1402,12 +1432,22 @@ fn predecode_one(
                         .or_else(|| heif_decode_reservation_for(&file.path, file_bytes.as_deref().or(image_head.as_deref())))
                         .unwrap_or_else(|| budget.capacity());
                     drop(image_head.take());
-                    let (result, guard) = decode_reserved(
-                        budget,
-                        reservation,
-                        coord,
-                        || decode_image_sync_with(&file.path, file_bytes.as_deref(), primary_exif.as_ref()),
-                    )?;
+                    let has_camera = exif_data.as_ref().is_some_and(|(camera, ..)| camera.is_some());
+                    let (result, guard) = decode_reserved(budget, reservation, coord, || {
+                        let decode = || decode_image_sync_with(&file.path, file_bytes.as_deref(), primary_exif.as_ref());
+                        if !budget.only_phash_wanted() {
+                            return decode();
+                        }
+                        let (decoded, hashed) = decode_image_phash_with(&file.path, file_bytes.as_deref(), primary_exif.as_ref());
+                        // The worker's OCR gate with no tags (no model makes any): a frame it would read is decoded whole.
+                        match (decoded, hashed) {
+                            (Ok((_, w, h)), Some(_)) if ocr_gate(&file.path, &[], w, h, has_camera) => decode(),
+                            (decoded, hashed) => {
+                                phash = hashed;
+                                decoded
+                            }
+                        }
+                    })?;
                     budget_guard = Some(guard);
                     Some(result)
                 }
@@ -1488,7 +1528,7 @@ fn predecode_one(
         // their own; every consumer downstream indexes by w*h*3.
         if let Some(Ok((rgb, w, h))) = &decoded {
             let expected = (*w as usize).checked_mul(*h as usize).and_then(|p| p.checked_mul(3));
-            if *w == 0 || *h == 0 || expected != Some(rgb.len()) {
+            if *w == 0 || *h == 0 || phash.is_none() && expected != Some(rgb.len()) {
                 decoded = Some(Err(format_err!("decoder returned a {w}x{h} frame of {} bytes", rgb.len())));
             }
         }
@@ -1519,6 +1559,7 @@ fn predecode_one(
             legacy_hashes,
             exif: exif_data,
             twin,
+            phash,
             budget: budget_guard,
             mac: None,
         })
@@ -1570,7 +1611,7 @@ async fn process_file_predecoded(
         let _ = (vision_sem, clip_sem, worker_idx, coord);
         return mac::process(predecoded, models).await;
     }
-    let PreDecoded { file, decoded, doc_text, audio_tags, content_hash, legacy_hashes, exif, twin, budget: _budget, mac: _ } =
+    let PreDecoded { file, decoded, doc_text, audio_tags, content_hash, legacy_hashes, exif, twin, phash, budget: _budget, mac: _ } =
         predecoded;
     let file = &file;
     let started = Instant::now();
@@ -1713,7 +1754,7 @@ async fn process_file_predecoded(
             }
 
                 let dhash_started = Instant::now();
-                tagged.phash = Some(compute_dhash(&rgb, w as usize, h as usize));
+                tagged.phash = Some(phash.unwrap_or_else(|| compute_dhash(&rgb, w as usize, h as usize)));
                 record_stage(&STATS_DHASH_US, dhash_started);
                 perf_trace("dhash_done", &file.path, dhash_started.elapsed().as_secs_f64() * 1000.0);
 
