@@ -6231,3 +6231,17 @@ A killed engine (or CLI scan) leaves `library_roots.last_status = 'running'`. Tw
 - Cutting RAM++'s input before the face wait (so the CLIP submit is not delayed by it): peak lower in only 5 of 8 pairs and user CPU higher in 6 of 8.
 - Downscaling frames in the decoder: the face crops sample the whole frame at landmarks known only after YuNet, so any smaller frame changes face embeddings; re-decoding for crops costs a second decode per face photo.
 
+
+## 2026-12-11 — Face grouping and Organize plans run in path order, not file-id order (`agent/order-2`)
+
+**Context.** File and face ids follow the order a scan finishes files, so they change with thread timing. Face clustering's pass 2 moves each core's centroid as it assigns faces, and many later stages break ties on face id (representatives, merge candidates, the order new people are numbered). The Organize planner's greedy clustering, folder numbering and collision suffixes follow its input order, which was id order.
+
+**Decision.**
+- The portable face path sorts faces by (path, box, id) and hands every grouping stage each face's rank in that order instead of its id; real ids come back before anything is written. This keeps the algorithm and every tie-break rule as they were, only on a key that a rescan reproduces, and avoids touching each stage's own id comparisons. The macOS path sorts its rows the same way and orders partition members by dense index.
+- People are still matched to stored persons by face overlap, so a named person keeps its id; `GROUPING_RULES` changes so each library regroups once.
+- A representative that has to be re-picked is the best face, then the first by path and box (one SQL constant used by the scan writer, `reconcile` and the macOS path).
+- The engine loads plan files by id and sorts them in memory by path bytes. Ordering in SQL walks the `path_text` index and reads the table in random order: 57.2 ms against 50.7 ms + 3 ms of sorting for 18,000 rows. The CLI streams rows in chunks and the TUI caps them, so they order in SQL. New sorts go through `util::sort`, so the stripped engine grows 48 B, not 33 KB.
+
+**Measured.** 10 scans of a 450-file Adlon copy at decode threads 1–16: base 10 people dumps and 10 plans, branch 1 and 1; same membership and same moves apart from suffixes. People eval scores identical. Clustering 3,925 → 3,828 ms and plan 803 → 778 ms on 45,000 files (10 alternating pairs).
+
+**Left.** The CLIP and text-embedding loads (20k/50k/100k rows), the tag `LIMIT` and the macOS 200k face cap still choose rows in id order once a library passes them.
