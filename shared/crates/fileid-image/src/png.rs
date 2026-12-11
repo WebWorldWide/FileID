@@ -379,8 +379,9 @@ type Row<'a> = dyn FnMut(u32, u32, u32, usize, &[u8]) + 'a;
 
 /// Where `Parsed::rows` puts each unfiltered row.
 enum Rows<'a> {
-    /// Appended: for an image that is not interlaced, the rows back to back.
-    Frame(&'a mut Vec<u8>),
+    /// Moved together at the front of the inflate buffer, which becomes the frame: for an image that is not
+    /// interlaced and whose rows are its pixels.
+    Frame,
     /// Handed over.
     Each(&'a mut Row<'a>),
 }
@@ -462,11 +463,11 @@ impl Parsed<'_> {
         }
     }
 
-    /// Inflates and unfilters the image data a row at a time. `Each` rows are unfiltered in place in the inflate
-    /// buffer once the decoder no longer reads them, so it holds the 32 KiB window and at most two rows more. `Frame`
-    /// rows are copied out as soon as they are whole and unfiltered in the frame. An inflate error comes first, then a
-    /// short stream, then a bad filter, as when the whole stream was inflated before any row was unfiltered.
-    fn rows(&self, mut to: Rows<'_>) -> Result<()> {
+    /// Inflates and unfilters the image data a row at a time, each row in place in the inflate buffer once the decoder
+    /// no longer reads it. For `Each` the buffer slides and holds the 32 KiB window and at most two rows more; for
+    /// `Frame` it holds the whole stream, as the old whole-stream decode did, and is returned. An inflate error comes
+    /// first, then a short stream, then a bad filter, as when the whole stream was inflated before any row was unfiltered.
+    fn rows(&self, mut to: Rows<'_>) -> Result<Vec<u8>> {
         let header = &self.header;
         let joined;
         let stream: &[u8] = if self.idat.len() == 1 {
@@ -479,19 +480,23 @@ impl Parsed<'_> {
         let mut passes = passes(header)
             .iter()
             .map(|&pass| (pass, pass_size(header, pass)))
-            .filter(|&(_, (w, h))| w > 0 && h > 0);
+            .filter(|&(_, (w, h))| w > 0 && h > 0)
+            .map(|(pass, (w, h))| (pass, (w, h), row_bytes(w, header)));
         let mut pass = passes.next();
         let full = row_bytes(header.width, header);
         let mut zero = Vec::new();
         // Output offsets of the next row's filter byte and of the previous row of this pass.
         let (mut next, mut prev, mut r) = (0, None, 0);
         let mut failed = false;
+        let hold = if let Rows::Frame = to {
+            usize::MAX
+        } else {
+            2 * (full + 1)
+        };
         let mut sink = |buffer: &mut [u8], base: usize, ready: usize| {
-            let whole = if let Rows::Frame(_) = to { buffer.len() } else { ready };
-            while let Some(((x0, y0, dx, dy), (w, h))) = pass {
-                let stride = row_bytes(w, header);
+            while let Some(((x0, y0, dx, dy), (w, h), stride)) = pass {
                 let start = next + 1 - base;
-                if start + stride > whole {
+                if start + stride > ready {
                     break;
                 }
                 if !failed {
@@ -508,11 +513,12 @@ impl Parsed<'_> {
                         }
                     }
                     match &mut to {
-                        Rows::Frame(frame) => {
-                            frame.extend_from_slice(&buffer[start..start + stride]);
-                            let (done, line) = frame.split_at_mut(r as usize * stride);
-                            let above = if r > 0 { &done[done.len() - stride..] } else { &zero[..] };
-                            failed = unfilter(kind, line, above, bpp).is_err();
+                        Rows::Frame => {
+                            let at = r as usize * stride;
+                            buffer.copy_within(start..start + stride, at);
+                            let (done, line) = buffer.split_at_mut(at);
+                            let above = if r > 0 { &done[at - stride..] } else { &zero[..] };
+                            failed = unfilter(kind, &mut line[..stride], above, bpp).is_err();
                         }
                         Rows::Each(row) => {
                             let (done, line) = buffer.split_at_mut(start);
@@ -536,11 +542,11 @@ impl Parsed<'_> {
                 }
             }
             match to {
-                Rows::Frame(_) => next,
+                Rows::Frame => 0,
                 Rows::Each(_) => prev.unwrap_or(next),
             }
         };
-        fileid_zip::inflate_with(zlib_payload(stream)?, self.raw_len, 2 * (full + 1), &mut sink)
+        let (frame, _) = fileid_zip::inflate_with(zlib_payload(stream)?, self.raw_len, hold, &mut sink)
             .map_err(|_| Error::Invalid("PNG image data"))?;
         if pass.is_some() {
             return Err(Error::Truncated);
@@ -548,7 +554,7 @@ impl Parsed<'_> {
         if failed {
             return Err(Error::Invalid("PNG filter type"));
         }
-        Ok(())
+        Ok(frame)
     }
 }
 
@@ -559,8 +565,8 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
     let out_stride = header.width as usize * channels;
     // Grey, RGB and their alpha forms at 8 bits, not interlaced: the unfiltered rows are the frame.
     if !header.interlaced && header.depth == 8 && png.trns.is_none() && header.color != Color::Indexed {
-        let mut frame = Vec::with_capacity(header.height as usize * out_stride);
-        png.rows(Rows::Frame(&mut frame))?;
+        let mut frame = png.rows(Rows::Frame)?;
+        frame.truncate(header.height as usize * out_stride);
         return Image::from_raw(header.width, header.height, layout, frame).ok_or(Error::Invalid("PNG size mismatch"));
     }
     let mut image = Image::new(header.width, header.height, layout);
