@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 use crate::util::error::{Context as _, Result};
 
 use crate::ipc::{
-    CommandPayload, Empty, EventPayload, FaceClusteringResult, IpcCommand, IpcEvent, ScanComplete, StartScanPayload,
+    Empty, EventPayload, FaceClusteringResult, IpcEvent, ScanComplete, StartScanPayload,
 };
+use crate::util::civil_time::Timestamp;
 
 /// Largest engine frame a client accepts; longer lines are discarded whole.
 pub const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
@@ -65,7 +66,32 @@ pub fn spawn(engine: &Path, envs: &[(&str, &OsStr)], stderr: Stdio) -> std::io::
     command.spawn()
 }
 
-pub fn send_command<W: Write>(writer: &mut W, command: &IpcCommand) -> Result<()> {
+/// A command a scan conversation sends, written exactly as the matching `IpcCommand`. Front ends that only drive scans encode these two instead of linking the encoder for every command.
+pub enum ScanCommand {
+    StartScan { id: String, payload: StartScanPayload },
+    RunFaceClustering { id: String },
+}
+
+impl fileid_json::ToJson for ScanCommand {
+    fn write_json(&self, out: &mut Vec<u8>) {
+        let (id, tag) = match self {
+            Self::StartScan { id, .. } => (id, "startScan"),
+            Self::RunFaceClustering { id } => (id, "runFaceClustering"),
+        };
+        out.extend_from_slice(b"{\"id\":");
+        id.write_json(out);
+        out.extend_from_slice(b",\"payload\":{\"");
+        out.extend_from_slice(tag.as_bytes());
+        out.extend_from_slice(b"\":");
+        match self {
+            Self::StartScan { payload, .. } => payload.write_json(out),
+            Self::RunFaceClustering { .. } => Empty {}.write_json(out),
+        }
+        out.extend_from_slice(b"}}");
+    }
+}
+
+pub fn send_command<W: Write>(writer: &mut W, command: &ScanCommand) -> Result<()> {
     let mut line = fileid_json::to_vec(command).context("serializing engine command")?;
     line.push(b'\n');
     writer
@@ -74,16 +100,16 @@ pub fn send_command<W: Write>(writer: &mut W, command: &IpcCommand) -> Result<()
         .context("writing engine command")
 }
 
-pub fn start_scan_command(id: &str, root: &Path, rescan: bool) -> IpcCommand {
-    IpcCommand {
+pub fn start_scan_command(id: &str, root: &Path, rescan: bool) -> ScanCommand {
+    ScanCommand::StartScan {
         id: id.to_string(),
-        payload: CommandPayload::StartScan(StartScanPayload {
+        payload: StartScanPayload {
             root_path: root.to_string_lossy().into_owned(),
             root_bookmark: None,
             root_display: None,
             rescan,
             excluded_paths: None,
-        }),
+        },
     }
 }
 
@@ -138,20 +164,65 @@ pub enum Frame {
 
 /// Feed every engine event (and every discarded oversize line) to `on_frame`
 /// until EOF or until it returns `false`. Blank and non-event lines are skipped.
-pub fn read_frames<R: BufRead>(mut reader: R, max_bytes: usize, mut on_frame: impl FnMut(Frame) -> bool) -> std::io::Result<()> {
+pub fn read_frames<R: BufRead>(reader: R, max_bytes: usize, mut on_frame: impl FnMut(Frame) -> bool) -> std::io::Result<()> {
+    read_lines(reader, max_bytes, |line| match line {
+        None => on_frame(Frame::Oversize),
+        Some(line) => match fileid_json::from_slice::<IpcEvent>(line) {
+            Ok(event) => on_frame(Frame::Event(Box::new(event))),
+            Err(_) => true,
+        },
+    })
+}
+
+/// Each bounded line (`None` for a discarded oversize one) until EOF or until `on_line` returns `false`.
+fn read_lines<R: BufRead>(mut reader: R, max_bytes: usize, mut on_line: impl FnMut(Option<&[u8]>) -> bool) -> std::io::Result<()> {
     let mut line = Vec::with_capacity(8 * 1024);
     loop {
-        let frame = match read_bounded_line(&mut reader, &mut line, max_bytes)? {
+        let more = match read_bounded_line(&mut reader, &mut line, max_bytes)? {
             BoundedLine::Eof => return Ok(()),
-            BoundedLine::Oversize => Frame::Oversize,
-            BoundedLine::Line => match fileid_json::from_slice::<IpcEvent>(&line) {
-                Ok(event) => Frame::Event(Box::new(event)),
-                Err(_) => continue,
-            },
+            BoundedLine::Oversize => on_line(None),
+            BoundedLine::Line => on_line(Some(&line)),
         };
-        if !on_frame(frame) {
+        if !more {
             return Ok(());
         }
+    }
+}
+
+/// An engine event as a scan conversation reads it. The payloads [`drive_scan`] and its callers act on decode as
+/// they would in an [`IpcEvent`]; any other payload is skipped undecoded (`None`), so a front end that only
+/// drives scans does not link every event's decoder.
+struct ScanEvent {
+    _t: Timestamp,
+    payload: ScanPayload,
+}
+
+fileid_json::object!(de ScanEvent {
+    _t: "t",
+    payload: "payload",
+});
+
+struct ScanPayload(Option<EventPayload>);
+
+const SCAN_EVENT_TAGS: [&str; 6] = ["progress", "phaseChanged", "discoveryComplete", "scanComplete", "error", "faceClusteringComplete"];
+
+impl fileid_json::FromJson for ScanPayload {
+    fn from_json(p: &mut fileid_json::Parser<'_>) -> fileid_json::Result<Self> {
+        let tag = p.begin_tagged(&SCAN_EVENT_TAGS)?;
+        let payload = match &*tag {
+            "progress" => Some(EventPayload::Progress(fileid_json::FromJson::from_json(p)?)),
+            "phaseChanged" => Some(EventPayload::PhaseChanged(fileid_json::FromJson::from_json(p)?)),
+            "discoveryComplete" => Some(EventPayload::DiscoveryComplete(fileid_json::FromJson::from_json(p)?)),
+            "scanComplete" => Some(EventPayload::ScanComplete(fileid_json::FromJson::from_json(p)?)),
+            "error" => Some(EventPayload::Error(fileid_json::FromJson::from_json(p)?)),
+            "faceClusteringComplete" => Some(EventPayload::FaceClusteringComplete(fileid_json::FromJson::from_json(p)?)),
+            _ => {
+                p.skip_value()?;
+                None
+            }
+        };
+        p.end_tagged()?;
+        Ok(Self(payload))
     }
 }
 
@@ -179,15 +250,16 @@ pub fn drive_scan<R: Read, W: Write>(
 ) -> ScanOutcome {
     let mut scan: Option<ScanComplete> = None;
     let mut outcome = None;
-    let read = read_frames(BufReader::new(stdout), MAX_FRAME_BYTES, |frame| {
-        let Frame::Event(event) = frame else { return true };
-        on_event(&event.payload);
-        match event.payload {
+    let read = read_lines(BufReader::new(stdout), MAX_FRAME_BYTES, |line| {
+        let Some(Ok(ScanEvent { payload: ScanPayload(Some(payload)), .. })) = line.map(fileid_json::from_slice::<ScanEvent>) else {
+            return true;
+        };
+        on_event(&payload);
+        match payload {
             EventPayload::ScanComplete(complete) => {
                 scan = Some(complete.inner);
-                let command = IpcCommand {
+                let command = ScanCommand::RunFaceClustering {
                     id: format!("{request_id}-face-clustering"),
-                    payload: CommandPayload::RunFaceClustering(Empty {}),
                 };
                 if let Err(error) = send_command(stdin, &command) {
                     outcome = Some(ScanOutcome::Error {
@@ -248,7 +320,7 @@ pub fn wait_briefly(child: &mut Child, timeout: Duration) -> std::io::Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ipc::{EngineError, Wrap};
+    use crate::ipc::{CommandPayload, DiscoveryCompletePayload, EngineError, IpcCommand, ScanPhase, Wrap};
 
     fn stream(events: &[EventPayload]) -> String {
         events
@@ -332,5 +404,41 @@ mod tests {
         assert!(matches!(read_bounded_line(&mut reader, &mut buffer, 16).unwrap(), BoundedLine::Oversize));
         assert!(buffer.len() <= 16);
         assert!(matches!(read_bounded_line(&mut reader, &mut buffer, 16).unwrap(), BoundedLine::Eof));
+    }
+
+    #[test]
+    fn scan_commands_encode_as_their_ipc_commands() {
+        let start = start_scan_command("cli-scan", Path::new("/tmp/a \"b\""), true);
+        let ScanCommand::StartScan { id, payload } = &start else { unreachable!() };
+        let full = IpcCommand { id: id.clone(), payload: CommandPayload::StartScan(payload.clone()) };
+        assert_eq!(fileid_json::to_vec(&start).unwrap(), fileid_json::to_vec(&full).unwrap());
+        let cluster = ScanCommand::RunFaceClustering { id: "x-face-clustering".into() };
+        let full = IpcCommand { id: "x-face-clustering".into(), payload: CommandPayload::RunFaceClustering(Empty {}) };
+        assert_eq!(fileid_json::to_vec(&cluster).unwrap(), fileid_json::to_vec(&full).unwrap());
+    }
+
+    #[test]
+    fn scan_events_decode_as_ipc_events_and_others_are_skipped() {
+        let scan_events = [
+            EventPayload::PhaseChanged(Wrap::new(ScanPhase::Tagging)),
+            EventPayload::DiscoveryComplete(DiscoveryCompletePayload { total_files: 7 }),
+            complete(),
+            EventPayload::Error(Wrap::new(EngineError::new("k", "m"))),
+            clustered(),
+        ];
+        for payload in &scan_events {
+            let line = fileid_json::to_string(&IpcEvent::now(payload.clone())).unwrap();
+            let narrow = fileid_json::from_slice::<ScanEvent>(line.as_bytes()).unwrap().payload.0.unwrap();
+            let full = fileid_json::from_slice::<IpcEvent>(line.as_bytes()).unwrap().payload;
+            assert_eq!(fileid_json::to_string(&narrow).unwrap(), fileid_json::to_string(&full).unwrap());
+        }
+        let other = fileid_json::to_string(&IpcEvent::now(EventPayload::LibraryWiped(Wrap::new(crate::ipc::LibraryWiped { ok: true, message: None })))).unwrap();
+        assert!(fileid_json::from_slice::<ScanEvent>(other.as_bytes()).unwrap().payload.0.is_none());
+        let unknown = r#"{"t":"2026-12-11T00:00:00Z","payload":{"notAnEvent":{"x":[1,{"y":2}]}}}"#;
+        assert!(fileid_json::from_slice::<ScanEvent>(unknown.as_bytes()).unwrap().payload.0.is_none());
+        for bad in [r#"{"payload":{"scanComplete":{"_0":{}}}}"#, r#"{"t":"2026-12-11T00:00:00Z","payload":{"progress":{"_0":1}}}"#] {
+            assert!(fileid_json::from_slice::<ScanEvent>(bad.as_bytes()).is_err());
+            assert!(fileid_json::from_slice::<IpcEvent>(bad.as_bytes()).is_err());
+        }
     }
 }
