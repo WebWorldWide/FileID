@@ -236,10 +236,16 @@ if (-not $SkipEngine) {
     Push-Location $EngineDir
     try {
         $jobsArg = @("-j", [Environment]::ProcessorCount.ToString())
+        $remapArgs = @()
+        if ($Release) {
+            # Release binaries name their sources fileid/…, cargo/… or ~/…, never this machine's home folder or checkout.
+            . (Join-Path $PSScriptRoot "..\..\..\shared\scripts\remap-paths.ps1")
+            $remapArgs = @("--config", $FileIDCargoRemap)
+        }
         if ($Fast -and $Release) {
-            & cargo build --profile release-fast --target $($RustTarget) @jobsArg
+            & cargo build --profile release-fast --target $($RustTarget) @jobsArg @remapArgs
         } elseif ($Release) {
-            & cargo build --release --target $($RustTarget) @jobsArg
+            & cargo build --release --target $($RustTarget) @jobsArg @remapArgs
         } else {
             & cargo build --target $($RustTarget) @jobsArg
         }

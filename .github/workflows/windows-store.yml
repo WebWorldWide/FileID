@@ -6,6 +6,7 @@ on:
       - 'platforms/windows/**'
       - 'shared/crates/fileid-sqlite/sqlite3/**'
       - 'shared/scripts/check_binary_privacy.py'
+      - 'shared/scripts/remap-paths.ps1'
       - '.github/workflows/windows-store.yml'
   push:
     branches: [main]
@@ -13,6 +14,7 @@ on:
       - 'platforms/windows/**'
       - 'shared/crates/fileid-sqlite/sqlite3/**'
       - 'shared/scripts/check_binary_privacy.py'
+      - 'shared/scripts/remap-paths.ps1'
       - '.github/workflows/windows-store.yml'
   workflow_dispatch:
 
