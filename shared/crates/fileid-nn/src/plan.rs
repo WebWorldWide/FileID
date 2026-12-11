@@ -2,11 +2,12 @@
 //! every remaining node gets its output shapes, and each value's last reader is recorded so the
 //! executor can hand buffers on and recycle them.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use crate::arena::Layout;
 use crate::error::{Result, bail, ensure};
 use crate::graph::{Graph, ValueId};
-use crate::ops::{Arg, Ctx, Known, Op};
+use crate::ops::{Arg, Ctx, Known, Op, Source};
 use crate::tensor::{DType, Tensor};
 
 pub struct Step {
@@ -14,6 +15,8 @@ pub struct Step {
     inputs: Vec<Option<ValueId>>,
     outputs: Vec<ValueId>,
     metas: Vec<(DType, Vec<usize>)>,
+    /// Per input: its type and shape.
+    in_metas: Vec<Option<(DType, Vec<usize>)>>,
     /// Per input: this step is its last reader and reads it once, so it may take the buffer.
     own: Vec<bool>,
     /// Runtime inputs whose last reader is this step.
@@ -25,6 +28,10 @@ pub struct Plan {
     steps: Vec<Step>,
     folded: Vec<Option<Arc<Tensor>>>,
     outputs: Vec<ValueId>,
+    /// Buffer layouts per pool width (an operator may take a different path, and ask for different
+    /// scratch, when it runs on one thread); `None` where the requests cannot be foreseen or a run
+    /// left the layout.
+    layouts: Mutex<Vec<(usize, Option<Arc<Layout>>)>>,
 }
 
 impl Plan {
@@ -118,6 +125,7 @@ impl Plan {
                 inputs: node.inputs.clone(),
                 outputs: node.outputs.clone(),
                 metas,
+                in_metas: args.iter().map(|k| k.as_ref().map(|k| (k.dtype(), k.shape().to_vec()))).collect(),
                 own: Vec::new(),
                 release: Vec::new(),
             });
@@ -166,7 +174,79 @@ impl Plan {
             steps,
             folded,
             outputs,
+            layouts: Mutex::new(Vec::new()),
         })
+    }
+
+    fn layouts(&self) -> std::sync::MutexGuard<'_, Vec<(usize, Option<Arc<Layout>>)>> {
+        self.layouts.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The layout for runs on a pool `width` threads wide, planned on first use.
+    fn layout(&self, graph: &Graph, width: usize) -> Option<Arc<Layout>> {
+        if let Some((_, layout)) = self.layouts().iter().find(|(w, _)| *w == width) {
+            return layout.clone();
+        }
+        let layout = self.requests(graph, width).map(|r| Arc::new(Layout::plan(&r)));
+        let mut layouts = self.layouts();
+        if !layouts.iter().any(|(w, _)| *w == width) {
+            layouts.push((width, layout.clone()));
+        }
+        layout
+    }
+
+    /// Every buffer a run asks the session for, in order: its length, and the ticks it is taken
+    /// and given back (`None` for a buffer that outlives the run).
+    fn requests(&self, graph: &Graph, width: usize) -> Option<Vec<(usize, usize, Option<usize>)>> {
+        // The request whose buffer holds each value now.
+        let mut holder: Vec<Option<usize>> = vec![None; graph.names.len()];
+        let mut requests: Vec<(usize, usize, Option<usize>)> = Vec::new();
+        let mut clock = 0;
+        let mut tick = || {
+            clock += 1;
+            clock - 1
+        };
+        for step in &self.steps {
+            let inputs: Vec<Option<(DType, &[usize], Option<&Tensor>)>> = step
+                .inputs
+                .iter()
+                .zip(&step.in_metas)
+                .map(|(v, meta)| {
+                    let (v, (dtype, shape)) = ((*v)?, meta.as_ref()?);
+                    let value = graph.consts[v].as_deref().or(self.folded[v].as_deref());
+                    Some((*dtype, shape.as_slice(), value))
+                })
+                .collect();
+            let node = &graph.nodes[step.node];
+            let (source, scratch) = node.op.buffers(&inputs, &step.own, &step.metas, width)?;
+            let output = match source {
+                Source::Alloc => {
+                    requests.push((crate::tensor::numel(&step.metas[0].1), tick(), None));
+                    Some(requests.len() - 1)
+                }
+                Source::Reuse(i) if step.own.get(i) == Some(&true) => step.inputs[i].and_then(|v| holder[v].take()),
+                Source::Reuse(_) => return None,
+                Source::Elsewhere => None,
+            };
+            for len in scratch {
+                let taken = tick();
+                requests.push((len, taken, Some(tick())));
+            }
+            for (v, own) in step.inputs.iter().zip(&step.own) {
+                if let (Some(v), true) = (v, own)
+                    && let Some(r) = holder[*v].take()
+                {
+                    requests[r].2 = Some(tick());
+                }
+            }
+            for v in &step.release {
+                if let Some(r) = holder[*v].take() {
+                    requests[r].2 = Some(tick());
+                }
+            }
+            holder[step.outputs[0]] = output;
+        }
+        Some(requests)
     }
 
     pub fn run(
@@ -181,6 +261,21 @@ impl Plan {
         for ((id, _), t) in graph.inputs.iter().zip(inputs) {
             values[*id] = Some(t);
         }
+        let width = crate::pool::width();
+        ctx.begin(self.layout(graph, width));
+        let outputs = self.execute(graph, ctx, values);
+        if ctx.end() {
+            debug_assert!(outputs.is_err(), "a run left its plan's buffer layout");
+            for (w, layout) in self.layouts().iter_mut() {
+                if *w == width {
+                    *layout = None;
+                }
+            }
+        }
+        outputs
+    }
+
+    fn execute(&self, graph: &Graph, ctx: &mut Ctx, values: &mut [Option<Tensor>]) -> Result<Vec<Tensor>> {
         let profile = profiling();
         let mut timings: Vec<(String, f64)> = Vec::new();
         for step in &self.steps {

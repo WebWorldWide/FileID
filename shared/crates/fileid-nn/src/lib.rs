@@ -8,6 +8,7 @@
 //! distinct set of input shapes, so dynamic batch and sequence axes work without recompiling the
 //! weights.
 
+mod arena;
 mod error;
 pub mod gemm;
 mod graph;
