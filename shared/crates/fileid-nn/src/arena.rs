@@ -73,6 +73,16 @@ pub struct Replay {
     pub diverged: bool,
 }
 
+/// Floats every slot buffer holds at least. On macOS, blocks of up to 2 MiB come from libmalloc's
+/// shared medium regions; BGE's 1.5 MB attention-score slot placed there made the scale and mask
+/// steps (in place, on the caller) 4x slower in most processes (Div 2.72 → 0.64 ms per 4x64 run at
+/// 8 threads). One float past 2 MiB makes the block a VM region of its own. The pages past what a
+/// run writes are never touched, so they never become resident.
+#[cfg(target_os = "macos")]
+const SLOT_MIN_FLOATS: usize = (2 << 20) / 4 + 1;
+#[cfg(not(target_os = "macos"))]
+const SLOT_MIN_FLOATS: usize = 0;
+
 /// A session's slot buffers: each slot's buffer (absent while a value holds it), the address it
 /// lives at, to know a returned buffer's slot, and the floats it holds.
 #[derive(Default)]
@@ -88,7 +98,7 @@ impl Slots {
             if slot.0.is_none() || slot.2 < need {
                 // Freed before the new one is made, so the two never coexist.
                 slot.0 = None;
-                slot.2 = slot.2.max(need);
+                slot.2 = slot.2.max(need).max(SLOT_MIN_FLOATS);
                 let buffer = vec![0f32; slot.2];
                 slot.1 = buffer.as_ptr() as usize;
                 slot.0 = Some(buffer);
