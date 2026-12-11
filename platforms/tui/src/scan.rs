@@ -192,21 +192,19 @@ fn run_scan(
 /// summary.
 fn scan_status(event: &ScanEvent) -> Option<String> {
     match event {
-        ScanEvent::Progress(p) => {
-            Some(if p.total > 0 {
-                let failed = if p.failed > 0 {
-                    format!(" · {} failed", p.failed)
-                } else {
-                    String::new()
-                };
-                format!(
-                    "Scanning [{:?}] {}/{} ({:.0} files/s){failed}",
-                    p.phase, p.processed, p.total, p.files_per_second
-                )
+        ScanEvent::Progress(p) => Some(if p.total > 0 {
+            let failed = if p.failed > 0 {
+                format!(" · {} failed", p.failed)
             } else {
-                format!("Scanning [{:?}]…", p.phase)
-            })
-        }
+                String::new()
+            };
+            format!(
+                "Scanning [{:?}] {}/{} ({:.0} files/s){failed}",
+                p.phase, p.processed, p.total, p.files_per_second
+            )
+        } else {
+            format!("Scanning [{:?}]…", p.phase)
+        }),
         ScanEvent::PhaseChanged(phase) => match phase {
             ScanPhase::Discovering | ScanPhase::Tagging | ScanPhase::PostScan => {
                 Some(format!("Scan phase: {phase:?}"))

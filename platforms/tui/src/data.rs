@@ -580,7 +580,9 @@ fn load_dupes_until(
                 .collect(),
         })
         .collect();
-    fileid_engine::util::sort::sort_by(&mut groups, |a, b| b.copies.cmp(&a.copies).then_with(|| a.paths.cmp(&b.paths)));
+    fileid_engine::util::sort::sort_by(&mut groups, |a, b| {
+        b.copies.cmp(&a.copies).then_with(|| a.paths.cmp(&b.paths))
+    });
     let group_truncated = groups.len() > DUP_GROUP_CAP;
     groups.truncate(DUP_GROUP_CAP);
     Ok((groups, partial || group_truncated, candidate_count))
