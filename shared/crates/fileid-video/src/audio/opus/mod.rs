@@ -253,10 +253,6 @@ impl Decoder {
         self.decode_gain_q8 = gain;
     }
 
-    pub fn channels(&self) -> usize {
-        self.channels
-    }
-
     /// Decodes one packet, appending interleaved 48 kHz samples scaled to +-1.0; returns the samples per channel.
     pub fn decode(&mut self, packet: &[u8], out: &mut Vec<f32>) -> Result<usize, Error> {
         let toc_byte = *packet.first().ok_or(Error::InvalidPacket)?;
