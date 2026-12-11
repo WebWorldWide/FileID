@@ -1028,4 +1028,41 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn streamed_packing_equals_packing_the_whole_weight() {
+        let panel = isa().nr();
+        for (k, n) in [(7, 5), (700, 413), (64, 4099), (3001, 90)] {
+            let w: Vec<f32> = (0..k * n).map(|i| (i % 977) as f32 * 0.37 - 100.0).collect();
+            let h: Vec<u16> = (0..k * n).map(|i| (i * 31 % 65_521) as u16).collect();
+            for (rs, cs) in [(n, 1), (1, k)] {
+                let mut block = Vec::new();
+                let read = |start: usize, out: &mut [f32]| -> Result<(), ()> {
+                    out.copy_from_slice(&w[start..start + out.len()]);
+                    Ok(())
+                };
+                let streamed = pack_b_streamed(k, n, rs, cs, &mut block, read).unwrap();
+                let whole = pack_b(&w, k, n, rs, cs);
+                let size = n.div_ceil(panel) * k * panel;
+                let panels = |p: &Packed| match &p.store {
+                    Store::F32 { data, start } => data[*start..*start + size].to_vec(),
+                    Store::F16(_) => unreachable!(),
+                };
+                assert_eq!(panels(&streamed), panels(&whole), "f32 {k}x{n} rs {rs}");
+                let mut half_block = Vec::new();
+                let read_half = |start: usize, out: &mut [u16]| -> Result<(), ()> {
+                    out.copy_from_slice(&h[start..start + out.len()]);
+                    Ok(())
+                };
+                let streamed = pack_b_half_streamed(k, n, rs, cs, &mut half_block, read_half).unwrap();
+                let whole = pack_b_half(&h, k, n, rs, cs);
+                let halves = |p: &Packed| match &p.store {
+                    Store::F16(data) => data.clone(),
+                    Store::F32 { .. } => unreachable!(),
+                };
+                assert_eq!(halves(&streamed), halves(&whole), "f16 {k}x{n} rs {rs}");
+            }
+        }
+        assert!(!streams(4, 3, 6, 2), "a strided slice of a larger tensor is read whole");
+    }
 }

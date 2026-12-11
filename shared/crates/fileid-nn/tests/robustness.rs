@@ -127,6 +127,73 @@ fn the_hand_encoded_model_computes_its_layer() {
     }
 }
 
+/// `y = Gemm(MatMul(x, W1) + c, W2ᵀ)` with weights large enough (W1 f32 `[512, 600]`, W2 f16
+/// `[1024, 600]`) that the file loader packs them straight from disk, plus a large constant `c`
+/// read by an elementwise operator.
+fn large_model() -> Vec<u8> {
+    let tensor = |name: &[u8], dims: &[u64], data_type: u64, raw: Vec<u8>| {
+        let mut t = Vec::new();
+        for d in dims {
+            field_varint(1, *d, &mut t);
+        }
+        field_varint(2, data_type, &mut t);
+        field_bytes(8, name, &mut t);
+        field_bytes(9, &raw, &mut t);
+        t
+    };
+    let w1: Vec<u8> = (0..512 * 600).flat_map(|i| ((i % 613) as f32 * 0.003 - 0.9).to_le_bytes()).collect();
+    let w2: Vec<u8> = (0..1024 * 600).flat_map(|i| (0x3000u16 + (i % 2048) as u16).to_le_bytes()).collect();
+    let c: Vec<u8> = (0..2 * 600 * 256).flat_map(|i| ((i % 97) as f32 * 0.01).to_le_bytes()).collect();
+    let mut gemm = node("Gemm", &["s", "W2"], &["y"]);
+    let mut attr = Vec::new();
+    field_bytes(1, b"transB", &mut attr);
+    field_varint(3, 1, &mut attr);
+    field_varint(20, 2, &mut attr);
+    field_bytes(5, &attr, &mut gemm);
+    let mut graph = Vec::new();
+    field_bytes(1, &node("MatMul", &["x", "W1"], &["xw"]), &mut graph);
+    let mut reduce = node("ReduceSum", &["c"], &["cs"]);
+    let mut axes = Vec::new();
+    field_bytes(1, b"axes", &mut axes);
+    field_varint(8, 2, &mut axes);
+    field_varint(20, 7, &mut axes);
+    field_bytes(5, &axes, &mut reduce);
+    let mut keepdims = Vec::new();
+    field_bytes(1, b"keepdims", &mut keepdims);
+    field_varint(3, 0, &mut keepdims);
+    field_varint(20, 2, &mut keepdims);
+    field_bytes(5, &keepdims, &mut reduce);
+    field_bytes(1, &reduce, &mut graph);
+    field_bytes(1, &node("Add", &["xw", "cs"], &["s"]), &mut graph);
+    field_bytes(1, &gemm, &mut graph);
+    field_bytes(5, &tensor(b"W1", &[512, 600], 1, w1), &mut graph);
+    field_bytes(5, &tensor(b"W2", &[1024, 600], 10, w2), &mut graph);
+    field_bytes(5, &tensor(b"c", &[2, 600, 256], 1, c), &mut graph);
+    field_bytes(11, &value_info("x", &[2, 512]), &mut graph);
+    field_bytes(12, &value_info("y", &[2, 1024]), &mut graph);
+    let mut opset = Vec::new();
+    field_varint(2, 11, &mut opset);
+    let mut model = Vec::new();
+    field_varint(1, 8, &mut model);
+    field_bytes(7, &graph, &mut model);
+    field_bytes(8, &opset, &mut model);
+    model
+}
+
+#[test]
+fn weights_packed_from_the_file_equal_weights_parsed_in_memory() {
+    let bytes = large_model();
+    let path = std::env::temp_dir().join(format!("fileid-nn-large-{}.onnx", std::process::id()));
+    std::fs::write(&path, &bytes).unwrap();
+    let x = Tensor::f32(vec![2, 512], (0..1024).map(|i| (i % 29) as f32 * 0.1 - 1.4).collect());
+    let from_file = Session::new(Arc::new(Model::load(&path).unwrap())).run(vec![x.clone()]).unwrap();
+    let from_bytes = Session::new(Arc::new(Model::from_bytes(&bytes).unwrap())).run(vec![x]).unwrap();
+    assert_eq!(from_file[0].shape, [2, 1024]);
+    let bits = |t: &Tensor| t.as_f32().unwrap().iter().map(|v| v.to_bits()).collect::<Vec<u32>>();
+    assert_eq!(bits(&from_file[0]), bits(&from_bytes[0]));
+    std::fs::remove_file(&path).unwrap();
+}
+
 #[test]
 fn the_file_loader_reads_what_the_byte_loader_reads() {
     let (bytes, ..) = model();
