@@ -8,10 +8,10 @@ use std::sync::mpsc::SyncSender as Sender;
 use fileid_engine::util::error::Result;
 use fileid_sqlite::params;
 
-use fileid_engine::pipeline::restructure;
+use fileid_engine::pipeline::restructure_plan::{PlanFailure, plan_restructure};
 pub use fileid_engine::read::people::Person;
 use fileid_engine::read::people::active_people;
-use fileid_engine::read::restructure::{PLAN_FILES_BY_PATH_SQL, library_root, plan_row_to_file};
+use fileid_engine::read::restructure::library_root;
 use fileid_engine::read::text::{escape_like, fts_phrase_query};
 use fileid_engine::read::{dupes, dupes::ExactCaps};
 
@@ -53,6 +53,14 @@ pub struct DupGroup {
     pub paths: Vec<String>,
 }
 
+/// The first [`PLAN_CAP`] moves of the plan the app's Organize Folders tab would show.
+#[derive(Clone, Default)]
+pub struct PlanPreview {
+    pub plan: Vec<PlanRow>,
+    pub plan_truncated: bool,
+    pub plan_candidate_count: i64,
+}
+
 /// The result of the (potentially slow) live full-file duplicate verification,
 /// delivered via [`LoadMsg::Dupes`] after the snapshot has already painted.
 #[derive(Clone, Default)]
@@ -89,8 +97,12 @@ pub struct Snapshot {
     /// painted but duplicate verification is still reading files.
     pub dupes_pending: bool,
     pub plan: Vec<PlanRow>,
+    /// More planned moves than the preview shows.
     pub plan_truncated: bool,
+    /// Every planned move, shown or not.
     pub plan_candidate_count: i64,
+    /// True between `Done` and the deferred `Plan` message.
+    pub plan_pending: bool,
     pub tags: HashMap<i64, Vec<String>>,
     pub snippets: HashMap<i64, String>,
     pub total_files: i64,
@@ -117,6 +129,8 @@ pub enum LoadMsg {
     /// the Library/People/Restructure tabs paint immediately instead of
     /// waiting out an up-to-64-GiB live full-file hash pass.
     Dupes(Box<DupeReport>),
+    /// The deferred Organize Folders preview, sent after `Done` and before `Dupes`.
+    Plan(Box<PlanPreview>),
     /// Rows for the text typed so far in the Library search box, found with the same search a committed query uses.
     LiveSearch {
         query: String,
@@ -156,20 +170,14 @@ pub fn spawn_load(db: PathBuf, query: String, tx: Sender<LoadMsg>, generation: u
                 } else {
                     snap.files.len().to_string()
                 };
-                let plan_count = if snap.plan_truncated {
-                    format!("{} partial planned moves", snap.plan.len())
-                } else {
-                    format!("{} planned moves", snap.plan.len())
-                };
                 let _ = send_versioned(
                     &tx,
                     generation,
                     LoadMsg::Status(format!(
-                        "Loaded {} files · {} people · {} analyzed · {}",
+                        "Loaded {} files · {} people · {} analyzed",
                         file_count,
                         snap.people.len(),
                         snap.total_analyses,
-                        plan_count
                     )),
                 );
                 let _ = send_versioned(&tx, generation, LoadMsg::Done(Box::new(snap)));
@@ -245,13 +253,6 @@ pub(crate) fn load(
     );
     let (analyses, analyses_truncated, total_analyses) = load_analyses(&conn)?;
 
-    let _ = send_versioned(
-        tx,
-        generation,
-        LoadMsg::Status("Computing restructure plan…".into()),
-    );
-    let (plan, plan_truncated, plan_candidate_count) = compute_plan(&conn)?;
-
     // Duplicate verification is DEFERRED to run_deferred_dupes / LoadMsg::Dupes:
     // it live-reads up to 64 GiB off disk, and gating the whole snapshot's
     // first paint behind it blanked every tab for minutes on a real corpus.
@@ -267,9 +268,10 @@ pub(crate) fn load(
         dupes_truncated: false,
         dupe_candidate_count: 0,
         dupes_pending: true,
-        plan,
-        plan_truncated,
-        plan_candidate_count,
+        plan: Vec::new(),
+        plan_truncated: false,
+        plan_candidate_count: 0,
+        plan_pending: true,
         tags,
         snippets,
         total_files,
@@ -278,17 +280,42 @@ pub(crate) fn load(
     })
 }
 
-/// Run the bounded live duplicate verification AFTER the snapshot has painted
-/// and deliver it as [`LoadMsg::Dupes`]. Every caller that sends `Done` from a
-/// [`load`] result must follow with this, or the Cleanup tab stays pending.
+/// Plan the restructure preview, then run the bounded live duplicate
+/// verification, AFTER the snapshot has painted; deliver them as
+/// [`LoadMsg::Plan`] and [`LoadMsg::Dupes`]. Every caller that sends `Done`
+/// from a [`load`] result must follow with this, or the Restructure and
+/// Cleanup tabs stay pending.
 pub(crate) fn run_deferred_dupes(db: &Path, tx: &Sender<LoadMsg>, generation: u64) {
     begin_generation(generation);
     if ACTIVE_DUPE_GENERATION.load(Ordering::Acquire) != generation {
         return;
     }
     if !db.exists() {
+        let _ = send_versioned(tx, generation, LoadMsg::Plan(Box::default()));
         let _ = send_versioned(tx, generation, LoadMsg::Dupes(Box::default()));
         return;
+    }
+    let _ = send_versioned(
+        tx,
+        generation,
+        LoadMsg::Status("Computing restructure plan…".into()),
+    );
+    let preview = compute_plan(db);
+    if ACTIVE_DUPE_GENERATION.load(Ordering::Acquire) != generation {
+        return;
+    }
+    match preview {
+        Ok(preview) => {
+            let _ = send_versioned(tx, generation, LoadMsg::Plan(Box::new(preview)));
+        }
+        Err(e) => {
+            let _ = send_versioned(tx, generation, LoadMsg::Plan(Box::default()));
+            let _ = send_versioned(
+                tx,
+                generation,
+                LoadMsg::Error(format!("restructure plan failed: {e:#}")),
+            );
+        }
     }
     let _ = send_versioned(
         tx,
@@ -559,34 +586,77 @@ fn load_dupes_until(
     Ok((groups, partial || group_truncated, candidate_count))
 }
 
-/// Build a read-only restructure preview by feeding indexed file metadata into
-/// the engine's pure `restructure::classify` — the identical loader and rule
-/// cascade the desktop apps and CLI use. Read-only: nothing is moved.
-fn compute_plan(conn: &fileid_sqlite::Connection) -> Result<(Vec<PlanRow>, bool, i64)> {
-    let Some((root, candidate_count)) = library_root(conn)? else {
-        return Ok((Vec::new(), false, 0));
+/// The read-only restructure preview: the engine's `plan_restructure`, the planner behind the app's Organize Folders tab, run on the whole library. Nothing is moved.
+fn compute_plan(db: &Path) -> Result<PlanPreview> {
+    let conn = fileid_engine::db::open_read(db)?;
+    let Some((root, _)) = library_root(&conn)? else {
+        return Ok(PlanPreview::default());
     };
-    let mut stmt = conn.prepare(PLAN_FILES_BY_PATH_SQL)?;
-    let files = stmt
-        .query_map(params!["", "", ""], plan_row_to_file)?
-        .take(PLAN_CAP)
-        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
-    let plan = restructure::classify(&files, &root)
+    let plans = PlanDir::create()?;
+    let conn = std::sync::Arc::new(fileid_engine::util::sync::Mutex::new(conn));
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let planned = match plan_restructure(
+        &conn,
+        &root.to_string_lossy(),
+        true,
+        Some(&plans.0),
+        &cancel,
+    ) {
+        Ok(planned) => planned,
+        Err(PlanFailure::Root) => return Ok(PlanPreview::default()),
+        Err(failure) => fileid_engine::util::error::bail!("{failure}"),
+    };
+    let total = planned.total_moves.unwrap_or(planned.moves.len() as u64);
+    let plan = planned
+        .moves
         .into_iter()
-        .filter(|m| !m.is_noop())
+        .take(PLAN_CAP)
         .map(|m| PlanRow {
-            source: m.source.to_string_lossy().into_owned(),
-            destination: m
-                .destination
+            destination: Path::new(&m.destination)
                 .strip_prefix(&root)
-                .unwrap_or(&m.destination)
+                .unwrap_or(Path::new(&m.destination))
                 .to_string_lossy()
                 .into_owned(),
+            source: m.source,
             category: m.category,
-            confidence: m.confidence.as_str(),
+            confidence: match m.confidence.as_str() {
+                "auto" => "auto",
+                "ask" => "ask",
+                _ => "review",
+            },
         })
         .collect();
-    Ok((plan, candidate_count > PLAN_CAP as i64, candidate_count))
+    Ok(PlanPreview {
+        plan,
+        plan_truncated: total > PLAN_CAP as u64,
+        plan_candidate_count: i64::try_from(total).unwrap_or(i64::MAX),
+    })
+}
+
+/// A private folder for a paged plan, removed afterwards, so the preview never replaces the app's saved plan.
+struct PlanDir(PathBuf);
+
+impl PlanDir {
+    fn create() -> Result<Self> {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "fileid-tui-plan-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for PlanDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// Trim a long absolute path for one-line display: keep the last few segments.
@@ -772,80 +842,148 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+    fn catalog_in(dir: &Path) -> (PathBuf, fileid_sqlite::Connection) {
+        let db = dir.join("catalog.sqlite");
+        let conn = fileid_sqlite::Connection::open(&db).unwrap();
+        fileid_engine::db::migrations::apply(&conn).unwrap();
+        (db, conn)
+    }
+
     #[test]
     fn restructure_preview_marks_cap_and_uses_full_library_root() {
-        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
-        fileid_engine::db::migrations::apply(&conn).unwrap();
+        let dir = temp_dir("plan-cap");
+        let library = dir.join("library");
+        std::fs::create_dir_all(&library).unwrap();
+        let (db, mut conn) = catalog_in(&dir);
         let tx = conn.transaction().unwrap();
         for i in 0..5 {
-            insert_file(&tx, &format!("/library/a/old-{i}.txt"), (i + 1) as f64);
+            insert_file(
+                &tx,
+                &format!("{}/Downloads/old-{i}.txt", library.display()),
+                (i + 1) as f64,
+            );
         }
         for i in 0..PLAN_CAP {
-            insert_file(&tx, &format!("/library/b/recent-{i}.txt"), (i + 100) as f64);
+            insert_file(
+                &tx,
+                &format!("{}/misc/recent-{i}.txt", library.display()),
+                (i + 100) as f64,
+            );
         }
         tx.commit().unwrap();
 
         let (root, count) = library_root(&conn).unwrap().unwrap();
-        assert_eq!(root, PathBuf::from("/library"));
+        assert_eq!(root, library);
         assert_eq!(count, (PLAN_CAP + 5) as i64);
-        let (plan, truncated, candidates) = compute_plan(&conn).unwrap();
-        assert!(truncated);
-        assert_eq!(candidates, count);
-        assert!(!plan.is_empty());
+        drop(conn);
+        let preview = compute_plan(&db).unwrap();
+        assert!(preview.plan_truncated);
+        assert_eq!(preview.plan.len(), PLAN_CAP);
+        assert_eq!(preview.plan_candidate_count, count);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn restructure_preview_shows_full_relative_destinations_and_skips_files_already_in_place() {
-        let mut conn = fileid_sqlite::Connection::open_in_memory().unwrap();
-        fileid_engine::db::migrations::apply(&conn).unwrap();
-        let tx = conn.transaction().unwrap();
-        insert_file(&tx, "/library/a/x.txt", 1_700_000_000.0);
-        insert_file(&tx, "/library/b/y.txt", 1_700_000_000.0);
-        tx.commit().unwrap();
-        let (plan, _, _) = compute_plan(&conn).unwrap();
-        let destination = plan[0].destination.clone();
+        let dir = temp_dir("plan-relative");
+        let library = dir.join("library");
+        std::fs::create_dir_all(&library).unwrap();
+        let (db, conn) = catalog_in(&dir);
+        insert_file(
+            &conn,
+            &format!("{}/Downloads/x.txt", library.display()),
+            1_700_000_000.0,
+        );
+        insert_file(
+            &conn,
+            &format!("{}/misc/y.txt", library.display()),
+            1_700_000_001.0,
+        );
+        let preview = compute_plan(&db).unwrap();
+        let destination = preview.plan[0].destination.clone();
         let relative = std::path::Path::new(&destination);
         assert!(relative.is_relative(), "{destination}");
         assert!(relative.components().count() >= 3, "{destination}");
 
-        let in_place = std::path::Path::new("/library")
-            .join(relative)
-            .to_string_lossy()
-            .into_owned();
-        insert_file(&conn, &in_place, 1_700_000_000.0);
-        let (plan, _, _) = compute_plan(&conn).unwrap();
+        let in_place = library.join(relative).to_string_lossy().into_owned();
+        insert_file(&conn, &in_place, 1_700_000_002.0);
+        let preview = compute_plan(&db).unwrap();
         assert!(
-            plan.iter().all(|row| row.source != in_place),
+            preview.plan.iter().all(|row| row.source != in_place),
             "a file already at its destination is not a move"
         );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn restructure_preview_of_a_library_already_organized_under_its_scanned_folder_is_empty() {
-        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
-        fileid_engine::db::migrations::apply(&conn).unwrap();
-        let organized = "/library/Photos/2026/November";
+        let dir = temp_dir("plan-organized");
+        let library = dir.join("library");
+        std::fs::create_dir_all(&library).unwrap();
+        let (db, conn) = catalog_in(&dir);
+        let organized = library.join("Photos/2026/November");
         let november_2026 = 1_794_000_000.0;
         for name in ["a.jpg", "b.jpg"] {
             conn.execute(
                 "INSERT INTO files \
                  (path_text, path_hash, size_bytes, modified_at, scanned_at, kind, extension) \
                  VALUES (?1, ?2, 1, ?3, ?3, 'image', 'jpg')",
-                params![format!("{organized}/{name}"), name.len(), november_2026],
+                params![
+                    organized.join(name).to_string_lossy(),
+                    name.len(),
+                    november_2026
+                ],
             )
             .unwrap();
         }
         conn.execute(
-            "INSERT INTO library_roots(path, display, added_at) VALUES ('/library', '/library', 1)",
-            [],
+            "INSERT INTO library_roots(path, display, added_at) VALUES (?1, ?1, 1)",
+            params![library.to_string_lossy()],
         )
         .unwrap();
-        let (plan, _, _) = compute_plan(&conn).unwrap();
+        let preview = compute_plan(&db).unwrap();
         assert!(
-            plan.is_empty(),
+            preview.plan.is_empty(),
             "{:?}",
-            plan.iter().map(|row| &row.source).collect::<Vec<_>>()
+            preview
+                .plan
+                .iter()
+                .map(|row| &row.source)
+                .collect::<Vec<_>>()
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The preview is the app's plan: a folder the person named stays put, a dump folder is organized.
+    #[test]
+    fn restructure_preview_leaves_named_folders_alone() {
+        let dir = temp_dir("plan-respect");
+        let library = dir.join("library");
+        std::fs::create_dir_all(&library).unwrap();
+        let (db, conn) = catalog_in(&dir);
+        insert_file(
+            &conn,
+            &format!("{}/Family Trip/packing list.txt", library.display()),
+            1_700_000_000.0,
+        );
+        insert_file(
+            &conn,
+            &format!("{}/Taxes 2021/receipt scan.txt", library.display()),
+            1_700_000_001.0,
+        );
+        insert_file(
+            &conn,
+            &format!("{}/Downloads/report.txt", library.display()),
+            1_700_000_002.0,
+        );
+        let preview = compute_plan(&db).unwrap();
+        let sources: Vec<&str> = preview.plan.iter().map(|row| row.source.as_str()).collect();
+        assert_eq!(
+            sources,
+            [format!("{}/Downloads/report.txt", library.display())],
+            "{sources:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

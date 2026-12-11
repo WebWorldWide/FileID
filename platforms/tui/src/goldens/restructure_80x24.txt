@@ -1,6 +1,6 @@
 |FileID   1 Lib   2 Ppl   3 Clean   4 Analyze   5 Tidy   6 Set                   |
 |────────────────────────────────────────────────────────────────────────────────|
-|Suggested tidy-up — read-only preview, nothing moves.   PARTIAL newest 3000/3005|
+|Suggested tidy-up — read-only preview, nothing moves.   FIRST 3000/3005 MOVES   |
 |┌ Suggested moves ─────────────────────────────────────────────────────────────┐|
 |│  ● Photos file_014_東 京 .jpg             → Photos/2026/September/file_014_東 京 │|
 |│  ● Photos file_015_東 京 .jpg             → Photos/2026/September/file_015_東 京 │|
