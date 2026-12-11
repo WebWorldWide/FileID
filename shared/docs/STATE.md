@@ -1,5 +1,28 @@
 # FileID — State
 
+## 2026-12-11 — File Tools photo export memory bounded at 1.5 GB; Swift bulk-wait test (`agent/export-swift`)
+
+- **Limit.** A photo export now stays under 1.5 GB of footprint, engine plus HEIC worker. The caps that hold it are checked at preview, in plain words, instead of failing at export with "image exceeds a limit": JPEG/PNG over 100 MP or over 65,536 px a side ("Photos over 100 megapixels are too large…"); a PNG or progressive JPEG whose decoder buffers would pass 512 MiB ("This photo is too large for File Tools to open…"; a 90 MP RGB PNG passed preview and then failed); a HEIC over the platform decoder's cap (128 MP macOS, 50 MP Windows/Linux), which used to fail at export as "couldn't read this photo".
+- **Less memory, same bytes.** `fileid-image` writes PNG and TIFF to the output file as they are encoded (the compressed stream goes out in 1 MiB IDAT chunks; TIFF no longer copies the frame), and `check_limits` runs a decoder's size checks from the header. A JPEG export of an opaque photo skips the RGBA copy. Every output in the runs below is byte-identical to the old engine's.
+- **Measured** (`exportmem.py` in scratch: fresh engine per export over IPC, peak `phys_footprint` from `proc_pid_rusage`, workers polled every 5 ms; synthetic gradient and incompressible-noise images; max edge 8,192). Engine peak MB, old → new:
+
+  | Export | Old | New |
+  |---|---|---|
+  | 67 MP noise PNG → PNG | 1,571 | 1,097 |
+  | 88 MP noise PNG → PNG / TIFF / JPEG | 1,432 / 1,535 / 1,093 | 1,280 / 1,022 / 836 |
+  | 100 MP noise JPEG → PNG / TIFF / JPEG | 1,291 / 1,117 / 903 | 864 / 861 / 648 |
+  | 100 MP JPEG → JPEG / PNG | 633 / 961 | 463 / 803 |
+  | 48 MP HEIC → PNG (worker 590) | 855 (sum 869) | 540 (sum 626) |
+  | 128 MP HEIC → JPEG (4,096 px; worker 226) | 93 | 51 |
+  | 30,000×4,000 HEIC (worker 104); 60,000×1,600 JPEG | 63; 335 | 54; 329 |
+  | 99 MP (30,000×3,300) PNG | fails at export: "image exceeds a limit: image allocation" | refused at preview |
+
+  128 MP and 30,000×4,000 JPEG/PNG were already refused (over 100 MP). HEICs over 50 MP export at 4,096 px.
+- **Speed** (6 alternating pairs, load 3–12, median s old → new): 12 MP JPEG→2,048 0.183 → 0.174; 24 MP→4,096 0.417 → 0.386; 48 MP JPEG→8,192 0.837 → 0.708; 24 MP→PNG 4,096 2.099 → 2.103 (3 of 6 faster); 12 MP HEIC 0.449 → 0.426; 48 MP HEIC→8,192 1.038 → 0.904.
+- **Swift.** The whole `platforms/apple` package builds (`swift build`, 110 s; SwiftPM fetched its pinned packages from its local cache) and `swift test` passes: 726 tests in 186 suites. New `BulkResultDecodeFailureTests`: a waiter ends at once on `command_decode_failed` with its own `commandID`, and keeps waiting through another id's, an id-less one and a different error kind, then takes its result. With the `failBulkResultWaiters` line removed the first test fails (63 s, its 60 s timeout). `EngineClient.swift` unchanged.
+- **Digest-locked files** (refreshed in `check_runtime_egress.py`; only constants made visible, no URL, socket, HTTP client or process launch): `shell/mod.rs` (`heic::MAX_SOURCE_PIXELS` made `pub(crate)` on macOS, added on Linux), `shell/heic.rs` (Windows cap lifted to a module constant).
+- **Checks.** Engine fmt, clippy (plain, `apple-adapters`, `x86_64-apple-darwin`, CI flags), `cargo test --all-targets` (2,276 passed); `fileid-image` fmt, clippy (host, `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`), tests; Swift build and test; AGENT_RULES gates; privacy scan of the stripped engine. Windows `heic.rs` is checked by reading only.
+
 ## 2026-12-11 — CLI back under its size before the shared planner; TUI and engine smaller too (`agent/cli-size`)
 
 - **Sizes** (stripped release, remap config, Apple Silicon, all built here). CLI: 5,628,632 B before `agent/data-safety`, 6,075,368 B after, 5,612,696 B now. TUI: 4,950,232 → 5,446,920 → 5,017,248 B (still 67 KB over its pre-data-safety size; the planner it now links is 312 KB of code). Engine: 13,539,216 → 13,473,136 B.

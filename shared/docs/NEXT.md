@@ -24,7 +24,7 @@ SFace (Apache-2.0, 128-d) cannot separate look-alike family members, so large pe
 - [x] **HEIC panoramas over 50 MP, preview-less DNGs, File Tools HEIC/RAW export, undecodable-command error ids** (2026-12-11, `agent/formats-errors`, `STATE.md`). Left open:
   - [x] Preview-less RAW rows now read "This RAW photo holds only sensor data and no preview FileID can read; open it in a RAW editor to see it" (`NO_RAW_PREVIEW_MESSAGE`, mapped from `decode::NoRawPreview` in `pipeline/tagging.rs`; test `a_raw_without_a_preview_is_not_called_unreadable`).
   - [ ] Windows WIC and Linux `heif-dec` still refuse HEICs over 50 MP; give them the same 4,096 px scaled decode up to 128 MP.
-  - [ ] Build and click the Swift and WinUI bulk-wait change (fails on `command_decode_failed` with a matching `commandID`); compiled only as far as `FileIDShared` and the C# schema project.
+  - [ ] Click the Swift and WinUI bulk-wait change (fails on `command_decode_failed` with a matching `commandID`). Swift: the app package builds and `swift test` passes with `BulkResultDecodeFailureTests` (2026-12-11, `agent/export-swift`); WinUI still compiled only as far as the C# schema project.
   - [ ] Other client waits keyed by a request id (catalog, tools) rely on the engine's per-request replies; key any new timed wait by `commandID` too.
 - [x] **CLI `restructure` ignored the respect stage** (found by `agent/e2e-main`; fixed 2026-12-11, `agent/data-safety`). The CLI and TUI plan through the engine's `plan_restructure`; same moves as `planRestructure` on an Adlon copy.
 - [x] **Rename plus copy before a rescan** (found by `agent/e2e-main`; fixed 2026-12-11, `agent/data-safety`). Moved rows are claimed per path and a copy's hash-only heal waits for the walk. A forced rescan still has no move claims.
@@ -100,7 +100,9 @@ Done items are in `STATE.md` (2026-11-17). Tester report with repros: `~/FileIDD
 - [ ] **Owner decisions:**
   - **PT-12 (decided 2026-11-19):** a root whose folders are already well organised plans nothing; FileID never renames the folder you chose. The plan must say so in plain words (polish round).
   - **PT-18:** the real `~/.Trash` went from 2 items to 0 at 12:54 on 2026-11-17. No FileID code empties the Trash and every test used a test Trash root. Did the owner empty it?
-- [ ] **Photo export near 100 MP:** memory not measured (decoded RGB ~300 MB plus an RGBA copy).
+- [x] **Photo export near 100 MP** (2026-12-11, `agent/export-swift`, `STATE.md`): bound 1.5 GB engine plus HEIC worker; worst measured 1.28 GB (was 1.57 GB); oversized photos refused at preview in plain words.
+  - [ ] HEICs over 50 MP export at 4,096 px on the long edge even when 8,192 is chosen (the worker's scaled decode). Ask the worker for the export edge instead if owners want full-size panorama exports.
+  - [ ] What is left of the PNG-to-PNG peak is the filtered-row copy and malloc's cache of freed frames; filtering rows into the deflate stream would remove ~270 MB more at 67 MP.
 - [ ] **PT-9 limits:** Trash batches from builds before 2026-11-17 carry no library root, so after Start over they still cannot be put back from FileID (Finder works).
 - [ ] **PT-6:** the reader backoff is tested with stub readers only; confirm on the real hosted reader with owed careful reads (the first scan in a process can still wait up to 180 s while the reader warms).
 - [ ] **PT-16/PT-19 (not reproduced):** a hosted clean shutdown after a kill -9 restart needed a kill; one Swift Organize plan returned 0 moves once, then 3 every time.

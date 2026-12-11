@@ -779,12 +779,18 @@ mod tests {
             out
         };
         // 9,500 × 9,500 RGB under the pixel cap: 271 MB of filtered rows plus a 271 MB frame is over 512 MiB.
-        let limits = Limits { max_pixels: 100_000_000, ..Limits::default() };
+        let limits = Limits {
+            max_pixels: 100_000_000,
+            ..Limits::default()
+        };
         let refused = Err(Error::LimitExceeded("image allocation"));
         assert_eq!(crate::check_limits(&png(9500, 9500), &limits), refused);
         assert_eq!(decode(&png(9500, 9500), &limits).err(), refused.err());
         assert_eq!(crate::check_limits(&png(9000, 9000), &limits), Ok(()));
-        assert_eq!(crate::check_limits(&png(10_001, 10_000), &limits), Err(Error::LimitExceeded("image pixel count")));
+        assert_eq!(
+            crate::check_limits(&png(10_001, 10_000), &limits),
+            Err(Error::LimitExceeded("image pixel count"))
+        );
     }
 
     #[test]

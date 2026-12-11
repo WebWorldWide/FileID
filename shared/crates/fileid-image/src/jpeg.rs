@@ -416,10 +416,16 @@ mod tests {
             out.extend([0xFF, 0xD9]);
             out
         };
-        let limits = Limits { max_pixels: 100_000_000, ..Limits::default() };
+        let limits = Limits {
+            max_pixels: 100_000_000,
+            ..Limits::default()
+        };
         // 10,000 × 10,000: a 300 MB frame fits in 512 MiB, but 1,252² blocks × 3 components × 128 bytes do not.
         assert_eq!(crate::check_limits(&frame(0xC0, 10_000, 10_000), &limits), Ok(()));
-        assert_eq!(crate::check_limits(&frame(0xC2, 10_000, 10_000), &limits), Err(Error::LimitExceeded("JPEG size")));
+        assert_eq!(
+            crate::check_limits(&frame(0xC2, 10_000, 10_000), &limits),
+            Err(Error::LimitExceeded("JPEG size"))
+        );
         assert_eq!(crate::check_limits(&frame(0xC2, 8_000, 8_000), &limits), Ok(()));
     }
 

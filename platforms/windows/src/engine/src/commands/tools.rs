@@ -970,9 +970,9 @@ fn run_action(
     Ok(result)
 }
 
-/// Camera originals reach ~61 MP. With these caps, the 8,192 px output bound and the 128 MP HEIC worker cap, an export
-/// peaks under 1.3 GB of footprint (DECISIONS 2026-12-11): 100 MP is a 300 MB RGB8 frame, and 512 MiB bounds the
-/// decoder's own buffers (a PNG's filtered rows plus its frame, a progressive JPEG's coefficients).
+/// Camera originals reach ~61 MP. These caps, the 8,192 px output bound and the HEIC decoder's cap keep an export under
+/// 1.5 GB of footprint (DECISIONS 2026-12-11): 100 MP is a 300 MB RGB8 frame, and 512 MiB bounds the decoder's own
+/// buffers (a PNG's filtered rows plus its frame, a progressive JPEG's coefficients).
 const PHOTO_MAX_PIXELS: u64 = 100_000_000;
 const PHOTO_LIMITS: Limits = Limits {
     max_width: 65536,
