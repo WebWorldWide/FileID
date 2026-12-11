@@ -1,5 +1,11 @@
 # FileID — State
 
+## 2026-12-10 — TLS pinning escape hatch removed (`agent/drop-tls-hatch`)
+
+- `FILEID_DISABLE_TLS_PINNING` and `fileid-http`'s `TrustRoots::system()` are gone; model downloads trust only the 11 pinned roots, and a client given no roots trusts none (fail closed). Owner decision; `ring` and `rustls` stay.
+- `rustls-native-certs` left every product, taking schannel and windows-sys 0.61 (Windows), openssl-probe (Linux), and security-framework, core-foundation and bitflags (macOS). Linked third-party crates for engine, CLI and TUI: 22 → 19 on Windows, 13 → 11 on Linux, 17 → 11 on macOS; GTK 47 → 45. Lockfiles 49 → 40 packages; notices 119 → 109 crates.
+- `downloader.rs` digest refreshed in `check_runtime_egress.py`. Windows and WSL gates green (engine 2,201 / 2,237 tests); macOS checked through `cargo tree` only; no live handshake against Hugging Face.
+
 ## 2026-12-10 — Windows and Linux apps seen on screen; integration of the hardware pass (`agent/integration`)
 
 First run of WinUI on the Windows dev PC since 2026-11-12 (Ryzen 9 9900X, Windows 11 26300, 180 % scale; .NET SDK 10.0.116 and VS 2022 Build Tools MSBuild 17.14, as in CI) and of GTK under WSL2 Ubuntu 24.04 with Xvfb and DejaVu Sans. Synthetic corpus only (`gen-corpus.ps1`, 5,000 files), isolated state roots, no models installed or downloaded.
