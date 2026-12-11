@@ -383,7 +383,7 @@ impl Drop for ReadAhead {
     }
 }
 
-/// Reads `body` into `shared` until it ends, fails or the caller goes away. A finished connection goes back to the pool only if the caller was still there when the end was recorded, so a dropped response can never shut down a pooled socket.
+/// Reads `body` into `shared` until it ends, fails or the caller goes away. A finished connection goes back to the pool only if the caller was still there once the abort was disarmed, so a dropped response can never shut down a pooled socket. It goes back before the end is reported, so a request sent right after the last piece finds it in the pool.
 fn read_ahead(mut body: Body, shared: &Shared) {
     struct EndOnExit<'a>(&'a Shared);
     impl Drop for EndOnExit<'_> {
@@ -419,12 +419,14 @@ fn read_ahead(mut body: Body, shared: &Shared) {
             }
             Ok(_) => {
                 let caller_gone = pipe.caller_gone;
-                pipe.end = End::Finished;
                 pipe.abort = None;
-                shared.wake(pipe);
                 if !caller_gone {
+                    drop(pipe);
                     body.release();
+                    pipe = shared.lock();
                 }
+                pipe.end = End::Finished;
+                shared.wake(pipe);
                 return;
             }
             Err(error) => {

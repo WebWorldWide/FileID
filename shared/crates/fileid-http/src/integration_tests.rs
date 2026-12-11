@@ -55,6 +55,22 @@ async fn sequential_requests_share_one_connection() {
     assert_eq!(server.stats.requests.load(Ordering::SeqCst), 4);
 }
 
+/// A body too large for the first read goes through the read-ahead thread, which must put the connection back in the
+/// pool before it reports the end; otherwise the next request can find the pool empty and open a second connection.
+#[fileid_rt::test]
+async fn sequential_read_ahead_bodies_share_one_connection() {
+    let data = sample(1 << 20);
+    let server = TestServer::https(file_handler(data.clone())).await;
+    let client = trusting_test_ca().build().unwrap();
+    for _ in 0..32 {
+        let body = read_all(client.get(&server.url("/")).send().await.unwrap())
+            .await
+            .unwrap();
+        assert_eq!(body.len(), data.len());
+    }
+    assert_eq!(server.stats.connections.load(Ordering::SeqCst), 1);
+}
+
 #[fileid_rt::test]
 async fn a_connection_closed_by_the_server_is_not_reused() {
     let server = TestServer::https(|_| Reply::new(200, "ok").closing()).await;

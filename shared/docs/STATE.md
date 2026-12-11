@@ -1,5 +1,9 @@
 # FileID — State
 
+## 2026-12-11 — fileid-http: a finished read-ahead body returns its connection before reporting the end
+
+Main's Linux CI failed `sequential_requests_share_one_connection` (2 connections for 4 requests) after `agent/http-stream` merged. The read-ahead thread recorded the end of a body and woke the caller before it put the connection back in the pool, so a request sent at once could find the pool empty and dial again. On macOS a 2-byte body arrives with the head and never starts the read-ahead thread, which is why it passed there. The thread now disarms the abort, returns the connection and only then reports the end. New test `sequential_read_ahead_bodies_share_one_connection` (32 sequential 1 MiB bodies, one connection): under load it failed 21 of 300 runs on the old code and 0 of 300 with the fix. fileid-http 71 tests pass; gates pass; no digest-locked file changed.
+
 ## 2026-12-10 — Scan with models: peak footprint −15%, wall −4%, CPU −3% (`agent/model-footprint`)
 
 - **Where the GB went** (plain engine, isolated scan of a 289-file Adlon copy with every fileid-nn model installed; `heap`/`malloc_history` with MallocStackLogging 45 s in, 4.0 GB footprint). Weights are loaded once per model and shared by every session (`inference.rs` compiled-model cache), not copied per worker and not widened: RAM++ keeps its f16 weights half (627 MB packed + a 228 MB f32 label table), MobileCLIP 341 MB, CLIP text 152 MB + 96 MB of constants, BGE 54 MB. The rest: per-thread GEMM packing scratch grown to the largest product and kept by every pool thread (552 MB in 20 blocks), decoded frames waiting for RAM++ (the 768 MB read-ahead was always full), JPEG decoder buffers (477 MB, `fileid-jpeg`, not touched), HEIC worker replies (209 MB), and about 1.1 GB of freed blocks in malloc's large cache, mostly fileid-nn: every RAM++ run allocated and freed 680 blocks (2.2 GB), and loading a model held each weight unpacked next to its panels.
