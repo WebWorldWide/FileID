@@ -10,7 +10,7 @@
 #   1  — one or more assertions failed
 #   2  — environment / build / engine-IPC problem
 #
-# For "run against my real library" use scripts/iterate_truenas.sh.
+# Runs against a real library use a personal script kept out of the repo.
 
 set -uo pipefail
 

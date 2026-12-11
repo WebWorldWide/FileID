@@ -96,12 +96,6 @@ pub struct MatroskaFile {
     pub packets: Vec<PacketRef>,
 }
 
-impl MatroskaFile {
-    pub fn track(&self, number: u64) -> Option<&TrackInfo> {
-        self.tracks.iter().find(|t| t.number == number)
-    }
-}
-
 struct Source<R> {
     inner: BufReader<R>,
     pos: u64,
