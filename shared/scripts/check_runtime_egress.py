@@ -55,7 +55,6 @@ RAW_NETWORK_FILES = {
     "platforms/windows/src/engine/src/commands/video_export.rs",
     "platforms/windows/src/engine/src/server.rs",
     "platforms/apple/app/Sources/FileID/Database/ThumbnailService.swift",
-    "platforms/apple/shared/Sources/FileIDShared/CLIPTokenizer.swift",
     "platforms/apple/shared/Sources/FileIDModelInfo/ModelLicenseAcceptance.swift",
     "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift",
     "platforms/apple/app/Sources/FileID/EngineClient.swift",
@@ -114,7 +113,6 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/apple/app/Sources/FileID/EngineClient.swift": "05c13b3a53af06760ee4184e6a693c977cb1addd789e1fa891a91b47b7d88643",
   "platforms/apple/app/Sources/FileID/Services/CLIPModelInstaller.swift": "9151ff97915cc4b9e6bf6422b084ed111c007babf03626ac31f83f3ff1822774",
   "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift": "2f215917fa9b8ac093e599c621ebc0401b269eb176c7969d9d0920b5897d8dc4",
-  "platforms/apple/shared/Sources/FileIDShared/CLIPTokenizer.swift": "9b72456409801e961e1a931fe064c807396da0edc01d77162af53d6b7940f51c",
   "platforms/apple/shared/Sources/FileIDModelInfo/ModelLicenseAcceptance.swift": "371c99d32a06dee16f7f80a1f3841fdf3307b8bce2f9112313a225448335329a",
   "platforms/linux/src/app/src/engine_client.rs": "b7e3e1e057d68889b83cca9c3a68157a786cb3db8386ced9156e2a97169220d0",
   "platforms/linux/src/app/src/tabs/settings.rs": "a578ddd87e7eb0e1c038590b1e7f66c008ab9e751b9cf1b0e4466744602ea675",
@@ -493,7 +491,6 @@ def source_boundary_violations(root: Path) -> list[str]:
             failures.append(f"{relative}: network download sink is outside the reviewed caller inventory")
     local_data_inventory = {
         "platforms/apple/app/Sources/FileID/Database/ThumbnailService.swift": 1,
-        "platforms/apple/shared/Sources/FileIDShared/CLIPTokenizer.swift": 2,
         "platforms/apple/shared/Sources/FileIDModelInfo/ModelLicenseAcceptance.swift": 2,
         "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift": 1,
     }

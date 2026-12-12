@@ -332,7 +332,6 @@ class RuntimeEgressTests(unittest.TestCase):
             "platforms/windows/src/engine/src/commands/video_export.rs",
             "platforms/windows/src/engine/src/server.rs",
             "platforms/apple/app/Sources/FileID/Database/ThumbnailService.swift",
-            "platforms/apple/shared/Sources/FileIDShared/CLIPTokenizer.swift",
             "platforms/apple/shared/Sources/FileIDModelInfo/ModelLicenseAcceptance.swift",
             "platforms/apple/shared/Sources/FileIDVLMCore/DeepAnalyze.swift",
             "platforms/apple/app/Sources/FileID/EngineClient.swift",

@@ -552,7 +552,7 @@ struct AppCLIPTextSessionTests {
         #expect(files.count > 20)
         for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)
-            for forbidden in ["CLIPTextEncoder", "CLIPTokenizer.shared", "ORTSession(", "ORTPrivacy", "OnnxRuntimeBindings"] {
+            for forbidden in ["CLIPTextEncoder", "CLIPTokenizer", "ORTSession(", "ORTPrivacy", "OnnxRuntimeBindings"] {
                 #expect(!text.contains(forbidden), "\(file.lastPathComponent) uses \(forbidden)")
             }
         }
