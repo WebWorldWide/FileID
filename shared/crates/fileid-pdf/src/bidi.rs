@@ -67,10 +67,12 @@ pub fn visual_to_logical(line: &str, base: Base) -> String {
     if line.is_ascii() {
         return line.to_string();
     }
-    if !line
-        .chars()
-        .any(|c| matches!(class_of(c), BidiClass::RightToLeft | BidiClass::ArabicLetter))
-    {
+    if !line.chars().any(|c| {
+        matches!(
+            class_of(c),
+            BidiClass::RightToLeft | BidiClass::ArabicLetter
+        )
+    }) {
         return line.to_string();
     }
     let mut chars: Vec<char> = line.chars().collect();

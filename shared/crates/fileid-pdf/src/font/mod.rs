@@ -119,7 +119,11 @@ impl Font {
                     if len == 1 && code == 32 {
                         adv.single_byte_spaces += 1;
                     }
-                    if self.to_unicode.as_ref().is_some_and(|m| m.push_unicode(code, out)) {
+                    if self
+                        .to_unicode
+                        .as_ref()
+                        .is_some_and(|m| m.push_unicode(code, out))
+                    {
                         continue;
                     }
                     if let Some(ch) = c.collection_text.and_then(|t| collection_char(t, cid)) {

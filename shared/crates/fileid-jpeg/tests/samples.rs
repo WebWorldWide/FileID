@@ -184,14 +184,11 @@ fn baseline_subsampling_and_restarts_match_full_decode_across_skipped_strips() {
             } else {
                 vec![full.height - 1]
             };
-            let sampled =
-                decode_samples(data, scale, &limits, Orientation::Upright, &xs, &ys).unwrap();
+            let sampled = decode_samples(data, scale, &limits, Orientation::Upright, &xs, &ys).unwrap();
             let mut want = Vec::new();
             for &y in &ys {
                 for &x in &xs {
-                    want.extend_from_slice(
-                        &full.pixels[(y as usize * full.width as usize + x as usize) * c..][..c],
-                    );
+                    want.extend_from_slice(&full.pixels[(y as usize * full.width as usize + x as usize) * c..][..c]);
                 }
             }
             assert_eq!(sampled.pixels, want, "{target} {scale:?}");

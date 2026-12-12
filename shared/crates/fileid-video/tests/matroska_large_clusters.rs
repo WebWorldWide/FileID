@@ -204,15 +204,19 @@ fn synthetic_mkv_with_unreadable_cluster(
         &element(&[0x42, 0x82], b"matroska"),
     );
     // Unknown-size Segment so the declared 28 GiB cluster does not need to exist in the buffer.
-    file.extend(&[0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+    file.extend(&[
+        0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    ]);
     file.extend(segment);
     file
 }
 
 #[test]
 fn matroska_header_probe_stops_at_first_cluster_and_reports_audio_and_roll() {
-    let with_audio = synthetic_mkv_with_unreadable_cluster(Some(7_200_000.0), true, Some(-90.0), false);
-    let header = fileid_video::demux::matroska::probe_headers(Cursor::new(with_audio.clone())).unwrap();
+    let with_audio =
+        synthetic_mkv_with_unreadable_cluster(Some(7_200_000.0), true, Some(-90.0), false);
+    let header =
+        fileid_video::demux::matroska::probe_headers(Cursor::new(with_audio.clone())).unwrap();
     assert_eq!(header.container, fileid_video::Container::Matroska);
     assert_eq!(header.track.codec, Codec::Hevc);
     assert_eq!((header.track.width, header.track.height), (3840, 2160));
@@ -228,7 +232,8 @@ fn matroska_header_probe_stops_at_first_cluster_and_reports_audio_and_roll() {
 
     let silent_unknown_cluster =
         synthetic_mkv_with_unreadable_cluster(Some(123_456.0), false, None, true);
-    let header = fileid_video::demux::matroska::probe_headers(Cursor::new(silent_unknown_cluster)).unwrap();
+    let header =
+        fileid_video::demux::matroska::probe_headers(Cursor::new(silent_unknown_cluster)).unwrap();
     assert_eq!(header.track.duration_ns, Some(123_456_000_000));
     assert_eq!(header.roll_degrees, 0.0);
     assert!(!header.has_audio);

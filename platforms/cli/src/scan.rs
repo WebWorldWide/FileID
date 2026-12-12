@@ -585,9 +585,8 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
                     || prior.path_search.as_deref() != Some(path_search.as_ref())
                     || prior.name_sort != name_sort
             });
-            let heal_keys = needs_key_heal.then(|| {
-                (path_hash, path_search.into_owned(), name_sort)
-            });
+            let heal_keys =
+                needs_key_heal.then(|| (path_hash, path_search.into_owned(), name_sort));
             batch.push(ScanRecord::Seen {
                 path_text,
                 file_ref,
@@ -1070,7 +1069,8 @@ mod tests {
         run(&ctx, &root, false).unwrap();
 
         let meta = std::fs::metadata(&path).unwrap();
-        let current_ref = fileid_engine::platform::file_ref_from_metadata(&path, &meta).unwrap_or(0);
+        let current_ref =
+            fileid_engine::platform::file_ref_from_metadata(&path, &meta).unwrap_or(0);
         let synthetic_prior_ref = (current_ref ^ 0x55aa_55aa) as i64;
         let modified = system_time_to_unix(meta.modified().ok()).unwrap();
         {
@@ -1284,7 +1284,10 @@ mod tests {
                     row.get(0)
                 })
                 .unwrap();
-            assert_eq!(updates, 0, "unchanged rescan must not fire path_search UPDATE trigger");
+            assert_eq!(
+                updates, 0,
+                "unchanged rescan must not fire path_search UPDATE trigger"
+            );
 
             // Legacy row with missing name_sort gets healed once.
             conn.execute("UPDATE files SET name_sort = ''", []).unwrap();

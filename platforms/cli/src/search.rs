@@ -178,7 +178,10 @@ fn has_files_search_fts(conn: &fileid_sqlite::Connection) -> bool {
 }
 
 fn trigram_path_query(normalized_lower: &str) -> String {
-    format!("path_search : \"{}\"", normalized_lower.replace('"', "\"\""))
+    format!(
+        "path_search : \"{}\"",
+        normalized_lower.replace('"', "\"\"")
+    )
 }
 
 fn collect_filename(
@@ -588,17 +591,17 @@ mod tests {
         };
 
         for query in [
-            "a",               // < 3 chars
-            "ab",              // < 3 chars
-            "東京",            // 2 Unicode chars (6 UTF-8 bytes) -> must use LIKE fallback
-            "東京タ",          // 3 Unicode chars -> uses trigram index
-            "beach",           // >= 3 chars, case-insensitive, must NOT match vlm_description-only row 2
-            "SUNSET",          // uppercase
-            "report_2023",     // underscore literal
-            "50%off",          // percent literal
-            "say \"hi\"",      // embedded double quotes
-            "caf\u{e9}",       // NFC accented
-            "CAFE\u{301}",     // NFD accented uppercase
+            "a",           // < 3 chars
+            "ab",          // < 3 chars
+            "東京",        // 2 Unicode chars (6 UTF-8 bytes) -> must use LIKE fallback
+            "東京タ",      // 3 Unicode chars -> uses trigram index
+            "beach", // >= 3 chars, case-insensitive, must NOT match vlm_description-only row 2
+            "SUNSET", // uppercase
+            "report_2023", // underscore literal
+            "50%off", // percent literal
+            "say \"hi\"", // embedded double quotes
+            "caf\u{e9}", // NFC accented
+            "CAFE\u{301}", // NFD accented uppercase
         ] {
             let mut hits = BTreeMap::new();
             collect_filename(&conn, query, 50, &mut hits).unwrap();
