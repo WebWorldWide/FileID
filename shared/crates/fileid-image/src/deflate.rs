@@ -415,10 +415,14 @@ fn write_stored(writer: &mut BitWriter, raw: &[u8], last: bool) {
     }
 }
 
-/// Raw deflate stream of `data`.
-pub(crate) fn deflate(data: &[u8]) -> Vec<u8> {
+/// Compressed bytes held before [`deflate_to`] hands them on.
+const FLUSH_BYTES: usize = 1 << 20;
+
+/// The raw deflate stream of `data`, handed to `sink` in pieces of about a mebibyte so that a large image's compressed
+/// copy is never held whole.
+pub(crate) fn deflate_to(data: &[u8], sink: &mut dyn FnMut(&[u8])) {
     let mut writer = BitWriter {
-        out: Vec::with_capacity(data.len() / 2 + 64),
+        out: Vec::with_capacity((data.len() / 2).min(FLUSH_BYTES) + 64 * 1024),
         buffer: 0,
         count: 0,
     };
@@ -440,8 +444,7 @@ pub(crate) fn deflate(data: &[u8]) -> Vec<u8> {
                 at += 1;
                 pending = Some(next);
                 if symbols.len() >= BLOCK_SYMBOLS {
-                    write_block(&mut writer, &symbols, &data[block_start..at], false);
-                    symbols.clear();
+                    end_block(&mut writer, &mut symbols, &data[block_start..at], sink);
                     block_start = at;
                 }
                 continue;
@@ -464,21 +467,30 @@ pub(crate) fn deflate(data: &[u8]) -> Vec<u8> {
             at += 1;
         }
         if symbols.len() >= BLOCK_SYMBOLS {
-            write_block(&mut writer, &symbols, &data[block_start..at], false);
-            symbols.clear();
+            end_block(&mut writer, &mut symbols, &data[block_start..at], sink);
             block_start = at;
         }
     }
     write_block(&mut writer, &symbols, &data[block_start..], true);
     writer.align();
-    writer.out
+    sink(&writer.out);
 }
 
-pub(crate) fn zlib(data: &[u8]) -> Vec<u8> {
-    let mut out = vec![0x78, 0x5E];
-    out.extend_from_slice(&deflate(data));
-    out.extend_from_slice(&adler32(data).to_be_bytes());
-    out
+/// A full non-final block, handing the compressed bytes on once a mebibyte has gathered.
+fn end_block(writer: &mut BitWriter, symbols: &mut Vec<Symbol>, raw: &[u8], sink: &mut dyn FnMut(&[u8])) {
+    write_block(writer, symbols, raw, false);
+    symbols.clear();
+    if writer.out.len() >= FLUSH_BYTES {
+        sink(&writer.out);
+        writer.out.clear();
+    }
+}
+
+/// The zlib stream of `data` (header, deflate, Adler-32), handed to `sink` in pieces.
+pub(crate) fn zlib_to(data: &[u8], sink: &mut dyn FnMut(&[u8])) {
+    sink(&[0x78, 0x5E]);
+    deflate_to(data, sink);
+    sink(&adler32(data).to_be_bytes());
 }
 
 pub(crate) fn adler32(data: &[u8]) -> u32 {
@@ -553,6 +565,30 @@ mod tests {
         let (out, finished) = fileid_zip::inflate(stream, size).unwrap();
         assert!(finished);
         out
+    }
+
+    fn deflate(data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        deflate_to(data, &mut |bytes| out.extend_from_slice(bytes));
+        out
+    }
+
+    #[test]
+    fn a_stream_over_a_mebibyte_is_handed_on_in_pieces_that_join_into_one_stream() {
+        let mut state = 0x9E37_79B9u32;
+        let data: Vec<u8> = (0..3 << 20)
+            .map(|i| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                if i % 4096 < 2048 { state as u8 } else { (i / 4096) as u8 }
+            })
+            .collect();
+        let mut pieces = Vec::new();
+        deflate_to(&data, &mut |bytes| pieces.push(bytes.to_vec()));
+        assert!(pieces.len() > 1, "{} pieces", pieces.len());
+        assert!(pieces.iter().all(|piece| piece.len() < 2 * FLUSH_BYTES));
+        assert_eq!(inflate(&pieces.concat(), data.len()), data);
     }
 
     #[test]

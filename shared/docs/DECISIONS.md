@@ -6321,6 +6321,17 @@ Owner decision: no Win2D and no unused WebView2 in the Windows app.
 
 **Not taken.** Feature-gating the semantic passes out of the CLI/TUI (plans would differ). `#[inline(never)]` on respect-stage helpers (text 1.5 KB smaller, unwind tables as much bigger).
 
+## 2026-12-11 — File Tools photo export: a 1.5 GB bound, held by caps checked at preview (`agent/export-swift`)
+
+**Context.** Export decoded photos up to 100 MP (JPEG/PNG) and HEICs up to 128 MP (macOS worker) but its memory was never measured. Measured over IPC on synthetic images, the worst case was 1.57 GB (67 MP incompressible PNG to an 8,192 px PNG); a 90–100 MP RGB PNG passed preview and then failed at export with "image exceeds a limit: image allocation"; a HEIC over the decoder's cap failed as "couldn't read this photo".
+
+**Decision.**
+- Bound: 1.5 GB of footprint, engine plus HEIC worker, for any photo export. It fits beside the app on a 16 GB Mac and is about what a 100 MP decode plus an 8,192 px output frame and its PNG filter rows need. Worst measured after this change: 1.28 GB (88 MP noise PNG to PNG).
+- Held by refusing at preview, not by streaming the decode: over 100 MP or 65,536 px a side; a PNG or progressive JPEG whose decoder buffers pass 512 MiB (`fileid_image::check_limits`, the decoder's own header checks; a progressive JPEG's coefficients are counted as if every component were full size, so a few 4:2:0 ones between 89 and 100 MP that would decode are refused); a HEIC over the platform decoder's cap. The output is never larger than 8,192 px, so the frames after decode are bounded by that.
+- Lowered the encode side without changing a byte: PNG and TIFF are written to the file as they are encoded, TIFF without copying the frame, and an opaque photo goes to JPEG as RGB instead of RGBA then flattened (blending with alpha 255 is the identity).
+
+**Not taken.** Filtering PNG rows straight into the deflate stream (would save the 268 MB filtered copy at 67 MP but rewrites the encoder's match-finder indexing); writing opaque photos as RGB PNG/TIFF (smaller, but changes output files); a lower pixel cap (would refuse photos that now export within the bound). Most of what is left over the live buffers is macOS malloc's cache of freed large frames, which counts in the footprint.
+
 ## 2026-12-11 — Dynamic offline check on macOS: sandbox-exec tripwire plus a recording proxy (`agent/offline-check`)
 
 **Context.** The static gates (`check_runtime_egress.py`, `check_binary_privacy.py`) prove what the source and binaries contain, not what they do. `shared/scripts/check_offline_capture.py` runs the release engine, CLI and TUI through the user flows under `sandbox-exec` and fails on any network attempt but a user-started model download to huggingface.co. No interposer and no new dependency: stdlib Python, `/usr/bin/sandbox-exec`, `/usr/bin/log`.

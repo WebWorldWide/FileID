@@ -1699,7 +1699,7 @@ pub(crate) mod tests {
         out
     }
 
-    fn heif_with_extents(extents: &[(u32, u32)]) -> Vec<u8> {
+    pub(crate) fn heif_with_extents(extents: &[(u32, u32)]) -> Vec<u8> {
         let mut ipco = iso_box(b"colr", b"nclx\0\x01\0\x01\0\x01\x80");
         for &(w, h) in extents {
             let mut ispe = vec![0; 4];
