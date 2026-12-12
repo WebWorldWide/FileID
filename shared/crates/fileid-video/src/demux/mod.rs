@@ -13,12 +13,14 @@ use crate::{Container, Error, Index, Result, SampleRef};
 #[derive(Clone, Copy, Debug)]
 pub enum Stop {
     Never,
+    Headers,
     AtFraction(f64),
 }
 
 impl Stop {
     pub fn resolve(self, duration_ns: Option<u64>) -> Option<i64> {
         match (self, duration_ns) {
+            (Self::Headers, Some(_)) => Some(0),
             (Self::AtFraction(f), Some(d)) => Some((d as f64 * f.clamp(0.0, 1.0)) as i64),
             _ => None,
         }

@@ -32,7 +32,7 @@ pub struct Probe {
 
 pub fn probe<R: Read + Seek>(source: R) -> Result<Probe> {
     let mut reader = BoundedReader::new(source)?;
-    let index = demux::index(&mut reader, Stop::AtFraction(0.0))?;
+    let index = demux::index(&mut reader, Stop::Headers)?;
     Ok(Probe {
         container: index.container,
         track: index.track,

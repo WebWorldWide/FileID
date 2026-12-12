@@ -119,6 +119,15 @@ fn limits_ok(duration: f64, width: u32, height: u32) -> Result<()> {
 /// Duration, size and whether there is sound, read from the container without decoding anything.
 pub(crate) fn probe(source: &Path) -> Result<AnalysisProbe> {
     if mkv_copy::is_matroska(source) {
+        let header = fileid_video::demux::matroska::probe_headers(File::open(source).context("Cannot open the media file")?)
+            .map_err(|error| format_err!("{error}"))?;
+        if let Some(duration_ns) = header.track.duration_ns {
+            let duration = duration_ns as f64 / 1e9;
+            let rotation = mkv_copy::clockwise_of_roll(header.roll_degrees).unwrap_or(0);
+            let (width, height) = if rotation % 180 == 90 { (header.track.height, header.track.width) } else { (header.track.width, header.track.height) };
+            limits_ok(duration, width, height)?;
+            return Ok(AnalysisProbe { duration, width, height, has_audio: header.has_audio });
+        }
         let probe = mkv_copy::probe(source)?;
         ensure!(probe.video_count > 0, "The file has no video stream");
         limits_ok(probe.duration, probe.width as u32, probe.height as u32)?;
@@ -504,6 +513,98 @@ mod tests {
             assert!((probe.duration - 4.0).abs() < 0.3, "{}: {}", path.display(), probe.duration);
         }
         assert!(probe(&scratch.0.join("missing.mp4")).is_err());
+    }
+
+    fn ebml_vint(n: u64) -> Vec<u8> {
+        let len = (1..=8).find(|l| n < (1u64 << (7 * l)) - 1).unwrap();
+        (n | (1u64 << (7 * len))).to_be_bytes()[8 - len..].to_vec()
+    }
+
+    fn ebml_el(id: &[u8], payload: &[u8]) -> Vec<u8> {
+        let mut out = id.to_vec();
+        out.extend(ebml_vint(payload.len() as u64));
+        out.extend(payload);
+        out
+    }
+
+    fn ebml_uint(id: &[u8], value: u64) -> Vec<u8> {
+        ebml_el(id, &value.to_be_bytes())
+    }
+
+    fn synthetic_mkv(duration_ms: Option<f64>, video: bool, audio: bool, roll: Option<f64>, tail: &[u8]) -> Vec<u8> {
+        let mut info = ebml_uint(&[0x2A, 0xD7, 0xB1], 1_000_000);
+        if let Some(ms) = duration_ms {
+            info.extend(ebml_el(&[0x44, 0x89], &ms.to_be_bytes()));
+        }
+        let mut track_entries = Vec::new();
+        if video {
+            let mut entry = ebml_uint(&[0xD7], 1);
+            entry.extend(ebml_uint(&[0x83], 1));
+            entry.extend(ebml_el(&[0x86], b"V_MPEG4/ISO/AVC"));
+            let mut vid = ebml_uint(&[0xB0], 1920);
+            vid.extend(ebml_uint(&[0xBA], 1080));
+            if let Some(degrees) = roll {
+                vid.extend(ebml_el(&[0x76, 0x70], &ebml_el(&[0x76, 0x75], &degrees.to_be_bytes())));
+            }
+            entry.extend(ebml_el(&[0xE0], &vid));
+            track_entries.extend(ebml_el(&[0xAE], &entry));
+        }
+        if audio {
+            let mut entry = ebml_uint(&[0xD7], 2);
+            entry.extend(ebml_uint(&[0x83], 2));
+            entry.extend(ebml_el(&[0x86], b"A_OPUS"));
+            track_entries.extend(ebml_el(&[0xAE], &entry));
+        }
+        let mut segment = ebml_el(&[0x15, 0x49, 0xA9, 0x66], &info);
+        segment.extend(ebml_el(&[0x16, 0x54, 0xAE, 0x6B], &track_entries));
+        segment.extend(tail);
+
+        let mut file = ebml_el(&[0x1A, 0x45, 0xDF, 0xA3], &ebml_el(&[0x42, 0x82], b"matroska"));
+        file.extend([0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+        file.extend(segment);
+        file
+    }
+
+    #[test]
+    fn matroska_probe_reads_headers_without_scanning_clusters_and_falls_back_when_duration_is_missing() {
+        let scratch = Scratch::new("mkv-header-probe");
+        // Huge declared cluster (28 GiB) truncated right after its header: full cluster scan would fail.
+        let mut truncated_huge_cluster = vec![0x1F, 0x43, 0xB6, 0x75];
+        truncated_huge_cluster.extend(ebml_vint(28u64 << 30));
+        truncated_huge_cluster.extend([0xFF, 0x00, 0xFF]);
+
+        let with_audio = scratch.0.join("movie.mkv");
+        std::fs::write(&with_audio, synthetic_mkv(Some(5_400_000.0), true, true, None, &truncated_huge_cluster)).unwrap();
+        let probed = probe(&with_audio).unwrap();
+        assert_eq!((probed.width, probed.height, probed.has_audio), (1920, 1080, true));
+        assert!((probed.duration - 5400.0).abs() < 1e-6);
+
+        let rotated_silent = scratch.0.join("rotated.mkv");
+        std::fs::write(&rotated_silent, synthetic_mkv(Some(12_500.0), true, false, Some(-90.0), &truncated_huge_cluster)).unwrap();
+        let probed = probe(&rotated_silent).unwrap();
+        assert_eq!((probed.width, probed.height, probed.has_audio), (1080, 1920, false));
+        assert!((probed.duration - 12.5).abs() < 1e-6);
+
+        let audio_only = scratch.0.join("audio-only.mkv");
+        std::fs::write(&audio_only, synthetic_mkv(Some(30_000.0), false, true, None, &truncated_huge_cluster)).unwrap();
+        assert!(probe(&audio_only).is_err());
+
+        // Unfinalized MKV lacking Duration in Info: falls back to full scan to compute duration from packets.
+        let mut cluster_body = ebml_uint(&[0xE7], 0);
+        // Video keyframes at t = 0 ms and t = 1000 ms (track 1), audio packets at t = 0 ms and t = 1000 ms (track 2).
+        for &(track_vint, ts_ms) in &[(0x81u8, 0u16), (0x82u8, 0u16), (0x81u8, 1000u16), (0x82u8, 1000u16)] {
+            let mut block = vec![track_vint, (ts_ms >> 8) as u8, ts_ms as u8, 0x80, 0xAA, 0xBB];
+            if track_vint == 0x81 {
+                block.push(0xCC);
+            }
+            cluster_body.extend(ebml_el(&[0xA3], &block));
+        }
+        let valid_cluster = ebml_el(&[0x1F, 0x43, 0xB6, 0x75], &cluster_body);
+        let unfinalized = scratch.0.join("live.mkv");
+        std::fs::write(&unfinalized, synthetic_mkv(None, true, true, None, &valid_cluster)).unwrap();
+        let probed = probe(&unfinalized).unwrap();
+        assert_eq!((probed.width, probed.height, probed.has_audio), (1920, 1080, true));
+        assert!((probed.duration - 2.0).abs() < 1e-6);
     }
 
     #[test]
