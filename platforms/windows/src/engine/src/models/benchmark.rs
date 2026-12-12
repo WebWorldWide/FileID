@@ -5,15 +5,21 @@
 //! Tuning tries a small grid of llama-server flags and keeps the fastest whose greedy answer equals the default's.
 
 use super::launch_tuning;
+#[cfg(feature = "http")]
 use super::vlm_server::{Timings, VlmServer};
 use crate::ipc::ModelBenchmark;
-use crate::util::error::{bail, Context, Error, Result};
+#[cfg(feature = "http")]
+use crate::util::error::{bail, Context, Error};
+use crate::util::error::Result;
 use fileid_image::{Image, Layout};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "http")]
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(feature = "http")]
 use std::sync::Arc;
+#[cfg(feature = "http")]
 use std::time::{Duration, Instant};
 
 const OCR_FIXTURE: &[u8] = include_bytes!("../../../../../../shared/test-corpus/ocr/known-text.png");
@@ -130,6 +136,7 @@ pub fn median(values: &[f64]) -> Option<f64> {
     Some(if sorted.len() % 2 == 0 { (sorted[middle - 1] + sorted[middle]) / 2.0 } else { sorted[middle] })
 }
 
+#[cfg(feature = "http")]
 fn record(measurement: &mut Measurement, timings: Option<Timings>) {
     if let Some(t) = timings {
         if t.prompt_tokens > 0 {
@@ -141,12 +148,14 @@ fn record(measurement: &mut Measurement, timings: Option<Timings>) {
     }
 }
 
+#[cfg(feature = "http")]
 struct PeakSampler {
     pid: Option<u32>,
     peak: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
 }
 
+#[cfg(feature = "http")]
 impl PeakSampler {
     fn start(pid: Option<u32>) -> Self {
         let peak = Arc::new(AtomicU64::new(0));
@@ -176,6 +185,7 @@ impl PeakSampler {
     }
 }
 
+#[cfg(feature = "http")]
 pub async fn measure(server: &VlmServer, probes: &[Probe], cancel: &Arc<AtomicBool>, mut progress: impl FnMut(usize, usize)) -> Result<Measurement> {
     let sampler = PeakSampler::start(server.pid());
     let mut measurement = Measurement { probes: probes.len(), ..Measurement::default() };
@@ -240,6 +250,7 @@ pub fn summarize(measurement: &Measurement, hardware: &str, tuned: Option<Vec<St
     }
 }
 
+#[cfg(feature = "http")]
 pub async fn tuning_sample(server: &VlmServer, probe: &Probe, cancel: &Arc<AtomicBool>) -> Result<(String, f64)> {
     let prompt = super::vlm::caption_prompt_with_faces(&[]);
     let started = Instant::now();
@@ -395,6 +406,7 @@ pub fn local_results() -> std::collections::HashMap<String, ModelBenchmark> {
     store_path().map(|p| load_in(&p, &hardware())).unwrap_or_default().into_iter().collect()
 }
 
+#[cfg(feature = "http")]
 pub async fn run(model_kind: &str, tuning: bool, cancel: Arc<AtomicBool>, mut progress: impl FnMut(&str, usize, usize)) -> Result<ModelBenchmark> {
     let verified = super::model_provenance::verify_installed(model_kind, cancel.clone()).await.context("The model is not installed or failed verification")?;
     let (gguf, mmproj) = verified.paths();
@@ -450,6 +462,6 @@ pub async fn run(model_kind: &str, tuning: bool, cancel: Arc<AtomicBool>, mut pr
     outcome
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "http"))]
 #[path = "benchmark_tests.rs"]
 mod tests;

@@ -32,7 +32,7 @@ path = "src/main.rs"
 # (PDF text) and `audio` (tag reader) features: the CLI never reads PDFs or
 # audio tags in process, and the engine supports the no-default-features
 # build.
-fileid-engine = { path = "../windows/src/engine", default-features = false }
+fileid-engine = { path = "../windows/src/engine", default-features = false, features = ["http"] }
 
 # All of the following are already engine dependencies; declaring them here at
 # the same versions means Cargo unifies them (no new crates in the lock graph).

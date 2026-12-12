@@ -48,7 +48,9 @@ pub mod sface;
 #[cfg(feature = "ml")]
 pub mod yunet;
 pub mod vlm;
+#[cfg(feature = "http")]
 pub mod vlm_server;
+#[cfg(feature = "http")]
 pub(crate) mod own_llm;
 pub(crate) mod native_process;
 pub(crate) mod native_admission;
@@ -57,6 +59,7 @@ pub(crate) mod native_runtime;
 pub(crate) mod model_provenance;
 pub(crate) mod model_job;
 pub(crate) mod runtime_cache;
+#[cfg(feature = "http")]
 pub(crate) mod resident_service;
 pub mod weights;
 pub mod wordpiece_tokenizer;

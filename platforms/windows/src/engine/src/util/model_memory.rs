@@ -88,6 +88,14 @@ pub fn estimate_download_mb(download_bytes: u64) -> u64 {
     estimate_mb(download_bytes, 0).unwrap_or(u64::MAX)
 }
 
+/// Free bytes needed on the models disk to download, stage and assemble an artifact of `download_bytes`.
+pub fn required_install_free_bytes(download_bytes: u64) -> u64 {
+    const STAGING_HEADROOM: u64 = 512 * 1024 * 1024;
+    download_bytes
+        .saturating_mul(2)
+        .saturating_add(STAGING_HEADROOM)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
