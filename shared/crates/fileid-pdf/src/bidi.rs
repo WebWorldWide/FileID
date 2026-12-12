@@ -64,14 +64,17 @@ pub fn base_of<'a>(texts: impl IntoIterator<Item = &'a str>) -> Base {
 
 /// Reads `line`, whose characters are in left-to-right visual order, back into logical order.
 pub fn visual_to_logical(line: &str, base: Base) -> String {
-    let mut chars: Vec<char> = line.chars().collect();
-    let classes: Vec<BidiClass> = chars.iter().copied().map(class_of).collect();
-    if !classes
-        .iter()
-        .any(|c| matches!(c, BidiClass::RightToLeft | BidiClass::ArabicLetter))
+    if line.is_ascii() {
+        return line.to_string();
+    }
+    if !line
+        .chars()
+        .any(|c| matches!(class_of(c), BidiClass::RightToLeft | BidiClass::ArabicLetter))
     {
         return line.to_string();
     }
+    let mut chars: Vec<char> = line.chars().collect();
+    let classes: Vec<BidiClass> = chars.iter().copied().map(class_of).collect();
     let levels = resolve_levels(&classes, base);
     for (c, &level) in chars.iter_mut().zip(&levels) {
         if level == 1 {

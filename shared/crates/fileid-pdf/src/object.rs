@@ -135,6 +135,7 @@ impl Object {
 pub struct Parser<'a> {
     lexer: Lexer<'a>,
     max_depth: usize,
+    allow_references: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -142,6 +143,17 @@ impl<'a> Parser<'a> {
         Self {
             lexer: Lexer::at(data, pos),
             max_depth,
+            allow_references: true,
+        }
+    }
+
+    /// Parser for PDF content streams, where indirect references (`N G R`) are forbidden (ISO 32000-1 §7.8.2)
+    /// and every integer is parsed without speculative 2-token lookahead.
+    pub fn new_content(data: &'a [u8], pos: usize, max_depth: usize) -> Self {
+        Self {
+            lexer: Lexer::at(data, pos),
+            max_depth,
+            allow_references: false,
         }
     }
 
@@ -153,12 +165,28 @@ impl<'a> Parser<'a> {
         self.parse_at_depth(0)
     }
 
+    pub fn parse_from_token(&mut self, token: Token<'a>) -> Result<Object> {
+        self.parse_token_at_depth(token, 0)
+    }
+
     fn parse_at_depth(&mut self, depth: usize) -> Result<Object> {
         if depth > self.max_depth {
             return Err(PdfError::LimitExceeded("object nesting"));
         }
-        match self.lexer.next_token()? {
-            Token::Int(n) => Ok(self.maybe_reference(n)),
+        let token = self.lexer.next_token()?;
+        self.parse_token_at_depth(token, depth)
+    }
+
+    fn parse_token_at_depth(&mut self, token: Token<'a>, depth: usize) -> Result<Object> {
+        if depth > self.max_depth {
+            return Err(PdfError::LimitExceeded("object nesting"));
+        }
+        match token {
+            Token::Int(n) => Ok(if self.allow_references {
+                self.maybe_reference(n)
+            } else {
+                Object::Int(n)
+            }),
             Token::Real(r) => Ok(Object::Real(r)),
             Token::Str(s) => Ok(Object::Str(s)),
             Token::Name(n) => Ok(Object::Name(n)),
@@ -191,11 +219,10 @@ impl<'a> Parser<'a> {
     fn array(&mut self, depth: usize) -> Result<Object> {
         let mut items = Vec::new();
         loop {
-            if matches!(self.lexer.peek()?, Token::ArrayEnd) {
-                self.lexer.next_token()?;
-                return Ok(Object::Array(items));
+            match self.lexer.next_token()? {
+                Token::ArrayEnd => return Ok(Object::Array(items)),
+                token => items.push(self.parse_token_at_depth(token, depth + 1)?),
             }
-            items.push(self.parse_at_depth(depth + 1)?);
         }
     }
 
@@ -204,14 +231,16 @@ impl<'a> Parser<'a> {
         loop {
             match self.lexer.next_token()? {
                 Token::DictEnd => return Ok(dict),
-                Token::Name(key) => {
-                    if matches!(self.lexer.peek()?, Token::DictEnd) {
+                Token::Name(key) => match self.lexer.next_token()? {
+                    Token::DictEnd => {
                         dict.insert(key, Object::Null);
-                        continue;
+                        return Ok(dict);
                     }
-                    let value = self.parse_at_depth(depth + 1)?;
-                    dict.insert(key, value);
-                }
+                    token => {
+                        let value = self.parse_token_at_depth(token, depth + 1)?;
+                        dict.insert(key, value);
+                    }
+                },
                 Token::Eof => return Err(PdfError::Malformed("unterminated dictionary")),
                 _ => {}
             }
@@ -427,5 +456,14 @@ mod tests {
         assert_eq!(find(b"abcabc", b"ca"), Some(2));
         assert_eq!(rfind(b"abcabc", b"bc"), Some(4));
         assert_eq!(find(b"ab", b"abc"), None);
+    }
+
+    #[test]
+    fn content_parser_never_combines_integers_into_indirect_references() {
+        assert_eq!(parse(b"5 0 R"), Ok(Object::Ref(5, 0)));
+        let mut p = Parser::new_content(b"5 0 R", 0, 32);
+        assert_eq!(p.parse_object(), Ok(Object::Int(5)));
+        assert_eq!(p.parse_object(), Ok(Object::Int(0)));
+        assert_eq!(p.lexer().next_token(), Ok(Token::Keyword(b"R")));
     }
 }

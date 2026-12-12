@@ -15,9 +15,19 @@ pub fn text(path: &Path, limit: usize) -> Option<String> {
     read_text(path, limit, Unmapped::Strict)
 }
 
+/// Like [`text`], over bytes the caller already read (sparing a second open and read).
+pub fn text_from_bytes(bytes: Vec<u8>, limit: usize) -> Option<String> {
+    read_text_from_bytes(bytes, limit, Unmapped::Strict)
+}
+
 /// Like [`text`], for callers with no other reader: the glyphs without a Unicode mapping are left out as long as at least half the glyphs have one. Such glyphs come from fonts that carry no mapping at all (TrueType without `cmap` or `post`, CFF CID fonts without ToUnicode), which PDFKit leaves out as well.
 pub fn text_without_fallback(path: &Path, limit: usize) -> Option<String> {
     read_text(path, limit, Unmapped::UpToHalf)
+}
+
+/// Like [`text_without_fallback`], over bytes the caller already read (sparing a second open and read).
+pub fn text_without_fallback_from_bytes(bytes: Vec<u8>, limit: usize) -> Option<String> {
+    read_text_from_bytes(bytes, limit, Unmapped::UpToHalf)
 }
 
 #[derive(Clone, Copy)]
@@ -28,6 +38,13 @@ enum Unmapped {
 
 fn read_text(path: &Path, limit: usize, unmapped: Unmapped) -> Option<String> {
     let bytes = read_file(path, MAX_FILE_BYTES)?;
+    read_text_from_bytes(bytes, limit, unmapped)
+}
+
+fn read_text_from_bytes(bytes: Vec<u8>, limit: usize, unmapped: Unmapped) -> Option<String> {
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return None;
+    }
     catch_unwind(AssertUnwindSafe(|| usable_text(bytes, limit, unmapped))).ok()?
 }
 
@@ -71,7 +88,12 @@ fn scaled(side: u32, other: u32, edge: u32) -> u32 {
 
 fn read_file(path: &Path, limit: u64) -> Option<Vec<u8>> {
     let file = std::fs::File::open(crate::util::path_safety::to_extended_length(path)).ok()?;
-    let mut bytes = Vec::new();
+    let meta_len = file.metadata().ok().map(|m| m.len());
+    if meta_len.is_some_and(|len| len > limit) {
+        return None;
+    }
+    let cap = meta_len.map_or(0, |len| len.min(limit) as usize);
+    let mut bytes = Vec::with_capacity(cap.saturating_add(1));
     file.take(limit + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= limit).then_some(bytes)
 }
@@ -129,8 +151,11 @@ mod tests {
 
     #[test]
     fn a_text_pdf_gives_its_text() {
-        let path = scratch("text", &text_page("Quarterly invoice"));
+        let bytes = text_page("Quarterly invoice");
+        let path = scratch("text", &bytes);
         assert_eq!(text(&path, 4096).as_deref(), Some("Quarterly invoice"));
+        assert_eq!(text_from_bytes(bytes.clone(), 4096).as_deref(), Some("Quarterly invoice"));
+        assert_eq!(text_without_fallback_from_bytes(bytes, 4096).as_deref(), Some("Quarterly invoice"));
     }
 
     #[test]
