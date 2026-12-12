@@ -862,14 +862,20 @@ mod tests {
         for i in 0..5 {
             insert_file(
                 &tx,
-                &format!("{}/Downloads/old-{i}.txt", library.display()),
+                &library
+                    .join("Downloads")
+                    .join(format!("old-{i}.txt"))
+                    .to_string_lossy(),
                 (i + 1) as f64,
             );
         }
         for i in 0..PLAN_CAP {
             insert_file(
                 &tx,
-                &format!("{}/misc/recent-{i}.txt", library.display()),
+                &library
+                    .join("misc")
+                    .join(format!("recent-{i}.txt"))
+                    .to_string_lossy(),
                 (i + 100) as f64,
             );
         }
@@ -894,12 +900,12 @@ mod tests {
         let (db, conn) = catalog_in(&dir);
         insert_file(
             &conn,
-            &format!("{}/Downloads/x.txt", library.display()),
+            &library.join("Downloads").join("x.txt").to_string_lossy(),
             1_700_000_000.0,
         );
         insert_file(
             &conn,
-            &format!("{}/misc/y.txt", library.display()),
+            &library.join("misc").join("y.txt").to_string_lossy(),
             1_700_000_001.0,
         );
         let preview = compute_plan(&db).unwrap();
@@ -924,7 +930,7 @@ mod tests {
         let library = dir.join("library");
         std::fs::create_dir_all(&library).unwrap();
         let (db, conn) = catalog_in(&dir);
-        let organized = library.join("Photos/2026/November");
+        let organized = library.join("Photos").join("2026").join("November");
         let november_2026 = 1_794_000_000.0;
         for name in ["a.jpg", "b.jpg"] {
             conn.execute(
@@ -966,24 +972,37 @@ mod tests {
         let (db, conn) = catalog_in(&dir);
         insert_file(
             &conn,
-            &format!("{}/Family Trip/packing list.txt", library.display()),
+            &library
+                .join("Family Trip")
+                .join("packing list.txt")
+                .to_string_lossy(),
             1_700_000_000.0,
         );
         insert_file(
             &conn,
-            &format!("{}/Taxes 2021/receipt scan.txt", library.display()),
+            &library
+                .join("Taxes 2021")
+                .join("receipt scan.txt")
+                .to_string_lossy(),
             1_700_000_001.0,
         );
         insert_file(
             &conn,
-            &format!("{}/Downloads/report.txt", library.display()),
+            &library
+                .join("Downloads")
+                .join("report.txt")
+                .to_string_lossy(),
             1_700_000_002.0,
         );
         let preview = compute_plan(&db).unwrap();
         let sources: Vec<&str> = preview.plan.iter().map(|row| row.source.as_str()).collect();
         assert_eq!(
             sources,
-            [format!("{}/Downloads/report.txt", library.display())],
+            [library
+                .join("Downloads")
+                .join("report.txt")
+                .to_string_lossy()
+                .into_owned()],
             "{sources:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
