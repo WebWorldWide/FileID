@@ -19,6 +19,12 @@ SFace (Apache-2.0, 128-d) cannot separate look-alike family members, so large pe
 
 ### 3. Follow-ups
 
+- [ ] **Offline check, what is left** (`agent/offline-check`, 2026-12-11). `shared/scripts/check_offline_capture.py` passed on the macOS release engine, CLI, TUI and app-hosted `fileidd` (`STATE.md`). Open:
+  - Run it with a VLM and an LLM installed (MLX on `fileidd`, GGUF on the plain engine) so Deep Analyze, Chat with the model and `benchmarkModel` do real work under the profile; none was on this Mac.
+  - The SwiftUI app process: launch the bundle under the same profile (`sandbox-exec -p … FileID.app/Contents/MacOS/FileID`) with a scratch HOME and click through; agents here cannot drive its windows.
+  - CI: try the engine-only, no-models variant on a GitHub macOS runner once (`--engine "$CONTENTS/MacOS/fileidd" --library <make_synthetic_library.py output> --work "$RUNNER_TEMP/offline"`, a few minutes). Wire it into `macos.yml` only if the controls pass there on several runs; the unified-log report loss measured here may differ on runners.
+  - Windows and Linux have no equivalent yet (Windows Filtering Platform or a firewall rule; Linux `unshare -n` or a network namespace).
+
 - [ ] **Found by the 2026-12-11 smoke test of main (`agent/e2e-main`, `STATE.md`), not fixed.** None is a regression from today's merges; each was checked against the pre-#429 engine.
   - **CLI `restructure` ignores the respect stage.** On a scan of 1,875 files in named folders (`Camera/<event>/…`, `File Cabinet/<person>/<year>/…`), `fileid restructure` plans 1,875 moves into `Photos/<year>/<month>/…` while the engine's `planRestructure` on the same catalog plans none (667 anchor folders). `--apply --yes` would reorganize a library the app leaves alone. The CLI calls only `pipeline::restructure::classify`; its doc comment still says it matches the desktop tab. Make it plan through the engine's planner (respect stage, folder tiers) or refuse anchor folders.
   - **Rename plus copy before a rescan.** Copy `a.jpg` to `new.jpg`, rename `a.jpg` to `renamed-a.jpg`, rescan: the content-hash heal gives `a.jpg`'s row (its tags, people, user edits) to the copy, and the renamed original, a heal-only file, is left out of the catalog until the next scan analyses it as new. Repro: `mutate.py` step in the smoke test (row 456). A `file_ref` match should win over a hash-only match across the batch, or a heal-only file whose row was taken should be analysed in the same scan.
@@ -118,7 +124,7 @@ Everything between the current tree and a release, in one list, grouped by who o
   5. Signed TestFlight build. `scripts/testflight.sh` with the App Store profile and API key: it must build with `-DFILEID_APP_STORE`, contain `fileidd` (the sandboxed build runs it as a child), and upload. Install from TestFlight and check Settings shows the shared engine running.
 - [ ] **Release gates, macOS:** App Store Connect answers (export compliance, privacy questionnaire, age rating, screenshots, review notes), in addition to steps 2 and 5 above.
 - [ ] **Release gates, Windows:** Authenticode certificate and signed MSI/MSIX.
-- [ ] **Release gates, every platform:** offline network capture; codec and licence review of the FFmpeg/OpenH264 runtime; README screenshots.
+- [ ] **Release gates, every platform:** offline network capture on Windows and Linux (macOS engine, CLI, TUI and app-hosted `fileidd`: done 2026-12-11, `PRIVACY.md` "Offline check (macOS)"); codec and licence review of the FFmpeg/OpenH264 runtime; README screenshots.
 - [ ] **Decisions waiting:**
   - Spotlight indexing default (on, with a switch).
   - The RAM++ threshold cap: capping per-class thresholds at 0.75 raises held-out subject recall 0.420 → 0.442 and F1 0.548 → 0.558 but costs precision 0.789 → 0.757 (DECISIONS 2026-11-12). Not applied; the owner has asked for cleaner tags twice.

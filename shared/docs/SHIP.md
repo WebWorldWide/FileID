@@ -8,7 +8,8 @@ Not release-ready. Since 2026-11-15 the code has moved toward a leaner, owned st
 - **Commercially clean.** Every default weight is Apache-2.0 or MIT. The face models (YuNet, SFace) are the open exposure, because of their training data; face grouping is an opt-in download behind a note the user confirms. The personal face adapter (catalog v42) is off by default. CUDA redistribution is deleted. `DECISIONS.md` 2026-12-01.
 - **Lean stack.** Engine closure 235 crates (387 before), binaries stripped by `shared/scripts/strip-release.sh` and checked by `check_binary_stripped.py` (Mac engine 40.9 MB, CLI 30.4 MB, TUI 28.5 MB). Numbers per component: `STATE.md` 2026-12-02.
 - **Contract.** IPC 1.33.0 on this branch; the catalog is schema v42.
-- **Still not seen or done.** Nothing on Windows or Linux has run on real hardware; the Mac signed build is not notarized (the `fileid-notary` profile exists, the run is the owner's); TestFlight upload; the Windows Authenticode certificate; the offline network capture; README screenshots. The list is `NEXT.md`.
+- **Still not seen or done.** Nothing on Windows or Linux has run on real hardware; the Mac signed build is not notarized (the `fileid-notary` profile exists, the run is the owner's); TestFlight upload; the Windows Authenticode certificate; the offline network capture on Windows and Linux; README screenshots. The list is `NEXT.md`.
+- **Privacy, measured on macOS.** `check_offline_capture.py` (2026-12-11) ran the release engine, CLI, TUI and app-hosted `fileidd` through every user flow with the network denied and recorded: no attempt except the user-started model download, which went only to huggingface.co. Not yet run: the SwiftUI app process, and Deep Analyze or Chat with a model installed (`PRIVACY.md`).
 
 ## 2026-11-19 Throughput: ≥140 files/s is the Mac target, not a cross-platform claim
 
