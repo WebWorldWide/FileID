@@ -17,9 +17,13 @@ pub struct Line {
 /// Lays out chunks that share one upright frame.
 pub fn layout(chunks: &[Chunk]) -> String {
     let mut lines = layout_lines(chunks, 0);
-    let base = bidi::base_of(chunks.iter().map(|c| c.text.as_str()));
-    for line in &mut lines {
-        line.text = bidi::visual_to_logical(&line.text, base);
+    if lines.iter().any(|l| !l.text.is_ascii()) {
+        let base = bidi::base_of(chunks.iter().map(|c| c.text.as_str()));
+        for line in &mut lines {
+            if !line.text.is_ascii() {
+                line.text = bidi::visual_to_logical(&line.text, base);
+            }
+        }
     }
     render(&lines)
 }

@@ -119,20 +119,17 @@ impl Font {
                     if len == 1 && code == 32 {
                         adv.single_byte_spaces += 1;
                     }
-                    let collection = c.collection_text.and_then(|t| collection_char(t, cid));
-                    let embedded = collection.map(|ch| ch.to_string()).or_else(|| {
-                        c.embedded_text
-                            .as_ref()
-                            .and_then(|e| e.text(cid))
-                            .map(str::to_string)
-                    });
-                    match self.to_unicode.as_ref().and_then(|m| m.unicode(code)) {
-                        Some(s) => out.push_str(&s),
-                        None if embedded.is_some() => out.push_str(&embedded.unwrap_or_default()),
-                        None if c.unicode_codes => {
-                            out.push(char::from_u32(code).unwrap_or('\u{FFFD}'))
-                        }
-                        None => adv.unmapped += 1,
+                    if self.to_unicode.as_ref().is_some_and(|m| m.push_unicode(code, out)) {
+                        continue;
+                    }
+                    if let Some(ch) = c.collection_text.and_then(|t| collection_char(t, cid)) {
+                        out.push(ch);
+                    } else if let Some(s) = c.embedded_text.as_ref().and_then(|e| e.text(cid)) {
+                        out.push_str(s);
+                    } else if c.unicode_codes {
+                        out.push(char::from_u32(code).unwrap_or('\u{FFFD}'));
+                    } else {
+                        adv.unmapped += 1;
                     }
                 }
             }

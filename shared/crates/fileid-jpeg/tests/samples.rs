@@ -152,3 +152,49 @@ fn a_point_outside_the_turned_frame_is_an_error() {
         outside
     );
 }
+
+#[test]
+fn baseline_subsampling_and_restarts_match_full_decode_across_skipped_strips() {
+    let limits = Limits::default();
+    let targets = [
+        "w100h75_420.jpg",
+        "w100h75_420_rst.jpg",
+        "w100h75_420_rstrows.jpg",
+        "w100h75_gray.jpg",
+        "w17h33_411.jpg",
+        "w17h33_422.jpg",
+        "w17h33_440.jpg",
+        "w17h33_444.jpg",
+        "w640h480_420.jpg",
+        "w640h480_444.jpg",
+    ];
+    let all = fixtures();
+    for target in targets {
+        let (_, data) = all
+            .iter()
+            .find(|(name, _)| name == target)
+            .unwrap_or_else(|| panic!("missing fixture {target}"));
+        for scale in SCALES {
+            let full = decode_oriented(data, scale, &limits, Orientation::Upright).unwrap();
+            let c = full.format.channels();
+            // Sample only the bottom row and an interior row so leading MCU rows (and restart intervals) are skipped.
+            let xs: Vec<u32> = (0..full.width).collect();
+            let ys = if full.height > 2 {
+                vec![full.height / 2, full.height - 1]
+            } else {
+                vec![full.height - 1]
+            };
+            let sampled =
+                decode_samples(data, scale, &limits, Orientation::Upright, &xs, &ys).unwrap();
+            let mut want = Vec::new();
+            for &y in &ys {
+                for &x in &xs {
+                    want.extend_from_slice(
+                        &full.pixels[(y as usize * full.width as usize + x as usize) * c..][..c],
+                    );
+                }
+            }
+            assert_eq!(sampled.pixels, want, "{target} {scale:?}");
+        }
+    }
+}

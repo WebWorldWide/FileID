@@ -191,20 +191,33 @@ impl CMap {
     }
 
     pub fn unicode(&self, code: u32) -> Option<String> {
+        let mut out = String::new();
+        self.push_unicode(code, &mut out).then_some(out)
+    }
+
+    /// Appends the Unicode mapping of `code` to `out` without intermediate allocations, returning `true` when mapped.
+    pub fn push_unicode(&self, code: u32, out: &mut String) -> bool {
         if let Some(s) = self.singles.get(&code) {
-            return Some(s.clone());
+            out.push_str(s);
+            return true;
         }
         let at = self.ranges.partition_point(|r| r.lo <= code);
-        let range = self.ranges[..at]
+        let Some(range) = self.ranges[..at]
             .iter()
             .rev()
             .take(4)
-            .find(|r| code <= r.hi)?;
-        let mut units = range.dst.clone();
-        if let Some(last) = units.last_mut() {
-            *last = last.wrapping_add((code - range.lo) as u16);
+            .find(|r| code <= r.hi)
+        else {
+            return false;
+        };
+        let delta = (code - range.lo) as u16;
+        if let Some((&last, prefix)) = range.dst.split_last() {
+            let last = last.wrapping_add(delta);
+            for r in char::decode_utf16(prefix.iter().copied().chain(std::iter::once(last))) {
+                out.push(r.unwrap_or('\u{FFFD}'));
+            }
         }
-        Some(units_to_string(&units))
+        true
     }
 
     pub fn cid(&self, code: u32) -> Option<u32> {
@@ -319,5 +332,21 @@ endcmap";
             b"beginbfrange <00> <01> endbfrange beginbfchar <0> endbfchar 99999 begincidrange",
         );
         assert!(map.is_empty());
+    }
+
+    #[test]
+    fn push_unicode_matches_unicode_for_singles_ranges_and_surrogates() {
+        let map = CMap::parse(
+            b"1 beginbfchar <0004> <D83DDE00> endbfchar
+1 beginbfrange <0010> <0012> <0041> endbfrange
+1 beginbfrange <0040> <0041> <D83DDE00> endbfrange",
+        );
+        let mut out = String::new();
+        assert!(map.push_unicode(4, &mut out));
+        assert!(map.push_unicode(0x10, &mut out));
+        assert!(map.push_unicode(0x12, &mut out));
+        assert!(map.push_unicode(0x41, &mut out));
+        assert!(!map.push_unicode(0x99, &mut out));
+        assert_eq!(out, "\u{1F600}AC\u{1F601}");
     }
 }

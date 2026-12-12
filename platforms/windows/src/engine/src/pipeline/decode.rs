@@ -261,11 +261,20 @@ pub(crate) fn decode_raw_preview(path: &std::path::Path, bytes: Option<&[u8]>) -
 }
 
 const RAW_PREVIEW_MIN_EDGE: u32 = 1024;
+/// Working-memory reservation for a baseline RAW JPEG preview decoded only for its 72-pixel perceptual hash
+/// (ranged preview JPEG + MCU strip buffer, no decoded frame).
+const RAW_PREVIEW_PHASH_RESERVATION_BYTES: usize = 4 * 1024 * 1024;
 
 /// Decode budget for a RAW whose embedded preview the scan will decode, sized from the preview's JPEG header like a JPEG
 /// file's. `None` (not a RAW, no preview, or one too small to be used) keeps the whole-budget reservation, which made
 /// every large RAW decode alone.
 pub(crate) fn raw_preview_reservation_for(path: &std::path::Path, bytes: Option<&[u8]>) -> Option<usize> {
+    raw_preview_reservation_with(path, bytes, false)
+}
+
+/// Like [`raw_preview_reservation_for`], reserving only hash-decode working memory when `phash_only` is true and the
+/// preview is a baseline grey/RGB JPEG that `decode_jpeg_phash` decodes without allocating a frame.
+pub(crate) fn raw_preview_reservation_with(path: &std::path::Path, bytes: Option<&[u8]>, phash_only: bool) -> Option<usize> {
     if !path.extension().and_then(|s| s.to_str()).is_some_and(super::raw_preview::is_raw_extension) {
         return None;
     }
@@ -281,6 +290,14 @@ pub(crate) fn raw_preview_reservation_for(path: &std::path::Path, bytes: Option<
         let info = fileid_image::info(&header).ok()?;
         if info.width.max(info.height) < RAW_PREVIEW_MIN_EDGE {
             return None;
+        }
+        if phash_only
+            && let Ok(jpeg) = fileid_jpeg::info(&header)
+            && !jpeg.progressive
+            && matches!(jpeg.components, 1 | 3)
+            && u64::from(jpeg.width) * u64::from(jpeg.height) <= MAX_DECODED_PIXELS
+        {
+            return Some(RAW_PREVIEW_PHASH_RESERVATION_BYTES);
         }
         scaled_jpeg_reservation(&header).or_else(|| probe_image_decode_reservation_bytes(&header))
     }))
@@ -315,6 +332,9 @@ pub(crate) fn decode_raw_preview_at_least(
         }
         let orientation = raw_orientation(bytes, jpeg);
         if let Some(upright) = decode_jpeg_scaled_upright(jpeg, scale_floor, orientation) {
+            return Some(upright);
+        }
+        if let Some(upright) = decode_jpeg_rgb(jpeg, fileid_jpeg::Scale::Full, orientation) {
             return Some(upright);
         }
         let img = fileid_image::decode_as(jpeg, fileid_image::Format::Jpeg, &fileid_image::Limits::default()).ok()?;
@@ -1641,6 +1661,57 @@ pub(crate) mod tests {
         assert!(!assert_phash_matches_frame(path, Some(b"not an image")));
         let (rgb, w, h) = decode_jpeg_rgb(&primary, fileid_jpeg::Scale::Full, None).unwrap();
         assert_eq!(rgb.len(), w as usize * h as usize * 3, "frames come back whole outside a hash-only decode");
+    }
+
+    #[test]
+    fn a_raw_preview_under_4096_decodes_identically_and_uses_hash_only_path() {
+        let tiff_with_orientation = |preview: &[u8], orientation: u16| {
+            let mut raw = b"II*\0".to_vec();
+            raw.extend_from_slice(&8u32.to_le_bytes());
+            raw.extend_from_slice(&3u16.to_le_bytes());
+            let at = 8 + 2 + 3 * 12 + 4;
+            // Orientation (0x0112, SHORT), JPEGInterchangeFormat (0x0201, LONG), JPEGInterchangeFormatLength (0x0202, LONG)
+            for (tag, kind, value) in [
+                (0x0112u16, 3u16, u32::from(orientation)),
+                (0x0201, 4, at as u32),
+                (0x0202, 4, preview.len() as u32),
+            ] {
+                raw.extend_from_slice(&tag.to_le_bytes());
+                raw.extend_from_slice(&kind.to_le_bytes());
+                raw.extend_from_slice(&1u32.to_le_bytes());
+                raw.extend_from_slice(&value.to_le_bytes());
+            }
+            raw.extend_from_slice(&0u32.to_le_bytes());
+            raw.extend_from_slice(preview);
+            raw
+        };
+        let path = std::path::Path::new("DSC0001.ARW");
+        let preview = noisy_jpeg(1600, 1200, fileid_image::Layout::Rgb, None);
+        for (exif_code, expected_orientation) in [
+            (1u16, Some(fileid_image::Orientation::NoTransforms)),
+            (2, Some(fileid_image::Orientation::FlipHorizontal)),
+            (3, Some(fileid_image::Orientation::Rotate180)),
+            (4, Some(fileid_image::Orientation::FlipVertical)),
+            (5, Some(fileid_image::Orientation::Rotate90FlipH)),
+            (6, Some(fileid_image::Orientation::Rotate90)),
+            (7, Some(fileid_image::Orientation::Rotate270FlipH)),
+            (8, Some(fileid_image::Orientation::Rotate270)),
+        ] {
+            let raw = tiff_with_orientation(&preview, exif_code);
+            let got = decode_raw_preview(path, Some(&raw)).expect("preview under 4096 px");
+            let img = fileid_image::decode_as(&preview, fileid_image::Format::Jpeg, &fileid_image::Limits::default()).unwrap();
+            let (iw, ih) = img.dimensions();
+            let want = apply_exif_orientation(img.into_rgb(), iw, ih, expected_orientation).unwrap();
+            assert_eq!(got, want, "orientation {exif_code}: decode_jpeg_rgb matches reference decode + orient");
+            assert!(
+                assert_phash_matches_frame(path, Some(&raw)),
+                "orientation {exif_code}: < 4096 px RAW preview must use PHASH_ONLY path"
+            );
+        }
+        let raw = tiff_with_orientation(&preview, 6);
+        let full_res = raw_preview_reservation_for(path, Some(&raw)).expect("full reservation");
+        let phash_res = raw_preview_reservation_with(path, Some(&raw), true).expect("phash reservation");
+        assert!(phash_res < full_res, "phash reservation ({phash_res}) must be smaller than full ({full_res})");
     }
 
     /// FILEID_PHASH_EQUIVALENCE_LIST names one image per line; a hash-only decode of each must give the size and

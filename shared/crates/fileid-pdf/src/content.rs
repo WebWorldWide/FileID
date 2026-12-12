@@ -137,40 +137,37 @@ fn page_content_streams(doc: &Document, page: &Page) -> Result<Vec<Vec<u8>>> {
 impl Run<'_> {
     fn execute(&mut self, data: &[u8], resources: &Dict, base: GState, depth: usize) -> Result<()> {
         let mut interp = Interp::new(base);
-        let mut parser = Parser::new(data, 0, self.doc.limits().max_object_depth);
+        let mut parser = Parser::new_content(data, 0, self.doc.limits().max_object_depth);
         let mut operands: Vec<Object> = Vec::new();
         let mut local_fonts: HashMap<Vec<u8>, Rc<Font>> = HashMap::new();
         loop {
-            match parser.lexer().peek() {
+            match parser.lexer().next_token() {
                 Ok(Token::Eof) => return Ok(()),
-                Ok(Token::Keyword(word)) => {
-                    parser.lexer().next_token()?;
-                    match word {
-                        b"true" => operands.push(Object::Bool(true)),
-                        b"false" => operands.push(Object::Bool(false)),
-                        b"null" => operands.push(Object::Null),
-                        b"BI" => skip_inline_image(&mut parser),
-                        op => {
-                            self.ops += 1;
-                            if self.ops > self.doc.limits().max_ops_per_page {
-                                return Err(PdfError::LimitExceeded("content operators"));
-                            }
-                            if self.ops.is_multiple_of(4096) {
-                                self.doc.budget().check_time()?;
-                            }
-                            self.operator(
-                                op,
-                                &operands,
-                                &mut interp,
-                                resources,
-                                &mut local_fonts,
-                                depth,
-                            )?;
-                            operands.clear();
+                Ok(Token::Keyword(word)) => match word {
+                    b"true" => operands.push(Object::Bool(true)),
+                    b"false" => operands.push(Object::Bool(false)),
+                    b"null" => operands.push(Object::Null),
+                    b"BI" => skip_inline_image(&mut parser),
+                    op => {
+                        self.ops += 1;
+                        if self.ops > self.doc.limits().max_ops_per_page {
+                            return Err(PdfError::LimitExceeded("content operators"));
                         }
+                        if self.ops.is_multiple_of(4096) {
+                            self.doc.budget().check_time()?;
+                        }
+                        self.operator(
+                            op,
+                            &operands,
+                            &mut interp,
+                            resources,
+                            &mut local_fonts,
+                            depth,
+                        )?;
+                        operands.clear();
                     }
-                }
-                Ok(_) => match parser.parse_object() {
+                },
+                Ok(token) => match parser.parse_from_token(token) {
                     Ok(object) => {
                         operands.push(object);
                         if operands.len() > 4096 {
