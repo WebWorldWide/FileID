@@ -44,7 +44,9 @@ pub(crate) fn vlm_dir_name(model_kind: &str) -> Option<&'static str> {
         "qwen2_5_vl_7b" | "qwen2.5-vl-7b" => Some("qwen2.5-vl-7b"),
         "gemma_3_4b" | "gemma-3-4b" => Some("gemma-3-4b"),
         "mistral_small_3_2" | "mistral-small-3.2" => Some("mistral-small-3.2"),
-        _ => super::catalog::directory(model_kind),
+        #[cfg(feature = "model-catalog")]
+        _ if !paths::APP_HOSTED => super::catalog::directory(model_kind),
+        _ => None,
     }
 }
 
@@ -158,8 +160,9 @@ pub fn lookup_full(model_kind: &str) -> LookupResult {
     };
     let model = match bundle(vlm_dir_name(model_kind).unwrap_or(model_kind)) {
         Some(bundle) => manifest_model(&models_root, &bundle),
-        None if paths::APP_HOSTED => None,
-        None => catalog_model(&models_root, model_kind),
+        #[cfg(feature = "model-catalog")]
+        None if !paths::APP_HOSTED => catalog_model(&models_root, model_kind),
+        None => None,
     };
     model.map_or(LookupResult::Unknown, LookupResult::Found)
 }
@@ -183,6 +186,7 @@ fn manifest_model(models_root: &Path, bundle: &Bundle) -> Option<Model> {
 }
 
 /// Laid out like the curated VLMs so discovery, provenance and the resident server treat it identically.
+#[cfg(feature = "model-catalog")]
 fn catalog_model(models_root: &Path, model_kind: &str) -> Option<Model> {
     let entry = super::catalog::runnable(model_kind)?;
     let dir = models_root.join("vlm").join(super::catalog::directory(model_kind)?);

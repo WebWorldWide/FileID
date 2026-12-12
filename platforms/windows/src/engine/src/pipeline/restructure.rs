@@ -70,20 +70,21 @@ pub fn classify_folders(
     moves: &[ProposedMove],
     library_root: &Path,
 ) -> Vec<ClassifiedFolder> {
-    use std::collections::BTreeMap;
-
-    let mut by_folder: BTreeMap<PathBuf, Vec<&ProposedMove>> = BTreeMap::new();
-    for m in moves {
+    let mut by_folder: HashMap<PathBuf, Vec<usize>> = HashMap::new();
+    for (idx, m) in moves.iter().enumerate() {
         let parent = m.source.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-        by_folder.entry(parent).or_default().push(m);
+        by_folder.entry(parent).or_default().push(idx);
     }
+    let mut folders: Vec<PathBuf> = by_folder.keys().cloned().collect();
+    crate::util::sort::sort(&mut folders);
 
     let canonical_root = std::fs::canonicalize(library_root).ok();
-    let mut out = Vec::with_capacity(by_folder.len());
-    for (folder, items) in by_folder {
+    let mut out = Vec::with_capacity(folders.len());
+    for folder in folders {
+        let items = &by_folder[&folder];
         let mut hist: HashMap<&str, u32> = HashMap::new();
-        for m in &items {
-            *hist.entry(m.category.as_str()).or_insert(0) += 1;
+        for &idx in items {
+            *hist.entry(moves[idx].category.as_str()).or_insert(0) += 1;
         }
         let total = items.len() as u32;
         let top = hist.values().copied().max().unwrap_or_default();

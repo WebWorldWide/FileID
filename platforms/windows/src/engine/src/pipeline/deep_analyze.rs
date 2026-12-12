@@ -990,6 +990,7 @@ async fn rasterize_video_keyframe(path: &std::path::Path) -> crate::util::error:
     Ok(dest)
 }
 
+#[cfg(any(windows, feature = "own-pdf", all(target_os = "macos", feature = "apple-adapters")))]
 const PDF_PAGE_EDGE: u32 = 1024;
 
 #[cfg(all(target_os = "macos", feature = "apple-adapters"))]

@@ -1052,10 +1052,14 @@ async fn invalid(sink: &Sink) {
     .await;
 }
 
-async fn run<F>(sink: Sink, db: Option<Writer>, request_id: String, action: &'static str, failure: &'static str, work: F)
-where
-    F: FnOnce(&Connection) -> fileid_sqlite::Result<FaceReviewPage> + Send + 'static,
-{
+async fn run(
+    sink: Sink,
+    db: Option<Writer>,
+    request_id: String,
+    action: &'static str,
+    failure: &'static str,
+    work: Box<dyn FnOnce(&Connection) -> fileid_sqlite::Result<FaceReviewPage> + Send>,
+) {
     if !valid_request_id(&request_id) {
         invalid(&sink).await;
         return;
@@ -1109,12 +1113,12 @@ pub(crate) async fn handle_list(sink: Sink, db: Option<Writer>, payload: ListFac
 
 pub(crate) async fn handle_resolve(sink: Sink, db: Option<Writer>, payload: ResolveFaceReviewPayload) {
     let request_id = payload.request_id.clone();
-    run(sink, db, request_id, "resolve", "The review could not be saved.", move |conn| resolve(conn, &payload)).await;
+    run(sink, db, request_id, "resolve", "The review could not be saved.", Box::new(move |conn| resolve(conn, &payload))).await;
 }
 
 pub(crate) async fn handle_undo(sink: Sink, db: Option<Writer>, payload: UndoFaceReviewPayload) {
     let request_id = payload.request_id.clone();
-    run(sink, db, request_id, "undo", "The review could not be saved.", move |conn| undo(conn, &payload)).await;
+    run(sink, db, request_id, "undo", "The review could not be saved.", Box::new(move |conn| undo(conn, &payload))).await;
 }
 
 #[cfg(test)]

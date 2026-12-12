@@ -260,12 +260,12 @@ fn semantic_classify_profiled(
     let mut moves = Vec::new();
 
     // Prototype lookup by folder path for the stay-put guard: a file whose CURRENT folder already fits at the routing bar is well-placed, and a butler moves misplaced files, it doesn't reshuffle good ones.
-    let proto_by_path: HashMap<&Path, &FolderPrototype> =
-        prototypes.iter().map(|p| (p.path.as_path(), p)).collect();
+    let proto_by_path: HashMap<&Path, usize> =
+        prototypes.iter().enumerate().map(|(idx, p)| (p.path.as_path(), idx)).collect();
 
     // Smallest cluster id first, so collision disambiguation is deterministic.
     let mut ids: Vec<usize> = clusters.keys().copied().collect();
-    ids.sort_unstable();
+    crate::util::sort::sort(&mut ids);
     for cid in ids {
         let members = &clusters[&cid];
         // Singletons (the clusterer's outliers) have no group signal: the rule cascade places them.
@@ -382,7 +382,8 @@ fn semantic_classify_profiled(
             }
             // Stay-put guard: if the file's current folder is itself a valid prototype and the file fits it at the routing bar, moving it is reshuffling. Only a destination that clears the routing margin may pull it out; a freshly minted group never outranks a good existing home.
             if !file.clip.is_empty()
-                && let Some(cur) = parent.and_then(|p| proto_by_path.get(p)) {
+                && let Some(&cur_idx) = parent.and_then(|p| proto_by_path.get(p)) {
+                    let cur = &prototypes[cur_idx];
                     let fit = dot(&file.clip, &cur.centroid);
                     let pull = route_sim.unwrap_or(profile.folder_match_cos);
                     if fit >= profile.folder_match_cos && fit + profile.min_margin >= pull {
@@ -723,7 +724,15 @@ fn sparse_neighbours(fused: &[Vec<f32>], k: usize, all_pairs: bool) -> Vec<Vec<N
                 .take_while(|(dim, _)| (*dim as usize) < tokens)
                 .map(|(dim, _)| postings[*dim as usize].as_slice())
                 .collect();
-            own.sort_by_key(|list| list.len());
+            for idx in 1..own.len() {
+                let item = own[idx];
+                let mut pos = idx;
+                while pos > 0 && own[pos - 1].len() > item.len() {
+                    own[pos] = own[pos - 1];
+                    pos -= 1;
+                }
+                own[pos] = item;
+            }
             let mut walked = 0usize;
             for list in own {
                 // A token most files carry would put every file in the candidates; take the files scanned next to this one, which are the ones in its folder.

@@ -25,9 +25,15 @@ impl LicensePolicy {
 }
 
 fn policy_key(model_kind: &str) -> Option<&'static str> {
-    super::manifest::terms_policy_for_kind(model_kind).or_else(|| {
-        super::catalog::find(model_kind).filter(|entry| entry.terms_required).map(|entry| entry.license.as_str())
-    })
+    #[cfg(feature = "model-catalog")]
+    let from_catalog = || {
+        (!crate::paths::APP_HOSTED)
+            .then(|| super::catalog::find(model_kind).filter(|entry| entry.terms_required).map(|entry| entry.license.as_str()))
+            .flatten()
+    };
+    #[cfg(not(feature = "model-catalog"))]
+    let from_catalog = || None;
+    super::manifest::terms_policy_for_kind(model_kind).or_else(from_catalog)
 }
 
 fn display_name(key: &str) -> &'static str {
@@ -119,6 +125,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "model-catalog")]
     #[test]
     fn catalog_models_with_separate_terms_use_their_manifest_policy() {
         let gemma = policy_for("gemma_3_4b").unwrap();
@@ -131,6 +138,7 @@ mod tests {
         assert!(policy_for(&open.id).is_none());
     }
 
+    #[cfg(feature = "model-catalog")]
     #[test]
     fn every_gemma_licensed_catalog_model_asks_for_the_terms_before_install() {
         let gemma: Vec<_> = crate::models::catalog::entries().iter().filter(|entry| entry.license == "Gemma").collect();
