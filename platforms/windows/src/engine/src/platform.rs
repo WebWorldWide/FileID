@@ -1091,6 +1091,19 @@ pub fn file_ref(path: &Path) -> Option<u64> {
     file_identity(path).map(|identity| identity.file)
 }
 
+/// 64-bit volume-local file identity from already-fetched metadata, avoiding a duplicate `lstat` on Unix.
+#[cfg(not(windows))]
+pub fn file_ref_from_metadata(_path: &Path, metadata: &std::fs::Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(metadata.ino())
+}
+
+/// 64-bit volume-local file identity from already-fetched metadata; Windows file indexes still require a handle open.
+#[cfg(windows)]
+pub fn file_ref_from_metadata(path: &Path, _metadata: &std::fs::Metadata) -> Option<u64> {
+    file_ref(path)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub enum PowerSource {
