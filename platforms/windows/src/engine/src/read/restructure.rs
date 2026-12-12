@@ -6,66 +6,56 @@ use fileid_sqlite::Connection;
 use crate::pipeline::discovery::FileKind;
 use crate::pipeline::restructure::{FileForClassify, PlannedIdentity};
 
+macro_rules! plan_files_select {
+    () => {
+        "SELECT
+   f.id, f.path_text, f.kind, f.modified_at, f.created_at,
+   f.location_lat, f.location_lon, f.has_text,
+   (SELECT GROUP_CONCAT(name, char(31))
+      FROM (SELECT DISTINCT p.name
+              FROM persons p
+              JOIN face_prints fp ON fp.person_id = p.id
+             WHERE fp.file_id = f.id
+               AND p.name IS NOT NULL AND TRIM(p.name) <> ''
+             ORDER BY p.name)) AS names,
+   (SELECT COUNT(*) FROM face_prints fp
+     WHERE fp.file_id = f.id AND COALESCE(fp.excluded, 0) = 0) AS face_count,
+   (SELECT COUNT(*) FROM face_prints fp
+      JOIN persons p ON p.id = fp.person_id
+     WHERE fp.file_id = f.id
+       AND p.name IS NOT NULL AND TRIM(p.name) <> '') AS named_face_count,
+   (SELECT COUNT(DISTINCT fp.person_id) FROM face_prints fp
+      JOIN persons p ON p.id = fp.person_id
+     WHERE fp.file_id = f.id
+       AND p.name IS NOT NULL AND TRIM(p.name) <> '') AS named_person_count,
+   f.vlm_proposed_name, f.content_hash, f.size_bytes, f.file_ref
+ FROM files f
+ WHERE f.failed = 0
+   AND (?1 = '' OR f.path_text COLLATE NOCASE = ?1
+        OR (f.path_text COLLATE NOCASE >= ?2 AND f.path_text COLLATE NOCASE < ?3))
+"
+    };
+}
+
 /// Person names come from a deduped, ordered correlated subquery, NOT `GROUP_CONCAT(DISTINCT p.name, char(31))` (SQLite
 /// rejects it: "DISTINCT aggregates must have exactly one argument"). `names` (column 8) is char(31)-separated; only an
 /// unambiguous single-person result enables the People rule so group photos are not filed under an arbitrary name. Bind
 /// `(root, prefix, upper)` from [`plan_root_bounds`]; an empty root selects every active file.
-pub const PLAN_FILES_SQL: &str = "SELECT
-   f.id, f.path_text, f.kind, f.modified_at, f.created_at,
-   f.location_lat, f.location_lon, f.has_text,
-   (SELECT GROUP_CONCAT(name, char(31))
-      FROM (SELECT DISTINCT p.name
-              FROM persons p
-              JOIN face_prints fp ON fp.person_id = p.id
-             WHERE fp.file_id = f.id
-               AND p.name IS NOT NULL AND TRIM(p.name) <> ''
-             ORDER BY p.name)) AS names,
-   (SELECT COUNT(*) FROM face_prints fp
-     WHERE fp.file_id = f.id AND COALESCE(fp.excluded, 0) = 0) AS face_count,
-   (SELECT COUNT(*) FROM face_prints fp
-      JOIN persons p ON p.id = fp.person_id
-     WHERE fp.file_id = f.id
-       AND p.name IS NOT NULL AND TRIM(p.name) <> '') AS named_face_count,
-   (SELECT COUNT(DISTINCT fp.person_id) FROM face_prints fp
-      JOIN persons p ON p.id = fp.person_id
-     WHERE fp.file_id = f.id
-       AND p.name IS NOT NULL AND TRIM(p.name) <> '') AS named_person_count,
-   f.vlm_proposed_name, f.content_hash, f.size_bytes, f.file_ref
- FROM files f
- WHERE f.failed = 0
-   AND (?1 = '' OR f.path_text COLLATE NOCASE = ?1
-        OR (f.path_text COLLATE NOCASE >= ?2 AND f.path_text COLLATE NOCASE < ?3))
- ORDER BY f.id";
+pub const PLAN_FILES_SQL: &str = concat!(plan_files_select!(), " ORDER BY f.id");
+
+/// [`PLAN_FILES_SQL`] in path order, for callers that stream or cap the rows and so cannot sort them afterwards.
+/// The engine loads by id and sorts with [`into_path_order`], which costs less than walking the path index.
+pub const PLAN_FILES_BY_PATH_SQL: &str = concat!(plan_files_select!(), " ORDER BY f.path_text");
 
 /// Also binds `?4` (last id) and `?5` (limit).
-pub const PLAN_FILES_PAGE_SQL: &str = "SELECT
-   f.id, f.path_text, f.kind, f.modified_at, f.created_at,
-   f.location_lat, f.location_lon, f.has_text,
-   (SELECT GROUP_CONCAT(name, char(31))
-      FROM (SELECT DISTINCT p.name
-              FROM persons p
-              JOIN face_prints fp ON fp.person_id = p.id
-             WHERE fp.file_id = f.id
-               AND p.name IS NOT NULL AND TRIM(p.name) <> ''
-             ORDER BY p.name)) AS names,
-   (SELECT COUNT(*) FROM face_prints fp
-     WHERE fp.file_id = f.id AND COALESCE(fp.excluded, 0) = 0) AS face_count,
-   (SELECT COUNT(*) FROM face_prints fp
-      JOIN persons p ON p.id = fp.person_id
-     WHERE fp.file_id = f.id
-       AND p.name IS NOT NULL AND TRIM(p.name) <> '') AS named_face_count,
-   (SELECT COUNT(DISTINCT fp.person_id) FROM face_prints fp
-      JOIN persons p ON p.id = fp.person_id
-     WHERE fp.file_id = f.id
-       AND p.name IS NOT NULL AND TRIM(p.name) <> '') AS named_person_count,
-   f.vlm_proposed_name, f.content_hash, f.size_bytes, f.file_ref
- FROM files f
- WHERE f.failed = 0
-   AND (?1 = '' OR f.path_text COLLATE NOCASE = ?1
-        OR (f.path_text COLLATE NOCASE >= ?2 AND f.path_text COLLATE NOCASE < ?3))
-   AND f.id > ?4
- ORDER BY f.id
- LIMIT ?5";
+pub const PLAN_FILES_PAGE_SQL: &str = concat!(plan_files_select!(), "   AND f.id > ?4\n ORDER BY f.id\n LIMIT ?5");
+
+/// Ids follow the order a scan finishes files, and the planner's clustering, tie-breaks and collision suffixes follow
+/// the order it is given, so it is given path order. Sorted here rather than in SQL: walking the path index reads the
+/// table in random order and cost more than this sort.
+pub fn into_path_order(files: &mut [FileForClassify]) {
+    crate::util::sort::sort_by(files, |a, b| a.source.as_os_str().as_encoded_bytes().cmp(b.source.as_os_str().as_encoded_bytes()));
+}
 
 pub fn plan_root_bounds(root: &str) -> (String, String, String) {
     // Take the separator from the ORIGINAL root: a trimmed drive root like "C:" has no backslash left and would build a

@@ -226,7 +226,7 @@ pub fn signals_at(image: &Luma, faces: Vec<Face>, people: Option<Vec<Box2>>, fac
         })
         .map(|(i, s)| (i, s.lap as f64 / s.count as f64))
         .collect();
-    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    crate::util::sort::sort_by(&mut ranked, |a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     let take = 1usize.max((ranked.len() as f64 * 0.1).ceil() as usize);
     let top: Vec<(usize, f64)> = ranked.into_iter().take(take).collect();
     let (mut sharpness, mut anisotropy, mut subject) = (0.0, 0.0, None);
@@ -406,7 +406,7 @@ fn largest_first(a: &Face, b: &Face) -> std::cmp::Ordering {
 /// overlaps produce; then first-pass faces the tiles missed. At most 16.
 pub fn merge_faces(base: &[Face], tiled: &[Face]) -> Vec<Face> {
     let mut sorted = tiled.to_vec();
-    sorted.sort_by(largest_first);
+    crate::util::sort::sort_by(&mut sorted, largest_first);
     let mut kept: Vec<Face> = Vec::new();
     for face in sorted {
         if !kept.iter().any(|k| same_face(&face, k)) {
@@ -415,14 +415,14 @@ pub fn merge_faces(base: &[Face], tiled: &[Face]) -> Vec<Face> {
     }
     let missed: Vec<Face> = base.iter().filter(|f| !kept.iter().any(|k| same_face(f, k))).cloned().collect();
     kept.extend(missed);
-    kept.sort_by(largest_first);
+    crate::util::sort::sort_by(&mut kept, largest_first);
     kept.truncate(16);
     kept
 }
 
 pub fn primary_faces(faces: &[Face], width: usize, height: usize, scale: f64) -> Vec<Face> {
     let mut sized: Vec<Face> = faces.iter().filter(|f| face_pixels(f, width, height, scale) >= MIN_FACE_PIXELS).cloned().collect();
-    sized.sort_by(|a, b| {
+    crate::util::sort::sort_by(&mut sized, |a, b| {
         let (aa, ba) = (a.width * a.height, b.width * b.height);
         ba.total_cmp(&aa).then(a.x.total_cmp(&b.x))
     });
@@ -588,7 +588,7 @@ pub fn score(shots: &[Shot]) -> Vec<Quality> {
     let max_visible = readable.iter().map(|s| visible(s)).max().unwrap_or(0);
     let group_has_faces = readable.iter().any(|s| !primary_faces(&s.faces, s.width, s.height, signals_scale(s)).is_empty());
     let mut anisotropies: Vec<f64> = readable.iter().map(|s| s.anisotropy).collect();
-    anisotropies.sort_by(f64::total_cmp);
+    crate::util::sort::sort_by(&mut anisotropies, f64::total_cmp);
     let median_anisotropy = if anisotropies.is_empty() { 0.0 } else { anisotropies[anisotropies.len() / 2] };
     let max_action = readable.iter().filter_map(|s| s.video.as_ref().map(|v| v.action)).fold(0.0, f64::max);
     let max_area = readable.iter().map(|s| person_area(s)).fold(0.0, f64::max);
@@ -777,7 +777,7 @@ pub fn score(shots: &[Shot]) -> Vec<Quality> {
         });
     }
     let mut order: Vec<usize> = (0..drafts.len()).collect();
-    order.sort_by(|&a, &b| {
+    crate::util::sort::sort_by(&mut order, |&a, &b| {
         let (l, r) = (&drafts[a], &drafts[b]);
         r.total
             .total_cmp(&l.total)
@@ -802,7 +802,7 @@ pub fn score(shots: &[Shot]) -> Vec<Quality> {
     };
     let any_eyes_closed = drafts.iter().any(|d| d.quality.eyes_closed);
     let mut exposures: Vec<f64> = drafts.iter().filter_map(|d| d.quality.exposure).collect();
-    exposures.sort_by(|a, b| b.total_cmp(a));
+    crate::util::sort::sort_by(&mut exposures, |a, b| b.total_cmp(a));
     let max_exposure = exposures.first().copied().unwrap_or(0.0);
     let second_exposure = exposures.get(1).copied().unwrap_or(max_exposure);
     let max_stability = drafts.iter().filter_map(|d| d.quality.stability).fold(0.0, f64::max);

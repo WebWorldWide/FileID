@@ -8,6 +8,7 @@ mod nn;
 
 use std::sync::Arc;
 
+use crate::arena::{Layout, Replay, Slots};
 use crate::error::{Result, bail, ensure};
 use crate::onnx;
 use crate::tensor::{DType, Data, Tensor};
@@ -46,6 +47,17 @@ impl Known {
     }
 }
 
+/// Where a step's output buffer comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// A new buffer from the session.
+    Alloc,
+    /// The buffer of the owned input at this index, written in place.
+    Reuse(usize),
+    /// Not a session buffer: a copy, a constant, or an integer or boolean result.
+    Elsewhere,
+}
+
 /// An operator input at run time: borrowed, or owned when this is its last reader so the operator
 /// may reuse its buffer.
 pub enum Arg<'a> {
@@ -80,49 +92,72 @@ impl Arg<'_> {
     }
 }
 
-/// Per-session scratch: f32 buffers of dead values, handed back out to later operators.
+/// Per-session buffers. A run that follows its plan's [`Layout`] takes every value's buffer from
+/// the session's slots; a run without one (folding constants, or a plan whose requests could not
+/// be foreseen) allocates. Scratch an operator takes and returns before it ends is one buffer of
+/// its own.
 #[derive(Default)]
 pub struct Ctx {
-    free: Vec<Vec<f32>>,
+    slots: Slots,
+    replay: Option<Replay>,
+    scratch: Vec<f32>,
 }
 
 impl Ctx {
-    /// A buffer of `len` floats whose contents are unspecified (left over from an earlier value).
-    pub fn alloc(&mut self, len: usize) -> Vec<f32> {
-        let best = self
-            .free
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| v.capacity() >= len)
-            .min_by_key(|(_, v)| v.capacity())
-            .map(|(i, _)| i);
-        match best {
-            Some(i) => {
-                let mut v = self.free.swap_remove(i);
-                if v.len() >= len {
-                    v.truncate(len);
-                } else {
-                    v.resize(len, 0.0);
-                }
-                v
-            }
-            None => vec![0.0; len],
-        }
+    /// The session's scratch buffer, of any length and contents (a [`crate::gemm::Packed`] sizes
+    /// it); hand it back with [`Self::keep_scratch`].
+    pub fn scratch(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.scratch)
     }
 
-    /// Returns a scratch buffer for later `alloc`s.
+    pub fn keep_scratch(&mut self, buffer: Vec<f32>) {
+        self.scratch = buffer;
+    }
+
+    /// A buffer of `len` floats whose contents are unspecified (left over from an earlier value).
+    pub fn alloc(&mut self, len: usize) -> Vec<f32> {
+        if let Some(replay) = self.replay.as_mut().filter(|r| !r.diverged) {
+            if let Some(buffer) = self.slots.take(replay, len) {
+                return buffer;
+            }
+            replay.diverged = true;
+        }
+        vec![0.0; len]
+    }
+
+    /// Returns a buffer taken with `alloc` to its slot; any other is freed.
     pub fn give_back(&mut self, buffer: Vec<f32>) {
-        if buffer.capacity() >= 1024 {
-            self.free.push(buffer);
+        self.slots.put(buffer);
+    }
+
+    /// Recycles the argument's buffer if it is owned.
+    pub fn reclaim(&mut self, arg: Arg<'_>) {
+        if let Arg::Own(t) = arg {
+            self.recycle(t);
         }
     }
 
     pub fn recycle(&mut self, tensor: Tensor) {
-        if let Data::F32(v) = tensor.data
-            && v.capacity() >= 1024
-        {
-            self.free.push(v);
+        if let Data::F32(v) = tensor.data {
+            self.give_back(v);
         }
+    }
+
+    /// Starts a run that follows `layout`, or one that allocates.
+    pub fn begin(&mut self, layout: Option<Arc<Layout>>) {
+        self.replay = layout.map(|layout| {
+            self.slots.fit(&layout);
+            Replay {
+                layout,
+                next: 0,
+                diverged: false,
+            }
+        });
+    }
+
+    /// Ends a run; true when a run that followed a layout had to leave it.
+    pub fn end(&mut self) -> bool {
+        self.replay.take().is_some_and(|r| r.diverged)
     }
 }
 
@@ -681,10 +716,89 @@ impl Op {
         }
     }
 
+    /// Where [`Self::run`] takes output 0's buffer from, given its inputs, what is `known` of each
+    /// value and which inputs it owns; `None` when that is only known while running.
+    pub fn buffers(
+        &self,
+        inputs: &[Option<usize>],
+        known: &[Option<Known>],
+        own: &[bool],
+        out: &[usize],
+    ) -> Option<Source> {
+        let arg = |i: usize| known[(*inputs.get(i)?)?].as_ref();
+        let (dtype, shape) = (arg(0)?.dtype(), arg(0)?.shape());
+        let owned = |i: usize| own.get(i) == Some(&true);
+        let moved = if owned(0) { Source::Reuse(0) } else { Source::Elsewhere };
+        let f32_in = dtype == DType::F32;
+        Some(match self {
+            Op::Identity | Op::Reshape { .. } | Op::Flatten { .. } | Op::Squeeze { .. } | Op::Unsqueeze { .. } => moved,
+            Op::Cast(to) if *to == dtype => moved,
+            Op::Cast(_) | Op::Shape { .. } | Op::ConstantOfShape(_) | Op::Range | Op::ArgMax { .. } => {
+                Source::Elsewhere
+            }
+            Op::Unary(_)
+            | Op::PRelu
+            | Op::Affine(_)
+            | Op::BatchNorm { .. }
+            | Op::LayerNorm { .. }
+            | Op::Softmax { .. } => match (f32_in, owned(0)) {
+                (true, true) => Source::Reuse(0),
+                (true, false) => Source::Alloc,
+                _ => Source::Elsewhere,
+            },
+            Op::Binary(op) => {
+                let (b_dtype, b_shape, b_value) = (arg(1)?.dtype(), arg(1)?.shape(), arg(1)?.value());
+                if matches!(op, Bin::Equal | Bin::Less | Bin::Greater) || !f32_in || b_dtype != DType::F32 {
+                    Source::Elsewhere
+                } else if *op == Bin::Pow
+                    && crate::tensor::numel(b_shape) == 1
+                    && matches!(*b_value?.as_f32().ok()?.first()?, 2.0 | 0.5 | 1.0)
+                {
+                    // A square, square root or identity runs on `a` in place or on a copy of it.
+                    moved
+                } else if shape == out && owned(0) {
+                    Source::Reuse(0)
+                } else if b_shape == out && owned(1) {
+                    Source::Reuse(1)
+                } else {
+                    Source::Alloc
+                }
+            }
+            Op::Where if arg(1)?.dtype() == DType::F32 => Source::Alloc,
+            Op::Where => Source::Elsewhere,
+            Op::Transpose { .. } | Op::Concat { .. } | Op::Slice { .. } | Op::Gather { .. } | Op::Expand if !f32_in => {
+                Source::Elsewhere
+            }
+            Op::Conv(w) if w.residual => {
+                let (z_dtype, z_shape) = (arg(1)?.dtype(), arg(1)?.shape());
+                if z_shape != out || z_dtype != DType::F32 {
+                    return None;
+                }
+                if owned(1) { Source::Reuse(1) } else { Source::Elsewhere }
+            }
+            _ => Source::Alloc,
+        })
+    }
+
+    /// Runs the operator. Owned inputs it did not reuse go back to `ctx` for later outputs, so a
+    /// session's runs reuse its buffers instead of returning them to the allocator.
     pub fn run(
         &self,
         ctx: &mut Ctx,
         mut args: Vec<Option<Arg<'_>>>,
+        out: &[(DType, Vec<usize>)],
+    ) -> Result<Vec<Tensor>> {
+        let result = self.run_args(ctx, &mut args, out);
+        for arg in args.into_iter().flatten() {
+            ctx.reclaim(arg);
+        }
+        result
+    }
+
+    fn run_args(
+        &self,
+        ctx: &mut Ctx,
+        args: &mut Vec<Option<Arg<'_>>>,
         out: &[(DType, Vec<usize>)],
     ) -> Result<Vec<Tensor>> {
         let take = |args: &mut Vec<Option<Arg<'_>>>, i: usize| -> Result<()> {
@@ -695,7 +809,7 @@ impl Op {
             );
             Ok(())
         };
-        take(&mut args, 0)?;
+        take(args, 0)?;
         let shape = || out[0].1.clone();
         let single = |t: Tensor| Ok(vec![t]);
         macro_rules! arg {
@@ -753,7 +867,7 @@ impl Op {
             }
             Op::Linear(w) => single(w.run(ctx, arg!(0), shape())?),
             Op::Conv(w) if w.residual => {
-                take(&mut args, 1)?;
+                take(args, 1)?;
                 let mut z = args[1].take();
                 if let Some(r) = z.as_ref().filter(|r| r.t().shape != out[0].1) {
                     let mut zeros = ctx.alloc(crate::tensor::numel(&out[0].1));
@@ -786,7 +900,7 @@ impl Op {
                 single(layout::pad(ctx, arg!(0), &pads, axes.as_deref(), value, shape())?)
             }
             Op::LayerNorm { axis, epsilon } => {
-                let mut it = args.into_iter();
+                let mut it = std::mem::take(args).into_iter();
                 let x = it
                     .next()
                     .flatten()
@@ -836,7 +950,14 @@ impl Op {
             Op::Slice { attrs } => {
                 let known: Vec<Option<Known>> = args
                     .iter()
-                    .map(|a| a.as_ref().map(|a| Known::Const(Arc::new(a.t().clone()))))
+                    .enumerate()
+                    .map(|(i, a)| {
+                        let a = a.as_ref()?;
+                        Some(match i {
+                            0 => Known::Meta(a.t().dtype(), a.t().shape.clone()),
+                            _ => Known::Const(Arc::new(a.t().clone())),
+                        })
+                    })
                     .collect();
                 let x = arg!(0);
                 let params = layout::slice_params(attrs.as_ref(), &known, &x.shape)?;

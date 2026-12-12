@@ -97,11 +97,26 @@ jobs:
           restore-keys: |
             release-tools-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Build engine + CLI + TUI
+      # remap-paths names sources fileid/…, cargo/… or ~/… so no runner or home path ships; the privacy scans fail on one.
+      - name: Build engine + CLI + TUI (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
-          cargo build --release --locked --manifest-path platforms/windows/src/engine/Cargo.toml
-          cargo build --release --locked --manifest-path platforms/cli/Cargo.toml
-          cargo build --release --locked --manifest-path platforms/tui/Cargo.toml
+          source shared/scripts/remap-paths.sh
+          cargo build --release --locked --manifest-path platforms/windows/src/engine/Cargo.toml --config "$FILEID_CARGO_REMAP"
+          cargo build --release --locked --manifest-path platforms/cli/Cargo.toml --config "$FILEID_CARGO_REMAP"
+          cargo build --release --locked --manifest-path platforms/tui/Cargo.toml --config "$FILEID_CARGO_REMAP"
+
+      - name: Build engine + CLI + TUI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          . ./shared/scripts/remap-paths.ps1
+          cargo build --release --locked --manifest-path platforms/windows/src/engine/Cargo.toml --config $FileIDCargoRemap
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --manifest-path platforms/cli/Cargo.toml --config $FileIDCargoRemap
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --manifest-path platforms/tui/Cargo.toml --config $FileIDCargoRemap
 
       - name: Strip tools and assert the symbol table is gone (Unix)
         if: runner.os != 'Windows'

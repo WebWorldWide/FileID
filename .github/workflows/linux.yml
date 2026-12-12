@@ -82,7 +82,10 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Build (release)
-        run: cargo build --release
+        # remap-paths keeps the runner's home and checkout paths out of the binary the privacy scan checks.
+        run: |
+          source "$GITHUB_WORKSPACE/shared/scripts/remap-paths.sh"
+          cargo build --release --config "$FILEID_CARGO_REMAP"
 
       - name: Strip and assert the symbol table is gone
         run: sh "$GITHUB_WORKSPACE/shared/scripts/strip-release.sh" target/release/FileIDEngine
@@ -103,9 +106,9 @@ jobs:
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --release --locked
 
-      - name: Async runtime and HTTP client crates — clippy and tests
+      - name: Async runtime, HTTP client and Unicode crates — clippy and tests
         run: |
-          for crate in fileid-rt fileid-http; do
+          for crate in fileid-rt fileid-http fileid-unicode; do
             (cd "$GITHUB_WORKSPACE/shared/crates/$crate" && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
           done
       - name: SQLite binding crate — clippy and tests
@@ -243,6 +246,8 @@ jobs:
         # build-essential compiles the engine's bundled SQLite and the gtk-rs -sys crates.
         run: |
           set -euo pipefail
+          # Ubuntu packages only; the image's Microsoft repo has failed signing checks.
+          { grep -l 'packages.microsoft.com' /etc/apt/sources.list.d/* 2>/dev/null || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgtk-4-dev \
@@ -303,5 +308,6 @@ jobs:
       - name: Privacy — telemetry-string scan
         run: |
           set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/shared/scripts/check_binary_privacy.py" \
+          # A debug build keeps absolute paths in its debug info and never ships; Flatpak's release build is checked for them.
+          python3 "$GITHUB_WORKSPACE/shared/scripts/check_binary_privacy.py" --allow-build-paths \
             target/debug/fileid-linux

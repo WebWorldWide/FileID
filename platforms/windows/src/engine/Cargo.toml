@@ -30,6 +30,9 @@ fileid-rt = { version = "0.1.0", path = "../../../../shared/crates/fileid-rt" }
 # JSON for the IPC protocol, settings and structured logs (shared/crates/fileid-json, zero dependencies).
 fileid-json = { version = "0.1.0", path = "../../../../shared/crates/fileid-json" }
 
+# NFC and grapheme counting, Unicode 17 (shared/crates/fileid-unicode, zero dependencies).
+fileid-unicode = { version = "0.1.0", path = "../../../../shared/crates/fileid-unicode" }
+
 # SQLite: the bundled 3.54.1 amalgamation (FTS5, JSON, R-tree, STAT4) behind a rusqlite-shaped binding
 # (shared/crates/fileid-sqlite, no Rust dependencies).
 fileid-sqlite = { version = "0.1.0", path = "../../../../shared/crates/fileid-sqlite" }
@@ -43,9 +46,6 @@ fileid-http = { version = "0.1.0", path = "../../../../shared/crates/fileid-http
 
 # SHA-256 for model integrity verification; already in the tree through rustls.
 ring = { version = "0.17", default-features = false }
-# BLAKE3 content hashing for rename/move detection (Phase 3 identity). Faster
-# than SHA-256 on commodity CPUs, pure-Rust + SIMD (no C/C++ build dep). See
-# shared/docs/DECISIONS.md.
 
 # Image pipeline. fileid-image covers JPEG/PNG/GIF/BMP/WebP/TIFF; HEIC goes to
 # the OS decoder (shell/heic.rs).

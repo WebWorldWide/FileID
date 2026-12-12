@@ -12,7 +12,7 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
   - OS frameworks and their bindings: Apple frameworks, the `windows` crate, `libc`, GTK4/libadwaita;
   - model runtimes, until ours beat them: llama.cpp and MLX (tract left on 2026-12-08 for `fileid-nn`);
   - vetted crypto and TLS: `ring` and `rustls`, and the OS trust-store loader `rustls-native-certs` (with `security-framework`, `core-foundation`, `openssl-probe`, `schannel`);
-  - SQLite: `rusqlite`, bundled;
+  - SQLite itself: the vendored amalgamation behind `fileid-sqlite`;
   - toolchains.
 - **What a replacement must show:** it beats the crate it replaces on speed and stripped size. That means `shared/bench`, medians of 7 runs, sides alternating, every run started at a one-minute load average under 6. It must also match the old behaviour exactly, pinned by golden or differential tests captured from the old crate before the switch.
 - **Licensing and safety:** commercially clean (Apache-2.0 project; MIT/Apache/BSD inputs only); no telemetry; no new dependency without a `DECISIONS.md` entry.

@@ -224,7 +224,11 @@ jobs:
           Write-Host "All source URLs are on the allowlist. ✅"
 
       - name: Build (release)
-        run: cargo build --release --target ${{ matrix.target }}
+        # remap-paths keeps the runner's home and checkout paths out of the binary the privacy scan checks.
+        shell: pwsh
+        run: |
+          . "$env:GITHUB_WORKSPACE/shared/scripts/remap-paths.ps1"
+          cargo build --release --target ${{ matrix.target }} --config $FileIDCargoRemap
 
       - name: Assert the release binary carries no symbol table
         shell: bash
@@ -235,12 +239,12 @@ jobs:
         # --all-targets also runs the unit tests inside lib modules, not just integration tests.
         run: cargo test --target ${{ matrix.target }} --all-targets
 
-      - name: Async runtime and HTTP client crates — clippy and tests
+      - name: Async runtime, HTTP client and Unicode crates — clippy and tests
         if: matrix.cross == false
         shell: bash
         # fileid-rt's Windows child-exit watcher and handle code compile and run only here.
         run: |
-          for crate in fileid-rt fileid-http; do
+          for crate in fileid-rt fileid-http fileid-unicode; do
             (cd "$GITHUB_WORKSPACE/shared/crates/$crate" && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
           done
       - name: SQLite binding crate — clippy and tests

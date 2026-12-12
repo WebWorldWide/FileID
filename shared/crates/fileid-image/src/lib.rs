@@ -18,7 +18,7 @@ mod webp;
 
 pub use bitmap::{Image, Layout, Orientation};
 pub use error::{Error, Result};
-pub use resize::{Filter, fit_dimensions};
+pub use resize::{Filter, fit_dimensions, resize_pixels};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Format {
@@ -169,6 +169,13 @@ pub fn decode_as(bytes: &[u8], format: Format, limits: &Limits) -> Result<Image>
         Format::Tiff => tiff::decode(bytes, limits),
         Format::WebP => webp::decode(bytes, limits),
     }
+}
+
+/// The pixels of a PNG's decoded image at each of `columns` in each of `rows` (all inside the image), as an image of
+/// `columns.len()` × `rows.len()` in the layout [`decode`] gives. It holds two rows of the image, not the whole frame,
+/// and accepts and refuses exactly the files [`decode`] does.
+pub fn decode_png_samples(bytes: &[u8], limits: &Limits, columns: &[usize], rows: &[usize]) -> Result<Image> {
+    png::decode_samples(bytes, limits, columns, rows)
 }
 
 /// The embedded ICC profile of a PNG, JPEG, WebP or TIFF file, if it has one.

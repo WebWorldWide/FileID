@@ -31,11 +31,6 @@ impl Buf {
         (y + 1) * self.stride + x + 1
     }
 
-    pub fn above(&self, x: usize, y: usize, len: usize) -> &[u8] {
-        let i = self.at(x, y) - self.stride;
-        &self.data[i..i + len]
-    }
-
     pub fn row(&self, x: usize, y: usize, len: usize) -> &[u8] {
         let i = self.at(x, y);
         &self.data[i..i + len]

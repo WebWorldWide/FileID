@@ -851,7 +851,7 @@ mod tests {
         let expect_engine_keys = |(text, hash, search): (String, i64, Option<String>)| {
             assert_eq!(text, stored_path(&path));
             assert_eq!(hash, stable_path_hash(&text));
-            assert_eq!(search.as_deref(), Some(nfc_path_search(&text).as_str()));
+            assert_eq!(search.as_deref(), Some(nfc_path_search(&text).as_ref()));
             assert!(search.unwrap().contains("Caf\u{e9}"));
             if cfg!(target_os = "linux") {
                 assert_ne!(hash, stable_path_hash(&text.to_ascii_lowercase()));

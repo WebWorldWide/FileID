@@ -705,6 +705,60 @@ fn write_cluster_person(
     Ok(person_id)
 }
 
+/// File ids, and so face ids, follow the order a scan finishes files. The grouping stages see each face's rank in path and
+/// box order instead, so every tie they break on a face id breaks the same way on every scan of the same files.
+struct FaceRanks {
+    ids: Vec<i64>,
+    rank_of: HashMap<i64, i64>,
+}
+
+impl FaceRanks {
+    fn assign(faces: &mut [FaceRow]) -> Self {
+        let ids: Vec<i64> = faces.iter().map(|face| face.face_id).collect();
+        let rank_of = ids.iter().zip(1..).map(|(&face_id, rank)| (face_id, rank)).collect();
+        for (face, rank) in faces.iter_mut().zip(1..) {
+            face.face_id = rank;
+        }
+        Self { ids, rank_of }
+    }
+
+    /// A face outside the pool (a verdict endpoint, say) keeps its id negated, so it never meets a rank.
+    fn rank(&self, face_id: i64) -> i64 {
+        self.rank_of.get(&face_id).copied().unwrap_or(-face_id)
+    }
+
+    fn face_id(&self, rank: i64) -> i64 {
+        usize::try_from(rank - 1).ok().and_then(|index| self.ids.get(index)).copied().unwrap_or(-rank)
+    }
+
+    fn pair(&self, a: i64, b: i64) -> (i64, i64) {
+        let (a, b) = (self.rank(a), self.rank(b));
+        (a.min(b), a.max(b))
+    }
+
+    fn keys(&self, by_face: &HashMap<i64, i64>) -> HashMap<i64, i64> {
+        by_face.iter().map(|(&face_id, &value)| (self.rank(face_id), value)).collect()
+    }
+
+    fn restore(
+        &self,
+        faces: &mut [FaceRow],
+        mut assignments: Vec<ClusterAssignment>,
+        mut anchors: Vec<ClusterAnchor>,
+    ) -> (Vec<ClusterAssignment>, Vec<ClusterAnchor>) {
+        for face in faces.iter_mut() {
+            face.face_id = self.face_id(face.face_id);
+        }
+        for assignment in &mut assignments {
+            assignment.face_id = self.face_id(assignment.face_id);
+        }
+        for anchor in &mut anchors {
+            anchor.anchor_face_id = self.face_id(anchor.anchor_face_id);
+        }
+        (assignments, anchors)
+    }
+}
+
 fn release_active_before_terminal(active: &AtomicBool) {
     active.store(false, Ordering::Release);
 }
@@ -776,7 +830,7 @@ fn run_portable(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> cra
         // runs in phase 3 under the persist lock so its name-based auto-merge guard sees the persist's snapshot. The
         // single-flight guard (main.rs) stops two runs racing; a face inserted between phases lands with person_id=NULL
         // for the next run.
-        let mut faces: Vec<FaceRow> = Vec::new();
+        let mut faces: Vec<FaceRow>;
         let space;
         let quality_floor: f32;
         let held: HashSet<i64>;
@@ -800,13 +854,14 @@ fn run_portable(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> cra
                 let mut stmt = conn.prepare(
                     "SELECT fp.id, fp.file_id, f.content_hash, fp.arcface_embedding, \
                             COALESCE(fp.face_quality, 0.0), fp.embedding_model, fp.processing_version, \
-                            fp.source_revision, r.revision, f.id \
+                            fp.source_revision, r.revision, f.id, f.path_text, fp.bbox \
                      FROM face_prints fp \
                      LEFT JOIN files f ON f.id = fp.file_id \
                      LEFT JOIN catalog_revisions r ON r.file_id = fp.file_id \
                      WHERE fp.arcface_embedding IS NOT NULL AND COALESCE(fp.excluded, 0) = 0 \
                      ORDER BY fp.id ASC",
                 )?;
+                let mut keyed: Vec<(String, String, FaceRow)> = Vec::new();
                 let mut rows = stmt.query([])?;
                 while let Some(r) = rows.next()? {
                     let blob: Vec<u8> = r.get(3)?;
@@ -845,14 +900,24 @@ fn run_portable(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> cra
                     for value in &mut embedding {
                         *value /= norm;
                     }
-                    faces.push(FaceRow {
-                        face_id: id,
-                        file_id,
-                        content_hash,
-                        embedding,
-                        quality: quality as f32,
-                    });
+                    keyed.push((
+                        r.get::<_, Option<String>>(10)?.unwrap_or_default(),
+                        r.get::<_, Option<String>>(11)?.unwrap_or_default(),
+                        FaceRow {
+                            face_id: id,
+                            file_id,
+                            content_hash,
+                            embedding,
+                            quality: quality as f32,
+                        },
+                    ));
                 }
+                // Ids follow the order scans finish, and pass 2 updates centroids face by face, so faces go in path and
+                // box order.
+                crate::util::sort::sort_by(&mut keyed, |a, b| {
+                    a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.face_id.cmp(&b.2.face_id))
+                });
+                faces = keyed.into_iter().map(|(_, _, face)| face).collect();
             }
 
             space = check.space;
@@ -878,6 +943,7 @@ fn run_portable(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> cra
         let face_count = faces.len() as u64;
         // Auto-consolidation is deferred to PHASE 3 so its name-based auto-merge guard uses the under-lock snapshot,
         // not one a rename could invalidate.
+        let ranks = FaceRanks::assign(&mut faces);
         let (assignments, _raw_anchors) = cluster(&faces);
 
         let conn = db.lock();
@@ -1003,7 +1069,7 @@ fn run_portable(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> cra
             .flat_map(|&(a, b)| [a, b])
             .filter_map(|face_id| face_to_owner.get(&face_id).copied())
             .collect();
-        let pool_face_ids: HashSet<i64> = faces.iter().map(|face| face.face_id).collect();
+        let pool_face_ids: HashSet<i64> = ranks.ids.iter().copied().collect();
         let protected_owner_ids: HashSet<i64> = prior_by_person
             .keys()
             .copied()
@@ -1054,13 +1120,18 @@ fn run_portable(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> cra
                                 && !preserve_owner_ids.contains(owner_id)
                         }),
                 );
+        let bucket_owner_by_face: HashMap<i64, i64> = ranks.keys(&bucket_owner_by_face);
+        let face_to_prior: HashMap<i64, i64> = ranks.keys(&face_to_prior);
+        let face_to_owner: HashMap<i64, i64> = ranks.keys(&face_to_owner);
+        let verdict_pairs: HashSet<(i64, i64)> = verdict_pairs.iter().map(|&(a, b)| ranks.pair(a, b)).collect();
+        let excluded_ranks: HashSet<i64> = excluded_face_ids.iter().map(|&face_id| ranks.rank(face_id)).collect();
                 let (assignments, anchors) =
             crate::pipeline::face_clustering::partition_protected_clusters_excluding(
                 &faces,
                 assignments,
                 &bucket_owner_by_face,
                 &verdict_pairs,
-                &excluded_face_ids,
+                &excluded_ranks,
             );
 
         let protected_faces: HashSet<i64> = bucket_owner_by_face
@@ -1252,12 +1323,13 @@ fn run_portable(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> cra
             (a, an)
         };
 
-        validate_persist_plan(&tx, &assignments, &anchors)?;
         let identity_anchor_by_cluster: HashMap<i32, crate::pipeline::face_clustering::IdentityAnchor> =
             crate::pipeline::face_clustering::identity_anchors(&faces, &assignments)
                 .into_iter()
                 .map(|anchor| (anchor.cluster_id, anchor))
                 .collect();
+        let (assignments, anchors) = ranks.restore(&mut faces, assignments, anchors);
+        validate_persist_plan(&tx, &assignments, &anchors)?;
         if identity_anchor_by_cluster.len() != anchors.len() {
             bail!("face clustering could not derive every identity anchor");
         }
@@ -2563,5 +2635,145 @@ mod tests {
         let shown = crate::read::people::active_people(&db.lock(), None).unwrap().len();
         assert_eq!(second.person_count as usize, shown);
         assert_eq!(second.person_count, 1);
+    }
+
+    struct XorShift(u64);
+
+    impl XorShift {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn unit(&mut self) -> f32 {
+            (self.next() >> 40) as f32 / (1u64 << 24) as f32 * 2.0 - 1.0
+        }
+    }
+
+    /// (path, box, vector, quality): four people, look-alike faces between them, a byte-identical copy of the best
+    /// face, and photos holding two faces.
+    fn mixed_faces() -> Vec<(String, String, Vec<f32>, f64)> {
+        let mut rng = XorShift(0x2545_F491_4F6C_DD1D);
+        let normalized = |v: Vec<f32>| {
+            let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+            v.into_iter().map(|x| x / norm).collect::<Vec<f32>>()
+        };
+        let people: Vec<Vec<f32>> = (0..4).map(|_| normalized((0..128).map(|_| rng.unit()).collect())).collect();
+        let mut faces = Vec::new();
+        for (person, base) in people.iter().enumerate() {
+            for shot in 0..7 {
+                let noise = if shot < 4 { 0.035 } else { 0.07 };
+                let vector = normalized(base.iter().map(|x| x + noise * rng.unit()).collect());
+                let quality = 0.6 + f64::from((person * 7 + shot) as u32 % 5) * 0.07;
+                faces.push((format!("/event/p{person}_{shot}.jpg"), "0.1,0.1,0.2,0.2".to_string(), vector, quality));
+            }
+        }
+        for (person, base) in people.iter().enumerate() {
+            for shot in 0..3 {
+                let vector = normalized(base.iter().map(|x| x + 0.19 * rng.unit()).collect());
+                faces.push((format!("/event/far{person}_{shot}.jpg"), "0.3,0.3,0.1,0.1".to_string(), vector, 0.75));
+            }
+        }
+        for (a, b, weight) in [(0, 1, 0.62f32), (2, 3, 0.64), (0, 2, 0.66), (1, 3, 0.61)] {
+            let vector = normalized(people[a].iter().zip(&people[b]).map(|(x, y)| weight * x + (1.0 - weight) * y + 0.02 * rng.unit()).collect());
+            faces.push((format!("/event/mix_{a}{b}.jpg"), "0.4,0.1,0.2,0.2".to_string(), vector, 0.7));
+        }
+        let best = faces[0].2.clone();
+        faces[0].3 = 0.99;
+        faces.push(("/backup/p0_0.jpg".to_string(), "0.1,0.1,0.2,0.2".to_string(), best, 0.99));
+        for (index, person) in [(1usize, 2usize), (2, 3)] {
+            let vector = normalized(people[person].iter().map(|x| x + 0.04 * rng.unit()).collect());
+            faces.push((format!("/event/p{index}_0.jpg"), "0.6,0.5,0.1,0.1".to_string(), vector, 0.8));
+        }
+        faces
+    }
+
+    fn people_with_ids_in(order: &[usize], faces: &[(String, String, Vec<f32>, f64)]) -> Vec<String> {
+        let conn = crate::db::test_support::memory_db();
+        let mut file_ids: HashMap<&str, i64> = HashMap::new();
+        for (face_id, &index) in (1..).zip(order) {
+            let (path, bbox, vector, quality) = &faces[index];
+            let next = file_ids.len() as i64 + 1;
+            let file_id = *file_ids.entry(path.as_str()).or_insert_with(|| {
+                conn.execute(
+                    "INSERT INTO files(id,path_text,path_hash,size_bytes,modified_at,scanned_at,kind,extension) VALUES(?1,?2,?1,1,1,0,'image','jpg')",
+                    fileid_sqlite::params![next, path],
+                )
+                .unwrap();
+                conn.execute("INSERT INTO catalog_revisions(file_id,revision,processing_version,updated_at) VALUES(?1,'r','p',0)", [next]).unwrap();
+                next
+            });
+            let blob: Vec<u8> = vector.iter().flat_map(|v| v.to_le_bytes()).collect();
+            conn.execute(
+                "INSERT INTO face_prints(id,file_id,print_data,bbox,arcface_embedding,face_quality,embedding_model,processing_version,source_revision) \
+                 VALUES(?1,?2,x'00',?3,?4,?5,'m','p','r')",
+                fileid_sqlite::params![face_id, file_id, bbox, blob, quality],
+            )
+            .unwrap();
+        }
+        let db = crate::util::sync::Mutex::new(conn);
+        run_portable(&db).unwrap();
+        let conn = db.lock();
+        let key: HashMap<i64, String> = conn
+            .prepare("SELECT fp.id, f.path_text || '#' || fp.bbox FROM face_prints fp JOIN files f ON f.id = fp.file_id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<fileid_sqlite::Result<_>>()
+            .unwrap();
+        let mut members: std::collections::BTreeMap<i64, Vec<String>> = std::collections::BTreeMap::new();
+        let mut unassigned = Vec::new();
+        for (face_id, person) in conn
+            .prepare("SELECT id, person_id FROM face_prints")
+            .unwrap()
+            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?)))
+            .unwrap()
+            .flatten()
+        {
+            match person {
+                Some(person) => members.entry(person).or_default().push(key[&face_id].clone()),
+                None => unassigned.push(key[&face_id].clone()),
+            }
+        }
+        unassigned.sort();
+        let mut out: Vec<String> = conn
+            .prepare("SELECT id, representative_face_id, file_count, centroid, anchor_radius FROM persons ORDER BY id")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, Vec<u8>>(3)?, row.get::<_, f64>(4)?))
+            })
+            .unwrap()
+            .flatten()
+            .map(|(person, representative, files, centroid, radius)| {
+                let mut faces = members.remove(&person).unwrap_or_default();
+                faces.sort();
+                format!("{person} rep={} files={files} radius={} centroid={centroid:?} :: {faces:?}", key[&representative], radius.to_bits())
+            })
+            .collect();
+        out.push(format!("unassigned :: {unassigned:?}"));
+        out
+    }
+
+    #[test]
+    fn people_do_not_depend_on_the_order_faces_got_their_ids() {
+        let faces = mixed_faces();
+        let forward: Vec<usize> = (0..faces.len()).collect();
+        let expected = people_with_ids_in(&forward, &faces);
+        assert!(expected.len() >= 4, "the fixture forms several people: {expected:#?}");
+        assert!(expected.iter().any(|person| person.contains("rep=/backup/p0_0.jpg") || person.contains("rep=/event/p0_0.jpg")));
+        let mut orders = vec![forward.iter().rev().copied().collect::<Vec<_>>()];
+        let mut rng = XorShift(0x9E37_79B9_7F4A_7C15);
+        for _ in 0..8 {
+            let mut order = forward.clone();
+            for index in (1..order.len()).rev() {
+                order.swap(index, (rng.next() % (index as u64 + 1)) as usize);
+            }
+            orders.push(order);
+        }
+        for order in orders {
+            assert_eq!(people_with_ids_in(&order, &faces), expected, "id order {order:?}");
+        }
     }
 }

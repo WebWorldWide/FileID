@@ -213,7 +213,7 @@ impl SearchPlan {
                 .flat_map(|word| aliases(word).iter().map(|kind| (*kind).to_owned()))
                 .collect()
         };
-        kinds.sort();
+        crate::util::sort::sort(&mut kinds);
         kinds.dedup();
         let mut query = words
             .iter()
@@ -277,19 +277,19 @@ impl SearchPlan {
                     time_seconds = previous.time_seconds;
                 }
             }
-        person_ids.sort();
+        person_ids.sort_unstable();
         person_ids.dedup();
-        person_names.sort();
+        crate::util::sort::sort(&mut person_names);
         person_names.dedup();
-        event_ids.sort();
+        crate::util::sort::sort(&mut event_ids);
         event_ids.dedup();
-        event_names.sort();
+        crate::util::sort::sort(&mut event_names);
         event_names.dedup();
         excluded_ids.retain(|id| !person_ids.contains(id));
-        excluded_ids.sort();
+        excluded_ids.sort_unstable();
         excluded_ids.dedup();
         excluded_names.retain(|name| !person_names.contains(name));
-        excluded_names.sort();
+        crate::util::sort::sort(&mut excluded_names);
         excluded_names.dedup();
         Self {
             query: query.chars().take(2000).collect(),

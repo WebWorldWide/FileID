@@ -355,8 +355,10 @@ impl SkippedCounts {
         }
         let left_out: u64 = reasons.iter().map(|(_, count)| count).sum();
         let counts = [("seen", seen), ("catalogued", seen.saturating_sub(left_out)), ("folders", folders)].into_iter().chain(reasons);
-        let present: fileid_json::Map<String, fileid_json::Value> =
-            counts.filter(|(_, count)| *count > 0).map(|(name, count)| (name.to_string(), count.into())).collect();
+        let mut present = fileid_json::Map::new();
+        for (name, count) in counts.filter(|(_, count)| *count > 0) {
+            present.insert(name.to_string(), count.into());
+        }
         Some(fileid_json::Value::Object(present).to_string())
     }
 }

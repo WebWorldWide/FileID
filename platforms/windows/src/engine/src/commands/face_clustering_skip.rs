@@ -15,7 +15,7 @@ const VERSION: &str = "face-clustering-fingerprint-1";
 
 /// Names the grouping rules; change it whenever the rules change so the next pass regroups instead of returning the
 /// summary of a pass run under the old ones.
-const GROUPING_RULES: &str = "grouping-rules-2";
+const GROUPING_RULES: &str = "grouping-rules-3";
 
 const TABLES: [&str; 9] = [
     "SELECT fp.id,fp.file_id,fp.person_id,fp.bbox,fp.face_quality,fp.excluded,fp.arcface_embedding,fp.embedding_model,\
@@ -62,7 +62,7 @@ fn fingerprint_under(conn: &Connection, rules: &str) -> fileid_sqlite::Result<St
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.to_string_lossy().into_owned())))
         .filter(|(key, _)| key.starts_with("FILEID_FACE"))
         .collect();
-    settings.sort();
+    crate::util::sort::sort(&mut settings);
     for (key, value) in settings {
         put(&mut hasher, key.as_bytes());
         put(&mut hasher, value.as_bytes());

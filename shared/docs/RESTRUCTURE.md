@@ -119,7 +119,7 @@ threshold tuning pending (owner UAT).** See `STATE.md` / `NEXT.md`.
 - **P2 — naming. ◑ Partial.** c-TF-IDF distinctive-term group naming is live (the always-on de-bland win). Live local-VLM naming (Qwen2.5-VL label-then-reason, constrained, cached) is **deferred to a background pass** — a per-call `llama-mtmd-cli` subprocess reloads the model, too slow for an interactive plan. The cluster-profile inputs (distinctive terms + representatives) are the drop-in.
 - **P3 — confidence tiers. ✅ Done (Windows); ◑ corrections pending.** 3-band routing (auto/review/ask) from folder-match strength + top-1−top-2 margin + cohesion, plain-language reasons, selective apply (holds "ask" back). Bands are provisional cosine thresholds — calibrate to *measured* accuracy. Learn-from-corrections + earned-autonomy promotions + command-journal undo are the follow-on.
 - **P4 — visualization. ◑ Partial.** Sankey gained the Okabe-Ito CVD-safe palette + an "Other" long-tail node (no silent drop); barycentre ordering + hover highlight + drill-down already existed. Composition upgrade, before/after tree, and weight sliders remain.
-- **macOS — ✅ Built + verified.** `RestructureSemantic.swift` mirrors the Rust engine byte-faithfully (`swift build` + `swift test` green on Xcode 26.5); `proposeAll` + IPC carry confidence/reason. The R1 non-image pass landed in lockstep with the Rust engine.
+- **macOS — ✅ Built.** The Mac app hosts the shared Rust engine, so it runs the same planner (`pipeline/restructure_semantic.rs`); the Swift mirror was deleted with the Swift engine.
 
 ## Sources
 

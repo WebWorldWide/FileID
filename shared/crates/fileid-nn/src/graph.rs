@@ -10,6 +10,7 @@ use crate::ops::{
     Bin, ConvWeights, Ctx, FusedAct, Known, LinearWeights, Op, ReduceKind, Un, WeightedSum, batchnorm_params,
     dtype_from_onnx,
 };
+use crate::proto::FileSource;
 use crate::tensor::{DType, Data, Tensor};
 
 pub type ValueId = usize;
@@ -36,6 +37,20 @@ pub struct Graph {
     pub nodes: Vec<Node>,
     pub inputs: Vec<(ValueId, Port)>,
     pub outputs: Vec<(ValueId, Port)>,
+    /// While building: product weights still in the model file, read when they are packed.
+    lazy: Lazy,
+}
+
+/// Initializers read only as a matrix-product weight stay on disk until `fuse_linear` packs them
+/// a block at a time, so loading never holds (and frees) an unpacked copy of every weight.
+#[derive(Default)]
+struct Lazy {
+    tensors: Vec<Option<onnx::LazyTensor>>,
+    source: Option<FileSource>,
+    /// Read buffers reused across weights.
+    block: Vec<f32>,
+    half_block: Vec<u16>,
+    bytes: Vec<u8>,
 }
 
 fn port(info: &onnx::ValueInfo) -> Result<Port> {
@@ -77,6 +92,12 @@ fn constant_value(node: &onnx::Node) -> Result<Tensor> {
 
 impl Graph {
     pub fn build(model: onnx::Model) -> Result<Graph> {
+        Self::build_from(model, None)
+    }
+
+    /// [`Graph::build`] for a model parsed with `parse_model_file_lazy`, whose lazy initializers
+    /// are read from `source`.
+    pub(crate) fn build_from(model: onnx::Model, source: Option<FileSource>) -> Result<Graph> {
         let onnx::Model { opset, graph } = model;
         let mut ids: HashMap<String, ValueId> = HashMap::new();
         let mut g = Graph {
@@ -86,6 +107,10 @@ impl Graph {
             nodes: Vec::new(),
             inputs: Vec::new(),
             outputs: Vec::new(),
+            lazy: Lazy {
+                source,
+                ..Lazy::default()
+            },
         };
         let define = |g: &mut Graph, ids: &mut HashMap<String, ValueId>, name: &str| -> Result<ValueId> {
             ensure!(!ids.contains_key(name), "value {name:?} is defined twice");
@@ -93,6 +118,7 @@ impl Graph {
             g.names.push(name.to_owned());
             g.consts.push(None);
             g.dtypes.push(None);
+            g.lazy.tensors.push(None);
             ids.insert(name.to_owned(), id);
             Ok(id)
         };
@@ -100,6 +126,15 @@ impl Graph {
             let id = define(&mut g, &mut ids, &name)?;
             g.dtypes[id] = Some(tensor.dtype());
             g.consts[id] = Some(Arc::new(tensor));
+        }
+        ensure!(
+            graph.lazy.is_empty() || g.lazy.source.is_some(),
+            "lazy initializers need their model file"
+        );
+        for (name, tensor) in graph.lazy {
+            let id = define(&mut g, &mut ids, &name)?;
+            g.dtypes[id] = Some(DType::F32);
+            g.lazy.tensors[id] = Some(tensor);
         }
         for info in &graph.inputs {
             if ids.contains_key(&info.name) {
@@ -150,10 +185,13 @@ impl Graph {
             let mut p = port(info)?;
             if let Some(t) = &g.consts[id] {
                 p.dtype = t.dtype();
+            } else if g.lazy.tensors[id].is_some() {
+                p.dtype = DType::F32;
             }
             g.outputs.push((id, p));
         }
         ensure!(!g.outputs.is_empty(), "the graph has no outputs");
+        g.read_lazy_unless_weights()?;
         g.infer_dtypes();
         g.widen_half(true);
         g.fold_constants()?;
@@ -162,6 +200,7 @@ impl Graph {
         g.fuse()?;
         g.prune();
         g.widen_half(false);
+        g.lazy = Lazy::default();
         if std::env::var_os("FILEID_NN_PROFILE").is_some() {
             g.report_weights();
         }
@@ -212,11 +251,18 @@ impl Graph {
         let mut ctx = Ctx::default();
         let mut keep = Vec::with_capacity(self.nodes.len());
         for node in std::mem::take(&mut self.nodes) {
-            let all_const =
-                node.inputs.iter().flatten().all(|v| self.consts[*v].is_some()) && !matches!(node.op, Op::Identity);
+            let all_const = node
+                .inputs
+                .iter()
+                .flatten()
+                .all(|v| self.consts[*v].is_some() || self.lazy.tensors[*v].is_some())
+                && !matches!(node.op, Op::Identity);
             if !all_const {
                 keep.push(node);
                 continue;
+            }
+            for v in node.inputs.iter().flatten() {
+                self.read_lazy(*v)?;
             }
             let inputs: Vec<Option<Arc<Tensor>>> = node
                 .inputs
@@ -225,7 +271,7 @@ impl Graph {
                     v.map(|v| {
                         let c = self.consts[v].clone().unwrap();
                         if c.is_half() {
-                            Arc::new(c.as_ref().clone().widened())
+                            Arc::new(Tensor::f32(c.shape.clone(), c.to_f32_vec()))
                         } else {
                             c
                         }
@@ -501,17 +547,19 @@ impl Graph {
         let mut dead = vec![false; self.nodes.len()];
         for i in 0..self.nodes.len() {
             let node = &self.nodes[i];
-            let (x, wv, w, k, n, rs, cs, mut bias) = match &node.op {
+            let (x, wv, alpha, k, n, rs, cs, mut bias) = match &node.op {
                 Op::MatMul => {
                     let (Some(x), Some(wv)) = (node.inputs[0], node.inputs[1]) else {
                         continue;
                     };
-                    let Some(w) = self.consts[wv].clone() else { continue };
-                    if w.shape.len() != 2 || w.dtype() != DType::F32 || self.dtypes[x] != Some(DType::F32) {
+                    let Some((shape, dtype)) = self.weight_meta(wv) else {
+                        continue;
+                    };
+                    if shape.len() != 2 || dtype != DType::F32 || self.dtypes[x] != Some(DType::F32) {
                         continue;
                     }
-                    let (k, n) = (w.shape[0], w.shape[1]);
-                    (x, wv, w, k, n, n, 1, None)
+                    let (k, n) = (shape[0], shape[1]);
+                    (x, wv, 1.0, k, n, n, 1, None)
                 }
                 Op::Gemm {
                     alpha,
@@ -522,14 +570,16 @@ impl Graph {
                     let (Some(x), Some(wv)) = (node.inputs[0], node.inputs[1]) else {
                         continue;
                     };
-                    let Some(w) = self.consts[wv].clone() else { continue };
-                    if w.shape.len() != 2 {
+                    let Some((shape, _)) = self.weight_meta(wv) else {
+                        continue;
+                    };
+                    if shape.len() != 2 {
                         continue;
                     }
                     let (k, n, rs, cs) = if *trans_b {
-                        (w.shape[1], w.shape[0], 1, w.shape[1])
+                        (shape[1], shape[0], 1, shape[1])
                     } else {
-                        (w.shape[0], w.shape[1], w.shape[1], 1)
+                        (shape[0], shape[1], shape[1], 1)
                     };
                     let bias = match node.inputs.get(2).copied().flatten() {
                         None => None,
@@ -538,15 +588,7 @@ impl Graph {
                             _ => continue,
                         },
                     };
-                    let w = if *alpha == 1.0 {
-                        w
-                    } else {
-                        Arc::new(Tensor::f32(
-                            w.shape.clone(),
-                            w.to_f32_vec().iter().map(|v| v * alpha).collect(),
-                        ))
-                    };
-                    (x, wv, w, k, n, rs, cs, bias)
+                    (x, wv, *alpha, k, n, rs, cs, bias)
                 }
                 _ => continue,
             };
@@ -572,11 +614,32 @@ impl Graph {
                 dead[r] = true;
                 out = self.nodes[r].outputs[0];
             }
-            let mut weights = match &w.data {
-                Data::F16(half) => LinearWeights::new_half(half, k, n, rs, cs, bias),
-                _ => LinearWeights::new(w.as_f32()?, k, n, rs, cs, bias),
+            let packed = if alpha == 1.0 {
+                self.pack_lazy(wv, k, n, rs, cs)?
+            } else {
+                None
             };
-            drop(w);
+            let mut weights = match packed {
+                Some(packed) => LinearWeights::packed(packed, k, n, bias),
+                None => {
+                    self.read_lazy(wv)?;
+                    let Some(w) = self.consts[wv].clone() else {
+                        bail!("product weight {:?} has no values", self.names[wv])
+                    };
+                    let w = if alpha == 1.0 {
+                        w
+                    } else {
+                        Arc::new(Tensor::f32(
+                            w.shape.clone(),
+                            w.to_f32_vec().iter().map(|v| v * alpha).collect(),
+                        ))
+                    };
+                    match &w.data {
+                        Data::F16(half) => LinearWeights::new_half(half, k, n, rs, cs, bias),
+                        _ => LinearWeights::new(w.as_f32()?, k, n, rs, cs, bias),
+                    }
+                }
+            };
             self.release(&consumers, wv);
             weights.act = act;
             self.nodes[i] = Node {
@@ -586,6 +649,11 @@ impl Graph {
             };
         }
         self.remove(&dead);
+        for (v, readers) in self.consumers().iter().enumerate() {
+            if !readers.is_empty() || self.is_output(v) {
+                self.read_lazy(v)?;
+            }
+        }
         Ok(())
     }
 
@@ -782,16 +850,18 @@ impl Graph {
 
     fn report_weights(&self) {
         let consts: usize = self.consts.iter().flatten().map(|t| t.len() * 4).sum();
-        let mut by_op: HashMap<&str, usize> = HashMap::new();
+        let mut big: Vec<(&str, usize)> = Vec::new();
         for node in &self.nodes {
             let bytes = match &node.op {
                 Op::Linear(w) => w.weight.bytes(),
                 Op::WeightedSum(w) => w.table.len() * if matches!(w.table, Data::F16(_)) { 2 } else { 4 },
-                _ => 0,
+                _ => continue,
             };
-            *by_op.entry(node.op.name()).or_default() += bytes;
+            match big.iter_mut().find(|(op, _)| *op == node.op.name()) {
+                Some((_, total)) => *total += bytes,
+                None => big.push((node.op.name(), bytes)),
+            }
         }
-        let big: Vec<_> = by_op.iter().filter(|(_, b)| **b > 0).collect();
         eprintln!("fileid-nn weights: consts {} MB, fused {big:?}", consts >> 20);
     }
 
@@ -820,7 +890,7 @@ impl Graph {
                 && t.is_half()
                 && !weight_only[v]
             {
-                *c = Some(Arc::new(t.as_ref().clone().widened()));
+                *c = Some(Arc::new(Tensor::f32(t.shape.clone(), t.to_f32_vec())));
             }
         }
     }
@@ -829,7 +899,84 @@ impl Graph {
     fn release(&mut self, consumers: &[Vec<usize>], v: ValueId) {
         if consumers[v].len() == 1 && !self.is_output(v) {
             self.consts[v] = None;
+            self.lazy.tensors[v] = None;
         }
+    }
+
+    /// Reads lazy initializer `v` into its own allocation, as an eagerly parsed constant.
+    fn read_lazy(&mut self, v: ValueId) -> Result<()> {
+        if let Some(t) = self.lazy.tensors[v].take() {
+            let mut data = Data::F32(Vec::new());
+            t.read(
+                self.lazy.source.as_mut().expect("lazy tensors keep their file"),
+                &mut data,
+            )?;
+            self.consts[v] = Some(Arc::new(Tensor { shape: t.shape, data }));
+        }
+        Ok(())
+    }
+
+    /// Reads every lazy initializer that something other than a product's weight input reads.
+    fn read_lazy_unless_weights(&mut self) -> Result<()> {
+        let mut weight_only = vec![true; self.names.len()];
+        for node in &self.nodes {
+            for (slot, v) in node.inputs.iter().enumerate() {
+                let Some(v) = *v else { continue };
+                weight_only[v] &=
+                    slot == 1 && matches!(node.op, Op::MatMul | Op::Gemm { .. }) && node.inputs[0] != Some(v);
+            }
+        }
+        for (o, _) in &self.outputs {
+            weight_only[*o] = false;
+        }
+        for (v, weight) in weight_only.into_iter().enumerate() {
+            if !weight {
+                self.read_lazy(v)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Shape and type of constant or lazy weight `v`.
+    fn weight_meta(&self, v: ValueId) -> Option<(Vec<usize>, DType)> {
+        match (&self.consts[v], &self.lazy.tensors[v]) {
+            (Some(t), _) => Some((t.shape.clone(), t.dtype())),
+            (None, Some(t)) => Some((t.shape.clone(), DType::F32)),
+            (None, None) => None,
+        }
+    }
+
+    /// Packs lazy weight `v` straight from the file, or `None` when it is not stored in an order
+    /// [`gemm::pack_b_streamed`] reads.
+    fn pack_lazy(
+        &mut self,
+        v: ValueId,
+        k: usize,
+        n: usize,
+        rs: usize,
+        cs: usize,
+    ) -> Result<Option<crate::gemm::Packed>> {
+        let Some(t) = self.lazy.tensors[v].clone() else {
+            return Ok(None);
+        };
+        if self.consts[v].is_some() || !crate::gemm::streams(k, n, rs, cs) {
+            return Ok(None);
+        }
+        let Lazy {
+            source,
+            block,
+            half_block,
+            bytes,
+            ..
+        } = &mut self.lazy;
+        let src = source.as_mut().expect("lazy tensors keep their file");
+        Ok(Some(if t.is_half() {
+            crate::gemm::pack_b_half_streamed(k, n, rs, cs, half_block, |start, out| {
+                t.read_half(src, start, out, bytes)
+            })?
+        } else {
+            crate::gemm::pack_b_streamed(k, n, rs, cs, block, |start, out| t.read_f32(src, start, out, bytes))?
+        }))
     }
 
     fn remove(&mut self, dead: &[bool]) {
@@ -860,6 +1007,7 @@ impl Graph {
         for (v, c) in self.consts.iter_mut().enumerate() {
             if !live[v] {
                 *c = None;
+                self.lazy.tensors[v] = None;
             }
         }
     }

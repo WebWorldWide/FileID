@@ -121,7 +121,8 @@ fn a_ten_bit_display_p3_heic_is_converted_to_srgb() {
     if let Some(heic) = ten_bit_p3_heic(&dir) {
         let (rgb, width, height) = heic::decode_in_process(&heic).unwrap();
         assert_eq!((width, height), (64, 48));
-        assert_eq!(heic::decode_in_worker(Path::new(ENGINE), &heic).unwrap(), (rgb.clone(), width, height));
+        assert_eq!(heic::decode_in_worker(Path::new(ENGINE), &heic, false).unwrap(), (rgb.clone(), width, height));
+        assert_eq!(heic::decode_in_worker(Path::new(ENGINE), &heic, true).unwrap(), grid_of(&rgb, width, height));
         for (i, patch) in P3_PATCHES.iter().enumerate() {
             let (x, y) = (i as u32 % 2 * 32 + 16, i as u32 / 2 * 16 + 8);
             let at = ((y * width + x) * 3) as usize;
@@ -141,25 +142,37 @@ fn the_worker_returns_the_in_process_frame() {
     if let Some(heic) = heic_from_gradient(&dir, 64, 48) {
         let expected = heic::decode_in_process(&heic).unwrap();
         assert_eq!((expected.1, expected.2), (64, 48));
-        assert_eq!(heic::decode_in_worker(Path::new(ENGINE), &heic).unwrap(), expected);
+        assert_eq!(heic::decode_in_worker(Path::new(ENGINE), &heic, false).unwrap(), expected);
+        let grid = grid_of(&expected.0, expected.1, expected.2);
+        assert_eq!(heic::decode_grid_in_process(&heic).unwrap(), grid);
+        assert_eq!(heic::decode_in_worker(Path::new(ENGINE), &heic, true).unwrap(), grid);
     }
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The frame's pixels at the perceptual hash's samples, with the frame's size: what a grid request returns.
+fn grid_of(rgb: &[u8], width: u32, height: u32) -> (Vec<u8>, u32, u32) {
+    let column = |dx: usize| (((dx as f32 + 0.5) * (width as f32 / 9.0)) as usize).min(width as usize - 1);
+    let row = |dy: usize| (((dy as f32 + 0.5) * (height as f32 / 8.0)) as usize).min(height as usize - 1);
+    let samples = (0..8).flat_map(|y| (0..9).flat_map(move |x| rgb[(row(y) * width as usize + column(x)) * 3..][..3].to_vec())).collect();
+    (samples, width, height)
 }
 
 #[test]
 fn the_worker_refuses_what_it_cannot_decode() {
     let dir = scratch();
     let engine = Path::new(ENGINE);
-    assert!(heic::decode_in_worker(engine, &dir.join("missing.heic")).is_err());
+    assert!(heic::decode_in_worker(engine, &dir.join("missing.heic"), false).is_err());
     let garbage = dir.join("garbage.heic");
     std::fs::write(&garbage, b"not an image").unwrap();
-    assert!(heic::decode_in_worker(engine, &garbage).is_err());
+    assert!(heic::decode_in_worker(engine, &garbage, false).is_err());
     if let Some(heic) = heic_from_gradient(&dir, 64, 48) {
         let bytes = std::fs::read(&heic).unwrap();
         let cut = dir.join("cut.heic");
         for len in [0, 8, bytes.len() / 2] {
             std::fs::write(&cut, &bytes[..len]).unwrap();
-            assert!(heic::decode_in_worker(engine, &cut).is_err(), "cut at {len}");
+            assert!(heic::decode_in_worker(engine, &cut, false).is_err(), "cut at {len}");
+            assert!(heic::decode_in_worker(engine, &cut, true).is_err(), "cut at {len}");
         }
     }
     let _ = std::fs::remove_dir_all(dir);
@@ -173,9 +186,12 @@ fn a_pooled_worker_serves_good_files_after_a_refused_one() {
         let expected = heic::decode_in_process(&heic).unwrap();
         let garbage = dir.join("garbage.heic");
         std::fs::write(&garbage, b"not an image").unwrap();
+        let grid = grid_of(&expected.0, expected.1, expected.2);
         for _ in 0..3 {
-            assert_eq!(heic::decode_in_worker(engine, &heic).unwrap(), expected);
-            assert!(heic::decode_in_worker(engine, &garbage).is_err());
+            assert_eq!(heic::decode_in_worker(engine, &heic, false).unwrap(), expected);
+            assert!(heic::decode_in_worker(engine, &garbage, true).is_err());
+            assert_eq!(heic::decode_in_worker(engine, &heic, true).unwrap(), grid);
+            assert!(heic::decode_in_worker(engine, &garbage, false).is_err());
         }
     }
     let _ = std::fs::remove_dir_all(dir);

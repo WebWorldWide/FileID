@@ -55,11 +55,6 @@ impl Decoder {
         self.ident.sample_rate
     }
 
-    /// Forgets the previous block, as after a seek: the next packet produces no samples.
-    pub fn reset(&mut self) {
-        self.tails = None;
-    }
-
     fn build_window(&mut self, flag: usize, previous_long: bool, next_long: bool) {
         let size = self.ident.block_sizes[flag];
         let small = self.ident.block_sizes[0];

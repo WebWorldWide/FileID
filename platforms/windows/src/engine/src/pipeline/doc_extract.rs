@@ -228,7 +228,7 @@ fn extract_zip_xml_glob_inner<R: Read + Seek>(
         .take(MAX_GLOB_MEMBERS)
         .map(|(index, entry)| (entry.name().to_owned(), index))
         .collect();
-    members.sort();
+    crate::util::sort::sort(&mut members);
     let mut out = String::new();
     let mut remaining_decompressed = MAX_ARCHIVE_DECOMPRESSED_BYTES;
     for (_, index) in &members {
@@ -274,7 +274,7 @@ fn extract_epub_inner<R: Read + Seek>(reader: R, path: &Path) -> Result<String> 
         .take(MAX_GLOB_MEMBERS)
         .map(|(index, entry)| (entry.name().to_owned(), index))
         .collect();
-    members.sort();
+    crate::util::sort::sort(&mut members);
     let mut out = String::new();
     let mut remaining_decompressed = MAX_ARCHIVE_DECOMPRESSED_BYTES;
     for (_, index) in &members {

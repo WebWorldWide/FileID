@@ -32,10 +32,6 @@ impl Sequence {
     pub fn capacity(&self) -> usize {
         self.cache.capacity()
     }
-
-    pub fn kv_bytes(&self) -> usize {
-        self.cache.bytes()
-    }
 }
 
 fn project_alone<const N: usize>(

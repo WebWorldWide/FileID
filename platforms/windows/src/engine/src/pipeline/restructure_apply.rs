@@ -1879,6 +1879,16 @@ impl RestructureApply {
     where
         I: IntoIterator<Item = Result<RestructureMove>>,
     {
+        self.apply_moves(&mut moves.into_iter(), total_hint, record_undo)
+    }
+
+    // One compiled apply loop for every move source; a move costs a rename and an fsync, so the indirect `next` is free.
+    fn apply_moves(
+        &self,
+        moves: &mut dyn Iterator<Item = Result<RestructureMove>>,
+        total_hint: Option<usize>,
+        record_undo: bool,
+    ) -> Result<RestructureApplyResult> {
         ensure!(
             self.library_root.is_absolute() && self.library_root.is_dir(),
             "restructure library root must be an existing absolute directory"
@@ -1903,7 +1913,7 @@ impl RestructureApply {
         let planned = total_hint.map(|count| count as u64);
         let mut processed = 0usize;
         let mut cancelled = false;
-        for (idx, m) in moves.into_iter().enumerate() {
+        for (idx, m) in moves.enumerate() {
             // A failed stream read (corrupt or vanished spooled plan) must not discard the partial result via `?`: every move already applied is real and journaled, and an Err reply would tell the app "your files are unchanged" with no Undo. Stop, count the unread remainder as failed, and return the truthful partial.
             let m = match m {
                 Ok(m) => m,

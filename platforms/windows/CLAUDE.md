@@ -70,7 +70,7 @@ Engine and app cover all six tabs. The existing commercial-clean model stack was
 - **Search:** CLIP ViT-B/32 (512-d image + text).
 - **Faces:** YuNet detect + SFace embed (128-d) + 5-point alignment; density clustering.
 - **Deep Analyze (opt-in):** llama.cpp VLMs — Qwen2.5-VL 7B (unchanged default) / Gemma 3 / Mistral-Small-3.2, plus optional pinned official Qwen3-VL 4B and 8B GGUF + mmproj bundles (Apache-2.0). Select and install them on the Deep Analyze tab; they are not auto-recommended.
-- Inference is tract CPU on every platform; there is no execution-provider picker. Windows.Media.Ocr; Windows.Data.Pdf (Deep Analyze page images; `fileid-pdf` reads PDF text); Media Foundation. Parent-PID watchdog; WAL checkpoint; local-only logs (`fileid-log`).
+- Inference is fileid-nn CPU on every platform; there is no execution-provider picker. Windows.Media.Ocr; Windows.Data.Pdf (Deep Analyze page images; `fileid-pdf` reads PDF text); Media Foundation. Parent-PID watchdog; WAL checkpoint; local-only logs (`fileid-log`).
 
 In progress / not done: butler restructure P2–P4 (VLM group naming, confidence tiers, Sankey upgrade — see `shared/docs/RESTRUCTURE.md`); Authenticode EV signing; per-vendor (AMD/Intel/Snapdragon NPU) on-hardware verification.
 
@@ -78,7 +78,7 @@ In progress / not done: butler restructure P2–P4 (VLM group naming, confidence
 
 - **Edition 2024, MSRV 1.100** (toolchain pinned in `rust-toolchain.toml`, both Windows targets).
 - **No new dependencies without asking.** Locked set in `Cargo.toml`; new crates need a `DECISIONS.md` justification.
-- **No telemetry.** `engine/src/downloader.rs` permits only user-triggered Hugging Face model downloads. The Vulkan llama.cpp runtime for the description model ships in every x64 and ARM64 package (Store, MSI, setup bundle; the ARM64 one is the upstream win-vulkan-arm64 archive pinned in fetch-store-runtimes.ps1); FileID does not fetch vendor runtime archives. The engine's own models run on tract (CPU); there is no ONNX Runtime or DirectML path.
+- **No telemetry.** `engine/src/downloader.rs` permits only user-triggered Hugging Face model downloads. The Vulkan llama.cpp runtime for the description model ships in every x64 and ARM64 package (Store, MSI, setup bundle; the ARM64 one is the upstream win-vulkan-arm64 archive pinned in fetch-store-runtimes.ps1); FileID does not fetch vendor runtime archives. The engine's own models run on fileid-nn (CPU); there is no ONNX Runtime or DirectML path.
 - **Path redaction.** `redact_path_for_log(path)` before any `fileid_log` event that includes a user path.
 - **Default to no comments** — only a non-obvious *why* (workaround, invariant, perf pitfall).
 - **Sync mirrors for cancellation.** Hot loops check `AtomicBool::load(Relaxed)` instead of `await`-ing the coordinator (no per-file actor hop).

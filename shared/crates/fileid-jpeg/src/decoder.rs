@@ -155,6 +155,7 @@ pub(crate) struct Decoder<'a> {
     jfif: bool,
     frame: Option<Frame>,
     coefs: Option<Vec<Vec<i16>>>,
+    samples: Option<(&'a [u32], &'a [u32])>,
 }
 
 impl<'a> Decoder<'a> {
@@ -172,7 +173,14 @@ impl<'a> Decoder<'a> {
             jfif: false,
             frame: None,
             coefs: None,
+            samples: None,
         }
+    }
+
+    /// Keeps only the pixels at columns `xs` of rows `ys` of the turned frame instead of building it.
+    pub(crate) fn sampling(mut self, xs: &'a [u32], ys: &'a [u32]) -> Self {
+        self.samples = Some((xs, ys));
+        self
     }
 
     fn skip_soi(&self) -> Result<()> {
@@ -256,7 +264,10 @@ impl<'a> Decoder<'a> {
                         .as_ref()
                         .ok_or(Error::Malformed("scan before frame header"))?;
                     if !frame.progressive && self.coefs.is_none() && scan.comps.len() == frame.comps.len() {
-                        return self.stream_scan(&scan, start);
+                        return match self.samples {
+                            Some(_) => self.stream_scan::<true>(&scan, start),
+                            None => self.stream_scan::<false>(&scan, start),
+                        };
                     }
                     pos = self.coefficient_scan(&scan, start)?;
                     continue;
@@ -455,6 +466,7 @@ impl<'a> Decoder<'a> {
             Output {
                 max_bytes: self.limits.max_output_bytes,
                 orientation: self.orientation,
+                samples: self.samples,
             },
         )
     }
@@ -488,7 +500,8 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    fn stream_scan(&mut self, scan: &Scan, start: usize) -> Result<Image> {
+    /// Generic over sampling, so that the copy that builds frames is compiled as if sampling did not exist.
+    fn stream_scan<const SAMPLED: bool>(&mut self, scan: &Scan, start: usize) -> Result<Image> {
         let quants = self.quants()?;
         let tables = self.tables(scan)?;
         let mut pipe = self.pipeline()?;
@@ -502,6 +515,7 @@ impl<'a> Decoder<'a> {
             restart: self.restart,
         };
         match self.scale {
+            _ if SAMPLED => stream_sampled(&args, &mut br, &mut pipe, self.scale)?,
             Scale::Full => stream::<8>(&args, &mut br, &mut pipe)?,
             Scale::Half => stream::<4>(&args, &mut br, &mut pipe)?,
             Scale::Quarter => stream::<2>(&args, &mut br, &mut pipe)?,
@@ -675,6 +689,63 @@ fn stream<const S: usize>(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline) -
         pipe.finish_strip(my);
     }
     debug_assert_eq!(done, total);
+    Ok(())
+}
+
+/// `stream` for a sampled decode, one copy for every scale: MCU rows no sample reads are entropy-decoded and left
+/// untransformed.
+#[inline(never)]
+fn stream_sampled(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline, scale: Scale) -> Result<()> {
+    let frame = a.frame;
+    let size = scale.size();
+    let mut preds = [0i32; 4];
+    let mut c = [0i16; 64];
+    let mut done = 0usize;
+    for my in 0..frame.mcus_y {
+        let keep = !pipe.skips_strip(my);
+        for mx in 0..frame.mcus_x {
+            if a.restart > 0 && done > 0 && done.is_multiple_of(a.restart) {
+                if !br.restart() {
+                    return Err(Error::Malformed("missing restart marker"));
+                }
+                preds = [0; 4];
+            }
+            done += 1;
+            for (si, sc) in a.scan.comps.iter().enumerate() {
+                let comp = &frame.comps[sc.idx];
+                let (dc, ac) = (a.tables[si].0.unwrap(), a.tables[si].1.unwrap());
+                let pc = &mut pipe.comps[sc.idx];
+                let stride = pc.stride;
+                let q = &a.quants[sc.idx];
+                let strip = pc.strip_mut(my);
+                for by in 0..comp.v {
+                    for bx in 0..comp.h {
+                        let k = decode_block::<8>(br, dc, ac, &mut preds[si], &mut c)?;
+                        if keep {
+                            let out = &mut strip[by * size * stride + (mx * comp.h + bx) * size..];
+                            match (scale, k <= 1) {
+                                (Scale::Full, true) => idct::idct_dc::<8>(c[0], q.q[0], out, stride),
+                                (Scale::Half, true) => idct::idct_dc::<4>(c[0], q.q[0], out, stride),
+                                (Scale::Quarter, true) => idct::idct_dc::<2>(c[0], q.q[0], out, stride),
+                                (Scale::Eighth, true) => idct::idct_dc::<1>(c[0], q.q[0], out, stride),
+                                (Scale::Full, false) => idct::idct::<8>(&c, q, out, stride),
+                                (Scale::Half, false) => idct::idct::<4>(&c, q, out, stride),
+                                (Scale::Quarter, false) => idct::idct::<2>(&c, q, out, stride),
+                                (Scale::Eighth, false) => idct::idct::<1>(&c, q, out, stride),
+                            }
+                        }
+                        if k > 1 {
+                            c = [0; 64];
+                        }
+                    }
+                }
+            }
+        }
+        if br.overrun() {
+            return Err(Error::Truncated);
+        }
+        pipe.finish_sampled_strip(my);
+    }
     Ok(())
 }
 
@@ -852,6 +923,10 @@ fn progressive_block(
 
 fn reconstruct_dc(frame: &Frame, bufs: &[Vec<i16>], quants: &[Quant], pipe: &mut Pipeline) {
     for my in 0..frame.mcus_y {
+        if pipe.sampled() && pipe.skips_strip(my) {
+            pipe.finish_sampled_strip(my);
+            continue;
+        }
         for (ci, comp) in frame.comps.iter().enumerate() {
             let pc = &mut pipe.comps[ci];
             let stride = pc.stride;
@@ -863,12 +938,20 @@ fn reconstruct_dc(frame: &Frame, bufs: &[Vec<i16>], quants: &[Quant], pipe: &mut
                 }
             }
         }
-        pipe.finish_strip(my);
+        if pipe.sampled() {
+            pipe.finish_sampled_strip(my);
+        } else {
+            pipe.finish_strip(my);
+        }
     }
 }
 
 fn reconstruct<const S: usize>(frame: &Frame, bufs: &[Vec<i16>], quants: &[Quant], pipe: &mut Pipeline) {
     for my in 0..frame.mcus_y {
+        if pipe.sampled() && pipe.skips_strip(my) {
+            pipe.finish_sampled_strip(my);
+            continue;
+        }
         for (ci, comp) in frame.comps.iter().enumerate() {
             let pc = &mut pipe.comps[ci];
             let stride = pc.stride;
@@ -886,6 +969,10 @@ fn reconstruct<const S: usize>(frame: &Frame, bufs: &[Vec<i16>], quants: &[Quant
                 }
             }
         }
-        pipe.finish_strip(my);
+        if pipe.sampled() {
+            pipe.finish_sampled_strip(my);
+        } else {
+            pipe.finish_strip(my);
+        }
     }
 }

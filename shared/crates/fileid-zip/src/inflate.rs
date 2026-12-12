@@ -291,6 +291,8 @@ impl Inflater {
 
     /// Decodes from `input` into `out[*out_pos..]`, returning how many input bytes were used and why it stopped.
     /// `last_input` says no more input follows `input`.
+    // Inlined into `inflate_with` and its sink, the decode loop ran 14% more instructions on PNGs.
+    #[inline(never)]
     pub(crate) fn run(
         &mut self,
         input: &[u8],
@@ -821,6 +823,47 @@ mod tests {
             }
         }
         assert!(agree_ok > 100 && agree_err > 100, "ok {agree_ok} err {agree_err}");
+    }
+
+    #[test]
+    fn streamed_output_matches_whole_output_at_every_limit() {
+        let mut rng = Rng(31);
+        for round in 0..400 {
+            let size = [0, 1, 300, 70_000, 300_000, 900_000][round % 6] + rng.below(5000);
+            let data = payload(rng.below(4), size, &mut rng);
+            let mut stream = encode(&data, rng.below(10) as u32);
+            if round % 3 == 2 && !stream.is_empty() {
+                let at = rng.below(stream.len());
+                stream[at] ^= 1 << rng.below(8);
+            }
+            let limits = [size, size.saturating_sub(1), size / 2, size + 1, 0, 290_000, 1 << 30];
+            for limit in limits {
+                let whole = crate::inflate(&stream, limit);
+                let mut streamed = Vec::new();
+                let hold = [0, 1, 40_000, usize::MAX][round % 4];
+                let finished = crate::inflate_with(&stream, limit, hold, &mut |buffer, base, ready| {
+                    let seen = streamed.len() - base;
+                    streamed.extend_from_slice(&buffer[seen..ready]);
+                    buffer[..ready].fill(0xA5);
+                    base + ready - hold.min(ready) / 2
+                });
+                match (whole, finished) {
+                    (Ok((want, want_finished)), Ok((_, got_finished))) => {
+                        assert!(
+                            want == streamed && want_finished == got_finished,
+                            "round {round} limit {limit}"
+                        );
+                    }
+                    (Err(want), Err(got)) => {
+                        assert_eq!(want.to_string(), got.to_string(), "round {round} limit {limit}")
+                    }
+                    (want, got) => panic!(
+                        "round {round} limit {limit}: {:?} against {got:?}",
+                        want.map(|(_, f)| f)
+                    ),
+                }
+            }
+        }
     }
 
     #[test]

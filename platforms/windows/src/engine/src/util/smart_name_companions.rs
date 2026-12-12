@@ -67,7 +67,7 @@ pub fn members(name: &str, listing: &[String]) -> Vec<Member> {
     if !found.iter().any(|member| member.name == name) {
         found.push(Member { name: name.to_string(), suffix, role });
     }
-    found.sort_by(|a, b| a.role.cmp(&b.role).then_with(|| a.name.cmp(&b.name)));
+    crate::util::sort::sort_by(&mut found, |a, b| a.role.cmp(&b.role).then_with(|| a.name.cmp(&b.name)));
     found.dedup_by(|a, b| a.name == b.name);
     if is_group(&found) { found } else { Vec::new() }
 }

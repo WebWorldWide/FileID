@@ -1550,7 +1550,7 @@ pub fn place_ask(text: &str) -> Option<Vec<String>> {
             kinds.push(kind.to_owned());
         }
     }
-    kinds.sort();
+    crate::util::sort::sort(&mut kinds);
     Some(kinds)
 }
 

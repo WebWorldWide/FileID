@@ -171,6 +171,7 @@ fn f32_binary(ctx: &mut Ctx, op: Bin, a: Arg<'_>, b: Arg<'_>, out_shape: &[usize
         assign(&mut dst, out_shape, tb.as_f32()?, &tb.shape, move |x, y| {
             arith(op, x, y)
         });
+        ctx.reclaim(b);
         return Ok(Tensor::f32(out_shape.to_vec(), dst));
     }
     if b_full && matches!(b, Arg::Own(_)) {
@@ -181,6 +182,7 @@ fn f32_binary(ctx: &mut Ctx, op: Bin, a: Arg<'_>, b: Arg<'_>, out_shape: &[usize
         assign(&mut dst, out_shape, ta.as_f32()?, &ta.shape, move |y, x| {
             arith(op, x, y)
         });
+        ctx.reclaim(a);
         return Ok(Tensor::f32(out_shape.to_vec(), dst));
     }
     let (ta, tb) = (a.t(), b.t());
@@ -194,6 +196,8 @@ fn f32_binary(ctx: &mut Ctx, op: Bin, a: Arg<'_>, b: Arg<'_>, out_shape: &[usize
         out_shape,
         |x, y| arith(op, x, y),
     );
+    ctx.reclaim(a);
+    ctx.reclaim(b);
     Ok(Tensor::f32(out_shape.to_vec(), out))
 }
 

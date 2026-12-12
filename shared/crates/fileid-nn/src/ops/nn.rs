@@ -150,6 +150,17 @@ impl LinearWeights {
         }
     }
 
+    /// Weights already packed for the B role.
+    pub fn packed(weight: Packed, k: usize, n: usize, bias: Option<Vec<f32>>) -> Self {
+        Self {
+            k,
+            n,
+            weight,
+            bias,
+            act: FusedAct::None,
+        }
+    }
+
     /// [`Self::new`] for a half-precision weight, which stays half precision in memory.
     pub fn new_half(w: &[u16], k: usize, n: usize, rs: usize, cs: usize, bias: Option<Vec<f32>>) -> Self {
         Self {
@@ -174,7 +185,8 @@ impl LinearWeights {
                 FusedAct::Prelu(s) => Act::PreluCol(s),
             },
         };
-        gemm::gemm_a(
+        let scratch = ctx.scratch();
+        let scratch = gemm::gemm_a_in(
             Strided {
                 data,
                 rs: self.k,
@@ -185,7 +197,9 @@ impl LinearWeights {
             &mut out,
             self.n,
             &epilogue,
+            scratch,
         );
+        ctx.keep_scratch(scratch);
         Ok(Tensor::f32(shape, out))
     }
 }
@@ -411,11 +425,11 @@ impl ConvWeights {
                             continue;
                         }
                         let nr = gemm::b_panel_for(wg);
-                        let buffer = ctx.alloc(Packed::buffer_len(plane_out, wg.depth, nr));
+                        let buffer = ctx.scratch();
                         let patches = im2col(buffer, xs, cig, &geo, nr);
                         gemm::gemm(wg, &patches, dst, plane_out, &epilogue);
                         if let Some(buffer) = patches.into_buffer() {
-                            ctx.give_back(buffer);
+                            ctx.keep_scratch(buffer);
                         }
                     }
                 }

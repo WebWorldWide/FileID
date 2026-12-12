@@ -353,7 +353,7 @@ pub fn category_counts(moves: &[ProposedMove]) -> Vec<CategorySummary> {
         .map(|(category, count)| CategorySummary { category: category.to_string(), count })
         .collect();
     // Count desc, then category asc: the source is a HashMap, so ties need a deterministic order.
-    out.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.category.cmp(&b.category)));
+    crate::util::sort::sort_by(&mut out, |a, b| b.count.cmp(&a.count).then_with(|| a.category.cmp(&b.category)));
     out
 }
 

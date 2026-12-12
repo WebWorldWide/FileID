@@ -44,13 +44,19 @@ pub struct ClusterAnchor {
     pub member_count: u32,
 }
 
-fn compare_neighbors(
-    a: &super::identity_clustering::Neighbor,
-    b: &super::identity_clustering::Neighbor,
-) -> std::cmp::Ordering {
-    b.similarity
-        .total_cmp(&a.similarity)
-        .then_with(|| a.idx.cmp(&b.idx))
+use super::identity_clustering::compare_neighbors;
+
+/// One function for every anchor list (several callers are generic), so they share one compiled sort.
+fn sort_anchors(anchors: &mut [ClusterAnchor]) {
+    anchors.sort_by_key(|anchor| anchor.cluster_id);
+}
+
+fn by_similarity_then_index(a: &(f32, usize), b: &(f32, usize)) -> std::cmp::Ordering {
+    b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1))
+}
+
+fn descending(a: &f32, b: &f32) -> std::cmp::Ordering {
+    b.total_cmp(a)
 }
 
 /// Groups `faces` into clusters via the 3-pass density algorithm in `identity_clustering`. Returns (assignments, anchors); cluster IDs are 1-based and stable in first-seen order.
@@ -166,7 +172,7 @@ pub fn cluster(faces: &[FaceRow]) -> (Vec<ClusterAssignment>, Vec<ClusterAnchor>
             member_count: members.len() as u32,
         });
     }
-    anchors.sort_by_key(|a| a.cluster_id);
+    sort_anchors(&mut anchors);
     (assignments, anchors)
 }
 
@@ -365,7 +371,7 @@ where
             member_count: split.len() as u32,
         });
     }
-    anchors.sort_by_key(|anchor| anchor.cluster_id);
+    sort_anchors(&mut anchors);
     (assignments, anchors)
 }
 
@@ -881,7 +887,7 @@ where
             .into_iter()
             .filter_map(|(cid, anchor)| (!remap.contains_key(&cid)).then_some(anchor)),
     );
-    new_anchors.sort_by_key(|a| a.cluster_id);
+    sort_anchors(&mut new_anchors);
     (new_assignments, new_anchors)
 }
 
@@ -1146,7 +1152,7 @@ fn fragment_evidence_from_members(
             })
             .filter(|(similarity, _)| *similarity >= FRAGMENT_MEMBER_COS)
             .collect();
-        similarities.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        similarities.sort_by(by_similarity_then_index);
         if similarities.len() < FRAGMENT_MIN_TARGET_VOTERS {
             return None;
         }
@@ -1158,7 +1164,7 @@ fn fragment_evidence_from_members(
     {
         return None;
     }
-    source_scores.sort_by(|a, b| b.total_cmp(a));
+    source_scores.sort_by(descending);
     Some(FragmentEvidence {
         source_voters: source_scores.len(),
         target_voters: target_voters.len(),
@@ -1206,7 +1212,7 @@ fn large_fragment_evidence_from_members(
             })
             .filter(|(similarity, _)| *similarity >= FRAGMENT_MEMBER_COS)
             .collect();
-        similarities.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        similarities.sort_by(by_similarity_then_index);
         if similarities.len() < FRAGMENT_MIN_TARGET_VOTERS {
             continue;
         }
@@ -1218,7 +1224,7 @@ fn large_fragment_evidence_from_members(
     {
         return None;
     }
-    source_scores.sort_by(|a, b| b.total_cmp(a));
+    source_scores.sort_by(descending);
     Some(FragmentEvidence {
         source_voters: source_scores.len(),
         target_voters: target_voters.len(),
@@ -1810,7 +1816,7 @@ where
             new_anchors.push(anchor);
         }
     }
-    new_anchors.sort_by_key(|anchor| anchor.cluster_id);
+    sort_anchors(&mut new_anchors);
     (new_assignments, new_anchors)
 }
 

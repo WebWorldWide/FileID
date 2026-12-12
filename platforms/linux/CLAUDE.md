@@ -91,7 +91,7 @@ These are blockers for full feature parity on Linux but not for the scaffold. Se
 | `shell/tags` | xattr `user.xdg.tags` (XDG standard) via `xattr-rs` | ~1 day |
 | `shell/sleep` | DBus `org.freedesktop.ScreenSaver.Inhibit` | ~1 day |
 
-The remaining integrations return `Err("…not implemented on this platform")` from stubs in `platforms/windows/src/engine/src/shell/mod.rs`; Trash is implemented in `shell/trash_linux.rs` without new crates.
+The remaining integrations return `Err("…not implemented on this platform")` from stubs in `platforms/windows/src/engine/src/shell/mod.rs`; Trash is implemented in the Linux `trash` module of that file without new crates.
 
 ## Working principles
 
