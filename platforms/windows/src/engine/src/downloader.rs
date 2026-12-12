@@ -66,19 +66,9 @@ const PINNED_ROOT_CERTS: [(&str, &[u8]); 11] = [
 ///
 /// Redirects follow only allowlisted https targets, so an on-path attacker cannot bounce a 302 chain off the allowlist or downgrade it to plaintext.
 ///
-/// TLS trust is pinned to `PINNED_ROOT_CERTS`, per shared/security/tls-pins.json. `FILEID_DISABLE_TLS_PINNING=1` reverts to the OS root store: validation only ever changes, never the egress surface, and it is logged loudly as a diagnostic escape hatch for networks that intercept HTTPS.
+/// TLS trust is pinned to `PINNED_ROOT_CERTS`, per shared/security/tls-pins.json, with no way to switch it off.
 pub fn build_shared_client() -> Result<Client> {
-    let roots = if matches!(std::env::var("FILEID_DISABLE_TLS_PINNING").as_deref(), Ok("1")) {
-        fileid_log::warn!(
-            "FILEID_DISABLE_TLS_PINNING=1 — CA-allowlist TLS pinning is DISABLED; model \
-             downloads will trust the OS root store, including any locally installed \
-             interception/proxy CA. Diagnostic escape hatch only; unset the variable to \
-             restore pinning."
-        );
-        TrustRoots::system()
-    } else {
-        TrustRoots::from_pem(PINNED_ROOT_CERTS.iter().map(|(_, pem)| *pem)).context("loading pinned root CAs")?
-    };
+    let roots = TrustRoots::from_pem(PINNED_ROOT_CERTS.iter().map(|(_, pem)| *pem)).context("loading pinned root CAs")?;
     Client::builder()
         .user_agent("FileID/0.1 (+local)")
         .pool_idle_timeout(Duration::from_secs(60))

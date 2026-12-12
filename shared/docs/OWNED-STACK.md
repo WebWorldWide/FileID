@@ -11,7 +11,7 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
 - **What stays third party:**
   - OS frameworks and their bindings: Apple frameworks, the `windows` crate, `libc`, GTK4/libadwaita;
   - model runtimes, until ours beat them: llama.cpp and MLX (tract left on 2026-12-08 for `fileid-nn`);
-  - vetted crypto and TLS: `ring` and `rustls`, and the OS trust-store loader `rustls-native-certs` (with `security-framework`, `core-foundation`, `openssl-probe`, `schannel`);
+  - vetted crypto and TLS: `ring` and `rustls`. The OS trust-store loader (`rustls-native-certs`) is no longer kept: model downloads trust only the pinned roots, so nothing reads the OS store;
   - SQLite itself: the vendored amalgamation behind `fileid-sqlite`;
   - toolchains.
 - **What a replacement must show:** it beats the crate it replaces on speed and stripped size. That means `shared/bench`, medians of 7 runs, sides alternating, every run started at a one-minute load average under 6. It must also match the old behaviour exactly, pinned by golden or differential tests captured from the old crate before the switch.
@@ -49,6 +49,7 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
 | SQLitePCLRaw.lib.e_sqlite3 (prebuilt SQLite 3.53.3 DLL) | `e_sqlite3.dll` built by `FileID.Sqlite.Native.targets` from the vendored SQLite 3.54.1 with the engine's flags | x64 1,978,880 → 1,821,184 B, arm64 1,814,528 → 1,656,320 B; app x64 and arm64, Store MSIX CI green; version and flags test | Windows app |
 | blake3 (+ arrayvec, constant_time_eq, cpufeatures, rustversion) | `util::blake3` (NEON 4- and 8-way, SSE4.1, AVX2) | official vectors + SIMD-vs-portable property; 1.02x to 1.92x faster, 4 KiB even (1.00x); bulk 1.50x; engine stripped −128 B; x86 kernels compiled only, run first in CI | engine, CLI, TUI, GTK |
 | webpki-roots (120 bundled Mozilla roots, CDLA-Permissive-2.0) | nothing: `TrustRoots::system()` is the OS store alone; the llama-server loopback client trusts no roots | engine stripped −50,016 B; unknown-issuer verify 1.66x, store build 1.01x to 1.05x; loopback client 133 ms → 0.4 µs; 16 KB vs 118 KB heap | engine, CLI, TUI, GTK |
+| rustls-native-certs (+ schannel, windows-sys 0.61 / openssl-probe / security-framework, core-foundation, bitflags and their -sys crates) | nothing: the `FILEID_DISABLE_TLS_PINNING` hatch and `TrustRoots::system()` are gone; downloads trust only the pinned roots, a client given no roots trusts none | linked third-party crates 22 → 19 Windows, 13 → 11 Linux, 17 → 11 macOS, GTK 47 → 45; notices 119 → 109 | engine, CLI, TUI, GTK |
 | Microsoft.Graphics.Win2D (`Microsoft.Graphics.Canvas.dll` + `.Interop.dll`) | `IridescentBorder` on `Microsoft.UI.Composition`: eight sprite shapes with expression-animated linear-gradient stops sampling the sweep | x64 publish −4,400,184 B, 2 DLLs; the per-frame UI-thread redraw is gone (frame cost not benchmarked); ring geometry unit-tested; before/after screenshots | Windows app |
 | WebView2 DLLs (`Microsoft.Web.WebView2.Core.dll`, `.Core.Projection.dll`, `WebView2Loader.dll`), unused, shipped through WindowsAppSDK | nothing: `FileID.App.csproj` leaves them out of build and publish output; bundle, Store and MSI packaging refuse them | x64 publish −2,340,512 B, 3 DLLs (publish folder 236 → 231 files, 175,780,811 → 169,034,282 B with Win2D); Debug and published app start and open every page | Windows app |
 
@@ -63,9 +64,9 @@ Unique normal-closure crates (`cargo tree -e normal --prefix none | awk '{print 
 | `agent/integrate-6` | 44 | 42 | 42 | 89 |
 | `agent/integrate-7`, current (resolved crates, `cargo tree`) | 71 resolved | 69 resolved | 69 resolved | 126 resolved |
 
-Third-party crates linked into the binary after `agent/deps-next` (`cargo tree -e normal,no-proc-macro --target <triple>`, local `fileid-*` crates left out): engine, CLI and TUI 17 on macOS, 13 on Linux, 22 on Windows; GTK app 47 on Linux.
+Third-party crates linked into the binary after `agent/drop-tls-hatch` (`cargo tree -e normal,no-proc-macro --target <triple>`, local `fileid-*` crates left out): engine, CLI and TUI 11 on macOS, 11 on Linux, 19 on Windows; GTK app 45 on Linux (after `agent/deps-next`: 17, 13, 22; GTK 47).
 
-The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift packages in `platforms/apple/Package.resolved` (mlx-swift, mlx-swift-lm, and swift-numerics and swift-syntax through them). `THIRD_PARTY_NOTICES.txt` lists 119 Rust crates (211 after `agent/integrate-5`, 363 before it).
+The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift packages in `platforms/apple/Package.resolved` (mlx-swift, mlx-swift-lm, and swift-numerics and swift-syntax through them). `THIRD_PARTY_NOTICES.txt` lists 109 Rust crates (119 after `agent/deps-next`, 211 after `agent/integrate-5`, 363 before it).
 
 ## Completed & Remaining
 
@@ -79,7 +80,8 @@ The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift pa
 - Completed in `agent/integrate-7`: rusqlite replaced by `fileid-sqlite`; SQLite 3.54.1 is vendored (public domain), so a SQLite upgrade means replacing `sqlite3.c`/`sqlite3.h` and re-running the parity battery.
 - Completed in `agent/own-blake3`: the `blake3` crate replaced by `util::blake3` (byte-identical; arrayvec, constant_time_eq, cpufeatures and rustversion left every lockfile with it).
 - Completed in `agent/deps-next`: `webpki-roots` removed. Every crate still linked into the engine, CLI and TUI is now kept by rule (rustls/ring closure, the OS trust-store loader, libc, windows-rs); inventory in `~/FileIDDev/briefs/i6/deps-inventory.md`.
-- Remaining: speed medians for fileid-rt against tokio; `mlx-swift-lm` (owner decision, weeks). Kept by rule: `ring`, `rustls`, the OS trust-store loader, OS bindings, MLX, llama.cpp. If the owner reopens the trust-store loader, an in-house one is about 300 lines and removes 6 crates on macOS (up to 9 across targets).
+- Completed in `agent/drop-tls-hatch`: the `FILEID_DISABLE_TLS_PINNING` escape hatch and `TrustRoots::system()` removed, and with them `rustls-native-certs` and the platform crates only it brought (6 on macOS, 2 on Linux, 3 on Windows).
+- Remaining: speed medians for fileid-rt against tokio; `mlx-swift-lm` (owner decision, weeks). Kept by rule: `ring`, `rustls`, OS bindings, MLX, llama.cpp.
 
 ## Speed plan for `fileid-llm` (vLLM / TensorFold inspiration)
 

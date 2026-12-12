@@ -328,6 +328,12 @@ Main's Linux CI failed `sequential_requests_share_one_connection` (2 connections
 - **Stripped size.** +48 B, all in `LC_FUNCTION_STARTS` (the new streaming and recycling functions); `__TEXT` grew 7 KB inside its page padding.
 - **The app's `fileidd`** (code read, not run): with the Mac adapters, CLIP and RAM++ run on MLX and faces on Vision, so fileid-nn loads only BGE and CLIP text and keeps the 768 MB read-ahead; it gets the smaller CLIP text load. Not traced here.
 
+## 2026-12-10 — TLS pinning escape hatch removed (`agent/drop-tls-hatch`)
+
+- `FILEID_DISABLE_TLS_PINNING` and `fileid-http`'s `TrustRoots::system()` are gone; model downloads trust only the 11 pinned roots, and a client given no roots trusts none (fail closed). Owner decision; `ring` and `rustls` stay.
+- `rustls-native-certs` left every product, taking schannel and windows-sys 0.61 (Windows), openssl-probe (Linux), and security-framework, core-foundation and bitflags (macOS). Linked third-party crates for engine, CLI and TUI: 22 → 19 on Windows, 13 → 11 on Linux, 17 → 11 on macOS; GTK 47 → 45. Lockfiles 49 → 40 packages; notices 119 → 109 crates.
+- `downloader.rs` digest refreshed in `check_runtime_egress.py`. Windows and WSL gates green (engine 2,201 / 2,237 tests); macOS checked through `cargo tree` only; no live handshake against Hugging Face.
+
 ## 2026-12-10 — Win2D and WebView2 out of the Windows app; NuGet lock files enforced in CI (`agent/no-win2d`)
 
 - **Win2D removed.** IridescentBorder is now Microsoft.UI.Composition: eight gradient-stroked shapes (four runs, four quarter arcs) whose stops follow a true sweep of gold → delight → ai → info, turned by one compositor animation every 14 s; pauses while hidden; static gold under Reduce Motion. The old Win2D version drew concentric radial bands, not a sweep; no page uses the control yet. LavaLampBackground was already on Composition and is unchanged.

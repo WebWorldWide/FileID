@@ -133,7 +133,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/commands/prewarm.rs": "282c8791abf179a37625e56532cbe954d1d4b04c44d7e7dc575db83cb2eef002",
   "platforms/windows/src/engine/src/commands/restructure.rs": "bac78bc24a7b64ddd3985d4ee207d562e6f9195bbd672ec80b0712b172477a49",
   "platforms/windows/src/engine/src/commands/trash.rs": "72f8eaf44ab1e1822adfdde8e0d83aa3f1971a5e18515994205a504aceb0a718",
-  "platforms/windows/src/engine/src/downloader.rs": "2da4a7405b222c9b189769e2bad23e15e3215362224cf3d59bdc8ff9b4a092b3",
+  "platforms/windows/src/engine/src/downloader.rs": "f60c3c8b2ae3ac8ba14744380de50efcee0e9d954164970783220e4dc1e7be27",
   "platforms/windows/src/engine/src/server.rs": "f0632276e9a4715e787187bf6923a0a89348b1230e21ca986e50f8095ce5e704",
   "platforms/windows/src/engine/src/models/runtime.rs": "eff21f6640e8612b91816bacde2f0f8c3a087b6eba29553cd8a3a0e6d92cdff9",
   "platforms/windows/src/engine/src/models/vlm.rs": "71527ee9f0dcc39c92fb57360dce92346e615d2cd3e29b329e346321b062cced",

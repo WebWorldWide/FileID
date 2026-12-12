@@ -14,18 +14,6 @@
     },
     {
       "name": "bitflags",
-      "version": "2.11.1",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/bitflags/bitflags",
-      "copyright": [
-        "Copyright (c) 2014 The Rust Project Developers"
-      ]
-    },
-    {
-      "name": "bitflags",
       "version": "2.13.1",
       "license": "MIT OR Apache-2.0",
       "elected": [
@@ -106,30 +94,6 @@
       "repository": "https://github.com/rust-lang/cfg-if",
       "copyright": [
         "Copyright (c) 2014 Alex Crichton"
-      ]
-    },
-    {
-      "name": "core-foundation",
-      "version": "0.10.1",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/servo/core-foundation-rs",
-      "copyright": [
-        "Copyright (c) 2012-2013 Mozilla Foundation"
-      ]
-    },
-    {
-      "name": "core-foundation-sys",
-      "version": "0.8.7",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/servo/core-foundation-rs",
-      "copyright": [
-        "Copyright (c) 2012-2013 Mozilla Foundation"
       ]
     },
     {
@@ -597,18 +561,6 @@
       ]
     },
     {
-      "name": "openssl-probe",
-      "version": "0.2.1",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rustls/openssl-probe",
-      "copyright": [
-        "Copyright (c) 2014 Alex Crichton"
-      ]
-    },
-    {
       "name": "pango",
       "version": "0.20.12",
       "license": "MIT",
@@ -755,32 +707,6 @@
       ]
     },
     {
-      "name": "rustls-native-certs",
-      "version": "0.8.3",
-      "license": "Apache-2.0 OR ISC OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rustls/rustls-native-certs",
-      "copyright": [
-        "Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>",
-        "Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>"
-      ]
-    },
-    {
-      "name": "rustls-native-certs",
-      "version": "0.8.4",
-      "license": "Apache-2.0 OR ISC OR MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/rustls/rustls-native-certs",
-      "copyright": [
-        "Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>",
-        "Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>"
-      ]
-    },
-    {
       "name": "rustls-pki-types",
       "version": "1.14.1",
       "license": "MIT OR Apache-2.0",
@@ -816,42 +742,6 @@
       "repository": "https://github.com/rustls/webpki",
       "copyright": [
         "Copyright 2015 Brian Smith."
-      ]
-    },
-    {
-      "name": "schannel",
-      "version": "0.1.29",
-      "license": "MIT",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/steffengy/schannel-rs",
-      "copyright": [
-        "Copyright (c) 2015 steffengy"
-      ]
-    },
-    {
-      "name": "security-framework",
-      "version": "3.7.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/kornelski/rust-security-framework",
-      "copyright": [
-        "Copyright (c) 2015 Steven Fackler"
-      ]
-    },
-    {
-      "name": "security-framework-sys",
-      "version": "2.17.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/kornelski/rust-security-framework",
-      "copyright": [
-        "Copyright (c) 2015 Steven Fackler"
       ]
     },
     {
@@ -1270,18 +1160,6 @@
     {
       "name": "windows-sys",
       "version": "0.59.0",
-      "license": "MIT OR Apache-2.0",
-      "elected": [
-        "MIT"
-      ],
-      "repository": "https://github.com/microsoft/windows-rs",
-      "copyright": [
-        "Copyright (c) Microsoft Corporation."
-      ]
-    },
-    {
-      "name": "windows-sys",
-      "version": "0.61.2",
       "license": "MIT OR Apache-2.0",
       "elected": [
         "MIT"
