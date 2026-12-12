@@ -26,10 +26,14 @@ pub enum Decoded {
 }
 
 pub fn decode_chain(raw: &[u8], chain: &[FilterSpec], max_out: usize) -> Result<Decoded> {
-    let mut data = raw.to_vec();
-    for spec in chain {
-        data = match spec.name.as_slice() {
-            b"FlateDecode" | b"Fl" => with_predictor(inflate::inflate(&data, max_out)?.data, spec)?,
+    if chain.is_empty() {
+        return Ok(Decoded::Data(raw.to_vec()));
+    }
+    let mut owned: Vec<u8> = Vec::new();
+    for (idx, spec) in chain.iter().enumerate() {
+        let input: &[u8] = if idx == 0 { raw } else { &owned };
+        owned = match spec.name.as_slice() {
+            b"FlateDecode" | b"Fl" => with_predictor(inflate::inflate(input, max_out)?.data, spec)?,
             b"LZWDecode" | b"LZW" => {
                 let early = spec
                     .params
@@ -37,25 +41,25 @@ pub fn decode_chain(raw: &[u8], chain: &[FilterSpec], max_out: usize) -> Result<
                     .and_then(|p| p.int("EarlyChange"))
                     .unwrap_or(1)
                     != 0;
-                with_predictor(lzw::decode(&data, early, max_out)?, spec)?
+                with_predictor(lzw::decode(input, early, max_out)?, spec)?
             }
-            b"ASCII85Decode" | b"A85" => ascii::ascii85(&data)?,
-            b"ASCIIHexDecode" | b"AHx" => ascii::ascii_hex(&data),
-            b"RunLengthDecode" | b"RL" => ascii::run_length(&data, max_out)?,
-            b"Crypt" => data,
+            b"ASCII85Decode" | b"A85" => ascii::ascii85(input)?,
+            b"ASCIIHexDecode" | b"AHx" => ascii::ascii_hex(input),
+            b"RunLengthDecode" | b"RL" => ascii::run_length(input, max_out)?,
+            b"Crypt" => input.to_vec(),
             b"DCTDecode" | b"DCT" | b"JPXDecode" | b"CCITTFaxDecode" | b"CCF" | b"JBIG2Decode" => {
                 return Ok(Decoded::Image {
                     filter: spec.name.clone(),
-                    bytes: data,
+                    bytes: input.to_vec(),
                 });
             }
             _ => return Err(PdfError::Unsupported("unknown stream filter")),
         };
-        if data.len() > max_out {
+        if owned.len() > max_out {
             return Err(PdfError::LimitExceeded("decoded stream size"));
         }
     }
-    Ok(Decoded::Data(data))
+    Ok(Decoded::Data(owned))
 }
 
 fn with_predictor(data: Vec<u8>, spec: &FilterSpec) -> Result<Vec<u8>> {

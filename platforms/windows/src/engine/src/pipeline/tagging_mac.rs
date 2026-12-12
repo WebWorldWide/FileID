@@ -317,18 +317,18 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
     fileid_rt::task::spawn_blocking(work).await.ok()
 }
 
-fn clip_embedding(image: &scan::Image, models: &ModelStack) -> Option<Vec<f32>> {
+fn clip_embedding(image: &scan::Image, models: &ModelStack, worker_idx: usize) -> Option<Vec<f32>> {
     if CLIP_READY.load(Ordering::Acquire) {
         return image.clip_embedding();
     }
     let pool = models.mobileclip_pool.as_ref()?;
     let (rgb, w, h) = image.rgb()?;
     let resized = resize_rgb_quality(&rgb, w as usize, h as usize, 224, 224);
-    let mut model = crate::models::checkout(pool, 0);
+    let mut model = crate::models::checkout(pool, worker_idx);
     model.embed(&resized).map_err(|error| fileid_log::warn!(?error, "MobileCLIP embed failed")).ok()
 }
 
-pub(super) async fn process(predecoded: PreDecoded, models: &Arc<ModelStack>) -> TaggedFile {
+pub(super) async fn process(predecoded: PreDecoded, models: &Arc<ModelStack>, worker_idx: usize) -> TaggedFile {
     let started = Instant::now();
     let PreDecoded { file, decoded, doc_text, content_hash, legacy_hashes, exif, twin, mac, .. } = predecoded;
     let frame = mac.unwrap_or(Frame { image: None, audio: AudioTags::default(), large_pdf: false });
@@ -348,7 +348,7 @@ pub(super) async fn process(predecoded: PreDecoded, models: &Arc<ModelStack>) ->
         return row;
     }
     match file.kind {
-        FileKind::Image => image_row(&mut row, &file, decoded, frame.image, models).await,
+        FileKind::Image => image_row(&mut row, &file, decoded, frame.image, models, worker_idx).await,
         FileKind::Video => {
             row.tags = vec![("Video".into(), None)];
             row.tags_evaluated = true;
@@ -359,16 +359,16 @@ pub(super) async fn process(predecoded: PreDecoded, models: &Arc<ModelStack>) ->
             if let Some(image) = frame.image {
                 let models = models.clone();
                 let clip_started = Instant::now();
-                row.clip_embedding = blocking(move || clip_embedding(&image, &models)).await.flatten();
+                row.clip_embedding = blocking(move || clip_embedding(&image, &models, worker_idx)).await.flatten();
                 row.clip_ms = clip_started.elapsed().as_secs_f64() * 1000.0;
             } else {
                 row.text_stage_done = true;
             }
         }
-        FileKind::Pdf => pdf_row(&mut row, &file, doc_text, frame.large_pdf, models).await,
+        FileKind::Pdf => pdf_row(&mut row, &file, doc_text, frame.large_pdf, models, worker_idx).await,
         FileKind::Doc => {
             row.tags = vec![("Doc".into(), None)];
-            document_text(&mut row, doc_text, models).await;
+            document_text(&mut row, doc_text, models, worker_idx).await;
             row.text_stage_done = true;
             row.doc_stage_ran = true;
             row.tags_evaluated = true;
@@ -418,19 +418,19 @@ fn twin_row(row: &mut TaggedFile, file: &DiscoveredFile, exif: Option<ExifFields
     row.reuse_twin = true;
 }
 
-async fn document_text(row: &mut TaggedFile, text: Option<String>, models: &Arc<ModelStack>) {
+async fn document_text(row: &mut TaggedFile, text: Option<String>, models: &Arc<ModelStack>, worker_idx: usize) {
     let Some(text) = text else { return };
     for (label, score) in crate::util::keywords::extract(&text) {
         row.tags.push((label, Some(score)));
     }
     if models.bge_text.is_some() {
         let (models, input) = (models.clone(), text.chars().take(EMBEDDING_CHARS).collect::<String>());
-        row.text_embedding = blocking(move || models.bge_text.as_ref().and_then(|bge| crate::models::checkout(bge, 0).embed(&input).ok())).await.flatten();
+        row.text_embedding = blocking(move || models.bge_text.as_ref().and_then(|bge| crate::models::checkout(bge, worker_idx).embed(&input).ok())).await.flatten();
     }
     row.doc_text = Some(text);
 }
 
-async fn pdf_row(row: &mut TaggedFile, file: &DiscoveredFile, text: Option<String>, large: bool, models: &Arc<ModelStack>) {
+async fn pdf_row(row: &mut TaggedFile, file: &DiscoveredFile, text: Option<String>, large: bool, models: &Arc<ModelStack>, worker_idx: usize) {
     if large {
         row.tags = vec![("PDF".into(), None), ("Large_Document".into(), None)];
         row.tags_evaluated = true;
@@ -438,7 +438,7 @@ async fn pdf_row(row: &mut TaggedFile, file: &DiscoveredFile, text: Option<Strin
     }
     row.tags = vec![("PDF".into(), None)];
     if text.is_some() {
-        document_text(row, text, models).await;
+        document_text(row, text, models, worker_idx).await;
     } else {
         let path = file.path.clone();
         let read = blocking(move || scan::pdf_ocr(&path)).await.flatten().unwrap_or_default();
@@ -471,6 +471,7 @@ async fn image_row(
     decoded: Option<crate::util::error::Result<(Vec<u8>, u32, u32)>>,
     image: Option<Arc<scan::Image>>,
     models: &Arc<ModelStack>,
+    worker_idx: usize,
 ) {
     let Some(image) = image else {
         let message = match decoded {
@@ -485,7 +486,7 @@ async fn image_row(
         let (image, models) = (image.clone(), models.clone());
         fileid_rt::task::spawn_blocking(move || {
             let started = Instant::now();
-            (clip_embedding(&image, &models), started.elapsed())
+            (clip_embedding(&image, &models, worker_idx), started.elapsed())
         })
     };
     let info = image.info.clone();

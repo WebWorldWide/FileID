@@ -1667,11 +1667,33 @@ fn soft_hide_missing_rows(
          DELETE FROM fileid_seen_path_hashes;",
     )?;
     {
-        let mut insert = tx.prepare_cached(
-            "INSERT OR IGNORE INTO fileid_seen_path_hashes (path_hash) VALUES (?1)",
-        )?;
-        for path_hash in seen.iter() {
-            insert.execute([path_hash])?;
+        const BATCH: usize = 500;
+        let (chunks, remainder) = seen.as_chunks::<BATCH>();
+        if !chunks.is_empty() {
+            static BATCH_SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let sql = BATCH_SQL.get_or_init(|| {
+                use std::fmt::Write;
+                let mut s = String::from("INSERT OR IGNORE INTO fileid_seen_path_hashes (path_hash) VALUES ");
+                for i in 0..BATCH {
+                    if i > 0 {
+                        s.push(',');
+                    }
+                    let _ = write!(s, "(?{})", i + 1);
+                }
+                s
+            });
+            let mut batch_insert = tx.prepare(sql)?;
+            for chunk in chunks {
+                batch_insert.execute(fileid_sqlite::params_from_iter(chunk.iter()))?;
+            }
+        }
+        if !remainder.is_empty() {
+            let mut insert = tx.prepare_cached(
+                "INSERT OR IGNORE INTO fileid_seen_path_hashes (path_hash) VALUES (?1)",
+            )?;
+            for path_hash in remainder {
+                insert.execute([path_hash])?;
+            }
         }
     }
     let marked = tx.execute(
