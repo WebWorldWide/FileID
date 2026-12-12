@@ -88,4 +88,4 @@ Vertical base `#0B0B0C → #0F0A08 (42%) → #1B0D06 (78%) → #2A1206`, a warm 
 
 - macOS: every page is on v3 — shell, sidebar, title bar, pipeline block, design system (focus rings, 28 pt targets, Reduce Motion), lava, grain, fonts, Library (Selected pane), People, Cleanup, Settings, Welcome, Search & Moments (timeline tracks), Chat (Sources pane), Best Takes, File Tools, Restructure (step cells). Measured layout for the ports: [DESIGN_V3_PORT.md](DESIGN_V3_PORT.md).
 - GTK: shell landed (title bar, area sidebar, scan card, page headers, corner scale, bundled Archivo/Instrument Serif, high contrast). Pages next, from DESIGN_V3_PORT.md.
-- WinUI: shell landed (48 px title bar, area sidebar, scan card, page headers, radius scale; workbenches are pages). CI-verified only. Pages next. Keep `LavaLampBackground` ports (Win2D / GTK snapshot) on the v3 recipe.
+- WinUI: shell landed (48 px title bar, area sidebar, scan card, page headers, radius scale; workbenches are pages). CI-verified only. Pages next. Keep `LavaLampBackground` ports (Composition / GTK snapshot) on the v3 recipe.

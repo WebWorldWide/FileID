@@ -30,6 +30,10 @@ try {
     if ($pdfium.Count -gt 0) {
         throw "The package carries pdfium ($($pdfium[0].FullName)); the engine draws PDF pages with Windows.Data.Pdf."
     }
+    $unused = @($archive.Entries | Where-Object { $_.Name -match '^(Microsoft\.Web\.WebView2\..*|WebView2Loader\.dll|Microsoft\.Graphics\.Canvas.*)$' })
+    if ($unused.Count -gt 0) {
+        throw "The package carries $($unused[0].FullName); FileID has no WebView and draws with Microsoft.UI.Composition."
+    }
     $expectedMachine = @{ 'x64' = 0x8664; 'arm64' = 0xAA64 }[[string]$identity.ProcessorArchitecture]
     foreach ($binary in @('FileIDEngine.exe', 'RuntimeBundles/llama.cpp/llama-server.exe')) {
         $stream = $archive.GetEntry($binary).Open()
