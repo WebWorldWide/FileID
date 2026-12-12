@@ -14,7 +14,7 @@ use self::headers::{MatroskaTrack, SegmentInfo, parse_info, parse_tracks};
 use crate::demux::{Reach, Stop};
 use crate::io::BoundedReader;
 use crate::limits::MAX_METADATA_BYTES;
-use crate::{Container, Error, Index, Result, SampleRef};
+use crate::{Container, Error, Index, Result, SampleRef, VideoTrack};
 
 const DOC_TYPE: u32 = 0x4282;
 const SEEK: u32 = 0x4DBB;
@@ -92,6 +92,10 @@ fn read_layout<R: Read + Seek>(r: &mut BoundedReader<R>) -> Result<Layout> {
     let mut pos = segment_data;
     while pos < segment_end && layout.first_cluster.is_none() {
         let h = read_header(r, pos)?;
+        if h.id == ebml::CLUSTER {
+            layout.first_cluster = Some(pos);
+            break;
+        }
         let size = h.size.ok_or(Error::Malformed(
             "unknown-size element before the first cluster",
         ))?;
@@ -100,11 +104,12 @@ fn read_layout<R: Read + Seek>(r: &mut BoundedReader<R>) -> Result<Layout> {
             ebml::INFO => layout.info = Some(parse_info(&read_payload(r, pos)?)?),
             ebml::TRACKS => layout.track = Some(parse_tracks(&read_payload(r, pos)?)?),
             ebml::CUES => layout.cues = Some(pos),
-            ebml::CLUSTER => layout.first_cluster = Some(pos),
             _ => {}
         }
-        pos = pos
-            .checked_add(h.header_len + size)
+        pos = h
+            .header_len
+            .checked_add(size)
+            .and_then(|step| pos.checked_add(step))
             .ok_or(Error::Truncated)?;
     }
     for (id, rel) in seeks {
@@ -161,6 +166,33 @@ fn start_by_skim<R: Read + Seek>(
     Ok(recent.get(keep).copied().unwrap_or(first))
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeaderProbe {
+    pub container: Container,
+    pub track: VideoTrack,
+    pub roll_degrees: f64,
+    pub has_audio: bool,
+}
+
+/// Reads container type, duration, first video track metadata (including roll) and whether any
+/// audio track is present from segment headers (`Info`, `Tracks`, `SeekHead`) without scanning
+/// any `Cluster` or `Cues`.
+pub fn probe_headers<R: Read + Seek>(source: R) -> Result<HeaderProbe> {
+    let mut reader = BoundedReader::new(source)?;
+    let layout = read_layout(&mut reader)?;
+    let info = layout
+        .info
+        .ok_or(Error::Malformed("segment without Info"))?;
+    let mut track = layout.track.ok_or(Error::NoVideoTrack)?;
+    track.video.duration_ns = info.duration_ns;
+    Ok(HeaderProbe {
+        container: layout.container,
+        track: track.video,
+        roll_degrees: track.roll_degrees,
+        has_audio: track.has_audio,
+    })
+}
+
 pub fn parse<R: Read + Seek>(r: &mut BoundedReader<R>, stop: Stop) -> Result<Index> {
     let layout = read_layout(r)?;
     let info = layout
@@ -168,6 +200,14 @@ pub fn parse<R: Read + Seek>(r: &mut BoundedReader<R>, stop: Stop) -> Result<Ind
         .ok_or(Error::Malformed("segment without Info"))?;
     let mut track = layout.track.ok_or(Error::NoVideoTrack)?;
     track.video.duration_ns = info.duration_ns;
+    if matches!(stop, Stop::Headers) && info.duration_ns.is_some() {
+        return Ok(Index {
+            container: layout.container,
+            track: track.video,
+            samples: Vec::new(),
+            start_ns: 0,
+        });
+    }
     let stop_ns = stop.resolve(info.duration_ns);
     let mut scan = Scan {
         track_number: track.number,

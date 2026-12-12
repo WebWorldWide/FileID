@@ -155,3 +155,86 @@ fn keyframe_near_picks_the_last_key_frame_before_the_target() {
         assert_eq!(picked.data.len(), BLOCK_BYTES);
     }
 }
+
+fn synthetic_mkv_with_unreadable_cluster(
+    duration_ms: Option<f64>,
+    has_audio: bool,
+    roll_degrees: Option<f64>,
+    unknown_cluster_size: bool,
+) -> Vec<u8> {
+    let mut info = uint(&[0x2A, 0xD7, 0xB1], 1_000_000);
+    if let Some(ms) = duration_ms {
+        info.extend(element(&[0x44, 0x89], &ms.to_be_bytes()));
+    }
+    let info = element(&[0x15, 0x49, 0xA9, 0x66], &info);
+
+    let mut video_entry = uint(&[0xD7], 1);
+    video_entry.extend(uint(&[0x83], 1));
+    video_entry.extend(element(&[0x86], b"V_MPEGH/ISO/HEVC"));
+    let mut video = uint(&[0xB0], 3840);
+    video.extend(uint(&[0xBA], 2160));
+    if let Some(roll) = roll_degrees {
+        let proj = element(&[0x76, 0x75], &roll.to_be_bytes());
+        video.extend(element(&[0x76, 0x70], &proj));
+    }
+    video_entry.extend(element(&[0xE0], &video));
+    let mut track_entries = element(&[0xAE], &video_entry);
+
+    if has_audio {
+        let mut audio_entry = uint(&[0xD7], 2);
+        audio_entry.extend(uint(&[0x83], 2));
+        audio_entry.extend(element(&[0x86], b"A_OPUS"));
+        track_entries.extend(element(&[0xAE], &audio_entry));
+    }
+    let tracks = element(&[0x16, 0x54, 0xAE, 0x6B], &track_entries);
+
+    let mut segment = info;
+    segment.extend(tracks);
+    // Append a Cluster header claiming either unknown size or 28 GiB, followed by truncated garbage.
+    segment.extend(&[0x1F, 0x43, 0xB6, 0x75]);
+    if unknown_cluster_size {
+        segment.extend(&[0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+    } else {
+        segment.extend(vint(28u64 << 30));
+    }
+    segment.extend(&[0xDE, 0xAD, 0xBE, 0xEF]);
+
+    let mut file = element(
+        &[0x1A, 0x45, 0xDF, 0xA3],
+        &element(&[0x42, 0x82], b"matroska"),
+    );
+    // Unknown-size Segment so the declared 28 GiB cluster does not need to exist in the buffer.
+    file.extend(&[0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+    file.extend(segment);
+    file
+}
+
+#[test]
+fn matroska_header_probe_stops_at_first_cluster_and_reports_audio_and_roll() {
+    let with_audio = synthetic_mkv_with_unreadable_cluster(Some(7_200_000.0), true, Some(-90.0), false);
+    let header = fileid_video::demux::matroska::probe_headers(Cursor::new(with_audio.clone())).unwrap();
+    assert_eq!(header.container, fileid_video::Container::Matroska);
+    assert_eq!(header.track.codec, Codec::Hevc);
+    assert_eq!((header.track.width, header.track.height), (3840, 2160));
+    assert_eq!(header.track.duration_ns, Some(7_200_000_000_000));
+    assert_eq!(header.roll_degrees, -90.0);
+    assert!(header.has_audio);
+
+    // fileid_video::probe also stops at headers when Info has Duration.
+    let probed = fileid_video::probe(Cursor::new(with_audio)).unwrap();
+    assert_eq!(probed.track.codec, Codec::Hevc);
+    assert_eq!((probed.track.width, probed.track.height), (3840, 2160));
+    assert_eq!(probed.track.duration_ns, Some(7_200_000_000_000));
+
+    let silent_unknown_cluster =
+        synthetic_mkv_with_unreadable_cluster(Some(123_456.0), false, None, true);
+    let header = fileid_video::demux::matroska::probe_headers(Cursor::new(silent_unknown_cluster)).unwrap();
+    assert_eq!(header.track.duration_ns, Some(123_456_000_000));
+    assert_eq!(header.roll_degrees, 0.0);
+    assert!(!header.has_audio);
+
+    let no_duration = synthetic_mkv_with_unreadable_cluster(None, true, None, true);
+    let header = fileid_video::demux::matroska::probe_headers(Cursor::new(no_duration)).unwrap();
+    assert_eq!(header.track.duration_ns, None);
+    assert!(header.has_audio);
+}

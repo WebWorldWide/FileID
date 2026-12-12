@@ -2173,11 +2173,13 @@ pub mod video {
         if let Ok(frame) = crate::util::own_video::frame_in_process(path) {
             return Ok(VideoFrame { width: frame.width, height: frame.height, rgb: frame.rgb });
         }
-        let never = std::sync::atomic::AtomicBool::new(false);
-        if let Ok(probe) = crate::commands::video_export::analysis_probe(path, &never) {
-            let (width, height) = crate::commands::video_export::fitted_size(probe.width, probe.height, 1280);
-            let rgb = crate::commands::video_export::frame_rgb(path, (probe.duration * 0.25).max(0.0), width, height, &never)?;
-            return Ok(VideoFrame { width, height, rgb });
+        if crate::commands::ffmpeg_runtime_available() || crate::commands::media_frames_available() {
+            let never = std::sync::atomic::AtomicBool::new(false);
+            if let Ok(probe) = crate::commands::video_export::analysis_probe(path, &never) {
+                let (width, height) = crate::commands::video_export::fitted_size(probe.width, probe.height, 1280);
+                let rgb = crate::commands::video_export::frame_rgb(path, (probe.duration * 0.25).max(0.0), width, height, &never)?;
+                return Ok(VideoFrame { width, height, rgb });
+            }
         }
         system_keyframe_25pct(path)
     }
@@ -2350,25 +2352,29 @@ pub mod video {
 
     #[cfg(not(all(target_os = "macos", feature = "apple-adapters")))]
     pub fn keyframe_25pct(path: &Path) -> Result<VideoFrame> {
-        use crate::util::error::Context;
+        use crate::util::error::{format_err, Context};
         if let Ok(frame) = crate::util::own_video::frame_in_process(path) {
             return Ok(VideoFrame { width: frame.width, height: frame.height, rgb: frame.rgb });
         }
-        let never = std::sync::atomic::AtomicBool::new(false);
-        let decoded = crate::commands::video_export::analysis_probe(path, &never)
-            .context("video frames need FileID's FFmpeg runtime")
-            .and_then(|probe| {
-                let (width, height) =
-                    crate::commands::video_export::fitted_size(probe.width, probe.height, 1280);
-                let rgb = crate::commands::video_export::frame_rgb(
-                    path,
-                    (probe.duration * 0.25).max(0.0),
-                    width,
-                    height,
-                    &never,
-                )?;
-                Ok(VideoFrame { width, height, rgb })
-            });
+        let decoded = if crate::commands::ffmpeg_runtime_available() || crate::commands::media_frames_available() {
+            let never = std::sync::atomic::AtomicBool::new(false);
+            crate::commands::video_export::analysis_probe(path, &never)
+                .context("video frames need FileID's FFmpeg runtime")
+                .and_then(|probe| {
+                    let (width, height) =
+                        crate::commands::video_export::fitted_size(probe.width, probe.height, 1280);
+                    let rgb = crate::commands::video_export::frame_rgb(
+                        path,
+                        (probe.duration * 0.25).max(0.0),
+                        width,
+                        height,
+                        &never,
+                    )?;
+                    Ok(VideoFrame { width, height, rgb })
+                })
+        } else {
+            Err(format_err!("video frames need FileID's FFmpeg runtime"))
+        };
         decoded.or_else(|error| embedded_frame(path).ok_or(error))
     }
 
