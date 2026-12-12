@@ -872,8 +872,8 @@ fn classify_entry_in(entry_path: &std::path::Path, context: &WalkContext) -> Cla
         }
     }
 
-    // Volume-local file id so the dbwriter can heal a moved file's row instead of recomputing its tags: a cheap metadata-only open via `FILE_FLAG_BACKUP_SEMANTICS`; `None` on permission/race errors.
-    let file_ref = crate::platform::file_ref(entry_path);
+    // Volume-local file id so the dbwriter can heal a moved file's row instead of recomputing its tags: on Unix this reuses the already-fetched metadata with no extra syscall; on Windows it is a cheap metadata-only open via `FILE_FLAG_BACKUP_SEMANTICS`; `None` on permission/race errors.
+    let file_ref = crate::platform::file_ref_from_metadata(entry_path, &metadata);
     let moved_from_known_row = match (file_ref, context.moves.as_deref()) {
         (Some(file_ref), Some(moves)) if !online_only => {
             moves.is_move(&path.to_string_lossy(), file_ref, size, modified) && moves.heal_moved
@@ -978,40 +978,42 @@ pub fn is_noise_directory(name: &str) -> bool {
         return true;
     }
     // Case-insensitive: Windows lists System Volume Information / $RECYCLE.BIN mixed-case at the root.
-    let lower = name.to_ascii_lowercase();
-    matches!(lower.as_str(), "node_modules" | "__pycache__" | "$recycle.bin" | "system volume information" | "lost+found")
-        || is_chkdsk_recovery_directory(&lower)
+    name.eq_ignore_ascii_case("node_modules")
+        || name.eq_ignore_ascii_case("__pycache__")
+        || name.eq_ignore_ascii_case("$recycle.bin")
+        || name.eq_ignore_ascii_case("system volume information")
+        || name.eq_ignore_ascii_case("lost+found")
+        || is_chkdsk_recovery_directory(name)
 }
 
 /// chkdsk's `FOUND.000`, `FOUND.001`, ... hold recovered `.CHK` fragments, not user files.
-fn is_chkdsk_recovery_directory(lower: &str) -> bool {
-    lower
-        .strip_prefix("found.")
-        .is_some_and(|n| n.len() == 3 && n.bytes().all(|b| b.is_ascii_digit()))
+fn is_chkdsk_recovery_directory(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    bytes.len() == 9
+        && bytes[..6].eq_ignore_ascii_case(b"found.")
+        && bytes[6..].iter().all(u8::is_ascii_digit)
 }
 
 /// Generic names that are build artifacts ONLY inside a dev tree. They double as ordinary folder names (a photographer's "build" set, a "bin" of scans), so the caller prunes them only when a build-system marker sits alongside; otherwise a user's files would vanish from the app.
 pub fn is_ambiguous_build_directory(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    matches!(
-        lower.as_str(),
-        "target" | "build" | "obj" | "bin" | "venv" | ".venv"
-    )
+    name.eq_ignore_ascii_case("target")
+        || name.eq_ignore_ascii_case("build")
+        || name.eq_ignore_ascii_case("obj")
+        || name.eq_ignore_ascii_case("bin")
+        || name.eq_ignore_ascii_case("venv")
+        || name.eq_ignore_ascii_case(".venv")
 }
 
 pub fn is_build_marker(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    if matches!(
-        lower.as_str(),
-        "cargo.toml"
-            | "cmakelists.txt"
-            | "makefile"
-            | "package.json"
-            | "pyproject.toml"
-            | "setup.py"
-            | "requirements.txt"
-            | "pyvenv.cfg"
-    ) {
+    if name.eq_ignore_ascii_case("cargo.toml")
+        || name.eq_ignore_ascii_case("cmakelists.txt")
+        || name.eq_ignore_ascii_case("makefile")
+        || name.eq_ignore_ascii_case("package.json")
+        || name.eq_ignore_ascii_case("pyproject.toml")
+        || name.eq_ignore_ascii_case("setup.py")
+        || name.eq_ignore_ascii_case("requirements.txt")
+        || name.eq_ignore_ascii_case("pyvenv.cfg")
+    {
         return true;
     }
     // Compared via the extension (case-insensitively) because clippy's case_sensitive_file_extension_comparisons rejects `ends_with(".sln")` under -D warnings.
@@ -1028,8 +1030,11 @@ pub fn is_noise_file(name: &str) -> bool {
     if is_hidden_name(name) {
         return true;
     }
-    let lower = name.to_ascii_lowercase();
-    matches!(lower.as_str(), "thumbs.db" | "desktop.ini" | "ehthumbs.db" | "ehthumbs_vista.db" | "icon\r")
+    name.eq_ignore_ascii_case("thumbs.db")
+        || name.eq_ignore_ascii_case("desktop.ini")
+        || name.eq_ignore_ascii_case("ehthumbs.db")
+        || name.eq_ignore_ascii_case("ehthumbs_vista.db")
+        || name.eq_ignore_ascii_case("icon\r")
 }
 
 

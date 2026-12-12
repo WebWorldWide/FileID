@@ -53,7 +53,7 @@ pub fn validate_zero_byte_files(observations: &[ZeroByteObservation]) -> ZeroByt
             }
         };
         // Some volumes (exFAT via FSKit) hand out file ids to empty files that change between lookups, so a zero-byte file is only "changed" when it stopped being zero bytes.
-        let current_ref = crate::platform::file_ref(&fs_path);
+        let current_ref = crate::platform::file_ref_from_metadata(&fs_path, &metadata);
         validation.observations.push(ValidatedZeroByteObservation {
             path: observation.path.clone(),
             created_unix: metadata.created().ok().and_then(system_time_to_unix),
