@@ -32,7 +32,7 @@ path = "src/main.rs"
 # cascade as the CLI and the desktop apps. `default-features = false` drops the
 # engine's `own-pdf` (PDF text) and `audio` (tag reader) features: the TUI
 # never reads PDFs or audio tags in process.
-fileid-engine = { path = "../windows/src/engine", default-features = false }
+fileid-engine = { path = "../windows/src/engine", default-features = false, features = ["http"] }
 
 # The engine's SQLite binding, for the read SQL the TUI runs against
 # connections returned by `fileid_engine::db::open_read`.

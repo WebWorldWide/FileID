@@ -175,12 +175,20 @@ pub(crate) async fn read_text_with_model(
     image: &std::path::Path,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> crate::util::error::Result<String> {
-    let lease = crate::models::resident_service::ResidentService::shared().acquire(model, cancel.clone()).await?;
-    let reply = lease.complete_with_cancel(image, TRANSCRIPTION_PROMPT, READ_MAX_TOKENS, cancel).await;
-    if let Err(error) = lease.finish(reply.is_ok()).await {
-        fileid_log::warn!(?error, "releasing the text-reading model failed");
+    #[cfg(feature = "http")]
+    {
+        let lease = crate::models::resident_service::ResidentService::shared().acquire(model, cancel.clone()).await?;
+        let reply = lease.complete_with_cancel(image, TRANSCRIPTION_PROMPT, READ_MAX_TOKENS, cancel).await;
+        if let Err(error) = lease.finish(reply.is_ok()).await {
+            fileid_log::warn!(?error, "releasing the text-reading model failed");
+        }
+        Ok(parse_transcription(&reply?).map(|(text, _)| text).unwrap_or_default())
     }
-    Ok(parse_transcription(&reply?).map(|(text, _)| text).unwrap_or_default())
+    #[cfg(not(feature = "http"))]
+    {
+        let _ = (model, image, cancel);
+        Ok(String::new())
+    }
 }
 
 pub(crate) fn transcription_candidate(conn: &Connection, file_id: i64) -> fileid_sqlite::Result<bool> {

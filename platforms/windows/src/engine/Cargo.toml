@@ -42,7 +42,8 @@ fileid-sqlite = { version = "0.1.0", path = "../../../../shared/crates/fileid-sq
 fileid-log         = { version = "0.1.0", path = "../../../../shared/crates/fileid-log" }
 
 # HTTP — the only network surface: user-initiated model downloads (downloader.rs) and loopback calls to the local runtime (models/vlm_server.rs).
-fileid-http = { version = "0.1.0", path = "../../../../shared/crates/fileid-http" }
+# Optional so consumers that neither download models nor talk to llama-server over HTTP (the Linux GTK GUI binary) avoid linking TLS/HTTP crates.
+fileid-http = { version = "0.1.0", path = "../../../../shared/crates/fileid-http", optional = true }
 
 # SHA-256 for model integrity verification; already in the tree through rustls.
 ring = { version = "0.17", default-features = false }
@@ -129,11 +130,13 @@ windows = { version = "0.62", features = [
 
 [features]
 # The engine binary builds with everything. The CLI, TUI and GTK app depend on the library with
-# `default-features = false` and get neither audio decoding, PDF text nor the model stack.
-default = ["ml", "audio", "own-pdf", "own-video"]
+# `default-features = false` and get neither audio decoding, PDF text nor the model stack (CLI/TUI opt into `http` for model downloads).
+default = ["ml", "audio", "own-pdf", "own-video", "http"]
 # The engine process: command handlers, IPC server, scan session, catalog index and the fileid-nn
 # model wrappers. Without it the library is the database, IPC types, paths, shell adapters and model registry.
-ml = ["dep:fileid-nn"]
+ml = ["dep:fileid-nn", "http"]
+# HTTP client (`fileid-http`) + downloader + loopback llama-server control.
+http = ["dep:fileid-http"]
 # Audio tags and container checks via the in-house reader. Without it audio files are catalogued with no tags.
 audio = ["dep:fileid-audio"]
 # PDF text and the page picture of a scan through the in-house `fileid-pdf` crate. Any error, a damaged

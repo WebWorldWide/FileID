@@ -165,7 +165,7 @@ fn vlm_fits(
         return true;
     };
     let bytes = model_install_info(kind).1 * 1_073_741_824.0;
-    free >= fileid_engine::downloader::required_install_free_bytes(bytes as u64)
+    free >= fileid_engine::util::model_memory::required_install_free_bytes(bytes as u64)
 }
 
 /// Display name of the machine-sized VLM recommendation (used by the Welcome

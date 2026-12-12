@@ -53,6 +53,8 @@ Rationale lives in `DECISIONS.md` (2026-12-01, 2026-12-02 and 2026-12-03 entries
 | Microsoft.Graphics.Win2D (`Microsoft.Graphics.Canvas.dll` + `.Interop.dll`) | `IridescentBorder` on `Microsoft.UI.Composition`: eight sprite shapes with expression-animated linear-gradient stops sampling the sweep | x64 publish −4,400,184 B, 2 DLLs; the per-frame UI-thread redraw is gone (frame cost not benchmarked); ring geometry unit-tested; before/after screenshots | Windows app |
 | WebView2 DLLs (`Microsoft.Web.WebView2.Core.dll`, `.Core.Projection.dll`, `WebView2Loader.dll`), unused, shipped through WindowsAppSDK | nothing: `FileID.App.csproj` leaves them out of build and publish output; bundle, Store and MSI packaging refuse them | x64 publish −2,340,512 B, 3 DLLs (publish folder 236 → 231 files, 175,780,811 → 169,034,282 B with Win2D); Debug and published app start and open every page | Windows app |
 
+| `fileid-http` (GTK binary only) | gated behind `http` feature; GTK calls `util::model_memory::required_install_free_bytes` | linked third-party crates 45 → 39 (`rustls`, `rustls-webpki`, `rustls-pki-types`, `once_cell`, `subtle`, `zeroize` dropped from `fileid-linux`); engine lockfile deduplicated against CLI/TUI/GTK (`109 → 101` notices) | GTK |
+
 Unique normal-closure crates (`cargo tree -e normal --prefix none | awk '{print $1}' | sort -u | wc -l`):
 
 | | engine | CLI | TUI | GTK |
@@ -64,9 +66,9 @@ Unique normal-closure crates (`cargo tree -e normal --prefix none | awk '{print 
 | `agent/integrate-6` | 44 | 42 | 42 | 89 |
 | `agent/integrate-7`, current (resolved crates, `cargo tree`) | 71 resolved | 69 resolved | 69 resolved | 126 resolved |
 
-Third-party crates linked into the binary after `agent/drop-tls-hatch` (`cargo tree -e normal,no-proc-macro --target <triple>`, local `fileid-*` crates left out): engine, CLI and TUI 11 on macOS, 11 on Linux, 19 on Windows; GTK app 45 on Linux (after `agent/deps-next`: 17, 13, 22; GTK 47).
+Third-party crates linked into the binary (`cargo tree -e normal,no-proc-macro --target <triple>`, local `fileid-*` crates left out): engine, CLI and TUI 11 on macOS, 11 on Linux, 19 on Windows; GTK app 39 on Linux (after `agent/drop-tls-hatch`: 17→11 macOS, 13→11 Linux, 22→19 Windows, GTK 47→45).
 
-The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift packages in `platforms/apple/Package.resolved` (mlx-swift, mlx-swift-lm, and swift-numerics and swift-syntax through them). `THIRD_PARTY_NOTICES.txt` lists 109 Rust crates (119 after `agent/deps-next`, 211 after `agent/integrate-5`, 363 before it).
+The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift packages in `platforms/apple/Package.resolved` (mlx-swift, mlx-swift-lm, and swift-numerics and swift-syntax through them). `THIRD_PARTY_NOTICES.txt` lists 101 Rust crates (109 after `agent/drop-tls-hatch`, 119 after `agent/deps-next`, 211 after `agent/integrate-5`, 363 before it).
 
 ## Completed & Remaining
 
@@ -81,6 +83,7 @@ The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift pa
 - Completed in `agent/own-blake3`: the `blake3` crate replaced by `util::blake3` (byte-identical; arrayvec, constant_time_eq, cpufeatures and rustversion left every lockfile with it).
 - Completed in `agent/deps-next`: `webpki-roots` removed. Every crate still linked into the engine, CLI and TUI is now kept by rule (rustls/ring closure, the OS trust-store loader, libc, windows-rs); inventory in `~/FileIDDev/briefs/i6/deps-inventory.md`.
 - Completed in `agent/drop-tls-hatch`: the `FILEID_DISABLE_TLS_PINNING` escape hatch and `TrustRoots::system()` removed, and with them `rustls-native-certs` and the platform crates only it brought (6 on macOS, 2 on Linux, 3 on Windows).
+- Completed in `agent/drop-linux-http`: `fileid-http` gated behind the `http` Cargo feature on `fileid-engine` (`default` and `ml` enable it; `cli` and `tui` opt in; `fileid-linux` drops `fileid-http`, `rustls`, `rustls-webpki`, `rustls-pki-types`, `once_cell`, `subtle`, and `zeroize`: linked third-party crates `45 → 39`), and 8 older duplicate crate versions in `engine/Cargo.lock` aligned to `cli`/`tui`/`linux` (`109 → 101` notices).
 - Remaining: speed medians for fileid-rt against tokio; `mlx-swift-lm` (owner decision, weeks). Kept by rule: `ring`, `rustls`, OS bindings, MLX, llama.cpp.
 
 ## Speed plan for `fileid-llm` (vLLM / TensorFold inspiration)

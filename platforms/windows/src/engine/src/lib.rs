@@ -11,6 +11,7 @@ pub mod catalog_index;
 pub mod coordinator;
 pub mod db;
 pub mod face_bbox;
+#[cfg(feature = "http")]
 pub mod downloader;
 pub mod ipc;
 #[cfg(feature = "ml")]
