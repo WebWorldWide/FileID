@@ -109,7 +109,7 @@ are platform-neutral.
 |---|---|---|---|
 | `ShimmerView` (loading-tile gold→lavender diagonal sweep) | 1.6 s | linear, infinite | Frozen under reduced-motion |
 | `CompletionRipple` (gold ring on success) | 0.9 s | easeOut | Scale 0.4 → 2.6, opacity 0.85 → 0. Fires on any trigger change; skipped under reduced-motion |
-| `IridescentBorder` (rotating sweep gradient) | 14 s | linear, infinite | Stops gold → delight → ai → info → gold. Static gold under reduced-motion |
+| `IridescentBorder` (rotating sweep gradient) | 14 s | linear, infinite | Stops gold → delight → ai → info → gold. Static gold under reduced-motion. Windows has no sweep brush: each edge and corner arc is a linear gradient whose stops sample the sweep at their angle, animated on the compositor |
 | Tile entrance (Library grid) | 0.35 s | spring, response 0.35, dampingFraction 0.78 | `.opacity * .scale(0.96)` |
 | Person card entrance (People grid) | 0.35 s | spring, response 0.35, dampingFraction 0.78 | `.scale(0.92) + .opacity` |
 | Restructure expand/collapse | 0.40 s | spring, response 0.40, dampingFraction 0.80 | |
@@ -181,7 +181,7 @@ classifier categories from a `RestructurePlan`. Hover highlights the path and
 shows count/destination; click invokes drill-down.
 
 Current implementation is pure-XAML (`Path` + cubic-bezier `BezierSegment`,
-GPU-composited at vsync). A Win2D upgrade (destination-color links, Okabe-Ito
+GPU-composited at vsync). A Composition upgrade (destination-color links, Okabe-Ito
 CVD-safe palette, end-to-end hover highlight, animated drill-down) is planned —
 see `RESTRUCTURE.md` (Phase 4). It is paired with a before/after tree as the
 per-folder confirmation view.

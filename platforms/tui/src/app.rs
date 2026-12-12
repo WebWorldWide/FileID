@@ -319,6 +319,13 @@ impl App {
                 self.status_error = false;
                 self.clamp_all();
             }
+            LoadMsg::Plan(preview) => {
+                self.data.plan = preview.plan;
+                self.data.plan_truncated = preview.plan_truncated;
+                self.data.plan_candidate_count = preview.plan_candidate_count;
+                self.data.plan_pending = false;
+                self.clamp_all();
+            }
             LoadMsg::Dupes(report) => {
                 // Deferred duplicate verification landing after Done — fold it
                 // into the already-painted snapshot.

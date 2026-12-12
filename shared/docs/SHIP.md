@@ -234,7 +234,7 @@ the rest, always previewable and reversible. Full design in
 | **R1** | Extend the butler to **all file types** — additive filename+tag bag-of-words pass for documents/video/audio (separate `nonImageProfile`, junk folders barred as prototypes); image path byte-identical | **Landed (both engines)** — owner threshold calibration pending |
 | **P2** | VLM cluster naming (label-then-reason, constrained decoding) + label-then-group hierarchy | Planned (next) |
 | **P3** | Confidence tiers (auto ≥ 0.95 / suggest 0.70–0.95 / ask < 0.70) gated by action risk + reversible command journal + learn-from-corrections | Planned |
-| **P4** | Win2D Sankey upgrade (barycentre ordering, destination-color links, Okabe-Ito palette, hover path-highlight, drill-down) + before/after tree + weight sliders | Planned |
+| **P4** | Composition Sankey upgrade (barycentre ordering, destination-color links, Okabe-Ito palette, hover path-highlight, drill-down) + before/after tree + weight sliders | Planned |
 
 The Sankey is the chosen primary reorg visualization. macOS mirrors each phase
 after Windows lands.
@@ -277,7 +277,7 @@ bounds — SECURITY.md), macOS Finder-tag undo + bulk-rename polish, and the **m
 sign/notarize/DMG pipeline** (`platforms/apple/scripts/release.sh`; real signing owner-gated
 on the Developer ID cert). The major open items:
 
-- **Restructure P2–P4** — VLM naming, confidence tiers + journal, Win2D Sankey.
+- **Restructure P2–P4** — VLM naming, confidence tiers + journal, Composition Sankey.
 - **macOS lockstep (WS-MAC)** — mirror the commercial-clean swap into the Swift
   app: RAM++ tagger, ViT-B/32, SFace (128-d) with Apple Vision detection, VLM
   ladder. Goal: a face DB written on one platform round-trips on the other. Until

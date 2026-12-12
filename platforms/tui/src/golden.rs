@@ -555,12 +555,12 @@ pub fn scenarios() -> Vec<(&'static str, App)> {
 
     let mut app = loaded(Snapshot {
         db_exists: true,
-        plan_truncated: true,
-        plan_candidate_count: 9_000,
+        plan_pending: true,
+        total_files: 9_000,
         ..Snapshot::default()
     });
     app.tab = Tab::Restructure;
-    out.push(("restructure_empty_partial", app));
+    out.push(("restructure_pending", app));
 
     let mut app = loaded(library_snapshot());
     app.tab = Tab::Settings;

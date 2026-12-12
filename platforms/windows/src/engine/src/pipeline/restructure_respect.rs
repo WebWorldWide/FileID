@@ -276,7 +276,7 @@ pub fn loose_event_destinations(
         .map(|f| (f, f.date_unix()))
         .filter(|(_, t)| *t >= super::restructure::MIN_PLAUSIBLE_UNIX)
         .collect();
-    loose.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.source.cmp(&b.0.source)));
+    crate::util::sort::sort_by(&mut loose, |a, b| a.1.total_cmp(&b.1).then_with(|| a.0.source.cmp(&b.0.source)));
     let mut groups: Vec<Vec<(&FileForClassify, f64)>> = Vec::new();
     for item in loose {
         match groups.last_mut() {
@@ -343,7 +343,7 @@ pub fn event_spans(files: &[FileForClassify], root: &Path) -> Vec<EventSpan> {
             if values.len() < 5 {
                 return None;
             }
-            values.sort_by(|a, b| a.total_cmp(b));
+            crate::util::sort::sort_by(&mut values, f64::total_cmp);
             let lo = values[((values.len() - 1) as f64 * 0.1) as usize];
             let hi = values[((values.len() - 1) as f64 * 0.9) as usize];
             if hi - lo > 4.0 * 86_400.0 {
@@ -358,11 +358,11 @@ pub fn event_spans(files: &[FileForClassify], root: &Path) -> Vec<EventSpan> {
                     Some((p, role))
                 })
                 .collect();
-            format_folders.sort_by(|a, b| a.0.cmp(&b.0));
+            crate::util::sort::sort_by(&mut format_folders, |a, b| a.0.cmp(&b.0));
             Some(EventSpan { folder: root.join(&top), start: lo, end: hi, format_folders })
         })
         .collect();
-    spans.sort_by(|a, b| a.start.total_cmp(&b.start));
+    crate::util::sort::sort_by(&mut spans, |a, b| a.start.total_cmp(&b.start));
     spans
 }
 

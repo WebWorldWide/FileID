@@ -91,7 +91,7 @@ macOS coverage is not separately tracked here.
 
 | File / area | Reason |
 |---|---|
-| `Theme/LavaLampBackground.swift` + `Motion/LavaLampBackground.cs`, Win2D canvases (Sankey, IridescentBorder), Metal/Win2D shaders | GPU-resident visuals; no CPU-runnable assertion path. |
+| `Theme/LavaLampBackground.swift` + `Motion/LavaLampBackground.cs`, the Composition IridescentBorder (its ring geometry is unit-tested), Metal shaders | GPU-resident visuals; no CPU-runnable assertion path. |
 | `shell/video.rs` Media Foundation keyframe path | Needs a real codec; covered via `iterate.ps1` only. |
 | `models/{ram_plus,sface,yunet,mobileclip,clip_text,vlm}.rs` model-session run paths | Need the model weights; covered by the golden tests (`FILEID_TEST_MODELS_DIR`) and on-hardware `iterate.ps1`. |
 | `main.rs` `main()` / `async_main()` | Covered by the engine-startup CI smoke, not unit tests. |

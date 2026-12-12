@@ -438,7 +438,7 @@ fn is_false(v: &bool) -> bool { !*v }
 
 impl EngineError {
     pub fn new(kind: impl Into<String>, message: impl Into<String>) -> Self {
-        Self { kind: kind.into(), message: message.into(), path: None, model_kind: None }
+        Self { kind: kind.into(), message: message.into(), path: None, model_kind: None, command_id: None }
     }
 
     pub fn event(kind: impl Into<String>, message: impl Into<String>) -> IpcEvent {

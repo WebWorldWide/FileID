@@ -846,34 +846,24 @@ fn render_deep_analyze(f: &mut Frame, app: &App, area: Rect) {
 fn render_restructure(f: &mut Frame, app: &App, area: Rect) {
     let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(area);
     if app.data.plan.is_empty() {
-        let context = if app.data.plan_truncated {
-            vec![Span::styled(
-                format!(
-                    "Partial preview — newest {PLAN_CAP} of {} indexed files.",
-                    app.data.plan_candidate_count
-                ),
-                Style::default().fg(GOLD),
-            )]
-        } else {
-            vec![Span::styled(
-                "Restructure — a suggested tidy-up.",
-                Style::default().fg(DIM),
-            )]
-        };
+        let context = vec![Span::styled(
+            "Restructure — a suggested tidy-up.",
+            Style::default().fg(DIM),
+        )];
         render_context(f, rows[0], context, None);
         render_empty(
             f,
             rows[1],
             "Suggested moves",
-            if app.data.plan_truncated {
-                "No moves in this partial preview."
+            if app.data.plan_pending {
+                "Computing the plan…"
             } else if app.data.total_files > 0 {
                 "Already organized — nothing to move."
             } else {
                 "No moves to suggest yet."
             },
             "Restructure previews a tidy, dated folder layout from your indexed files — a read-only plan you review before anything moves.",
-            Some(cta("s", "scan a folder, then this plan fills in")),
+            (!app.data.plan_pending).then(|| cta("s", "scan a folder, then this plan fills in")),
         );
         return;
     }
@@ -884,7 +874,7 @@ fn render_restructure(f: &mut Frame, app: &App, area: Rect) {
     if app.data.plan_truncated {
         context.push(Span::styled(
             format!(
-                "PARTIAL newest {PLAN_CAP}/{}   ",
+                "FIRST {PLAN_CAP}/{} MOVES   ",
                 app.data.plan_candidate_count
             ),
             Style::default().fg(GOLD).add_modifier(Modifier::BOLD),
@@ -2077,7 +2067,7 @@ mod tests {
                 text.push_str(buffer[(x, y)].symbol());
             }
         }
-        assert!(text.contains("PARTIAL newest 3000/3005"));
+        assert!(text.contains("FIRST 3000/3005 MOVES"));
     }
 
     fn restructure_screen(plan: Vec<crate::data::PlanRow>, total_files: i64) -> String {

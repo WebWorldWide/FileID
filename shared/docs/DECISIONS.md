@@ -6046,6 +6046,15 @@ The owner decided to drop `FILEID_DISABLE_TLS_PINNING=1` rather than write an in
 
 Effect (`cargo tree -e normal,no-proc-macro --target <triple>`, local `fileid-*` crates left out): engine, CLI and TUI link 19 third-party crates on Windows (was 22), 11 on Linux (was 13) and 11 on macOS (was 17); the GTK app 45 on Linux (was 47; `bitflags` stays through gtk-rs). Lockfiles: engine, CLI and TUI 49 → 40 registry packages, Linux 109 → 101, `fileid-http` 35 → 25; `THIRD_PARTY_NOTICES.txt` 119 → 109 crates; the Flatpak `cargo-sources.json` lost 8 crates.
 
+## 2026-12-10 — Windows app: Win2D removed; WebView2 DLLs left out of what ships
+
+Owner decision: no Win2D and no unused WebView2 in the Windows app.
+
+**Win2D.** Only `IridescentBorder` still used it (a `CanvasControl` redrawn on every `CompositionTarget.Rendering` with a center-anchored `CanvasRadialGradientBrush`, which drew concentric rings rather than a sweep); `LavaLampBackground` had been on `Microsoft.UI.Composition` since V14.6. Composition has no sweep (conic) brush, and `CompositionEffectBrush` needs Win2D's effect classes, so the border is now a `ShapeVisual` of eight sprite shapes, four straight runs and four quarter arcs (`CompositionEllipseGeometry` trimmed to a quarter), each stroked with an absolute-mapped `CompositionLinearGradientBrush`. Every gradient stop, at most 6 DIPs apart along the ring, has its `Color` driven by one `ExpressionAnimation` that samples the gold → delight → ai → info → gold sweep at the stop's angle from the centre minus a shared 14 s linear phase. The colour is exact at every stop and linearly interpolated between stops, so the result is a true sweep along the stroke; across a thick stroke's width the colour follows the run's direction rather than the exact angle, which is invisible at the 2 px the app uses. Alternatives rejected: many short line segments, each a solid colour (visible caps and corner notches at 14 px), and a rotating radial brush (the old look, not a sweep). Motion runs on the compositor with no UI-thread work per frame; the phase pauses through its `AnimationController` while `XamlRoot.IsHostVisible` is false; Reduce Motion builds a static gold ring. The ring geometry (`IridescentRing.Trace`) is a pure function with unit tests. Removing the package drops `Microsoft.Graphics.Canvas.dll` and `Microsoft.Graphics.Canvas.Interop.dll` (4,400,184 B in the x64 publish).
+
+**WebView2.** `Microsoft.WindowsAppSDK` depends on `Microsoft.Web.WebView2`, whose targets add `Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.Core.Projection.dll` and `WebView2Loader.dll` (2,340,512 B x64) to the app. The package cannot be excluded at restore: the WinUI projection (`Microsoft.WinUI.dll`) is compiled against the WebView2 projection, and `ExcludeAssets` on a transitive package needs a direct `PackageReference`, which would be a new package line. Instead two targets in `FileID.App.csproj` remove the three files from `ReferenceCopyLocalPaths` (after `ResolveReferences`) and from `ResolvedFileToPublish` (after `ComputeResolvedFilesToPublishList`); compile references are untouched. `FileID.deps.json` still lists the assets; the .NET host does not require them at start-up and nothing loads them, verified by starting the Debug build and the self-contained Release publish and opening every page with no error in the app log. The packaging gates refuse the files (and `Microsoft.Graphics.Canvas*`) as they refuse pdfium: `publish-bundle.ps1`, `publish-store.ps1`, `verify-store-package.ps1` and the MSI project. If a future feature needs a WebView, delete both targets and the gates together.
+>>>>>>> origin/main
+
 ## 2026-12-10 — Release builds remap absolute build paths; the privacy gate fails on them (`agent/build-paths`)
 
 **Problem.** Every shipped Rust binary carried the builder's absolute paths: Rust panic locations and `file!()` for crates outside the workspace (`/Users/<user>/…/shared/crates/…`, `~/.cargo/registry/src/index.crates.io-…/ring-…`), and MLX's C++ `__FILE__` strings in `libFileIDAppleKit.dylib` (SwiftPM's `checkouts/` folder). The stripped engine had 213 such strings, the CLI and TUI their share, the app's `fileidd` 210 and the dylib 26. That publishes the builder's user name and folder layout.
@@ -6275,6 +6284,42 @@ Effect (`cargo tree -e normal,no-proc-macro --target <triple>`, local `fileid-*`
 **Measured.** 10 scans of a 450-file Adlon copy at decode threads 1–16: base 10 people dumps and 10 plans, branch 1 and 1; same membership and same moves apart from suffixes. People eval scores identical. Clustering 3,925 → 3,828 ms and plan 803 → 778 ms on 45,000 files (10 alternating pairs).
 
 **Left.** The CLIP and text-embedding loads (20k/50k/100k rows), the tag `LIMIT` and the macOS 200k face cap still choose rows in id order once a library passes them.
+## 2026-12-11 — Oversized HEICs, preview-less RAWs and undecodable commands (`agent/formats-errors`)
+
+**Context.** An iPhone panorama (16,000 px wide, over the 50 MP HEIC limit) and two DNGs with no embedded preview were reported unreadable; File Tools refused HEIC/RAW export as "Unknown image format"; the engine's error for a line it could not decode named no command, so clients waited for their timeout.
+
+**Decisions.**
+- HEICs between 50 and 128 MP decode as a 4,096 px long-edge ImageIO thumbnail; the 128 MP source cap stays as the decompression-bomb guard. Under 50 MP the request is byte-for-byte the old one, so hashes do not move. The 9×8 hash grid is sampled from the scaled frame: a panorama's perceptual hash is of its downscale, like every other large image's.
+- A RAW reaches ImageIO only after its preview and the full decoders failed, so every RAW that worked keeps its path. ImageIO develops it with `kCGImageSourceSubsampleFactor` (largest of 8, 4, 2 keeping a 1,024 px long edge) through `CGImageSourceCreateImageAtIndex`; the thumbnail API ignores the subsample factor and peaked at 1.93 GB per worker for a 12 MP DNG whatever the thumbnail size. Factor 2: 0.70 GB, factor 4: 0.40 GB. Orientation is applied after drawing because the image-at-index path does not apply it.
+- Off macOS there is nothing cheap to show for a CFA-only DNG (no JPEG at any size), so it fails with a typed `NoRawPreview`. A full demosaic is not worth its code for a rare file.
+- `EngineError.commandID` (schema 1.34.0) is optional and set only for `command_decode_failed`; the id comes from the raw line's top-level `id`. A `catalogRequest` also gets its own error `catalogResponse` because catalog clients wait on the request id, not the command id.
+
+**Not taken.** A pure-Rust lossless-JPEG + demosaic path for DNG; decoding panoramas at full size (a 52 MP RGBA frame is 208 MB before any model resize).
+
+## 2026-12-11 — One Organize Folders planner for the app, CLI and TUI; moved rows are claimed per path (`agent/data-safety`)
+
+**Context.** `fileid restructure` and the TUI preview ran only the rule cascade, so they planned moves out of named folders the app leaves alone (`--apply` would reorganize them). Separately, a copy made before its original was renamed could take the original's row by content hash during a rescan, because both files raced to the writer and only the file-ref heal knew the old path was gone.
+
+**Decision.**
+- The planner lives in `pipeline::restructure_plan` as one synchronous `plan_restructure`; the IPC handler only maps `PlanFailure` to its events. The CLI and TUI call it with paged plans in a private 0700 folder. This adds 447 KB to the stripped CLI, all of it planner code; a second, lighter planner would drift again. CLI apply semantics are unchanged (it applies the whole plan); a read-only root is refused before planning so nothing is computed for a plan that cannot run.
+- Discovery claims each moved row for one path, and the writer skips candidates claimed by another path. A file whose only heal is a hash match on a row that has a `file_ref` waits until the walk ends (the renamed original, a cheap heal-only file, arrives first); the hold is capped at 64 MiB of estimated rows, beyond which files heal at once as before. Holding until the walk ends costs nothing measurable (24 alternating pairs) and needs no ordering between workers.
+- A case-only rename on a case-insensitive volume counts as gone when the parent's listing no longer has the old spelling; `exists()` alone answers yes for both names.
+- A forced rescan keeps no `MoveIndex` (as before): it re-analyses every file, and claims there would need the index it skips on purpose.
+
+
+## 2026-12-11 — Shrinking the CLI and TUI after the shared planner (`agent/cli-size`)
+
+**Context.** Moving the Organize Folders planner into `pipeline::restructure_plan` added 447 KB to the stripped CLI. The owner's rule is that a replacement must not be bigger; plans must stay identical.
+
+**Decision.**
+- Keep the planner in-process and cut code elsewhere. The CLI and TUI do not call `planRestructure` over IPC: the CLI starts the engine only for `scan --models`, so that route adds a process launch, makes plan previews need the engine binary, and the engine's plan-spool cleanup would remove the app's saved plan.
+- Scan conversations decode and encode only their own messages (`client::ScanEvent`, `ScanCommand`). The generated `EventPayload`/`CommandPayload` codecs pull every variant into any binary that decodes one event; the CLI and TUI only drive scans. Tests pin both to the full codec's bytes.
+- Lists that are sorted once per plan or per duplicate scan go through `util::sort` (one compiled index sort for all element types) instead of `sort_by` with a closure (5–7 KB each). This revises the 2026-12-10 sort-bloat note only for cold lists: hot planner sorts (`sort_candidates`, neighbour lists, ANN links) stay on `std` for speed. Every converted comparator is a total order, so the stable result is the same; float keys use `total_cmp` where all values are finite and positive.
+- Cancel and hasher callbacks in the duplicate scan are `&dyn Fn`, so the CLI, TUI and engine each compile them once.
+
+**Result.** CLI 5,628,632 B before data-safety → 5,612,696 B; TUI 4,950,232 → 5,017,248 B (planner code 312 KB, other code 278 KB smaller); engine 13,539,216 → 13,473,136 B. Plans byte-identical; plan time unchanged.
+
+**Not taken.** Feature-gating the semantic passes out of the CLI/TUI (plans would differ). `#[inline(never)]` on respect-stage helpers (text 1.5 KB smaller, unwind tables as much bigger).
 
 ## 2026-12-11 — Dynamic offline check on macOS: sandbox-exec tripwire plus a recording proxy (`agent/offline-check`)
 
@@ -6288,4 +6333,3 @@ Effect (`cargo tree -e normal,no-proc-macro --target <triple>`, local `fileid-*`
 - Controls run before and after the flows with the same profile: curl to example.com must be denied and logged, curl to an IP under the tripwire must die, curl through the proxy must be recorded, and the engine's own model download without the proxy must be stopped. A failed control exits 2, so a profile that is not enforced cannot pass.
 
 **Not in CI.** It needs release builds of the engine, CLI and TUI, and the report-loss behaviour above was measured only on this Mac; whether `sandbox-exec` and `log show` behave the same on GitHub's macOS runners was not checked (no push from this session). The engine-only, no-models variant (`--engine <fileidd> --library <synthetic>` without `--cli/--tui/--models`) is the candidate for `macos.yml` once one hosted run shows the controls pass there.
->>>>>>> origin/main

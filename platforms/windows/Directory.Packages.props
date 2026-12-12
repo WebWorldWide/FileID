@@ -26,9 +26,6 @@
     <PackageVersion Include="Microsoft.WindowsAppSDK" Version="1.7.250606001" />
     <PackageVersion Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.4654" />
 
-    <!-- Win2D for hardware-accelerated 2D — LavaLamp, Sankey, IridescentBorder. -->
-    <PackageVersion Include="Microsoft.Graphics.Win2D" Version="1.3.0" />
-
     <!-- No SQLite package: src/FileID.Sqlite builds e_sqlite3.dll from the
          amalgamation the engine vendors (shared/crates/fileid-sqlite). -->
 

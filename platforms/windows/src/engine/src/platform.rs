@@ -187,7 +187,16 @@ pub(crate) mod mem {
         #[test]
         fn another_process_reports_its_own_resident_size() {
             let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
-            let resident = resident_bytes(child.id());
+            // Right after spawn the child can still report the parent's pages (seen on a Linux runner: 331 MB), so wait
+            // briefly for the exec'd image instead of reading once.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let resident = loop {
+                let resident = resident_bytes(child.id());
+                if resident.is_some_and(|bytes| bytes < (256 << 20)) || std::time::Instant::now() >= deadline {
+                    break resident;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            };
             let _ = child.kill();
             let _ = child.wait();
             let resident = resident.expect("child rss");

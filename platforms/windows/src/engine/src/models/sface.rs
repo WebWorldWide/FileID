@@ -88,9 +88,7 @@ impl SFace {
 }
 
 pub fn default_weights_path() -> Result<PathBuf> {
-    Ok(crate::paths::installed_model_file(
-        &crate::paths::models_dir()?.join("sface").join("face_recognition_sface_2021dec.onnx"),
-    ))
+    crate::models::face_align::sface_weights_path()
 }
 
 #[cfg(test)]

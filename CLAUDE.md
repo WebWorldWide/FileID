@@ -43,7 +43,7 @@ Read the one for the work in front of you:
 - **On-hardware checks** run on the dev RTX 2060 against the `G:\TrueNAS` corpus via `platforms/windows/build/iterate.ps1` (+ `scan_assertions.py`). Tune ML thresholds against real data, not by guess.
 - **Land work on a branch, then merge to `main` and confirm GitHub CI is green** (engine + app workflows). Commit/push when asked.
 - **Keep the record current:** newest entry on top of `STATE.md`; update `NEXT.md`; append non-obvious calls to `DECISIONS.md`.
-- Preserve the user's signature touches: `LavaLampBackground` (and its Win2D port), the gold palette, springs-everywhere motion.
+- Preserve the user's signature touches: `LavaLampBackground` (and its Composition port on Windows), the gold palette, springs-everywhere motion.
 
 ## Persistence files
 

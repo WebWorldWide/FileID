@@ -242,7 +242,8 @@ public sealed record EngineError(
     string Kind,
     string Message,
     string? Path,
-    string? ModelKind = null);
+    string? ModelKind = null,
+    [property: JsonPropertyName("commandID"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CommandId = null);
 
 public sealed record LogLine(
     LogLevel Level,

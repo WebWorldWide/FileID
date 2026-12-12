@@ -1363,6 +1363,63 @@ fn restructuring_a_folder_plans_only_files_inside_it() {
     let _ = std::fs::remove_dir_all(&dbdir);
 }
 
+/// The CLI plans through the app's planner, respect stage included: files in folders the person named stay put, a dump folder and loose files are still organized.
+#[test]
+fn named_folders_stay_put_and_messy_ones_are_planned() {
+    let corpus = unique_dir("corpus-respect");
+    let dbdir = unique_dir("db-respect");
+    let db = dbdir.join("lib.sqlite");
+    let db_s = db.to_str().unwrap();
+    for relative in [
+        "Family Trip/day one notes.txt",
+        "Family Trip/packing list.txt",
+        "Taxes 2021/receipt scan.txt",
+        "Downloads/report.md",
+        "Downloads/notes.txt",
+        "loose.md",
+    ] {
+        let path = corpus.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, format!("content of {relative}\n")).unwrap();
+    }
+    let scan = run(&["--db", db_s, "scan", corpus.to_str().unwrap()]);
+    assert!(scan.status.success());
+    let root = corpus.to_str().unwrap();
+
+    let plan = run(&["--db", db_s, "--json", "restructure", "--plan", root]);
+    assert!(plan.status.success(), "{}", stdout(&plan));
+    let plan = json(&plan);
+    let mut sources: Vec<String> = plan["moves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|planned| {
+            let source = Path::new(planned["source"].as_str().unwrap());
+            let relative = source
+                .strip_prefix(plain_path(std::fs::canonicalize(&corpus).unwrap()))
+                .or_else(|_| source.strip_prefix(&corpus))
+                .unwrap();
+            relative.to_string_lossy().replace('\\', "/")
+        })
+        .collect();
+    sources.sort();
+    assert_eq!(
+        sources,
+        ["Downloads/notes.txt", "Downloads/report.md", "loose.md"],
+        "{plan:?}"
+    );
+    assert_eq!(plan["moveCount"].as_u64(), Some(3));
+
+    let applied = run(&["--db", db_s, "restructure", "--apply", "--yes", root]);
+    assert!(applied.status.success(), "{}", stdout(&applied));
+    assert!(corpus.join("Family Trip/day one notes.txt").exists());
+    assert!(corpus.join("Taxes 2021/receipt scan.txt").exists());
+    assert!(!corpus.join("Downloads/report.md").exists());
+
+    let _ = std::fs::remove_dir_all(&corpus);
+    let _ = std::fs::remove_dir_all(&dbdir);
+}
+
 #[test]
 fn restructuring_a_folder_with_no_scanned_files_says_so() {
     let (corpus, dbdir, db) = scanned_text_library("unscanned-root");
@@ -1665,4 +1722,12 @@ fn info_lists_flags_or_says_none() {
     assert_eq!(flags("photo.jpg"), "  flags:     none");
     let _ = std::fs::remove_dir_all(&corpus);
     let _ = std::fs::remove_dir_all(&dbdir);
+}
+
+/// The engine stores paths without Windows' `\\?\` prefix, which `canonicalize` adds.
+fn plain_path(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) => PathBuf::from(rest),
+        None => path,
+    }
 }

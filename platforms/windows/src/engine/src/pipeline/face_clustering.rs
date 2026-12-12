@@ -115,7 +115,7 @@ pub fn cluster(faces: &[FaceRow]) -> (Vec<ClusterAssignment>, Vec<ClusterAnchor>
                 hits.select_nth_unstable_by(k, compare_neighbors);
                 hits.truncate(k);
             }
-            hits.sort_by(compare_neighbors);
+            hits.sort_unstable_by(compare_neighbors);
             hits
         },
         super::identity_clustering::Hyperparameters::default(),
@@ -2361,7 +2361,7 @@ mod tests {
         let k = 4;
         hits.select_nth_unstable_by(k, super::compare_neighbors);
         hits.truncate(k);
-        hits.sort_by(super::compare_neighbors);
+        hits.sort_unstable_by(super::compare_neighbors);
         assert_eq!(hits.iter().map(|hit| hit.idx).collect::<Vec<_>>(), [0, 1, 2, 3]);
     }
 

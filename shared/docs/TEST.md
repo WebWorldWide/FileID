@@ -191,7 +191,7 @@ These need the real OS + GPU/NPU; they cannot be verified headlessly. For each, 
 
 ### Windows (WinUI 3 / .NET 10) — `platforms/windows`
 - `dotnet build`; run the packaged app. The engine runs its models on fileid-nn (CPU); the current dev box has an RTX 5080, used by llama.cpp only.
-- E2E: same six-tab walk. Verify the Win2D `LavaLampBackground` port renders, springs feel right, and the gold palette. Run `iterate.ps1 -Corpus <path>` + `scan_assertions.py` against the current copied corpus for accuracy and throughput; record the fileid-nn CPU result (≥140 files/s remains the target, not a measured result).
+- E2E: same six-tab walk. Verify the Composition `LavaLampBackground` port renders, springs feel right, and the gold palette. Run `iterate.ps1 -Corpus <path>` + `scan_assertions.py` against the current copied corpus for accuracy and throughput; record the fileid-nn CPU result (≥140 files/s remains the target, not a measured result).
 - Pre-push gate: `dotnet build` + `dotnet test` + `dotnet format --verify-no-changes`.
 
 ### Linux (GTK4 + libadwaita) — `platforms/linux`

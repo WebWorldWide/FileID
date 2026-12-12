@@ -104,7 +104,7 @@ pub fn exact_candidates(conn: &Connection, caps: ExactCaps) -> Result<ExactCandi
 }
 
 /// `cancel` stops hashing early; files not reached count as unreadable.
-pub fn exact_groups(conn: &Connection, caps: ExactCaps, cancel: impl Fn() -> bool) -> Result<ExactListing> {
+pub fn exact_groups(conn: &Connection, caps: ExactCaps, cancel: &dyn Fn() -> bool) -> Result<ExactListing> {
     let selected = exact_candidates(conn, caps)?;
     let admitted = selected.candidates.len() as u64;
     let grouping = group_exact_duplicates_until(selected.candidates, cancel);
@@ -685,7 +685,7 @@ mod tests {
         let unhashed = temp_file("unhashed", b"twin-bytes");
         let straddle_a = temp_file("straddle-a", b"same-bytes!!");
         let straddle_b = temp_file("straddle-b", b"same-bytes!!");
-        assert!(exact_groups(&conn, WIDE, || false).unwrap().groups.is_empty());
+        assert!(exact_groups(&conn, WIDE, &|| false).unwrap().groups.is_empty());
         insert(&conn, &twin_a, 10, Some(b"\x0a"), None);
         insert(&conn, &twin_b, 10, Some(b"\x0a"), None);
         insert(&conn, &legacy, 10, Some(b"\x0b"), None);
@@ -693,7 +693,7 @@ mod tests {
         insert(&conn, &straddle_a, 12, Some(b"\x01"), None);
         insert(&conn, &straddle_b, 12, Some(b"\x02"), None);
 
-        let listing = exact_groups(&conn, WIDE, || false).unwrap();
+        let listing = exact_groups(&conn, WIDE, &|| false).unwrap();
         let mut groups: Vec<Vec<i64>> = listing.groups.iter().map(|g| g.files.iter().map(|f| f.id).collect()).collect();
         for group in &mut groups {
             group.sort_unstable();
@@ -716,7 +716,7 @@ mod tests {
         insert(&conn, &b, 10, Some(b"\x0a"), None);
         insert(&conn, std::path::Path::new("/absent/c1.bin"), 600_000_000_000, Some(b"\x0c\x01"), None);
         insert(&conn, std::path::Path::new("/absent/c2.bin"), 600_000_000_000, Some(b"\x0c\x02"), None);
-        let listing = exact_groups(&conn, WIDE, || false).unwrap();
+        let listing = exact_groups(&conn, WIDE, &|| false).unwrap();
         assert_eq!(listing.groups.len(), 1);
         assert_eq!((listing.skipped_candidates, listing.skipped_bytes), (2, 1_200_000_000_000));
         let tight = exact_candidates(&conn, ExactCaps { max_candidates: 1, max_bytes: 1 << 40 }).unwrap();

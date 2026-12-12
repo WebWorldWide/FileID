@@ -105,6 +105,15 @@ fn pick(
     None
 }
 
+/// Whether `bytes`, a whole RAW file, opens as a RAW container yet holds no JPEG preview FileID can show, only sensor
+/// data. A preview listed past the end of the file (a cut-short copy) is damage, not a missing preview.
+pub fn holds_no_preview(bytes: &[u8]) -> bool {
+    let opens = bytes.starts_with(b"FUJIFILMCCD-RAW") || is_bmff(bytes) || Tiff::new(bytes).is_some();
+    opens
+        && candidates(bytes).iter().all(|&(offset, length)| offset.checked_add(length).is_some_and(|end| end <= bytes.len()))
+        && largest_embedded_jpeg(bytes).is_none()
+}
+
 /// Whether finding the previews in `head`, the start of a `file_len`-byte file, needs bytes past it.
 pub fn head_is_cut_short(head: &[u8], file_len: u64) -> bool {
     (head.len() as u64) < file_len && candidates_and_whether_cut_short(head).1
@@ -462,6 +471,19 @@ mod tests {
         b.extend_from_slice(small);
         b.extend_from_slice(large);
         b
+    }
+
+    #[test]
+    fn a_raw_with_only_sensor_data_holds_no_preview_and_a_cut_short_one_is_damaged() {
+        let (small, large) = (jpeg(160, 120), jpeg(1616, 1080));
+        assert!(holds_no_preview(&tiff_with(42, None)), "a DNG of sensor tiles");
+        assert!(!holds_no_preview(&fake_raw(&small, &large)));
+        assert!(!holds_no_preview(&tiff_with(0x55, Some(&large))));
+        let mut cut = fake_raw(&small, &large);
+        cut.truncate(cut.len() - 10);
+        assert!(!holds_no_preview(&cut), "its preview runs past the end of the file");
+        assert!(!holds_no_preview(b"not a raw file at all"));
+        assert!(!holds_no_preview(b""));
     }
 
     #[test]
