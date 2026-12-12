@@ -970,9 +970,25 @@ fn run_action(
     Ok(result)
 }
 
-/// Camera originals reach ~61 MP; 100 MP is the ceiling because decode holds the RGB8 frame (300 MB) next to its RGBA
-/// copy inside the decoder's 512 MiB allocation limit.
+/// Camera originals reach ~61 MP. These caps, the 8,192 px output bound and the HEIC decoder's cap keep an export under
+/// 1.5 GB of footprint (DECISIONS 2026-12-11): 100 MP is a 300 MB RGB8 frame, and 512 MiB bounds the decoder's own
+/// buffers (a PNG's filtered rows plus its frame, a progressive JPEG's coefficients).
 const PHOTO_MAX_PIXELS: u64 = 100_000_000;
+const PHOTO_LIMITS: Limits = Limits {
+    max_width: 65536,
+    max_height: 65536,
+    max_pixels: PHOTO_MAX_PIXELS,
+    max_alloc: 512 * 1024 * 1024,
+};
+const PHOTO_TOO_LARGE: &str =
+    "This photo is too large for File Tools to open. Save a smaller copy from the app that made it, then try again.";
+
+fn photo_over(max_pixels: u64) -> String {
+    format!(
+        "Photos over {} megapixels are too large for File Tools to export. Save a smaller copy from the app that made it, then try again.",
+        max_pixels / 1_000_000
+    )
+}
 
 fn validate_image_bytes(bytes: &[u8]) -> Result<()> {
     let info = fileid_image::info(bytes).context("Unknown image format")?;
@@ -998,7 +1014,10 @@ fn validate_image_bytes(bytes: &[u8]) -> Result<()> {
         }
     }
     if u64::from(info.width) * u64::from(info.height) > PHOTO_MAX_PIXELS {
-        bail!("This adapter currently limits input images to 100 megapixels")
+        bail!(photo_over(PHOTO_MAX_PIXELS))
+    }
+    if let Err(fileid_image::Error::LimitExceeded(_)) = fileid_image::check_limits(bytes, &PHOTO_LIMITS) {
+        bail!(PHOTO_TOO_LARGE)
     }
     if let Some(icc) = fileid_image::icc_profile(bytes)
         && crate::util::icc::Profile::parse(&icc).is_none()
@@ -1030,8 +1049,11 @@ fn decoded_like_a_scan(path: &Path) -> bool {
 fn validate_scan_decoded(path: &Path) -> Result<()> {
     use crate::pipeline::decode;
     if decode::is_heif(path) {
-        if decode::heif_extent(path).is_none() {
+        let Some((width, height)) = decode::heif_extent(path) else {
             bail!(UNREADABLE_PHOTO)
+        };
+        if u64::from(width) * u64::from(height) > crate::shell::heic::MAX_SOURCE_PIXELS {
+            bail!(photo_over(crate::shell::heic::MAX_SOURCE_PIXELS))
         }
     } else if cfg!(target_os = "linux") && decode::raw_holds_no_preview(path, None) {
         bail!(NO_RAW_PREVIEW)
@@ -1053,15 +1075,12 @@ fn export_photo(source: &Path, file: &mut File, recipe: &ToolRecipe) -> Result<(
     } else {
         let bytes = fs::read(source)?;
         validate_image_bytes(&bytes)?;
-        let limits = Limits {
-            max_width: 65536,
-            max_height: 65536,
-            max_pixels: PHOTO_MAX_PIXELS,
-            max_alloc: 512 * 1024 * 1024,
-        };
         let orientation = crate::pipeline::decode::exif_orientation(&bytes);
         let profile = fileid_image::icc_profile(&bytes).and_then(|icc| crate::util::icc::Profile::parse(&icc));
-        let mut image = fileid_image::decode(&bytes, &limits)?;
+        let mut image = fileid_image::decode(&bytes, &PHOTO_LIMITS).map_err(|error| match error {
+            fileid_image::Error::LimitExceeded(_) => crate::util::error::Error::msg(PHOTO_TOO_LARGE),
+            error => error.into(),
+        })?;
         if let Some(orientation) = orientation {
             image = image.oriented(orientation);
         }
@@ -1074,19 +1093,27 @@ fn export_photo(source: &Path, file: &mut File, recipe: &ToolRecipe) -> Result<(
             Filter::Lanczos3,
         );
     }
-    let mut rgba = image.into_layout(Layout::Rgba);
+    // An opaque photo goes to JPEG as RGB: flattening its RGBA copy onto white gives the same bytes.
+    let jpeg = recipe.format == "jpeg";
+    let layout = if jpeg && !image.layout().has_alpha() { Layout::Rgb } else { Layout::Rgba };
+    let mut rgba = image.into_layout(layout);
     if let Some(profile) = profile {
         let converter = profile.converter();
         if !converter.is_identity() {
-            for pixel in rgba.data_mut().as_chunks_mut::<4>().0 {
+            let convert = |pixel: &mut [u8]| {
                 let [r, g, b] = converter.pixel([pixel[0], pixel[1], pixel[2]]);
                 pixel[0] = r;
                 pixel[1] = g;
                 pixel[2] = b;
+            };
+            if layout == Layout::Rgb {
+                rgba.data_mut().as_chunks_mut::<3>().0.iter_mut().for_each(|pixel| convert(pixel));
+            } else {
+                rgba.data_mut().as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| convert(pixel));
             }
         }
     }
-    let output_image = if recipe.format == "jpeg" {
+    let output_image = if jpeg && layout == Layout::Rgba {
         let mut rgb_bytes = Vec::with_capacity((rgba.width() as usize) * (rgba.height() as usize) * 3);
         for pixel in rgba.data().as_chunks::<4>().0 {
             let a = u16::from(pixel[3]);
@@ -1381,13 +1408,68 @@ mod tests {
         assert_eq!(fileid_image::dimensions(&done.outputs[0].output_path).unwrap(), (16, 11));
     }
 
+    /// A JPEG of only its start and frame header: enough for every size check, with no pixels to allocate.
+    fn header_only_jpeg(sof: u8, width: u16, height: u16) -> Vec<u8> {
+        let mut out = vec![0xFF, 0xD8, 0xFF, sof, 0, 17, 8];
+        out.extend(height.to_be_bytes());
+        out.extend(width.to_be_bytes());
+        out.extend([3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 0xFF, 0xD9]);
+        out
+    }
+
+    /// An 8-bit RGB PNG header with an empty IDAT (chunk CRCs are not checked).
+    fn header_only_png(width: u32, height: u32) -> Vec<u8> {
+        let chunk = |kind: &[u8; 4], body: &[u8]| [&(body.len() as u32).to_be_bytes()[..], kind, body, &[0; 4]].concat();
+        let ihdr = [&width.to_be_bytes()[..], &height.to_be_bytes(), &[8, 2, 0, 0, 0]].concat();
+        [&b"\x89PNG\r\n\x1a\n"[..], &chunk(b"IHDR", &ihdr), &chunk(b"IDAT", &[0x78, 0x01]), &chunk(b"IEND", &[])].concat()
+    }
+
+    fn preview_refusal(fixture: &mut Fixture) -> String {
+        let request = fixture.request("jpeg");
+        execute(&mut fixture.conn, &request).err().map(|e| e.to_string()).unwrap_or_default()
+    }
+
     #[test]
     fn a_photo_over_100_megapixels_is_refused() {
         let mut fixture = Fixture::new();
-        write_gray_jpeg(&fixture.source, 12_000, 8_400);
-        let request = fixture.request("jpeg");
-        let message = execute(&mut fixture.conn, &request).err().map(|e| e.to_string()).unwrap_or_default();
-        assert!(message.contains("100 megapixels"), "{message}");
+        fs::write(&fixture.source, header_only_jpeg(0xC0, 12_000, 8_400)).unwrap();
+        let message = preview_refusal(&mut fixture);
+        assert_eq!(message, photo_over(PHOTO_MAX_PIXELS));
+        assert!(message.starts_with("Photos over 100 megapixels"), "{message}");
+    }
+
+    #[test]
+    fn a_photo_whose_decode_needs_over_512_mib_is_refused_at_preview_not_at_export() {
+        // Both under 100 MP: a 9,500 × 9,500 RGB PNG holds its filtered rows next to its frame (541 MB), and a
+        // 10,000 × 10,000 progressive JPEG holds 601 MB of coefficients. Neither file has pixels to decode.
+        for bytes in [header_only_png(9_500, 9_500), header_only_jpeg(0xC2, 10_000, 10_000)] {
+            let mut fixture = Fixture::new();
+            fs::write(&fixture.source, bytes).unwrap();
+            assert_eq!(preview_refusal(&mut fixture), PHOTO_TOO_LARGE);
+        }
+        for bytes in [header_only_png(9_000, 9_000), header_only_jpeg(0xC0, 10_000, 10_000)] {
+            let mut fixture = Fixture::new();
+            fs::write(&fixture.source, bytes).unwrap();
+            let request = fixture.request("jpeg");
+            assert_eq!(execute(&mut fixture.conn, &request).unwrap().status, "ok");
+        }
+    }
+
+    #[test]
+    fn a_heic_over_the_decoders_pixel_cap_is_refused_at_preview() {
+        let cap = crate::shell::heic::MAX_SOURCE_PIXELS;
+        for ((width, height), refused) in [((16_000, 9_000), true), ((6_000, 4_000), false), ((12_000, 9_000), 108_000_000 > cap)] {
+            let mut fixture = Fixture::new();
+            let source = fixture.root.join("Panorama.heic");
+            fs::write(&source, crate::pipeline::decode::tests::heif_with_extents(&[(512, 512), (width, height)])).unwrap();
+            fixture.conn.execute("UPDATE files SET path_text=?1 WHERE id=1", [source.to_string_lossy()]).unwrap();
+            let request = fixture.request("jpeg");
+            let outcome = execute(&mut fixture.conn, &request);
+            match outcome {
+                Err(error) => assert!(refused && error.to_string() == photo_over(cap), "{width}×{height}: {error}"),
+                Ok(response) => assert!(!refused && response.status == "ok", "{width}×{height}: {}", response.message),
+            }
+        }
     }
 
     #[test]

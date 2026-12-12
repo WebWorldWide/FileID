@@ -598,11 +598,18 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
 
 /// Little-endian, uncompressed, chunky strips of about 64 KiB. Grey with alpha is written as RGBA.
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    write(image, &mut out)?;
+    Ok(out)
+}
+
+/// [`encode`]'s bytes written to `writer`: the header and tags, then the pixels straight from `image`, never a copy.
+pub(crate) fn write(image: &Image, writer: &mut dyn std::io::Write) -> Result<()> {
     image.check_encodable()?;
     let image = if image.layout() == Layout::GrayAlpha {
-        image.to_layout(Layout::Rgba)
+        std::borrow::Cow::Owned(image.to_layout(Layout::Rgba))
     } else {
-        image.clone()
+        std::borrow::Cow::Borrowed(image)
     };
     let (width, height) = image.dimensions();
     let channels = image.layout().channels();
@@ -613,7 +620,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     let rows_per_strip = (65536 / stride.max(1)).clamp(1, height as usize);
     let strips = (height as usize).div_ceil(rows_per_strip);
 
-    let mut out = Vec::with_capacity(image.data().len() + 512 + strips * 8);
+    let mut out = Vec::with_capacity(512 + strips * 8);
     out.extend_from_slice(b"II*\0");
     out.extend_from_slice(&8u32.to_le_bytes());
     let mut tags: Vec<(u16, u16, u32, Vec<u8>)> = Vec::new();
@@ -673,8 +680,9 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&extra);
     debug_assert_eq!(out.len(), data_at);
-    out.extend_from_slice(image.data());
-    Ok(out)
+    writer.write_all(&out)?;
+    writer.write_all(image.data())?;
+    Ok(())
 }
 
 #[cfg(test)]

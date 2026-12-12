@@ -7,6 +7,29 @@
 - **Lockfile alignment (`engine/Cargo.lock`).** Updated the 8 older duplicate versions in `platforms/windows/src/engine/Cargo.lock` to match `cli`/`tui`/`linux` (`cc` `1.2.61 → 1.4.2`, `find-msvc-tools` `0.1.9 → 0.1.10`, `shlex` `1.3.0 → 2.0.1`, `rustls-pki-types` `1.14.1 → 1.15.1`, `zeroize` `1.8.2 → 1.9.0`, `proc-macro2` `1.0.106 → 1.0.107`, `quote` `1.0.45 → 1.0.47`, `syn` `2.0.117 → 2.0.119`) and refreshed `shared/licenses/rust-crates.json` + `THIRD_PARTY_NOTICES.txt` (**109 → 101** Rust crates, 4 Swift packages).
 - **Checks.** Engine `--no-default-features --lib` clippy `-D warnings`, `--no-default-features --features http --lib`, `--all-targets` clippy `-D warnings`, and `util::model_memory` tests (`4 passed`); CLI clippy and tests (`62 + 27` passed); TUI clippy and tests (`128 + 2` passed, `1` ignored); Linux GTK `--all-targets` clippy and tests (`365` passed, `17` ignored); `gen_third_party_notices.py --check` (`101 crates, 4 Swift packages`), `check_runtime_egress.py --known-blockers`, and `packaging/flatpak/generate-cargo-sources.py --check` all passed.
 
+## 2026-12-11 — File Tools photo export memory bounded at 1.5 GB; Swift bulk-wait test (`agent/export-swift`)
+
+- **Limit.** A photo export now stays under 1.5 GB of footprint, engine plus HEIC worker. The caps that hold it are checked at preview, in plain words, instead of failing at export with "image exceeds a limit": JPEG/PNG over 100 MP or over 65,536 px a side ("Photos over 100 megapixels are too large…"); a PNG or progressive JPEG whose decoder buffers would pass 512 MiB ("This photo is too large for File Tools to open…"; a 90 MP RGB PNG passed preview and then failed); a HEIC over the platform decoder's cap (128 MP macOS, 50 MP Windows/Linux), which used to fail at export as "couldn't read this photo".
+- **Less memory, same bytes.** `fileid-image` writes PNG and TIFF to the output file as they are encoded (the compressed stream goes out in 1 MiB IDAT chunks; TIFF no longer copies the frame), and `check_limits` runs a decoder's size checks from the header. A JPEG export of an opaque photo skips the RGBA copy. Every output in the runs below is byte-identical to the old engine's.
+- **Measured** (`exportmem.py` in scratch: fresh engine per export over IPC, peak `phys_footprint` from `proc_pid_rusage`, workers polled every 5 ms; synthetic gradient and incompressible-noise images; max edge 8,192). Engine peak MB, old → new:
+
+  | Export | Old | New |
+  |---|---|---|
+  | 67 MP noise PNG → PNG | 1,571 | 1,097 |
+  | 88 MP noise PNG → PNG / TIFF / JPEG | 1,432 / 1,535 / 1,093 | 1,280 / 1,022 / 836 |
+  | 100 MP noise JPEG → PNG / TIFF / JPEG | 1,291 / 1,117 / 903 | 864 / 861 / 648 |
+  | 100 MP JPEG → JPEG / PNG | 633 / 961 | 463 / 803 |
+  | 48 MP HEIC → PNG (worker 590) | 855 (sum 869) | 540 (sum 626) |
+  | 128 MP HEIC → JPEG (4,096 px; worker 226) | 93 | 51 |
+  | 30,000×4,000 HEIC (worker 104); 60,000×1,600 JPEG | 63; 335 | 54; 329 |
+  | 99 MP (30,000×3,300) PNG | fails at export: "image exceeds a limit: image allocation" | refused at preview |
+
+  128 MP and 30,000×4,000 JPEG/PNG were already refused (over 100 MP). HEICs over 50 MP export at 4,096 px.
+- **Speed** (6 alternating pairs, load 3–12, median s old → new): 12 MP JPEG→2,048 0.183 → 0.174; 24 MP→4,096 0.417 → 0.386; 48 MP JPEG→8,192 0.837 → 0.708; 24 MP→PNG 4,096 2.099 → 2.103 (3 of 6 faster); 12 MP HEIC 0.449 → 0.426; 48 MP HEIC→8,192 1.038 → 0.904.
+- **Swift.** The whole `platforms/apple` package builds (`swift build`, 110 s; SwiftPM fetched its pinned packages from its local cache) and `swift test` passes: 726 tests in 186 suites. New `BulkResultDecodeFailureTests`: a waiter ends at once on `command_decode_failed` with its own `commandID`, and keeps waiting through another id's, an id-less one and a different error kind, then takes its result. With the `failBulkResultWaiters` line removed the first test fails (63 s, its 60 s timeout). `EngineClient.swift` unchanged.
+- **Digest-locked files** (refreshed in `check_runtime_egress.py`; only constants made visible, no URL, socket, HTTP client or process launch): `shell/mod.rs` (`heic::MAX_SOURCE_PIXELS` made `pub(crate)` on macOS, added on Linux), `shell/heic.rs` (Windows cap lifted to a module constant).
+- **Checks.** Engine fmt, clippy (plain, `apple-adapters`, `x86_64-apple-darwin`, CI flags), `cargo test --all-targets` (2,276 passed); `fileid-image` fmt, clippy (host, `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`), tests; Swift build and test; AGENT_RULES gates; privacy scan of the stripped engine. Windows `heic.rs` is checked by reading only.
+
 ## 2026-12-11 — Reused inodes no longer move one file's row to another; forced rescans claim moves; Windows CLI/TUI clippy (`agent/data-safety-2`)
 
 - **Linux CI failure** (`scan_identity_tests::a_copy_whose_original_was_deleted_is_the_moved_file`, run 48868111301). ext4 and tmpfs give a deleted file's inode to the next new file. The test copies `photo-i` and then deletes it, so the copy of `photo-(i+1)` can get `photo-i`'s inode. The heal lookup ranked file-id matches first (size checked, content not), so that copy took `photo-i`'s row; `photo-i`'s own copy then found the row gone and became new. APFS never reuses inode numbers, so macOS passed. The test asserts what the product should promise; the lookup was wrong. A file-id match now counts only when the stored and current digests agree or one is unknown (a heal-only file has none); otherwise it is a reused id and never matches. The same rule keeps an unrelated new file that lands on a deleted file's inode from inheriting its tags. New writer test `a_reused_file_id_never_gives_one_files_row_to_another` simulates the reuse (fails without the fix). The other identity tests delete nothing, so they free no inode.

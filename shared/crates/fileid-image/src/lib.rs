@@ -171,6 +171,20 @@ pub fn decode_as(bytes: &[u8], format: Format, limits: &Limits) -> Result<Image>
     }
 }
 
+/// Refuses, from the header alone, a PNG or JPEG that [`decode`] would refuse under `limits`. A progressive JPEG's
+/// coefficient store is counted as if every component were full size, so a few that `decode` takes are refused here.
+/// Other formats get only the size check.
+pub fn check_limits(bytes: &[u8], limits: &Limits) -> Result<()> {
+    match guess_format(bytes).ok_or(Error::Unsupported("unknown image format"))? {
+        Format::Png => png::check_limits(bytes, limits),
+        Format::Jpeg => jpeg::check_limits(bytes, limits),
+        _ => {
+            let info = info(bytes)?;
+            limits.check(info.width, info.height, info.layout.channels() as u64)
+        }
+    }
+}
+
 /// The pixels of a PNG's decoded image at each of `columns` in each of `rows` (all inside the image), as an image of
 /// `columns.len()` × `rows.len()` in the layout [`decode`] gives. It holds two rows of the image, not the whole frame,
 /// and accepts and refuses exactly the files [`decode`] does.

@@ -406,6 +406,10 @@ struct Parsed<'a> {
     raw_len: usize,
 }
 
+pub(crate) fn check_limits(bytes: &[u8], limits: &Limits) -> Result<()> {
+    parse(bytes, limits).map(drop)
+}
+
 fn parse<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Parsed<'a>> {
     let header = header(bytes)?;
     let mut palette: Option<&[u8]> = None;
@@ -640,11 +644,11 @@ pub(crate) fn icc_profile(bytes: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-fn write_chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
-    out.extend_from_slice(&(body.len() as u32).to_be_bytes());
-    out.extend_from_slice(kind);
-    out.extend_from_slice(body);
-    out.extend_from_slice(&deflate::crc32(&[kind, body]).to_be_bytes());
+fn write_chunk_to(writer: &mut dyn std::io::Write, kind: &[u8; 4], body: &[u8]) -> std::io::Result<()> {
+    writer.write_all(&(body.len() as u32).to_be_bytes())?;
+    writer.write_all(kind)?;
+    writer.write_all(body)?;
+    writer.write_all(&deflate::crc32(&[kind, body]).to_be_bytes())
 }
 
 /// Chooses each row's filter by the smallest sum of absolute signed residuals.
@@ -680,6 +684,14 @@ fn filter_rows(data: &[u8], stride: usize, bpp: usize) -> Vec<u8> {
 }
 
 pub(crate) fn encode(image: &Image) -> Vec<u8> {
+    let mut out = Vec::new();
+    write(image, &mut out).expect("writing to a Vec cannot fail");
+    out
+}
+
+/// [`encode`]'s bytes written to `writer` as they are made: the compressed stream goes out a chunk at a time instead of
+/// being held whole next to the filtered rows.
+pub(crate) fn write(image: &Image, writer: &mut dyn std::io::Write) -> std::io::Result<()> {
     let channels = image.layout().channels();
     let color_type = match image.layout() {
         Layout::Gray => 0u8,
@@ -687,32 +699,99 @@ pub(crate) fn encode(image: &Image) -> Vec<u8> {
         Layout::Rgb => 2,
         Layout::Rgba => 6,
     };
-    let mut out = SIGNATURE.to_vec();
     let mut ihdr = Vec::with_capacity(13);
     ihdr.extend_from_slice(&image.width().to_be_bytes());
     ihdr.extend_from_slice(&image.height().to_be_bytes());
     ihdr.extend_from_slice(&[8, color_type, 0, 0, 0]);
-    write_chunk(&mut out, b"IHDR", &ihdr);
+    writer.write_all(SIGNATURE)?;
+    write_chunk_to(writer, b"IHDR", &ihdr)?;
     let stride = image.width() as usize * channels;
     let filtered = if stride == 0 {
         Vec::new()
     } else {
         filter_rows(image.data(), stride, channels)
     };
-    let compressed = deflate::zlib(&filtered);
-    for part in compressed.chunks(1 << 20) {
-        write_chunk(&mut out, b"IDAT", part);
+    let mut part = Vec::with_capacity(IDAT_BYTES);
+    let mut written = Ok(());
+    deflate::zlib_to(&filtered, &mut |mut bytes: &[u8]| {
+        while !bytes.is_empty() {
+            let take = bytes.len().min(IDAT_BYTES - part.len());
+            part.extend_from_slice(&bytes[..take]);
+            bytes = &bytes[take..];
+            if part.len() == IDAT_BYTES {
+                if written.is_ok() {
+                    written = write_chunk_to(writer, b"IDAT", &part);
+                }
+                part.clear();
+            }
+        }
+    });
+    written?;
+    if !part.is_empty() {
+        write_chunk_to(writer, b"IDAT", &part)?;
     }
-    if compressed.is_empty() {
-        write_chunk(&mut out, b"IDAT", &[]);
-    }
-    write_chunk(&mut out, b"IEND", &[]);
-    out
+    write_chunk_to(writer, b"IEND", &[])
 }
+
+/// Compressed bytes per IDAT chunk.
+const IDAT_BYTES: usize = 1 << 20;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_compressing_past_a_mebibyte_is_split_into_full_idat_chunks() {
+        let mut state = 0x2545_F491u32;
+        let image = Image::from_fn(1024, 512, Layout::Rgba, |_, _| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state.to_le_bytes()
+        });
+        let mut written = Vec::new();
+        image.write_to(&mut written, Format::Png).unwrap();
+        assert_eq!(written, encode(&image));
+        assert_eq!(decode(&written, &Limits::default()).unwrap(), image);
+        let mut idat = Vec::new();
+        let mut at = SIGNATURE.len();
+        while at < written.len() {
+            let len = u32::from_be_bytes(written[at..at + 4].try_into().unwrap()) as usize;
+            if &written[at + 4..at + 8] == b"IDAT" {
+                idat.push(len);
+            }
+            at += 12 + len;
+        }
+        assert!(idat.len() > 2, "{idat:?}");
+        assert!(idat[..idat.len() - 1].iter().all(|&len| len == IDAT_BYTES), "{idat:?}");
+    }
+
+    #[test]
+    fn check_limits_refuses_from_the_header_what_decode_refuses() {
+        let png = |w: u32, h: u32| {
+            let mut ihdr = w.to_be_bytes().to_vec();
+            ihdr.extend(h.to_be_bytes());
+            ihdr.extend([8, 2, 0, 0, 0]);
+            let mut out = SIGNATURE.to_vec();
+            write_chunk_to(&mut out, b"IHDR", &ihdr).unwrap();
+            write_chunk_to(&mut out, b"IDAT", &[0x78, 0x01]).unwrap();
+            write_chunk_to(&mut out, b"IEND", &[]).unwrap();
+            out
+        };
+        // 9,500 × 9,500 RGB under the pixel cap: 271 MB of filtered rows plus a 271 MB frame is over 512 MiB.
+        let limits = Limits {
+            max_pixels: 100_000_000,
+            ..Limits::default()
+        };
+        let refused = Err(Error::LimitExceeded("image allocation"));
+        assert_eq!(crate::check_limits(&png(9500, 9500), &limits), refused);
+        assert_eq!(decode(&png(9500, 9500), &limits).err(), refused.err());
+        assert_eq!(crate::check_limits(&png(9000, 9000), &limits), Ok(()));
+        assert_eq!(
+            crate::check_limits(&png(10_001, 10_000), &limits),
+            Err(Error::LimitExceeded("image pixel count"))
+        );
+    }
 
     #[test]
     fn encoded_images_decode_to_the_same_pixels() {
