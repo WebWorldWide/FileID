@@ -6272,6 +6272,42 @@ Owner decision: no Win2D and no unused WebView2 in the Windows app.
 **Measured.** 10 scans of a 450-file Adlon copy at decode threads 1–16: base 10 people dumps and 10 plans, branch 1 and 1; same membership and same moves apart from suffixes. People eval scores identical. Clustering 3,925 → 3,828 ms and plan 803 → 778 ms on 45,000 files (10 alternating pairs).
 
 **Left.** The CLIP and text-embedding loads (20k/50k/100k rows), the tag `LIMIT` and the macOS 200k face cap still choose rows in id order once a library passes them.
+## 2026-12-11 — Oversized HEICs, preview-less RAWs and undecodable commands (`agent/formats-errors`)
+
+**Context.** An iPhone panorama (16,000 px wide, over the 50 MP HEIC limit) and two DNGs with no embedded preview were reported unreadable; File Tools refused HEIC/RAW export as "Unknown image format"; the engine's error for a line it could not decode named no command, so clients waited for their timeout.
+
+**Decisions.**
+- HEICs between 50 and 128 MP decode as a 4,096 px long-edge ImageIO thumbnail; the 128 MP source cap stays as the decompression-bomb guard. Under 50 MP the request is byte-for-byte the old one, so hashes do not move. The 9×8 hash grid is sampled from the scaled frame: a panorama's perceptual hash is of its downscale, like every other large image's.
+- A RAW reaches ImageIO only after its preview and the full decoders failed, so every RAW that worked keeps its path. ImageIO develops it with `kCGImageSourceSubsampleFactor` (largest of 8, 4, 2 keeping a 1,024 px long edge) through `CGImageSourceCreateImageAtIndex`; the thumbnail API ignores the subsample factor and peaked at 1.93 GB per worker for a 12 MP DNG whatever the thumbnail size. Factor 2: 0.70 GB, factor 4: 0.40 GB. Orientation is applied after drawing because the image-at-index path does not apply it.
+- Off macOS there is nothing cheap to show for a CFA-only DNG (no JPEG at any size), so it fails with a typed `NoRawPreview`. A full demosaic is not worth its code for a rare file.
+- `EngineError.commandID` (schema 1.34.0) is optional and set only for `command_decode_failed`; the id comes from the raw line's top-level `id`. A `catalogRequest` also gets its own error `catalogResponse` because catalog clients wait on the request id, not the command id.
+
+**Not taken.** A pure-Rust lossless-JPEG + demosaic path for DNG; decoding panoramas at full size (a 52 MP RGBA frame is 208 MB before any model resize).
+
+## 2026-12-11 — One Organize Folders planner for the app, CLI and TUI; moved rows are claimed per path (`agent/data-safety`)
+
+**Context.** `fileid restructure` and the TUI preview ran only the rule cascade, so they planned moves out of named folders the app leaves alone (`--apply` would reorganize them). Separately, a copy made before its original was renamed could take the original's row by content hash during a rescan, because both files raced to the writer and only the file-ref heal knew the old path was gone.
+
+**Decision.**
+- The planner lives in `pipeline::restructure_plan` as one synchronous `plan_restructure`; the IPC handler only maps `PlanFailure` to its events. The CLI and TUI call it with paged plans in a private 0700 folder. This adds 447 KB to the stripped CLI, all of it planner code; a second, lighter planner would drift again. CLI apply semantics are unchanged (it applies the whole plan); a read-only root is refused before planning so nothing is computed for a plan that cannot run.
+- Discovery claims each moved row for one path, and the writer skips candidates claimed by another path. A file whose only heal is a hash match on a row that has a `file_ref` waits until the walk ends (the renamed original, a cheap heal-only file, arrives first); the hold is capped at 64 MiB of estimated rows, beyond which files heal at once as before. Holding until the walk ends costs nothing measurable (24 alternating pairs) and needs no ordering between workers.
+- A case-only rename on a case-insensitive volume counts as gone when the parent's listing no longer has the old spelling; `exists()` alone answers yes for both names.
+- A forced rescan keeps no `MoveIndex` (as before): it re-analyses every file, and claims there would need the index it skips on purpose.
+
+
+## 2026-12-11 — Shrinking the CLI and TUI after the shared planner (`agent/cli-size`)
+
+**Context.** Moving the Organize Folders planner into `pipeline::restructure_plan` added 447 KB to the stripped CLI. The owner's rule is that a replacement must not be bigger; plans must stay identical.
+
+**Decision.**
+- Keep the planner in-process and cut code elsewhere. The CLI and TUI do not call `planRestructure` over IPC: the CLI starts the engine only for `scan --models`, so that route adds a process launch, makes plan previews need the engine binary, and the engine's plan-spool cleanup would remove the app's saved plan.
+- Scan conversations decode and encode only their own messages (`client::ScanEvent`, `ScanCommand`). The generated `EventPayload`/`CommandPayload` codecs pull every variant into any binary that decodes one event; the CLI and TUI only drive scans. Tests pin both to the full codec's bytes.
+- Lists that are sorted once per plan or per duplicate scan go through `util::sort` (one compiled index sort for all element types) instead of `sort_by` with a closure (5–7 KB each). This revises the 2026-12-10 sort-bloat note only for cold lists: hot planner sorts (`sort_candidates`, neighbour lists, ANN links) stay on `std` for speed. Every converted comparator is a total order, so the stable result is the same; float keys use `total_cmp` where all values are finite and positive.
+- Cancel and hasher callbacks in the duplicate scan are `&dyn Fn`, so the CLI, TUI and engine each compile them once.
+
+**Result.** CLI 5,628,632 B before data-safety → 5,612,696 B; TUI 4,950,232 → 5,017,248 B (planner code 312 KB, other code 278 KB smaller); engine 13,539,216 → 13,473,136 B. Plans byte-identical; plan time unchanged.
+
+**Not taken.** Feature-gating the semantic passes out of the CLI/TUI (plans would differ). `#[inline(never)]` on respect-stage helpers (text 1.5 KB smaller, unwind tables as much bigger).
 
 ## 2026-12-11 — Dynamic offline check on macOS: sandbox-exec tripwire plus a recording proxy (`agent/offline-check`)
 

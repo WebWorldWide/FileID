@@ -74,6 +74,38 @@ pub struct DbWriter {
     rename_heal_enabled: bool,
     timeouts_are_retried: bool,
     retried_timeouts: std::sync::atomic::AtomicU64,
+    moves: Option<Arc<crate::pipeline::discovery::MoveIndex>>,
+    walk_done: Option<Arc<std::sync::atomic::AtomicBool>>,
+    input_closed: std::sync::atomic::AtomicBool,
+    held: Mutex<HeldFiles>,
+}
+
+/// Files whose only heal is a content match on a row a renamed original may still claim, held until the walk has seen every file.
+#[derive(Default)]
+struct HeldFiles {
+    files: Vec<TaggedFile>,
+    bytes: usize,
+}
+
+/// Held files beyond this budget heal at once, as before the walk-order check existed.
+const HELD_BYTES_LIMIT: usize = 64 * 1024 * 1024;
+
+/// A rough resident size of a written-but-held file: its vectors, text and faces.
+fn held_bytes(f: &TaggedFile) -> usize {
+    1024 + f.path.as_os_str().len()
+        + 4 * (f.clip_embedding.as_ref().map_or(0, Vec::len) + f.text_embedding.as_ref().map_or(0, Vec::len))
+        + f.ocr_text.as_ref().map_or(0, String::len)
+        + f.doc_text.as_ref().map_or(0, String::len)
+        + 2048 * f.faces.len()
+        + 64 * f.tags.len()
+}
+
+/// A row with the same file id or bytes at another path: `by_ref` when the file id matched, `has_ref` when the row records a file id at all.
+struct HealCandidate {
+    id: i64,
+    old: String,
+    by_ref: bool,
+    has_ref: bool,
 }
 
 impl DbWriter {
@@ -85,7 +117,33 @@ impl DbWriter {
                 row.get::<_, bool>(0)
             })
             .unwrap_or(true);
-        Self { conn, coordinator, rename_heal_enabled, timeouts_are_retried: false, retried_timeouts: std::sync::atomic::AtomicU64::new(0) }
+        Self {
+            conn,
+            coordinator,
+            rename_heal_enabled,
+            timeouts_are_retried: false,
+            retried_timeouts: std::sync::atomic::AtomicU64::new(0),
+            moves: None,
+            walk_done: None,
+            input_closed: std::sync::atomic::AtomicBool::new(false),
+            held: Mutex::new(HeldFiles::default()),
+        }
+    }
+
+    /// The walk's move claims and its finished flag: a row the walk matched to a renamed file is never healed onto a byte-identical copy, and a copy's content-only heal waits until the walk has seen every file.
+    pub(crate) fn with_move_claims(
+        mut self,
+        moves: Option<Arc<crate::pipeline::discovery::MoveIndex>>,
+        walk_done: Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
+        self.moves = moves;
+        self.walk_done = Some(walk_done);
+        self
+    }
+
+    fn walk_finished(&self) -> bool {
+        self.input_closed.load(std::sync::atomic::Ordering::Acquire)
+            || self.walk_done.as_ref().is_none_or(|done| done.load(std::sync::atomic::Ordering::Acquire))
     }
 
     /// Files that time out are read again by a later pass of the same scan, so their rows are counted apart from real failures.
@@ -143,7 +201,8 @@ impl DbWriter {
                     }
                 }
                 Ok(None) => {
-                    if !buffer.is_empty() {
+                    self.input_closed.store(true, std::sync::atomic::Ordering::Release);
+                    if !buffer.is_empty() || !self.held.lock().files.is_empty() {
                         let stats = self.flush_off_runtime(&mut buffer, &mut total, &mut heavy, &mut failed, batch_index)?;
                         on_batch(stats);
                     }
@@ -190,9 +249,9 @@ impl DbWriter {
         }
     }
 
-    /// Per file, the `(id, old_path)` of identity-matched rows at a different path whose old path is gone (a genuine move), file_ref matches first.
-    fn moved_heal_candidates(&self, buffer: &[TaggedFile]) -> Result<Vec<Vec<(i64, String)>>> {
-        let mut per_file: Vec<Vec<(i64, String)>> = Vec::with_capacity(buffer.len());
+    /// Per file, the identity-matched rows at a different path whose old path is gone (a genuine move) and that no other path claimed during the walk, file_ref matches first.
+    fn moved_heal_candidates(&self, buffer: &[TaggedFile]) -> Result<Vec<Vec<HealCandidate>>> {
+        let mut per_file: Vec<Vec<HealCandidate>> = Vec::with_capacity(buffer.len());
         {
             let conn = self.conn.lock();
             let mut heal_lookup = conn
@@ -214,7 +273,7 @@ impl DbWriter {
                             f.size_bytes as i64,
                             legacy.and_then(|h| h.v1.as_ref()).map(|h| h.as_slice())
                         ],
-                        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+                        |r| Ok(HealCandidate { id: r.get(0)?, old: r.get(1)?, by_ref: r.get(2)?, has_ref: r.get(3)? }),
                     )
                     .and_then(|rows| rows.collect::<fileid_sqlite::Result<Vec<_>>>())
                     .with_context(|| {
@@ -223,14 +282,17 @@ impl DbWriter {
                 per_file.push(rows);
             }
         } // writer lock released before any filesystem IO
-        let mut gone: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
-        for (_, old) in per_file.iter().flatten() {
-            if !gone.contains_key(old) {
-                gone.insert(old.clone(), heal_candidate_moved(old));
+        let mut gone: std::collections::HashMap<(String, &std::path::Path), bool> = std::collections::HashMap::new();
+        for (f, candidates) in buffer.iter().zip(&mut per_file) {
+            if let Some(moves) = &self.moves {
+                let path = f.path.to_string_lossy();
+                candidates.retain(|c| moves.claimant(c.id).is_none_or(|claimant| claimant == path));
             }
-        }
-        for candidates in &mut per_file {
-            candidates.retain(|(_, old)| gone[old]);
+            candidates.retain(|c| {
+                *gone
+                    .entry((c.old.clone(), f.path.as_path()))
+                    .or_insert_with(|| heal_candidate_moved(&c.old, &f.path))
+            });
         }
         Ok(per_file)
     }
@@ -243,6 +305,13 @@ impl DbWriter {
         failed: &mut u64,
         batch_index: u32,
     ) -> Result<BatchStats> {
+        if self.walk_finished() {
+            let mut held = self.held.lock();
+            if !held.files.is_empty() {
+                buffer.append(&mut held.files);
+                held.bytes = 0;
+            }
+        }
         if buffer.is_empty() {
             return Ok(BatchStats::default());
         }
@@ -262,11 +331,32 @@ impl DbWriter {
 
         // Heal candidates are resolved BEFORE the writer lock: `heal_candidate_moved()` stats the old path, which on a dead/slow mount (unmounted NAS, pulled drive) can block for the full fs/SMB timeout and would stall the single writer for the whole batch. Look up under a brief lock, stat with the lock released, keep (per file, file_ref matches first) only candidates whose old path is gone.
         // Legacy BLAKE3 digests come from the decoder's own read (`TaggedFile::legacy_hashes`), so the writer never re-reads a file.
-        let heal_candidates = if self.rename_heal_enabled {
+        let mut heal_candidates = if self.rename_heal_enabled {
             self.moved_heal_candidates(buffer)?
         } else {
-            vec![Vec::new(); buffer.len()]
+            buffer.iter().map(|_| Vec::new()).collect()
         };
+        // A content-only match on a row that records a file id may belong to a renamed original the walk has not reached yet (a copy made before the rename): hold the copy until the walk is done, when every move has been claimed.
+        if !self.walk_finished() {
+            let mut held = self.held.lock();
+            let mut index = 0;
+            while index < buffer.len() {
+                let waits = !buffer[index].heal_only
+                    && heal_candidates[index].iter().any(|c| !c.by_ref && c.has_ref)
+                    && held.bytes + held_bytes(&buffer[index]) <= HELD_BYTES_LIMIT;
+                if waits {
+                    let file = buffer.swap_remove(index);
+                    heal_candidates.swap_remove(index);
+                    held.bytes += held_bytes(&file);
+                    held.files.push(file);
+                } else {
+                    index += 1;
+                }
+            }
+            if buffer.is_empty() {
+                return Ok(BatchStats::default());
+            }
+        }
         // A failure for a file deleted or renamed after the walk listed it: a new
         // row would name a missing file and, stamped with this scan's time, survive
         // the orphan sweep. Checked off the writer lock for the same reason as above.
@@ -400,7 +490,7 @@ impl DbWriter {
 
                 // Rename/move heal: move an identity-matching row at a DIFFERENT path to the new path BEFORE the INSERT, so ON CONFLICT(path_text) updates the relocated row and keeps its id and every FK-linked row. Pre-pass candidates are re-checked: an earlier file in this batch may already have healed the same row (two copies of one moved file).
                 let mut healable = None;
-                for (id, old) in &heal_candidates[i] {
+                for HealCandidate { id, old, .. } in &heal_candidates[i] {
                     let still_there: bool = heal_recheck_stmt
                         .query_row(params![id, old], |r| r.get(0))
                         .context("rename-heal recheck")?;
@@ -975,13 +1065,16 @@ const INSERT_FILE_RETURNING_ID_SQL: &str = r#"
 
 // Rename/move heal lookup (v8 identity): an existing row whose `file_ref` (volume-local) or `content_hash` (cross-volume) matches at a DIFFERENT path; NULL identity never matches. Returns `path_text` and a `by_ref` flag distinguishing a true move from a coexisting byte-identical copy (see the call site).
 // ?4/?6 are the legacy BLAKE3 digests of rows stamped by pre-SHA-256 builds (v0.0.1): ?4 the v0.0.1 recipe (full-file at or under the cap, head ‖ interior samples ‖ tail ‖ size over it), ?6 the pre-interior-sample over-cap composite (NULL at or under the cap). Without them the recipe change would orphan every legacy row on its first move; the upsert re-stamps the current recipe.
+// A file id match whose stored and current digests are both known and differ is a reused id (ext4 and tmpfs give a deleted file's inode to the next new file), not a move, so it never matches.
 const HEAL_LOOKUP_SQL: &str = r#"
     SELECT id, path_text,
-           (?1 IS NOT NULL AND file_ref IS NOT NULL AND file_ref = ?1 AND size_bytes = ?5) AS by_ref
+           (?1 IS NOT NULL AND file_ref IS NOT NULL AND file_ref = ?1 AND size_bytes = ?5) AS by_ref,
+           file_ref IS NOT NULL AS has_ref
     FROM files
     WHERE path_text != ?3
       AND (
-          (file_ref IS NOT NULL AND file_ref = ?1 AND size_bytes = ?5)
+          (file_ref IS NOT NULL AND file_ref = ?1 AND size_bytes = ?5
+              AND (content_hash IS NULL OR ?2 IS NULL OR content_hash IN (?2, ?4, ?6)) IS 1)
           OR (content_hash IS NOT NULL AND content_hash IN (?2, ?4, ?6))
       )
     ORDER BY by_ref DESC
@@ -1002,12 +1095,12 @@ const HEAL_UPDATE_SQL: &str = r#"
 "#;
 
 /// Whether a heal candidate genuinely MOVED: heal ONLY when its previous path no longer exists, for BOTH match kinds. A content_hash-only match also fires for a coexisting byte-identical copy, and a `file_ref` (NTFS MFT id) is only volume-local, so files on different volumes or two hardlinks can collide. Healing a coexisting file steals its row and, via `UPDATE OR REPLACE`, FK-cascades its tags/faces away (silent data loss). `symlink_metadata` so a dangling symlink still counts as present.
-fn heal_candidate_moved(old_path: &str) -> bool {
+fn heal_candidate_moved(old_path: &str, new_path: &std::path::Path) -> bool {
     let path = std::path::Path::new(old_path);
     let gone = matches!(
         std::fs::symlink_metadata(crate::util::path_safety::to_extended_length(path)),
         Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)
-    );
+    ) || crate::pipeline::discovery::case_alias_is_gone(path, new_path);
     gone && removable_volume_root(path).is_none_or(|root| std::fs::read_dir(root).is_ok_and(|mut entries| entries.next().is_some()))
 }
 
@@ -1652,6 +1745,117 @@ mod tests {
         assert_eq!(coordinator.media_analyzed(), 2);
     }
 
+    /// A copy made before its original was renamed reaches the writer while the walk is still running: it waits, the renamed original takes its own row back, and the copy then becomes a new file.
+    #[test]
+    fn a_copy_waits_for_the_walk_and_never_takes_the_renamed_originals_row() {
+        let dir = unique_tmp_dir("copy_waits");
+        let (old, renamed, copy) = (dir.join("a.jpg"), dir.join("renamed-a.jpg"), dir.join("new.jpg"));
+        std::fs::write(&renamed, b"x").unwrap();
+        std::fs::write(&copy, b"x").unwrap();
+        let conn = Arc::new(Mutex::new(crate::db::test_support::memory_db()));
+        let mut original = fixture(old.to_str().unwrap());
+        original.file_ref = Some(41);
+        original.content_hash = Some([7; 32]);
+        DbWriter::new(conn.clone(), ScanCoordinator::new()).flush(&mut vec![original], &mut 0, &mut 0, &mut 0, 0).unwrap();
+        let id: i64 = conn.lock().query_row("SELECT id FROM files", [], |r| r.get(0)).unwrap();
+        conn.lock().execute("INSERT INTO tags (file_id, tag, source) VALUES (?1, 'family', 'user')", [id]).unwrap();
+
+        let moves = crate::pipeline::discovery::MoveIndex::load(&conn, true).unwrap();
+        let walk_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writer = DbWriter::new(conn.clone(), ScanCoordinator::new()).with_move_claims(Some(moves.clone()), walk_done.clone());
+        let mut copied = fixture(copy.to_str().unwrap());
+        copied.file_ref = Some(42);
+        copied.content_hash = Some([7; 32]);
+        writer.flush(&mut vec![copied], &mut 0, &mut 0, &mut 0, 1).unwrap();
+        let rows = |conn: &Arc<Mutex<Connection>>| conn.lock().query_row("SELECT COUNT(*) FROM files", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(rows(&conn), 1, "the copy waits while the walk runs");
+
+        assert!(moves.is_move(&renamed.to_string_lossy(), 41, 1234, 1_700_000_000.0));
+        let mut moved = fixture(renamed.to_str().unwrap());
+        moved.file_ref = Some(41);
+        moved.heal_only = true;
+        writer.flush(&mut vec![moved], &mut 0, &mut 0, &mut 0, 2).unwrap();
+        walk_done.store(true, std::sync::atomic::Ordering::Release);
+        writer.flush(&mut Vec::new(), &mut 0, &mut 0, &mut 0, 3).unwrap();
+
+        let id_at = |path: &std::path::Path| -> i64 {
+            conn.lock().query_row("SELECT id FROM files WHERE path_text = ?1", [path.to_string_lossy()], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(id_at(&renamed), id, "the renamed original keeps its row");
+        let copy_id = id_at(&copy);
+        assert_ne!(copy_id, id, "the copy is a new file");
+        let tags: i64 = conn.lock().query_row("SELECT COUNT(*) FROM tags WHERE file_id = ?1", [copy_id], |r| r.get(0)).unwrap();
+        assert_eq!(tags, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With no renamed original, the held copy is the moved file: it takes the row once the walk is done.
+    #[test]
+    fn a_held_copy_whose_original_is_gone_heals_when_the_walk_ends() {
+        let dir = unique_tmp_dir("copy_heals_late");
+        let (old, copy) = (dir.join("a.jpg"), dir.join("moved.jpg"));
+        std::fs::write(&copy, b"x").unwrap();
+        let conn = Arc::new(Mutex::new(crate::db::test_support::memory_db()));
+        let mut original = fixture(old.to_str().unwrap());
+        original.file_ref = Some(41);
+        original.content_hash = Some([7; 32]);
+        DbWriter::new(conn.clone(), ScanCoordinator::new()).flush(&mut vec![original], &mut 0, &mut 0, &mut 0, 0).unwrap();
+        let id: i64 = conn.lock().query_row("SELECT id FROM files", [], |r| r.get(0)).unwrap();
+
+        let moves = crate::pipeline::discovery::MoveIndex::load(&conn, true);
+        let walk_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writer = DbWriter::new(conn.clone(), ScanCoordinator::new()).with_move_claims(moves, walk_done.clone());
+        let mut copied = fixture(copy.to_str().unwrap());
+        copied.file_ref = Some(42);
+        copied.content_hash = Some([7; 32]);
+        writer.flush(&mut vec![copied], &mut 0, &mut 0, &mut 0, 1).unwrap();
+        walk_done.store(true, std::sync::atomic::Ordering::Release);
+        let mut total = 0;
+        writer.flush(&mut Vec::new(), &mut total, &mut 0, &mut 0, 2).unwrap();
+        assert_eq!(total, 1);
+        let healed: i64 = conn.lock().query_row("SELECT id FROM files WHERE path_text = ?1", [copy.to_string_lossy()], |r| r.get(0)).unwrap();
+        assert_eq!(healed, id, "copy plus delete is a move");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ext4 and tmpfs give a deleted file's inode to the next new file: a copy of B made after A was deleted can carry A's file id. Content decides, so B's copy takes B's row, A's copy takes A's, and an unrelated file on a reused id is new.
+    #[test]
+    fn a_reused_file_id_never_gives_one_files_row_to_another() {
+        let dir = unique_tmp_dir("reused_ref");
+        let conn = Arc::new(Mutex::new(crate::db::test_support::memory_db()));
+        let mut rows = Vec::new();
+        for (name, file_ref, byte) in [("a.txt", 41, 1u8), ("b.txt", 42, 2), ("c.txt", 44, 3)] {
+            let mut original = fixture(dir.join(name).to_str().unwrap());
+            original.file_ref = Some(file_ref);
+            original.content_hash = Some([byte; 32]);
+            rows.push(original);
+        }
+        DbWriter::new(conn.clone(), ScanCoordinator::new()).flush(&mut rows, &mut 0, &mut 0, &mut 0, 0).unwrap();
+        let id_at = |path: &std::path::Path| -> Option<i64> {
+            conn.lock().query_row("SELECT id FROM files WHERE path_text = ?1", [path.to_string_lossy()], |r| r.get(0)).ok()
+        };
+        let (id_a, id_b, id_c) = (id_at(&dir.join("a.txt")).unwrap(), id_at(&dir.join("b.txt")).unwrap(), id_at(&dir.join("c.txt")).unwrap());
+
+        let mut files = Vec::new();
+        for (name, file_ref, byte) in [("copy-of-b.txt", 41, 2u8), ("copy-of-a.txt", 43, 1), ("unrelated.txt", 44, 9)] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+            let mut file = fixture(dir.join(name).to_str().unwrap());
+            file.file_ref = Some(file_ref);
+            file.content_hash = Some([byte; 32]);
+            files.push(file);
+        }
+        let walk_done = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let writer = DbWriter::new(conn.clone(), ScanCoordinator::new()).with_move_claims(crate::pipeline::discovery::MoveIndex::load(&conn, true), walk_done);
+        writer.flush(&mut files, &mut 0, &mut 0, &mut 0, 1).unwrap();
+
+        assert_eq!(id_at(&dir.join("copy-of-b.txt")), Some(id_b), "B's bytes on A's reused file id are B");
+        assert_eq!(id_at(&dir.join("copy-of-a.txt")), Some(id_a));
+        let unrelated = id_at(&dir.join("unrelated.txt")).unwrap();
+        assert_ne!(unrelated, id_c, "other bytes on a reused file id are a new file");
+        assert_eq!(id_at(&dir.join("c.txt")), Some(id_c), "the deleted file's row is left for the orphan sweep");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn unique_tmp_dir(tag: &str) -> PathBuf {
         use std::sync::atomic::{AtomicU64, Ordering};
         static CTR: AtomicU64 = AtomicU64::new(0);
@@ -1701,7 +1905,7 @@ mod tests {
                 .optional()
                 .unwrap();
             if let Some((id, old_path, _by_ref)) = healed
-                && heal_candidate_moved(&old_path) {
+                && heal_candidate_moved(&old_path, std::path::Path::new(&f.path)) {
                     match conn.execute(
                         HEAL_UPDATE_SQL,
                         params![path_text, path_hash, id, path_search, crate::db::name_sort::name_sort_key(&path_text)],
@@ -1755,12 +1959,12 @@ mod tests {
             "/media/someone/fileid-test-offline-drive/a.jpg",
             "/run/media/someone/fileid-test-offline-drive/a.jpg",
         ] {
-            assert!(!heal_candidate_moved(old), "{old}");
+            assert!(!heal_candidate_moved(old, std::path::Path::new("/elsewhere/new.jpg")), "{old}");
         }
         let dir = unique_tmp_dir("heal_moved");
         let gone = dir.join("deleted.jpg");
-        assert!(heal_candidate_moved(&gone.to_string_lossy()), "a deleted file on a mounted disk is a move");
-        assert!(!heal_candidate_moved(&dir.to_string_lossy()), "a present path is not moved");
+        assert!(heal_candidate_moved(&gone.to_string_lossy(), &dir.join("new.jpg")), "a deleted file on a mounted disk is a move");
+        assert!(!heal_candidate_moved(&dir.to_string_lossy(), &dir.join("new.jpg")), "a present path is not moved");
         std::fs::remove_dir_all(dir).ok();
     }
 

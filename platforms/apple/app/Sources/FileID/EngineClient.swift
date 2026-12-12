@@ -103,6 +103,14 @@ public final class EngineClient {
         }
     }
 
+    /// The engine could not read the command, so no result is coming: its waiter gives up now, not at its timeout.
+    private func failBulkResultWaiters(sentID: String) {
+        for (token, waiter) in bulkResultWaiters where waiter.matcher.sentID == sentID {
+            bulkResultWaiters.removeValue(forKey: token)
+            waiter.continuation.resume(returning: nil)
+        }
+    }
+
     private func resumeBulkResultWaiters(with result: BulkActionResult?) {
         for (token, waiter) in bulkResultWaiters where result.map({ waiter.matcher.accepts($0) }) ?? true {
             bulkResultWaiters.removeValue(forKey: token)
@@ -660,6 +668,7 @@ public final class EngineClient {
             startPendingScan()
         case .error(let e):
             queryReplies.deliver(e)
+            if e.kind == "command_decode_failed", let id = e.commandID { failBulkResultWaiters(sentID: id) }
             // Startup capability warning, not a real error: Deep Analyze can't run on this build.
             if e.kind == "deep_analyze_unavailable" {
                 deepAnalyzeAvailable = false

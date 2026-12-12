@@ -35,7 +35,9 @@ fn perf_trace(stage: &str, path: &std::path::Path, elapsed_ms: f64) {
 }
 
 use crate::coordinator::ScanCoordinator;
-pub(crate) use super::tagged::{perf_trace_enabled, BUSY_MESSAGE, TIMED_OUT_MESSAGE, UNDECODABLE_IMAGE_MESSAGE};
+pub(crate) use super::tagged::{
+    perf_trace_enabled, BUSY_MESSAGE, NO_RAW_PREVIEW_MESSAGE, TIMED_OUT_MESSAGE, UNDECODABLE_IMAGE_MESSAGE,
+};
 pub use super::tagged::{DetectedFace, TaggedFile, VisionFace};
 use super::decode::{
     STATS_MPF_PREVIEWS, compute_dhash, crop_and_resize_face, decode_image_phash_with, decode_image_sync, decode_image_sync_with, decode_video_keyframe_sync,
@@ -1725,7 +1727,7 @@ async fn process_file_predecoded(
         Some(Err(err)) => {
             fileid_log::warn!(?err, path = %crate::platform::redact_path_for_log(&file.path), "image decode failed");
             tagged.failed = true;
-            tagged.error_message = Some(UNDECODABLE_IMAGE_MESSAGE.to_string());
+            tagged.error_message = Some(decode_failure_message(&err).to_string());
             None
         }
         None => None,
@@ -2370,6 +2372,11 @@ async fn run_ocr_blocking(rgb: Vec<u8>, w: u32, h: u32) -> crate::util::error::R
     .await?
 }
 
+/// The row message for an image the scan could not decode.
+fn decode_failure_message(error: &crate::util::error::Error) -> &'static str {
+    if error.is::<super::decode::NoRawPreview>() { NO_RAW_PREVIEW_MESSAGE } else { UNDECODABLE_IMAGE_MESSAGE }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2387,11 +2394,18 @@ mod tests {
     }
 
     #[test]
+    fn a_raw_without_a_preview_is_not_called_unreadable() {
+        let no_preview = crate::util::error::Error::msg(super::super::decode::NoRawPreview);
+        assert_eq!(decode_failure_message(&no_preview), NO_RAW_PREVIEW_MESSAGE);
+        assert_eq!(decode_failure_message(&crate::util::error::Error::msg("truncated")), UNDECODABLE_IMAGE_MESSAGE);
+    }
+
+    #[test]
     fn stored_failure_messages_never_carry_scheduler_or_codec_wording() {
         let production = production_source();
         assert!(!production.contains("Some(error.to_string())"), "a scheduler refusal is stored verbatim");
         assert!(!production.contains("format!(\"image decode: {err"), "a codec error is stored verbatim");
-        for message in [BUSY_MESSAGE, UNDECODABLE_IMAGE_MESSAGE] {
+        for message in [BUSY_MESSAGE, UNDECODABLE_IMAGE_MESSAGE, NO_RAW_PREVIEW_MESSAGE] {
             assert!(!message.contains("Resource") && !message.contains("decode:"));
         }
     }

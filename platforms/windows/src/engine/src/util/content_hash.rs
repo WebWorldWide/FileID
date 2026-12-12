@@ -162,7 +162,7 @@ fn exact_file_sha256_until_with_identity(
 pub fn group_exact_duplicates(
     candidates: Vec<ExactDuplicateCandidate>,
 ) -> ExactDuplicateGrouping {
-    group_exact_duplicates_until(candidates, || false)
+    group_exact_duplicates_until(candidates, &|| false)
 }
 
 /// Hashing is IO-bound; a few readers saturate an SSD without seek-thrashing a spinning disk.
@@ -197,8 +197,8 @@ fn sample_sha256(path: &Path, expected_size: u64) -> std::io::Result<[u8; 32]> {
 
 fn hash_in_pool<T: Sync>(
     work: &[T],
-    should_cancel: &impl Fn() -> bool,
-    hash: impl Fn(&T, &std::sync::atomic::AtomicBool) -> Option<[u8; 32]> + Sync,
+    should_cancel: &dyn Fn() -> bool,
+    hash: &(dyn Fn(&T, &std::sync::atomic::AtomicBool) -> Option<[u8; 32]> + Sync),
 ) -> Vec<Option<[u8; 32]>> {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     let hashes = crate::util::sync::Mutex::new(vec![None; work.len()]);
@@ -232,7 +232,7 @@ fn hash_in_pool<T: Sync>(
 /// Full-file SHA-256 grouping. Singleton sizes are never read, and large same-size files are read in full only when their head and tail samples agree. `should_cancel` is polled on the calling thread; once it fires, unread files count as skipped.
 pub fn group_exact_duplicates_until(
     candidates: Vec<ExactDuplicateCandidate>,
-    should_cancel: impl Fn() -> bool,
+    should_cancel: &dyn Fn() -> bool,
 ) -> ExactDuplicateGrouping {
     use std::sync::atomic::Ordering;
     let mut skipped = 0;
@@ -248,7 +248,7 @@ pub fn group_exact_duplicates_until(
         .filter(|(_, files)| files.len() > 1)
         .flat_map(|(size, files)| files.into_iter().map(move |file| (size, file)))
         .partition(|(size, _)| *size > SAMPLE_MIN_BYTES);
-    let samples = hash_in_pool(&large, &should_cancel, |(size, candidate), _| sample_sha256(&candidate.path, *size).ok());
+    let samples = hash_in_pool(&large, should_cancel, &|(size, candidate), _| sample_sha256(&candidate.path, *size).ok());
     let mut by_sample: BTreeMap<(u64, [u8; 32]), Vec<ExactDuplicateCandidate>> = BTreeMap::new();
     for ((size, candidate), sample) in large.into_iter().zip(samples) {
         match sample {
@@ -262,7 +262,7 @@ pub fn group_exact_duplicates_until(
             .filter(|(_, files)| files.len() > 1)
             .flat_map(|((size, _), files)| files.into_iter().map(move |file| (size, file))),
     );
-    let hashes = hash_in_pool(&work, &should_cancel, |(size, candidate), cancelled| {
+    let hashes = hash_in_pool(&work, should_cancel, &|(size, candidate), cancelled| {
         exact_file_sha256_until(&candidate.path, *size, || cancelled.load(Ordering::Relaxed)).ok()
     });
     let mut by_digest: BTreeMap<(u64, [u8; 32]), Vec<ExactDuplicateCandidate>> =
@@ -279,7 +279,7 @@ pub fn group_exact_duplicates_until(
             if files.len() < 2 {
                 return None;
             }
-            files.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.id.cmp(&b.id)));
+            crate::util::sort::sort_by(&mut files, |a, b| a.path.cmp(&b.path).then_with(|| a.id.cmp(&b.id)));
             Some(ExactDuplicateGroup { hash, size, files })
         })
         .collect();
@@ -524,7 +524,7 @@ mod tests {
         ids.sort_unstable();
         assert_eq!(ids, vec![1, 2], "the sample-equal file with a different middle is not a duplicate");
         assert_eq!(grouping.groups[0].hash, exact_file_sha256(&paths[0], size).unwrap());
-        let cancelled = group_exact_duplicates_until(candidates, || true);
+        let cancelled = group_exact_duplicates_until(candidates, &|| true);
         assert!(cancelled.groups.is_empty());
         assert_eq!(cancelled.skipped, 6);
         for path in paths {
@@ -551,7 +551,7 @@ mod tests {
         let grouping = group_exact_duplicates(candidates.clone());
         assert_eq!(grouping.groups.len(), 1);
         assert_eq!(grouping.skipped, 1, "only the invalid size; the singleton is never read");
-        let cancelled = group_exact_duplicates_until(candidates, || true);
+        let cancelled = group_exact_duplicates_until(candidates, &|| true);
         assert!(cancelled.groups.is_empty());
         assert_eq!(cancelled.skipped, 3);
         let _ = std::fs::remove_file(a);

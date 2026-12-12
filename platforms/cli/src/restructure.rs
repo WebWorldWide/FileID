@@ -1,42 +1,37 @@
-//! `fileid restructure`. `--plan` is read-only and uses the engine's rule-cascade classifier, so it matches the desktop Restructure tab when no CLIP embeddings exist. `--apply` runs the engine's `RestructureApply` in-process.
+//! `fileid restructure`. Plans through the engine's `plan_restructure`, the planner behind the app's Organize Folders tab (respect stage, semantic passes, rule cascade, learned corrections), so the CLI never plans a move the app would not. `--apply` runs the engine's `RestructureApply` in-process.
 
-use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
-use fileid_engine::ipc::{RestructureApplyResult, RestructureMove};
-use fileid_engine::pipeline::restructure::{
-    FileForClassify, PlannedIdentity, ProposedMove, classify,
-};
+use fileid_engine::ipc::{RestructureApplyResult, RestructureCategoryCount, RestructureMove};
 use fileid_engine::pipeline::restructure_apply::RestructureApply;
+use fileid_engine::pipeline::restructure_plan::{PlanFailure, plan_restructure, stored_plan_moves};
 use fileid_engine::util::error::{Context, Result, bail};
 use fileid_engine::util::sync::Mutex;
 use fileid_sqlite::params;
 
-use fileid_engine::read::restructure::{
-    PLAN_FILES_BY_PATH_SQL, library_root, plan_root_bounds, plan_row_to_file,
-};
+use fileid_engine::read::restructure::{library_root, plan_root_bounds};
 use fileid_engine::util::path_safety::strip_extended_length;
 use fileid_engine::util::read_only::require_all_writable;
 
 use crate::context::{Ctx, display_path, print_json, terminal_text};
 
 const MAX_PRINTED_MOVES: usize = 200;
-const CLASSIFY_CHUNK: usize = 4_096;
 const PLAN_FILE_COUNT_SQL: &str = "SELECT COUNT(*) FROM files f
  WHERE f.failed = 0
    AND (?1 = '' OR f.path_text COLLATE NOCASE = ?1
         OR (f.path_text COLLATE NOCASE >= ?2 AND f.path_text COLLATE NOCASE < ?3))";
 
+/// A private folder for a paged plan, removed when the command ends, so the CLI never replaces the app's saved plan.
 #[derive(Debug)]
-struct PlanSpool {
+struct PlanDir {
     path: PathBuf,
 }
 
-impl PlanSpool {
-    fn create() -> Result<(Self, BufWriter<File>)> {
+impl PlanDir {
+    fn create() -> Result<Self> {
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -44,46 +39,46 @@ impl PlanSpool {
             .unwrap_or(0);
         let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "fileid-restructure-{}-{nonce}-{seq}.ndjson",
+            "fileid-restructure-{}-{nonce}-{seq}",
             std::process::id()
         ));
-        let mut options = OpenOptions::new();
-        options.create_new(true).write(true);
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let file = options
-            .open(&path)
-            .with_context(|| format!("creating restructure spool {}", path.display()))?;
-        Ok((Self { path }, BufWriter::new(file)))
-    }
-
-    fn iter(&self) -> Result<SpoolMoveIter> {
-        let file = File::open(&self.path)
-            .with_context(|| format!("opening restructure spool {}", self.path.display()))?;
-        Ok(SpoolMoveIter {
-            lines: BufReader::new(file).lines(),
-        })
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+            .create(&path)
+            .with_context(|| format!("creating restructure plan folder {}", path.display()))?;
+        Ok(Self { path })
     }
 }
 
-impl Drop for PlanSpool {
+impl Drop for PlanDir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        let _ = std::fs::remove_dir_all(&self.path);
     }
 }
 
-struct SpoolMoveIter {
-    lines: std::io::Lines<BufReader<File>>,
+/// The whole plan: inline, or saved in `dir` when it is larger than the preview the engine returns.
+struct Plan {
+    dir: PlanDir,
+    root: String,
+    plan_id: Option<String>,
+    preview: Vec<RestructureMove>,
+    move_count: u64,
+    categories: Vec<RestructureCategoryCount>,
 }
 
-impl Iterator for SpoolMoveIter {
-    type Item = Result<RestructureMove>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.lines.next().map(|line| {
-            let line = line.context("reading restructure spool")?;
-            fileid_json::from_str(&line).context("decoding restructure spool row")
+impl Plan {
+    fn moves(&self) -> Result<Box<dyn Iterator<Item = Result<RestructureMove>> + '_>> {
+        Ok(match &self.plan_id {
+            Some(plan_id) => Box::new(stored_plan_moves(&self.dir.path, plan_id, &self.root)?),
+            None => Box::new(self.preview.iter().cloned().map(Ok)),
         })
+    }
+
+    fn sample(&self) -> &[RestructureMove] {
+        &self.preview[..self.preview.len().min(MAX_PRINTED_MOVES)]
     }
 }
 
@@ -175,11 +170,12 @@ pub fn run(
     }
 
     let library_root = resolve_library_root(&conn, root)?;
-    let (root_text, root_prefix, root_upper) = plan_root_bounds(&library_root.to_string_lossy());
+    let root_text = library_root.to_string_lossy().into_owned();
+    let (bound_root, bound_prefix, bound_upper) = plan_root_bounds(&root_text);
     let file_count = conn
         .query_row(
             PLAN_FILE_COUNT_SQL,
-            params![root_text, root_prefix, root_upper],
+            params![bound_root, bound_prefix, bound_upper],
             |r| r.get::<_, i64>(0),
         )?
         .max(0) as u64;
@@ -189,64 +185,30 @@ pub fn run(
             library_root.display()
         );
     }
-    let needs_spool = apply || ctx.json;
-    let (spool, mut spool_writer) = if needs_spool {
-        let (spool, writer) = PlanSpool::create()?;
-        (Some(spool), Some(writer))
-    } else {
-        (None, None)
-    };
-    let mut counts: HashMap<String, u64> = HashMap::new();
-    let mut sample = Vec::with_capacity(MAX_PRINTED_MOVES);
-    let mut move_count = 0_u64;
-    let mut chunk = Vec::with_capacity(CLASSIFY_CHUNK);
-    let mut stmt = conn.prepare(PLAN_FILES_BY_PATH_SQL)?;
-    let mut rows = stmt.query(params![root_text, root_prefix, root_upper])?;
-    while let Some(row) = rows.next()? {
-        chunk.push(plan_row_to_file(row)?);
-        if chunk.len() >= CLASSIFY_CHUNK {
-            absorb_chunk(
-                &mut chunk,
-                &library_root,
-                &mut counts,
-                &mut sample,
-                &mut move_count,
-                &mut spool_writer,
-            )?;
+    if apply && let Err(refusal) = require_all_writable([&library_root]) {
+        let sentence = refusal.sentence();
+        if !dry_run {
+            bail!("{sentence}");
         }
+        return report_read_only_dry_run(ctx, &library_root, symlinks, &sentence);
     }
-    absorb_chunk(
-        &mut chunk,
-        &library_root,
-        &mut counts,
-        &mut sample,
-        &mut move_count,
-        &mut spool_writer,
-    )?;
-    if let Some(mut writer) = spool_writer {
-        writer.flush().context("flushing restructure spool")?;
-    }
-    drop(rows);
-    drop(stmt);
-    drop(conn);
 
-    let mut counts: Vec<CategoryReport> = counts
-        .into_iter()
-        .map(|(category, count)| CategoryReport { category, count })
+    let plan = make_plan(conn, &root_text)?;
+    // The planner returns categories largest first, then by name.
+    let counts: Vec<CategoryReport> = plan
+        .categories
+        .iter()
+        .map(|c| CategoryReport {
+            category: c.category.clone(),
+            count: u64::from(c.count),
+        })
         .collect();
-    counts.sort_by(|a, b| {
-        b.count
-            .cmp(&a.count)
-            .then_with(|| a.category.cmp(&b.category))
-    });
 
     if apply {
-        return apply_spooled(
+        return apply_plan(
             ctx,
             &library_root,
-            spool.as_ref().expect("apply always creates a spool"),
-            &sample,
-            move_count,
+            &plan,
             ApplyOptions {
                 dry_run,
                 symlinks,
@@ -259,23 +221,18 @@ pub fn run(
         let report = PlanReport {
             command: "restructure",
             plan: true,
-            library_root: library_root.to_string_lossy().into_owned(),
+            library_root: root_text,
             file_count,
-            move_count,
+            move_count: plan.move_count,
             categories: &counts,
         };
-        write_report(
-            &report,
-            spool.as_ref().expect("JSON plan always creates a spool"),
-        )?;
+        write_report(&report, &plan)?;
         return Ok(());
     }
 
+    let move_count = plan.move_count;
     println!("{}", ctx.bold("Proposed restructure (read-only plan):"));
-    println!(
-        "  Library root: {}",
-        display_path(library_root.to_string_lossy().as_ref())
-    );
+    println!("  Library root: {}", display_path(&root_text));
     println!("  Files:        {file_count}");
     println!("  Moves:        {move_count}");
     if move_count == 0 {
@@ -287,23 +244,17 @@ pub fn run(
         println!("    {:<22} {}", terminal_text(&c.category), c.count);
     }
     println!("  {}", ctx.bold("Moves:"));
-    for m in &sample {
-        let src = m
-            .source
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| m.source.to_string_lossy().into_owned());
-        let dest = rel_to(&library_root, &m.destination);
+    for m in plan.sample() {
         println!(
             "    {}  {}  {}",
-            terminal_text(&src),
+            terminal_text(&file_name(&m.source)),
             ctx.dim("→"),
-            terminal_text(&dest)
+            terminal_text(&rel_to(&library_root, Path::new(&m.destination)))
         );
         if let Some(reason) = &m.reason {
             println!(
                 "        {}",
-                ctx.dim(&format!("{} · {}", m.confidence.as_str(), reason))
+                ctx.dim(&format!("{} · {}", m.confidence, reason))
             );
         }
     }
@@ -323,47 +274,57 @@ pub fn run(
     Ok(())
 }
 
-fn absorb_chunk(
-    files: &mut Vec<FileForClassify>,
-    library_root: &Path,
-    counts: &mut HashMap<String, u64>,
-    sample: &mut Vec<ProposedMove>,
-    move_count: &mut u64,
-    spool: &mut Option<BufWriter<File>>,
-) -> Result<()> {
-    if files.is_empty() {
-        return Ok(());
-    }
-    let identities: HashMap<i64, PlannedIdentity> = files
-        .iter()
-        .filter_map(|file| {
-            file.identity
-                .clone()
-                .map(|identity| (file.file_id, identity))
-        })
-        .collect();
-    for proposed in classify(files, library_root)
-        .into_iter()
-        .filter(|proposed| !proposed.is_noop())
-    {
-        *counts.entry(proposed.category.clone()).or_default() += 1;
-        *move_count += 1;
-        if sample.len() < MAX_PRINTED_MOVES {
-            sample.push(proposed.clone());
-        }
-        if let Some(writer) = spool.as_mut() {
-            fileid_json::to_writer(
-                &mut *writer,
-                &to_ipc_move(&proposed, identities.get(&proposed.file_id)),
+fn make_plan(conn: fileid_sqlite::Connection, root: &str) -> Result<Plan> {
+    let dir = PlanDir::create()?;
+    let db = Arc::new(Mutex::new(conn));
+    let cancel = AtomicBool::new(false);
+    let planned = match plan_restructure(&db, root, true, Some(&dir.path), &cancel) {
+        Ok(planned) => planned,
+        Err(PlanFailure::Root) => {
+            bail!(
+                "{} isn't an existing folder. Choose the folder again.",
+                root
             )
-            .context("encoding restructure spool row")?;
-            writer
-                .write_all(b"\n")
-                .context("writing restructure spool row")?;
         }
+        Err(failure) => bail!("restructure: {failure}"),
+    };
+    let move_count = planned.total_moves.unwrap_or(planned.moves.len() as u64);
+    Ok(Plan {
+        dir,
+        root: planned.library_root,
+        plan_id: planned.plan_id,
+        preview: planned.moves,
+        move_count,
+        categories: planned.category_counts,
+    })
+}
+
+fn report_read_only_dry_run(
+    ctx: &Ctx,
+    library_root: &Path,
+    symlinks: bool,
+    sentence: &str,
+) -> Result<()> {
+    let notice = format!("{sentence} Apply would be refused.");
+    if ctx.json {
+        print_json(&fileid_json::json!({
+            "command": "restructure", "mode": "apply", "dryRun": true,
+            "useSymlinks": symlinks,
+            "libraryRoot": library_root.to_string_lossy(),
+            "applyRefused": notice,
+        }));
+    } else {
+        println!("{}", ctx.bold(&notice));
+        ctx.progress(&format!("  {}", ctx.dim("dry run — nothing was moved.")));
     }
-    files.clear();
     Ok(())
+}
+
+fn file_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_owned())
 }
 
 fn resolve_library_root(
@@ -387,8 +348,8 @@ fn resolve_library_root(
 }
 
 /// Writes `head` with a trailing `"moves"` array streamed from the spool, so a large plan is never held in memory.
-fn write_report(head: &impl fileid_json::ToJson, spool: &PlanSpool) -> Result<()> {
-    let moves = spool.iter()?;
+fn write_report(head: &impl fileid_json::ToJson, plan: &Plan) -> Result<()> {
+    let moves = plan.moves()?;
     let stdout = std::io::stdout();
     let mut out = BufWriter::new(stdout.lock());
     let mut buf = Vec::with_capacity(512);
@@ -406,6 +367,7 @@ fn write_report(head: &impl fileid_json::ToJson, spool: &PlanSpool) -> Result<()
                 "source": m.source,
                 "destination": m.destination,
                 "category": m.category,
+                "tier": m.tier,
                 "confidence": m.confidence,
                 "reason": m.reason,
             }),
@@ -427,14 +389,8 @@ fn rel_to(root: &Path, dest: &Path) -> String {
 }
 
 /// Executes, or with `dry_run` previews, the moves via the engine's `RestructureApply` (the `applyRestructure` IPC path). `--symlinks` previews without relocating originals.
-fn apply_spooled(
-    ctx: &Ctx,
-    library_root: &Path,
-    spool: &PlanSpool,
-    sample: &[ProposedMove],
-    move_count: u64,
-    options: ApplyOptions,
-) -> Result<()> {
+fn apply_plan(ctx: &Ctx, library_root: &Path, plan: &Plan, options: ApplyOptions) -> Result<()> {
+    let move_count = plan.move_count;
     let ApplyOptions {
         dry_run,
         symlinks,
@@ -455,7 +411,7 @@ fn apply_spooled(
     }
 
     let verb = if symlinks { "symlink" } else { "move" };
-    let refusal = read_only_refusal(spool)?;
+    let refusal = read_only_refusal(plan)?;
     if !dry_run && let Some(sentence) = &refusal {
         bail!("{sentence}");
     }
@@ -472,7 +428,7 @@ fn apply_spooled(
                 move_count,
                 apply_refused: dry_run_notice.clone(),
             },
-            spool,
+            plan,
         )?;
         return Ok(());
     }
@@ -489,18 +445,12 @@ fn apply_spooled(
             move_count,
             display_path(library_root.to_string_lossy().as_ref()),
         );
-        for m in sample {
-            let src = m
-                .source
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| m.source.to_string_lossy().into_owned());
-            let dest = rel_to(library_root, &m.destination);
+        for m in plan.sample() {
             println!(
                 "    {}  {}  {}",
-                terminal_text(&src),
+                terminal_text(&file_name(&m.source)),
                 ctx.dim("→"),
-                terminal_text(&dest)
+                terminal_text(&rel_to(library_root, Path::new(&m.destination)))
             );
         }
         if move_count > MAX_PRINTED_MOVES as u64 {
@@ -561,7 +511,7 @@ fn apply_spooled(
         symlinks,
     );
     let result = applier.apply_iter(
-        spool.iter()?,
+        plan.moves()?,
         Some(usize::try_from(move_count).context("restructure plan is too large")?),
     )?;
     let first_failure = applier.take_first_failure();
@@ -598,8 +548,8 @@ fn apply_spooled(
 }
 
 /// The sentence a real apply is refused with when planned sources sit on a read-only drive.
-fn read_only_refusal(spool: &PlanSpool) -> Result<Option<String>> {
-    let sources = spool.iter()?.flatten().map(|m| PathBuf::from(m.source));
+fn read_only_refusal(plan: &Plan) -> Result<Option<String>> {
+    let sources = plan.moves()?.flatten().map(|m| PathBuf::from(m.source));
     Ok(require_all_writable(sources)
         .err()
         .map(|refusal| refusal.sentence()))
@@ -622,112 +572,18 @@ fn apply_outcome(result: &RestructureApplyResult, first_failure: Option<&str>) -
     Ok(())
 }
 
-fn to_ipc_move(pm: &ProposedMove, identity: Option<&PlannedIdentity>) -> RestructureMove {
-    RestructureMove {
-        file_id: pm.file_id,
-        source: pm.source.to_string_lossy().into_owned(),
-        destination: pm.destination.to_string_lossy().into_owned(),
-        category: pm.category.clone(),
-        tier: None,
-        confidence: pm.confidence.as_str().to_string(),
-        reason: pm.reason.clone(),
-        content_hash: identity.and_then(|identity| identity.content_hash.clone()),
-        size_bytes: identity.map(|identity| identity.size_bytes),
-        file_ref: identity.and_then(|identity| identity.file_ref),
-        modified_at: identity.map(|identity| identity.modified_at),
-    }
-}
-
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
-    #[cfg(unix)]
-    #[test]
-    fn plan_spool_is_private_to_the_owner() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let (spool, writer) = PlanSpool::create().unwrap();
-        drop(writer);
-        let mode = std::fs::metadata(&spool.path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o077, 0);
-    }
-
     use super::*;
-    use fileid_engine::pipeline::discovery::FileKind;
-    use fileid_engine::pipeline::restructure::Confidence;
-    use std::path::{Path, PathBuf};
 
     #[test]
-    fn ipc_move_carries_plan_time_identity() {
-        let proposed = ProposedMove {
-            file_id: 7,
-            source: PathBuf::from("/library/incoming/photo.jpg"),
-            destination: PathBuf::from("/library/photos/photo.jpg"),
-            category: "photo".into(),
-            confidence: Confidence::Review,
-            reason: None,
-        };
-        let identity = PlannedIdentity {
-            content_hash: Some("aabb".into()),
-            size_bytes: 42,
-            file_ref: Some(91),
-            modified_at: 123.0,
-        };
-        let move_ = to_ipc_move(&proposed, Some(&identity));
-        assert_eq!(move_.content_hash.as_deref(), Some("aabb"));
-        assert_eq!(move_.size_bytes, Some(42));
-        assert_eq!(move_.file_ref, Some(91));
-        assert_eq!(move_.modified_at, Some(123.0));
-    }
-
-    #[test]
-    #[ignore = "explicit million-file bounded-memory regression"]
-    fn million_file_plan_keeps_chunks_and_preview_bounded() {
-        let root = Path::new("/library");
-        let mut chunk = Vec::with_capacity(CLASSIFY_CHUNK);
-        let mut counts = HashMap::new();
-        let mut sample = Vec::new();
-        let mut move_count = 0_u64;
-        let mut spool = None;
-
-        for id in 0..1_000_000_i64 {
-            chunk.push(FileForClassify {
-                file_id: id,
-                source: root.join("incoming").join(format!("photo-{id}.jpg")),
-                kind: FileKind::Image,
-                modified_unix: 1_704_067_200.0,
-                created_unix: None,
-                person_name: None,
-                location_lat: None,
-                location_lon: None,
-                has_text: false,
-                vlm_proposed: None,
-                identity: None,
-            });
-            assert!(chunk.len() <= CLASSIFY_CHUNK);
-            if chunk.len() == CLASSIFY_CHUNK {
-                absorb_chunk(
-                    &mut chunk,
-                    root,
-                    &mut counts,
-                    &mut sample,
-                    &mut move_count,
-                    &mut spool,
-                )
-                .unwrap();
-            }
-        }
-        absorb_chunk(
-            &mut chunk,
-            root,
-            &mut counts,
-            &mut sample,
-            &mut move_count,
-            &mut spool,
-        )
-        .unwrap();
-
-        assert!(chunk.is_empty());
-        assert_eq!(sample.len(), MAX_PRINTED_MOVES);
-        assert_eq!(move_count, 1_000_000);
-        assert_eq!(counts.get("photo"), Some(&1_000_000));
+    fn plan_folder_is_private_to_the_owner() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = PlanDir::create().unwrap();
+        let mode = std::fs::metadata(&dir.path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0);
+        let path = dir.path.clone();
+        drop(dir);
+        assert!(!path.exists());
     }
 }

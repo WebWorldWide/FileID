@@ -43,6 +43,8 @@ mod restructure_plan_counts_tests;
 pub(crate) mod scan;
 #[cfg(test)]
 mod scan_cancel_tests;
+#[cfg(all(test, feature = "ml"))]
+mod scan_identity_tests;
 #[cfg(test)]
 mod terminal_flood_tests;
 #[cfg(feature = "ml")]

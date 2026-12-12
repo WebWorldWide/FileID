@@ -487,6 +487,13 @@ internal sealed partial class EngineClient
             {
                 terminal.TrySetResult(result);
             }
+            // The engine could not read the command, so no result is coming: fail now, not at the timeout.
+            else if (e.PropertyName == nameof(LastWarning)
+                && LastWarning is { Kind: "command_decode_failed", CommandId: { } refused } warning
+                && matcher.Accepts(null, refused))
+            {
+                terminal.TrySetException(new InvalidOperationException(warning.Message));
+            }
         };
 
         lifecycleHandler = (_, e) =>

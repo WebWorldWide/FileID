@@ -1724,6 +1724,11 @@ pub struct EngineError {
     /// model id. Lets the app route errors to the right install slot without path-string
     /// heuristics.
     pub model_kind: Option<String>,
+    /// Schema 1.34.0. On command_decode_failed: the id of the command the engine could not read,
+    /// when its line still carried a string `id`, so the app fails the request that sent it at once
+    /// instead of at its own timeout. Omitted on other kinds, when the line had no readable id, and
+    /// by engines that do not echo it.
+    pub command_id: Option<String>,
 }
 
 fileid_json::object!(EngineError {
@@ -1731,6 +1736,7 @@ fileid_json::object!(EngineError {
     message: "message",
     path: "path" [opt],
     model_kind: "modelKind" [opt],
+    command_id: "commandID" [opt],
 });
 
 #[derive(Debug, Clone)]

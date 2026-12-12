@@ -3,7 +3,7 @@
   "$id": "https://fileid.local/ipc.schema.json",
   "title": "FileID IPC protocol",
   "description": "Newline-delimited JSON protocol between the FileID app and FileIDEngine. App→engine sends IPCCommand; engine→app emits IPCEvent. Wire form for the discriminated union is Swift Codable's externally-tagged shape: {\"<variantName>\": <payload>}. Empty payloads are encoded as an empty object: {\"<variantName>\": {}}. Dates are ISO8601 strings. Binary blobs are base64. JSON object key order is platform-dependent and NOT significant; consumers must parse key-order-independently and must not byte-compare serialized messages across platforms.\n\nHand-maintained DTO mirrors: Swift IPCProtocol.swift and CatalogProtocol.swift; Rust ipc/mod.rs and ipc/catalog.rs; C# CommandPayload.cs, EventPayload.cs, and CatalogProtocol.cs. Schema conformance tests enforce wire compatibility; code generation is not implemented.",
-  "version": "1.33.0",
+  "version": "1.34.0",
 
   "$defs": {
     "IPCCommand": {
@@ -990,7 +990,8 @@
               "kind":      { "type": "string", "description": "Stable cross-platform error-kind vocabulary: both engines MUST emit the SAME string for the same condition (audit F-C2-003); the app single-flight gates + toasts key on these exact strings. Canonical kinds: location_read_only (a command was refused because its targets sit on a read-only volume; the message is the plain sentence to show) | discovery_failed | vision_failed | db_failed | model_load_failed | model_download_failed | download_tls_pin_failed | face_clustering_failed | unknown_model | unknown | … . `face_clustering_failed` (Windows form) is the canonical face-clustering failure kind on BOTH engines — the macOS legacy `face_cluster_failed` was renamed to it. `unknown_model` is the canonical 'engine doesn't recognize this model id' kind on BOTH engines — the macOS legacy `prewarm_invalid_kind` was renamed to it. Scan-discovery notices (rescan_no_changes | empty_folder | discovery_partial) are emitted by the Windows engine; the macOS engine emits rescan_no_changes too and surfaces the other conditions through its scan-completion flow rather than as distinct error kinds. `ocr_accurate_disabled` (Swift engine, macOS only) reports that accurate text recognition failed repeatedly and the engine fell back to fast recognition." },
               "message":   { "type": "string" },
               "path":      { "type": ["string", "null"] },
-              "modelKind": { "type": ["string", "null"], "description": "For errors pertaining to a specific model/pack install (e.g. mobileclip_s2, sface), the model id. Lets the app route errors to the right install slot without path-string heuristics." }
+              "modelKind": { "type": ["string", "null"], "description": "For errors pertaining to a specific model/pack install (e.g. mobileclip_s2, sface), the model id. Lets the app route errors to the right install slot without path-string heuristics." },
+              "commandID": { "type": ["string", "null"], "description": "Schema 1.34.0. On command_decode_failed: the id of the command the engine could not read, when its line still carried a string `id`, so the app fails the request that sent it at once instead of at its own timeout. Omitted on other kinds, when the line had no readable id, and by engines that do not echo it." }
             }
           }
         }

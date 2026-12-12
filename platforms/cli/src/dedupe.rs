@@ -116,7 +116,7 @@ fn exact_buckets(conn: &fileid_sqlite::Connection) -> Result<Vec<ExactDuplicateG
 fn exact_groups(
     conn: &fileid_sqlite::Connection,
 ) -> Result<(Vec<ExactGroup>, usize, ListingPartial)> {
-    let listing = dupes::exact_groups(conn, EXACT_CAPS, || false)?;
+    let listing = dupes::exact_groups(conn, EXACT_CAPS, &|| false)?;
     let groups = listing
         .groups
         .into_iter()
@@ -1010,7 +1010,7 @@ fn similar_victims(conn: &fileid_sqlite::Connection, threshold: u32) -> Result<V
         .into_iter()
         .map(|group| {
             let mut files = group.files;
-            files.sort_by_key(|(id, _, _)| *id);
+            fileid_engine::util::sort::sort_by_key(&mut files, |(id, _, _)| *id);
             let keeper = files.first().cloned();
             VictimGroup {
                 exact_guard: None,
