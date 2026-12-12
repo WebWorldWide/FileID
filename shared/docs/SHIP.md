@@ -8,7 +8,8 @@ Not release-ready. Since 2026-11-15 the code has moved toward a leaner, owned st
 - **Commercially clean.** Every default weight is Apache-2.0 or MIT. The face models (YuNet, SFace) are the open exposure, because of their training data; face grouping is an opt-in download behind a note the user confirms. The personal face adapter (catalog v42) is off by default. CUDA redistribution is deleted. `DECISIONS.md` 2026-12-01.
 - **Lean stack.** Engine closure 235 crates (387 before), binaries stripped by `shared/scripts/strip-release.sh` and checked by `check_binary_stripped.py` (Mac engine 40.9 MB, CLI 30.4 MB, TUI 28.5 MB). Numbers per component: `STATE.md` 2026-12-02.
 - **Contract.** IPC 1.33.0 on this branch; the catalog is schema v42.
-- **Still not seen or done.** Nothing on Windows or Linux has run on real hardware; the Mac signed build is not notarized (the `fileid-notary` profile exists, the run is the owner's); TestFlight upload; the Windows Authenticode certificate; the offline network capture; README screenshots. The list is `NEXT.md`.
+- **Still not seen or done.** Nothing on Windows or Linux has run on real hardware; the Mac signed build is not notarized (the `fileid-notary` profile exists, the run is the owner's); TestFlight upload; the Windows Authenticode certificate; the offline network capture on Windows and Linux; README screenshots. The list is `NEXT.md`.
+- **Privacy, measured on macOS.** `check_offline_capture.py` (2026-12-11) ran the release engine, CLI, TUI and app-hosted `fileidd` through every user flow with the network denied and recorded: no attempt except the user-started model download, which went only to huggingface.co. Not yet run: the SwiftUI app process, and Deep Analyze or Chat with a model installed (`PRIVACY.md`).
 
 ## 2026-11-19 Throughput: ≥140 files/s is the Mac target, not a cross-platform claim
 
@@ -233,7 +234,7 @@ the rest, always previewable and reversible. Full design in
 | **R1** | Extend the butler to **all file types** — additive filename+tag bag-of-words pass for documents/video/audio (separate `nonImageProfile`, junk folders barred as prototypes); image path byte-identical | **Landed (both engines)** — owner threshold calibration pending |
 | **P2** | VLM cluster naming (label-then-reason, constrained decoding) + label-then-group hierarchy | Planned (next) |
 | **P3** | Confidence tiers (auto ≥ 0.95 / suggest 0.70–0.95 / ask < 0.70) gated by action risk + reversible command journal + learn-from-corrections | Planned |
-| **P4** | Win2D Sankey upgrade (barycentre ordering, destination-color links, Okabe-Ito palette, hover path-highlight, drill-down) + before/after tree + weight sliders | Planned |
+| **P4** | Composition Sankey upgrade (barycentre ordering, destination-color links, Okabe-Ito palette, hover path-highlight, drill-down) + before/after tree + weight sliders | Planned |
 
 The Sankey is the chosen primary reorg visualization. macOS mirrors each phase
 after Windows lands.
@@ -276,7 +277,7 @@ bounds — SECURITY.md), macOS Finder-tag undo + bulk-rename polish, and the **m
 sign/notarize/DMG pipeline** (`platforms/apple/scripts/release.sh`; real signing owner-gated
 on the Developer ID cert). The major open items:
 
-- **Restructure P2–P4** — VLM naming, confidence tiers + journal, Win2D Sankey.
+- **Restructure P2–P4** — VLM naming, confidence tiers + journal, Composition Sankey.
 - **macOS lockstep (WS-MAC)** — mirror the commercial-clean swap into the Swift
   app: RAM++ tagger, ViT-B/32, SFace (128-d) with Apple Vision detection, VLM
   ladder. Goal: a face DB written on one platform round-trips on the other. Until

@@ -391,8 +391,8 @@ impl ScanSession {
         } else {
             std::collections::HashMap::new()
         };
-        // A forced rescan analyses everything again, moved files included.
-        let moves = if self.rescan { None } else { crate::pipeline::discovery::MoveIndex::load(&self.db_conn) };
+        // A forced rescan analyses everything again, moved files included, but still claims each moved row for its file.
+        let moves = crate::pipeline::discovery::MoveIndex::load(&self.db_conn, !self.rescan);
         let discovery = Discovery::new_with_skip_and_exclusions(
             root,
             self.coordinator.clone(),

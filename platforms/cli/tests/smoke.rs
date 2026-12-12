@@ -1396,7 +1396,7 @@ fn named_folders_stay_put_and_messy_ones_are_planned() {
         .map(|planned| {
             let source = Path::new(planned["source"].as_str().unwrap());
             let relative = source
-                .strip_prefix(std::fs::canonicalize(&corpus).unwrap())
+                .strip_prefix(plain_path(std::fs::canonicalize(&corpus).unwrap()))
                 .or_else(|_| source.strip_prefix(&corpus))
                 .unwrap();
             relative.to_string_lossy().replace('\\', "/")
@@ -1722,4 +1722,12 @@ fn info_lists_flags_or_says_none() {
     assert_eq!(flags("photo.jpg"), "  flags:     none");
     let _ = std::fs::remove_dir_all(&corpus);
     let _ = std::fs::remove_dir_all(&dbdir);
+}
+
+/// The engine stores paths without Windows' `\\?\` prefix, which `canonicalize` adds.
+fn plain_path(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) => PathBuf::from(rest),
+        None => path,
+    }
 }

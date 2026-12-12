@@ -84,9 +84,9 @@ literal `Glyph=` occurrences in the current file (some are bound, not hex).
 | `Views/Restructure/RestructureView.xaml` | 4 | `RestructureView.swift` + `Restructure/*.swift` (apply bar) |
 | `Views/Sidebar/SidebarFolderHeader.xaml` | 3 | `Sidebar.swift` header |
 
-The Restructure surface is the live area: macOS uses a Win2D/SwiftUI Sankey
+The Restructure surface is the live area: macOS uses a SwiftUI Sankey
 (`Restructure/SankeyFlowView.swift`) plus `arrow.triangle.branch`,
-`rectangle.3.offgrid`, and `checkmark.seal.fill`. As the Win2D
+`rectangle.3.offgrid`, and `checkmark.seal.fill`. As the Composition
 `SankeyFlowControl` lands on Windows, sync its node/flow glyphs here.
 
 ## Out-of-scope (Apple-only)

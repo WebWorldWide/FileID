@@ -42,6 +42,7 @@ impl PlanDir {
             "fileid-restructure-{}-{nonce}-{seq}",
             std::process::id()
         ));
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -571,11 +572,10 @@ fn apply_outcome(result: &RestructureApplyResult, first_failure: Option<&str>) -
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn plan_folder_is_private_to_the_owner() {
         use std::os::unix::fs::PermissionsExt as _;

@@ -13,6 +13,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>FileID</RootNamespace>
     <AssemblyName>FileID</AssemblyName>
@@ -115,6 +116,25 @@
        App.xaml is recognized as ApplicationDefinition; the rest become
        Page items. We deliberately do NOT list them here — duplicate
        Page items break the build (NETSDK1022). -->
+
+  <!-- Microsoft.WindowsAppSDK depends on Microsoft.Web.WebView2, which adds its projection, WinRT component and
+       loader to the output. FileID has no WebView, so none of them is copied, published or packaged; the
+       publish scripts refuse a folder that still has one. -->
+  <Target Name="DropUnusedWebView2FromOutput" AfterTargets="ResolveReferences">
+    <ItemGroup>
+      <_FileIDWebView2Asset Include="@(ReferenceCopyLocalPaths)"
+                            Condition="$([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Web.WebView2.')) or '%(Filename)' == 'WebView2Loader'" />
+      <ReferenceCopyLocalPaths Remove="@(_FileIDWebView2Asset)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="DropUnusedWebView2FromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_FileIDWebView2Publish Include="@(ResolvedFileToPublish)"
+                              Condition="$([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Web.WebView2.')) or '%(Filename)' == 'WebView2Loader'" />
+      <ResolvedFileToPublish Remove="@(_FileIDWebView2Publish)" />
+    </ItemGroup>
+  </Target>
 
   <!-- WinAppSDK 1.7+ on .NET 8 strips the main app's `.pri` file
        (FileID.pri) + the WinAppSDK component PRIs from `dotnet publish`

@@ -10,7 +10,7 @@
 
     The MSI installs:
       - FileID.exe + the entire dotnet publish output (self-contained .NET +
-        Win2D + every project DLL). The Burn bundle installs the framework-
+        every project DLL). The Burn bundle installs the framework-
         dependent Windows App Runtime prerequisite before this MSI.
       - FileIDEngine.exe colocated with FileID.exe so the C# spawn path
         (AppPaths.EngineExePath) finds it without falling back to the dev
@@ -120,6 +120,8 @@
            Text="Incomplete publish layout: the Windows App Runtime bootstrap DLL is missing from $(PublishRoot)." />
     <Error Condition="Exists('$(PublishRoot)\pdfium.dll') Or Exists('$(PublishRoot)\licenses\pdfium')"
            Text="pdfium is in $(PublishRoot). The engine draws PDF pages with Windows.Data.Pdf; pdfium must not ship." />
+    <Error Condition="Exists('$(PublishRoot)\WebView2Loader.dll') Or Exists('$(PublishRoot)\Microsoft.Web.WebView2.Core.dll') Or Exists('$(PublishRoot)\Microsoft.Web.WebView2.Core.Projection.dll') Or Exists('$(PublishRoot)\Microsoft.Graphics.Canvas.dll')"
+           Text="WebView2 or Win2D is in $(PublishRoot). FileID has no WebView and draws with Microsoft.UI.Composition; neither may ship." />
     <Error Condition="!Exists('$(PublishRoot)\RuntimeBundles\llama.cpp\llama-server.exe')"
            Text="Incomplete publish layout: RuntimeBundles\llama.cpp\llama-server.exe is missing from $(PublishRoot); Describe Files and Deep Analyze would fail at runtime." />
   </Target>
