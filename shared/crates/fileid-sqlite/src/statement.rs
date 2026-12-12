@@ -645,19 +645,9 @@ impl Row<'_> {
         }
     }
 
-    #[track_caller]
-    pub fn get_unwrap<I: RowIndex, T: FromSql>(&self, idx: I) -> T {
-        self.get(idx).unwrap()
-    }
-
     pub fn get_ref<I: RowIndex>(&self, idx: I) -> Result<ValueRef<'_>> {
         let idx = idx.idx(self)?;
         Ok(self.stmt.value_ref(idx))
-    }
-
-    #[track_caller]
-    pub fn get_ref_unwrap<I: RowIndex>(&self, idx: I) -> ValueRef<'_> {
-        self.get_ref(idx).unwrap()
     }
 }
 

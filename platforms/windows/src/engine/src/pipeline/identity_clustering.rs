@@ -124,6 +124,24 @@ where
     cluster_with_options(embeddings, searcher, params, cannot_links, mutual_knn)
 }
 
+/// Most similar first, ties by index. One function for every caller, so they share one compiled sort.
+pub(crate) fn compare_neighbors(a: &Neighbor, b: &Neighbor) -> std::cmp::Ordering {
+    b.similarity.total_cmp(&a.similarity).then_with(|| a.idx.cmp(&b.idx))
+}
+
+// Outside the generic `cluster_with_options`, so its three instantiations share one compiled sort each.
+fn sort_candidates(candidates: &mut [(f32, usize, usize)]) {
+    candidates.sort_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| a.1.min(a.2).cmp(&b.1.min(b.2)))
+            .then_with(|| a.1.max(a.2).cmp(&b.1.max(b.2)))
+    });
+}
+
+fn sort_groups(groups: &mut [(usize, Vec<usize>)]) {
+    groups.sort_by_key(|(root, _)| *root);
+}
+
 pub fn cluster_with_options<E, F>(
     embeddings: &[E],
     mut searcher: F,
@@ -192,11 +210,7 @@ where
             }
         }
         if constrained {
-            candidates.sort_by(|a, b| {
-                b.0.total_cmp(&a.0)
-                    .then_with(|| a.1.min(a.2).cmp(&b.1.min(b.2)))
-                    .then_with(|| a.1.max(a.2).cmp(&b.1.max(b.2)))
-            });
+            sort_candidates(&mut candidates);
         }
         for (_, i, j) in candidates {
             if directed.contains(&(j, i)) {
@@ -217,11 +231,7 @@ where
                 candidates.push((hit.similarity, i, hit.idx));
             }
         }
-        candidates.sort_by(|a, b| {
-            b.0.total_cmp(&a.0)
-                .then_with(|| a.1.min(a.2).cmp(&b.1.min(b.2)))
-                .then_with(|| a.1.max(a.2).cmp(&b.1.max(b.2)))
-        });
+        sort_candidates(&mut candidates);
         for (_, i, j) in candidates {
             constrained_union(&mut uf, &mut component_forbidden, i, j);
         }
@@ -244,7 +254,7 @@ where
     }
     // Sorted-key iteration keeps cluster-ID assignment deterministic; HashMap order would leak into People-tab cluster numbers and change IDs on every re-scan.
     let mut sorted_groups: Vec<(usize, Vec<usize>)> = root_members.into_iter().collect();
-    sorted_groups.sort_by_key(|(root, _)| *root);
+    sort_groups(&mut sorted_groups);
     let mut cores: Vec<Vec<usize>> = Vec::new();
     let mut outliers: Vec<usize> = Vec::new();
     for (_, members) in sorted_groups {

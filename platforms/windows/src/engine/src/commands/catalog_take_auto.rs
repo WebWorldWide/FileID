@@ -36,13 +36,16 @@ pub(super) fn content_identity(hash: Option<Vec<u8>>, size: Option<i64>) -> Opti
     }
 }
 
-/// Copies of one file are one try: keep the lowest file id per content identity (as Duplicates verifies).
+/// Copies of one file are one try: keep the earliest, then first by path, per content identity. Never the lowest id:
+/// ids follow the order files finish scanning.
 fn distinct_contents<'a>(members: Vec<&'a Item>, contents: &HashMap<i64, (Vec<u8>, i64)>) -> Vec<&'a Item> {
-    let mut by_id: Vec<&Item> = members.clone();
-    by_id.sort_by_key(|m| m.id);
+    let mut ordered: Vec<&Item> = members.clone();
+    crate::util::sort::sort_by(&mut ordered, |a, b| {
+        a.time.unwrap_or(f64::INFINITY).total_cmp(&b.time.unwrap_or(f64::INFINITY)).then_with(|| a.path.cmp(&b.path)).then(a.id.cmp(&b.id))
+    });
     let mut seen: HashSet<&(Vec<u8>, i64)> = HashSet::new();
     let mut keep: HashSet<i64> = HashSet::new();
-    for member in by_id {
+    for member in ordered {
         match contents.get(&member.id) {
             Some(content) if !seen.insert(content) => {}
             _ => {
@@ -69,7 +72,7 @@ pub fn discover(conn: &Connection, offset: usize, limit: usize) -> Result<Vec<Ca
          WHERE f.kind IN ('image','video') AND f.failed=0 AND f.created_at IS NOT NULL
            AND f.id NOT IN (SELECT derived_id FROM catalog_assets)
            AND f.id NOT IN (SELECT file_id FROM catalog_event_files)
-         ORDER BY f.created_at, f.id",
+         ORDER BY f.created_at, f.path_text, f.id",
     )?;
     let rows: Vec<Row1> = statement
         .query_map([], |r| {
@@ -219,7 +222,9 @@ pub fn shots(items: &[&Item]) -> Vec<CatalogTakeShot> {
         .iter()
         .filter_map(|stem| {
             let mut files = by_stem.get(stem)?.clone();
-            files.sort_by(|a, b| ndg::is_raw(&a.path).cmp(&ndg::is_raw(&b.path)).then(a.id.cmp(&b.id)));
+            crate::util::sort::sort_by(&mut files, |a, b| {
+                ndg::is_raw(&a.path).cmp(&ndg::is_raw(&b.path)).then_with(|| a.path.cmp(&b.path)).then(a.id.cmp(&b.id))
+            });
             Some(CatalogTakeShot {
                 primary_file_id: files[0].id,
                 file_ids: files.iter().map(|f| f.id).take(8).collect(),
@@ -228,10 +233,11 @@ pub fn shots(items: &[&Item]) -> Vec<CatalogTakeShot> {
             })
         })
         .collect();
-    shots.sort_by(|a, b| {
+    crate::util::sort::sort_by(&mut shots, |a, b| {
         a.captured_at
             .unwrap_or(0.0)
             .total_cmp(&b.captured_at.unwrap_or(0.0))
+            .then_with(|| a.path.cmp(&b.path))
             .then(a.primary_file_id.cmp(&b.primary_file_id))
     });
     shots

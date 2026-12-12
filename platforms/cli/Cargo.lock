@@ -44,6 +44,7 @@ dependencies = [
  "fileid-meta",
  "fileid-rt",
  "fileid-sqlite",
+ "fileid-unicode",
  "fileid-video",
  "fileid-zip",
  "libc",
@@ -103,6 +104,10 @@ version = "0.1.0"
 dependencies = [
  "cc",
 ]
+
+[[package]]
+name = "fileid-unicode"
+version = "0.1.0"
 
 [[package]]
 name = "fileid-video"

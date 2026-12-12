@@ -198,15 +198,12 @@ impl RetryBudget {
 /// The simple non-parallel path: used when the server lacks `Accept-Ranges: bytes`, the file is below `MIN_BYTES_FOR_PARALLEL`, or as the parallel path's fallback when HEAD is unreliable. Takes the shared `Client` so small files (config.json, tokenizer.json) don't each pay a TLS handshake.
 ///
 /// Retries are progress-aware (`RetryBudget`) on stream errors, transport errors and 429/5xx; each retry stats the `.part` file and resumes via `Range:` so a 2 GB GGUF doesn't restart from byte 0 after one TLS hiccup.
-pub async fn download_simple<F>(
+pub async fn download_simple(
     client: Client,
     request: DownloadRequest,
     cancel: Arc<AtomicBool>,
-    mut progress: F,
-) -> Result<()>
-where
-    F: FnMut(DownloadProgress),
-{
+    progress: &mut (dyn FnMut(DownloadProgress) + Send),
+) -> Result<()> {
     if !download_url_allowed(&request.url) {
         let host = Url::parse(&request.url)
             .map(|u| u.host().to_string())
@@ -527,7 +524,7 @@ where
         for i in 0..PARALLEL_PARTS {
             let _ = fileid_rt::fs::remove_file(part_file_path(&request.destination, i)).await;
         }
-        return download_simple(client.clone(), request, cancel.clone(), |p| progress(p)).await;
+        return download_simple(client.clone(), request, cancel.clone(), &mut progress).await;
     }
 
     let chunk_size = total / (PARALLEL_PARTS as u64);
@@ -1034,7 +1031,7 @@ pub async fn fetch_repo_listing(
         expected_sha256: None,
         expected_bytes: None,
     };
-    let fetched = download_simple(client, request, cancel, |_| {}).await;
+    let fetched = download_simple(client, request, cancel, &mut |_| {}).await;
     let bytes = match fetched {
         Ok(()) => match fileid_rt::fs::metadata(scratch).await {
             Ok(meta) if meta.len() <= MAX_LISTING_BYTES => fileid_rt::fs::read(scratch).await.context("reading the model file listing"),

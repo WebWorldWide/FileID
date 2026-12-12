@@ -131,14 +131,6 @@ impl<T> TwinRegistry<T> {
             notified.await;
         }
     }
-
-    pub fn len(&self) -> usize {
-        self.map.lock().len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.map.lock().is_empty()
-    }
 }
 
 #[cfg(test)]

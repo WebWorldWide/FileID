@@ -139,7 +139,8 @@ enum Theme {
 
 /// Registers the bundled brand fonts once per process. The resource bundle
 /// sits beside the executable in assembled apps and under the build products
-/// in `swift build` runs, so both locations are tried before `Bundle.module`.
+/// in `swift build` runs, so both locations are tried. `Bundle.module` is not used: SwiftPM's generated accessor
+/// embeds the build machine's absolute path, which the release privacy gate rejects.
 enum BrandFonts {
     nonisolated(unsafe) private(set) static var registered = false
 
@@ -149,9 +150,10 @@ enum BrandFonts {
         let executableDirectory = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
         let candidates = [Bundle.main.resourceURL?.appendingPathComponent(bundleName),
                           Bundle.main.bundleURL.appendingPathComponent(bundleName),
+                          Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent(bundleName),
                           executableDirectory.appendingPathComponent(bundleName)]
-        let bundle = candidates.compactMap { $0.flatMap(Bundle.init(url:)) }.first ?? Bundle.module
-        guard let urls = bundle.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts"), !urls.isEmpty else { return }
+        guard let bundle = candidates.compactMap({ $0.flatMap(Bundle.init(url:)) }).first,
+              let urls = bundle.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts"), !urls.isEmpty else { return }
         var ok = false
         for url in urls {
             if CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil) { ok = true }

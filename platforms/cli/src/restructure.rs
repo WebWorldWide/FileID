@@ -16,7 +16,7 @@ use fileid_engine::util::sync::Mutex;
 use fileid_sqlite::params;
 
 use fileid_engine::read::restructure::{
-    PLAN_FILES_SQL, library_root, plan_root_bounds, plan_row_to_file,
+    PLAN_FILES_BY_PATH_SQL, library_root, plan_root_bounds, plan_row_to_file,
 };
 use fileid_engine::util::path_safety::strip_extended_length;
 use fileid_engine::util::read_only::require_all_writable;
@@ -200,7 +200,7 @@ pub fn run(
     let mut sample = Vec::with_capacity(MAX_PRINTED_MOVES);
     let mut move_count = 0_u64;
     let mut chunk = Vec::with_capacity(CLASSIFY_CHUNK);
-    let mut stmt = conn.prepare(PLAN_FILES_SQL)?;
+    let mut stmt = conn.prepare(PLAN_FILES_BY_PATH_SQL)?;
     let mut rows = stmt.query(params![root_text, root_prefix, root_upper])?;
     while let Some(row) = rows.next()? {
         chunk.push(plan_row_to_file(row)?);

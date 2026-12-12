@@ -90,3 +90,57 @@ pub fn inflate(input: &[u8], limit: usize) -> Result<(Vec<u8>, bool)> {
     out.truncate(pos.min(limit));
     Ok((out, finished && pos <= limit))
 }
+
+/// [`inflate`] for a caller that reads the output as it is produced. The output goes into one buffer, which holds all
+/// of it when that fits in the 32 KiB match window plus `hold` plus a 256 KiB step, and the last part of it otherwise.
+///
+/// After each step, `sink(buffer, base, ready)` sees the output the buffer holds, which starts at output offset `base`.
+/// The decoder no longer reads the first `ready` bytes, so `sink` may rewrite them. `sink` returns the output offset of
+/// the first byte it still needs; when the buffer is full, the bytes before it (and before `ready`) are dropped. After
+/// the last step `ready` covers the whole buffer.
+///
+/// Returns the buffer as `sink` last saw it and whether the stream ended within `limit`, with [`inflate`]'s errors.
+pub fn inflate_with(
+    input: &[u8],
+    limit: usize,
+    hold: usize,
+    sink: &mut dyn FnMut(&mut [u8], usize, usize) -> usize,
+) -> Result<(Vec<u8>, bool)> {
+    const STEP: usize = 256 * 1024;
+    let room = limit
+        .checked_add(inflate::MIN_ROOM)
+        .ok_or(Error::TooLarge("inflate limit"))?;
+    let size = hold.saturating_add(inflate::WINDOW + STEP + inflate::MIN_ROOM);
+    let mut buffer = vec![0u8; room.min(size)];
+    let mut inflater = inflate::Inflater::new();
+    let (mut used, mut base, mut pos) = (0, 0, 0);
+    loop {
+        let end = buffer.len().min(pos + STEP + inflate::MIN_ROOM).min(room - base);
+        let (n, status) = inflater.run(&input[used..], true, &mut buffer[..end], &mut pos)?;
+        used += n;
+        let shown = pos.min(limit - base);
+        let last = !matches!(status, inflate::Status::NeedOutput) || end == room - base;
+        let ready = if last {
+            shown
+        } else {
+            (pos - inflate::WINDOW.min(pos)).min(shown)
+        };
+        let needed = sink(&mut buffer[..shown], base, ready);
+        match status {
+            inflate::Status::NeedInput => return Err(Error::Invalid("deflate stream ends early")),
+            _ if last => {
+                buffer.truncate(shown);
+                return Ok((buffer, matches!(status, inflate::Status::Done) && base + pos <= limit));
+            }
+            _ if end < buffer.len() => {}
+            _ => {
+                let drop = needed.saturating_sub(base).min(ready);
+                buffer.copy_within(drop..pos, 0);
+                (base, pos) = (base + drop, pos - drop);
+                if buffer.len() - pos <= inflate::MIN_ROOM {
+                    buffer.resize(buffer.len() + STEP, 0);
+                }
+            }
+        }
+    }
+}

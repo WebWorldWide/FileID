@@ -8,11 +8,12 @@ Not release-ready. Since 2026-11-15 the code has moved toward a leaner, owned st
 - **Commercially clean.** Every default weight is Apache-2.0 or MIT. The face models (YuNet, SFace) are the open exposure, because of their training data; face grouping is an opt-in download behind a note the user confirms. The personal face adapter (catalog v42) is off by default. CUDA redistribution is deleted. `DECISIONS.md` 2026-12-01.
 - **Lean stack.** Engine closure 235 crates (387 before), binaries stripped by `shared/scripts/strip-release.sh` and checked by `check_binary_stripped.py` (Mac engine 40.9 MB, CLI 30.4 MB, TUI 28.5 MB). Numbers per component: `STATE.md` 2026-12-02.
 - **Contract.** IPC 1.33.0 on this branch; the catalog is schema v42.
-- **Still not seen or done.** Nothing on Windows or Linux has run on real hardware; the Mac signed build is not notarized (the `fileid-notary` profile exists, the run is the owner's); TestFlight upload; the Windows Authenticode certificate; the offline network capture; README screenshots. The list is `NEXT.md`.
+- **Still not seen or done.** Nothing on Windows or Linux has run on real hardware; the Mac signed build is not notarized (the `fileid-notary` profile exists, the run is the owner's); TestFlight upload; the Windows Authenticode certificate; the offline network capture on Windows and Linux; README screenshots. The list is `NEXT.md`.
+- **Privacy, measured on macOS.** `check_offline_capture.py` (2026-12-11) ran the release engine, CLI, TUI and app-hosted `fileidd` through every user flow with the network denied and recorded: no attempt except the user-started model download, which went only to huggingface.co. Not yet run: the SwiftUI app process, and Deep Analyze or Chat with a model installed (`PRIVACY.md`).
 
 ## 2026-11-19 Throughput: ≥140 files/s is the Mac target, not a cross-platform claim
 
-≥140 files/s is the target for the macOS Apple-native scan path (ImageIO decode, Vision, MLX CLIP/RAM++). Windows and Linux run the portable CPU path (`fileid-image` decode, tract), which has not been measured on Windows or Linux hardware and is not held to that number.
+≥140 files/s is the target for the macOS Apple-native scan path (ImageIO decode, Vision, MLX CLIP/RAM++). Windows and Linux run the portable CPU path (`fileid-image` decode, `fileid-nn`), which has not been measured on Windows or Linux hardware and is not held to that number.
 
 What the portable path measured (acceptance lane F, 2026-11-18): the portable pipeline (`FILEID_APPLE_SCAN=0`, CLIP on tract, no RAM++) on an M1 Pro (10 cores, 16 GB), on a shared machine at load average 17–40, scanned 200 large Sony JPEG/ARW originals in 19.7–24.1 s, about 8–10 files/s. Decode alone cost 390–470 ms per file, 4–9× the ImageIO decode of the same files (52–133 ms), and is the ceiling. With RAM++ on tract the cost is about 2.5 s per image and 4.3–4.9 GB of memory, so the portable scan skips RAM++ below 11 GiB installed and tags with CLIP scene tags. The Mac path in the same lane scanned 300 of the same originals in 56.6 s (about 5 files/s, load 30–39), so no run on these 24 MP originals came near 140 files/s on either path. The timings are indicative only (shared machine); the memory figures are the trustworthy ones. No Windows or Linux throughput is claimed until it is measured on that hardware.
 
@@ -149,7 +150,7 @@ tens of thousands of files locally. Three desktop apps, plus a CLI and a TUI:
 
 - **macOS** — SwiftUI app, the visual + UX reference. Developer ID builds run the
   shared Rust engine only (Apple ML through in-process Swift adapters, MLX inference,
-  tract for ONNX models); there is no Swift engine. App Store builds bundle the same
+  fileid-nn for ONNX models); there is no Swift engine. App Store builds bundle the same
   engine.
 - **Windows** — shared Rust engine (`fileid-engine`) + WinUI 3 / .NET 10 C# app.
 - **Linux** — shared Rust engine + GTK4 / libadwaita app (Flatpak first).
@@ -216,7 +217,7 @@ SHA-pinned, after the user explicitly triggers it. Full registry in
 Removed in the commercial-clean pass: the non-commercial Qwen2.5-VL-3B,
 InsightFace ArcFace/SCRFD, and research-only MobileCLIP-S2.
 
-Every ONNX model runs on tract on the CPU on Windows, macOS and Linux. On macOS the
+Every ONNX model runs on fileid-nn on the CPU on Windows, macOS and Linux. On macOS the
 app's scan CLIP and RAM++ run on MLX through the adapters.
 
 ## Restructure — butler-grade overhaul
@@ -281,7 +282,7 @@ on the Developer ID cert). The major open items:
   app: RAM++ tagger, ViT-B/32, SFace (128-d) with Apple Vision detection, VLM
   ladder. Goal: a face DB written on one platform round-trips on the other. Until
   then, treat face DBs as platform-local.
-- **Throughput re-baseline** — measure the tract CPU path on the Windows hardware
+- **Throughput re-baseline** — measure the fileid-nn CPU path on the Windows hardware
   below (RAM++ Swin-L is the bound); GPU inference is a later cross-platform decision.
 - **Face clustering** — Pass-1 single-linkage chains distinct people through
   bridge faces on very large libraries; structural fix (mutual-kNN / density-gated
@@ -296,7 +297,7 @@ on the Developer ID cert). The major open items:
 
 ## Appendix — Windows per-vendor verification matrix
 
-Every ONNX model runs on tract on the CPU; the only GPU use is llama.cpp (Describe
+Every ONNX model runs on fileid-nn on the CPU; the only GPU use is llama.cpp (Describe
 Files, Chat). GPU Performance Packs and ONNX Runtime execution providers no longer
 exist. Rationale in `DECISIONS.md` (2026-11-18).
 
@@ -305,11 +306,11 @@ Run a 1,000-file scan on representative hardware per row and confirm the engine 
 
 | Vendor | Reference hardware | Inference | Status |
 |--------|--------------------|-----------|--------|
-| NVIDIA | RTX 2060 / 3060 / 4060+ | tract CPU (llama.cpp on Vulkan or CUDA) | ⬜ pending |
-| AMD | RX 6600 / 7600+ | tract CPU (llama.cpp on Vulkan) | ⬜ pending |
-| Intel | Arc A380 / Iris Xe / UHD iGPU | tract CPU (llama.cpp on Vulkan) | ⬜ pending |
-| Qualcomm | Snapdragon X Elite | tract CPU (llama.cpp on CPU) | ⬜ pending |
-| CPU | i7-12700 / Ryzen 7 7700 | tract CPU | ⬜ pending |
+| NVIDIA | RTX 2060 / 3060 / 4060+ | fileid-nn CPU (llama.cpp on Vulkan or CUDA) | ⬜ pending |
+| AMD | RX 6600 / 7600+ | fileid-nn CPU (llama.cpp on Vulkan) | ⬜ pending |
+| Intel | Arc A380 / Iris Xe / UHD iGPU | fileid-nn CPU (llama.cpp on Vulkan) | ⬜ pending |
+| Qualcomm | Snapdragon X Elite | fileid-nn CPU (llama.cpp on CPU) | ⬜ pending |
+| CPU | i7-12700 / Ryzen 7 7700 | fileid-nn CPU | ⬜ pending |
 
 ### Per-vendor acceptance (each row passes when all hold)
 
@@ -322,7 +323,7 @@ Run a 1,000-file scan on representative hardware per row and confirm the engine 
    AMD / Intel; CPU on Snapdragon) — surfaced via `[VLM]` log lines.
 6. **`iterate.ps1` corpus regression green** on the host (`scan_assertions.py`).
 
-Hardware certainty — proving the tract CPU path meets the throughput and memory
+Hardware certainty — proving the fileid-nn CPU path meets the throughput and memory
 targets on real silicon — is the layer the six checks above provide.
 
 ### Build pre-reqs for the verification pass

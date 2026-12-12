@@ -8,6 +8,7 @@
 //! distinct set of input shapes, so dynamic batch and sequence axes work without recompiling the
 //! weights.
 
+mod arena;
 mod error;
 pub mod gemm;
 mod graph;
@@ -30,6 +31,9 @@ pub use tensor::{DType, Data, Tensor};
 use graph::Graph;
 use plan::Plan;
 
+/// Initializers of at least this many bytes are read from the file when their weights are packed.
+const LAZY_WEIGHT_BYTES: u64 = 1 << 20;
+
 /// Plans kept per model; a dynamic sequence axis makes one per distinct length.
 const PLAN_CACHE: usize = 32;
 
@@ -40,9 +44,9 @@ pub struct Model {
 
 impl Model {
     pub fn load(path: impl AsRef<Path>) -> Result<Model> {
-        let model = onnx::parse_model_file(path.as_ref())?;
+        let (model, source) = onnx::parse_model_file_lazy(path.as_ref(), LAZY_WEIGHT_BYTES)?;
         Ok(Model {
-            graph: Graph::build(model)?,
+            graph: Graph::build_from(model, Some(source))?,
             plans: Mutex::new(Vec::new()),
         })
     }
@@ -112,6 +116,7 @@ impl Session {
 
     /// Runs the model on `inputs`, given in the order of [`Model::inputs`]; returns the outputs in
     /// the order of [`Model::outputs`].
+    #[inline(never)]
     pub fn run(&mut self, inputs: Vec<Tensor>) -> Result<Vec<Tensor>> {
         let key: Vec<(DType, Vec<usize>)> = inputs.iter().map(|t| (t.dtype(), t.shape.clone())).collect();
         for t in &inputs {

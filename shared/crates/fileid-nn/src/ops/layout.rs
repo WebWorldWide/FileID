@@ -534,7 +534,14 @@ fn merge_axes(shape: &[usize], perm: &[usize]) -> (Vec<usize>, Vec<usize>) {
         }
     }
     let mut order: Vec<usize> = (0..groups.len()).collect();
-    order.sort_by_key(|&g| groups[g][0]);
+    // One group per axis run: a handful, so insertion sort, without compiling a `slice::sort` copy.
+    for i in 1..order.len() {
+        let mut j = i;
+        while j > 0 && groups[order[j - 1]][0] > groups[order[j]][0] {
+            order.swap(j - 1, j);
+            j -= 1;
+        }
+    }
     let dims: Vec<usize> = order
         .iter()
         .map(|&g| groups[g].iter().map(|&a| shape[a]).product())

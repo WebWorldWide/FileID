@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Fail when a shipped binary contains a known telemetry endpoint marker.
+"""Fail when a shipped binary contains a known telemetry endpoint marker or an absolute build path.
+
+Release builds remap the checkout, Cargo, rustup and home folders (shared/scripts/remap-paths.sh and
+remap-paths.ps1), so a home folder, a Cargo registry path or this checkout's path in a binary means a build
+skipped that and would publish the builder's user name and folders. `--allow-build-paths` skips this check
+for debug builds, which never ship and keep such paths in their debug info.
 
 On Windows it also fails when ONNX Runtime's ETW provider joins Microsoft's
 telemetry provider group, which Windows' diagnostic-data service collects.
@@ -18,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -55,6 +61,17 @@ FORBIDDEN = (
     b"mobile.events.data.microsoft.com",
     b"onecollector",
     b"microsoft/developertools/.onnxruntime",
+)
+
+# Paths as rustc, clang and MSVC write them: a home folder with a file or folder in it, or a Cargo or rustup home.
+# "/Users/Edit" (ASP.NET help text) has nothing after the name and is not a hit. Every check starts with a
+# literal so the scan stays fast on large publish folders.
+MACOS_HOME_PATTERN = re.compile(rb"/Users/[^/\\\x00-\x20\"'*<>|]+/")
+WINDOWS_HOME_PATTERN = re.compile(rb":[\\/]+users[\\/]+[^\\/\x00-\x20\"'*<>|]+[\\/]")  # lower-cased text
+BUILD_PATH_MARKERS = (
+    ("the CI runner's home folder", (b"/home/runner/",)),
+    ("a Cargo home", (b"/.cargo/registry/", b"\\.cargo\\registry\\", b"/.cargo/git/", b"\\.cargo\\git\\")),
+    ("a rustup toolchain", (b"/.rustup/toolchains/", b"\\.rustup\\toolchains\\")),
 )
 
 LIBRARY_SUFFIXES = {".exe", ".dll", ".dylib", ".so"}
@@ -141,8 +158,54 @@ def telemetry_group_providers(data: bytes) -> list[str]:
     return list(dict.fromkeys(names))
 
 
-def scan_binary_paths(paths: list[Path], notes: list[str] | None = None) -> list[str]:
+def local_build_paths(folders: tuple[Path, ...] | None = None) -> list[bytes]:
+    """Lower-case markers for this machine's home folder and checkout, each followed by either separator."""
+    if folders is None:
+        folders = (Path.home(), Path(__file__).resolve().parents[2])
+    markers: list[bytes] = []
+    for folder in folders:
+        if not folder.is_absolute() or len(folder.parts) < 2:
+            continue
+        text = str(folder).rstrip("/\\").lower()
+        for body in (text, text.replace("\\", "/"), text.replace("/", "\\")):
+            for separator in ("/", "\\"):
+                markers.append((body + separator).encode("utf-8", "surrogateescape"))
+    return list(dict.fromkeys(markers))
+
+
+def build_path_hits(raw: bytes, local_markers: list[bytes]) -> list[str]:
+    """The absolute build paths in `raw`, as bytes or as UTF-16 text at either byte alignment."""
+    views = (raw, raw[0::2], raw[1::2])
+    lowered = [view.lower() for view in views]
+    hits: list[str] = []
+    for view in views:
+        if match := MACOS_HOME_PATTERN.search(view):
+            hits.append(f"a macOS home folder ({match.group().decode('ascii', 'replace')})")
+            break
+    for view in lowered:
+        match = next((found for found in WINDOWS_HOME_PATTERN.finditer(view)
+                      if found.start() > 0 and 0x61 <= view[found.start() - 1] <= 0x7A), None)
+        if match:
+            drive = chr(view[match.start() - 1])
+            hits.append(f"a Windows home folder ({drive}{match.group().decode('ascii', 'replace')})")
+            break
+    for name, markers in BUILD_PATH_MARKERS:
+        marker = next((marker for marker in markers if any(marker in view for view in lowered)), None)
+        if marker:
+            hits.append(f"{name} ({marker.decode('ascii')})")
+    for marker in local_markers:
+        if any(marker in view for view in lowered):
+            hits.append(f"this machine's folder {marker[:-1].decode('utf-8', 'replace')}")
+    return list(dict.fromkeys(hits))
+
+
+def scan_binary_paths(
+    paths: list[Path], notes: list[str] | None = None, *, build_paths: bool = True,
+    local_markers: list[bytes] | None = None,
+) -> list[str]:
     failures: list[str] = []
+    if build_paths and local_markers is None:
+        local_markers = local_build_paths()
     for path in paths:
         raw = path.read_bytes()
         data = raw.lower()
@@ -151,6 +214,8 @@ def scan_binary_paths(paths: list[Path], notes: list[str] | None = None) -> list
             variants = (marker, text.encode("utf-16le"), text.encode("utf-16be"))
             if any(variant in data for variant in variants):
                 failures.append(f"{path}: {text}")
+        if build_paths:
+            failures.extend(f"{path}: absolute build path, {hit}" for hit in build_path_hits(raw, local_markers or []))
         for provider in telemetry_group_providers(raw):
             if provider == ORT_TELEMETRY_PROVIDER:
                 failures.append(
@@ -162,9 +227,9 @@ def scan_binary_paths(paths: list[Path], notes: list[str] | None = None) -> list
     return failures
 
 
-def scan(paths: list[Path]) -> list[str]:
+def scan(paths: list[Path], *, build_paths: bool = True, local_markers: list[bytes] | None = None) -> list[str]:
     binaries, failures = resolve_binary_paths(paths)
-    failures.extend(scan_binary_paths(binaries))
+    failures.extend(scan_binary_paths(binaries, build_paths=build_paths, local_markers=local_markers))
     return failures
 
 
@@ -213,24 +278,27 @@ def main() -> int:
     parser.add_argument("binary", nargs="*", type=Path)
     parser.add_argument("--ort-runtime", action="append", default=[], type=Path, metavar="LIB",
                         help="also load this ONNX Runtime library with FileID's settings and fail on any telemetry state")
+    parser.add_argument("--allow-build-paths", action="store_true",
+                        help="skip the absolute-build-path check (debug builds, which never ship)")
     args = parser.parse_args()
     if not args.binary and not args.ort_runtime:
         parser.error("nothing to check")
 
     binaries, failures = resolve_binary_paths(args.binary + args.ort_runtime)
     notes: list[str] = []
-    failures.extend(scan_binary_paths(binaries, notes))
+    failures.extend(scan_binary_paths(binaries, notes, build_paths=not args.allow_build_paths))
     for library in args.ort_runtime:
         failures.extend(check_ort_runtime(library))
     for note in notes:
         print(f"Note: {note}")
     if failures:
-        print("Telemetry markers found in shipped binaries:")
+        print("Telemetry markers or build paths found in shipped binaries:")
         for failure in failures:
             print(f"  {failure}")
         return 1
     checked = f" (+{len(args.ort_runtime)} ONNX Runtime load check(s))" if args.ort_runtime else ""
-    print(f"Privacy scan clean: {len(binaries)} binary/binaries{checked}")
+    paths = " (build paths not checked)" if args.allow_build_paths else ""
+    print(f"Privacy scan clean: {len(binaries)} binary/binaries{checked}{paths}")
     return 0
 
 

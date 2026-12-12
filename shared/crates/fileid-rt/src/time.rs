@@ -179,13 +179,6 @@ impl Sleep {
         self.deadline
     }
 
-    pub fn is_elapsed(&self) -> bool {
-        self.entry
-            .as_ref()
-            .is_some_and(|entry| entry.fired.load(Ordering::Acquire))
-            || Instant::now() >= self.deadline
-    }
-
     pub fn reset(&mut self, deadline: Instant) {
         self.abandon();
         self.deadline = deadline;
@@ -349,14 +342,6 @@ pub fn interval_at(start: Instant, period: Duration) -> Interval {
 impl Interval {
     pub fn set_missed_tick_behavior(&mut self, behavior: MissedTickBehavior) {
         self.behavior = behavior;
-    }
-
-    pub fn missed_tick_behavior(&self) -> MissedTickBehavior {
-        self.behavior
-    }
-
-    pub fn period(&self) -> Duration {
-        self.period
     }
 
     pub fn reset(&mut self) {

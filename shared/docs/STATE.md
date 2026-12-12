@@ -1,5 +1,287 @@
 # FileID — State
 
+## 2026-12-11 — Dynamic offline check on macOS: no network attempt in any flow (`agent/offline-check`)
+
+- **What.** New `shared/scripts/check_offline_capture.py` (stdlib, macOS only). It runs the release engine, `fileid` and `fileid-tui` under `sandbox-exec` with every network-outbound and network-bind denied and tagged per run and phase for the unified log. A connection over IP or to the DNS resolver also sends SIGKILL, because the kernel drops reports (see `DECISIONS.md`). An HTTP(S) proxy recorder on 127.0.0.1 names every HTTP destination and forwards nothing. Controls before and after the flows (curl denied and logged, curl killed, curl recorded through the proxy, the engine's own download without the proxy killed) fail the run with exit 2 if the profile is not enforced. How to run it: `PRIVACY.md` "Offline check (macOS)".
+- **Result** (release builds of `07958b28d` with the remap config; 311 files copied from Adlon with `ditto --norsrc --noextattr --noacl`, plus 40 clones in a loose folder for Organize; scratch copies of every fileid-nn model; load 7–34):
+  - Shared engine + CLI + TUI: 58 of 58 steps, PASS. Cold scan with models 351 files in 63 s, 13 people from 257 faces, semantic and similar search, People rename/merge/revert, Cleanup, Moments (refused: no GStreamer), Deep Analyze and Chat (no VLM/LLM: refused or rule-based), 20 renames there and back, File Tools JPEG export/undo and remux, Organize 40 moves applied and undone, Settings-style commands, wipe; CLI scan, `scan --models`, search, similar, info, people, dedupe, restructure plan and `--apply`; TUI every tab, search and a folder-browser scan (351 files). No process killed, no denial, no recorder hit outside the install phase.
+  - App-hosted `fileidd` (`--features apple-adapters`, `FileIDAppleKit` release, stripped, ad-hoc signed in a minimal bundle): 38 of 38 engine steps, PASS (cold scan 160 s with Vision and the Apple decoders, 19 people).
+  - Installs into an empty models folder (`fileid models download mobileclip_s2`, `prewarmModel`, TUI `D` then `y`): every attempt went to `huggingface.co:443` (18 from the plain run, 6 from `fileidd`); the recorder's 403 ends each after its retries (21 s).
+  - `--log-only` run of the plain build (processes kept alive, every logged attempt listed): 58 of 58 steps, PASS, no flow denial; the control engine's DNS lookup without the proxy was logged under its run-unique name, so the log path works too.
+- **Found while building it, not a product issue.** On this macOS the sandbox's unix-socket rules fire on `link()` and `rename()` into a matching folder (the call still succeeds): a tripwire on every unix-socket rule killed the engine in the File Tools export (stage file, hard link). The tripwire now covers IP sockets and the DNS resolver's socket only; the export makes no IP or DNS attempt with either profile.
+- **Not covered.** The SwiftUI app process; Deep Analyze and Chat with an installed VLM or LLM (no GGUF or MLX weights on this Mac); `trashFiles` (real Trash is off limits; the release build has no test Trash root); Windows and Linux. Not wired into CI (see `NEXT.md`).
+- **Checks.** AGENT_RULES gates pass (`check_runtime_egress`, `check_current_docs`, `gen_ipc_dtos --check`, `check_catalog_schema`, `check_model_license_policy`, `gen_model_manifest --check`, `check_workflow_action_pins`, `check_bootstrap_supply_chain`; `check_binary_privacy` clean on the stripped engine, CLI, TUI, `fileidd` and `libFileIDAppleKit.dylib`). No product code, no digest-locked file and no dependency changed.
+
+## 2026-12-11 — Unit tests can no longer delete models outside the temp dir (coordinator)
+
+`agent/order-2` found that `face_grouping::tests::removal_deletes_model_files_in_both_layouts` deletes the face models wherever `paths::models_dir()` points. That emptied its scratch model copy while `FILEID_MODELS_DIR` was set for scans. The default path was never at risk, because in `cfg(test)` builds `paths::root()` and the default models folder are a per-process temp dir. In `cfg(test)` builds, `models_dir()` now honours `FILEID_MODELS_DIR` only under `std::env::temp_dir()`; release and app builds are unchanged. New test `unit_tests_ignore_a_models_override_outside_the_temp_dir`. Proof: the removal test, run with the override pointed at a canary folder in the session scratchpad (outside `$TMPDIR`), left the folder untouched. The owner's Models folder was last modified 2026-12-07.
+## 2026-12-11 — Smoke test of today's main: a scan that never finished, fixed; CLI search misses accented names, fixed (`agent/e2e-main`)
+
+- **What ran.** Release engine and `fileid` CLI (remap config), base `68d95ccb9`, later merged with `e084c9dac` (#436). Scratch copy of 1,834 Adlon files (`ditto --norsrc --noextattr --noacl`, 9.6 GB: 567 JPEG, 257 HEIC, 291 PNG incl. 16-bit, palette and 2 interlaced, 78 ARW, 5 DNG, 9 TIFF, 90 videos in 7 containers, 99 PDF, 160 Office files, 21 zips, 53 audio files, odd names) plus 69 files made on the copy: 14 synthetic PNGs (1/4/8/16-bit, grey, palette, RGB(A), plain and Adam7), 20 corrupt or truncated files (JPEG, HEIC, PNG, ARW, DNG, MP4, MOV, PDF, zip, docx, MP3, zero-byte, random bytes, a 60,000² PNG header), 12 odd names (emoji, Arabic, Japanese, NFD, leading dash, trailing space, quotes, `%`/`#`, 200-char, newline, RTL override), a 12-level deep folder and 17 exact copies. Scans with no models and with every fileid-nn model (YuNet, SFace, Face Mesh, CLIP, CLIP text, RAM++, BGE).
+- **Bug fixed: a scan with RAM++ on the CPU could hang forever at the end.** `PredecodeBudget::acquire` clamped a request to the capacity once, before waiting. A decoder waiting for a whole-budget reservation (an image of unknown format, or a header over the budget) when the first worker loaded RAM++ and lowered the read-ahead from 768 to 512 MB (`d69c1294e`, in #429) kept asking for 768 MB, so the last files never decoded and `scanComplete` never came. Found on the 1,903-file copy (1,873 done, engine idle at 0% CPU, two decoders parked in `acquire`). Minimal repro: 30 camera JPEGs over 8 MB plus 6 files of random bytes named `.png`, with models: 3 of 3 runs on main stop at 31 of 36 files; with the fix 3 of 3 finish in about 10 s. The request is now clamped on every pass. Regression test `a_whole_budget_request_waiting_when_the_capacity_drops_is_admitted_at_the_new_capacity` fails without the fix. Stripped engine 13,566,128 → 13,566,128 B (`__text` unchanged).
+- **Bug fixed: `fileid search Café` missed `Café` stored decomposed** (and the reverse). The filename fallback compared the raw query with `lower(path_text)`; it now compares the NFC query with `path_search`, as the TUI does. Stripped CLI 5,639,088 → 5,639,088 B (`__text` +192 B).
+- **Passed.**
+  - Scans: no-model cold scan 1,875 catalogued in 18.4 s, peak 871 MB; unchanged rescan 0.1 s; rescan after 15 adds, 8 edits, 3 date changes, 8 deletes, 9 renames/moves and a folder rename: catalog equals the disk (deleted rows soft-hidden as designed), integrity and foreign keys clean. Models scan: catalog (files, tags, CLIP vectors, face prints, document text) identical to the pre-#429 engine's; Adam7 PNGs hash like their plain twins; models and no-model phashes equal. #436 (16-bit PNG) gave identical catalogs on the 291 PNGs with and without models.
+  - Full models scan of the 1,875 files, one back-to-back pair at load 6–28 (`phys_footprint` incl. HEIC workers): pre-#429 engine 395.7 s, peak 4,831 MB; today's main with the fix 372.8 s, peak 4,138 MB. CLI `scan --models` (engine spawn, then clustering), `people`, `search --similar`, `info`, `dedupe` and `models list` work.
+  - Flows over IPC: keyword, tag, semantic (CLIP text), similar-image and chat search (`useModel: false`); People (38 persons from 847 faces, rename, merge, revert merge, review queue); look-alikes (44 groups), auto take groups, take-grouping job, scores, goal ranking; proposed names with RAW+JPEG companions, `renameFiles` there and back (a newline is refused as a new name); Restructure plan/apply/undo on a 442-file messy copy (434 moves; bytes, names, dates and catalog restored exactly, no empty folders left), and CLI `restructure --apply` undone by the engine, also exact; File Tools JPEG/PNG photo export, MP4/MOV/MKV/M4V remux and AAC audio with undo, clean refusals for proxy (no GStreamer), non-AAC audio and truncated videos; Deep Analyze and Chat with an uninstalled VLM refuse cleanly; Moments refuses cleanly without GStreamer.
+  - Model installs with the network denied (`sandbox-exec`): `prewarmModel` for a VLM, CLIP and the face models fails after 21 s with `model_download_failed` and leaves no files; face models are refused before the note is accepted; `cancelPrewarm` stops in 3 s; CLI `models download` exits 1 after 21 s.
+  - Cancel at 5 s stops in 0.2 s and the next scan finishes the rest; SIGKILL at 60 s of a models scan (232 rows written), restart in under 1 s, the resumed scan ends with the clean scan's counts and a clean `integrity_check`; no HEIC worker left behind. Two engines on one catalog: 33 searches and health checks during a full rescan, no error, no `database is locked`.
+  - Conformance: plain 127 pass, 38 skip (app-hosted or VLM cases), also on the merged binary; app-hosted `test-trash-root` build 162 pass, 3 skip (need Qwen3-VL). `scan_assertions.py` GREEN after face clustering. `check_catalog_index_jobs.py` passes.
+- **Found, not fixed** (in `NEXT.md`): CLI `restructure` ignores the respect stage (1,875 moves where the app plans none); a rename plus a copy before a rescan gives the original's row to the copy; HEIC panoramas over 50 MP and CFA-only DNGs fail as unreadable; File Tools' error for HEIC/ARW/DNG photo export; `command_decode_failed` carries no `commandID`. None is a regression: the pre-#429 engine behaves the same.
+- **Checks.** Engine fmt, clippy (plain, `apple-adapters`, `x86_64-apple-darwin`; CI flags), `cargo test --all-targets` (2,240 + 4 + 2 passed); CLI fmt, clippy (also x86_64), tests (63 + 26); TUI fmt and clippy; gates (`check_runtime_egress`, `check_current_docs`, `gen_ipc_dtos --check`, `check_catalog_schema`, `check_model_license_policy`, `gen_model_manifest --check`, `check_workflow_action_pins`, `check_bootstrap_supply_chain`, `check_binary_privacy` on the stripped engine and CLI). No digest-locked file changed.
+
+## 2026-12-11 — Cleanup pass 3: cleanup-2's leftovers removed, nothing else changed (`agent/cleanup-3`)
+
+- **Removed.**
+  - fileid-rt `process.rs`: `Command::as_std`, `as_std_mut`, `env_clear` (no caller in the engine, CLI, TUI, GTK app, `shared/bench` or any shared crate).
+  - `real_data_validation.py`: the `--ort-dylib-path` option, the `onnxruntime.dll` pick-up beside the engine and the summary's `ortDylibPath`/`ortInsideIsolatedRuntime` fields. The engine never reads `ORT_DYLIB_PATH`; the harness still strips an inherited one. Nothing passed the option.
+  - Engine `util::read_only::require_writable_under` (test-only). Its test was the only coverage of `resolved()`'s dangling-symlink refusal; the new test calls `resolved()` directly (missing tails, a link to an existing folder, dangling file and directory links) and the production path through `require_source_mutation`.
+  - fileid-llm accessors with no caller anywhere: `Batch::kv_bytes`, `Sequence::kv_bytes`, `Model::kv_bytes`, `Model::vulkan_resident_bytes`, `Backend::resident_bytes`, `GpuModel::head_format`/`resident_bytes` (Vulkan), `MetalModel::device_name`/`resident_bytes`, Metal `Device::name` (and the field and its `name` message), Metal `Buffer::len`, `TiledKv::len/is_empty`, `prefix_cache_enabled`, `DeviceInfo::is_cpu`, `SiglipConfig::tokens`, then `KvCache::bytes` (its test now checks the buffers' lengths).
+  - fileid-video: `Cursor::position/rest`, `BoundedReader::read_u32_be_at` (its tests use `read_array_at`), opus `Decoder::channels`, vorbis `Decoder::reset`, `MatroskaFile::track`, VP8 predict `above`.
+- **Comments.** `iterate.sh` no longer names the gitignored `iterate_truenas.sh`; `CLIPTokenizer.swift` names the manifest entries the CLIP vocab comes from instead of the deleted `fetch_clip_vocab.sh`.
+- **Kept, with reason.**
+  - `gpuExecutionProviderOverride` is live, not dead: the engine's `models::runtime::user_forced_cpu()` reads it from `app-settings.json`, and the WinUI "CPU only" choice moves Describe Files and Chat (llama.cpp and the in-process VLM) to the CPU. It was never in the IPC schema or the Swift app; GTK only preserves it as an unknown key (its test uses it as the example). Nothing removed. The WinUI allow-list still accepts the old provider names on purpose so saved files round-trip.
+  - Metal `gpu_seconds` (removing it means removing the command-buffer timing it reads); `KvCache::is_empty`, `Sequence::is_empty` and `BoundedReader::is_empty` (clippy's `len_without_is_empty`); test-used items (`Pcm::frames`, mp3 `decode_packet`, VP8 `Decoder::decode`, the Matroska muxer, `vulkan_device`); `NEW_4X4` (names the fourth VP8 split mode).
+  - No agent branch has commits on fileid-llm or fileid-video beyond `agent/integrate-16`. The `llm6-gemma3` worktree has 9-day-old uncommitted edits in `vision/image.rs` and `vision/siglip.rs`; they do not touch `SiglipConfig::tokens`.
+- **Digest-locked files** (refreshed; each change only deletes code or edits a comment, adding no URL, socket, HTTP client or process launch): `shared/crates/fileid-rt/src/process.rs` and `CLIPTokenizer.swift` in `check_runtime_egress.py`; `platforms/apple/scripts/iterate.sh` in `check_bootstrap_supply_chain.py` and its test.
+- **Size.** Stripped release `FileIDEngine` (remap config, Apple Silicon) 13,539,184 → 13,539,184 B: none of the removed code was linked.
+- **Checks.** Engine fmt, clippy (plain and `apple-adapters`, CI flags), `cargo test --all-targets` (2,245 passed), `cargo check --features own-llm` (one unused-import warning in `models/own_llm.rs`, already on the base); CLI and TUI fmt, clippy, build; GTK app `cargo check --all-targets`; fileid-rt, fileid-llm (plain and `metal`) and fileid-video fmt, clippy `-D warnings` and tests; fileid-image check; `swift build --target FileIDShared`; `real_data_validation.py --help`; `test_check_runtime_egress` and `test_check_bootstrap_supply_chain`; all AGENT_RULES gates plus `check_release_licence_scope.py` and `check_app_command_coverage.py`; privacy scan of the stripped engine. Two fileid-video tests (`vp8_inter`, `vp8_pixels`) hit the reader's wall-clock deadline in debug builds at load 28–36; they fail the same way on the base and pass in release.
+## 2026-12-11 — People and Organize Folders no longer depend on scan finish order (`agent/order-2`)
+- **Cause.** File and face ids follow the order a scan finishes files. Face clustering read faces by id, pass 2 moves centroids face by face, and representative, merge and person-numbering ties fell to the lower id. The Organize planner read files by id, and its greedy clustering, folder numbering and "name (2).jpg" suffixes follow input order.
+- **People.** `run_portable` sorts faces by (path, box, id) and runs every grouping stage on each face's rank in that order, then restores real ids before writing; `face_clustering_mac` sorts its rows and snapshots the same way and orders protected-partition members by dense index. A person whose representative is gone gets the best face, then path, box, id (`person_counts::REPRESENTATIVE_FALLBACK`, shared by the scan writer, the mac path and revert-merge). `GROUPING_RULES` is `grouping-rules-3`, so libraries regroup once.
+- **Organize.** The engine loads plan files by id and sorts them by path bytes in memory (`into_path_order`); the large-library spool outputs by source path; the respect stage orders loose files by path. The CLI (streams chunks) and TUI (caps rows) read `PLAN_FILES_BY_PATH_SQL`.
+- **Proof.** Unit tests feed the same faces or files with ids forward, reversed and 8 seeded shuffles (portable and mac face grouping, in-memory and large-library plans) and require identical output; all four fail on base. Ten scans of a 450-file Adlon copy (492 faces, 9 people) at decode threads 1–16 and default: base gave 10 different people dumps (6 person-id layouts, 2 representatives, 10 centroid sets) and 10 different plans; branch gave one of each. Membership and moves (ignoring suffixes) equal base. People eval: identical scores (B3F1 0.540, merges queue 5/14). Naming every person on a base-built catalog and regrouping with the branch kept all 9 ids and face sets.
+- **Cost.** Alternating pairs on synthetic catalogs built from the scan: 45,000 files / 49,200 faces, 10 pairs, load 2.8–3.4: clustering 3,925 → 3,828 ms, plan 803 → 778 ms (lower 10/10 and 8/10); 18,000 files, 12 pairs, load 3.4–5.4: 893 → 871 ms and 323.5 → 320.8 ms. Stripped engine 13,566,128 → 13,566,176 B.
+- **Checks.** Engine fmt, clippy (plain, `apple-adapters`, `x86_64-apple-darwin`; CI flags), `cargo test --all-targets` (2,252 passed); CLI and TUI fmt, clippy (host and x86_64), tests; AGENT_RULES gates. Digests refreshed: `commands/restructure.rs` (path-order call, spool ORDER BY, test module) and `commands/trash.rs` (test schema only); no URL, socket, HTTP client or process launch added.
+
+## 2026-12-11 — Related-take grouping no longer depends on scan finish order (`agent/take-order`)
+- **Cause.** `take_grouping` read files `ORDER BY f.id`, kept the lowest id per content hash and sorted each capture session by time then id; `cluster` is greedy and anchors each group on its first member. File ids follow the order files finish scanning, so files with one capture time (RAW+JPEG pairs, folders copied without EXIF, duplicate copies) changed order between scans, and with it anchors, members and stored similarity.
+- **Change.** Sessions sort by capture time, then path, then id (paths are unique, so id never decides); the content dedup keeps the earliest, then first-by-path copy. Same bug fixed where it was cheap: `catalog_take_suggestions` (Find related tries) and `catalog_take_auto` (auto take groups: query order, kept copy, shot primary and shot order) break ties on path; the Cleanup duplicate keeper breaks its last tie on path; look-alike anchors break count ties on the hash value instead of the smallest id. Face clustering and Organize Folders have the same dependence and are left in `NEXT.md`.
+- **Proof.** New unit test inserts 12 files (tied times, a duplicate pair, same-name files from two cameras, RAW+JPEG) with ids in forward, reversed and 8 seeded-shuffle orders and requires identical proposals and shot primaries; it fails on base. Look-alike anchors and the duplicate keeper have their own id-swap tests.
+- **Scans** (447-file copy of Adlon folders: the 289-file mixed set plus 140 burst JPEGs and 18 ARWs of a baseball game; CLIP only; scratch model copies; `FILEID_DECODE_THREADS` 1–16 and default, load 5–67): base gave 2 different `take_proposals` dumps in 13 scans (4 and 9; the RAW+JPEG burst's similarity 0.9695 or 0.9709 by which file anchored); branch gave 1 dump in 12 scans. Against base: 28 groups and 194 files against 27 and 193. Two differences, both order artifacts: the burst group's similarity is always 0.9709 (the JPEG anchors), and a folder of 24 files with one shared timestamp now anchors on the first path, so its 8-file group became 7 + 2 files.
+- **Cost.** Full regroup of a 75,200-file synthetic catalog (the scan's catalog copied 200 times), 15 alternating reps each, load 4–9: median 2,410 ms base, 2,359 ms branch. Stripped engine 13,555,688 B both (`__text` −384 B).
+- **Checks.** Engine fmt, clippy (plain and `apple-adapters`, CI flags), `cargo test --all-targets`; AGENT_RULES gates. No digest-locked file touched.
+
+## 2026-12-11 — Cleanup pass: dead public API removed, stale doc references fixed, nothing else changed (`agent/cleanup-2`)
+
+- **How dead code was found.** A scratch copy of the engine with every `pub` item made `pub(crate)` (entry points kept), checked on macOS plain and `apple-adapters`, lib and `cfg(test)`; each flagged item was then searched for in the CLI, TUI, GTK app, `shared/bench`, the engine's tests, benches and examples, and under Windows/Linux `cfg`s. The shared crates had the same treatment, downgrading only items no other file names.
+- **Removed.** Engine: `TwinRegistry::len/is_empty`, `util::sync::Condvar::notify_one`, the never-read `Trained.validation`, an orphaned blake3 comment in `Cargo.toml`. fileid-rt: 16 unused tokio-shaped methods (`into_std`, `shutdown_background`, `blocking_lock`, watch/mpsc `same_channel`, `max_capacity`, `num_permits`, `is_elapsed`, `Interval::period`, …). fileid-sqlite: `flush_prepared_statement_cache`, `get_unwrap`, `get_ref_unwrap`, `as_*_or_null`. fileid-json: `to_writer_pretty`, `Value::is_boolean/is_array/as_null`. fileid-nn: `onnx::parse_model_file`. fileid-zip tests: an unused-import workaround.
+- **Docs.** Current docs that still said ONNX models run on tract (SHIP, TEST, PRIVACY, ARCHITECTURE, LICENSES, the Windows CLAUDE.md, the IPC README), that rusqlite stays third party (OWNED-STACK), or that pointed at deleted Swift engine sources (ARCHITECTURE, CHAT, RESTRUCTURE, BUGS) or a nonexistent `shell/trash_linux.rs` (Linux CLAUDE.md) now match the tree. Log entries were not touched.
+- **Checked and kept.** No tracked sync-conflict copies or OS junk: the three `* 1.svg`/`* 2.svg` files in `FileID.icon` are Icon Composer layers named in `icon.json`. Scripts with no reference outside the logs (`audit_onhw.ps1`, `perf_bench.ps1`, `enable-crash-dumps.ps1`, the `stage-real-data-sandbox.ps1` harness, `e2e/crash_safety.py`, `test_benchmark_catalog_search.py`) still match the engine and are kept as on-hardware or manual harnesses. Every `[features]` entry and dev-dependency is used.
+- **Left on purpose.** `util::read_only::require_writable_under` is test-only since 44bd80fd4, but its test is the only coverage of the dangling-symlink refusal in `resolved()`. Test-only helpers (`Tagger::new`, `identity_clustering::cluster`, `would_enable`, …) stay. fileid-llm and fileid-video unused accessors stay (active lanes). Digest-locked files were not edited (fileid-rt `process.rs` has three unused methods; `iterate.sh` and `CLIPTokenizer.swift` comments name scripts that are not in the repo). `real_data_validation.py` still carries an `--ort-dylib-path` option and the WinUI/GTK settings a `gpuExecutionProviderOverride` key; neither app builds here.
+- **Size.** Stripped release `FileIDEngine` (remap config, Apple Silicon) 13,566,112 → 13,566,112 B: the removed code was never linked.
+- **Checks.** Engine fmt, clippy (plain and `apple-adapters`, CI flags), `cargo test --all-targets` (2,238 passed); CLI and TUI fmt, clippy, build; fileid-rt, fileid-sqlite, fileid-json, fileid-nn, fileid-zip fmt, clippy `-D warnings` and tests; all AGENT_RULES gates plus `check_release_licence_scope.py`, `check_app_command_coverage.py`, `gen_third_party_notices.py --check`; privacy scan of the stripped engine.
+## 2026-12-11 — PNG full decode faster than before hash-only-more for every type; 16-bit −13% instructions, palette −73% (`agent/png16`)
+
+- **Follow-up against main (`a74947eee`, which contains hash-only-more).** The branch was rebased onto main. Frames had used the whole inflate buffer, which left the RGBA8 group decode peak 15 MB above main. 8-bit frames now go back to main's layout: each whole row is appended to an exactly sized frame and unfiltered there.
+  - Engine scan **with models** of a scratch copy of Adlon `Family Media/Photos/2023/Screenshots` (203 RGBA8 PNGs). `scan3.py` `phys_footprint` peak; 6 alternating rounds; load 26–87; medians:
+
+    | engine | peak MB | wall s | user s | sys s |
+    |---|---:|---:|---:|---:|
+    | main | 2,669 | 125.4 | 509.6 | 10.5 |
+    | branch, frames in the inflate buffer | 2,687 | 128.5 | 512.5 | 12.0 |
+    | branch, frames copied out (shipped) | 2,706 | 122.6 | 509.0 | 11.4 |
+
+    These differences are noise. The peak of a single engine ranged over 300 MB (main 2,634–2,945), from model arenas and timing. No variant beats main on all four, and none is reliably worse.
+  - The decode harness on the same files and on the Adlon groups settles it (5 alternating rounds, load 40–69, medians; main / in-buffer / copied out):
+
+    | | main | in buffer | copied out |
+    |---|---:|---:|---:|
+    | 979 RGBA8: instructions / cycles | 30.61G / 13.76G | 27.81G / 11.94G | 27.42G / 11.89G |
+    | — peak | 467.8 MB | 482.9 | 468.0 |
+    | 305 RGB8: instructions / cycles | 14.48G / 5.74G | 14.52G / 5.70G | 14.45G / 5.71G |
+    | — peak | 478.6 MB | 476.8 | 479.2 |
+    | 203 scan files ×3: instructions / cycles / peak | 15.21G / 6.48G / 139.9 MB | 13.96G / 5.79G / 137.7 | 13.54G / 5.81G / 138.6 |
+
+    RGB8 peaks move ±2 MB between rounds. Frames are byte-identical for all three on the 1,284 group files, the 203 scan files and the 796 synthetic files. The sampled hash-only path is unchanged. Stripped engine: 13,539,176 B (main 13,539,184).
+
+- **Cause.** The 16-bit regression was not the row copy. `unfilter`'s generic Sub/Average/Paeth loops (bpp 1, 2, 6, 8) compiled to scalar code with a bounds check per byte, and the exact code depended on where LTO inlined it. The new call site made bpp 6 and 8 worse than in the old build. Measured by phase on one 16-bit RGB file (30 decodes): unfilter alone took 2.46G of 4.32G instructions.
+- **Changes** (`shared/crates/fileid-image/src/png.rs`, `shared/crates/fileid-zip/src/{lib,inflate}.rs`).
+  - One generic `by_pixel::<N>` for N = 1, 2, 3, 4, 6, 8 replaces the per-bpp code and the SWAR helpers. Each byte is stored as it is made, which gave the fewest instructions for every N.
+  - `fileid_zip::inflate_with` replaces `inflate_to`. The sink may rewrite output the decoder no longer reads and says how much it still needs. Rows are unfiltered in place in the inflate buffer, so there is no copy into a row buffer. Sliding images hold the 32 KiB window plus two rows. Frames (8-bit grey/RGB(A), not interlaced) were first unfiltered in one whole-stream buffer. The follow-up above returned them to main's copy-out layout.
+  - `Inflater::run` is `#[inline(never)]`. Inlined into `inflate_with` and its sink, decoding ran 14% more instructions. Whole-buffer `inflate` also gains (1.32 → 1.20G on one stream). Archive reads are unchanged: `run` was already out of line there.
+  - 8-bit palette rows expand by whole pixels. The old per-pixel copy of variable length was a `memcpy` call per pixel.
+- **Measured** (M1 Pro; release harness with fat LTO over Adlon copies; 5 alternating rounds, load 3.2–10.4; medians; old = `0bdc4fed2`, base = `f5d6eaccc`):
+
+  | | old | base | branch |
+  |---|---:|---:|---:|
+  | 117 16-bit PNGs: instructions / cycles | 14.89G / 5.84G | 14.23G / 5.78G | 12.98G / 5.47G |
+  | — wall / user / peak | 1.86 s / 1.79 s / 150 MB | 1.85 / 1.79 / 129 | 1.74 / 1.68 / 128 |
+  | 305 8-bit RGB: instructions / cycles / wall | 15.47G / 5.61G / 1.77 s | 14.46G / 5.57G / 1.79 | 14.51G / 5.57G / 1.77 |
+  | 979 8-bit RGBA: instructions / cycles / wall | 32.56G / 13.52G / 4.23 s | 30.46G / 13.30G / 4.16 | 27.74G / 11.61G / 3.62 |
+  | 13 palette ×5: instructions / cycles / wall | 2.38G / 0.62G / 0.19 s | 2.39G / 0.62G / 0.19 | 0.64G / 0.15G / 0.04 |
+  | 2 interlaced ×50: instructions / cycles | 1.37G / 0.37G | 0.84G / 0.25G | 0.82G / 0.24G |
+
+  - The branch has fewer instructions and cycles than old in 5 of 5 rounds for every group and for each of 16 synthetic 640×480 types (grey 1/4/8/16-bit, grey+alpha 8/16, 16-bit RGB with tRNS, palette 4/8-bit, Adam7 RGB/RGBA/grey/palette; 20 decodes each): −5% (8-bit grey with tRNS) to −60% (palette with tRNS).
+  - Per file (1,300 frame-path files, one decode in a fresh process): peak equal to old, within one or two 16 KiB pages (base was +304 KB median, from its 288 KiB window). Group peaks follow malloc's cache: 8-bit RGB 473.7 vs 473.6 MB, RGBA 480.6 vs 480.6 (base 477.2 and 465.6).
+  - Hash-only sampled path, base → branch: 16-bit 12.81 → 11.55G instructions, RGBA 30.43 → 26.10G, RGB 14.30 → 13.92G. Cycles and wall are lower in 5/5 rounds, and peak is equal.
+  - Stripped engine 13,539,192 → 13,539,184 B (`__text` +896 B, inside the page).
+- **Same results.** New frames are byte-identical to the old decoder on all 1,461 Adlon PNG copies (45 non-PNGs are refused alike) and 796 synthetic files covering every colour type, bit depth, tRNS and Adam7. 15,300 mutated files give the same frame or the same error as old. Sampled outputs are identical to base's for all of them.
+- **Checks.** fileid-image and fileid-zip tests (release and debug), clippy, fmt; engine clippy (plain, `apple-adapters`), fmt, `cargo test --all-targets` (2,245 passed, 31 ignored); release gates; privacy scan of the stripped engine.
+
+## 2026-12-11 — PNG and HEIC in hash-only scans: phone-folder peak −58%, wall −29% (`agent/hash-only-more`)
+
+- **Changes.**
+  - `fileid_zip::inflate_to` inflates through a 288 KiB window and hands each piece of output to a callback.
+  - `fileid_image::decode_png_samples` streams the PNG two rows at a time and keeps only the requested pixels. It accepts and refuses exactly what `decode` does, with the same errors.
+  - `png::decode` streams too, through the same row loop. Rows of 8-bit grey/RGB(A) images that are not interlaced are unfiltered in place in the frame, so the inflated stream is never held whole.
+  - HEIC on macOS: the worker takes a grid request (bit 31 of the path length) and replies with the 72 sampled pixels. ImageIO draws each sampled row into a one-row context, cleared to zeros first, because a drawing blends with what is underneath. That blending showed up as a different hash on one alpha HEIC until rows were cleared.
+  - `decode_image_phash_with` now returns a hash and an empty frame for an upright PNG and, on macOS, a HEIC.
+  - `shell::ocr::READS_PIXELS` is false on macOS and Linux, where `recognize` is a stub. `ocr_gate` no longer forces whole-frame decodes of screenshots there.
+- **Measured** (M1 Pro; isolated scans of Adlon copies, no models; alternating pairs; `phys_footprint` peak includes HEIC workers):
+
+  | | base (main 0bdc4fed2) | branch |
+  |---|---:|---:|
+  | phone folder (765 files: 477 HEIC, 230 PNG), 7 pairs (load 2.6–12.7): peak, median | 1,898 MB | 802 MB (lower 7/7) |
+  | — engine-only peak, median | 876 MB | 232 MB (lower 7/7) |
+  | — wall, median | 57.06 s | 40.67 s (lower 7/7) |
+  | — user CPU, median | 3.31 s | 2.47 s (lower 6/7; +0.21 s in one, worse) |
+  | — system CPU, median | 5.63 s | 1.02 s (lower 7/7) |
+  | ARW folder (723 files), 7 pairs (load 3.7–12.7): peak, median | 162 MB | 162 MB (lower 3/7, higher 4/7 by 3–26 MB) |
+  | — wall / user / system, median | 3.01 / 26.94 / 0.76 s | 2.98 / 26.93 / 0.77 s (noise both ways) |
+  | Engine, stripped | 14,167,256 B | 14,167,256 B (`__text` +1,984 B, inside the page slack) |
+
+  The ARW folder decodes only JPEGs, which this branch does not touch.
+- **Full PNG decode** (no scan path without models uses it now). Measured with an old/new harness, 3 runs each:
+  - 230 phone PNGs: wall and user equal; instructions 16.55G against 16.57–16.60G.
+  - 13 palette PNGs: wall and user equal; instructions +0.6%.
+  - 117 16-bit PNGs: wall 1.90 s for both. Peak is 116 MB against 147 MB, but instructions are +3.4% (16.76G against 16.21G) and user CPU is +0.01 s (worse). The cost is the copy from the inflate window into the row, which the whole-buffer inflate avoided.
+- **Same results.**
+  - All 1,461 Adlon PNGs and 313 synthetic variants (interlaced, palette, 1–16-bit grey, tRNS, 16-bit alpha): new frames are equal to the old decoder's, and the samples are equal to the frame's pixels.
+  - Fuzzing (about 11,000 mutated files): every file is accepted or refused alike, with the same error. The exception is a broken signature, which the engine never sends to the PNG decoder.
+  - All 3,456 Adlon HEICs: the worker's grid is equal to its frame's pixels at the grid.
+  - Catalog dumps are identical for the phone folder, all PNGs, all HEICs (3,452 hashes) and every benchmark scan.
+- **Not done.** RAW preview reads already reserve a power-of-two size class and touch only the preview's length. Sizing them exactly would leave blocks of every size in malloc's large cache, which is what `read_head` avoids. A per-worker buffer would hold the same 8 MiB a worker and save only the zero-fill. Neither lowers the peak, and there was no `__TEXT` room for the code.
+## 2026-12-11 — Scan with models: a worker frees its frame once the faces are done, peak footprint −167 MB, outputs identical (`agent/model-frames`)
+
+- **Where the frames were** (scratch build counting frame bytes per stage every 50 ms, plain engine, 289-file Adlon copy, every fileid-nn model, load about 60). At the scan's eight highest footprint samples the read-ahead budget held 472–507 MB of frames. Of those, 4–6 workers held 81–121 MB past the face stage, waiting for the CLIP batch or a RAM++ session; 2–4 workers held 36–81 MB waiting for the face stage; the other 300–350 MB was queued or being decoded. Only the faces need the whole frame after the decoder: YuNet's 640 input, and the SFace crops, which are cut at the detected landmarks. CLIP (224) and RAM++ (384) read it only to resize, and the inline OCR reads it only on Windows (`shell::ocr` returns empty text elsewhere).
+- **Change** (`pipeline/tagging.rs`, `models/ram_plus.rs`). Right after the face stage a worker cuts the CLIP 224 input and RAM++'s 384 input (`RamPlusTagger::checked_input`; the ImageNet normalization, `tensor_of_input`, still runs just before the RAM++ permit) and drops the frame, except on Windows for an image whose OCR may still run. The predecode reservation is kept until the file is done, so the decoders are admitted exactly as before.
+- **Measured** (M1 Pro, `phys_footprint` from `time -l`, alternating pairs, base `origin/main` f7b27aa47):
+
+  | 18 pairs, load 4–18 | base | branch |
+  |---|---:|---:|
+  | Peak footprint, median | 3,647 MB | 3,481 MB (lower 17/18) |
+  | Peak incl. HEIC workers, median | 3,991 MB | 3,826 MB (lower 16/18) |
+  | Wall, median | 65.1 s | 64.8 s (lower 13/18) |
+  | User CPU, median | 542.2 s | 541.4 s (lower 10/18) |
+  | System CPU, median | 8.4 s | 8.3 s (lower 10/18) |
+  | Instructions retired, median | 2,182.6 G | 2,182.1 G (lower 12/18) |
+  | Engine, stripped | 13,555,696 B | 13,555,688 B (−8 B) |
+
+  Under load 17–117 (16 more pairs while other agents ran) the peak was again lower (3,481 → 3,269 MB, 13/16), but user CPU was higher in 10 of 16 (median 539.0 → 546.0 s) and wall higher by median (121.4 → 127.7 s, though lower in 10/16). Instructions were not recorded in those runs; at load 4–18 they are equal or lower, so the difference is read as contention noise, not more work.
+- **Same results.** Catalog dumps (every table, ids mapped to paths, vectors hashed) of all 84 scans are identical outside `take_proposals`. `take_proposals` differed in 1 of 34 base scans and 5 of 34 branch scans (14–16 groups over the same 97 files): take grouping clusters greedily in file-id order, and file ids follow the order files finish, so it varies with timing (`NEXT.md`).
+- **Measured and dropped.** (b) Also releasing the frame's reservation and lowering the CPU-RAM++ read-ahead to 384 MB (8 pairs, load 14–117): peak −268 MB, wall lower 5/8, but user CPU higher in 6/8. (c) Cutting RAM++'s input before the face wait instead of after it (8 pairs, load 4–16): peak lower in only 5/8, user CPU higher in 6/8.
+- **Checks.** Engine fmt; clippy plain and `--features apple-adapters` with the CI flags; `cargo test --all-targets` (2,238 + 4 + 2 passed, 29 ignored); all nine AGENT_RULES gates (privacy scan on the stripped engine with `--allow-build-paths`, built without the remap). No digest-locked file changed.
+- **Not traced:** the Mac app's `fileidd` (Apple adapters: frames are CGImages in `tagging_mac.rs`), and Windows, where an image keeps its frame for the OCR.
+
+## 2026-12-11 — Engine binary 628 KB smaller from shared async and blocking scaffolding, no measured slowdown (`agent/size-audit-2`)
+
+- **Where the code was.** Unstripped release `FileIDEngine` (same build as shipped: engine directory, `remap-paths.sh` config), `nm -n` gaps, v0 names demangled with `c++filt`, grouped by function with generic arguments stripped. The largest duplicated families: `fileid-rt`'s per-future `TaskCell::run`/`cancel`/`abort`/waker code (64 copies, about 1.5 KB of scheduler each around the inlined poll) and `store` per output type (67); `spawn_blocking`'s job closure per closure type (151 shims, catch_unwind and context entry each); the gate-and-panic wrapper around every mutation (22 copies) and guarded handler (12); `ScanSession::run` and `analyze_file_scoped` compiled twice each (about 40 KB a copy); the whole `CommandPayload` encoder (38 KB) kept alive by one retry line. Details in `DECISIONS.md`.
+- **Changes** (stripped bytes, system `strip`, default features, Apple Silicon, each on top of the one before):
+
+  | Change | Stripped engine | Δ |
+  |---|---:|---:|
+  | base (`origin/main` 0bdc4fed2) | 14,167,248 | |
+  | `fileid-rt` tasks generic over their output only (boxed `dyn Future`); blocking jobs share one runner | 13,968,928 | −198,320 |
+  | one `ScanSession::run` (shared no-op phase callback) and one deep-analyze path (`dyn FnMut` token callback) | 13,869,728 | −99,200 |
+  | mutations and guarded handlers share one compiled wrapper; the timed-out-files retry builds its line as a tree, so no `CommandPayload` encoder | 13,704,480 | −165,248 |
+  | blocking closures boxed once, jobs generic over their output only | 13,605,168 | −99,312 |
+  | one restructure apply loop (`dyn Iterator`), one `download_simple` (`dyn FnMut` progress), dispatcher preludes compiled once | 13,539,184 | −65,984 |
+  | **total** | **13,539,184** | **−628,064 (−4.4%)** |
+
+  `__text` 10,993,656 → 10,447,160 B, `__gcc_except_tab` 446,772 → 386,676 B, drop glue 643 → 579 KB.
+- **Speed** (M1 Pro, load 3.7–6.7 from other agents, base vs branch, alternating):
+  - Isolated scan of 281 Adlon files copied to scratch (JPEG, HEIC, PNG, ARW, PDF, Office, audio, video; no models), 10 pairs: wall 2.82 vs 2.76 s (branch faster in 8/10), user CPU 4.08 vs 4.08 s (≤ in 8/10), system 0.45 vs 0.45 s (≤ in 6/10), peak RSS 567 vs 570 MB median (≤ in 6/10; ranges 546–636 vs 540–592 MB, within noise).
+  - Startup to `ready`, 15 runs each in both orders: 23.5/23.5 ms vs 23.5/23.6 ms median.
+  - IPC round trips on the scanned catalog, 40 engine runs × 60 rounds each, per-run medians: `healthCheck` 0.028 vs 0.028 ms (≤ in 23/40), `listRoots` 0.381 vs 0.384 ms (≤ in 22/40), catalog `search` 3.661 vs 3.642 ms (≤ in 31/40), `applyTags` (a gated mutation) 0.219 vs 0.216 ms (≤ in 26/40).
+- **Same results.** Catalog dumps of all 20 scans are byte-identical.
+- **Not taken.** `opt-level = "s"` for `rustls` and `rustls-webpki`: −82 KB, but a loopback HTTPS download through `fileid-http` was 2–5% slower (2,151–2,208 vs 2,257–2,274 MiB/s, 3 pairs).
+- **Checks.** Engine clippy (plain, `apple-adapters`), fmt, `cargo test --all-targets` (2,238 passed; one source-contract test follows the deep-analyze guard into the boxed arm); `fileid-rt` and `fileid-http` tests and clippy; CLI and TUI build, clippy and fmt; release gates; privacy scan of the stripped engine; conformance against the stripped engine (127 pass, 38 skip). Reviewed digests refreshed for `server.rs`, `downloader.rs` and `restructure_apply.rs` (no URL, socket, HTTP client or process launch added).
+
+## 2026-12-11 — fileid-nn plans each shape's buffers: scan peak footprint −7%, RAM++ session −118 MB, outputs identical (`agent/nn-arena`)
+
+- **Changes** (`shared/crates/fileid-nn`: new `src/arena.rs`; `ops/mod.rs`, `ops/nn.rs`, `plan.rs`, `gemm/mod.rs`, `graph.rs`, `lib.rs`).
+  - **Buffer layout per plan.** When a plan is built, `Op::buffers` says where each step's output buffer comes from. That gives every buffer a lifetime interval, and `Layout::plan` packs the intervals longest first into slots shared by buffers never alive at once. A buffer takes the free slot let go of most recently.
+  - **Session buffers.** A session keeps one buffer per slot and reuses it without clearing. The free list is gone. A run that leaves the layout makes its plan allocate from then on; no model did.
+  - **Scratch.** The packing scratch of `Linear` and `Conv` is one buffer per session, and `gemm_a_in` packs `A` in 32 MB bands of rows.
+  - **Slots over 1 MiB are allocated one float past 2 MiB on macOS.** This fixed a BGE slowdown at 4×64 and 8 threads (see below).
+  - **Smaller code.** The profile report and `report_weights` use lists, not BTreeMap/HashMap.
+- **Scan** (plain engine, 289-file Adlon copy, every fileid-nn model; 12 alternating pairs, load 1.7–15; base `286306d31`):
+
+  | | base | branch |
+  |---|---:|---:|
+  | Peak footprint, median | 4,315 MB | 4,033 MB (lower 12/12) |
+  | Wall, median | 63.2 s | 63.4 s (lower 6/12) |
+  | User CPU, median | 541.1 s | 540.5 s (lower 9/12) |
+  | System CPU, median | 7.7 s | 7.5 s (lower 6/12) |
+
+  Wall and system CPU are even (each lower in 6 of 12 pairs).
+
+  An earlier 5-pair run of the branch before the 2 MiB rule (load 10–16) gave peak 4,411 → 4,196 MB, wall 72.8 → 68.6 s, user 554.2 → 551.7 s, system 9.9 → 8.8 s.
+- **Per model** (probe on fixed inputs, 3 alternating rounds, load 2–4, phys_footprint peak):
+  - RAM++: 1,184–1,188 → 1,065–1,071 MB, latency equal (T=1 1,055 → 1,048 ms; T=8 326 → 327 ms; 6 more rounds at T=8: 325.3 → 325.0 ms).
+  - MobileCLIP ×4: 382 → 370–372 MB.
+  - Latency is equal or lower for BGE, CLIP text, face mesh, SFace and YuNet at 1 and 8 threads.
+  - MobileCLIP ×4 at 8 threads: the branch probe measured +0.6% (35.1 → 35.3 ms). A second build of the same logic measured 34.8 ms against base 34.9 in the same session, so this is build layout, not the change.
+- **BGE 4×64 at 8 threads, settled.** It runs in one of two modes per process, about 15 or 17 ms. Base is in the slow mode too in some processes (6 of 20). Before the fix the branch was slow in 15 of 20 (load 2.6–4.5). In the slow mode the attention scores' in-place `Div` and `Add` ran 4–8× slower. The cause was their 1.5 MB slot being a block in libmalloc's medium regions: at exactly 2 MiB the slot was still slow in 3 of 4 processes, one float more was fast in 4 of 4. Padding slots, sharing them less, or changing the slot choice made no difference below that line. With the fix, 12 alternating rounds (load 2.7–5.0) gave 15.05 → 14.35 ms, faster in 11 of 12, user CPU 7.37 → 7.06 s.
+- **Same results.** Every model's outputs are bit-identical to base (BGE, CLIP text, face mesh, MobileCLIP ×1/×4, RAM++, SFace, YuNet). Checked at 1 and 8 threads, with AMX, `FILEID_NN_NO_AMX=1` and `FILEID_NN_SCALAR=1`. Catalog dumps: every model-derived table is identical in all scans. One scan in the 28 of this session differed only in `take_proposals` (14 groups against 15, same 218 files); it is the after-scan take-grouping job, which reads no fileid-nn output directly.
+- **Checks.** fileid-nn: 32 + 6 tests pass (release, debug, `FILEID_NN_SCALAR=1`), fmt clean. Clippy with the CI flags reports the same 8 float_cmp hits as base. Engine `cargo test --all-targets` passes (2,237 + 4 + 2; 28 ignored). Engine fmt and clippy pass, plain and `--features apple-adapters`. All nine AGENT_RULES gates pass. Stripped engine 14,150,744 → 14,150,720 B (−24 B).
+- **Measured and kept as before.** One RAM++ session: peak −390 MB, but wall +21%, user CPU +5.5%, system +46%. RAM++'s label table is already f16 (the 2026-12-10 entry below said f32; corrected).
+## 2026-12-11 — JPEG decoding in scans: hash-only decodes with no models, peak −68%; resizes stop copying frames (`agent/jpeg-buffers`)
+
+- **Where the memory went.** A `MallocStackLogging` snapshot was taken at the peak of the 723-file ARW scan without models (440 MB). It held 9 frame-class blocks of 32 MiB + 16 KiB (302 MB of half-scale previews) and 8 preview-read blocks of 8 MiB (67 MB). Without models, only the perceptual hash reads a frame, and it reads 72 pixels. With models, CLIP and RAM++ each copied the whole frame before resizing it, and the resize kept a full f32 vertical pass.
+- **Changes.**
+  - `fileid_jpeg::decode_samples` decodes the pixels at given columns and rows of the turned frame with no frame buffer. MCU rows that no sample reads are entropy-decoded only. Row skipping makes the sampled decode 5–17% faster.
+  - Once a worker's models read no frames, the engine's predecode asks for the hash only, for files `fileid_jpeg` decodes and `ocr_gate` would not OCR.
+  - `fileid_image::resize_pixels` resizes borrowed pixels one row at a time. CLIP and RAM++ inputs use it.
+  - The frame decode is unchanged: 117.70G instructions against 117.63–117.83G on the 336-file harness.
+- **Measured** (M1 Pro; isolated scans of Adlon copies; `phys_footprint` peak; alternating pairs):
+
+  | | base (`agent/integrate-11` 286306d31) | branch |
+  |---|---:|---:|
+  | ARW, no models, 8 pairs (load 4–20): peak, median | 489 MB | 155 MB (lower 8/8) |
+  | — wall, median | 3.60 s | 2.98 s (lower 7/8; +0.60 s in one) |
+  | — user CPU, median | 31.74 s | 26.91 s (lower 8/8) |
+  | — system CPU, median | 0.89 s | 0.80 s (lower 8/8) |
+  | 289 mixed photos, models, 5 pairs (load 11–28): engine peak, median | 4,176 MB | 3,899 MB (lower 5/5) |
+  | — peak incl. HEIC workers, median | 4,455 MB | 4,204 MB (lower 5/5) |
+  | — wall, median | 75.7 s | 77.1 s (lower 3/5; +1.6 s and +0.8 s in two, worse) |
+  | — user CPU, median | 551.0 s | 548.5 s (lower 3/5; +1.0 s and +1.8 s in two, worse) |
+  | — system CPU, median | 10.4 s | 9.9 s (lower 4/5; +0.1 s in one) |
+  | Engine, stripped | 14,150,744 B | 14,167,248 B (+16,504 B, worse) |
+
+  With models, the hash-only path does not apply, so only the resize change acts. The mixed-corpus wall and CPU differences are within the noise of a machine at load 11–28. The same resize work, measured alone (8 resizes of 2–12 MP to 224 and 384), took 69–72 ms at 182 MB peak before and 57–60 ms at 106 MB after, with identical output.
+- **Same results.**
+  - Frames from 336 real JPEGs (progressive included, all scales and orientations) hash-identical to base.
+  - 13,400 sample grids equal to the frame's pixels.
+  - 1,276 Adlon files: hash-only and whole-frame hashes equal (1,232 hash-only, 44 whole frame).
+  - Catalog dumps identical in every scan: 16 ARW and 10 mixed.
+- **Stripped size.** The growth is one 16 KiB `__TEXT` page (`__text` +13,056 B), nearly all of it the sampled decode and its engine plumbing. Base had 5,982 B of page slack.
+- **Not done:** the frames themselves while models run, the 8 MiB preview reads, and hash-only decoding of HEIC and PNG.
+## 2026-12-11 — fileid-http: a finished read-ahead body returns its connection before reporting the end
+
+Main's Linux CI failed `sequential_requests_share_one_connection` (2 connections for 4 requests) after `agent/http-stream` merged. The read-ahead thread recorded the end of a body and woke the caller before it put the connection back in the pool, so a request sent at once could find the pool empty and dial again. On macOS a 2-byte body arrives with the head and never starts the read-ahead thread, which is why it passed there. The thread now disarms the abort, returns the connection and only then reports the end. New test `sequential_read_ahead_bodies_share_one_connection` (32 sequential 1 MiB bodies, one connection): under load it failed 21 of 300 runs on the old code and 0 of 300 with the fix. fileid-http 71 tests pass; gates pass; no digest-locked file changed.
+
+## 2026-12-10 — Scan with models: peak footprint −15%, wall −4%, CPU −3% (`agent/model-footprint`)
+
+- **Where the GB went** (plain engine, isolated scan of a 289-file Adlon copy with every fileid-nn model installed; `heap`/`malloc_history` with MallocStackLogging 45 s in, 4.0 GB footprint). Weights are loaded once per model and shared by every session (`inference.rs` compiled-model cache), not copied per worker and not widened: RAM++ keeps its f16 weights half (627 MB packed + a 228 MB f16 label table), MobileCLIP 341 MB, CLIP text 152 MB + 96 MB of constants, BGE 54 MB. The rest: per-thread GEMM packing scratch grown to the largest product and kept by every pool thread (552 MB in 20 blocks), decoded frames waiting for RAM++ (the 768 MB read-ahead was always full), JPEG decoder buffers (477 MB, `fileid-jpeg`, not touched), HEIC worker replies (209 MB), and about 1.1 GB of freed blocks in malloc's large cache, mostly fileid-nn: every RAM++ run allocated and freed 680 blocks (2.2 GB), and loading a model held each weight unpacked next to its panels.
+- **Changes.** `fileid-nn`: an operator's owned inputs it did not reuse go back to the session's buffer pool (RAM++ per run: 680 → 3 large allocations, outputs identical); `Slice` no longer clones its data input to compute bounds; a `Linear` product packs its activations into a session buffer instead of a per-thread one; weights of 1 MiB or more are left on disk at parse and packed a 256 Ki-element block at a time straight from the file. Load footprint (single model, `MallocLargeCache` on): RAM++ 1,222 → 920 MB, MobileCLIP 642 → 361, CLIP text 363 → 249; load time 0.19–0.41 → 0.07–0.28 s. Engine: once RAM++ runs on fileid-nn the scan's read-ahead budget drops from 768 to 512 MB.
+- **Measured** (M1 Pro, 5 alternating pairs, load 2–13; engine `phys_footprint` peak from `time -l`, tree = engine plus HEIC workers sampled every 50 ms):
+
+  | | base (`agent/integrate-11` 8cf2a155) | branch |
+  |---|---:|---:|
+  | Peak footprint, median | 4,928 MB | 4,181 MB (lower 5/5) |
+  | Peak footprint incl. workers, median | 5,150 MB | 4,465 MB (lower 5/5) |
+  | Wall, median | 67.8 s | 64.8 s (lower 5/5) |
+  | User CPU, median | 562.1 s | 545.2 s (lower 5/5) |
+  | System CPU, median | 11.9 s | 8.1 s (lower 5/5) |
+  | Engine, stripped | 14,150,664 B | 14,150,712 B (+48 B, worse) |
+
+  The fileid-nn changes alone (4 pairs, load 12–21): peak 4.71–5.17 → 4.50–4.60 GB, user CPU −8 to −22 s, wall lower in 3 of 4 (+1.1 s in one). Read-ahead sweep on top (2–3 runs each): 768 MB 4.58–4.72 GB / 64.5–70.0 s, 512 MB 3.90–4.06 GB / 64.2–64.3 s, 384 MB 3.50–3.91 GB but 0.3–1.3 s slower, 192 MB 3.4 GB and 4–6 s slower.
+- **Same results.** Every model's outputs are bit-identical to base on fixed inputs (MobileCLIP, CLIP text, SFace, YuNet, face mesh, RAM++; 3 runs each). Catalog dumps (every table, ids mapped to paths, vectors hashed): all 18 branch scans identical; base itself gave 3 variants in 13 scans (take proposals), and every branch scan matches the common one.
+- **Stripped size.** +48 B, all in `LC_FUNCTION_STARTS` (the new streaming and recycling functions); `__TEXT` grew 7 KB inside its page padding.
+- **The app's `fileidd`** (code read, not run): with the Mac adapters, CLIP and RAM++ run on MLX and faces on Vision, so fileid-nn loads only BGE and CLIP text and keeps the 768 MB read-ahead; it gets the smaller CLIP text load. Not traced here.
+
 ## 2026-12-10 — TLS pinning escape hatch removed (`agent/drop-tls-hatch`)
 
 - `FILEID_DISABLE_TLS_PINNING` and `fileid-http`'s `TrustRoots::system()` are gone; model downloads trust only the 11 pinned roots, and a client given no roots trusts none (fail closed). Owner decision; `ring` and `rustls` stay.
@@ -25,6 +307,100 @@ First run of WinUI on the Windows dev PC since 2026-11-12 (Ryzen 9 9900X, Window
 - **Gates on the merged tree:** Windows engine clippy clean, 2,200 lib tests; CLI 60 + 23; TUI 128 + 2; WinUI IPC 70, SQLite 34, App 1,094, `dotnet format` clean; WSL engine 2,236, CLI 62 + 23, TUI 128 + 2, GTK 365 and 11/11 Xvfb; egress gate exit 0. Shared crates on Windows: pdf 278, zip 25, llm 268, rt 28, http 68, nn 33, image 20, jpeg 17; video 2 failures need ffmpeg fixtures.
 - **Reviewed-file changes, owner-approved, digests refreshed in `check_runtime_egress.py`:** WinUI Settings shows the "Left out" line; the TUI accepts characters the Windows console delivers on the Alt key-up (emoji, Alt+Numpad); the no-op `WorkflowAutoTabRouter` is gone from `App.xaml.cs`; the WinUI scan card reads "Scan complete · N files ready to browse" when a scanned library is reopened and "Finishing up · Saving what FileID found" after the files are read, as `PipelineBlock.swift` does; the HEIC doc comment says `sips` matches for 8-bit files only; GTK model rows say "1 file".
 - **Not seen:** any model path on Windows, the MSI or setup bundle installed, ARM64, real photo libraries, native Linux desktops.
+## 2026-12-10 — Shipped binaries no longer carry the builder's home folder or checkout path (`agent/build-paths`)
+
+- **Problem.** Rust panic locations for crates outside the workspace and the Cargo registry (`/Users/<user>/…/shared/crates/…`, `~/.cargo/registry/src/…`) and MLX's C++ `__FILE__` strings named the builder's user and folders: 213 strings in the stripped engine and in `fileidd`, 26 in `libFileIDAppleKit.dylib`, some in the CLI and TUI.
+- **Fix.** `shared/scripts/remap-paths.sh` (sourced by bash) and `remap-paths.ps1` (dot-sourced by PowerShell) build a `cargo --config` value adding `--remap-path-prefix` for home → `~`, rustup → `rustup`, Cargo home → `cargo`, `CARGO_TARGET_DIR` → `target` and the checkout → `fileid`. It is joined with `.cargo/config.toml`'s rustflags, so the Apple Silicon unwind flags and the Windows CPU flags stay in effect. Used by every release build: release.yml and tools-verify.yml (engine, CLI, TUI on all six runners), linux.yml and windows-engine.yml release builds, `assemble_app.sh` (also `-ffile-prefix-map` for MLX's C++, SwiftPM scratch → `swiftpm`), `scripts/build-tools.sh`, `platforms/linux/build/build.sh`, `build-appimage.sh`, `publish-bundle.ps1` (MSI engine), `build.ps1`, `build-all.ps1`, `iterate.ps1`. Panics read `fileid/shared/crates/…:L:C` or `cargo/registry/src/index.crates.io-…/ring-0.17.14/…`.
+- **Gate.** `check_binary_privacy.py` now also fails on `/Users/<name>/`, `/home/runner/`, `<drive>:\Users\<name>\`, `.cargo/registry`, `.cargo/git`, `.rustup/toolchains` and this machine's home and checkout, in bytes or UTF-16; every existing scan of a shipped binary runs it. `--allow-build-paths` skips it for debug builds (linux.yml's debug GTK build, `build.sh PROFILE=debug`). 6 new tests. No hit in 800+ Microsoft runtime DLLs from the NuGet cache.
+- **Verified here** (macOS, Rust 1.100): plain engine, CLI and TUI release builds, and a full `assemble_app.sh` bundle (`fileidd` with `apple-adapters`, the dylib and the app; SwiftPM offline under a no-network sandbox) all pass the gate with zero path strings; the same builds without the remap fail it. Stripped sizes: engine −16,512 B, CLI −16,512, `fileidd` −16,416, TUI and dylib unchanged (page rounding). Start to `ready` 77.4 vs 77.0 ms. Engine clippy (plain, apple-adapters), `cargo test --all-targets` and fmt clean.
+- **Not run here:** `remap-paths.ps1` and the Linux and Windows workflow steps (no PowerShell or Linux box); their CI privacy scans prove them (`NEXT.md`).
+- Digest locks refreshed: `assemble_app.sh`, `build-tools.sh`, `platforms/linux/build/build.sh`, `build-appimage.sh`; new `remap-paths.sh`.
+## 2026-12-10 — fileid-http single stream re-timed; async body reads no longer hop threads per record (`agent/http-stream`)
+
+- **Live re-measure first** (`shared/bench` `new_http` against `old_http`, reqwest 0.12; `clip-vit-base-patch32` `onnx/vision_model.onnx` at the pinned revision, 351,685,709 B, from the `us.aws.cdn.hf.co` URL; 22 alternating pairs, load 7–51): fileid-http 28.0 MiB/s median against 27.5 (5.4–33.4 against 11.0–34.0). It was ahead in 10 of 22 pairs: median pair −2.1%, mean +5.6%, inside the link's spread. CPU 3.93 against 4.47 s/GiB; RSS 9.3 against 10.7 MB.
+- **Cause found on loopback.** The bench's `single` mode reads with the async `Response::chunk()`, which made one blocking-pool hop per call. Over TLS a call returns one record (at most 16 KiB): on the CDN, 29,301 socket reads for 352 MB, averaging 12 KiB. A `sample` of the loopback run showed the process mostly in `psynch_cvwait` and `semaphore_wait`, not in AES or `recvfrom`. The engine's downloader already streams through `chunk_blocking()` on one thread, so app model downloads were never on this path; only the VLM loopback client and the bench used it.
+- **Fix** (`fileid-http/src/response.rs`). The first `chunk()` that needs the socket hands the body to one blocking-pool thread that reads up to 256 KiB ahead. Each `chunk()` returns everything that has arrived. A dropped `chunk()` future now loses nothing; dropping the response shuts the socket down; a fully read body still goes back to the pool. Two new tests cover these (69 tests in all).
+- **Loopback, 1 GiB over TLS, 8 rounds, load 8–11:**
+
+  | Single stream | before | now | reqwest |
+  |---|---:|---:|---:|
+  | async `chunk()`, MiB/s | 1,396 | 2,384 (2,246 in a second run) | 912 (902) |
+  | CPU s/GiB | 0.67 | 0.48 | 1.22 |
+  | peak RSS | 7.5 MB | 7.9 MB | 8.9 MB |
+  | engine path (`chunk_blocking`, new `single_blocking` mode), MiB/s | 2,258 | 2,298 | — |
+
+  Four ranges are unchanged: 3,852 against reqwest's 3,890 MiB/s, a tie as before (ahead in 4 of 8). CPU is 0.60 against 0.75 s/GiB and RSS 7.9 against 10.0 MB.
+- **Paced loopback** (`bench-server` takes an optional MiB/s rate and sends 64 KiB bursts; 32 MiB/s, 128 MiB, 6 rounds): every client runs at the pace (31.96–31.99 MiB/s). CPU s/GiB: before 3.05, now 2.15, engine path 1.63, reqwest 3.60. RSS: 7.1 / 7.8 / 7.0 / 8.4 MB.
+- **Live after the fix** (20 rotating rounds of three arms, `bge-small-en-v1.5` `onnx/model.onnx` at its pinned revision, 133 MB, load 8–24; the download budget did not allow 20 more rounds of the 352 MB file):
+  - Async path: 28.3 against 27.6 MiB/s, ahead in 11 of 20, median pair +0.2%.
+  - Engine path: 28.4 MiB/s, ahead in 9 of 20, median −0.15%, mean +1.6%.
+  - CPU s/GiB: 3.69 (async) and 3.14 (engine) against 5.29.
+  - RSS: 10.2 and 9.2 MB against 10.7.
+- **Verdict.** On the home link both clients are bound by the connection, and no throughput gap survives 20 pairs in either direction. On the paced link and on loopback fileid-http is equal or ahead, with less CPU and memory. Stripped bench binary: 1,531,664 B (+8 B) against reqwest's 2,757,400.
+- **Worse, with numbers.** Peak RSS on the async path rose 0.3–0.9 MB (the 256 KiB read-ahead and its thread). It stays below reqwest: 0.88x on loopback, 0.95x live. A 64 KiB read-ahead cost 11% loopback throughput (2,018 against 2,246 MiB/s) to save 0.24 MB, so 256 KiB stays.
+- Gates: fileid-http fmt, clippy and tests (all features); engine fmt, clippy (plain and `apple-adapters`) and `cargo test --all-targets`; `check_runtime_egress.py` and its tests, and the other AGENT_RULES gates. No digest-locked file changed (`conn.rs` and `testing.rs` are untouched).
+
+## 2026-12-10 — Turned JPEGs decode in x-tiles: 90° −17% instructions, 180° −21%, output bit-identical (`agent/jpeg-rotate`)
+
+- **Change** (`shared/crates/fileid-jpeg/src/pipeline.rs`). EXIF-turned and mirrored JPEGs were converted a row at a time and each row placed pixel by pixel. Now each strip is upsampled and converted in tiles up to 384 pixels wide straight from the component rings, and NEON transposes 8×8 and 8×4 blocks into the turned frame. Mirrored rows are reversed 16 pixels at a time, FlipVertical rows go straight to their final row, and frames that tiles fill are no longer cleared first. A tile is never larger than the row buffer it replaces. Strips 1 or 2 rows high (eighth scale, some quarter scales) stay a row at a time, now with NEON lane stores. Upright code is unchanged, and `Pipeline` keeps its old size because a larger one shifted the decoder's hot loop (`DECISIONS.md`).
+- **Same output.** 450 Adlon JPEG copies (4:2:0, 4:2:2, 4:4:4, grey, CMYK; orientations 2, 4, 5 and 7 synthesized): 14,400 decodes at full, 1/2, 1/4 and 1/8 scale in all 8 orientations hash identical to the base (the same 2 files fail in both). A new unit test compares every orientation, scale and 10 sampling layouts against the upright rows turned; mutating the tile overlap, the transpose lanes, the 8×4 tables, the reversal or the lane stores makes it fail.
+- **Decode** (180 files, harness, 3 alternating runs, load 5–35; G instructions / G cycles, base → branch):
+
+  | | upright | 90° (6) | 270° (8) | 180° (3) | mirror (2) | transpose (5) |
+  |---|---|---|---|---|---|---|
+  | engine scale | 45.1→44.8 / tie | 61.0→50.3 / 18.7–20.2→16.5–18.0 | 61.0→50.3 / 18.2→15.6–16.2 | 61.0→48.1 / 16.7→15.1 | 61.0→48.1 / 16.7→15.2 | 61.0→50.3 / 18.3→15.8–16.1 |
+  | full | 53.9→53.7 / tie | 77.5→61.1 / 23.3–23.9→18.7–19.1 | | | | |
+  | 1/2 | 34.9→34.6 / tie | 40.8→36.7 / 13.5→13.0 | | | | |
+  | 1/4 | 89.4→89.4 / tie (33.75→33.80) | 93.8→90.4 / tie | | | | |
+  | 1/8 | 55.7→55.7 / tie | 56.8→55.9 / tie | | | | |
+
+- **Memory.** Peak heap per decode of the 12 largest files, every orientation and scale: never higher, up to 53 KB lower. phys_footprint of a 33 MP turned decode: lower at every scale. Scan peak footprint is a tie within noise (median 715.5 → 725 MB, lower in 9 of 18 pairs, spread 649–782 MB).
+- **Scan** (isolated engine, no models, 450 copies chosen to be mostly turned, 18 alternating pairs, load 13–31): wall median 1.81 → 1.66 s (faster in 15 of 18), instructions 131.7 → 114.6 G, cycles 42.4 → 39.1 G (lower in 18 of 18), user CPU 14.3 → 13.2 s. Catalog rows identical in all 36 scans, apart from the per-run vector-state ids.
+- **Size.** Decoder code +7.9 KB; the stripped engine is 16,544 bytes larger (14,349,112 → 14,365,656), because the text segment crosses one more 16 KB page. This is the one metric that is worse.
+- **Tests.** fileid-jpeg release, debug and x86_64 (Rosetta); engine clippy (plain and `apple-adapters`), `cargo test --all-targets` and fmt; the repository gates.
+## 2026-12-10 — In-house Unicode 17: full NFC and Swift's grapheme clusters, no new dependency (`agent/unicode`)
+
+- **What.** New path crate `shared/crates/fileid-unicode` (no dependencies): NFC (canonical decomposition, ordering, composition, Hangul) and extended grapheme clusters (UAX #29 GB3–GB13 with InCB conjuncts), Unicode 17.0. The engine's `nfc_path_search` (the `path_search` column, planner filename tokens and so invented folder names) uses it instead of the 230 Latin pairs and now returns `Cow`; the reviewed-label check counts clusters and splits words by cluster, as Swift's `text.count` and `Character` split do. `name_sort` keys are unchanged.
+- **How the data was derived.** NFC from Python 3.15's `unicodedata` (17.0.0); grapheme classes read off Swift 6.4.2's `String.count` by a checked-in probe, because `unicodedata` has no break properties. Swift departs from UAX #29 17.0 for Kirat Rai vowels and the 14 newer viramas; the tables follow Swift. Generator, probe, oracles and the verifier live in the crate's `tools/`.
+- **Verified.** Grapheme counts equal Swift's on every scalar, 1.6 M constructed sequences, the GraphemeBreakTest cases and 189,804 Adlon names (as on disk and NFD); NFC equals Python's everywhere and Foundation's except three Foundation gaps (Hangul LV + trailing jamo, Tibetan U+0F73/75/81 ordering, Todhri), listed in DECISIONS.
+- **Measured** (M1 Pro, load 8, 3 rounds): `nfc_path_search` 31 → 12 ns on ASCII paths, ~3.6 µs → ~157 ns on non-ASCII paths; the reviewed-label check is equal or faster on all three label sets (ASCII 173–176 → 168–169 ns, non-ASCII 305–312 → 292–312 ns, short 111–146 → 100–130 ns); `grapheme_count` is 16× faster than unicode-segmentation; stripped engine +17,328 B (+0.10%, worse; tables cut from 21,342 to 18,412 B, but 16 KB segment padding hides it: the full Unicode data).
+- **Changed output.** 4 of 195,314 Adlon paths now compose (Greek Η + acute, `=` + long solidus → ≠). Engine tests (2,233), CLI tests, both clippy builds and 127 conformance cases pass. Rows written before keep their old `path_search` until rewritten.
+## 2026-12-10 — Organize Folders plans in time linear in the file count, same plans (`agent/plan-scale`)
+
+- **Where the time went.** On generated libraries (`make_synthetic_library.py`, paths moved under a real root) almost all planning time was the non-image pass's nearest-neighbour search: a 773-dimension dense dot product per scored pair, over every pair up to 10,000 files and about 3,000 candidates per file above. Two thirds of each vector was a tag block weighted 0, and the rest held about 15 nonzero entries.
+- **Change** (`pipeline/restructure_semantic.rs`, `util/vector_math.rs`): pairs are scored over the candidate's nonzero entries with `dot_sparse`, which adds the same products into the same eight lanes in the same order as `dot`, so every similarity has the same bits (unit test against `dot`). The all-zero tag block is left out in whole lanes (a third less memory per vector, same bits). Up to 10,000 files the search scores only files sharing a token with the file, and falls back to every file when the 12th best of those does not beat the largest similarity time features alone can give (Cauchy-Schwarz bound): the lists equal the dense all-pairs lists (unit test). Above 10,000 files the candidate windows are unchanged.
+- **Same plans.** Plan JSON identical move for move at 3,000, 10,000, 20,000, 50,000 and 100,000 files with the respect stage on and with `FILEID_RESTRUCTURE_RESPECT=0` (10 libraries × settings, plus all 30 benchmark runs); conformance `restructure-*` and `swift-written-restructure-apply`: 19 pass.
+- **Measured** (release engine, 3 alternating pairs per size, load 10–15, Apple M1 Pro; wall = request to plan event, CPU and peak footprint = whole engine process):
+
+  | Files | Wall before → after | CPU (user+sys) | Peak footprint |
+  |---:|---:|---:|---:|
+  | 3,000 | 0.203 → 0.159 s | 0.57 → 0.22 s | 30.6 → 25.6 MB |
+  | 10,000 | 1.29 → 0.55 s | 6.65 → 1.17 s | 81.0 → 61.2 MB |
+  | 20,000 | 2.09 → 1.10 s | 9.71 → 2.40 s | 148 → 115 MB |
+  | 50,000 | 6.00 → 2.79 s | 29.6 → 5.8 s | 359 → 276 MB |
+  | 100,000 | 15.1 → 5.7 s | 85.4 → 14.3 s | 599 → 456 MB |
+
+  Better in every pair on wall, CPU and footprint. Wall per 1,000 files is now 0.053–0.057 s from 3,000 to 100,000 files (before: 0.068 at 3,000, 0.15 at 100,000). Stripped engine (`strip -x`) 14,359,520 → 14,359,520 B: `__text` grows 1,792 B and stays inside the segment's page padding.
+- **Not covered.** The image and document passes (dense CLIP and BGE vectors, HNSW above 5,000 files) are unchanged and untimed here: the generated libraries have no embeddings. The Swift engine was not touched.
+## 2026-12-10 — Engine binary 248 KB smaller from sort code, no measured slowdown (`agent/sort-bloat`)
+
+- **Where the sort code was.** Unstripped release `FileIDEngine`, `nm` gaps, v0 names, callers from the disassembly: 823 KB of `core::slice::sort` in 159 instantiations (5–7 KB each), one per element type and comparator. Details in `DECISIONS.md`.
+- **Changes** (stripped bytes, system `strip`, default features, Apple Silicon):
+
+  | Build | Stripped engine | Δ | Sort code |
+  |---|---:|---:|---:|
+  | base (`agent/integrate-10` 2f5630e2) | 14,349,136 | | 823,456 |
+  | 46 cold small-list sorts through one shared index sort (`util::sort`), small `BTreeMap`/`BTreeSet` collects replaced, clustering comparators named once and shared across generic callers | 14,134,168 | −214,968 | 601,728 |
+  | insertion and counting sorts in `fileid-pdf`, `fileid-nn`, `fileid-video` | 14,101,096 | −33,072 | 570,380 |
+  | digest-locked `bulk.rs`, `vlm.rs`, `restructure_apply.rs` left as they were | 14,101,104 | +8 | 573,792 |
+  | **total** | **14,101,104** | **−248,032 (−1.7%)** | **−249,664** |
+
+  Removed instantiations by group: engine cold sites 171 KB, clustering sharing 90 KB, shared crates 31 KB (293 KB gone, 45 KB of new shared ones).
+- **Kept on std on purpose.** The shared sort is 1.1–2.8x slower than an inlined `sort_by` at 100k items and about 2x on 12-item lists, so every sort whose list grows with the library or runs per file stays as it was. A first pass that converted those too reached −331 KB and was reverted. `bulk.rs`, `vlm.rs` and `restructure_apply.rs` are digest-locked and were left untouched.
+- **Speed.** Isolated scan of a 289-file Adlon copy (JPEG, HEIC, video, audio, PDF, Office; models on) plus 10 follow-up IPC commands, 9 alternating pairs in two sets at load 8–95 (other agents building): wall median 95.5 vs 90.4 s and 150.2 vs 123.7 s, user CPU 559.0 vs 558.0 s and 560.0 vs 551.5 s, peak footprint 4.15 vs 4.11 GB and 4.50 vs 4.37 GB (base vs branch). `face_clustering_5k`, 8 interleaved rounds with a control build whose clustering code is identical to base: medians 881.0 (base), 884.8 (control), 888.9 ms (branch), branch faster in 4 of 8; an earlier 4-round run at falling load showed the branch 4–10% slower, which the control did not support.
+- **Same results.** Catalog dumps (ids mapped to paths, faces to path+box, persons to member sets): every table outside face detection and clustering is identical across all 8 scans of the second set. Face detection itself varies run to run in base too (3 distinct face sets in 4 base scans); whenever a branch scan matched a base scan's faces, its persons, members and merge suggestions matched too. Person centroids differ in the last float bits between base runs as well.
+- **Checks.** Engine clippy (plain, `apple-adapters`), fmt, `cargo test --all-targets`; CLI and TUI build, clippy and fmt; `fileid-pdf`, `fileid-nn`, `fileid-video` tests and clippy; all release gates pass.
+
 ## 2026-12-10 — Engine binary 1.42 MB smaller, no measured slowdown (`agent/size-audit`)
 
 - **Where the 15.77 MB goes** (stripped `FileIDEngine`, default features, Apple Silicon; `nm` symbol gaps plus a content scan of the constant sections; full list in `DECISIONS.md`): our engine code 4.18 MB, `core` generics 1.88 MB (832 KB of it ~900 sort instantiations, 642 KB drop glue), `fileid-rt` task bodies 0.90 MB, SQLite 0.87 MB, `__eh_frame` 0.78 MB, the pretty-printed `catalog.json` 0.65 MB, `fileid-video` 0.47 MB, landing pads 0.45 MB, zero-filled model warm-up frames 0.38 MB, the scene-label embeddings 0.34 MB.

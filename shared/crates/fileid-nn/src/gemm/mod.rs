@@ -274,6 +274,114 @@ pub fn pack_b_half(data: &[u16], k: usize, n: usize, rs: usize, cs: usize) -> Pa
 
 impl Packed {}
 
+/// Stored elements a streamed pack reads at a time.
+const STREAM_BLOCK: usize = 1 << 18;
+
+/// Whether [`pack_b_streamed`] can read a `k × n` weight with these strides in stored order.
+pub fn streams(k: usize, n: usize, rs: usize, cs: usize) -> bool {
+    (cs == 1 && rs == n) || (rs == 1 && cs == k)
+}
+
+/// [`pack_b`] reading the weight in blocks of whole stored rows: `read(start, block)` fills
+/// `block` with stored elements `start..start + block.len()`, so the whole weight is never held
+/// next to its panels. `block` is the caller's reusable read buffer. Needs [`streams`].
+pub fn pack_b_streamed<E>(
+    k: usize,
+    n: usize,
+    rs: usize,
+    cs: usize,
+    block: &mut Vec<f32>,
+    read: impl FnMut(usize, &mut [f32]) -> Result<(), E>,
+) -> Result<Packed, E> {
+    let panel = isa().nr();
+    let (mut data, start) = aligned(n.div_ceil(panel) * k * panel);
+    fill_b_streamed(&mut data[start..], k, n, rs, cs, panel, block, read)?;
+    Ok(Packed {
+        len: n,
+        depth: k,
+        panel,
+        store: Store::F32 { data, start },
+    })
+}
+
+/// [`pack_b_streamed`] for a half-precision weight, packed as [`pack_b_half`] packs it.
+pub fn pack_b_half_streamed<E>(
+    k: usize,
+    n: usize,
+    rs: usize,
+    cs: usize,
+    block: &mut Vec<u16>,
+    read: impl FnMut(usize, &mut [u16]) -> Result<(), E>,
+) -> Result<Packed, E> {
+    let panel = isa().nr();
+    let mut store = vec![0u16; n.div_ceil(panel) * k * panel];
+    fill_b_streamed(&mut store, k, n, rs, cs, panel, block, read)?;
+    Ok(Packed {
+        len: n,
+        depth: k,
+        panel,
+        store: Store::F16(store),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fill_b_streamed<T: Copy + Default + Send + Sync, E>(
+    out: &mut [T],
+    k: usize,
+    n: usize,
+    rs: usize,
+    cs: usize,
+    panel: usize,
+    block: &mut Vec<T>,
+    mut read: impl FnMut(usize, &mut [T]) -> Result<(), E>,
+) -> Result<(), E> {
+    assert!(
+        streams(k, n, rs, cs),
+        "a weight streamed in an order it is not stored in"
+    );
+    let per_panel = k * panel;
+    let out = &mut out[..n.div_ceil(panel) * per_panel];
+    block.reserve(STREAM_BLOCK.saturating_sub(block.len()));
+    if cs == 1 {
+        let rows = (STREAM_BLOCK / n.max(1)).clamp(1, k.max(1));
+        let mut p0 = 0;
+        while p0 < k {
+            let p1 = (p0 + rows).min(k);
+            block.resize((p1 - p0) * n, T::default());
+            read(p0 * n, block)?;
+            let src = Strided {
+                data: block,
+                rs: 1,
+                cs: n,
+            };
+            let per_chunk = pool::chunk_len(n.div_ceil(panel), 1);
+            pool::for_each_chunk_mut(out, per_chunk * per_panel, &|chunk_index, chunk| {
+                for (j, panel_data) in chunk.chunks_mut(per_panel).enumerate() {
+                    let slab = &mut panel_data[p0 * panel..p1 * panel];
+                    pack_panel(src, n, p1 - p0, panel, chunk_index * per_chunk + j, slab);
+                }
+            });
+            p0 = p1;
+        }
+    } else {
+        let rows = (STREAM_BLOCK / k.max(1) / panel).max(1) * panel;
+        let mut j0 = 0;
+        while j0 < n {
+            let j1 = (j0 + rows).min(n);
+            block.resize((j1 - j0) * k, T::default());
+            read(j0 * k, block)?;
+            let src = Strided {
+                data: block,
+                rs: k,
+                cs: 1,
+            };
+            pack_into(src, j1 - j0, k, panel, &mut out[j0 / panel * per_panel..]);
+            j0 = j1;
+        }
+    }
+    Ok(())
+}
+
 /// A full panel of `N` contiguous source columns per depth step, copied with a fixed size so the
 /// copies inline instead of calling `memmove` for every few bytes.
 fn copy_columns<T: Copy, const N: usize>(src: Strided<'_, T>, i0: usize, depth: usize, chunk: &mut [T]) -> bool {
@@ -491,10 +599,7 @@ pub fn gemm(a: &Packed, b: &Packed, c: &mut [f32], ldc: usize, epilogue: &Epilog
     let (mr, pm, pn) = (isa.mr(), a.panels(), b.panels());
     let threads = pool::width();
     let flops = m * n * k;
-    // Half-precision B panels are widened once per task, so tasks over half weights take more rows
-    // each to spread that cost over more products.
-    let block_rows = if b.is_half() { 1024 } else { 128 };
-    let m_block = pm.min((block_rows / mr).max(1));
+    let m_block = pm.min(row_block(b, mr));
     let tm = pm.div_ceil(m_block);
     let wanted = if flops < 1 << 16 { 1 } else { threads * 3 };
     let tn = wanted.div_ceil(tm).clamp(1, pn);
@@ -752,6 +857,54 @@ pub fn gemm_a(a: Strided<'_>, m: usize, b: &Packed, c: &mut [f32], ldc: usize, e
     });
 }
 
+/// A panels per task: half-precision B panels are widened once per task, so tasks over half
+/// weights take more rows each to spread that cost over more products.
+fn row_block(b: &Packed, mr: usize) -> usize {
+    (if b.is_half() { 1024 } else { 128 } / mr).max(1)
+}
+
+/// Packed `A` floats a product keeps at once; a larger `A` is packed and multiplied a band of rows
+/// at a time.
+const A_BAND_FLOATS: usize = 1 << 23;
+
+/// Rows of an `m`-row `A` [`gemm_a_in`] packs and multiplies by `b` at once: all of them, or a
+/// whole number of the product's row blocks keeping the packed band under `A_BAND_FLOATS`. Rows
+/// are independent and each tile sums its depth in the same order, so banding leaves `C` unchanged.
+fn a_band_rows(m: usize, b: &Packed, mr: usize) -> usize {
+    let block = row_block(b, mr) * mr;
+    ((A_BAND_FLOATS / b.depth.max(1) / block).max(1) * block).min(m).max(1)
+}
+
+/// [`gemm_a`] packing `A` into `scratch` (a recycled allocation whose contents do not matter) a
+/// band of rows at a time, which it hands back so the caller's session rather than the calling
+/// thread keeps it. The epilogue must not depend on the row.
+pub fn gemm_a_in(
+    a: Strided<'_>,
+    m: usize,
+    b: &Packed,
+    c: &mut [f32],
+    ldc: usize,
+    epilogue: &Epilogue<'_>,
+    scratch: Vec<f32>,
+) -> Vec<f32> {
+    debug_assert!(!matches!(epilogue.bias, Bias::Row(_)) && !matches!(epilogue.act, Act::PreluRow(_)));
+    let mr = isa_with(None, Some(b.panel)).mr();
+    let band = a_band_rows(m, b, mr);
+    let mut scratch = scratch;
+    for r0 in (0..m).step_by(band) {
+        let rows = band.min(m - r0);
+        let a = Strided {
+            data: &a.data[r0 * a.rs..],
+            ..a
+        };
+        let mut packed = Packed::in_buffer(scratch, rows, b.depth, mr);
+        pack_into(a, rows, b.depth, mr, packed.panels_mut());
+        gemm(&packed, b, &mut c[r0 * ldc..], ldc, epilogue);
+        scratch = packed.into_buffer().unwrap_or_default();
+    }
+    scratch
+}
+
 thread_local! {
     /// Per-call packed operands, kept so each product does not allocate (and fault in) new panels.
     static SCRATCH_A: std::cell::Cell<Vec<f32>> = const { std::cell::Cell::new(Vec::new()) };
@@ -899,5 +1052,42 @@ mod tests {
                 assert!((c[i * n + j] - v).abs() < 1e-5);
             }
         }
+    }
+
+    #[test]
+    fn streamed_packing_equals_packing_the_whole_weight() {
+        let panel = isa().nr();
+        for (k, n) in [(7, 5), (700, 413), (64, 4099), (3001, 90)] {
+            let w: Vec<f32> = (0..k * n).map(|i| (i % 977) as f32 * 0.37 - 100.0).collect();
+            let h: Vec<u16> = (0..k * n).map(|i| (i * 31 % 65_521) as u16).collect();
+            for (rs, cs) in [(n, 1), (1, k)] {
+                let mut block = Vec::new();
+                let read = |start: usize, out: &mut [f32]| -> Result<(), ()> {
+                    out.copy_from_slice(&w[start..start + out.len()]);
+                    Ok(())
+                };
+                let streamed = pack_b_streamed(k, n, rs, cs, &mut block, read).unwrap();
+                let whole = pack_b(&w, k, n, rs, cs);
+                let size = n.div_ceil(panel) * k * panel;
+                let panels = |p: &Packed| match &p.store {
+                    Store::F32 { data, start } => data[*start..*start + size].to_vec(),
+                    Store::F16(_) => unreachable!(),
+                };
+                assert_eq!(panels(&streamed), panels(&whole), "f32 {k}x{n} rs {rs}");
+                let mut half_block = Vec::new();
+                let read_half = |start: usize, out: &mut [u16]| -> Result<(), ()> {
+                    out.copy_from_slice(&h[start..start + out.len()]);
+                    Ok(())
+                };
+                let streamed = pack_b_half_streamed(k, n, rs, cs, &mut half_block, read_half).unwrap();
+                let whole = pack_b_half(&h, k, n, rs, cs);
+                let halves = |p: &Packed| match &p.store {
+                    Store::F16(data) => data.clone(),
+                    Store::F32 { .. } => unreachable!(),
+                };
+                assert_eq!(halves(&streamed), halves(&whole), "f16 {k}x{n} rs {rs}");
+            }
+        }
+        assert!(!streams(4, 3, 6, 2), "a strided slice of a larger tensor is read whole");
     }
 }

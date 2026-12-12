@@ -177,8 +177,12 @@ const ADAM7: [(u32, u32, u32, u32); 7] = [
     (0, 1, 1, 2),
 ];
 
-fn pass_size(header: &Header, pass: usize) -> (u32, u32) {
-    let (x0, y0, dx, dy) = ADAM7[pass];
+/// The passes the image data holds, as (x0, y0, dx, dy): one for a plain image, Adam7's seven for an interlaced one.
+fn passes(header: &Header) -> &'static [(u32, u32, u32, u32)] {
+    if header.interlaced { &ADAM7 } else { &[(0, 0, 1, 1)] }
+}
+
+fn pass_size(header: &Header, (x0, y0, dx, dy): (u32, u32, u32, u32)) -> (u32, u32) {
     let w = if header.width > x0 {
         (header.width - x0).div_ceil(dx)
     } else {
@@ -193,11 +197,8 @@ fn pass_size(header: &Header, pass: usize) -> (u32, u32) {
 }
 
 fn raw_size(header: &Header) -> Option<usize> {
-    if !header.interlaced {
-        return (row_bytes(header.width, header) + 1).checked_mul(header.height as usize);
-    }
     let mut total = 0usize;
-    for pass in 0..7 {
+    for &pass in passes(header) {
         let (w, h) = pass_size(header, pass);
         if w > 0 && h > 0 {
             total = total.checked_add((row_bytes(w, header) + 1).checked_mul(h as usize)?)?;
@@ -223,155 +224,62 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
     }
 }
 
-#[inline(always)]
-fn add4(a: u32, b: u32) -> u32 {
-    ((a & 0x7f7f_7f7f).wrapping_add(b & 0x7f7f_7f7f)) ^ ((a ^ b) & 0x8080_8080)
-}
-
-#[inline(always)]
-fn avg4(a: u32, b: u32) -> u32 {
-    (a & b).wrapping_add(((a ^ b) >> 1) & 0x7f7f_7f7f)
-}
-
 fn unfilter(kind: u8, row: &mut [u8], prev: &[u8], bpp: usize) -> Result<()> {
-    let len = row.len().min(prev.len());
-    let row = &mut row[..len];
-    let prev = &prev[..len];
     match kind {
         0 => {}
-        1 => match bpp {
-            4 => {
-                let chunks = row.as_chunks_mut::<4>().0;
-                let mut a = 0u32;
-                for px in chunks.iter_mut() {
-                    a = add4(u32::from_ne_bytes(*px), a);
-                    *px = a.to_ne_bytes();
-                }
-                for i in (chunks.len() * 4).max(4)..len {
-                    row[i] = row[i].wrapping_add(row[i - 4]);
-                }
-            }
-            3 => {
-                let mut a = [0u8; 3];
-                let chunks = row.as_chunks_mut::<3>().0;
-                for px in chunks.iter_mut() {
-                    for k in 0..3 {
-                        a[k] = px[k].wrapping_add(a[k]);
-                        px[k] = a[k];
-                    }
-                }
-                for i in (chunks.len() * 3).max(3)..len {
-                    row[i] = row[i].wrapping_add(row[i - 3]);
-                }
-            }
-            _ => {
-                for i in bpp..len {
-                    row[i] = row[i].wrapping_add(row[i - bpp]);
-                }
-            }
-        },
         2 => {
             for (r, &p) in row.iter_mut().zip(prev) {
                 *r = r.wrapping_add(p);
             }
         }
-        3 => {
-            let head = bpp.min(len);
-            for i in 0..head {
-                row[i] = row[i].wrapping_add(prev[i] >> 1);
-            }
-            match bpp {
-                4 if len >= 4 => {
-                    let mut a = u32::from_ne_bytes([row[0], row[1], row[2], row[3]]);
-                    let row_chunks = row[4..].as_chunks_mut::<4>().0;
-                    let prev_chunks = prev[4..].as_chunks::<4>().0;
-                    let n = row_chunks.len();
-                    for (rp, &pp) in row_chunks.iter_mut().zip(prev_chunks) {
-                        a = add4(u32::from_ne_bytes(*rp), avg4(a, u32::from_ne_bytes(pp)));
-                        *rp = a.to_ne_bytes();
-                    }
-                    for i in (4 + n * 4)..len {
-                        row[i] = row[i].wrapping_add(((u16::from(row[i - 4]) + u16::from(prev[i])) >> 1) as u8);
-                    }
-                }
-                3 if len >= 3 => {
-                    let mut a = [row[0], row[1], row[2]];
-                    let row_chunks = row[3..].as_chunks_mut::<3>().0;
-                    let prev_chunks = prev[3..].as_chunks::<3>().0;
-                    let n = row_chunks.len();
-                    for (rp, &pp) in row_chunks.iter_mut().zip(prev_chunks) {
-                        for k in 0..3 {
-                            a[k] = rp[k].wrapping_add(((u16::from(a[k]) + u16::from(pp[k])) >> 1) as u8);
-                            rp[k] = a[k];
-                        }
-                    }
-                    for i in (3 + n * 3)..len {
-                        row[i] = row[i].wrapping_add(((u16::from(row[i - 3]) + u16::from(prev[i])) >> 1) as u8);
-                    }
-                }
-                _ => {
-                    for i in head..len {
-                        row[i] = row[i].wrapping_add(((u16::from(row[i - bpp]) + u16::from(prev[i])) >> 1) as u8);
-                    }
-                }
-            }
-        }
-        4 => {
-            let head = bpp.min(len);
-            for i in 0..head {
-                row[i] = row[i].wrapping_add(prev[i]);
-            }
-            match bpp {
-                4 => {
-                    if len >= 4 {
-                        let mut a = [row[0], row[1], row[2], row[3]];
-                        let mut c = [prev[0], prev[1], prev[2], prev[3]];
-                        for (rp, pp) in row[4..]
-                            .as_chunks_mut::<4>()
-                            .0
-                            .iter_mut()
-                            .zip(prev[4..].as_chunks::<4>().0)
-                        {
-                            for k in 0..4 {
-                                let b = pp[k];
-                                let p = rp[k].wrapping_add(paeth(a[k], b, c[k]));
-                                rp[k] = p;
-                                a[k] = p;
-                                c[k] = b;
-                            }
-                        }
-                    }
-                }
-                3 => {
-                    if len >= 3 {
-                        let mut a = [row[0], row[1], row[2]];
-                        let mut c = [prev[0], prev[1], prev[2]];
-                        for (rp, pp) in row[3..]
-                            .as_chunks_mut::<3>()
-                            .0
-                            .iter_mut()
-                            .zip(prev[3..].as_chunks::<3>().0)
-                        {
-                            for k in 0..3 {
-                                let b = pp[k];
-                                let p = rp[k].wrapping_add(paeth(a[k], b, c[k]));
-                                rp[k] = p;
-                                a[k] = p;
-                                c[k] = b;
-                            }
-                        }
-                    }
-                }
-                _ => {
-                    for i in head..len {
-                        row[i] = row[i].wrapping_add(paeth(row[i - bpp], prev[i], prev[i - bpp]));
-                    }
-                }
-            }
-        }
+        1 | 3 | 4 => match bpp {
+            1 => by_pixel::<1>(kind, row, prev),
+            2 => by_pixel::<2>(kind, row, prev),
+            3 => by_pixel::<3>(kind, row, prev),
+            4 => by_pixel::<4>(kind, row, prev),
+            6 => by_pixel::<6>(kind, row, prev),
+            _ => by_pixel::<8>(kind, row, prev),
+        },
         _ => return Err(Error::Invalid("PNG filter type")),
     }
     Ok(())
+}
+
+/// Sub, Average and Paeth for `N` bytes a pixel (1, 2, 3, 4, 6 or 8). A row is always whole pixels. Storing each byte
+/// as it is made, not the pixel at the end, gave the fewest instructions for every `N`.
+#[inline(always)]
+fn by_pixel<const N: usize>(kind: u8, row: &mut [u8], prev: &[u8]) {
+    let row = row.as_chunks_mut::<N>().0;
+    let prev = prev.as_chunks::<N>().0;
+    let (mut a, mut c) = ([0u8; N], [0u8; N]);
+    match kind {
+        1 => {
+            for px in row {
+                for k in 0..N {
+                    a[k] = px[k].wrapping_add(a[k]);
+                    px[k] = a[k];
+                }
+            }
+        }
+        3 => {
+            for (px, up) in row.iter_mut().zip(prev) {
+                for k in 0..N {
+                    a[k] = px[k].wrapping_add(((u16::from(a[k]) + u16::from(up[k])) >> 1) as u8);
+                    px[k] = a[k];
+                }
+            }
+        }
+        _ => {
+            for (px, up) in row.iter_mut().zip(prev) {
+                for k in 0..N {
+                    let b = up[k];
+                    a[k] = px[k].wrapping_add(paeth(a[k], b, c[k]));
+                    px[k] = a[k];
+                    c[k] = b;
+                }
+            }
+        }
+    }
 }
 
 struct Expander<'a> {
@@ -387,6 +295,16 @@ impl Expander<'_> {
         let h = self.header;
         let depth = h.depth;
         match h.color {
+            Color::Indexed if depth == 8 && self.layout.channels() == 4 => {
+                for (px, &index) in out.as_chunks_mut::<4>().0.iter_mut().zip(row).take(width) {
+                    *px = self.palette[usize::from(index)];
+                }
+            }
+            Color::Indexed if depth == 8 => {
+                for (px, &index) in out.as_chunks_mut::<3>().0.iter_mut().zip(row).take(width) {
+                    px.copy_from_slice(&self.palette[usize::from(index)][..3]);
+                }
+            }
             Color::Indexed => {
                 let channels = self.layout.channels();
                 for (x, px) in out.chunks_exact_mut(channels).take(width).enumerate() {
@@ -466,7 +384,29 @@ fn rgba_palette(palette: &[u8], trns: &[u8]) -> [[u8; 4]; 256] {
     out
 }
 
-pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
+/// Takes an unfiltered row with its place: `(y, x0, dx, width, row)`.
+type Row<'a> = dyn FnMut(u32, u32, u32, usize, &[u8]) + 'a;
+
+/// Where `Parsed::rows` puts each unfiltered row.
+enum Rows<'a> {
+    /// Appended as soon as they are whole and unfiltered there: for an image that is not interlaced and whose rows
+    /// are its pixels.
+    Frame(&'a mut Vec<u8>),
+    /// Handed over.
+    Each(&'a mut Row<'a>),
+}
+
+/// A PNG's header, colour tables and image data, accepted by the same checks whichever way its pixels are decoded.
+struct Parsed<'a> {
+    header: Header,
+    palette: Option<&'a [u8]>,
+    trns: Option<Vec<u8>>,
+    idat: Vec<&'a [u8]>,
+    layout: Layout,
+    raw_len: usize,
+}
+
+fn parse<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Parsed<'a>> {
     let header = header(bytes)?;
     let mut palette: Option<&[u8]> = None;
     let mut trns: Option<Vec<u8>> = None;
@@ -513,102 +453,171 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
     if (raw_len as u64).saturating_add(u64::from(header.width) * u64::from(header.height) * out_px) > limits.max_alloc {
         return Err(Error::LimitExceeded("image allocation"));
     }
+    Ok(Parsed {
+        header,
+        palette,
+        trns,
+        idat,
+        layout,
+        raw_len,
+    })
+}
 
-    let joined;
-    let stream: &[u8] = if idat.len() == 1 {
-        idat[0]
-    } else {
-        joined = idat.concat();
-        &joined
-    };
-    let (mut raw, _) =
-        fileid_zip::inflate(zlib_payload(stream)?, raw_len).map_err(|_| Error::Invalid("PNG image data"))?;
-    if raw.len() < raw_len {
-        return Err(Error::Truncated);
+impl Parsed<'_> {
+    fn expander(&self) -> Expander<'_> {
+        Expander {
+            header: &self.header,
+            trns: self.trns.as_deref(),
+            palette: rgba_palette(self.palette.unwrap_or(&[]), self.trns.as_deref().unwrap_or(&[])),
+            layout: self.layout,
+        }
     }
 
-    let expander = Expander {
-        header: &header,
-        trns: trns.as_deref(),
-        palette: rgba_palette(palette.unwrap_or(&[]), trns.as_deref().unwrap_or(&[])),
-        layout,
-    };
-    let channels = layout.channels();
-    let bpp = (header.color.samples() * usize::from(header.depth)).div_ceil(8).max(1);
-    let out_stride = header.width as usize * channels;
-
-    if !header.interlaced {
-        let stride = row_bytes(header.width, &header);
-        if header.depth == 8 && trns.is_none() && header.color != Color::Indexed && stride == out_stride {
-            let zero = vec![0u8; stride];
-            for y in 0..header.height as usize {
-                let kind = raw[y * (stride + 1)];
-                let src_start = y * (stride + 1) + 1;
-                let dst_start = y * stride;
-                let (done, rest) = raw.split_at_mut(src_start);
-                let prev = if y == 0 {
-                    &zero[..]
-                } else {
-                    &done[(y - 1) * stride..y * stride]
-                };
-                unfilter(kind, &mut rest[..stride], prev, bpp)?;
-                raw.copy_within(src_start..src_start + stride, dst_start);
+    /// Inflates and unfilters the image data a row at a time, each row in place in the inflate buffer once the decoder
+    /// no longer reads it. For `Each` the buffer slides and holds the 32 KiB window and at most two rows more; for
+    /// `Frame` it holds the whole stream, as the old whole-stream decode did, and is returned. An inflate error comes
+    /// first, then a short stream, then a bad filter, as when the whole stream was inflated before any row was unfiltered.
+    fn rows(&self, mut to: Rows<'_>) -> Result<Vec<u8>> {
+        let header = &self.header;
+        let joined;
+        let stream: &[u8] = if self.idat.len() == 1 {
+            self.idat[0]
+        } else {
+            joined = self.idat.concat();
+            &joined
+        };
+        let bpp = (header.color.samples() * usize::from(header.depth)).div_ceil(8).max(1);
+        let mut passes = passes(header)
+            .iter()
+            .map(|&pass| (pass, pass_size(header, pass)))
+            .filter(|&(_, (w, h))| w > 0 && h > 0)
+            .map(|(pass, (w, h))| (pass, (w, h), row_bytes(w, header)));
+        let mut pass = passes.next();
+        let full = row_bytes(header.width, header);
+        let mut zero = Vec::new();
+        // Output offsets of the next row's filter byte and of the previous row of this pass.
+        let (mut next, mut prev, mut r) = (0, None, 0);
+        let mut failed = false;
+        let mut sink = |buffer: &mut [u8], base: usize, ready: usize| {
+            let whole = if let Rows::Frame(_) = to { buffer.len() } else { ready };
+            while let Some(((x0, y0, dx, dy), (w, h), stride)) = pass {
+                let start = next + 1 - base;
+                if start + stride > whole {
+                    break;
+                }
+                if !failed {
+                    let mut kind = buffer[start - 1];
+                    if prev.is_none() {
+                        // Above the first row is zero: Up adds nothing and Paeth picks the left byte.
+                        kind = match kind {
+                            2 => 0,
+                            4 => 1,
+                            _ => kind,
+                        };
+                        if kind == 3 && zero.is_empty() {
+                            zero = vec![0u8; full];
+                        }
+                    }
+                    match &mut to {
+                        Rows::Frame(frame) => {
+                            frame.extend_from_slice(&buffer[start..start + stride]);
+                            let (done, line) = frame.split_at_mut(r as usize * stride);
+                            let above = if r > 0 { &done[done.len() - stride..] } else { &zero[..] };
+                            failed = unfilter(kind, line, above, bpp).is_err();
+                        }
+                        Rows::Each(row) => {
+                            let (done, line) = buffer.split_at_mut(start);
+                            let line = &mut line[..stride];
+                            let above = match prev {
+                                Some(at) => &done[at - base..at - base + stride],
+                                None => &zero[..],
+                            };
+                            failed = unfilter(kind, line, above, bpp).is_err();
+                            if !failed {
+                                row(y0 + r * dy, x0, dx, w as usize, line);
+                            }
+                        }
+                    }
+                }
+                prev = Some(next + 1);
+                next += stride + 1;
+                r += 1;
+                if r == h {
+                    (r, prev, pass) = (0, None, passes.next());
+                }
             }
-            raw.truncate(header.height as usize * out_stride);
-            return Image::from_raw(header.width, header.height, layout, raw)
-                .ok_or(Error::Invalid("PNG size mismatch"));
+            match to {
+                Rows::Frame(_) => next,
+                Rows::Each(_) => prev.unwrap_or(next),
+            }
+        };
+        let (frame, _) = fileid_zip::inflate_with(zlib_payload(stream)?, self.raw_len, 2 * (full + 1), &mut sink)
+            .map_err(|_| Error::Invalid("PNG image data"))?;
+        if pass.is_some() {
+            return Err(Error::Truncated);
         }
-        let mut image = Image::new(header.width, header.height, layout);
-        let zero = vec![0u8; stride];
-        let out = image.data_mut();
-        for y in 0..header.height as usize {
-            let (done, rest) = raw.split_at_mut(y * (stride + 1));
-            let prev = if y == 0 {
-                &zero[..]
-            } else {
-                &done[done.len() - stride..]
-            };
-            let (kind, row) = rest[..stride + 1].split_first_mut().unwrap();
-            unfilter(*kind, row, prev, bpp)?;
+        if failed {
+            return Err(Error::Invalid("PNG filter type"));
+        }
+        Ok(frame)
+    }
+}
+
+pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
+    let png = parse(bytes, limits)?;
+    let (header, layout) = (&png.header, png.layout);
+    let channels = layout.channels();
+    let out_stride = header.width as usize * channels;
+    // Grey, RGB and their alpha forms at 8 bits, not interlaced: the unfiltered rows are the frame.
+    if !header.interlaced && header.depth == 8 && png.trns.is_none() && header.color != Color::Indexed {
+        let mut frame = Vec::with_capacity(header.height as usize * out_stride);
+        png.rows(Rows::Frame(&mut frame))?;
+        return Image::from_raw(header.width, header.height, layout, frame).ok_or(Error::Invalid("PNG size mismatch"));
+    }
+    let mut image = Image::new(header.width, header.height, layout);
+    let expander = png.expander();
+    let mut line = Vec::new();
+    png.rows(Rows::Each(&mut |y, x0, dx, width, row| {
+        if dx == 1 {
             expander.expand(
                 row,
-                header.width as usize,
-                &mut out[y * out_stride..(y + 1) * out_stride],
+                width,
+                &mut image.data_mut()[y as usize * out_stride..][..out_stride],
             );
+            return;
         }
-        return Ok(image);
-    }
+        line.resize(out_stride, 0);
+        expander.expand(row, width, &mut line);
+        for (i, pixel) in line.chunks_exact(channels).take(width).enumerate() {
+            image.set_pixel(x0 + i as u32 * dx, y, pixel);
+        }
+    }))?;
+    Ok(image)
+}
 
-    let mut image = Image::new(header.width, header.height, layout);
-    let mut offset = 0;
-    let mut line = vec![0u8; out_stride];
-    for (pass, &(x0, y0, dx, dy)) in ADAM7.iter().enumerate() {
-        let (w, h) = pass_size(&header, pass);
-        if w == 0 || h == 0 {
-            continue;
+/// `decode`'s pixels at each of `columns` (all under the width) in each of `rows` (all under the height), as an image
+/// of `columns.len()` × `rows.len()`. Only two rows of the image are held at a time.
+pub(crate) fn decode_samples(bytes: &[u8], limits: &Limits, columns: &[usize], rows: &[usize]) -> Result<Image> {
+    let png = parse(bytes, limits)?;
+    let expander = png.expander();
+    let channels = png.layout.channels();
+    let mut line = vec![0u8; png.header.width as usize * channels];
+    let mut out = Image::new(columns.len() as u32, rows.len() as u32, png.layout);
+    png.rows(Rows::Each(&mut |y, x0, dx, width, row| {
+        let (y, x0, dx) = (y as usize, x0 as usize, dx as usize);
+        if !rows.contains(&y) {
+            return;
         }
-        let stride = row_bytes(w, &header);
-        let zero = vec![0u8; stride];
-        let block = &mut raw[offset..offset + h as usize * (stride + 1)];
-        offset += h as usize * (stride + 1);
-        for r in 0..h as usize {
-            let (done, rest) = block.split_at_mut(r * (stride + 1));
-            let prev = if r == 0 {
-                &zero[..]
-            } else {
-                &done[done.len() - stride..]
-            };
-            let (kind, row) = rest[..stride + 1].split_first_mut().unwrap();
-            unfilter(*kind, row, prev, bpp)?;
-            expander.expand(row, w as usize, &mut line);
-            let y = y0 + r as u32 * dy;
-            for i in 0..w {
-                let x = x0 + i * dx;
-                image.set_pixel(x, y, &line[i as usize * channels..(i as usize + 1) * channels]);
+        expander.expand(row, width, &mut line);
+        for (r, _) in rows.iter().enumerate().filter(|&(_, &sampled)| sampled == y) {
+            for (c, &x) in columns.iter().enumerate() {
+                if x >= x0 && (x - x0) % dx == 0 {
+                    out.set_pixel(c as u32, r as u32, &line[(x - x0) / dx * channels..]);
+                }
             }
         }
-    }
-    Ok(image)
+    }))?;
+    Ok(out)
 }
 
 pub(crate) fn icc_profile(bytes: &[u8]) -> Option<Vec<u8>> {
@@ -720,30 +729,6 @@ mod tests {
     }
 
     #[test]
-    fn swar_add4_and_avg4_match_scalar_across_all_byte_pairs() {
-        for a in 0..=255u8 {
-            for b in 0..=255u8 {
-                let a4 = u32::from_ne_bytes([a, a.wrapping_add(1), a ^ 0x55, !a]);
-                let b4 = u32::from_ne_bytes([b, b.wrapping_add(3), b ^ 0xaa, !b]);
-                let got_add = add4(a4, b4).to_ne_bytes();
-                let got_avg = avg4(a4, b4).to_ne_bytes();
-                for (lane, (x, y)) in [
-                    (a, b),
-                    (a.wrapping_add(1), b.wrapping_add(3)),
-                    (a ^ 0x55, b ^ 0xaa),
-                    (!a, !b),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    assert_eq!(got_add[lane], x.wrapping_add(y));
-                    assert_eq!(got_avg[lane], ((u16::from(x) + u16::from(y)) >> 1) as u8);
-                }
-            }
-        }
-    }
-
-    #[test]
     fn unfilter_matches_scalar_reference_for_all_filters_and_bpps() {
         fn scalar_unfilter(kind: u8, row: &mut [u8], prev: &[u8], bpp: usize) {
             for i in 0..row.len() {
@@ -772,6 +757,14 @@ mod tests {
                     unfilter(kind, &mut fast, &prev, bpp).unwrap();
                     scalar_unfilter(kind, &mut expected, &prev, bpp);
                     assert_eq!(fast, expected, "kind={kind} bpp={bpp} len={len}");
+                    // The first row of a pass: Up and Paeth become None and Sub, which need no row above.
+                    let mut first = src.clone();
+                    let mut expected = src.clone();
+                    let shortcut = [0, 1, 0, 3, 1][kind as usize];
+                    let zero = vec![0u8; if shortcut == 3 { len } else { 0 }];
+                    unfilter(shortcut, &mut first, &zero, bpp).unwrap();
+                    scalar_unfilter(kind, &mut expected, &vec![0u8; len], bpp);
+                    assert_eq!(first, expected, "first row kind={kind} bpp={bpp} len={len}");
                 }
             }
         }

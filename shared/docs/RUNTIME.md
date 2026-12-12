@@ -25,7 +25,10 @@ fileid-nn loads and runs those `.onnx` files directly.
 - **Compiling** infers dtypes, folds constants, drops no-op casts and fuses LayerNorm,
   GELU, MatMul/Gemm + bias (+ReLU), Conv + BatchNorm (+ReLU/PReLU) and the RAM++
   label-embedding sum. Each distinct input shape gets a plan (cached, 32 per model)
-  with shapes resolved and intermediate buffers recycled through a free list.
+  with shapes resolved and a buffer layout: from each operator's in-place reuse and
+  each value's last reader, every buffer a run takes gets a slot, shared by buffers
+  that are never alive at once, so a session holds the peak live set instead of
+  every size it was ever asked for.
 - **Kernels**: packed GEMM with a scalar, NEON, AVX2+FMA (runtime-detected) and, on
   Apple silicon, an AMX micro-kernel; convolution through im2col or a direct depthwise
   path. Accumulation is f32.

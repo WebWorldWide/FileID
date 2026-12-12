@@ -286,7 +286,7 @@ fn build(evidence: &Evidence, options: &Options) -> Outcome {
     core.truncate(options.style.core_limit());
     let mut people: Vec<String> =
         if options.people && !learned.omit_people { evidence.people.clone() } else { Vec::new() };
-    people.sort();
+    crate::util::sort::sort(&mut people);
     people.dedup();
     if people.len() > 2 {
         people.clear();

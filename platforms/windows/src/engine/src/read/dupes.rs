@@ -138,16 +138,17 @@ fn looks_like_a_copy(path: &Path) -> bool {
             .any(|part| named_copy(&part.as_os_str().to_string_lossy()))
 }
 
-/// Puts the original first: not a copy by name, then the oldest modification time, the shortest path, the lowest id.
+/// Puts the original first: not a copy by name, then the oldest modification time, the shortest path, the first path.
 fn put_original_first(files: &mut [ExactDuplicateCandidate], modified_at: &HashMap<i64, f64>) {
     let modified = |file: &ExactDuplicateCandidate| {
         modified_at.get(&file.id).copied().unwrap_or(f64::INFINITY)
     };
-    files.sort_by(|a, b| {
+    crate::util::sort::sort_by(files, |a, b| {
         looks_like_a_copy(&a.path)
             .cmp(&looks_like_a_copy(&b.path))
             .then_with(|| modified(a).total_cmp(&modified(b)))
             .then_with(|| a.path.as_os_str().len().cmp(&b.path.as_os_str().len()))
+            .then_with(|| a.path.cmp(&b.path))
             .then_with(|| a.id.cmp(&b.id))
     });
 }
@@ -209,15 +210,16 @@ pub fn similar_groups(conn: &Connection, threshold: u32, cancel: impl Fn() -> bo
     Ok(Some(without_raw_twins(groups, &paths, &hashes, threshold)))
 }
 
-/// Splits one connected component into groups around anchors, most-repeated hash first: each group takes every
-/// still-unassigned file within `threshold` bits of its anchor. Groups of one file are dropped.
+/// Splits one connected component into groups around anchors, most-repeated hash first, then lowest hash (never id,
+/// which follows scan finish order): each group takes every still-unassigned file within `threshold` bits of its
+/// anchor. Groups of one file are dropped.
 fn anchored_groups(component: Vec<i64>, hashes: &HashMap<i64, i64>, threshold: u32) -> Vec<Vec<i64>> {
     let mut by_hash: BTreeMap<u64, Vec<i64>> = BTreeMap::new();
     for id in component {
         by_hash.entry(hashes[&id] as u64).or_default().push(id);
     }
     let mut anchors: Vec<(u64, Vec<i64>)> = by_hash.into_iter().collect();
-    anchors.sort_by_key(|(_, ids)| (std::cmp::Reverse(ids.len()), ids.iter().min().copied()));
+    anchors.sort_by_key(|(_, ids)| std::cmp::Reverse(ids.len()));
     let mut waiting: std::collections::VecDeque<(u64, Vec<i64>)> = anchors.into();
     let mut groups = Vec::new();
     while let Some((anchor, mut ids)) = waiting.pop_front() {
@@ -447,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn among_plain_names_the_oldest_then_the_shortest_path_then_the_lowest_id_wins() {
+    fn among_plain_names_the_oldest_then_the_shortest_path_then_the_first_path_wins() {
         let times = HashMap::from([(1, 300.0), (2, 100.0), (3, 100.0), (4, 100.0)]);
         let mut files = vec![
             candidate(1, "/a/one.jpg"),
@@ -457,7 +459,31 @@ mod tests {
         ];
         put_original_first(&mut files, &times);
         let order: Vec<i64> = files.iter().map(|file| file.id).collect();
-        assert_eq!(order, [2, 4, 3, 1]);
+        assert_eq!(order, [4, 2, 3, 1]);
+        let mut swapped = vec![candidate(1, "/b/x.jpg"), candidate(2, "/a/x.jpg")];
+        put_original_first(&mut swapped, &HashMap::from([(1, 100.0), (2, 100.0)]));
+        assert_eq!(swapped[0].path, PathBuf::from("/a/x.jpg"));
+    }
+
+    #[test]
+    fn look_alike_anchors_do_not_depend_on_file_ids() {
+        let chain = [0u64, 0x3f, 0xfff];
+        let mut partitions = Vec::new();
+        for ids in [[1, 2, 3], [3, 2, 1], [2, 3, 1]] {
+            let hashes: HashMap<i64, i64> = ids.iter().zip(chain).map(|(id, hash)| (*id, hash as i64)).collect();
+            let mut groups: Vec<Vec<u64>> = anchored_groups(ids.to_vec(), &hashes, 8)
+                .iter()
+                .map(|group| {
+                    let mut members: Vec<u64> = group.iter().map(|id| hashes[id] as u64).collect();
+                    members.sort_unstable();
+                    members
+                })
+                .collect();
+            groups.sort();
+            partitions.push(groups);
+        }
+        assert_eq!(partitions[0], vec![vec![0, 0x3f]]);
+        assert!(partitions.iter().all(|p| *p == partitions[0]), "{partitions:?}");
     }
 
     fn components(rows: &[(i64, i64)], threshold: u32) -> Result<Vec<Vec<i64>>> {

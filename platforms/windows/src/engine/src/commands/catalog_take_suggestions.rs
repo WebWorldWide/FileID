@@ -35,7 +35,7 @@ pub(super) fn discover(
            AND f.kind IN ('image','video') AND f.failed=0 AND f.created_at IS NOT NULL
            AND f.id NOT IN (SELECT derived_id FROM catalog_assets)
            AND f.id NOT IN (SELECT file_id FROM catalog_event_files)
-         ORDER BY f.created_at, f.id",
+         ORDER BY f.created_at, f.path_text, f.id",
     )?;
     let mut rows = statement.query(params![crate::models::clip_space::model_id(), scope])?;
     let mut active: Vec<Group> = Vec::new();
@@ -84,7 +84,7 @@ pub(super) fn discover(
     finished.retain(|group| group.members.len() >= 2);
     finished.sort_by(|left, right| {
         right.latest_time.total_cmp(&left.latest_time)
-            .then_with(|| left.members[0].file_id.cmp(&right.members[0].file_id))
+            .then_with(|| left.members[0].path.cmp(&right.members[0].path))
     });
     Ok(finished.into_iter().take(limit).map(|group| CatalogTakeGroupSuggestion {
         members: group.members,

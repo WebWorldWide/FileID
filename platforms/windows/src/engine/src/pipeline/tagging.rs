@@ -2,7 +2,7 @@
 
 use crate::util::error::format_err;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -38,7 +38,7 @@ use crate::coordinator::ScanCoordinator;
 pub(crate) use super::tagged::{perf_trace_enabled, BUSY_MESSAGE, TIMED_OUT_MESSAGE, UNDECODABLE_IMAGE_MESSAGE};
 pub use super::tagged::{DetectedFace, TaggedFile, VisionFace};
 use super::decode::{
-    STATS_MPF_PREVIEWS, compute_dhash, crop_and_resize_face, decode_image_sync, decode_image_sync_with, decode_video_keyframe_sync,
+    STATS_MPF_PREVIEWS, compute_dhash, crop_and_resize_face, decode_image_phash_with, decode_image_sync, decode_image_sync_with, decode_video_keyframe_sync,
     exif_of_head, heif_decode_reservation_for, open_image_file, per_file_capacity, raw_preview_reservation_for, probe_image_decode_reservation_bytes, read_image_head, read_primary_exif,
     resize_rgb_quality, scaled_jpeg_reservation_for, scaled_jpeg_reservation_of_head, video_capture_fields, ExifFields,
 };
@@ -363,6 +363,22 @@ impl ModelStack {
         Self::load_default(worker_count)
     }
 
+    /// RAM++ runs on fileid-nn (the Mac adapters' MLX copy fills neither field), the slowest stage of a CPU scan.
+    fn ram_plus_on_cpu(&self) -> bool {
+        self.ram_plus.is_some() || self.ram_plus_batch.is_some()
+    }
+
+    /// Whether any model of the stack reads an image's pixels. Without one, a scan uses a decoded frame only for its
+    /// size, its perceptual hash and the OCR.
+    fn reads_frames(&self) -> bool {
+        self.apple_scan
+            || self.scrfd.is_some() && self.arcface.is_some()
+            || self.mobileclip_pool.is_some()
+            || self.mobileclip_batch.is_some()
+            || self.ram_plus.is_some()
+            || self.ram_plus_batch.is_some()
+    }
+
     pub fn empty() -> Self {
         Self {
             arcface: None,
@@ -540,7 +556,7 @@ const TWIN_RECLAIM_LIMIT: u32 = 2;
 
 /// At most pool-1 workers may wait for a twin: a copy can reach a worker before its owner (still decoding), and with every worker waiting nothing would pick the owner up until the waits ran out.
 struct TwinWaiters {
-    waiting: std::sync::atomic::AtomicUsize,
+    waiting: AtomicUsize,
     limit: usize,
 }
 
@@ -548,7 +564,7 @@ struct TwinWaiting(Arc<TwinWaiters>);
 
 impl TwinWaiters {
     fn new(workers: usize) -> Arc<Self> {
-        Arc::new(Self { waiting: std::sync::atomic::AtomicUsize::new(0), limit: workers.saturating_sub(1) })
+        Arc::new(Self { waiting: AtomicUsize::new(0), limit: workers.saturating_sub(1) })
     }
 
     fn enter(self: &Arc<Self>) -> Option<TwinWaiting> {
@@ -818,7 +834,16 @@ impl Tagger {
                     }
                     // Models load on the first file that needs them; if they can't, no file is written as analysed: the scan stops and reports why.
                     let loaded = worker_models_cell
-                        .get_or_init(|| async { source.get().await.map(worker_models) })
+                        .get_or_init(|| async {
+                            let models = source.get().await?;
+                            if models.ram_plus_on_cpu() {
+                                budget.limit(CPU_RAM_PLUS_PREDECODE_BYTES);
+                            }
+                            if !models.reads_frames() {
+                                budget.frames_unread();
+                            }
+                            Some(worker_models(models))
+                        })
                         .await
                         .clone();
                     let Some(WorkerModels { models, vision_sem, clip_sem }) = loaded else {
@@ -1039,6 +1064,8 @@ pub struct PreDecoded {
     pub legacy_hashes: Option<LegacyHashes>,
     pub exif: Option<ExifFields>,
     pub twin: TwinClaim,
+    /// The frame's perceptual hash, when the decoder kept only that and `decoded` holds an empty frame of its size.
+    pub phash: Option<i64>,
     budget: Option<PredecodeBudgetGuard>,
     #[cfg_attr(not(all(target_os = "macos", feature = "apple-adapters")), allow(dead_code))]
     mac: Option<MacFrame>,
@@ -1067,26 +1094,53 @@ impl PreDecoded {
             legacy_hashes: None,
             exif: None,
             twin: TwinClaim::None,
+            phash: None,
             budget: None,
             mac: None,
         }
     }
 }
 
+/// Read-ahead once RAM++ runs on fileid-nn, the scan's slowest stage: the decoders keep any budget full, so 768 MB of
+/// frames waited for a session and set the peak footprint. 512 MB cut the peak 500–700 MB at the same wall time; 384 MB
+/// was 0.3–1.3 s slower and 192 MB 4–6 s (DECISIONS 2026-12-10).
+const CPU_RAM_PLUS_PREDECODE_BYTES: usize = 512 * 1024 * 1024;
+
+/// Only Windows has an inline OCR that reads a scan's frame (`shell::ocr`); elsewhere it returns empty text.
+const OCR_READS_PIXELS: bool = cfg!(windows);
+
 /// Byte-weighted read-ahead budget: decoders reserve their heap peak (the full capacity for an uncertain codec) before any full-frame allocation, then shrink to retained RGB bytes.
 struct PredecodeBudget {
-    capacity: usize,
+    capacity: AtomicUsize,
     used: Mutex<usize>,
     freed: crate::util::sync::Condvar,
+    /// Set once the workers' models are loaded and none of them reads pixels: decoders then keep a JPEG's perceptual
+    /// hash instead of its frame.
+    frames_unread: AtomicBool,
 }
 
 impl PredecodeBudget {
     fn new(capacity: usize) -> Arc<Self> {
         Arc::new(Self {
-            capacity,
+            capacity: AtomicUsize::new(capacity),
             used: Mutex::new(0),
             freed: crate::util::sync::Condvar::new(),
+            frames_unread: AtomicBool::new(false),
         })
+    }
+
+    fn frames_unread(&self) {
+        self.frames_unread.store(true, Ordering::Release);
+    }
+
+    fn only_phash_wanted(&self) -> bool {
+        self.frames_unread.load(Ordering::Acquire)
+    }
+
+    /// Lowers the capacity to at most `bytes`; frames already reserved keep theirs, and new reservations wait until
+    /// the total fits again.
+    fn limit(&self, bytes: usize) {
+        self.capacity.fetch_min(bytes, Ordering::AcqRel);
     }
 
     /// Blocks the decoder thread until `bytes` fit; a frame larger than the budget clamps to capacity so it is admitted alone instead of deadlocking. `None` if the scan is cancelled.
@@ -1095,20 +1149,20 @@ impl PredecodeBudget {
         bytes: usize,
         coord: &ScanCoordinator,
     ) -> Option<PredecodeBudgetGuard> {
-        let bytes = bytes.min(self.capacity);
         let mut used = self.used.lock();
-        loop {
+        // Clamped on every pass: a limit set while this decoder waits (RAM++ loading on the CPU) would otherwise leave a
+        // whole-budget request above the capacity forever and hang the scan.
+        let bytes = loop {
             if coord.is_cancelled() {
                 return None;
             }
-            if used
-                .checked_add(bytes)
-                .is_some_and(|total| total <= self.capacity)
-            {
-                break;
+            let capacity = self.capacity();
+            let bytes = bytes.min(capacity);
+            if used.checked_add(bytes).is_some_and(|total| total <= capacity) {
+                break bytes;
             }
             used = self.freed.wait_timeout(used, std::time::Duration::from_millis(100)).0;
-        }
+        };
         if coord.is_cancelled() {
             return None;
         }
@@ -1120,7 +1174,7 @@ impl PredecodeBudget {
     }
 
     fn capacity(&self) -> usize {
-        self.capacity
+        self.capacity.load(Ordering::Acquire)
     }
 
     fn release(&self, bytes: usize) {
@@ -1137,7 +1191,7 @@ struct PredecodeBudgetGuard {
 
 impl PredecodeBudgetGuard {
     fn shrink_to(&mut self, bytes: usize) -> bool {
-        let bytes = bytes.min(self.budget.capacity);
+        let bytes = bytes.min(self.budget.capacity());
         if bytes > self.bytes {
             return false;
         }
@@ -1348,6 +1402,7 @@ fn predecode_one(
             }
         }
 
+        let mut phash = None;
         // Reserve before every full-frame allocation. Header-probeable images charge source buffer plus final RGB and HEIC/HEIF its `ispe` extent times the OS fallback's peak; large/path-backed or unsupported images (incl. HEIC without a readable `ispe`) and videos take the whole budget exclusively, bounding the unaccounted BGRA/RGB peak to one decoder. The guard shrinks to retained RGB after success.
         let mut budget_guard = None;
 
@@ -1380,12 +1435,24 @@ fn predecode_one(
                         .or_else(|| heif_decode_reservation_for(&file.path, file_bytes.as_deref().or(image_head.as_deref())))
                         .unwrap_or_else(|| budget.capacity());
                     drop(image_head.take());
-                    let (result, guard) = decode_reserved(
-                        budget,
-                        reservation,
-                        coord,
-                        || decode_image_sync_with(&file.path, file_bytes.as_deref(), primary_exif.as_ref()),
-                    )?;
+                    let has_camera = exif_data.as_ref().is_some_and(|(camera, ..)| camera.is_some());
+                    let (result, guard) = decode_reserved(budget, reservation, coord, || {
+                        let decode = || decode_image_sync_with(&file.path, file_bytes.as_deref(), primary_exif.as_ref());
+                        if !budget.only_phash_wanted() {
+                            return decode();
+                        }
+                        let (decoded, hashed) = decode_image_phash_with(&file.path, file_bytes.as_deref(), primary_exif.as_ref());
+                        // The worker's OCR gate with no tags (no model makes any): a frame it would read is decoded whole.
+                        match (decoded, hashed) {
+                            (Ok((_, w, h)), Some(_)) if shell::ocr::READS_PIXELS && ocr_gate(&file.path, &[], w, h, has_camera) => {
+                                decode()
+                            }
+                            (decoded, hashed) => {
+                                phash = hashed;
+                                decoded
+                            }
+                        }
+                    })?;
                     budget_guard = Some(guard);
                     Some(result)
                 }
@@ -1466,7 +1533,7 @@ fn predecode_one(
         // their own; every consumer downstream indexes by w*h*3.
         if let Some(Ok((rgb, w, h))) = &decoded {
             let expected = (*w as usize).checked_mul(*h as usize).and_then(|p| p.checked_mul(3));
-            if *w == 0 || *h == 0 || expected != Some(rgb.len()) {
+            if *w == 0 || *h == 0 || phash.is_none() && expected != Some(rgb.len()) {
                 decoded = Some(Err(format_err!("decoder returned a {w}x{h} frame of {} bytes", rgb.len())));
             }
         }
@@ -1497,6 +1564,7 @@ fn predecode_one(
             legacy_hashes,
             exif: exif_data,
             twin,
+            phash,
             budget: budget_guard,
             mac: None,
         })
@@ -1548,7 +1616,7 @@ async fn process_file_predecoded(
         let _ = (vision_sem, clip_sem, worker_idx, coord);
         return mac::process(predecoded, models).await;
     }
-    let PreDecoded { file, decoded, doc_text, audio_tags, content_hash, legacy_hashes, exif, twin, budget: _budget, mac: _ } =
+    let PreDecoded { file, decoded, doc_text, audio_tags, content_hash, legacy_hashes, exif, twin, phash, budget: _budget, mac: _ } =
         predecoded;
     let file = &file;
     let started = Instant::now();
@@ -1691,7 +1759,7 @@ async fn process_file_predecoded(
             }
 
                 let dhash_started = Instant::now();
-                tagged.phash = Some(compute_dhash(&rgb, w as usize, h as usize));
+                tagged.phash = Some(phash.unwrap_or_else(|| compute_dhash(&rgb, w as usize, h as usize)));
                 record_stage(&STATS_DHASH_US, dhash_started);
                 perf_trace("dhash_done", &file.path, dhash_started.elapsed().as_secs_f64() * 1000.0);
 
@@ -1815,12 +1883,29 @@ async fn process_file_predecoded(
                     gpu_alive && models.scrfd.is_some() && models.arcface.is_some() && !coord.is_gpu_dead();
                 tagged.has_faces = !tagged.faces.is_empty();
 
-                if !coord.is_gpu_dead() {
+                // Deferred mode leaves RAM++ (and the text read its tags decide) to the catch-up pass; the row gets the scene labels now.
+                defer_ram = matches!(file.kind, FileKind::Image)
+                    && crate::pipeline::catch_up::ram_plus_deferred(false)
+                    && (models.ram_plus.is_some() || models.ram_plus_batch.is_some());
+                // The faces were the last stage to need the whole frame: the CLIP and RAM++ inputs are cut from it now and,
+                // unless the OCR may still read it, it is freed before their waits (several frames sat there at a scan's peak).
+                let clip_input = (!coord.is_gpu_dead() && (models.mobileclip_pool.is_some() || models.mobileclip_batch.is_some()))
+                    .then(|| resize_rgb_quality(&rgb, w as usize, h as usize, 224, 224));
+                let ram_input = (!coord.is_gpu_dead() && !defer_ram).then(|| {
+                    if models.ram_plus_batch.is_some() {
+                        Some(crate::models::ram_plus::RamPlusTagger::resize_to_input(&rgb, w, h))
+                    } else {
+                        models.ram_plus.as_ref().map(|_| crate::models::ram_plus::RamPlusTagger::checked_input(&rgb, w, h))
+                    }
+                }).flatten();
+                let ocr_frame = (OCR_READS_PIXELS && matches!(file.kind, FileKind::Image) && !defer_ram).then_some(rgb);
+
+                if !coord.is_gpu_dead()
+                    && let Some(resized) = clip_input {
                 if let Some(clip_pool) = &models.mobileclip_pool {
                     let permit = clip_sem.acquire().await;
                     let clip_started = Instant::now();
                     if permit.is_ok() && !coord.is_gpu_dead() {
-                        let resized = resize_rgb_quality(&rgb, w as usize, h as usize, 224, 224);
                         let embed_result = {
                             let mut c = crate::models::checkout(clip_pool, worker_idx);
                             c.embed(&resized)
@@ -1843,7 +1928,6 @@ async fn process_file_predecoded(
                     perf_trace("clip_done", &file.path, clip_started.elapsed().as_secs_f64() * 1000.0);
                 } else if let Some(clip_coord) = &models.mobileclip_batch {
                     let clip_started = Instant::now();
-                    let resized = resize_rgb_quality(&rgb, w as usize, h as usize, 224, 224);
                     match clip_coord.embed(resized).await {
                         Ok(emb) => tagged.clip_embedding = Some(emb),
                         Err(err) => {
@@ -1865,25 +1949,20 @@ async fn process_file_predecoded(
                 // RAM++ is the primary in-scan tagger (4585-tag vocabulary); it supersedes the CLIP zero-shot labeler (gated on !ram_plus_ran) and runs after the MobileCLIP embed so semantic-search embeddings are always computed.
                 // `vision_sem` GPU budget; device-removed → cancel the scan.
                 ram_plus_ran = false;
-                // Deferred mode leaves RAM++ (and the text read its tags decide) to the catch-up pass; the row gets the scene labels now.
-                defer_ram = matches!(file.kind, FileKind::Image)
-                    && crate::pipeline::catch_up::ram_plus_deferred(false)
-                    && (models.ram_plus.is_some() || models.ram_plus_batch.is_some());
-                if !coord.is_gpu_dead() && !defer_ram {
+                if !coord.is_gpu_dead()
+                    && let Some(ram_input) = ram_input {
                     // The batch coordinator and the per-worker pool yield the same Result; the batch path needs no vision_sem since the coordinator serializes batches.
                     let ram_started = Instant::now();
                     let tag_result: Option<crate::util::error::Result<Vec<(String, f32)>>> =
                         if let Some(ram_coord) = &models.ram_plus_batch {
                             let side = crate::models::ram_plus::INPUT_SIZE;
-                            match crate::models::ram_plus::RamPlusTagger::resize_to_input(&rgb, w, h) {
+                            match ram_input {
                                 Ok(input) => Some(ram_coord.tag(input, side, side).await),
                                 Err(e) => Some(Err(e)),
                             }
                         } else if let Some(ram_pool) = &models.ram_plus {
-                            // Run the CPU preprocess (resize + ImageNet-normalize) BEFORE acquiring the GPU permit and session Mutex so it overlaps other workers' forwards; the lock and permit wrap only the forward pass.
-                            match crate::models::ram_plus::RamPlusTagger::preprocess_tensor(
-                                &rgb, w, h,
-                            ) {
+                            // The ImageNet normalization runs BEFORE acquiring the GPU permit and session Mutex so it overlaps other workers' forwards; the lock and permit wrap only the forward pass.
+                            match ram_input.map(|input| crate::models::ram_plus::RamPlusTagger::tensor_of_input(&input)) {
                                 Ok(chw) => {
                                     let rwait = Instant::now();
                                     let permit = vision_sem.acquire().await;
@@ -1996,8 +2075,7 @@ async fn process_file_predecoded(
                     // Stage ran whether or not text came back, so the dbwriter can clear stale ocr_text/ocr_fts on a re-process that yields nothing.
                     tagged.ocr_stage_ran = true;
                     let ocr_started = Instant::now();
-                    // Moved, not cloned: this is the last use of `rgb` in the block.
-                    if let Ok(Some(text)) = run_ocr_blocking(rgb, w, h).await
+                    if let Ok(Some(text)) = run_ocr_blocking(ocr_frame.unwrap_or_default(), w, h).await
                         && !text.trim().is_empty() {
                             tagged.has_text = true;
                             tagged.ocr_text = Some(text);
@@ -2959,6 +3037,48 @@ mod tests {
             "third acquire must have blocked on the full budget"
         );
         releaser.join().unwrap();
+    }
+
+    #[test]
+    fn a_limited_budget_admits_new_frames_only_once_held_ones_fit_under_it() {
+        let coord = ScanCoordinator::new();
+        let budget = PredecodeBudget::new(100);
+        let held = budget.acquire(80, &coord).expect("fits the full budget");
+        budget.limit(50);
+        budget.limit(90);
+        assert_eq!(budget.capacity(), 50, "a limit never raises the capacity");
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(held);
+        });
+        let started = std::time::Instant::now();
+        let whole = budget.acquire(100, &coord).expect("clamped to the new capacity once the held frame is gone");
+        assert!(started.elapsed() >= Duration::from_millis(100), "waited for the held frame");
+        assert_eq!(whole.bytes, 50);
+        releaser.join().unwrap();
+    }
+
+    #[test]
+    fn a_whole_budget_request_waiting_when_the_capacity_drops_is_admitted_at_the_new_capacity() {
+        let coord = ScanCoordinator::new();
+        let budget = PredecodeBudget::new(100);
+        let held = budget.acquire(30, &coord).expect("fits the full budget");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let waiter = {
+            let (budget, coord) = (budget.clone(), coord.clone());
+            std::thread::spawn(move || {
+                sender.send(budget.acquire(100, &coord).map(|whole| whole.bytes)).unwrap();
+            })
+        };
+        std::thread::sleep(Duration::from_millis(150));
+        budget.limit(50);
+        drop(held);
+        let admitted = receiver.recv_timeout(Duration::from_secs(5));
+        if admitted.is_err() {
+            coord.request_cancel();
+        }
+        waiter.join().unwrap();
+        assert_eq!(admitted, Ok(Some(50)), "a request made before the limit must not wait forever");
     }
 
     #[test]

@@ -760,7 +760,7 @@ pub fn plan(repo: &'static Repo, listing: Vec<RepoFile>) -> Result<Plan> {
 /// Hashes every listed file, refuses a mismatch, records identities when no file changed meanwhile. Blocking.
 pub fn finish(plan: &Plan) -> Result<()> {
     let mut sorted: Vec<&RepoFile> = plan.files.iter().collect();
-    sorted.sort_by(|a, b| a.path.cmp(&b.path));
+    crate::util::sort::sort_by(&mut sorted, |a, b| a.path.cmp(&b.path));
     let paths: Vec<String> = sorted.iter().map(|file| file.path.clone()).collect();
     let before = identities(&plan.dir, &paths);
     let mut entries = Vec::with_capacity(sorted.len());

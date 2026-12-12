@@ -195,7 +195,7 @@ pub(crate) fn installed_model() -> Option<&'static str> {
                         && crate::models::vlm::find_weights(&e.id).is_some()
                 })
                 .collect();
-            installed.sort_by(|a, b| a.estimated_resident_gb.total_cmp(&b.estimated_resident_gb));
+            crate::util::sort::sort_by(&mut installed, |a, b| a.estimated_resident_gb.total_cmp(&b.estimated_resident_gb));
             installed.first().map(|e| e.id.as_str())
         })
 }
@@ -1277,7 +1277,7 @@ async fn activity_grid(
 fn merge_grid(whole: Vec<(f64, Vec<u8>)>, offset: Vec<(f64, Vec<u8>)>, duration: f64) -> Vec<(f64, Vec<u8>)> {
     let mut grid: Vec<(f64, Vec<u8>)> =
         whole.into_iter().chain(offset).filter(|(seconds, _)| seconds.is_finite() && *seconds >= 0.0 && *seconds < duration).collect();
-    grid.sort_by(|a, b| a.0.total_cmp(&b.0));
+    crate::util::sort::sort_by(&mut grid, |a, b| a.0.total_cmp(&b.0));
     grid.dedup_by(|later, earlier| later.0 - earlier.0 < 0.1);
     grid
 }

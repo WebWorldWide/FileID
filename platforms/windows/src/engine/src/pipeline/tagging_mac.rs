@@ -259,6 +259,7 @@ pub(super) fn predecode(file: DiscoveredFile, legacy: bool, twins: Option<&TwinR
         legacy_hashes,
         exif,
         twin,
+        phash: None,
         budget: None,
         mac: Some(frame),
     }

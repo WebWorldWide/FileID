@@ -61,14 +61,16 @@ TUI_DIR="platforms/tui"                      # [[bin]] name = fileid-tui
 # `pdf-analyze`. The CLI/TUI libraries remain intentionally slim through their
 # own dependency declarations, but the spawned release engine must expose the
 # complete desktop pipeline.
+# The binaries name their sources fileid/…, cargo/… or ~/…, never this machine's home folder or checkout.
+source "$REPO_ROOT/shared/scripts/remap-paths.sh"
 echo "==> [1/3] Building FileIDEngine (release)  —  $ENGINE_DIR"
-"${CARGO[@]}" build --release --locked --manifest-path "$ENGINE_DIR/Cargo.toml"
+"${CARGO[@]}" build --release --locked --manifest-path "$ENGINE_DIR/Cargo.toml" --config "$FILEID_CARGO_REMAP"
 
 echo "==> [2/3] Building fileid CLI (release)    —  $CLI_DIR"
-"${CARGO[@]}" build --release --locked --manifest-path "$CLI_DIR/Cargo.toml"
+"${CARGO[@]}" build --release --locked --manifest-path "$CLI_DIR/Cargo.toml" --config "$FILEID_CARGO_REMAP"
 
 echo "==> [3/3] Building fileid-tui (release)    —  $TUI_DIR"
-"${CARGO[@]}" build --release --locked --manifest-path "$TUI_DIR/Cargo.toml"
+"${CARGO[@]}" build --release --locked --manifest-path "$TUI_DIR/Cargo.toml" --config "$FILEID_CARGO_REMAP"
 
 # --- install (atomic) -------------------------------------------------------
 install_bin() {

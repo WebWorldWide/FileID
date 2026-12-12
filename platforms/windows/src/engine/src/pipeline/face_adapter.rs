@@ -287,7 +287,8 @@ fn subset(set: &TrainingSet, groups: &[u32]) -> TrainingSet {
             out.group.push(*group);
         }
     }
-    out.confirmed = set.confirmed.iter().filter(|(g, _)| keep.contains(g)).map(|(g, c)| (*g, *c)).collect();
+    out.confirmed.clone_from(&set.confirmed);
+    out.confirmed.retain(|g, _| keep.contains(g));
     out.apart = set.apart.iter().copied().filter(|(a, b)| keep.contains(a) && keep.contains(b)).collect();
     out
 }
@@ -343,7 +344,6 @@ pub fn evaluate(adapter: &Adapter, vectors: &[Vec<f32>], identity: &[u32]) -> Ve
 pub struct Trained {
     pub adapter: Adapter,
     pub positive_pairs: usize,
-    pub validation: Vec<Evaluation>,
 }
 
 /// Fits on every confirmed identity but adopts the result only if an adapter fitted on 70% of the identities raises
@@ -379,7 +379,7 @@ pub fn train_with_report(set: &TrainingSet, config: &Config) -> (Vec<Evaluation>
         return (validation, None);
     }
     let adapter = fit(set, config);
-    let trained = Trained { adapter, positive_pairs: positive_pair_count(set), validation: validation.clone() };
+    let trained = Trained { adapter, positive_pairs: positive_pair_count(set) };
     (validation, Some(trained))
 }
 

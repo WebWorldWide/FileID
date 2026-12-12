@@ -140,10 +140,6 @@ pub fn to_string_pretty<T: ToJson + ?Sized>(value: &T) -> Result<String> {
     String::from_utf8(to_vec_pretty(value)?).map_err(Error::custom)
 }
 
-pub fn to_writer_pretty<W: std::io::Write, T: ToJson + ?Sized>(mut writer: W, value: &T) -> Result<()> {
-    writer.write_all(&to_vec_pretty(value)?).map_err(Error::io)
-}
-
 /// Writers for hand-written [`ToJson`] impls, with serde_json's escaping and number layout.
 pub mod ser {
     pub use crate::write::{write_f32, write_f64, write_i64, write_str, write_u64};
