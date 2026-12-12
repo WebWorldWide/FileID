@@ -324,7 +324,8 @@ pub(crate) fn is_small(model: &str) -> bool {
     if crate::apple::vlm::model_spec(model).is_ok() {
         return crate::apple::vlm::is_small(model);
     }
-    crate::models::catalog::find(model).is_some_and(|entry| entry.estimated_resident_gb < SMALL_MODEL_GB)
+    !crate::paths::APP_HOSTED
+        && crate::models::catalog::find(model).is_some_and(|entry| entry.estimated_resident_gb < SMALL_MODEL_GB)
 }
 
 pub(crate) fn combine(first: (Verdict, String), confirmations: &[Verdict]) -> (Verdict, String) {

@@ -1,0 +1,8 @@
+# Apple Silicon builds: avoid forcing asynchronous unwind tables so Mach-O compact unwind can encode
+# functions instead of emitting DWARF FDEs in __eh_frame. panic=unwind and catch_unwind keep working.
+# Mirrors platforms/windows/src/engine/.cargo/config.toml (DECISIONS 2026-12-10).
+[target.aarch64-apple-darwin]
+rustflags = [
+    "-C", "force-unwind-tables=no",
+    "-C", "llvm-args=-emit-compact-unwind-non-canonical=true",
+]

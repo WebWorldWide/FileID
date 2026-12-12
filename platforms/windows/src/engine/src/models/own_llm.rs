@@ -1,6 +1,7 @@
 // In-process Qwen3-VL, Qwen2.5-VL, Mistral (Pixtral) and Gemma 3 backend for `VlmServer`, built on the in-house `fileid-llm` runtime (CPU).
 // Without the `own-llm` feature this is an empty type and every request goes to llama-server.
 
+#[cfg(not(feature = "own-llm"))]
 use crate::util::error::Result;
 use super::vlm_server::Timings;
 

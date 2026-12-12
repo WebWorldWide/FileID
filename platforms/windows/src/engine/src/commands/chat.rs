@@ -4,7 +4,9 @@ use super::chat_intent::{asked_inside, asks_why, files_named, off_topic, parse_i
 use super::chat_search::SearchPlan;
 use crate::ipc::sink::Sink;
 use crate::ipc::{CatalogHit, ChatAction, ChatMessage, ChatRequest, ChatResponse, EventPayload, IpcEvent, Wrap};
-use crate::util::error::{bail, format_err, Result};
+#[cfg(any(test, all(target_os = "macos", feature = "apple-adapters")))]
+use crate::util::error::format_err;
+use crate::util::error::{bail, Result};
 use crate::util::sync::Mutex;
 use crate::catalog_index::Revision;
 use crate::models::idle::{IdleSlot, PARK_AFTER};
@@ -170,9 +172,10 @@ pub(super) fn failed(request_id: String, conversation_id: String, message: Strin
 
 fn summary_model(requested: Option<&str>) -> Option<String> {
     match requested {
-        Some(kind) => (crate::models::catalog::runnable_speech(kind).is_none()
-            && crate::models::resident_model::installed(kind))
-        .then(|| kind.to_owned()),
+        Some(kind) => {
+            let is_speech = !crate::paths::APP_HOSTED && crate::models::catalog::runnable_speech(kind).is_some();
+            (!is_speech && crate::models::resident_model::installed(kind)).then(|| kind.to_owned())
+        }
         None => super::timeline::installed_model().map(str::to_owned),
     }
 }
@@ -196,8 +199,16 @@ fn prepare_unlocked_with(database: &Mutex<Connection>, request: &ChatRequest, se
     }
 }
 
-pub(super) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    fileid_rt::task::spawn_blocking(move || crate::util::qos::interactive(work)).await.map_err(|error| format_err!(error))?
+pub(super) fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> impl std::future::Future<Output = Result<T>> + Send {
+    blocking_interactive(Box::new(work))
+}
+
+fn blocking_interactive<T: Send + 'static>(
+    work: Box<dyn FnOnce() -> Result<T> + Send>,
+) -> impl std::future::Future<Output = Result<T>> + Send {
+    super::timeline::blocking_boxed(Box::new(move || crate::util::qos::interactive(work)))
 }
 
 async fn send_with_model(sink: &Sink, database: Arc<Mutex<Connection>>, request: ChatRequest, model: &str, requested: &str) -> Result<()> {

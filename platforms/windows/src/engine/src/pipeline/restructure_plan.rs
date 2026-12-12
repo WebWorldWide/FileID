@@ -393,12 +393,13 @@ pub(crate) fn persist_rule_chunk(
         "INSERT INTO folder_stats(folder,category,count) VALUES (?1,?2,1)
          ON CONFLICT(folder,category) DO UPDATE SET count=count+1",
     )?;
-    let identities: std::collections::HashMap<i64, restructure::PlannedIdentity> = chunk
+    let identities: std::collections::HashMap<i64, usize> = chunk
         .iter()
-        .filter_map(|file| file.identity.clone().map(|identity| (file.file_id, identity)))
+        .enumerate()
+        .filter_map(|(idx, file)| file.identity.is_some().then_some((file.file_id, idx)))
         .collect();
     for move_ in classify(chunk, library_root) {
-        let identity = identities.get(&move_.file_id);
+        let identity = identities.get(&move_.file_id).and_then(|&idx| chunk[idx].identity.as_ref());
         let source_folder = move_
             .source
             .parent()
@@ -690,58 +691,17 @@ pub(crate) fn embedding_load_cap(tier: crate::platform::MemoryTier) -> usize {
     }
 }
 
-/// Streams the image CLIP embeddings into a map, stopping at `cap` so the heavy blob transient never exceeds the memory-tier budget (row-by-row, so at most `cap` decoded vectors are resident).
-pub(crate) fn load_capped_embeddings(
+fn load_embeddings_query(
     conn: &fileid_sqlite::Connection,
-    cap: usize,
-    bounds: &(String, String, String),
-) -> fileid_sqlite::Result<std::collections::HashMap<i64, Vec<f32>>> {
-    let mut embeddings = std::collections::HashMap::new();
-    if cap == 0 {
-        return Ok(embeddings);
-    }
-    let mut stmt = conn.prepare(
-        "SELECT ce.file_id, ce.embedding FROM clip_embeddings ce
-         JOIN files f ON f.id = ce.file_id
-         WHERE f.failed = 0 AND f.kind IN ('image', 'video', 'model')
-           AND (?1 = '' OR f.path_text COLLATE NOCASE = ?1
-                OR (f.path_text COLLATE NOCASE >= ?2
-                    AND f.path_text COLLATE NOCASE < ?3))",
-    )?;
-    let rows = stmt.query_map(fileid_sqlite::params![bounds.0, bounds.1, bounds.2], |row| {
-        Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
-    })?;
-    for r in rows {
-        if embeddings.len() >= cap {
-            break;
-        }
-        let (id, blob) = r?;
-        if !blob.is_empty() && blob.len() % 4 == 0 {
-            let v = blob
-                .as_chunks::<4>().0.iter()
-                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-                .collect();
-            embeddings.insert(id, v);
-        }
-    }
-    Ok(embeddings)
-}
-
-/// Loads BGE document text embeddings (file_id → 384-d vector) for the doc-content pass; uncapped since documents are a small fraction and the vectors are small.
-pub(crate) fn load_text_embeddings(
-    conn: &fileid_sqlite::Connection,
+    sql: &str,
     cap: usize,
     bounds: &(String, String, String),
 ) -> fileid_sqlite::Result<std::collections::HashMap<i64, Vec<f32>>> {
     let mut out = std::collections::HashMap::new();
-    let mut stmt = conn.prepare(
-        "SELECT te.file_id, te.embedding FROM text_embeddings te
-         JOIN files f ON f.id = te.file_id
-         WHERE f.failed = 0 AND f.kind IN ('doc', 'pdf')
-           AND (?1 = '' OR f.path_text COLLATE NOCASE = ?1
-                OR (f.path_text COLLATE NOCASE >= ?2
-                    AND f.path_text COLLATE NOCASE < ?3))",
-    )?;
+    if cap == 0 {
+        return Ok(out);
+    }
+    let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map(fileid_sqlite::params![bounds.0, bounds.1, bounds.2], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
     })?;
@@ -759,6 +719,44 @@ pub(crate) fn load_text_embeddings(
         }
     }
     Ok(out)
+}
+
+/// Streams the image CLIP embeddings into a map, stopping at `cap` so the heavy blob transient never exceeds the memory-tier budget (row-by-row, so at most `cap` decoded vectors are resident).
+pub(crate) fn load_capped_embeddings(
+    conn: &fileid_sqlite::Connection,
+    cap: usize,
+    bounds: &(String, String, String),
+) -> fileid_sqlite::Result<std::collections::HashMap<i64, Vec<f32>>> {
+    load_embeddings_query(
+        conn,
+        "SELECT ce.file_id, ce.embedding FROM clip_embeddings ce
+         JOIN files f ON f.id = ce.file_id
+         WHERE f.failed = 0 AND f.kind IN ('image', 'video', 'model')
+           AND (?1 = '' OR f.path_text COLLATE NOCASE = ?1
+                OR (f.path_text COLLATE NOCASE >= ?2
+                    AND f.path_text COLLATE NOCASE < ?3))",
+        cap,
+        bounds,
+    )
+}
+
+/// Loads BGE document text embeddings (file_id → 384-d vector) for the doc-content pass; uncapped since documents are a small fraction and the vectors are small.
+pub(crate) fn load_text_embeddings(
+    conn: &fileid_sqlite::Connection,
+    cap: usize,
+    bounds: &(String, String, String),
+) -> fileid_sqlite::Result<std::collections::HashMap<i64, Vec<f32>>> {
+    load_embeddings_query(
+        conn,
+        "SELECT te.file_id, te.embedding FROM text_embeddings te
+         JOIN files f ON f.id = te.file_id
+         WHERE f.failed = 0 AND f.kind IN ('doc', 'pdf')
+           AND (?1 = '' OR f.path_text COLLATE NOCASE = ?1
+                OR (f.path_text COLLATE NOCASE >= ?2
+                    AND f.path_text COLLATE NOCASE < ?3))",
+        cap,
+        bounds,
+    )
 }
 
 pub(crate) fn absorb_semantic_moves(
@@ -937,9 +935,10 @@ pub fn plan_restructure(
     };
 
     // Drain (remove) instead of clone: each file_id is a PK consumed once and both maps are dead afterward, so moving avoids doubling ~100 MB of CLIP blobs on a low-RAM box.
-    let identities: std::collections::HashMap<i64, restructure::PlannedIdentity> = files
+    let identities: std::collections::HashMap<i64, usize> = files
         .iter()
-        .filter_map(|f| f.identity.clone().map(|identity| (f.file_id, identity)))
+        .enumerate()
+        .filter_map(|(idx, f)| f.identity.is_some().then_some((f.file_id, idx)))
         .collect();
     let semantic_files: Vec<restructure_semantic::SemanticFile> = files
         .iter()
@@ -1111,7 +1110,7 @@ pub fn plan_restructure(
             .parent()
             .and_then(|p| tier_by_folder.get(p))
             .map(|s| (*s).to_string());
-        let id = identities.get(&m.file_id);
+        let id = identities.get(&m.file_id).and_then(|&idx| files[idx].identity.as_ref());
         IpcMove {
             file_id: m.file_id,
             source: m.source.to_string_lossy().to_string(),

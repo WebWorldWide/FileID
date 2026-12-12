@@ -4,6 +4,7 @@
 
 #[cfg(feature = "ml")]
 pub mod bge_text;
+#[cfg(feature = "model-catalog")]
 pub mod catalog;
 pub(crate) mod resident_model;
 pub mod launch_tuning;
@@ -24,7 +25,6 @@ mod test_support;
 pub mod idle;
 #[cfg(feature = "ml")]
 pub mod inference;
-#[cfg(feature = "ml")]
 #[cfg(feature = "ml")]
 pub mod mobileclip;
 #[cfg(feature = "ml")]

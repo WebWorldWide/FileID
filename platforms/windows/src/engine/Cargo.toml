@@ -87,8 +87,8 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 # Windows-rs — IFileOperation, IFileOpenDialog, Windows.Media.Ocr (WinRT), IThumbnailProvider,
-# SetThreadExecutionState, WinVerifyTrust, Media Foundation IMFSourceReader, IPropertyStore,
-# Authenticode, GlobalMemoryStatusEx, Windows.Data.Pdf (Deep Analyze page images), the local time-zone offset (util::civil_time).
+# SetThreadExecutionState, Media Foundation IMFSourceReader, IPropertyStore,
+# GlobalMemoryStatusEx, Windows.Data.Pdf (Deep Analyze page images), the local time-zone offset (util::civil_time).
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_System_Com",
@@ -109,12 +109,8 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_Storage_FileSystem",
-    "Win32_Security_WinTrust",
     "Win32_Security_Cryptography",
-    "Win32_Security_Cryptography_Catalog",
     "Win32_Media_MediaFoundation",
-    "Win32_Graphics_Direct3D",
-    "Win32_Graphics_Direct3D12",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
@@ -122,7 +118,6 @@ windows = { version = "0.62", features = [
     "Media_Ocr",
     "Storage",
     "Storage_Streams",
-    "Storage_FileProperties",
     "Graphics_Imaging",
     "Foundation",
     "Foundation_Collections",
@@ -131,10 +126,13 @@ windows = { version = "0.62", features = [
 [features]
 # The engine binary builds with everything. The CLI, TUI and GTK app depend on the library with
 # `default-features = false` and get neither audio decoding, PDF text nor the model stack (CLI/TUI opt into `http` for model downloads).
-default = ["ml", "audio", "own-pdf", "own-video", "http"]
+default = ["ml", "audio", "own-pdf", "own-video", "http", "model-catalog"]
 # The engine process: command handlers, IPC server, scan session, catalog index and the fileid-nn
 # model wrappers. Without it the library is the database, IPC types, paths, shell adapters and model registry.
-ml = ["dep:fileid-nn", "http"]
+ml = ["dep:fileid-nn", "http", "model-catalog"]
+# Embeds `shared/models/catalog.json` (~551 KB) for model-catalog UI browsing and runnable VLM lookup.
+# CLI and TUI leave this off so they do not carry the full catalog payload.
+model-catalog = []
 # HTTP client (`fileid-http`) + downloader + loopback llama-server control.
 http = ["dep:fileid-http"]
 # Audio tags and container checks via the in-house reader. Without it audio files are catalogued with no tags.

@@ -563,17 +563,23 @@ async fn running_source(database: &Arc<Mutex<Connection>>, id: &str, file_id: i6
     .await
 }
 
-async fn while_running<T: Send + 'static>(
+fn while_running<T: Send + 'static, F: FnOnce(&mut Connection) -> Result<T> + Send + 'static>(
     database: &Arc<Mutex<Connection>>,
     id: &str,
-    query: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
-) -> Result<T> {
-    let id = id.to_owned();
-    with_db(database, move |conn| {
+    query: F,
+) -> impl Future<Output = Result<T>> + Send + use<T, F> {
+    while_running_boxed(database.clone(), id.to_owned(), Box::new(query))
+}
+
+fn while_running_boxed<T: Send + 'static>(
+    database: Arc<Mutex<Connection>>,
+    id: String,
+    query: Box<dyn FnOnce(&mut Connection) -> Result<T> + Send>,
+) -> impl Future<Output = Result<T>> + Send {
+    with_db_boxed(database, Box::new(move |conn| {
         require_running(conn, &id)?;
         query(conn)
-    })
-    .await
+    }))
 }
 
 fn require_running(conn: &Connection, id: &str) -> Result<()> {
@@ -647,15 +653,29 @@ impl Source {
 
 /// A scan flush or face clustering can hold the writer for seconds; locking it on an async worker would park a runtime
 /// thread, and enough of those stall every command.
-pub(crate) async fn with_db<T: Send + 'static>(
+pub(crate) fn with_db<T: Send + 'static, F: FnOnce(&mut Connection) -> Result<T> + Send + 'static>(
     database: &Arc<Mutex<Connection>>,
-    work: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
-) -> Result<T> {
-    let database = database.clone();
-    blocking(move || work(&mut database.lock())).await
+    work: F,
+) -> impl Future<Output = Result<T>> + Send + use<T, F> {
+    with_db_boxed(database.clone(), Box::new(work))
 }
 
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+fn with_db_boxed<T: Send + 'static>(
+    database: Arc<Mutex<Connection>>,
+    work: Box<dyn FnOnce(&mut Connection) -> Result<T> + Send>,
+) -> impl Future<Output = Result<T>> + Send {
+    blocking_boxed(Box::new(move || work(&mut database.lock())))
+}
+
+fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> impl Future<Output = Result<T>> + Send {
+    blocking_boxed(Box::new(work))
+}
+
+pub(crate) async fn blocking_boxed<T: Send + 'static>(
+    work: Box<dyn FnOnce() -> Result<T> + Send>,
+) -> Result<T> {
     fileid_rt::task::spawn_blocking(work)
         .await
         .map_err(|error| format_err!(error))?

@@ -420,10 +420,18 @@ impl Drop for ScopePlanCancellation {
     fn drop(&mut self) { self.0.store(true, Ordering::Relaxed); }
 }
 
-async fn admitted_scope_plan<T: Send + 'static>(
+fn admitted_scope_plan<T: Send + 'static>(
     scheduler: Arc<crate::resource_scheduler::ResourceScheduler>,
     cancel: Arc<AtomicBool>,
     plan: impl FnOnce(&dyn Fn() -> bool) -> Result<T> + Send + 'static,
+) -> impl std::future::Future<Output = Result<T>> + Send {
+    admitted_scope_plan_boxed(scheduler, cancel, Box::new(plan))
+}
+
+async fn admitted_scope_plan_boxed<T: Send + 'static>(
+    scheduler: Arc<crate::resource_scheduler::ResourceScheduler>,
+    cancel: Arc<AtomicBool>,
+    plan: Box<dyn FnOnce(&dyn Fn() -> bool) -> Result<T> + Send>,
 ) -> Result<T> {
     let abandoned = Arc::new(AtomicBool::new(false));
     let _guard = ScopePlanCancellation(abandoned.clone());
