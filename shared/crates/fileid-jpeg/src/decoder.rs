@@ -692,8 +692,8 @@ fn stream<const S: usize>(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline) -
     Ok(())
 }
 
-/// `stream` for a sampled decode, one copy for every scale: MCU rows no sample reads are entropy-decoded and left
-/// untransformed.
+/// `stream` for a sampled decode, one copy for every scale: MCU rows no sample reads are entropy-decoded without
+/// scattering AC coefficients or zeroing the block buffer.
 #[inline(never)]
 fn stream_sampled(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline, scale: Scale) -> Result<()> {
     let frame = a.frame;
@@ -702,26 +702,42 @@ fn stream_sampled(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline, scale: Sc
     let mut c = [0i16; 64];
     let mut done = 0usize;
     for my in 0..frame.mcus_y {
-        let keep = !pipe.skips_strip(my);
-        for mx in 0..frame.mcus_x {
-            if a.restart > 0 && done > 0 && done.is_multiple_of(a.restart) {
-                if !br.restart() {
-                    return Err(Error::Malformed("missing restart marker"));
+        if pipe.skips_strip(my) {
+            for _mx in 0..frame.mcus_x {
+                if a.restart > 0 && done > 0 && done.is_multiple_of(a.restart) {
+                    if !br.restart() {
+                        return Err(Error::Malformed("missing restart marker"));
+                    }
+                    preds = [0; 4];
                 }
-                preds = [0; 4];
+                done += 1;
+                for (si, sc) in a.scan.comps.iter().enumerate() {
+                    let comp = &frame.comps[sc.idx];
+                    let (dc, ac) = (a.tables[si].0.unwrap(), a.tables[si].1.unwrap());
+                    for _ in 0..comp.v * comp.h {
+                        decode_block::<1>(br, dc, ac, &mut preds[si], &mut c)?;
+                    }
+                }
             }
-            done += 1;
-            for (si, sc) in a.scan.comps.iter().enumerate() {
-                let comp = &frame.comps[sc.idx];
-                let (dc, ac) = (a.tables[si].0.unwrap(), a.tables[si].1.unwrap());
-                let pc = &mut pipe.comps[sc.idx];
-                let stride = pc.stride;
-                let q = &a.quants[sc.idx];
-                let strip = pc.strip_mut(my);
-                for by in 0..comp.v {
-                    for bx in 0..comp.h {
-                        let k = decode_block::<8>(br, dc, ac, &mut preds[si], &mut c)?;
-                        if keep {
+        } else {
+            for mx in 0..frame.mcus_x {
+                if a.restart > 0 && done > 0 && done.is_multiple_of(a.restart) {
+                    if !br.restart() {
+                        return Err(Error::Malformed("missing restart marker"));
+                    }
+                    preds = [0; 4];
+                }
+                done += 1;
+                for (si, sc) in a.scan.comps.iter().enumerate() {
+                    let comp = &frame.comps[sc.idx];
+                    let (dc, ac) = (a.tables[si].0.unwrap(), a.tables[si].1.unwrap());
+                    let pc = &mut pipe.comps[sc.idx];
+                    let stride = pc.stride;
+                    let q = &a.quants[sc.idx];
+                    let strip = pc.strip_mut(my);
+                    for by in 0..comp.v {
+                        for bx in 0..comp.h {
+                            let k = decode_block::<8>(br, dc, ac, &mut preds[si], &mut c)?;
                             let out = &mut strip[by * size * stride + (mx * comp.h + bx) * size..];
                             match (scale, k <= 1) {
                                 (Scale::Full, true) => idct::idct_dc::<8>(c[0], q.q[0], out, stride),
@@ -733,9 +749,9 @@ fn stream_sampled(a: &Stream, br: &mut BitReader, pipe: &mut Pipeline, scale: Sc
                                 (Scale::Quarter, false) => idct::idct::<2>(&c, q, out, stride),
                                 (Scale::Eighth, false) => idct::idct::<1>(&c, q, out, stride),
                             }
-                        }
-                        if k > 1 {
-                            c = [0; 64];
+                            if k > 1 {
+                                c = [0; 64];
+                            }
                         }
                     }
                 }

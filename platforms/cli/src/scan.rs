@@ -12,6 +12,7 @@ use fileid_engine::pipeline::discovery::FileKind;
 use fileid_engine::util::error::{Context as _, Result, bail};
 use fileid_sqlite::{OptionalExtension as _, params};
 
+use fileid_engine::db::name_sort::name_sort_key;
 use fileid_engine::pipeline::dbwriter::nfc_path_search;
 use fileid_engine::util::path_safety::{stable_path_hash, strip_extended_length};
 
@@ -19,23 +20,29 @@ use crate::context::{Ctx, display_path, print_json, terminal_text};
 
 const TEXT_CAP_BYTES: u64 = 4 * 1024 * 1024;
 const DB_BATCH_SIZE: usize = 500;
+const MTIME_TOLERANCE_SECS: f64 = 1e-6;
+
+const PRIOR_ROW_SQL: &str = "\
+SELECT scanned_at, size_bytes, modified_at, path_hash, path_search, name_sort \
+FROM files WHERE path_text = ?1";
 
 const UPSERT_SQL: &str = "\
 INSERT INTO files (
     path_text, path_hash, size_bytes, created_at, modified_at, scanned_at,
-    kind, extension, has_text, file_ref, path_search
+    kind, extension, has_text, file_ref, path_search, name_sort
 )
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?12)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?12, ?13)
 ON CONFLICT(path_text) DO UPDATE SET
     path_hash    = excluded.path_hash,
     path_search  = excluded.path_search,
+    name_sort    = excluded.name_sort,
     size_bytes   = excluded.size_bytes,
     created_at   = COALESCE(excluded.created_at, files.created_at),
     modified_at  = excluded.modified_at,
     scanned_at   = excluded.scanned_at,
     kind         = excluded.kind,
     extension    = excluded.extension,
-    file_ref     = excluded.file_ref,
+    file_ref     = COALESCE(excluded.file_ref, files.file_ref),
     failed       = 0,
     error_message = NULL,
     has_text     = CASE
@@ -45,15 +52,30 @@ ON CONFLICT(path_text) DO UPDATE SET
                    END
 RETURNING id";
 
+struct PriorRow {
+    scanned_at: f64,
+    size_bytes: i64,
+    modified_at: Option<f64>,
+    path_hash: i64,
+    path_search: Option<String>,
+    name_sort: String,
+}
+
 enum ScanRecord {
     Zero(ZeroByteObservation),
     Seen {
         path_text: String,
         file_ref: Option<u64>,
+        /// Present only when a legacy row has stale or missing `path_hash`, `path_search`, or `name_sort`.
+        /// Keeping `path_search` out of the hot `mark_seen` UPDATE avoids firing `files_search_fts_update`
+        /// on every unchanged file.
+        heal_keys: Option<(i64, String, String)>,
     },
     Changed {
         path_text: String,
         path_hash: i64,
+        path_search: String,
+        name_sort: String,
         size: u64,
         created: Option<f64>,
         modified: f64,
@@ -228,10 +250,17 @@ fn commit_batch(
     {
         let mut mark_seen = tx
             .prepare(
-                "UPDATE files SET scanned_at = ?1, file_ref = ?2, failed = 0, error_message = NULL, \
-                 path_hash = ?4, path_search = ?5 WHERE path_text = ?3",
+                "UPDATE files SET scanned_at = ?1, file_ref = COALESCE(?2, file_ref), \
+                 failed = 0, error_message = NULL WHERE path_text = ?3",
             )
             .context("prepare unchanged-row update")?;
+        let mut mark_seen_heal_keys = tx
+            .prepare(
+                "UPDATE files SET scanned_at = ?1, file_ref = COALESCE(?2, file_ref), \
+                 failed = 0, error_message = NULL, path_hash = ?4, path_search = ?5, \
+                 name_sort = ?6 WHERE path_text = ?3",
+            )
+            .context("prepare unchanged-row key-heal update")?;
         let mut upsert = tx.prepare(UPSERT_SQL).context("prepare files upsert")?;
         let mut del_doc = tx
             .prepare("DELETE FROM doc_text WHERE file_id = ?1")
@@ -271,20 +300,34 @@ fn commit_batch(
                 ScanRecord::Seen {
                     path_text,
                     file_ref,
+                    heal_keys,
                 } => {
-                    mark_seen
-                        .execute(params![
-                            scan_marker,
-                            file_ref.map(|value| value as i64),
-                            path_text,
-                            stable_path_hash(&path_text),
-                            nfc_path_search(&path_text)
-                        ])
-                        .context("mark unchanged file as seen")?;
+                    if let Some((path_hash, path_search, name_sort)) = heal_keys {
+                        mark_seen_heal_keys
+                            .execute(params![
+                                scan_marker,
+                                file_ref.map(|value| value as i64),
+                                path_text,
+                                path_hash,
+                                path_search,
+                                name_sort,
+                            ])
+                            .context("mark unchanged file as seen and heal keys")?;
+                    } else {
+                        mark_seen
+                            .execute(params![
+                                scan_marker,
+                                file_ref.map(|value| value as i64),
+                                path_text,
+                            ])
+                            .context("mark unchanged file as seen")?;
+                    }
                 }
                 ScanRecord::Changed {
                     path_text,
                     path_hash,
+                    path_search,
+                    name_sort,
                     size,
                     created,
                     modified,
@@ -309,7 +352,8 @@ fn commit_batch(
                                 i64::from(text.is_some()),
                                 file_ref.map(|value| value as i64),
                                 i64::from(authoritative_text),
-                                nfc_path_search(&path_text)
+                                path_search,
+                                name_sort,
                             ],
                             |row| row.get(0),
                         )
@@ -346,7 +390,7 @@ fn commit_batch(
             }
         }
     }
-    dropped_face_persons.sort_unstable();
+    fileid_engine::util::sort::sort(&mut dropped_face_persons);
     dropped_face_persons.dedup();
     fileid_engine::db::person_counts::reconcile(&tx, &dropped_face_persons)?;
     tx.commit().context("commit scan batch")?;
@@ -410,10 +454,7 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
 
     let mut batch = Vec::with_capacity(DB_BATCH_SIZE);
     let mut sel = conn
-        .prepare(
-            "SELECT scanned_at, size_bytes, modified_at, file_ref \
-             FROM files WHERE path_text = ?1",
-        )
+        .prepare(PRIOR_ROW_SQL)
         .context("prepare existing-row probe")?;
 
     let mut non_unicode_skipped: u64 = 0;
@@ -481,10 +522,7 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
                     ));
                 }
                 sel = conn
-                    .prepare(
-                        "SELECT scanned_at, size_bytes, modified_at, file_ref \
-                         FROM files WHERE path_text = ?1",
-                    )
+                    .prepare(PRIOR_ROW_SQL)
                     .context("re-prepare existing-row probe")?;
             }
             continue;
@@ -502,41 +540,57 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
         }
         let path_text = stored_path(path);
         let path_hash = stable_path_hash(&path_text);
+        let path_search = nfc_path_search(&path_text);
+        let name_sort = name_sort_key(&path_text);
         let modified = system_time_to_unix(meta.modified().ok());
         let created = system_time_to_unix(meta.created().ok());
-        let file_ref = fileid_engine::platform::file_ref(path);
+        let file_ref = fileid_engine::platform::file_ref_from_metadata(path, &meta);
 
-        let prior: Option<(f64, i64, Option<f64>, Option<i64>)> = sel
+        let prior: Option<PriorRow> = sel
             .query_row(params![path_text], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok(PriorRow {
+                    scanned_at: row.get(0)?,
+                    size_bytes: row.get(1)?,
+                    modified_at: row.get(2)?,
+                    path_hash: row.get(3)?,
+                    path_search: row.get(4)?,
+                    name_sort: row.get(5)?,
+                })
             })
             .optional()
             .context("query existing file identity")?;
-        let current_ref = file_ref.map(|value| value as i64);
-        let metadata_matches = prior.as_ref().is_some_and(
-            |(_, prior_size, prior_modified, prior_ref)| {
-                let identity_matches = match (*prior_ref, current_ref) {
-                    (Some(prior), Some(current)) => prior == current,
-                    _ => true,
-                };
-                *prior_size == size as i64
-                    && matches!((prior_modified, modified), (Some(prior), Some(current)) if (*prior - current).abs() < f64::EPSILON)
-                    && identity_matches
-            },
-        );
+        // Match `discovery.rs`: compare `(size, mtime)` with 1 µs (`1e-6`) tolerance rather than
+        // `f64::EPSILON` (smaller than 1 ULP at Unix epoch `1.7e9`). Do not compare `file_ref`
+        // here — exFAT/FSKit and SMB synthesize new inodes across remounts, so treating a changed
+        // `file_ref` with identical `(size, mtime)` as a content change would wipe derived AI
+        // tags, faces, OCR, and embeddings on remount.
+        let metadata_matches = prior.as_ref().is_some_and(|prior| {
+            prior.size_bytes == size as i64
+                && matches!(
+                    (prior.modified_at, modified),
+                    (Some(prior_mod), Some(current_mod))
+                        if (prior_mod - current_mod).abs() < MTIME_TOLERANCE_SECS
+                )
+        });
         let unchanged = !rescan
-            && prior.as_ref().is_some_and(|(scanned_at, _, _, prior_ref)| {
-                metadata_matches
-                    && modified.is_some_and(|current| *scanned_at >= current)
-                    && *prior_ref == current_ref
+            && prior.as_ref().is_some_and(|prior| {
+                metadata_matches && modified.is_some_and(|current| prior.scanned_at >= current)
             });
         let invalidate_derived = prior.is_some() && !metadata_matches;
 
         if unchanged {
             skipped += 1;
+            let needs_key_heal = prior.as_ref().is_some_and(|prior| {
+                prior.path_hash != path_hash
+                    || prior.path_search.as_deref() != Some(path_search.as_ref())
+                    || prior.name_sort != name_sort
+            });
+            let heal_keys =
+                needs_key_heal.then(|| (path_hash, path_search.into_owned(), name_sort));
             batch.push(ScanRecord::Seen {
                 path_text,
                 file_ref,
+                heal_keys,
             });
         } else {
             let authoritative_text = is_plaintext_ext(&extension);
@@ -560,12 +614,24 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
                     continue;
                 }
             };
+            let stored_modified = if metadata_matches {
+                prior
+                    .as_ref()
+                    .and_then(|p| p.modified_at)
+                    .or(modified)
+                    .unwrap_or(now)
+            } else {
+                modified.unwrap_or(now)
+            };
+            let path_search = path_search.into_owned();
             batch.push(ScanRecord::Changed {
                 path_text,
                 path_hash,
+                path_search,
+                name_sort,
                 size,
                 created,
-                modified: modified.unwrap_or(now),
+                modified: stored_modified,
                 kind: kind.as_str(),
                 extension,
                 authoritative_text,
@@ -588,10 +654,7 @@ fn scan_folder(ctx: &Ctx, root: &Path, rescan: bool) -> Result<()> {
                 ));
             }
             sel = conn
-                .prepare(
-                    "SELECT scanned_at, size_bytes, modified_at, file_ref \
-                     FROM files WHERE path_text = ?1",
-                )
+                .prepare(PRIOR_ROW_SQL)
                 .context("re-prepare existing-row probe")?;
         }
 
@@ -871,8 +934,8 @@ mod tests {
     }
 
     #[test]
-    fn replacement_with_same_metadata_is_not_skipped_when_identity_changes() {
-        let (temp, root, ctx) = test_layout("identity");
+    fn changed_file_invalidates_derived_data_while_preserving_user_tags() {
+        let (temp, root, ctx) = test_layout("changed-invalidates");
         let path = root.join("same.txt");
         std::fs::write(&path, "old!").unwrap();
         run(&ctx, &root, false).unwrap();
@@ -884,13 +947,14 @@ mod tests {
         let modified = system_time_to_unix(meta.modified().ok()).unwrap();
         {
             let conn = fileid_engine::db::open_writer(&ctx.db).unwrap();
+            // Simulate a file whose mtime changed (5 seconds older in the DB).
             conn.execute(
                 "UPDATE files SET size_bytes = ?1, modified_at = ?2, scanned_at = ?3, file_ref = ?4, \
                  failed = 1, error_message = 'missing', phash = 123, has_faces = 1, \
                  content_hash = x'0102', vlm_description = 'old caption' WHERE path_text = ?5",
                 params![
                     meta.len() as i64,
-                    modified,
+                    modified - 5.0,
                     modified + 100.0,
                     old_ref as i64,
                     stored_path(&path)
@@ -973,9 +1037,7 @@ mod tests {
                 },
             )
             .unwrap();
-        // One tag survives (the user tag); only the auto tag is cleared. A
-        // replacement (inode change) must never wipe user-authored tags —
-        // parity with the engine, which deletes only source='auto' on re-index.
+        // One tag survives (the user tag); only the auto tag is cleared.
         assert_eq!(state, (0, None, None, None, 1, 0, 0, 0, 0));
         let surviving: Vec<(String, String)> = {
             let mut stmt = conn
@@ -996,6 +1058,252 @@ mod tests {
             vec![("old-user".to_string(), "user".to_string())]
         );
         drop(conn);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn remount_file_ref_change_with_same_metadata_preserves_derived_ai_data() {
+        let (temp, root, ctx) = test_layout("exfat-remount");
+        let path = root.join("photo.jpg");
+        std::fs::write(&path, b"photo-bytes").unwrap();
+        run(&ctx, &root, false).unwrap();
+
+        let meta = std::fs::metadata(&path).unwrap();
+        let current_ref =
+            fileid_engine::platform::file_ref_from_metadata(&path, &meta).unwrap_or(0);
+        let synthetic_prior_ref = (current_ref ^ 0x55aa_55aa) as i64;
+        let modified = system_time_to_unix(meta.modified().ok()).unwrap();
+        {
+            let conn = fileid_engine::db::open_writer(&ctx.db).unwrap();
+            conn.execute(
+                "UPDATE files SET size_bytes = ?1, modified_at = ?2, scanned_at = ?3, file_ref = ?4, \
+                 phash = 123, has_faces = 1, content_hash = x'0102', vlm_description = 'sunset' \
+                 WHERE path_text = ?5",
+                params![
+                    meta.len() as i64,
+                    modified,
+                    modified + 100.0,
+                    synthetic_prior_ref,
+                    stored_path(&path)
+                ],
+            )
+            .unwrap();
+            let file_id: i64 = conn
+                .query_row(
+                    "SELECT id FROM files WHERE path_text = ?1",
+                    params![stored_path(&path)],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            conn.execute(
+                "INSERT INTO tags(file_id, tag, source) VALUES (?1, 'beach', 'auto'), (?1, 'favorite', 'user')",
+                params![file_id],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO persons(name, file_count, created_at) VALUES ('Alice', 1, 1)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO face_prints(file_id, person_id, print_data, bbox) VALUES (?1, 1, x'00', '0,0,1,1')",
+                params![file_id],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO ocr_text(file_id, text) VALUES (?1, 'sign text')",
+                params![file_id],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO clip_embeddings(file_id, embedding, model) VALUES (?1, x'00', 'clip')",
+                params![file_id],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO text_embeddings(file_id, embedding, model) VALUES (?1, x'00', 'text')",
+                params![file_id],
+            )
+            .unwrap();
+        }
+
+        run(&ctx, &root, false).unwrap();
+        let conn = fileid_engine::db::open_writer(&ctx.db).unwrap();
+        let refreshed_ref: Option<i64> = conn
+            .query_row(
+                "SELECT file_ref FROM files WHERE path_text = ?1",
+                params![stored_path(&path)],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(refreshed_ref, Some(current_ref as i64));
+        let state: DerivedState = conn
+            .query_row(
+                "SELECT failed, phash, content_hash, vlm_description, \
+                 (SELECT COUNT(*) FROM tags WHERE file_id = files.id), \
+                 (SELECT COUNT(*) FROM face_prints WHERE file_id = files.id), \
+                 (SELECT COUNT(*) FROM ocr_text WHERE file_id = files.id), \
+                 (SELECT COUNT(*) FROM clip_embeddings WHERE file_id = files.id), \
+                 (SELECT COUNT(*) FROM text_embeddings WHERE file_id = files.id) \
+                 FROM files WHERE path_text = ?1",
+                params![stored_path(&path)],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                        row.get(8)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            state,
+            (
+                0,
+                Some(123),
+                Some(vec![1u8, 2u8]),
+                Some("sunset".to_string()),
+                2,
+                1,
+                1,
+                1,
+                1,
+            )
+        );
+        drop(conn);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn one_ulp_timestamp_drift_is_treated_as_unchanged_and_preserves_derived_data() {
+        let (temp, root, ctx) = test_layout("ulp-tolerance");
+        let path = root.join("photo.jpg");
+        std::fs::write(&path, b"photo-bytes").unwrap();
+        run(&ctx, &root, false).unwrap();
+
+        let meta = std::fs::metadata(&path).unwrap();
+        let modified = system_time_to_unix(meta.modified().ok()).unwrap();
+        // 5e-7s is ~2 ULPs at Unix epoch 1.7e9 (far larger than f64::EPSILON = 2.2e-16)
+        // yet well within the engine's 1e-6s tolerance.
+        let drifted = modified + 5e-7;
+        assert!((drifted - modified).abs() > f64::EPSILON);
+        assert!((drifted - modified).abs() < MTIME_TOLERANCE_SECS);
+        {
+            let conn = fileid_engine::db::open_writer(&ctx.db).unwrap();
+            // Update `modified_at` first so `catalog_invalidate` fires during fixture setup,
+            // then populate derived AI fields to verify the subsequent scan preserves them.
+            conn.execute(
+                "UPDATE files SET modified_at = ?1, scanned_at = ?2 WHERE path_text = ?3",
+                params![drifted, modified + 100.0, stored_path(&path)],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE files SET phash = 777, content_hash = x'aabb', vlm_description = 'kept' \
+                 WHERE path_text = ?1",
+                params![stored_path(&path)],
+            )
+            .unwrap();
+            let file_id: i64 = conn
+                .query_row(
+                    "SELECT id FROM files WHERE path_text = ?1",
+                    params![stored_path(&path)],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            conn.execute(
+                "INSERT INTO clip_embeddings(file_id, embedding, model) VALUES (?1, x'00', 'clip')",
+                params![file_id],
+            )
+            .unwrap();
+        }
+
+        run(&ctx, &root, false).unwrap();
+        let conn = fileid_engine::db::open_writer(&ctx.db).unwrap();
+        let preserved: (Option<i64>, Option<Vec<u8>>, Option<String>, i64) = conn
+            .query_row(
+                "SELECT phash, content_hash, vlm_description, \
+                 (SELECT COUNT(*) FROM clip_embeddings WHERE file_id = files.id) \
+                 FROM files WHERE path_text = ?1",
+                params![stored_path(&path)],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            preserved,
+            (
+                Some(777),
+                Some(vec![0xaa, 0xbb]),
+                Some("kept".to_string()),
+                1,
+            )
+        );
+        drop(conn);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn unchanged_rescan_skips_fts_update_trigger_and_populates_name_sort() {
+        let (temp, root, ctx) = test_layout("fts-churn-and-name-sort");
+        let path = root.join("IMG_0010.txt");
+        std::fs::write(&path, "hello").unwrap();
+        run(&ctx, &root, false).unwrap();
+
+        let stored = stored_path(&path);
+        let expected_sort = name_sort_key(&stored);
+        {
+            let conn = fileid_engine::db::open_writer(&ctx.db).unwrap();
+            let actual_sort: String = conn
+                .query_row(
+                    "SELECT name_sort FROM files WHERE path_text = ?1",
+                    params![stored],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(actual_sort, expected_sort);
+            conn.execute_batch(
+                "CREATE TABLE path_search_updates (id INTEGER PRIMARY KEY AUTOINCREMENT, file_id INTEGER); \
+                 CREATE TRIGGER count_path_search_updates AFTER UPDATE OF path_search ON files BEGIN \
+                   INSERT INTO path_search_updates (file_id) VALUES (new.id); \
+                 END;",
+            )
+            .unwrap();
+        }
+
+        // Unchanged rescan must NOT touch `path_search` (zero FTS5 trigger churn).
+        run(&ctx, &root, false).unwrap();
+        {
+            let conn = fileid_engine::db::open_writer(&ctx.db).unwrap();
+            let updates: i64 = conn
+                .query_row("SELECT COUNT(*) FROM path_search_updates", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(
+                updates, 0,
+                "unchanged rescan must not fire path_search UPDATE trigger"
+            );
+
+            // Legacy row with missing name_sort gets healed once.
+            conn.execute("UPDATE files SET name_sort = ''", []).unwrap();
+        }
+        run(&ctx, &root, false).unwrap();
+        {
+            let conn = fileid_engine::db::open_writer(&ctx.db).unwrap();
+            let healed_sort: String = conn
+                .query_row(
+                    "SELECT name_sort FROM files WHERE path_text = ?1",
+                    params![stored],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(healed_sort, expected_sort);
+        }
         std::fs::remove_dir_all(temp).unwrap();
     }
 
@@ -1201,9 +1509,13 @@ mod tests {
         )
         .unwrap();
         let path_text = stored_path(&photo);
+        let path_search = nfc_path_search(&path_text).into_owned();
+        let name_sort = name_sort_key(&path_text);
         let mut batch = vec![ScanRecord::Changed {
             path_hash: stable_path_hash(&path_text),
             path_text,
+            path_search,
+            name_sort,
             size: 12,
             created: None,
             modified: 3.0,
@@ -1260,6 +1572,7 @@ mod tests {
             ScanRecord::Seen {
                 path_text: stored_path(&regular),
                 file_ref: fileid_engine::platform::file_ref(&regular),
+                heal_keys: None,
             },
         ];
         assert!(commit_batch(&mut conn, &mut batch, 2.0).is_err());

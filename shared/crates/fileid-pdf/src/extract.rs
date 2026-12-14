@@ -1,5 +1,7 @@
 //! Public text extraction on top of the content interpreter and layout.
 
+use std::borrow::Cow;
+
 use crate::content::{self, FontCache};
 use crate::doc::Document;
 use crate::error::{PdfError, Result};
@@ -96,7 +98,10 @@ fn finish(text: String) -> String {
             c => out.push(c),
         }
     }
-    normalize::nfc(&out).into_owned()
+    match normalize::nfc(&out) {
+        Cow::Borrowed(_) => out,
+        Cow::Owned(s) => s,
+    }
 }
 
 #[cfg(test)]

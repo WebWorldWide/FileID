@@ -403,15 +403,24 @@ fn apply_run(
         return Ok(());
     }
 
-    ensure_victims_mutable(&victims)?;
-    let swept = sweep_leftover_quarantines(&victims);
-    if swept > 0 {
-        ctx.progress(&format!(
-            "  restored {swept} file(s) left under a quarantine name by an interrupted dedupe."
-        ));
+    let mutability_refused = ensure_victims_mutable(&victims)
+        .err()
+        .map(|error| error.to_string());
+    if !dry_run {
+        if let Some(reason) = mutability_refused {
+            bail!("{reason}");
+        }
+        let swept = sweep_leftover_quarantines(&victims);
+        if swept > 0 {
+            ctx.progress(&format!(
+                "  restored {swept} file(s) left under a quarantine name by an interrupted dedupe."
+            ));
+        }
     }
 
     let trash_refused = !delete && trash_unavailable_on_this_platform();
+    let apply_refused =
+        mutability_refused.or_else(|| trash_refused.then(|| TRASH_UNAVAILABLE.to_string()));
     let method = if delete {
         "delete permanently"
     } else if trash_refused {
@@ -423,7 +432,7 @@ fn apply_run(
         print_json(&fileid_json::json!({
             "command": "dedupe", "mode": "apply", "dryRun": true, "available": true,
             "method": if delete { "delete" } else { "trash" },
-            "applyRefused": trash_refused.then_some(TRASH_UNAVAILABLE),
+            "applyRefused": apply_refused,
             "removeCount": victims.len(),
             "reclaimBytes": total_bytes,
             "remove": victims.iter().map(|v| fileid_json::json!({
@@ -457,10 +466,11 @@ fn apply_run(
     }
 
     if dry_run {
-        if trash_refused {
+        if let Some(reason) = &apply_refused {
+            let suffix = if reason.ends_with('.') { "" } else { "." };
             println!(
                 "{}",
-                ctx.bold(&format!("Apply would be refused: {TRASH_UNAVAILABLE}."))
+                ctx.bold(&format!("Apply would be refused: {reason}{suffix}"))
             );
         }
         ctx.progress(&format!("  {}", ctx.dim("dry run — nothing was removed.")));
@@ -817,7 +827,7 @@ fn sweep_leftover_quarantines(victims: &[&Victim]) -> usize {
         .iter()
         .filter_map(|victim| Path::new(&victim.path).parent().map(Path::to_path_buf))
         .collect();
-    dirs.sort();
+    fileid_engine::util::sort::sort(&mut dirs);
     dirs.dedup();
     dirs.iter().map(|dir| sweep_quarantines_in(dir)).sum()
 }
@@ -1429,5 +1439,38 @@ mod tests {
         }
         let error = exact_buckets(&conn).unwrap_err();
         assert!(error.to_string().contains("safety budget"));
+    }
+
+    #[test]
+    fn read_only_dry_run_succeeds_while_apply_refuses() {
+        let dir = std::env::temp_dir().join(format!("fileid-dedupe-ro-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("lib.sqlite");
+        {
+            let conn = fileid_engine::db::open_writer(&db).unwrap();
+            conn.execute_batch(
+                "INSERT INTO files (id, path_text, path_hash, size_bytes, modified_at, scanned_at, kind, extension, phash) \
+                 VALUES \
+                 (1, '/Volumes/Adlon/IMG_0001.jpg', 1, 100, 0, 0, 'image', 'jpg', 42), \
+                 (2, '/Volumes/Adlon/IMG_0001 copy.jpg', 2, 100, 0, 0, 'image', 'jpg', 42);",
+            )
+            .unwrap();
+        }
+        for json in [false, true] {
+            let ctx = Ctx {
+                json,
+                quiet: true,
+                color: false,
+                color_allowed: false,
+                db: db.clone(),
+                db_explicit: true,
+            };
+            // Dry-run preview on a read-only drive must succeed cleanly.
+            apply_run(&ctx, false, true, 10, true, true, false).unwrap();
+            // Real apply on a read-only drive must remain strictly fail-closed.
+            let err = apply_run(&ctx, false, true, 10, false, true, true).unwrap_err();
+            assert!(err.to_string().contains("read-only drive"), "{err:#}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

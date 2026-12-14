@@ -17,7 +17,7 @@ const HANGUL_S_COUNT: u32 = HANGUL_L_COUNT * HANGUL_N_COUNT;
 const FIRST_COMBINING: char = '\u{300}';
 
 pub fn nfc(text: &str) -> Cow<'_, str> {
-    if text.chars().all(|c| c < FIRST_COMBINING) {
+    if text.is_ascii() || text.chars().all(|c| c < FIRST_COMBINING) {
         return Cow::Borrowed(text);
     }
     let mut decomposed = Vec::with_capacity(text.len());

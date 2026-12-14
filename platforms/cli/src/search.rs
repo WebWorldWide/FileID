@@ -167,6 +167,23 @@ fn collect_fts(
     Ok(())
 }
 
+fn has_files_search_fts(conn: &fileid_sqlite::Connection) -> bool {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'files_search_fts')",
+        [],
+        |r| r.get::<_, i64>(0),
+    )
+    .unwrap_or(0)
+        != 0
+}
+
+fn trigram_path_query(normalized_lower: &str) -> String {
+    format!(
+        "path_search : \"{}\"",
+        normalized_lower.replace('"', "\"\"")
+    )
+}
+
 fn collect_filename(
     conn: &fileid_sqlite::Connection,
     raw: &str,
@@ -177,23 +194,54 @@ fn collect_filename(
     // NFC (`path_search` is the path's NFC shadow), so "Café" finds a name stored decomposed and the other way round.
     let query = fileid_engine::pipeline::dbwriter::nfc_path_search(raw).to_lowercase();
     let like = format!("%{}%", escape_like(&query));
-    let mut stmt = conn.prepare(
-        "SELECT id, path_text, kind, size_bytes FROM files \
-         WHERE failed = 0 AND lower(COALESCE(path_search, path_text)) LIKE ?1 ESCAPE '\\' LIMIT ?2",
-    )?;
-    let rows = stmt.query_map(params![like, limit as i64], |r| {
-        Ok(Hit {
-            id: r.get(0)?,
-            path: r.get(1)?,
-            kind: r.get(2)?,
-            size: r.get(3)?,
-            source: "filename",
-            snippet: None,
-            ordinal: 0,
-        })
-    })?;
-    for (i, row) in rows.enumerate() {
-        let mut hit = row?;
+    // Trigram FTS requires at least 3 Unicode characters; shorter queries and older DBs without `files_search_fts` fall back to LIKE.
+    let mut hits = Vec::new();
+    if query.chars().count() >= 3 && has_files_search_fts(conn) {
+        let trigram = trigram_path_query(&query);
+        let mut stmt = conn.prepare(
+            "SELECT f.id, f.path_text, f.kind, f.size_bytes \
+             FROM files_search_fts \
+             JOIN files f ON f.id = files_search_fts.rowid \
+             WHERE files_search_fts MATCH ?1 \
+               AND f.failed = 0 \
+               AND lower(COALESCE(f.path_search, f.path_text)) LIKE ?2 ESCAPE '\\' \
+             LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![trigram, like, limit as i64], |r| {
+            Ok(Hit {
+                id: r.get(0)?,
+                path: r.get(1)?,
+                kind: r.get(2)?,
+                size: r.get(3)?,
+                source: "filename",
+                snippet: None,
+                ordinal: 0,
+            })
+        })?;
+        for row in rows {
+            hits.push(row?);
+        }
+    } else {
+        let mut stmt = conn.prepare(
+            "SELECT id, path_text, kind, size_bytes FROM files \
+             WHERE failed = 0 AND lower(COALESCE(path_search, path_text)) LIKE ?1 ESCAPE '\\' LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![like, limit as i64], |r| {
+            Ok(Hit {
+                id: r.get(0)?,
+                path: r.get(1)?,
+                kind: r.get(2)?,
+                size: r.get(3)?,
+                source: "filename",
+                snippet: None,
+                ordinal: 0,
+            })
+        })?;
+        for row in rows {
+            hits.push(row?);
+        }
+    }
+    for (i, mut hit) in hits.into_iter().enumerate() {
         hit.ordinal = i;
         out.entry(hit.id).or_insert(hit);
     }
@@ -315,7 +363,9 @@ fn run_similar(ctx: &Ctx, seed: &str, limit: usize) -> Result<()> {
     }
     let mut scored: Vec<(f32, Hit)> = top.into_iter().map(|Reverse(v)| (v.score, v.hit)).collect();
 
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
+    fileid_engine::util::sort::sort_by(&mut scored, |a, b| {
+        b.0.total_cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id))
+    });
 
     if ctx.json {
         let arr: Vec<fileid_json::Value> = scored
@@ -495,5 +545,93 @@ mod tests {
         scores.sort_by(|a, b| b.total_cmp(a));
         assert_eq!(scores.first().copied(), Some(99_999.0));
         assert_eq!(scores.last().copied(), Some(99_975.0));
+    }
+
+    #[test]
+    fn filename_search_trigram_matches_like_across_query_shapes() {
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
+        fileid_engine::db::migrations::apply(&conn).unwrap();
+        let corpus = [
+            (1, "/seed/SunsetBeach.jpg", Some("unrelated")),
+            (2, "/seed/other.jpg", Some("beach sunset description only")),
+            (3, "/seed/report_2023.pdf", None),
+            (4, "/seed/reportX2023.pdf", None),
+            (5, "/seed/50%off_sale.png", None),
+            (6, "/seed/say \"hi\" there.txt", None),
+            (7, "/seed/Cafe\u{301} decomposed.jpg", None),
+            (8, "/seed/Caf\u{e9} composed.jpg", None),
+            (9, "/seed/東京タワー.jpg", None),
+            (10, "/seed/ab.txt", None),
+        ];
+        for (id, path, desc) in corpus {
+            let search = fileid_engine::pipeline::dbwriter::nfc_path_search(path).into_owned();
+            conn.execute(
+                "INSERT INTO files (id, path_text, path_search, path_hash, size_bytes, scanned_at, kind, extension, vlm_description) \
+                 VALUES (?1, ?2, ?3, ?1, 10, 0, 'other', '', ?4)",
+                params![id, path, search, desc],
+            )
+            .unwrap();
+        }
+        assert!(has_files_search_fts(&conn));
+
+        let like_ids = |raw: &str| -> Vec<i64> {
+            let q = fileid_engine::pipeline::dbwriter::nfc_path_search(raw).to_lowercase();
+            let like = format!("%{}%", escape_like(&q));
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id FROM files \
+                     WHERE failed = 0 AND lower(COALESCE(path_search, path_text)) LIKE ?1 ESCAPE '\\' \
+                     ORDER BY id",
+                )
+                .unwrap();
+            stmt.query_map(params![like], |r| r.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+
+        for query in [
+            "a",           // < 3 chars
+            "ab",          // < 3 chars
+            "東京",        // 2 Unicode chars (6 UTF-8 bytes) -> must use LIKE fallback
+            "東京タ",      // 3 Unicode chars -> uses trigram index
+            "beach", // >= 3 chars, case-insensitive, must NOT match vlm_description-only row 2
+            "SUNSET", // uppercase
+            "report_2023", // underscore literal
+            "50%off", // percent literal
+            "say \"hi\"", // embedded double quotes
+            "caf\u{e9}", // NFC accented
+            "CAFE\u{301}", // NFD accented uppercase
+        ] {
+            let mut hits = BTreeMap::new();
+            collect_filename(&conn, query, 50, &mut hits).unwrap();
+            let got: Vec<i64> = hits.keys().copied().collect();
+            let expected = like_ids(query);
+            assert_eq!(got, expected, "mismatch for query {query:?}");
+        }
+
+        // Verify the >= 3-char query plan actually uses `files_search_fts` (no full `SCAN files`).
+        let plan: Vec<String> = conn
+            .prepare(
+                "EXPLAIN QUERY PLAN \
+                 SELECT f.id, f.path_text, f.kind, f.size_bytes \
+                 FROM files_search_fts \
+                 JOIN files f ON f.id = files_search_fts.rowid \
+                 WHERE files_search_fts MATCH ?1 \
+                   AND f.failed = 0 \
+                   AND lower(COALESCE(f.path_search, f.path_text)) LIKE ?2 ESCAPE '\\' \
+                 LIMIT 50",
+            )
+            .unwrap()
+            .query_map(params![trigram_path_query("beach"), "%beach%"], |r| {
+                r.get::<_, String>(3)
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(
+            plan.iter().any(|line| line.contains("files_search_fts")),
+            "expected files_search_fts in plan: {plan:?}"
+        );
     }
 }

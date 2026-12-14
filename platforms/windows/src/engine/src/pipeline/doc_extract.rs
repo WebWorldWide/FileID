@@ -26,7 +26,7 @@ const MAX_CENTRAL_DIRECTORY_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Extracts text from `path` based on extension. `Ok(None)` for both unsupported document types (e.g. legacy `.doc`) and non-documents; callers don't distinguish.
 ///
-/// `bytes` is an optional pre-read buffer (the decoder thread reads small files once for hashing and extraction), sparing the zip/text paths a second open. PDF always uses the path: `own_pdf` reads the file under its own size cap.
+/// `bytes` is an optional pre-read buffer (the decoder thread reads small files once for hashing and extraction), sparing the zip/text/PDF paths a second open.
 pub(crate) fn extract(path: &Path, bytes: Option<&[u8]>) -> Result<Option<String>> {
     let ext = path
         .extension()
@@ -49,10 +49,33 @@ pub(crate) fn extract(path: &Path, bytes: Option<&[u8]>) -> Result<Option<String
         "xlsx" => Some(extract_zip_xml(path, bytes, &["xl/sharedStrings.xml"], &["t"])?),
         "epub" => Some(extract_epub(path, bytes)?),
         #[cfg(feature = "own-pdf")]
-        "pdf" => crate::pipeline::own_pdf::text_without_fallback(path, MAX_TEXT_BYTES),
+        "pdf" => match bytes {
+            Some(bytes) => crate::pipeline::own_pdf::text_without_fallback_from_bytes(bytes.to_vec(), MAX_TEXT_BYTES),
+            None => crate::pipeline::own_pdf::text_without_fallback(path, MAX_TEXT_BYTES),
+        },
         _ => None,
     };
     Ok(text.map(truncate_to_max))
+}
+
+/// Like [`extract`], taking ownership of pre-read bytes so PDFs pass their buffer directly to `fileid-pdf` without copying or re-reading from disk.
+pub(crate) fn extract_owned(path: &Path, bytes: Option<Vec<u8>>) -> Result<Option<String>> {
+    if path.extension().and_then(|s| s.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
+        #[cfg(feature = "own-pdf")]
+        {
+            let text = match bytes {
+                Some(bytes) => crate::pipeline::own_pdf::text_without_fallback_from_bytes(bytes, MAX_TEXT_BYTES),
+                None => crate::pipeline::own_pdf::text_without_fallback(path, MAX_TEXT_BYTES),
+            };
+            return Ok(text.map(truncate_to_max));
+        }
+        #[cfg(not(feature = "own-pdf"))]
+        {
+            let _ = bytes;
+            return Ok(None);
+        }
+    }
+    extract(path, bytes.as_deref())
 }
 
 fn truncate_to_max(mut t: String) -> String {
@@ -184,7 +207,7 @@ fn read_member_bounded<R: Read + Seek>(archive: &mut Archive<R>, index: usize, r
     }
     let bytes = archive.read_entry(index, allowed).ok()?;
     *remaining_decompressed = (*remaining_decompressed).saturating_sub(bytes.len() as u64);
-    Some(String::from_utf8_lossy(&bytes).into_owned())
+    Some(String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
 fn extract_zip_xml_glob(
@@ -678,5 +701,31 @@ mod tests {
         assert!(truncated.len() <= MAX_TEXT_BYTES);
         assert!(truncated.len() > MAX_TEXT_BYTES - 4);
         assert!(truncated.chars().all(|c| c == '夏'));
+    }
+
+    #[test]
+    fn read_member_bounded_handles_valid_and_invalid_utf8() {
+        let mut builder = Builder::new();
+        builder.file("word/valid.xml", "<w:t>café</w:t>".as_bytes(), Method::Deflate);
+        builder.file("word/lossy.xml", b"<w:t>ok\xFFbad</w:t>", Method::Stored);
+        let buf = builder.finish();
+        let mut zip = open_bounded_zip(Cursor::new(&buf), Path::new("utf8.docx")).unwrap();
+        let mut rem = MAX_ARCHIVE_DECOMPRESSED_BYTES;
+        let valid_idx = zip.index_of("word/valid.xml").unwrap();
+        let valid = read_member_bounded(&mut zip, valid_idx, &mut rem).unwrap();
+        assert_eq!(valid, "<w:t>café</w:t>");
+        let lossy_idx = zip.index_of("word/lossy.xml").unwrap();
+        let lossy = read_member_bounded(&mut zip, lossy_idx, &mut rem).unwrap();
+        assert_eq!(lossy, "<w:t>ok\u{FFFD}bad</w:t>");
+    }
+
+    #[cfg(feature = "own-pdf")]
+    #[test]
+    fn extract_owned_reuses_preread_pdf_bytes_without_opening_path() {
+        let pdf = fileid_pdf::testkit::text_pdf(&["Reused PDF buffer"]);
+        let text = extract_owned(Path::new("/nonexistent/does-not-exist.pdf"), Some(pdf))
+            .unwrap()
+            .expect("pdf text from pre-read bytes");
+        assert_eq!(text, "Reused PDF buffer");
     }
 }

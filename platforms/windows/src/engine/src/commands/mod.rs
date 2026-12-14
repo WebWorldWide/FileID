@@ -124,11 +124,13 @@ mod mkv_copy;
 mod media_native;
 
 #[cfg(not(windows))]
+#[cfg_attr(all(target_os = "macos", feature = "apple-adapters", not(feature = "ml")), allow(dead_code))]
 pub(crate) fn media_frames_available() -> bool {
     media_native::frames_available()
 }
 
-#[cfg(all(not(windows), feature = "ml"))]
+#[cfg(not(windows))]
+#[cfg_attr(all(target_os = "macos", feature = "apple-adapters", not(feature = "ml")), allow(dead_code))]
 pub(crate) fn ffmpeg_runtime_available() -> bool {
     video_export::available()
 }

@@ -41,7 +41,7 @@ pub(crate) use super::tagged::{
 pub use super::tagged::{DetectedFace, TaggedFile, VisionFace};
 use super::decode::{
     STATS_MPF_PREVIEWS, compute_dhash, crop_and_resize_face, decode_image_phash_with, decode_image_sync, decode_image_sync_with, decode_video_keyframe_sync,
-    exif_of_head, heif_decode_reservation_for, open_image_file, per_file_capacity, raw_preview_reservation_for, probe_image_decode_reservation_bytes, read_image_head, read_primary_exif,
+    exif_of_head, heif_decode_reservation_for, open_image_file, per_file_capacity, raw_preview_reservation_for, raw_preview_reservation_with, probe_image_decode_reservation_bytes, read_image_head, read_primary_exif,
     resize_rgb_quality, scaled_jpeg_reservation_for, scaled_jpeg_reservation_of_head, video_capture_fields, ExifFields,
 };
 use crate::models::runtime::error_has_device_removed_marker;
@@ -1428,7 +1428,8 @@ fn predecode_one(
         } else {
             match file.kind {
                 FileKind::Image => {
-                    let reservation = raw_preview_reservation_for(&file.path, file_bytes.as_deref())
+                    let only_phash = budget.only_phash_wanted();
+                    let reservation = raw_preview_reservation_with(&file.path, file_bytes.as_deref(), only_phash)
                         .or_else(|| match (&file_bytes, &image_head) {
                             (None, Some(head)) => scaled_jpeg_reservation_of_head(head),
                             _ => scaled_jpeg_reservation_for(&file.path, file_bytes.as_deref()),
@@ -1438,23 +1439,26 @@ fn predecode_one(
                         .unwrap_or_else(|| budget.capacity());
                     drop(image_head.take());
                     let has_camera = exif_data.as_ref().is_some_and(|(camera, ..)| camera.is_some());
-                    let (result, guard) = decode_reserved(budget, reservation, coord, || {
-                        let decode = || decode_image_sync_with(&file.path, file_bytes.as_deref(), primary_exif.as_ref());
-                        if !budget.only_phash_wanted() {
-                            return decode();
-                        }
+                    let decode = || decode_image_sync_with(&file.path, file_bytes.as_deref(), primary_exif.as_ref());
+                    let (result, guard) = if only_phash {
+                        let guard = budget.acquire(reservation, coord)?;
                         let (decoded, hashed) = decode_image_phash_with(&file.path, file_bytes.as_deref(), primary_exif.as_ref());
                         // The worker's OCR gate with no tags (no model makes any): a frame it would read is decoded whole.
                         match (decoded, hashed) {
                             (Ok((_, w, h)), Some(_)) if shell::ocr::READS_PIXELS && ocr_gate(&file.path, &[], w, h, has_camera) => {
-                                decode()
+                                drop(guard);
+                                let full_reservation = raw_preview_reservation_for(&file.path, file_bytes.as_deref())
+                                    .unwrap_or(reservation);
+                                decode_reserved(budget, full_reservation, coord, decode)?
                             }
                             (decoded, hashed) => {
                                 phash = hashed;
-                                decoded
+                                (decoded, guard)
                             }
                         }
-                    })?;
+                    } else {
+                        decode_reserved(budget, reservation, coord, decode)?
+                    };
                     budget_guard = Some(guard);
                     Some(result)
                 }
@@ -1512,7 +1516,7 @@ fn predecode_one(
         } else {
             match file.kind {
                 FileKind::Doc | FileKind::Pdf => {
-                    crate::pipeline::doc_extract::extract(&file.path, file_bytes.as_deref())
+                    crate::pipeline::doc_extract::extract_owned(&file.path, file_bytes.take())
                         .ok()
                         .flatten()
                 }

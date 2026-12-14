@@ -320,8 +320,7 @@ pub struct EventSpan {
 }
 
 pub fn event_spans(files: &[FileForClassify], root: &Path) -> Vec<EventSpan> {
-    let mut times: HashMap<String, Vec<f64>> = HashMap::new();
-    let mut formats: HashMap<String, HashSet<PathBuf>> = HashMap::new();
+    let mut by_top: HashMap<String, (Vec<f64>, HashSet<PathBuf>)> = HashMap::new();
     for f in files {
         let folders = components(&f.source, root);
         let Some(top) = folders.first() else { continue };
@@ -329,17 +328,23 @@ pub fn event_spans(files: &[FileForClassify], root: &Path) -> Vec<EventSpan> {
             continue;
         }
         let t = f.date_unix();
-        if t >= super::restructure::MIN_PLAUSIBLE_UNIX {
-            times.entry(top.clone()).or_default().push(t);
-        }
-        if folders.last().and_then(|n| folder_role(n)).is_some()
-            && let Some(parent) = f.source.parent() {
-                formats.entry(top.clone()).or_default().insert(parent.to_path_buf());
+        let format_parent = folders
+            .last()
+            .and_then(|n| folder_role(n))
+            .and_then(|_| f.source.parent());
+        if t >= super::restructure::MIN_PLAUSIBLE_UNIX || format_parent.is_some() {
+            let (times, formats) = by_top.entry(top.clone()).or_default();
+            if t >= super::restructure::MIN_PLAUSIBLE_UNIX {
+                times.push(t);
             }
+            if let Some(parent) = format_parent {
+                formats.insert(parent.to_path_buf());
+            }
+        }
     }
-    let mut spans: Vec<EventSpan> = times
+    let mut spans: Vec<EventSpan> = by_top
         .into_iter()
-        .filter_map(|(top, mut values)| {
+        .filter_map(|(top, (mut values, formats))| {
             if values.len() < 5 {
                 return None;
             }
@@ -350,8 +355,6 @@ pub fn event_spans(files: &[FileForClassify], root: &Path) -> Vec<EventSpan> {
                 return None;
             }
             let mut format_folders: Vec<(PathBuf, FormatRole)> = formats
-                .remove(&top)
-                .unwrap_or_default()
                 .into_iter()
                 .filter_map(|p| {
                     let role = folder_role(&p.file_name()?.to_string_lossy())?;
@@ -393,11 +396,11 @@ pub fn event_destination(f: &FileForClassify, spans: &[EventSpan]) -> Option<Pat
 }
 
 pub fn apply(proposed: Vec<ProposedMove>, files: &[FileForClassify], root: &Path) -> (Vec<ProposedMove>, HashSet<PathBuf>) {
-    let kinds: HashMap<i64, &FileForClassify> = files.iter().map(|f| (f.file_id, f)).collect();
+    let kinds: HashMap<i64, usize> = files.iter().enumerate().map(|(i, f)| (f.file_id, i)).collect();
     let spans = event_spans(files, root);
     let mut kept: Vec<ProposedMove> = proposed
         .into_iter()
-        .filter(|m| keep(m, kinds.get(&m.file_id).map(|f| f.kind).unwrap_or(FileKind::Other), root))
+        .filter(|m| keep(m, kinds.get(&m.file_id).map(|&i| files[i].kind).unwrap_or(FileKind::Other), root))
         .collect();
     let mut planned: HashSet<i64> = kept.iter().map(|m| m.file_id).collect();
     for fix in format_corrections(files, root) {
@@ -410,9 +413,10 @@ pub fn apply(proposed: Vec<ProposedMove>, files: &[FileForClassify], root: &Path
     let loose = loose_event_destinations(&unmatched, root, 8.0 * 3_600.0, 5, &civil_time::Local);
     let mut index_by_id: HashMap<i64, usize> = kept.iter().enumerate().map(|(i, m)| (m.file_id, i)).collect();
     let mut loose_ids: Vec<&i64> = loose.keys().collect();
-    crate::util::sort::sort_by_key(&mut loose_ids, |id| kinds.get(*id).map(|f| &f.source));
+    crate::util::sort::sort_by_key(&mut loose_ids, |id| kinds.get(*id).map(|&i| &files[i].source));
     for id in loose_ids {
-        let (Some(file), Some((target, reason))) = (kinds.get(id), loose.get(id)) else { continue };
+        let (Some(&file_idx), Some((target, reason))) = (kinds.get(id), loose.get(id)) else { continue };
+        let file = &files[file_idx];
         if file.source == *target {
             continue;
         }
@@ -440,7 +444,8 @@ pub fn apply(proposed: Vec<ProposedMove>, files: &[FileForClassify], root: &Path
         if is_organized(&m.source, root) {
             continue;
         }
-        let Some(f) = kinds.get(&m.file_id) else { continue };
+        let Some(&file_idx) = kinds.get(&m.file_id) else { continue };
+        let f = &files[file_idx];
         if let Some(destination) = event_destination(f, &spans) {
             let event = event_root(&destination, root).unwrap_or_default();
             m.category = destination

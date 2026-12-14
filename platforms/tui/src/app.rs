@@ -885,8 +885,8 @@ impl Browser {
                     Some("Can't read this folder (permission denied or unavailable).".to_string());
             }
         }
-        dirs.sort_by_key(|a| dir_key(a));
-        files.sort_by_cached_key(|f| f.name.to_lowercase());
+        fileid_engine::util::sort::sort_by_key(&mut dirs, |a| dir_key(a));
+        fileid_engine::util::sort::sort_by_key(&mut files, |f| f.name.to_lowercase());
 
         let mut rows = Vec::with_capacity(dirs.len() + 1);
         if self.cwd.parent().is_some() {

@@ -117,7 +117,10 @@ fn exact_file_sha256_until_with_identity(
         )
     })?;
     let mut sha = crate::util::sha256::Sha256::new();
-    let mut buffer = vec![0u8; 1024 * 1024];
+    let buf_len = usize::try_from(expected_size)
+        .unwrap_or(1024 * 1024)
+        .clamp(4096, 1024 * 1024);
+    let mut buffer = vec![0u8; buf_len];
     loop {
         if should_cancel() {
             return Err(std::io::Error::new(

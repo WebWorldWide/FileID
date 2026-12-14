@@ -179,6 +179,7 @@ pub fn parse<R: Read + Seek>(r: &mut BoundedReader<R>, stop: Stop) -> Result<Ind
                 start_ns: 0,
             })
         }
+        Stop::Headers => locate::at_fraction(r, &stream, 0.0),
         Stop::AtFraction(fraction) => locate::at_fraction(r, &stream, fraction),
     }
 }

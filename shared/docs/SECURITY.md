@@ -64,12 +64,12 @@ the `cdn-lfs*` and `objects.githubusercontent.com` redirect targets), add the ne
 
 ### Tokenizer input bounds — live on both platforms (2026-06-10)
 
-Both CLIP tokenizers (Swift `CLIPTokenizer` in FileIDShared, Rust `clip_tokenizer.rs`) cap
-input at 1 024 chars pre-regex (lossless under the 77-token context), bound piece counts and
-vocab/merge sizes at construction, and truncate char-boundary-safely. The BGE wordpiece
-tokenizer (attacker-controlled doc/OCR text) stops at `max_len` words with input pre-slicing.
-Pathological-input tests (1 MB single word, combining-char floods, 4-byte emoji runs) run on
-both platforms.
+The single Rust CLIP tokenizer (`clip_tokenizer.rs` in the shared engine, serving all platforms
+including macOS) caps input at 1 024 chars pre-regex (lossless under the 77-token context),
+bounds piece counts and vocab/merge sizes at construction, and truncates char-boundary-safely.
+The BGE wordpiece tokenizer (attacker-controlled doc/OCR text) stops at `max_len` words with
+input pre-slicing. Pathological-input tests (1 MB single word, combining-char floods, 4-byte
+emoji runs) run in the shared engine test suite.
 
 ## Open hardening — gates the v1.0 release (NOT yet shipped)
 

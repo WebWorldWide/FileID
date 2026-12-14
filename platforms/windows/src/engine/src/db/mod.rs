@@ -120,9 +120,9 @@ pub fn open_writer(db_path: &Path) -> Result<Connection> {
         conn.execute_batch(pragma)
             .with_context(|| format!("applying {pragma}"))?;
     }
-    // The default 16-statement cache evicts and re-prepares 1-2 hot statements on every dbwriter flush (~18 live at
-    // once).
-    conn.set_prepared_statement_cache_capacity(32);
+    // `DbWriter::flush()` + `HEAL_LOOKUP_SQL` + `MoveIndex::is_move` keep ~40 prepared statements live across a scan
+    // batch; 64 gives headroom so hot statements are not evicted and recompiled every flush.
+    conn.set_prepared_statement_cache_capacity(64);
     migrations::apply(&conn).context("applying migrations")?;
     #[cfg(target_os = "linux")]
     rehash_case_sensitive_paths(&conn).context("rehashing Linux path hashes")?;

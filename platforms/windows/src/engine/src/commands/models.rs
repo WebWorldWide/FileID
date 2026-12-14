@@ -1,6 +1,8 @@
 use crate::ipc::sink::Sink;
 use crate::ipc::{EngineError, EventPayload, IpcEvent, ListModelsPayload, ModelCatalog, ModelCatalogItem, Wrap};
-use crate::models::{catalog, face_grouping, registry};
+#[cfg(feature = "model-catalog")]
+use crate::models::catalog;
+use crate::models::{face_grouping, registry};
 use crate::util::model_memory;
 
 struct Curated {
@@ -85,6 +87,7 @@ pub(crate) fn recommended_vision(items: &[ModelCatalogItem], memory: Memory) -> 
     model_memory::recommend(&ladder, memory.total_mb, memory.available_mb).map(str::to_owned)
 }
 
+#[cfg(feature = "model-catalog")]
 fn platform() -> &'static str {
     if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" }
 }
@@ -163,6 +166,7 @@ pub(crate) fn build(role: Option<&str>, memory: Memory) -> Vec<ModelCatalogItem>
             });
         }
     }
+    #[cfg(feature = "model-catalog")]
     for entry in catalog::entries() {
         if role.is_some_and(|r| r != entry.role) || !entry.platforms.iter().any(|p| p == platform()) {
             continue;
@@ -257,6 +261,7 @@ mod tests {
         recommended_vision(&build(Some("vision"), memory), memory)
     }
 
+    #[cfg(feature = "model-catalog")]
     #[test]
     fn recommendation_falls_down_the_ladder_with_free_memory() {
         let (gb, free) = (1024, 1000);
@@ -292,6 +297,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "model-catalog")]
     #[test]
     fn the_biggest_model_is_offered_only_where_it_fits() {
         let all = |total_mb| build(Some("vision"), Memory { total_mb, available_mb: total_mb });
@@ -306,6 +312,7 @@ mod tests {
         assert!(model.download_bytes > 60_000_000_000 && model.runnable);
     }
 
+    #[cfg(feature = "model-catalog")]
     #[test]
     fn the_portable_ladder_names_vetted_single_file_catalog_models() {
         assert_eq!(PORTABLE_LADDER.first(), Some(&PORTABLE_LARGE_KIND));
@@ -327,6 +334,7 @@ mod tests {
         assert!(model_memory::estimate_download_mb(catalog::runnable_vision(PORTABLE_SMALL_KIND).unwrap().download_bytes) > 3700);
     }
 
+    #[cfg(feature = "model-catalog")]
     #[test]
     fn a_typical_8_gb_pc_is_recommended_a_model_that_fits_right_now() {
         let small = catalog::runnable_vision(PORTABLE_SMALL_KIND).expect("the Q8_0 2B is a runnable catalog vision model");
