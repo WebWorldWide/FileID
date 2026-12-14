@@ -31,30 +31,7 @@ struct PriorIdentity {
 }
 
 fn decode_centroid(blob: Option<Vec<u8>>) -> Option<Vec<f32>> {
-    let blob = blob?;
-    if blob.is_empty() || blob.len() % 4 != 0 {
-        return None;
-    }
-    let mut centroid = Vec::with_capacity(blob.len() / 4);
-    for chunk in blob.as_chunks::<4>().0 {
-        let value = f32::from_le_bytes(*chunk);
-        if !value.is_finite() {
-            return None;
-        }
-        centroid.push(value);
-    }
-    let norm = centroid
-        .iter()
-        .map(|value| value * value)
-        .sum::<f32>()
-        .sqrt();
-    if !norm.is_finite() || norm <= f32::MIN_POSITIVE {
-        return None;
-    }
-    for value in &mut centroid {
-        *value /= norm;
-    }
-    Some(centroid)
+    face_review::unit_vector(blob.as_deref()?)
 }
 
 fn resolve_verdict_face(
@@ -421,7 +398,7 @@ fn match_prior_identities(
             overlap_candidates.push((overlap, *prior_id, cluster_id));
         }
     }
-    overlap_candidates.sort_by(|a, b| {
+    crate::util::sort::sort_by(&mut overlap_candidates, |a, b| {
         b.0.cmp(&a.0)
             .then_with(|| a.1.cmp(&b.1))
             .then_with(|| a.2.cmp(&b.2))
@@ -468,7 +445,7 @@ fn match_prior_identities(
             }
         }
     }
-    centroid_candidates.sort_by(|a, b| {
+    crate::util::sort::sort_by(&mut centroid_candidates, |a, b| {
         b.0.total_cmp(&a.0)
             .then_with(|| a.1.cmp(&b.1))
             .then_with(|| a.2.cmp(&b.2))
@@ -484,6 +461,33 @@ fn match_prior_identities(
     matched
 }
 
+fn prior_identity_from_row(row: &fileid_sqlite::Row<'_>, offset: usize) -> fileid_sqlite::Result<PriorIdentity> {
+    Ok(PriorIdentity {
+        name: row.get(offset)?,
+        title: row.get(offset + 1)?,
+        first_name: row.get(offset + 2)?,
+        middle_name: row.get(offset + 3)?,
+        last_name: row.get(offset + 4)?,
+        suffix: row.get(offset + 5)?,
+        is_unknown: row.get(offset + 6)?,
+        created_at: row.get(offset + 7)?,
+        centroid: decode_centroid(row.get(offset + 8)?),
+        anchor_radius: row
+            .get::<_, Option<f64>>(offset + 9)?
+            .map(|value| value as f32)
+            .filter(|value| value.is_finite()),
+        face_ids: HashSet::new(),
+    })
+}
+
+fn centroid_blob(identity_anchor: &crate::pipeline::face_clustering::IdentityAnchor) -> Vec<u8> {
+    identity_anchor
+        .centroid
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
 fn insert_cluster_person(
     conn: &fileid_sqlite::Connection,
     inherited: Option<&PriorIdentity>,
@@ -492,11 +496,7 @@ fn insert_cluster_person(
     file_count: i64,
     now: f64,
 ) -> fileid_sqlite::Result<i64> {
-    let centroid_blob: Vec<u8> = identity_anchor
-        .centroid
-        .iter()
-        .flat_map(|value| value.to_le_bytes())
-        .collect();
+    let blob = centroid_blob(identity_anchor);
     let created = inherited.map(|identity| identity.created_at).unwrap_or(now);
     conn.execute(
         "INSERT INTO persons \
@@ -515,7 +515,7 @@ fn insert_cluster_person(
             anchor.anchor_face_id,
             file_count,
             created,
-            centroid_blob,
+            blob,
             identity_anchor.anchor_radius as f64,
             now,
         ],
@@ -534,7 +534,7 @@ fn reusable_person_ids(
     let mut reused: HashMap<i32, i64> = HashMap::new();
     let mut taken: HashSet<i64> = HashSet::new();
     let mut inherited: Vec<(i32, i64)> = inherited_person_by_cluster.iter().map(|(&cluster, &person)| (cluster, person)).collect();
-    inherited.sort_unstable();
+    crate::util::sort::sort(&mut inherited);
     for (cluster, person) in inherited {
         if !preserve_owner_ids.contains(&person) && taken.insert(person) {
             reused.insert(cluster, person);
@@ -549,7 +549,7 @@ fn reusable_person_ids(
         }
     }
     let mut ranked: Vec<(usize, i32, i64)> = overlap.into_iter().map(|((cluster, owner), count)| (count, cluster, owner)).collect();
-    ranked.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    crate::util::sort::sort_by(&mut ranked, |a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
     for (_, cluster, owner) in ranked {
         if !reused.contains_key(&cluster) && !taken.contains(&owner) {
             taken.insert(owner);
@@ -654,7 +654,7 @@ fn persist_clusters(tx: &fileid_sqlite::Connection, plan: &PersistPlan<'_>, now:
             changes.push((face_id, None));
         }
     }
-    changes.sort_unstable();
+    crate::util::sort::sort(&mut changes);
     {
         let mut update = tx.prepare("UPDATE face_prints SET person_id = ?1 WHERE id = ?2")?;
         for (face_id, person_id) in &changes {
@@ -679,7 +679,7 @@ fn write_cluster_person(
     let Some(person_id) = reuse else {
         return Ok(insert_cluster_person(conn, inherited, anchor, identity_anchor, file_count, now)?);
     };
-    let centroid_blob: Vec<u8> = identity_anchor.centroid.iter().flat_map(|value| value.to_le_bytes()).collect();
+    let blob = centroid_blob(identity_anchor);
     let changed = conn.execute(
         "UPDATE persons SET name=?1, title=?2, first_name=?3, middle_name=?4, last_name=?5, suffix=?6, is_unknown=?7, \
             representative_face_id=?8, file_count=?9, created_at=?10, centroid=?11, anchor_radius=?12, last_clustered_at=?13 \
@@ -695,7 +695,7 @@ fn write_cluster_person(
             anchor.anchor_face_id,
             file_count,
             inherited.map(|identity| identity.created_at).unwrap_or(now),
-            centroid_blob,
+            blob,
             identity_anchor.anchor_radius as f64,
             now,
             person_id,
@@ -878,28 +878,9 @@ fn run_portable(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> cra
                     if (quality as f32) < min_cluster_quality {
                         continue;
                     }
-                    if blob.len() % 4 != 0 || blob.is_empty() {
+                    let Some(embedding) = face_review::unit_vector(&blob) else {
                         continue;
-                    }
-                    let mut embedding = Vec::with_capacity(blob.len() / 4);
-                    for chunk in blob.as_chunks::<4>().0 {
-                        embedding
-                            .push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
-                    }
-                    let norm = embedding
-                        .iter()
-                        .map(|value| value * value)
-                        .sum::<f32>()
-                        .sqrt();
-                    if !norm.is_finite()
-                        || norm <= f32::MIN_POSITIVE
-                        || embedding.iter().any(|value| !value.is_finite())
-                    {
-                        continue;
-                    }
-                    for value in &mut embedding {
-                        *value /= norm;
-                    }
+                    };
                     keyed.push((
                         r.get::<_, Option<String>>(10)?.unwrap_or_default(),
                         r.get::<_, Option<String>>(11)?.unwrap_or_default(),
@@ -967,25 +948,7 @@ fn run_portable(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> cra
                     OR COALESCE(is_unknown, 0) = 1",
             )?;
             let rows = stmt.query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    PriorIdentity {
-                        name: r.get(1)?,
-                        title: r.get(2)?,
-                        first_name: r.get(3)?,
-                        middle_name: r.get(4)?,
-                        last_name: r.get(5)?,
-                        suffix: r.get(6)?,
-                        is_unknown: r.get(7)?,
-                        created_at: r.get(8)?,
-                        centroid: decode_centroid(r.get(9)?),
-                        anchor_radius: r
-                            .get::<_, Option<f64>>(10)?
-                            .map(|value| value as f32)
-                            .filter(|value| value.is_finite()),
-                        face_ids: HashSet::new(),
-                    },
-                ))
+                Ok((r.get::<_, i64>(0)?, prior_identity_from_row(r, 1)?))
             })?;
             for row in rows {
                 let (id, ident) = row?;
@@ -1031,24 +994,7 @@ fn run_portable(db: &crate::util::sync::Mutex<fileid_sqlite::Connection>) -> cra
                                     COALESCE(is_unknown, 0), created_at, centroid, anchor_radius \
                              FROM persons WHERE id = ?1",
                             [owner_id],
-                            |row| {
-                                Ok(PriorIdentity {
-                                    name: row.get(0)?,
-                                    title: row.get(1)?,
-                                    first_name: row.get(2)?,
-                                    middle_name: row.get(3)?,
-                                    last_name: row.get(4)?,
-                                    suffix: row.get(5)?,
-                                    is_unknown: row.get(6)?,
-                                    created_at: row.get(7)?,
-                                    centroid: decode_centroid(row.get(8)?),
-                                    anchor_radius: row
-                                        .get::<_, Option<f64>>(9)?
-                                        .map(|value| value as f32)
-                                        .filter(|value| value.is_finite()),
-                                    face_ids: HashSet::new(),
-                                })
-                            },
+                            |row| prior_identity_from_row(row, 0),
                         )
                         .optional()?;
                     if let Some(identity) = identity {

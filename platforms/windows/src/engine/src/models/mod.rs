@@ -66,6 +66,15 @@ pub mod wordpiece_tokenizer;
 
 pub use clip_tokenizer::ClipTokenizer;
 
+#[cfg(any(feature = "model-catalog", target_os = "macos"))]
+pub(crate) fn inflate_embedded(blob: &[u8]) -> String {
+    let (len_bytes, payload) = blob.split_at(4);
+    let expected = u32::from_le_bytes(len_bytes.try_into().expect("4-byte embedded length prefix")) as usize;
+    let (bytes, finished) = fileid_zip::inflate(payload, expected).expect("embedded model catalog deflate stream is valid");
+    assert!(finished && bytes.len() == expected, "embedded model catalog length mismatch");
+    String::from_utf8(bytes).expect("embedded model catalog is valid UTF-8")
+}
+
 /// The first idle session starting at `preferred`; the caller waits on its preferred one only when all are busy
 /// (indexing by worker number alone queued two workers on one session while another sat idle).
 pub fn checkout<T>(pool: &[crate::util::sync::Mutex<T>], preferred: usize) -> crate::util::sync::MutexGuard<'_, T> {

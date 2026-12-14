@@ -94,11 +94,25 @@ fn fixture_listing() -> Vec<RepoFile> {
 #[cfg(target_os = "macos")]
 #[test]
 fn bundled_catalog_loads_like_the_swift_catalog() {
-    let raw: fileid_json::Value = fileid_json::from_str(MAC_CATALOG_JSON).unwrap();
+    let inflated = mac_catalog_json();
+    let expected_minified = fileid_json::minified!(include_str!(
+        "../../../../../apple/shared/Sources/FileIDModelInfo/Resources/model-catalog.json"
+    ));
+    assert_eq!(inflated, expected_minified, "compressed MLX catalog must round-trip identically");
+    let raw: fileid_json::Value = fileid_json::from_str(&inflated).unwrap();
+    let raw_disk: fileid_json::Value = fileid_json::from_str(include_str!(
+        "../../../../../apple/shared/Sources/FileIDModelInfo/Resources/model-catalog.json"
+    ))
+    .unwrap();
+    assert_eq!(raw, raw_disk);
     let total = raw["entries"].as_array().unwrap().len();
     let entries = catalog_entries();
     assert_eq!(entries.len(), total - RUNTIME_INCOMPATIBLE.len());
     assert!(entries.iter().all(|entry| !RUNTIME_INCOMPATIBLE.contains(&entry.repo.as_str())));
+    for entry in entries {
+        let key = format!("hf:{}", entry.repo);
+        assert_eq!(lookup(&key).and_then(|repo| repo.catalog), Some(entry));
+    }
 }
 
 #[test]

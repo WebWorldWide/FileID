@@ -132,10 +132,7 @@ const QUESTION_WORDS: [&str; 16] = [
 const KNOWN_FOLDERS: [&str; 9] = ["downloads", "desktop", "documents", "pictures", "movies", "videos", "music", "home", "docs"];
 
 pub fn clean(word: &str) -> String {
-    word.replace('’', "'")
-        .trim_start_matches(|c: char| "\"'“”‘(".contains(c))
-        .trim_end_matches(|c: char| "\"'“”’).,!?;:".contains(c))
-        .to_lowercase()
+    original(word).to_lowercase()
 }
 
 fn original(word: &str) -> String {
@@ -143,6 +140,16 @@ fn original(word: &str) -> String {
         .trim_start_matches(|c: char| "\"'“”‘(".contains(c))
         .trim_end_matches(|c: char| "\"'“”’).,!?;:".contains(c))
         .to_owned()
+}
+
+fn split_clean_words(text: &str) -> (Vec<&str>, Vec<String>) {
+    let raw: Vec<&str> = text.split_whitespace().collect();
+    let words = raw.iter().map(|word| clean(word).replace('\'', "")).collect();
+    (raw, words)
+}
+
+fn clean_words(text: &str) -> Vec<String> {
+    split_clean_words(text).1
 }
 
 fn starts(words: &[String], prefix: &[&str]) -> bool {
@@ -532,8 +539,7 @@ pub fn parse_intent(text: &str) -> Option<Intent> {
 }
 
 pub fn parse_question(text: &str) -> Question {
-    let raw: Vec<&str> = text.split_whitespace().collect();
-    let words: Vec<String> = raw.iter().map(|word| clean(word).replace('\'', "")).collect();
+    let (raw, words) = split_clean_words(text);
     let mut question = Question::default();
     if let Some(ask) = people_ask(&words) {
         question.measure = if ask == "count" { "count" } else { "list" }.into();
@@ -1104,6 +1110,14 @@ fn calendar(y: u32, m: u32, d: u32) -> Option<String> {
     (d >= 1 && d <= days[m as usize - 1]).then(|| format!("{y:04}-{m:02}-{d:02}"))
 }
 
+fn exact_day(y: u32, m: u32, d: u32, length: usize) -> Option<Span> {
+    let date = calendar(y, m, d)?;
+    Some(Span {
+        filter: exact(vec![date.clone()], vec![date, "+1 day".into()], format!("{} {d}, {y}", MONTH_NAMES[m as usize - 1])),
+        length,
+    })
+}
+
 fn date_at(words: &[String], index: usize) -> Option<Span> {
     let word = words[index].as_str();
     let next = words.get(index + 1).map(String::as_str).unwrap_or_default();
@@ -1135,8 +1149,7 @@ fn date_at(words: &[String], index: usize) -> Option<Span> {
     if digits.len() == 3 && digits[0].len() == 4
         && let (Some(y), Ok(m), Ok(d)) = (year(digits[0]), digits[1].parse::<u32>(), digits[2].parse::<u32>())
             && digits[1].len() == 2 && digits[2].len() == 2 && (1..=12).contains(&m) {
-                let date = calendar(y, m, d)?;
-                return Some(Span { filter: exact(vec![date.clone()], vec![date, "+1 day".into()], format!("{} {d}, {y}", MONTH_NAMES[m as usize - 1])), length: 1 });
+                return exact_day(y, m, d, 1);
             }
     if digits.len() == 2 && digits[0].len() == 4 && digits[1].len() == 2
         && let (Some(y), Ok(m)) = (year(digits[0]), digits[1].parse::<u32>())
@@ -1150,8 +1163,7 @@ fn date_at(words: &[String], index: usize) -> Option<Span> {
         if (1..=12).contains(&m) && (1..=31).contains(&d) && slashes[0].len() <= 2 && slashes[1].len() <= 2 {
             if let Some(y) = slashes.get(2) {
                 let y: u32 = if y.len() == 2 { 2000 + y.parse::<u32>().ok()? } else { year(y)? };
-                let date = calendar(y, m, d)?;
-                return Some(Span { filter: exact(vec![date.clone()], vec![date, "+1 day".into()], format!("{} {d}, {y}", MONTH_NAMES[m as usize - 1])), length: 1 });
+                return exact_day(y, m, d, 1);
             }
             return Some(month_day(m, d, 1));
         }
@@ -1177,8 +1189,7 @@ fn date_at(words: &[String], index: usize) -> Option<Span> {
     if let Some(m) = month(word) {
         if let Some(d) = day(next) {
             if let Some(y) = words.get(index + 2).and_then(|word| year(word)) {
-                let date = calendar(y, m, d)?;
-                return Some(Span { filter: exact(vec![date.clone()], vec![date, "+1 day".into()], format!("{} {d}, {y}", MONTH_NAMES[m as usize - 1])), length: 3 });
+                return exact_day(y, m, d, 3);
             }
             return Some(month_day(m, d, 2));
         }
@@ -1191,8 +1202,7 @@ fn date_at(words: &[String], index: usize) -> Option<Span> {
         let of = usize::from(next == "of");
         if let Some(m) = words.get(index + 1 + of).and_then(|word| month(word)) {
             if let Some(y) = words.get(index + 2 + of).and_then(|word| year(word)) {
-                let date = calendar(y, m, d)?;
-                return Some(Span { filter: exact(vec![date.clone()], vec![date, "+1 day".into()], format!("{} {d}, {y}", MONTH_NAMES[m as usize - 1])), length: 3 + of });
+                return exact_day(y, m, d, 3 + of);
             }
             return Some(month_day(m, d, 2 + of));
         }
@@ -1323,7 +1333,7 @@ pub fn noun(kinds: &[String], count: i64) -> String {
         }
     };
     let mut kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
-    kinds.sort_unstable();
+    crate::util::sort::sort(&mut kinds);
     kinds.dedup();
     if kinds == ["doc", "pdf"] {
         return if one { "document".into() } else { "documents".into() };
@@ -1391,7 +1401,8 @@ fn ordinal(word: &str) -> Option<usize> {
 
 /// "the second one", "tell me about it", "open the third one", "play it": a message that only points at something the previous answer listed.
 pub fn reference_ask(text: &str) -> Option<Reference> {
-    let words: Vec<String> = text.split_whitespace().map(|word| clean(word).replace('\'', "")).filter(|word| !word.is_empty()).collect();
+    let mut words = clean_words(text);
+    words.retain(|word| !word.is_empty());
     if words.is_empty() {
         return None;
     }
@@ -1476,7 +1487,7 @@ pub fn off_topic(text: &str) -> bool {
 
 /// "How many files couldn't be read?", "Which files failed?": about the catalog's unreadable files, not words to search.
 pub fn unreadable_ask(text: &str) -> bool {
-    let words: Vec<String> = text.split_whitespace().map(|word| clean(word).replace('\'', "")).collect();
+    let words = clean_words(text);
     if has(&words, &["person", "people", "face", "faces", "named", "upload", "uploading", "download", "sync", "backup", "send", "sending", "import"]) {
         return false;
     }
@@ -1496,8 +1507,7 @@ pub fn asks_why(text: &str) -> bool {
 
 /// The words before "files" in "how many Google Takeout files do I have?", when the question asks for nothing else.
 pub fn files_named(text: &str) -> Option<String> {
-    let raw: Vec<&str> = text.split_whitespace().collect();
-    let words: Vec<String> = raw.iter().map(|word| clean(word).replace('\'', "")).collect();
+    let (raw, words) = split_clean_words(text);
     let end = words.iter().position(|word| word == "files" || word == "file")?;
     let lead = words.windows(2).position(|pair| pair == ["how", "many"])? + 2;
     let name: Vec<String> = raw.get(lead..end)?.iter().map(|word| original(word)).collect();
@@ -1508,8 +1518,7 @@ pub fn files_named(text: &str) -> Option<String> {
 
 /// The words after the last "in", "inside" or "within" when they could name a folder ("PDFs from 2022 in File Cabinet"); the catalog decides whether one exists.
 pub fn trailing_place(text: &str) -> Option<String> {
-    let raw: Vec<&str> = text.split_whitespace().collect();
-    let words: Vec<String> = raw.iter().map(|word| clean(word).replace('\'', "")).collect();
+    let (raw, words) = split_clean_words(text);
     let at = words.iter().rposition(|word| ["in", "inside", "within"].contains(&word.as_str()))? + 1;
     let mut name: Vec<String> = raw.get(at..)?.iter().map(|word| original(word)).filter(|word| !word.is_empty()).collect();
     if name.first().is_some_and(|word| ["the", "my", "our"].contains(&word.to_lowercase().as_str())) {
@@ -1532,7 +1541,7 @@ const GEOTAG_WORDS: [&str; 5] = ["gps", "geotagged", "geotag", "geotags", "geolo
 
 /// Returns the kinds named (empty for every file) (corpus `placeAsks`).
 pub fn place_ask(text: &str) -> Option<Vec<String>> {
-    let words: Vec<String> = text.split_whitespace().map(|word| clean(word).replace('\'', "")).collect();
+    let words = clean_words(text);
     let asks = (has(&words, &["where"]) && has(&words, &TAKEN_WORDS))
         || has(&words, &GEOTAG_WORDS)
         || (has(&words, &["location", "locations"]) && has(&words, &["have", "has", "recorded", "saved", "stored", "with", "many"]));
@@ -1556,8 +1565,7 @@ pub fn place_ask(text: &str) -> Option<Vec<String>> {
 
 /// Left for the catalog to say whether it is a folder (corpus `insideAsks`).
 pub fn asked_inside(text: &str) -> Option<String> {
-    let raw: Vec<&str> = text.split_whitespace().collect();
-    let words: Vec<String> = raw.iter().map(|word| clean(word).replace('\'', "")).collect();
+    let (raw, words) = split_clean_words(text);
     let mut at = match words.first().map(String::as_str)? {
         "whats" => 1,
         "what" if words.get(1).is_some_and(|word| word == "is" || word == "are") => 2,

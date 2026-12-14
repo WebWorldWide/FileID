@@ -5,7 +5,11 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-const CATALOG_JSON: &str = fileid_json::minified!(include_str!("../../../../../../shared/models/catalog.json"));
+const CATALOG_DEFLATE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/catalog.json.deflate"));
+
+fn catalog_json() -> String {
+    crate::models::inflate_embedded(CATALOG_DEFLATE)
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CatalogFile {
@@ -87,7 +91,8 @@ struct Catalog {
 fn catalog() -> &'static Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        let document: CatalogDocument = fileid_json::from_str(CATALOG_JSON).unwrap_or(CatalogDocument { schema_version: 1, entries: vec![] });
+        let json = catalog_json();
+        let document: CatalogDocument = fileid_json::from_str(&json).unwrap_or(CatalogDocument { schema_version: 1, entries: vec![] });
         let entries: Vec<CatalogEntry> = if document.schema_version == 1 { document.entries.into_iter().filter(valid).collect() } else { vec![] };
         // Leaked once so the registry can hand out `&'static str` keys for catalog models.
         let directories = entries
