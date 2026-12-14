@@ -307,26 +307,28 @@ impl Decoder {
         if crc16(&data[..end]) != tail {
             return Err(Error::Malformed("flac frame checksum"));
         }
-        match assignment {
-            8 => {
-                for i in 0..block {
-                    planes[1][i] = planes[0][i].wrapping_sub(planes[1][i]);
+        if let [left, right] = planes.as_mut_slice() {
+            match assignment {
+                8 => {
+                    for (l, r) in left[..block].iter().zip(&mut right[..block]) {
+                        *r = l.wrapping_sub(*r);
+                    }
                 }
-            }
-            9 => {
-                for i in 0..block {
-                    planes[0][i] = planes[0][i].wrapping_add(planes[1][i]);
+                9 => {
+                    for (l, r) in left[..block].iter_mut().zip(&right[..block]) {
+                        *l = l.wrapping_add(*r);
+                    }
                 }
-            }
-            10 => {
-                for i in 0..block {
-                    let side = planes[1][i];
-                    let mid = (planes[0][i] << 1) | (side & 1);
-                    planes[0][i] = mid.wrapping_add(side) >> 1;
-                    planes[1][i] = mid.wrapping_sub(side) >> 1;
+                10 => {
+                    for (l, r) in left[..block].iter_mut().zip(&mut right[..block]) {
+                        let side = *r;
+                        let mid = (*l << 1) | (side & 1);
+                        *l = mid.wrapping_add(side) >> 1;
+                        *r = mid.wrapping_sub(side) >> 1;
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
         Ok(Frame {
             block,
