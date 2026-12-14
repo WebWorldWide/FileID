@@ -48,6 +48,41 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
     let info = fileid_jpeg::info(bytes)?;
     limits.check(info.width, info.height, if info.components == 1 { 1 } else { 3 })?;
     let image = fileid_jpeg::decode(bytes, fileid_jpeg::Scale::Full, &jpeg_limits(limits))?;
+    to_image(image)
+}
+
+pub(crate) fn decode_samples(bytes: &[u8], limits: &Limits, columns: &[usize], rows: &[usize]) -> Result<Image> {
+    let info = fileid_jpeg::info(bytes)?;
+    let layout = if info.components == 1 {
+        Layout::Gray
+    } else {
+        Layout::Rgb
+    };
+    limits.check(info.width, info.height, 0)?;
+    crate::check_sample_grid(info.width, info.height, columns, rows, layout.channels(), limits)?;
+    if columns.is_empty() || rows.is_empty() {
+        return Ok(Image::new(columns.len() as u32, rows.len() as u32, layout));
+    }
+    let xs: Vec<u32> = columns.iter().map(|&x| x as u32).collect();
+    let ys: Vec<u32> = rows.iter().map(|&y| y as u32).collect();
+    let image = fileid_jpeg::decode_samples(
+        bytes,
+        fileid_jpeg::Scale::Full,
+        &jpeg_limits(limits),
+        fileid_jpeg::Orientation::Upright,
+        &xs,
+        &ys,
+    )?;
+    let mut out = to_image(image)?;
+    // `fileid_jpeg::decode_samples` returns the whole frame's dimensions; wrap with the sampled grid's dimensions.
+    let sampled_w = columns.len() as u32;
+    let sampled_h = rows.len() as u32;
+    let layout = out.layout();
+    out = Image::from_raw(sampled_w, sampled_h, layout, out.into_data()).ok_or(Error::Invalid("JPEG output size"))?;
+    Ok(out)
+}
+
+fn to_image(image: fileid_jpeg::Image) -> Result<Image> {
     let (layout, data) = match image.format {
         fileid_jpeg::PixelFormat::Gray8 => (Layout::Gray, image.pixels),
         fileid_jpeg::PixelFormat::Rgb8 => (Layout::Rgb, image.pixels),
