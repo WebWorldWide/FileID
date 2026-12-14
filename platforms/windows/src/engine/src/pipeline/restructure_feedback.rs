@@ -1,5 +1,6 @@
 //! Learn-from-corrections: token→folder co-occurrence memory over `restructure_feedback`. Additive confidence hint only; never re-routes a move.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -12,12 +13,11 @@ use super::restructure_semantic::filename_tokens;
 /// Feedback weight (one per applied file, per token) at which a move's destination counts as the user's learned habit and the move is upgraded to auto-confidence.
 pub(crate) const FEEDBACK_AUTO_WEIGHT: i64 = 3;
 
-fn dest_folder(dest: &Path) -> Option<String> {
+fn dest_folder(dest: &Path) -> Option<&str> {
     dest.parent()
         .and_then(|p| p.file_name())
         .and_then(|n| n.to_str())
         .filter(|s| !s.is_empty())
-        .map(str::to_string)
 }
 
 /// Best-effort: a feedback write never fails an apply. Call only on a forward apply, never on undo.
@@ -26,33 +26,74 @@ pub(crate) fn record<'a>(
     moves: impl Iterator<Item = (&'a Path, &'a Path)>,
     now: f64,
 ) {
-    let conn = conn.lock();
+    let mut counts: HashMap<String, HashMap<String, i64>> = HashMap::new();
     for (source, destination) in moves {
         let Some(folder) = dest_folder(destination) else {
             continue;
         };
-        for token in filename_tokens(source) {
-            let _ = conn.execute(
-                "INSERT INTO restructure_feedback (token, folder, weight, updated_at)
-                 VALUES (?1, ?2, 1, ?3)
-                 ON CONFLICT(token, folder) DO UPDATE SET weight = weight + 1, updated_at = ?3",
-                params![token, folder, now],
-            );
+        let tokens = filename_tokens(source);
+        if tokens.is_empty() {
+            continue;
+        }
+        let by_token = if let Some(entry) = counts.get_mut(folder) {
+            entry
+        } else {
+            counts.entry(folder.to_string()).or_default()
+        };
+        for token in tokens {
+            *by_token.entry(token).or_insert(0) += 1;
         }
     }
+    if counts.is_empty() {
+        return;
+    }
+    let mut conn = conn.lock();
+    let Ok(tx) = conn.transaction() else {
+        return;
+    };
+    if let Ok(mut stmt) = tx.prepare_cached(
+        "INSERT INTO restructure_feedback (token, folder, weight, updated_at)
+         VALUES (?1, ?2, ?4, ?3)
+         ON CONFLICT(token, folder) DO UPDATE SET weight = weight + ?4, updated_at = ?3",
+    ) {
+        for (folder, by_token) in counts {
+            for (token, delta) in by_token {
+                let _ = stmt.execute(params![token, folder, now, delta]);
+            }
+        }
+    }
+    let _ = tx.commit();
 }
 
 /// Upgrades a planned Review move to Auto (with a note) when its filename tokens were filed into the same destination folder often enough. Never re-routes.
 pub(crate) fn boost(conn: &Arc<Mutex<Connection>>, moves: &mut [ProposedMove]) {
-    if moves.is_empty() {
+    if !moves.iter().any(|m| matches!(m.confidence, Confidence::Review)) {
         return;
     }
-    let conn = conn.lock();
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT COALESCE(SUM(weight), 0) FROM restructure_feedback WHERE folder = ?1 AND token = ?2",
-    ) else {
-        return;
+    let weights: HashMap<String, HashMap<String, i64>> = {
+        let conn = conn.lock();
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT folder, token, SUM(weight)
+             FROM restructure_feedback
+             GROUP BY folder, token
+             HAVING SUM(weight) >= ?1",
+        ) else {
+            return;
+        };
+        let Ok(rows) = stmt.query_map(params![FEEDBACK_AUTO_WEIGHT], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))
+        }) else {
+            return;
+        };
+        let mut map: HashMap<String, HashMap<String, i64>> = HashMap::new();
+        for (folder, token, weight) in rows.flatten() {
+            map.entry(folder).or_default().insert(token, weight);
+        }
+        map
     };
+    if weights.is_empty() {
+        return;
+    }
     for m in moves.iter_mut() {
         // Review → Auto only: Ask-tier moves are explicitly unsure and need per-file consent, so feedback never upgrades them.
         if matches!(m.confidence, Confidence::Auto | Confidence::Ask) {
@@ -61,10 +102,14 @@ pub(crate) fn boost(conn: &Arc<Mutex<Connection>>, moves: &mut [ProposedMove]) {
         let Some(folder) = dest_folder(&m.destination) else {
             continue;
         };
-        let mut score: i64 = 0;
-        for token in filename_tokens(&m.source) {
-            score = score.max(stmt.query_row(params![folder, &token], |r| r.get::<_, i64>(0)).unwrap_or(0));
-        }
+        let Some(folder_tokens) = weights.get(folder) else {
+            continue;
+        };
+        let score = filename_tokens(&m.source)
+            .into_iter()
+            .filter_map(|token| folder_tokens.get(token.as_str()).copied())
+            .max()
+            .unwrap_or(0);
         if score >= FEEDBACK_AUTO_WEIGHT {
             m.confidence = Confidence::Auto;
             let note = "you've filed files like this here before";

@@ -17,6 +17,7 @@ use crate::util::walk::{Walk, WalkItem};
 /// Fixed-size key for the incremental-rescan cache: keeping every catalogued `PathBuf` duplicated the full path string for the whole scan (hundreds of MiB at million-file scale). A 128-bit BLAKE3 fingerprint keeps collision risk negligible with a per-file footprint independent of path length.
 pub(crate) type SkipFingerprint = [u8; 16];
 
+#[cfg(test)]
 pub(crate) fn path_fingerprint(path: &std::path::Path) -> SkipFingerprint {
     path_fingerprint_text(&path.to_string_lossy())
 }
@@ -81,8 +82,17 @@ impl FileKind {
     }
 
     pub fn from_extension(ext: &str) -> Self {
-        let ext = ext.to_ascii_lowercase();
-        match ext.as_str() {
+        if !ext.is_ascii() || ext.len() > 16 {
+            return FileKind::Other;
+        }
+        let mut buf = [0u8; 16];
+        for (dst, &b) in buf.iter_mut().zip(ext.as_bytes()) {
+            *dst = b.to_ascii_lowercase();
+        }
+        let Ok(lower) = std::str::from_utf8(&buf[..ext.len()]) else {
+            return FileKind::Other;
+        };
+        match lower {
             "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "heic"
             | "heif" | "avif" | "raw" | "arw" | "cr2" | "cr3" | "nef" | "dng" | "orf"
             | "rw2" | "raf" | "srw" | "pef" | "3fr" | "erf" | "kdc" | "mef" | "mos"
@@ -751,10 +761,9 @@ fn classify_entry(
 fn classify_entry_in(entry_path: &std::path::Path, context: &WalkContext) -> ClassifiedEntry {
     let skip_paths = context.skip_paths.as_ref();
     let error_count = context.error_count.as_ref();
-    // Strip the verbatim prefix: this is the form stored, displayed and compared against the skip-set. FS access reconverts at the open site.
-    let path = crate::util::path_safety::strip_extended_length(entry_path);
     // A name that doesn't round-trip through Unicode (an unpaired UTF-16 surrogate on NTFS) would be catalogued under a U+FFFD-mangled path_text that no later action can resolve, and two such names can collapse into one row. Skip it loudly.
-    if is_non_unicode_path(&path) {
+    let Some(entry_str) = entry_path.to_str() else {
+        let path = crate::util::path_safety::strip_extended_length(entry_path);
         fileid_log::warn!(
             path = %crate::platform::redact_path_for_log(&path),
             "[DISCOVERY] file name is not valid Unicode (unpaired \
@@ -766,13 +775,26 @@ fn classify_entry_in(entry_path: &std::path::Path, context: &WalkContext) -> Cla
             zero_byte: None,
             seen_path_hash: None,
         };
-    }
+    };
+    // Strip the verbatim prefix without allocating on the hot skip path: this is the form stored, displayed and compared against the skip-set. FS access reconverts at the open site.
+    let stripped: std::borrow::Cow<'_, str> = if cfg!(windows) {
+        if let Some(rest) = entry_str.strip_prefix(r"\\?\UNC\") {
+            std::borrow::Cow::Owned(format!(r"\\{rest}"))
+        } else if let Some(rest) = entry_str.strip_prefix(r"\\?\") {
+            std::borrow::Cow::Borrowed(rest)
+        } else {
+            std::borrow::Cow::Borrowed(entry_str)
+        }
+    } else {
+        std::borrow::Cow::Borrowed(entry_str)
+    };
+    let path_str = stripped.as_ref();
     // follow_links is false on the walk, so symlink_metadata matches the walk's own file types.
     let metadata = match std::fs::symlink_metadata(entry_path) {
         Ok(m) => m,
         Err(error) => {
             fileid_log::debug!(
-                path = %crate::platform::redact_path_for_log(&path),
+                path = %crate::platform::redact_path_for_log(std::path::Path::new(path_str)),
                 kind = ?error.kind(),
                 "[DISCOVERY] file vanished or became unreadable during the scan; skipping"
             );
@@ -787,16 +809,18 @@ fn classify_entry_in(entry_path: &std::path::Path, context: &WalkContext) -> Cla
     context.skipped.note_seen();
     let size = metadata.len();
     // Compute the reconciliation hash BEFORE any eligibility early-return: "seen" means present under the root, not pipeline-eligible, or a clean-walk reconciliation would soft-hide the catalog row of a zero-byte or unsupported file that still exists.
-    let seen_path_hash = crate::util::path_safety::stable_path_hash(&path.to_string_lossy());
+    let seen_path_hash = crate::util::path_safety::stable_path_hash(path_str);
     if size == 0 {
         context.skipped.note(SkipReason::Empty);
         return ClassifiedEntry {
             discovered: None,
-            zero_byte: Some(ZeroByteObservation { path }),
+            zero_byte: Some(ZeroByteObservation {
+                path: PathBuf::from(stripped.into_owned()),
+            }),
             seen_path_hash: Some(seen_path_hash),
         };
     }
-    let fingerprint = path_fingerprint(&path);
+    let fingerprint = path_fingerprint_text(path_str);
     let modified = metadata
         .modified()
         .ok()
@@ -821,17 +845,14 @@ fn classify_entry_in(entry_path: &std::path::Path, context: &WalkContext) -> Cla
 
     let online_only = is_online_only(&metadata);
 
-    let mut kind = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(FileKind::from_extension)
-        .unwrap_or(FileKind::Other);
+    let path = PathBuf::from(stripped.into_owned());
+    let ext = path.extension().and_then(|e| e.to_str());
+    let mut kind = ext.map(FileKind::from_extension).unwrap_or(FileKind::Other);
     if kind == FileKind::Doc {
-        let extension = path_extension_lower(entry_path);
-        if extension.as_deref() == Some("ts") && file_is_mpeg_transport_stream(entry_path) {
+        if ext.is_some_and(|e| e.eq_ignore_ascii_case("ts")) && file_is_mpeg_transport_stream(entry_path) {
             kind = FileKind::Video;
-        } else if extension.as_deref() == Some("json")
-            && entry_path.file_name().is_some_and(|n| is_takeout_sidecar(&n.to_string_lossy()))
+        } else if ext.is_some_and(|e| e.eq_ignore_ascii_case("json"))
+            && entry_path.file_name().and_then(|n| n.to_str()).is_some_and(is_takeout_sidecar)
         {
             context.skipped.note(SkipReason::Unsupported);
             return ClassifiedEntry {
@@ -841,7 +862,7 @@ fn classify_entry_in(entry_path: &std::path::Path, context: &WalkContext) -> Cla
             };
         }
     }
-    if kind == FileKind::Other && !is_cataloged_other(path_extension_lower(entry_path).as_deref()) {
+    if kind == FileKind::Other && !is_cataloged_other(ext) {
         context.skipped.note(SkipReason::Unsupported);
         // Present but never cataloged (unfinished downloads, scratch and SQLite temp files): kept in `seen` so a row whose kind mapping changed across versions isn't soft-hidden while the file exists.
         return ClassifiedEntry {
@@ -876,7 +897,7 @@ fn classify_entry_in(entry_path: &std::path::Path, context: &WalkContext) -> Cla
     let file_ref = crate::platform::file_ref_from_metadata(entry_path, &metadata);
     let moved_from_known_row = match (file_ref, context.moves.as_deref()) {
         (Some(file_ref), Some(moves)) if !online_only => {
-            moves.is_move(&path.to_string_lossy(), file_ref, size, modified) && moves.heal_moved
+            path.to_str().is_some_and(|s| moves.is_move(s, file_ref, size, modified)) && moves.heal_moved
         }
         _ => false,
     };
@@ -949,17 +970,11 @@ fn is_takeout_sidecar(name: &str) -> bool {
 
 /// Other files (archives, installers, unknown types) are cataloged with name, size, dates and a content hash so they count, search and appear in Duplicates, except these transient ones.
 fn is_cataloged_other(extension: Option<&str>) -> bool {
-    !matches!(
-        extension,
-        Some(
-            "part" | "partial" | "crdownload" | "download" | "opdownload" | "tmp" | "temp" | "swp" | "swo"
-                | "lock" | "sqlite-wal" | "sqlite-shm" | "sqlite-journal" | "db-wal" | "db-shm" | "db-journal"
-        )
-    )
-}
-
-fn path_extension_lower(path: &std::path::Path) -> Option<String> {
-    path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase())
+    const TRANSIENT: &[&str] = &[
+        "part", "partial", "crdownload", "download", "opdownload", "tmp", "temp", "swp", "swo",
+        "lock", "sqlite-wal", "sqlite-shm", "sqlite-journal", "db-wal", "db-shm", "db-journal",
+    ];
+    !extension.is_some_and(|ext| TRANSIENT.iter().any(|t| ext.eq_ignore_ascii_case(t)))
 }
 
 /// True when `to_string_lossy` would mangle this path: the lossy text is the only identity the DB/app layers see, so such a file could never be targeted again.

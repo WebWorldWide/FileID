@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::util::error::{bail, ensure, format_err, Context};
 
 use crate::db::read::restructure::{
-    into_path_order, plan_root_bounds, plan_row_to_file, PLAN_FILES_PAGE_SQL, PLAN_FILES_SQL,
+    into_path_order, plan_files_page_sql, plan_files_sql, plan_root_bounds, plan_row_to_file,
 };
 use crate::ipc::{
     FolderClassificationCounts, RestructureCategoryCount, RestructureConfidenceCounts,
@@ -494,6 +494,10 @@ pub(crate) fn plan_large_library_in_with_cancel(
                  tier TEXT NOT NULL);",
         )?;
 
+        let page_sql = {
+            let source = db.lock();
+            plan_files_page_sql(&source)
+        };
         let tx = plan_db.transaction()?;
         let bounds = plan_root_bounds(library_root);
         let mut sequence = 0_i64;
@@ -506,7 +510,7 @@ pub(crate) fn plan_large_library_in_with_cancel(
             // Keyset-page the shared connection so a million-file plan doesn't monopolize the single SQLite mutex; each lock holds only while 4,096 compact metadata rows are copied.
             let mut chunk = {
                 let source = db.lock();
-                let mut stmt = source.prepare(PLAN_FILES_PAGE_SQL)?;
+                let mut stmt = source.prepare_cached(page_sql)?;
                 let rows = stmt.query_map(
                     fileid_sqlite::params![
                         &bounds.0,
@@ -546,26 +550,30 @@ pub(crate) fn plan_large_library_in_with_cancel(
         let mut mixed = 0_u32;
         let mut junk = 0_u32;
         {
-            let mut stats = plan_db.prepare(
-                "SELECT folder, SUM(count), MAX(count)
-                 FROM folder_stats GROUP BY folder ORDER BY folder",
-            )?;
-            let mut rows = stats.query([])?;
-            let mut insert = plan_db.prepare_cached(
-                "INSERT INTO folder_tiers(folder,tier) VALUES (?1,?2)",
-            )?;
-            while let Some(row) = rows.next()? {
-                let folder: String = row.get(0)?;
-                let total: i64 = row.get(1)?;
-                let top: i64 = row.get(2)?;
-                let tier = folder_tier(&folder, library_root, total, top);
-                match tier {
-                    "Anchor" => anchor = anchor.saturating_add(1),
-                    "Mixed" => mixed = mixed.saturating_add(1),
-                    _ => junk = junk.saturating_add(1),
+            let tier_tx = plan_db.transaction()?;
+            {
+                let mut stats = tier_tx.prepare(
+                    "SELECT folder, SUM(count), MAX(count)
+                     FROM folder_stats GROUP BY folder ORDER BY folder",
+                )?;
+                let mut rows = stats.query([])?;
+                let mut insert = tier_tx.prepare_cached(
+                    "INSERT INTO folder_tiers(folder,tier) VALUES (?1,?2)",
+                )?;
+                while let Some(row) = rows.next()? {
+                    let folder: String = row.get(0)?;
+                    let total: i64 = row.get(1)?;
+                    let top: i64 = row.get(2)?;
+                    let tier = folder_tier(&folder, library_root, total, top);
+                    match tier {
+                        "Anchor" => anchor = anchor.saturating_add(1),
+                        "Mixed" => mixed = mixed.saturating_add(1),
+                        _ => junk = junk.saturating_add(1),
+                    }
+                    insert.execute(fileid_sqlite::params![folder, tier])?;
                 }
-                insert.execute(fileid_sqlite::params![folder, tier])?;
             }
+            tier_tx.commit()?;
         }
 
         let category_counts = {
@@ -860,7 +868,7 @@ pub fn plan_restructure(
     }
     let files = (|| -> crate::util::error::Result<Vec<FileForClassify>> {
         let conn = db.lock();
-        let mut stmt = conn.prepare(PLAN_FILES_SQL)?;
+        let mut stmt = conn.prepare(plan_files_sql(&conn))?;
         let (root, prefix, upper) = plan_root_bounds(library_root);
         let rows = stmt.query_map(fileid_sqlite::params![root, prefix, upper], plan_row_to_file)?;
         let mut files = Vec::new();
