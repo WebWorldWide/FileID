@@ -21,6 +21,10 @@ public sealed partial class SidebarTabList : UserControl
     private readonly Dictionary<string, PageRow> _rows = new();
     private readonly Dictionary<string, (Button Button, TextBlock Label)> _areaButtons = new();
     private string _shownArea = "Browse";
+    private int _catalogFiles;
+    private bool _isLoaded;
+    private bool _counting;
+    private bool _countAgain;
 
     // Cached at ctor (UI thread): selection and badge syncs fire on every tab switch and on the ~10 Hz scan progress stream.
     private readonly Brush _gold;
@@ -59,16 +63,21 @@ public sealed partial class SidebarTabList : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        _isLoaded = true;
+        _counting = false;
+        _countAgain = false;
         AppViewModel.Instance.PropertyChanged -= OnAppViewModelChanged;
         AppViewModel.Instance.PropertyChanged += OnAppViewModelChanged;
         EngineClient.Instance.PropertyChanged -= OnEngineChanged;
         EngineClient.Instance.PropertyChanged += OnEngineChanged;
         SyncSelection();
         SyncBadges();
+        RefreshCatalogCount();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        _isLoaded = false;
         AppViewModel.Instance.PropertyChanged -= OnAppViewModelChanged;
         EngineClient.Instance.PropertyChanged -= OnEngineChanged;
     }
@@ -177,6 +186,14 @@ public sealed partial class SidebarTabList : UserControl
         {
             DispatcherQueue.TryEnqueue(SyncSelection);
         }
+        if (e.PropertyName == nameof(AppViewModel.HasFolder))
+        {
+            DispatcherQueue.TryEnqueue(() => DebugLog.SafeRun("SidebarTabList.OnHasFolderChanged", () =>
+            {
+                SyncBadges();
+                RefreshCatalogCount();
+            }));
+        }
     }
 
     private void OnEngineChanged(object? sender, PropertyChangedEventArgs e)
@@ -188,10 +205,20 @@ public sealed partial class SidebarTabList : UserControl
                               or nameof(EngineClient.DeepAnalyzeProgress)
                               or nameof(EngineClient.DeepAnalyzeComplete)
                               or nameof(EngineClient.QueueState)
-                              or nameof(EngineClient.LastRestructurePlan))
+                              or nameof(EngineClient.LastRestructurePlan)
+                              or nameof(EngineClient.LastLibraryWiped)
+                              or nameof(EngineClient.LastBulkAction))
             {
                 DebugLog.Info($"[ENGINE-SUB:SidebarTabList] {e.PropertyName}");
-                DispatcherQueue.TryEnqueue(SyncBadges);
+                bool refreshCatalog = e.PropertyName is nameof(EngineClient.LastLibraryWiped)
+                                                     or nameof(EngineClient.LastBulkAction)
+                    || (e.PropertyName == nameof(EngineClient.Phase)
+                        && EngineClient.Instance.Phase is not (ScanPhase.Discovering or ScanPhase.Tagging));
+                DispatcherQueue.TryEnqueue(() => DebugLog.SafeRun("SidebarTabList.SyncBadges", () =>
+                {
+                    SyncBadges();
+                    if (refreshCatalog) RefreshCatalogCount();
+                }));
             }
         });
 
@@ -279,27 +306,53 @@ public sealed partial class SidebarTabList : UserControl
         }
     }
 
+    private void RefreshCatalogCount()
+    {
+        if (!_isLoaded) return;
+        if (_counting)
+        {
+            _countAgain = true;
+            return;
+        }
+        _counting = true;
+        var ui = DispatcherQueue;
+        _ = DebugLog.SafeRunAsync(nameof(RefreshCatalogCount), async () =>
+        {
+            int? count = null;
+            try
+            {
+                count = await Task.Run(() => ReadStore.CatalogedFileCountAsync(AppPaths.DbPath, default)).ConfigureAwait(false);
+            }
+            finally
+            {
+                ui.TryEnqueue(() => DebugLog.SafeRun("SidebarTabList.ApplyCatalogCount", () =>
+                {
+                    _counting = false;
+                    if (!_isLoaded) return;
+                    if (count is { } value && _catalogFiles != value)
+                    {
+                        _catalogFiles = value;
+                        SyncBadges();
+                    }
+                    if (_countAgain)
+                    {
+                        _countAgain = false;
+                        RefreshCatalogCount();
+                    }
+                }));
+            }
+        });
+    }
+
     private void SyncBadges()
     {
         var engine = EngineClient.Instance;
         var progress = engine.LastProgress;
         var phase = engine.Phase ?? progress?.Phase;
 
-        string? library = null;
-        Brush libraryColor = _text3;
-        if (phase is ScanPhase.Discovering or ScanPhase.Tagging)
-        {
-            var total = progress is null ? 0UL : Math.Max(progress.Total, progress.Discovered);
-            library = progress is not null && total > 0
-                ? $"{(int)Math.Round(100.0 * progress.Processed / total)}%"
-                : "…";
-            libraryColor = _gold;
-        }
-        else if (engine.LastScanProcessedFiles > 0)
-        {
-            library = Compact(engine.LastScanProcessedFiles);
-        }
-        SetBadge("library", library, libraryColor);
+        var (library, isActiveScan) = SidebarBadgePolicy.LibraryBadge(
+            phase, progress, engine.LastScanProcessedFiles, _catalogFiles);
+        SetBadge("library", library, isActiveScan ? _gold : _text3);
 
         if (engine.QueueState?.Running?.Category == JobCategory.FaceCluster)
         {
@@ -307,7 +360,7 @@ public sealed partial class SidebarTabList : UserControl
         }
         else if (engine.LastFaceClustering is { PersonCount: > 0u } faces)
         {
-            SetBadge("people", Compact(faces.PersonCount), _text3);
+            SetBadge("people", SidebarBadgePolicy.Compact(faces.PersonCount), _text3);
         }
         else
         {
@@ -334,7 +387,4 @@ public sealed partial class SidebarTabList : UserControl
         row.Badge.Foreground = color;
         row.Badge.Visibility = Visibility.Visible;
     }
-
-    private static string Compact(ulong n) =>
-        n >= 10_000 ? $"{n / 1000.0:F0}k" : n.ToString("N0");
 }

@@ -107,10 +107,9 @@ internal sealed class AppSettings
     /// <summary>Fresh installs start at the current version so the one-time migrations in Sanitize only touch older files.</summary>
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
-    /// <summary>Only "cpu" changes engine behaviour; the older provider names stay accepted so existing settings files round-trip.</summary>
+    /// <summary>Only "auto" and "cpu" are valid; older ONNX Runtime provider names and unknown values coerce to null (auto-detect).</summary>
     private static readonly HashSet<string> AllowedEpOverrides =
-        new(StringComparer.OrdinalIgnoreCase)
-        { "auto", "cuda", "tensorrt", "directml", "openvino", "qnn", "cpu" };
+        new(StringComparer.OrdinalIgnoreCase) { "auto", "cpu" };
 
     /// <summary>Sanitize() coerces any other value to the default so a tampered settings.json can't inject an arbitrary model_kind into deepAnalyzeAll.</summary>
     private static readonly HashSet<string> AllowedVlmKinds =
@@ -150,14 +149,22 @@ internal sealed class AppSettings
     private const int CurrentSchemaVersion = 5;
 
     /// <summary>Validates every loaded field. The execution-provider override must be in the allowed set so a DLL path can't be injected.</summary>
-    private static void Sanitize(AppSettings s)
+    internal static void Sanitize(AppSettings s)
     {
         if (s.LibraryScopeRootId is <= 0) s.LibraryScopeRootId = null;
-        if (s.GpuExecutionProviderOverride is { } v
-            && !AllowedEpOverrides.Contains(v))
+        if (s.GpuExecutionProviderOverride is { } v)
         {
-            DebugLog.Warn($"AppSettings: GpuExecutionProviderOverride '{v}' is not a recognized value; coercing to null (auto-detect).");
-            s.GpuExecutionProviderOverride = null;
+            if (AllowedEpOverrides.Contains(v))
+            {
+                s.GpuExecutionProviderOverride = string.Equals(v, "cpu", StringComparison.OrdinalIgnoreCase)
+                    ? "cpu"
+                    : "auto";
+            }
+            else
+            {
+                DebugLog.Warn($"AppSettings: GpuExecutionProviderOverride '{v}' is not a recognized value; coercing to null (auto-detect).");
+                s.GpuExecutionProviderOverride = null;
+            }
         }
         if (s.SchemaVersion < 4
             && string.Equals(s.SelectedVlmModelKind, "smolvlm", StringComparison.OrdinalIgnoreCase))
