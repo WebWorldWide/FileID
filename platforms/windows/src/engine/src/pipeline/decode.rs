@@ -665,22 +665,40 @@ fn decode_jpeg_scaled_upright(bytes: &[u8], floor: u32, orientation: Option<file
     }
     let info = fileid_jpeg::info(bytes).ok()?;
     let (pw, ph) = (info.width, info.height);
+    let pixels = u64::from(pw) * u64::from(ph);
     // Progressive JPEGs keep full-resolution coefficients whatever the DCT scale, so the header size, not the output size, bounds the allocation.
-    if u64::from(pw) * u64::from(ph) > MAX_DECODED_PIXELS {
+    if pixels > MAX_STREAM_SOURCE_PIXELS || (pixels > MAX_DECODED_PIXELS && info.progressive) {
         return None;
     }
     // DCT scales are powers of two; below 2x the floor even 1/2 would land under it, so only genuinely oversized frames take this path.
     if pw.max(ph) < floor.saturating_mul(2) {
         return None;
     }
-    decode_jpeg_rgb(bytes, jpeg_scale_for(pw, ph, floor), orientation)
+    let scale = jpeg_scale_for(pw, ph, floor);
+    if u64::from(scale.output_len(pw)) * u64::from(scale.output_len(ph)) > MAX_DECODED_PIXELS {
+        return None;
+    }
+    decode_jpeg_rgb_with_max_pixels(bytes, scale, orientation, MAX_STREAM_SOURCE_PIXELS)
 }
 
 /// Upright RGB8 of a grey or colour JPEG at `scale`; None for CMYK, anything over the pixel cap, or any decode error.
 /// The decoder writes each pixel to its turned place, so a turned photo never needs a second frame.
 /// Inside `decode_image_phash_with` it returns an empty frame of the same size and leaves the frame's perceptual hash.
 fn decode_jpeg_rgb(bytes: &[u8], scale: fileid_jpeg::Scale, orientation: Option<fileid_image::Orientation>) -> Option<(Vec<u8>, u32, u32)> {
-    let limits = fileid_jpeg::Limits { max_pixels: MAX_DECODED_PIXELS, ..fileid_jpeg::Limits::default() };
+    decode_jpeg_rgb_with_max_pixels(bytes, scale, orientation, MAX_DECODED_PIXELS)
+}
+
+fn decode_jpeg_rgb_with_max_pixels(
+    bytes: &[u8],
+    scale: fileid_jpeg::Scale,
+    orientation: Option<fileid_image::Orientation>,
+    max_pixels: u64,
+) -> Option<(Vec<u8>, u32, u32)> {
+    let limits = fileid_jpeg::Limits {
+        max_pixels,
+        max_output_bytes: (MAX_DECODED_PIXELS * 3) as usize,
+        max_coefficient_bytes: (MAX_DECODED_PIXELS * 3) as usize,
+    };
     if matches!(PHASH_ONLY.get(), PhashOnly::Wanted) {
         let (phash, w, h) = decode_jpeg_phash(bytes, scale, &limits, jpeg_orientation(orientation))?;
         PHASH_ONLY.set(PhashOnly::Hashed(phash));
@@ -714,9 +732,9 @@ thread_local! {
 }
 
 /// `decode_image_sync_with` for a scan whose only use of the frame is its perceptual hash and size. A JPEG that
-/// `fileid_jpeg` decodes (whole file, MPF or RAW preview, any scale), an upright PNG and, on macOS, a HEIC come back as
-/// an empty frame with the hash `compute_dhash` would give their frame: only the 72 pixels the hash reads are kept, and
-/// no frame is allocated. Every other decoder returns its frame and no hash.
+/// `fileid_jpeg` decodes (whole file, MPF or RAW preview, any scale), PNG, BMP, TIFF, GIF, WebP (in any orientation)
+/// and, on macOS, a HEIC come back as an empty frame with the hash `compute_dhash` would give their frame: only the
+/// 72 pixels the hash reads are kept, and no full frame is allocated. Every other decoder returns its frame and no hash.
 pub(crate) fn decode_image_phash_with(
     path: &std::path::Path,
     bytes: Option<&[u8]>,
@@ -783,6 +801,53 @@ fn jpeg_native_decode_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var("FILEID_JPEG_NATIVE_DECODE").map_or(true, |v| v.trim() != "0"))
 }
 
+fn oriented_sample_grid(
+    pw: u32,
+    ph: u32,
+    oxs: &[usize],
+    oys: &[usize],
+    orientation: Option<fileid_image::Orientation>,
+) -> (Vec<usize>, Vec<usize>) {
+    use fileid_image::Orientation;
+    let (w, h) = (pw as usize, ph as usize);
+    match orientation.unwrap_or(Orientation::NoTransforms) {
+        Orientation::NoTransforms => (oxs.to_vec(), oys.to_vec()),
+        Orientation::FlipHorizontal => (oxs.iter().map(|&ox| w - 1 - ox).collect(), oys.to_vec()),
+        Orientation::FlipVertical => (oxs.to_vec(), oys.iter().map(|&oy| h - 1 - oy).collect()),
+        Orientation::Rotate180 => (
+            oxs.iter().map(|&ox| w - 1 - ox).collect(),
+            oys.iter().map(|&oy| h - 1 - oy).collect(),
+        ),
+        Orientation::Rotate90 => (oys.to_vec(), oxs.iter().map(|&ox| h - 1 - ox).collect()),
+        Orientation::Rotate270 => (oys.iter().map(|&oy| w - 1 - oy).collect(), oxs.to_vec()),
+        Orientation::Rotate90FlipH => (oys.to_vec(), oxs.to_vec()),
+        Orientation::Rotate270FlipH => (
+            oys.iter().map(|&oy| w - 1 - oy).collect(),
+            oxs.iter().map(|&ox| h - 1 - ox).collect(),
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decode_oriented_samples(
+    bytes: &[u8],
+    format: fileid_image::Format,
+    pw: u32,
+    ph: u32,
+    oxs: &[usize],
+    oys: &[usize],
+    orientation: Option<fileid_image::Orientation>,
+    limits: &fileid_image::Limits,
+) -> fileid_image::Result<fileid_image::Image> {
+    let (src_cols, src_rows) = oriented_sample_grid(pw, ph, oxs, oys, orientation);
+    let sampled = fileid_image::decode_samples_as(bytes, format, limits, &src_cols, &src_rows)?;
+    Ok(if orientation.is_some_and(fileid_image::Orientation::swaps_axes) {
+        sampled.oriented(fileid_image::Orientation::Rotate90FlipH)
+    } else {
+        sampled
+    })
+}
+
 pub(crate) fn decode_image_sync_imagecrate(
     path: &std::path::Path,
     bytes: Option<&[u8]>,
@@ -803,22 +868,41 @@ pub(crate) fn decode_image_sync_imagecrate(
         let info = fileid_image::info(bytes).map_err(|e| format_err!("dimensions: {e}"))?;
         let (pw, ph) = (info.width, info.height);
         let pixels = pw as u64 * ph as u64;
-        if pixels > MAX_DECODED_PIXELS {
+        if pixels == 0 || pixels > MAX_STREAM_SOURCE_PIXELS {
             bail!(
                 "image dimensions {}×{} ({} pixels) exceed cap of {} — refusing to decode",
-                pw, ph, pixels, MAX_DECODED_PIXELS
+                pw, ph, pixels, MAX_STREAM_SOURCE_PIXELS
             );
         }
-        // Oversized JPEGs decode at a DCT-reduced scale (full decode is memory-bandwidth-bound; every vision consumer downsamples far below the floor); any failure falls through to the full decoder.
+        let oversized = pixels > MAX_DECODED_PIXELS;
+        // Oversized JPEGs decode at a DCT-reduced scale (full decode is memory-bandwidth-bound; every vision consumer downsamples far below the floor); any failure falls through to the full decoder when <= MAX_DECODED_PIXELS.
         // Orientation is read once from the same bytes both paths use; neither fileid-image nor the scaled path applies it automatically.
         let orientation = exif.map_or_else(|| exif_orientation(bytes), |exif| exif.orientation);
         if info.format == fileid_image::Format::Jpeg {
             let srgb = exif.map(|exif| exif.srgb);
-            if let Some(upright) = decode_mpf_preview_with(bytes, pw, ph, JPEG_SCALED_DECODE_FLOOR_EDGE, srgb, orientation) {
+            if !oversized
+                && let Some(upright) = decode_mpf_preview_with(bytes, pw, ph, JPEG_SCALED_DECODE_FLOOR_EDGE, srgb, orientation)
+            {
                 return Ok(upright);
             }
             if let Some(upright) = decode_jpeg_scaled(bytes, orientation) {
                 return Ok(upright);
+            }
+            if oversized {
+                if matches!(PHASH_ONLY.get(), PhashOnly::Wanted)
+                    && let Some(upright) = decode_jpeg_rgb_with_max_pixels(
+                        bytes,
+                        fileid_jpeg::Scale::Eighth,
+                        orientation,
+                        MAX_STREAM_SOURCE_PIXELS,
+                    )
+                {
+                    return Ok(upright);
+                }
+                bail!(
+                    "image dimensions {}×{} ({} pixels) exceed cap of {} — refusing to decode",
+                    pw, ph, pixels, MAX_DECODED_PIXELS
+                );
             }
             if jpeg_native_decode_enabled()
                 && let Some(upright) = decode_jpeg_rgb(bytes, fileid_jpeg::Scale::Full, orientation)
@@ -826,31 +910,53 @@ pub(crate) fn decode_image_sync_imagecrate(
                 return Ok(upright);
             }
         }
+        let (ow, oh) = if orientation.is_some_and(fileid_image::Orientation::swaps_axes) {
+            (ph, pw)
+        } else {
+            (pw, ph)
+        };
         let limits = fileid_image::Limits {
-            max_pixels: MAX_DECODED_PIXELS,
+            max_pixels: if oversized { MAX_STREAM_SOURCE_PIXELS } else { MAX_DECODED_PIXELS },
+            max_alloc: if oversized { 128 * 1024 * 1024 } else { fileid_image::Limits::default().max_alloc },
             ..fileid_image::Limits::default()
         };
-        // A PNG whose frame only the perceptual hash reads is decoded two rows at a time, keeping the 72 sampled pixels.
-        let mut sampled = None;
-        if info.format == fileid_image::Format::Png
-            && orientation.is_none_or(|o| o == fileid_image::Orientation::NoTransforms)
-            && matches!(PHASH_ONLY.get(), PhashOnly::Wanted)
+        // PNG, BMP, TIFF, GIF, and WebP in hash-only mode sample only the 72 pixels the perceptual hash reads.
+        if matches!(PHASH_ONLY.get(), PhashOnly::Wanted)
+            && matches!(
+                info.format,
+                fileid_image::Format::Png
+                    | fileid_image::Format::Bmp
+                    | fileid_image::Format::Tiff
+                    | fileid_image::Format::Gif
+                    | fileid_image::Format::WebP
+            )
         {
-            let (columns, rows) = dhash_grid(pw as usize, ph as usize);
-            sampled = fileid_image::decode_png_samples(bytes, &limits, &columns, &rows).ok();
+            let (oxs, oys) = dhash_grid(ow as usize, oh as usize);
+            match decode_oriented_samples(bytes, info.format, pw, ph, &oxs, &oys, orientation, &limits) {
+                Ok(samples) => {
+                    let rgb = samples.into_rgb();
+                    PHASH_ONLY.set(PhashOnly::Hashed(compute_dhash(&rgb, 9, 8)));
+                    return Ok((Vec::new(), ow, oh));
+                }
+                Err(e) if oversized => return Err(format_err!("decode: {e}")),
+                Err(_) => {}
+            }
         }
-        let hashed = sampled.is_some();
-        let img = match sampled {
-            Some(samples) => samples,
-            None => fileid_image::decode(bytes, &limits).map_err(|e| format_err!("decode: {e}"))?,
-        };
+        if oversized {
+            let (tw, th) = fileid_image::fit_dimensions(ow, oh, OVERSIZED_PREVIEW_MAX_EDGE, OVERSIZED_PREVIEW_MAX_EDGE);
+            let oxs: Vec<usize> = (0..tw as usize)
+                .map(|dx| (((dx as f64 + 0.5) * (ow as f64 / tw as f64)) as usize).min(ow as usize - 1))
+                .collect();
+            let oys: Vec<usize> = (0..th as usize)
+                .map(|dy| (((dy as f64 + 0.5) * (oh as f64 / th as f64)) as usize).min(oh as usize - 1))
+                .collect();
+            let img = decode_oriented_samples(bytes, info.format, pw, ph, &oxs, &oys, orientation, &limits)
+                .map_err(|e| format_err!("decode: {e}"))?;
+            return Ok((img.into_rgb(), tw, th));
+        }
+        let img = fileid_image::decode(bytes, &limits).map_err(|e| format_err!("decode: {e}"))?;
         let (w, h) = img.dimensions();
-        let rgb = img.into_rgb();
-        if hashed {
-            PHASH_ONLY.set(PhashOnly::Hashed(compute_dhash(&rgb, 9, 8)));
-            return Ok((Vec::new(), pw, ph));
-        }
-        apply_exif_orientation(rgb, w, h, orientation)
+        apply_exif_orientation(img.into_rgb(), w, h, orientation)
     }));
     match result {
         Ok(r) => r,
@@ -873,8 +979,12 @@ pub(crate) fn decode_video_keyframe_sync(path: &std::path::Path) -> crate::util:
     Ok((frame.rgb, frame.width, frame.height))
 }
 
-/// Hard cap on image dimensions: a 100 KB JPEG can decode to 4 GB, so reject before decode. 50 MP ≈ 150 MB RGB8.
+/// Hard cap on full-frame image dimensions: a 100 KB JPEG can decode to 4 GB, so reject full-frame decodes above this. 50 MP ≈ 150 MB RGB8.
 pub(crate) const MAX_DECODED_PIXELS: u64 = 50_000_000;
+/// Streaming/downsampled ceiling for oversized (>50 MP) images, matching the macOS HEIC panorama cap.
+pub(crate) const MAX_STREAM_SOURCE_PIXELS: u64 = 128_000_000;
+/// Long-edge bound when stream-downsampling an oversized (50-128 MP) image for preview/ML consumers.
+const OVERSIZED_PREVIEW_MAX_EDGE: u32 = 4096;
 
 /// EXIF orientation (IFD0 tag 0x0112) or `None`. Camera JPEGs are stored in sensor order with a tag; macOS honours it but the raw decoder and the DCT-scaled path do not, which would feed every consumer (phash, CLIP, RAM++, faces) sideways frames and cost face recall on portraits.
 pub(crate) fn exif_orientation(bytes: &[u8]) -> Option<fileid_image::Orientation> {
@@ -1207,7 +1317,12 @@ pub fn compute_dhash_for_path(path: &std::path::Path) -> crate::util::error::Res
         max_pixels: MAX_DECODED_PIXELS,
         ..fileid_image::Limits::default()
     };
-    let image = fileid_image::open(path, &limits)?.into_rgb();
+    let bytes = read_image_bytes(path)?;
+    let (columns, rows) = dhash_grid(width as usize, height as usize);
+    if let Ok(samples) = fileid_image::decode_samples(&bytes, &limits, &columns, &rows) {
+        return Ok(compute_dhash(&samples.into_rgb(), 9, 8));
+    }
+    let image = fileid_image::decode(&bytes, &limits)?.into_rgb();
     Ok(compute_dhash(
         &image,
         width as usize,
@@ -2027,5 +2142,303 @@ pub(crate) mod tests {
         let rgb = vec![100u8; 200 * 200 * 3];
         let bbox = [50.0, 50.0, 4.0, 4.0];
         assert!(crop_and_resize_face(&rgb, 200, 200, &bbox).is_none());
+    }
+
+    fn png_with_exif_orientation(image: &fileid_image::Image, orientation: u16) -> Vec<u8> {
+        let base = fileid_image::encode_png(image);
+        let ihdr_end = 8 + 4 + 4 + 13 + 4;
+        let mut tiff = b"II*\0\x08\0\0\0\x01\0".to_vec();
+        tiff.extend_from_slice(&0x0112u16.to_le_bytes());
+        tiff.extend_from_slice(&3u16.to_le_bytes());
+        tiff.extend_from_slice(&1u32.to_le_bytes());
+        tiff.extend_from_slice(&u32::from(orientation).to_le_bytes());
+        tiff.extend_from_slice(&0u32.to_le_bytes());
+
+        let mut out = base[..ihdr_end].to_vec();
+        out.extend_from_slice(&(tiff.len() as u32).to_be_bytes());
+        out.extend_from_slice(b"eXIf");
+        out.extend_from_slice(&tiff);
+        // PNG decoder ignores chunk CRCs; write a placeholder CRC.
+        out.extend_from_slice(&[0u8; 4]);
+        out.extend_from_slice(&base[ihdr_end..]);
+        out
+    }
+
+    fn tiff_with_orientation(image: &fileid_image::Image, orientation: u16) -> Vec<u8> {
+        let base = fileid_image::encode_tiff(image).unwrap();
+        let count = u16::from_le_bytes([base[8], base[9]]);
+        let mut out = base.clone();
+        // Replace tag 296 (ResolutionUnit) with 0x0112 (Orientation) inline if present, keeping offsets valid.
+        for i in 0..count as usize {
+            let at = 10 + i * 12;
+            if u16::from_le_bytes([out[at], out[at + 1]]) == 296 {
+                out[at..at + 2].copy_from_slice(&0x0112u16.to_le_bytes());
+                out[at + 2..at + 4].copy_from_slice(&3u16.to_le_bytes());
+                out[at + 4..at + 8].copy_from_slice(&1u32.to_le_bytes());
+                out[at + 8..at + 12].copy_from_slice(&u32::from(orientation).to_le_bytes());
+                break;
+            }
+        }
+        out
+    }
+
+    fn noisy_gif(w: u16, h: u16, interlaced: bool) -> Vec<u8> {
+        let palette = [[20, 40, 60], [230, 80, 30], [50, 200, 90], [180, 170, 220]];
+        let rows: Vec<usize> = if interlaced {
+            [(0, 8), (4, 8), (2, 4), (1, 2)]
+                .iter()
+                .flat_map(|&(s, step)| (s..h as usize).step_by(step))
+                .collect()
+        } else {
+            (0..h as usize).collect()
+        };
+        let min_size = 2u8;
+        let clear = 1u16 << min_size;
+        let end = clear + 1;
+        let mut lzw = Vec::new();
+        let (mut acc, mut nbits) = (0u32, 0u32);
+        let mut put = |code: u16, bits: u32| {
+            acc |= u32::from(code) << nbits;
+            nbits += bits;
+            while nbits >= 8 {
+                lzw.push(acc as u8);
+                acc >>= 8;
+                nbits -= 8;
+            }
+        };
+        put(clear, 3);
+        let mut emitted = 0usize;
+        for y in rows {
+            for x in 0..w as usize {
+                if emitted > 0 && emitted % 2 == 0 {
+                    // Emit clear every 2 pixels so LZW table size stays <= 7 and codes remain 3-bit.
+                    put(clear, 3);
+                }
+                put(((x * 3 + y * 5) % 4) as u16, 3);
+                emitted += 1;
+            }
+        }
+        put(end, 3);
+        if nbits > 0 {
+            lzw.push(acc as u8);
+        }
+        let mut out = b"GIF89a".to_vec();
+        out.extend_from_slice(&w.to_le_bytes());
+        out.extend_from_slice(&h.to_le_bytes());
+        out.extend_from_slice(&[0x81, 0, 0]); // global 4-entry palette
+        for c in palette {
+            out.extend_from_slice(&c);
+        }
+        out.push(0x2C);
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&w.to_le_bytes());
+        out.extend_from_slice(&h.to_le_bytes());
+        out.push(if interlaced { 0x40 } else { 0 });
+        out.push(min_size);
+        for chunk in lzw.chunks(250) {
+            out.push(chunk.len() as u8);
+            out.extend_from_slice(chunk);
+        }
+        out.push(0);
+        out.push(0x3B);
+        out
+    }
+
+    fn noisy_vp8l_webp(w: u32, h: u32, with_alpha: bool) -> Vec<u8> {
+        let mut vp8l = Vec::new();
+        let (mut acc, mut nbits) = (0u64, 0u32);
+        let mut put = |v: u32, bits: u32| {
+            acc |= u64::from(v) << nbits;
+            nbits += bits;
+            while nbits >= 8 {
+                vp8l.push(acc as u8);
+                acc >>= 8;
+                nbits -= 8;
+            }
+        };
+        put(0x2F, 8);
+        put(w - 1, 14);
+        put(h - 1, 14);
+        put(u32::from(with_alpha), 1);
+        put(0, 3); // version
+        put(0, 1); // no transforms
+        put(0, 1); // no color cache
+        put(0, 1); // no meta prefix codes
+        // 5 prefix codes: green(20, 220), red(40, 210), blue(70, 190), alpha(90, 255), dist(0)
+        for &(a, b) in &[(20u32, 220u32), (40, 210), (70, 190), (90, 255)] {
+            put(1, 1); // simple
+            put(1, 1); // 2 symbols
+            put(1, 1); // 8-bit first symbol
+            put(a, 8);
+            put(b, 8);
+        }
+        put(1, 1); // dist: simple
+        put(0, 1); // 1 symbol
+        put(0, 1); // 1-bit symbol
+        put(0, 1); // symbol 0
+        for y in 0..h {
+            for x in 0..w {
+                put((x ^ y) & 1, 1);
+                put((x + y) & 1, 1);
+                put((x * 3 + y) & 1, 1);
+                put(if with_alpha { y & 1 } else { 1 }, 1);
+            }
+        }
+        if nbits > 0 {
+            vp8l.push(acc as u8);
+        }
+        let mut riff = b"RIFF".to_vec();
+        riff.extend_from_slice(&((4 + 8 + vp8l.len() + (vp8l.len() & 1)) as u32).to_le_bytes());
+        riff.extend_from_slice(b"WEBP");
+        riff.extend_from_slice(b"VP8L");
+        riff.extend_from_slice(&(vp8l.len() as u32).to_le_bytes());
+        riff.extend_from_slice(&vp8l);
+        if vp8l.len() & 1 != 0 {
+            riff.push(0);
+        }
+        riff
+    }
+
+    #[test]
+    fn bmp_tiff_gif_webp_hash_only_paths_match_frame_hashes() {
+        let mut hashed = 0usize;
+        for (w, h) in [(19, 13), (37, 23)] {
+            for layout in [fileid_image::Layout::Rgb, fileid_image::Layout::Rgba] {
+                let image = fileid_image::Image::from_fn(w, h, layout, |x, y| {
+                    [(x * 13 + y * 5) as u8, (y * 17 + x * 3) as u8, ((x ^ y) * 11) as u8, 180]
+                });
+                let bmp = fileid_image::encode_bmp(&image);
+                assert!(assert_phash_matches_frame(std::path::Path::new("a.bmp"), Some(&bmp)), "BMP {layout:?} {w}x{h}");
+                hashed += 1;
+
+                let tiff = fileid_image::encode_tiff(&image).unwrap();
+                assert!(assert_phash_matches_frame(std::path::Path::new("a.tif"), Some(&tiff)), "TIFF {layout:?} {w}x{h}");
+                hashed += 1;
+            }
+            let rot_img = fileid_image::Image::from_fn(w, h, fileid_image::Layout::Rgb, |x, y| {
+                [(x * 9 + y) as u8, (y * 15) as u8, (x ^ y) as u8, 255]
+            });
+            for code in [2u16, 3, 6, 8] {
+                let tiff_rot = tiff_with_orientation(&rot_img, code);
+                assert!(assert_phash_matches_frame(std::path::Path::new("rot.tif"), Some(&tiff_rot)), "TIFF rot {code}");
+                hashed += 1;
+            }
+            for interlaced in [false, true] {
+                let gif = noisy_gif(w as u16, h as u16, interlaced);
+                assert!(assert_phash_matches_frame(std::path::Path::new("a.gif"), Some(&gif)), "GIF interlaced={interlaced}");
+                hashed += 1;
+            }
+            for alpha in [false, true] {
+                let webp = noisy_vp8l_webp(w, h, alpha);
+                assert!(assert_phash_matches_frame(std::path::Path::new("a.webp"), Some(&webp)), "WebP alpha={alpha}");
+                hashed += 1;
+            }
+        }
+        assert!(hashed >= 24);
+    }
+
+    #[test]
+    fn oriented_png_hash_and_preview_decode_match_full_decode() {
+        for (w, h) in [(37u32, 23u32), (301, 203)] {
+            let image = fileid_image::Image::from_fn(w, h, fileid_image::Layout::Rgb, |x, y| {
+                [(x * 11 + y * 3) as u8, (y * 19 + x * 7) as u8, ((x ^ y) * 13) as u8, 255]
+            });
+            let path = std::path::Path::new("oriented.png");
+            for code in 1..=8u16 {
+                let png = png_with_exif_orientation(&image, code);
+                assert!(
+                    assert_phash_matches_frame(path, Some(&png)),
+                    "oriented PNG {w}x{h} code={code} must take hash-only path"
+                );
+                let orient = fileid_image::Orientation::from_exif(code as u8).unwrap();
+                let (ow, oh) = if orient.swaps_axes() { (h, w) } else { (w, h) };
+                let (oxs, oys) = dhash_grid(ow as usize, oh as usize);
+                let sampled = decode_oriented_samples(
+                    &png,
+                    fileid_image::Format::Png,
+                    w,
+                    h,
+                    &oxs,
+                    &oys,
+                    Some(orient),
+                    &fileid_image::Limits::default(),
+                )
+                .unwrap();
+                assert_eq!(sampled.dimensions(), (9, 8));
+                let full_upright = image.clone().oriented(orient);
+                for (ry, &oy) in oys.iter().enumerate() {
+                    for (cx, &ox) in oxs.iter().enumerate() {
+                        assert_eq!(sampled.pixel(cx as u32, ry as u32), full_upright.pixel(ox as u32, oy as u32));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn oversized_over_50mp_streaming_and_header_guards() {
+        // 1. Compact 60 MP (10,000 x 6,000) RLE8 BMP: hash-only returns empty frame + dhash; sync decode downsamples <= 4096 px.
+        let (w, h) = (10_000u32, 6_000u32);
+        let mut rle = Vec::with_capacity(h as usize * 82);
+        for row in 0..h {
+            let idx = u8::from(row >= 3000);
+            for _ in 0..40 {
+                rle.extend_from_slice(&[250, idx]);
+            }
+            rle.extend_from_slice(&[0, 0]);
+        }
+        let offset = 14 + 40 + 8;
+        let mut bmp = Vec::with_capacity(offset + rle.len());
+        bmp.extend_from_slice(b"BM");
+        bmp.extend_from_slice(&((offset + rle.len()) as u32).to_le_bytes());
+        bmp.extend_from_slice(&[0; 4]);
+        bmp.extend_from_slice(&(offset as u32).to_le_bytes());
+        bmp.extend_from_slice(&40u32.to_le_bytes());
+        bmp.extend_from_slice(&(w as i32).to_le_bytes());
+        bmp.extend_from_slice(&(h as i32).to_le_bytes());
+        bmp.extend_from_slice(&1u16.to_le_bytes());
+        bmp.extend_from_slice(&8u16.to_le_bytes());
+        bmp.extend_from_slice(&1u32.to_le_bytes());
+        bmp.extend_from_slice(&(rle.len() as u32).to_le_bytes());
+        bmp.extend_from_slice(&[0; 8]);
+        bmp.extend_from_slice(&2u32.to_le_bytes());
+        bmp.extend_from_slice(&0u32.to_le_bytes());
+        bmp.extend_from_slice(&[20, 40, 200, 0, 210, 180, 30, 0]); // BGR0: RGB(200,40,20) & RGB(30,180,210)
+        bmp.extend_from_slice(&rle);
+
+        let bmp_path = std::path::Path::new("big.bmp");
+        let (phash_frame, phash) = decode_image_phash_with(bmp_path, Some(&bmp), None);
+        let (empty, pw, ph) = phash_frame.expect("60 MP BMP hash-only succeeds");
+        assert!(empty.is_empty());
+        assert_eq!((pw, ph), (w, h));
+        assert!(phash.is_some());
+
+        let (preview, tw, th) = decode_image_sync_with(bmp_path, Some(&bmp), None).expect("60 MP BMP preview downsamples");
+        assert_eq!((tw, th), fileid_image::fit_dimensions(w, h, OVERSIZED_PREVIEW_MAX_EDGE, OVERSIZED_PREVIEW_MAX_EDGE));
+        assert!(u64::from(tw) * u64::from(th) <= MAX_DECODED_PIXELS);
+        assert_eq!(preview.len(), tw as usize * th as usize * 3);
+        assert_eq!(phash.unwrap(), compute_dhash(&preview, tw as usize, th as usize));
+
+        // 2. > 128 MP header guard refuses immediately across formats (16,000 x 10,000 = 160 MP).
+        let (bw, bh) = (16_000u32, 10_000u32);
+        let mut png_bomb = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = bw.to_be_bytes().to_vec();
+        ihdr.extend_from_slice(&bh.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        png_bomb.extend_from_slice(&(ihdr.len() as u32).to_be_bytes());
+        png_bomb.extend_from_slice(b"IHDR");
+        png_bomb.extend_from_slice(&ihdr);
+        png_bomb.extend_from_slice(&[0; 4]);
+        assert!(decode_image_sync_with(std::path::Path::new("bomb.png"), Some(&png_bomb), None).is_err());
+        assert!(decode_image_phash_with(std::path::Path::new("bomb.png"), Some(&png_bomb), None).0.is_err());
+
+        // 3. > 50 MP progressive JPEG is refused without allocating full-resolution coefficients.
+        let mut prog_60mp = vec![0xFF, 0xD8, 0xFF, 0xC2, 0, 17, 8];
+        prog_60mp.extend_from_slice(&6000u16.to_be_bytes());
+        prog_60mp.extend_from_slice(&10000u16.to_be_bytes());
+        prog_60mp.extend_from_slice(&[3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 0xFF, 0xD9]);
+        assert!(decode_image_sync_with(std::path::Path::new("prog.jpg"), Some(&prog_60mp), None).is_err());
+        assert!(decode_image_phash_with(std::path::Path::new("prog.jpg"), Some(&prog_60mp), None).0.is_err());
     }
 }

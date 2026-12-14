@@ -407,10 +407,10 @@ struct Parsed<'a> {
 }
 
 pub(crate) fn check_limits(bytes: &[u8], limits: &Limits) -> Result<()> {
-    parse(bytes, limits).map(drop)
+    parse(bytes, limits, true).map(drop)
 }
 
-fn parse<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Parsed<'a>> {
+fn parse<'a>(bytes: &'a [u8], limits: &Limits, check_full_frame: bool) -> Result<Parsed<'a>> {
     let header = header(bytes)?;
     let mut palette: Option<&[u8]> = None;
     let mut trns: Option<Vec<u8>> = None;
@@ -453,9 +453,15 @@ fn parse<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Parsed<'a>> {
     let layout = output_layout(header.color, trns.is_some());
     let raw_len = raw_size(&header).ok_or(Error::LimitExceeded("PNG size"))?;
     let out_px = layout.channels() as u64;
-    limits.check(header.width, header.height, out_px)?;
-    if (raw_len as u64).saturating_add(u64::from(header.width) * u64::from(header.height) * out_px) > limits.max_alloc {
-        return Err(Error::LimitExceeded("image allocation"));
+    if check_full_frame {
+        limits.check(header.width, header.height, out_px)?;
+        if (raw_len as u64).saturating_add(u64::from(header.width) * u64::from(header.height) * out_px)
+            > limits.max_alloc
+        {
+            return Err(Error::LimitExceeded("image allocation"));
+        }
+    } else {
+        limits.check(header.width, header.height, 0)?;
     }
     Ok(Parsed {
         header,
@@ -568,7 +574,7 @@ impl Parsed<'_> {
 }
 
 pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
-    let png = parse(bytes, limits)?;
+    let png = parse(bytes, limits, true)?;
     let (header, layout) = (&png.header, png.layout);
     let channels = layout.channels();
     let out_stride = header.width as usize * channels;
@@ -602,14 +608,39 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
 /// `decode`'s pixels at each of `columns` (all under the width) in each of `rows` (all under the height), as an image
 /// of `columns.len()` × `rows.len()`. Only two rows of the image are held at a time.
 pub(crate) fn decode_samples(bytes: &[u8], limits: &Limits, columns: &[usize], rows: &[usize]) -> Result<Image> {
-    let png = parse(bytes, limits)?;
-    let expander = png.expander();
+    let png = parse(bytes, limits, false)?;
     let channels = png.layout.channels();
-    let mut line = vec![0u8; png.header.width as usize * channels];
+    let sample_bytes = crate::check_sample_grid(png.header.width, png.header.height, columns, rows, channels, limits)?;
+    let full = row_bytes(png.header.width, &png.header);
+    let line_bytes = (png.header.width as usize)
+        .checked_mul(channels)
+        .ok_or(Error::LimitExceeded("image allocation"))?;
+    let inflate_window =
+        (png.raw_len as u64).min((2u64.saturating_mul(full as u64 + 1)).saturating_add(32 * 1024 + 256 * 1024 + 300));
+    let idat_concat = if png.idat.len() > 1 {
+        png.idat.iter().map(|c| c.len() as u64).sum::<u64>()
+    } else {
+        0
+    };
+    let working_alloc = inflate_window
+        .saturating_add(line_bytes as u64)
+        .saturating_add(sample_bytes as u64)
+        .saturating_add(idat_concat);
+    if working_alloc > limits.max_alloc {
+        return Err(Error::LimitExceeded("image allocation"));
+    }
+    let expander = png.expander();
+    let mut line = vec![0u8; line_bytes];
     let mut out = Image::new(columns.len() as u32, rows.len() as u32, png.layout);
+    if columns.is_empty() || rows.is_empty() {
+        return Ok(out);
+    }
+    let mut sorted_rows = rows.to_vec();
+    sorted_rows.sort_unstable();
+    sorted_rows.dedup();
     png.rows(Rows::Each(&mut |y, x0, dx, width, row| {
         let (y, x0, dx) = (y as usize, x0 as usize, dx as usize);
-        if !rows.contains(&y) {
+        if sorted_rows.binary_search(&y).is_err() {
             return;
         }
         expander.expand(row, width, &mut line);
@@ -847,5 +878,172 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn multi_idat_png_with_zero_and_one_byte_chunks_streams_identically() {
+        for layout in [Layout::Rgb, Layout::Rgba, Layout::Gray] {
+            let image = Image::from_fn(43, 31, layout, |x, y| {
+                [(x * 7 + y) as u8, (y * 13) as u8, (x ^ y) as u8, ((x + y) * 3) as u8]
+            });
+            let single = encode(&image);
+            let mut pos = SIGNATURE.len();
+            let mut ihdr = Vec::new();
+            let mut zlib = Vec::new();
+            while pos < single.len() {
+                let len = u32::from_be_bytes(single[pos..pos + 4].try_into().unwrap()) as usize;
+                let kind = &single[pos + 4..pos + 8];
+                let body = &single[pos + 8..pos + 8 + len];
+                if kind == b"IHDR" {
+                    ihdr = body.to_vec();
+                } else if kind == b"IDAT" {
+                    zlib.extend_from_slice(body);
+                }
+                pos += 12 + len;
+            }
+
+            let mut split = SIGNATURE.to_vec();
+            write_chunk_to(&mut split, b"IHDR", &ihdr).unwrap();
+            // Split zlib across a 0-byte IDAT, a 1-byte IDAT (splitting the zlib header!), and 29-byte IDATs.
+            write_chunk_to(&mut split, b"IDAT", &[]).unwrap();
+            write_chunk_to(&mut split, b"IDAT", &zlib[..1]).unwrap();
+            for part in zlib[1..].chunks(29) {
+                write_chunk_to(&mut split, b"IDAT", part).unwrap();
+            }
+            write_chunk_to(&mut split, b"IEND", &[]).unwrap();
+
+            assert_eq!(decode(&split, &Limits::default()).unwrap(), image, "{layout:?}");
+            let cols: Vec<usize> = (0..9).map(|i| i * 43 / 9).collect();
+            let rows: Vec<usize> = (0..8).map(|i| i * 31 / 8).collect();
+            let sampled = decode_samples(&split, &Limits::default(), &cols, &rows).unwrap();
+            for (r, &y) in rows.iter().enumerate() {
+                for (c, &x) in cols.iter().enumerate() {
+                    assert_eq!(sampled.pixel(c as u32, r as u32), image.pixel(x as u32, y as u32));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn over_50mp_png_streams_samples_and_enforces_header_and_row_guards() {
+        // Synthesize a compact valid 10,000 x 6,000 (60 MP) RGB PNG using fixed-Huffman LZ77 (~1 MB in memory).
+        let (w, h) = (10_000u32, 6_000u32);
+        let row_bytes = w as usize * 3 + 1;
+        let mut zlib = vec![0x78u8, 0x01];
+        let (mut acc, mut nbits) = (0u64, 0u32);
+        let mut put_lsb = |val: u32, bits: u32| {
+            acc |= u64::from(val) << nbits;
+            nbits += bits;
+            while nbits >= 8 {
+                zlib.push(acc as u8);
+                acc >>= 8;
+                nbits -= 8;
+            }
+        };
+        let put_lit = |put_lsb: &mut dyn FnMut(u32, u32), sym: u8| {
+            if sym <= 143 {
+                let code = (u32::from(sym) + 0x30).reverse_bits() >> 24;
+                put_lsb(code, 8);
+            } else {
+                let code = (u32::from(sym) - 144 + 0x190).reverse_bits() >> 23;
+                put_lsb(code, 9);
+            }
+        };
+        // BFINAL=1, BTYPE=01 (fixed Huffman)
+        put_lsb(1, 1);
+        put_lsb(1, 2);
+
+        let emit_solid_half = |put_lsb: &mut dyn FnMut(u32, u32), rgb: [u8; 3], rows: u32, adler: &mut (u32, u32)| {
+            // One row: filter=0 followed by w copies of `rgb`.
+            let mut row_pattern = Vec::with_capacity(row_bytes);
+            row_pattern.push(0);
+            for _ in 0..w {
+                row_pattern.extend_from_slice(&rgb);
+            }
+            for _ in 0..rows {
+                for &b in &row_pattern {
+                    adler.0 = (adler.0 + u32::from(b)) % 65521;
+                    adler.1 = (adler.1 + adler.0) % 65521;
+                }
+            }
+            // Emit first row's filter byte (0) and first pixel [r, g, b] as literals, then 258-byte matches at dist=3.
+            // Subsequent rows start with filter byte 0, then repeat `rgb`.
+            for _ in 0..rows {
+                put_lit(put_lsb, 0);
+                put_lit(put_lsb, rgb[0]);
+                put_lit(put_lsb, rgb[1]);
+                put_lit(put_lsb, rgb[2]);
+                let mut rem = w as usize * 3 - 3;
+                while rem >= 258 {
+                    // Symbol 285 (len=258): code 285 -> 0b11000101 reversed in 8 bits = 0b10100011 = 0xA3
+                    put_lsb((285u32 - 280 + 0b11000000).reverse_bits() >> 24, 8);
+                    // Distance 3 -> dist code 2: 5 bits reversed
+                    put_lsb(2u32.reverse_bits() >> 27, 5);
+                    rem -= 258;
+                }
+                while rem > 0 {
+                    let take = rem.min(3);
+                    for c in &rgb[3 - take..] {
+                        let _ = c;
+                    }
+                    put_lit(put_lsb, rgb[0]);
+                    if rem >= 2 {
+                        put_lit(put_lsb, rgb[1]);
+                    }
+                    if rem >= 3 {
+                        put_lit(put_lsb, rgb[2]);
+                    }
+                    rem -= take;
+                }
+            }
+        };
+        let mut adler = (1u32, 0u32);
+        emit_solid_half(&mut put_lsb, [200, 40, 90], h / 2, &mut adler);
+        emit_solid_half(&mut put_lsb, [30, 170, 220], h / 2, &mut adler);
+        // End-of-block symbol 256: 7 bits 0000000
+        put_lsb(0, 7);
+        if nbits > 0 {
+            zlib.push(acc as u8);
+        }
+        let checksum = (adler.1 << 16) | adler.0;
+        zlib.extend_from_slice(&checksum.to_be_bytes());
+
+        let mut ihdr = w.to_be_bytes().to_vec();
+        ihdr.extend_from_slice(&h.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        let mut png = SIGNATURE.to_vec();
+        write_chunk_to(&mut png, b"IHDR", &ihdr).unwrap();
+        for chunk in zlib.chunks(64 * 1024) {
+            write_chunk_to(&mut png, b"IDAT", chunk).unwrap();
+        }
+        write_chunk_to(&mut png, b"IEND", &[]).unwrap();
+
+        let cap_50mp = Limits {
+            max_pixels: 50_000_000,
+            ..Limits::default()
+        };
+        assert_eq!(
+            decode(&png, &cap_50mp).err(),
+            Some(Error::LimitExceeded("image pixel count"))
+        );
+
+        let stream_limits = Limits {
+            max_pixels: 128_000_000,
+            max_alloc: 4 * 1024 * 1024,
+            ..Limits::default()
+        };
+        let sampled = decode_samples(&png, &stream_limits, &[5, 9995], &[500, 4500]).unwrap();
+        assert_eq!(sampled.pixel(0, 0), &[200, 40, 90]);
+        assert_eq!(sampled.pixel(1, 1), &[30, 170, 220]);
+
+        let too_tight = Limits {
+            max_pixels: 128_000_000,
+            max_alloc: 4096,
+            ..Limits::default()
+        };
+        assert_eq!(
+            decode_samples(&png, &too_tight, &[0], &[0]).err(),
+            Some(Error::LimitExceeded("image allocation"))
+        );
     }
 }
