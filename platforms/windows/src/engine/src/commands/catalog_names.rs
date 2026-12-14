@@ -164,7 +164,7 @@ impl Run<'_> {
                         .collect()
                 })
                 .unwrap_or_default();
-            dirs.sort();
+            crate::util::sort::sort(&mut dirs);
             dirs.truncate(SIBLING_FOLDERS);
             self.sibling_dirs.insert(grandparent.clone(), dirs);
         }
@@ -509,7 +509,7 @@ fn load(conn: &Connection, id: i64) -> Result<Option<Loaded>> {
     Ok(Some(Loaded { path, name, extension, evidence }))
 }
 
-fn strings(conn: &Connection, sql: &str, args: impl fileid_sqlite::Params) -> Result<Vec<String>> {
+fn strings(conn: &Connection, sql: &str, args: &[&dyn fileid_sqlite::ToSql]) -> Result<Vec<String>> {
     let mut statement = conn.prepare(sql)?;
     let rows = statement.query_map(args, |r| r.get::<_, String>(0))?;
     Ok(rows.collect::<fileid_sqlite::Result<_>>()?)
