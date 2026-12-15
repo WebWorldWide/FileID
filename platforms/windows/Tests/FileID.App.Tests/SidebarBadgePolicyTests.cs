@@ -36,6 +36,7 @@ public sealed class SidebarBadgePolicyTests
     public void LiveScanOverridesPersistedAndLastScanCounts()
     {
         var progress = new ScanProgress(
+            SessionId: "s1",
             Phase: ScanPhase.Tagging,
             Discovered: 100,
             Processed: 42,
