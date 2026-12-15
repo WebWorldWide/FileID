@@ -70,7 +70,13 @@ fn validation_rejects_unsafe_or_unlicensed_entries() {
 
 #[test]
 fn shipped_catalog_entries_are_unique_pinned_and_hugging_face_only() {
-    let raw: fileid_json::Value = fileid_json::from_str(CATALOG_JSON).unwrap();
+    let inflated = catalog_json();
+    let expected_minified = fileid_json::minified!(include_str!("../../../../../../shared/models/catalog.json"));
+    assert_eq!(inflated, expected_minified, "compressed catalog must round-trip identically");
+    let raw: fileid_json::Value = fileid_json::from_str(&inflated).unwrap();
+    let raw_disk: fileid_json::Value =
+        fileid_json::from_str(include_str!("../../../../../../shared/models/catalog.json")).unwrap();
+    assert_eq!(raw, raw_disk);
     let declared = raw["entries"].as_array().unwrap().len();
     assert_eq!(entries().len(), declared, "every shipped entry must pass validation");
     let mut ids = std::collections::HashSet::new();
@@ -79,6 +85,7 @@ fn shipped_catalog_entries_are_unique_pinned_and_hugging_face_only() {
         assert!(["candidate", "verified"].contains(&entry.status.as_str()));
         assert!(entry.files.iter().all(|f| f.url.starts_with("https://huggingface.co/")));
         assert!(entry.estimated_resident_gb.is_finite() && entry.estimated_resident_gb > 0.0);
+        assert_eq!(find(&entry.id), Some(entry));
     }
 }
 

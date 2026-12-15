@@ -241,7 +241,7 @@ fn merges(people: &[Person], blocked: &HashSet<(i64, i64)>, files: &HashMap<i64,
             out.push(MergeRow { keep: keep.id, other: other.id, score: round4(score) });
         }
     }
-    out.sort_by(|x, y| y.score.total_cmp(&x.score).then(x.keep.cmp(&y.keep)).then(x.other.cmp(&y.other)));
+    crate::util::sort::sort_by(&mut out, |x, y| y.score.total_cmp(&x.score).then(x.keep.cmp(&y.keep)).then(x.other.cmp(&y.other)));
     out.truncate(MAX_MERGES);
     out
 }
@@ -302,6 +302,10 @@ const LOOK_ALIKE_GROUP_FACES: usize = 1500;
 const MAX_LOOK_ALIKE_GROUPS: usize = 8;
 const KMEANS_ROUNDS: usize = 12;
 
+fn nearest_center(vector: &[f32], centers: &[Vec<f32>]) -> Option<usize> {
+    (0..centers.len()).max_by(|a, b| dot(vector, &centers[*a]).total_cmp(&dot(vector, &centers[*b])))
+}
+
 /// Spherical k-means seeded farthest-first from the face least like the whole person, so the cells are the same on every run.
 fn look_alike_groups(vectors: &[&[f32]], k: usize) -> Option<(Vec<usize>, Vec<Vec<f32>>)> {
     let whole = centroid(vectors.iter().copied())?;
@@ -319,7 +323,7 @@ fn look_alike_groups(vectors: &[&[f32]], k: usize) -> Option<(Vec<usize>, Vec<Ve
     for _ in 0..KMEANS_ROUNDS {
         let next: Vec<usize> = vectors
             .iter()
-            .map(|vector| (0..k).max_by(|a, b| dot(vector, &centers[*a]).total_cmp(&dot(vector, &centers[*b]))).unwrap_or(0))
+            .map(|vector| nearest_center(vector, &centers).unwrap_or(0))
             .collect();
         if next == groups {
             break;
@@ -358,10 +362,7 @@ fn split_of(person: &Person, big: bool, settings: &QueueSettings) -> Option<Spli
         let (peeled, centers) = most_isolated_group(&sample, look_alike_groups)?;
         let groups: Vec<usize> = vectors
             .iter()
-            .map(|vector| {
-                let nearest = (0..centers.len()).max_by(|a, b| dot(vector, &centers[*a]).total_cmp(&dot(vector, &centers[*b])));
-                usize::from(nearest == Some(peeled))
-            })
+            .map(|vector| usize::from(nearest_center(vector, &centers) == Some(peeled)))
             .collect();
         let rest = centroid(vectors.iter().zip(&groups).filter(|(_, g)| **g == 0).map(|(vector, _)| *vector))?;
         (groups, rest, centers[peeled].clone())
@@ -395,7 +396,7 @@ fn split_of(person: &Person, big: bool, settings: &QueueSettings) -> Option<Spli
         parts[*group].push(member);
     }
     for part in &mut parts {
-        part.sort_by(|a, b| b.quality.total_cmp(&a.quality).then(a.face.cmp(&b.face)));
+        crate::util::sort::sort_by(part, |a, b| b.quality.total_cmp(&a.quality).then(a.face.cmp(&b.face)));
     }
     let holds = |part: &Vec<&Member>| person.representative.is_some_and(|rep| part.iter().any(|member| member.face == rep));
     let keep_index = if holds(&parts[0]) {
@@ -529,7 +530,7 @@ pub(crate) fn refresh(conn: &Connection, model: &str, processing: &str, settings
     }
     let total_faces: usize = people.iter().map(|person| person.members.len()).sum();
     let mut splits = offerable_splits(conn, people.iter(), total_faces, settings)?;
-    splits.sort_by(|x, y| x.score.total_cmp(&y.score).then(x.person.cmp(&y.person)));
+    crate::util::sort::sort_by(&mut splits, |x, y| x.score.total_cmp(&y.score).then(x.person.cmp(&y.person)));
     splits.truncate(MAX_SPLITS);
     for row in &splits {
         store_split(conn, row, &namespace, split_created.get(&row.person).copied().unwrap_or(at))?;
@@ -883,6 +884,13 @@ fn face_anchor(conn: &Connection, face: i64) -> fileid_sqlite::Result<Option<Anc
     .optional()
 }
 
+fn reassign_faces(conn: &Connection, new_person: i64, old_person: i64, faces: &[i64]) -> fileid_sqlite::Result<usize> {
+    conn.execute(
+        "UPDATE face_prints SET person_id=?1 WHERE person_id=?2 AND id IN (SELECT value FROM json_each(?3))",
+        params![new_person, old_person, fileid_json::to_string(faces).unwrap_or_else(|_| "[]".into())],
+    )
+}
+
 fn split_in(conn: &Connection, request: &str, person: i64) -> fileid_sqlite::Result<FaceReviewPage> {
     let refuse = |message: &str| Ok(queue_refused(request, "resolve", "splits", message));
     let Some((score, keep, split, namespace, created)) = split_row(conn, person)? else { return refuse(STALE) };
@@ -903,10 +911,7 @@ fn split_in(conn: &Connection, request: &str, person: i64) -> fileid_sqlite::Res
     let created_person = conn.last_insert_rowid();
     let pair = ordered(person, created_person);
     let previous = verification(conn, pair)?;
-    conn.execute(
-        "UPDATE face_prints SET person_id=?1 WHERE person_id=?2 AND id IN (SELECT value FROM json_each(?3))",
-        params![created_person, person, fileid_json::to_string(&split).unwrap_or_else(|_| "[]".into())],
-    )?;
+    reassign_faces(conn, created_person, person, &split)?;
     recount(conn, person)?;
     recount(conn, created_person)?;
     write_verification(conn, (person, created_person), (&keep_anchor, &split_anchor), 0, "user-verified", at)?;
@@ -1031,10 +1036,7 @@ pub(crate) fn undo_in(conn: &Connection, request: &str, before: &fileid_json::Va
                         row["last_clustered_at"].as_f64()
                     ],
                 )?;
-                conn.execute(
-                    "UPDATE face_prints SET person_id=?1 WHERE person_id=?2 AND id IN (SELECT value FROM json_each(?3))",
-                    params![other, person, fileid_json::to_string(&faces).unwrap_or_else(|_| "[]".into())],
-                )?;
+                reassign_faces(conn, other, person, &faces)?;
                 let kept: Vec<Option<String>> =
                     before["keepNames"].as_array().into_iter().flatten().map(|v| v.as_str().map(str::to_string)).collect();
                 if blank(&kept)
@@ -1081,10 +1083,7 @@ pub(crate) fn undo_in(conn: &Connection, request: &str, before: &fileid_json::Va
             if named {
                 return refuse("splits", RENAMED);
             }
-            conn.execute(
-                "UPDATE face_prints SET person_id=?1 WHERE person_id=?2 AND id IN (SELECT value FROM json_each(?3))",
-                params![person, created, fileid_json::to_string(&faces).unwrap_or_else(|_| "[]".into())],
-            )?;
+            reassign_faces(conn, person, created, &faces)?;
             restore_verification(conn, ordered(person, created), 0, "user-verified", &before["verification"])?;
             conn.execute("DELETE FROM persons WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM face_prints WHERE person_id=?1)", [created])?;
             recount(conn, person)?;

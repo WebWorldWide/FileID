@@ -1,5 +1,7 @@
 //! RFC 1950 / RFC 1951 decompression, written from the specifications.
 
+use std::sync::OnceLock;
+
 use crate::error::{PdfError, Result};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -28,6 +30,9 @@ const CODE_LENGTH_ORDER: [usize; 19] = [
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
 ];
 
+const ROOT_BITS: u32 = 9;
+const SUBTABLE_FLAG: u32 = 1 << 31;
+
 struct Bits<'a> {
     data: &'a [u8],
     pos: usize,
@@ -45,24 +50,41 @@ impl<'a> Bits<'a> {
         }
     }
 
+    #[inline(always)]
     fn refill(&mut self) {
-        while self.count <= 56 {
-            let Some(&b) = self.data.get(self.pos) else {
-                break;
-            };
-            self.buf |= u64::from(b) << self.count;
-            self.count += 8;
-            self.pos += 1;
+        if self.count <= 56 {
+            if let Some(chunk) = self.data.get(self.pos..self.pos + 8) {
+                let word = u64::from_le_bytes(chunk.try_into().unwrap());
+                self.buf |= word << self.count;
+                let bytes = (64 - self.count) >> 3;
+                self.pos += bytes as usize;
+                self.count += bytes * 8;
+                if self.count < 64 {
+                    self.buf &= (1u64 << self.count) - 1;
+                }
+            } else {
+                while self.count <= 56 {
+                    let Some(&b) = self.data.get(self.pos) else {
+                        break;
+                    };
+                    self.buf |= u64::from(b) << self.count;
+                    self.count += 8;
+                    self.pos += 1;
+                }
+            }
         }
     }
 
+    #[inline(always)]
     fn take(&mut self, n: u32) -> Option<u32> {
         if n == 0 {
             return Some(0);
         }
-        self.refill();
         if self.count < n {
-            return None;
+            self.refill();
+            if self.count < n {
+                return None;
+            }
         }
         let value = (self.buf & ((1u64 << n) - 1)) as u32;
         self.buf >>= n;
@@ -78,7 +100,9 @@ impl<'a> Bits<'a> {
 }
 
 struct Huffman {
-    table: Vec<u32>,
+    root: Vec<u32>,
+    sub: Vec<u32>,
+    root_bits: u32,
     max_len: u32,
 }
 
@@ -87,9 +111,14 @@ impl Huffman {
         let max_len = u32::from(lengths.iter().copied().max().unwrap_or(0));
         if max_len == 0 {
             return Some(Self {
-                table: Vec::new(),
+                root: Vec::new(),
+                sub: Vec::new(),
+                root_bits: 0,
                 max_len: 0,
             });
+        }
+        if max_len > 15 {
+            return None;
         }
         let mut counts = [0u32; 16];
         for &l in lengths {
@@ -109,7 +138,33 @@ impl Huffman {
             code = (code + counts[bits - 1]) << 1;
             next_code[bits] = code;
         }
-        let mut table = vec![0u32; 1 << max_len];
+
+        let root_bits = max_len.min(ROOT_BITS);
+        let mut root = vec![0u32; 1 << root_bits];
+        let mut sub = Vec::new();
+        if max_len > root_bits {
+            let mut sub_max_len = [0u8; 1 << ROOT_BITS];
+            let mut code_cursor = next_code;
+            for &len in lengths {
+                if u32::from(len) > root_bits {
+                    let len_usize = usize::from(len);
+                    let code = code_cursor[len_usize];
+                    code_cursor[len_usize] += 1;
+                    let reversed = code.reverse_bits() >> (32 - u32::from(len));
+                    let root_idx = (reversed & ((1u32 << root_bits) - 1)) as usize;
+                    sub_max_len[root_idx] = sub_max_len[root_idx].max(len);
+                }
+            }
+            for (root_idx, &sub_max) in sub_max_len[..root.len()].iter().enumerate() {
+                if sub_max > 0 {
+                    let sub_bits = u32::from(sub_max) - root_bits;
+                    let offset = sub.len();
+                    sub.resize(offset + (1usize << sub_bits), 0);
+                    root[root_idx] = SUBTABLE_FLAG | ((offset as u32) << 4) | sub_bits;
+                }
+            }
+        }
+
         for (symbol, &len) in lengths.iter().enumerate() {
             if len == 0 {
                 continue;
@@ -118,37 +173,87 @@ impl Huffman {
             let code = next_code[len as usize];
             next_code[len as usize] += 1;
             let reversed = code.reverse_bits() >> (32 - len);
-            let entry = ((symbol as u32) << 4) | len;
-            let mut slot = reversed as usize;
-            while slot < table.len() {
-                table[slot] = entry;
-                slot += 1 << len;
+            if len <= root_bits {
+                let entry = ((symbol as u32) << 4) | len;
+                let step = 1usize << len;
+                let mut slot = reversed as usize;
+                while slot < root.len() {
+                    root[slot] = entry;
+                    slot += step;
+                }
+            } else {
+                let root_idx = (reversed & ((1u32 << root_bits) - 1)) as usize;
+                let root_entry = root[root_idx];
+                let offset = ((root_entry & !SUBTABLE_FLAG) >> 4) as usize;
+                let sub_bits = root_entry & 15;
+                let sub_len = len - root_bits;
+                let sub_code = (reversed >> root_bits) as usize;
+                let entry = ((symbol as u32) << 4) | sub_len;
+                let step = 1usize << sub_len;
+                let end = offset + (1usize << sub_bits);
+                let mut slot = offset + sub_code;
+                while slot < end {
+                    sub[slot] = entry;
+                    slot += step;
+                }
             }
         }
-        Some(Self { table, max_len })
+        Some(Self {
+            root,
+            sub,
+            root_bits,
+            max_len,
+        })
     }
 
+    #[inline(always)]
     fn decode(&self, bits: &mut Bits<'_>) -> Option<u32> {
-        bits.refill();
-        let index = (bits.buf & ((1u64 << self.max_len) - 1)) as usize;
-        let entry = *self.table.get(index)?;
-        let len = entry & 15;
-        if len == 0 || len > bits.count {
+        if self.max_len == 0 {
             return None;
         }
-        bits.buf >>= len;
-        bits.count -= len;
-        Some(entry >> 4)
+        if bits.count < self.max_len {
+            bits.refill();
+        }
+        let index = (bits.buf & ((1u64 << self.root_bits) - 1)) as usize;
+        let entry = *self.root.get(index)?;
+        if entry & SUBTABLE_FLAG == 0 {
+            let len = entry & 15;
+            if len == 0 || len > bits.count {
+                return None;
+            }
+            bits.buf >>= len;
+            bits.count -= len;
+            Some(entry >> 4)
+        } else {
+            if bits.count <= self.root_bits {
+                return None;
+            }
+            let sub_bits = entry & 15;
+            let offset = ((entry & !SUBTABLE_FLAG) >> 4) as usize;
+            let sub_idx = ((bits.buf >> self.root_bits) & ((1u64 << sub_bits) - 1)) as usize;
+            let sub_entry = *self.sub.get(offset + sub_idx)?;
+            let sub_len = sub_entry & 15;
+            let total_len = self.root_bits + sub_len;
+            if sub_len == 0 || total_len > bits.count {
+                return None;
+            }
+            bits.buf >>= total_len;
+            bits.count -= total_len;
+            Some(sub_entry >> 4)
+        }
     }
 }
 
-fn fixed_tables() -> (Huffman, Huffman) {
-    let mut lit = [8u8; 288];
-    lit[144..256].fill(9);
-    lit[256..280].fill(7);
-    let lit = Huffman::new(&lit).expect("fixed literal lengths are complete");
-    let dist = Huffman::new(&[5u8; 30]).expect("fixed distance lengths are valid");
-    (lit, dist)
+fn fixed_tables() -> &'static (Huffman, Huffman) {
+    static FIXED: OnceLock<(Huffman, Huffman)> = OnceLock::new();
+    FIXED.get_or_init(|| {
+        let mut lit = [8u8; 288];
+        lit[144..256].fill(9);
+        lit[256..280].fill(7);
+        let lit = Huffman::new(&lit).expect("fixed literal lengths are complete");
+        let dist = Huffman::new(&[5u8; 30]).expect("fixed distance lengths are valid");
+        (lit, dist)
+    })
 }
 
 fn dynamic_tables(bits: &mut Bits<'_>) -> Option<(Huffman, Huffman)> {
@@ -224,7 +329,7 @@ fn run_blocks(bits: &mut Bits<'_>, out: &mut Vec<u8>, max_out: usize) -> Result<
             0 => stored_block(bits, out, max_out)?,
             1 => {
                 let (lit, dist) = fixed_tables();
-                compressed_block(bits, out, &lit, &dist, max_out)?
+                compressed_block(bits, out, lit, dist, max_out)?
             }
             2 => match dynamic_tables(bits) {
                 Some((lit, dist)) => compressed_block(bits, out, &lit, &dist, max_out)?,
@@ -249,14 +354,26 @@ fn stored_block(bits: &mut Bits<'_>, out: &mut Vec<u8>, max_out: usize) -> Resul
     if len != !nlen & 0xFFFF {
         return Ok(false);
     }
-    if out.len() + len as usize > max_out {
+    let len = len as usize;
+    if len > max_out.saturating_sub(out.len()) {
         return Err(PdfError::LimitExceeded("inflate output"));
     }
-    for _ in 0..len {
-        let Some(byte) = bits.take(8) else {
+    out.reserve(len);
+    let mut remaining = len;
+    while remaining > 0 && bits.count >= 8 {
+        out.push(bits.buf as u8);
+        bits.buf >>= 8;
+        bits.count -= 8;
+        remaining -= 1;
+    }
+    if remaining > 0 {
+        let avail = bits.data.len().saturating_sub(bits.pos);
+        let take = remaining.min(avail);
+        out.extend_from_slice(&bits.data[bits.pos..bits.pos + take]);
+        bits.pos += take;
+        if take < remaining {
             return Ok(false);
-        };
-        out.push(byte as u8);
+        }
     }
     Ok(true)
 }
@@ -310,9 +427,18 @@ fn copy_match(out: &mut Vec<u8>, distance: usize, length: usize) {
     let start = out.len() - distance;
     if distance >= length {
         out.extend_from_within(start..start + length);
+    } else if distance == 1 {
+        let byte = out[start];
+        out.resize(out.len() + length, byte);
     } else {
-        for i in 0..length {
-            out.push(out[start + i]);
+        out.reserve(length);
+        let mut remaining = length;
+        let mut avail = distance;
+        while remaining > 0 {
+            let take = remaining.min(avail);
+            out.extend_from_within(start..start + take);
+            remaining -= take;
+            avail += take;
         }
     }
 }
@@ -428,5 +554,97 @@ mod tests {
         ];
         assert_eq!(inflate(&packed, CAP).unwrap().data, b"abc");
         assert!(!inflate(&[], CAP).unwrap().complete);
+    }
+
+    #[test]
+    fn two_level_huffman_handles_long_codes_and_truncation() {
+        // Skewed frequencies force a 15-bit code (> ROOT_BITS=9), exercising subtable allocation & lookup.
+        let mut lengths = [0u8; 16];
+        for (i, slot) in lengths.iter_mut().enumerate().take(15) {
+            *slot = (i + 1) as u8;
+        }
+        lengths[15] = 15;
+        let tree = Huffman::new(&lengths).expect("valid 15-bit complete tree");
+        // Symbol 15 has code 111111111111111 (15 ones, reversed still 15 ones).
+        let mut bits = Bits::new(&[0xFF, 0x7F]);
+        assert_eq!(tree.decode(&mut bits), Some(15));
+        assert_eq!(bits.count, 1);
+
+        // Truncated to 10 bits: decoding an 11-bit symbol must fail cleanly, while a 2-bit symbol succeeds.
+        let mut truncated = Bits {
+            data: &[],
+            pos: 0,
+            buf: 0x03FF,
+            count: 10,
+        };
+        assert_eq!(tree.decode(&mut truncated), None);
+        let mut truncated_byte = Bits::new(&[0xFF]);
+        assert_eq!(tree.decode(&mut truncated_byte), None);
+        let mut short_sym = Bits::new(&[0b01]); // symbol 1 has 2-bit code 0b10 -> reversed 0b01
+        assert_eq!(tree.decode(&mut short_sym), Some(1));
+    }
+
+    #[test]
+    fn mixed_stored_fixed_and_dynamic_blocks_round_trip() {
+        // Block 1 (not final, stored): "hi"
+        // Block 2 (not final, fixed):  literal '!' + EOB (0b0000000)
+        // Block 3 (final, dynamic):    compress_to_vec payload
+        let mut stream = Vec::new();
+        // Stored block: BFINAL=0, BTYPE=00 -> 0x00, LEN=2, NLEN=!2
+        stream.extend_from_slice(&[0x00, 0x02, 0x00, 0xFD, 0xFF, b'h', b'i']);
+        // Fixed block: BFINAL=0, BTYPE=01 (LSB first: 010) + '!' (33 -> 00110000 + 33 = 01010001 rev=10001010) + EOB (0000000)
+        // Let's write bits carefully LSB-first:
+        // header: 0, 1, 0
+        // literal 33 (8-bit code = 0x30 + 33 = 0x51 = 0b0101_0001 -> MSB-first 01010001 -> LSB-first 1,0,0,0,1,0,1,0)
+        // EOB 256 (7-bit code = 0b000_0000)
+        // Total = 18 bits:
+        // byte0: 0,1,0, 1,0,0,0,1 -> 0b1000_1010 = 0x8A
+        // byte1: 0,1,0, 0,0,0,0,0 -> 0b0000_0010 = 0x02
+        // byte2: 0,0 + 6 zero pad bits -> 0x00 (note: next dynamic block starts after EOB; we'll append dynamic block bit-aligned or start byte0 with fixed final? Instead test dynamic block separately and stored+fixed combined!)
+        // Wait: pack dynamic block's raw deflate right after fixed EOB at bit offset 18 (bit 2 of byte2), OR make fixed block non-final and let dynamic block sit in a 2nd deflate stream? No, we can shift dynamic block by 2 bits!
+        let dyn_data = b"aaaaabbbbbcccccdddddeeeeefffff0123456789repeated repeated repeated ";
+        let dyn_raw = compress_to_vec(dyn_data, 6);
+        // Byte-align the fixed block's tail by using stored block after fixed? No, stored block byte-aligns!
+        // Fixed block (non-final) + Stored block (non-final, len=0) + Dynamic block (final)!
+        // After fixed EOB at bit 18 (bit 2 of byte2), stored header (BFINAL=0, BTYPE=00 = 3 zero bits) lands at bits 2..5 of byte2, and `align_to_byte()` skips bits 5..8!
+        stream.extend_from_slice(&[0x52, 0x04, 0x00, 0x00, 0x00, 0xFF, 0xFF]);
+        stream.extend_from_slice(&dyn_raw);
+
+        let got = inflate(&stream, CAP).unwrap();
+        assert!(got.complete);
+        let mut expected = b"hi!".to_vec();
+        expected.extend_from_slice(dyn_data);
+        assert_eq!(got.data, expected);
+    }
+
+    #[test]
+    fn malformed_headers_lengths_and_incomplete_trees_fail_cleanly() {
+        // Oversubscribed Huffman tree
+        assert!(Huffman::new(&[1, 1, 1]).is_none());
+        // Invalid code length > 15
+        assert!(Huffman::new(&[16]).is_none());
+        // Incomplete tree hitting unassigned code returns None without panicking
+        let incomplete = Huffman::new(&[2, 0, 2]).unwrap(); // codes 00, 01 assigned; 10, 11 unassigned
+        let mut bits = Bits::new(&[0b11]);
+        assert_eq!(incomplete.decode(&mut bits), None);
+        // Reserved block type 3
+        assert!(!inflate(&[0b0000_0111], CAP).unwrap().complete);
+        // Stored block NLEN mismatch
+        assert!(
+            !inflate(&[0x01, 0x03, 0x00, 0x00, 0x00, b'a', b'b', b'c'], CAP)
+                .unwrap()
+                .complete
+        );
+        // Truncated stored block returns partial prefix and complete=false
+        let trunc_stored = inflate(&[0x01, 0x05, 0x00, 0xFA, 0xFF, b'a', b'b'], CAP).unwrap();
+        assert!(!trunc_stored.complete);
+        assert_eq!(trunc_stored.data, b"ab");
+        // Short sizes across zlib/raw boundary (0..=17 bytes)
+        for len in 0..=17 {
+            let src: Vec<u8> = (0..len).map(|i| (i * 17 + 3) as u8).collect();
+            let got = inflate(&compress_to_vec_zlib(&src, 6), CAP).unwrap();
+            assert!(got.complete);
+            assert_eq!(got.data, src);
+        }
     }
 }

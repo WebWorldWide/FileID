@@ -1619,8 +1619,8 @@ async fn process_file_predecoded(
     // `_budget` keeps the byte-budget reservation alive until this function returns.
     #[cfg(all(target_os = "macos", feature = "apple-adapters"))]
     if predecoded.mac.is_some() {
-        let _ = (vision_sem, clip_sem, worker_idx, coord);
-        return mac::process(predecoded, models).await;
+        let _ = (vision_sem, clip_sem, coord);
+        return mac::process(predecoded, models, worker_idx).await;
     }
     let PreDecoded { file, decoded, doc_text, audio_tags, content_hash, legacy_hashes, exif, twin, phash, budget: _budget, mac: _ } =
         predecoded;
@@ -1653,7 +1653,7 @@ async fn process_file_predecoded(
             if !coord.is_gpu_dead() && models.bge_text.is_some() && file.kind != FileKind::Other {
                 let (embed_models, embed_text) = (models.clone(), text.clone());
                 let embedded = fileid_rt::task::spawn_blocking(move || {
-                    embed_models.bge_text.as_ref().map(|bge| crate::models::checkout(bge, 0).embed(&embed_text))
+                    embed_models.bge_text.as_ref().map(|bge| crate::models::checkout(bge, worker_idx).embed(&embed_text))
                 })
                 .await
                 .unwrap_or_else(|join| Some(Err(format_err!("BGE embedding task failed: {join}"))));

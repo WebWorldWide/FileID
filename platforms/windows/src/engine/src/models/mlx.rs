@@ -16,10 +16,18 @@ use super::registry::{FileEntry, Model};
 use crate::ipc::{ModelBenchmark, ModelCatalogItem};
 
 #[cfg(target_os = "macos")]
-const MAC_CATALOG_JSON: &str =
-    fileid_json::minified!(include_str!("../../../../../apple/shared/Sources/FileIDModelInfo/Resources/model-catalog.json"));
-#[cfg(not(target_os = "macos"))]
-const MAC_CATALOG_JSON: &str = "";
+const MAC_CATALOG_DEFLATE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mlx-catalog.json.deflate"));
+
+fn mac_catalog_json() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        crate::models::inflate_embedded(MAC_CATALOG_DEFLATE)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        String::new()
+    }
+}
 
 const RUNTIME: &str = "mlx-swift-lm 3.33.0";
 const CATALOG_LICENSES: [&str; 5] = ["apache-2.0", "mit", "bsd-2-clause", "bsd-3-clause", "isc"];
@@ -227,7 +235,7 @@ fn spdx_policy(license: &str) -> &'static str {
 
 pub fn catalog_entries() -> &'static [CatalogModel] {
     static CATALOG: OnceLock<Vec<CatalogModel>> = OnceLock::new();
-    CATALOG.get_or_init(|| parse_catalog(MAC_CATALOG_JSON))
+    CATALOG.get_or_init(|| parse_catalog(&mac_catalog_json()))
 }
 
 fn repos() -> &'static [Repo] {

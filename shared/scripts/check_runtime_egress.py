@@ -122,7 +122,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/FileID.App/Services/FolderPickerService.cs": "6334e8e0ab66cb52f6595132387b1ced387440b4a02ef523b2ca12d08c8eb5ef",
   "platforms/windows/src/FileID.App/Services/SafeOpen.cs": "6e38be9b1afa2407064eae5d4b39d18159c635b04efda6bf6e0b565829d713b6",
   "platforms/windows/src/FileID.App/Services/WinVerifyTrustChecker.cs": "ecb3083d052fb488d86704c78ff758a0e9be18ca29d3406fce6ee63f1a58427e",
-  "platforms/windows/src/FileID.App/ViewModels/EngineClient.Commands.cs": "728907693980f23808ddf158f13a7895b64e74454a7877081b7d72b6a759b199",
+  "platforms/windows/src/FileID.App/ViewModels/EngineClient.Commands.cs": "43b43c917e3f72484795c0ad267a48053ef5f555e4d933fa07bd321f734870bd",
   "platforms/windows/src/FileID.App/ViewModels/EngineClient.cs": "7033ad6fd8644a89902b0ddf309d3db7aa01e9bb02ba386fcfd46482a5187f8d",
   "platforms/windows/src/FileID.App/Views/Settings/SettingsView.xaml.cs": "d3482f0ce5ce8885693cd9703c973c327a6c9b32950a1cf8f06a859155ce31be",
   "platforms/windows/src/FileID.App/Views/Sidebar/SidebarProcessingControl.xaml.cs": "08283ebc55f4fda1c79d8a44691d812294a4b0e0fc1fcde533becc0055c6d41a",

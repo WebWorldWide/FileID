@@ -110,7 +110,7 @@ public class AppSettingsTests
             RestructureTreeMode = true,
             LibraryKindFilter = "image",
             PeopleHideUnknown = true,
-            GpuExecutionProviderOverride = "directml",
+            GpuExecutionProviderOverride = "cpu",
             WelcomeSheetSeen = true,
             DisableAutoInstallVulkanRuntime = true,
             SchemaVersion = 1,
@@ -187,5 +187,33 @@ public class AppSettingsTests
         Assert.Equal("library", decoded!.ActiveTab);
         Assert.True(decoded.SidebarVisible);
         Assert.Equal(5, decoded.SchemaVersion);
+    }
+
+    [Theory]
+    [InlineData("auto", "auto")]
+    [InlineData("AUTO", "auto")]
+    [InlineData("cpu", "cpu")]
+    [InlineData("CPU", "cpu")]
+    public void Sanitize_AllowsAutoAndCpuOverrides(string raw, string expected)
+    {
+        var s = new AppSettings { GpuExecutionProviderOverride = raw };
+        AppSettings.Sanitize(s);
+        Assert.Equal(expected, s.GpuExecutionProviderOverride);
+    }
+
+    [Theory]
+    [InlineData("cuda")]
+    [InlineData("tensorrt")]
+    [InlineData("directml")]
+    [InlineData("openvino")]
+    [InlineData("qnn")]
+    [InlineData("")]
+    [InlineData(@"C:\evil.dll")]
+    public void Sanitize_CoercesRemovedAndInvalidEpOverridesToAuto(string raw)
+    {
+        var json = JsonSerializer.Serialize(new AppSettings { GpuExecutionProviderOverride = raw }, s_options);
+        var decoded = JsonSerializer.Deserialize<AppSettings>(json, s_options)!;
+        AppSettings.Sanitize(decoded);
+        Assert.Null(decoded.GpuExecutionProviderOverride);
     }
 }

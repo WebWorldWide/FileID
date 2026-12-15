@@ -196,7 +196,7 @@ internal sealed partial class EngineClient
         }
     }
 
-    /// <summary>Full UI-state reset for wipe-and-rescan (Phase, LastProgress, LastBatch, LastError, LastWarning, LastScanDuration). Without it the sidebar shows the previous scan's "Completed" panel during the multi-second wipe window. Call BEFORE the shutdown so the transition is immediate.</summary>
+    /// <summary>Full UI-state reset for wipe-and-rescan (Phase, LastProgress, LastBatch, LastError, LastWarning, LastScanDuration, LastScanProcessedFiles). Without it the sidebar shows the previous scan's "Completed" panel during the multi-second wipe window. Call BEFORE the shutdown so the transition is immediate.</summary>
     public void ResetForWipe()
     {
         Phase = null;
@@ -205,6 +205,7 @@ internal sealed partial class EngineClient
         LastProgress = null;
         LastBatch = null;
         LastScanDuration = TimeSpan.Zero;
+        LastScanProcessedFiles = 0;
         _scanStartedAt = null;
         IsPaused = false;
         _shownPhaseRank = -1;

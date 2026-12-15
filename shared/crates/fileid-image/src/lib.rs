@@ -120,6 +120,30 @@ impl Limits {
     }
 }
 
+pub(crate) fn check_sample_grid(
+    width: u32,
+    height: u32,
+    columns: &[usize],
+    rows: &[usize],
+    channels: usize,
+    limits: &Limits,
+) -> Result<usize> {
+    if columns.iter().any(|&x| x >= width as usize) || rows.iter().any(|&y| y >= height as usize) {
+        return Err(Error::Invalid("sample coordinates out of bounds"));
+    }
+    let sample_pixels = columns
+        .len()
+        .checked_mul(rows.len())
+        .ok_or(Error::LimitExceeded("image allocation"))?;
+    let sample_bytes = sample_pixels
+        .checked_mul(channels)
+        .ok_or(Error::LimitExceeded("image allocation"))?;
+    if sample_bytes as u64 > limits.max_alloc {
+        return Err(Error::LimitExceeded("image allocation"));
+    }
+    Ok(sample_bytes)
+}
+
 /// What a header says about an image, read without decoding pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Info {
@@ -186,10 +210,40 @@ pub fn check_limits(bytes: &[u8], limits: &Limits) -> Result<()> {
 }
 
 /// The pixels of a PNG's decoded image at each of `columns` in each of `rows` (all inside the image), as an image of
-/// `columns.len()` × `rows.len()` in the layout [`decode`] gives. It holds two rows of the image, not the whole frame,
-/// and accepts and refuses exactly the files [`decode`] does.
+/// `columns.len()` × `rows.len()` in the layout [`decode`] gives. It holds two rows of the image, not the whole frame.
 pub fn decode_png_samples(bytes: &[u8], limits: &Limits, columns: &[usize], rows: &[usize]) -> Result<Image> {
     png::decode_samples(bytes, limits, columns, rows)
+}
+
+/// Decodes only the pixels at each of `columns` in each of `rows` (all inside the image), as an image of
+/// `columns.len()` × `rows.len()` in the layout [`decode`] gives, avoiding full-frame allocations where the format
+/// supports streaming or strip/row sampling.
+pub fn decode_samples(bytes: &[u8], limits: &Limits, columns: &[usize], rows: &[usize]) -> Result<Image> {
+    decode_samples_as(
+        bytes,
+        guess_format(bytes).ok_or(Error::Unsupported("unknown image format"))?,
+        limits,
+        columns,
+        rows,
+    )
+}
+
+/// [`decode_samples`] with an already-known [`Format`].
+pub fn decode_samples_as(
+    bytes: &[u8],
+    format: Format,
+    limits: &Limits,
+    columns: &[usize],
+    rows: &[usize],
+) -> Result<Image> {
+    match format {
+        Format::Png => png::decode_samples(bytes, limits, columns, rows),
+        Format::Jpeg => jpeg::decode_samples(bytes, limits, columns, rows),
+        Format::Gif => gif::decode_samples(bytes, limits, columns, rows),
+        Format::Bmp => bmp::decode_samples(bytes, limits, columns, rows),
+        Format::Tiff => tiff::decode_samples(bytes, limits, columns, rows),
+        Format::WebP => webp::decode_samples(bytes, limits, columns, rows),
+    }
 }
 
 /// The embedded ICC profile of a PNG, JPEG, WebP or TIFF file, if it has one.

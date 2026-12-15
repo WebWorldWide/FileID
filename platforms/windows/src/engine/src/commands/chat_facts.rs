@@ -46,8 +46,12 @@ pub(crate) struct Filter {
     pub with_faces: bool,
 }
 
-fn json<T: fileid_json::ToJson>(value: &T) -> Value {
-    Value::Text(fileid_json::to_string(value).unwrap_or_else(|_| "[]".into()))
+fn json_strings(values: &[String]) -> Value {
+    Value::Text(fileid_json::to_string(values).unwrap_or_else(|_| "[]".into()))
+}
+
+fn json_ids(values: &[i64]) -> Value {
+    Value::Text(fileid_json::to_string(values).unwrap_or_else(|_| "[]".into()))
 }
 
 pub(crate) fn like_escape(text: &str) -> String {
@@ -80,11 +84,11 @@ impl Filter {
         let kinds = self.effective_kinds();
         if !kinds.is_empty() {
             parts.push(if ordered { "+f.kind IN (SELECT value FROM json_each(?))" } else { "f.kind IN (SELECT value FROM json_each(?))" }.into());
-            args.push(json(&kinds));
+            args.push(json_strings(&kinds));
         }
         if !self.extensions.is_empty() {
             parts.push("lower(f.extension) IN (SELECT value FROM json_each(?))".into());
-            args.push(json(&self.extensions));
+            args.push(json_strings(&self.extensions));
         }
         if self.all_people && self.person_ids.len() > 1 {
             let mut people = self.person_ids.clone();
@@ -97,18 +101,19 @@ impl Filter {
             }
         } else if !self.person_ids.is_empty() {
             parts.push("f.id IN (SELECT file_id FROM face_prints WHERE person_id IN (SELECT value FROM json_each(?)) UNION SELECT file_id FROM catalog_observations WHERE person_id IN (SELECT value FROM json_each(?)) AND stale=0)".into());
-            args.push(json(&self.person_ids));
-            args.push(json(&self.person_ids));
+            args.push(json_ids(&self.person_ids));
+            args.push(json_ids(&self.person_ids));
         }
         if !self.excluded_person_ids.is_empty() {
             parts.push("f.id NOT IN (SELECT file_id FROM face_prints WHERE person_id IN (SELECT value FROM json_each(?)) UNION SELECT file_id FROM catalog_observations WHERE person_id IN (SELECT value FROM json_each(?)) AND stale=0)".into());
-            args.push(json(&self.excluded_person_ids));
-            args.push(json(&self.excluded_person_ids));
+            args.push(json_ids(&self.excluded_person_ids));
+            args.push(json_ids(&self.excluded_person_ids));
         }
         match &self.camera {
             Some(CameraPick::Models { models, .. }) => {
                 parts.push("lower(trim(f.camera_model)) IN (SELECT value FROM json_each(?))".into());
-                args.push(json(&models.iter().map(|model| model.to_lowercase()).collect::<Vec<_>>()));
+                let lowered: Vec<String> = models.iter().map(|model| model.to_lowercase()).collect();
+                args.push(json_strings(&lowered));
             }
             Some(CameraPick::Missing) => parts.push("(f.camera_model IS NULL OR trim(f.camera_model)='')".into()),
             None => {}
@@ -126,7 +131,7 @@ impl Filter {
         }
         if let Some(ids) = &self.ids {
             parts.push("f.id IN (SELECT value FROM json_each(?))".into());
-            args.push(json(ids));
+            args.push(json_ids(ids));
         }
         if let Some(date) = &self.date {
             if let Some(from) = &date.from {
@@ -147,7 +152,7 @@ impl Filter {
             }
             if let Some(months) = &date.months {
                 parts.push(format!("strftime('%m',{TAKEN},'unixepoch','localtime') IN (SELECT value FROM json_each(?))"));
-                args.push(json(months));
+                args.push(json_strings(months));
             }
         }
         if let Some(folder) = &self.folder {
@@ -554,13 +559,7 @@ fn library_answer(conn: &Connection, question: &Question, root: Option<&RootScop
             hits,
         ));
     }
-    let mut statement = conn.prepare(&format!("SELECT f.kind,COUNT(*) AS c FROM files f WHERE f.failed=0 AND {within} GROUP BY f.kind ORDER BY c DESC,f.kind ASC"))?;
-    let kinds = statement
-        .query_map(param, |row| {
-            let (kind, n): (String, i64) = (row.get(0)?, row.get(1)?);
-            Ok(format!("{} {}", count_label(n), noun(&[kind], n)))
-        })?
-        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
+    let kinds = kind_counts(conn, &format!("f.failed=0 AND {within}"), vec![root.map_or(Value::Null, |r| Value::Text(r.param().to_owned()))])?;
     let mut message = format!(
         "Your library has {} {} using {}: {}.",
         count_label(count),
@@ -721,13 +720,7 @@ pub(crate) fn folder_answer(conn: &Connection, name: &str, root: Option<&RootSco
     }
     let mut args = Vec::new();
     let clause = filter.clause(&mut args);
-    let mut statement = conn.prepare(&format!("SELECT f.kind,COUNT(*) AS c FROM files f WHERE {clause} GROUP BY f.kind ORDER BY c DESC,f.kind ASC"))?;
-    let kinds = statement
-        .query_map(fileid_sqlite::params_from_iter(args), |row| {
-            let (kind, n): (String, i64) = (row.get(0)?, row.get(1)?);
-            Ok(format!("{} {}", count_label(n), noun(&[kind], n)))
-        })?
-        .collect::<fileid_sqlite::Result<Vec<_>>>()?;
+    let kinds = kind_counts(conn, &clause, args)?;
     let hits = listed(conn, &filter, "newest", SHOWN, count)?;
     let files = if count == 1 { "file" } else { "files" };
     Ok(Some((format!("“{name}” holds {} {files} ({}): {}.", count_label(count), bytes_label(bytes), kinds.join(", ")), hits)))
@@ -759,9 +752,18 @@ pub(crate) fn same_named_folders_note(conn: &Connection, folder: &str, root: Opt
     Ok(Some(format!("{} folders are called “{name}” and their files are counted together: {}.", count_label(found.len() as i64), places.join(", "))))
 }
 
+fn kind_counts(conn: &Connection, clause: &str, args: Vec<Value>) -> Result<Vec<String>> {
+    let mut statement = conn.prepare(&format!("SELECT f.kind,COUNT(*) AS c FROM files f WHERE {clause} GROUP BY f.kind ORDER BY c DESC,f.kind ASC"))?;
+    let rows = statement.query_map(fileid_sqlite::params_from_iter(args), |row| {
+        let (kind, n): (String, i64) = (row.get(0)?, row.get(1)?);
+        Ok(format!("{} {}", count_label(n), noun(&[kind], n)))
+    })?;
+    Ok(rows.collect::<fileid_sqlite::Result<Vec<_>>>()?)
+}
+
 type UnreadableRow = (i64, String, String, String);
 
-fn unreadable_rows(conn: &Connection, root: Option<&RootScope>, kinds: &[String]) -> Result<Vec<UnreadableRow>> {
+fn unreadable_filter(root: Option<&RootScope>) -> (String, Vec<Value>) {
     let mut args = vec![
         Value::Text(crate::scan_roots::HIDDEN_ROW_MESSAGE.to_owned()),
         Value::Text(crate::db::zero_byte::ZERO_BYTE_REASON.to_owned()),
@@ -773,6 +775,15 @@ fn unreadable_rows(conn: &Connection, root: Option<&RootScope>, kinds: &[String]
         }
         None => String::new(),
     };
+    (within, args)
+}
+
+fn sort_counts_desc(items: &mut [(String, i64)]) {
+    crate::util::sort::sort_by(items, |a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+}
+
+fn unreadable_rows(conn: &Connection, root: Option<&RootScope>, kinds: &[String]) -> Result<Vec<UnreadableRow>> {
+    let (within, args) = unreadable_filter(root);
     let mut statement = conn.prepare(&format!(
         "SELECT f.id,f.path_text,f.kind,COALESCE(f.error_message,'') FROM files f WHERE f.failed=1 \
          AND COALESCE(f.error_message,'') NOT IN (?1,?2){within} ORDER BY f.path_text ASC,f.id ASC"
@@ -824,7 +835,7 @@ pub(crate) fn unreadable_reasons(conn: &Connection, root: Option<&RootScope>, ki
         *reasons.entry(if reason.is_empty() { "No reason was recorded".to_owned() } else { reason.to_owned() }).or_default() += 1;
     }
     let mut reasons: Vec<(String, i64)> = reasons.into_iter().collect();
-    crate::util::sort::sort_by(&mut reasons, |a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    sort_counts_desc(&mut reasons);
     let listed = reasons.iter().take(5).map(|(reason, files)| format!("“{reason}” ({})", count_noun(*files, "file", "files"))).collect::<Vec<_>>().join(", ");
     let more = if reasons.len() > 5 { format!(" and {} more", reasons.len() - 5) } else { String::new() };
     let count = rows.len() as i64;
@@ -855,7 +866,7 @@ pub(crate) fn containing_folders_note(conn: &Connection, folder: &str, root: Opt
         return Ok(None);
     }
     let mut found: Vec<(String, i64)> = found.into_iter().collect();
-    found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    sort_counts_desc(&mut found);
     let places: Vec<String> = found.iter().take(3).map(|(holder, count)| format!("{holder} ({})", count_noun(*count, "file", "files"))).collect();
     Ok(Some(format!("Folders with “{name}” in their name: {}. Ask about one by its full name.", places.join(", "))))
 }
@@ -863,17 +874,7 @@ pub(crate) fn containing_folders_note(conn: &Connection, folder: &str, root: Opt
 /// Said after an answer when files failed to read (a busy machine timed them out, say): they are in none of the answers.
 /// Counts what the apps' Unreadable filter counts, inside the asked-about location.
 pub(crate) fn unreadable_files_note(conn: &Connection, root: Option<&RootScope>) -> Result<Option<String>> {
-    let mut args = vec![
-        Value::Text(crate::scan_roots::HIDDEN_ROW_MESSAGE.to_owned()),
-        Value::Text(crate::db::zero_byte::ZERO_BYTE_REASON.to_owned()),
-    ];
-    let within = match root {
-        Some(root) => {
-            args.push(Value::Text(root.param().to_owned()));
-            format!(" AND {}", super::roots::clause("f.path_text", "?3"))
-        }
-        None => String::new(),
-    };
+    let (within, args) = unreadable_filter(root);
     let count: i64 = conn.query_row(
         &format!(
             "SELECT COUNT(*) FROM files f WHERE f.failed=1 \

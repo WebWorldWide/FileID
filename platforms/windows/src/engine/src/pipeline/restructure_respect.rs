@@ -83,12 +83,12 @@ pub fn folder_role(raw: &str) -> Option<FormatRole> {
 }
 
 pub fn file_role(path: &Path, kind: FileKind) -> FormatRole {
-    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_lowercase).unwrap_or_default();
-    if RAW_EXTENSIONS.contains(&ext.as_str()) {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if RAW_EXTENSIONS.iter().any(|r| ext.eq_ignore_ascii_case(r)) {
         FormatRole::Raw
     } else if kind == FileKind::Video {
         FormatRole::Video
-    } else if JPEG_EXTENSIONS.contains(&ext.as_str()) {
+    } else if JPEG_EXTENSIONS.iter().any(|j| ext.eq_ignore_ascii_case(j)) {
         FormatRole::Jpeg
     } else {
         FormatRole::Photo
@@ -105,25 +105,48 @@ pub fn fits(file: FormatRole, folder: Option<FormatRole>) -> bool {
     }
 }
 
+fn folder_components<'a>(
+    path: &'a Path,
+    root: &Path,
+) -> impl DoubleEndedIterator<Item = std::borrow::Cow<'a, str>> + Clone {
+    path.strip_prefix(root)
+        .ok()
+        .and_then(Path::parent)
+        .into_iter()
+        .flat_map(|rel| rel.components())
+        .map(|c| c.as_os_str().to_string_lossy())
+}
+
 pub fn components(path: &Path, root: &Path) -> Vec<String> {
-    let Ok(relative) = path.strip_prefix(root) else { return Vec::new() };
-    let mut parts: Vec<String> =
-        relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    parts.pop();
-    parts
+    folder_components(path, root).map(std::borrow::Cow::into_owned).collect()
 }
 
 pub fn is_organized(path: &Path, root: &Path) -> bool {
-    components(path, root).iter().any(|f| !is_generic_folder_name(f))
+    folder_components(path, root).any(|f| !is_generic_folder_name(&f))
 }
 
 pub fn event_root(path: &Path, root: &Path) -> Option<String> {
-    components(path, root).into_iter().next()
+    folder_components(path, root).next().map(std::borrow::Cow::into_owned)
 }
 
 pub fn is_usable_folder_name(name: &str) -> bool {
     let trimmed = name.trim();
-    if trimmed.chars().count() < 3 || trimmed.contains('_') {
+    if trimmed.contains('_') {
+        return false;
+    }
+    if trimmed.is_ascii() {
+        if trimmed.len() < 3 {
+            return false;
+        }
+        if trimmed.len() <= 128 {
+            let mut buf = ['\0'; 128];
+            for (slot, b) in buf.iter_mut().zip(trimmed.bytes()) {
+                *slot = b.to_ascii_lowercase() as char;
+            }
+            let lower = &buf[..trimmed.len()];
+            return !has_camera_stem(lower) && !has_short_prefixed_number(lower);
+        }
+    } else if trimmed.chars().count() < 3 {
         return false;
     }
     let lower: Vec<char> = trimmed.to_lowercase().chars().collect();
@@ -177,29 +200,32 @@ pub fn keep(m: &ProposedMove, kind: FileKind, root: &Path) -> bool {
     if is_organized(&m.source, root) {
         return is_format_correction(m, kind, root);
     }
-    let destination = components(&m.destination, root);
     let role = file_role(&m.source, kind);
-    if let Some(last) = destination.last()
-        && !fits(role, folder_role(last)) {
-            return false;
-        }
-    let existing: HashSet<String> = components(&m.source, root).into_iter().collect();
-    destination.iter().all(|folder| {
-        existing.contains(folder)
-            || is_usable_folder_name(folder)
-            || folder_role(folder).is_some()
-            || is_month_or_year(folder)
+    let mut dest = folder_components(&m.destination, root);
+    if let Some(last) = dest.next_back()
+        && !fits(role, folder_role(&last))
+    {
+        return false;
+    }
+    folder_components(&m.destination, root).all(|folder| {
+        folder_components(&m.source, root).any(|existing| existing == folder)
+            || is_usable_folder_name(&folder)
+            || folder_role(&folder).is_some()
+            || is_month_or_year(&folder)
     })
 }
 
 pub fn is_format_correction(m: &ProposedMove, kind: FileKind, root: &Path) -> bool {
-    let from = components(&m.source, root);
-    let to = components(&m.destination, root);
-    if from.len() != to.len() || from.len() < 2 || from[..from.len() - 1] != to[..to.len() - 1] {
+    let mut from = folder_components(&m.source, root);
+    let mut to = folder_components(&m.destination, root);
+    let (Some(from_last), Some(to_last)) = (from.next_back(), to.next_back()) else {
+        return false;
+    };
+    if !from.clone().eq(to) || from.next().is_none() {
         return false;
     }
     let role = file_role(&m.source, kind);
-    let (source, destination) = (folder_role(from.last().unwrap()), folder_role(to.last().unwrap()));
+    let (source, destination) = (folder_role(&from_last), folder_role(&to_last));
     destination.is_some() && !fits(role, source) && fits(role, destination)
 }
 
@@ -270,23 +296,32 @@ pub fn loose_event_destinations(
     min_files: usize,
     zone: &impl civil_time::Zone,
 ) -> HashMap<i64, (PathBuf, String)> {
+    loose_event_destinations_iter(files.iter(), root, gap, min_files, zone)
+}
+
+fn loose_event_destinations_iter<'a>(
+    files: impl Iterator<Item = &'a FileForClassify>,
+    root: &Path,
+    gap: f64,
+    min_files: usize,
+    zone: &impl civil_time::Zone,
+) -> HashMap<i64, (PathBuf, String)> {
     let mut loose: Vec<(&FileForClassify, f64)> = files
-        .iter()
         .filter(|f| matches!(f.kind, FileKind::Image | FileKind::Video) && !is_organized(&f.source, root))
         .map(|f| (f, f.date_unix()))
         .filter(|(_, t)| *t >= super::restructure::MIN_PLAUSIBLE_UNIX)
         .collect();
     crate::util::sort::sort_by(&mut loose, |a, b| a.1.total_cmp(&b.1).then_with(|| a.0.source.cmp(&b.0.source)));
-    let mut groups: Vec<Vec<(&FileForClassify, f64)>> = Vec::new();
-    for item in loose {
-        match groups.last_mut() {
-            Some(group) if item.1 - group.last().unwrap().1 <= gap => group.push(item),
-            _ => groups.push(vec![item]),
-        }
-    }
-    let local = |t: f64| civil_time::wall_time(zone, t as i64).map(civil_time::DateTime::date);
     let mut out = HashMap::new();
-    for group in groups {
+    let local = |t: f64| civil_time::wall_time(zone, t as i64).map(civil_time::DateTime::date);
+    let mut start_idx = 0usize;
+    while start_idx < loose.len() {
+        let mut end_idx = start_idx + 1;
+        while end_idx < loose.len() && loose[end_idx].1 - loose[end_idx - 1].1 <= gap {
+            end_idx += 1;
+        }
+        let group = &loose[start_idx..end_idx];
+        start_idx = end_idx;
         let (Some(start), Some(end)) = (local(group[0].1), local(group[group.len() - 1].1)) else { continue };
         let (folder, reason) = if group.len() >= min_files {
             let same_day = start == end;
@@ -322,22 +357,29 @@ pub struct EventSpan {
 pub fn event_spans(files: &[FileForClassify], root: &Path) -> Vec<EventSpan> {
     let mut by_top: HashMap<String, (Vec<f64>, HashSet<PathBuf>)> = HashMap::new();
     for f in files {
-        let folders = components(&f.source, root);
-        let Some(top) = folders.first() else { continue };
-        if is_generic_folder_name(top) {
+        let mut folders = folder_components(&f.source, root);
+        let Some(top) = folders.next() else { continue };
+        if is_generic_folder_name(&top) {
             continue;
         }
         let t = f.date_unix();
         let format_parent = folders
-            .last()
-            .and_then(|n| folder_role(n))
+            .next_back()
+            .or_else(|| Some(top.clone()))
+            .and_then(|n| folder_role(&n))
             .and_then(|_| f.source.parent());
         if t >= super::restructure::MIN_PLAUSIBLE_UNIX || format_parent.is_some() {
-            let (times, formats) = by_top.entry(top.clone()).or_default();
+            let (times, formats) = if let Some(entry) = by_top.get_mut(top.as_ref()) {
+                entry
+            } else {
+                by_top.entry(top.into_owned()).or_default()
+            };
             if t >= super::restructure::MIN_PLAUSIBLE_UNIX {
                 times.push(t);
             }
-            if let Some(parent) = format_parent {
+            if let Some(parent) = format_parent
+                && !formats.contains(parent)
+            {
                 formats.insert(parent.to_path_buf());
             }
         }
@@ -378,19 +420,35 @@ pub fn event_destination(f: &FileForClassify, spans: &[EventSpan]) -> Option<Pat
         return None;
     }
     let slack = 3.0 * 3_600.0;
-    let matches: Vec<&EventSpan> = spans.iter().filter(|s| t >= s.start - slack && t <= s.end + slack).collect();
-    let [span] = matches.as_slice() else { return None };
+    let mut matched_span: Option<&EventSpan> = None;
+    for s in spans {
+        if t >= s.start - slack && t <= s.end + slack {
+            if matched_span.is_some() {
+                return None;
+            }
+            matched_span = Some(s);
+        }
+    }
+    let span = matched_span?;
     let role = file_role(&f.source, f.kind);
-    let exact: Vec<_> = span.format_folders.iter().filter(|(_, r)| *r == role).collect();
-    let general: Vec<_> = span
-        .format_folders
-        .iter()
-        .filter(|(_, r)| *r == FormatRole::Photo && role != FormatRole::Video)
-        .collect();
-    let folder = match (exact.as_slice(), general.as_slice()) {
-        ([one], _) => one.0.clone(),
-        (_, [one]) => one.0.clone(),
-        _ => span.folder.clone(),
+    let mut exact_match: Option<&Path> = None;
+    let mut exact_count = 0usize;
+    let mut general_match: Option<&Path> = None;
+    let mut general_count = 0usize;
+    for (p, r) in &span.format_folders {
+        if *r == role {
+            exact_match = Some(p.as_path());
+            exact_count += 1;
+        }
+        if *r == FormatRole::Photo && role != FormatRole::Video {
+            general_match = Some(p.as_path());
+            general_count += 1;
+        }
+    }
+    let folder = match (exact_count, general_count) {
+        (1, _) => exact_match.unwrap(),
+        (_, 1) => general_match.unwrap(),
+        _ => span.folder.as_path(),
     };
     Some(folder.join(f.source.file_name()?))
 }
@@ -402,22 +460,26 @@ pub fn apply(proposed: Vec<ProposedMove>, files: &[FileForClassify], root: &Path
         .into_iter()
         .filter(|m| keep(m, kinds.get(&m.file_id).map(|&i| files[i].kind).unwrap_or(FileKind::Other), root))
         .collect();
-    let mut planned: HashSet<i64> = kept.iter().map(|m| m.file_id).collect();
+    let mut index_by_id: HashMap<i64, usize> = kept.iter().enumerate().map(|(i, m)| (m.file_id, i)).collect();
     for fix in format_corrections(files, root) {
-        if planned.insert(fix.file_id) {
+        if let std::collections::hash_map::Entry::Vacant(e) = index_by_id.entry(fix.file_id) {
+            e.insert(kept.len());
             kept.push(fix);
         }
     }
-    let unmatched: Vec<FileForClassify> =
-        files.iter().filter(|f| event_destination(f, &spans).is_none()).cloned().collect();
-    let loose = loose_event_destinations(&unmatched, root, 8.0 * 3_600.0, 5, &civil_time::Local);
-    let mut index_by_id: HashMap<i64, usize> = kept.iter().enumerate().map(|(i, m)| (m.file_id, i)).collect();
-    let mut loose_ids: Vec<&i64> = loose.keys().collect();
-    crate::util::sort::sort_by_key(&mut loose_ids, |id| kinds.get(*id).map(|&i| &files[i].source));
-    for id in loose_ids {
-        let (Some(&file_idx), Some((target, reason))) = (kinds.get(id), loose.get(id)) else { continue };
+    let loose = loose_event_destinations_iter(
+        files.iter().filter(|f| event_destination(f, &spans).is_none()),
+        root,
+        8.0 * 3_600.0,
+        5,
+        &civil_time::Local,
+    );
+    let mut loose_entries: Vec<(i64, (PathBuf, String))> = loose.into_iter().collect();
+    crate::util::sort::sort_by_key(&mut loose_entries, |(id, _)| kinds.get(id).map(|&i| &files[i].source));
+    for (id, (target, reason)) in loose_entries {
+        let Some(&file_idx) = kinds.get(&id) else { continue };
         let file = &files[file_idx];
-        if file.source == *target {
+        if file.source == target {
             continue;
         }
         let category = target
@@ -426,17 +488,17 @@ pub fn apply(proposed: Vec<ProposedMove>, files: &[FileForClassify], root: &Path
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let proposal = ProposedMove {
-            file_id: *id,
+            file_id: id,
             source: file.source.clone(),
-            destination: target.clone(),
+            destination: target,
             category,
             confidence: Confidence::Auto,
-            reason: Some(reason.clone()),
+            reason: Some(reason),
         };
-        if let Some(&i) = index_by_id.get(id) {
+        if let Some(&i) = index_by_id.get(&id) {
             kept[i] = proposal;
         } else {
-            index_by_id.insert(*id, kept.len());
+            index_by_id.insert(id, kept.len());
             kept.push(proposal);
         }
     }
@@ -458,13 +520,17 @@ pub fn apply(proposed: Vec<ProposedMove>, files: &[FileForClassify], root: &Path
             m.reason = Some(format!("Captured during {event}; filed with it."));
         }
     }
-    let moving: HashSet<PathBuf> = kept.iter().filter_map(|m| m.source.parent().map(Path::to_path_buf)).collect();
-    let untouched = files
-        .iter()
-        .filter(|f| is_organized(&f.source, root))
-        .filter_map(|f| f.source.parent().map(Path::to_path_buf))
-        .filter(|p| !moving.contains(p))
-        .collect();
+    let moving: HashSet<&Path> = kept.iter().filter_map(|m| m.source.parent()).collect();
+    let mut untouched = HashSet::new();
+    for f in files {
+        if is_organized(&f.source, root)
+            && let Some(parent) = f.source.parent()
+            && !moving.contains(parent)
+            && !untouched.contains(parent)
+        {
+            untouched.insert(parent.to_path_buf());
+        }
+    }
     (kept, untouched)
 }
 

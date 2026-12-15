@@ -109,10 +109,10 @@ impl Decoder {
         let mapping = &self.setup.mappings[mode.mapping];
 
         let mut used = vec![false; channels];
-        for ch in 0..channels {
+        for (ch, slot) in used.iter_mut().enumerate() {
             let floor = &self.setup.floors[mapping.submaps[mapping.mux[ch]].floor];
             self.floors[ch].resize(half, 0.0);
-            used[ch] = floor.decode(&self.setup.books, &mut r, flag, &mut self.floors[ch]);
+            *slot = floor.decode(&self.setup.books, &mut r, flag, &mut self.floors[ch]);
             self.spectra[ch].clear();
             self.spectra[ch].resize(half, 0.0);
         }

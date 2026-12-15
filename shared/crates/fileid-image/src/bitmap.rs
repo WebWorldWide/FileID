@@ -56,6 +56,14 @@ impl Orientation {
             _ => return None,
         })
     }
+
+    /// Whether this orientation swaps width and height (the quarter-turn transforms).
+    pub fn swaps_axes(self) -> bool {
+        matches!(
+            self,
+            Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH
+        )
+    }
 }
 
 /// An 8-bit image: rows top to bottom, pixels left to right, channels interleaved.

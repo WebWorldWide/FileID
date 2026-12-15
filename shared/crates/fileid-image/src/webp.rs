@@ -239,6 +239,133 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image> {
     })
 }
 
+pub(crate) fn decode_samples(bytes: &[u8], limits: &Limits, columns: &[usize], rows: &[usize]) -> Result<Image> {
+    let p = parse(bytes)?;
+    let layout = if p.has_alpha { Layout::Rgba } else { Layout::Rgb };
+    let channels = layout.channels();
+    limits.check(p.width, p.height, 0)?;
+    let sample_bytes = crate::check_sample_grid(p.width, p.height, columns, rows, channels, limits)?;
+    let (w, h) = (p.width, p.height);
+    if columns.is_empty() || rows.is_empty() {
+        return Ok(Image::new(columns.len() as u32, rows.len() as u32, layout));
+    }
+    let mut out = vec![0u8; sample_bytes];
+    let grid = SampleGrid { columns, rows };
+    match p.kind {
+        Kind::Lossy(data) => {
+            lossy_samples(data, w, h, channels, &mut out, grid, limits)?;
+        }
+        Kind::Lossless(data) => {
+            lossless_samples(data, w, h, channels, &mut out, grid, limits)?;
+        }
+        Kind::Extended {
+            animation: true,
+            alpha,
+            chunks,
+        } => {
+            first_frame_samples(&chunks, w, h, alpha, &mut out, grid, limits)?;
+        }
+        Kind::Extended { alpha, chunks, .. } => {
+            let find = |id: &[u8; 4]| chunks.iter().find(|c| &c.id == id);
+            if let Some(vp8l) = find(b"VP8L") {
+                lossless_samples(vp8l.body()?, w, h, channels, &mut out, grid, limits)?;
+            } else {
+                let vp8 = find(b"VP8 ").ok_or(Error::Invalid("WebP has no image chunk"))?;
+                if !alpha {
+                    lossy_samples(vp8.body()?, w, h, channels, &mut out, grid, limits)?;
+                } else {
+                    let alph = find(b"ALPH").ok_or(Error::Invalid("WebP alpha chunk is missing"))?;
+                    lossy_samples(vp8.body()?, w, h, 4, &mut out, grid, limits)?;
+                    apply_alpha_samples(alph.body()?, w, h, &mut out, columns, rows, limits)?;
+                }
+            }
+        }
+    }
+    Image::from_raw(columns.len() as u32, rows.len() as u32, layout, out).ok_or(Error::Invalid("WebP output size"))
+}
+
+#[derive(Clone, Copy)]
+struct SampleGrid<'a> {
+    columns: &'a [usize],
+    rows: &'a [usize],
+}
+
+fn check_vp8_alloc(width: u32, height: u32, extra_bytes: usize, limits: &Limits) -> Result<()> {
+    let yuv_bytes = u64::from(width).saturating_mul(u64::from(height)).saturating_mul(3) / 2;
+    if yuv_bytes.saturating_add(extra_bytes as u64) > limits.max_alloc {
+        return Err(Error::LimitExceeded("VP8 frame"));
+    }
+    Ok(())
+}
+
+fn lossy_samples(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    bpp: usize,
+    out: &mut [u8],
+    grid: SampleGrid<'_>,
+    limits: &Limits,
+) -> Result<()> {
+    check_vp8_alloc(width, height, out.len(), limits)?;
+    let mut decoder = fileid_video::codec::vp8::Decoder::with_max_pixels(limits.max_pixels.min(1 << 28));
+    decoder.decode_frame(data).map_err(|e| match e {
+        fileid_video::Error::Truncated => Error::Truncated,
+        fileid_video::Error::LimitExceeded(_) => Error::LimitExceeded("VP8 frame"),
+        _ => Error::Invalid("VP8 frame"),
+    })?;
+    let planes = decoder.output().map_err(|_| Error::Invalid("VP8 frame"))?;
+    if planes.width != width || planes.height != height {
+        return Err(Error::Invalid("VP8 frame size differs from the WebP header"));
+    }
+    let (w, h) = (width as usize, height as usize);
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let (yp, up, vp) = (&planes.planes[0].data, &planes.planes[1].data, &planes.planes[2].data);
+    let stride = grid.columns.len() * bpp;
+    for (r, &row) in grid.rows.iter().enumerate() {
+        for (c, &x) in grid.columns.iter().enumerate() {
+            let rgb = yuv_pixel(yp, up, vp, w, cw, ch, x, row);
+            let at = r * stride + c * bpp;
+            out[at..at + 3].copy_from_slice(&rgb);
+            if bpp == 4 {
+                out[at + 3] = 0xFF;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn yuv_pixel(y: &[u8], u: &[u8], v: &[u8], width: usize, cw: usize, ch: usize, x: usize, row: usize) -> [u8; 3] {
+    let near_r = row / 2;
+    let far_r = if row % 2 == 1 {
+        (near_r + 1).min(ch - 1)
+    } else {
+        near_r.saturating_sub(1)
+    };
+    let near_c = x / 2;
+    let far_c = if x % 2 == 1 {
+        (near_c + 1).min(cw - 1)
+    } else {
+        near_c.saturating_sub(1)
+    };
+    let (a, b, c, d) = (
+        near_r * cw + near_c,
+        near_r * cw + far_c,
+        far_r * cw + near_c,
+        far_r * cw + far_c,
+    );
+    let uu = fancy(u[a], u[b], u[c], u[d]);
+    let vv = fancy(v[a], v[b], v[c], v[d]);
+    let yy = mulhi(y[row * width + x], 19077);
+    [
+        clip(yy + mulhi(vv, 26149) - 14234),
+        clip(yy - mulhi(uu, 6419) - mulhi(vv, 13320) + 8708),
+        clip(yy + mulhi(uu, 33050) - 17685),
+    ]
+}
+
 fn lossy(data: &[u8], width: u32, height: u32, bpp: usize, out: &mut [u8], limits: &Limits) -> Result<()> {
     let mut decoder = fileid_video::codec::vp8::Decoder::with_max_pixels(limits.max_pixels.min(1 << 28));
     decoder.decode_frame(data).map_err(|e| match e {
@@ -356,6 +483,173 @@ fn apply_alpha(alph: &[u8], width: u32, height: u32, rgba: &mut [u8], limits: &L
                     as u8,
             };
             rgba[(y * w + x) * 4 + 3] = predictor.wrapping_add(values[y * w + x]);
+        }
+    }
+    Ok(())
+}
+
+fn apply_alpha_samples(
+    alph: &[u8],
+    width: u32,
+    height: u32,
+    rgba: &mut [u8],
+    columns: &[usize],
+    rows: &[usize],
+    limits: &Limits,
+) -> Result<()> {
+    let (&info, body) = alph.split_first().ok_or(Error::Truncated)?;
+    if (info >> 4) & 3 > 1 {
+        return Err(Error::Invalid("WebP alpha preprocessing"));
+    }
+    let filter = (info >> 2) & 3;
+    let (w, h) = (width as usize, height as usize);
+    let raw_slice: &[u8];
+    let owned_argb: Vec<u8>;
+    let step = match info & 3 {
+        0 => {
+            raw_slice = body.get(..w * h).ok_or(Error::Truncated)?;
+            1
+        }
+        1 => {
+            let mut reader = Bits::new(body);
+            owned_argb = vp8l_frame(&mut reader, width, height, limits)?;
+            raw_slice = &owned_argb;
+            4
+        }
+        _ => return Err(Error::Invalid("WebP alpha compression")),
+    };
+    let val_at = |x: usize, y: usize| -> u8 {
+        if step == 1 {
+            raw_slice[y * w + x]
+        } else {
+            raw_slice[(y * w + x) * 4 + 1]
+        }
+    };
+    let stride = columns.len() * 4;
+    if filter == 0 {
+        for (r, &y) in rows.iter().enumerate() {
+            for (c, &x) in columns.iter().enumerate() {
+                rgba[r * stride + c * 4 + 3] = val_at(x, y);
+            }
+        }
+        return Ok(());
+    }
+    if (w as u64) * 2 > limits.max_alloc {
+        return Err(Error::LimitExceeded("image allocation"));
+    }
+    let max_y = rows.iter().copied().max().unwrap_or(0);
+    let mut prev = vec![0u8; w];
+    let mut curr = vec![0u8; w];
+    for y in 0..=max_y {
+        for x in 0..w {
+            let predictor = match (filter, x, y) {
+                (_, 0, 0) => 0,
+                (1, 0, _) | (2, 0, _) => prev[0],
+                (1, _, _) => curr[x - 1],
+                (2, _, 0) => curr[x - 1],
+                (2, _, _) => prev[x],
+                (_, 0, _) => prev[0],
+                (_, _, 0) => curr[x - 1],
+                _ => (i16::from(curr[x - 1]) + i16::from(prev[x]) - i16::from(prev[x - 1])).clamp(0, 255) as u8,
+            };
+            curr[x] = predictor.wrapping_add(val_at(x, y));
+        }
+        for (r, _) in rows.iter().enumerate().filter(|&(_, &ry)| ry == y) {
+            for (c, &x) in columns.iter().enumerate() {
+                rgba[r * stride + c * 4 + 3] = curr[x];
+            }
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    Ok(())
+}
+
+fn first_frame_samples(
+    chunks: &[Chunk<'_>],
+    width: u32,
+    height: u32,
+    canvas_alpha: bool,
+    out: &mut [u8],
+    grid: SampleGrid<'_>,
+    limits: &Limits,
+) -> Result<()> {
+    let anmf = chunks.iter().find(|c| &c.id == b"ANMF").unwrap();
+    let d = anmf.body()?;
+    let fx = u24(&d[0..3]) * 2;
+    let fy = u24(&d[3..6]) * 2;
+    let fw = u24(&d[6..9]) + 1;
+    let fh = u24(&d[9..12]) + 1;
+    if fw > MAX_SIDE || fh > MAX_SIDE {
+        return Err(Error::LimitExceeded("WebP frame"));
+    }
+    if fx + fw > width || fy + fh > height {
+        return Err(Error::Invalid("WebP frame lies outside the canvas"));
+    }
+    let blending = d[15] & 0x02 == 0;
+    let (first, after) = chunk_at(d, 16).ok_or(Error::Truncated)?;
+    let (fx_u, fy_u, fw_u, fh_u) = (fx as usize, fy as usize, fw as usize, fh as usize);
+    let mut local_cols = Vec::new();
+    let mut col_map = Vec::new();
+    for (ci, &cx) in grid.columns.iter().enumerate() {
+        if cx >= fx_u && cx < fx_u + fw_u {
+            local_cols.push(cx - fx_u);
+            col_map.push(ci);
+        }
+    }
+    let mut local_rows = Vec::new();
+    let mut row_map = Vec::new();
+    for (ri, &cy) in grid.rows.iter().enumerate() {
+        if cy >= fy_u && cy < fy_u + fh_u {
+            local_rows.push(cy - fy_u);
+            row_map.push(ri);
+        }
+    }
+    if local_cols.is_empty() || local_rows.is_empty() {
+        return Ok(());
+    }
+    let local_grid = SampleGrid {
+        columns: &local_cols,
+        rows: &local_rows,
+    };
+    let (frame_samples, frame_alpha) = match &first.id {
+        b"VP8 " => {
+            let mut rgb = vec![0u8; local_cols.len() * local_rows.len() * 3];
+            lossy_samples(first.body()?, fw, fh, 3, &mut rgb, local_grid, limits)?;
+            (rgb, false)
+        }
+        b"VP8L" => {
+            let mut rgba = vec![0u8; local_cols.len() * local_rows.len() * 4];
+            lossless_samples(first.body()?, fw, fh, 4, &mut rgba, local_grid, limits)?;
+            (rgba, true)
+        }
+        b"ALPH" => {
+            let (vp8, _) = chunk_at(d, after).ok_or(Error::Truncated)?;
+            if vp8.id != *b"VP8 " {
+                return Err(Error::Invalid("WebP ALPH chunk is not followed by VP8"));
+            }
+            let mut rgba = vec![0u8; local_cols.len() * local_rows.len() * 4];
+            lossy_samples(vp8.body()?, fw, fh, 4, &mut rgba, local_grid, limits)?;
+            apply_alpha_samples(first.body()?, fw, fh, &mut rgba, &local_cols, &local_rows, limits)?;
+            (rgba, true)
+        }
+        _ => return Err(Error::Invalid("WebP frame chunk")),
+    };
+    let fbpp = if frame_alpha { 4 } else { 3 };
+    let obpp = if canvas_alpha { 4 } else { 3 };
+    let full_size = fx_u == 0 && fy_u == 0 && fw_u == width as usize && fh_u == height as usize;
+    let out_stride = grid.columns.len() * obpp;
+    let frame_stride = local_cols.len() * fbpp;
+    for (lr, &ri) in row_map.iter().enumerate() {
+        for (lc, &ci) in col_map.iter().enumerate() {
+            let s = &frame_samples[lr * frame_stride + lc * fbpp..][..fbpp];
+            let src = [s[0], s[1], s[2], if frame_alpha { s[3] } else { 0xFF }];
+            let px = if frame_alpha && blending && !(full_size && !blending) {
+                blend(src, [0, 0, 0, 0])
+            } else {
+                src
+            };
+            let at = ri * out_stride + ci * obpp;
+            out[at..at + obpp].copy_from_slice(&px[..obpp]);
         }
     }
     Ok(())
@@ -782,8 +1076,14 @@ fn image_stream(r: &mut Bits<'_>, xsize: u32, ysize: u32, meta: bool, limits: &L
         0
     };
     let codes = read_codes(r, xsize, ysize, meta, cache_bits, limits)?;
-    let total = xsize as usize * ysize as usize;
-    let mut data = vec![0u8; total * 4];
+    let total = (xsize as usize)
+        .checked_mul(ysize as usize)
+        .ok_or(Error::LimitExceeded("VP8L image"))?;
+    let data_bytes = total.checked_mul(4).ok_or(Error::LimitExceeded("VP8L image"))?;
+    if data_bytes as u64 > limits.max_alloc {
+        return Err(Error::LimitExceeded("VP8L image"));
+    }
+    let mut data = vec![0u8; data_bytes];
     let mut cache = vec![[0u8; 4]; if cache_bits > 0 { 1 << cache_bits } else { 0 }];
     let width = xsize as usize;
     let mask = if codes.bits == 0 {
@@ -854,6 +1154,206 @@ enum Transform {
     Color { bits: u32, data: Vec<u8> },
     SubtractGreen,
     Indexing { size: usize, table: Vec<u8> },
+}
+
+fn lossless_samples(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    bpp: usize,
+    out: &mut [u8],
+    grid: SampleGrid<'_>,
+    limits: &Limits,
+) -> Result<()> {
+    let mut r = Bits::new(data);
+    if r.read(8)? != 0x2F {
+        return Err(Error::Invalid("VP8L signature"));
+    }
+    let w = r.read(14)? + 1;
+    let h = r.read(14)? + 1;
+    if w != width || h != height {
+        return Err(Error::Invalid("VP8L size differs from the WebP header"));
+    }
+    r.read(1)?;
+    if r.read(3)? != 0 {
+        return Err(Error::Invalid("VP8L version"));
+    }
+    vp8l_frame_samples(&mut r, width, height, bpp, out, grid, limits)
+}
+
+fn vp8l_frame_samples(
+    r: &mut Bits<'_>,
+    width: u32,
+    height: u32,
+    bpp: usize,
+    out: &mut [u8],
+    grid: SampleGrid<'_>,
+    limits: &Limits,
+) -> Result<()> {
+    limits.check(width, height, 0)?;
+    let mut xsize = width;
+    let mut transforms = Vec::new();
+    let mut seen = [false; 4];
+    while r.read(1)? == 1 {
+        let kind = r.read(2)? as usize;
+        if seen[kind] {
+            return Err(Error::Invalid("VP8L repeats a transform"));
+        }
+        seen[kind] = true;
+        transforms.push(match kind {
+            0 | 1 => {
+                let bits = r.read(3)? + 2;
+                let data = image_stream(r, subsample(xsize, bits), subsample(height, bits), false, limits)?;
+                if kind == 0 {
+                    Transform::Predictor { bits, data }
+                } else {
+                    Transform::Color { bits, data }
+                }
+            }
+            2 => Transform::SubtractGreen,
+            _ => {
+                let size = r.read(8)? as usize + 1;
+                let mut table = image_stream(r, size as u32, 1, false, limits)?;
+                for i in 4..table.len() {
+                    table[i] = table[i].wrapping_add(table[i - 4]);
+                }
+                let bits = match size {
+                    0..=2 => 3,
+                    3..=4 => 2,
+                    5..=16 => 1,
+                    _ => 0,
+                };
+                xsize = subsample(xsize, bits);
+                Transform::Indexing { size, table }
+            }
+        });
+    }
+    let mut data = image_stream(r, xsize, height, true, limits)?;
+    let mut w = xsize as usize;
+    let h = height as usize;
+    let has_spatial = transforms
+        .iter()
+        .any(|t| matches!(t, Transform::Predictor { .. } | Transform::Color { .. }));
+    let out_stride = grid.columns.len() * bpp;
+    if !has_spatial {
+        let indexing = transforms.iter().find_map(|t| match t {
+            Transform::Indexing { size, table } => Some((*size, table.as_slice())),
+            _ => None,
+        });
+        let sub_green_pos = transforms.iter().position(|t| matches!(t, Transform::SubtractGreen));
+        let idx_pos = transforms.iter().position(|t| matches!(t, Transform::Indexing { .. }));
+        let sub_green_after_indexing = match (sub_green_pos, idx_pos) {
+            (Some(sg), Some(ix)) => sg < ix,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        for (ri, &y) in grid.rows.iter().enumerate() {
+            for (ci, &x) in grid.columns.iter().enumerate() {
+                let mut px = if let Some((size, table)) = indexing {
+                    let bits = match size {
+                        0..=2 => 3,
+                        3..=4 => 2,
+                        5..=16 => 1,
+                        _ => 0,
+                    };
+                    let per = 1usize << bits;
+                    let index_bits = 8 >> bits;
+                    let packed = data[(y * w + (x >> bits)) * 4 + 1];
+                    let k = if bits == 0 {
+                        packed
+                    } else {
+                        (packed >> ((x % per) * index_bits)) & ((1u8 << index_bits) - 1)
+                    } as usize;
+                    if k < size {
+                        [table[k * 4], table[k * 4 + 1], table[k * 4 + 2], table[k * 4 + 3]]
+                    } else {
+                        [0, 0, 0, 0]
+                    }
+                } else {
+                    let at = (y * w + x) * 4;
+                    [data[at], data[at + 1], data[at + 2], data[at + 3]]
+                };
+                if sub_green_after_indexing {
+                    px[0] = px[0].wrapping_add(px[1]);
+                    px[2] = px[2].wrapping_add(px[1]);
+                }
+                let at = ri * out_stride + ci * bpp;
+                out[at..at + bpp].copy_from_slice(&px[..bpp]);
+            }
+        }
+        return Ok(());
+    }
+
+    for t in transforms.iter().rev() {
+        match t {
+            Transform::Predictor { bits, data: modes } => predict(&mut data, w, h, *bits, modes),
+            Transform::Color { bits, data: deltas } => {
+                let bw = subsample(w as u32, *bits) as usize;
+                for y in 0..h {
+                    for x in 0..w {
+                        let m = &deltas[((y >> bits) * bw + (x >> bits)) * 4..];
+                        let (red_to_blue, green_to_blue, green_to_red) = (m[0] as i8, m[1] as i8, m[2] as i8);
+                        let p = &mut data[(y * w + x) * 4..(y * w + x) * 4 + 4];
+                        let green = p[1] as i8;
+                        let delta = |t: i8, c: i8| ((i32::from(t) * i32::from(c)) as u32 >> 5) as u8;
+                        let red = p[0].wrapping_add(delta(green_to_red, green));
+                        let blue = p[2]
+                            .wrapping_add(delta(green_to_blue, green))
+                            .wrapping_add(delta(red_to_blue, red as i8));
+                        p[0] = red;
+                        p[2] = blue;
+                    }
+                }
+            }
+            Transform::SubtractGreen => {
+                for p in data.as_chunks_mut::<4>().0 {
+                    p[0] = p[0].wrapping_add(p[1]);
+                    p[2] = p[2].wrapping_add(p[1]);
+                }
+            }
+            Transform::Indexing { size, table } => {
+                let full_bytes = (width as u64).saturating_mul(h as u64).saturating_mul(4);
+                if full_bytes > limits.max_alloc {
+                    return Err(Error::LimitExceeded("VP8L image"));
+                }
+                let bits = match size {
+                    0..=2 => 3,
+                    3..=4 => 2,
+                    5..=16 => 1,
+                    _ => 0,
+                };
+                let full = width as usize;
+                let mut out_full = vec![0u8; full * h * 4];
+                let per = 1usize << bits;
+                let index_bits = 8 >> bits;
+                for y in 0..h {
+                    for x in 0..full {
+                        let packed = data[(y * w + (x >> bits)) * 4 + 1];
+                        let k = if bits == 0 {
+                            packed
+                        } else {
+                            (packed >> ((x % per) * index_bits)) & ((1u8 << index_bits) - 1)
+                        };
+                        let k = usize::from(k);
+                        if k < *size {
+                            out_full[(y * full + x) * 4..(y * full + x) * 4 + 4]
+                                .copy_from_slice(&table[k * 4..k * 4 + 4]);
+                        }
+                    }
+                }
+                data = out_full;
+                w = full;
+            }
+        }
+    }
+    for (ri, &y) in grid.rows.iter().enumerate() {
+        for (ci, &x) in grid.columns.iter().enumerate() {
+            let src = (y * w + x) * 4;
+            let dst = ri * out_stride + ci * bpp;
+            out[dst..dst + bpp].copy_from_slice(&data[src..src + bpp]);
+        }
+    }
+    Ok(())
 }
 
 fn vp8l_frame(r: &mut Bits<'_>, width: u32, height: u32, limits: &Limits) -> Result<Vec<u8>> {
@@ -1024,5 +1524,94 @@ fn predict(data: &mut [u8], w: usize, h: usize, bits: u32, modes: &[u8]) {
                 data[at + c] = data[at + c].wrapping_add(p);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_samples_matches_decode_on_lossless_webp() {
+        for (w, h, has_alpha) in [(37u32, 23u32, false), (29, 19, true)] {
+            let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
+            for y in 0..h {
+                for x in 0..w {
+                    rgba.extend_from_slice(&[
+                        ((x * 19 + y * 3) % 256) as u8,
+                        ((y * 29 + x * 7) % 256) as u8,
+                        (((x ^ y) * 11) % 256) as u8,
+                        if has_alpha { ((x + y * 5) % 256) as u8 } else { 255 },
+                    ]);
+                }
+            }
+            let dyn_img = if has_alpha {
+                image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, rgba).unwrap())
+            } else {
+                let rgb: Vec<u8> = rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|p| [p[0], p[1], p[2]])
+                    .collect();
+                image::DynamicImage::ImageRgb8(image::RgbImage::from_raw(w, h, rgb).unwrap())
+            };
+            let mut webp = Vec::new();
+            dyn_img
+                .write_to(&mut std::io::Cursor::new(&mut webp), image::ImageFormat::WebP)
+                .unwrap();
+
+            let full = decode(&webp, &Limits::default()).unwrap();
+            let cols: Vec<usize> = (0..9).map(|i| i * w as usize / 9).collect();
+            let rows: Vec<usize> = (0..8).map(|i| i * h as usize / 8).collect();
+            let sampled = decode_samples(&webp, &Limits::default(), &cols, &rows).unwrap();
+            assert_eq!(sampled.layout(), full.layout());
+            for (r, &y) in rows.iter().enumerate() {
+                for (c, &x) in cols.iter().enumerate() {
+                    assert_eq!(sampled.pixel(c as u32, r as u32), full.pixel(x as u32, y as u32));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn over_50mp_webp_header_refuses_before_allocating() {
+        // VP8L header with width=10_000, height=6_000 (60 MP)
+        let w_minus_1 = 9_999u32;
+        let h_minus_1 = 5_999u32;
+        let packed = w_minus_1 | (h_minus_1 << 14);
+        let mut vp8l = vec![0x2F];
+        vp8l.extend_from_slice(&packed.to_le_bytes());
+        vp8l.extend_from_slice(&[0u8; 8]);
+        let mut riff = Vec::new();
+        riff.extend_from_slice(b"RIFF");
+        riff.extend_from_slice(&((4 + 8 + vp8l.len()) as u32).to_le_bytes());
+        riff.extend_from_slice(b"WEBP");
+        riff.extend_from_slice(b"VP8L");
+        riff.extend_from_slice(&(vp8l.len() as u32).to_le_bytes());
+        riff.extend_from_slice(&vp8l);
+
+        let cap_50mp = Limits {
+            max_pixels: 50_000_000,
+            ..Limits::default()
+        };
+        assert_eq!(
+            decode(&riff, &cap_50mp).err(),
+            Some(Error::LimitExceeded("image pixel count"))
+        );
+        assert_eq!(
+            decode_samples(&riff, &cap_50mp, &[0], &[0]).err(),
+            Some(Error::LimitExceeded("image pixel count"))
+        );
+
+        let tight_alloc = Limits {
+            max_pixels: 128_000_000,
+            max_alloc: 16 * 1024 * 1024,
+            ..Limits::default()
+        };
+        assert!(matches!(
+            decode_samples(&riff, &tight_alloc, &[0], &[0]),
+            Err(Error::LimitExceeded(_) | Error::Truncated | Error::Invalid(_))
+        ));
     }
 }
