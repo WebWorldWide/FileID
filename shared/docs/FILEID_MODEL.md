@@ -1,6 +1,29 @@
 # FileID model pilot
 
-This is a development plan. The current app keeps its existing defaults. The six TRAIN tasks in the [production plan](../../design-preview/production.html) track the decision from base model through release.
+An experimental text adapter has been trained and evaluated locally. The app keeps its existing defaults. The TRAIN tasks in the [production plan](../../design-preview/production.html) track the decision from base model through release.
+
+## First training results
+
+The [pilot](../scripts/training/fileid_pilot.py) trains a low-rank update to the final MLP down projection of Qwen3 0.6B. It scores four possible tokens for a file-selection question. Three represent the listed files and one means there is no unique match. The rest of the model stays frozen. No personal files, prompts, scans or model-generated captions were used in training or evaluation.
+
+| Run | Train | Validation | Test | Unmodified base | With adapter |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Rank 8 | 192 | 64 | 96 | 19/96 | 51/96 |
+| Rank 32 | 1,280 | 128 | 192 | 43/192 | 123/192 |
+
+The expanded trial achieved 64.1% on a fresh test set. The photo, audio, largest-file and newest-file tasks scored 37, 31, 27 and 28 out of 48 respectively. Each task balances all four answers. Uniform guessing would average 25%. The expansion used the same task templates with different names for validation and test. Changing the test set means the difference between the two rows is not a controlled estimate of the benefit of rank or data size. This is a constrained text task. It does not establish visual understanding, general chat quality or suitability for automated actions.
+
+Validation loss selected epoch 25 in the expanded trial. The final replay loaded the saved weights, merged the update into the frozen layer in memory and reproduced every per-task count. Adapter SHA-256 was `5687cc8b2aa97b416132b27e2611ab9a574d98250c79270c6c608a14f80fb338`. No weights are included in the repository or application. The adapter format is experimental.
+
+To reproduce the experiment, place only the nine files specified by `PINS` from the [original checkpoint](https://huggingface.co/Qwen/Qwen3-0.6B/tree/c1899de289a04d12100db370d81485cdf75e47ca) in a development directory. The tested environment used Python 3.14, CPU PyTorch 2.12.1, Transformers 5.13.0 and safetensors. The scripts disable remote model code and use local weights. Outputs require a new directory. Seed 319 and six CPU threads were used. Numerical results may vary across builds.
+
+```sh
+python -B shared/scripts/training/test_fileid_pilot.py
+python -B shared/scripts/training/fileid_pilot.py /local/base /local/trial --expanded
+python -B shared/scripts/training/verify_pilot.py /local/base /local/trial
+```
+
+Before further selection, add new question forms, file types and independent source groups. Compare against deterministic metadata rules and strong stock candidates. Leave operations that have exact metadata answers to deterministic code in production.
 
 ## 1. Choose the base and document rights
 

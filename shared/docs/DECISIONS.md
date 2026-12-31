@@ -6363,3 +6363,7 @@ Validate bundled model files against the registry. Keep downloads and mutable st
 ## 2026-12-31 — Model selection
 
 Compare exact answers within a fixed task, model revision and hardware configuration. Keep throughput separate from quality and give equal scores equal rank. Public synthetic probes are for development. A [FileID model](FILEID_MODEL.md) needs independent holdout evidence and documented rights before becoming a default. Keep the training environment outside the app.
+
+## 2026-12-31 — Training and library review
+
+Keep the experimental text adapter outside app packages. Use disjoint generated examples for pilot training and replay. Never ingest the review catalog or its private media into training. A tag shared across vision models is a review suggestion. Preserve disagreements and keep labels in the catalog, with source files unchanged.

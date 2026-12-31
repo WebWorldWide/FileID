@@ -234,3 +234,14 @@ code {min-height:0;font:14px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
 .accuracy-board p {max-width:76ch;line-height:1.5}
 .accuracy-board .subject small {line-height:1.55}
 .earlier summary {cursor:pointer;padding:16px 0;color:var(--dim);border-top:1px solid var(--line)}
+
+.field-report {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:clamp(20px,4vw,60px);padding:22px 0;margin:0 0 28px;border-block:1px solid var(--line)}
+.field-report section {min-width:0}
+.field-report .run-title span,.field-report .run-title time,.field-report p,.field-facts {color:var(--dim);font-size:13px;line-height:1.5}
+.field-number {font:400 clamp(38px,4vw,52px)/1.2 "Instrument Serif",Georgia,serif;margin-top:10px}
+.field-number small {font:400 15px/1.4 Archivo,sans-serif;color:var(--dim)}
+.field-report progress {width:100%;height:6px;margin:12px 0}
+.field-facts {display:flex;flex-wrap:wrap;gap:5px 18px}
+.field-facts b {color:var(--gold);font-size:16px}
+.field-report p {margin:10px 0 0}
+.field-report a {display:inline-block;margin-top:10px;color:var(--gold);font-size:14px}

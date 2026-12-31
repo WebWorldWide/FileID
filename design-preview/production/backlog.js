@@ -91,6 +91,7 @@ window.backlog = [
   {
     "name":"Train a FileID model","icon":9,"source":"shared/docs/FILEID_MODEL.md",
     "items":[
+      ["TRAIN-00","Test whether a small adapter can learn file selection","Desktop","Important","Use a pinned checkpoint and only generated file metadata. Compare frozen baseline and adapter on unseen filenames with the same constrained answer choices. Record validation selection, per-task results and weight hashes. Keep the experimental adapter separate from FileID defaults.","BASE-02"],
       ["TRAIN-01","Choose a base model we can adapt and distribute","All platforms","Important","Compare the unmodified text and vision baselines. Pin the original training checkpoint, tokenizer, projector, model card and license evidence. Review adaptation, distribution, attribution and any additional terms for each component.","BASE-02"],
       ["TRAIN-02","Build a consented training set and a private holdout","All platforms","Important","Use generated or expressly licensed examples. Track provenance and permitted use, remove sensitive metadata and split by source group before augmentation. Keep personal libraries, public probes and all evaluation fixtures out of training.","TRAIN-01"],
       ["TRAIN-03","Train a small FileID adapter on Relay","All platforms","Important","Run a reproducible low-rank fine-tuning pilot. Record seeds, data and base revisions, training cost, memory, loss and checkpoint hashes. Keep training tools outside the downloadable app.","TRAIN-02"],

@@ -100,8 +100,32 @@ function taskBody() {
   }).join("") || `<div class="empty"><h3>No matching tasks</h3><p>${tab==="running"&&state.mode==="pending"?"Work starts after your go-ahead in Codex.":"Try a different workstream or filter."}</p>${button("clear","Show all tasks","secondary")}</div>`;
 }
 
+function fieldReport() {
+  const scan=state.scanReport, trial=state.trainingReport, analysis=state.libraryAnalysis;
+  if(!scan && !trial) return "";
+  const n=value=>Number(value).toLocaleString();
+  const metric=(value,label)=>`<span><b>${n(value)}</b> ${label}</span>`;
+  const stamp=scan?new Date(scan.at*1000):null;
+  const ratio=scan && scan.total ? Math.min(100,100*scan.processed/scan.total).toFixed(1) : 0;
+  return `<div class="field-report">${scan?`<section>
+    <div class="run-title"><strong>Library scan</strong><time>${esc(dateText(stamp))}</time></div>
+    <div class="field-number">${n(scan.processed)} <small>of ${n(scan.total)} selected · ${ratio}%</small></div>
+    <progress aria-label="Files processed" value="${Number(scan.processed)}" max="${Number(scan.total)}"></progress>
+    <div class="field-facts">${metric(scan.inventory,"inventoried")}${metric(scan.tagged,"tagged")}${metric(scan.failed,"failed")}</div>
+    <p>Includes hidden files in the inventory. FileID filters each scan separately. Failed files count toward processed.</p>
+    ${analysis ? `<p>Visual analysis · ${n(analysis.captioned)} of ${n(analysis.total)} eligible files have descriptions · ${esc(dateText(analysis.at*1000))}</p>` : ""}
+    <p>${n(scan.sample)} review images · ${n(scan.captions)} captions · ${n(scan.disagree)} without a shared model tag</p>
+    </section>`:""}
+    ${trial?`<section><div class="run-title"><strong>FileID adapter</strong><span>Text pilot</span></div>
+    <div class="field-number">${n(trial.adapted)} <small>of ${n(trial.total)} correct</small></div>
+    <progress aria-label="Correct file choices" value="${Number(trial.adapted)}" max="${Number(trial.total)}"></progress>
+    <div class="field-facts">${metric(trial.base,"base correct")}${metric(trial.train,"training examples")}</div>
+    <p>Generated file questions with four answer choices. No personal files in training.</p>
+    <a href="../shared/docs/FILEID_MODEL.md">Training plan ↗</a></section>`:""}</div>`;
+}
+
 function renderTasks() {
-  area.innerHTML = `<div class="board">${sidebar()}<div class="main-list">
+  area.innerHTML = `<div id="field-report">${fieldReport()}</div><div class="board">${sidebar()}<div class="main-list">
     <div class="toolbar">${search("Search tasks",query)}
       <select aria-label="Platform" id="platform">${options([["","All platforms"], ...["macOS","Windows","Linux","CLI & TUI"].map(p=>[p,p])],platform)}</select>
       <select aria-label="Priority" id="priority">${options([["","All priorities"], ...["Required","Important","Later"].map(p=>[p,p])],priority)}</select>
@@ -494,6 +518,7 @@ window.planUpdate = data => {
     if (state.accuracyResults?.length || state.textResults?.length) labTab="accuracy";
     return render();
   }
+  if(page==="tasks" && $("#field-report")) $("#field-report").innerHTML=fieldReport();
   if(page==="models" && $("#local-summary")) $("#local-summary").innerHTML=localSummary();
   if(!logChanged && !inventoryChanged && !testsChanged && !accuracyChanged) return;
   hero();

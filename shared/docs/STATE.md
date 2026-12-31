@@ -1,5 +1,11 @@
 # FileID — State
 
+## 2026-12-31 — Local training pilot and drive protection
+
+The [FileID text pilot](FILEID_MODEL.md) trains and replays a low-rank adapter using generated questions. The larger experiment scored 123/192 on held-out names. It remains separate from the app and the model default. The production dashboard shows aggregate scan coverage and pilot results when present. The shared catalog now has 320 candidates, including the pinned Inkling 2 Mini GGUF and projector. The initial short-answer run returned 22 blanks in 24 attempts. Avoid recommending this conversion for short prompts until a compatible configuration is verified.
+
+The Windows engine now honors the protected volume name as well as volume flags. An isolated catalog reported all four test roots read-only. The updated in-process WSL and Windows release binaries passed the binary privacy scan.
+
 ## 2026-12-31 — Model coverage and accuracy
 
 The [model lab](../../design-preview/production.html#models) now includes 319 shared catalog entries and 214 Apple entries, with overlap. Eight new GGUF candidates have pinned builds. The lab separates CPU file questions from a second, stricter vision test. Windows checks for a dedicated NPU through DXCore. Presence does not demonstrate inference support. The [FileID model pilot](FILEID_MODEL.md) records the training and evaluation work still needed before a default can change.

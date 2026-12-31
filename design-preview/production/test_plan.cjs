@@ -62,4 +62,8 @@ assert.match(element("#candidates").innerHTML,/data-/);
 context.location.hash = "#tasks";
 vm.runInContext("render()",context);
 assert.match(element("#workspace").innerHTML,/Train a FileID model/);
+context.planUpdate({...first,version:3,scanReport:{inventory:12,processed:7,total:10,tagged:5,failed:1,
+  sample:4,captions:12,disagree:2,at:100},trainingReport:{base:3,adapted:7,total:8,train:16}});
+assert.match(element("#field-report").innerHTML,/70.0%/);
+assert.match(element("#field-report").innerHTML,/FileID adapter/);
 console.log("Dashboard ranking, refresh, escaping, navigation and training tasks passed.");
