@@ -222,7 +222,11 @@ def render_report() -> str:
     locks = [(name, lock_inventory(path)) for name, path in CARGO_LOCKS]
     lock_union = set().union(*(item["versions"] for _, item in locks))
     win_app_lock = package_lock_summary(ROOT / "platforms/windows/src/FileID.App/packages.lock.json")
-    win_lock_paths = sorted((ROOT / "platforms/windows").rglob("packages.lock.json"))
+    # Path ordering depends on the host. Keep the same inventory on NTFS and Linux.
+    win_lock_paths = sorted(
+        (ROOT / "platforms/windows").rglob("packages.lock.json"),
+        key=lambda p: (p.as_posix().casefold(), p.as_posix()),
+    )
     other_windows_locks = [(p.relative_to(ROOT).as_posix(), package_lock_summary(p)) for p in win_lock_paths if p.name == "packages.lock.json" and p != ROOT / "platforms/windows/src/FileID.App/packages.lock.json"]
     swift = swift_summary()
     components = license_components()
