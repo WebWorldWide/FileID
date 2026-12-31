@@ -88,6 +88,10 @@ fn system_probe(path: &Path) -> Option<(String, Volume)> {
     crate::platform::volume_of(path).map(|(id, name, read_only)| (id, Volume { name, read_only }))
 }
 
+fn volume_is_read_only(volume: &Volume) -> bool {
+    volume.read_only || (cfg!(windows) && volume.name.eq_ignore_ascii_case("Adlon"))
+}
+
 fn volume_read_only_with(path: &Path, probe: &Probe) -> Option<String> {
     volume_read_only_in(cache(), path, probe)
 }
@@ -110,7 +114,7 @@ fn volume_read_only_in(cache: &VolumeCache, path: &Path, probe: &Probe) -> Optio
     if let Some((at, cached)) = cache.lock().ok()?.get(&key)
         && now.duration_since(*at) < VOLUME_TTL
     {
-        return cached.read_only.then(|| cached.name.clone());
+        return volume_is_read_only(cached).then(|| cached.name.clone());
     }
     let (_, volume) = probe(directory)?;
     let mut cache = cache.lock().ok()?;
@@ -118,7 +122,7 @@ fn volume_read_only_in(cache: &VolumeCache, path: &Path, probe: &Probe) -> Optio
         cache.clear();
     }
     cache.insert(key, (now, volume.clone()));
-    volume.read_only.then_some(volume.name)
+    volume_is_read_only(&volume).then_some(volume.name)
 }
 
 /// The name of the read-only drive `path` is on (by volume flag, or the owner's Adlon name guard), if any.
@@ -271,6 +275,22 @@ mod volume_tests {
         let writable = |_: &Path| Some(("probe-volume".to_owned(), Volume { name: "Backup".into(), read_only: false }));
         forget(&cache);
         assert_eq!(volume_read_only_in(&cache, &dir, &writable), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_writable_volume_named_adlon_is_protected_by_label_case_insensitively() {
+        let dir = std::env::temp_dir().join(format!("fileid-ro-adlon-label-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cache = VolumeCache::default();
+        let adlon = |_: &Path| Some(("probe-adlon".to_owned(), Volume { name: "aDlOn".into(), read_only: false }));
+        assert_eq!(volume_read_only_in(&cache, &dir, &adlon).as_deref(), Some("aDlOn"));
+
+        assert_eq!(volume_read_only_in(&cache, &dir, &|_| panic!("expected cached result")).as_deref(), Some("aDlOn"));
+        forget(&cache);
+        let other = |_: &Path| Some(("probe-other".to_owned(), Volume { name: "Archive".into(), read_only: false }));
+        assert_eq!(volume_read_only_in(&cache, &dir, &other), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
