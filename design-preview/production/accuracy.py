@@ -104,7 +104,16 @@ def files(root, item):
     return paths
 
 
+def protocol(extended):
+    template = {"enable_thinking": False}
+    if extended:
+        template["reasoning_effort"] = "none"
+    return ("fileid-vision-v3-512" if extended else "fileid-vision-v3",
+            {"max_tokens": 512 if extended else 64, "chat_template_kwargs": template})
+
+
 def measure(args, item, probes):
+    suite, settings = protocol(args.extended)
     paths = files(args.directory, item)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -151,8 +160,7 @@ def measure(args, item, probes):
             url = "data:image/png;base64," + base64.b64encode(image).decode()
             content = [{"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": prompt}]
             reply = call("v1/chat/completions", {"messages": [{"role": "user", "content": content}],
-                                                "temperature": 0, "seed": 17, "cache_prompt": False, "max_tokens": 64,
-                                                "chat_template_kwargs": {"enable_thinking": False}})
+                                                "temperature": 0, "seed": 17, "cache_prompt": False, **settings})
             answer = reply["choices"][0]["message"]["content"]
             if args.show_answers:
                 print(json.dumps([group, expected, answer]), flush=True)
@@ -169,7 +177,7 @@ def measure(args, item, probes):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
-    return dict(model=item["id"], revision=item["revision"], suite="fileid-vision-v3", exact=exact, blank=blank,
+    return dict(model=item["id"], revision=item["revision"], suite=suite, exact=exact, blank=blank,
                 device=args.device, hardware=args.hardware, runtime="llama.cpp", groups=counts,
                 correct=sum(x[0] for x in counts.values()), total=len(probes),
                 measuredAt=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
@@ -181,6 +189,7 @@ def main():
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--device", required=True, help="Device from --list-devices or none for CPU")
     parser.add_argument("--hardware", required=True, help="Public hardware label for this run")
+    parser.add_argument("--extended", action="store_true", help="Run separate 512-token test with minimum reasoning")
     parser.add_argument("--show-answers", action="store_true", help="Print synthetic answers to the console")
     parser.add_argument("models", nargs="+")
     args = parser.parse_args()
@@ -206,12 +215,12 @@ def main():
             failed = True
             with track.change() as state:
                 state["accuracyRun"].update(testing=None, finished=index + 1, at=int(time.time()))
-                track.log(state, "", "test", f"Vision accuracy failed · {key} · no score", "Model lab", batch)
+                track.log(state, "", "test", f"Vision accuracy ({'512' if args.extended else '64'} tokens) failed · {key} · no score", "Model lab", batch)
             continue
         with track.change() as state:
             state["accuracyRun"].update(testing=None, finished=index + 1, at=int(time.time()))
             state.setdefault("accuracyResults", []).append(dict(**row, batch=batch))
-            track.log(state, "", "test", f"Vision accuracy · {key} · {row['correct']}/{row['total']}", "Model lab", batch)
+            track.log(state, "", "test", f"Vision accuracy ({'512' if args.extended else '64'} tokens) · {key} · {row['correct']}/{row['total']}", "Model lab", batch)
         print(json.dumps(row), flush=True)
     return int(failed)
 

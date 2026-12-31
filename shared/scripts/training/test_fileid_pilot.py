@@ -7,7 +7,9 @@ import unittest
 from unittest.mock import patch
 
 import fileid_pilot as pilot
+import intent
 from verify_pilot import held_out
+from transfer import challenge, rules
 
 
 class PilotTests(unittest.TestCase):
@@ -28,6 +30,29 @@ class PilotTests(unittest.TestCase):
         for expanded, split in ((False, "2"), (True, "4")):
             with self.assertRaisesRegex(ValueError, "Held-out"):
                 held_out({"expanded": expanded, "split_hashes": {split: "bad"}})
+
+    def test_intent_groups_are_balanced_and_disjoint(self):
+        seen = set()
+        for split, expected in enumerate((48, 8, 10)):
+            rows = intent.examples(split)
+            self.assertEqual(len(rows), 5 * expected)
+            self.assertEqual(Counter(label for _, _, label in rows), Counter(dict.fromkeys(range(5), expected)))
+            queries = {query for group in intent.GROUPS[split] for query in group.split("|")}
+            self.assertTrue(queries.isdisjoint(seen))
+            seen.update(queries)
+            for task, prompt, label in rows:
+                self.assertEqual(task, intent.TASKS[label])
+                self.assertTrue(prompt.startswith(intent.INSTRUCTION))
+
+    def test_unseen_formats_and_ties(self):
+        rows = challenge()
+        self.assertEqual(len(rows), 96)
+        self.assertEqual(Counter((task, key) for task, _, key in rows),
+                         Counter({(task, key):6 for task in pilot.TASKS for key in range(4)}))
+        self.assertEqual(rules("largest", ["a | 101 KiB", "b | 101 KiB", "c | 99 KiB"]), 3)
+        self.assertEqual(rules("photo", ["one.heic", "two.md", "three.TIFF"]), 3)
+        self.assertEqual(rules("audio", ["one.heic", "two.md", "three.AAC"]), 2)
+        self.assertEqual(rules("newest", ["x | 2020-05-12", "y | 2019-05-12", "z | 2018-05-12"]), 0)
 
     def test_answer_keys(self):
         for task, prompt, label in pilot.examples(0, 20):

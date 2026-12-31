@@ -59,6 +59,8 @@ python3 -B design-preview/production/text_bench.py --runner /path/to/llama-compl
 
 Vision expects `catalog-<id>/model.gguf` and `mmproj.gguf` in the same directory. Use `none` for CPU or a device from the runner's `--list-devices`. A temporary, authenticated loopback server runs one model at a time. The tool terminates its own process after use. The v3 test uses generated images, seed 17, temperature zero, 64 output tokens and a request to disable reasoning. It checks four grid counts, four positions, four structured counts, four presence answers and eight four-digit transcriptions. A terminal period on a word and a single Markdown fence around the right JSON object are allowed in the answer score. The exact score rejects both. Both require correct values, preserve leading zeros and reject extra keys. Blank answers count as misses. Use `--show-answers` to inspect synthetic responses on the console.
 
+For models that spend the short limit on reasoning, add `--extended`. This keeps the 24 questions unchanged and requests 512 tokens with `reasoning_effort=none` and `enable_thinking=false`. A template can ignore those hints. The dashboard ranks the extended run separately. This benchmark does not change app settings.
+
 The CPU test expects `<id>.gguf` in its text directory. It uses four threads and a new process per question. Its timing includes startup. Neither suite is a training set. See the [model pilot](../../shared/docs/FILEID_MODEL.md) for independent evaluation criteria.
 
 ## Maintenance

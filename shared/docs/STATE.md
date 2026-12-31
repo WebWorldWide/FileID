@@ -2,7 +2,7 @@
 
 ## 2026-12-31 — Local training pilot and drive protection
 
-The [FileID text pilot](FILEID_MODEL.md) trains and replays a low-rank adapter using generated questions. The larger experiment scored 123/192 on held-out names. It remains separate from the app and the model default. The production dashboard shows aggregate scan coverage and pilot results when present. The shared catalog now has 320 candidates, including the pinned Inkling 2 Mini GGUF and projector. The initial short-answer run returned 22 blanks in 24 attempts. Avoid recommending this conversion for short prompts until a compatible configuration is verified.
+The [FileID text pilot](FILEID_MODEL.md) trains and replays a low-rank adapter using generated questions. The larger experiment scored 123/192 on held-out names but only 31/96 on unrelated templates, behind the unmodified model at 33/96. An independent search intent pilot scored 41/50 compared with 26/50 for the base. It remains separate from the app and the model default. The production dashboard shows aggregate scan coverage and pilot results when present. The shared catalog now has 320 candidates, including the pinned Inkling 2 Mini GGUF and projector. The initial short-answer run returned 22 blanks in 24 attempts. Avoid recommending this conversion for short prompts until a compatible configuration is verified.
 
 The Windows engine now honors the protected volume name as well as volume flags. An isolated catalog reported all four test roots read-only. The updated in-process WSL and Windows release binaries passed the binary privacy scan.
 

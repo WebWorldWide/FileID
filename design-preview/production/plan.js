@@ -102,6 +102,7 @@ function taskBody() {
 
 function fieldReport() {
   const scan=state.scanReport, trial=state.trainingReport, analysis=state.libraryAnalysis;
+  const transfer=state.transferReport, intent=state.intentReport;
   if(!scan && !trial) return "";
   const n=value=>Number(value).toLocaleString();
   const metric=(value,label)=>`<span><b>${n(value)}</b> ${label}</span>`;
@@ -121,6 +122,8 @@ function fieldReport() {
     <progress aria-label="Correct file choices" value="${Number(trial.adapted)}" max="${Number(trial.total)}"></progress>
     <div class="field-facts">${metric(trial.base,"base correct")}${metric(trial.train,"training examples")}</div>
     <p>Generated file questions with four answer choices. No personal files in training.</p>
+    ${transfer ? `<p>New wording and formats · adapter ${n(transfer.adapted)}/${n(transfer.total)}, base ${n(transfer.base)}/${n(transfer.total)}, rules given the task ${n(transfer.rules)}/${n(transfer.total)}.</p>` : ""}
+    ${intent ? `<p>Search intent · adapter ${n(intent.adapted)}/${n(intent.total)}, base ${n(intent.base)}/${n(intent.total)}. Experimental only.</p>` : ""}
     <a href="../shared/docs/FILEID_MODEL.md">Training plan ↗</a></section>`:""}</div>`;
 }
 
@@ -286,7 +289,7 @@ function accuracyPanel() {
   const labels=accuracyLabels;
   function board(rows, suite, title, explanation) {
     const groups = new Map();
-    const by = suite==="fileid-vision-v3"?accuracyMetric:"correct";
+    const by = suite.startsWith("fileid-vision-v3")?accuracyMetric:"correct";
     const value = row => by==="correct" || by==="exact" ? [row[by],row.total] : row.groups?.[by] || [];
     for (const row of rows || []) {
       if (row.suite!==suite || candidates.get(row.model)?.revision!==row.revision || !Number.isInteger(row.correct)
@@ -320,7 +323,10 @@ function accuracyPanel() {
       }).join("") || (memoryLimit ? '<p>No measured models fit this estimate. Try a larger memory budget.</p>' : '<p>No completed tests for the current catalog.</p>')) + '</section>';
   }
   return '<p>Latest score per model revision and configuration. Ties share a rank. Model memory estimates exclude the OS and other apps. These are synthetic checks. Real photo and document quality still need independent evaluation.</p>' +
-    board(state.accuracyResults,"fileid-vision-v3","Vision accuracy · "+labels[accuracyMetric],"24 questions on generated images. Word answers can end in a period. Correct JSON can have a code fence. Exact format allows neither.") +
+    board(state.accuracyResults,"fileid-vision-v3","Vision accuracy · "+labels[accuracyMetric],"24 questions on generated images with a 64-token limit. Word answers can end in a period. Correct JSON can have a code fence. Exact format allows neither.") +
+    (state.accuracyResults?.some(r=>r.suite==="fileid-vision-v3-512") ?
+      board(state.accuracyResults,"fileid-vision-v3-512","Extended vision test · "+labels[accuracyMetric],
+        "Same 24 questions with a 512-token limit and minimum reasoning requested. Scores are separate from the 64-token test.") : "") +
     board(state.textResults,"fileid-text-v1","CPU file questions","Five exact filename or folder answers. Timing includes loading the model for each question.") +
     (state.accuracyResults?.some(r=>r.suite==="fileid-vision-v2") ?
       '<details class="earlier"><summary>Earlier vision scores · 32-token test</summary>' +

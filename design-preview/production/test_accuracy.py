@@ -11,6 +11,15 @@ import text_bench
 
 
 class AccuracyTests(unittest.TestCase):
+    def test_extended_protocol_cannot_replace_short_results(self):
+        short, normal = accuracy.protocol(False)
+        long, extended = accuracy.protocol(True)
+        self.assertEqual(short, "fileid-vision-v3")
+        self.assertEqual(long, "fileid-vision-v3-512")
+        self.assertEqual(normal, {"max_tokens":64, "chat_template_kwargs":{"enable_thinking":False}})
+        self.assertEqual(extended["max_tokens"], 512)
+        self.assertEqual(extended["chat_template_kwargs"]["reasoning_effort"], "none")
+
     def test_exact_answers(self):
         self.assertTrue(accuracy.score("  Blue\n", "blue"))
         self.assertFalse(accuracy.score("It is blue", "blue"))

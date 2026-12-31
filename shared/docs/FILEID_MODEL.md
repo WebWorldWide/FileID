@@ -23,7 +23,23 @@ python -B shared/scripts/training/fileid_pilot.py /local/base /local/trial --exp
 python -B shared/scripts/training/verify_pilot.py /local/base /local/trial
 ```
 
-Before further selection, add new question forms, file types and independent source groups. Compare against deterministic metadata rules and strong stock candidates. Leave operations that have exact metadata answers to deterministic code in production.
+## Transfer to new questions
+
+The [transfer test](../scripts/training/transfer.py) uses 96 new examples with different wording, separators, extensions, size ranges, dates, partial ties and multiple matches. On these questions the expanded adapter scored **31/96**, compared with **33/96** for its unmodified base. Metadata rules supplied with the task and structured fields scored **96/96**. Those rules have access to the intended operation and the extension lists used by the generator. That comparison shows why FileID should use code for exact operations. It does not measure natural language understanding by the rules. The adapter has not demonstrated a gain that carries over to this second set.
+
+## Search intent experiment
+
+A separate rank-8 adapter learns to identify one of five requests. The choices are image, audio, largest by bytes, most recently modified or unsupported. It never selects paths or performs actions. The [English requests](../scripts/training/intent.py) are hand-authored, with all variants of each request confined to a single split. The training set has 240 prompts derived from 60 requests. Validation uses 40 prompts derived from 20 more requests. The final evaluation uses 50 separate requests, ten per class.
+
+The unmodified checkpoint scored **26/50** and the adapter scored **41/50**. Scores were 8/10 for images, 9/10 for audio, 9/10 for largest, 8/10 for newest and 7/10 for unsupported or ambiguous requests. Missing three unsupported requests rules out trusting it to decide whether an operation is safe. In particular, language model output cannot authorize any file change. The chosen epoch was 16. Adapter SHA-256 was `4eb1fc72d38a4ddfa4dfde520aabf235b710f1b6256c5e315b06133647bebe07`.
+
+```sh
+python -B shared/scripts/training/verify_pilot.py /local/base /local/trial --transfer
+python -B shared/scripts/training/fileid_pilot.py /local/base /local/intent --intent
+python -B shared/scripts/training/verify_pilot.py /local/base /local/intent
+```
+
+Both sets are small development checks. Freeze a larger independently authored set for the next comparison. Include mixed requests, ambiguous dates, unsupported operations, negations and other languages. Compare against a simple keyword system as well as stock models, with separate reporting for incorrect acceptance of unsupported requests.
 
 ## 1. Choose the base and document rights
 

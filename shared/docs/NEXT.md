@@ -4,7 +4,7 @@ Short, current priorities only: open work, nothing else. History lives in `STATE
 
 ## FileID model pilot
 
-Compare the first adapter against deterministic metadata rules on unrelated templates. Check Inkling 2 Mini final-answer generation with a larger context and verified runtime settings. Complete [base checkpoint and data rights review](FILEID_MODEL.md), freeze an independent evaluation set and compare adapter quality against stock models per device tier. Verify NPU execution on compatible hardware before offering it as an inference option.
+Compare the search intent pilot with a keyword baseline and measure incorrect acceptance on independent requests. Evaluate Inkling 2 Mini on real review tasks before considering it as a default. Complete [base checkpoint and data rights review](FILEID_MODEL.md), freeze an independent evaluation set and compare adapter quality against stock models per device tier. Verify NPU execution on compatible hardware before offering it as an inference option.
 
 ## Windows handoff · 2026-12-31
 

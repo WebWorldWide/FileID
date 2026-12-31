@@ -85,8 +85,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--expanded", action="store_true", help="Use a larger training set and fresh name groups")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--intent", action="store_true", help="Classify search intent instead of choosing files")
+    mode.add_argument("--expanded", action="store_true", help="Use a larger training set and fresh name groups")
     args = parser.parse_args()
+    if args.intent:
+        import intent
+        choices, tasks = intent.CHOICES, intent.TASKS
+    else:
+        choices, tasks = CHOICES, TASKS
     verify(args.checkpoint)
     args.output.mkdir(parents=True, exist_ok=False)
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
@@ -102,7 +109,7 @@ def main():
                                               padding_side="left")
     model = AutoModelForCausalLM.from_pretrained(args.checkpoint, local_files_only=True, trust_remote_code=False,
                                                  use_safetensors=True, dtype=torch.float32).eval().requires_grad_(False)
-    ids = [tokenizer.encode(x, add_special_tokens=False) for x in CHOICES]
+    ids = [tokenizer.encode(x, add_special_tokens=False) for x in choices]
     if any(len(x) != 1 for x in ids):
         raise ValueError("Expected single-token choices")
     weights = model.lm_head.weight[[x[0] for x in ids]]
@@ -124,7 +131,7 @@ def main():
 
     @torch.no_grad()
     def prepare(split, count):
-        rows = examples(split, count)
+        rows = intent.examples(split) if args.intent else examples(split, count)
         fingerprints[split] = hashlib.sha256(json.dumps(rows).encode()).hexdigest()
         xs, residuals = [], []
         for i in range(0, len(rows), 8):
@@ -156,7 +163,7 @@ def main():
         scores = logits(data, adapted)
         hits = (scores.argmax(-1) == data[2]).tolist()
         return dict(correct=sum(hits), total=len(hits), loss=F.cross_entropy(scores, data[2]).item(),
-                    by_task={k: sum(v for t, v in zip(data[3], hits) if t == k) for k in TASKS})
+                    by_task={k: sum(v for t, v in zip(data[3], hits) if t == k) for k in tasks})
 
     history = []
     best = (float("inf"), 0, a.detach().clone(), b.detach().clone())
@@ -185,7 +192,7 @@ def main():
     prefix = f"model.layers.{len(model.model.layers)-1}.mlp.down_proj"
     save_file({prefix+".lora_A.weight": a.contiguous(), prefix+".lora_B.weight": b.contiguous()},
               str(path), metadata={"revision": REVISION, "scaling": "1"})
-    report = dict(base=BASE, revision=REVISION, rank=rank, scaling=1, target=prefix, seed=SEED, expanded=args.expanded,
+    report = dict(suite="intent-v1" if args.intent else "selection-v1", base=BASE, revision=REVISION, rank=rank, scaling=1, target=prefix, seed=SEED, expanded=args.expanded,
                   torch=torch.__version__, transformers=transformers.__version__, device="cpu", threads=6,
                   split_hashes=fingerprints, epochs=history, selected=epoch, sha256=digest(path),
                   seconds=round(time.monotonic()-started, 2), baseline=metrics(test, False), adapted=metrics(test, True))
