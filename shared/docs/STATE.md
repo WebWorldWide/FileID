@@ -1,5 +1,9 @@
 # FileID — State
 
+## 2026-12-31 — Browser facelift, production tracker and Windows handoff
+
+[Resume on Windows](../../design-preview/WINDOWS_HANDOFF.md). The [design language](DESIGN_LANGUAGE.md), browser previews and [production plan](../../design-preview/production.html) are based on the main tree at `f1b24adc7`. The 58-task plan starts pending with three evidence-backed entries. FileID's existing GGUF vision benchmark can consume eligible installed models through the local bridge. No real benchmark results were seeded. Native code, build scripts and release artifacts are unchanged.
+
 ## 2026-12-14 — Wave 2 polish, size & decode streaming: embedded catalog deflate (−478.8 KB `FileIDEngine`), >50 MP & hash-only BMP/TIFF/GIF/WebP/PNG streaming, large-library restructure & PDF inflate speedups, WinUI catalog badge (`agent/wave2-perf-size-polish`)
 
 - **Binary size & zero new dependencies (`build.rs`, `models/`, `commands/`).** Compressed embedded `shared/models/catalog.json` (`model-catalog` feature) and macOS `model-catalog.json` into `OUT_DIR` at compile time via a pure-Rust `build.rs` sharing `fileid_image::deflate` and inflated lazily at runtime with `fileid_zip::inflate`, deduplicated cold `sort_by`/helper monomorphizations across `commands/{catalog_names,catalog_take_suggestions,chat_facts,chat_intent,face_clustering,face_queues,face_review}.rs`, and kept `Cargo.lock` untouched (`101` third-party Rust crates, `4` Swift packages).

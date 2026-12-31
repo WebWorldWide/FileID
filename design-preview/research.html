@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>FileID · Design notes</title>
+  <link rel="stylesheet" href="base.css">
+  <style>
+    body { background: radial-gradient(ellipse 95% 480px at 2% -120px, #5a490c, transparent), #090909; color: #ece8ee; font-size: 16px; line-height: 1.6; }
+    main { width: min(860px, 89%); margin: 42px auto 90px; }
+    nav { display: flex; flex-wrap: wrap; gap: 18px; font-size: 14px; }
+    a { color: #ffcc00; text-underline-offset: 4px; }
+    h1, h2 { font: 400 clamp(45px, 6.5vw, 77px)/1.04 "Instrument Serif", Georgia, serif; letter-spacing: -.018em; margin: 50px 0 12px; }
+    h2 { font-size: 34px; margin-top: 0; }
+    header p { font-size: 19px; color: #ddd7df; max-width: 65ch; margin-bottom: 36px; }
+    section { display: grid; grid-template-columns: 29% minmax(0, 1fr); gap: 26px; padding: 27px 0; border-top: 1px solid #ffffff25; }
+    section p { margin: 0 0 12px; color: #d6d1da; }
+    section a { font-size: 14px; display: inline-block; margin-right: 14px; }
+    li { margin-bottom: 10px; }
+    ol { margin: 0; padding-left: 22px; }
+    @media(max-width: 650px) { section { display: block; } }
+  </style>
+</head>
+<body>
+<main>
+  <nav><a href="facelift.html">← Open facelift</a><a href="index.html">Current UI</a><a href="../shared/docs/DESIGN_LANGUAGE.md">Design language</a></nav>
+  <header>
+    <h1>Finding the right file <em>by feel</em></h1>
+    <p>Sometimes you remember the file name. Sometimes all you have is “the orange tent with the forest outside.” FileID should make both searches easy. The glow gives the library a familiar warmth while the files get most of the screen.</p>
+  </header>
+  <section>
+    <h2>One place to search</h2>
+    <div><p>The original has a global search field and a second file filter. For a query like “mountain,” it takes a moment to decide where to type. The new field filters as you type, within the location and type you picked. Chat has its own button. A result count reflects every change, and clearing the query keeps your filters.</p>
+      <p>Apple recommends immediate results when possible. GNOME calls for a dependable search path and equally usable ways to browse. The tradeoff is that this preview gives up a single combined search-and-chat command box.</p>
+      <a href="https://developer.apple.com/design/human-interface-guidelines/search-fields">Apple · Search fields</a>
+      <a href="https://developer.gnome.org/hig/patterns/nav/search.html">GNOME · Search</a>
+      <a href="https://www.nngroup.com/articles/ten-usability-heuristics/">NN/g · Usability heuristics</a>
+    </div>
+  </section>
+  <section>
+    <h2>Give every photo a useful size</h2>
+    <div><p>Apple Photos lets people vary the thumbnail size. Lightroom pairs a grid with a focused single-image view. FileID takes both ideas. You can scan a dense grid, enlarge thumbnails, or open one file with its neighbors in a filmstrip. The list view adds precise dates and file sizes.</p>
+      <p>Research on thumbnail recognition found that cropping around salient objects and faces can improve recognition. This prototype uses consistent crops and a full-frame preview. A native version could use FileID’s existing face positions to keep subjects visible. Check portrait and panoramic shots before choosing a permanent crop rule.</p>
+      <a href="https://support.apple.com/guide/photos/browse-your-photo-library-pht53854a251/mac">Apple Photos · Library views</a>
+      <a href="https://helpx.adobe.com/lightroom-classic/desktop/help/library-module-basic-workflow.html">Lightroom · Library workflow</a>
+      <a href="https://doi.org/10.1145/964696.964707">Suh et al. · Thumbnail cropping</a>
+    </div>
+  </section>
+  <section>
+    <h2>Keep your place</h2>
+    <div><p>The first redesign kept an inspector open and squeezed the grid even when you were still browsing. Now metadata opens with the file. Move with the arrow keys and press Escape to return to the item you reached. Click a tag like “Lake” to find related files. The filmstrip preserves the order of the filtered results.</p>
+      <p>The DynamicMaps study explored spatial browsing by similarity. It suggests a promising direction for exploring related images. FileID uses explicit tags here so that exploring a related set is a deliberate action and the grid stays predictable.</p>
+      <a href="https://www.nngroup.com/articles/progressive-disclosure/">NN/g · Progressive disclosure</a>
+      <a href="https://doi.org/10.1145/2702123.2702224">Kleiman et al. · DynamicMaps</a>
+      <a href="https://helpx.adobe.com/lightroom-classic/desktop/viewing-photos/browse-compare-photos.html">Lightroom · Browsing and comparing</a>
+    </div>
+  </section>
+  <section>
+    <h2>Keep common tools in reach</h2>
+    <div><p>FileID’s Browse, Analyze, and Act groups are visible together. You can spot Duplicates or Best Takes without remembering which mode hides them. The cost is a taller sidebar. It scrolls separately in short windows and slides away at narrow widths. Search, type filters, sorting, and layout stay near the collection.</p>
+      <a href="https://developer.apple.com/design/human-interface-guidelines/sidebars">Apple · Sidebars</a>
+      <a href="https://developer.gnome.org/hig/patterns/nav/sidebars.html">GNOME · Sidebars</a>
+      <a href="https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar">Windows · Command bars</a>
+      <a href="https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/listview-and-gridview">Windows · Lists and grids</a>
+    </div>
+  </section>
+  <section>
+    <h2>Make the lamp feel alive</h2>
+    <div><p>Six blurred pools of light drift behind the whole window. Static grain softens the gradients. Yellow and the sheen of the FileID logo appear again on the scan bar. Its label, file count and percentage tell you how far along it is, even with the lamp off.</p>
+      <p>Choose Full, Calm or Off in Settings. Reduced motion freezes the lamp. Reduced transparency removes it in supporting browsers. These choices let the library keep its personality without forcing movement during long sessions.</p>
+      <a href="https://www.nngroup.com/articles/theory-user-delight/">NN/g · User delight</a>
+      <a href="https://developer.apple.com/design/human-interface-guidelines/motion">Apple · Motion</a>
+      <a href="https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide">W3C · Pausing motion</a>
+      <a href="https://developer.apple.com/design/human-interface-guidelines/progress-indicators">Apple · Progress indicators</a>
+    </div>
+  </section>
+  <section>
+    <h2>Readable in the dark</h2>
+    <div><p>White labels and black surfaces keep file names legible. Yellow marks choices. The folded edge of each custom icon picks up the sheen of the logo. The Chat icon uses the question mark from the FileID mark. Instrument Serif gives titles a distinctive shape and Archivo carries the everyday controls. Settings offers larger text and higher contrast.</p>
+      <a href="https://m2.material.io/design/color/dark-theme.html">Material · Dark surfaces</a>
+      <a href="https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html">W3C · Text contrast</a>
+      <a href="https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html">W3C · Visible focus</a>
+      <a href="https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html">W3C · Target size</a>
+    </div>
+  </section>
+  <section>
+    <h2>What to test with people</h2>
+    <div><p>These are design hypotheses. For a fair timing comparison, use the same library in both versions and alternate which design people see first. The two browser demos currently have different sample sets.</p>
+      <ol>
+        <li>Find a photo from a description alone. Watch where the first click lands and count how often the search needs to be reformulated.</li>
+        <li>Compare three neighboring shots, save a favorite, and return to the same spot. Look for lost selections and unnecessary scrolling.</li>
+        <li>Open Best Takes. Explain why the shots are together, save two and undo. Check whether people expect any files to disappear.</li>
+      <li>Find the duplicates tool from a cold start. Check whether its location and the keep decision are clear.</li>
+        <li>Browse a large collection with the lamp on, then try Calm. Check caption readability, visual comfort, and how easily people can find the setting.</li>
+      </ol>
+    </div>
+  </section>
+  <nav><a href="facelift.html">Open facelift</a><a href="media/SOURCES.md">Photo sources</a><a href="media/LUCIDE-LICENSE.txt">Lucide icon credits</a></nav>
+</main>
+</body>
+</html>

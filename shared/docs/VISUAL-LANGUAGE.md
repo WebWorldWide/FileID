@@ -1,5 +1,7 @@
 # Visual language — palette, motion, materials
 
+For the browser facelift and proposed next version, see the [FileID design language](DESIGN_LANGUAGE.md). The native reference follows below.
+
 The macOS app is the canonical visual reference. Windows (WinUI 3) and the
 deferred Linux port are 1:1 visual reproductions, built on native primitives
 (no web tech). This file is the platform-neutral source of truth for the visual

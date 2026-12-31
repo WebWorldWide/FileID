@@ -2,6 +2,10 @@
 
 Short, current priorities only: open work, nothing else. History lives in `STATE.md` (newest first) and git; release gates live in `SHIP.md`; the feature ledger lives in `NEXT_VERSION.md`; model choices live in `MODELS.md`. When an item is finished and verified, delete it here.
 
+## Windows handoff · 2026-12-31
+
+Start with the [Windows resume guide](../../design-preview/WINDOWS_HANDOFF.md) and [production dashboard](../../design-preview/production.html). The preview is ready for review. After implementation approval, verify the workspace and capture a Windows baseline before porting the facelift. Keep the existing release checks below open until backed by current evidence.
+
 ## Priorities (2026-12-08)
 
 The Mac app runs only the shared Rust engine and passed acceptance rounds 4 to 7 on the read-only 130k-file drive (round 7: no blocker or major defect; every minor fixed and re-verified) (`STATE.md`, 2026-11-24 to 2026-11-26). Since then the owned-stack lanes landed on `agent/integrate` (PR #388, `STATE.md` 2026-12-02). The evidence-backed checklist is `MAC_PRODUCTION_CHECKLIST.md`; the open rows there are the owner steps below. Nothing on Windows or Linux has run on real hardware, and no release is signed.
