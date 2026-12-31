@@ -1,5 +1,11 @@
 # FileID — State
 
+## 2026-12-31 — Windows Chat and Best Takes
+
+The [offline Windows preview](WINDOWS_OFFLINE.md) `c670b2124` puts suggested questions beside the Chat input and shows matching files under each answer. Best Takes shows up to 12 recent photos and videos in the selected library scope. Open Groups for automatic and saved comparisons. The editor accepts 2 to 100 shots. Photo cards open still images. Goal scoring requires videos.
+
+The Windows suite passed 1,144 tests. At 200% display scaling, an isolated 30-photo catalog returned 30 Chat matches, preserved both selected shots when reopening a saved group and produced an Organize Folders preview on cold start. No moves were applied. The 590-file ZIP passed CRC verification. Its SHA-256 is `b2518b007747f321589186c5d20719669a810fb269753a36a7df64f2aea4325d`. This preview is unsigned. Mixed displays, additional scaling levels, high contrast and Narrator still need verification.
+
 ## 2026-12-31 — Windows library, file types and desktop checks
 
 The Windows x64 [offline preview](WINDOWS_OFFLINE.md) `50ebc0011` puts the page title and search in the window bar. The navigation rail keeps its toggle in place. Settings is one continuous page with Ctrl+F filtering. Chat keeps the composer in view. Search & Moments and Best Takes share a recent-media picker. The [local dashboard](../../design-preview/production.html) shows estimated time remaining for visual analysis and the latest update for each active task.
