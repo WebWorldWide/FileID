@@ -49,22 +49,28 @@ const maxReportGap=270;
 let samples=[];
 function analysisForecast(scan, start, now=Date.now()/1000) {
   const {captioned:saved,total,at}=scan;
-  if(saved>=total) return {label:"Complete"};
+  const ended={paused:"Paused",error:"Stopped · check scan",review:"Finished · review missing descriptions",
+    complete:"Complete",verifying:"Verifying export",preparing:"Switching models"};
+  if(Object.hasOwn(ended,scan.phase)) { samples=[]; return {label:ended[scan.phase]}; }
+  if(saved>=total) return {label:scan.primary ? "Verifying export" : "Complete"};
   if(!Number.isFinite(at) || now-at>maxReportGap) return {label:"Waiting for an update"};
   if(at>now+60) return {label:"Checking time"};
   const last=samples.at(-1);
-  if(last && (last.total!==total || last.at>at || last.captioned>saved || at-last.at>maxReportGap)) samples=[];
-  if(samples.at(-1)?.at!==at) samples.push({at,total,captioned:saved});
+  if(last && (last.started!==scan.started || last.total!==total || last.at>at || last.captioned>saved || at-last.at>maxReportGap)) samples=[];
+  if(samples.at(-1)?.at!==at) samples.push({at,total,captioned:saved,started:scan.started});
   samples=samples.filter(s=>at-s.at<=1800).slice(-120);
   const oldest=samples[0];
   if(at-oldest.at>=600 && saved===oldest.captioned) return {label:"Waiting for progress"};
   const base=at-oldest.at>=600 ? oldest : start;
-  if(!base || base.total!==total || at-base.at<60 || !Number.isFinite(base.at) ||
+  if(!base || base.started!==scan.started || base.total!==total || at-base.at<60 || !Number.isFinite(base.at) ||
       !Number.isFinite(base.captioned) || saved-base.captioned<2) return {label:"Estimating time remaining…"};
   const secondsPerSave=(at-base.at)/(saved-base.captioned);
   const finish=at+(total-saved)*secondsPerSave;
   if(finish<=now || !Number.isFinite(new Date(finish*1000).getTime())) return {label:"Waiting for an update"};
-  return {label:"About "+durationText(finish-now)+" remaining", finish,
+  const duration=finish-now;
+  const rough=duration>7*86400;
+  const left=rough ? Math.ceil(duration/86400)+" days" : durationText(duration);
+  return {label:"About "+left+" remaining", finish, rough, early:!!scan.started && saved-base.captioned<10,
     perHour:Math.round(3600/secondsPerSave), basis:base===oldest ? "recent pace" : "average pace"};
 }
 
@@ -74,6 +80,23 @@ function durationText(seconds) {
   const hours=Math.floor(minutes/60);
   return [Math.floor(hours/24)+" d",hours%24+" hr",minutes%60+" min"]
     .filter(part=>!part.startsWith("0 ")).join(" ");
+}
+
+function scanModels(scan,paused) {
+  if(!scan.primary || !scan.fallback) return "";
+  const modelName=id=>id==="inkling_2_mini_gguf_ud_iq3_xxs" ? "Inkling 2 Mini" :
+    id==="qwen2_5_vl_7b_instruct_gguf_q4_k_m" ? "Qwen2.5-VL 7B" : displayName(id);
+  const fresh=!paused && Date.now()/1000-scan.at<=maxReportGap;
+  const badge=(key,title,model,count)=>{
+    const active=fresh && scan.phase===key;
+    return `<span class="${active?"model-live":""}">${esc(title)} · <b>${esc(modelName(model))}</b> · ${Number(count).toLocaleString()} saved${active?" · Running":""}</span>`;
+  };
+  return `<div class="scan-models">
+    ${badge("primary","Primary",scan.primary,scan.primarySaved)}
+    ${badge("fallback","Fallback",scan.fallback,scan.fallbackSaved)}
+    <span>${Number(scan.preserved).toLocaleString()} earlier captions kept</span>
+    ${scan.unresolved?`<span>${Number(scan.unresolved).toLocaleString()} still blank after both models</span>`:""}
+  </div>`;
 }
 
 function scanProgress() {
@@ -90,9 +113,9 @@ function scanProgress() {
   if(paused) samples=[];
   const forecast=paused ? {label:"Paused"} : analysisForecast(scan,start);
   const date=forecast.finish && new Date(forecast.finish*1000);
-  const finish=date ? date.toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",
+  const finish=date ? date.toLocaleString(undefined,forecast.rough ? {month:"long",day:"numeric",year:"numeric"} : {weekday:"short",month:"short",day:"numeric",
     year:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}) : "";
-  const elapsed=start?.total===total && Number.isFinite(start.at) && start.at<at && start.captioned<=saved
+  const elapsed=start?.started===scan.started && start?.total===total && Number.isFinite(start.at) && start.at<at && start.captioned<=saved
     ? "<span>"+durationText(at-start.at)+" elapsed</span>" : "";
   const content=`<div class="scan-main">
       <div class="scan-heading"><strong>Visual analysis</strong>
@@ -105,9 +128,9 @@ function scanProgress() {
     </div>
     <div class="scan-estimate">
       <strong class="analysis-eta">${esc(forecast.label)}</strong>
-      ${date?`<span>ETA <time datetime="${date.toISOString()}">${esc(finish)}</time></span>`:""}
+      ${date?`<span>${forecast.early?"Early ETA":"ETA"} <time datetime="${date.toISOString()}">${esc(finish)}</time></span>`:""}
       ${Number.isFinite(at)?`<time>Updated ${esc(dateText(at*1000))}</time>`:""}
-    </div>`;
+    </div>${scanModels(scan,paused)}`;
   if(el.innerHTML!==content) el.innerHTML=content;
 }
 

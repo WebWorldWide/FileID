@@ -252,7 +252,10 @@ code {min-height:0;font:14px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
 .field-report summary {color:var(--focus);cursor:pointer;font-size:14px;padding:4px 0}
 .field-report details details summary {color:var(--dim)}
 #active-work {border:1px solid var(--line);background:#ffffff06;border-radius:14px;margin:0 0 16px;padding:0 16px}
-#current-scan:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:center;padding:16px 0}
+#current-scan:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 24px;align-items:center;padding:16px 0}
+.scan-models {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 24px;font-size:13px;color:var(--dim);border-top:1px solid var(--line);padding-top:10px}
+.scan-models b {color:white}
+.scan-models .model-live,.scan-models .model-live b {color:var(--focus)}
 .scan-heading,.scan-facts {display:flex;align-items:baseline;justify-content:space-between;gap:5px 16px;flex-wrap:wrap}
 .scan-heading strong {font-size:18px}
 .scan-heading span,.scan-estimate span {font-size:14px}

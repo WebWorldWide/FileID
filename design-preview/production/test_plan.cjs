@@ -125,4 +125,26 @@ assert.equal(rolling.basis,"recent pace");
 assert.equal(rolling.perHour,100);
 assert.equal(rolling.finish,now+1080);
 assert.equal(eta({at:now+721,captioned:1,total:50},null,now+721),"Estimating time remaining…");
+const pair={...libraryAnalysis,started:now-100,primary:"inkling_2_mini_gguf_ud_iq3_xxs",
+  fallback:"qwen2_5_vl_7b_instruct_gguf_q4_k_m",preserved:16,primarySaved:3,fallbackSaved:1};
+const report=(version,phase,extra={})=> {
+  context.planUpdate({...live,version,libraryAnalysis:{...pair,phase,...extra}});
+  return element("#current-scan").innerHTML;
+};
+const slow=forecast(pair,{...pair,at:now-100,captioned:16,total:50},now);
+assert.equal(slow.early,true);
+const rough=forecast({...pair,total:90000},{...pair,at:now-100,captioned:16,total:90000},now);
+assert.equal(rough.rough,true);
+assert.match(rough.label,/days remaining/);
+const primary=report(10,"primary");
+assert.match(primary,/Primary · <b>Inkling 2 Mini<\/b> · 3 saved · Running/);
+assert.match(primary,/16 earlier captions kept/);
+assert.doesNotMatch(primary,/ETA /); // The previous model's speed does not apply.
+assert.match(report(11,"fallback"),/Fallback · <b>Qwen2.5-VL 7B<\/b> · 1 saved · Running/);
+assert.doesNotMatch(report(12,"primary",{at:now-500}),/Running|ETA /);
+assert.match(report(13,"verifying",{captioned:50}),/Verifying export/);
+assert.match(report(14,"review",{unresolved:2}),/2 still blank after both models/);
+assert.match(report(15,"error"),/Stopped/);
+assert.doesNotMatch(report(16,"paused"),/Running|ETA /);
+assert.match(report(17,"complete",{captioned:50}),/Complete/);
 console.log("Dashboard ranking, refresh, escaping, navigation and training tasks passed.");
