@@ -76,3 +76,11 @@ On Ubuntu 24.04.5 x86_64 under WSL 2, the `59f89e04d` snapshot produced stripped
 | Packaging | Flatpak source inventory and two generator tests passed. Shell syntax checks passed. Flatpak, AppImage, Nix and AUR package builds still need their toolchains. |
 
 WSL and Xvfb do not cover native Wayland portals, aarch64, GPU driver behavior or installation on a clean desktop. The GTK application requires host libraries. Its Deep Analyze view displays saved descriptions.
+
+The separate `6f406545a` Linux build with `FILEID_LINUX_OWN_LLM=1` passed the strict release privacy checks and launched both GTK and FileIDEngine under Xvfb. Running conformance from the staged copy with the Qwen3-VL 2B Q8 pair produced 106 passes, zero failures and 59 skips. The engine generated and stored a photo description without a bundled llama.cpp runtime.
+
+### Shared media tests
+
+WSL exercise of the standalone video crate exposed differences in FFprobe 6.1 packet reporting and the Opus test encoder. The MP4, HEVC transport stream and Opus cases passed using Windows FFmpeg/FFprobe 9.0.2 reference tools with the Rust tests running in WSL. Use release mode for the decoder deadline checks and separate fixture directories for concurrent runs. VP9 passed both pixel tests and all three mutation tests.
+
+The VP8 inter-frame test reproduced a transform width mismatch with both reference versions. Restoring signed 16-bit intermediate lanes fixed the 60 generated inter streams. The corrected video crate passed 103 library tests on both hosts, six VP8 integration tests on WSL and four on Windows. WSL strict all-target Clippy passed. The previously staged Linux binaries predate this correction.

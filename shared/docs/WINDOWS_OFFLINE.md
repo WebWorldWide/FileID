@@ -18,7 +18,13 @@ cargo build --locked --release --features own-llm --target x86_64-pc-windows-msv
 pwsh -NoProfile -File platforms/windows/build/publish-offline.ps1 -Destination $newFolder -EnginePath $engineExe -MsvcCrtPath $crtFolder -StarterModelsPath $installedModels
 ```
 
-4. Archive the resulting directory with ZIP64 support. Verify archive integrity and record its SHA-256. On a clean x64 test machine disconnect networking, extract to a fresh folder and start FileID. Exercise the scan, tags, search, individual descriptions and Chat before approving an offline release. Test with and without Vulkan. No clean machine certification is implied by a local smoke test.
+4. On an NTFS build volume, choose a new ZIP filename outside the fresh stage. The helper verifies every ZIP64 entry and writes a sibling SHA-256 file. It refuses to overwrite either file.
+
+```powershell
+python -B shared/scripts/archive_offline_windows.py $newFolder $archivePath
+```
+
+5. On a clean x64 test machine disconnect networking, extract to a fresh folder and start FileID. Exercise the scan, tags, search, individual descriptions and Chat before approving an offline release. Test with and without Vulkan. No clean machine certification is implied by a local smoke test.
 
 The optional compatibility build uses the standard engine with `-IncludeRuntimeBundles -RuntimeBundlesPath $verifiedRuntimeDirectory` to ship the pinned llama.cpp runtime. Without that runtime, use only the in-process model families covered by the engine. Standalone installer and Store builds keep their existing behavior.
 
