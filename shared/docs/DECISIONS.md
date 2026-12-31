@@ -6375,3 +6375,9 @@ Build a separate `embedded-llm-only` engine for users who want FileID to run its
 ## 2026-12-31 — Portable storage and hardware support
 
 Use a versioned snapshot of file metadata and unique tags as the first independently readable database. Keep SQLite authoritative for scanning, edits, text, people and model data while the portable format lacks those features and recovery coverage. Rebuild search indexes in memory so the on-disk data stays independent of host layout. The export is private and local. Keep using operating system storage APIs and supported hardware interfaces. No measured requirement justifies a FileID kernel driver or custom device firmware.
+
+## 2026-12-31 — Windows Favorites and visual analysis
+
+Windows stores Favorites in the local FileID profile. Match both catalog ID and normalized path to avoid attaching a heart to an unrelated file after ID reuse. Publish a batch only after the replacement file saves successfully. Preserve unreadable settings for recovery. This is an intermediate format pending shared catalog support. Saving a favorite requires no write access to the original media.
+
+Keep Qwen as the offline starter while Inkling undergoes further evaluation. Check for actual caption text when skipping a completed pass. Compare content quality, missing answers and latency separately on the same held-out inputs.

@@ -1,5 +1,13 @@
 # FileID — State
 
+## 2026-12-31 — Native Windows gallery and model retries
+
+The Windows x64 [offline build](WINDOWS_OFFLINE.md) at `d5b41e77d` runs the updated WinUI shell, gallery, Favorites and review pages. Settings now has four categories and a page filter. Search for GPU, text size or scan history with Ctrl+F. The Windows suite passed 1,131 tests. A disposable 30-image catalog was used to check first run, grid and list views, multi-selection, Favorites across restarts, search, Settings, Chat and Best Takes at 200% display scaling. The packaged app showed all navigation items and the full General settings page at 1,320 by 802 logical pixels. The stage passed checks for 325 binaries, the 11 bundled model files and archive integrity. This unsigned preview includes the compatibility runtime. High contrast, Narrator, mixed monitors and other device classes still need review.
+
+Ubuntu 24.04 under WSL passed 365 GTK tests and all 17 isolated Xvfb tests, including the native engine round trip. These cover the Linux application and its current theme. The Windows gallery and Settings redesign remains specific to WinUI.
+
+A full visual pass now requires a nonblank caption when resuming. A short controlled test favored Inkling on one more item than Qwen, but a separate 36-file run produced 29 Inkling captions and 36 Qwen captions. Completion measures coverage. Content accuracy still needs independent labels. The Inkling retry recovered one more caption before the test stopped to avoid competing with active analysis.
+
 ## 2026-12-31 — Portable file and tag storage
 
 The [new database](../crates/fileid-store/README.md) runs independently with zero external Rust packages. The CLI exports a checked projection from one read transaction and can search it offline. Windows and Ubuntu in WSL produced identical bytes from a frozen catalog. Tests covered stale updates, competing writers, corruption and exact tag results. The desktop catalog still uses SQLite.

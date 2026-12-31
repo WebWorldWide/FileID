@@ -4,7 +4,7 @@
 
 [Task dashboard](production.html) · [Facelift](facelift.html) · [Current UI](index.html) · [Design language](../shared/docs/DESIGN_LANGUAGE.md) · [Engineering audit](HANDOFF.md)
 
-The browser preview, custom artwork, production plan and benchmark bridge are ready for review. The native apps still use the existing UI. The initial tracker has 58 tasks, with UI-01, UI-02 and BASE-05 verified. BASE-05 covers CI on the audited revision `f1b24adc7`. No model was downloaded or benchmarked for this handoff. Read [progress.js](production/progress.js) for the latest status.
+The Windows desktop build now uses the native WinUI facelift. The web preview remains a design reference. The [current state](../shared/docs/STATE.md) records the tested build, model coverage and remaining accessibility checks. Open the [local production plan](production.html) for task evidence on this machine. Keep machine-specific progress and private evaluation data local.
 
 ## Open the project
 

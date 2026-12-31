@@ -2,6 +2,10 @@
 
 Short, current priorities only: open work, nothing else. History lives in `STATE.md` (newest first) and git; release gates live in `SHIP.md`; the feature ledger lives in `NEXT_VERSION.md`; model choices live in `MODELS.md`. When an item is finished and verified, delete it here.
 
+## Native gallery acceptance
+
+Check WinUI at 100%, 180% and mixed display scaling, large text, contrast themes, transparency and reduced motion. Run Narrator and keyboard-only navigation through the gallery, preview and workbench panels. Complete cross-platform Favorites migration and scoped counts, including identity changes, undo, missing volumes and rescans. Exercise sort and focus restoration on large libraries. Keep the [native checklist](../../design-preview/production.html) current as each test passes.
+
 ## Portable database
 
 Before [FileID storage](../crates/fileid-store/README.md) can replace a live catalog, cover the remaining schema and query semantics, incremental writes, concurrent scans, constrained memory, upgrades and recovery. Validate power loss, disk full, destination permissions and rollback on each supported filesystem. Test native macOS and ARM64 alongside Windows and Linux.
