@@ -76,7 +76,15 @@ assert.match(element("#field-report").innerHTML,/2\/4 .*1 blank .*512 token limi
 assert.match(element("#field-report").innerHTML,/rules given the task 6\/6/);
 assert.match(element("#field-report").innerHTML,/Search intent .*4\/5/);
 assert.match(element("#field-report").innerHTML,/standalone Rust classifier 3\/5/);
-assert.match(element("#field-report").innerHTML,/of 20 described .*5.00%/);
+assert.match(element("#current-scan").innerHTML,/Waiting for an update/);
+const eta=vm.runInContext("analysisEta",context);
+const start={at:100,captioned:0,total:3000};
+assert.equal(eta({...start,at:110},null,110),"Estimating time remaining…");
+assert.equal(eta({...start,at:220,captioned:2},start,220),"About 2 d 2 hr remaining");
+assert.equal(eta({...start,at:220,captioned:2},start,600),"Waiting for an update");
+assert.equal(eta({...start,at:220,captioned:3000},start,900),"Complete");
+assert.equal(eta({at:160,total:12,captioned:10},{at:40,total:12,captioned:0},160),"About 1 min remaining");
+assert.equal(eta({at:180,total:12,captioned:0},null,180),"Estimating time remaining…");
 assert.match(element("#field-report").innerHTML,/19 without a description/);
 assert.match(element("#field-report").innerHTML,/omits 12 external runtime files/);
 assert.match(element("#current-scan").innerHTML,/1 of 20 saved .*5.00%/);

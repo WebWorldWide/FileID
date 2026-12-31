@@ -248,6 +248,7 @@ code {min-height:0;font:14px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
 
 #active-work {border:1px solid var(--line);background:#ffffff06;border-radius:14px;margin:0 0 16px;padding:0 16px}
 #current-scan:not([hidden]) {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}
+#current-scan .analysis-eta {color:var(--focus);font-size:14px}
 #current-scan progress {flex:1;min-width:90px;accent-color:var(--focus)}
 #active-work time,#active-list span {color:var(--dim);font-size:13px}
 #active-work summary {cursor:pointer;line-height:1.5;padding:12px 0;color:var(--focus)}

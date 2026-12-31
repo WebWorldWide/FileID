@@ -45,15 +45,41 @@ function activeWork() {
   scanProgress();
 }
 
+// Use successful writes rather than attempted files. Estimate only while reports are fresh.
+let samples=[];
+function analysisEta(scan, start, now=Date.now()/1000) {
+  const {captioned:saved,total,at}=scan;
+  if(saved>=total) return "Complete";
+  if(!Number.isFinite(at) || now-at>270) return "Waiting for an update";
+  if(at>now+60) return "Checking time";
+  const last=samples.at(-1);
+  if(last && (last.total!==total || last.at>at || last.captioned>saved || at-last.at>270)) samples=[];
+  if(samples.at(-1)?.at!==at) samples.push({at,total,captioned:saved});
+  samples=samples.filter(s=>at-s.at<=1800).slice(-120);
+  const oldest=samples[0];
+  if(at-oldest.at>=600 && saved===oldest.captioned) return "Waiting for progress";
+  const base=at-oldest.at>=600 ? oldest : start;
+  if(!base || base.total!==total || at-base.at<60 || !Number.isFinite(base.at) ||
+      !Number.isFinite(base.captioned) || saved-base.captioned<2) return "Estimating time remaining…";
+  const minutes=Math.ceil((total-saved)*(at-base.at)/(saved-base.captioned)/60);
+  const hours=Math.ceil(minutes/60);
+  const duration=minutes<60 ? minutes+" min" : hours<48 ? hours+" hr" :
+    Math.floor(hours/24)+" d"+(hours%24 ? " "+hours%24+" hr" : "");
+  return "About "+duration+" remaining";
+}
+
 function scanProgress() {
   const scan=state.libraryAnalysis;
   const el=$("#current-scan");
   el.hidden=!scan?.total;
   if(el.hidden) return;
   const saved=Number(scan.captioned), total=Number(scan.total);
-  el.innerHTML=`<strong>Visual analysis</strong><progress aria-label="Saved descriptions" value="${saved}" max="${total}"></progress>
+  const eta=state.mode==="paused" ? "Paused" : analysisEta(scan,state.analysisStart);
+  const content=`<strong>Visual analysis</strong><progress aria-label="Saved descriptions" value="${saved}" max="${total}"></progress>
     <span>${saved.toLocaleString()} of ${total.toLocaleString()} saved · ${(100*saved/total).toFixed(2)}%</span>
+    <b class="analysis-eta" title="Based on successfully saved descriptions. The rate can vary by file.">${esc(eta)}</b>
     <time>Updated ${esc(dateText(scan.at*1000))}</time>`;
+  if(el.innerHTML!==content) el.innerHTML=content;
 }
 
 function hero() {
@@ -140,10 +166,7 @@ function fieldReport() {
     <div class="field-facts">${metric(scan.inventory,"inventoried")}${metric(scan.tagged,"tagged")}${metric(scan.failed,"failed")}</div>
     <p>Includes hidden files in the inventory. FileID filters each scan separately. Failed files count toward processed.</p>
     ${types && types.total===scan.inventory ? `<p>${n(types.metadata)} from names or extensions · ${n(types.headers)} header suggestions · ${n(types.unknown)} unclassified. File types are provisional.</p>` : ""}
-    ${analysis?.total > 0 ? `<div class="run-title"><strong>Visual analysis</strong><time>${esc(dateText(analysis.at*1000))}</time></div>
-    <div class="field-number">${n(analysis.captioned)} <small>of ${n(analysis.total)} described · ${(100*analysis.captioned/analysis.total).toFixed(2)}%</small></div>
-    <progress aria-label="Descriptions saved" value="${Number(analysis.captioned)}" max="${Number(analysis.total)}"></progress>
-    <p>${n(Math.max(0,analysis.total-analysis.captioned))} without a description, including pending or failed attempts.</p>` : ""}
+    ${analysis?.total > 0 ? `<p>${n(Math.max(0,analysis.total-analysis.captioned))} without a description, including pending or failed attempts.</p>` : ""}
     <p>${n(scan.sample)} review images · ${n(scan.captions)} captions · ${n(scan.disagree)} without a shared model tag</p>
     ${geometry?.rows?.length ? `<details><summary>Image width check · ${n(geometry.total)} samples</summary><p>Is the image wider than tall? Always answering yes gets ${n(geometry.yes)}/${n(geometry.total)}. Use file dimensions for exact answers.</p>
     ${geometry.rows.map(row=>`<p>${esc(displayName(row.model))} · ${n(row.correct)}/${n(geometry.total)} · ${n(row.blank)} blank · ${n(row.budget)} token limit</p>`).join("")}</details>` : ""}
@@ -543,6 +566,7 @@ window.addEventListener("hashchange",()=>{if(state){modal.close();render();windo
 window.planUpdate = data => {
   $("#warning").hidden=true;
   if(state && state.version===data.version) {
+    if(page==="tasks") scanProgress();
     if(page==="models" && state.labRun && Date.now()/1000-state.labRun.at>90) $("#local-summary").innerHTML=localSummary();
     return;
   }

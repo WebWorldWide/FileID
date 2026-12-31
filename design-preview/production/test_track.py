@@ -19,6 +19,18 @@ class ProductionPlanTests(unittest.TestCase):
         override.start()
         self.addCleanup(override.stop)
 
+    def test_eta_baseline_survives_updates_and_resets_on_restart(self):
+        def record(at, done, total=100):
+            with track.change() as state:
+                state["libraryAnalysis"] = dict(at=at, total=total, captioned=done)
+            return track.read()["analysisStart"]["at"]
+
+        self.assertEqual(record(100, 1), 100)
+        self.assertEqual(record(190, 7), 100)
+        self.assertEqual(record(280, 2), 280)
+        self.assertEqual(record(370, 3, 101), 370)
+        self.assertEqual(record(700, 5, 101), 700)
+
     def test_reachable_backlog(self):
         pending = track.rows()
         self.assertTrue(pending)

@@ -66,7 +66,14 @@ def change():
         raise ValueError(f"Busy lock at {lock}. Check for an interrupted writer.")
     try:
         state = read()
+        previous = dict(state.get("libraryAnalysis") or {})
         yield state
+        report = state.get("libraryAnalysis") or {}
+        if report.get("total") and (not state.get("analysisStart") or
+                                    previous.get("total") != report["total"] or
+                                    previous.get("captioned", 0) > report["captioned"] or
+                                    report["at"] - previous.get("at", 0) > 270):
+            state["analysisStart"] = dict(report)
         state["version"] += 1
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=STATE.parent, delete=False) as out:
             out.write("window.planUpdate(" + json.dumps(state, indent=2, allow_nan=False) + ");\n")
