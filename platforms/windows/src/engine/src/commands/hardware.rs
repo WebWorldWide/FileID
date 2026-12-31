@@ -6,69 +6,6 @@ use crate::ipc::{sink::Sink, EngineInfo, EventPayload, IpcEvent, Wrap};
 use crate::models::runtime::{GpuVendor, RuntimeProbe};
 use crate::platform;
 
-#[cfg(windows)]
-const NPU_HARDWARE_TYPE: windows::core::GUID = windows::core::GUID::from_u128(
-    0xd46140c4_add7_451b_9e56_06fe8c3b58ed,
-);
-
-#[cfg(windows)]
-fn reports_npu(is_attribute_supported: impl Fn(&windows::core::GUID) -> bool) -> bool {
-    is_attribute_supported(&NPU_HARDWARE_TYPE)
-}
-
-#[cfg(windows)]
-fn npu_present() -> bool {
-    use windows::core::{Interface, PCSTR};
-    use windows::Win32::Foundation::FreeLibrary;
-    use windows::Win32::Graphics::DXCore::{IDXCoreAdapter, IDXCoreAdapterFactory, IDXCoreAdapterList};
-    use windows::Win32::System::LibraryLoader::{
-        GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
-    };
-
-    // DXCore is optional on older Windows versions, so resolve its factory entry point at runtime.
-    unsafe {
-        let Ok(module) = LoadLibraryExW(
-            windows::core::w!("dxcore.dll"),
-            None,
-            LOAD_LIBRARY_SEARCH_SYSTEM32,
-        ) else {
-            return false;
-        };
-        let entry = GetProcAddress(
-            module,
-            PCSTR::from_raw(c"DXCoreCreateAdapterFactory".as_ptr().cast()),
-        );
-        let Some(entry) = entry else {
-            let _ = FreeLibrary(module);
-            return false;
-        };
-        let create_factory: unsafe extern "system" fn(
-            *const windows::core::GUID,
-            *mut *mut std::ffi::c_void,
-        ) -> windows::core::HRESULT = std::mem::transmute(entry);
-
-        let result = (|| -> Option<bool> {
-            let mut raw_factory = std::ptr::null_mut();
-            create_factory(&IDXCoreAdapterFactory::IID, &mut raw_factory).ok().ok()?;
-            let factory = IDXCoreAdapterFactory::from_raw(raw_factory);
-            let adapters: IDXCoreAdapterList = factory.CreateAdapterList(&[NPU_HARDWARE_TYPE]).ok()?;
-            Some((0..adapters.GetAdapterCount()).any(|index| {
-                adapters.GetAdapter::<IDXCoreAdapter>(index).is_ok_and(|adapter| {
-                    reports_npu(|attribute| adapter.IsAttributeSupported(attribute))
-                })
-            }))
-        })()
-        .unwrap_or(false);
-        let _ = FreeLibrary(module);
-        result
-    }
-}
-
-#[cfg(not(windows))]
-fn npu_present() -> bool {
-    false
-}
-
 #[cfg(feature = "ml")]
 const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -111,23 +48,11 @@ pub(crate) fn build_hardware_info() -> HardwareInfo {
         ram_available_mb: ram_avail_mb,
         memory_tier: mem_tier.as_str().into(),
         vram_mb,
-        npu_present: npu_present(),
+        npu_present: platform::npu_present(),
         power_source: power_src.as_str().into(),
         battery_percent: battery_pct,
         // Only "auto" ships; the Eco/Performance selector in Settings is grayed pending the throttling work in NEXT.md.
         active_profile: "auto".into(),
-    }
-}
-
-#[cfg(all(test, windows))]
-mod npu_tests {
-    #[test]
-    fn only_the_dedicated_npu_hardware_type_is_reported() {
-        let npu = windows::core::GUID::from_u128(0xd46140c4_add7_451b_9e56_06fe8c3b58ed);
-        let gpu = windows::core::GUID::from_u128(0xb69eb219_3ded_4464_979f_a00bd4687006);
-        assert!(super::reports_npu(|attribute| *attribute == npu));
-        assert!(!super::reports_npu(|attribute| *attribute == gpu));
-        let _ = super::npu_present();
     }
 }
 
