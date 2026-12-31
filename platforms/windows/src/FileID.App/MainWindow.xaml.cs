@@ -500,12 +500,12 @@ public sealed partial class MainWindow : Window
                 args.Handled = true;
             });
 
-        // Ctrl+F targets the shared search field on both gallery pages.
+        // Ctrl+F targets the current page filter.
         AddAccelerator(VirtualKey.F, VirtualKeyModifiers.Control,
             (_, args) =>
             {
                 if (KeyboardFocusGuard.IsTextEditing(Content.XamlRoot)) return;
-                if (AppViewModel.Instance.ActiveTab.Id is not ("library" or "favorites")) return;
+                if (AppViewModel.Instance.ActiveTab.Id is not ("library" or "favorites" or "settings")) return;
                 TitleBarHost.FocusSearch();
                 args.Handled = true;
             });

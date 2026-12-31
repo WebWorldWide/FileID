@@ -23,7 +23,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <StackPanel Spacing="8">
+    <StackPanel Spacing="4">
         <!-- Non-fatal engine events: skipped stages, partial discovery,
              stale-WAL warning, CUDA fall-back. Distinct from LastError
              so a later per-file error can't clobber the banner. -->
@@ -170,21 +170,6 @@
             </Grid>
         </StackPanel>
 
-        <HyperlinkButton x:Name="NextStepButton"
-                         Click="OnNextStepClicked"
-                         Padding="0"
-                         MinHeight="40"
-                         HorizontalAlignment="Left"
-                         Visibility="Collapsed"
-                         ToolTipService.ToolTip="Write a description and a clearer name for each file. You can skip this."
-                         AutomationProperties.Name="Deep Analyze, optional. Describe your files.">
-            <TextBlock Text="Deep Analyze · Optional &#x2192;"
-                       FontFamily="{StaticResource BodyFontFamily}"
-                       FontSize="12"
-                       FontWeight="Medium"
-                       Foreground="{StaticResource GoldBrush}" />
-        </HyperlinkButton>
-
         <!-- Pre-scan: Scan <folder> / Choose folder / Restart Engine -->
         <StackPanel x:Name="IdlePanel" Spacing="6">
             <StackPanel Orientation="Horizontal" Spacing="6">
@@ -278,7 +263,7 @@
                     Orientation="Horizontal"
                     Spacing="6"
                     Visibility="Collapsed">
-            <Button x:Name="RescanButton"
+            <Button x:Name="RescanButton" Padding="8,0"
                     Style="{StaticResource ShellSecondaryButtonStyle}"
                     Height="40"
                     MinHeight="40"
@@ -290,6 +275,20 @@
                     <TextBlock x:Name="RescanText" Text="Rescan" />
                 </StackPanel>
             </Button>
+            <HyperlinkButton x:Name="NextStepButton"
+                             Click="OnNextStepClicked"
+                             Padding="0"
+                             MinHeight="40"
+                             HorizontalAlignment="Left"
+                             Visibility="Collapsed"
+                             ToolTipService.ToolTip="Write a description and a clearer name for each file. You can skip this."
+                             AutomationProperties.Name="Deep Analyze, optional. Describe your files.">
+                <TextBlock Text="Deep Analyze &#x2192;"
+                           FontFamily="{StaticResource BodyFontFamily}"
+                           FontSize="12"
+                           FontWeight="Medium"
+                           Foreground="{StaticResource GoldBrush}" />
+            </HyperlinkButton>
         </StackPanel>
     </StackPanel>
 </UserControl>

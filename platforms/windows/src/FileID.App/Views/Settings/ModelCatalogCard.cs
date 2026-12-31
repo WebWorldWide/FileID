@@ -10,18 +10,21 @@ public sealed class ModelCatalogCard : UserControl
 {
     private readonly Expander _expander;
 
+    internal void Open() => _expander.IsExpanded = true;
+
     public ModelCatalogCard()
     {
         var subtitle = new TextBlock
         {
-            Text = "Optional local models, pinned to exact Hugging Face revisions and permissively licensed. Nothing downloads until you choose Download.",
+            Text = "Browse models for this PC and compare performance. Downloads start only when you choose them.",
             TextWrapping = TextWrapping.Wrap,
             Foreground = ThemeHelper.GetBrushSafe("Text3Brush"),
         };
         if (ThemeHelper.GetStyleSafe("CaptionTextBlockStyle") is { } caption) subtitle.Style = caption;
         subtitle.Foreground = ThemeHelper.GetBrushSafe("Text3Brush");
         var title = new TextBlock { Text = "Model catalog" };
-        if (ThemeHelper.GetStyleSafe("SubtitleTextBlockStyle") is { } style) title.Style = style;
+        if (ThemeHelper.GetStyleSafe("FileIDSectionTitleStyle") is { } style) title.Style = style;
+        title.FontSize = 26;
         AutomationProperties.SetHeadingLevel(title, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
         var header = new StackPanel { Spacing = 2, Padding = new Thickness(0, 6, 0, 6) };
         header.Children.Add(title);

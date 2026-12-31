@@ -127,6 +127,7 @@ public sealed partial class TitleBar : UserControl
                 case nameof(AppViewModel.LibraryRoots):
                     DispatcherQueue.TryEnqueue(SyncFolder);
                     break;
+                case nameof(AppViewModel.SettingsQuery):
                 case nameof(AppViewModel.GalleryQuery):
                 case nameof(AppViewModel.ActiveTab):
                     DispatcherQueue.TryEnqueue(SyncPageButtons);
@@ -194,6 +195,8 @@ public sealed partial class TitleBar : UserControl
         }
     }
 
+    private static bool SearchSettings => AppViewModel.Instance.ActiveTab.Id == "settings";
+
     private static bool SearchGallery => AppViewModel.Instance.HasFolder
         && AppViewModel.Instance.ActiveTab.Id is "library" or "favorites";
 
@@ -212,14 +215,14 @@ public sealed partial class TitleBar : UserControl
     private void SyncPageButtons()
     {
         var vm = AppViewModel.Instance;
-        var label = SearchGallery
+        var label = SearchSettings ? "Find a setting" : SearchGallery
             ? vm.ActiveTab.Id == "favorites" ? "Search favorites" : "Search your library"
             : "Search or ask";
         if (SearchBox.PlaceholderText != label) SearchBox.PlaceholderText = label;
         AutomationProperties.SetName(SearchBox, label);
         // The template has its own accessible edit control and can retain the initial name.
         if (FindSearchEditor(SearchBox) is { } editor) AutomationProperties.SetName(editor, label);
-        var query = SearchGallery ? vm.GalleryQuery : string.Empty;
+        var query = SearchSettings ? vm.SettingsQuery : SearchGallery ? vm.GalleryQuery : string.Empty;
         if (SearchBox.Text != query) SearchBox.Text = query;
         var id = AppViewModel.Instance.ActiveTab.Id;
         StylePageButton(ChatButton, id == SidebarTab.Chat.Id);
@@ -441,7 +444,7 @@ public sealed partial class TitleBar : UserControl
             SearchField.BorderBrush = ThemeHelper.GetBrushSafe("FocusRingBrush");
             SearchField.BorderThickness = new Thickness(2);
             SearchField.Padding = new Thickness(11, 0, 7, 0);
-            if (SearchGallery) return;
+            if (SearchGallery || SearchSettings) return;
             RefreshSuggestions();
             SearchBox.IsSuggestionListOpen = _suggestions.Count > 0;
         });
@@ -455,18 +458,24 @@ public sealed partial class TitleBar : UserControl
 
     private void OnSearchKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
-        if (!SearchGallery || e.Key != Windows.System.VirtualKey.Escape || SearchBox.Text.Length == 0) return;
-        AppViewModel.Instance.GalleryQuery = SearchBox.Text = string.Empty;
+        if (!(SearchGallery || SearchSettings) || e.Key != Windows.System.VirtualKey.Escape || SearchBox.Text.Length == 0) return;
+        SetFilter(SearchBox.Text = string.Empty);
         e.Handled = true;
+    }
+
+    private static void SetFilter(string text)
+    {
+        if (SearchSettings) AppViewModel.Instance.SettingsQuery = text;
+        else AppViewModel.Instance.GalleryQuery = text;
     }
 
     private void OnSearchTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
         => DebugLog.SafeRun(nameof(OnSearchTextChanged), () =>
         {
             if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-            if (SearchGallery)
+            if (SearchGallery || SearchSettings)
             {
-                AppViewModel.Instance.GalleryQuery = sender.Text;
+                SetFilter(sender.Text);
                 sender.IsSuggestionListOpen = false;
                 return;
             }
@@ -477,9 +486,9 @@ public sealed partial class TitleBar : UserControl
     private void OnSearchQuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
         => DebugLog.SafeRun(nameof(OnSearchQuerySubmitted), () =>
         {
-            if (SearchGallery)
+            if (SearchGallery || SearchSettings)
             {
-                AppViewModel.Instance.GalleryQuery = sender.Text;
+                SetFilter(sender.Text);
                 sender.IsSuggestionListOpen = false;
                 return;
             }

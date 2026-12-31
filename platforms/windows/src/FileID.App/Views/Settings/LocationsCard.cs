@@ -29,9 +29,10 @@ public sealed class LocationsCard : UserControl
     public LocationsCard()
     {
         var title = new TextBlock { Text = "Locations", VerticalAlignment = VerticalAlignment.Center };
-        if (ThemeHelper.GetStyleSafe("SubtitleTextBlockStyle") is { } subtitle) title.Style = subtitle;
+        if (ThemeHelper.GetStyleSafe("FileIDSectionTitleStyle") is { } subtitle) title.Style = subtitle;
+        title.FontSize = 26;
         AutomationProperties.SetHeadingLevel(title, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
-        _refresh = new Button { Content = "Refresh", VerticalAlignment = VerticalAlignment.Center };
+        _refresh = new Button { Content = "Refresh", MinHeight = 40, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(_refresh, "Refresh locations");
         _refresh.Click += (_, _) => DebugLog.SafeRun("LocationsCard.Refresh", Refresh);
         var header = new Grid { ColumnSpacing = 12 };
@@ -56,10 +57,10 @@ public sealed class LocationsCard : UserControl
         Content = new Border
         {
             CornerRadius = new CornerRadius(12),
-            Background = ThemeHelper.GetBrushSafe("CardBackgroundFillColorDefaultBrush"),
-            BorderBrush = ThemeHelper.GetBrushSafe("CardStrokeColorDefaultBrush"),
+            Background = ThemeHelper.GetBrushSafe("PanelBrush"),
+            BorderBrush = ThemeHelper.GetBrushSafe("HairlineBrush"),
             BorderThickness = new Thickness(1),
-            Padding = new Thickness(20),
+            Padding = new Thickness(16, 12, 16, 12),
             Child = stack,
         };
         Loaded += (_, _) => DebugLog.SafeRun("LocationsCard.Loaded", () =>
@@ -141,7 +142,7 @@ public sealed class LocationsCard : UserControl
         text.Children.Add(nameRow);
         text.Children.Add(Caption(LocationPresentation.Summary(root, now)));
         text.Children.Add(path);
-        var rescan = new Button { Content = "Rescan", IsEnabled = root.Online, VerticalAlignment = VerticalAlignment.Center };
+        var rescan = new Button { Content = "Rescan", MinHeight = 40, IsEnabled = root.Online, VerticalAlignment = VerticalAlignment.Center };
         ToolTipService.SetToolTip(rescan, LocationPresentation.RescanTooltip(root));
         AutomationProperties.SetName(rescan, $"Rescan {root.Display}");
         rescan.Click += (_, _) => DebugLog.SafeRun("LocationsCard.Rescan", () => Rescan(root, rescan));

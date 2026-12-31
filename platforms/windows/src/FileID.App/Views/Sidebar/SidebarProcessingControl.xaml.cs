@@ -444,8 +444,9 @@ public sealed partial class SidebarProcessingControl : UserControl
         IdleStatusText.Foreground = danger ? FailedTextBrush : _idleStatusDefaultBrush;
 
         var showProgress = vm.HasFolder ? Visibility.Visible : Visibility.Collapsed;
-        ScanProgressBar.Visibility = showProgress;
-        StepsStrip.Visibility = showProgress;
+        bool compactDone = controls == CardControls.Rescan && !retry && !danger && !captionsRunning && !facesRunning;
+        StepsStrip.Visibility = compactDone ? Visibility.Collapsed : showProgress;
+        ScanProgressBar.Visibility = compactDone ? Visibility.Collapsed : showProgress;
         CardPercentText.Visibility = showProgress;
         ScanProgressBar.Foreground = bar;
         if (fraction is { } f)

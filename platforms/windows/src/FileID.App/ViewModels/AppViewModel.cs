@@ -36,6 +36,7 @@ internal sealed class AppViewModel : INotifyPropertyChanged
                 {
                     _lastTabByArea[area] = value.Id;
                 }
+                if (value.Id != "settings") SettingsQuery = string.Empty;
                 _settings.ActiveTab = value.Id;
                 _settings.Save();
             }
@@ -59,6 +60,15 @@ internal sealed class AppViewModel : INotifyPropertyChanged
     }
 
     private string? _pendingChatDraft;
+    private string _settingsQuery = string.Empty;
+    public string SettingsQuery
+    {
+        get => _settingsQuery;
+        set => Set(ref _settingsQuery, value);
+    }
+
+    public string SettingsSection { get; set; } = "General";
+
     private string _galleryQuery = string.Empty;
     public string GalleryQuery
     {

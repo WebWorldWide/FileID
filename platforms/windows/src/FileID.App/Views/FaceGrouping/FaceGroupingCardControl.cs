@@ -21,9 +21,13 @@ internal sealed class FaceGroupingCardControl : UserControl
     internal FaceGroupingCardControl()
     {
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var button in new[] { _install, _cancel, _keep, _remove }) actions.Children.Add(button);
+        foreach (var button in new[] { _install, _cancel, _keep, _remove })
+        {
+            button.MinHeight = 40;
+            actions.Children.Add(button);
+        }
         var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(new TextBlock { Text = FaceGroupingCard.Title, Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] });
+        panel.Children.Add(new TextBlock { Text = FaceGroupingCard.Title, Style = (Style)Application.Current.Resources["FileIDSectionTitleStyle"], FontSize = 26 });
         panel.Children.Add(new TextBlock { Text = FaceGroupingCard.Summary, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(new TextBlock
         {
@@ -37,11 +41,13 @@ internal sealed class FaceGroupingCardControl : UserControl
         panel.Children.Add(actions);
         Content = new Border
         {
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(14, 12, 14, 12),
-            Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorTertiaryBrush"],
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(16, 12, 16, 12),
+            Background = ThemeHelper.GetBrushSafe("PanelBrush"),
+            BorderBrush = ThemeHelper.GetBrushSafe("HairlineBrush"),
+            BorderThickness = new Thickness(1),
             Child = panel,
-            MaxWidth = 640,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         _install.Click += (_, _) => _ = SafeAsync(InstallAsync);
         _cancel.Click += (_, _) => _ = SafeAsync(CancelAsync);

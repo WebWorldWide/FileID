@@ -19,7 +19,7 @@ Sidebar — composition root (264 DIP at desktop size). Hosts:
 
     <Grid Background="{ThemeResource SidebarSurfaceBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="76" />
+            <RowDefinition Height="60" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -43,7 +43,7 @@ Sidebar — composition root (264 DIP at desktop size). Hosts:
         </StackPanel>
 
         <ScrollViewer Grid.Row="1"
-                      Padding="0,16,0,12"
+                      Padding="0,4,0,4"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
                       ZoomMode="Disabled">
@@ -53,10 +53,10 @@ Sidebar — composition root (264 DIP at desktop size). Hosts:
         <ScrollViewer Grid.Row="2" x:Name="ActivityScroll" HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto" ZoomMode="Disabled">
             <StackPanel>
-                <local:SidebarEngineStatus Margin="16,0,16,8" />
-                <local:SidebarQueueList Margin="16,0,16,8" />
+                <local:SidebarEngineStatus Margin="16,0,16,4" />
+                <local:SidebarQueueList Margin="16,0,16,4" />
                 <Border Margin="12,0,12,12"
-                        Padding="12"
+                        Padding="12,8"
                         CornerRadius="{StaticResource CornerRadiusL}"
                         Background="{StaticResource ScanCardBrush}"
                         BorderBrush="{ThemeResource HairlineBrush}"

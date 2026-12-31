@@ -56,8 +56,7 @@ public sealed partial class PageHeader : UserControl
     {
         var vm = AppViewModel.Instance;
         var tab = vm.ActiveTab;
-        Visibility = vm.HasFolder || !tab.RequiresFolder ? Visibility.Visible : Visibility.Collapsed;
-        CrumbText.Text = tab.Crumb.ToUpperInvariant();
+        Visibility = tab.Id != "settings" && (vm.HasFolder || !tab.RequiresFolder) ? Visibility.Visible : Visibility.Collapsed;
         PageTitleText.Text = tab.Label;
         SyncMeta();
     }

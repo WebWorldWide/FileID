@@ -87,7 +87,7 @@ public sealed partial class SidebarTabList : UserControl
             SectionsHost.Children.Add(section);
         }
 
-        var settings = CreateSection("Preferences");
+        var settings = new StackPanel();
         AddRow(settings, SidebarTab.Settings);
         SectionsHost.Children.Add(settings);
     }
@@ -101,11 +101,11 @@ public sealed partial class SidebarTabList : UserControl
             CharacterSpacing = 120,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             Foreground = _text2,
-            Margin = new Thickness(12, 0, 0, 8),
+            Margin = new Thickness(12, 0, 0, 4),
         };
         if (_bodyFont is not null) label.FontFamily = _bodyFont;
         AutomationProperties.SetHeadingLevel(label, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
-        var section = new StackPanel { Spacing = 2 };
+        var section = new StackPanel { Spacing = 0 };
         section.Children.Add(label);
         return section;
     }
@@ -164,7 +164,7 @@ public sealed partial class SidebarTabList : UserControl
             Style = ThemeHelper.GetStyleSafe("ShellNavRowStyle")!,
             Content = content,
             Background = _transparent,
-            MinHeight = 44,
+            MinHeight = 40,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Tag = tab.Id,
         };

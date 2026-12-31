@@ -221,7 +221,7 @@ public sealed class AdversarialUiSafetyContractTests
             shortcuts, StringComparison.Ordinal);
         Assert.Contains("!Services.UndoStack.Instance.CanUndo",
             shortcuts, StringComparison.Ordinal);
-        Assert.Contains("if (AppViewModel.Instance.ActiveTab.Id is not (\"library\" or \"favorites\")) return;",
+        Assert.Contains("if (AppViewModel.Instance.ActiveTab.Id is not (\"library\" or \"favorites\" or \"settings\")) return;",
             shortcuts, StringComparison.Ordinal);
 
         var wrapper = Slice(

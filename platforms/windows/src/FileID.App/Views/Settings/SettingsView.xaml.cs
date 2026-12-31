@@ -8,6 +8,7 @@ using FileID.Services;
 using FileID.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace FileID.Views.Settings;
 
@@ -22,6 +23,23 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
     public SettingsView()
     {
         InitializeComponent();
+        _cards =
+        [
+            new(AppearanceSection, "General", "appearance lava lamp background calm full off motion transparency text size small default large larger fonts accessibility display", 0, 0, 2),
+            new(FoldersSection, "General", "organize folders granularity looser balanced tighter restart", 0, 1),
+            new(DuplicatesSection, "General", "duplicates tag kept files cleanup remove copies", 1, 1),
+            new(Overview, "General", "", 2),
+            new(AboutSection, "General", "about fileid version privacy notice", 3),
+            new(LocalAISection, "Local AI", "search by description images photos clip scene tags RAM++ install download local models", 0, 0),
+            new(FaceGroupingHost, "Local AI", "face grouping recognition people privacy install download remove agreement", 0, 1),
+            new(Catalog, "Local AI", "model catalog download benchmark deep analyze descriptions llm qwen inkling gemma mistral", 1),
+            new(PerformanceSection, "Performance", "graphics gpu cpu inference provider acceleration override scan deep analyze auto detect", 0, 0, 2),
+            new(EngineSection, "Performance", "engine version workers restart stop log folder", 0, 1),
+            new(DiagnosticsSection, "Performance", "advanced diagnostics troubleshooting hardware memory cpu gpu npu power thumbnails refresh rescan scene tags re-tag", 1, 1),
+            new(StorageSection, "Storage", "database models thumbnail cache folder paths show files", 0, 0),
+            new(LocationsSection, "Storage", "locations library folders drives offline roots refresh", 0, 1),
+            new(HistorySection, "Storage", "recent scans history skipped dates", 1),
+        ];
         EngineClient.Instance.PropertyChanged += OnEngineChanged;
         Svc.PropertyChanged += OnInstallerChanged;
         Svc.Clip.PropertyChanged += OnSlotChanged;
@@ -32,6 +50,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         Unloaded += (_, _) =>
         {
             _unloaded = true;
+            AppViewModel.Instance.PropertyChanged -= OnSettingsQueryChanged;
             EngineClient.Instance.PropertyChanged -= OnEngineChanged;
             Svc.PropertyChanged -= OnInstallerChanged;
             Svc.Clip.PropertyChanged -= OnSlotChanged;
@@ -43,7 +62,10 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         FaceGroupingHost.Content = new FileID.Views.FaceGrouping.FaceGroupingCardControl();
         Loaded += (_, _) =>
         {
+            AppViewModel.Instance.PropertyChanged -= OnSettingsQueryChanged;
+            AppViewModel.Instance.PropertyChanged += OnSettingsQueryChanged;
             HydrateToggles();
+            ShowSettings(resetScroll: false);
             // A model may have been installed from another sheet while this tab was inactive.
             try { Svc.Refresh(); } catch { }
             try { SyncInstallButtonStates(); } catch { }
@@ -51,6 +73,114 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             try { DispatcherQueue.TryEnqueue(() => Bindings.Update()); } catch { }
             try { _ = PopulateRecentScansAsync(); } catch { }
         };
+    }
+
+    private sealed record Card(FrameworkElement Element, string Category, string Keywords, int Row,
+        int Column = -1, int RowSpan = 1);
+
+    private readonly Card[] _cards;
+    private bool _updatingSection;
+    private readonly Windows.UI.ViewManagement.UISettings _uiSettings = new();
+
+    private void OnSettingsQueryChanged(object? sender, PropertyChangedEventArgs args)
+        => DebugLog.SafeRun(nameof(OnSettingsQueryChanged), () =>
+        {
+            if (!_unloaded && args.PropertyName == nameof(AppViewModel.SettingsQuery)) ShowSettings(resetScroll: true);
+        });
+
+    private void OnSettingsSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (IsLoaded && (args.NewSize.Width != args.PreviousSize.Width || (args.NewSize.Height >= 556) != (args.PreviousSize.Height >= 556))) ShowSettings(resetScroll: false);
+    }
+
+    private void OnSectionClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ButtonBase { Tag: string section }) return;
+        AppViewModel.Instance.SettingsSection = section;
+        ShowSettings(resetScroll: true);
+    }
+
+    private void OnSectionPicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingSection || SectionPicker.SelectedItem is not ComboBoxItem { Content: string section }) return;
+        AppViewModel.Instance.SettingsSection = section;
+        ShowSettings(resetScroll: true);
+    }
+
+    private void OnClearFilter(object sender, RoutedEventArgs e)
+    {
+        AppViewModel.Instance.SettingsQuery = string.Empty;
+        (App.HostWindow as MainWindow)?.FocusLibrarySearch();
+    }
+
+    private void ShowSettings(bool resetScroll)
+    {
+        var vm = AppViewModel.Instance;
+        string query = vm.SettingsQuery.Trim();
+        bool searching = query.Length != 0;
+        double width = (ActualWidth - 48) / _uiSettings.TextScaleFactor;
+        bool wide = !searching && width >= 884;
+        bool compact = width < 480;
+        ClearFilter.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
+        Sections.Visibility = !searching && !compact ? Visibility.Visible : Visibility.Collapsed;
+        SectionPicker.Visibility = !searching && compact ? Visibility.Visible : Visibility.Collapsed;
+        _updatingSection = true;
+        try
+        {
+            for (int i = 0; i < Sections.Children.Count; i++)
+            {
+                if (Sections.Children[i] is not ToggleButton button) continue;
+                button.IsChecked = Equals(button.Tag, vm.SettingsSection);
+                if (button.IsChecked == true) SectionPicker.SelectedIndex = i;
+            }
+        }
+        finally { _updatingSection = false; }
+
+        double cardWidth = wide ? (width - 16) / 2 : width;
+        EngineActions.Orientation = cardWidth < 384 ? Orientation.Vertical : Orientation.Horizontal;
+        ArrangeChoice(LavaModeRadios, cardWidth < 640);
+        ArrangeChoice(TextSizeRadios, cardWidth < 680);
+        ArrangeChoice(GranularityRadios, cardWidth < 510);
+        TextSizeRadios.MaxColumns = cardWidth < 420 ? 2 : 4;
+        GranularityRadios.MaxColumns = cardWidth < 344 ? 1 : 3;
+        Cards.ColumnSpacing = wide ? 16 : 0;
+        Cards.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        Cards.RowDefinitions.Clear();
+        int visible = 0;
+        foreach (var card in _cards)
+        {
+            var element = card.Element;
+            bool show = searching
+                ? SettingsSearch.MatchesFilter(query, card.Category + " " + card.Keywords)
+                : card.Category == vm.SettingsSection;
+            if (element == Overview) show = show && !searching && wide && ActualHeight >= 556;
+            element.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (!show) continue;
+            int row = wide ? card.Row : visible;
+            if (wide && element == AboutSection && Overview.Visibility == Visibility.Collapsed) row--;
+            int rowSpan = wide ? card.RowSpan : 1;
+            while (Cards.RowDefinitions.Count < row + rowSpan)
+            {
+                Cards.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+            Grid.SetRow(element, row);
+            Grid.SetRowSpan(element, rowSpan);
+            Grid.SetColumn(element, wide ? Math.Max(0, card.Column) : 0);
+            Grid.SetColumnSpan(element, wide && card.Column < 0 ? 2 : 1);
+            visible++;
+        }
+        EmptySearch.Visibility = visible == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (searching && Catalog.Visibility == Visibility.Visible && visible == 1) Catalog.Open();
+        if (searching && DiagnosticsSection.Visibility == Visibility.Visible && visible == 1)
+            DiagnosticsSection.IsExpanded = true;
+        if (resetScroll) SettingsScroll.ChangeView(null, 0, null, disableAnimation: true);
+    }
+
+    private static void ArrangeChoice(RadioButtons group, bool stacked)
+    {
+        Grid.SetRow(group, stacked ? 1 : 0);
+        Grid.SetColumn(group, stacked ? 0 : 1);
+        Grid.SetColumnSpan(group, stacked ? 2 : 1);
     }
 
     private async System.Threading.Tasks.Task PopulateRecentScansAsync()
@@ -114,6 +244,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
                 var rootShort = string.IsNullOrEmpty(root)
                     ? "(unknown root)"
                     : System.IO.Path.GetFileName(root.TrimEnd('\\', '/'));
+                if (items.Count == 0) LastScanLabel.Text = $"{when}{statusNote}";
                 items.Add(RecentScanRow.Build($"• {when}  ·  {RecentScanText.FilesText(total, skipped)}  ·  {dur}{statusNote}  ·  {rootShort}", skipped));
             }
             RecentScansList.ItemsSource = items;
@@ -328,6 +459,19 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         }
     }
 
+    public string ModelAvailability
+    {
+        get
+        {
+            int count = 0;
+            foreach (var status in new[] { Svc.Clip.Status, Svc.RamPlus.Status })
+            {
+                if (status == ModelInstallStatus.Installed) count++;
+            }
+            return count == 2 ? "Search and tags ready" : $"{count} of 2 photo features ready";
+        }
+    }
+
     public string GpuSummaryText
     {
         get
@@ -345,7 +489,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             };
             return string.IsNullOrEmpty(hw.AdapterName)
                 ? vendor
-                : $"{vendor} · {hw.AdapterName}";
+                : hw.AdapterName.StartsWith(vendor, StringComparison.OrdinalIgnoreCase) ? hw.AdapterName : $"{vendor} \u00b7 {hw.AdapterName}";
         }
     }
 

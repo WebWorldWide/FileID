@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <!--
     SettingsView — model install cards and catalog, engine controls, GPU
     override, advanced diagnostics, appearance, organize/cleanup options,
@@ -13,616 +13,698 @@
     xmlns:settings="using:FileID.Views.Settings"
     mc:Ignorable="d">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto"
-                  HorizontalScrollBarVisibility="Disabled">
-        <!-- Centered so the 820-MaxWidth content doesn't pin to the leading edge on wide windows. -->
-        <StackPanel Padding="28,12,28,36" Spacing="16" MaxWidth="960" HorizontalAlignment="Stretch">
-
-            <StackPanel Spacing="4">
-                <TextBlock Text="Manage local models, appearance, storage and scan history."
-                           Style="{StaticResource BodyTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           TextWrapping="Wrap" />
+    <Grid Padding="24,8,24,16" RowSpacing="12" SizeChanged="OnSettingsSizeChanged">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Settings" Style="{StaticResource PageTitleTextStyle}" FontSize="36"
+                       VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
+            <StackPanel x:Name="Sections" Grid.Column="1" Orientation="Horizontal" Spacing="4"
+                        VerticalAlignment="Center" AutomationProperties.Name="Settings categories">
+                <ToggleButton Content="General" Tag="General" MinHeight="40" Padding="12,4"
+                              Click="OnSectionClicked" AutomationProperties.Name="General settings" />
+                <ToggleButton Content="Local AI" Tag="Local AI" MinHeight="40" Padding="12,4"
+                              Click="OnSectionClicked" AutomationProperties.Name="Local AI settings" />
+                <ToggleButton Content="Performance" Tag="Performance" MinHeight="40" Padding="12,4"
+                              Click="OnSectionClicked" AutomationProperties.Name="Performance settings" />
+                <ToggleButton Content="Storage" Tag="Storage" MinHeight="40" Padding="12,4"
+                              Click="OnSectionClicked" AutomationProperties.Name="Storage settings" />
             </StackPanel>
+            <ComboBox x:Name="SectionPicker" Grid.Column="1" MinWidth="160" MinHeight="40" Visibility="Collapsed"
+                      VerticalAlignment="Center" SelectionChanged="OnSectionPicked"
+                      AutomationProperties.Name="Settings category">
+                <ComboBoxItem Content="General" />
+                <ComboBoxItem Content="Local AI" />
+                <ComboBoxItem Content="Performance" />
+                <ComboBoxItem Content="Storage" />
+            </ComboBox>
+            <Button x:Name="ClearFilter" Grid.Column="1" Content="Clear search" MinHeight="40"
+                    Visibility="Collapsed" Click="OnClearFilter" />
+        </Grid>
+        <ScrollViewer Grid.Row="1" x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+            <Grid x:Name="Cards" RowSpacing="12" ColumnSpacing="16" VerticalAlignment="Top">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="0" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="EmptySearch" Text="No matching settings. Try GPU, text size or scan history."
+                           TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                <Border x:Name="AppearanceSection" CornerRadius="12"
+                        Background="{ThemeResource PanelBrush}"
+                        BorderBrush="{ThemeResource HairlineBrush}"
+                        BorderThickness="1"
+                        Padding="16,12">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Appearance" Style="{StaticResource FileIDSectionTitleStyle}" FontSize="26"
+                                   AutomationProperties.HeadingLevel="Level2"/>
 
-            <!-- Models card: install and progress per model kind. -->
-            <Border CornerRadius="16"
-                    Background="{ThemeResource PanelBrush}"
-                    BorderBrush="{ThemeResource HairlineBrush}"
-                    BorderThickness="1"
-                    Padding="20">
-                <StackPanel Spacing="14">
-                    <TextBlock Text="Local AI" Style="{StaticResource FileIDSectionTitleStyle}"
-                               AutomationProperties.HeadingLevel="Level2"/>
-                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               TextWrapping="Wrap"
-                               Text="AI models that run on this PC. Each downloads once."/>
-
-                    <!-- Face grouping is opt-in: a code-built card that follows the install slots and shows its note before any download. -->
-                    <ContentPresenter x:Name="FaceGroupingHost"/>
-
-                    <!-- CLIP ViT-B/32: free-text image search and scan-time scene tagging. -->
-                    <Grid ColumnSpacing="12" Padding="14,12" CornerRadius="10"
-                          Background="{ThemeResource SubtleFillColorTertiaryBrush}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock Text="Search by description"
-                                       Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <TextBlock Text="Lets you search photos by what's in them, like &quot;sunset at the beach&quot;. Model: OpenCLIP ViT-B/32 (MIT), runs on this PC."
-                                       TextWrapping="Wrap"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <ProgressBar Maximum="1"
-                                         Value="{x:Bind Svc.Clip.Fraction, Mode=OneWay}"
-                                         IsIndeterminate="{x:Bind IsStarting(Svc.Clip.Status, Svc.Clip.HasStarted), Mode=OneWay}"
-                                         Foreground="{StaticResource GoldBrush}"
-                                         Visibility="{x:Bind VisibleIfDownloading(Svc.Clip.Status), Mode=OneWay}"
-                                         Margin="0,4,0,0"
-                                         Height="4"/>
-                            <TextBlock FontFamily="Consolas"
-                                       FontSize="11"
-                                       Text="{x:Bind ProgressLabel(Svc.Clip.Message, Svc.Clip.Fraction, Svc.Clip.BytesDone, Svc.Clip.TotalBytes), Mode=OneWay}"
-                                       Visibility="{x:Bind VisibleIfDownloading(Svc.Clip.Status), Mode=OneWay}"
-                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                       Margin="0,2,0,0"
-                                       TextWrapping="Wrap"/>
-                            <TextBlock FontFamily="Consolas"
-                                       FontSize="11"
-                                       Text="{x:Bind RateEtaLabel(Svc.Clip.BytesPerSecond, Svc.Clip.EtaSeconds), Mode=OneWay}"
-                                       Visibility="{x:Bind ShowRateEta(Svc.Clip.Status, Svc.Clip.HasStarted), Mode=OneWay}"
-                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                       TextWrapping="Wrap"/>
-                            <TextBlock Text="{x:Bind ErrorLabel(Svc.Clip.LastError), Mode=OneWay}"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                                       Visibility="{x:Bind VisibleIfFailed(Svc.Clip.Status), Mode=OneWay}"
-                                       TextWrapping="Wrap"/>
-                        </StackPanel>
-                        <TextBlock Grid.Column="1"
-                                   Text="~220 MB"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,8,0"/>
-                        <Grid Grid.Column="2" VerticalAlignment="Center">
-                            <TextBlock Text="✓ Ready"
-                                       Foreground="{ThemeResource SystemFillColorSuccessBrush}"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       VerticalAlignment="Center"
-                                       Visibility="{x:Bind VisibleIfInstalled(Svc.Clip.Status), Mode=OneWay}"/>
-                            <Button Content="{x:Bind ButtonLabel(Svc.Clip.Status), Mode=OneWay}"
-                                    Tag="mobileclip_s2"
-                                    Click="OnInstallModelClicked"
-                                    MinWidth="86"
-                                    Visibility="{x:Bind ShowActionButton(Svc.Clip.Status), Mode=OneWay}"
-                                    AutomationProperties.Name="Download the Search by description model"/>
+                        <Grid x:Name="LampRow" ColumnSpacing="12" RowSpacing="4">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Lava lamp" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="Calm reduces light and motion. Windows accessibility settings take priority."
+                                           Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                            <RadioButtons x:Name="LavaModeRadios"
+                                          Grid.Column="1"
+                                          MaxColumns="3"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="Lava lamp"
+                                          AutomationProperties.HelpText="Calm reduces light and motion. Windows accessibility settings take priority."
+                                          SelectionChanged="OnLavaModeChanged">
+                                <RadioButton MinWidth="88" MinHeight="40" Content="Full" Tag="full" />
+                                <RadioButton MinWidth="88" MinHeight="40" Content="Calm" Tag="calm" />
+                                <RadioButton MinWidth="88" MinHeight="40" Content="Off" Tag="off" />
+                            </RadioButtons>
                         </Grid>
-                    </Grid>
 
-                    <!-- RAM++ auto-tagger: the primary in-scan tagger; binds to Svc.RamPlus. -->
-                    <Grid ColumnSpacing="12" Padding="14,12" CornerRadius="10"
-                          Background="{ThemeResource SubtleFillColorTertiaryBrush}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock Text="Photo tags"
-                                       Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <TextBlock Text="Labels what's in each photo (thousands of everyday things) so you can search and sort by it. Model: RAM++ (Apache-2.0)."
-                                       TextWrapping="Wrap"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <ProgressBar Maximum="1"
-                                         Value="{x:Bind Svc.RamPlus.Fraction, Mode=OneWay}"
-                                         IsIndeterminate="{x:Bind IsStarting(Svc.RamPlus.Status, Svc.RamPlus.HasStarted), Mode=OneWay}"
-                                         Foreground="{StaticResource GoldBrush}"
-                                         Visibility="{x:Bind VisibleIfDownloading(Svc.RamPlus.Status), Mode=OneWay}"
-                                         Margin="0,4,0,0"
-                                         Height="4"/>
-                            <TextBlock FontFamily="Consolas"
-                                       FontSize="11"
-                                       Text="{x:Bind ProgressLabel(Svc.RamPlus.Message, Svc.RamPlus.Fraction, Svc.RamPlus.BytesDone, Svc.RamPlus.TotalBytes), Mode=OneWay}"
-                                       Visibility="{x:Bind VisibleIfDownloading(Svc.RamPlus.Status), Mode=OneWay}"
-                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                       Margin="0,2,0,0"
-                                       TextWrapping="Wrap"/>
-                            <TextBlock FontFamily="Consolas"
-                                       FontSize="11"
-                                       Text="{x:Bind RateEtaLabel(Svc.RamPlus.BytesPerSecond, Svc.RamPlus.EtaSeconds), Mode=OneWay}"
-                                       Visibility="{x:Bind ShowRateEta(Svc.RamPlus.Status, Svc.RamPlus.HasStarted), Mode=OneWay}"
-                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                       TextWrapping="Wrap"/>
-                            <TextBlock Text="{x:Bind ErrorLabel(Svc.RamPlus.LastError), Mode=OneWay}"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                                       Visibility="{x:Bind VisibleIfFailed(Svc.RamPlus.Status), Mode=OneWay}"
-                                       TextWrapping="Wrap"/>
-                        </StackPanel>
-                        <TextBlock Grid.Column="1"
-                                   Text="~882 MB"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,8,0"/>
-                        <Grid Grid.Column="2" VerticalAlignment="Center">
-                            <TextBlock Text="✓ Ready"
-                                       Foreground="{ThemeResource SystemFillColorSuccessBrush}"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       VerticalAlignment="Center"
-                                       Visibility="{x:Bind VisibleIfInstalled(Svc.RamPlus.Status), Mode=OneWay}"/>
-                            <Button Content="{x:Bind ButtonLabel(Svc.RamPlus.Status), Mode=OneWay}"
-                                    Tag="ram_plus"
-                                    Click="OnInstallModelClicked"
-                                    MinWidth="86"
-                                    Visibility="{x:Bind ShowActionButton(Svc.RamPlus.Status), Mode=OneWay}"
-                                    AutomationProperties.Name="Download the Photo tags model"/>
+                        <Grid x:Name="SizeRow" ColumnSpacing="12" RowSpacing="4">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Text size" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="Applies to files, details, descriptions and chat."
+                                           Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                            <RadioButtons x:Name="TextSizeRadios"
+                                          Grid.Column="1"
+                                          MaxColumns="4"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="Text size"
+                                          AutomationProperties.HelpText="Changes the size of text on every page. The title bar and sidebar stay the same size."
+                                          SelectionChanged="OnTextSizeChanged">
+                                <RadioButton MinWidth="88" MinHeight="40" Content="Small" Tag="small" />
+                                <RadioButton MinWidth="88" MinHeight="40" Content="Default" Tag="standard" />
+                                <RadioButton MinWidth="88" MinHeight="40" Content="Large" Tag="large" />
+                                <RadioButton MinWidth="88" MinHeight="40" Content="Larger" Tag="larger" />
+                            </RadioButtons>
                         </Grid>
-                    </Grid>
-
-                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                               TextWrapping="Wrap"
-                               Text="The optional Descriptions models (Qwen 2.5-VL · Qwen3-VL 4B/8B · Gemma 3 · Mistral-Small 3.2) are on the Describe Files page, which can also browse every catalog model that fits this PC."/>
-                </StackPanel>
-            </Border>
-
-            <!-- Model catalog: every curated and pinned catalog model for this
-                 PC, filtered by memory, with download and benchmarks. -->
-            <Border CornerRadius="16"
-                    Background="{ThemeResource PanelBrush}"
-                    BorderBrush="{ThemeResource HairlineBrush}"
-                    BorderThickness="1"
-                    Padding="20">
-                <settings:ModelCatalogCard />
-            </Border>
-
-            <!-- Engine info. -->
-            <Border CornerRadius="16"
-                    Background="{ThemeResource PanelBrush}"
-                    BorderBrush="{ThemeResource HairlineBrush}"
-                    BorderThickness="1"
-                    Padding="20">
-                <StackPanel Spacing="6">
-                    <TextBlock Text="Engine" Style="{StaticResource FileIDSectionTitleStyle}"
-                               AutomationProperties.HeadingLevel="Level2"/>
-                    <TextBlock Text="{x:Bind EngineVersionText, Mode=OneWay}"
-                               Style="{StaticResource BodyTextBlockStyle}"/>
-                    <TextBlock Text="{x:Bind WorkerCapText, Mode=OneWay}"
-                               Style="{StaticResource BodyTextBlockStyle}"/>
-                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
-                        <Button Content="Open log folder" Click="OnOpenLogsClicked" />
-                        <!-- Always-available engine lifecycle controls. -->
-                        <Button x:Name="RestartEngineCardButton"
-                                Content="Restart engine"
-                                Click="OnRestartEngineCardClicked"
-                                ToolTipService.ToolTip="Restart FileID's background helper. Stops any scan in progress." />
-                        <Button x:Name="StopEngineCardButton"
-                                Content="Stop engine"
-                                Click="OnStopEngineCardClicked"
-                                ToolTipService.ToolTip="Stop FileID's background helper." />
                     </StackPanel>
-                </StackPanel>
-            </Border>
+                </Border>
+                <Border x:Name="FoldersSection" CornerRadius="12"
+                        Background="{ThemeResource PanelBrush}"
+                        BorderBrush="{ThemeResource HairlineBrush}"
+                        BorderThickness="1"
+                        Padding="16,12">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Organize Folders" Style="{StaticResource FileIDSectionTitleStyle}" FontSize="26"
+                                   AutomationProperties.HeadingLevel="Level2"/>
 
-            <!-- Performance — detected hardware + Describe Files GPU override. -->
-            <Border CornerRadius="16"
-                    Background="{ThemeResource PanelBrush}"
-                    BorderBrush="{ThemeResource HairlineBrush}"
-                    BorderThickness="1"
-                    Padding="20">
-                <StackPanel Spacing="14">
-                    <TextBlock Text="Performance" Style="{StaticResource FileIDSectionTitleStyle}"
-                               AutomationProperties.HeadingLevel="Level2"/>
-
-                    <!-- Detected GPU + adapter name. -->
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="Detected GPU"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   FontWeight="SemiBold"
-                                   CharacterSpacing="40" />
-                        <TextBlock Text="{x:Bind GpuSummaryText, Mode=OneWay}"
-                                   Style="{StaticResource BodyStrongTextBlockStyle}"
-                                   TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <!-- Active execution provider. -->
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="Scan inference"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   FontWeight="SemiBold"
-                                   CharacterSpacing="40" />
-                        <TextBlock Text="{x:Bind ExecutionProviderText, Mode=OneWay}"
-                                   Style="{StaticResource BodyTextBlockStyle}"
+                        <Grid x:Name="FolderRow" ColumnSpacing="12" RowSpacing="4">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Folder granularity" FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       TextWrapping="Wrap" />
+                            <RadioButtons x:Name="GranularityRadios"
+                                          Grid.Column="1"
+                                          MaxColumns="3"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="Folder granularity"
+                                          SelectionChanged="OnGranularityChanged">
+                                <RadioButton MinWidth="88" MinHeight="40" Content="Looser" Tag="loose" />
+                                <RadioButton MinWidth="88" MinHeight="40" Content="Balanced" Tag="normal" />
+                                <RadioButton MinWidth="88" MinHeight="40" Content="Tighter" Tag="tight" />
+                            </RadioButtons>
+                        </Grid>
+                        <TextBlock Text="Looser creates fewer folders. Tighter creates more. Restart FileID to apply."
+                                   Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
+                </Border>
+                <Border x:Name="DuplicatesSection" CornerRadius="12"
+                        Background="{ThemeResource PanelBrush}"
+                        BorderBrush="{ThemeResource HairlineBrush}"
+                        BorderThickness="1"
+                        Padding="16,12">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Duplicates" Style="{StaticResource FileIDSectionTitleStyle}" FontSize="26"
+                                   AutomationProperties.HeadingLevel="Level2"/>
 
-                    <!-- Contextual recommendation banner — gold-tinted when present. -->
-                    <Border Padding="14,10"
-                            CornerRadius="10"
-                            Background="{ThemeResource GoldSelectedBackgroundBrush}"
-                            BorderBrush="{ThemeResource GoldSelectedStrokeBrush}"
-                            BorderThickness="1"
-                            Visibility="{x:Bind RecommendationVisibility, Mode=OneWay}">
-                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
-                            <FontIcon Glyph="&#xE945;"
-                                      FontSize="14"
-                                      Foreground="{ThemeResource GoldBrush}"
-                                      VerticalAlignment="Top"
-                                      Margin="0,2,0,0" />
-                            <TextBlock Text="{x:Bind RecommendationText, Mode=OneWay}"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
+                        <Grid ColumnSpacing="12" MinHeight="28">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Tag kept files after removing duplicates"
+                                       VerticalAlignment="Center"
                                        TextWrapping="Wrap" />
+                            <ToggleSwitch x:Name="CleanupAutoTagToggle"
+                                          Grid.Column="1"
+                                          OnContent=""
+                                          OffContent=""
+                                          MinWidth="0"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="Tag kept files after removing duplicates"
+                                          AutomationProperties.HelpText="After you move extra copies to Trash, the copies you keep get a 'kept' tag."
+                                          Toggled="OnCleanupAutoTagToggled" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+                <Grid x:Name="Overview" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0" Tag="Local AI" Padding="12" CornerRadius="12"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                            Click="OnSectionClicked" AutomationProperties.Name="Open local models">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Image Width="24" Height="24" Source="ms-appx:///Assets/Navigation/describe.svg"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock Text="Local models" FontWeight="SemiBold" />
+                                <TextBlock Text="{x:Bind ModelAvailability, Mode=OneWay}" FontSize="13" Foreground="{ThemeResource Text2Brush}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12"
+                                      Foreground="{ThemeResource Text3Brush}" />
+                        </Grid>
+                    </Button>
+                    <Button Grid.Column="1" Tag="Performance" Padding="12" CornerRadius="12"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                            Click="OnSectionClicked" AutomationProperties.Name="Open graphics">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Image Width="24" Height="24" Source="ms-appx:///Assets/Navigation/settings.svg"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock Text="Graphics" FontWeight="SemiBold" />
+                                <TextBlock Text="{x:Bind GpuSummaryText, Mode=OneWay}" FontSize="13" Foreground="{ThemeResource Text2Brush}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12"
+                                      Foreground="{ThemeResource Text3Brush}" />
+                        </Grid>
+                    </Button>
+                    <Button Grid.Column="2" Tag="Storage" Padding="12" CornerRadius="12"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                            Click="OnSectionClicked" AutomationProperties.Name="Open recent scans">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Image Width="24" Height="24" Source="ms-appx:///Assets/Navigation/library.svg"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock Text="Recent scans" FontWeight="SemiBold" />
+                                <TextBlock x:Name="LastScanLabel" Text="No recent scans" FontSize="13" Foreground="{ThemeResource Text2Brush}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12"
+                                      Foreground="{ThemeResource Text3Brush}" />
+                        </Grid>
+                    </Button>
+                </Grid>
+                <Border x:Name="AboutSection" CornerRadius="12"
+                        Background="{ThemeResource PanelBrush}"
+                        BorderBrush="{ThemeResource HairlineBrush}"
+                        BorderThickness="1"
+                        Padding="16,12">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Image Width="40" Height="40" Source="ms-appx:///Assets/Logo/FileID-96.png"
+                               AutomationProperties.AccessibilityView="Raw" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                            <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
+                                       Text="{x:Bind AppVersionText, Mode=OneWay}" AutomationProperties.HeadingLevel="Level2" />
+                            <TextBlock Foreground="{ThemeResource Text3Brush}" FontSize="13" TextWrapping="Wrap"
+                                       Text="File analysis runs locally on this PC." />
                         </StackPanel>
-                    </Border>
-
-                    <!-- Manual override for the llama.cpp GPU use. Auto-detect is the default. -->
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="GPU use"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   FontWeight="SemiBold"
-                                   CharacterSpacing="40" />
-                        <ComboBox x:Name="ProviderCombo"
-                                  Width="240"
-                                  SelectedIndex="0"
-                                  SelectionChanged="OnProviderOverrideChanged"
-                                  AutomationProperties.Name="GPU use for Describe Files and Chat"
-                                  AutomationProperties.HelpText="Persisted across launches. Takes effect the next time Describe Files starts.">
-                            <ComboBoxItem Content="Auto-detect (recommended)" Tag="auto"/>
-                            <ComboBoxItem Content="CPU only" Tag="cpu"/>
-                        </ComboBox>
-                        <TextBlock x:Name="OverrideHelpText"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        <HyperlinkButton Grid.Column="2" Content="Privacy notice" MinHeight="40"
+                                         Click="OnOpenPrivacyDocClicked" />
+                    </Grid>
+                </Border>
+                <Border x:Name="LocalAISection" CornerRadius="12"
+                        Background="{ThemeResource PanelBrush}"
+                        BorderBrush="{ThemeResource HairlineBrush}"
+                        BorderThickness="1"
+                        Padding="16,12">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Photo features" Style="{StaticResource FileIDSectionTitleStyle}" FontSize="26"
+                                   AutomationProperties.HeadingLevel="Level2"/>
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"
-                                   Text="Applies to Describe Files and Chat. Scanning always runs on the CPU. Persisted across launches; takes effect the next time Describe Files starts." />
+                                   Text="Choose which features to run on this PC."/>
+
+                        <!-- CLIP ViT-B/32: free-text image search and scan-time scene tagging. -->
+                        <Grid ColumnSpacing="12" Padding="14,12" CornerRadius="10"
+                              Background="{ThemeResource SubtleFillColorTertiaryBrush}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="2">
+                                <TextBlock Text="Search by description"
+                                           Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                                <TextBlock Text="Lets you search photos by what's in them, like &quot;sunset at the beach&quot;. Model: OpenCLIP ViT-B/32 (MIT), runs on this PC."
+                                           TextWrapping="Wrap"
+                                           Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <ProgressBar Maximum="1"
+                                             Value="{x:Bind Svc.Clip.Fraction, Mode=OneWay}"
+                                             IsIndeterminate="{x:Bind IsStarting(Svc.Clip.Status, Svc.Clip.HasStarted), Mode=OneWay}"
+                                             Foreground="{StaticResource GoldBrush}"
+                                             Visibility="{x:Bind VisibleIfDownloading(Svc.Clip.Status), Mode=OneWay}"
+                                             Margin="0,4,0,0"
+                                             Height="4"/>
+                                <TextBlock FontFamily="Consolas"
+                                           FontSize="11"
+                                           Text="{x:Bind ProgressLabel(Svc.Clip.Message, Svc.Clip.Fraction, Svc.Clip.BytesDone, Svc.Clip.TotalBytes), Mode=OneWay}"
+                                           Visibility="{x:Bind VisibleIfDownloading(Svc.Clip.Status), Mode=OneWay}"
+                                           Foreground="{ThemeResource Text3Brush}"
+                                           Margin="0,2,0,0"
+                                           TextWrapping="Wrap"/>
+                                <TextBlock FontFamily="Consolas"
+                                           FontSize="11"
+                                           Text="{x:Bind RateEtaLabel(Svc.Clip.BytesPerSecond, Svc.Clip.EtaSeconds), Mode=OneWay}"
+                                           Visibility="{x:Bind ShowRateEta(Svc.Clip.Status, Svc.Clip.HasStarted), Mode=OneWay}"
+                                           Foreground="{ThemeResource Text3Brush}"
+                                           TextWrapping="Wrap"/>
+                                <TextBlock Text="{x:Bind ErrorLabel(Svc.Clip.LastError), Mode=OneWay}"
+                                           Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                           Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                           Visibility="{x:Bind VisibleIfFailed(Svc.Clip.Status), Mode=OneWay}"
+                                           TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1"
+                                       Text="~220 MB"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       Foreground="{ThemeResource Text3Brush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,8,0"/>
+                            <Grid Grid.Column="2" VerticalAlignment="Center">
+                                <TextBlock Text="✓ Ready"
+                                           Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                                           Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                           VerticalAlignment="Center"
+                                           Visibility="{x:Bind VisibleIfInstalled(Svc.Clip.Status), Mode=OneWay}"/>
+                                <Button MinHeight="40" Content="{x:Bind ButtonLabel(Svc.Clip.Status), Mode=OneWay}"
+                                        Tag="mobileclip_s2"
+                                        Click="OnInstallModelClicked"
+                                        MinWidth="86"
+                                        Visibility="{x:Bind ShowActionButton(Svc.Clip.Status), Mode=OneWay}"
+                                        AutomationProperties.Name="Download the Search by description model"/>
+                            </Grid>
+                        </Grid>
+
+                        <!-- RAM++ auto-tagger: the primary in-scan tagger; binds to Svc.RamPlus. -->
+                        <Grid ColumnSpacing="12" Padding="14,12" CornerRadius="10"
+                              Background="{ThemeResource SubtleFillColorTertiaryBrush}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="2">
+                                <TextBlock Text="Photo tags"
+                                           Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                                <TextBlock Text="Labels what's in each photo (thousands of everyday things) so you can search and sort by it. Model: RAM++ (Apache-2.0)."
+                                           TextWrapping="Wrap"
+                                           Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <ProgressBar Maximum="1"
+                                             Value="{x:Bind Svc.RamPlus.Fraction, Mode=OneWay}"
+                                             IsIndeterminate="{x:Bind IsStarting(Svc.RamPlus.Status, Svc.RamPlus.HasStarted), Mode=OneWay}"
+                                             Foreground="{StaticResource GoldBrush}"
+                                             Visibility="{x:Bind VisibleIfDownloading(Svc.RamPlus.Status), Mode=OneWay}"
+                                             Margin="0,4,0,0"
+                                             Height="4"/>
+                                <TextBlock FontFamily="Consolas"
+                                           FontSize="11"
+                                           Text="{x:Bind ProgressLabel(Svc.RamPlus.Message, Svc.RamPlus.Fraction, Svc.RamPlus.BytesDone, Svc.RamPlus.TotalBytes), Mode=OneWay}"
+                                           Visibility="{x:Bind VisibleIfDownloading(Svc.RamPlus.Status), Mode=OneWay}"
+                                           Foreground="{ThemeResource Text3Brush}"
+                                           Margin="0,2,0,0"
+                                           TextWrapping="Wrap"/>
+                                <TextBlock FontFamily="Consolas"
+                                           FontSize="11"
+                                           Text="{x:Bind RateEtaLabel(Svc.RamPlus.BytesPerSecond, Svc.RamPlus.EtaSeconds), Mode=OneWay}"
+                                           Visibility="{x:Bind ShowRateEta(Svc.RamPlus.Status, Svc.RamPlus.HasStarted), Mode=OneWay}"
+                                           Foreground="{ThemeResource Text3Brush}"
+                                           TextWrapping="Wrap"/>
+                                <TextBlock Text="{x:Bind ErrorLabel(Svc.RamPlus.LastError), Mode=OneWay}"
+                                           Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                           Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                           Visibility="{x:Bind VisibleIfFailed(Svc.RamPlus.Status), Mode=OneWay}"
+                                           TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1"
+                                       Text="~882 MB"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       Foreground="{ThemeResource Text3Brush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,8,0"/>
+                            <Grid Grid.Column="2" VerticalAlignment="Center">
+                                <TextBlock Text="✓ Ready"
+                                           Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                                           Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                           VerticalAlignment="Center"
+                                           Visibility="{x:Bind VisibleIfInstalled(Svc.RamPlus.Status), Mode=OneWay}"/>
+                                <Button MinHeight="40" Content="{x:Bind ButtonLabel(Svc.RamPlus.Status), Mode=OneWay}"
+                                        Tag="ram_plus"
+                                        Click="OnInstallModelClicked"
+                                        MinWidth="86"
+                                        Visibility="{x:Bind ShowActionButton(Svc.RamPlus.Status), Mode=OneWay}"
+                                        AutomationProperties.Name="Download the Photo tags model"/>
+                            </Grid>
+                        </Grid>
+
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                   Foreground="{ThemeResource Text3Brush}"
+                                   TextWrapping="Wrap"
+                                   Text="Choose the model for file descriptions in Deep Analyze."/>
                     </StackPanel>
-                </StackPanel>
-            </Border>
+                </Border>
+                <ContentPresenter x:Name="FaceGroupingHost" HorizontalContentAlignment="Stretch" />
+                <settings:ModelCatalogCard x:Name="Catalog" />
+                <Border x:Name="PerformanceSection" CornerRadius="12"
+                        Background="{ThemeResource PanelBrush}"
+                        BorderBrush="{ThemeResource HairlineBrush}"
+                        BorderThickness="1"
+                        Padding="16,12">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Performance" Style="{StaticResource FileIDSectionTitleStyle}" FontSize="26"
+                                   AutomationProperties.HeadingLevel="Level2"/>
 
-            <!-- Advanced: read-only hardware diagnostics and the force-retag and thumbnail-cache actions, collapsed by default. -->
-            <Expander HorizontalAlignment="Stretch"
-                      HorizontalContentAlignment="Stretch"
-                      CornerRadius="16"
-                      Padding="20,8,20,16">
-                <Expander.Header>
-                    <TextBlock Text="Advanced (troubleshooting: hardware, tags and thumbnails)"
-                               Style="{StaticResource FileIDSectionTitleStyle}"
-                               AutomationProperties.HeadingLevel="Level2"/>
-                </Expander.Header>
-                <StackPanel Spacing="14">
+                        <!-- Detected GPU + adapter name. -->
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Detected GPU"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       Foreground="{ThemeResource Text3Brush}"
+                                       FontWeight="SemiBold"
+                                       CharacterSpacing="40" />
+                            <TextBlock Text="{x:Bind GpuSummaryText, Mode=OneWay}"
+                                       Style="{StaticResource BodyStrongTextBlockStyle}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
 
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="CPU"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   FontWeight="SemiBold"
-                                   CharacterSpacing="40" />
-                        <TextBlock Text="{x:Bind CpuTopologyText, Mode=OneWay}"
-                                   Style="{StaticResource BodyTextBlockStyle}"
-                                   TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="Memory"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   FontWeight="SemiBold"
-                                   CharacterSpacing="40" />
-                        <TextBlock Text="{x:Bind MemoryDiagnosticsText, Mode=OneWay}"
-                                   Style="{StaticResource BodyTextBlockStyle}"
-                                   TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="GPU / NPU"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   FontWeight="SemiBold"
-                                   CharacterSpacing="40" />
-                        <TextBlock Text="{x:Bind GpuDiagnosticsText, Mode=OneWay}"
-                                   Style="{StaticResource BodyTextBlockStyle}"
-                                   TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="Power"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   FontWeight="SemiBold"
-                                   CharacterSpacing="40" />
-                        <TextBlock Text="{x:Bind PowerDiagnosticsText, Mode=OneWay}"
-                                   Style="{StaticResource BodyTextBlockStyle}"
-                                   TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="Scene tags"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   FontWeight="SemiBold"
-                                   CharacterSpacing="40" />
-                        <TextBlock Text="{x:Bind SceneTaggingDiagnosticsText, Mode=OneWay}"
-                                   Style="{StaticResource BodyTextBlockStyle}"
-                                   TextWrapping="Wrap" />
-                        <Button Content="Re-scan everything (force re-tag)"
-                                Click="OnForceRetagClicked"
-                                HorizontalAlignment="Left"
-                                Margin="0,4,0,0"
-                                ToolTipService.ToolTip="Re-scan the current library folder and recompute tags for every file, even ones already scanned. Use after a tagging change to see updated chips without deleting the database." />
-                    </StackPanel>
-
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="Thumbnails"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                   FontWeight="SemiBold"
-                                   CharacterSpacing="40" />
-                        <TextBlock Text="{x:Bind ThumbnailDiagnosticsText, Mode=OneWay}"
-                                   FontFamily="Consolas"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   TextWrapping="Wrap" />
-                        <Button Content="Refresh"
-                                Click="OnRefreshDiagnosticsClicked"
-                                HorizontalAlignment="Left"
-                                AutomationProperties.Name="Refresh diagnostics" />
-                    </StackPanel>
-
-                </StackPanel>
-            </Expander>
-
-            <!-- Appearance (lava lamp, text size). -->
-            <Border CornerRadius="16"
-                    Background="{ThemeResource PanelBrush}"
-                    BorderBrush="{ThemeResource HairlineBrush}"
-                    BorderThickness="1"
-                    Padding="20">
-                <StackPanel Spacing="14">
-                    <TextBlock Text="Appearance" Style="{StaticResource FileIDSectionTitleStyle}"
-                               AutomationProperties.HeadingLevel="Level2"/>
-
-                    <Grid ColumnSpacing="12" MinHeight="28">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="Lava lamp" TextWrapping="Wrap" />
-                            <TextBlock Text="Calm dims the light and slows its movement. Windows motion and transparency settings take priority."
-                                       Style="{StaticResource CaptionTextBlockStyle}"
+                        <!-- Active execution provider. -->
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Scan inference"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       Foreground="{ThemeResource Text3Brush}"
+                                       FontWeight="SemiBold"
+                                       CharacterSpacing="40" />
+                            <TextBlock Text="{x:Bind ExecutionProviderText, Mode=OneWay}"
+                                       Style="{StaticResource BodyTextBlockStyle}"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        TextWrapping="Wrap" />
                         </StackPanel>
-                        <RadioButtons x:Name="LavaModeRadios"
-                                      Grid.Column="1"
-                                      MaxColumns="3"
-                                      VerticalAlignment="Center"
-                                      AutomationProperties.Name="Lava lamp"
-                                      AutomationProperties.HelpText="Calm dims the light and slows its movement. Windows motion and transparency settings take priority."
-                                      SelectionChanged="OnLavaModeChanged">
-                            <RadioButton Content="Full" Tag="full" />
-                            <RadioButton Content="Calm" Tag="calm" />
-                            <RadioButton Content="Off" Tag="off" />
-                        </RadioButtons>
-                    </Grid>
 
-                    <Grid ColumnSpacing="12" MinHeight="28">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="Text size" TextWrapping="Wrap" />
-                            <TextBlock Text="File names, details, descriptions and chat. The title bar and sidebar stay the same size."
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        <!-- Contextual recommendation banner — gold-tinted when present. -->
+                        <Border Padding="14,10"
+                                CornerRadius="10"
+                                Background="{ThemeResource GoldSelectedBackgroundBrush}"
+                                BorderBrush="{ThemeResource GoldSelectedStrokeBrush}"
+                                BorderThickness="1"
+                                Visibility="{x:Bind RecommendationVisibility, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
+                                <FontIcon Glyph="&#xE945;"
+                                          FontSize="14"
+                                          Foreground="{ThemeResource GoldBrush}"
+                                          VerticalAlignment="Top"
+                                          Margin="0,2,0,0" />
+                                <TextBlock Text="{x:Bind RecommendationText, Mode=OneWay}"
+                                           Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Manual override for the llama.cpp GPU use. Auto-detect is the default. -->
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="GPU use"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       Foreground="{ThemeResource Text3Brush}"
+                                       FontWeight="SemiBold"
+                                       CharacterSpacing="40" />
+                            <ComboBox MinHeight="40" x:Name="ProviderCombo"
+                                      Width="240"
+                                      SelectedIndex="0"
+                                      SelectionChanged="OnProviderOverrideChanged"
+                                      AutomationProperties.Name="GPU use for Describe Files and Chat"
+                                      AutomationProperties.HelpText="Persisted across launches. Takes effect the next time Describe Files starts.">
+                                <ComboBoxItem Content="Auto-detect (recommended)" Tag="auto"/>
+                                <ComboBoxItem Content="CPU only" Tag="cpu"/>
+                            </ComboBox>
+                            <TextBlock x:Name="OverrideHelpText"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       Foreground="{ThemeResource Text3Brush}"
+                                       TextWrapping="Wrap"
+                                       Text="Applies to Deep Analyze and Chat on the next run. Scanning uses the CPU." />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="EngineSection" CornerRadius="12"
+                        Background="{ThemeResource PanelBrush}"
+                        BorderBrush="{ThemeResource HairlineBrush}"
+                        BorderThickness="1"
+                        Padding="16,12">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Engine" Style="{StaticResource FileIDSectionTitleStyle}" FontSize="26"
+                                   AutomationProperties.HeadingLevel="Level2"/>
+                        <TextBlock Text="{x:Bind EngineVersionText, Mode=OneWay}"
+                                   Style="{StaticResource BodyTextBlockStyle}"/>
+                        <TextBlock Text="{x:Bind WorkerCapText, Mode=OneWay}"
+                                   Style="{StaticResource BodyTextBlockStyle}"/>
+                        <StackPanel x:Name="EngineActions" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+                            <Button MinHeight="40" Content="Open logs" Click="OnOpenLogsClicked" />
+                            <!-- Always-available engine lifecycle controls. -->
+                            <Button MinHeight="40" x:Name="RestartEngineCardButton"
+                                    Content="Restart engine"
+                                    Click="OnRestartEngineCardClicked"
+                                    ToolTipService.ToolTip="Restart FileID's background helper. Stops any scan in progress." />
+                            <Button MinHeight="40" x:Name="StopEngineCardButton"
+                                    Content="Stop engine"
+                                    Click="OnStopEngineCardClicked"
+                                    ToolTipService.ToolTip="Stop FileID's background helper." />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Expander x:Name="DiagnosticsSection" HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Stretch"
+                          CornerRadius="12"
+                          Padding="16,8,16,12">
+                    <Expander.Header>
+                        <TextBlock Text="Hardware, tags and thumbnails"
+                                   Style="{StaticResource FileIDSectionTitleStyle}" FontSize="26"
+                                   AutomationProperties.HeadingLevel="Level2"/>
+                    </Expander.Header>
+                    <StackPanel Spacing="12">
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="CPU"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       Foreground="{ThemeResource Text3Brush}"
+                                       FontWeight="SemiBold"
+                                       CharacterSpacing="40" />
+                            <TextBlock Text="{x:Bind CpuTopologyText, Mode=OneWay}"
+                                       Style="{StaticResource BodyTextBlockStyle}"
                                        TextWrapping="Wrap" />
                         </StackPanel>
-                        <RadioButtons x:Name="TextSizeRadios"
-                                      Grid.Column="1"
-                                      MaxColumns="4"
-                                      VerticalAlignment="Center"
-                                      AutomationProperties.Name="Text size"
-                                      AutomationProperties.HelpText="Changes the size of text on every page. The title bar and sidebar stay the same size."
-                                      SelectionChanged="OnTextSizeChanged">
-                            <RadioButton Content="Small" Tag="small" />
-                            <RadioButton Content="Default" Tag="standard" />
-                            <RadioButton Content="Large" Tag="large" />
-                            <RadioButton Content="Larger" Tag="larger" />
-                        </RadioButtons>
-                    </Grid>
-                </StackPanel>
-            </Border>
 
-            <!-- Organize Folders granularity. -->
-            <Border CornerRadius="16"
-                    Background="{ThemeResource PanelBrush}"
-                    BorderBrush="{ThemeResource HairlineBrush}"
-                    BorderThickness="1"
-                    Padding="20">
-                <StackPanel Spacing="14">
-                    <TextBlock Text="Organize Folders" Style="{StaticResource FileIDSectionTitleStyle}"
-                               AutomationProperties.HeadingLevel="Level2"/>
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Memory"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       Foreground="{ThemeResource Text3Brush}"
+                                       FontWeight="SemiBold"
+                                       CharacterSpacing="40" />
+                            <TextBlock Text="{x:Bind MemoryDiagnosticsText, Mode=OneWay}"
+                                       Style="{StaticResource BodyTextBlockStyle}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
 
-                    <Grid ColumnSpacing="12" MinHeight="28">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Folder granularity"
-                                   VerticalAlignment="Center"
-                                   TextWrapping="Wrap" />
-                        <RadioButtons x:Name="GranularityRadios"
-                                      Grid.Column="1"
-                                      MaxColumns="3"
-                                      VerticalAlignment="Center"
-                                      AutomationProperties.Name="Folder granularity"
-                                      SelectionChanged="OnGranularityChanged">
-                            <RadioButton Content="Looser" Tag="loose" />
-                            <RadioButton Content="Balanced" Tag="normal" />
-                            <RadioButton Content="Tighter" Tag="tight" />
-                        </RadioButtons>
-                    </Grid>
-                    <TextBlock Text="How finely Organize Folders splits your files. Looser makes fewer, broader folders; Tighter makes more, smaller ones. Takes effect after you quit and reopen FileID."
-                               Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="GPU / NPU"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       Foreground="{ThemeResource Text3Brush}"
+                                       FontWeight="SemiBold"
+                                       CharacterSpacing="40" />
+                            <TextBlock Text="{x:Bind GpuDiagnosticsText, Mode=OneWay}"
+                                       Style="{StaticResource BodyTextBlockStyle}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
 
-            <!-- Cleanup toggle. -->
-            <Border CornerRadius="16"
-                    Background="{ThemeResource PanelBrush}"
-                    BorderBrush="{ThemeResource HairlineBrush}"
-                    BorderThickness="1"
-                    Padding="20">
-                <StackPanel Spacing="14">
-                    <TextBlock Text="Duplicates" Style="{StaticResource FileIDSectionTitleStyle}"
-                               AutomationProperties.HeadingLevel="Level2"/>
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Power"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       Foreground="{ThemeResource Text3Brush}"
+                                       FontWeight="SemiBold"
+                                       CharacterSpacing="40" />
+                            <TextBlock Text="{x:Bind PowerDiagnosticsText, Mode=OneWay}"
+                                       Style="{StaticResource BodyTextBlockStyle}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
 
-                    <Grid ColumnSpacing="12" MinHeight="28">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Tag kept files after removing duplicates"
-                                   VerticalAlignment="Center"
-                                   TextWrapping="Wrap" />
-                        <ToggleSwitch x:Name="CleanupAutoTagToggle"
-                                      Grid.Column="1"
-                                      OnContent=""
-                                      OffContent=""
-                                      MinWidth="0"
-                                      VerticalAlignment="Center"
-                                      AutomationProperties.Name="Tag kept files after removing duplicates"
-                                      AutomationProperties.HelpText="After you move extra copies to Trash, the copies you keep get a 'kept' tag."
-                                      Toggled="OnCleanupAutoTagToggled" />
-                    </Grid>
-                </StackPanel>
-            </Border>
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Scene tags"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       Foreground="{ThemeResource Text3Brush}"
+                                       FontWeight="SemiBold"
+                                       CharacterSpacing="40" />
+                            <TextBlock Text="{x:Bind SceneTaggingDiagnosticsText, Mode=OneWay}"
+                                       Style="{StaticResource BodyTextBlockStyle}"
+                                       TextWrapping="Wrap" />
+                            <Button MinHeight="40" Content="Re-scan everything (force re-tag)"
+                                    Click="OnForceRetagClicked"
+                                    HorizontalAlignment="Left"
+                                    Margin="0,4,0,0"
+                                    ToolTipService.ToolTip="Re-scan the current library folder and recompute tags for every file, even ones already scanned. Use after a tagging change to see updated chips without deleting the database." />
+                        </StackPanel>
 
-            <!-- Locations: scanned folders and drives from listRoots, OFFLINE when unplugged. -->
-            <settings:LocationsCard />
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Thumbnails"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       Foreground="{ThemeResource Text3Brush}"
+                                       FontWeight="SemiBold"
+                                       CharacterSpacing="40" />
+                            <TextBlock Text="{x:Bind ThumbnailDiagnosticsText, Mode=OneWay}"
+                                       FontFamily="Consolas"
+                                       Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                       TextWrapping="Wrap" />
+                            <Button MinHeight="40" Content="Refresh"
+                                    Click="OnRefreshDiagnosticsClicked"
+                                    HorizontalAlignment="Left"
+                                    AutomationProperties.Name="Refresh diagnostics" />
+                        </StackPanel>
 
-            <!-- Storage: where the database, thumbnail cache and model cache live. -->
-            <Border CornerRadius="16"
-                    Background="{ThemeResource PanelBrush}"
-                    BorderBrush="{ThemeResource HairlineBrush}"
-                    BorderThickness="1"
-                    Padding="20">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Storage" Style="{StaticResource FileIDSectionTitleStyle}"
-                               AutomationProperties.HeadingLevel="Level2"/>
-                    <Grid ColumnSpacing="12" RowSpacing="6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="180"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
+                    </StackPanel>
+                </Expander>
+                <Border x:Name="StorageSection" CornerRadius="12"
+                        Background="{ThemeResource PanelBrush}"
+                        BorderBrush="{ThemeResource HairlineBrush}"
+                        BorderThickness="1"
+                        Padding="16,12">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Storage" Style="{StaticResource FileIDSectionTitleStyle}" FontSize="26"
+                                   AutomationProperties.HeadingLevel="Level2"/>
+                        <Grid ColumnSpacing="12" RowSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="116"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Database"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   VerticalAlignment="Center" />
-                        <TextBlock Grid.Row="0" Grid.Column="1"
-                                   Text="{x:Bind DbPathText, Mode=OneWay}"
-                                   FontFamily="Consolas" FontSize="11"
-                                   TextTrimming="CharacterEllipsis"
-                                   ToolTipService.ToolTip="{x:Bind DbPathText, Mode=OneWay}"
-                                   VerticalAlignment="Center" />
-                        <Button Grid.Row="0" Grid.Column="2"
-                                Content="Show"
-                                Click="OnShowDbFolderClicked"
-                                AutomationProperties.Name="Show database folder in File Explorer" />
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Database"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="0" Grid.Column="1"
+                                       Text="{x:Bind DbPathText, Mode=OneWay}"
+                                       FontFamily="Consolas" FontSize="11"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTipService.ToolTip="{x:Bind DbPathText, Mode=OneWay}"
+                                       VerticalAlignment="Center" />
+                            <Button MinHeight="40" Grid.Row="0" Grid.Column="2"
+                                    Content="Show"
+                                    Click="OnShowDbFolderClicked"
+                                    AutomationProperties.Name="Show database folder in File Explorer" />
 
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Thumbnail cache"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   VerticalAlignment="Center" />
-                        <TextBlock Grid.Row="1" Grid.Column="1"
-                                   Text="{x:Bind ThumbCachePathText, Mode=OneWay}"
-                                   FontFamily="Consolas" FontSize="11"
-                                   TextTrimming="CharacterEllipsis"
-                                   ToolTipService.ToolTip="{x:Bind ThumbCachePathText, Mode=OneWay}"
-                                   VerticalAlignment="Center" />
-                        <Button Grid.Row="1" Grid.Column="2"
-                                Content="Show"
-                                Click="OnShowThumbCacheClicked"
-                                AutomationProperties.Name="Show thumbnail cache folder in File Explorer" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Thumbnail cache"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="1" Grid.Column="1"
+                                       Text="{x:Bind ThumbCachePathText, Mode=OneWay}"
+                                       FontFamily="Consolas" FontSize="11"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTipService.ToolTip="{x:Bind ThumbCachePathText, Mode=OneWay}"
+                                       VerticalAlignment="Center" />
+                            <Button MinHeight="40" Grid.Row="1" Grid.Column="2"
+                                    Content="Show"
+                                    Click="OnShowThumbCacheClicked"
+                                    AutomationProperties.Name="Show thumbnail cache folder in File Explorer" />
 
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Models"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   VerticalAlignment="Center" />
-                        <TextBlock Grid.Row="2" Grid.Column="1"
-                                   Text="{x:Bind ModelsPathText, Mode=OneWay}"
-                                   FontFamily="Consolas" FontSize="11"
-                                   TextTrimming="CharacterEllipsis"
-                                   ToolTipService.ToolTip="{x:Bind ModelsPathText, Mode=OneWay}"
-                                   VerticalAlignment="Center" />
-                        <Button Grid.Row="2" Grid.Column="2"
-                                Content="Show"
-                                Click="OnShowModelsFolderClicked"
-                                AutomationProperties.Name="Show models folder in File Explorer" />
-                    </Grid>
-                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                               TextWrapping="Wrap"
-                               Text="To uninstall FileID completely, delete the parent FileID folder under %LOCALAPPDATA% after quitting the app." />
-                </StackPanel>
-            </Border>
-
-            <!-- Recent scans: the 5 newest scan_sessions rows, refreshed whenever the tab opens. -->
-            <Border CornerRadius="16"
-                    Background="{ThemeResource PanelBrush}"
-                    BorderBrush="{ThemeResource HairlineBrush}"
-                    BorderThickness="1"
-                    Padding="20">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Recent scans" Style="{StaticResource FileIDSectionTitleStyle}"
-                               AutomationProperties.HeadingLevel="Level2"/>
-                    <TextBlock x:Name="RecentScansEmptyText"
-                               Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                               Text="No scans yet. Choose a folder to scan from the title bar."
-                               Visibility="Visible" />
-                    <ItemsControl x:Name="RecentScansList" />
-                </StackPanel>
-            </Border>
-
-            <!-- About. -->
-            <Border CornerRadius="16"
-                    Background="{ThemeResource PanelBrush}"
-                    BorderBrush="{ThemeResource HairlineBrush}"
-                    BorderThickness="1"
-                    Padding="20">
-                <StackPanel Spacing="6">
-                    <TextBlock Text="About" Style="{StaticResource FileIDSectionTitleStyle}"
-                               AutomationProperties.HeadingLevel="Level2"/>
-                    <TextBlock Style="{StaticResource BodyTextBlockStyle}"
-                               Text="{x:Bind AppVersionText, Mode=OneWay}"/>
-                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               TextWrapping="Wrap"
-                               Text="On-device AI file organizer. No telemetry, no cloud, your files never leave your Mac, PC, or Linux box."/>
-                    <HyperlinkButton Content="View privacy notice"
-                                     Click="OnOpenPrivacyDocClicked"
-                                     Margin="0,4,0,0" />
-                </StackPanel>
-            </Border>
-
-        </StackPanel>
-    </ScrollViewer>
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Models"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="2" Grid.Column="1"
+                                       Text="{x:Bind ModelsPathText, Mode=OneWay}"
+                                       FontFamily="Consolas" FontSize="11"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTipService.ToolTip="{x:Bind ModelsPathText, Mode=OneWay}"
+                                       VerticalAlignment="Center" />
+                            <Button MinHeight="40" Grid.Row="2" Grid.Column="2"
+                                    Content="Show"
+                                    Click="OnShowModelsFolderClicked"
+                                    AutomationProperties.Name="Show models folder in File Explorer" />
+                        </Grid>
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                   Foreground="{ThemeResource Text3Brush}"
+                                   TextWrapping="Wrap"
+                                   Text="Keep the database folder to preserve your library and scan history." />
+                    </StackPanel>
+                </Border>
+                <settings:LocationsCard x:Name="LocationsSection" />
+                <Border x:Name="HistorySection" CornerRadius="12"
+                        Background="{ThemeResource PanelBrush}"
+                        BorderBrush="{ThemeResource HairlineBrush}"
+                        BorderThickness="1"
+                        Padding="16,12">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Recent scans" Style="{StaticResource FileIDSectionTitleStyle}" FontSize="26"
+                                   AutomationProperties.HeadingLevel="Level2"/>
+                        <TextBlock x:Name="RecentScansEmptyText"
+                                   Style="{StaticResource CaptionTextBlockStyle}" FontSize="13"
+                                   Foreground="{ThemeResource Text3Brush}"
+                                   Text="No scans yet. Choose a folder to scan from the title bar."
+                                   Visibility="Visible" />
+                        <ItemsControl x:Name="RecentScansList" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
 </UserControl>

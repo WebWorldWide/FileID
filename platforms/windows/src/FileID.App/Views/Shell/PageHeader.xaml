@@ -1,8 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <!--
-    PageHeader: page header. Mono-style crumb (AREA / PAGE),
-    serif page title, trailing page meta, hairline below. 1:1 port of the
-    macOS Detail.pageHeader.
+    Compact page title and optional live status.
 -->
 <UserControl
     x:Class="FileID.Views.Shell.PageHeader"
@@ -12,7 +10,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid Padding="24,20,24,12"
+    <Grid Padding="24,8,24,8"
           ColumnSpacing="24"
           BorderBrush="{ThemeResource HairlineBrush}"
           BorderThickness="0,0,0,1">
@@ -20,10 +18,8 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <StackPanel Grid.Column="0" Spacing="4">
-            <TextBlock x:Name="CrumbText"
-                       Style="{StaticResource ShellSectionLabelStyle}" />
-            <TextBlock x:Name="PageTitleText"
+        <StackPanel Grid.Column="0" Spacing="0">
+            <TextBlock x:Name="PageTitleText" FontSize="36"
                        Style="{StaticResource PageTitleTextStyle}"
                        TextWrapping="Wrap"
                        AutomationProperties.HeadingLevel="Level1" />
@@ -32,8 +28,7 @@
                    Grid.Column="1"
                    Style="{StaticResource ShellMetaTextStyle}"
                    Foreground="{ThemeResource Text2Brush}"
-                   VerticalAlignment="Bottom"
-                   Margin="0,0,0,8"
+                   VerticalAlignment="Center"
                    TextWrapping="Wrap"
                    TextAlignment="Right" />
     </Grid>
