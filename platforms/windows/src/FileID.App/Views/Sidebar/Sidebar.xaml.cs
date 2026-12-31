@@ -23,6 +23,10 @@ public sealed partial class Sidebar : UserControl
     {
         InitializeComponent();
         // Keep navigation reachable when scan details or warnings expand.
-        SizeChanged += (_, args) => ActivityScroll.MaxHeight = Math.Max(120, args.NewSize.Height - 228);
+        SizeChanged += (_, args) =>
+        {
+            ActivityScroll.MaxHeight = Math.Max(120, args.NewSize.Height - 228);
+            Pages.FitHeight(args.NewSize.Height);
+        };
     }
 }

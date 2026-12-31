@@ -146,6 +146,25 @@ public sealed class ReadStoreSemanticSearchTests : IDisposable
     }
 
     [Fact]
+    public async Task RecentMedia_FiltersBeforePagingAndPreservesScanOrder()
+    {
+        BuildDb(new Row[]
+        {
+            new(1, "image", false, Query),
+            new(2, "video", false, Query),
+            new(3, "image", true, Query),
+            new(4, "document", false, Query),
+            new(5, "audio", false, Query),
+        });
+        using var store = new ReadStore(_dbPath);
+        await store.OpenAsync(CancellationToken.None);
+        var media = await store.RecentAsync(2, CancellationToken.None, mediaOnly: true);
+        Assert.Equal(new long[] { 2, 1 }, media.Select(r => r.Id).ToArray());
+        var all = await store.RecentAsync(2, CancellationToken.None);
+        Assert.Equal(new long[] { 5, 4 }, all.Select(r => r.Id).ToArray());
+    }
+
+    [Fact]
     public async Task Recent_PagesWithOffsetInStableOrder()
     {
         var rows = Enumerable.Range(1, 5).Select(i => new Row(i, "image", false, Emb(0.1f * i, 0f, 0f))).ToList();

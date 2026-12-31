@@ -153,6 +153,7 @@ internal sealed partial class ChatWorkbench
         _input.IsEnabled = hasFiles;
         _input.Opacity = hasFiles ? 1 : 0.55;
         SyncPlaceholder();
+        ArrangeChat();
         var note = _readiness.ReadingNote();
         _readingNote.Text = note ?? string.Empty;
         _readingNote.Visibility = note is null ? Visibility.Collapsed : Visibility.Visible;
@@ -161,7 +162,7 @@ internal sealed partial class ChatWorkbench
 
     private void SyncPlaceholder() =>
         _input.PlaceholderText = _readiness.ChatComposerPlaceholder()
-            ?? (AppViewModel.Instance.ChatScope is null ? "Ask about your files (up to 2,000 characters)" : "Ask about the selected files");
+            ?? (AppViewModel.Instance.ChatScope is null ? "Ask a question about your library…" : "Ask about the selected files");
 
     private async Task ScanFromChatAsync()
     {

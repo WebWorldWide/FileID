@@ -20,17 +20,19 @@ public sealed class TakeGroupsPolicyTests
     private static CatalogJob Job(string id, string state, params long[] ids) => new(id, "timelineSample", ids, state, 0, null, 0, 0);
 
     [Fact]
-    public void ThePoolKeepsCandidatesFirstAndSearchesAddOnlyNewVideos()
+    public void ThePoolKeepsCandidatesFirstAndSearchesAddOnlyNewMedia()
     {
         var candidates = new[] { Hit(1, "C:\\a.mp4"), Hit(1, "C:\\a.mp4"), Hit(2, "C:\\b.jpg") };
-        var found = TakeGroupsPolicy.FoundVideos(new[] { Hit(2, "C:\\b.mp4"), Hit(3, "C:\\c.MOV"), Hit(4, "C:\\d.pdf"), Hit(3, "C:\\c.MOV") }, candidates);
+        var found = TakeGroupsPolicy.FoundMedia(new[] { Hit(2, "C:\\b.mp4"), Hit(3, "C:\\c.MOV"), Hit(4, "C:\\d.pdf"), Hit(3, "C:\\c.MOV") }, candidates);
         Assert.Equal("3", string.Join(",", found.Select(hit => hit.FileID)));
         var pool = TakeGroupsPolicy.Pool(candidates, found);
         Assert.Equal("1,2,3", string.Join(",", pool.Select(hit => hit.FileID)));
+        var photo = new CatalogHit(5, "still.jpg", "image", "", null, null, null);
+        Assert.Equal(photo, Assert.Single(TakeGroupsPolicy.FoundMedia(new[] { photo, photo }, candidates)));
         Assert.True(TakeGroupsPolicy.CanOpenFromSearch(candidates));
         Assert.False(TakeGroupsPolicy.CanOpenFromSearch(candidates.Take(2)));
-        Assert.Equal("Find at least two clips first", TakeGroupsPolicy.SearchTooltip(candidates.Take(1)));
-        Assert.Equal("Search for at least two videos first", TakeGroupsPolicy.FindRelatedTooltip(1));
+        Assert.Equal("Find at least two shots first", TakeGroupsPolicy.SearchTooltip(candidates.Take(1)));
+        Assert.Equal("Select at least two shots first", TakeGroupsPolicy.FindRelatedTooltip(1));
     }
 
     [Fact]
@@ -50,8 +52,10 @@ public sealed class TakeGroupsPolicyTests
         Assert.False(TakeGroupsPolicy.CanSave("  ", "Alex gets a hit", 2));
         Assert.False(TakeGroupsPolicy.CanSave("Baseball", "", 3));
         Assert.False(TakeGroupsPolicy.CanSave("Baseball", "goal", 1));
+        Assert.True(TakeGroupsPolicy.CanSave("Baseball", "goal", 100));
+        Assert.False(TakeGroupsPolicy.CanSave("Baseball", "goal", 101));
         Assert.Equal("Save (Ctrl+S)", TakeGroupsPolicy.SaveTooltip(true));
-        Assert.Equal("Needs a name, a goal and at least two clips", TakeGroupsPolicy.SaveTooltip(false));
+        Assert.Equal("Enter a name and goal, then choose 2 to 100 shots", TakeGroupsPolicy.SaveTooltip(false));
         var fresh = TakeGroupsPolicy.EventToSave(null, "new-id", "T", "G", new long[] { 5, 2, 5 });
         Assert.Equal("new-id", fresh.Id);
         Assert.Equal("2,5", string.Join(",", fresh.FileIDs));
@@ -70,7 +74,7 @@ public sealed class TakeGroupsPolicyTests
         Assert.Empty(TakeGroupsPolicy.ToggleAll(all, pool));
         Assert.Equal("CLIPS · 1 OF 2 CHOSEN", TakeGroupsPolicy.ClipsHeader(1, 2));
         Assert.Equal("Choose all", TakeGroupsPolicy.ChooseLabel(new HashSet<long>(), Array.Empty<CatalogHit>()));
-        Assert.Equal("Search on the left to add clips.", TakeGroupsPolicy.EditorNote(true));
+        Assert.Equal("Search for photos or videos to add.", TakeGroupsPolicy.EditorNote(true));
     }
 
     [Fact]

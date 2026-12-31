@@ -33,10 +33,10 @@ internal static class TakeGroupsPolicy
         return candidates.Concat(found).Where(hit => seen.Add(hit.FileID)).ToArray();
     }
 
-    public static IReadOnlyList<CatalogHit> FoundVideos(IReadOnlyList<CatalogHit> hits, IReadOnlyList<CatalogHit> candidates)
+    public static IReadOnlyList<CatalogHit> FoundMedia(IReadOnlyList<CatalogHit> hits, IReadOnlyList<CatalogHit> candidates)
     {
         var seen = candidates.Select(hit => hit.FileID).ToHashSet();
-        return hits.Where(hit => IsVideoPath(hit.Path) && seen.Add(hit.FileID)).ToArray();
+        return hits.Where(hit => (hit.Kind is "image" or "video" || IsVideoPath(hit.Path)) && seen.Add(hit.FileID)).ToArray();
     }
 
     public static IReadOnlyList<CatalogHit> MissingTakes(IReadOnlyList<CatalogTake> takes, IReadOnlyList<CatalogHit> pool)
@@ -52,18 +52,18 @@ internal static class TakeGroupsPolicy
     public static string SearchTooltip(IEnumerable<CatalogHit> hits) =>
         CanOpenFromSearch(hits)
             ? "Compare these clips as tries of the same shot and pick the best one"
-            : "Find at least two clips first";
+            : "Find at least two shots first";
 
     public static string FindRelatedTooltip(int pool) =>
         pool < 2
-            ? "Search for at least two videos first"
-            : "Suggest groups of clips that look alike and were filmed close together";
+            ? "Select at least two shots first"
+            : "Suggest groups of similar shots taken close together";
 
     public static bool CanSave(string title, string goal, int chosen) =>
-        !string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(goal) && chosen >= 2;
+        !string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(goal) && chosen is >= 2 and <= 100;
 
     public static string SaveTooltip(bool canSave) =>
-        canSave ? "Save (Ctrl+S)" : "Needs a name, a goal and at least two clips";
+        canSave ? "Save (Ctrl+S)" : "Enter a name and goal, then choose 2 to 100 shots";
 
     public static CatalogEvent EventToSave(CatalogEvent? existing, string newID, string title, string goal, IEnumerable<long> chosen) =>
         new(existing?.Id ?? newID, title, goal, chosen.Distinct().Order().ToArray(), false);
@@ -81,7 +81,7 @@ internal static class TakeGroupsPolicy
 
     public static string EditorNote(bool poolEmpty) =>
         poolEmpty
-            ? "Search on the left to add clips."
+            ? "Search for photos or videos to add."
             : "Scores are suggestions from a few frames. Your videos are never changed.";
 
     public static bool JobActive(CatalogJob? job) => job?.State is "queued" or "running" or "paused";

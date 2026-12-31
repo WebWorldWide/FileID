@@ -10,14 +10,7 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <!-- Centers the MaxWidth-capped column on wide windows. -->
-        <StackPanel Padding="24" Spacing="24" MaxWidth="980" HorizontalAlignment="Center">
-
-            <StackPanel Spacing="4">
-                <TextBlock TextWrapping="Wrap"
-                           Style="{StaticResource BodyTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           Text="FileID's local AI looks at each file, writes a sentence about it and suggests a clearer name. Nothing is renamed until you approve it." />
-            </StackPanel>
+        <StackPanel Padding="20" Spacing="16" MaxWidth="980" HorizontalAlignment="Center">
 
             <Border x:Name="ExplainerBanner"
                     CornerRadius="10"
@@ -45,7 +38,7 @@
                         <TextBlock TextWrapping="Wrap"
                                    Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Text="Tags like sunset, beach or dog are added automatically during the scan, so search already works. Describing is an optional extra step: the AI writes a full sentence about each file and suggests a clearer name, using the names you gave people. It is slower, so it runs only when you ask." />
+                                   Text="Scanning adds searchable tags. Describing adds a sentence and can suggest clearer names; nothing is renamed until you approve it." />
                     </StackPanel>
                     <Button Grid.Column="2"
                             x:Name="DismissExplainerButton"
@@ -66,10 +59,10 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    Padding="20">
-                <StackPanel Spacing="10">
+                    Padding="16">
+                <StackPanel Spacing="8">
                     <TextBlock Text="This library"
-                               Style="{StaticResource SubtitleTextBlockStyle}"
+                               Style="{StaticResource BodyStrongTextBlockStyle}"
                                AutomationProperties.HeadingLevel="Level2" />
                     <TextBlock x:Name="LibraryEmptyText"
                                TextWrapping="Wrap"
@@ -77,30 +70,26 @@
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                Visibility="Collapsed"
                                Text="No files to describe yet. Scan a folder first; its photos, videos and documents appear here." />
-                    <Grid ColumnSpacing="16" RowSpacing="6">
+                    <Grid ColumnSpacing="16" RowSpacing="4">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Can be described"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="EligibleCountText" Text="—"
-                                   FontWeight="SemiBold" />
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Not described yet"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="PendingCountText" Text="—"
-                                   FontWeight="SemiBold" />
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="AI model"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="ActiveModelText"
-                                   FontWeight="SemiBold"
-                                   Text="Qwen 2.5-VL 7B"
-                                   ToolTipService.ToolTip="Change the description model below" />
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="Can be described" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            <TextBlock x:Name="EligibleCountText" Text="—" FontWeight="SemiBold" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="2">
+                            <TextBlock Text="Not described yet" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            <TextBlock x:Name="PendingCountText" Text="—" FontWeight="SemiBold" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="2">
+                            <TextBlock Text="AI model" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            <TextBlock x:Name="ActiveModelText" FontWeight="SemiBold" Text="Qwen 2.5-VL 7B"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTipService.ToolTip="Change the description model below" />
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
             </Border>
@@ -134,6 +123,7 @@
                                    Text="With names, descriptions read &quot;Mia playing piano&quot; instead of &quot;a person playing piano&quot;. You can also describe now and again later." />
                         <Button x:Name="GoToPeopleButton"
                                 Click="OnGoToPeopleClicked"
+                                MinHeight="40"
                                 HorizontalAlignment="Left"
                                 ToolTipService.ToolTip="Open the People page and type names on the faces you know"
                                 AutomationProperties.Name="Name people"
@@ -158,6 +148,82 @@
                 </Grid>
             </Border>
 
+            <Border CornerRadius="12"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    Padding="16">
+                <StackPanel Spacing="14">
+                    <TextBlock Text="Describe files"
+                               Style="{StaticResource SubtitleTextBlockStyle}"
+                               AutomationProperties.HeadingLevel="Level2" />
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <CheckBox x:Name="SkipExistingToggle"
+                                  Content="Only files not described yet"
+                                  IsChecked="True"
+                                  Click="OnSkipExistingClicked"
+                                  ToolTipService.ToolTip="Leave this on to skip files that already have a description from this model"
+                                  AutomationProperties.Name="Only files not described yet"
+                                  AutomationProperties.HelpText="When on, files that completed a full pass with this model are skipped; partial passes may run again. When off, every file is described again." />
+                        <CheckBox x:Name="ProposeRenamesCheck"
+                                  Content="Suggest clearer names"
+                                  IsChecked="True"
+                                  AutomationProperties.HelpText="When checked, FileID also suggests a clearer name for each file it describes. Nothing is renamed until you approve it." />
+                    </StackPanel>
+                    <ScrollViewer HorizontalScrollMode="Auto"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollMode="Disabled"
+                                  VerticalScrollBarVisibility="Disabled">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="AnalyzeAllButton"
+                                    Click="OnAnalyzeAllClicked"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    MinHeight="40"
+                                    AutomationProperties.Name="Start Deep Analyze">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE945;" FontSize="13" AutomationProperties.AccessibilityView="Raw" />
+                                    <TextBlock x:Name="AnalyzeAllText" Text="Start Deep Analyze" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="AnalyzeSelectedButton"
+                                    Click="OnAnalyzeSelectedClicked"
+                                    MinHeight="40"
+                                    ToolTipService.ToolTip="Describe only the files chosen in Library"
+                                    AutomationProperties.HelpText="Describe only the files chosen in Library">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE762;" FontSize="13" AutomationProperties.AccessibilityView="Raw" />
+                                    <TextBlock x:Name="AnalyzeSelectedText" Text="Chosen files" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="AnalyzeCurrentButton"
+                                    Click="OnAnalyzeCurrentClicked"
+                                    MinHeight="40"
+                                    ToolTipService.ToolTip="Describe only the file open in the preview"
+                                    AutomationProperties.Name="Describe the open file"
+                                    AutomationProperties.HelpText="Describe only the file open in the preview">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE890;" FontSize="13" AutomationProperties.AccessibilityView="Raw" />
+                                    <TextBlock Text="Open file" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="CancelButton"
+                                    Content="Stop"
+                                    MinHeight="40"
+                                    Click="OnCancelClicked"
+                                    IsEnabled="False"
+                                    Visibility="Collapsed"
+                                    ToolTipService.ToolTip="Stop describing. Files already described keep their descriptions."
+                                    AutomationProperties.HelpText="Stop describing. Files already described keep their descriptions." />
+                        </StackPanel>
+                    </ScrollViewer>
+                    <TextBlock x:Name="RunMetaText"
+                               TextWrapping="Wrap"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                               Text="You can keep using your PC while this runs." />
+                </StackPanel>
+            </Border>
+
             <StackPanel Spacing="6">
                 <TextBlock Text="Choose a model"
                            Style="{StaticResource CaptionTextBlockStyle}"
@@ -178,7 +244,7 @@
                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1"
-                            Padding="18"
+                            Padding="16"
                             Tag="mistral_small_3_2"
                             Tapped="OnModelCardTapped"
                             AutomationProperties.Name="Mistral-Small 3.2 model"
@@ -198,6 +264,7 @@
                                          AutomationProperties.Name="Mistral-Small 3.2 download progress" />
                             <Button Content="Download"
                                     x:Name="MistralInstallButton"
+                                    MinHeight="40"
                                     Click="OnInstallModelClicked"
                                     Tag="mistral_small_3_2"
                                     Margin="0,4,0,0"
@@ -211,7 +278,7 @@
                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1"
-                            Padding="18"
+                            Padding="16"
                             Tag="qwen2_5_vl_7b"
                             Tapped="OnModelCardTapped"
                             AutomationProperties.Name="Qwen 2.5-VL 7B model, default"
@@ -248,6 +315,7 @@
                                          AutomationProperties.Name="Qwen 2.5-VL 7B download progress" />
                             <Button Content="Download"
                                     x:Name="QwenLargeInstallButton"
+                                    MinHeight="40"
                                     Click="OnInstallModelClicked"
                                     Tag="qwen2_5_vl_7b"
                                     Margin="0,4,0,0"
@@ -261,7 +329,7 @@
                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1"
-                            Padding="18"
+                            Padding="16"
                             Tag="gemma_3_4b"
                             Tapped="OnModelCardTapped"
                             AutomationProperties.Name="Gemma 3 4B model"
@@ -281,6 +349,7 @@
                                          AutomationProperties.Name="Gemma 3 4B download progress" />
                             <Button Content="Download"
                                     x:Name="GemmaInstallButton"
+                                    MinHeight="40"
                                     Click="OnInstallModelClicked"
                                     Tag="gemma_3_4b"
                                     Margin="0,4,0,0"
@@ -300,7 +369,7 @@
                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1"
-                            Padding="18"
+                            Padding="16"
                             Tag="qwen3_vl_4b"
                             Tapped="OnModelCardTapped"
                             AutomationProperties.Name="Qwen3-VL 4B model"
@@ -320,6 +389,7 @@
                                          AutomationProperties.Name="Qwen3-VL 4B download progress" />
                             <Button Content="Download"
                                     x:Name="Qwen3FourInstallButton"
+                                    MinHeight="40"
                                     Click="OnInstallModelClicked"
                                     Tag="qwen3_vl_4b"
                                     Margin="0,4,0,0"
@@ -332,7 +402,7 @@
                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1"
-                            Padding="18"
+                            Padding="16"
                             Tag="qwen3_vl_8b"
                             Tapped="OnModelCardTapped"
                             AutomationProperties.Name="Qwen3-VL 8B model"
@@ -352,6 +422,7 @@
                                          AutomationProperties.Name="Qwen3-VL 8B download progress" />
                             <Button Content="Download"
                                     x:Name="Qwen3EightInstallButton"
+                                    MinHeight="40"
                                     Click="OnInstallModelClicked"
                                     Tag="qwen3_vl_8b"
                                     Margin="0,4,0,0"
@@ -371,6 +442,7 @@
                                VerticalAlignment="Center"
                                Text="More vision models from the pinned catalog, filtered to what fits this PC." />
                     <Button x:Name="BrowseModelsButton"
+                            MinHeight="40"
                             Grid.Column="1"
                             Style="{StaticResource ShellSecondaryButtonStyle}"
                             Content="Browse all models…"
@@ -379,82 +451,6 @@
                             AutomationProperties.Name="Browse all models" />
                 </Grid>
             </StackPanel>
-
-            <Border CornerRadius="12"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1"
-                    Padding="20">
-                <StackPanel Spacing="14">
-                    <TextBlock Text="Describe files"
-                               Style="{StaticResource SubtitleTextBlockStyle}"
-                               AutomationProperties.HeadingLevel="Level2" />
-                    <StackPanel Orientation="Horizontal" Spacing="16">
-                        <CheckBox x:Name="SkipExistingToggle"
-                                  Content="Only files not described yet"
-                                  IsChecked="True"
-                                  Click="OnSkipExistingClicked"
-                                  ToolTipService.ToolTip="Leave this on to skip files that already have a description from this model"
-                                  AutomationProperties.Name="Only files not described yet"
-                                  AutomationProperties.HelpText="When on, files that completed a full pass with this model are skipped; partial passes may run again. When off, every file is described again." />
-                        <CheckBox x:Name="ProposeRenamesCheck"
-                                  Content="Suggest clearer names"
-                                  IsChecked="True"
-                                  AutomationProperties.HelpText="When checked, FileID also suggests a clearer name for each file it describes. Nothing is renamed until you approve it." />
-                    </StackPanel>
-                    <ScrollViewer HorizontalScrollMode="Auto"
-                                  HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollMode="Disabled"
-                                  VerticalScrollBarVisibility="Disabled">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="AnalyzeAllButton"
-                                    Click="OnAnalyzeAllClicked"
-                                    Style="{StaticResource AccentButtonStyle}"
-                                    AutomationProperties.Name="Start Deep Analyze">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon Glyph="&#xE945;" FontSize="13" AutomationProperties.AccessibilityView="Raw" />
-                                    <TextBlock x:Name="AnalyzeAllText" Text="Start Deep Analyze" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="AnalyzeSelectedButton"
-                                    Click="OnAnalyzeSelectedClicked"
-                                    ToolTipService.ToolTip="Describe only the files chosen in Library"
-                                    AutomationProperties.HelpText="Describe only the files chosen in Library">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon Glyph="&#xE762;" FontSize="13" AutomationProperties.AccessibilityView="Raw" />
-                                    <TextBlock x:Name="AnalyzeSelectedText" Text="Chosen files" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="AnalyzeCurrentButton"
-                                    Click="OnAnalyzeCurrentClicked"
-                                    ToolTipService.ToolTip="Describe only the file open in the preview"
-                                    AutomationProperties.Name="Describe the open file"
-                                    AutomationProperties.HelpText="Describe only the file open in the preview">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon Glyph="&#xE890;" FontSize="13" AutomationProperties.AccessibilityView="Raw" />
-                                    <TextBlock Text="Open file" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="CancelButton"
-                                    Content="Stop"
-                                    Click="OnCancelClicked"
-                                    IsEnabled="False"
-                                    Visibility="Collapsed"
-                                    ToolTipService.ToolTip="Stop describing. Files already described keep their descriptions."
-                                    AutomationProperties.HelpText="Stop describing. Files already described keep their descriptions." />
-                        </StackPanel>
-                    </ScrollViewer>
-                    <TextBlock x:Name="RunMetaText"
-                               TextWrapping="Wrap"
-                               Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                               Text="You can keep using your PC while this runs." />
-                    <TextBlock TextWrapping="Wrap"
-                               Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                               Text="To describe one file, open it in Library and press Describe." />
-                </StackPanel>
-            </Border>
 
             <Border x:Name="StreamCard"
                     CornerRadius="12"

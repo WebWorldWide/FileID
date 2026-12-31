@@ -82,7 +82,7 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Padding="24" RowSpacing="24">
+    <Grid Padding="20" RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -133,7 +133,7 @@
                                TextTrimming="CharacterEllipsis" />
                     <StackPanel Orientation="Horizontal" Spacing="8" MinHeight="28">
                         <Button x:Name="PreviewStepPlanButton" Style="{StaticResource ShellPrimaryButtonStyle}"
-                                Height="28" MinHeight="28" Content="Suggest a layout" Click="OnPlanClicked" />
+                                Height="40" MinHeight="40" Content="Suggest a layout" Click="OnPlanClicked" />
                         <ProgressBar x:Name="PreviewStepProgress" Width="160" IsIndeterminate="True"
                                      VerticalAlignment="Center" Visibility="Collapsed"
                                      Foreground="{StaticResource GoldProgressBrush}" />
@@ -182,20 +182,7 @@
                     <TextBlock x:Name="MoveStepDetail" FontFamily="{StaticResource BodyFontFamily}" FontSize="12"
                                Foreground="{ThemeResource Text3Brush}" TextWrapping="Wrap" MaxLines="2"
                                TextTrimming="CharacterEllipsis" />
-                    <StackPanel Orientation="Horizontal" Spacing="8" MinHeight="28">
-                        <Button x:Name="MoveStepButton" Style="{StaticResource ShellPrimaryButtonStyle}"
-                                Height="28" MinHeight="28" Content="Move files" IsEnabled="False"
-                                Click="OnApplyMovesClicked"
-                                ToolTipService.ToolTip="Move the chosen files into their new folders. You confirm first, and you can undo." />
-                        <Button x:Name="MoveStepUndoButton" Style="{StaticResource ShellSecondaryButtonStyle}"
-                                Height="28" MinHeight="28" Visibility="Collapsed" Click="OnUndoClicked"
-                                ToolTipService.ToolTip="Put every file from the last move back where it was">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <FontIcon Glyph="&#xE7A7;" FontSize="11" />
-                                <TextBlock Text="Undo move" />
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
+
                 </StackPanel>
             </Grid>
           </Grid>
@@ -209,7 +196,6 @@
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0"
                                x:Name="PlanStatusText"
@@ -217,22 +203,7 @@
                                TextWrapping="Wrap"
                                Style="{StaticResource BodyTextBlockStyle}"
                                Text="Planning&#x2026; Looking at every folder, deciding which to keep, and choosing a home for every other file."/>
-                    <Button Grid.Column="1"
-                            x:Name="ReplanButton"
-                            Click="OnPlanClicked"
-                            Padding="12,6"
-                            Background="Transparent"
-                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            ToolTipService.ToolTip="Work out a new plan from the files as they are now"
-                            AutomationProperties.Name="Suggest again"
-                            AutomationProperties.HelpText="Work out a new plan from the files as they are now">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE72C;" FontSize="12" />
-                            <TextBlock Text="Suggest again" Style="{StaticResource CaptionTextBlockStyle}" />
-                        </StackPanel>
-                    </Button>
+
                 </Grid>
 
                 <!-- No content embeddings at all: the plan can only sort by date, so say why and offer the fix. -->
@@ -664,193 +635,75 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- Floating ApplyBar (port of macOS RestructureApplyBar.swift). -->
-        <Border Grid.Row="3"
+        <Border Grid.Row="3" x:Name="ApplyBar" Visibility="Collapsed"
                 CornerRadius="16"
                 BorderBrush="{ThemeResource GoldDimBrush}"
                 BorderThickness="1">
             <Border.Background>
-                <AcrylicBrush
-                    TintColor="Black"
-                    TintOpacity="0.55"
-                    TintLuminosityOpacity="0.30"
-                    FallbackColor="#1A1A1A" />
+                <AcrylicBrush TintColor="Black" TintOpacity="0.55" TintLuminosityOpacity="0.30" FallbackColor="#1A1A1A" />
             </Border.Background>
-            <Border.Shadow>
-                <ThemeShadow />
-            </Border.Shadow>
-            <Grid Padding="18,14" ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>     <!-- selection summary -->
-                    <ColumnDefinition Width="Auto"/>     <!-- divider -->
-                    <ColumnDefinition Width="Auto"/>     <!-- step chips -->
-                    <ColumnDefinition Width="*"/>       <!-- spacer / status text -->
-                    <ColumnDefinition Width="Auto"/>     <!-- secondary button -->
-                    <ColumnDefinition Width="Auto"/>     <!-- primary button -->
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Bottom">
-                        <TextBlock x:Name="ApplyBarSelectedCount"
-                                   Text="0"
-                                   FontSize="18"
-                                   FontWeight="Bold"
-                                   Foreground="{ThemeResource GoldBrush}" />
-                        <TextBlock Text="of"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   VerticalAlignment="Bottom" />
-                        <TextBlock x:Name="ApplyBarTotalCount"
-                                   Text="0"
-                                   FontSize="14"
-                                   FontWeight="SemiBold"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   VerticalAlignment="Bottom" />
-                        <TextBlock Text="selected"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   VerticalAlignment="Bottom" />
-                    </StackPanel>
-                    <TextBlock x:Name="ApplyBarHint"
-                               Text="Press Suggest a layout first."
-                               FontSize="11"
-                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                               TextWrapping="Wrap"
-                               MaxWidth="240" />
-                </StackPanel>
-
-                <Border Grid.Column="1"
-                        Width="1"
-                        Height="32"
-                        Background="{ThemeResource ControlStrokeColorDefaultBrush}"
-                        Opacity="0.4"
-                        VerticalAlignment="Center"
-                        Margin="2,0,0,0"/>
-
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Border x:Name="StepChip1Bg"
-                                Width="20" Height="20"
-                                CornerRadius="10"
-                                Background="{ThemeResource GoldBrush}">
-                            <TextBlock Text="1"
-                                       FontSize="11"
-                                       FontWeight="Bold"
-                                       Foreground="Black"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"/>
-                        </Border>
-                        <StackPanel Spacing="0">
-                            <TextBlock Text="Apply as shortcuts"
-                                       FontSize="12"
-                                       FontWeight="SemiBold" />
-                            <TextBlock Text="Safe preview"
-                                       FontSize="9"
-                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <Border.Shadow><ThemeShadow /></Border.Shadow>
+            <Grid Padding="16,12" RowSpacing="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Bottom">
+                            <TextBlock x:Name="ApplyBarSelectedCount" Text="0" FontSize="18" FontWeight="Bold" Foreground="{ThemeResource GoldBrush}" />
+                            <TextBlock Text="of" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Bottom" />
+                            <TextBlock x:Name="ApplyBarTotalCount" Text="0" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Bottom" />
+                            <TextBlock Text="selected" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Bottom" />
                         </StackPanel>
+                        <TextBlock x:Name="ApplyBarHint" Text="Review the selected files before applying." FontSize="11"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="280" />
                     </StackPanel>
-                    <FontIcon Glyph="&#xE72A;"
-                              FontSize="11"
-                              Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Border x:Name="StepChip2Bg"
-                                Width="20" Height="20"
-                                CornerRadius="10"
-                                Background="Transparent"
-                                BorderBrush="{ThemeResource GoldDimBrush}"
-                                BorderThickness="1">
-                            <TextBlock Text="2"
-                                       FontSize="11"
-                                       FontWeight="Bold"
-                                       Foreground="{ThemeResource GoldBrush}"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"/>
-                        </Border>
-                        <StackPanel Spacing="0">
-                            <TextBlock Text="Convert to real moves"
-                                       FontSize="12"
-                                       FontWeight="SemiBold" />
-                            <TextBlock Text="When ready"
-                                       FontSize="9"
-                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        </StackPanel>
-                    </StackPanel>
-                </StackPanel>
-
-                <StackPanel Grid.Column="3"
-                            Orientation="Horizontal"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Spacing="10"
-                            Margin="12,0,12,0">
-                    <!-- One-click reversal of the last apply, shown when the engine reports an undoable run (EngineClient.CanUndoRestructure). -->
-                    <Button x:Name="UndoButton"
-                            Visibility="Collapsed"
-                            Click="OnUndoClicked"
-                            Background="Transparent"
-                            BorderBrush="{ThemeResource GoldDimBrush}"
-                            BorderThickness="1"
-                            Padding="14,8"
-                            CornerRadius="10"
-                            ToolTipService.ToolTip="Put every file from the last move back where it was"
+                    <TextBlock Grid.Column="1" x:Name="ApplyStatusText" VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <Button Grid.Column="2" x:Name="UndoButton" Visibility="Collapsed" Click="OnUndoClicked"
+                            MinHeight="40" Padding="14,8" Background="Transparent" BorderBrush="{ThemeResource GoldDimBrush}"
+                            BorderThickness="1" CornerRadius="10" ToolTipService.ToolTip="Put every file from the last move back where it was"
                             AutomationProperties.Name="Undo last restructure run">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon Glyph="&#xE7A7;" FontSize="13" Foreground="{ThemeResource GoldBrush}" />
                             <TextBlock Text="Undo last run" Foreground="{ThemeResource GoldBrush}" />
                         </StackPanel>
                     </Button>
-                    <TextBlock x:Name="ApplyStatusText"
-                               Text=""
-                               VerticalAlignment="Center"
-                               TextAlignment="Right"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               TextWrapping="NoWrap"
-                               TextTrimming="CharacterEllipsis" />
+                </Grid>
+                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+                    <Button x:Name="ApplyMovesButton" IsEnabled="False" Click="OnApplyMovesClicked"
+                            MinHeight="40" Padding="14,8" Background="Transparent" BorderBrush="{ThemeResource GoldDimBrush}"
+                            BorderThickness="1" CornerRadius="10"
+                            ToolTipService.ToolTip="Move the chosen files into their new folders. You confirm first, and Undo move puts them back."
+                            AutomationProperties.Name="Apply restructure as real moves">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE8AB;" FontSize="13" Foreground="{ThemeResource GoldBrush}" />
+                            <TextBlock Text="Convert to real moves" Foreground="{ThemeResource GoldBrush}" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="ApplySymlinkButton" IsEnabled="False" Click="OnApplySymlinksClicked"
+                            MinHeight="40" Padding="16,8" CornerRadius="10"
+                            ToolTipService.ToolTip="Make shortcuts in the new layout instead of moving files. Your files stay where they are; Undo removes the shortcuts."
+                            AutomationProperties.Name="Preview restructure as symlinks">
+                        <Button.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Offset="0" Color="{ThemeResource ApplyBarGoldStopColor}" />
+                                <GradientStop Offset="1" Color="{ThemeResource ApplyBarOrangeStopColor}" />
+                            </LinearGradientBrush>
+                        </Button.Background>
+                        <Button.BorderBrush><SolidColorBrush Color="Transparent" /></Button.BorderBrush>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE71B;" FontSize="13" Foreground="Black" />
+                            <TextBlock x:Name="ApplySymlinkButtonText" Text="Apply as shortcuts" FontWeight="SemiBold" Foreground="Black" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
-
-                <Button x:Name="ApplyMovesButton"
-                        Grid.Column="4"
-                        IsEnabled="False"
-                        Click="OnApplyMovesClicked"
-                        Background="Transparent"
-                        BorderBrush="{ThemeResource GoldDimBrush}"
-                        BorderThickness="1"
-                        Padding="14,8"
-                        CornerRadius="10"
-                        Margin="0,0,8,0"
-                        ToolTipService.ToolTip="Move the chosen files into their new folders. You confirm first, and Undo move puts them back."
-                        AutomationProperties.Name="Apply restructure as real moves">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE8AB;" FontSize="13" Foreground="{ThemeResource GoldBrush}" />
-                        <TextBlock Text="Convert to real moves" Foreground="{ThemeResource GoldBrush}" />
-                    </StackPanel>
-                </Button>
-
-                <Button x:Name="ApplySymlinkButton"
-                        Grid.Column="5"
-                        IsEnabled="False"
-                        Click="OnApplySymlinksClicked"
-                        Padding="16,9"
-                        CornerRadius="10"
-                        ToolTipService.ToolTip="Make shortcuts in the new layout instead of moving files. Your files stay where they are; Undo removes the shortcuts."
-                        AutomationProperties.Name="Preview restructure as symlinks">
-                    <Button.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Offset="0" Color="{ThemeResource ApplyBarGoldStopColor}" />
-                            <GradientStop Offset="1" Color="{ThemeResource ApplyBarOrangeStopColor}" />
-                        </LinearGradientBrush>
-                    </Button.Background>
-                    <Button.BorderBrush>
-                        <SolidColorBrush Color="Transparent" />
-                    </Button.BorderBrush>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE71B;" FontSize="13" Foreground="Black" />
-                        <TextBlock x:Name="ApplySymlinkButtonText"
-                                   Text="Apply as shortcuts"
-                                   FontWeight="SemiBold"
-                                   Foreground="Black" />
-                    </StackPanel>
-                </Button>
             </Grid>
         </Border>
 

@@ -99,6 +99,7 @@ public sealed partial class PeopleView : UserControl, INotifyPropertyChanged
         if (_unloaded) return;
         var people = ViewModel.Clusters.Count;
         var faces = ViewModel.TotalFaces;
+        PeopleInstructions.Visibility = people > 0 ? Visibility.Visible : Visibility.Collapsed;
         var content = PeopleContent.Resolve(!_modelMissing, people, faces);
         var loaded = ViewModel.HasLoaded || _modelMissing;
         var unnamed = 0;

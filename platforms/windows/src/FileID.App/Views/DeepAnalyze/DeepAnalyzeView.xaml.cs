@@ -572,12 +572,12 @@ public sealed partial class DeepAnalyzeView : UserControl
         if (ec.GpuDeviceRemoved) return EngineClient.GpuRestartRequiredMessage;
         if (PhysicalRamGB() is not null && !Fits(_activeModel))
         {
-            return $"{ModelDisplayName(_activeModel)} needs more memory than this PC has. Choose a smaller model above.";
+            return $"{ModelDisplayName(_activeModel)} needs more memory than this PC has. Choose a smaller model.";
         }
         if (IsDeepAnalyzeBusy(ec)) return "FileID is already describing files.";
         if (!VlmWeightsPresent(_activeModel))
         {
-            return $"Download {ModelDisplayName(_activeModel)} above first.";
+            return $"Download {ModelDisplayName(_activeModel)} to start.";
         }
         return null;
     }

@@ -20,7 +20,7 @@
         <KeyboardAccelerator Key="Escape" Invoked="OnEscapeAccelerator" />
     </UserControl.KeyboardAccelerators>
 
-    <Grid Padding="24,12,24,16" RowSpacing="4">
+    <Grid Padding="20,16,20,16" RowSpacing="4">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>

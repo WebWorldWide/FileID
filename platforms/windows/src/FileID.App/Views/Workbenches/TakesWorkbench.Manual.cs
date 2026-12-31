@@ -48,17 +48,16 @@ internal sealed partial class TakesWorkbench
     private readonly Brush _danger = ThemeHelper.GetBrushSafe("DangerBrush");
     private readonly Brush _warning = ThemeHelper.GetBrushSafe("WarningBrush");
     private readonly Brush _panelHeader = ThemeHelper.GetBrushSafe("PanelHeaderBrush");
-    private readonly Brush _hairlineSoft = ThemeHelper.GetBrushSafe("HairlineSoftBrush");
     private readonly Brush _aiCard = ThemeHelper.GetBrushSafe("GoldWashBrush");
     private readonly Brush _aiCardStroke = ThemeHelper.GetBrushSafe("GoldSelectedStrokeBrush");
 
     private readonly TextBlock _eventsHeader = SectionLabel("Your groups · 0");
     private readonly ListView _eventsList = new() { SelectionMode = ListViewSelectionMode.Single, Visibility = Visibility.Collapsed };
-    private readonly TextBlock _eventsEmpty = Meta("Groups you make by hand, with a goal, show up here.");
-    private readonly TextBox _clipSearch = new() { PlaceholderText = "Search your videos", MaxLength = 2000 };
+    private readonly TextBlock _eventsEmpty = Meta("Your saved comparisons appear here.");
+    private readonly TextBox _clipSearch = new() { PlaceholderText = "Search photos and videos", MaxLength = 2000 };
     private readonly Button _findRelated = Secondary(new Button { Content = "Suggest groups", MinHeight = 44, IsEnabled = false });
-    private readonly Button _newGroup = Secondary(new Button { Content = "+ New group", MinHeight = 44 });
-    private readonly StackPanel _suggestionsBox = new() { Spacing = 8 };
+    private readonly Button _newGroup = Secondary(new Button { Content = "Create a group", MinHeight = 44 });
+    private readonly StackPanel _suggestionsBox = new() { Spacing = 8, Visibility = Visibility.Collapsed };
     private readonly Grid _deletedFooter = new() { ColumnSpacing = 8, Padding = new Thickness(14, 8, 14, 8), Visibility = Visibility.Collapsed };
     private readonly Button _undoDelete = Secondary(new Button { Content = "Undo", MinHeight = 44 });
 
@@ -68,12 +67,12 @@ internal sealed partial class TakesWorkbench
     private readonly ProgressBar _manualBusy = new() { IsIndeterminate = true, Width = 60, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
     private readonly Button _undoEdit = Ghost(new Button { Content = "Undo edit", MinHeight = 44, Visibility = Visibility.Collapsed });
     private readonly Button _deleteGroup = Ghost(new Button { Content = "Delete", MinHeight = 44, Visibility = Visibility.Collapsed });
-    private readonly TextBox _titleBox = new() { PlaceholderText = "Group name, e.g. Alex at bat", MaxLength = 200 };
-    private readonly TextBox _goalBox = new() { PlaceholderText = "What should happen, e.g. Alex gets a hit", MaxLength = 500 };
+    private readonly TextBox _titleBox = new() { PlaceholderText = "For example, Beach portraits", MaxLength = 200 };
+    private readonly TextBox _goalBox = new() { PlaceholderText = "What makes a good shot? For example, everyone is smiling", MaxLength = 500 };
     private readonly StackPanel _clipsSection = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _clipsHeader = SectionLabel("Clips · 0 of 0 chosen");
     private readonly Button _chooseAll = Ghost(new Button { Content = "Choose all", MinHeight = 44 });
-    private readonly StackPanel _clipRows = new() { Padding = new Thickness(14, 0, 14, 6) };
+    private readonly AdaptiveTiles _clipRows = new(4, 228) { ColumnSpacing = 10, RowSpacing = 4, Padding = new Thickness(14, 0, 14, 6) };
     private readonly Button _save = Primary(new Button { Content = "Save group", MinHeight = 44, IsEnabled = false });
     private readonly Button _score = Secondary(new Button { Content = "Score takes", MinHeight = 44, Visibility = Visibility.Collapsed });
     private readonly Button _refreshScores = Ghost(new Button { Content = "Refresh scores", MinHeight = 44, Visibility = Visibility.Collapsed });
@@ -83,27 +82,19 @@ internal sealed partial class TakesWorkbench
     private readonly TakeCardGrid _takeGrid = new() { Visibility = Visibility.Collapsed };
     private bool ManualEngaged => _manualActive || _selectedEvent is not null;
 
-    private ScrollViewer BuildManualPane()
+    private StackPanel BuildManualPane()
     {
         var stack = new StackPanel { Spacing = 2, Padding = new Thickness(0, 0, 0, 10) };
-        stack.Children.Add(SoftHairline());
-        _eventsHeader.Margin = new Thickness(14, 0, 14, 4);
+        _eventsList.MaxHeight = 240;
+        _eventsHeader.Foreground = _gold;
+        _eventsHeader.Margin = new Thickness(14, 25, 14, 20);
+        _eventsHeader.VerticalAlignment = VerticalAlignment.Center;
         stack.Children.Add(_eventsHeader);
         _eventsEmpty.FontSize = 12;
-        _eventsEmpty.Margin = new Thickness(14, 2, 14, 6);
+        _eventsEmpty.Margin = new Thickness(14, 3, 14, 6);
         stack.Children.Add(_eventsEmpty);
         stack.Children.Add(_eventsList);
-        stack.Children.Add(SoftHairline());
-        var make = new StackPanel { Spacing = 10, Padding = new Thickness(14, 0, 14, 0) };
-        AutomationProperties.SetName(_clipSearch, "Search your videos");
-        make.Children.Add(_clipSearch);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        buttons.Children.Add(_findRelated);
-        buttons.Children.Add(_newGroup);
-        make.Children.Add(buttons);
-        make.Children.Add(_suggestionsBox);
-        stack.Children.Add(make);
-
+        AutomationProperties.SetName(_clipSearch, "Search photos and videos");
         ToolTipService.SetToolTip(_findRelated, TakeGroupsPolicy.FindRelatedTooltip(0));
         _clipSearch.KeyDown += (_, e) => DebugLog.SafeRun("TakesWorkbench.ClipSearch", () =>
         {
@@ -122,6 +113,7 @@ internal sealed partial class TakesWorkbench
             if (_syncingEvents || _eventsList.SelectedIndex < 0 || _eventsList.SelectedIndex >= _events.Count) return;
             var saved = _events[_eventsList.SelectedIndex];
             if (_current is null && _selectedEvent?.Id == saved.Id) return;
+            _groupsToggle.IsChecked = false;
             OpenEvent(saved);
         });
 
@@ -143,12 +135,7 @@ internal sealed partial class TakesWorkbench
             if (_lastDeleted is { } id) SendManual(ManualRequest("undoEventEdit", eventID: id));
         });
 
-        return new ScrollViewer
-        {
-            Content = stack,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        };
+        return stack;
     }
 
     private StackPanel BuildManualPage()
@@ -156,6 +143,16 @@ internal sealed partial class TakesWorkbench
         _backToSearch.Click += (_, _) => DebugLog.SafeRun("TakesWorkbench.BackToSearch", () =>
             AppViewModel.Instance.ActiveTab = SidebarTab.Moments);
         _manualPage.Children.Add(_backToSearch);
+        _clipSearch.MinHeight = 44;
+        _clipSearch.Padding = new Thickness(10, 11, 8, 8);
+        var search = new Grid { ColumnSpacing = 8 };
+        search.ColumnDefinitions.Add(new ColumnDefinition());
+        search.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_findRelated, 1);
+        search.Children.Add(_clipSearch);
+        search.Children.Add(_findRelated);
+        _manualPage.Children.Add(search);
+        _manualPage.Children.Add(_suggestionsBox);
         _manualPage.Children.Add(BuildGroupPanel());
         _manualPage.Children.Add(_jobBox);
         _manualPage.Children.Add(_recommendationBox);
@@ -292,8 +289,6 @@ internal sealed partial class TakesWorkbench
         return row;
     }
 
-    private Border SoftHairline() => new() { Height = 1, Background = _hairlineSoft, Margin = new Thickness(0, 8, 0, 8) };
-
     private static Button AccentButton(string text, Brush tone, Brush wash)
     {
         var button = Secondary(new Button { Content = text, MinHeight = 44 });
@@ -401,9 +396,11 @@ internal sealed partial class TakesWorkbench
         switch (action)
         {
             case "search":
-                var found = TakeGroupsPolicy.FoundVideos(response.Hits, _candidates);
-                if (found.Count == 0) ShowToast($"No videos matched “{_clipSearch.Text.Trim()}”", null, PlainToastWindow);
+                var retained = _found.Where(hit => _chosen.Contains(hit.FileID)).ToArray();
+                var found = TakeGroupsPolicy.FoundMedia(response.Hits, TakeGroupsPolicy.Pool(_candidates, retained));
+                if (found.Count == 0) ShowToast("No additional photos or videos found.", null, PlainToastWindow);
                 _found.Clear();
+                _found.AddRange(retained);
                 _found.AddRange(found);
                 RenderEditor();
                 return false;
@@ -671,6 +668,7 @@ internal sealed partial class TakesWorkbench
         _syncingEvents = true;
         try
         {
+            SyncGroupActions();
             _eventsHeader.Text = string.Create(CultureInfo.InvariantCulture, $"YOUR GROUPS · {_events.Count}");
             _eventsList.Items.Clear();
             foreach (var saved in _events) _eventsList.Items.Add(EventRow(saved));
@@ -723,6 +721,7 @@ internal sealed partial class TakesWorkbench
     private void RenderSuggestions()
     {
         _suggestionsBox.Children.Clear();
+        _suggestionsBox.Visibility = _suggestions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var suggestion in _suggestions)
         {
             var names = string.Join(", ", TakeGroupsPolicy.SuggestionNames(suggestion));
@@ -761,6 +760,8 @@ internal sealed partial class TakesWorkbench
     private void RenderEditor()
     {
         var saved = _selectedEvent;
+        _newGroup.Visibility = ManualEngaged && saved is null ? Visibility.Collapsed : Visibility.Visible;
+        _backToRecent.IsEnabled = !_manualPending;
         _groupTitle.Text = saved is null ? "NEW GROUP" : "GROUP";
         _manualBusy.Visibility = _manualPending ? Visibility.Visible : Visibility.Collapsed;
         _undoEdit.Visibility = saved is null ? Visibility.Collapsed : Visibility.Visible;
@@ -791,9 +792,13 @@ internal sealed partial class TakesWorkbench
         {
             _score.IsEnabled = TakeGroupsPolicy.CanScore(saved, _goalBox.Text, _chosen, _takes, _manualPending, GoalJobRecord());
         }
-        _editorNote.Text = pool.Any(hit => hit.Kind == "image")
-            ? "Choose two or more shots and describe what you want to keep."
-            : TakeGroupsPolicy.EditorNote(pool.Count == 0);
+        _editorNote.Text = pool.Count == 0 ? TakeGroupsPolicy.EditorNote(true)
+            : _chosen.Count > 100 ? "Choose up to 100 shots."
+            : _chosen.Count < 2 ? "Choose at least two shots."
+            : !canSave ? "Add a name and a goal to save this group."
+            : pool.Any(hit => _chosen.Contains(hit.FileID) && !TakeGroupsPolicy.IsVideoPath(hit.Path))
+                ? "You can save photos. Goal scoring requires videos."
+                : TakeGroupsPolicy.EditorNote(false);
     }
 
     private void RebuildClips(IReadOnlyList<CatalogHit> pool)
@@ -803,19 +808,23 @@ internal sealed partial class TakesWorkbench
         foreach (var hit in pool)
         {
             var name = HitPresentation.FileName(hit.Path);
-            var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var label = new Grid { ColumnSpacing = 8 };
+            label.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            label.ColumnDefinitions.Add(new ColumnDefinition());
             if (_clipRows.Children.Count < 20 && hit.Kind is "image" or "video")
             {
                 var thumbnail = new Image { Height = 38, Width = 56, Stretch = Stretch.UniformToFill };
                 label.Children.Add(thumbnail);
                 _ = MediaChoices.LoadAsync(thumbnail, hit.Path, Lifetime);
             }
-            var text = TextLine(name, 12, ThemeHelper.GetBrushSafe("Text1Brush"), "MonoFontFamily");
+            var text = TextLine(name, 13, _text1);
+            Grid.SetColumn(text, 1);
             text.VerticalAlignment = VerticalAlignment.Center;
             label.Children.Add(text);
             var check = new CheckBox
             {
                 Content = label,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 MinHeight = 44,
                 IsChecked = _chosen.Contains(hit.FileID),
@@ -828,6 +837,7 @@ internal sealed partial class TakesWorkbench
             _clipRows.Children.Add(check);
             _clipChecks.Add((fileID, check));
         }
+        _clipRows.ArrangeItems();
     }
 
     private void SyncChecks()

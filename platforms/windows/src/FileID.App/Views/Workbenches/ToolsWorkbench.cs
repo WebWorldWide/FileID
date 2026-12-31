@@ -13,14 +13,14 @@ namespace FileID.Views.Workbenches;
 internal sealed class ToolsWorkbench : WorkbenchPanel
 {
     private readonly IntPtr _hwnd;
-    private readonly TextBox _query = new() { PlaceholderText = "Search for files by name or by what's in them", MaxLength = 2000, MinWidth = 360 };
-    private readonly ListView _files = new() { Height = 200, SelectionMode = ListViewSelectionMode.Multiple };
+    private readonly TextBox _query = new() { PlaceholderText = "Search files by name or contents", MaxLength = 2000, MinWidth = 0, MinHeight = 40, Padding = new Thickness(10, 9, 8, 8) };
+    private readonly ListView _files = new() { Height = 200, SelectionMode = ListViewSelectionMode.Multiple, Visibility = Visibility.Collapsed };
     private readonly ComboBox _kind = new() { MinWidth = 160 };
     private readonly ComboBox _format = new() { MinWidth = 120 };
     private readonly NumberBox _dimension = new() { Header = "Maximum pixels (1–8192)", Minimum = 1, Maximum = 8192, Value = 4096, Width = 220 };
     private readonly TextBlock _destination = Text("No folder chosen yet.");
     private readonly TextBlock _detail = Text("Checking what this PC can export…");
-    private readonly ListView _outputs = new() { Height = 180, SelectionMode = ListViewSelectionMode.None };
+    private readonly ListView _outputs = new() { Height = 180, SelectionMode = ListViewSelectionMode.None, Visibility = Visibility.Collapsed };
     private readonly TextBlock _executionStatus = Text("Nothing exported yet.");
     private readonly ToolPreviewState _plan = new();
     private readonly Button _preview;
@@ -55,17 +55,29 @@ internal sealed class ToolsWorkbench : WorkbenchPanel
     {
         _hwnd = hwnd;
         _execution = Engine.ToolExecution;
-        _query.MinWidth = 280;
         _files.Height = 260;
         _find = Secondary(ActionButton("Find", SearchAsync));
+        _find.MinHeight = 40;
+        var search = new Grid { ColumnSpacing = 8 };
+        search.ColumnDefinitions.Add(new ColumnDefinition());
+        search.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_find, 1);
+        search.Children.Add(_query);
+        search.Children.Add(_find);
+        _query.KeyDown += (_, e) =>
+        {
+            if (e.Key != Windows.System.VirtualKey.Enter || !_find.IsEnabled) return;
+            e.Handled = true;
+            Run(SearchAsync);
+        };
         _query.TextChanged += (_, _) => SyncFind();
         SyncFind();
         Inputs.Children.Add(V3Panel("01 · Pick files", _kind,
-            Row(_query, _find),
+            search,
             _files,
-            Meta("Search for files by name or by what's in them, then tick the ones to export (up to 100). Exports are new files; your originals stay as they are.")));
+            Meta("Select up to 100 files. Exports leave originals unchanged.")));
 
-        var output = new Grid { ColumnSpacing = 12, RowSpacing = 10 };
+        var output = new Grid { ColumnSpacing = 12 };
         output.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
         output.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foreach (var container in MediaToolChoice.Containers) _container.Items.Add(new ComboBoxItem { Content = container.ToUpperInvariant(), Tag = container });
@@ -97,27 +109,50 @@ internal sealed class ToolsWorkbench : WorkbenchPanel
         var chooseFolder = Secondary(ActionButton("Choose…", ChooseDestinationAsync));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chooseFolder, "Choose a folder to save to");
         ToolTipService.SetToolTip(chooseFolder, "Choose a folder to save to");
-        AddOutputRow(output, row, "Save to", Row(_destination, chooseFolder), () => true);
+        _destination.VerticalAlignment = VerticalAlignment.Center;
+        _destination.TextTrimming = TextTrimming.CharacterEllipsis;
+        _destination.MaxLines = 2;
+        var destinationRow = new Grid { ColumnSpacing = 8 };
+        destinationRow.ColumnDefinitions.Add(new ColumnDefinition());
+        destinationRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(chooseFolder, 1);
+        destinationRow.Children.Add(_destination);
+        destinationRow.Children.Add(chooseFolder);
+        AddOutputRow(output, row, "Save to", destinationRow, () => true);
         Inputs.Children.Add(V3Panel("02 · Output", null, output, _mediaNote, _detail));
 
         _preview = Secondary(ActionButton("Preview", PreviewAsync));
         _execute = Primary(ActionButton("Export…", ExecuteAsync));
         _undo = Secondary(ActionButton("Undo last export…", UndoAsync));
 
-        var previewPane = new StackPanel { Spacing = 10, Padding = new Thickness(14, 12, 14, 14) };
+        _preview.MinHeight = _execute.MinHeight = _undo.MinHeight = chooseFolder.MinHeight = 40;
+        var previewPane = new StackPanel { Spacing = 12, Padding = new Thickness(16, 18, 16, 16) };
         previewPane.Children.Add(SectionLabel("03 · Preview"));
         previewPane.Children.Add(_playerView);
         _outputs.Height = 300;
         previewPane.Children.Add(_outputs);
         previewPane.Children.Add(_executionStatus);
-        previewPane.Children.Add(Row(_preview, _execute, _undo));
+        previewPane.Children.Add(new FileID.Theme.Controls.FlowPanel { Spacing = 8, Children = { _preview, _execute, _undo } });
         previewPane.Children.Add(Row(
             Ghost(ActionButton("Show last export", ct => SendAsync(new ToolRequest(Guid.NewGuid().ToString(), "history"), ct))),
             Ghost(ActionButton("Refresh tools", CapabilitiesAsync))));
-        previewPane.Children.Add(Meta(ToolUndoIntegration.Detail));
-        previewPane.Children.Add(Meta("Only tools this PC can run are offered. Photo exports remove location and camera details. Chapter files list chapters, not speech subtitles. Video exports don't stabilize, upscale or track subjects. Check reframed videos before sharing them. If an export seems stuck, press Show last export before trying again."));
+        previewPane.Children.Add(new Expander
+        {
+            Header = "Export details", HorizontalAlignment = HorizontalAlignment.Stretch,
+            Content = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    Meta(ToolUndoIntegration.Detail),
+                    Meta("Photo exports remove location and camera details. Chapters contain markers only. Video exports do not stabilize, upscale or track subjects."),
+                    Meta("Review reframed videos before sharing. If an export seems stuck, check Show last export before retrying."),
+                },
+            },
+        });
         UseSidePane(new ScrollViewer { Content = previewPane, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 380, paneOnLeft: false);
         _cancel = ControlButton("Cancel current export", CancelAsync);
+        _cancel.Visibility = Visibility.Collapsed;
         _files.SelectionChanged += (_, _) => { _media.SettleContainer(SelectedPaths); SyncMediaControls(); Invalidate(); };
         _kind.SelectionChanged += (_, _) =>
         {
@@ -270,6 +305,11 @@ internal sealed class ToolsWorkbench : WorkbenchPanel
         key.FontWeight = Microsoft.UI.Text.FontWeights.Medium;
         key.Foreground = ThemeHelper.GetBrushSafe("Text2Brush");
         key.VerticalAlignment = VerticalAlignment.Center;
+        if (value is StackPanel line)
+        {
+            foreach (FrameworkElement field in line.Children) field.VerticalAlignment = VerticalAlignment.Center;
+        }
+        key.Margin = value.Margin = new Thickness(0, 4, 0, 4);
         Grid.SetRow(key, row);
         Grid.SetRow(value, row);
         Grid.SetColumn(value, 1);
@@ -299,6 +339,14 @@ internal sealed class ToolsWorkbench : WorkbenchPanel
         _find.IsEnabled = !empty;
         ToolTipService.SetToolTip(_find, empty ? "Type part of a file name or what's in it first" : "Search the library");
     }
+
+    private void SyncFileListVisibility()
+        => _files.Visibility = _files.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private static string ToolStatus(ToolResponse response, string successMessage)
+        => !string.IsNullOrWhiteSpace(response.Message)
+            ? response.Message
+            : response.Status == "ok" ? successMessage : $"Tool request {response.Status}.";
 
     private ToolCapability? Capability => (_kind.SelectedItem as CapabilityItem)?.Capability;
     protected override void OnOpened()
@@ -334,6 +382,7 @@ internal sealed class ToolsWorkbench : WorkbenchPanel
         if (AppViewModel.Instance.TakeToolFiles() is not { Count: > 0 } files) return;
         var items = files.DistinctBy(hit => hit.FileID).Select(hit => new HitItem(hit)).ToArray();
         _files.ItemsSource = items;
+        SyncFileListVisibility();
         _files.SelectedItems.Clear();
         foreach (var item in items.Take(100)) _files.SelectedItems.Add(item);
         Invalidate();
@@ -357,13 +406,17 @@ internal sealed class ToolsWorkbench : WorkbenchPanel
         {
             _appliedExecutionRequestID = response.RequestID;
             _plan.Apply("execute", response);
-            Status.Text = $"{response.Status} · {response.Message}";
+            Status.Text = ToolStatus(response, "Export status updated.");
             ApplyOutputs(response);
         }
         UpdateControls();
     }
-    private void ApplyOutputs(ToolResponse response) =>
-        _outputs.ItemsSource = response.Outputs.Select(output => $"{output.OutputPath}\n{output.State} · {output.Message}\nOriginal: {output.SourcePath}").ToArray();
+    private void ApplyOutputs(ToolResponse response)
+    {
+        var outputs = response.Outputs.Select(output => $"{output.OutputPath}\n{output.State} · {output.Message}\nOriginal: {output.SourcePath}").ToArray();
+        _outputs.ItemsSource = outputs;
+        _outputs.Visibility = outputs.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
     private bool CanPreview
     {
         get
@@ -380,6 +433,7 @@ internal sealed class ToolsWorkbench : WorkbenchPanel
         _preview.IsEnabled = CanPreview && !_execution.IsActive && !_execution.NeedsRecovery;
         _execute.IsEnabled = _plan.CanExecute && !_execution.IsActive && !_execution.NeedsRecovery;
         _undo.IsEnabled = ToolUndoIntegration.CanUndo(_plan.UndoID);
+        _cancel.Visibility = _execution.IsActive && _cancelAvailable ? Visibility.Visible : Visibility.Collapsed;
         _cancel.IsEnabled = _cancelAvailable && _capabilitiesGeneration == Engine.SpawnGeneration
             && _execution.IsActive && !_execution.IsStopping && _execution.Generation == Engine.SpawnGeneration;
         _executionStatus.Text = _execution.Label;
@@ -409,10 +463,12 @@ internal sealed class ToolsWorkbench : WorkbenchPanel
         {
             _files.ItemsSource = response.Status == "ok" ? response.Hits.DistinctBy(hit => hit.FileID).Select(hit => new HitItem(hit)).ToArray() : Array.Empty<HitItem>();
             _files.SelectedItems.Clear();
+            SyncFileListVisibility();
             Invalidate();
-            Status.Text = response.Message ?? (response.Hits.Count == 0
-                ? "No matches. Try another word."
-                : $"{response.Hits.Count:N0} match{(response.Hits.Count == 1 ? "" : "es")}. Tick the files to export.");
+            Status.Text = !string.IsNullOrWhiteSpace(response.Message) ? response.Message
+                : response.Status != "ok" ? $"Couldn't search files ({response.Status})."
+                : response.Hits.Count == 0 ? "No matches. Try another word."
+                : $"{response.Hits.Count:N0} match{(response.Hits.Count == 1 ? "" : "es")}. Tick the files to export.";
         }, ct);
     }
     private async Task ChooseDestinationAsync(CancellationToken ct)
@@ -477,7 +533,8 @@ internal sealed class ToolsWorkbench : WorkbenchPanel
             await UI(() =>
             {
                 if (generation != Engine.SpawnGeneration || !_execution.ApplyCancellationAck(id, generation, response)) return;
-                Status.Text = $"{response.Status} · {response.Message} · Awaiting final export results; cancellation acknowledgement is not a completion receipt.";
+                Status.Text = ToolStatus(response, "Cancellation acknowledged.")
+                    + " Waiting for final export results. A cancellation acknowledgement is not a completion receipt.";
                 UpdateControls();
             }, ct);
         }
@@ -495,7 +552,7 @@ internal sealed class ToolsWorkbench : WorkbenchPanel
         await UI(() =>
         {
             if (generation != Engine.SpawnGeneration) return;
-            Status.Text = $"{response.Status} · {response.Message}";
+            Status.Text = ToolStatus(response, request.Action == "capabilities" ? string.Empty : "Tool request finished.");
             if (request.Action == "capabilities")
             {
                 _cancelAvailable = response.Status == "ok" && ToolExecutionState.SupportsCancellation(response.Capabilities);

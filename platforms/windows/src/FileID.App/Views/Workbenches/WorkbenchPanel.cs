@@ -10,13 +10,13 @@ namespace FileID.Views.Workbenches;
 internal abstract class WorkbenchPanel : UserControl
 {
     protected EngineClient Engine { get; } = EngineClient.Instance;
-    protected StackPanel Body { get; } = new() { Spacing = 12, Margin = new Thickness(18) };
+    protected StackPanel Body { get; } = new() { Spacing = 14, Margin = new Thickness(20, 16, 20, 16) };
     protected StackPanel Inputs { get; } = new() { Spacing = 10 };
     protected TextBlock Status { get; } = Text("Ready.");
     protected CancellationToken Lifetime => _lifetime?.Token ?? new CancellationToken(true);
     protected bool Busy { get; private set; }
     private CancellationTokenSource? _lifetime;
-    private readonly ContentControl _inputHost = new();
+    protected ContentControl InputHost { get; } = new();
 
     protected WorkbenchPanel(string title)
     {
@@ -26,16 +26,16 @@ internal abstract class WorkbenchPanel : UserControl
                 ? Visibility.Collapsed : Visibility.Visible);
         Status.Visibility = Visibility.Collapsed;
         Body.Children.Add(Status);
-        _inputHost.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        _inputHost.Content = Inputs;
-        Body.Children.Add(_inputHost);
+        InputHost.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        InputHost.Content = Inputs;
+        Body.Children.Add(InputHost);
         Content = new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Loaded += (_, _) =>
         {
             _lifetime?.Dispose();
             _lifetime = new CancellationTokenSource();
             Busy = false;
-            _inputHost.IsEnabled = true;
+            InputHost.IsEnabled = true;
             OnOpened();
         };
         Unloaded += (_, _) =>
@@ -264,7 +264,7 @@ internal abstract class WorkbenchPanel : UserControl
     {
         if (Busy || Lifetime.IsCancellationRequested) return;
         Busy = true;
-        _inputHost.IsEnabled = false;
+        InputHost.IsEnabled = false;
         Status.Text = "Working…";
         _ = RunCoreAsync(action, Lifetime);
     }
@@ -275,7 +275,7 @@ internal abstract class WorkbenchPanel : UserControl
         catch (Exception ex) { await UI(() => Status.Text = ex.Message, ct); }
         finally
         {
-            await UI(() => { Busy = false; _inputHost.IsEnabled = true; UpdateControls(); }, ct);
+            await UI(() => { Busy = false; InputHost.IsEnabled = true; UpdateControls(); }, ct);
         }
     }
     protected virtual void UpdateControls() { }

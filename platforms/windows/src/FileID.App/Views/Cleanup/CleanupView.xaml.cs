@@ -28,11 +28,13 @@ public sealed partial class CleanupView : UserControl, INotifyPropertyChanged
         InitializeComponent();
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.Groups.CollectionChanged += OnGroupsCollectionChanged;
+        CleanupEmptyState.ActionInvoked += OnEmptyStateActionInvoked;
         ViewModels.EngineClient.Instance.PropertyChanged += OnEngineChanged;
         Services.UndoStack.Instance.PropertyChanged += OnUndoStackChanged;
         AppViewModel.Instance.PropertyChanged += OnAppChanged;
         Loaded += OnLoadedAsync;
         Unloaded += OnUnloaded;
+        SyncContentVisibility();
     }
 
     private void OnEngineChanged(object? sender, PropertyChangedEventArgs e)
@@ -170,6 +172,7 @@ public sealed partial class CleanupView : UserControl, INotifyPropertyChanged
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(FooterVisibility));
         OnPropertyChanged(nameof(HeaderStats));
+        SyncContentVisibility();
     }
 
     // Tracked explicitly because CollectionChanged.Reset carries no OldItems; without it the prior handlers would leak and double-count in HeaderStats.
@@ -181,6 +184,7 @@ public sealed partial class CleanupView : UserControl, INotifyPropertyChanged
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(FooterVisibility));
         OnPropertyChanged(nameof(HeaderStats));
+        SyncContentVisibility();
 
         if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
         {
@@ -209,6 +213,21 @@ public sealed partial class CleanupView : UserControl, INotifyPropertyChanged
             }
         }
     }
+
+    private void SyncContentVisibility()
+    {
+        var hasGroups = ViewModel.Groups.Count > 0;
+        var showEmpty = !hasGroups && !ViewModel.IsLoading && string.IsNullOrEmpty(ViewModel.ErrorMessage);
+        PopulatedHeader.Visibility = hasGroups ? Visibility.Visible : Visibility.Collapsed;
+        GroupActions.Visibility = hasGroups ? Visibility.Visible : Visibility.Collapsed;
+        GroupsScroller.Visibility = hasGroups ? Visibility.Visible : Visibility.Collapsed;
+        RefreshGroupsButton.Visibility = showEmpty ? Visibility.Collapsed : Visibility.Visible;
+        CleanupEmptyState.Visibility = showEmpty ? Visibility.Visible : Visibility.Collapsed;
+        OnPropertyChanged(nameof(FooterVisibility));
+    }
+
+    private void OnEmptyStateActionInvoked(object? sender, EventArgs e)
+        => OnRefreshClicked(sender ?? this, new RoutedEventArgs());
 
     private void WireGroup(DuplicateGroup g)
     {
@@ -326,7 +345,6 @@ public sealed partial class CleanupView : UserControl, INotifyPropertyChanged
     public Visibility FooterVisibility =>
         ViewModel.IsLoading
         || !string.IsNullOrEmpty(ViewModel.ErrorMessage)
-        || ViewModel.Groups.Count == 0
             ? Visibility.Visible : Visibility.Collapsed;
 
     public string HeaderStats

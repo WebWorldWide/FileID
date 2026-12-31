@@ -10,7 +10,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid Padding="24" RowSpacing="24">
+    <Grid Padding="20" RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -24,7 +24,8 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="Faces grouped by person. Click a card to type a name; drag one card onto another to combine them."
+                <TextBlock x:Name="PeopleInstructions"
+                           Text="Faces grouped by person. Click a card to type a name; drag one card onto another to combine them."
                            Style="{StaticResource BodyTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            TextWrapping="Wrap" />
@@ -211,8 +212,8 @@
                     <ItemsRepeater.Layout>
                         <UniformGridLayout MinItemWidth="180"
                                            MinItemHeight="220"
-                                           MinRowSpacing="12"
-                                           MinColumnSpacing="12"
+                                           MinRowSpacing="16"
+                                           MinColumnSpacing="16"
                                            ItemsStretch="Fill"/>
                     </ItemsRepeater.Layout>
                     <ItemsRepeater.ItemTemplate>

@@ -85,8 +85,9 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
     private readonly StackPanel _browse = new() { Spacing = 10 };
     private readonly TextBlock _noticeTitle;
     private readonly TextBlock _noticeBody;
-    private readonly Button _findFromEmpty = Primary(new Button { Content = "Find related shots", MinHeight = 44 });
-    private readonly Button _createFromEmpty = Secondary(new Button { Content = "Create a group", MinHeight = 44 });
+    private readonly Microsoft.UI.Xaml.Controls.Primitives.ToggleButton _groupsToggle = new() { Content = "Groups", MinHeight = 44 };
+    private readonly Button _backToRecent = Ghost(new Button { Content = "\u2190 Recent shots", MinHeight = 44 });
+    private readonly TextBlock _noMedia = Meta("Scan a folder with photos or videos to see recent shots here.");
     private readonly StackPanel _firstLoad = new() { Spacing = 10, Padding = new Thickness(0, 24, 0, 24), Visibility = Visibility.Collapsed };
 
     private readonly StackPanel _review = new() { Spacing = 14, Visibility = Visibility.Collapsed };
@@ -143,31 +144,21 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         header.Children.Add(lookAgain);
         _groupsEmpty.Margin = new Thickness(14, 6, 14, 6);
         _groupsEmpty.Visibility = Visibility.Collapsed;
-        var pane = new Grid();
-        pane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        pane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        pane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        pane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        pane.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        pane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        pane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var manualPane = BuildManualPane();
-        var proposalPane = BuildProposalPane();
-        Grid.SetRow(header, 1);
-        Grid.SetRow(_groupsEmpty, 3);
-        Grid.SetRow(_groupList, 4);
-        Grid.SetRow(manualPane, 5);
-        Grid.SetRow(_deletedFooter, 6);
-        pane.Children.Add(proposalPane);
-        pane.Children.Add(header);
-        pane.Children.Add(_groupsEmpty);
-        pane.Children.Add(_groupList);
-        pane.Children.Add(manualPane);
-        pane.Children.Add(_deletedFooter);
-        pane.SizeChanged += (_, e) => DebugLog.SafeRun("TakesWorkbench.PaneSized", () =>
-            manualPane.MaxHeight = Math.Max(180, e.NewSize.Height * 0.55));
-        UseSidePane(new ScrollViewer { Content = pane, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 304, paneOnLeft: true);
-
+        _groupList.MaxHeight = 240;
+        var folders = new StackPanel { Children = { header, _groupsEmpty, _groupList } };
+        var collections = new AdaptiveTiles(3, 270) { ColumnSpacing = 8, RowSpacing = 8 };
+        collections.Children.Add(BuildProposalPane());
+        collections.Children.Add(folders);
+        collections.Children.Add(BuildManualPane());
+        var groupPanel = new Border
+        {
+            Child = collections, Padding = new Thickness(4, 0, 4, 10),
+            BorderThickness = new Thickness(1), BorderBrush = _hairline, Background = _panel,
+            CornerRadius = new CornerRadius(12), Visibility = Visibility.Collapsed,
+        };
+        _groupsToggle.Checked += (_, _) => groupPanel.Visibility = Visibility.Visible;
+        _groupsToggle.Unchecked += (_, _) => groupPanel.Visibility = Visibility.Collapsed;
+        ToolTipService.SetToolTip(_groupsToggle, "Show or hide related shots, folder groups and saved groups");
         _groupList.ContainerContentChanging += (_, args) => DebugLog.SafeRun("TakesWorkbench.RowRealized", () =>
         {
             if (!args.InRecycleQueue && args.Item is Grid row) LoadRowThumbs(row);
@@ -175,6 +166,7 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         _groupList.SelectionChanged += (_, _) => DebugLog.SafeRun("TakesWorkbench.GroupSelected", () =>
         {
             if (_rendering || _groupList.SelectedIndex < 0 || _groupList.SelectedIndex >= _groups.Count) return;
+            _groupsToggle.IsChecked = false;
             var group = _groups[_groupList.SelectedIndex];
             if (Busy)
             {
@@ -217,14 +209,40 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         SetFont(_toastText, "BodyFontFamily");
         _toastTimer.Tick += (_, _) => DebugLog.SafeRun("TakesWorkbench.ToastTimeout", HideToast);
 
-        _notice = DashedNoticeBox("", "", out _noticeTitle, out _noticeBody);
-        var emptyActions = new FileID.Theme.Controls.FlowPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 0, 12, 14) };
-        emptyActions.Children.Add(_findFromEmpty);
-        emptyActions.Children.Add(_createFromEmpty);
-        _notice.Children.Add(emptyActions);
-        AutomationProperties.SetName(_findFromEmpty, "Find related shots across the library");
-        _findFromEmpty.Click += (_, _) => Run(FindRelatedAsync);
-        _createFromEmpty.Click += (_, _) => BeginNewGroup();
+        _noticeTitle = TextLine("Recent shots", 28, _text1, "DisplayFontFamily");
+        _noticeBody = Meta("Select a photo or video to start a comparison.");
+        _notice = new Grid { Children = { new StackPanel { Spacing = 2, Children = { _noticeTitle, _noticeBody } } } };
+        _backToRecent.Click += (_, _) => DebugLog.SafeRun("TakesWorkbench.BackToRecent", () =>
+        {
+            if (_manualPending || Busy) return;
+            LeaveManual();
+            LeaveAuto();
+            _fromSearch = false;
+            _groupsToggle.IsChecked = false;
+            ShowNotice();
+        });
+        var browseHeading = new Grid { Children = { _notice, _backToRecent }, VerticalAlignment = VerticalAlignment.Center };
+        var commands = new FileID.Theme.Controls.FlowPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        commands.Children.Add(_groupsToggle);
+        commands.Children.Add(_newGroup);
+        commands.Children.Add(_findRelatedTries);
+        var toolbar = new Grid { ColumnSpacing = 12 };
+        toolbar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        toolbar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition());
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        toolbar.Children.Add(browseHeading);
+        toolbar.Children.Add(commands);
+        Grid.SetColumn(commands, 1);
+        toolbar.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < 775;
+            Grid.SetColumnSpan(browseHeading, narrow ? 2 : 1);
+            Grid.SetColumnSpan(commands, narrow ? 2 : 1);
+            Grid.SetRow(commands, narrow ? 1 : 0);
+            Grid.SetColumn(commands, narrow ? 0 : 1);
+            toolbar.RowSpacing = narrow ? 10 : 0;
+        };
         var firstLoadText = new TextBlock { Text = "Looking for bursts and repeated clips…", FontSize = 13, Foreground = _text3 };
         SetFont(firstLoadText, "BodyFontFamily");
         _firstLoad.Children.Add(new ProgressBar { IsIndeterminate = true, Width = 160, HorizontalAlignment = HorizontalAlignment.Left });
@@ -325,9 +343,15 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         _zoomButton.Click += (_, _) => DebugLog.SafeRun("TakesWorkbench.Zoom", ToggleZoom);
         KeyDown += OnPageKeyDown;
 
+        Inputs.Spacing = 16;
+        Inputs.Children.Add(toolbar);
+        Inputs.Children.Add(_groupingJobBox);
+        Inputs.Children.Add(groupPanel);
+        Inputs.Children.Add(_deletedFooter);
         Inputs.Children.Add(_toast);
         Inputs.Children.Add(_firstLoad);
-        _browse.Children.Add(_notice);
+        _noMedia.Visibility = Visibility.Collapsed;
+        _browse.Children.Add(_noMedia);
         _browse.Children.Add(_recentMedia);
         _notice.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => SyncGroupActions());
         Inputs.Children.Add(_browse);
@@ -356,6 +380,7 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
 
     private void BeginNewGroup()
     {
+        _groupsToggle.IsChecked = false;
         if (!ManualEngaged && !_fromSearch) _candidates = _recentCandidates;
         StartManual();
         NewGroupState();
@@ -369,9 +394,11 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         _recentMedia.Show([], _ => { }, ct);
         _ = DebugLog.SafeRunAsync("TakesWorkbench.RecentMedia", async () =>
         {
-            var recent = await MediaChoices.RecentAsync(scope, ct);
+            var recent = await MediaChoices.RecentAsync(scope, ct, mediaOnly: true);
             if (ct.IsCancellationRequested || scope != AppViewModel.Instance.Scope) return;
-            var media = recent.Where(hit => hit.Kind is "image" or "video").Take(6).ToArray();
+            var media = recent.Take(12).ToArray();
+            _noMedia.Visibility = media.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _noticeBody.Visibility = media.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             _recentCandidates = media;
             _recentMedia.Show(media, hit =>
             {
@@ -659,11 +686,6 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         }
         _manualPage.Visibility = Visibility.Collapsed;
         if (_firstLoad.Visibility == Visibility.Visible) return;
-        var anyGroups = _groups.Count > 0 || _proposals.Count > 0;
-        _noticeTitle.Text = anyGroups ? "Choose a group" : "Compare your best shots";
-        _noticeBody.Text = anyGroups
-            ? "Compare the shots, save favorites, or keep the ones you want."
-            : "Find similar shots, or select a recent file to start your own group.";
         _notice.Visibility = Visibility.Visible;
         SyncGroupActions();
     }
@@ -671,9 +693,11 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
     private void SyncGroupActions()
     {
         _browse.Visibility = _notice.Visibility;
-        bool start = _browse.Visibility == Visibility.Visible && _groups.Count == 0 && _proposals.Count == 0;
-        _findFromEmpty.Visibility = _createFromEmpty.Visibility = start ? Visibility.Visible : Visibility.Collapsed;
-        _findRelatedTries.Visibility = _newGroup.Visibility = start ? Visibility.Collapsed : Visibility.Visible;
+        _newGroup.Visibility = ManualEngaged && _selectedEvent is null ? Visibility.Collapsed : Visibility.Visible;
+        _backToRecent.Visibility = _notice.Visibility == Visibility.Visible || _firstLoad.Visibility == Visibility.Visible
+            ? Visibility.Collapsed : Visibility.Visible;
+        var count = _groups.Count + _proposals.Count + _events.Count;
+        _groupsToggle.Content = count == 0 ? "Groups" : $"Groups ({count})";
     }
 
     private void ShowScoring(CatalogTakeAutoGroup group)

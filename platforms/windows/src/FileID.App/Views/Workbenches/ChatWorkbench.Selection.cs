@@ -32,6 +32,7 @@ internal sealed partial class ChatWorkbench
     private void SyncScope()
     {
         var scope = AppViewModel.Instance.ChatScope;
+        ArrangeChat();
         _scopeRow.Children.Clear();
         _scopeRow.Visibility = scope is null ? Visibility.Collapsed : Visibility.Visible;
         SyncPlaceholder();

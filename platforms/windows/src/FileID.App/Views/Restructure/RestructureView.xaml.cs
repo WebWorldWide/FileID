@@ -516,9 +516,6 @@ public sealed partial class RestructureView : UserControl
             : total > 0
                 ? "Originals stay put - applying creates shortcuts you can review."
                 : "Press Suggest a layout first.";
-        StepChip1Bg.Background = hasWork
-            ? FileID.Services.ThemeHelper.GetBrushSafe("GoldBrush")
-            : new SolidColorBrush(Windows.UI.Color.FromArgb(0x44, 0xFF, 0xCC, 0x00));
         SyncStepStrip(plan, selected, total);
     }
 
@@ -549,6 +546,7 @@ public sealed partial class RestructureView : UserControl
     {
         bool planning = PlanStatusText.Text.StartsWith(PlanningStatus, StringComparison.Ordinal);
         bool moved = EngineClient.Instance.CanUndoRestructure;
+        ApplyBar.Visibility = total > 0 || moved || _applying ? Visibility.Visible : Visibility.Collapsed;
         var states = StepStates(plan is not null, planning, selected, _applying, moved);
 
         int sources = plan is null ? 0 : DistinctAllSourceFolders(plan);
@@ -572,14 +570,6 @@ public sealed partial class RestructureView : UserControl
         MoveStepDetail.Text = moved && !_applying
             ? "Files were moved. Undo move puts them back."
             : _applying ? "Moving files on disk…" : readOnly ?? "Moves the chosen files into their new folders.";
-        ToolTipService.SetToolTip(MoveStepButton, readOnly ?? (selected > 0
-            ? "Move the chosen files into their new folders. You confirm first, and you can undo."
-            : plan is null ? "Press Suggest a layout first" : "Choose at least one group to move"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(MoveStepButton, readOnly ?? string.Empty);
-        MoveStepButton.Content = selected > 0 ? $"Move {selected:N0} file{(selected == 1 ? "" : "s")}" : "Move files";
-        MoveStepButton.IsEnabled = selected > 0 && !_applying && readOnly is null;
-        MoveStepUndoButton.Visibility = moved && !_applying ? Visibility.Visible : Visibility.Collapsed;
-
         PaintStep(PreviewStepCell, PreviewStepRail, PreviewStepBadgeRing, PreviewStepBadgeText, PreviewStepTitle, 1, "Preview", PreviewStepDetail.Text, states.Preview);
         PaintStep(ReviewStepCell, ReviewStepRail, ReviewStepBadgeRing, ReviewStepBadgeText, ReviewStepTitle, 2, "Review", ReviewStepDetail.Text, states.Review);
         PaintStep(MoveStepCell, MoveStepRail, MoveStepBadgeRing, MoveStepBadgeText, MoveStepTitle, 3, "Move", MoveStepDetail.Text, states.Move);
@@ -1224,12 +1214,7 @@ public sealed partial class RestructureView : UserControl
             ? FormatUndoCompletion(r, EngineClient.Instance.LastRestructureResultWasShortcutUndo)
             : FormatApplyCompletion(r, EngineClient.Instance.LastRestructureResultWasShortcutApply);
         SyncUndoAffordance();
-        if (r.Failed == 0 && r.Applied > 0)
-        {
-            StepChip2Bg.Background = FileID.Services.ThemeHelper.GetBrushSafe("GoldBrush");
-            StepChip2Bg.BorderThickness = new Thickness(0);
-        }
-        else if (r.Failed > 0)
+        if (r.Failed > 0)
         {
             // A partial or total failure needs a dismissible, actionable surface, not a status line the user can scroll past.
             _ = ShowFailedApplyAlertAsync(r);

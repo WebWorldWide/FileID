@@ -76,6 +76,14 @@ public sealed partial class SidebarTabList : UserControl
         EngineClient.Instance.PropertyChanged -= OnEngineChanged;
     }
 
+    internal void FitHeight(double height)
+    {
+        // Base density on the whole sidebar so collapsing it never moves the page rows.
+        double rowHeight = height >= 704 ? 40 : height >= 652 ? 36 : 34;
+        SectionsHost.Spacing = height >= 704 ? 8 : 4;
+        foreach (var row in _rows.Values) row.Button.MinHeight = rowHeight;
+    }
+
     internal void SetCompact(bool compact)
     {
         _compact = compact;

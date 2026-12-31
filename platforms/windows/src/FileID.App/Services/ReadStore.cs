@@ -222,7 +222,7 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
         finally { _gate.Release(); }
     }
 
-    public async Task<IReadOnlyList<FileRow>> RecentAsync(int limit, CancellationToken ct, string? kind = null, int offset = 0)
+    public async Task<IReadOnlyList<FileRow>> RecentAsync(int limit, CancellationToken ct, string? kind = null, int offset = 0, bool mediaOnly = false)
     {
         if (_connection == null) return Array.Empty<FileRow>();
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -232,7 +232,7 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
             var rows = new List<FileRow>(limit);
             using var cmd = _connection.CreateCommand();
             // Files the engine flagged failed (corrupt, unreadable, denied) stay out of the default grid and counts.
-            var kindClause = FileCategories.FilterSql(kind);
+            var kindClause = mediaOnly ? " AND kind IN ('image', 'video')" : FileCategories.FilterSql(kind);
             var scope = _scope;
             var scopeClause = ScopeClause("path_text", scope);
             BindScope(cmd, scope);
@@ -245,7 +245,7 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
                 """;
             cmd.Parameters.AddWithValue("$limit", limit);
             cmd.Parameters.AddWithValue("$offset", Math.Max(0, offset));
-            if (kindClause.Length > 0) cmd.Parameters.AddWithValue("$kind", kind!);
+            if (!mediaOnly && kindClause.Length > 0) cmd.Parameters.AddWithValue("$kind", kind!);
             using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {

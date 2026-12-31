@@ -78,7 +78,7 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         _evidence.PlayerChanged += (_, _) => DebugLog.SafeRun("CatalogWorkbench.PlayerChanged", OnPlayerChanged);
         _timeline = new MomentTimeline(seconds => _ = DebugLog.SafeRunAsync("CatalogWorkbench.Seek", () => _evidence.SeekAsync(seconds)));
 
-        _query.MinWidth = 0;
+        _query.Padding = new Thickness(10, 11, 8, 8);
         _query.KeyDown += (_, e) =>
         {
             if (e.Key != Windows.System.VirtualKey.Enter) return;
@@ -86,7 +86,7 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
             Run(SearchAsync);
         };
         _mode.HorizontalAlignment = HorizontalAlignment.Stretch;
-        var searchTop = new StackPanel { Spacing = 8, Padding = new Thickness(12, 10, 12, 8) };
+        var searchTop = new StackPanel { Spacing = 8, Padding = new Thickness(14, 16, 14, 8) };
         var searchControls = new Grid { ColumnSpacing = 8 };
         searchControls.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         searchControls.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -95,12 +95,13 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         ToolTipService.SetToolTip(_mode, "Keyword works without a model. Balanced and Meaning need the Search by description model.");
         ToolTipService.SetToolTip(_timelineMode, "Quick looks at one frame every few seconds. Detailed watches short sequences and listens for speech, and takes longer.");
         var findMoments = Primary(ActionButton("Find moments", EnqueueTimelineAsync));
+        findMoments.MinHeight = 40;
         ToolTipService.SetToolTip(findMoments, "Watch the chosen videos and suggest chapters. Uses the description model; if it isn't ready, describe one file on the Describe Files page first.");
         Grid.SetColumn(search, 1);
         searchControls.Children.Add(_query);
         searchControls.Children.Add(search);
         searchTop.Children.Add(searchControls);
-        var searchOptions = new Expander { HorizontalAlignment = HorizontalAlignment.Stretch, Header = "More search options", IsExpanded = false };
+        var searchOptions = new Expander { HorizontalAlignment = HorizontalAlignment.Stretch, Header = "Search filters", IsExpanded = false };
         var optionsContent = new StackPanel { Spacing = 8, Padding = new Thickness(0, 8, 0, 2) };
         optionsContent.Children.Add(Meta("Search using"));
         optionsContent.Children.Add(_mode);
@@ -108,7 +109,7 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         searchOptions.Content = optionsContent;
         searchTop.Children.Add(searchOptions);
 
-        _bestTakes = Secondary(new Button { Content = "Best takes", MinHeight = 44, IsEnabled = false });
+        _bestTakes = Secondary(new Button { Content = "Best Takes", MinHeight = 44, IsEnabled = false });
         ToolTipService.SetToolTip(_bestTakes, TakeGroupsPolicy.SearchTooltip(_lastHits));
         _bestTakes.Click += (_, _) => DebugLog.SafeRun("CatalogWorkbench.BestTakes", () =>
         {
@@ -117,20 +118,23 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         _askChat = Ghost(new Button { Content = "Ask about these", MinHeight = 44, IsEnabled = false });
         ToolTipService.SetToolTip(_askChat, "Open Chat with these results attached (Ctrl+click picks some, Shift+click a range)");
         _askChat.Click += (_, _) => DebugLog.SafeRun("CatalogWorkbench.AskChat", AskChat);
-        var resultsRow = new Grid { ColumnSpacing = 6, Padding = new Thickness(12, 0, 12, 8) };
+        var resultsRow = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 0, 12, 8) };
         resultsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        resultsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         resultsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _resultsCount.FontSize = 12;
         _resultsCount.VerticalAlignment = VerticalAlignment.Center;
-        _searchBar.HorizontalAlignment = HorizontalAlignment.Left;
+        _searchBar.Width = 64;
+        _searchBar.HorizontalAlignment = HorizontalAlignment.Stretch;
         _searchBar.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(_askChat, 1);
-        Grid.SetColumn(_bestTakes, 2);
-        resultsRow.Children.Add(_resultsCount);
-        resultsRow.Children.Add(_searchBar);
-        resultsRow.Children.Add(_askChat);
-        resultsRow.Children.Add(_bestTakes);
+        var resultMeta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        resultMeta.Children.Add(_resultsCount);
+        resultMeta.Children.Add(_searchBar);
+        var resultActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
+        resultActions.Children.Add(_askChat);
+        resultActions.Children.Add(_bestTakes);
+        Grid.SetColumn(resultActions, 1);
+        resultsRow.Children.Add(resultMeta);
+        resultsRow.Children.Add(resultActions);
         _askChat.Visibility = _bestTakes.Visibility = _hitsEmpty.Visibility = Visibility.Collapsed;
         _resultsCount.Visibility = Visibility.Collapsed;
         searchTop.Children.Add(resultsRow);
@@ -156,7 +160,9 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         UseSidePane(resultsPane, 360, paneOnLeft: true, stackFirst: true);
 
         _notice = new Grid();
-        var browse = new StackPanel { Spacing = 10 };
+        var browse = new StackPanel { Spacing = 14 };
+        _browseTitle.FontSize = 26;
+        UseFont(_browseTitle, "DisplayFontFamily");
         browse.Children.Add(_browseTitle);
         browse.Children.Add(_choices);
         _notice.Children.Add(browse);

@@ -30,7 +30,7 @@ internal sealed partial class TakesWorkbench
     private readonly Brush _info = ThemeHelper.GetBrushSafe("InfoBrush");
     private readonly Brush _infoWash = new SolidColorBrush(Color.FromArgb(0x1F, 0xA0, 0xE2, 0xEA));
     private readonly TextBlock _proposalHeader = SectionLabel("Across your library");
-    private readonly Button _findRelatedTries = Secondary(new Button { Content = "Find related shots", MinHeight = 44 });
+    private readonly Button _findRelatedTries = Primary(new Button { Content = "Find related shots", MinHeight = 44 });
     private readonly StackPanel _groupingJobBox = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(8, 0, 8, 6) };
     private readonly TextBlock _proposalsEmpty = Meta("");
     private readonly ListView _proposalList = new() { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 300, Padding = new Thickness(0, 4, 0, 4) };
@@ -43,18 +43,10 @@ internal sealed partial class TakesWorkbench
     {
         _proposalHeader.Foreground = _gold;
         _proposalHeader.VerticalAlignment = VerticalAlignment.Center;
-        _findRelatedTries.Foreground = _gold;
-        _findRelatedTries.BorderBrush = _gold;
-        _findRelatedTries.Background = _goldWash;
-        ToolTipService.SetToolTip(_findRelatedTries, "Look through the whole library for related tries. Runs on this PC.");
-        AutomationProperties.SetName(_findRelatedTries, "Find related tries across the library");
+        AutomationProperties.SetName(_findRelatedTries, "Find related shots");
         _findRelatedTries.Click += (_, _) => Run(FindRelatedAsync);
-        var header = new Grid { ColumnSpacing = 8, Padding = new Thickness(14, 10, 8, 4) };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(_findRelatedTries, 1);
+        var header = new Grid { MinHeight = 58, Padding = new Thickness(14, 10, 8, 4) };
         header.Children.Add(_proposalHeader);
-        header.Children.Add(_findRelatedTries);
         _proposalsEmpty.Margin = new Thickness(14, 6, 14, 6);
         _proposalsEmpty.Visibility = Visibility.Collapsed;
         AutomationProperties.SetName(_proposalList, "Related shots found across the library");
@@ -65,6 +57,7 @@ internal sealed partial class TakesWorkbench
         _proposalList.SelectionChanged += (_, _) => DebugLog.SafeRun("TakesWorkbench.ProposalSelected", () =>
         {
             if (_rendering || _proposalList.SelectedIndex < 0 || _proposalList.SelectedIndex >= _proposals.Count) return;
+            _groupsToggle.IsChecked = false;
             OpenProposal(_proposals[_proposalList.SelectedIndex]);
         });
 
@@ -85,10 +78,8 @@ internal sealed partial class TakesWorkbench
 
         var pane = new StackPanel();
         pane.Children.Add(header);
-        pane.Children.Add(_groupingJobBox);
         pane.Children.Add(_proposalsEmpty);
         pane.Children.Add(_proposalList);
-        pane.Children.Add(new Border { Height = 1, Background = _hairline, Margin = new Thickness(0, 8, 0, 0) });
         return pane;
     }
 
@@ -124,6 +115,7 @@ internal sealed partial class TakesWorkbench
 
     private async Task FindRelatedAsync(CancellationToken ct)
     {
+        _groupsToggle.IsChecked = true;
         var response = await Engine.CatalogAsync(TakeProposalPolicy.EnqueueRequest(Guid.NewGuid().ToString()), ct);
         await UI(() =>
         {
@@ -280,9 +272,9 @@ internal sealed partial class TakesWorkbench
     private void RenderGroupingJob()
     {
         var job = _groupingJob;
-        _findFromEmpty.IsEnabled = _findRelatedTries.IsEnabled = TakeProposalPolicy.CanFind(job);
+        _findRelatedTries.IsEnabled = TakeProposalPolicy.CanFind(job);
         ToolTipService.SetToolTip(_findRelatedTries, TakeProposalPolicy.CanFind(job)
-            ? "Look through the whole library for related tries. Runs on this PC."
+            ? "Find similar photos and videos in this library."
             : "Already looking");
         if (job is null || !TakeProposalPolicy.ShowJob(job))
         {
