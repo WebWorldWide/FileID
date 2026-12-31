@@ -135,7 +135,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/engine/src/server.rs": "f0632276e9a4715e787187bf6923a0a89348b1230e21ca986e50f8095ce5e704",
   "platforms/windows/src/engine/src/models/runtime.rs": "eff21f6640e8612b91816bacde2f0f8c3a087b6eba29553cd8a3a0e6d92cdff9",
   "platforms/windows/src/engine/src/models/vlm.rs": "b59d0847d94ada5d07c6e22382cbfcba078ad3f953d6ef394fa4f946509e0a00",
-  "platforms/windows/src/engine/src/models/vlm_server.rs": "e8d25c022b9c2a946238d86c7835b24b4c654e280ac8e000c26c1a1fe048fe59",
+  "platforms/windows/src/engine/src/models/vlm_server.rs": "1aea7b66b8568c84b7ca002749037b8c57666c9b85ac615fbf860516476cb3a5",
   "platforms/windows/src/engine/src/pipeline/restructure_apply.rs": "4464ad2d93e83baf2ad0833fe47b7b1ffb3819901101305b7b3c0956fc586a76",
   "platforms/windows/src/engine/src/platform.rs": "97350231d122577e323a4f6a619422d90f30c5fd0de863ab9739079c101b0a55",
   "platforms/windows/src/engine/src/shell/heic.rs": "885ffb19404c18ec7f93e37a449f634bcae092dd7b62a37ae9b70a765386bb19",

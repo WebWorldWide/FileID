@@ -412,6 +412,15 @@ pub(super) fn is_wav(bytes: &[u8]) -> bool {
     bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE"
 }
 
+fn completion_body(content: Vec<fileid_json::Value>, max_tokens: u32) -> fileid_json::Value {
+    // FileID consumes only the final answer. Reasoning can exhaust short caption and JSON budgets.
+    fileid_json::json!({
+        "messages": [{"role": "user", "content": content}],
+        "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false,
+        "chat_template_kwargs": {"enable_thinking": false}
+    })
+}
+
 async fn multimodal_body_admitted(image_paths: &[&Path], prompt: &str, max_tokens: u32, host: Arc<crate::resource_scheduler::Lease>) -> Result<fileid_json::Value> {
     ensure!(image_paths.len() <= 8, "Native request prompt/token bounds exceeded");
     validate_prompt(prompt, max_tokens)?;
@@ -435,7 +444,7 @@ async fn multimodal_body_admitted(image_paths: &[&Path], prompt: &str, max_token
             content.push(fileid_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), crate::util::base64::encode(&bytes))}}));
         }
     }
-    Ok(fileid_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
+    Ok(completion_body(content, max_tokens))
 }
 
 #[cfg(test)]
@@ -457,7 +466,7 @@ async fn multimodal_body(image_paths: &[&Path], prompt: &str, max_tokens: u32) -
         remaining -= bytes.len() as u64;
         content.push(fileid_json::json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(&bytes), crate::util::base64::encode(&bytes))}}));
     }
-    Ok(fileid_json::json!({"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "n_predict": max_tokens, "temperature": 0.0, "stream": false}))
+    Ok(completion_body(content, max_tokens))
 }
 
 async fn read_response_bounded(mut resp: fileid_http::Response) -> Result<Vec<u8>> {
@@ -557,6 +566,7 @@ mod tests {
         assert_eq!(body["n_predict"], 512);
         assert_eq!(body["temperature"], 0.0);
         assert_eq!(body["stream"], false);
+        assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
     }
 
     #[fileid_rt::test]
