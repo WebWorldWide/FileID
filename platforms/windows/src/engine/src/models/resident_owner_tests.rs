@@ -107,7 +107,7 @@ async fn load(f: &Fixture) -> Result<VlmServer> {
     .unwrap();
     lease.retain_memory();
     Ok(VlmServer {
-        last_timings: crate::util::sync::Mutex::new(None),
+        inkling_mini: false, last_timings: crate::util::sync::Mutex::new(None),
         process: Some(process),
         own: None,
         base_url: format!("http://{}", f.listener.local_addr().unwrap()),

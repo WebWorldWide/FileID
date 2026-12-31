@@ -102,7 +102,7 @@ function taskBody() {
 
 function fieldReport() {
   const scan=state.scanReport, trial=state.trainingReport, analysis=state.libraryAnalysis;
-  const transfer=state.transferReport, intent=state.intentReport;
+  const transfer=state.transferReport, intent=state.intentReport, types=state.typeReport, geometry=state.geometryReport;
   if(!scan && !trial) return "";
   const n=value=>Number(value).toLocaleString();
   const metric=(value,label)=>`<span><b>${n(value)}</b> ${label}</span>`;
@@ -114,8 +114,11 @@ function fieldReport() {
     <progress aria-label="Files processed" value="${Number(scan.processed)}" max="${Number(scan.total)}"></progress>
     <div class="field-facts">${metric(scan.inventory,"inventoried")}${metric(scan.tagged,"tagged")}${metric(scan.failed,"failed")}</div>
     <p>Includes hidden files in the inventory. FileID filters each scan separately. Failed files count toward processed.</p>
+    ${types && types.total===scan.inventory ? `<p>${n(types.metadata)} from names or extensions · ${n(types.headers)} header suggestions · ${n(types.unknown)} unclassified. File types are provisional.</p>` : ""}
     ${analysis ? `<p>Visual analysis · ${n(analysis.captioned)} of ${n(analysis.total)} eligible files have descriptions · ${esc(dateText(analysis.at*1000))}</p>` : ""}
     <p>${n(scan.sample)} review images · ${n(scan.captions)} captions · ${n(scan.disagree)} without a shared model tag</p>
+    ${geometry?.rows?.length ? `<details><summary>Image width check · ${n(geometry.total)} samples</summary><p>Is the image wider than tall? Always answering yes gets ${n(geometry.yes)}/${n(geometry.total)}. Use file dimensions for exact answers.</p>
+    ${geometry.rows.map(row=>`<p>${esc(displayName(row.model))} · ${n(row.correct)}/${n(geometry.total)} · ${n(row.blank)} blank · ${n(row.budget)} token limit</p>`).join("")}</details>` : ""}
     </section>`:""}
     ${trial?`<section><div class="run-title"><strong>FileID adapter</strong><span>Text pilot</span></div>
     <div class="field-number">${n(trial.adapted)} <small>of ${n(trial.total)} correct</small></div>
@@ -524,7 +527,12 @@ window.planUpdate = data => {
     if (state.accuracyResults?.length || state.textResults?.length) labTab="accuracy";
     return render();
   }
-  if(page==="tasks" && $("#field-report")) $("#field-report").innerHTML=fieldReport();
+  if(page==="tasks" && $("#field-report")) {
+    const panel=$("#field-report"), open=panel.querySelector?.("details")?.open;
+    panel.innerHTML=fieldReport();
+    const details=panel.querySelector?.("details");
+    if(details && open) details.open=true;
+  }
   if(page==="models" && $("#local-summary")) $("#local-summary").innerHTML=localSummary();
   if(!logChanged && !inventoryChanged && !testsChanged && !accuracyChanged) return;
   hero();

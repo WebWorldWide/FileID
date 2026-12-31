@@ -23,6 +23,7 @@ pub struct Timings {
 }
 
 pub struct VlmServer {
+    inkling_mini: bool,
     last_timings: crate::util::sync::Mutex<Option<Timings>>,
     process: Option<OwnedProcess>,
     own: Option<OwnBackend>,
@@ -76,6 +77,7 @@ impl VlmServer {
             fileid_log::info!(model = %crate::platform::redact_path_for_log(gguf), "[VLM-SERVER] ready (in-process)");
             return Ok(Self {
                 last_timings: crate::util::sync::Mutex::new(None),
+                inkling_mini: false,
                 process: None,
                 own: Some(own),
                 base_url: String::new(),
@@ -224,6 +226,7 @@ impl VlmServer {
         resources.retain_memory();
         Ok(Self {
             last_timings: crate::util::sync::Mutex::new(None),
+            inkling_mini: is_inkling_mini(gguf),
             process: Some(child),
             own: None,
             base_url,
@@ -314,7 +317,10 @@ impl VlmServer {
     }
 
     async fn complete_owned(&self, image_paths: &[&Path], prompt: &str, max_tokens: u32, work: &mut RequestWork<'_>) -> Result<String> {
-        let body = multimodal_body_admitted(image_paths, prompt, max_tokens, work.host_lease()).await?;
+        let mut body = multimodal_body_admitted(image_paths, prompt, max_tokens, work.host_lease()).await?;
+        if self.inkling_mini {
+            configure_inkling(&mut body, max_tokens);
+        }
         let body_bytes = fileid_json::to_vec(&body).context("encode VLM request body")?;
         let url = format!("{}/v1/chat/completions", self.base_url);
         work.begin_dispatch();
@@ -410,6 +416,22 @@ fn validate_sequence(image_paths: &[&Path], prompt: &str, max_tokens: u32) -> Re
 
 pub(super) fn is_wav(bytes: &[u8]) -> bool {
     bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE"
+}
+
+fn is_inkling_mini(gguf: &Path) -> bool {
+    gguf.parent().and_then(Path::file_name).and_then(|s| s.to_str())
+        == Some("catalog-inkling_2_mini_gguf_ud_iq3_xxs")
+}
+
+// With the pinned Inkling template reasoning often exhausts a short response
+// before any final answer. Keep one-token health probes and longer requests intact.
+fn configure_inkling(body: &mut fileid_json::Value, requested: u32) {
+    if requested > 1 {
+        let budget = requested.max(512);
+        body["max_tokens"] = fileid_json::json!(budget);
+        body["n_predict"] = fileid_json::json!(budget);
+        body["chat_template_kwargs"]["reasoning_effort"] = fileid_json::json!("none");
+    }
 }
 
 fn completion_body(content: Vec<fileid_json::Value>, max_tokens: u32) -> fileid_json::Value {
@@ -544,6 +566,23 @@ mod benchmark_server_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inkling_budget_is_scoped_and_preserves_bounds() {
+        assert!(is_inkling_mini(Path::new("catalog-inkling_2_mini_gguf_ud_iq3_xxs/model.gguf")));
+        assert!(!is_inkling_mini(Path::new("catalog-inkling_other/model.gguf")));
+        assert!(!is_inkling_mini(Path::new("inkling_2_mini_gguf_ud_iq3_xxs.gguf")));
+        for (requested, expected) in [(1, 1), (64, 512), (110, 512), (1024, 1024)] {
+            let mut body = completion_body(vec![], requested);
+            configure_inkling(&mut body, requested);
+            assert_eq!(body["max_tokens"], expected);
+            assert_eq!(body["n_predict"], expected);
+            assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
+            if requested > 1 {
+                assert_eq!(body["chat_template_kwargs"]["reasoning_effort"], "none");
+            }
+        }
+    }
 
     #[fileid_rt::test]
     async fn sequence_body_preserves_frame_order_and_generation_bound() {

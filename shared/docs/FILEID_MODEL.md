@@ -31,12 +31,13 @@ The [transfer test](../scripts/training/transfer.py) uses 96 new examples with d
 
 A separate rank-8 adapter learns to identify one of five requests. The choices are image, audio, largest by bytes, most recently modified or unsupported. It never selects paths or performs actions. The [English requests](../scripts/training/intent.py) are hand-authored, with all variants of each request confined to a single split. The training set has 240 prompts derived from 60 requests. Validation uses 40 prompts derived from 20 more requests. The final evaluation uses 50 separate requests, ten per class.
 
-The unmodified checkpoint scored **26/50** and the adapter scored **41/50**. Scores were 8/10 for images, 9/10 for audio, 9/10 for largest, 8/10 for newest and 7/10 for unsupported or ambiguous requests. Missing three unsupported requests rules out trusting it to decide whether an operation is safe. In particular, language model output cannot authorize any file change. The chosen epoch was 16. Adapter SHA-256 was `4eb1fc72d38a4ddfa4dfde520aabf235b710f1b6256c5e315b06133647bebe07`.
+The unmodified checkpoint scored **26/50** and the adapter scored **41/50**. A simple keyword comparison added after the pilot scored **27/50**. It counts words unique to one training class and returns unsupported for ties or no matches. Scores were 8/10 for images, 9/10 for audio, 9/10 for largest, 8/10 for newest and 7/10 for unsupported or ambiguous requests. Missing three unsupported requests rules out trusting it to decide whether an operation is safe. In particular, language model output cannot authorize any file change. The chosen epoch was 16. Adapter SHA-256 was `4eb1fc72d38a4ddfa4dfde520aabf235b710f1b6256c5e315b06133647bebe07`.
 
 ```sh
 python -B shared/scripts/training/verify_pilot.py /local/base /local/trial --transfer
 python -B shared/scripts/training/fileid_pilot.py /local/base /local/intent --intent
 python -B shared/scripts/training/verify_pilot.py /local/base /local/intent
+python -B shared/scripts/training/intent.py
 ```
 
 Both sets are small development checks. Freeze a larger independently authored set for the next comparison. Include mixed requests, ambiguous dates, unsupported operations, negations and other languages. Compare against a simple keyword system as well as stock models, with separate reporting for incorrect acceptance of unsupported requests.

@@ -84,7 +84,7 @@ async fn fixture(
     );
     (
         Arc::new(VlmServer {
-            last_timings: crate::util::sync::Mutex::new(None),
+            inkling_mini: false, last_timings: crate::util::sync::Mutex::new(None),
             process: Some(process),
             own: None,
             base_url: url,
