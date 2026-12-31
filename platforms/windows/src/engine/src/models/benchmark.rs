@@ -417,14 +417,21 @@ pub async fn run(model_kind: &str, tuning: bool, cancel: Arc<AtomicBool>, mut pr
     let outcome = async {
         progress("loading", 0, 1);
         let started = Instant::now();
-        let server = VlmServer::start_llama_server(&gguf, &mmproj, &cancel, None).await?;
+        // In an own-llm build, measure the same backend as Describe Files.
+        // Tuning flags are specific to llama.cpp and must never label an in-process run.
+        let server = if cfg!(feature = "own-llm") && !tuning {
+            VlmServer::start(&gguf, &mmproj, &cancel).await?
+        } else {
+            VlmServer::start_llama_server(&gguf, &mmproj, &cancel, None).await?
+        };
+        let in_process = server.pid().is_none();
         let load_seconds = started.elapsed().as_secs_f64();
         let measured = measure(&server, &probes, &cancel, |done, total| progress("measuring", done, total)).await;
         let baseline = if tuning && measured.is_ok() { Some(tuning_sample(&server, &probes[0], &cancel).await) } else { None };
         server.shutdown().await?;
         let mut measurement = measured?;
         measurement.load_seconds = load_seconds;
-        let mut tuned = launch_tuning::lookup(&gguf);
+        let mut tuned = if in_process { None } else { launch_tuning::lookup(&gguf) };
         if let Some(baseline) = baseline {
             let baseline = baseline?;
             let info = crate::commands::hardware::build_hardware_info();

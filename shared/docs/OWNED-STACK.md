@@ -88,6 +88,23 @@ The Mac app dropped `GRDB.swift` and then swift-transformers, leaving 4 Swift pa
 
 ## Speed plan for `fileid-llm` (vLLM / TensorFold inspiration)
 
+### Windows x64 local comparison, 31 December 2026
+
+[The standalone comparison](../scripts/compare_windows_vlm.py) runs the two release executables in alternating order on ten 224 × 224 synthetic shapes. It supplies identical RGB pixels as PPM and PNG, a single prompt, four CPU threads, a 16-token ceiling, greedy generation and the same Qwen3-VL 2B Q4_K_M GGUF and projector. The owned executable reported the RTX 5080 for both model stages. Both executables returned all ten correct answers, identical after removing output delimiters and trimming whitespace. Median launch-to-exit times were 2.643 seconds for FileID and 3.143 for llama.cpp. A fresh process still benefits from OS caching.
+
+The engine benchmark exercises five questions, five full descriptions and two structured multi-image prompts. All four rows scored 5/5 questions and 2/2 valid structured responses. These were separate runs with background builds active. The two-word cold-start test measures a different workload from resident caption throughput.
+
+| Runtime | Qwen3-VL Q4 | Seconds per image | Generated tokens/s |
+| --- | --- | ---: | ---: |
+| FileID in process | 2B | 1.17 | 114.7 |
+| llama.cpp b12774 | 2B | 0.10 | 357.5 |
+| FileID in process | 4B | 1.45 | 74.9 |
+| llama.cpp b12774 | 4B | 0.17 | 191.3 |
+
+The [offline Windows edition](WINDOWS_OFFLINE.md) can use the in-process engine without an external model runner. Qwen3-VL 2B Q8 also passed the single-photo conformance case with neither llama-server nor llama-mtmd-cli in the test deployment. The regular build keeps its existing default. Repeat with seven alternating low-load trials, real captions and memory sampling before making any speed or quality claim. Prioritize the prefill and image encoding paths, then test whether queuing independent images improves sustained throughput while preserving each single-image answer.
+
+### Earlier planning and measurements
+
 Research: `~/FileIDDev/briefs/i4/FASTER.md` and `~/FileIDDev/briefs/i4/TENSORFOLD.md` (dev notes, not in the repo). Decision: `DECISIONS.md` 2026-12-03.
 
 Workload: thousands of images described one by one, each with the same instruction text, then one image, then 60 to 120 generated tokens.

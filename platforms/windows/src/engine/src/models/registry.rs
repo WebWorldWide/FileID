@@ -164,7 +164,59 @@ pub fn lookup_full(model_kind: &str) -> LookupResult {
         None if !paths::APP_HOSTED => catalog_model(&models_root, model_kind),
         None => None,
     };
+    let model = model.map(|model| {
+        paths::bundled_models_dir().and_then(|bundle_root| bundled_model(model.clone(), &models_root, &bundle_root)).unwrap_or(model)
+    });
     model.map_or(LookupResult::Unknown, LookupResult::Found)
+}
+
+fn bundled_model(model: Model, models_root: &Path, bundle_root: &Path) -> Option<Model> {
+    if model.files.iter().any(is_zip_entry) { return None; }
+    let mut files = model.files.clone();
+    let mut found_required = false;
+    for file in &mut files {
+        let relative = file.dest.strip_prefix(models_root).ok()?;
+        let candidate = bundle_root.join(relative);
+        if is_optional_artifact(&file.dest) && !candidate.exists() { continue; }
+        if !bundled_artifact_matches(&candidate, file)? { return None; }
+        if !is_optional_artifact(&file.dest) { found_required = true; }
+        file.dest = candidate;
+    }
+    found_required.then_some(Model { files, ..model })
+}
+
+pub(crate) fn download_destinations(model: &Model) -> Model {
+    let (Ok(user_root), Some(bundle_root)) = (paths::models_dir(), paths::bundled_models_dir()) else { return model.clone(); };
+    download_destinations_at(model, &user_root, &bundle_root)
+}
+
+fn download_destinations_at(model: &Model, user_root: &Path, bundle_root: &Path) -> Model {
+    let files = model.files.iter().map(|file| {
+        let mut file = file.clone();
+        if let Ok(relative) = file.dest.strip_prefix(bundle_root) { file.dest = user_root.join(relative); }
+        file
+    }).collect();
+    Model { files, ..model.clone() }
+}
+
+fn bundled_artifact_matches(path: &Path, file: &FileEntry) -> Option<bool> {
+    let expected = file.sha256.as_deref()?;
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    if !metadata.file_type().is_file() || metadata.len() == 0 { return Some(false); }
+    Some(cached_bundled_sha256(path, &metadata).as_deref().is_some_and(|actual| actual.eq_ignore_ascii_case(expected)))
+}
+
+fn cached_bundled_sha256(path: &Path, metadata: &std::fs::Metadata) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Identity = (PathBuf, u64, Option<std::time::SystemTime>);
+    static VERIFIED: OnceLock<Mutex<HashMap<Identity, String>>> = OnceLock::new();
+    let identity = (path.to_path_buf(), metadata.len(), metadata.modified().ok());
+    let cache = VERIFIED.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(actual) = cache.lock().ok().and_then(|cache| cache.get(&identity).cloned()) { return Some(actual); }
+    let actual = file_sha256(path)?;
+    if let Ok(mut cache) = cache.lock() { cache.insert(identity, actual.clone()); }
+    Some(actual)
 }
 
 fn manifest_model(models_root: &Path, bundle: &Bundle) -> Option<Model> {
@@ -243,8 +295,17 @@ pub fn installation_complete(model: &Model) -> bool {
     let Some(sentinel) = sentinel_path(model) else {
         return false;
     };
+    if model.files.iter().any(|file| paths::bundled_models_dir().is_some_and(|root| file.dest.starts_with(root))) {
+        return model.files.iter().filter(|file| !is_optional_artifact(&file.dest)).all(|file| {
+            bundled_artifact_matches(&file.dest, file) == Some(true)
+        });
+    }
     installation_complete_with_sentinel(model, &sentinel) || verified_without_sentinel(model)
 }
+
+#[cfg(test)]
+#[path = "registry_bundled_tests.rs"]
+mod bundled_tests;
 
 /// macOS: the Swift app installs models without this engine's sentinel, some under other names
 /// (`paths::SWIFT_MODEL_LAYOUT`); every file matching its pinned SHA-256 proves the install. Hashes are cached per

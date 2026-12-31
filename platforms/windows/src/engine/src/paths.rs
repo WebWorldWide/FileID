@@ -104,6 +104,24 @@ pub fn models_dir() -> Result<PathBuf> {
     default_models_dir()
 }
 
+/// Read-only model directory beside the Windows app. It is opt-in by presence and never becomes the download root.
+pub fn bundled_models_dir() -> Option<PathBuf> {
+    if std::env::var_os("FILEID_MODELS_DIR").is_some_and(|value| !value.is_empty()) { return None; }
+    #[cfg(all(windows, not(test)))]
+    {
+        return bundled_models_dir_for_exe(&std::env::current_exe().ok()?, false);
+    }
+    #[cfg(any(not(windows), test))]
+    { None }
+}
+
+#[cfg(any(windows, test))]
+fn bundled_models_dir_for_exe(executable: &Path, overridden: bool) -> Option<PathBuf> {
+    if overridden { return None; }
+    let models = executable.parent()?.join("Models");
+    models.is_dir().then_some(models)
+}
+
 /// Unit tests install and delete model files, so they honour an override only inside the temp dir: a shell that
 /// points `FILEID_MODELS_DIR` at real or scratch weights for a scan must not lose them to `cargo test`.
 #[cfg(test)]
@@ -361,6 +379,20 @@ mod tests {
         assert_ne!(resolved, outside);
         assert!(resolved.starts_with(std::env::temp_dir()));
         assert_eq!(honoured, inside);
+    }
+
+    #[test]
+    fn adjacent_models_are_opt_in_and_an_override_disables_the_bundle() {
+        let root = std::env::temp_dir().join(format!("fileid-portable-models-{}", std::process::id()));
+        let app = root.join("app");
+        let models = app.join("Models");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&models).unwrap();
+        let executable = app.join("FileIDEngine.exe");
+        assert_eq!(bundled_models_dir_for_exe(&executable, false), Some(models.clone()));
+        assert_eq!(bundled_models_dir_for_exe(&executable, true), None);
+        assert_eq!(bundled_models_dir_for_exe(&root.join("missing.exe"), false), None);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

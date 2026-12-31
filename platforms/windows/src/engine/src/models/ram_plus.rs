@@ -405,13 +405,11 @@ fn sigmoid(z: f32) -> f32 {
 }
 
 pub fn default_onnx_path() -> Result<PathBuf> {
-    Ok(crate::paths::models_dir()?.join("ram_plus").join("ram_plus.onnx"))
+    super::weights::model_artifact("ram_plus", "ram_plus.onnx", "ram_plus/ram_plus.onnx")
 }
 
 pub fn default_tags_path() -> Result<PathBuf> {
-    Ok(crate::paths::models_dir()?
-        .join("ram_plus")
-        .join("ram_plus_tags.txt"))
+    super::weights::model_artifact("ram_plus", "ram_plus_tags.txt", "ram_plus/ram_plus_tags.txt")
 }
 
 #[cfg(test)]

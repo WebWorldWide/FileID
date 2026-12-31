@@ -363,6 +363,9 @@ async fn install_model(sink: Sink, model_kind: String, http_client: fileid_http:
         return;
     }
 
+    // A bundle is read-only. If it changed after registry resolution, retries and replacement installs still land in the user store.
+    let model = registry::download_destinations(&model);
+
     let total_bytes_estimate: u64 = model.files.iter().map(|f| f.approx_bytes).sum();
     let required_free = required_install_free_bytes(total_bytes_estimate);
     if let Ok(models_dir) = crate::paths::models_dir()

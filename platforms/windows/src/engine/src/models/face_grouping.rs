@@ -91,6 +91,7 @@ pub fn remove_models() -> crate::util::error::Result<usize> {
         }
         for file in &model.files {
             for path in [file.dest.clone(), crate::paths::installed_model_file(&file.dest)] {
+                if crate::paths::bundled_models_dir().is_some_and(|root| path.starts_with(root)) { continue; }
                 match std::fs::remove_file(&path) {
                     Ok(()) => removed += 1,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

@@ -128,7 +128,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/windows/src/FileID.App/Views/Sidebar/SidebarProcessingControl.xaml.cs": "08283ebc55f4fda1c79d8a44691d812294a4b0e0fc1fcde533becc0055c6d41a",
   "platforms/windows/src/FileID.Sqlite/NativeMethods.cs": "8e0daa63f680ceab3e00b3bf8c27c8a5c870400d032f931b3be5b5e61da76011",
   "platforms/windows/src/engine/src/commands/bulk.rs": "a06ff66e84c379dd33183722e1f59f096900cf9179b26e495a5d1c6987b30064",
-  "platforms/windows/src/engine/src/commands/prewarm.rs": "282c8791abf179a37625e56532cbe954d1d4b04c44d7e7dc575db83cb2eef002",
+  "platforms/windows/src/engine/src/commands/prewarm.rs": "71726bf29aafdfda8456f1de39089000e3984f17a6653e528f18ac72265f0b0c",
   "platforms/windows/src/engine/src/commands/restructure.rs": "bac78bc24a7b64ddd3985d4ee207d562e6f9195bbd672ec80b0712b172477a49",
   "platforms/windows/src/engine/src/commands/trash.rs": "72f8eaf44ab1e1822adfdde8e0d83aa3f1971a5e18515994205a504aceb0a718",
   "platforms/windows/src/engine/src/downloader.rs": "f60c3c8b2ae3ac8ba14744380de50efcee0e9d954164970783220e4dc1e7be27",

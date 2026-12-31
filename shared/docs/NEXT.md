@@ -57,7 +57,7 @@ Goal: a user downloads only models, and every in-house replacement beats what it
 
 - [ ] **`own-llm` on by default** (gate: `~/FileIDDev/briefs/runtimes/LLM-SCOPE.md`). fileid-llm now loads every in-scope family (Qwen3-VL, Qwen2.5-VL, Mistral/Pixtral, Gemma 3), takes several images per request, and has a run-time Vulkan backend. Still to show, per model: greedy agreement on the 10 images, speed at or above llama.cpp CPU (and Vulkan on the RTX 2060) at load under 6, and conformance with no llama-server on disk. Known blockers:
   - The Gemma SigLIP encoder is far slower than llama.cpp (147 s for two images on 4 threads).
-  - No Mistral-Small 3.2 text GGUF is staged locally.
+  - The Windows catalog Mistral Small 3.2 24B GGUF and projector passed the llama.cpp smoke benchmark. Confirm the exact text fixture and measure owned parity separately.
 - [ ] **PDF text that `fileid-pdf` still leaves out** (2026-12-10, `agent/pdf-fallback`). Encrypted files that open without a password are read now, and Windows and Linux keep text with unmapped glyphs while at least half map (`STATE.md` 2026-12-10). What is left on Adlon's 2,297 PDFs, each with no gain measured yet:
   - **Over 64 MiB:** one file, a 223-page scan with no text in PDFKit either. Ranged reading would need every parser off one `&[u8]`; do it when a large text PDF turns up.
   - **TrueType subsets with no `cmap`, `post` or ToUnicode:** in one file PDFKit recovers about 10% more words, likely from the installed font of the same name (ArialMT, TimesNewRomanPSMT). Windows has those fonts; Linux usually does not.

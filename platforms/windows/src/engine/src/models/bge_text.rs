@@ -121,7 +121,7 @@ pub fn default_weights_path() -> Result<PathBuf> {
 }
 
 pub fn default_vocab_path() -> Result<PathBuf> {
-    Ok(crate::paths::models_dir()?.join("bge_text").join("vocab.txt"))
+    super::weights::model_artifact("bge_text", "vocab.txt", "bge_text/vocab.txt")
 }
 
 #[cfg(test)]

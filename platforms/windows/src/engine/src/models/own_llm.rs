@@ -82,7 +82,8 @@ mod enabled {
 
     /// Windows and Linux try the system Vulkan loader first; the Mac keeps MLX for its GPU. `FILEID_OWN_LLM_VULKAN=0` forces the CPU.
     fn vulkan_wanted() -> bool {
-        !cfg!(target_os = "macos") && std::env::var_os("FILEID_OWN_LLM_VULKAN").is_none_or(|v| v != "0")
+        !cfg!(target_os = "macos") && !crate::models::runtime::user_forced_cpu()
+            && std::env::var_os("FILEID_OWN_LLM_VULKAN").is_none_or(|v| v != "0")
     }
 
     /// Concurrent descriptions that decode together: `FILEID_OWN_LLM_BATCH`, else as many sequences as free memory (less 2 GB) holds, at most four.
