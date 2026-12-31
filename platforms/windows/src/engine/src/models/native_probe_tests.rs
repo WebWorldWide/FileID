@@ -287,6 +287,26 @@ fn synthetic_host_binary(path: &Path) {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
 }
+#[cfg(windows)]
+#[test]
+fn small_windows_server_requires_a_host_compatible_implementation() {
+    let root = root();
+    let launcher = root.join("llama-server.exe");
+    let implementation = root.join("llama-server-impl.dll");
+    synthetic_host_binary(&launcher);
+    std::fs::OpenOptions::new().write(true).open(&launcher).unwrap().set_len(10_240).unwrap();
+    assert!(validate_binary(&launcher).is_err());
+    std::fs::write(&implementation, vec![0; 20_000]).unwrap();
+    assert!(validate_binary(&launcher).is_err());
+    synthetic_host_binary(&implementation);
+    assert!(validate_binary(&launcher).is_ok());
+    let unrelated = root.join("other.exe");
+    std::fs::copy(&launcher, &unrelated).unwrap();
+    assert!(validate_binary(&unrelated).is_err());
+    std::fs::copy(&launcher, &implementation).unwrap();
+    assert!(validate_binary(&launcher).is_err());
+}
+
 #[test]
 fn owned_probe_host_header_validation_is_metadata_only_not_executable_acceptance() {
     let root = root();

@@ -190,18 +190,22 @@ fn manifest_model(models_root: &Path, bundle: &Bundle) -> Option<Model> {
 fn catalog_model(models_root: &Path, model_kind: &str) -> Option<Model> {
     let entry = super::catalog::runnable(model_kind)?;
     let dir = models_root.join("vlm").join(super::catalog::directory(model_kind)?);
-    let files = entry
-        .files
-        .iter()
-        .filter_map(|file| {
-            let name = match file.role.as_str() {
-                "model" => "model.gguf",
-                "projector" => "mmproj.gguf",
-                _ => return None,
-            };
-            Some(FileEntry { url: file.url.clone(), dest: dir.join(name), sha256: file.sha256.clone(), approx_bytes: file.bytes.unwrap_or(0) })
-        })
-        .collect();
+    let mut files = Vec::with_capacity(entry.files.len());
+    let mut shards: Vec<_> = entry.files.iter().filter(|file| file.role == "model").collect();
+    shards.sort_by(|a, b| a.path.cmp(&b.path));
+    for file in shards.into_iter().chain(entry.files.iter().filter(|file| file.role == "projector")) {
+        let name = if file.role == "projector" {
+            "mmproj.gguf".to_owned()
+        } else if entry.files.iter().filter(|item| item.role == "model").count() == 1 {
+            "model.gguf".to_owned()
+        } else {
+            let basename = file.path.rsplit('/').next()?;
+            if !Path::new(basename).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gguf")) || basename.contains(['/', '\\']) { return None; }
+            basename.to_owned()
+        };
+        files.push(FileEntry { url: file.url.clone(), dest: dir.join(name), sha256: file.sha256.clone(), approx_bytes: file.bytes.unwrap_or(0) });
+    }
+    if files.len() != entry.files.len() { return None; }
     Some(Model { id: entry.id.as_str(), display_name: entry.name.as_str(), files })
 }
 

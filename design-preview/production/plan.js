@@ -140,7 +140,7 @@ function showDetail(id) {
   } else {
     const next = tasks.filter(ready);
     body = `<div class="eyebrow">${modeText[state.mode]}</div><h2 id="dialog-title">What happens next</h2>
-      <p>Check the current branch and local changes. Start from a clean clone or separate worktree so the original files stay intact.</p>
+      ${statusOf(taskById("BASE-01"))==="done" ? "<p>The workspace is ready. Choose a task below to review its acceptance criteria and references.</p>" : "<p>Check the current branch and local changes. Start from a clean clone or separate worktree so the original files stay intact.</p>"}
       <h3>Ready to start</h3>${next.map(t=>`<button class="jump" data-detail="${t.id}">${t.id} · ${t.title}${icon("chevron-right",16)}</button>`).join("")||"<p>Check active tasks and blockers in Activity.</p>"}
       <h3>How progress works</h3><p>Give the go-ahead in Codex. Agents record starts, blockers and checks in the local log. This page reads those updates automatically. Approving development does not publish a release or download models.</p>
       ${state.mode!=="active"?'<label>Suggested message<textarea readonly>Go ahead with the FileID production plan. Start with the clean workspace and baseline, keep the tracker updated, and leave model downloads and release publishing for separate approval.</textarea></label>':""}`;
@@ -169,11 +169,33 @@ function keepPicks() {
   catch { notice("Selection stays in this tab. Export a plan to keep it."); }
 }
 
+function onHost(m) {
+  const entry=state.inventory?.variants?.[m.id];
+  return entry?.revision===m.revision ? entry : null;
+}
+function installation(m) {
+  const local=onHost(m);
+  if(!local) return m.runnable ? "Vision test" : "Plan only";
+  const fit=!local.runnable ? "Unsupported" : !local.fits ? "Exceeds RAM" : !local.fitsNow ? "Low free RAM" : "Fits";
+  return `${local.installed?"Installed":local.runnable?"Available":"Plan only"}<small>${fit} · ${Number(local.estimatedResidentGB).toFixed(1)} GB RAM</small>`;
+}
+function lastTest(m) {
+  if(!onHost(m)?.installed) return "";
+  const row=state.results.findLast(r=>r.model===m.id && r.revision===m.revision && r.suite==="fileid-vision-v1");
+  if(!row) return "<small>Awaiting a local test</small>";
+  if(row.error) return "<small>Last test failed · see Rankings</small>";
+  const b=row.benchmark;
+  const readings=[];
+  if(Number.isFinite(b.secondsPerImage)) readings.push(b.secondsPerImage+" s/image");
+  if(Number.isFinite(b.probeAccuracy)) readings.push(Math.round(100*b.probeAccuracy)+"% probes");
+  if(Number.isFinite(b.jsonValidRate)) readings.push(Math.round(100*b.jsonValidRate)+"% valid JSON");
+  return readings.length ? `<small>Last test · ${esc(readings.join(" · "))}</small>` : "";
+}
 function models() {
   return catalog.filter(m=>
     (!modelFilters.role||m.role===modelFilters.role) &&
     (!modelFilters.format||m.format===modelFilters.format) &&
-    (!modelFilters.scope || (modelFilters.scope==="runner"?m.runnable:modelFilters.scope==="picked"?picked.has(m.id):m.source===modelFilters.scope)) &&
+    (!modelFilters.scope || (modelFilters.scope==="installed"?onHost(m)?.installed:modelFilters.scope==="runner"?m.runnable:modelFilters.scope==="picked"?picked.has(m.id):m.source===modelFilters.scope)) &&
     [m.id,m.name,m.repo,m.license,m.role,m.quantization].join(" ").toLowerCase().includes(modelQuery.toLowerCase().trim()));
 }
 
@@ -186,10 +208,10 @@ function modelList() {
   $("#candidates").innerHTML = `<div class="subhead">${rows.length} catalog entries <button class="link" data-action="selectAll">Select all matches</button></div>
     ${rows.slice(0,limit).map(m=>`<label class="model">
       <input type="checkbox" data-model="${esc(m.id)}" ${picked.has(m.id)?"checked":""}>
-      <span class="subject">${esc(m.name)}<small>${esc(m.repo)} · ${m.source} · ${m.revision.slice(0,8)}</small></span>
+      <span class="subject">${esc(m.name)}<small>${esc(m.repo)} · ${m.source} · ${m.revision.slice(0,8)}</small>${lastTest(m)}</span>
       <span>${m.role}<small>${m.format.toUpperCase()} ${esc(m.quantization)}</small></span>
       <span>${m.terms?"Terms required":esc(m.license)}<small>${(m.size/1e9).toFixed(2)} GB</small></span>
-      <span class="${m.runnable?"ready":""}">${m.runnable?"Vision test":"Plan only"}</span></label>`).join("")}
+      <span class="${onHost(m)?.installed?"ready":""}">${installation(m)}</span></label>`).join("")}
     ${rows.length>limit?button("more","Show more","secondary"):""}
     ${rows.length?"":'<p class="empty">No matches. Change your catalog filters.</p>'}`;
 }
@@ -199,11 +221,11 @@ function modelLab() {
   area.innerHTML = `<div class="lab">
     <div class="toolbar"><button data-lab="catalog" ${pressed(labTab==="catalog")}>Catalog · ${catalog.length}</button>
       <button data-lab="results" ${pressed(labTab==="results")}>Rankings</button></div>
-    ${labTab==="catalog"?`<p>FileID’s shared and Apple lists overlap. Select any variant to plan tests. The local runner tests installed vision GGUFs with a projector. Other tasks need their own test suites.</p>
+    ${labTab==="catalog"?`<p>${state.inventory ? `<strong>${catalog.filter(m=>onHost(m)?.installed).length} installed vision variants</strong> · ${esc(state.inventory.host==="win32"?"Windows":state.inventory.host)} · Checked ${esc(new Date(state.inventory.at).toLocaleString())}. RAM estimates reflect that check. <button class="link" data-action="installed">Show installed</button>` : "The local runner tests installed GGUF vision models with a projector."} Shared and Apple catalogs overlap.</p>
       <div class="toolbar">${search("Find a model or repository",modelQuery)}
       ${choices("role","All tasks",[...new Set(catalog.map(m=>m.role))].map(key=>[key,key]))}
       ${choices("format","All formats",[["gguf","GGUF"],["mlx","MLX"]])}
-      ${choices("scope","Both catalogs",[["Apple","Apple"],["Shared","Shared"],["runner","Vision test candidates"],["picked","Selected only"]])}</div>
+      ${choices("scope","Both catalogs",[["Apple","Apple"],["Shared","Shared"],["installed","Installed vision models"],["runner","Vision test candidates"],["picked","Selected only"]])}</div>
       <div id="pick-summary"></div><div id="candidates"></div>`:
       `<p>Compare one test batch on one machine. Accuracy covers synthetic color, counting and OCR questions. It cannot predict photo or Chat quality.</p>
       <div class="toolbar"><label class="secondary upload">Import benchmark JSONL<input type="file" id="import" accept=".jsonl,.json,.ndjson"></label>
@@ -316,6 +338,9 @@ document.addEventListener("click",event=>{
     if(data.group && matchMedia("(max-width:760px)").matches) $(".main-list").scrollIntoView({block:"start"});
   }
   if(data.tab){ tab=data.tab;taskBody(); }
+  if(data.action==="installed"){
+    modelFilters.scope="installed"; modelFilters.role=modelFilters.format=modelQuery=""; limit=40; modelLab();
+  }
   if(data.lab || data.action==="catalog"){labTab=data.lab||"catalog";modelLab();}
   if(["selectAll","resetModels","more"].includes(data.action)){
     if(data.action==="more") limit+=60;
@@ -355,6 +380,8 @@ window.planUpdate = data => {
   $("#warning").hidden=true;
   if(state && state.version===data.version) return;
   const initial=!state;
+  const inventoryChanged=state?.inventory?.at!==data.inventory?.at;
+  const testsChanged=state?.results?.length!==data.results.length;
   state=data;
   if(initial) return render();
   hero();
@@ -362,6 +389,8 @@ window.planUpdate = data => {
   if(page==="tasks"){taskBody();$(".toolbar .primary").textContent=state.mode==="pending"?"Review kickoff":"What's next?";}
   if(page==="activity") activity();
   if(page==="models" && labTab==="results") rankings();
+  if(page==="models" && labTab==="catalog" && inventoryChanged) modelLab();
+  else if(page==="models" && labTab==="catalog" && testsChanged) modelList();
   if(modal.open && currentDetail) showDetail(currentDetail);
   else if(!control.isConnected) restore(control);
   notice(state.events.at(-1)?.note || "Plan updated");

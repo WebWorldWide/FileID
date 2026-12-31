@@ -18,24 +18,29 @@
                 <TextBlock Text="FILEID / GET STARTED"
                            Style="{StaticResource ShellSectionLabelStyle}" />
                 <!-- The gradient's EndPoint is animated by code-behind; reduced motion freezes it on solid gold. -->
-                <TextBlock x:Name="TitleText"
-                           Text="FileID"
-                           FontFamily="{StaticResource DisplayFontFamily}"
-                           FontSize="56"
-                           FontWeight="Bold"
-                           AutomationProperties.HeadingLevel="Level1">
-                    <TextBlock.Foreground>
-                        <LinearGradientBrush x:Name="TitleBrush"
-                                             StartPoint="0,0"
-                                             EndPoint="1,1">
-                            <GradientStop Color="{StaticResource GoldColor}"    Offset="0.0" />
-                            <GradientStop Color="{StaticResource DelightColor}" Offset="0.25" />
-                            <GradientStop Color="{StaticResource AiColor}"      Offset="0.5" />
-                            <GradientStop Color="{StaticResource InfoColor}"    Offset="0.75" />
-                            <GradientStop Color="{StaticResource GoldColor}"    Offset="1.0" />
-                        </LinearGradientBrush>
-                    </TextBlock.Foreground>
-                </TextBlock>
+                <StackPanel Orientation="Horizontal" Spacing="14">
+                    <Image Source="ms-appx:///Assets/Logo/FileID-256.png"
+                           Width="60" Height="60" Stretch="Uniform"
+                           AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock x:Name="TitleText"
+                               Text="FileID"
+                               FontFamily="{StaticResource DisplayFontFamily}"
+                               FontSize="56"
+                               FontWeight="Bold"
+                               AutomationProperties.HeadingLevel="Level1">
+                        <TextBlock.Foreground>
+                            <LinearGradientBrush x:Name="TitleBrush"
+                                                 StartPoint="0,0"
+                                                 EndPoint="1,1">
+                                <GradientStop Color="{StaticResource GoldColor}"    Offset="0.0" />
+                                <GradientStop Color="{StaticResource DelightColor}" Offset="0.25" />
+                                <GradientStop Color="{StaticResource AiColor}"      Offset="0.5" />
+                                <GradientStop Color="{StaticResource InfoColor}"    Offset="0.75" />
+                                <GradientStop Color="{StaticResource GoldColor}"    Offset="1.0" />
+                            </LinearGradientBrush>
+                        </TextBlock.Foreground>
+                    </TextBlock>
+                </StackPanel>
                 <TextBlock Text="Organizes your photos, videos and documents. Everything runs on this PC, and your files never leave it."
                            FontFamily="{StaticResource BodyFontFamily}"
                            FontSize="15"
@@ -63,7 +68,7 @@
                           ColumnSpacing="14"
                           BorderBrush="{ThemeResource HairlineSoftBrush}"
                           BorderThickness="0,0,0,1"
-                          AutomationProperties.Name="Step 1: Scan a folder. FileID reads each file, tags what's in your photos and finds faces. Nothing is moved or changed.">
+                          AutomationProperties.Name="Step 1: Scan a folder. FileID lists your files so you can start browsing. Originals stay in place.">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -95,7 +100,7 @@
                                            FontSize="10.5"
                                            VerticalAlignment="Center" />
                             </StackPanel>
-                            <TextBlock Text="FileID reads each file, tags what's in your photos and finds faces. Nothing is moved or changed."
+                            <TextBlock Text="FileID lists your files so you can start browsing. Originals stay in place."
                                        FontFamily="{StaticResource BodyFontFamily}"
                                        FontSize="13"
                                        Foreground="{ThemeResource Text3Brush}"
@@ -106,7 +111,7 @@
                           ColumnSpacing="14"
                           BorderBrush="{ThemeResource HairlineSoftBrush}"
                           BorderThickness="0,0,0,1"
-                          AutomationProperties.Name="Step 2: Name the people. Faces are grouped by person. Type a name once and FileID finds that person everywhere.">
+                          AutomationProperties.Name="Step 2: Analyze. Installed models add tags as you browse. You can turn on face grouping separately.">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -128,17 +133,17 @@
                         </Border>
                         <StackPanel Grid.Column="1" Spacing="3">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBlock Text="Name the people"
+                                <TextBlock Text="Analyze"
                                            FontFamily="{StaticResource BodyFontFamily}"
                                            FontSize="14"
                                            FontWeight="SemiBold"
                                            Foreground="{ThemeResource Text1Brush}" />
-                                <TextBlock Text="PEOPLE"
+                                <TextBlock Text="TAGS"
                                            Style="{StaticResource ShellMetaTextStyle}"
                                            FontSize="10.5"
                                            VerticalAlignment="Center" />
                             </StackPanel>
-                            <TextBlock Text="Faces are grouped by person. Type a name once and FileID finds that person everywhere."
+                            <TextBlock Text="Installed models add tags as you browse. You can turn on face grouping separately."
                                        FontFamily="{StaticResource BodyFontFamily}"
                                        FontSize="13"
                                        Foreground="{ThemeResource Text3Brush}"
@@ -149,7 +154,7 @@
                           ColumnSpacing="14"
                           BorderBrush="{ThemeResource HairlineSoftBrush}"
                           BorderThickness="0,0,0,1"
-                          AutomationProperties.Name="Step 3: Describe files (optional). A local AI writes a sentence about each file and suggests a clearer name. You approve every rename.">
+                          AutomationProperties.Name="Step 3: Deep Analyze (optional). Choose files for a local model to describe. Review suggested names before renaming anything.">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -171,7 +176,7 @@
                         </Border>
                         <StackPanel Grid.Column="1" Spacing="3">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBlock Text="Describe files (optional)"
+                                <TextBlock Text="Deep Analyze (optional)"
                                            FontFamily="{StaticResource BodyFontFamily}"
                                            FontSize="14"
                                            FontWeight="SemiBold"
@@ -181,7 +186,7 @@
                                            FontSize="10.5"
                                            VerticalAlignment="Center" />
                             </StackPanel>
-                            <TextBlock Text="A local AI writes a sentence about each file and suggests a clearer name. You approve every rename."
+                            <TextBlock Text="Choose files for a local model to describe. Review suggested names before renaming anything."
                                        FontFamily="{StaticResource BodyFontFamily}"
                                        FontSize="13"
                                        Foreground="{ThemeResource Text3Brush}"

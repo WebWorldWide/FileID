@@ -33,7 +33,7 @@ function Invoke-Checked {
 
 $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
 if (-not (Test-Path $vswhere)) { throw 'Visual Studio with WinUI build tools is required.' }
-$msbuild = & $vswhere -latest -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/MSBuild.exe' |
+$msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/MSBuild.exe' |
     Select-Object -First 1
 if (-not $msbuild) { throw 'MSBuild was not found by vswhere.' }
 $sdkBin = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin" -Directory |
@@ -56,13 +56,24 @@ if ([string]::IsNullOrWhiteSpace($EnginePath)) {
 }
 if (-not (Test-Path -LiteralPath $EnginePath -PathType Leaf)) { throw "Engine not found: $EnginePath" }
 
-Invoke-Checked $msbuild @(
+$publishArgs = @(
     (Join-Path $platformRoot 'src/FileID.App/FileID.App.csproj'),
     '/restore', '/t:Publish', '/p:Configuration=Release', "/p:Platform=$Architecture",
     "/p:RuntimeIdentifier=win-$Architecture", '/p:SelfContained=true',
     '/p:FileIDStoreBuild=true', "/p:PublishDir=$stage/", '/m', '/nologo'
 )
+# VS 2022 Build Tools includes MSBuild 17, which cannot resolve the .NET 10 SDK.
+if ((Get-Item -LiteralPath $msbuild).VersionInfo.FileMajorPart -lt 18) {
+    Push-Location $platformRoot
+    try { Invoke-Checked 'dotnet' (@('msbuild') + $publishArgs) }
+    finally { Pop-Location }
+} else {
+    Invoke-Checked $msbuild $publishArgs
+}
 Copy-Item -LiteralPath $EnginePath -Destination (Join-Path $stage 'FileIDEngine.exe')
+# Project references can still copy portable symbols alongside their DLLs.
+# Retain symbols in the build output only, outside the Store upload.
+Get-ChildItem -LiteralPath $stage -File -Filter 'FileID*.pdb' | Remove-Item -Force
 $runtimeBundleDir = Join-Path $stage 'RuntimeBundles'
 Invoke-Checked 'pwsh' @(
     '-NoProfile',

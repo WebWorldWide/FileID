@@ -62,6 +62,42 @@ async fn model_provenance_matching_pinned_pair_returns_canonical_paths_without_l
         fileid_json::json!({"pinnedPairMatched":true,"nativeLoaded":false,"activeModel":false,"resourcesBeforeModelAdmission":0}),
     );
 }
+
+#[fileid_rt::test]
+async fn model_provenance_verifies_every_split_shard_and_returns_first_shard_and_projector() {
+    let root = root();
+    let mut entries = files(&root);
+    let data = b"generated second shard";
+    let second = root.join("model-00002-of-00002.gguf");
+    std::fs::write(&second, data).unwrap();
+    entries[0].dest = root.join("model-00001-of-00002.gguf");
+    std::fs::rename(root.join("model.generated"), &entries[0].dest).unwrap();
+    entries[1].dest = root.join("mmproj.gguf");
+    std::fs::rename(root.join("projector.generated"), &entries[1].dest).unwrap();
+    entries[0].url = "fixture://first-shard".into();
+    entries[1].url = "fixture://projector".into();
+    let first_data = std::fs::read(&entries[0].dest).unwrap();
+    entries[0].sha256 = Some(hex::encode(Sha256::digest(&first_data)));
+    entries[1].sha256 = Some(hex::encode(Sha256::digest(std::fs::read(&entries[1].dest).unwrap())));
+    entries[0].approx_bytes = first_data.len() as u64;
+    entries[1].approx_bytes = std::fs::metadata(&entries[1].dest).unwrap().len();
+    entries.insert(1, registry::FileEntry {
+        url: "fixture://second-shard".into(), dest: second.clone(),
+        sha256: Some(hex::encode(Sha256::digest(data))), approx_bytes: data.len() as u64,
+    });
+    let mut corrupt_shard = entries.clone();
+    corrupt_shard[1].sha256 = Some("0".repeat(64));
+    assert!(verify_files("fixture", "fixture", corrupt_shard, &|| false).is_err());
+    let model = verify(entries, scheduler()).await.unwrap();
+    let (first, projector) = model.paths();
+    assert_eq!(first, &std::fs::canonicalize(root.join("model-00001-of-00002.gguf")).unwrap());
+    assert_eq!(projector, &std::fs::canonicalize(root.join("mmproj.gguf")).unwrap());
+
+    let mut incomplete = files(&root);
+    incomplete[0].dest = root.join("missing-shard.gguf");
+    incomplete[0].sha256 = Some(hex::encode(Sha256::digest(b"missing")));
+    assert!(verify_files("fixture", "fixture", incomplete, &|| false).is_err());
+}
 #[fileid_rt::test]
 async fn model_provenance_pin_mismatch_is_typed_and_never_fallback_permission() {
     let root = root();

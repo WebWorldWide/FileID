@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="pearl" x1=".36" y1="0" x2=".68" y2="1">
+      <stop stop-color="white" />
+      <stop offset=".48" stop-color="#f7f9ff" />
+      <stop offset=".86" stop-color="#d3daea" />
+      <stop offset="1" stop-color="#acb2c5" />
+    </linearGradient>
+    <linearGradient id="sheen" x1=".04" y1=".28" x2=".91" y2=".81">
+      <stop stop-color="#ffe264" />
+      <stop offset=".18" stop-color="#fff6b8" />
+      <stop offset=".36" stop-color="#a3f7d0" />
+      <stop offset=".57" stop-color="#9ad4ff" />
+      <stop offset=".77" stop-color="#bca2ff" />
+      <stop offset="1" stop-color="#ffbddf" />
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fff" />
+      <stop offset="1" stop-color="#fff" stop-opacity=".1" />
+    </linearGradient>
+    <radialGradient id="glass" cx=".28" cy=".16" r=".88">
+      <stop stop-color="#555964" />
+      <stop offset=".66" stop-color="#0a0a0a" />
+      <stop offset="1" stop-color="#282735" />
+    </radialGradient>
+  </defs>
+  <g fill="url(#pearl)" stroke-linecap="round" stroke-linejoin="round">
+    <g id="moments">
+      <path d="m20 20 8.5 8.5" stroke="url(#pearl)" stroke-width="5.2" />
+      <circle cx="13.4" cy="13.4" r="11.8" fill="url(#sheen)" stroke="url(#rim)" />
+      <circle cx="13.4" cy="13.4" r="8.7" fill="url(#glass)" />
+      <path d="M11 8.8q0-1 1-.4l6.3 4.3q1 .7 0 1.4L12 18.4q-1 .6-1-.4Z" />
+    </g>
+  </g>
+</svg>

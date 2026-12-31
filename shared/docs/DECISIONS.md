@@ -6344,3 +6344,12 @@ Owner decision: no Win2D and no unused WebView2 in the Windows app.
 - Controls run before and after the flows with the same profile: curl to example.com must be denied and logged, curl to an IP under the tripwire must die, curl through the proxy must be recorded, and the engine's own model download without the proxy must be stopped. A failed control exits 2, so a profile that is not enforced cannot pass.
 
 **Not in CI.** It needs release builds of the engine, CLI and TUI, and the report-loss behaviour above was measured only on this Mac; whether `sandbox-exec` and `log show` behave the same on GitHub's macOS runners was not checked (no push from this session). The engine-only, no-models variant (`--engine <fileidd> --library <synthetic>` without `--cli/--tui/--models`) is the candidate for `macos.yml` once one hosted run shows the controls pass there.
+
+
+## 2026-12-31 — Windows icon, runtime selection and local QA
+
+Build all Windows icon surfaces from the original full-color 1024-pixel FileID app mark. The multi-resolution ICO and unplated Store tiles share frame sizes and pixels. Keep navigation SVGs and font notices in the native payload. The design preview stays outside the package.
+
+The pinned Vulkan runtime uses a small launcher. Admit it only with its host-compatible implementation in the same directory. On hybrid Windows systems prefer a unique name match with the discrete DXGI adapter. A memory-only comparison selected an integrated adapter advertising shared system RAM. Preserve the CPU override. Use a 16K context for the pinned Granite Vision 3.3 2B variant only, with 1 GiB additional admission headroom. One synthetic image consumed 11,215 prompt tokens. Completion and quality are separate measurements.
+
+The local planner reads a snapshot of engine availability via listModels and a disposable database. The user selects models deliberately. Keep measured results separate by batch and hardware. Test original media only with read-only operations, with generated catalogs, caches and models on a different volume.

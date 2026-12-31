@@ -29,10 +29,16 @@
             <StackPanel Spacing="18">
 
                 <StackPanel Spacing="6">
-                    <TextBlock Text="Welcome to FileID"
-                               Style="{StaticResource TitleLargeTextBlockStyle}"
-                               AutomationProperties.HeadingLevel="Level1" />
-                    <TextBlock Text="FileID sorts your files with AI that runs on this PC. The models download once from Hugging Face; after that, nothing leaves your PC."
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Image Source="ms-appx:///Assets/Logo/FileID-256.png"
+                               Width="48" Height="48" Stretch="Uniform"
+                               AutomationProperties.AccessibilityView="Raw" />
+                        <TextBlock Text="Welcome to FileID"
+                                   VerticalAlignment="Center"
+                                   Style="{StaticResource TitleLargeTextBlockStyle}"
+                                   AutomationProperties.HeadingLevel="Level1" />
+                    </StackPanel>
+                    <TextBlock Text="Choose the features you want. Models download from Hugging Face and run on this PC. Your files stay here."
                                Style="{StaticResource BodyTextBlockStyle}"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                TextWrapping="Wrap" />

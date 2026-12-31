@@ -11,6 +11,9 @@ try {
     $reader = [IO.StreamReader]::new($entry.Open())
     try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
     $identity = $manifest.Package.Identity
+    if ($archive.Entries.FullName -match '^FileID[^/]*\.pdb$') {
+        throw 'FileID debug symbols must stay outside the Store package.'
+    }
     if ($identity.Name -ne 'AdamNolle.FileID' -or
         $identity.Publisher -ne 'CN=B6BC6354-0217-4C63-8B82-7040B465A25E' -or
         $manifest.Package.Properties.PublisherDisplayName -ne 'Adam Nolle') {
@@ -23,7 +26,10 @@ try {
     foreach ($required in @('FileID.exe', 'FileIDEngine.exe', 'FileID.pri',
     'RuntimeBundles/llama.cpp/llama-server.exe',
     'RuntimeBundles/llama.cpp/llama-mtmd-cli.exe', 'RuntimeBundles/llama.cpp/LICENSE', 'Assets/StoreLogo.png', 'Assets/Square44x44Logo.png',
-    'Assets/Square150x150Logo.png', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt')) {
+        'Assets/Square150x150Logo.png', 'Assets/FileID.ico', 'Assets/Square44x44Logo.targetsize-256_altform-unplated.png',
+        'Assets/Fonts/Archivo-OFL.txt', 'Assets/Fonts/InstrumentSerif-OFL.txt',
+        'Assets/Fonts/Archivo-Variable.ttf', 'Assets/Fonts/InstrumentSerif-Regular.ttf',
+        'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt')) {
         if (-not $archive.GetEntry($required)) { throw "Package payload missing: $required" }
     }
     $pdfium = @($archive.Entries | Where-Object { $_.FullName -match '(^|/)pdfium\.dll$|^licenses/pdfium/' })
@@ -34,8 +40,20 @@ try {
     if ($unused.Count -gt 0) {
         throw "The package carries $($unused[0].FullName); FileID has no WebView and draws with Microsoft.UI.Composition."
     }
+    foreach ($mark in @('library','favorites','people','moments','describe','chat','takes','duplicates','organize','tools','settings')) {
+        if (-not $archive.GetEntry("Assets/Navigation/$mark.svg")) { throw "Missing navigation mark: $mark" }
+    }
     $expectedMachine = @{ 'x64' = 0x8664; 'arm64' = 0xAA64 }[[string]$identity.ProcessorArchitecture]
-    foreach ($binary in @('FileIDEngine.exe', 'RuntimeBundles/llama.cpp/llama-server.exe')) {
+    $server = 'RuntimeBundles/llama.cpp/llama-server.exe'
+    $binaries = @('FileIDEngine.exe', $server)
+    if ($archive.GetEntry($server).Length -lt 20000) {
+        $implementation = 'RuntimeBundles/llama.cpp/llama-server-impl.dll'
+        if ($archive.GetEntry($server).Length -lt 8192 -or $archive.GetEntry($implementation).Length -lt 20000) {
+            throw 'The llama-server launcher requires its matching implementation DLL.'
+        }
+        $binaries += $implementation
+    }
+    foreach ($binary in $binaries) {
         $stream = $archive.GetEntry($binary).Open()
         try {
             $header = [byte[]]::new(4096)

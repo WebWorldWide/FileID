@@ -172,7 +172,10 @@ pub(crate) fn build(role: Option<&str>, memory: Memory) -> Vec<ModelCatalogItem>
             continue;
         }
         let runnable = catalog::runnable(&entry.id).is_some();
-        let (fits, fits_now) = fits(&entry.format, entry.download_bytes, entry.estimated_resident_gb, memory);
+        let extra_mb = model_memory::extra_context_mb(&entry.id);
+        let requested = requested_mb(&entry.format, entry.download_bytes, entry.estimated_resident_gb).saturating_add(extra_mb);
+        let fits = model_memory::fits_budget(memory.total_mb, requested);
+        let fits_now = model_memory::fits_now(memory.total_mb, memory.available_mb, requested);
         items.push(ModelCatalogItem {
             id: entry.id.clone(),
             name: entry.name.clone(),
@@ -187,7 +190,7 @@ pub(crate) fn build(role: Option<&str>, memory: Memory) -> Vec<ModelCatalogItem>
             terms_accepted: None,
             parameters_billion: entry.parameters_billion,
             download_bytes: entry.download_bytes,
-            estimated_resident_gb: entry.estimated_resident_gb,
+            estimated_resident_gb: entry.estimated_resident_gb + extra_mb as f64 / 1024.0,
             tier: entry.tier.clone(),
             status: if measured.contains_key(&entry.id) { "verified".into() } else { entry.status.clone() },
             runnable,

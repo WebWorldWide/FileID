@@ -9,6 +9,31 @@ public sealed class InstallerContractTests
     private static readonly string RepoRoot = FindRepoRoot();
 
     [Fact]
+    public void WindowsIconHasMatchingUnplatedTilesAtEveryNativeSize()
+    {
+        var windows = PathInRepo("platforms", "windows");
+        Assert.Contains("FileID-AppIcon.png", File.ReadAllText(Path.Combine(windows, "build", "make-icon.ps1")));
+        var icon = File.ReadAllBytes(Path.Combine(windows, "src", "FileID.App", "Assets", "FileID.ico"));
+        int[] sizes = [16, 20, 24, 28, 30, 32, 36, 40, 44, 48, 60, 64, 72, 80, 96, 128, 256];
+        Assert.Equal(1, BitConverter.ToUInt16(icon, 2));
+        Assert.Equal(sizes.Length, BitConverter.ToUInt16(icon, 4));
+        for (var i = 0; i < sizes.Length; i++)
+        {
+            var size = sizes[i];
+            var entry = 6 + i * 16;
+            Assert.Equal(size % 256, icon[entry]);
+            Assert.Equal(size % 256, icon[entry + 1]);
+            Assert.Equal(32, BitConverter.ToUInt16(icon, entry + 6));
+            var length = BitConverter.ToInt32(icon, entry + 8);
+            var offset = BitConverter.ToInt32(icon, entry + 12);
+            var tile = File.ReadAllBytes(Path.Combine(windows, "store", "Assets", $"Square44x44Logo.targetsize-{size}_altform-unplated.png"));
+            Assert.Equal(size, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(tile.AsSpan(16, 4)));
+            Assert.Equal(size, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(tile.AsSpan(20, 4)));
+            Assert.True(icon.AsSpan(offset, length).SequenceEqual(tile), $"Incorrect {size}px icon");
+        }
+    }
+
+    [Fact]
     public void Msi_DoesNotAutoLaunchElevatedApp_AndUsesFileIdSupportUrl()
     {
         var product = XDocument.Load(PathInRepo("platforms", "windows", "installer", "FileID.Msi", "Product.wxs"));

@@ -8,9 +8,9 @@ use super::{registry, native_admission::{reserve_host, HostAdmissionError}};
 #[derive(Debug)]
 struct VerifiedArtifact { path: PathBuf, source: PathBuf, snapshot: std::fs::Metadata, sha256: String }
 #[derive(Debug)]
-pub(crate) struct VerifiedModel { model_kind: String, registry_id: String, artifacts: [VerifiedArtifact; 2] }
+pub(crate) struct VerifiedModel { model_kind: String, registry_id: String, artifacts: Vec<VerifiedArtifact> }
 impl VerifiedModel {
-    pub(crate) fn paths(&self) -> (&Path, &Path) { (&self.artifacts[0].path, &self.artifacts[1].path) }
+    pub(crate) fn paths(&self) -> (&Path, &Path) { (&self.artifacts[0].path, &self.artifacts[self.artifacts.len() - 1].path) }
     pub(crate) fn matches_kind(&self, kind: &str) -> bool {
         let stored = registry::vlm_dir_name(&self.model_kind);
         stored.is_some() && stored == registry::vlm_dir_name(kind)
@@ -31,7 +31,7 @@ impl VerifiedModel {
     }
     pub(crate) fn trace_verified_bytes(&self) {
         fileid_log::info!(model = %self.model_kind, registry = %self.registry_id,
-            weights_sha256 = %self.artifacts[0].sha256, projector_sha256 = %self.artifacts[1].sha256,
+            weights_shards = self.artifacts.len() - 1, projector_sha256 = %self.artifacts[self.artifacts.len() - 1].sha256,
             "Installed model bytes verified; no loader/provider acceptance implied");
     }
 }
@@ -93,10 +93,11 @@ fn verify_file(file: registry::FileEntry, cancelled: &dyn Fn() -> bool) -> Resul
     Ok(VerifiedArtifact { path, source: file.dest, snapshot: opened, sha256: expected })
 }
 pub(crate) fn verify_files(model_kind: &str, registry_id: &str, files: Vec<registry::FileEntry>, cancelled: &dyn Fn() -> bool) -> Result<VerifiedModel> {
-    if files.len() != 2 { bail!("Caption model requires pinned weights and projector"); }
-    let mut files = files.into_iter();
-    let artifacts = [verify_file(files.next().unwrap(), cancelled)?, verify_file(files.next().unwrap(), cancelled)?];
-    if artifacts[0].path == artifacts[1].path { bail!("Model weights and projector must be distinct files"); }
+    if files.len() < 2 { bail!("Caption model requires pinned weight shards and a projector"); }
+    let artifacts = files.into_iter().map(|file| verify_file(file, cancelled)).collect::<Result<Vec<_>>>()?;
+    let projector = artifacts.last().unwrap();
+    if artifacts[..artifacts.len() - 1].iter().any(|artifact| artifact.path == projector.path)
+        || artifacts.windows(2).any(|pair| pair[0].path == pair[1].path) { bail!("Model weights and projector must be distinct files"); }
     Ok(VerifiedModel { model_kind: model_kind.into(), registry_id: registry_id.into(), artifacts })
 }
 

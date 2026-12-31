@@ -16,7 +16,7 @@ namespace FileID.Views.Sidebar;
 
 public sealed partial class SidebarTabList : UserControl
 {
-    private sealed record PageRow(SidebarTab Tab, Button Button, FontIcon Icon, TextBlock Label, TextBlock Badge);
+    private sealed record PageRow(SidebarTab Tab, Button Button, TextBlock Label, TextBlock Badge);
 
     private readonly Dictionary<string, PageRow> _rows = new();
     private readonly Dictionary<string, (Button Button, TextBlock Label)> _areaButtons = new();
@@ -121,18 +121,27 @@ public sealed partial class SidebarTabList : UserControl
     {
         foreach (var tab in SidebarTab.Order)
         {
-            var icon = new FontIcon
+            var mark = tab.Id switch
             {
-                FontFamily = new FontFamily("Segoe Fluent Icons"),
-                Glyph = tab.IconGlyph,
-                FontSize = 13,
-                Width = 18,
-                VerticalAlignment = VerticalAlignment.Center,
+                "cleanup" => "duplicates",
+                "deepanalyze" => "describe",
+                "restructure" => "organize",
+                _ => tab.Id,
             };
+            var icon = new Image
+            {
+                Source = new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource(new Uri($"ms-appx:///Assets/Navigation/{mark}.svg")),
+                Width = 24,
+                Height = 24,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+            };
+            AutomationProperties.SetAccessibilityView(icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
             var label = new TextBlock
             {
                 Text = tab.Label,
-                FontSize = 13.5,
+                FontSize = 15,
+                FontWeight = Microsoft.UI.Text.FontWeights.Medium,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -149,7 +158,7 @@ public sealed partial class SidebarTabList : UserControl
                 badge.FontFamily = _bodyFont;
             }
 
-            var content = new Grid { ColumnSpacing = 10 };
+            var content = new Grid { ColumnSpacing = 12 };
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -172,7 +181,7 @@ public sealed partial class SidebarTabList : UserControl
             var target = tab;
             button.Click += (_, _) => DebugLog.SafeRun("SidebarTabList.RowClick", () => AppViewModel.Instance.ActiveTab = target);
 
-            _rows[tab.Id] = new PageRow(tab, button, icon, label, badge);
+            _rows[tab.Id] = new PageRow(tab, button, label, badge);
             ButtonsHost.Children.Add(button);
         }
     }
@@ -253,7 +262,6 @@ public sealed partial class SidebarTabList : UserControl
         {
             bool selected = vm.ActiveTab.Id == row.Tab.Id;
             row.Button.Background = selected ? _navSelected : _transparent;
-            row.Icon.Foreground = selected ? _gold : _text2;
             row.Label.Foreground = selected ? _gold : _text1;
             row.Label.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
             AutomationProperties.SetItemStatus(row.Button, selected ? "Selected" : string.Empty);

@@ -72,10 +72,14 @@
          no external symbol server. -->
     <DebugType>portable</DebugType>
     <DebugSymbols>true</DebugSymbols>
+    <CopyOutputSymbolsToPublishDirectory Condition="'$(Configuration)' == 'Release'">false</CopyOutputSymbolsToPublishDirectory>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
 
     <!-- Build determinism. -->
     <Deterministic>true</Deterministic>
+    <!-- Keep portable symbols, but strip the local checkout from CodeView PDB paths
+         in release binaries, including local builds outside GitHub Actions. -->
+    <PathMap Condition="'$(Configuration)' == 'Release' and '$(PathMap)' == ''">$(MSBuildThisFileDirectory)=/_/platforms/windows/</PathMap>
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
     <!-- After ContinuousIntegrationBuild: MSBuild reads properties in order, so above it this was never true. -->
     <RestoreLockedMode Condition="'$(ContinuousIntegrationBuild)' == 'true'">true</RestoreLockedMode>

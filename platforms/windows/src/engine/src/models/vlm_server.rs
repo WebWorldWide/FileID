@@ -161,7 +161,7 @@ impl VlmServer {
             .arg("-ngl")
             .arg(if forced_cpu { "0".to_owned() } else { gpu_layers.unwrap_or_else(|| "99".to_owned()) })
             .arg("-c")
-            .arg("4096");
+            .arg(crate::util::model_memory::context_tokens(gguf).to_string());
         for pair in tuned.iter().flat_map(|args| args.chunks(2)).filter(|pair| pair[0] != "-ngl") {
             cmd.arg(&pair[0]).arg(&pair[1]);
         }

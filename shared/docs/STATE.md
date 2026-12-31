@@ -1,5 +1,9 @@
 # FileID — State
 
+## 2026-12-31 — Windows x64 local acceptance and model lab
+
+[Windows receipts](WINDOWS_BASELINE.md) cover the native striped icon, shared navigation assets, runtime and hybrid GPU fixes, model fit display, split GGUF handling, scratch scans and unsigned x64 package. The local dashboard now reads engine installation status and displays the latest recorded test for installed variants. See the [dependency inventory](DEPENDENCY-INVENTORY.md) for target graphs and the distinction between resolution and shipped binaries. Windows release conformance passed 100 cases including a real GGUF description, with five known exclusions and 60 skips. Distribution and cross-platform acceptance are still open.
+
 ## 2026-12-31 — Browser facelift, production tracker and Windows handoff
 
 [Resume on Windows](../../design-preview/WINDOWS_HANDOFF.md). The [design language](DESIGN_LANGUAGE.md), browser previews and [production plan](../../design-preview/production.html) are based on the main tree at `f1b24adc7`. The 58-task plan starts pending with three evidence-backed entries. FileID's existing GGUF vision benchmark can consume eligible installed models through the local bridge. No real benchmark results were seeded. Native code, build scripts and release artifacts are unchanged.

@@ -83,7 +83,7 @@ In progress / not done: butler restructure P2–P4 (VLM group naming, confidence
 - **Default to no comments** — only a non-obvious *why* (workaround, invariant, perf pitfall).
 - **Sync mirrors for cancellation.** Hot loops check `AtomicBool::load(Relaxed)` instead of `await`-ing the coordinator (no per-file actor hop).
 - **Single-writer DB.** The engine owns the only writer connection; reads fan out via fresh read-only connections.
-- **Migrations are append-only**, tracked in `grdb_migrations` so catalogs the old Swift engine wrote still open — never edit a committed migration; add `vN+1`.
+- **Migrations are append-only**. The shared engine tracks schema versions in the legacy `grdb_migrations` table name (GRDB itself is not a dependency); this keeps older catalogs readable. Never edit a committed migration; add `vN+1`.
 
 ## Conventions — WinUI 3 app
 

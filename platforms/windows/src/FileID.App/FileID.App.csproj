@@ -21,7 +21,7 @@
     <!-- Multi-resolution .ico (16/32/48/64/128/256) embedded in
          FileID.exe. Drives Explorer, taskbar, Alt-Tab, Add/Remove
          Programs, and the WiX MSI Icon element. Generated via
-         build/make-icon.ps1 from shared/docs/assets/FileID-Windows.png. -->
+         build/make-icon.ps1 from shared/docs/assets/FileID-AppIcon.png. -->
     <ApplicationIcon>Assets\FileID.ico</ApplicationIcon>
 
     <UseWinUI>true</UseWinUI>
@@ -101,13 +101,16 @@
        Assets\Logo\*.png ship alongside the .exe so XAML <Image> with
        Source="ms-appx:///Assets/Logo/FileID-96.png" resolves at runtime. -->
   <ItemGroup>
+    <Content Include="..\..\..\..\shared\assets\navigation\*.svg" Link="Assets\Navigation\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="Assets\FileID.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Assets\Logo\*.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="Assets\Fonts\*.ttf">
+    <Content Include="Assets\Fonts\*.ttf;Assets\Fonts\*-OFL.txt">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

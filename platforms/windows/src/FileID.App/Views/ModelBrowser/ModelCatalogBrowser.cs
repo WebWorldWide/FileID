@@ -211,7 +211,7 @@ internal sealed class ModelCatalogBrowser : UserControl
             else
             {
                 use.IsEnabled = false;
-                ToolTipService.SetToolTip(use, model.Fits ? "Download this model first" : "Too big for this PC's memory");
+                ToolTipService.SetToolTip(use, ModelCatalogPresentation.FitNote(model) ?? "Download this model first");
             }
             actions.Children.Add(use);
         }

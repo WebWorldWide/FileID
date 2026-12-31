@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="pearl" x1=".36" y1="0" x2=".68" y2="1">
+      <stop stop-color="white" />
+      <stop offset=".48" stop-color="#f7f9ff" />
+      <stop offset=".86" stop-color="#d3daea" />
+      <stop offset="1" stop-color="#acb2c5" />
+    </linearGradient>
+    <linearGradient id="sheen" x1=".04" y1=".28" x2=".91" y2=".81">
+      <stop stop-color="#ffe264" />
+      <stop offset=".18" stop-color="#fff6b8" />
+      <stop offset=".36" stop-color="#a3f7d0" />
+      <stop offset=".57" stop-color="#9ad4ff" />
+      <stop offset=".77" stop-color="#bca2ff" />
+      <stop offset="1" stop-color="#ffbddf" />
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fff" />
+      <stop offset="1" stop-color="#fff" stop-opacity=".1" />
+    </linearGradient>
+    <radialGradient id="glass" cx=".28" cy=".16" r=".88">
+      <stop stop-color="#555964" />
+      <stop offset=".66" stop-color="#0a0a0a" />
+      <stop offset="1" stop-color="#282735" />
+    </radialGradient>
+  </defs>
+  <g fill="url(#pearl)" stroke-linecap="round" stroke-linejoin="round">
+    <g id="people">
+      <g fill="url(#sheen)">
+        <circle cx="22.3" cy="10" r="5.5" />
+        <path d="M15.5 26v-8Q30 13 31 24q0 2-3 2Z" />
+      </g>
+      <g stroke="#101010" stroke-width="1.7">
+        <circle cx="11.5" cy="9.2" r="7" />
+        <path d="M1 26c0-12.9 21-12.9 21 0q0 3-4 3H5q-4 0-4-3Z" />
+      </g>
+    </g>
+  </g>
+</svg>

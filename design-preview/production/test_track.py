@@ -73,6 +73,33 @@ class ProductionPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "revision"):
             track.bench(plan, track.__file__)
 
+    def test_inventory_limits_records_to_shared_vision_variants(self):
+        track.update("approve", note="Local test")
+        candidate = next(m for m in track.catalog() if m["runnable"])
+        item = dict(id=candidate["id"], format="gguf", role="vision", installed=True,
+                    runnable=True, fits=True, fitsNow=False, estimatedResidentGB=1.2,
+                    benchmark={"private": "unrelated"})
+        track.record_inventory([item, dict(item, id="other")])
+        snapshot = track.read()["inventory"]["variants"]
+        self.assertEqual(list(snapshot), [candidate["id"]])
+        self.assertEqual(snapshot[candidate["id"]]["revision"], candidate["revision"])
+        self.assertFalse(snapshot[candidate["id"]]["fitsNow"])
+        self.assertNotIn("benchmark", snapshot[candidate["id"]])
+        track.update("pause", note="Stop")
+        with self.assertRaisesRegex(ValueError, "paused"):
+            track.record_inventory([])
+        self.assertEqual(track.read()["inventory"]["variants"], snapshot)
+
+    def test_timeout_does_not_record_runner_path(self):
+        track.update("approve", note="Local test")
+        model = next(m for m in track.catalog() if m["runnable"] and "windows" in m["platforms"])
+        plan = self.root / "tests.json"
+        plan.write_text(json.dumps({"suite": "fileid-vision-v1", "models": [model]}))
+        timeout = subprocess.TimeoutExpired(["private-path", model["id"]], 1800)
+        with patch("track.sys.platform", "win32"), patch("track.subprocess.run", side_effect=timeout):
+            self.assertEqual(track.bench(plan, track.__file__), 1)
+        self.assertNotIn("private-path", json.dumps(track.read()))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,10 +7,18 @@ struct AbandonedValidation(Arc<AtomicBool>);
 impl Drop for AbandonedValidation { fn drop(&mut self) { self.0.store(true, Ordering::Relaxed); } }
 
 pub(crate) fn validate_binary(path: &Path) -> Result<PathBuf> {
+    validate_component(path, true)
+}
+
+fn validate_component(path: &Path, allow_launcher: bool) -> Result<PathBuf> {
     if !path.is_absolute() { bail!("Installed runtime path must be absolute"); }
     let path = std::fs::canonicalize(path).context("resolve installed native runtime")?;
     let meta = std::fs::metadata(&path).context("stat installed native runtime")?;
-    if !meta.is_file() || !(20_000..=200_000_000).contains(&meta.len()) { bail!("Native runtime has invalid file size/type"); }
+    // The pinned Windows b12774 server delegates to a sibling DLL via a 10 KiB launcher.
+    let launcher = cfg!(windows) && allow_launcher && meta.len() < 20_000
+        && path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("llama-server.exe"));
+    let minimum = if launcher { 8192 } else { 20_000 };
+    if !meta.is_file() || !(minimum..=200_000_000).contains(&meta.len()) { bail!("Native runtime has invalid file size/type"); }
     let mut file = std::fs::File::open(&path)?; let mut header = [0; 64]; file.read_exact(&mut header)?;
     #[cfg(windows)] {
         use std::io::{Seek, SeekFrom};
@@ -32,6 +40,11 @@ pub(crate) fn validate_binary(path: &Path) -> Result<PathBuf> {
     #[cfg(unix)] {
         use std::os::unix::fs::PermissionsExt;
         if meta.permissions().mode() & 0o111 == 0 { bail!("Native runtime is not executable"); }
+    }
+    if launcher {
+        let sibling = path.with_file_name("llama-server-impl.dll");
+        let resolved = validate_component(&sibling, false).context("validate llama-server implementation")?;
+        if resolved.parent() != path.parent() { bail!("Native runtime implementation is outside its bundle"); }
     }
     Ok(path)
 }

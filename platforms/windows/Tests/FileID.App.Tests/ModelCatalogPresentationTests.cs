@@ -111,6 +111,22 @@ public sealed class ModelCatalogPresentationTests
     }
 
     [Fact]
+    public void ShowVariantsAndGateActionsOnCurrentEngineFit()
+    {
+        var ready = Model("a", true, "verified", 4, null, installed: true) with { Quantization = "Q4_K_M" };
+        Assert.Contains("GGUF Q4_K_M", ModelCatalogPresentation.Summary(ready));
+        Assert.Contains("fits now", ModelCatalogPresentation.Summary(ready));
+        Assert.Single(ModelCatalogPresentation.Filter([ready], new ModelCatalogFilter(Query: "q4_k")));
+        var busy = ready with { FitsNow = false };
+        Assert.False(ModelCatalogPresentation.CanBenchmark(busy));
+        Assert.False(ModelCatalogPresentation.CanUseForDescribeFiles(busy));
+        Assert.Contains("Refresh", ModelCatalogPresentation.FitNote(busy));
+        Assert.False(ModelCatalogPresentation.CanBenchmark(ready with { Role = "text" }));
+        Assert.False(ModelCatalogPresentation.CanInstall(ready with { Installed = false, Fits = false }));
+        Assert.Contains("cannot run", ModelCatalogPresentation.FitNote(ready with { Runnable = false }));
+    }
+
+    [Fact]
     public void BenchmarkCommandsRoundTripWithTheirCorrelationID()
     {
         var json = IpcCoder.Encode(new IpcCommand("envelope", new BenchmarkModelCommand("bench-1", "smolvlm_256m_instruct_gguf_q8_0", true)));

@@ -184,15 +184,15 @@ public sealed partial class TitleBar : UserControl
     private void SyncPageButtons()
     {
         var id = AppViewModel.Instance.ActiveTab.Id;
-        StylePageButton(ChatButton, ChatGlyph, id == SidebarTab.Chat.Id);
-        StylePageButton(SettingsButton, SettingsGlyph, id == SidebarTab.Settings.Id);
+        StylePageButton(ChatButton, id == SidebarTab.Chat.Id);
+        StylePageButton(SettingsButton, id == SidebarTab.Settings.Id);
     }
 
-    private void StylePageButton(Button button, FontIcon glyph, bool selected)
+    private void StylePageButton(Button button, bool selected)
     {
         button.Background = selected ? _chipSelected : _controlFill;
         button.BorderBrush = selected ? _gold : _controlBorder;
-        glyph.Foreground = selected ? _gold : _text2;
+        AutomationProperties.SetItemStatus(button, selected ? "Selected" : string.Empty);
     }
 
     private void SyncActivity()

@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -108,6 +109,58 @@ def update(action, task="", status="", note="", by="Codex", evidence=""):
         log(state, task, status, note, by, evidence)
 
 
+def inventory(engine):
+    """Ask a local engine about installed vision variants without opening the user's catalog."""
+    if read()["mode"] != "active":
+        raise ValueError("Wait for approval before refreshing model availability.")
+    binary = Path(engine).resolve(strict=True)
+    request = uuid.uuid4().hex
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(os.environ, FILEID_DB=str(Path(tmp) / "inventory.sqlite"))
+        with subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env) as process:
+            timer = threading.Timer(60, process.kill)
+            timer.start()
+            try:
+                for line in process.stdout:
+                    payload = json.loads(line)["payload"]
+                    if "ready" in payload:
+                        command = {"listModels": {"requestID": request, "role": "vision"}}
+                        print(json.dumps({"id": request, "payload": command}), file=process.stdin, flush=True)
+                    reply = payload.get("modelCatalog", {}).get("_0", {})
+                    if reply.get("requestID") == request:
+                        print('{"id":"stop","payload":{"shutdown":{}}}', file=process.stdin, flush=True)
+                        process.communicate(timeout=15)
+                        if process.returncode:
+                            raise ValueError("Engine shutdown failed during inventory.")
+                        return record_inventory(reply["models"])
+                raise ValueError("Engine ended before returning the model catalog.")
+            finally:
+                timer.cancel()
+                if process.poll() is None:
+                    process.kill()
+
+
+def record_inventory(items):
+    known = {m["id"]: m for m in catalog() if m["runnable"]}
+    variants = {}
+    for item in items:
+        key = item["id"]
+        if key not in known or item["format"] != "gguf" or item["role"] != "vision":
+            continue
+        variants[key] = {field: item[field] for field in
+                         ("installed", "fits", "fitsNow", "runnable", "estimatedResidentGB")}
+        variants[key]["revision"] = known[key]["revision"]
+    installed = sum(1 for item in variants.values() if item["installed"])
+    with change() as state:
+        if state["mode"] != "active":
+            raise ValueError("Plan paused during inventory.")
+        state["inventory"] = dict(variants=variants, host=sys.platform,
+                                  at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
+        log(state, "", "test", f"Engine found {installed} installed GGUF vision variants", "Model lab")
+    print(f"{installed} installed vision variants among {len(variants)} matching catalog entries")
+
+
 def bench(plan, runner):
     if read()["mode"] != "active":
         raise ValueError("Wait for approval before running tests.")
@@ -135,7 +188,7 @@ def bench(plan, runner):
                 return 1
             log(state, "", "test", f"Testing {index} of {len(queue)} · {key}", "Model lab")
         try:
-            result = subprocess.run([str(binary), key], stdout=subprocess.PIPE, text=True, timeout=1800)
+            result = subprocess.run([str(binary), key], stdout=subprocess.PIPE, text=True, encoding="utf-8", timeout=1800)
             row = json.loads(result.stdout)
             if row.get("model") != key or result.returncode or not isinstance(row.get("benchmark"), dict):
                 raise ValueError("Model unavailable or benchmark failed. Check installation and runtime.")
@@ -144,7 +197,10 @@ def bench(plan, runner):
                 raise ValueError("Incomplete benchmark output.")
             json.dumps(metrics, allow_nan=False)
             row = dict(model=key, benchmark=metrics)
-        except (ValueError, OSError, subprocess.TimeoutExpired, AttributeError) as error:
+        except (OSError, subprocess.TimeoutExpired):
+            failed += 1
+            row = dict(model=key, error="Runner unavailable or timed out. Check the local installation.")
+        except (ValueError, AttributeError) as error:
             failed += 1
             row = dict(model=key, error=str(error))
         except KeyboardInterrupt:
@@ -162,6 +218,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="action", required=True)
     subs.add_parser("catalog")
+    cmd = subs.add_parser("inventory")
+    cmd.add_argument("--engine", required=True, help="Trusted local FileIDEngine executable")
     for name in ("approve", "pause", "update"):
         cmd = subs.add_parser(name)
         if name == "update":
@@ -178,6 +236,8 @@ def main():
         models = catalog()
         (HERE / "catalog.js").write_text("window.catalog = " + json.dumps(models, ensure_ascii=False) + ";\n", encoding="utf-8")
         print(f"Indexed {len(models)} catalog entries")
+    elif args.action == "inventory":
+        return inventory(args.engine)
     elif args.action == "bench":
         return bench(args.plan, args.runner)
     else:

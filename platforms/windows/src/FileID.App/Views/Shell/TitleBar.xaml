@@ -31,6 +31,10 @@
                     Orientation="Horizontal"
                     Spacing="10"
                     VerticalAlignment="Center">
+            <Image Source="ms-appx:///Assets/Logo/FileID-96.png"
+                   Width="30" Height="30" Stretch="Uniform"
+                   IsHitTestVisible="False"
+                   AutomationProperties.AccessibilityView="Raw" />
             <Button x:Name="SidebarToggleButton"
                     Style="{StaticResource ShellButtonStyle}"
                     Width="26"
@@ -327,12 +331,9 @@
                     Click="OnChatClicked"
                     AutomationProperties.Name="Open Chat"
                     ToolTipService.ToolTip="Chat">
-                <FontIcon x:Name="ChatGlyph"
-                          FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                          Glyph="&#xE8F2;"
-                          FontSize="13"
-                          Foreground="{ThemeResource Text2Brush}"
-                          AutomationProperties.AccessibilityView="Raw" />
+                <Image Source="ms-appx:///Assets/Navigation/chat.svg"
+                       Width="20" Height="20" IsHitTestVisible="False"
+                       AutomationProperties.AccessibilityView="Raw" />
             </Button>
 
             <Button x:Name="SettingsButton"
@@ -340,12 +341,9 @@
                     Click="OnSettingsClicked"
                     AutomationProperties.Name="Settings"
                     ToolTipService.ToolTip="Settings (Ctrl+,)">
-                <FontIcon x:Name="SettingsGlyph"
-                          FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                          Glyph="&#xE713;"
-                          FontSize="13"
-                          Foreground="{ThemeResource Text2Brush}"
-                          AutomationProperties.AccessibilityView="Raw" />
+                <Image Source="ms-appx:///Assets/Navigation/settings.svg"
+                       Width="20" Height="20" IsHitTestVisible="False"
+                       AutomationProperties.AccessibilityView="Raw" />
             </Button>
         </StackPanel>
 

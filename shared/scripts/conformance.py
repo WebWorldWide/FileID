@@ -853,12 +853,13 @@ def stage_model(ctx, source):
         target = ctx.state / "Models/vlm" / f"catalog-{ctx.case['model']['gguf']}"
         target.mkdir(parents=True)
         for name in ("model.gguf", "mmproj.gguf"):
-            if subprocess.run(["cp", "-c", str(source / name), str(target / name)], capture_output=True, check=False).returncode != 0:
+            # Only macOS supports the APFS clone flag. Windows need not have a cp binary.
+            if sys.platform != "darwin" or subprocess.run(["cp", "-c", str(source / name), str(target / name)], capture_output=True, check=False).returncode != 0:
                 shutil.copyfile(source / name, target / name)
         return
     target = ctx.state.parent / "hf/models" / ctx.case["model"]["repo"]
     target.parent.mkdir(parents=True)
-    if subprocess.run(["cp", "-cR", str(source), str(target)], capture_output=True, check=False).returncode != 0:
+    if sys.platform != "darwin" or subprocess.run(["cp", "-cR", str(source), str(target)], capture_output=True, check=False).returncode != 0:
         shutil.rmtree(target, ignore_errors=True)
         shutil.copytree(source, target)
     ctx.extra_env["FILEID_HF_CACHE_ROOT"] = str(ctx.state.parent / "hf")

@@ -110,10 +110,65 @@ fn valid(entry: &CatalogEntry) -> bool {
         && entry.files.iter().all(|file| {
             file.sha256.as_deref().is_some_and(|sha| sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
                 && file.url.starts_with(&format!("https://huggingface.co/{}/resolve/{}/", entry.repo, entry.revision))
-                && !file.path.contains("..")
+                && safe_file_path(&file.path)
         });
     let revision_ok = entry.revision.len() == 40 && entry.revision.bytes().all(|b| b.is_ascii_hexdigit());
-    id_ok && license_ok && files_ok && revision_ok
+    id_ok && license_ok && files_ok && revision_ok && valid_gguf_bundle(entry)
+}
+
+fn safe_file_path(path: &str) -> bool {
+    !path.is_empty() && !path.starts_with('/') && !path.contains('\\')
+        && path.split('/').all(|part| {
+            !part.is_empty() && part != "." && part != ".." && !part.ends_with('.') && !part.ends_with(' ')
+                && !part.bytes().any(|byte| byte < 0x20 || b"<>:\"|?*".contains(&byte))
+        })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ModelLayout { Single, Sharded { count: u32 } }
+
+fn model_layout(files: &[CatalogFile]) -> Option<ModelLayout> {
+    let models: Vec<_> = files.iter().filter(|file| file.role == "model").collect();
+    let projectors: Vec<_> = files.iter().filter(|file| file.role == "projector").collect();
+    if projectors.len() != 1 || models.is_empty() || files.len() != models.len() + 1 { return None; }
+    if models.len() == 1 {
+        let name = models[0].path.rsplit('/').next()?;
+        let shard = name.contains("-of-");
+        let is_gguf = std::path::Path::new(name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"));
+        return (is_gguf && !shard).then_some(ModelLayout::Single);
+    }
+    let mut count = None;
+    let mut shard_stem: Option<(String, String)> = None;
+    let mut indices = Vec::with_capacity(models.len());
+    for file in models {
+        let name = file.path.rsplit('/').next()?;
+        let (prefix, index, total) = shard_parts(name)?;
+        let parent = file.path.rsplit_once('/').map_or("", |(parent, _)| parent);
+        if shard_stem.as_ref().is_some_and(|(prior_parent, prior_prefix)| prior_parent != parent || prior_prefix != &prefix) { return None; }
+        shard_stem.get_or_insert_with(|| (parent.to_owned(), prefix));
+        if total < 2 || index == 0 || index > total || count.is_some_and(|prior| prior != total) { return None; }
+        count = Some(total);
+        indices.push(index);
+    }
+    indices.sort_unstable();
+    (count == Some(models_len_to_u32(indices.len())?) && indices.iter().copied().eq(1..=count?))
+        .then_some(ModelLayout::Sharded { count: count? })
+}
+
+fn shard_parts(name: &str) -> Option<(String, u32, u32)> {
+    let stem = name.strip_suffix(".gguf")?;
+    let (prefix_index, total) = stem.rsplit_once("-of-")?;
+    let (prefix, index) = prefix_index.rsplit_once('-')?;
+    if prefix.is_empty() || index.len() != 5 || total.len() != 5
+        || !index.bytes().all(|b| b.is_ascii_digit()) || !total.bytes().all(|b| b.is_ascii_digit()) { return None; }
+    Some((prefix.to_owned(), index.parse().ok()?, total.parse().ok()?))
+}
+
+fn models_len_to_u32(len: usize) -> Option<u32> { u32::try_from(len).ok() }
+
+fn valid_gguf_bundle(entry: &CatalogEntry) -> bool {
+    if entry.format != "gguf" || !matches!(entry.role.as_str(), "vision" | "speech") { return true; }
+    !entry.files.iter().any(|file| file.role == "projector") || model_layout(&entry.files).is_some()
 }
 
 pub fn entries() -> &'static [CatalogEntry] {
@@ -131,8 +186,7 @@ pub fn runnable(id: &str) -> Option<&'static CatalogEntry> {
         entry.format == "gguf"
             && matches!(entry.role.as_str(), "vision" | "speech")
             && entry.platforms.iter().any(|p| p == platform)
-            && entry.files.iter().any(|f| f.role == "model")
-            && entry.files.iter().any(|f| f.role == "projector")
+            && model_layout(&entry.files).is_some()
     })
 }
 

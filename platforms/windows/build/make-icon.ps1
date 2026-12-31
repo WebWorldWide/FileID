@@ -1,17 +1,14 @@
 ﻿# FileID -- icon asset generator.
 #
 # Asset pipeline:
-#   shared/docs/assets/FileID-Windows.png  (master, Windows-specific design)
+#   shared/docs/assets/FileID-AppIcon.png  (1024 px full-color master)
 #     |
 #     +--> platforms/windows/src/FileID.App/Assets/FileID.ico  (multi-res .ico)
 #     +--> platforms/windows/src/FileID.App/Assets/Logo/FileID-{16,96,256}.png
 #     +--> platforms/windows/store/Assets/Square44x44Logo.png, Square150x150Logo.png, StoreLogo.png
-#     +--> website/assets/app-icon.png
 #     +--> platforms/windows/installer/FileID.Bundle/theme/logo.png  (130x102 letterboxed)
 #
-# The master is FileID-Windows.png, not the macOS squircle FileID-AppIcon.png, so the .exe icon,
-# taskbar and Welcome hero look native on Windows.
-#
+# Preserve the original stripes, question mark and transparent corners.
 # Run once per master change; generated assets are committed. Re-running with an unchanged master
 # is a no-op (compares mtimes). Uses System.Drawing only.
 
@@ -24,11 +21,10 @@ Add-Type -AssemblyName System.Drawing
 
 $ScriptDir   = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot    = Resolve-Path (Join-Path $ScriptDir "..\..\..")
-$Master      = Join-Path $RepoRoot "shared\docs\assets\FileID-Windows.png"
+$Master      = Join-Path $RepoRoot "shared\docs\assets\FileID-AppIcon.png"
 $AssetsDir   = Join-Path $RepoRoot "platforms\windows\src\FileID.App\Assets"
 $LogoDir     = Join-Path $AssetsDir "Logo"
 $StoreAssetsDir = Join-Path $RepoRoot "platforms\windows\store\Assets"
-$WebsiteAssetsDir = Join-Path $RepoRoot "website\assets"
 $BundleTheme = Join-Path $RepoRoot "platforms\windows\installer\FileID.Bundle\theme"
 
 if (-not (Test-Path $Master)) {
@@ -39,7 +35,6 @@ if (-not (Test-Path $Master)) {
 New-Item -ItemType Directory -Force -Path $AssetsDir   | Out-Null
 New-Item -ItemType Directory -Force -Path $LogoDir     | Out-Null
 New-Item -ItemType Directory -Force -Path $StoreAssetsDir | Out-Null
-New-Item -ItemType Directory -Force -Path $WebsiteAssetsDir | Out-Null
 New-Item -ItemType Directory -Force -Path $BundleTheme | Out-Null
 
 $IcoOut         = Join-Path $AssetsDir "FileID.ico"
@@ -49,11 +44,15 @@ $Logo256        = Join-Path $LogoDir "FileID-256.png"
 $Store44        = Join-Path $StoreAssetsDir "Square44x44Logo.png"
 $Store150       = Join-Path $StoreAssetsDir "Square150x150Logo.png"
 $StoreLogo      = Join-Path $StoreAssetsDir "StoreLogo.png"
-$WebsiteIcon    = Join-Path $WebsiteAssetsDir "app-icon.png"
 $BundleLogo     = Join-Path $BundleTheme "logo.png"
 
-$masterMtime = (Get-Item $Master).LastWriteTimeUtc
-$outputs = @($IcoOut, $Logo16, $Logo96, $Logo256, $Store44, $Store150, $StoreLogo, $WebsiteIcon, $BundleLogo)
+$masterMtime = @((Get-Item $Master).LastWriteTimeUtc, (Get-Item $PSCommandPath).LastWriteTimeUtc) | Sort-Object -Descending | Select-Object -First 1
+$outputs = @($IcoOut, $Logo16, $Logo96, $Logo256, $Store44, $Store150, $StoreLogo, $BundleLogo)
+$targetSizes = @(16, 20, 24, 28, 30, 32, 36, 40, 44, 48, 60, 64, 72, 80, 96, 128, 256)
+$tiles = foreach ($size in $targetSizes) {
+    @{ Size = $size; Out = Join-Path $StoreAssetsDir "Square44x44Logo.targetsize-${size}_altform-unplated.png" }
+}
+$outputs += $tiles.Out
 $allUpToDate = $true
 foreach ($o in $outputs) {
     if (-not (Test-Path $o) -or (Get-Item $o).LastWriteTimeUtc -lt $masterMtime) {
@@ -102,12 +101,11 @@ try {
         } finally { $bmp.Dispose() }
     }
 
-Write-Host "Generating Store and website icons..." -ForegroundColor Cyan
+Write-Host "Generating Store icons..." -ForegroundColor Cyan
 foreach ($pair in @(
     @{ Size = 44; Out = $Store44 },
     @{ Size = 150; Out = $Store150 },
-    @{ Size = 50; Out = $StoreLogo },
-    @{ Size = 1024; Out = $WebsiteIcon }
+    @{ Size = 50; Out = $StoreLogo }
 )) {
     $bmp = Resize-To $pair.Size
     try {
@@ -115,6 +113,11 @@ foreach ($pair in @(
         Write-Host "  $($pair.Out)  ($($pair.Size)x$($pair.Size))" -ForegroundColor DarkGreen
     } finally { $bmp.Dispose() }
 }
+
+    foreach ($tile in $tiles) {
+        $bmp = Resize-To $tile.Size
+        try { Save-Png $bmp $tile.Out } finally { $bmp.Dispose() }
+    }
 
     Write-Host "Generating Burn theme logo (130x102 letterbox)..." -ForegroundColor Cyan
     $boxW = 130; $boxH = 102
@@ -140,7 +143,7 @@ foreach ($pair in @(
     # ICO format: 6-byte header, a 16-byte ICONDIRENTRY per image, then the image data.
     # Every size is PNG-encoded; Windows accepts PNG entries down to 16x16.
     Write-Host "Generating multi-resolution FileID.ico..." -ForegroundColor Cyan
-    $sizes = @(16, 32, 48, 64, 128, 256)
+    $sizes = $targetSizes
 
     $pngs = @{}
     foreach ($s in $sizes) {

@@ -90,17 +90,12 @@ pub fn find_weights(model_kind: &str) -> Option<(PathBuf, PathBuf)> {
     if let crate::models::registry::LookupResult::Found(model) =
         crate::models::registry::lookup_full(model_kind)
     {
-        let dest = |name: &str| {
-            model
-                .files
-                .iter()
-                .map(|f| f.dest.clone())
-                .find(|d| d.file_name().is_some_and(|n| n == name))
-        };
-        if let (Some(gguf), Some(mmproj)) = (dest("model.gguf"), dest("mmproj.gguf"))
-            && gguf.exists() && mmproj.exists() {
-                return Some((gguf, mmproj));
-            }
+        // The registry orders all shards before the projector. A partial set is not installed.
+        if !model.files.iter().all(|file| file.dest.is_file()) { return None; }
+        let weights = &model.files.first()?.dest;
+        let projector = &model.files.last()?.dest;
+        return (projector.file_name().is_some_and(|n| n == "mmproj.gguf") && weights != projector)
+            .then(|| (weights.clone(), projector.clone()));
     }
     // Unregistered kinds (or callers passing a literal dir name) keep the
     // direct-layout fallback.
@@ -165,7 +160,7 @@ pub async fn caption(
     Ok(CaptionResult { text })
 }
 
-// ── Discrete-GPU selection ── on hybrid iGPU+dGPU systems the Vulkan backend can default to the iGPU, so the runner is probed once with `--list-devices` and `--device VulkanN` is passed when a device has ≥2 GiB more VRAM.
+// ── Discrete-GPU selection ── on hybrid iGPU+dGPU systems the Vulkan backend can default to the iGPU, so the runner is probed once with `--list-devices` and matched to the primary DXGI adapter on Windows.
 // Unsupported clean probes select no flag; admission, cap, timeout and cleanup failures terminate startup. CUDA builds list "CUDAn" lines, so this is a no-op there. The probe uses the same binary that runs inference, so a parseable list also proves `--device` support.
 
 /// Best-effort discrete-GPU device name (e.g. `"Vulkan0"`) for `--device`,
@@ -193,15 +188,14 @@ async fn probe_discrete_gpu_device(binary: &std::path::Path, cancel: &Arc<std::s
     if !output.status.success() { return Ok(None); }
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
-    Ok(parse_best_vulkan_device(&text))
+    let preferred = super::runtime::RuntimeProbe::detect().adapter_name;
+    Ok(parse_best_vulkan_device(&text, preferred.as_deref()))
 }
 
-/// Parse `--list-devices` output for `"VulkanN: <name> (<vram> MiB, …)"` lines
-/// and return the device with the most VRAM — but only when it beats the
-/// runner-up by ≥2 GiB (a clear discrete-vs-integrated split). Returns None for
-/// <2 Vulkan devices or an ambiguous spread so we never pin the wrong adapter.
-fn parse_best_vulkan_device(text: &str) -> Option<String> {
-    let mut devices: Vec<(String, u64)> = Vec::new();
+// Integrated Vulkan adapters can report shared system memory as VRAM. Windows DXGI
+// ranks dedicated memory instead. Only pin by name if it identifies a unique device.
+fn parse_best_vulkan_device(text: &str, preferred: Option<&str>) -> Option<String> {
+    let mut devices: Vec<(String, u64, bool)> = Vec::new();
     for line in text.lines() {
         let l = line.trim();
         let Some(colon) = l.find(':') else { continue };
@@ -223,15 +217,21 @@ fn parse_best_vulkan_device(text: &str) -> Option<String> {
             }
         });
         if let Some(v) = vram {
-            devices.push((name.to_string(), v));
+            let description = l[colon + 1..].rsplit_once(" (").map(|(label, _)| label.trim());
+            let matched = preferred.zip(description).is_some_and(|(a, b)| !a.is_empty() && a.eq_ignore_ascii_case(b));
+            devices.push((name.to_string(), v, matched));
         }
     }
     if devices.len() < 2 {
         return None;
     }
+    let mut matches = devices.iter().filter(|d| d.2);
+    if let Some(device) = matches.next() {
+        return matches.next().is_none().then(|| device.0.clone());
+    }
     devices.sort_by_key(|d| std::cmp::Reverse(d.1));
-    let (best_name, best_vram) = &devices[0];
-    let (_, second_vram) = &devices[1];
+    let (best_name, best_vram, _) = &devices[0];
+    let (_, second_vram, _) = &devices[1];
     if best_vram.saturating_sub(*second_vram) >= 2048 {
         Some(best_name.clone())
     } else {
@@ -257,20 +257,29 @@ mod tests {
         let out = "Available devices:\n  \
             Vulkan0: NVIDIA GeForce RTX 4070 (8188 MiB, 7900 MiB free)\n  \
             Vulkan1: Intel(R) Iris(R) Xe Graphics (128 MiB, 64 MiB free)\n";
-        assert_eq!(parse_best_vulkan_device(out).as_deref(), Some("Vulkan0"));
+        assert_eq!(parse_best_vulkan_device(out, None).as_deref(), Some("Vulkan0"));
+    }
+
+    #[test]
+    fn dxgi_beats_shared_memory_and_ambiguous_names_are_not_pinned() {
+        let out = "Vulkan0: NVIDIA GeForce RTX 5080 (15977 MiB, 15209 MiB free)\nVulkan1: AMD Radeon(TM) Graphics (48548 MiB, 46120 MiB free)";
+        let adapter = "NVIDIA GeForce RTX 5080";
+        assert_eq!(parse_best_vulkan_device(out, Some(adapter)).as_deref(), Some("Vulkan0"));
+        let duplicate = out.replace("AMD Radeon(TM) Graphics", adapter);
+        assert_eq!(parse_best_vulkan_device(&duplicate, Some(adapter)), None);
     }
 
     #[test]
     fn none_when_single_device() {
         let out = "Available devices:\n  Vulkan0: NVIDIA GeForce RTX 4070 (8188 MiB, 7900 MiB free)\n";
-        assert_eq!(parse_best_vulkan_device(out), None);
+        assert_eq!(parse_best_vulkan_device(out, None), None);
     }
 
     #[test]
     fn none_when_vram_close() {
         // Two similar dGPUs — no clear discrete/integrated split; don't guess.
         let out = "  Vulkan0: GPU A (8188 MiB, x)\n  Vulkan1: GPU B (8000 MiB, y)\n";
-        assert_eq!(parse_best_vulkan_device(out), None);
+        assert_eq!(parse_best_vulkan_device(out, None), None);
     }
 
     #[test]
@@ -278,7 +287,7 @@ mod tests {
         // CUDA build lists "CUDAn" not "Vulkann" → nothing to pin (default
         // device 0 is the dGPU on hybrid systems).
         let out = "Available devices:\n  CUDA0: NVIDIA GeForce RTX 4070 (8188 MiB, free)\n";
-        assert_eq!(parse_best_vulkan_device(out), None);
+        assert_eq!(parse_best_vulkan_device(out, None), None);
     }
 
     /// Regression: the snake_case wire kind vs the registry's dotted dir made a complete install look missing.

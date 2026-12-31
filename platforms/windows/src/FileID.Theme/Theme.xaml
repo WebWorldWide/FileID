@@ -1,7 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <!--
-    FileID theme tokens, ported from platforms/apple/app/Sources/FileID/Theme/Theme.swift. Every color, spacing
-    scalar and radius corresponds to a constant there; when the two disagree, Theme.swift wins.
+    FileID appearance follows shared/docs/DESIGN_LANGUAGE.md. System high-contrast colors take priority.
 
     Token semantics:
       Gold     — primary CTA (Apply, Start Scan, Pick a folder), tab selection, value-prop moments. Use sparingly.
@@ -20,12 +19,12 @@
          Reference them with {ThemeResource} so a theme switch updates live. -->
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">
-            <SolidColorBrush x:Key="Text1Brush" Color="#FFF0F1F2" />
-            <SolidColorBrush x:Key="Text2Brush" Color="#FFCFD3D8" />
+            <SolidColorBrush x:Key="Text1Brush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="Text2Brush" Color="#FFD6D6D6" />
             <SolidColorBrush x:Key="Text3Brush" Color="#FFA6ACB3" />
             <SolidColorBrush x:Key="LabelBrush" Color="#FFAEB4BB" />
-            <SolidColorBrush x:Key="PanelBrush" Color="#C718181B" />
-            <SolidColorBrush x:Key="HairlineBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="PanelBrush" Color="#C7171717" />
+            <SolidColorBrush x:Key="HairlineBrush" Color="#20FFFFFF" />
             <SolidColorBrush x:Key="HairlineSoftBrush" Color="#0FFFFFFF" />
             <SolidColorBrush x:Key="HairlineStrongBrush" Color="#24FFFFFF" />
             <SolidColorBrush x:Key="ControlBorderBrush" Color="#2EFFFFFF" />
@@ -60,19 +59,19 @@
     <Color x:Key="InfoColor">#FFA0E2EA</Color>
     <Color x:Key="DelightColor">#FFF2A6C0</Color>
 
-    <Color x:Key="LavaLampBaseColor">#FF141414</Color>
+    <Color x:Key="LavaLampBaseColor">#FF080808</Color>
     <Color x:Key="LavaLampGoldEllipseColor">#FFFFCC00</Color>
     <Color x:Key="LavaLampOrangeEllipseColor">#FFFF6600</Color>
     <Color x:Key="LavaLampDarkEllipseColor">#FF0D0D0D</Color>
 
     <!-- ─── Prototype v3 tokens (shared/docs/DESIGN_V3.md) ─────────────── -->
-    <Color x:Key="Bg0Color">#FF070708</Color>
+    <Color x:Key="Bg0Color">#FF080808</Color>
     <Color x:Key="Bg1Color">#FF0B0B0C</Color>
-    <Color x:Key="Text1Color">#FFF0F1F2</Color>
-    <Color x:Key="Text2Color">#FFCFD3D8</Color>
+    <Color x:Key="Text1Color">#FFFFFFFF</Color>
+    <Color x:Key="Text2Color">#FFD6D6D6</Color>
     <Color x:Key="Text3Color">#FFA6ACB3</Color>
     <Color x:Key="LabelColor">#FFAEB4BB</Color>
-    <Color x:Key="OnGoldColor">#FF141414</Color>
+    <Color x:Key="OnGoldColor">#FF080808</Color>
     <Color x:Key="DangerColor">#FFFF6A5E</Color>
     <Color x:Key="WarningColor">#FFE0A340</Color>
     <SolidColorBrush x:Key="Bg0Brush" Color="{StaticResource Bg0Color}" />
@@ -95,9 +94,9 @@
         <Setter Property="BorderBrush" Value="{StaticResource ImageBadgeStrokeBrush}" />
         <Setter Property="BorderThickness" Value="1" />
     </Style>
-    <SolidColorBrush x:Key="RailSelectedBrush" Color="#1FFFCC00" />
-    <SolidColorBrush x:Key="RailSelectedStrokeBrush" Color="#73FFCC00" />
-    <Color x:Key="GoldHoverColor">#FFFFD84D</Color>
+    <SolidColorBrush x:Key="RailSelectedBrush" Color="#1CFFCC00" />
+    <SolidColorBrush x:Key="RailSelectedStrokeBrush" Color="#24FFCC00" />
+    <Color x:Key="GoldHoverColor">#FFFFE166</Color>
     <SolidColorBrush x:Key="GoldHoverBrush" Color="{StaticResource GoldHoverColor}" />
     <SolidColorBrush x:Key="TitleBarBrush" Color="#9E0B0B0C" />
     <SolidColorBrush x:Key="SidebarSurfaceBrush" Color="#8C0B0B0C" />
@@ -107,7 +106,7 @@
     <SolidColorBrush x:Key="ShellControlFillBrush" Color="#47000000" />
     <SolidColorBrush x:Key="ShellControlFillStrongBrush" Color="#52000000" />
     <SolidColorBrush x:Key="SecondaryButtonFillBrush" Color="#0DFFFFFF" />
-    <SolidColorBrush x:Key="NavSelectedBrush" Color="#1FFFCC00" />
+    <SolidColorBrush x:Key="NavSelectedBrush" Color="#1CFFCC00" />
     <SolidColorBrush x:Key="ShellChipSelectedBrush" Color="#24FFCC00" />
     <SolidColorBrush x:Key="SearchHighlightBrush" Color="#14FFCC00" />
     <SolidColorBrush x:Key="ScanCardBrush" Color="#09FFFFFF" />
@@ -156,7 +155,7 @@
     <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#FFFFD633" />
     <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#FFE6B800" />
     <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="#66FFCC00" />
-    <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FF141414" />
+    <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FF080808" />
     <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="#FF777777" />
 
     <!-- Keep every native ToggleSwitch on-state in FileID gold, including
@@ -170,9 +169,9 @@
     <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#FFFFD633" />
     <SolidColorBrush x:Key="ToggleSwitchStrokeOnPressed" Color="#FFE6B800" />
     <SolidColorBrush x:Key="ToggleSwitchStrokeOnDisabled" Color="#66FFCC00" />
-    <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FF141414" />
-    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FF141414" />
-    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#FF141414" />
+    <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FF080808" />
+    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FF080808" />
+    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#FF080808" />
     <SolidColorBrush x:Key="ToggleSwitchKnobFillOnDisabled" Color="#FF777777" />
 
     <SolidColorBrush x:Key="AiBrush"       Color="{StaticResource AiColor}" />
@@ -425,7 +424,7 @@
         </Setter>
     </Style>
 
-    <!-- Primary: gold fill, hover #FFD84D, pressed #CCA300 at 0.98 scale, disabled 0.4. Named parts precede the
+    <!-- Primary: gold fill, hover #FFE166, pressed #CCA300 at 0.98 scale, disabled 0.4. Named parts precede the
          VisualStateGroups block (XamlCompiler Pass 1 forward-reference trap). -->
     <Style x:Key="ShellPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource ShellButtonStyle}">
         <Setter Property="Background" Value="{StaticResource GoldBrush}" />

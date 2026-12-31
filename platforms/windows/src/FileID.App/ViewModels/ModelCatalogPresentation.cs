@@ -54,6 +54,8 @@ internal static partial class ModelCatalogPresentation
         model.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
         || model.Upstream.Contains(query, StringComparison.OrdinalIgnoreCase)
         || model.Family.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || model.Quantization.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || model.Format.Contains(query, StringComparison.OrdinalIgnoreCase)
         || model.License.Contains(query, StringComparison.OrdinalIgnoreCase)
         || model.Id.Contains(query, StringComparison.OrdinalIgnoreCase);
 
@@ -74,11 +76,19 @@ internal static partial class ModelCatalogPresentation
     {
         var terms = model.TermsRequired ? " · terms shown before install" : "";
         var state = model.Installed ? "installed" : model.Runnable ? "available" : "not yet runnable here";
+        var variant = $"{model.Format.ToUpperInvariant()} {model.Quantization}".Trim();
+        var fit = model.Runnable && model.Fits && model.FitsNow ? " · fits now" : "";
         return FormattableString.Invariant(
-            $"{model.Name} · {model.Tier} · {model.EstimatedResidentGB:0.0} GB resident · {model.DownloadBytes / 1e9:0.0} GB download · {model.License} · {model.Status} · {state}{terms}");
+            $"{model.Role} · {variant} · {model.Tier} · {model.EstimatedResidentGB:0.0} GB resident · {model.DownloadBytes / 1e9:0.0} GB download · {model.License} · {model.Status} · {state}{fit}{terms}");
     }
 
-    public static string? FitNote(ModelCatalogItem model) => model.Fits ? null : "Needs more memory than this PC has";
+    public static string? FitNote(ModelCatalogItem model) => model switch
+    {
+        { Runnable: false } => "This Windows engine cannot run this variant. Choose a runnable vision model for Describe Files.",
+        { Fits: false } => "Needs more memory than this PC has. Choose a smaller model.",
+        { FitsNow: false } => "Low free memory. Close other apps or unload a model, then choose Refresh.",
+        _ => null,
+    };
 
     public static string BenchmarkSummary(ModelBenchmark benchmark)
     {
@@ -92,9 +102,9 @@ internal static partial class ModelCatalogPresentation
         return "Measured here: " + string.Join(" · ", parts);
     }
 
-    public static bool CanBenchmark(ModelCatalogItem model) => model.Installed && model.Format == "gguf";
-    public static bool CanInstall(ModelCatalogItem model) => model.Runnable && !model.Installed && IsOfferable(model);
-    public static bool CanUseForDescribeFiles(ModelCatalogItem model) => IsDescribeFilesModel(model) && model.Fits && model.Installed;
+    public static bool CanBenchmark(ModelCatalogItem model) => CanUseForDescribeFiles(model);
+    public static bool CanInstall(ModelCatalogItem model) => model.Runnable && model.Fits && !model.Installed && IsOfferable(model);
+    public static bool CanUseForDescribeFiles(ModelCatalogItem model) => IsDescribeFilesModel(model) && model.Fits && model.FitsNow && model.Installed;
 
     [GeneratedRegex("^[a-z0-9_]+$", RegexOptions.CultureInvariant)]
     private static partial Regex CatalogIdPattern();

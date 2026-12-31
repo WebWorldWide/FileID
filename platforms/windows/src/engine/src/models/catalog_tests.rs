@@ -27,7 +27,7 @@ fn sample() -> CatalogEntry {
         estimated_resident_gb: 1.0,
         tier: "tiny".into(),
         platforms: vec!["windows".into(), "linux".into()],
-        files: vec![file("model", "model-Q4_K_M.gguf"), file("projector", "mmproj-F16.gguf")],
+        files: vec![file("model", "model.gguf"), file("projector", "mmproj-F16.gguf")],
         status: "candidate".into(),
     }
 }
@@ -51,12 +51,18 @@ fn validation_rejects_unsafe_or_unlicensed_entries() {
     moved.files[0].url = moved.files[0].url.replace(&moved.revision, "main");
     let mut traversal = sample();
     traversal.files[0].path = "../escape.gguf".into();
+    let mut absolute = sample();
+    absolute.files[0].path = "C:/escape.gguf".into();
+    let mut malformed_shard = sample();
+    malformed_shard.files[0].path = "weights-00000-of-00002.gguf".into();
     let cases = [
         unpinned,
         foreign,
         off_host,
         moved,
         traversal,
+        absolute,
+        malformed_shard,
         CatalogEntry { license: "cc-by-nc-4.0".into(), ..sample() },
         CatalogEntry { license: "Gemma".into(), terms_required: false, ..sample() },
         CatalogEntry { id: "Bad Id".into(), ..sample() },
@@ -66,6 +72,47 @@ fn validation_rejects_unsafe_or_unlicensed_entries() {
     for case in cases {
         assert!(!valid(&case), "{case:?}");
     }
+}
+
+#[test]
+fn split_gguf_layout_requires_a_complete_unique_sequence_and_one_projector() {
+    let mut entry = sample();
+    let repo = entry.repo.clone();
+    let revision = entry.revision.clone();
+    let file = |role: &str, path: &str| CatalogFile {
+        role: role.into(), path: path.into(), sha256: Some("b".repeat(64)), bytes: Some(10),
+        url: format!("https://huggingface.co/{repo}/resolve/{revision}/{path}"),
+    };
+    entry.files = vec![
+        file("model", "nested/model-00002-of-00002.gguf"),
+        file("projector", "nested/mmproj.gguf"),
+        file("model", "nested/model-00001-of-00002.gguf"),
+    ];
+    entry.download_bytes = 30;
+    assert_eq!(model_layout(&entry.files), Some(ModelLayout::Sharded { count: 2 }));
+    assert!(valid(&entry));
+
+    let mut gap = entry.clone();
+    gap.files.retain(|f| !f.path.ends_with("00001-of-00002.gguf"));
+    assert_eq!(model_layout(&gap.files), None);
+    let mut duplicate = entry.clone();
+    duplicate.files[2].path = duplicate.files[0].path.clone();
+    assert_eq!(model_layout(&duplicate.files), None);
+    let mut mixed = entry.clone();
+    mixed.files[2].path = mixed.files[2].path.replace("00002", "00003");
+    assert_eq!(model_layout(&mixed.files), None);
+    let mut extra = entry.clone();
+    extra.files.push(file("tokenizer", "nested/tokenizer.json"));
+    assert_eq!(model_layout(&extra.files), None);
+    let mut wrong_stem = entry.clone();
+    wrong_stem.files[0].path = wrong_stem.files[0].path.replace("model-", "other-");
+    assert_eq!(model_layout(&wrong_stem.files), None);
+    let mut wrong_folder = entry.clone();
+    wrong_folder.files[0].path = wrong_folder.files[0].path.replace("nested/", "elsewhere/");
+    assert_eq!(model_layout(&wrong_folder.files), None);
+    let mut lone_shard = entry.clone();
+    lone_shard.files.retain(|f| f.role != "model" || f.path.ends_with("00001-of-00002.gguf"));
+    assert_eq!(model_layout(&lone_shard.files), None);
 }
 
 #[test]
