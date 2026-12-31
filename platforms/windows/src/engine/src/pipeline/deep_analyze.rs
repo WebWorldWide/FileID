@@ -513,6 +513,7 @@ async fn complete_cancellable(
 }
 
 trait VisualAsker {
+    fn retry_tokens(&self) -> u32 { 80 }
     fn ask(&self, prompt: &str, max_tokens: u32) -> impl std::future::Future<Output = crate::util::error::Result<String>> + Send;
 }
 
@@ -523,6 +524,7 @@ struct ServerFrame<'a> {
 }
 
 impl VisualAsker for ServerFrame<'_> {
+    fn retry_tokens(&self) -> u32 { self.server.caption_retry_tokens() }
     fn ask(&self, prompt: &str, max_tokens: u32) -> impl std::future::Future<Output = crate::util::error::Result<String>> + Send {
         complete_cancellable(self.server, self.image, prompt, max_tokens, self.cancel)
     }
@@ -548,7 +550,7 @@ async fn visual_answers<A: VisualAsker>(
         (description, tags, proposed_name) = naming::parse_combined_visual_completion(&raw, include_filename);
         if description.as_deref().is_none_or(|text| text.trim().is_empty()) {
             let cap_prompt = vlm::caption_prompt_with_faces(face_names);
-            let caption = ask.ask(&cap_prompt, 80).await?;
+            let caption = ask.ask(&cap_prompt, ask.retry_tokens()).await?;
             // Do not clear a previous caption or mark an empty result complete.
             // A later pass with skip_existing must be able to retry this file.
             if caption.trim().is_empty() {
@@ -1417,6 +1419,24 @@ mod tests {
     }
 
     const MODEL_REPLY: &str = "DESCRIPTION: A boy swings a bat.\nTAGS: boy, bat\nFILENAME: boy-swinging-bat";
+
+    #[fileid_rt::test]
+    async fn longer_caption_retry_runs_only_when_the_first_answer_is_missing() {
+        struct Limited;
+        impl VisualAsker for Limited {
+            fn retry_tokens(&self) -> u32 { 1024 }
+            fn ask(&self, _prompt: &str, tokens: u32) -> impl std::future::Future<Output = crate::util::error::Result<String>> + Send {
+                std::future::ready(Ok(match tokens {
+                    110 => String::new(),
+                    1024 => "A red bicycle by a fence.".to_owned(),
+                    _ => panic!("unexpected token budget"),
+                }))
+            }
+        }
+        let (caption, _, name) = visual_answers(AnalyzeMode::CaptionAndTags, &[], &Limited).await.unwrap();
+        assert_eq!(caption.as_deref(), Some("A red bicycle by a fence."));
+        assert!(name.is_none());
+    }
 
     #[fileid_rt::test]
     async fn a_blank_visual_retry_cannot_mark_a_file_complete() {

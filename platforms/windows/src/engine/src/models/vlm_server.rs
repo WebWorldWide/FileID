@@ -241,6 +241,12 @@ impl VlmServer {
         })
     }
 
+    // Only expand the existing fallback request. The first pass, rename prompts,
+    // health probes and all other models retain their normal limits.
+    pub(crate) fn caption_retry_tokens(&self) -> u32 {
+        if self.inkling_mini { 1024 } else { 80 }
+    }
+
     /// Run one multimodal completion: image + text prompt → text. The image is
     /// read from disk and inlined as a base64 data URI (the format
     /// `/v1/chat/completions` accepts for `image_url`).

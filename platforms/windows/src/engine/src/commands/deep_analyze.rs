@@ -393,6 +393,11 @@ pub(crate) async fn handle_deep_analyze_all(
     .await;
 }
 
+// Older engines could mark a blank completion as a full pass. Keep those rows
+// eligible when resuming without clearing any catalog data.
+const HAS_FULL_CAPTION: &str = "SELECT EXISTS(SELECT 1 FROM files \
+    WHERE id=?1 AND vlm_full_model=?2 AND length(trim(vlm_description, char(9,10,13,32))) > 0)";
+
 /// 'pdf' is included only when the build can read a PDF (the OS page renderer on Windows, `fileid-pdf` elsewhere);
 /// otherwise queuing PDFs only manufactures failures. `failed = 0` excludes rows a prior GPU death marked failed.
 pub(crate) fn deep_analyze_target_filter() -> &'static str {
@@ -843,8 +848,7 @@ async fn run_deep_analyze_batch(
                     // Only a completed full pass satisfies skip-existing; caption-only or tags-only runs may leave
                     // partial results.
                     conn.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM files \
-                         WHERE id=?1 AND vlm_full_model = ?2)",
+                        HAS_FULL_CAPTION,
                         fileid_sqlite::params![file_id, model_kind],
                         |r| r.get::<_, bool>(0),
                     )
@@ -1278,18 +1282,23 @@ mod tests {
         let skip_for = |model: &str| -> bool {
             let conn = db.lock();
             conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM files \
-                 WHERE id=?1 AND vlm_model=?2 AND vlm_description IS NOT NULL)",
+                super::HAS_FULL_CAPTION,
                 fileid_sqlite::params![fid, model],
                 |r| r.get::<_, bool>(0),
             )
             .unwrap_or(false)
         };
 
+        assert!(!skip_for("gemma-3-4b"), "a partial pass is not complete");
+        db.lock().execute("UPDATE files SET vlm_full_model=vlm_model WHERE id=?1", fileid_sqlite::params![fid]).unwrap();
         assert!(skip_for("gemma-3-4b"), "same-model row is already done");
         assert!(
             !skip_for("qwen2.5-vl-7b"),
             "a model switch must re-analyze, not skip the old model's caption"
         );
+        for blank in [None, Some(""), Some(" \t\r\n")] {
+            db.lock().execute("UPDATE files SET vlm_description=?1 WHERE id=?2", fileid_sqlite::params![blank, fid]).unwrap();
+            assert!(!skip_for("gemma-3-4b"), "a legacy blank must be retried");
+        }
     }
 }
