@@ -1,5 +1,9 @@
 # FileID — State
 
+## 2026-12-31 — Offline x64 evaluation and WSL validation
+
+The [portable Windows build](WINDOWS_OFFLINE.md) includes app-local runtimes, a verified starter and FileID's in-process model engine. Fresh-profile scan, tagging, embeddings and a stored Qwen3-VL description succeeded. The [test record](WINDOWS_BASELINE.md) includes the unsigned ZIP checksum and the Ubuntu WSL engine, GTK, CLI and TUI results. The Linux builder now accepts [an opt-in in-process engine](../../platforms/linux/README.md#in-process-model-evaluation). Both platforms still need distribution acceptance.
+
 ## 2026-12-31 — Windows x64 local acceptance and model lab
 
 [Windows receipts](WINDOWS_BASELINE.md) cover the native striped icon, shared navigation assets, runtime and hybrid GPU fixes, model fit display, split GGUF handling, scratch scans and unsigned x64 package. The local dashboard now reads engine installation status and displays the latest recorded test for installed variants. See the [dependency inventory](DEPENDENCY-INVENTORY.md) for target graphs and the distinction between resolution and shipped binaries. Windows release conformance passed 100 cases including a real GGUF description, with five known exclusions and 60 skips. Distribution and cross-platform acceptance are still open.

@@ -12,6 +12,24 @@ sudo apt install build-essential libgtk-4-dev libadwaita-1-dev  # or distro equi
 ./dist/fileid/fileid-linux
 ```
 
+### In-process model evaluation
+
+To build the shared engine with FileID's own inference backend, run this from `platforms/linux`. Choose a fresh output directory.
+
+```bash
+FILEID_LINUX_OWN_LLM=1 FILEID_LINUX_DIST_DIR="$PWD/dist/owned" ./build/build.sh
+```
+
+This enables the engine's `own-llm` feature for supported GGUF models. The build does not fetch weights or stage a separate inference server. Leave `FILEID_LINUX_LLAMA_DIR` unset for this configuration. GTK and libadwaita still come from the host. The GTK Deep Analyze tab displays stored results. To exercise generation, use the engine IPC test below from the repository root with an existing local model.
+
+```bash
+# The directory must contain qwen3_vl_2b_instruct_gguf_q8_0/{model,mmproj}.gguf.
+FILEID_CONFORMANCE_GGUF=/path/to/gguf-parent python3 -B shared/scripts/conformance.py \
+  --engine platforms/linux/dist/owned/FileIDEngine --flavor rust --case describe-gguf-model
+```
+
+Check for one pass. A skip means the fixture did not run.
+
 ## Status
 
 | Surface | Status |

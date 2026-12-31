@@ -6353,3 +6353,9 @@ Build all Windows icon surfaces from the original full-color 1024-pixel FileID a
 The pinned Vulkan runtime uses a small launcher. Admit it only with its host-compatible implementation in the same directory. On hybrid Windows systems prefer a unique name match with the discrete DXGI adapter. A memory-only comparison selected an integrated adapter advertising shared system RAM. Preserve the CPU override. Use a 16K context for the pinned Granite Vision 3.3 2B variant only, with 1 GiB additional admission headroom. One synthetic image consumed 11,215 prompt tokens. Completion and quality are separate measurements.
 
 The local planner reads a snapshot of engine availability via listModels and a disposable database. The user selects models deliberately. Keep measured results separate by batch and hardware. Test original media only with read-only operations, with generated catalogs, caches and models on a different volume.
+
+## 2026-12-31 — Offline inference and packaging
+
+Use FileID's own in-process engine for the Windows offline evaluation package and expose it through an opt-in Linux build flag. Retain the regular runtime option for broader model coverage and higher resident throughput on the tested RTX 5080. A single cold-start result cannot establish overall speed or model quality.
+
+Validate bundled model files against the registry. Keep downloads and mutable state outside the application directory. Honor explicit model-store overrides so existing installations keep their chosen storage location. Production distribution still requires licensing and signing review.

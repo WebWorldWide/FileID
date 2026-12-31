@@ -54,3 +54,25 @@ The x64 unpackaged build runs with its bundled Vulkan runtime. A separate unsign
 For the full local measurements see the [Model lab](../../design-preview/production.html#models). The synthetic vision benchmark observed 6.8 generated tokens per second on Qwen3-VL 4B before correcting the adapter selection and 191.3 afterward. A repeat through native IPC measured 194.7. These readings are individual runs. Mistral Small 24B completed at 3.8 tokens per second. Granite Vision 3.3 completed after the context change but scored zero on both probes and valid JSON. Treat results as a compatibility screen. Check accuracy and structured output before selecting a model.
 
 The local package is unsigned. Keep installation, upgrades, ARM64 generation, interactive accessibility, one-hour sustained load, macOS, Linux and final release review open in the [production dashboard](../../design-preview/production.html).
+
+## Portable Windows evaluation
+
+The [offline build](WINDOWS_OFFLINE.md) includes the in-process engine, app-local runtimes and 11 pinned model files totalling 4,999,585,742 bytes. The local unsigned ZIP is 5,123,958,434 bytes. Its SHA-256 is `8414491d1db0388f179888397c62151ca5a6900110a7a35b516fbedb91c06aa2`. All 536 entries passed ZIP verification. The archive and weights are local evaluation artifacts.
+
+On this Windows host the staged app ran with a fresh catalog, without model or runtime overrides and without a bundled llama.cpp server. Two fixture images produced ten tags and two CLIP embeddings. SQLite quick_check passed. Model sizes and timestamps stayed unchanged. The packaged engine then wrote a nonempty Qwen3-VL 4B description to that catalog. The proxy pointed to an unused local port. A packet capture and clean disconnected Windows machine test remain open.
+
+The updated Windows engine suite with `own-llm` passed 2,261 library tests with 30 ignored. Strict all-target Clippy passed. WinUI passed 1,118 tests. Three offline model staging tests passed. The static privacy check passed on 274 binaries. See the [runtime measurements](OWNED-STACK.md) for cold and warm performance.
+
+## WSL verification
+
+On Ubuntu 24.04.5 x86_64 under WSL 2, the `59f89e04d` snapshot produced stripped GTK, engine, CLI and TUI release binaries. Path-remapped builds passed the strict binary privacy check, including the copies staged on the secondary volume. All four components passed strict Clippy. The later engine changes through `51264adb0` also passed strict Clippy with and without `own-llm`.
+
+| Check | Result |
+| --- | --- |
+| Shared engine | 2,297 library tests passed, 28 ignored. Release conformance passed 105, failed zero and skipped 60, including optional model and Mac-hosted cases. |
+| GTK | 365 tests passed, 17 ignored. A separate Xvfb run passed 11 display tests. |
+| CLI and TUI | 91 and 131 tests passed respectively. One TUI test was ignored. |
+| In-process inference | The release CPU example identified a red circle with Qwen3-VL 2B Q4. The library's debug and release test suites passed. |
+| Packaging | Flatpak source inventory and two generator tests passed. Shell syntax checks passed. Flatpak, AppImage, Nix and AUR package builds still need their toolchains. |
+
+WSL and Xvfb do not cover native Wayland portals, aarch64, GPU driver behavior or installation on a clean desktop. The GTK application requires host libraries. Its Deep Analyze view displays saved descriptions.

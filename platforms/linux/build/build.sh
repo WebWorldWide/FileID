@@ -9,6 +9,7 @@
 # next to the app binary so EngineClient::locate_engine_binary() finds it.
 # FILEID_LINUX_LLAMA_DIR=/abs/dir stages a runtime made by build-llama-runtime.sh
 # into RuntimeBundles/llama.cpp beside the engine.
+# FILEID_LINUX_OWN_LLM=1 enables FileID's in-process backend for supported models.
 #
 # Requires (Debian/Ubuntu): build-essential libgtk-4-dev libadwaita-1-dev
 # Requires (Fedora):        gcc gtk4-devel libadwaita-devel
@@ -48,14 +49,26 @@ if [[ "$PROFILE" = release ]]; then
   PRIVACY_ARGS=()
 fi
 
+ENGINE_ARGS=("${BUILD_ARGS[@]}")
+case "${FILEID_LINUX_OWN_LLM:-0}" in
+  0) ;;
+  1)
+    ENGINE_ARGS+=(--features own-llm)
+    if [[ -z "${FILEID_LINUX_LLAMA_DIR:-}" && ( -e "$DIST_DIR/RuntimeBundles" || -L "$DIST_DIR/RuntimeBundles" ) ]]; then
+      fail "found a previous runtime bundle; use a fresh FILEID_LINUX_DIST_DIR"
+    fi
+    ;;
+  *) fail "FILEID_LINUX_OWN_LLM must be 0 or 1" ;;
+esac
+
 step "Building shared engine ($PROFILE)"
-( cd "$ENGINE_DIR" && cargo build "${BUILD_ARGS[@]}" ) || fail "engine build failed"
+( cd "$ENGINE_DIR" && cargo build --locked "${ENGINE_ARGS[@]}" ) || fail "engine build failed"
 ENGINE_BIN="$ENGINE_TARGET_DIR/$PROFILE/FileIDEngine"
 [[ -x "$ENGINE_BIN" ]] || fail "engine binary not found at $ENGINE_BIN"
 ok  "engine: $ENGINE_BIN"
 
 step "Building GTK app ($PROFILE)"
-( cd "$APP_DIR" && cargo build "${BUILD_ARGS[@]}" ) || fail "app build failed"
+( cd "$APP_DIR" && cargo build --locked "${BUILD_ARGS[@]}" ) || fail "app build failed"
 APP_BIN="$APP_TARGET_DIR/$PROFILE/fileid-linux"
 [[ -x "$APP_BIN" ]] || fail "app binary not found at $APP_BIN"
 ok  "app: $APP_BIN"

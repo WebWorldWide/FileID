@@ -4,6 +4,8 @@ Short, current priorities only: open work, nothing else. History lives in `STATE
 
 ## Windows handoff · 2026-12-31
 
+Verify the [offline x64 ZIP](WINDOWS_OFFLINE.md) on a clean, disconnected machine with no model overrides, then review redistribution terms for all included payloads. Repeat the Linux checks on native Wayland and build actual Flatpak, AppImage, Nix and AUR packages. Verify the two default-branch dependency alerts are resolved before release.
+
 Continue from the [Windows baseline and local acceptance results](WINDOWS_BASELINE.md) and [production dashboard](../../design-preview/production.html). Check the remaining WinUI work on mixed-DPI displays, high contrast and keyboard navigation. Finish exact model revision matching across native pickers and validate a real multi-shard install. Complete signed installation and upgrade coverage before distribution. Cross-platform, accessibility and sustained-load checks still need their own evidence.
 
 ## Priorities (audited 2026-12-31)
