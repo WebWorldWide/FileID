@@ -75,6 +75,6 @@ Regenerate [catalog.js](catalog.js) after changing the pinned catalogs. Tests ex
 
 ## Visual analysis and time remaining
 
-The task page shows saved descriptions, the reporting time and a time estimate. Expand **In progress** to see the latest note on each open workstream. A task can stay open for verification after its test process exits.
+The Tasks page shows saved descriptions, the number still without a description, elapsed time through the last report, saves per hour and a countdown to the estimated local finish date. This ETA covers visual analysis only. It excludes export verification and other project tasks. The count without a description includes pending and failed attempts. Expand **In progress** to see the latest note on each open workstream. A task can stay open for verification after its test process exits.
 
 The estimate uses successful saves since the first report. After ten minutes of observations it uses up to the last 30 minutes. A new total, a lower count or a reporting gap resets sampling. If the last report is over four and a half minutes old the dashboard waits for an update. Pauses, retries and file complexity can affect completion time. Only aggregate counts and timestamps are needed.

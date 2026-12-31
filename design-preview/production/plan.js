@@ -35,8 +35,7 @@ function notice(text) {
 function activeWork() {
   const active=tasks.filter(t=>statusOf(t)==="running")
     .sort((a,b)=>state.events.lastIndexOf(latest(b.id))-state.events.lastIndexOf(latest(a.id)));
-  const scan=state.libraryAnalysis;
-  $("#active-work").hidden=page!=="tasks" || (!active.length && !scan?.total);
+  $("#active-summary").parentElement?.toggleAttribute("hidden", !active.length);
   $("#active-summary").textContent=`In progress (${active.length}) · View latest updates`;
   $("#active-list").innerHTML=active.map(t=>{
     const event=latest(t.id);
@@ -46,39 +45,69 @@ function activeWork() {
 }
 
 // Use successful writes rather than attempted files. Estimate only while reports are fresh.
+const maxReportGap=270;
 let samples=[];
-function analysisEta(scan, start, now=Date.now()/1000) {
+function analysisForecast(scan, start, now=Date.now()/1000) {
   const {captioned:saved,total,at}=scan;
-  if(saved>=total) return "Complete";
-  if(!Number.isFinite(at) || now-at>270) return "Waiting for an update";
-  if(at>now+60) return "Checking time";
+  if(saved>=total) return {label:"Complete"};
+  if(!Number.isFinite(at) || now-at>maxReportGap) return {label:"Waiting for an update"};
+  if(at>now+60) return {label:"Checking time"};
   const last=samples.at(-1);
-  if(last && (last.total!==total || last.at>at || last.captioned>saved || at-last.at>270)) samples=[];
+  if(last && (last.total!==total || last.at>at || last.captioned>saved || at-last.at>maxReportGap)) samples=[];
   if(samples.at(-1)?.at!==at) samples.push({at,total,captioned:saved});
   samples=samples.filter(s=>at-s.at<=1800).slice(-120);
   const oldest=samples[0];
-  if(at-oldest.at>=600 && saved===oldest.captioned) return "Waiting for progress";
+  if(at-oldest.at>=600 && saved===oldest.captioned) return {label:"Waiting for progress"};
   const base=at-oldest.at>=600 ? oldest : start;
   if(!base || base.total!==total || at-base.at<60 || !Number.isFinite(base.at) ||
-      !Number.isFinite(base.captioned) || saved-base.captioned<2) return "Estimating time remaining…";
-  const minutes=Math.ceil((total-saved)*(at-base.at)/(saved-base.captioned)/60);
-  const hours=Math.ceil(minutes/60);
-  const duration=minutes<60 ? minutes+" min" : hours<48 ? hours+" hr" :
-    Math.floor(hours/24)+" d"+(hours%24 ? " "+hours%24+" hr" : "");
-  return "About "+duration+" remaining";
+      !Number.isFinite(base.captioned) || saved-base.captioned<2) return {label:"Estimating time remaining…"};
+  const secondsPerSave=(at-base.at)/(saved-base.captioned);
+  const finish=at+(total-saved)*secondsPerSave;
+  if(finish<=now || !Number.isFinite(new Date(finish*1000).getTime())) return {label:"Waiting for an update"};
+  return {label:"About "+durationText(finish-now)+" remaining", finish,
+    perHour:Math.round(3600/secondsPerSave), basis:base===oldest ? "recent pace" : "average pace"};
+}
+
+function durationText(seconds) {
+  const minutes=Math.ceil(seconds/60);
+  if(minutes<60) return minutes+" min";
+  const hours=Math.floor(minutes/60);
+  return [Math.floor(hours/24)+" d",hours%24+" hr",minutes%60+" min"]
+    .filter(part=>!part.startsWith("0 ")).join(" ");
 }
 
 function scanProgress() {
   const scan=state.libraryAnalysis;
   const el=$("#current-scan");
-  el.hidden=!scan?.total;
-  if(el.hidden) return;
-  const saved=Number(scan.captioned), total=Number(scan.total);
-  const eta=state.mode==="paused" ? "Paused" : analysisEta(scan,state.analysisStart);
-  const content=`<strong>Visual analysis</strong><progress aria-label="Saved descriptions" value="${saved}" max="${total}"></progress>
-    <span>${saved.toLocaleString()} of ${total.toLocaleString()} saved · ${(100*saved/total).toFixed(2)}%</span>
-    <b class="analysis-eta" title="Based on successfully saved descriptions. The rate can vary by file.">${esc(eta)}</b>
-    <time>Updated ${esc(dateText(scan.at*1000))}</time>`;
+  const valid=Number.isSafeInteger(scan?.total) && scan.total>0 &&
+    Number.isSafeInteger(scan.captioned) && scan.captioned>=0 && scan.captioned<=scan.total;
+  el.hidden=!valid;
+  $("#active-work").hidden=page!=="tasks" || (!valid && !tasks.some(t=>statusOf(t)==="running"));
+  if(!valid) { el.innerHTML=""; samples=[]; return; }
+  const {captioned:saved,total,at}=scan;
+  const start=state.analysisStart;
+  const paused=state.mode==="paused" && saved<total;
+  if(paused) samples=[];
+  const forecast=paused ? {label:"Paused"} : analysisForecast(scan,start);
+  const date=forecast.finish && new Date(forecast.finish*1000);
+  const finish=date ? date.toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",
+    year:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}) : "";
+  const elapsed=start?.total===total && Number.isFinite(start.at) && start.at<at && start.captioned<=saved
+    ? "<span>"+durationText(at-start.at)+" elapsed</span>" : "";
+  const content=`<div class="scan-main">
+      <div class="scan-heading"><strong>Visual analysis</strong>
+        <span>${saved.toLocaleString()} of ${total.toLocaleString()} saved · ${(100*saved/total).toFixed(2)}%</span>
+      </div>
+      <progress aria-label="Saved descriptions" value="${saved}" max="${total}"></progress>
+      <div class="scan-facts"><span>${(total-saved).toLocaleString()} without a description</span>
+        ${date?`<span>${forecast.perHour.toLocaleString()} saved/hr · ${forecast.basis}</span>`:""}
+        ${elapsed}</div>
+    </div>
+    <div class="scan-estimate">
+      <strong class="analysis-eta">${esc(forecast.label)}</strong>
+      ${date?`<span>ETA <time datetime="${date.toISOString()}">${esc(finish)}</time></span>`:""}
+      ${Number.isFinite(at)?`<time>Updated ${esc(dateText(at*1000))}</time>`:""}
+    </div>`;
   if(el.innerHTML!==content) el.innerHTML=content;
 }
 
@@ -86,11 +115,12 @@ function hero() {
   activeWork();
   const verified = tasks.filter(t => statusOf(t)==="done").length;
   const running = tasks.filter(t => statusOf(t)==="running").length;
+  const blocked = tasks.filter(t => statusOf(t)==="blocked").length;
   $("#mode").innerHTML = `<i class="${state.mode}"></i>${modeText[state.mode]}${running ? " · " + running + " in progress" : ""}`;
   $("h1").textContent = pages[page];
   $("#hero").classList.toggle("compact",page!=="tasks");
   $("#completion").innerHTML = page==="tasks" ?
-    `<progress aria-label="Verified tasks" max="${tasks.length}" value="${verified}"></progress><span><b>${verified}</b> of ${tasks.length} verified</span>`
+    `<progress aria-label="Verified tasks" max="${tasks.length}" value="${verified}"></progress><span><b>${verified}</b> of ${tasks.length} verified</span><span>${blocked} blocked</span>`
     : page==="models" ? "Choose model variants, plan local tests and compare measured results." : "Task updates, decisions and test evidence from the local work log.";
   document.title = "FileID · " + pages[page];
   document.querySelectorAll(".top nav a").forEach(a => {
@@ -152,7 +182,7 @@ function taskBody() {
 }
 
 function fieldReport() {
-  const scan=state.scanReport, trial=state.trainingReport, analysis=state.libraryAnalysis;
+  const scan=state.scanReport, trial=state.trainingReport;
   const transfer=state.transferReport, intent=state.intentReport, types=state.typeReport, geometry=state.geometryReport;
   if(!scan && !trial) return "";
   const n=value=>Number(value).toLocaleString();
@@ -164,22 +194,21 @@ function fieldReport() {
     <div class="field-number">${n(scan.processed)} <small>of ${n(scan.total)} selected · ${ratio}%</small></div>
     <progress aria-label="Files processed" value="${Number(scan.processed)}" max="${Number(scan.total)}"></progress>
     <div class="field-facts">${metric(scan.inventory,"inventoried")}${metric(scan.tagged,"tagged")}${metric(scan.failed,"failed")}</div>
-    <p>Includes hidden files in the inventory. FileID filters each scan separately. Failed files count toward processed.</p>
+    <details><summary>Scan details and model checks</summary><p>Inventory includes hidden files. Processed totals include failures.</p>
     ${types && types.total===scan.inventory ? `<p>${n(types.metadata)} from names or extensions · ${n(types.headers)} header suggestions · ${n(types.unknown)} unclassified. File types are provisional.</p>` : ""}
-    ${analysis?.total > 0 ? `<p>${n(Math.max(0,analysis.total-analysis.captioned))} without a description, including pending or failed attempts.</p>` : ""}
     <p>${n(scan.sample)} review images · ${n(scan.captions)} captions · ${n(scan.disagree)} without a shared model tag</p>
     ${geometry?.rows?.length ? `<details><summary>Image width check · ${n(geometry.total)} samples</summary><p>Is the image wider than tall? Always answering yes gets ${n(geometry.yes)}/${n(geometry.total)}. Use file dimensions for exact answers.</p>
     ${geometry.rows.map(row=>`<p>${esc(displayName(row.model))} · ${n(row.correct)}/${n(geometry.total)} · ${n(row.blank)} blank · ${n(row.budget)} token limit</p>`).join("")}</details>` : ""}
-    </section>`:""}
+    </details></section>`:""}
     ${trial?`<section><div class="run-title"><strong>FileID adapter</strong><span>Text pilot</span></div>
     <div class="field-number">${n(trial.adapted)} <small>of ${n(trial.total)} correct</small></div>
     <progress aria-label="Correct file choices" value="${Number(trial.adapted)}" max="${Number(trial.total)}"></progress>
     <div class="field-facts">${metric(trial.base,"base correct")}${metric(trial.train,"training examples")}</div>
-    <p>Generated file questions with four answer choices. No personal files in training.</p>
+    <details><summary>Training and validation results</summary><p>Generated file questions with four answer choices. No personal files in training.</p>
     ${transfer ? `<p>New wording and formats · adapter ${n(transfer.adapted)}/${n(transfer.total)}, base ${n(transfer.base)}/${n(transfer.total)}, rules given the task ${n(transfer.rules)}/${n(transfer.total)}.</p>` : ""}
     ${intent ? `<p>Search intent · adapter ${n(intent.adapted)}/${n(intent.total)}, base ${n(intent.base)}/${n(intent.total)}${Number.isInteger(intent.rust)?`, standalone Rust classifier ${n(intent.rust)}/${n(intent.total)}`:""}. Experimental only.</p>` : ""}
-    ${state.embeddedReport?.verified ? `<p>Embedded CPU caption verified on Windows and Linux. The Windows preview omits ${n(state.embeddedReport.files)} external runtime files. Platform libraries and model weights remain.</p>` : ""}
-    <a href="../shared/docs/FILEID_MODEL.md">Training plan ↗</a></section>`:""}</div>`;
+    ${state.embeddedReport?.verified ? `<p>Embedded CPU caption verified on Windows and Linux. The experimental embedded build omits ${n(state.embeddedReport.files)} external runtime files. Platform libraries and model weights remain.</p>` : ""}
+    <a href="../shared/docs/FILEID_MODEL.md">Training plan ↗</a></details></section>`:""}</div>`;
 }
 
 function renderTasks() {
@@ -571,6 +600,8 @@ window.planUpdate = data => {
     return;
   }
   const initial=!state;
+  const reportsChanged=["scanReport","trainingReport","intentReport","typeReport","geometryReport","transferReport","embeddedReport"]
+    .some(key=>JSON.stringify(state?.[key])!==JSON.stringify(data[key]));
   const inventoryChanged=state?.inventory?.at!==data.inventory?.at;
   const testsChanged=state?.results?.length!==data.results.length;
   const logChanged=state?.events?.length!==data.events.length || state?.mode!==data.mode;
@@ -580,12 +611,12 @@ window.planUpdate = data => {
     if (state.accuracyResults?.length || state.textResults?.length) labTab="accuracy";
     return render();
   }
-  if(page==="tasks" && $("#field-report")) {
-    scanProgress();
-    const panel=$("#field-report"), open=panel.querySelector?.("details")?.open;
+  if(page==="tasks") scanProgress();
+  if(page==="tasks" && reportsChanged && $("#field-report")) {
+    const panel=$("#field-report");
+    const expanded=Array.from(panel.querySelectorAll?.("details") || [],item=>item.open);
     panel.innerHTML=fieldReport();
-    const details=panel.querySelector?.("details");
-    if(details && open) details.open=true;
+    panel.querySelectorAll?.("details").forEach((item,i)=>{ item.open=!!expanded[i]; });
   }
   if(page==="models" && $("#local-summary")) $("#local-summary").innerHTML=localSummary();
   if(!logChanged && !inventoryChanged && !testsChanged && !accuracyChanged) return;
@@ -608,7 +639,7 @@ function poll() {
   script.id="refresh-log";
   script.src="production/progress.js?v="+Date.now();
   script.onload=()=>script.remove();
-  script.onerror=()=>{ $("#warning").hidden=false;script.remove(); };
+  script.onerror=()=>{ $("#warning").hidden=false; if(state && page==="tasks") scanProgress(); script.remove(); };
   document.head.append(script);
 }
 setInterval(poll,3500);
