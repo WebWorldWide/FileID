@@ -70,6 +70,13 @@ jobs:
         run: python shared/scripts/gen_model_catalog_swift.py --check
       - name: Test third-party notices generator
         run: python shared/scripts/test_gen_third_party_notices.py
+      - name: Check dependency budgets and offline packaging
+        run: |
+          python shared/scripts/test_dependency_inventory.py
+          python shared/scripts/test_check_dependency_budget.py
+          python shared/scripts/check_dependency_budget.py
+          python shared/scripts/test_archive_offline_windows.py
+          python shared/scripts/test_stage_offline_models.py
       - name: Enforce dependency licence allowlist and current third-party notices
         run: python shared/scripts/gen_third_party_notices.py --check
       - name: Test release licence scope policy

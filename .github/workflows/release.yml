@@ -252,6 +252,7 @@ jobs:
           $lines = foreach ($file in $files) {
             $path = Join-Path "dist/installer" $file
             $hash = (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$file $((Get-Item -LiteralPath $path).Length) bytes" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
             "$hash  $file"
           }
           $lines | Set-Content "dist/installer/SHA256SUMS.txt" -Encoding ascii
@@ -312,6 +313,7 @@ jobs:
           }
           $lines = foreach ($file in ($payloads | Sort-Object Name)) {
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$($file.Name) $($file.Length) bytes" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
             "$hash  $($file.Name)"
           }
           $lines | Set-Content "dist/installer/SHA256SUMS.txt" -Encoding ascii

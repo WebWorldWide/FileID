@@ -44,7 +44,7 @@ REVIEWED_SHELL_SCRIPT_SHA256 = {
     "platforms/apple/scripts/testflight.sh": "0a6b73aa896f6eb225f5c0f7947631d55d99e35d632b05d32140c018ce5a2b9f",
     "platforms/apple/scripts/release.sh": "8a288efe4be4d476f2cc8ac74f8183e31dd097b7e0f813ea55fe70439c0c150c",
     "platforms/apple/scripts/wipe_local_state.sh": "2e5cc7bc43084c64c53bc8e415fd0ccf9beab6207e93126d55fdf6689aada6df",
-    "platforms/linux/build/build.sh": "89d1c90515d648a77d76e710a2c2c70e069ad0e57fb1e90dcd83ef31484ee95f",
+    "platforms/linux/build/build.sh": "586ea0d0f9c11d57e666d913b4e5c31b9fa2bbc1b0152b3d671d7284b7e7e4ec",
     "platforms/linux/build/build-llama-runtime.sh": "854af3a16a1fd12df48199e79bb0d6989d644aeb987c09540ed110e710e6efef",
     "scripts/build-tools.sh": "7b05b7e816d057251d3a4239c55633c394899662c0383b747c89c35b0733cb3e",
     "shared/scripts/check_tls_pins.sh": "3096b3be8c3e93030cb5c69c1157c76413e51a333c785e70392feaf46c527024",

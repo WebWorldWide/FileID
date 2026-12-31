@@ -2,6 +2,8 @@
 
 ## 2026-12-31 — Offline x64 evaluation and WSL validation
 
+The latest local portable build includes the VP8 transform correction and passed repeat scan and description checks. The [dependency inventory](DEPENDENCY-INVENTORY.md) now includes an offline budget for 34 lockfiles. Repository policy checks the budget and offline packaging tests, and release workflows record Windows and Flatpak artifact sizes in their job summaries.
+
 The [portable Windows build](WINDOWS_OFFLINE.md) includes app-local runtimes, a verified starter and FileID's in-process model engine. Fresh-profile scan, tagging, embeddings and a stored Qwen3-VL description succeeded. The [test record](WINDOWS_BASELINE.md) includes the unsigned ZIP checksum and the Ubuntu WSL engine, GTK, CLI and TUI results. The Linux builder now accepts [an opt-in in-process engine](../../platforms/linux/README.md#in-process-model-evaluation). Both platforms still need distribution acceptance.
 
 ## 2026-12-31 — Windows x64 local acceptance and model lab

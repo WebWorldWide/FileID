@@ -57,7 +57,7 @@ The local package is unsigned. Keep installation, upgrades, ARM64 generation, in
 
 ## Portable Windows evaluation
 
-The [offline build](WINDOWS_OFFLINE.md) includes the in-process engine, app-local runtimes and 11 pinned model files totalling 4,999,585,742 bytes. The local unsigned ZIP is 5,123,958,434 bytes. Its SHA-256 is `8414491d1db0388f179888397c62151ca5a6900110a7a35b516fbedb91c06aa2`. All 536 entries passed ZIP verification. The archive and weights are local evaluation artifacts.
+The [offline build](WINDOWS_OFFLINE.md) includes the in-process engine, app-local runtimes and 11 pinned model files totalling 4,999,585,742 bytes. The local unsigned ZIP built with the VP8 correction at `0c597539f` is 5,123,965,760 bytes. Its SHA-256 is `ecce38d924e32907ca0a0314853f8324a20bc464bf78f18c6f7e7896ac5cd640`. All 536 entries passed ZIP verification. The archive and weights are local evaluation artifacts.
 
 On this Windows host the staged app ran with a fresh catalog, without model or runtime overrides and without a bundled llama.cpp server. Two fixture images produced ten tags and two CLIP embeddings. SQLite quick_check passed. Model sizes and timestamps stayed unchanged. The packaged engine then wrote a nonempty Qwen3-VL 4B description to that catalog. The proxy pointed to an unused local port. A packet capture and clean disconnected Windows machine test remain open.
 

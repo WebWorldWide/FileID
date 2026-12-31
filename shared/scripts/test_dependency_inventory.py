@@ -15,6 +15,10 @@ import dependency_inventory as inventory
 
 
 class DependencyInventoryTests(unittest.TestCase):
+    def test_empty_cargo_output_reports_parser_failure(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "No Cargo packages"):
+            inventory.parse_tree_output("unexpected output")
+
     def test_cargo_tree_deduplicates_packages_and_unions_features(self) -> None:
         rows = inventory.parse_tree_output(
             "fileid-engine v0.1.2 (C:\\repo\\engine)|default,ml\n"

@@ -279,6 +279,14 @@ The component registry is [`shared/licenses/components.json`](../licenses/compon
 - Apple MLX and its transitive Swift packages remain third-party runtime code. Apple OS frameworks, Windows APIs, C/C++ toolchains, WiX, test SDKs, and test-only dependencies are not app runtime payloads.
 - Default model weights are separate artifacts with model-specific licenses; Gemma remains opt-in behind its terms. Model license status does not change the code dependency counts above.
 
+## Dependency review and CI
+
+The [budget](../licenses/dependency-budget.tsv) fixes the number of distinct external name/version pairs for each tracked Cargo, NuGet and Swift lockfile. The resolution digest also covers package substitutions, registry or repository changes, recorded checksums and NuGet target groups. Test and tool locks have separate rows. A change in either direction requires a reviewable budget diff. Local path dependencies and framework services remain outside this count.
+
+Keep rustls, its TLS provider and trust adapters maintained upstream. Review the vendored SQLite amalgamation separately from Cargo updates. Retain the OS services and build toolchains listed above as explicit exceptions. Review runtime payloads and model licenses separately. The regular llama.cpp option and the offline in-process engine have different payloads.
+
+Run `python -B shared/scripts/check_dependency_budget.py` in a Git checkout. For an intentional change, inspect each lock diff, document the reason and size impact, refresh the inventory and notices, then use `--write` and commit the updated budget. Repository policy checks the budget and generated notices. Packaging CI checks the Flatpak source list. [Local artifact measurements](WINDOWS_BASELINE.md) apply only to the indicated builds.
+
 ## Reproduction
 
 From the repository root, with Cargo and Python 3 available. Cargo is forced offline and `--locked`; this performs dependency graph resolution only and does not compile or download packages.
