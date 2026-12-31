@@ -72,3 +72,9 @@ node design-preview/production/test_plan.cjs
 ```
 
 Regenerate [catalog.js](catalog.js) after changing the pinned catalogs. Tests exercise task ordering, approval and verification rules, the generated snapshot and a simulated runner in temporary storage. They never download models or change the actual work log.
+
+## Visual analysis and time remaining
+
+The task page shows saved descriptions, the reporting time and a time estimate. Expand **In progress** to see the latest note on each open workstream. A task can stay open for verification after its test process exits.
+
+The estimate uses successful saves since the first report. After ten minutes of observations it uses up to the last 30 minutes. A new total, a lower count or a reporting gap resets sampling. If the last report is over four and a half minutes old the dashboard waits for an update. Pauses, retries and file complexity can affect completion time. Only aggregate counts and timestamps are needed.

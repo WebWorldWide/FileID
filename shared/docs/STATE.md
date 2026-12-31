@@ -1,10 +1,14 @@
 # FileID — State
 
-## 2026-12-31 — Native Windows gallery and model retries
+## 2026-12-31 — Windows library, file types and desktop checks
 
-The Windows x64 [offline build](WINDOWS_OFFLINE.md) at `d5b41e77d` runs the updated WinUI shell, gallery, Favorites and review pages. Settings now has four categories and a page filter. Search for GPU, text size or scan history with Ctrl+F. The Windows suite passed 1,131 tests. A disposable 30-image catalog was used to check first run, grid and list views, multi-selection, Favorites across restarts, search, Settings, Chat and Best Takes at 200% display scaling. The packaged app showed all navigation items and the full General settings page at 1,320 by 802 logical pixels. The stage passed checks for 325 binaries, the 11 bundled model files and archive integrity. This unsigned preview includes the compatibility runtime. High contrast, Narrator, mixed monitors and other device classes still need review.
+The Windows x64 [offline preview](WINDOWS_OFFLINE.md) `50ebc0011` puts the page title and search in the window bar. The navigation rail keeps its toggle in place. Settings is one continuous page with Ctrl+F filtering. Chat keeps the composer in view. Search & Moments and Best Takes share a recent-media picker. The [local dashboard](../../design-preview/production.html) shows estimated time remaining for visual analysis and the latest update for each active task.
 
-Ubuntu 24.04 under WSL passed 365 GTK tests and all 17 isolated Xvfb tests, including the native engine round trip. These cover the Linux application and its current theme. The Windows gallery and Settings redesign remains specific to WinUI.
+The Windows library can filter 3D models and CAD, game files, archives and other catalog entries. Unknown and extensionless files retain the metadata and duplicate-hash fallback. Labels use the file extension. When no preview is available an icon shows the type. Only OBJ has built-in rendered-shape analysis. Existing scan exclusions still apply. An incremental scan updates older generic entries with the new model classifications.
+
+The Windows suite passed 1,143 tests. Disposable catalogs covered 30 photos and 14 mixed assets. WinUI checks at 200% scaling included sidebar collapse and expansion, scrolling to the bottom of Settings, GPU filtering, image preview, a Best Takes draft and game and model filters. Packaging checks covered 325 binaries and 11 bundled model files. The 590-file offline ZIP passed CRC verification. Its SHA-256 is `567ac077fd960bffbabc14b55024c9a29abf796bfa4255269a0fe1ad1082f402`. This unsigned preview includes the compatibility runtime. Narrator, high contrast, mixed monitors and other device classes still need review.
+
+Ubuntu 24.04 under WSL passed 2,305 engine tests with 29 ignored, 366 GTK tests and 17 isolated Xvfb checks. GTK build, formatting and Clippy checks passed. The [mixed asset scan](../scripts/test_asset_scan.py) verified duplicate hashes and incremental classification on Windows and Linux. GTK and SwiftUI gained model filtering and game labels. The Apple changes still need a macOS build and native verification.
 
 A full visual pass now requires a nonblank caption when resuming. A short controlled test favored Inkling on one more item than Qwen, but a separate 36-file run produced 29 Inkling captions and 36 Qwen captions. Completion measures coverage. Content accuracy still needs independent labels. The Inkling retry recovered one more caption before the test stopped to avoid competing with active analysis.
 
