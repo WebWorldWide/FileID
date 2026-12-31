@@ -582,7 +582,7 @@ SyncFavoriteButton();
         MetadataGrid.RowDefinitions.Clear();
 
         AddMetadataRow("Path", path, monospaced: true, wrap: true);
-        AddMetadataRow("Kind", KindDisplay(kind));
+        AddMetadataRow("Kind", Services.FileCategories.Label(kind, path));
         AddMetadataRow("Size", FormatSize(sizeBytes));
         if (modifiedAt.HasValue)
         {
@@ -624,16 +624,6 @@ SyncFavoriteButton();
         Grid.SetColumn(valueText, 1);
         MetadataGrid.Children.Add(valueText);
     }
-
-    private static string KindDisplay(string kind) => kind switch
-    {
-        "image" => "Image",
-        "video" => "Video",
-        "pdf" => "PDF",
-        "doc" => "Document",
-        "audio" => "Audio",
-        _ => kind,
-    };
 
     private string? _pendingProposedName;
 

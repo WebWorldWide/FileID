@@ -56,7 +56,7 @@ internal sealed partial class TakesWorkbench
     private readonly ListView _eventsList = new() { SelectionMode = ListViewSelectionMode.Single, Visibility = Visibility.Collapsed };
     private readonly TextBlock _eventsEmpty = Meta("Groups you make by hand, with a goal, show up here.");
     private readonly TextBox _clipSearch = new() { PlaceholderText = "Search your videos", MaxLength = 2000 };
-    private readonly Button _findRelated = Secondary(new Button { Content = "Find related", MinHeight = 44, IsEnabled = false });
+    private readonly Button _findRelated = Secondary(new Button { Content = "Suggest groups", MinHeight = 44, IsEnabled = false });
     private readonly Button _newGroup = Secondary(new Button { Content = "+ New group", MinHeight = 44 });
     private readonly StackPanel _suggestionsBox = new() { Spacing = 8 };
     private readonly Grid _deletedFooter = new() { ColumnSpacing = 8, Padding = new Thickness(14, 8, 14, 8), Visibility = Visibility.Collapsed };
@@ -81,12 +81,6 @@ internal sealed partial class TakesWorkbench
     private readonly StackPanel _jobBox = new() { Visibility = Visibility.Collapsed };
     private readonly StackPanel _recommendationBox = new();
     private readonly TakeCardGrid _takeGrid = new() { Visibility = Visibility.Collapsed };
-    private readonly Grid _manualIntro = DashedNoticeBox(
-        "Make a group by hand",
-        "1. Search for your clips on the left.  2. Tick two or more tries of the same shot and say what should happen.  3. Save, then score each try against that goal.",
-        out _,
-        out _);
-
     private bool ManualEngaged => _manualActive || _selectedEvent is not null;
 
     private ScrollViewer BuildManualPane()
@@ -101,7 +95,6 @@ internal sealed partial class TakesWorkbench
         stack.Children.Add(_eventsList);
         stack.Children.Add(SoftHairline());
         var make = new StackPanel { Spacing = 10, Padding = new Thickness(14, 0, 14, 0) };
-        make.Children.Add(SectionLabel("Make a group by hand"));
         AutomationProperties.SetName(_clipSearch, "Search your videos");
         make.Children.Add(_clipSearch);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -123,11 +116,7 @@ internal sealed partial class TakesWorkbench
         });
         _findRelated.Click += (_, _) => DebugLog.SafeRun("TakesWorkbench.FindRelated", () =>
             SendManual(ManualRequest("suggestTakeGroups", fileIDs: Pool().Select(hit => hit.FileID).ToArray())));
-        _newGroup.Click += (_, _) => DebugLog.SafeRun("TakesWorkbench.NewGroup", () =>
-        {
-            StartManual();
-            NewGroupState();
-        });
+        _newGroup.Click += (_, _) => DebugLog.SafeRun("TakesWorkbench.NewGroup", BeginNewGroup);
         _eventsList.SelectionChanged += (_, _) => DebugLog.SafeRun("TakesWorkbench.EventSelected", () =>
         {
             if (_syncingEvents || _eventsList.SelectedIndex < 0 || _eventsList.SelectedIndex >= _events.Count) return;
@@ -171,7 +160,6 @@ internal sealed partial class TakesWorkbench
         _manualPage.Children.Add(_jobBox);
         _manualPage.Children.Add(_recommendationBox);
         _manualPage.Children.Add(_takeGrid);
-        _manualPage.Children.Add(_manualIntro);
         _jobPoll.Tick += (_, _) => DebugLog.SafeRun("TakesWorkbench.JobPoll", PollGoalJob);
         return _manualPage;
     }
@@ -779,6 +767,7 @@ internal sealed partial class TakesWorkbench
         _deleteGroup.Visibility = saved is null ? Visibility.Collapsed : Visibility.Visible;
         _backToSearch.Visibility = _fromSearch ? Visibility.Visible : Visibility.Collapsed;
         var pool = Pool();
+        _findRelated.Visibility = pool.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
         _findRelated.IsEnabled = pool.Count >= 2;
         ToolTipService.SetToolTip(_findRelated, TakeGroupsPolicy.FindRelatedTooltip(pool.Count));
         var ids = pool.Select(hit => hit.FileID).ToArray();
@@ -788,7 +777,9 @@ internal sealed partial class TakesWorkbench
             _clipIDs = ids;
         }
         _clipsSection.Visibility = pool.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _clipsHeader.Text = TakeGroupsPolicy.ClipsHeader(_chosen.Count, pool.Count);
+        _clipsHeader.Text = pool.Any(hit => hit.Kind == "image")
+            ? $"SHOTS · {_chosen.Count} OF {pool.Count} CHOSEN"
+            : TakeGroupsPolicy.ClipsHeader(_chosen.Count, pool.Count);
         _chooseAll.Content = TakeGroupsPolicy.ChooseLabel(_chosen, pool);
         SyncChecks();
         var canSave = TakeGroupsPolicy.CanSave(_titleBox.Text, _goalBox.Text, _chosen.Count);
@@ -800,8 +791,9 @@ internal sealed partial class TakesWorkbench
         {
             _score.IsEnabled = TakeGroupsPolicy.CanScore(saved, _goalBox.Text, _chosen, _takes, _manualPending, GoalJobRecord());
         }
-        _editorNote.Text = TakeGroupsPolicy.EditorNote(pool.Count == 0);
-        _manualIntro.Visibility = _takes.Count == 0 && saved is null ? Visibility.Visible : Visibility.Collapsed;
+        _editorNote.Text = pool.Any(hit => hit.Kind == "image")
+            ? "Choose two or more shots and describe what you want to keep."
+            : TakeGroupsPolicy.EditorNote(pool.Count == 0);
     }
 
     private void RebuildClips(IReadOnlyList<CatalogHit> pool)
@@ -811,9 +803,20 @@ internal sealed partial class TakesWorkbench
         foreach (var hit in pool)
         {
             var name = HitPresentation.FileName(hit.Path);
+            var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            if (_clipRows.Children.Count < 20 && hit.Kind is "image" or "video")
+            {
+                var thumbnail = new Image { Height = 38, Width = 56, Stretch = Stretch.UniformToFill };
+                label.Children.Add(thumbnail);
+                _ = MediaChoices.LoadAsync(thumbnail, hit.Path, Lifetime);
+            }
+            var text = TextLine(name, 12, ThemeHelper.GetBrushSafe("Text1Brush"), "MonoFontFamily");
+            text.VerticalAlignment = VerticalAlignment.Center;
+            label.Children.Add(text);
             var check = new CheckBox
             {
-                Content = TextLine(name, 12, _text1, "MonoFontFamily"),
+                Content = label,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 MinHeight = 44,
                 IsChecked = _chosen.Contains(hit.FileID),
             };

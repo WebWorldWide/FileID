@@ -27,7 +27,7 @@ Sidebar — composition root (264 DIP at desktop size). Hosts:
         <StackPanel Grid.Row="0"
                     Orientation="Horizontal"
                     Spacing="12"
-                    Padding="24,0,16,0"
+                    Padding="12,0,12,0"
                     VerticalAlignment="Center">
             <Image Source="ms-appx:///Assets/Logo/FileID-96.png"
                    Width="40"
@@ -35,7 +35,7 @@ Sidebar — composition root (264 DIP at desktop size). Hosts:
                    Stretch="Uniform"
                    IsHitTestVisible="False"
                    AutomationProperties.AccessibilityView="Raw" />
-            <TextBlock Text="FileID"
+            <TextBlock x:Name="Wordmark" Text="FileID"
                        FontFamily="{StaticResource DisplayFontFamily}"
                        FontSize="30"
                        Foreground="{ThemeResource Text1Brush}"
@@ -47,9 +47,15 @@ Sidebar — composition root (264 DIP at desktop size). Hosts:
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
                       ZoomMode="Disabled">
-            <local:SidebarTabList />
+            <local:SidebarTabList x:Name="Pages" />
         </ScrollViewer>
 
+        <Button x:Name="CompactStatus" Grid.Row="2" Width="40" Height="40"
+                HorizontalAlignment="Center" Margin="0,0,0,12" Visibility="Collapsed"
+                ToolTipService.ToolTip="Show scan controls" AutomationProperties.Name="Show scan controls"
+                Click="OnExpandStatus" Padding="0">
+            <FontIcon Glyph="&#xE9D9;" FontSize="18" />
+        </Button>
         <ScrollViewer Grid.Row="2" x:Name="ActivityScroll" HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto" ZoomMode="Disabled">
             <StackPanel>

@@ -67,8 +67,6 @@ internal sealed class AppViewModel : INotifyPropertyChanged
         set => Set(ref _settingsQuery, value);
     }
 
-    public string SettingsSection { get; set; } = "General";
-
     private string _galleryQuery = string.Empty;
     public string GalleryQuery
     {

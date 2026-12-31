@@ -56,8 +56,7 @@ public sealed partial class PageHeader : UserControl
     {
         var vm = AppViewModel.Instance;
         var tab = vm.ActiveTab;
-        Visibility = tab.Id != "settings" && (vm.HasFolder || !tab.RequiresFolder) ? Visibility.Visible : Visibility.Collapsed;
-        PageTitleText.Text = tab.Label;
+        PageTitleText.Text = !vm.HasFolder && tab.RequiresFolder ? "FileID" : tab.Label;
         SyncMeta();
     }
 
@@ -72,6 +71,7 @@ public sealed partial class PageHeader : UserControl
             "restructure" => vm.FolderDisplay ?? string.Empty,
             _ => string.Empty,
         };
+        PageMetaText.Visibility = string.IsNullOrEmpty(meta) || vm.ActiveTab.Id == "library" ? Visibility.Collapsed : Visibility.Visible;
         if (PageMetaText.Text != meta)
         {
             PageMetaText.Text = meta;

@@ -366,7 +366,7 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
                     {
                         if (expectedPaths.TryGetValue(row.Id, out var expectedPath)
                             && string.Equals(expectedPath, row.Path, StringComparison.OrdinalIgnoreCase)
-                            && (filter == "all" || string.Equals(row.Kind, filter, StringComparison.OrdinalIgnoreCase)))
+                            && FileCategories.Matches(filter, row.Kind, row.Path))
                         {
                             favoriteRows.Add(row);
                         }
@@ -401,7 +401,7 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
             var filtered = new List<FileTile>(rows.Count);
             foreach (var r in rows)
             {
-                if (_kindFilter != "all" && !string.Equals(r.Kind, _kindFilter, StringComparison.OrdinalIgnoreCase))
+                if (!FileCategories.Matches(_kindFilter, r.Kind, r.Path))
                 {
                     continue;
                 }
@@ -458,7 +458,7 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
             var filtered = new List<FileTile>(ranked.Count);
             foreach (var hit in ranked)
             {
-                if (_kindFilter != "all" && !string.Equals(hit.Row.Kind, _kindFilter, StringComparison.OrdinalIgnoreCase))
+                if (!FileCategories.Matches(_kindFilter, hit.Row.Kind, hit.Row.Path))
                 {
                     continue;
                 }
@@ -508,7 +508,7 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
             var filtered = new List<FileTile>(similar.Count);
             foreach (var r in similar)
             {
-                if (_kindFilter != "all" && !string.Equals(r.Kind, _kindFilter, StringComparison.OrdinalIgnoreCase))
+                if (!FileCategories.Matches(_kindFilter, r.Kind, r.Path))
                 {
                     continue;
                 }
@@ -938,6 +938,7 @@ internal sealed class FileTile : INotifyPropertyChanged
             if (ReferenceEquals(_topTwoTags, value) || _topTwoTags.SequenceEqual(value)) return;
             _topTwoTags = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TopTwoTags)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasChips)));
         }
     }
 
@@ -1014,30 +1015,26 @@ internal sealed class FileTile : INotifyPropertyChanged
         }
     }
 
-    /// <summary>Returns a neutral file glyph for unknown kinds so the badge never renders blank space.</summary>
-    public string KindBadgeGlyph => Kind switch
+    public bool ShowModelMark => Kind == "model";
+    public bool ShowGameMark => FileCategories.Matches("game", Kind, Path);
+    public bool ShowFileMark => !ShowModelMark && !ShowGameMark;
+
+    public string KindDisplay => FileCategories.Label(Kind, Path);
+
+    public bool ShowKindChip => Kind != "other" || KindDisplay != "File";
+
+    public bool HasChips => ShowKindChip || TopTwoTags.Count > 0;
+
+    public string FormatStamp
     {
-        "image" => "", // Picture
-        "video" => "", // Video
-        "audio" => "", // MusicNote
-        "pdf" => "", // PDF
-        "doc" => "", // Document
-        _ => "", // File
-    };
-
-    public string KindDisplay => Kind switch
-    {
-        "image" => "Image",
-        "video" => "Video",
-        "audio" => "Audio",
-        "pdf" => "PDF",
-        "doc" => "Document",
-        _ => "File",
-    };
-
-    public bool ShowKindChip => Kind != "other";
-
-    public bool HasChips => ShowKindChip || HasTags;
+        get
+        {
+            var suffix = System.IO.Path.GetExtension(FileName);
+            return suffix.Length is > 1 and <= 10 && suffix[1..].All(char.IsAsciiLetterOrDigit)
+                ? suffix[1..].ToUpperInvariant()
+                : KindDisplay.ToUpperInvariant();
+        }
+    }
 
     private bool _isFavorite;
     public bool IsFavorite
@@ -1137,14 +1134,11 @@ internal sealed class FileTile : INotifyPropertyChanged
         }
         var tags = (System.Collections.Generic.IReadOnlyList<string>)formattedTags;
 
-        // Materialise the prefix(2) once so the card binding doesn't allocate on every layout pass.
-        var topTwo = tags.Count <= 2
-            ? tags
-            : (System.Collections.Generic.IReadOnlyList<string>)new System.Collections.Generic.List<string>
-            {
-                tags[0],
-                tags[1],
-            };
+        // Hide repeated type labels on cards. Keep every tag in the editor and in search.
+        var category = FileCategories.Label(r.Kind, r.Path);
+        var topTwo = tags.Where(tag => !tag.Equals(category, StringComparison.OrdinalIgnoreCase)
+                && !tag.Equals(r.Kind, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
         return new FileTile
         {
             Id = r.Id,

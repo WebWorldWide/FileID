@@ -159,7 +159,7 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
             var like = $"%{escapedSearch}%";
             var match = BuildMatchExpression(trimmedSearch);
             var hasMatch = !string.IsNullOrEmpty(match);
-            var kindClause = string.IsNullOrEmpty(kind) || kind == "all" ? "" : " AND f.kind = $kind";
+            var kindClause = FileCategories.FilterSql(kind, "f.");
             var scope = _scope;
             kindClause += ScopeClause("f.path_text", scope);
             if (withinIds is not null)
@@ -232,7 +232,7 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
             var rows = new List<FileRow>(limit);
             using var cmd = _connection.CreateCommand();
             // Files the engine flagged failed (corrupt, unreadable, denied) stay out of the default grid and counts.
-            var kindClause = string.IsNullOrEmpty(kind) || kind == "all" ? "" : " AND kind = $kind";
+            var kindClause = FileCategories.FilterSql(kind);
             var scope = _scope;
             var scopeClause = ScopeClause("path_text", scope);
             BindScope(cmd, scope);
@@ -271,7 +271,7 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
             var heap = new PriorityQueue<FileRowWithScore, float>(limit);
             using var cmd = _connection.CreateCommand();
             // A failed file with a stale CLIP embedding must not surface in semantic results.
-            var kindClause = string.IsNullOrEmpty(kind) || kind == "all" ? "" : " AND f.kind = $kind";
+            var kindClause = FileCategories.FilterSql(kind, "f.");
             var scope = _scope;
             var scopeClause = ScopeClause("f.path_text", scope);
             BindScope(cmd, scope);
@@ -766,7 +766,7 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
             var dict = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             using var cmd = _connection.CreateCommand();
             var scope = _scope;
-            cmd.CommandText = "SELECT kind, COUNT(*) FROM files WHERE failed = 0" + ScopeClause("path_text", scope) + " GROUP BY kind";
+            cmd.CommandText = $"SELECT {FileCategories.KindSql("")}, COUNT(*) FROM files WHERE failed = 0" + ScopeClause("path_text", scope) + " GROUP BY 1";
             BindScope(cmd, scope);
             using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))

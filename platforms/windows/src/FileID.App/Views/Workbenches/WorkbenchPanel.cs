@@ -10,7 +10,7 @@ namespace FileID.Views.Workbenches;
 internal abstract class WorkbenchPanel : UserControl
 {
     protected EngineClient Engine { get; } = EngineClient.Instance;
-    protected StackPanel Body { get; } = new() { Spacing = 24, Margin = new Thickness(24) };
+    protected StackPanel Body { get; } = new() { Spacing = 12, Margin = new Thickness(18) };
     protected StackPanel Inputs { get; } = new() { Spacing = 10 };
     protected TextBlock Status { get; } = Text("Ready.");
     protected CancellationToken Lifetime => _lifetime?.Token ?? new CancellationToken(true);
@@ -21,7 +21,12 @@ internal abstract class WorkbenchPanel : UserControl
     protected WorkbenchPanel(string title)
     {
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, title);
+        Status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            Status.Visibility = string.IsNullOrWhiteSpace(Status.Text) || Status.Text == "Ready."
+                ? Visibility.Collapsed : Visibility.Visible);
+        Status.Visibility = Visibility.Collapsed;
         Body.Children.Add(Status);
+        _inputHost.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         _inputHost.Content = Inputs;
         Body.Children.Add(_inputHost);
         Content = new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -42,7 +47,7 @@ internal abstract class WorkbenchPanel : UserControl
         };
     }
 
-    protected void UseSidePane(UIElement pane, double width, bool paneOnLeft)
+    protected void UseSidePane(UIElement pane, double width, bool paneOnLeft, bool stackFirst = false)
     {
         if (Content is ScrollViewer previous) previous.Content = null;
         Content = null;
@@ -61,7 +66,7 @@ internal abstract class WorkbenchPanel : UserControl
         grid.Children.Add(hairline);
         grid.Children.Add(paneHost);
         // A fixed-width inspector can leave less than a single control's width on a laptop.
-        // Reuse the same pane below the content so selection and keyboard focus survive resizing.
+        // Reuse the same pane in the scrolling body so selection and keyboard focus survive resizing.
         grid.SizeChanged += (_, args) =>
         {
             bool stacked = args.NewSize.Width < width + 480;
@@ -73,7 +78,8 @@ internal abstract class WorkbenchPanel : UserControl
                 Grid.SetColumnSpan(scroll, 3);
                 hairline.Visibility = Visibility.Collapsed;
                 paneHost.Height = 400;
-                Body.Children.Add(paneHost);
+                if (stackFirst) Body.Children.Insert(0, paneHost);
+                else Body.Children.Add(paneHost);
             }
             else
             {

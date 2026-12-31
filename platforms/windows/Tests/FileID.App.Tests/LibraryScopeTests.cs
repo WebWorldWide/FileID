@@ -128,6 +128,58 @@ public sealed class ReadStoreScopeTests : IDisposable
         try { if (File.Exists(_dbPath)) File.Delete(_dbPath); } catch { /* best effort */ }
     }
 
+    [Theory]
+    [InlineData("model", "scene.blend", "3D model", "model")]
+    [InlineData("other", "level.UASSET", "Game asset", "game")]
+    [InlineData("other", "checkpoint.sav", "Game save", "game")]
+    [InlineData("other", "island.godot", "Game project", "game")]
+    [InlineData("other", "levels.PAK", "Game package", "game")]
+    [InlineData("other", "backup.7z", "Archive", "archive")]
+    [InlineData("other", "pack.pak.tmpfile", "File", "other")]
+    [InlineData("other", "README", "File", "other")]
+    public void OpaqueFilesUseOnlyTheFinalSuffix(string kind, string path, string label, string category)
+    {
+        Assert.Equal(label, FileCategories.Label(kind, path));
+        Assert.True(FileCategories.Matches(category, kind, path));
+        Assert.True(FileCategories.Matches("all", kind, path));
+        Assert.False(FileCategories.Matches("video", kind, path));
+    }
+
+    [Fact]
+    public async Task AssetFiltersApplyToScopedRowsBeforePagination()
+    {
+        using (var conn = new SqliteConnection(_dbPath, SqliteOpenMode.ReadWriteCreate))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT, kind TEXT, extension TEXT, size_bytes INTEGER DEFAULT 1,
+                    modified_at REAL, has_faces INTEGER DEFAULT 0, has_text INTEGER DEFAULT 0, failed INTEGER DEFAULT 0,
+                    vlm_proposed_name TEXT, scanned_at REAL DEFAULT 0);
+                CREATE TABLE tags (file_id INTEGER, tag TEXT, source TEXT, score REAL);
+                INSERT INTO files(id,path_text,kind,extension,scanned_at) VALUES
+                    (1,'/m/Art/a.PAK','other','PAK',1),(2,'/m/Art/b.sav','other','sav',2),
+                    (3,'/m/Art/c.blend','model','blend',3),(4,'/m/Art/d.rar','other','rar',4),
+                    (5,'/m/Art/unknown','other','',5),(6,'/m/Outside/f.uasset','other','uasset',6),
+                    (7,'/m/Art/missing.pak','other','pak',7);
+                UPDATE files SET failed = 1 WHERE id = 7;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        using var store = new ReadStore(_dbPath);
+        await store.OpenAsync();
+        store.Scope = LibraryScope.For(1, new LibraryRoot[] { new(1, "/m/Art", "Art", "external", true, true, 5, 5) });
+        var ct = CancellationToken.None;
+        var counts = await store.KindCountsAsync(ct);
+        Assert.Equal(5, counts.Values.Sum());
+        Assert.Equal(2, counts["game"]);
+        Assert.Equal(2, Assert.Single(await store.RecentAsync(1, ct, "game")).Id);
+        Assert.Equal(1, Assert.Single(await store.RecentAsync(1, ct, "game", offset: 1)).Id);
+        Assert.Equal(3, Assert.Single(await store.RecentAsync(10, ct, "model")).Id);
+        Assert.Equal(4, Assert.Single(await store.RecentAsync(10, ct, "archive")).Id);
+        Assert.Equal(5, Assert.Single(await store.RecentAsync(10, ct, "other")).Id);
+    }
+
     [Fact]
     public async Task TheLibraryListingCountsAndPagesKeepToTheScope()
     {
@@ -136,7 +188,7 @@ public sealed class ReadStoreScopeTests : IDisposable
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = """
-                CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, kind TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 1,
+                CREATE TABLE files (id INTEGER PRIMARY KEY, path_text TEXT NOT NULL, kind TEXT NOT NULL, extension TEXT NOT NULL DEFAULT '', size_bytes INTEGER NOT NULL DEFAULT 1,
                     modified_at REAL, has_faces INTEGER NOT NULL DEFAULT 0, has_text INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0,
                     vlm_proposed_name TEXT, scanned_at REAL NOT NULL DEFAULT 0);
                 CREATE TABLE clip_embeddings (file_id INTEGER NOT NULL, embedding BLOB NOT NULL);

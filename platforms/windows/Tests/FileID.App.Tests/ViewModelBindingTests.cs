@@ -289,6 +289,22 @@ public class FileTileKindChipTests
 {
     private static readonly string[] OneTag = { "Has Faces" };
 
+    [Theory]
+    [InlineData("model", "prop.BlEnD", "3D Model", "BLEND")]
+    [InlineData("other", "world.umap", "Other", "UMAP")]
+    [InlineData("other", "README", "Other", "FILE")]
+    public void TileShowsTheFormatWithoutRepeatingTheCategory(string kind, string file, string category, string stamp)
+    {
+        var row = new FileID.Services.FileRow(1, file, kind, 123, null, false, false, [category, "Sky", "sky", "Trees"]);
+        var tile = FileTile.From(row);
+        Assert.Equal(stamp, tile.FormatStamp);
+        Assert.Equal(kind == "model", tile.ShowModelMark);
+        Assert.Equal(stamp == "UMAP", tile.ShowGameMark);
+        Assert.Equal(stamp == "FILE", tile.ShowFileMark);
+        Assert.Equal(4, tile.Tags.Count);
+        Assert.Collection(tile.TopTwoTags, first => Assert.Equal("Sky", first), second => Assert.Equal("Trees", second));
+    }
+
     private static FileTile Tile(string kind, IReadOnlyList<string>? tags = null) =>
         new()
         {

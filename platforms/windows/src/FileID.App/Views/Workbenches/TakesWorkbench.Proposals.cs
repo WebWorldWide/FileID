@@ -29,8 +29,8 @@ internal sealed partial class TakesWorkbench
 
     private readonly Brush _info = ThemeHelper.GetBrushSafe("InfoBrush");
     private readonly Brush _infoWash = new SolidColorBrush(Color.FromArgb(0x1F, 0xA0, 0xE2, 0xEA));
-    private readonly TextBlock _proposalHeader = SectionLabel("Related tries · 0");
-    private readonly Button _findRelatedTries = Secondary(new Button { Content = "Find tries", MinHeight = 44 });
+    private readonly TextBlock _proposalHeader = SectionLabel("Across your library");
+    private readonly Button _findRelatedTries = Secondary(new Button { Content = "Find related shots", MinHeight = 44 });
     private readonly StackPanel _groupingJobBox = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(8, 0, 8, 6) };
     private readonly TextBlock _proposalsEmpty = Meta("");
     private readonly ListView _proposalList = new() { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 300, Padding = new Thickness(0, 4, 0, 4) };
@@ -55,12 +55,9 @@ internal sealed partial class TakesWorkbench
         Grid.SetColumn(_findRelatedTries, 1);
         header.Children.Add(_proposalHeader);
         header.Children.Add(_findRelatedTries);
-        var intro = Meta("Tries and other angles of the same moment, found across your whole library. Suggestions never change your files.");
-        intro.FontSize = 13;
-        intro.Margin = new Thickness(14, 0, 14, 6);
         _proposalsEmpty.Margin = new Thickness(14, 6, 14, 6);
         _proposalsEmpty.Visibility = Visibility.Collapsed;
-        AutomationProperties.SetName(_proposalList, "Related tries");
+        AutomationProperties.SetName(_proposalList, "Related shots found across the library");
         _proposalList.ContainerContentChanging += (_, args) => DebugLog.SafeRun("TakesWorkbench.ProposalRealized", () =>
         {
             if (!args.InRecycleQueue && args.Item is Grid row) LoadRowThumbs(row);
@@ -88,7 +85,6 @@ internal sealed partial class TakesWorkbench
 
         var pane = new StackPanel();
         pane.Children.Add(header);
-        pane.Children.Add(intro);
         pane.Children.Add(_groupingJobBox);
         pane.Children.Add(_proposalsEmpty);
         pane.Children.Add(_proposalList);
@@ -176,9 +172,12 @@ internal sealed partial class TakesWorkbench
         try
         {
             _proposals = groups;
-            _proposalHeader.Text = TakeProposalPolicy.Header(groups);
+            _proposalHeader.Text = $"RELATED SHOTS · {TakeReviewPolicy.OpenCount(groups)}";
+            SyncGroupActions();
             var showEmpty = _proposalsLoaded && groups.Count == 0 && _groupingJob?.State != "running";
-            _proposalsEmpty.Text = TakeProposalPolicy.EmptyText(_groupingJob);
+            _proposalsEmpty.Text = _groupingJob is null
+                ? "Find shots of the same moment in different folders."
+                : "No related shots found yet. Try again after scanning more folders.";
             _proposalsEmpty.Visibility = showEmpty ? Visibility.Visible : Visibility.Collapsed;
             _proposalList.Visibility = groups.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             _proposalList.Items.Clear();
@@ -281,7 +280,7 @@ internal sealed partial class TakesWorkbench
     private void RenderGroupingJob()
     {
         var job = _groupingJob;
-        _findRelatedTries.IsEnabled = TakeProposalPolicy.CanFind(job);
+        _findFromEmpty.IsEnabled = _findRelatedTries.IsEnabled = TakeProposalPolicy.CanFind(job);
         ToolTipService.SetToolTip(_findRelatedTries, TakeProposalPolicy.CanFind(job)
             ? "Look through the whole library for related tries. Runs on this PC."
             : "Already looking");
@@ -291,7 +290,7 @@ internal sealed partial class TakesWorkbench
             return;
         }
         var shown = _groupingJobBox.Visibility == Visibility.Visible;
-        var row = _groupingJobRow ??= BuildJobRow(_groupingJobBox, "Related tries progress", GroupingControlAsync);
+        var row = _groupingJobRow ??= BuildJobRow(_groupingJobBox, "Library search", GroupingControlAsync);
         RenderJobRow(row, _groupingJobBox, job);
         if (!shown) SpringIn(row.Root);
     }

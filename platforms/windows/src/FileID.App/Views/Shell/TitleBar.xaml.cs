@@ -27,9 +27,7 @@ public sealed partial class TitleBar : UserControl
     private readonly Brush _infoBar;
     private readonly Brush _doneBar;
     private readonly Brush _pausedBar;
-    private readonly Brush _controlFill;
     private readonly Brush _controlBorder;
-    private readonly Brush _chipSelected;
     private readonly FontFamily? _bodyFont;
 
     public TitleBar()
@@ -47,15 +45,13 @@ public sealed partial class TitleBar : UserControl
         _infoBar = ThemeHelper.GetBrushSafe("InfoProgressBrush");
         _doneBar = ThemeHelper.GetBrushSafe("DoneProgressBrush");
         _pausedBar = ThemeHelper.GetBrushSafe("PausedBrush");
-        _controlFill = ThemeHelper.GetBrushSafe("ShellControlFillStrongBrush");
         _controlBorder = ThemeHelper.GetBrushSafe("ShellControlBorderBrush");
-        _chipSelected = ThemeHelper.GetBrushSafe("ShellChipSelectedBrush");
         try { _bodyFont = Application.Current.Resources["BodyFontFamily"] as FontFamily; }
         catch (Exception ex) { DebugLog.Warn("TitleBar: BodyFontFamily unavailable: " + ex.Message); }
 
         InteractiveElements = new FrameworkElement[]
         {
-            SidebarToggleButton, FolderButton, SearchField, ActivityButton, ChatButton, SettingsButton,
+            SidebarToggleButton, FolderButton, SearchField, ActivityButton, FindButton,
         };
         foreach (var element in InteractiveElements)
         {
@@ -75,7 +71,21 @@ public sealed partial class TitleBar : UserControl
 
     public void SetCaptionInset(double width) => CaptionColumn.Width = new GridLength(Math.Max(0, width));
 
-    public void FocusSearch() => SearchBox.Focus(FocusState.Keyboard);
+    public void FocusSearch()
+    {
+        ShowSearch(true);
+        SearchField.UpdateLayout();
+        SearchBox.Focus(FocusState.Keyboard);
+    }
+
+    private void OnFindClicked(object sender, RoutedEventArgs e) => FocusSearch();
+
+    private void ShowSearch(bool show)
+    {
+        SearchField.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        FindButton.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        InteractiveLayoutChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -103,8 +113,8 @@ public sealed partial class TitleBar : UserControl
             bool compact = e.NewSize.Width < 1008;
             Root.ColumnSpacing = compact ? 8 : 16;
             FolderNameText.MaxWidth = compact ? 104 : 180;
-            ActivityButton.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-            SearchHint.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            ActivityLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            SyncActivity();
         }
         InteractiveLayoutChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -159,17 +169,10 @@ public sealed partial class TitleBar : UserControl
     private void OnSidebarToggleClicked(object sender, RoutedEventArgs e)
         => DebugLog.SafeRun(nameof(OnSidebarToggleClicked), () => AppViewModel.Instance.ToggleSidebar());
 
-    private void OnChatClicked(object sender, RoutedEventArgs e)
-        => DebugLog.SafeRun(nameof(OnChatClicked), () => AppViewModel.Instance.ActiveTab = SidebarTab.Chat);
-
-    private void OnSettingsClicked(object sender, RoutedEventArgs e)
-        => DebugLog.SafeRun(nameof(OnSettingsClicked), () => AppViewModel.Instance.ActiveTab = SidebarTab.Settings);
-
     private void SyncSidebarToggle()
     {
         var visible = AppViewModel.Instance.SidebarVisible;
-        CompactLogo.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
-        var label = visible ? "Hide sidebar" : "Show sidebar";
+        var label = visible ? "Collapse sidebar" : "Expand sidebar";
         SidebarToggleGlyph.Foreground = visible ? _text2 : _gold;
         ToolTipService.SetToolTip(SidebarToggleButton, $"{label} (Ctrl+Shift+S)");
         AutomationProperties.SetName(SidebarToggleButton, label);
@@ -224,16 +227,7 @@ public sealed partial class TitleBar : UserControl
         if (FindSearchEditor(SearchBox) is { } editor) AutomationProperties.SetName(editor, label);
         var query = SearchSettings ? vm.SettingsQuery : SearchGallery ? vm.GalleryQuery : string.Empty;
         if (SearchBox.Text != query) SearchBox.Text = query;
-        var id = AppViewModel.Instance.ActiveTab.Id;
-        StylePageButton(ChatButton, id == SidebarTab.Chat.Id);
-        StylePageButton(SettingsButton, id == SidebarTab.Settings.Id);
-    }
-
-    private void StylePageButton(Button button, bool selected)
-    {
-        button.Background = selected ? _chipSelected : _controlFill;
-        button.BorderBrush = selected ? _gold : _controlBorder;
-        AutomationProperties.SetItemStatus(button, selected ? "Selected" : string.Empty);
+        ShowSearch(SearchGallery || SearchSettings || SearchBox.FocusState != FocusState.Unfocused);
     }
 
     private void SyncActivity()
@@ -281,9 +275,10 @@ public sealed partial class TitleBar : UserControl
         }
 
         var idle = label == "Idle";
+        ActivityButton.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
         ActivityDot.Fill = color;
         ActivityLabel.Text = label;
-        ActivityBar.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
+        ActivityBar.Visibility = idle || Root.ActualWidth < 1008 ? Visibility.Collapsed : Visibility.Visible;
         ActivityBar.Foreground = bar;
         SetBar(ActivityBar, fraction);
         ActivityPercent.Visibility = !idle && fraction is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -454,11 +449,32 @@ public sealed partial class TitleBar : UserControl
         SearchField.BorderBrush = _controlBorder;
         SearchField.BorderThickness = new Thickness(1);
         SearchField.Padding = new Thickness(12, 0, 8, 0);
+        if (!SearchGallery && !SearchSettings)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!SearchGallery && !SearchSettings && !SearchBox.IsSuggestionListOpen
+                    && SearchBox.FocusState == FocusState.Unfocused)
+                {
+                    ShowSearch(false);
+                }
+            });
+        }
     }
 
     private void OnSearchKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
-        if (!(SearchGallery || SearchSettings) || e.Key != Windows.System.VirtualKey.Escape || SearchBox.Text.Length == 0) return;
+        if (e.Key != Windows.System.VirtualKey.Escape) return;
+        if (!SearchGallery && !SearchSettings)
+        {
+            SearchBox.IsSuggestionListOpen = false;
+            SearchBox.Text = string.Empty;
+            ShowSearch(false);
+            FindButton.Focus(FocusState.Keyboard);
+            e.Handled = true;
+            return;
+        }
+        if (SearchBox.Text.Length == 0) return;
         SetFilter(SearchBox.Text = string.Empty);
         e.Handled = true;
     }

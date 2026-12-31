@@ -22,6 +22,22 @@ public sealed partial class DetailHostView : UserControl
         Unloaded += OnUnloaded;
     }
 
+    internal bool FocusActiveInput()
+    {
+        if (Host.Children.Count == 0) return false;
+        switch (Host.Children[0])
+        {
+            case Workbenches.CatalogWorkbench catalog:
+                catalog.FocusSearch();
+                return true;
+            case Workbenches.ChatWorkbench chat:
+                chat.FocusComposer();
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         AppViewModel.Instance.PropertyChanged -= OnAppChanged;

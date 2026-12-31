@@ -12,12 +12,12 @@ namespace FileID.Views.Workbenches;
 internal sealed class CatalogWorkbench : WorkbenchPanel
 {
     private const int EagerThumbnails = 30;
-    private readonly TextBox _query = new() { PlaceholderText = "Search files and videos", MaxLength = 2000, MinWidth = 360 };
-    private readonly ComboBox _mode = new() { ItemsSource = new[] { "keyword", "hybrid", "semantic" }, SelectedIndex = 0 };
+    private readonly TextBox _query = new() { PlaceholderText = "Search files, videos, or moments", MaxLength = 2000, MinWidth = 0, MinHeight = 44 };
+    private readonly ComboBox _mode = new() { ItemsSource = new[] { "Keyword", "Balanced", "Meaning" }, SelectedIndex = 0 };
     private readonly CalendarDatePicker _from = new() { PlaceholderText = "From", HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
     private readonly CalendarDatePicker _to = new() { PlaceholderText = "To", HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
     private readonly Button _anyDate;
-    private readonly ListView _hits = new() { Height = 220, SelectionMode = ListViewSelectionMode.Multiple };
+    private readonly ListView _hits = new() { SelectionMode = ListViewSelectionMode.Multiple };
     private readonly ListView _chapters = new() { Height = 140 };
     private readonly ListView _jobs = new() { Height = 150 };
     private readonly ComboBox _timelineMode = new() { ItemsSource = new[] { "Quick", "Detailed" }, SelectedIndex = 0, Width = 200 };
@@ -42,8 +42,12 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
     private string? _editingID;
     private readonly TextBlock _resultsCount = Meta(HitPresentation.ResultsMeta(0, searched: false));
     private readonly ProgressBar _searchBar = new() { IsIndeterminate = true, Width = 80, Visibility = Visibility.Collapsed };
-    private readonly TextBlock _hitsEmpty = Meta("Results show here: matching file names, descriptions, chapters and moments inside videos.");
+    private readonly TextBlock _hitsEmpty = Meta("No matches. Try another word or clear the date filter.");
     private readonly Grid _notice;
+    private readonly MediaChoices _choices = new();
+    private readonly TextBlock _browseTitle = Text("Enter a file name or a phrase to search your library.");
+    private readonly Image _still = new() { Height = 280, Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed };
+    private readonly StackPanel _videoTools = new() { Spacing = 8 };
     private readonly Border _playerPanel;
     private readonly Border _chaptersPanel;
     private readonly TextBlock _playerName;
@@ -58,6 +62,7 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
     private ThumbnailService? _thumbs;
     private IReadOnlyList<CatalogHit> _lastHits = Array.Empty<CatalogHit>();
     private long? _searchedScope;
+    private int _recentRevision;
     private bool _scopeSearchPending;
     private bool _detailRefreshPending;
     private IReadOnlyList<CatalogChapter> _chapterList = Array.Empty<CatalogChapter>();
@@ -81,25 +86,27 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
             Run(SearchAsync);
         };
         _mode.HorizontalAlignment = HorizontalAlignment.Stretch;
-        var searchTop = new StackPanel { Spacing = 10, Padding = new Thickness(14) };
-        searchTop.Children.Add(_query);
-        var searchControls = new Grid { ColumnSpacing = 6 };
+        var searchTop = new StackPanel { Spacing = 8, Padding = new Thickness(12, 10, 12, 8) };
+        var searchControls = new Grid { ColumnSpacing = 8 };
         searchControls.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         searchControls.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        searchControls.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var search = Primary(ActionButton("Search", SearchAsync));
-        var keyword = Secondary(ActionButton("Keyword", ct => SearchAsync("keyword", ct)));
-        ToolTipService.SetToolTip(keyword, "Search names, tags and text only. Works without a model.");
+        search.MinHeight = 44;
+        ToolTipService.SetToolTip(_mode, "Keyword works without a model. Balanced and Meaning need the Search by description model.");
         ToolTipService.SetToolTip(_timelineMode, "Quick looks at one frame every few seconds. Detailed watches short sequences and listens for speech, and takes longer.");
         var findMoments = Primary(ActionButton("Find moments", EnqueueTimelineAsync));
         ToolTipService.SetToolTip(findMoments, "Watch the chosen videos and suggest chapters. Uses the description model; if it isn't ready, describe one file on the Describe Files page first.");
         Grid.SetColumn(search, 1);
-        Grid.SetColumn(keyword, 2);
-        searchControls.Children.Add(_mode);
+        searchControls.Children.Add(_query);
         searchControls.Children.Add(search);
-        searchControls.Children.Add(keyword);
         searchTop.Children.Add(searchControls);
-        searchTop.Children.Add(BuildDateFilter(out _anyDate));
+        var searchOptions = new Expander { HorizontalAlignment = HorizontalAlignment.Stretch, Header = "More search options", IsExpanded = false };
+        var optionsContent = new StackPanel { Spacing = 8, Padding = new Thickness(0, 8, 0, 2) };
+        optionsContent.Children.Add(Meta("Search using"));
+        optionsContent.Children.Add(_mode);
+        optionsContent.Children.Add(BuildDateFilter(out _anyDate));
+        searchOptions.Content = optionsContent;
+        searchTop.Children.Add(searchOptions);
 
         _bestTakes = Secondary(new Button { Content = "Best takes", MinHeight = 44, IsEnabled = false });
         ToolTipService.SetToolTip(_bestTakes, TakeGroupsPolicy.SearchTooltip(_lastHits));
@@ -110,7 +117,7 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         _askChat = Ghost(new Button { Content = "Ask about these", MinHeight = 44, IsEnabled = false });
         ToolTipService.SetToolTip(_askChat, "Open Chat with these results attached (Ctrl+click picks some, Shift+click a range)");
         _askChat.Click += (_, _) => DebugLog.SafeRun("CatalogWorkbench.AskChat", AskChat);
-        var resultsRow = new Grid { ColumnSpacing = 8 };
+        var resultsRow = new Grid { ColumnSpacing = 6, Padding = new Thickness(12, 0, 12, 8) };
         resultsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         resultsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         resultsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -124,6 +131,8 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         resultsRow.Children.Add(_searchBar);
         resultsRow.Children.Add(_askChat);
         resultsRow.Children.Add(_bestTakes);
+        _askChat.Visibility = _bestTakes.Visibility = _hitsEmpty.Visibility = Visibility.Collapsed;
+        _resultsCount.Visibility = Visibility.Collapsed;
         searchTop.Children.Add(resultsRow);
 
         var resultsPane = new Grid();
@@ -144,13 +153,13 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         resultsPane.Children.Add(hairline);
         resultsPane.Children.Add(_hits);
         resultsPane.Children.Add(_hitsEmpty);
-        UseSidePane(resultsPane, 300, paneOnLeft: true);
+        UseSidePane(resultsPane, 360, paneOnLeft: true, stackFirst: true);
 
-        _notice = DashedNoticeBox(
-            "Find a moment",
-            "Type a word on the left and press Enter. Pick a result to play it, see which parts FileID has looked at, and add or fix chapters.",
-            out _,
-            out _);
+        _notice = new Grid();
+        var browse = new StackPanel { Spacing = 10 };
+        browse.Children.Add(_browseTitle);
+        browse.Children.Add(_choices);
+        _notice.Children.Add(browse);
         Inputs.Children.Add(_notice);
 
         _playerName = TextLine("", 13, _text1, "MonoFontFamily");
@@ -161,21 +170,18 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         var fileBlock = new StackPanel { Spacing = 3 };
         fileBlock.Children.Add(_playerName);
         fileBlock.Children.Add(_playerFolder);
-        _playerPanel = V3Panel("Player", _playerMeta,
-            fileBlock,
-            _evidence,
-            _timeline,
-            _coverage,
-            Row(_timelineMode, findMoments, Ghost(ActionButton("Refresh chapters", RefreshDetailAsync))),
-            Meta("Pick one or more videos in the results, then press Find moments. Quick looks at one frame every ten seconds; Detailed also watches short four-second sequences and takes longer. With a speech model from Settings ▸ Model catalog (such as Qwen3-ASR), speech becomes searchable text on this PC. Nothing is downloaded automatically, and problems show under Video analysis."),
-            Meta("Keyword search works without a model. Hybrid and semantic search need the Search by description model. FileID looks at frames, so very short moments can be missed."));
+        _videoTools.Children.Add(_timeline);
+        _videoTools.Children.Add(_coverage);
+        _videoTools.Children.Add(Row(_timelineMode, findMoments, Ghost(ActionButton("Refresh chapters", RefreshDetailAsync))));
+        _videoTools.Children.Add(Meta("Find moments suggests chapters. Detailed analysis takes longer and can also use speech search."));
+        _playerPanel = V3Panel("Preview", _playerMeta, fileBlock, _still, _evidence, _videoTools);
         _playerPanel.Visibility = Visibility.Collapsed;
         Inputs.Children.Add(_playerPanel);
 
         var undo = Ghost(ActionButton("Undo last edit", ct => MutateAsync(CatalogRequest("undoChapterEdit", fileID: RequireFile()), ct)));
         var addChapter = Secondary(ActionButton("+ Add chapter", _ => { ResetEditor(); return Task.CompletedTask; }));
         _chaptersPanel = V3Panel("Chapters", Row(undo, addChapter),
-            Meta("Suggested chapters are drafts. Check what happens and when before you accept them."),
+            Meta("Suggested chapters are drafts. Review them before saving."),
             _chapters,
             SectionLabel("Edit chapter"),
             _title,
@@ -190,10 +196,12 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         _cancel = Ghost(ActionButton("Cancel", ct => JobAsync("cancelJob", ct)));
         _resume = Styled(ActionButton("Resume", ct => JobAsync("resumeJob", ct)), "ShellSecondaryButtonStyle");
         ToolTipService.SetToolTip(_resume, "Resume or retry the selected job");
-        Inputs.Children.Add(V3Panel("Video analysis", Ghost(ActionButton("Refresh", RefreshJobsAsync)),
-            Meta("Progress counts finished work, not event-detection coverage. FileID looks at frames, so very short moments can be missed."),
-            _jobs,
-            Row(_pause, _resume, _cancel)));
+        var jobsContent = new StackPanel { Spacing = 8, Padding = new Thickness(0, 8, 0, 0) };
+        jobsContent.Children.Add(Row(Ghost(ActionButton("Refresh", RefreshJobsAsync))));
+        jobsContent.Children.Add(Meta("Progress shows finished work, not event-detection coverage. FileID reviews video frames, so it can miss very short moments."));
+        jobsContent.Children.Add(_jobs);
+        jobsContent.Children.Add(Row(_pause, _resume, _cancel));
+        Inputs.Children.Add(new Expander { HorizontalAlignment = HorizontalAlignment.Stretch, Header = "Video analysis jobs", IsExpanded = false, Content = jobsContent });
         _hits.ContainerContentChanging += (_, args) => DebugLog.SafeRun("CatalogWorkbench.RowRealized", () =>
         {
             if (!args.InRecycleQueue && args.Item is Grid row) LoadRowThumb(row);
@@ -212,6 +220,12 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
             SelectHit(hit);
             ResetEditor();
             _chapters.ItemsSource = null;
+            if (!TakeGroupsPolicy.IsVideoPath(hit.Path))
+            {
+                _detailRefreshPending = false;
+                Status.Text = "";
+                return;
+            }
             if (Busy) _detailRefreshPending = true;
             else Run(RefreshDetailAsync);
         });
@@ -230,6 +244,8 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         _playhead.Tick += (_, _) => DebugLog.SafeRun("CatalogWorkbench.Playhead", TickPlayhead);
         UpdateControls();
     }
+
+    internal void FocusSearch() => _query.Focus(FocusState.Keyboard);
 
     private Grid BuildDateFilter(out Button anyDate)
     {
@@ -284,6 +300,12 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
 
     private void SearchInChosenLocation()
     {
+        if (string.IsNullOrWhiteSpace(_query.Text))
+        {
+            RenderHits(Array.Empty<CatalogHit>(), searched: false);
+            LoadRecent();
+            return;
+        }
         switch (MomentsScopePolicy.OnScopeChanged(_searchedScope, AppViewModel.Instance.Scope?.Root.Id, _query.Text, Busy))
         {
             case MomentsScopePolicy.Step.Search:
@@ -295,6 +317,26 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         }
     }
 
+    // Show useful, scoped results before the first query. A later search or location change wins.
+    private void LoadRecent()
+    {
+        var revision = Interlocked.Increment(ref _recentRevision);
+        var scope = AppViewModel.Instance.Scope;
+        var ct = Lifetime;
+        _ = DebugLog.SafeRunAsync("CatalogWorkbench.Recent", async () =>
+        {
+            var hits = await MediaChoices.RecentAsync(scope, ct);
+            if (ct.IsCancellationRequested || revision != _recentRevision || scope != AppViewModel.Instance.Scope
+                || !string.IsNullOrWhiteSpace(_query.Text) || hits.Length == 0)
+            {
+                return;
+            }
+            RenderHits(hits, searched: false);
+            _resultsCount.Text = "Recent";
+            _resultsCount.Visibility = Visibility.Visible;
+        });
+    }
+
     protected override void OnOpened()
     {
         AppViewModel.Instance.MomentsQueryRequested += OnMomentsQueryRequested;
@@ -302,6 +344,7 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         AppViewModel.Instance.PropertyChanged += OnAppScopeChanged;
         UseMomentsQuery();
         _thumbs = ThumbnailService.Shared;
+        if (string.IsNullOrWhiteSpace(_query.Text)) LoadRecent();
         _poll.Start();
         _ = PollAsync();
         if (_evidence.Player is not null) _playhead.Start();
@@ -363,6 +406,21 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
     private void RenderHits(IReadOnlyList<CatalogHit> hits, bool searched)
     {
         _lastHits = hits;
+        _choices.Show(hits, hit =>
+        {
+            for (var i = 0; i < _hits.Items.Count; i++)
+            {
+                if (_hits.Items[i] is not Grid row || !ReferenceEquals(row.Tag, hit)) continue;
+                _hits.SelectedIndex = i;
+                _hits.ScrollIntoView(row);
+                break;
+            }
+        }, Lifetime);
+        _browseTitle.Text = hits.Count == 0
+            ? (searched ? "Try a different search or change your filters." : "Enter a file name or a phrase to search your library.")
+            : _choices.Visibility == Visibility.Visible
+                ? (searched ? "Select a match to preview" : "Recent photos and videos")
+                : "Select a file in the list to preview it.";
         _askChat.IsEnabled = hits.Count > 0;
         _askChat.Content = "Ask about these";
         _pendingThumbs.Clear();
@@ -374,7 +432,10 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
             if (i < EagerThumbnails) LoadRowThumb(row);
         }
         _resultsCount.Text = HitPresentation.ResultsMeta(hits.Count, searched);
-        _hitsEmpty.Visibility = hits.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _askChat.Visibility = hits.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _bestTakes.Visibility = TakeGroupsPolicy.CanOpenFromSearch(hits) ? Visibility.Visible : Visibility.Collapsed;
+        _resultsCount.Visibility = searched ? Visibility.Visible : Visibility.Collapsed;
+        _hitsEmpty.Visibility = searched && hits.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _bestTakes.IsEnabled = TakeGroupsPolicy.CanOpenFromSearch(hits);
         ToolTipService.SetToolTip(_bestTakes, TakeGroupsPolicy.SearchTooltip(hits));
     }
@@ -446,7 +507,13 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         var selected = hit is not null;
         _notice.Visibility = selected ? Visibility.Collapsed : Visibility.Visible;
         _playerPanel.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
-        _chaptersPanel.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+        bool video = hit is not null && TakeGroupsPolicy.IsVideoPath(hit.Path);
+        _videoTools.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
+        _chaptersPanel.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
+        _still.Tag = null;
+        _still.Source = null;
+        _still.Visibility = Visibility.Collapsed;
+        if (hit?.Kind == "image") _ = MediaChoices.LoadAsync(_still, hit.Path, Lifetime);
         if (hit is null) return;
         _playerName.Text = HitPresentation.FileName(hit.Path);
         _playerFolder.Text = HitPresentation.Folder(hit.Path);
@@ -537,10 +604,16 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         }
     }
 
-    private Task SearchAsync(CancellationToken ct) => SearchAsync((string)_mode.SelectedItem, ct);
+    private Task SearchAsync(CancellationToken ct) => SearchAsync(_mode.SelectedIndex switch
+    {
+        1 => "hybrid",
+        2 => "semantic",
+        _ => "keyword",
+    }, ct);
     private async Task SearchAsync(string mode, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(_query.Text)) throw new InvalidOperationException("Type a word to search for first.");
+        Interlocked.Increment(ref _recentRevision);
         (double? From, double? To) dates = default;
         var dateNote = "";
         await UI(() =>
@@ -570,13 +643,9 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         }
         await UI(() =>
         {
-            Status.Text = result.Message ?? (result.Status != "ok"
-                ? "Search didn't finish."
-                : result.Hits.Count == 0
-                    ? "No matches. Try another word, or describe more files so there is more to search."
-                    : $"{result.Hits.Count:N0} match{(result.Hits.Count == 1 ? "" : "es")}.");
+            Status.Text = result.Message ?? (result.Status != "ok" ? "Search didn't finish." : "");
             if (result.Status != "ok" && mode != "keyword") Status.Text += " Try Keyword instead.";
-            if (dateNote.Length > 0) Status.Text += $" {dateNote}.";
+            if (dateNote.Length > 0) Status.Text = $"{Status.Text} {dateNote}.".Trim();
             IReadOnlyList<CatalogHit> hits = result.Status == "ok" ? result.Hits : Array.Empty<CatalogHit>();
             RenderHits(hits, searched: true);
             _fileID = null;

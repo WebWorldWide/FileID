@@ -46,7 +46,7 @@ internal static class HitPresentation
     public static string ResultMeta(CatalogHit hit)
     {
         var parts = TimeAndPage(hit);
-        parts.Add(KindLabel(hit.Kind));
+        parts.Add(hit.Kind is "model" or "other" ? Services.FileCategories.Label(hit.Kind, hit.Path) : KindLabel(hit.Kind));
         return string.Join(" · ", parts);
     }
 

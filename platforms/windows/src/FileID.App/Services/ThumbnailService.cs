@@ -482,7 +482,7 @@ internal sealed class ThumbnailService : IDisposable
                     Windows.Storage.FileProperties.ThumbnailOptions.ResizeThumbnail)
                 .AsTask(ct)
                 .ConfigureAwait(false);
-            if (thumb != null && thumb.Size > 0)
+            if (thumb != null && thumb.Size > 0 && thumb.Type == Windows.Storage.FileProperties.ThumbnailType.Image)
             {
                 var bytes = await ReadAllBytesAsync(thumb, ct).ConfigureAwait(false);
                 if (DebugLog.TraceEnabled) DebugLog.Trace($"[THUMB] SHELL_OK file={PathRedactor.Redact(path)} bytes={bytes.Length}");

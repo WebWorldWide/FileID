@@ -17,6 +17,7 @@ public sealed partial class SidebarTabList : UserControl
     private sealed record PageRow(SidebarTab Tab, Button Button, TextBlock Label, TextBlock Badge);
 
     private readonly Dictionary<string, PageRow> _rows = new();
+    private bool _compact;
     private int _catalogFiles;
     private bool _isLoaded;
     private bool _counting;
@@ -73,6 +74,28 @@ public sealed partial class SidebarTabList : UserControl
         FavoritesStore.Instance.Changed -= OnFavoritesChanged;
         AppViewModel.Instance.PropertyChanged -= OnAppViewModelChanged;
         EngineClient.Instance.PropertyChanged -= OnEngineChanged;
+    }
+
+    internal void SetCompact(bool compact)
+    {
+        _compact = compact;
+        foreach (var group in SectionsHost.Children.OfType<StackPanel>())
+        {
+            if (group.Children[0] is TextBlock heading)
+            {
+                heading.Opacity = compact ? 0 : 1;
+                heading.IsHitTestVisible = !compact;
+            }
+        }
+        foreach (var row in _rows.Values)
+        {
+            row.Button.Padding = new Thickness(compact ? 8 : 10, 0, compact ? 8 : 10, 0);
+            row.Label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            if (row.Button.Content is Grid content) content.ColumnSpacing = compact ? 0 : 12;
+            var hint = row.Tab.ShortcutNumber > 0 ? $" (Ctrl+{row.Tab.ShortcutNumber})" : string.Empty;
+            ToolTipService.SetToolTip(row.Button, $"{(compact ? row.Tab.Label : row.Tab.Summary)}{hint}");
+        }
+        SyncBadges();
     }
 
     private void BuildRows()
@@ -324,7 +347,7 @@ public sealed partial class SidebarTabList : UserControl
     private void SetBadge(string id, string? text, Brush color)
     {
         if (!_rows.TryGetValue(id, out var row)) return;
-        if (string.IsNullOrEmpty(text))
+        if (_compact || string.IsNullOrEmpty(text))
         {
             row.Badge.Visibility = Visibility.Collapsed;
             return;

@@ -14,7 +14,7 @@
 
     <Grid x:Name="RootLayout" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="64" />
+            <RowDefinition Height="56" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -53,12 +53,7 @@
             <Grid x:Name="DetailHost"
                   Grid.Column="2"
                   Background="{ThemeResource PageSurfaceBrush}">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <shell:PageHeader x:Name="PageHeaderHost" Grid.Row="0" />
-                <views:DetailHostView x:Name="PrimaryDetailView" Grid.Row="1" />
+                <views:DetailHostView x:Name="PrimaryDetailView" />
             </Grid>
         </Grid>
 

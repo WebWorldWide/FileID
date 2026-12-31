@@ -505,7 +505,12 @@ public sealed partial class MainWindow : Window
             (_, args) =>
             {
                 if (KeyboardFocusGuard.IsTextEditing(Content.XamlRoot)) return;
-                if (AppViewModel.Instance.ActiveTab.Id is not ("library" or "favorites" or "settings")) return;
+                if (PrimaryDetailView.FocusActiveInput())
+            {
+                args.Handled = true;
+                return;
+            }
+            if (AppViewModel.Instance.ActiveTab.Id is not ("library" or "favorites" or "settings")) return;
                 TitleBarHost.FocusSearch();
                 args.Handled = true;
             });
@@ -742,27 +747,14 @@ public sealed partial class MainWindow : Window
         {
             return;
         }
-        var visible = AppViewModel.Instance.SidebarVisible;
-        if (visible)
+        bool expanded = AppViewModel.Instance.SidebarVisible;
+        double width = expanded ? SidebarWidth : 64;
+        if (SidebarColumn.Width.Value != width)
         {
-            // Restore MinWidth first or the Width assignment is clamped.
-            SidebarColumn.MinWidth = SidebarWidth;
-            SidebarColumn.Width = new GridLength(SidebarWidth);
-            var wasHidden = SidebarHost.Visibility != Visibility.Visible;
-            SidebarHost.Visibility = Visibility.Visible;
-            if (wasHidden && !ReducedMotion.Instance.IsReduced)
-            {
-                Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(SidebarHost).Opacity = 0f;
-                SpringEasing.AnimateOpacity(SidebarHost, 1f, 0.38, 0.8);
-            }
+            SidebarColumn.MinWidth = width;
+            SidebarColumn.Width = new GridLength(width);
         }
-        else
-        {
-            // Clear MinWidth first: it overrides Width=0 and the column would stay wide.
-            SidebarColumn.MinWidth = 0;
-            SidebarColumn.Width = new GridLength(0);
-            SidebarHost.Visibility = Visibility.Collapsed;
-        }
+        SidebarHost.SetCompact(!expanded);
     }
 
     private void OnDragOver(object sender, DragEventArgs e)

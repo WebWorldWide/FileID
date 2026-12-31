@@ -53,7 +53,6 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
         ViewModel = new LibraryViewModel(_store, _clip, Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(), favoritesOnly);
 
         InitializeComponent();
-        SyncKindButtons();
         GridScroller.SizeChanged += (_, _) => UpdateGridMetrics();
         Unloaded += OnUnloaded;
         // Inline lambdas leak the view + VM graph (~500 KB) every time the tab is navigated away from and back to.
@@ -427,7 +426,6 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
         if (LibraryToolbar is null || KindFilter is null || GridMode is null || SelectionBar is null) return;
         var width = LibraryToolbar.ActualWidth;
         double scale = new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
-        bool compact = width < 900 * scale;
         bool iconsOnly = width < 840 * scale;
         foreach (var child in SelectionBar.Children)
         {
@@ -442,30 +440,10 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
                 }
             }
         }
-        KindButtons.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        KindFilter.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
         ZoomSlider.Visibility = !_listMode && width >= 768 ? Visibility.Visible : Visibility.Collapsed;
         CycleSize.Visibility = !_listMode && width < 768 ? Visibility.Visible : Visibility.Collapsed;
         ShownCountText.Visibility = width >= 600 ? Visibility.Visible : Visibility.Collapsed;
         SelectAllText.Visibility = width >= 540 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void OnKindButton(object sender, RoutedEventArgs e)
-    {
-        if (sender is ToggleButton { Tag: string value } && int.TryParse(value, out int index))
-        {
-            KindFilter.SelectedIndex = index;
-            SyncKindButtons();
-        }
-    }
-
-    private void SyncKindButtons()
-    {
-        if (KindButtons is null || KindFilter is null) return;
-        for (var i = 0; i < KindButtons.Children.Count; i++)
-        {
-            if (KindButtons.Children[i] is ToggleButton option) option.IsChecked = i == KindFilter.SelectedIndex;
-        }
     }
 
     private void OnZoomChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -599,7 +577,6 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
             if (KindFilter.SelectedItem is ComboBoxItem item && item.Tag is string tag)
             {
                 ViewModel.KindFilter = tag;
-                SyncKindButtons();
             }
         });
 

@@ -10,26 +10,12 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid Padding="24,8,24,8"
-          ColumnSpacing="24"
-          BorderBrush="{ThemeResource HairlineBrush}"
-          BorderThickness="0,0,0,1">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
-        <StackPanel Grid.Column="0" Spacing="0">
-            <TextBlock x:Name="PageTitleText" FontSize="36"
-                       Style="{StaticResource PageTitleTextStyle}"
-                       TextWrapping="Wrap"
-                       AutomationProperties.HeadingLevel="Level1" />
-        </StackPanel>
-        <TextBlock x:Name="PageMetaText"
-                   Grid.Column="1"
-                   Style="{StaticResource ShellMetaTextStyle}"
-                   Foreground="{ThemeResource Text2Brush}"
-                   VerticalAlignment="Center"
-                   TextWrapping="Wrap"
-                   TextAlignment="Right" />
-    </Grid>
+    <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+        <TextBlock x:Name="PageTitleText" FontSize="30" MaxWidth="248"
+                   Style="{StaticResource PageTitleTextStyle}" VerticalAlignment="Center"
+                   AutomationProperties.HeadingLevel="Level1" />
+        <TextBlock x:Name="PageMetaText" MaxWidth="128" TextTrimming="CharacterEllipsis"
+                   Style="{StaticResource ShellMetaTextStyle}" Foreground="{ThemeResource Text3Brush}"
+                   VerticalAlignment="Center" />
+    </StackPanel>
 </UserControl>

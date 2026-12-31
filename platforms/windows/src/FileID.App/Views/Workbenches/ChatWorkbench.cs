@@ -15,16 +15,16 @@ namespace FileID.Views.Workbenches;
 
 internal sealed partial class ChatWorkbench : WorkbenchPanel
 {
-    private readonly TextBox _input = new() { PlaceholderText = "Ask about your files (up to 2,000 characters)", MaxLength = 2000, MinWidth = 0 };
-    private readonly CheckBox _useModel = new() { Content = "Written answers from local AI (not available on Windows yet)", IsChecked = false, IsEnabled = ChatFrontendPolicy.SupportsModelGeneration };
-    private readonly StackPanel _messageList = new() { Spacing = 20, Padding = new Thickness(0, 4, 12, 4) };
-    private readonly StackPanel _actionsHost = new() { Spacing = 10, Margin = new Thickness(12, 20, 12, 4), Visibility = Visibility.Collapsed };
+    private readonly TextBox _input = new() { PlaceholderText = "Ask about your files…", MaxLength = 2000, MinWidth = 0 };
+    private readonly CheckBox _useModel = new() { Content = "Written answers from local AI (not available on Windows)", IsChecked = false, IsEnabled = ChatFrontendPolicy.SupportsModelGeneration };
+    private readonly StackPanel _messageList = new() { Spacing = 14, Padding = new Thickness(0, 4, 12, 4) };
+    private readonly StackPanel _actionsHost = new() { Spacing = 8, Margin = new Thickness(12, 12, 12, 4), Visibility = Visibility.Collapsed };
     private IReadOnlyList<ChatAction> _actions = Array.Empty<ChatAction>();
     private readonly ScrollViewer _messageScroll;
     private readonly List<MessageView> _messageViews = new();
-    private readonly StackPanel _busy = new() { Orientation = Orientation.Horizontal, Spacing = 10, Visibility = Visibility.Collapsed };
+    private readonly StackPanel _busy = new() { Orientation = Orientation.Horizontal, Spacing = 8, Visibility = Visibility.Collapsed };
     private readonly ListView _citations = new() { Height = 180, IsItemClickEnabled = true };
-    private readonly TextBlock _sourcesEmpty = Meta("Files an answer draws on show here. Click one to open it.");
+    private readonly TextBlock _sourcesEmpty = Meta("Sources for this answer appear here. Select one to open it.");
     private IReadOnlyList<CatalogHit> _sourceHits = Array.Empty<CatalogHit>();
     private int? _openedSource;
     private string? _lastScrolledID;
@@ -48,18 +48,15 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
     private CancellationTokenSource? _sendObservation;
     private string? _conversationID;
     private readonly TextBlock _sourcesCount = Meta("");
-    private readonly StackPanel _empty = new() { Spacing = 12, Padding = new Thickness(0, 8, 0, 8) };
-    private static readonly string[] Suggestions = { "Find birthday gift opening", "How many videos are from last month?", "How much space do duplicates use?", "Organize my Downloads" };
+    private readonly Expander _sourcesExpander;
+    private readonly StackPanel _empty = new() { Spacing = 8, Padding = new Thickness(0, 20, 0, 12) };
+    private static readonly string[] Suggestions = { "Find photos from last summer", "How much space do duplicates use?" };
 
     public ChatWorkbench() : base("Chat")
     {
         _evidence = new EvidencePanel(message => Status.Text = message);
-        var lookingIn = new StackPanel { Spacing = 6 };
-        lookingIn.Children.Add(SectionLabel("Looking in"));
-        var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        foreach (var source in new[] { "Names", "Tags", "Descriptions", "Chapters", "Text in files" }) chips.Children.Add(Chip(source));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chips, "Looking in names, tags, descriptions, chapters and text in files");
-        lookingIn.Children.Add(chips);
+        var lookingIn = Meta("Names · tags · descriptions · chapters · file text");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(lookingIn, "Searches names, tags, descriptions, chapters and text in files");
         var header = new Grid { ColumnSpacing = 8 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -70,34 +67,28 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         header.Children.Add(lookingIn);
         header.Children.Add(_clear);
         SyncClear(hasContent: false);
-        Inputs.Children.Add(header);
-        var conversation = new StackPanel();
+        var conversation = new StackPanel { Padding = new Thickness(16, 4, 16, 12) };
+        conversation.Children.Add(_empty);
+        conversation.Children.Add(_needsScan);
         conversation.Children.Add(_messageList);
         conversation.Children.Add(_selectionHost);
         conversation.Children.Add(_actionsHost);
+        conversation.Children.Add(_busy);
         _messageScroll = new ScrollViewer
         {
             Content = conversation,
-            MinHeight = 260,
-            MaxHeight = 600,
-            MaxWidth = 760,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Visibility = Visibility.Collapsed,
         };
         AutomationProperties.SetName(_messageScroll, "Conversation");
         BuildEmptyState();
         BuildNeedsScanState();
-        Inputs.Children.Add(_empty);
-        Inputs.Children.Add(_needsScan);
-        Inputs.Children.Add(_messageScroll);
         var busyText = Meta("Searching your library…");
         busyText.Foreground = _ai;
         busyText.VerticalAlignment = VerticalAlignment.Center;
         _busy.Children.Add(new ProgressBar { IsIndeterminate = true, Width = 60, VerticalAlignment = VerticalAlignment.Center });
         _busy.Children.Add(busyText);
-        Inputs.Children.Add(_busy);
         _input.AcceptsReturn = false;
         _input.MinHeight = 44;
         _send = Primary(ActionButton("Send", SendAsync));
@@ -112,42 +103,75 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         _input.TextChanged += (_, _) => SyncSend();
         SyncSend();
         Inputs.Children.Add(_scopeRow);
-        Inputs.Children.Add(Row(_input, _send));
+        var composerRow = new Grid { ColumnSpacing = 8 };
+        composerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        composerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_send, 1);
+        composerRow.Children.Add(_input);
+        composerRow.Children.Add(_send);
+        Inputs.Children.Add(composerRow);
         ToolTipService.SetToolTip(_useModel, "Written answers need a local AI chat model, which isn't available on Windows yet");
-        Inputs.Children.Add(Row(_useModel, Ghost(ActionButton("Refresh history", HistoryAsync))));
-        Inputs.Children.Add(_readingNote);
-        Inputs.Children.Add(Meta("Answers list matching files only. Written answers from local AI and stopping a running answer aren't available on Windows yet. Check the sources, since FileID can miss things. Wait for an answer to finish before sending again or clearing."));
+        var options = new StackPanel { Spacing = 8, Padding = new Thickness(12, 8, 12, 8) };
+        options.Children.Add(Row(_useModel, Ghost(ActionButton("Refresh history", HistoryAsync))));
+        options.Children.Add(_readingNote);
 
         var sources = new Grid { Padding = new Thickness(0) };
-        sources.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         sources.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         sources.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var sourcesHeader = new Grid { Padding = new Thickness(14, 12, 14, 12), ColumnSpacing = 8 };
-        sourcesHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        sourcesHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        sourcesHeader.Children.Add(SectionLabel("Sources"));
         _sourcesCount.Text = ChatPresentation.SourcesCount(0);
         _sourcesCount.FontSize = 12;
-        Grid.SetColumn(_sourcesCount, 1);
-        sourcesHeader.Children.Add(_sourcesCount);
-        _citations.Height = double.NaN;
+        _citations.Height = 220;
         _citations.Padding = new Thickness(6, 8, 6, 8);
-        Grid.SetRow(_citations, 1);
+        Grid.SetRow(_citations, 0);
         _sourcesEmpty.TextAlignment = TextAlignment.Center;
         _sourcesEmpty.Margin = new Thickness(24);
         _sourcesEmpty.VerticalAlignment = VerticalAlignment.Center;
         _sourcesEmpty.IsHitTestVisible = false;
-        Grid.SetRow(_sourcesEmpty, 1);
+        Grid.SetRow(_sourcesEmpty, 0);
         var evidenceHost = new StackPanel { Spacing = 6, Padding = new Thickness(14, 10, 14, 14) };
         evidenceHost.Children.Add(Meta("Video frames are not checked, so they may not show the exact moment."));
         evidenceHost.Children.Add(_evidence);
-        Grid.SetRow(evidenceHost, 2);
-        sources.Children.Add(sourcesHeader);
+        Grid.SetRow(evidenceHost, 1);
         sources.Children.Add(_citations);
         sources.Children.Add(_sourcesEmpty);
         sources.Children.Add(evidenceHost);
-        UseSidePane(sources, 300, paneOnLeft: false);
+        _sourcesExpander = new Expander { Header = Row(TextLine("Sources", 12, _text1), _sourcesCount), Content = sources, HorizontalAlignment = HorizontalAlignment.Stretch };
+        conversation.Children.Add(_sourcesExpander);
+        Inputs.Children.Add(new Expander { Header = "Options", Content = options, HorizontalAlignment = HorizontalAlignment.Stretch });
+        Inputs.Margin = new Thickness(16, 8, 16, 12);
+        Inputs.Spacing = 6;
         _stop = ControlButton("Stop response", StopAsync);
+        _stop.Visibility = ChatFrontendPolicy.SupportsCancellation ? Visibility.Visible : Visibility.Collapsed;
+        Body.Children.Remove(_stop);
+        options.Children.Add(_stop);
+        var inputHost = Body.Children.OfType<ContentControl>().Single();
+        _sourcesExpander.Visibility = Visibility.Collapsed;
+        Content = null;
+        Body.Children.Clear();
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        header.Margin = new Thickness(16, 12, 16, 4);
+        Grid.SetRow(header, 0);
+        layout.Children.Add(header);
+        Status.Margin = new Thickness(16, 0, 16, 4);
+        Status.FontSize = 12;
+        Grid.SetRow(Status, 1);
+        layout.Children.Add(Status);
+        Grid.SetRow(_messageScroll, 2);
+        layout.Children.Add(_messageScroll);
+        var composer = new Border
+        {
+            Background = ThemeHelper.GetBrushSafe("PaneFillBrush"),
+            BorderBrush = ThemeHelper.GetBrushSafe("HairlineBrush"),
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Child = inputHost,
+        };
+        Grid.SetRow(composer, 3);
+        layout.Children.Add(composer);
+        Content = layout;
         _citations.SelectionChanged += (_, _) => DebugLog.SafeRun("ChatWorkbench.SourceSelected", () =>
         {
             var index = _citations.SelectedIndex;
@@ -196,6 +220,8 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
     {
         if (AppViewModel.Instance.TakeChatDraft() is { } draft) _input.Text = draft;
     }
+
+    internal void FocusComposer() => _input.Focus(FocusState.Programmatic);
     private void SyncSend()
     {
         var text = _input.Text.Trim();
@@ -208,17 +234,17 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
     {
         var title = new TextBlock
         {
-            Text = "Ask your library.",
-            FontSize = 46,
+            Text = "Ask about your files",
+            FontSize = 26,
             TextWrapping = TextWrapping.Wrap,
             Foreground = ThemeHelper.GetBrushSafe("Text1Brush"),
         };
         var body = new TextBlock
         {
-            Text = "Find a file, a person or a moment. You’ll see matching files and can review changes before FileID moves, renames or deletes anything.",
-            FontSize = 16,
+            Text = "Find a file, explore a moment, or review suggested changes before applying them.",
+            FontSize = 14,
             TextWrapping = TextWrapping.Wrap,
-            MaxWidth = 560,
+            MaxWidth = 500,
             HorizontalAlignment = HorizontalAlignment.Left,
             Foreground = ThemeHelper.GetBrushSafe("Text2Brush"),
         };
@@ -231,9 +257,12 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         {
             DebugLog.Warn("ChatWorkbench: fonts unavailable: " + ex.Message);
         }
+        _empty.MaxWidth = 460;
+        _empty.HorizontalAlignment = HorizontalAlignment.Center;
+        _empty.Spacing = 12;
         _empty.Children.Add(title);
         _empty.Children.Add(body);
-        var list = new StackPanel { Spacing = 6, MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Left };
+        var list = new StackPanel { Spacing = 8, MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var suggestion in Suggestions)
         {
             var row = new Grid { ColumnSpacing = 16 };
@@ -268,6 +297,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
 
     private void SyncClear(bool hasContent)
     {
+        _clear.Visibility = hasContent ? Visibility.Visible : Visibility.Collapsed;
         _clear.IsEnabled = hasContent;
         ToolTipService.SetToolTip(_clear, hasContent ? "Start a new conversation. This one is deleted." : "Nothing to clear yet");
     }
@@ -416,7 +446,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         if (!_request.Apply(response, generation)) return;
         if (owner == ChatResponseOwner.CancellationAcknowledgement)
         {
-            Status.Text = $"Cancellation acknowledgement · {response.Message} · Waiting for the send's own completion.";
+            Status.Text = $"Cancellation acknowledged. {response.Message} Waiting for the send's own completion.";
             UpdateControls();
             return;
         }
@@ -434,13 +464,14 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
     {
         if (response.Status == "error") return;
         RenderMessages(response.Messages);
-        _messageScroll.Visibility = response.Messages.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _messageScroll.Visibility = Visibility.Visible;
         _hasMessages = response.Messages.Count > 0;
         SyncReadiness();
         SyncClear(response.Messages.Count > 0 || response.Hits.Count > 0);
         if (ChatFrontendPolicy.ShouldReplaceCitations(action, response))
         {
             RenderSources(response.Hits);
+            _sourcesExpander.Visibility = response.Hits.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             _sourcesCount.Text = ChatPresentation.SourcesCount(response.Hits.Count);
             _evidence.Select(null);
             RenderSelection(response.Hits);
@@ -639,6 +670,8 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
     private void OpenSource(int position)
     {
         if (position < 0 || position >= _sourceHits.Count) return;
+        _sourcesExpander.IsExpanded = true;
+        _sourcesExpander.StartBringIntoView();
         if (_citations.SelectedIndex != position) _citations.SelectedIndex = position;
         var start = _sourceHits[position].StartSeconds ?? 0;
         _ = DebugLog.SafeRunAsync("ChatWorkbench.OpenSource", () => _evidence.SeekAsync(start));
