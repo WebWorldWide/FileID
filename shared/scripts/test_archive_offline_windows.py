@@ -1,10 +1,11 @@
 import hashlib
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 import zipfile
 
-from archive_offline_windows import archive
+from archive_offline_windows import APP_ICON, archive
 
 
 class OfflineZipTests(unittest.TestCase):
@@ -18,12 +19,27 @@ class OfflineZipTests(unittest.TestCase):
                      "coreclr.dll", "Microsoft.ui.xaml.dll", "Assets/FileID.ico"):
             (self.stage / name).write_bytes(b"fixture")
 
+        self.icon = APP_ICON.read_bytes()
+        (self.stage / "Assets/FileID.ico").write_bytes(self.icon)
+        (self.stage / "FileID.exe").write_bytes(b"host" + self.icon)
+
+    def test_refuses_stale_or_missing_icon_frames(self):
+        length, offset = struct.unpack_from("<II", self.icon, 14)
+        host = self.icon[:offset] + self.icon[offset+length:]
+        (self.stage / "FileID.exe").write_bytes(host)
+        with self.assertRaisesRegex(ValueError, "missing the"):
+            archive(self.stage, self.output)
+        (self.stage / "Assets/FileID.ico").write_bytes(b"stale")
+        with self.assertRaisesRegex(ValueError, "differs"):
+            archive(self.stage, self.output)
+        self.assertFalse(self.output.exists())
+
     def test_archive_contains_app_and_checksum_matches(self):
         digest = archive(self.stage, self.output)
         self.assertEqual(digest, hashlib.sha256(self.output.read_bytes()).hexdigest())
         self.assertEqual(self.output.with_suffix(".zip.sha256").read_text(), f"{digest}  offline.zip\n")
         with zipfile.ZipFile(self.output) as z:
-            self.assertEqual(z.read("FileID/Assets/FileID.ico"), b"fixture")
+            self.assertEqual(z.read("FileID/Assets/FileID.ico"), self.icon)
             self.assertIsNone(z.testzip())
         with self.assertRaises(FileExistsError):
             archive(self.stage, self.output)

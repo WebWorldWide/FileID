@@ -18,7 +18,7 @@ cargo build --locked --release --features own-llm --target x86_64-pc-windows-msv
 pwsh -NoProfile -File platforms/windows/build/publish-offline.ps1 -Destination $newFolder -EnginePath $engineExe -MsvcCrtPath $crtFolder -StarterModelsPath $installedModels
 ```
 
-4. On an NTFS build volume, choose a new ZIP filename outside the fresh stage. The helper verifies every ZIP64 entry and writes a sibling SHA-256 file. It refuses to overwrite either file.
+4. On an NTFS build volume, choose a new ZIP filename outside the fresh stage. The helper compares the staged icon to the Windows source icon, checks that every resolution is present in FileID.exe, verifies every ZIP64 entry and writes a sibling SHA-256 file. It refuses to overwrite either file.
 
 ```powershell
 python -B shared/scripts/archive_offline_windows.py $newFolder $archivePath

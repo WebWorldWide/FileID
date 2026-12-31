@@ -84,3 +84,13 @@ The separate `6f406545a` Linux build with `FILEID_LINUX_OWN_LLM=1` passed the st
 WSL exercise of the standalone video crate exposed differences in FFprobe 6.1 packet reporting and the Opus test encoder. The MP4, HEVC transport stream and Opus cases passed using Windows FFmpeg/FFprobe 9.0.2 reference tools with the Rust tests running in WSL. Use release mode for the decoder deadline checks and separate fixture directories for concurrent runs. VP9 passed both pixel tests and all three mutation tests.
 
 The VP8 inter-frame test reproduced a transform width mismatch with both reference versions. Restoring signed 16-bit intermediate lanes fixed the 60 generated inter streams. The corrected video crate passed 103 library tests on both hosts, six VP8 integration tests on WSL and four on Windows. WSL strict all-target Clippy passed. The previously staged Linux binaries predate this correction.
+
+## Expanded Windows compatibility build on 31 December 2026
+
+The unsigned x64 compatibility ZIP from engine revision `856012324` is 5,171,717,946 bytes. Its SHA-256 is `488986f79f4895a89b35c887431e1fe9da47cc72c4cd49e61ffc1a44c0f7b1ba`. It includes the app-local Windows dependencies, the optional llama.cpp runtime and 11 verified starter files. The earlier in-process edition remains separate. The privacy check passed on 325 staged binaries. All 17 32-bit icon frames from 16 through 256 pixels were present in FileID.exe.
+
+With model and executable overrides cleared, the staged engine scanned two fixture images, wrote 12 tags and two CLIP embeddings and stored one requested Qwen3-VL description. SQLite quick_check passed and fixture names, sizes, file IDs and timestamps remained unchanged. This was a local profile with external HTTP proxies directed to an unused loopback port. A disconnected clean-machine test is still open.
+
+The rebuilt engine passed 100 conformance cases on Windows with five known Recycle Bin exclusions and 60 skips. The Ubuntu 24.04 WSL in-process build passed 106 with 59 skips. Both runs included a real GGUF description. Rust IPC generation and C# and Swift field checks matched the schema. The Windows network policy gate passed. Of 30 policy test cases, 29 ran successfully on Windows and the symlink case passed under WSL because this Windows session lacks symlink creation privileges.
+
+Windows detected no dedicated NPU on this host. The DXCore unit test covers attribute selection. Actual NPU inference still needs a compatible device, backend and execution traces.

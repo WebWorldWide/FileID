@@ -32,3 +32,21 @@ Compare the adapter, merged checkpoint and final quantized files. Repeat on low-
 ## 6. Decide on the default
 
 Propose a FileID default only if it improves held-out accuracy over the strongest compatible baseline, meets safety and resource targets, and passes component and data rights review. Document limits, findings, hashes, attribution and all required notices in a model card. Obtain release approval. Preserve existing model choices and a tested path back to the previous bundle.
+
+## Development measurements on 31 December 2026
+
+On Windows x64 with an RTX 5080 requested through Vulkan, 33 of 34 installed GGUF variants finished the 24-question v3 test. SmolVLM Instruct Q4 returned HTTP 400 with an invalid token and stays unranked. The model server received the same 64-token budget and a request to disable reasoning for every variant. The answer score permits a terminal period on a word or one code fence around correct JSON. The exact column requires the requested format. Both scores require the correct value.
+
+| Vision candidate | Answers | Exact | Estimated model memory |
+| --- | ---: | ---: | ---: |
+| Qwen2.5-VL 7B Q4_K_M | 23/24 | 18/24 | 7.54 GB |
+| Ministral 3 14B Q4_K_M | 22/24 | 15/24 | 11.09 GB |
+| InternVL3 8B Q4_K_M | 21/24 | 14/24 | 6.75 GB |
+| Mistral Small 3.2 24B Q4_K_M | 21/24 | 18/24 | 18.09 GB |
+| Granite Vision 5.0 4B Q4_K_M | 20/24 | 16/24 | 4.35 GB |
+
+A one-answer lead on these questions is weak evidence. The 7B model tied the 24B model for exact answers. Under a 3 GB estimated model budget, MiniCPM-V 4.6 Q4_K_M and SmolVLM2 2.2B Q4_K_M each got 17/24. Actual memory depends on context, runtime and device. These scores do not establish performance on low-memory hardware.
+
+In the separate CPU text test, Qwen3 4B Instruct 2507 Q4_K_M scored 5/5, Qwen3 1.7B Q8 scored 4/5, Qwen3 0.6B Q8 scored 2/5, Qwen3 0.6B Q4_K_M scored 1/5 and SmolLM2 360M Q4_K_M scored 0/5. The text runner used a fixed ChatML prompt and four CPU threads.
+
+In the native five-probe test, requesting direct answers improved Qwen3.5 0.8B and 2B Q4_K_M from 0/5 to 4/5. JSON validity fell from 1/2 to 0/2 on 0.8B and rose from 1/2 to 2/2 on 2B. Qwen2.5-VL 7B completed a serial retry with 5/5 probes and 2/2 valid JSON after one failed concurrent run. Do not infer comparative latency from overlapping jobs. No default changed.

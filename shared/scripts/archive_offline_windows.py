@@ -4,8 +4,36 @@ import hashlib
 import os
 from pathlib import Path
 import stat
+import struct
 import tempfile
 import zipfile
+
+
+APP_ICON = Path(__file__).resolve().parents[2] / "platforms/windows/src/FileID.App/Assets/FileID.ico"
+
+
+def check_app_icon(icon: Path, executable: Path) -> None:
+    """Check that the packaged ICO and the app host carry every original resolution."""
+    source = APP_ICON.read_bytes()
+    if icon.read_bytes() != source:
+        raise ValueError("Staged FileID.ico differs from the Windows application icon.")
+    if len(source) < 6:
+        raise ValueError("Missing FileID icon header.")
+    reserved, kind, count = struct.unpack_from("<HHH", source)
+    if reserved or kind != 1 or len(source) < 6 + 16 * count:
+        raise ValueError("Invalid FileID icon directory.")
+    host = executable.read_bytes()
+    sizes = set()
+    for index in range(count):
+        w, h, _, _, _, bits, length, offset = struct.unpack_from("<BBBBHHII", source, 6 + 16 * index)
+        size = w or 256
+        if w != h or bits != 32 or not length or offset < 6 + count * 16 or offset + length > len(source):
+            raise ValueError(f"Invalid {size}px FileID icon frame.")
+        if source[offset:offset+length] not in host:
+            raise ValueError(f"FileID.exe is missing the {size}px application icon.")
+        sizes.add(size)
+    if not {16, 20, 24, 32, 40, 48, 64, 96, 128, 256}.issubset(sizes):
+        raise ValueError("FileID icon lacks required desktop scaling sizes.")
 
 
 def archive(stage: Path, output: Path) -> str:
@@ -39,6 +67,8 @@ def archive(stage: Path, output: Path) -> str:
         files.append(item)
     if required:
         raise ValueError(f"Incomplete stage, missing {sorted(required)}")
+    by_name = {item.relative_to(stage).as_posix().casefold(): item for item in files}
+    check_app_icon(by_name["assets/fileid.ico"], by_name["fileid.exe"])
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         result = Path(tmp) / output.name
