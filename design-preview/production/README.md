@@ -23,7 +23,7 @@ The page rereads [progress.js](progress.js) every 3.5 seconds while visible. It 
 
 ## Model lab
 
-[Model lab](../production.html#models) lists 319 shared entries plus 214 Apple entries. These are overlapping catalog rows, including alternate quantizations and some weights with additional terms. The picker does not represent every public model, all curated manifest components, proof of licensing, or installed availability. Shared sizes are downloads, Apple sizes are weight bytes. Use the FileID model manager for actual machine fit, terms and installation.
+[Model lab](../production.html#models) lists 320 shared entries plus 214 Apple entries. These are overlapping catalog rows, including alternate quantizations and some weights with additional terms. The picker does not represent every public model, all curated manifest components, proof of licensing, or installed availability. Shared sizes are downloads, Apple sizes are weight bytes. Use the FileID model manager for actual machine fit, terms and installation.
 
 To refresh **Show installed**, run the command below with an engine built from this checkout. The tracker uses a temporary catalog and sends only `listModels` and `shutdown`. It records a snapshot of the matching GGUF vision entries and their memory estimates. Refresh after installing or removing models or changing the model directory. Set `FILEID_MODELS_DIR` in the launching shell if necessary. A matching ID assumes the same engine revision. A green installed label alone does not establish benchmark quality.
 

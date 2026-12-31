@@ -57,7 +57,7 @@ UPSTREAM_ORGS = {
     "OpenGVLab", "deepseek-ai", "zai-org", "THUDM", "nvidia", "openai",
     "BAAI", "nomic-ai", "intfloat", "Snowflake", "jinaai", "mixedbread-ai", "ggerganov",
     "openbmb", "moonshotai", "baidu", "tencent", "PaddlePaddle", "rednote-hilab", "dots-studio",
-    "lightonai", "stepfun-ai", "XiaomiMiMo", "tiiuae", "CohereLabs",
+    "lightonai", "stepfun-ai", "XiaomiMiMo", "tiiuae", "CohereLabs", "thinkingmachines",
 }
 ALLOWED_LICENSES = {"apache-2.0": "Apache-2.0", "mit": "MIT", "gemma": "Gemma"}
 # A card's license_name, or a license_link to one of these licenses,
@@ -136,6 +136,16 @@ MMPROJ_PREFERENCE = ["f16", "F16", "bf16", "BF16", "Q8_0", "q8_0", "f32"]
 # - The remaining reviewed GGUF entries pin small text and vision models
 #   across Qwen3/Qwen3.5 and Granite, including the SmolLM2 360M fallback.
 REVIEWED_BUILDS = [
+    {
+        "repo": "unsloth/Inkling-2-Mini-GGUF", "upstream": "thinkingmachines/Inkling-2-Mini",
+        "revision": "8078d149286eec7193795413b9e0643da6d11fa1", "license": "Apache-2.0",
+        "role": "vision", "quantization": "UD-IQ3_XXS", "projector": "BF16",
+        "parametersBillion": 26.2, "activeParametersBillion": 5.4,
+        "files": {
+            "Inkling-2-Mini-UD-IQ3_XXS.gguf": "fd9ccedae17c1bb89744612fbb46730b5275f2a342133d0419776bd1ae311657",
+            "mmproj-BF16.gguf": "2c165c78790e78a3f45a2d1e9e931083e52ee69d45ff2a0dc9c281fdf1a666e7",
+        },
+    },
     {"repo": "ggml-org/GLM-4.6V-GGUF", "quantization": "Q4_K_M", "parametersBillion": 106.0, "activeParametersBillion": 12.0},
     {"repo": "Qwen/Qwen3-VL-2B-Instruct-GGUF", "quantization": "Q4_K_M", "projector": "Q8_0"},
     {"repo": "Qwen/Qwen3-VL-2B-Instruct-GGUF", "quantization": "Q8_0", "projector": "Q8_0"},
@@ -427,7 +437,7 @@ def build_gguf_entry(
         role = "speech"
     elif projector and role == "text":
         role = "vision"
-    if role == "vision" and (not projector or REASONING_NAME.search(base_repo) or REASONING_NAME.search(repo)):
+    if role == "vision" and (not projector or REASONING_NAME.search(base_repo.rsplit("/", 1)[-1]) or REASONING_NAME.search(repo.rsplit("/", 1)[-1])):
         return None
     artifacts = [{"role": "model", **model}]
     if projector:
@@ -461,7 +471,7 @@ def build_mlx_entry(info: dict, base_repo: str, base_info: dict, license_key: st
         return None
     pipeline = base_info.get("pipeline_tag") or info.get("pipeline_tag")
     role = "speech" if SPEECH_NAME.search(base_repo) else ROLE_BY_PIPELINE.get(pipeline or "", "text")
-    if role == "vision" and (REASONING_NAME.search(base_repo) or REASONING_NAME.search(repo)):
+    if role == "vision" and (REASONING_NAME.search(base_repo.rsplit("/", 1)[-1]) or REASONING_NAME.search(repo.rsplit("/", 1)[-1])):
         return None
     if re.search(r"[123]bit|optiq-[12]", repo, re.I) and not re.search(r"[4-8]bit", repo, re.I):
         return None

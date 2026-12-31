@@ -170,6 +170,14 @@ class ReviewedBuildTests(unittest.TestCase):
         entry = self.build(files)
         self.assertEqual([f["path"] for f in entry["files"]], ["m-Q4_K_M.gguf", "mmproj-F16.gguf"])
 
+    def test_reasoning_filter_checks_model_name_not_publisher(self) -> None:
+        files = [self.file("m-Q4_K_M.gguf"), self.file("mmproj-F16.gguf")]
+        with mock.patch.object(catalog, "gguf_files", return_value=files):
+            for name, expected in [("Inkling-2-Mini", True), ("Inkling-Thinking", False)]:
+                info = {"id": f"unsloth/{name}-GGUF", "sha": "b" * 40}
+                result = catalog.build_gguf_entry(info, "thinkingmachines/" + name, self.BASE_INFO, "apache-2.0")
+                self.assertEqual(result is not None, expected)
+
     def test_a_split_model_is_never_built(self) -> None:
         files = [self.file(name) for name in ["m-Q4_K_M-00001-of-00002.gguf", "m-Q4_K_M-00002-of-00002.gguf", "mmproj-Q8_0.gguf"]]
         self.assertIsNone(self.build(files, "Q4_K_M", "Q8_0"))
@@ -194,7 +202,8 @@ class ReviewedBuildTests(unittest.TestCase):
     def test_adding_reviewed_builds_leaves_every_other_entry_as_it_is(self) -> None:
         shipped = Path(__file__).resolve().parents[1] / "models/catalog.json"
         before = json.loads(shipped.read_text())
-        spec = catalog.REVIEWED_BUILDS[1]
+        spec = next(item for item in catalog.REVIEWED_BUILDS
+                    if item["repo"] == self.INFO["id"] and item["quantization"] == "Q4_K_M")
         reviewed_id = "qwen3_vl_2b_instruct_gguf_q4_k_m"
         before["entries"] = [entry for entry in before["entries"] if entry["id"] != reviewed_id]
         files = [self.file(name) for name in ["Q-Q4_K_M.gguf", "mmproj-F16.gguf", "mmproj-Q8_0.gguf"]]
