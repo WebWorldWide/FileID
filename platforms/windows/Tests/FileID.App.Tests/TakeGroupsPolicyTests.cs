@@ -92,6 +92,9 @@ public sealed class TakeGroupsPolicyTests
         Assert.True(TakeGroupsPolicy.CanScore(group, "Alex gets a hit", chosen, takes, false, Job("j", "completed", 1, 2)));
         var photo = new[] { Take(1, null, null, "C:\\clips\\still.jpg"), takes[1] };
         Assert.False(TakeGroupsPolicy.CanScore(group, "Alex gets a hit", chosen, photo, false, null));
+        var restored = TakeGroupsPolicy.MissingTakes(photo, Array.Empty<CatalogHit>());
+        Assert.Equal("image", restored[0].Kind);
+        Assert.Equal("video", restored[1].Kind);
     }
 
     [Fact]
@@ -150,13 +153,13 @@ public sealed class TakeGroupsPolicyTests
     public void RowsAndRecommendationsReadLikeTheMac()
     {
         var group = Event("Alex gets a hit", 1, 2, 3);
-        Assert.Equal("3 clips · Alex gets a hit", TakeGroupsPolicy.EventMeta(group));
-        Assert.Equal("Baseball, 3 clips, goal: Alex gets a hit", TakeGroupsPolicy.EventSpoken(group));
+        Assert.Equal("3 shots · Alex gets a hit", TakeGroupsPolicy.EventMeta(group));
+        Assert.Equal("Baseball, 3 shots, goal: Alex gets a hit", TakeGroupsPolicy.EventSpoken(group));
         var suggestion = new CatalogTakeGroupSuggestion(
             new[] { new CatalogTakeGroupMember(1, "C:\\c\\a.mp4"), new CatalogTakeGroupMember(2, "C:\\c\\b.mp4") },
             0.874,
             "Filmed close together");
-        Assert.Equal("2 clips · 87% alike", TakeGroupsPolicy.SuggestionMeta(suggestion));
+        Assert.Equal("2 shots · 87% alike", TakeGroupsPolicy.SuggestionMeta(suggestion));
         Assert.Equal("a.mp4, b.mp4", string.Join(", ", TakeGroupsPolicy.SuggestionNames(suggestion)));
         Assert.Equal(2L, TakeGroupsPolicy.SuggestionHits(suggestion)[1].FileID);
         var recommendation = new CatalogTakeRecommendation("game", "tie", new long[] { 2 }, "Two takes meet the goal");
@@ -183,6 +186,7 @@ public sealed class TakeGroupsPolicyTests
     public void CardGridFitsColumnsOfTwoHundredSixtyToFourHundredTwenty()
     {
         Assert.Equal((1, 250d), TakeGroupsPolicy.CardColumns(250));
+        Assert.Equal((2, 420d), TakeGroupsPolicy.CardColumns(880, 2));
         Assert.Equal((2, 266d), TakeGroupsPolicy.CardColumns(544));
         Assert.Equal((5, 260d), TakeGroupsPolicy.CardColumns(1348));
         Assert.Equal((1, 420d), TakeGroupsPolicy.CardColumns(500));

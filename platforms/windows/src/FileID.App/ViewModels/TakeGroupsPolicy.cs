@@ -43,7 +43,7 @@ internal static class TakeGroupsPolicy
     {
         var seen = pool.Select(hit => hit.FileID).ToHashSet();
         return takes.Where(take => seen.Add(take.FileID))
-            .Select(take => new CatalogHit(take.FileID, take.Path, "video", "", null, null, null))
+            .Select(take => new CatalogHit(take.FileID, take.Path, IsVideoPath(take.Path) ? "video" : "image", "", null, null, null))
             .ToArray();
     }
 
@@ -51,7 +51,7 @@ internal static class TakeGroupsPolicy
 
     public static string SearchTooltip(IEnumerable<CatalogHit> hits) =>
         CanOpenFromSearch(hits)
-            ? "Compare these clips as tries of the same shot and pick the best one"
+            ? "Compare photos and videos in Best Takes"
             : "Find at least two shots first";
 
     public static string FindRelatedTooltip(int pool) =>
@@ -112,18 +112,18 @@ internal static class TakeGroupsPolicy
         _ => (job.State.Length == 0 ? "" : char.ToUpperInvariant(job.State[0]) + job.State[1..], Tone.Muted),
     };
 
-    public static string EventMeta(CatalogEvent saved) => $"{saved.FileIDs.Count} clips · {saved.Goal}";
+    public static string EventMeta(CatalogEvent saved) => $"{saved.FileIDs.Count} shots · {saved.Goal}";
 
-    public static string EventSpoken(CatalogEvent saved) => $"{saved.Title}, {saved.FileIDs.Count} clips, goal: {saved.Goal}";
+    public static string EventSpoken(CatalogEvent saved) => $"{saved.Title}, {saved.FileIDs.Count} shots, goal: {saved.Goal}";
 
     public static IReadOnlyList<string> SuggestionNames(CatalogTakeGroupSuggestion suggestion) =>
         suggestion.Members.Select(member => HitPresentation.FileName(member.Path)).ToArray();
 
     public static string SuggestionMeta(CatalogTakeGroupSuggestion suggestion) =>
-        $"{suggestion.Members.Count} clips · {Percent(suggestion.Similarity)}% alike";
+        $"{suggestion.Members.Count} shots · {Percent(suggestion.Similarity)}% alike";
 
     public static IReadOnlyList<CatalogHit> SuggestionHits(CatalogTakeGroupSuggestion suggestion) =>
-        suggestion.Members.Select(member => new CatalogHit(member.FileID, member.Path, "video", "", null, null, null)).ToArray();
+        suggestion.Members.Select(member => new CatalogHit(member.FileID, member.Path, IsVideoPath(member.Path) ? "video" : "image", "", null, null, null)).ToArray();
 
     public static Tone RecommendationTone(CatalogTakeRecommendation recommendation) =>
         recommendation.Status.ToLowerInvariant() switch
@@ -206,10 +206,10 @@ internal static class TakeGroupsPolicy
 
     public static bool Relists(string action) => action is "saveEvent" or "deleteEvent" or "undoEventEdit";
 
-    public static (int Columns, double Width) CardColumns(double available)
+    public static (int Columns, double Width) CardColumns(double available, int itemCount = int.MaxValue)
     {
         if (!double.IsFinite(available) || available <= 0) return (1, CardMaxWidth);
-        var columns = Math.Max(1, (int)((available + CardGap) / (CardMinWidth + CardGap)));
+        var columns = Math.Max(1, Math.Min(itemCount, (int)((available + CardGap) / (CardMinWidth + CardGap))));
         var width = (available - CardGap * (columns - 1)) / columns;
         return (columns, Math.Min(CardMaxWidth, Math.Max(0, width)));
     }

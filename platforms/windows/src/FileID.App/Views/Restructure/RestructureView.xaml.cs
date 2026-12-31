@@ -121,26 +121,48 @@ public sealed partial class RestructureView : UserControl
                 SyncPlan();
                 return;
             }
-            var folder = AppViewModel.Instance.FolderPath;
-            if (string.IsNullOrEmpty(folder))
+            await RequestPlanAsync();
+        });
+
+    private bool _waitingForPlan;
+
+    private async Task RequestPlanAsync()
+    {
+        if (_waitingForPlan || _applying || _unloaded) return;
+        var folder = AppViewModel.Instance.FolderPath;
+        if (string.IsNullOrEmpty(folder))
+        {
+            PlanStatusText.Text = "Choose and scan a folder to preview a layout.";
+            return;
+        }
+        _waitingForPlan = true;
+        PlanStatusText.Text = PlanningStatus;
+        RefreshStepStrip();
+        try
+        {
+            await EngineClient.Instance.WaitForReadyAsync(TimeSpan.FromSeconds(30));
+            if (_unloaded || _applying) return;
+            if (folder != AppViewModel.Instance.FolderPath)
             {
-                PlanStatusText.Text = "Choose a folder first. Choose and scan a folder; FileID then suggests a tidier layout inside that same folder, and nothing moves until you check it and press Move.";
+                PlanStatusText.Text = "The folder changed. Request a new preview.";
+                RefreshStepStrip();
                 return;
             }
-            PlanStatusText.Text = PlanningStatus;
-            RefreshStepStrip();
             _deselectedFileIds.Clear();
-            try
-            {
-                await EngineClient.Instance.PlanRestructureAsync(folder);
-            }
-            catch (Exception ex)
-            {
-                // Without this the status stays on "Computing plan..." forever when the plan event never arrives.
-                DebugLog.Warn("PlanRestructure (OnLoaded) send failed: " + ex.Message);
-                PlanStatusText.Text = "FileID is still getting ready. Open this page again in a moment to see your plan.";
-            }
-        });
+            await EngineClient.Instance.PlanRestructureAsync(folder);
+        }
+        catch (Exception ex)
+        {
+            DebugLog.Warn("PlanRestructure send failed: " + ex.Message);
+            if (_unloaded) return;
+            PlanStatusText.Text = "Could not prepare a preview. Try again in a moment.";
+            RefreshStepStrip();
+        }
+        finally
+        {
+            _waitingForPlan = false;
+        }
+    }
 
     private void OnEngineChanged(object? sender, PropertyChangedEventArgs e)
         => DebugLog.SafeRun("RestructureView.OnEngineChanged", () =>
@@ -955,27 +977,7 @@ public sealed partial class RestructureView : UserControl
         });
 
     private async void OnPlanClicked(object sender, RoutedEventArgs e)
-        => await DebugLog.SafeRunAsync(nameof(OnPlanClicked), async () =>
-        {
-            var folder = AppViewModel.Instance.FolderPath;
-            if (string.IsNullOrEmpty(folder))
-            {
-                PlanStatusText.Text = "Choose a folder first.";
-                return;
-            }
-            PlanStatusText.Text = PlanningStatus;
-            RefreshStepStrip();
-            _deselectedFileIds.Clear();
-            try
-            {
-                await EngineClient.Instance.PlanRestructureAsync(folder);
-            }
-            catch (Exception ex)
-            {
-                DebugLog.Warn("PlanRestructure (OnPlanClicked) send failed: " + ex.Message);
-                PlanStatusText.Text = "FileID is still getting ready. Open this page again in a moment to see your plan.";
-            }
-        });
+        => await DebugLog.SafeRunAsync(nameof(OnPlanClicked), RequestPlanAsync);
 
     private async void OnApplySymlinksClicked(object sender, RoutedEventArgs e) => await ApplyAsync(useSymlinks: true);
 

@@ -786,8 +786,9 @@ internal sealed partial class TakesWorkbench
         var canSave = TakeGroupsPolicy.CanSave(_titleBox.Text, _goalBox.Text, _chosen.Count);
         _save.IsEnabled = canSave;
         ToolTipService.SetToolTip(_save, TakeGroupsPolicy.SaveTooltip(canSave));
-        _score.Visibility = saved is null ? Visibility.Collapsed : Visibility.Visible;
-        _refreshScores.Visibility = saved is null ? Visibility.Collapsed : Visibility.Visible;
+        bool videoGroup = saved is not null && _takes.Count > 0 && _takes.All(take => TakeGroupsPolicy.IsVideoPath(take.Path));
+        _score.Visibility = videoGroup ? Visibility.Visible : Visibility.Collapsed;
+        _refreshScores.Visibility = saved is not null && (_takes.Count == 0 || videoGroup) ? Visibility.Visible : Visibility.Collapsed;
         if (saved is not null)
         {
             _score.IsEnabled = TakeGroupsPolicy.CanScore(saved, _goalBox.Text, _chosen, _takes, _manualPending, GoalJobRecord());
@@ -971,7 +972,9 @@ internal sealed partial class TakesWorkbench
     private void RenderRecommendation()
     {
         _recommendationBox.Children.Clear();
-        if (_recommendation is not { } recommendation) return;
+        _recommendationBox.Visibility = Visibility.Collapsed;
+        if (_recommendation is not { } recommendation || !_takes.Any(take => TakeGroupsPolicy.IsVideoPath(take.Path))) return;
+        _recommendationBox.Visibility = Visibility.Visible;
         var tone = ToneBrush(TakeGroupsPolicy.RecommendationTone(recommendation));
         var header = SectionLabel(TakeGroupsPolicy.RecommendationHeader(recommendation));
         header.Foreground = tone;
@@ -1019,7 +1022,8 @@ internal sealed partial class TakesWorkbench
 
     private TakeCard BuildCard(int index, CatalogTake take, bool recommended, string? eventID)
     {
-        var title = SectionLabel($"Take {index}");
+        bool video = TakeGroupsPolicy.IsVideoPath(take.Path);
+        var title = SectionLabel(video ? $"Take {index}" : $"Photo {index}");
         title.Foreground = recommended ? _gold : _label;
         title.VerticalAlignment = VerticalAlignment.Center;
         var star = new FontIcon
@@ -1067,8 +1071,16 @@ internal sealed partial class TakesWorkbench
             VerticalAlignment = VerticalAlignment.Center,
             Content = new FontIcon { Glyph = "", FontSize = 14 },
         });
-        ToolTipService.SetToolTip(play, $"Play take {index}");
-        AutomationProperties.SetName(play, $"Play take {index}");
+        if (!video)
+        {
+            play.Content = new FontIcon { Glyph = "\uE8A7", FontSize = 14 };
+            play.HorizontalAlignment = HorizontalAlignment.Right;
+            play.VerticalAlignment = VerticalAlignment.Bottom;
+            play.Margin = new Thickness(8);
+        }
+        var actionName = video ? $"Play take {index}" : $"Open photo {index}";
+        ToolTipService.SetToolTip(play, actionName);
+        AutomationProperties.SetName(play, actionName);
         var well = new Grid { Background = _well, Height = 146 };
         well.Children.Add(picture);
         well.Children.Add(player);
@@ -1088,7 +1100,7 @@ internal sealed partial class TakesWorkbench
         outcome.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         var body = new StackPanel { Spacing = 8, Padding = new Thickness(12) };
         body.Children.Add(name);
-        body.Children.Add(outcome);
+        if (video || take.QualityScore is not null) body.Children.Add(outcome);
         if (!string.IsNullOrEmpty(take.Explanation))
         {
             var why = new TextBlock
@@ -1285,7 +1297,7 @@ internal sealed partial class TakesWorkbench
     {
         protected override Size MeasureOverride(Size availableSize)
         {
-            var (columns, width) = TakeGroupsPolicy.CardColumns(availableSize.Width);
+            var (columns, width) = TakeGroupsPolicy.CardColumns(availableSize.Width, Children.Count);
             double height = 0;
             double rowHeight = 0;
             for (var i = 0; i < Children.Count; i++)
@@ -1303,16 +1315,17 @@ internal sealed partial class TakesWorkbench
 
         protected override Size ArrangeOverride(Size finalSize)
         {
-            var (columns, width) = TakeGroupsPolicy.CardColumns(finalSize.Width);
+            var (columns, width) = TakeGroupsPolicy.CardColumns(finalSize.Width, Children.Count);
             double y = 0;
             for (var start = 0; start < Children.Count; start += columns)
             {
                 var end = Math.Min(start + columns, Children.Count);
                 double rowHeight = 0;
                 for (var i = start; i < end; i++) rowHeight = Math.Max(rowHeight, Children[i].DesiredSize.Height);
+                var inset = Math.Max(0, (finalSize.Width - columns * width - (columns - 1) * TakeGroupsPolicy.CardGap) / 2);
                 for (var i = start; i < end; i++)
                 {
-                    Children[i].Arrange(new Rect((i - start) * (width + TakeGroupsPolicy.CardGap), y, width, rowHeight));
+                    Children[i].Arrange(new Rect(inset + (i - start) * (width + TakeGroupsPolicy.CardGap), y, width, rowHeight));
                 }
                 y += rowHeight + TakeGroupsPolicy.CardGap;
             }

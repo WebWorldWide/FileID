@@ -58,7 +58,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         _clear.MinHeight = 40;
         _clear.Click += (_, _) => _options.Hide();
         SyncClear(hasContent: false);
-        var conversation = new StackPanel { Padding = new Thickness(20, 20, 20, 12), MaxWidth = 880, Spacing = 12 };
+        var conversation = new StackPanel { Padding = new Thickness(20, 20, 20, 12), Spacing = 12 };
         conversation.Children.Add(_needsScan);
         conversation.Children.Add(_messageList);
         conversation.Children.Add(_selectionHost);
@@ -67,6 +67,9 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         _messageScroll = new ScrollViewer
         {
             Content = conversation,
+            MaxWidth = 880,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -510,7 +513,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         UpdateControls();
         if (actions.Count == 0) return;
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => DebugLog.SafeRun("ChatWorkbench.ScrollToActions", () =>
-            _messageScroll.ChangeView(null, _messageScroll.ScrollableHeight, null, ReducedMotion.Instance.IsReduced)));
+            _messageScroll.ChangeView(0, _messageScroll.ScrollableHeight, null, ReducedMotion.Instance.IsReduced)));
     }
 
     private void RenderMessages(IReadOnlyList<ChatMessage> messages)
@@ -536,7 +539,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         if (lastID is null || lastID == _lastScrolledID) return;
         _lastScrolledID = lastID;
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => DebugLog.SafeRun("ChatWorkbench.ScrollToLatest", () =>
-            _messageScroll.ChangeView(null, _messageScroll.ScrollableHeight, null, ReducedMotion.Instance.IsReduced)));
+            _messageScroll.ChangeView(0, _messageScroll.ScrollableHeight, null, ReducedMotion.Instance.IsReduced)));
     }
 
     private MessageView BuildMessage(ChatMessage message)
