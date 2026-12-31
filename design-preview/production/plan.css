@@ -245,3 +245,13 @@ code {min-height:0;font:14px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
 .field-facts b {color:var(--gold);font-size:16px}
 .field-report p {margin:10px 0 0}
 .field-report a {display:inline-block;margin-top:10px;color:var(--gold);font-size:14px}
+
+#active-work {border:1px solid var(--line);background:#ffffff06;border-radius:14px;margin:0 0 16px;padding:0 16px}
+#current-scan:not([hidden]) {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}
+#current-scan progress {flex:1;min-width:90px;accent-color:var(--focus)}
+#active-work time,#active-list span {color:var(--dim);font-size:13px}
+#active-work summary {cursor:pointer;line-height:1.5;padding:12px 0;color:var(--focus)}
+#active-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:10px;padding-bottom:14px}
+#active-list button {display:flex;flex-wrap:wrap;justify-content:space-between;align-content:start;gap:6px;text-align:left;white-space:normal;padding:12px;border:1px solid var(--line);border-radius:10px;background:#ffffff06}
+#active-list button:hover {background:#ffffff12}
+#active-list span {width:100%;overflow-wrap:anywhere}

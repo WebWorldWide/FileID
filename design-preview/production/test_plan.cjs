@@ -79,4 +79,8 @@ assert.match(element("#field-report").innerHTML,/standalone Rust classifier 3\/5
 assert.match(element("#field-report").innerHTML,/of 20 described .*5.00%/);
 assert.match(element("#field-report").innerHTML,/19 without a description/);
 assert.match(element("#field-report").innerHTML,/omits 12 external runtime files/);
+assert.match(element("#current-scan").innerHTML,/1 of 20 saved .*5.00%/);
+context.planUpdate({...first,version:4,events:[{task:"CORE-11",status:"running",note:"A & <B>",at:"2026-01-01"}]});
+assert.match(element("#active-list").innerHTML,/CORE-11[\s\S]*A &amp; &lt;B&gt;/);
+assert.equal(element("#current-scan").hidden,true);
 console.log("Dashboard ranking, refresh, escaping, navigation and training tasks passed.");

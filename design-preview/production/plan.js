@@ -32,7 +32,32 @@ function notice(text) {
   noteTimer = setTimeout(()=>$("#message").textContent="",3600);
 }
 
+function activeWork() {
+  const active=tasks.filter(t=>statusOf(t)==="running")
+    .sort((a,b)=>state.events.lastIndexOf(latest(b.id))-state.events.lastIndexOf(latest(a.id)));
+  const scan=state.libraryAnalysis;
+  $("#active-work").hidden=page!=="tasks" || (!active.length && !scan?.total);
+  $("#active-summary").textContent=`In progress (${active.length}) · View latest updates`;
+  $("#active-list").innerHTML=active.map(t=>{
+    const event=latest(t.id);
+    return `<button data-detail="${t.id}"><strong>${esc(t.title)}</strong><time>${esc(dateText(event.at))}</time><span>${esc(event.note)}</span></button>`;
+  }).join("");
+  scanProgress();
+}
+
+function scanProgress() {
+  const scan=state.libraryAnalysis;
+  const el=$("#current-scan");
+  el.hidden=!scan?.total;
+  if(el.hidden) return;
+  const saved=Number(scan.captioned), total=Number(scan.total);
+  el.innerHTML=`<strong>Visual analysis</strong><progress aria-label="Saved descriptions" value="${saved}" max="${total}"></progress>
+    <span>${saved.toLocaleString()} of ${total.toLocaleString()} saved · ${(100*saved/total).toFixed(2)}%</span>
+    <time>Updated ${esc(dateText(scan.at*1000))}</time>`;
+}
+
 function hero() {
+  activeWork();
   const verified = tasks.filter(t => statusOf(t)==="done").length;
   const running = tasks.filter(t => statusOf(t)==="running").length;
   $("#mode").innerHTML = `<i class="${state.mode}"></i>${modeText[state.mode]}${running ? " · " + running + " in progress" : ""}`;
@@ -532,6 +557,7 @@ window.planUpdate = data => {
     return render();
   }
   if(page==="tasks" && $("#field-report")) {
+    scanProgress();
     const panel=$("#field-report"), open=panel.querySelector?.("details")?.open;
     panel.innerHTML=fieldReport();
     const details=panel.querySelector?.("details");
