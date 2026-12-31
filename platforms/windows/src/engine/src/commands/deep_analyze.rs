@@ -84,6 +84,14 @@ enum SingleFileBackend {
     Server(crate::models::resident_service::ResidentLease),
 }
 
+fn unavailable_runtime() -> (&'static str, &'static str) {
+    if cfg!(feature = "embedded-llm-only") {
+        ("embedded_model_unavailable", "FileID could not load this model. Try the included Qwen3-VL model and check available memory.")
+    } else {
+        ("llama_cpp_missing", "Describe Files can't run because its AI runtime isn't installed or isn't working. Install it again in Settings, under Performance.")
+    }
+}
+
 /// The per-file CLI is optional: a runtime that only ships llama-server must still analyze a single file.
 async fn single_file_backend(model_kind: &str, cancel: &Arc<AtomicBool>) -> Result<SingleFileBackend> {
     let cli_error = match crate::models::vlm::VlmRunner::find(cancel).await {
@@ -147,7 +155,8 @@ pub(crate) async fn handle_deep_analyze_file(
         Ok(backend) => backend,
         Err(err) => {
             fileid_log::warn!(?err, "[VLM] no usable runtime for a single-file pass");
-            sink.send(EngineError::event("llama_cpp_missing", "Describe Files can't run because its AI runtime isn't installed or isn't working. Install it again in Settings, under Performance."))
+            let (kind, message) = unavailable_runtime();
+            sink.send(EngineError::event(kind, message))
             .await;
             // Always send a terminal Complete so the UI clears the 'Loading model…' card.
             sink.send(IpcEvent::now(EventPayload::DeepAnalyzeComplete(Wrap::new(
@@ -672,7 +681,7 @@ async fn run_deep_analyze_batch(
         }
         Err(_) => None,
     };
-    if runner.is_none() {
+    if runner.is_none() && !cfg!(feature = "embedded-llm-only") {
         fileid_log::warn!("[VLM] llama-mtmd-cli unavailable; will rely on the persistent server");
     }
 
@@ -780,10 +789,8 @@ async fn run_deep_analyze_batch(
     // No runtime can run the (present) weights: surface it ONCE instead of failing every file, then clear the UI's
     // DeepAnalyze* state.
     if server.is_none() && runner.is_none() {
-        sink.send(EngineError::event(
-            "llama_cpp_missing",
-            "Describe Files can't run because its AI runtime isn't installed or isn't working. Install it again in Settings, under Performance.",
-        ))
+        let (kind, message) = unavailable_runtime();
+        sink.send(EngineError::event(kind, message))
         .await;
         sink.send(IpcEvent::now(EventPayload::DeepAnalyzeComplete(Wrap::new(
             DeepAnalyzeComplete {

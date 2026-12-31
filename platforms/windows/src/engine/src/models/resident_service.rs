@@ -4,6 +4,26 @@ use super::{vlm_server::VlmServer, model_provenance::VerifiedModel, runtime_cach
 use crate::resource_scheduler::ResourceScheduler;
 #[derive(PartialEq,Eq)]
 pub(crate) struct Key {pub(crate) cpu:bool,pub(crate) runtime:Option<RuntimeInputs>}
+async fn resident_key(cpu: bool, cancel: Arc<AtomicBool>) -> Result<Key> {
+    // Embedded workers live inside this process. There is no executable to
+    // fingerprint, and model provenance is checked separately on each lease.
+    let runtime = if cpu && !cfg!(feature = "embedded-llm-only") {
+        Some(super::runtime_cache::capture(cancel).await?)
+    } else {
+        None
+    };
+    Ok(Key { cpu, runtime })
+}
+
+#[cfg(all(test, feature = "embedded-llm-only"))]
+#[fileid_rt::test]
+async fn embedded_cpu_lease_needs_no_external_fingerprint() {
+    let cpu = resident_key(true, Arc::new(AtomicBool::new(false))).await.unwrap();
+    assert!(cpu.cpu && cpu.runtime.is_none());
+    let gpu = resident_key(false, Arc::new(AtomicBool::new(false))).await.unwrap();
+    assert!(cpu != gpu);
+}
+
 struct Entry {proof:Arc<VerifiedModel>,root:PathBuf,key:Key,server:VlmServer}
 struct State {entry:Option<Entry>,last_used:Instant,failure:Option<String>}
 pub(crate) struct ResidentService {
@@ -35,7 +55,7 @@ impl ResidentService {
         let root=crate::paths::models_dir()?;let proof_cancel=cancel.clone();let key_cancel=cancel.clone();let load_cancel=cancel.clone();
         self.acquire_with(kind,root,cancel,
             ||super::model_provenance::verify_installed(kind,proof_cancel),
-            ||{let c=key_cancel.clone();async move {let cpu=super::runtime::user_forced_cpu();let runtime=if cpu{Some(super::runtime_cache::capture(c).await?)}else{None};Ok(Key{cpu,runtime})}},
+            || resident_key(super::runtime::user_forced_cpu(), key_cancel.clone()),
             |proof|async move {let(a,b)=proof.paths();VlmServer::start(a,b,&load_cancel).await}).await
     }
     pub(crate) async fn acquire_with<P:Future<Output=Result<VerifiedModel>>,K:Future<Output=Result<Key>>,L:Future<Output=Result<VlmServer>>>(

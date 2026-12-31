@@ -67,11 +67,16 @@ context.planUpdate({...first,version:3,scanReport:{inventory:12,processed:7,tota
   sample:4,captions:12,disagree:2,at:100},trainingReport:{base:3,adapted:7,total:8,train:16},
   typeReport:{total:12,metadata:8,headers:3,unknown:1},
   geometryReport:{total:4,yes:3,rows:[{model:models[1].id,budget:512,correct:2,blank:1}]},
-  transferReport:{base:4,adapted:3,total:6,rules:6},intentReport:{base:2,adapted:4,total:5}});
+  transferReport:{base:4,adapted:3,total:6,rules:6},intentReport:{base:2,adapted:4,total:5,rust:3},
+  libraryAnalysis:{captioned:1,total:20,at:110},embeddedReport:{verified:true,files:12}});
 assert.match(element("#field-report").innerHTML,/70.0%/);
 assert.match(element("#field-report").innerHTML,/FileID adapter/);
 assert.match(element("#field-report").innerHTML,/3 header suggestions/);
 assert.match(element("#field-report").innerHTML,/2\/4 .*1 blank .*512 token limit/);
 assert.match(element("#field-report").innerHTML,/rules given the task 6\/6/);
 assert.match(element("#field-report").innerHTML,/Search intent .*4\/5/);
+assert.match(element("#field-report").innerHTML,/standalone Rust classifier 3\/5/);
+assert.match(element("#field-report").innerHTML,/of 20 described .*5.00%/);
+assert.match(element("#field-report").innerHTML,/19 without a description/);
+assert.match(element("#field-report").innerHTML,/omits 12 external runtime files/);
 console.log("Dashboard ranking, refresh, escaping, navigation and training tasks passed.");

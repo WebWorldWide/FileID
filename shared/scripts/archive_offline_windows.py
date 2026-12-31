@@ -36,7 +36,23 @@ def check_app_icon(icon: Path, executable: Path) -> None:
         raise ValueError("FileID icon lacks required desktop scaling sizes.")
 
 
-def archive(stage: Path, output: Path) -> str:
+def check_embedded_stage(files: dict[str, Path]) -> None:
+    """Catch mixed stages. The separate CPU smoke test checks the actual executable."""
+    for name, item in files.items():
+        leaf = name.rsplit("/", 1)[-1]
+        if ("runtimebundles" in name.split("/") or "llama.cpp" in name.split("/")
+                or leaf.startswith(("llama-", "ggml-", "mtmd-", "libllama", "libggml"))
+                or leaf in {"llama.dll", "ggml.dll", "mtmd.dll"}):
+            raise ValueError(f"External inference payload in embedded stage: {item.name}")
+    if b"embedded_model_unavailable" not in files["fileidengine.exe"].read_bytes():
+        raise ValueError("Expected an embedded-llm-only engine")
+    for required in ("models/offline-models.json", "models/vlm/qwen3-vl-4b/model.gguf",
+                     "models/vlm/qwen3-vl-4b/mmproj.gguf"):
+        if required not in files or not files[required].stat().st_size:
+            raise ValueError(f"Missing embedded starter file: {required}")
+
+
+def archive(stage: Path, output: Path, *, embedded_only: bool = False) -> str:
     stage = stage.resolve(strict=True)
     output = output.absolute()
     checksum = output.with_name(output.name + ".sha256")
@@ -68,6 +84,8 @@ def archive(stage: Path, output: Path) -> str:
     if required:
         raise ValueError(f"Incomplete stage, missing {sorted(required)}")
     by_name = {item.relative_to(stage).as_posix().casefold(): item for item in files}
+    if embedded_only:
+        check_embedded_stage(by_name)
     check_app_icon(by_name["assets/fileid.ico"], by_name["fileid.exe"])
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -100,5 +118,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--embedded-only", action="store_true",
+                        help="Require the embedded engine and starter model and refuse external inference runtimes")
     args = parser.parse_args()
-    print(archive(args.stage, args.output))
+    print(archive(args.stage, args.output, embedded_only=args.embedded_only))

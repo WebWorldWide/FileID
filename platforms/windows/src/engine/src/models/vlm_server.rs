@@ -97,6 +97,9 @@ impl VlmServer {
         crate::pipeline::scan_models::release_for_other_models();
         let memory_mb = crate::util::model_memory::require_model_headroom(gguf,mmproj)
             .await.map_err(super::native_admission::HostAdmissionError)?;
+        if cfg!(feature = "embedded-llm-only") {
+            bail!("This model or tuning mode requires a compatibility build. Choose a supported built-in model.");
+        }
         let scheduler = ResourceScheduler::shared();
         crate::models::runtime::ensure_gpu_inference_alive()?;
         let bins = Self::server_binaries(cancel).await?;
@@ -292,6 +295,9 @@ impl VlmServer {
         if let Some(served) = own.serve(image_paths, prompt, max_tokens, cancelled, resources).await? {
             *self.last_timings.lock() = served.timings;
             return Ok(served.text);
+        }
+        if cfg!(feature = "embedded-llm-only") {
+            bail!("FileID's built-in model engine cannot process this input");
         }
         let fallback = own.fallback(&self.cancel).await?;
         let text = Box::pin(fallback.dispatch(image_paths, prompt, max_tokens, cancel)).await?;
@@ -566,6 +572,17 @@ mod benchmark_server_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "embedded-llm-only")]
+    #[fileid_rt::test]
+    async fn embedded_build_refuses_external_start_after_preflight() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let fixture = std::env::temp_dir().join(format!("fileid-embedded-{}.gguf", crate::util::uuid::Uuid::new_v4()));
+        std::fs::write(&fixture, b"preflight fixture").unwrap();
+        let result = VlmServer::start_llama_server(&fixture, &fixture, &cancel, None).await;
+        std::fs::remove_file(fixture).unwrap();
+        assert!(result.err().unwrap().to_string().contains("compatibility build"));
+    }
 
     #[test]
     fn inkling_budget_is_scoped_and_preserves_bounds() {

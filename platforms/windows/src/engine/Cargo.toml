@@ -160,6 +160,8 @@ test-trash-root = ["apple-adapters"]
 own-video = []
 # Serves describe and chat for Qwen3-VL GGUF models in-process with `fileid-llm` on the CPU. Other models, several images and audio still go to llama-server. Off by default (see DECISIONS.md).
 own-llm = ["dep:fileid-llm"]
+# Self-contained inference. Never launch a compatibility runner, even if installed.
+embedded-llm-only = ["own-llm"]
 
 [dev-dependencies]
 fileid-http = { version = "0.1.0", path = "../../../../shared/crates/fileid-http", features = ["test-server"] }

@@ -8,6 +8,8 @@ Measure incorrect acceptance on independent search requests including negation, 
 
 ## Windows handoff · 2026-12-31
 
+Run controlled model-by-model comparisons for the embedded runtime, including CPU, Vulkan and peak memory. Close the Qwen2.5-VL throughput gap before changing the bulk default. Expose embedded model compatibility in the picker and test unsupported inputs in the UI.
+
 Verify the [offline x64 ZIP](WINDOWS_OFFLINE.md) on a clean, disconnected machine with no model overrides, then review redistribution terms for all included payloads. Repeat the Linux checks on native Wayland and build actual Flatpak, AppImage, Nix and AUR packages. Verify the two default-branch dependency alerts are resolved before release.
 
 Continue from the [Windows baseline and local acceptance results](WINDOWS_BASELINE.md) and [production dashboard](../../design-preview/production.html). Check the remaining WinUI work on mixed-DPI displays, high contrast and keyboard navigation. Finish exact model revision matching across native pickers and validate a real multi-shard install. Complete signed installation and upgrade coverage before distribution. Cross-platform, accessibility and sustained-load checks still need their own evidence.

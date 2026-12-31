@@ -128,6 +128,7 @@ pub async fn caption(
     let model_mb = crate::util::model_memory::require_model_headroom(&req.gguf_path,&req.mmproj_path)
         .await.map_err(super::native_admission::HostAdmissionError)?;
     let verified = runner.weights.require_pair(&req.gguf_path, &req.mmproj_path, cancel.clone()).await?;
+    if cfg!(feature = "embedded-llm-only") { bail!("External model runners are disabled in this build"); }
     let mut cmd = Command::new(&runner.binary);
     cmd.arg("-m").arg(&req.gguf_path);
     cmd.arg("--mmproj").arg(&req.mmproj_path);

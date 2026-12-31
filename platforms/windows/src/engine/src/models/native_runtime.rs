@@ -3,6 +3,15 @@ use crate::util::error::{bail, format_err, Context, Result};
 use crate::resource_scheduler::{Demand, ResourceScheduler};
 use super::native_admission::{reserve_host, HostAdmissionError};
 
+#[cfg(all(test, feature = "embedded-llm-only"))]
+#[fileid_rt::test]
+async fn embedded_build_never_discovers_external_runners() {
+    assert!(!llama_server_available());
+    for (name, setting) in [("llama-server", "FILEID_LLAMA_SERVER"), ("llama-mtmd-cli", "FILEID_LLAMA_CLI")] {
+        assert!(candidates(name, setting, Arc::new(AtomicBool::new(false))).await.unwrap().is_empty());
+    }
+}
+
 struct AbandonedValidation(Arc<AtomicBool>);
 impl Drop for AbandonedValidation { fn drop(&mut self) { self.0.store(true, Ordering::Relaxed); } }
 
@@ -66,12 +75,14 @@ pub(crate) fn discover_at(root: &Path, application_dir: Option<&Path>, name: &st
     Ok(result)
 }
 pub fn llama_server_available() -> bool {
+    if cfg!(feature = "embedded-llm-only") { return false; }
     let Ok(root) = crate::paths::models_dir() else { return false };
     let application = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned));
     let configured = std::env::var_os("FILEID_LLAMA_SERVER").map(PathBuf::from);
     discover_at(&root, application.as_deref(), "llama-server", configured).is_ok_and(|paths| !paths.is_empty())
 }
 pub(crate) async fn candidates(name: &'static str, setting: &'static str, cancel: Arc<AtomicBool>) -> Result<Vec<PathBuf>> {
+    if cfg!(feature = "embedded-llm-only") { return Ok(Vec::new()); }
     let root = crate::paths::models_dir().map_err(HostAdmissionError)?;
     let application = std::env::current_exe().map_err(|error| HostAdmissionError(error.into()))?.parent().map(Path::to_owned);
     let configured = std::env::var_os(setting).map(PathBuf::from);

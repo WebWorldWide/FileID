@@ -6367,3 +6367,7 @@ Compare exact answers within a fixed task, model revision and hardware configura
 ## 2026-12-31 — Training and library review
 
 Keep the experimental text adapter outside app packages. Use disjoint generated examples for pilot training and replay. Never ingest the review catalog or its private media into training. A tag shared across vision models is a review suggestion. Preserve disagreements and keep labels in the catalog, with source files unchanged.
+
+## 2026-12-31 — Embedded inference distribution
+
+Build a separate `embedded-llm-only` engine for users who want FileID to run its bundled language model without external runners. Do not look up or launch the CLI, start an external server, register its DLL directories or require an executable fingerprint for a CPU lease. Retain weight verification, memory admission and cancellation. Keep the compatibility distribution available while speed, model coverage and device parity remain open. The embedded package still includes third-party model weights, platform libraries, SQLite and networking dependencies.

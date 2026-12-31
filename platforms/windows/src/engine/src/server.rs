@@ -90,7 +90,8 @@ async fn async_main() -> Result<()> {
         fileid_log::info!("[VRAM] no dedicated GPU detected");
     }
 
-    // Replay AddDllDirectory for llama.cpp runtimes extracted by an earlier install; the locked DLL search path hides them until they are added.
+    // Only compatibility builds need the external inference DLL search path.
+    #[cfg(not(feature = "embedded-llm-only"))]
     if let Ok(models_dir) = paths::models_dir() {
         let _ = platform::register_dll_dirs_under(&models_dir.join("llama.cpp"));
         if let Ok(executable) = std::env::current_exe()

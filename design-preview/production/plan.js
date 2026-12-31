@@ -109,13 +109,16 @@ function fieldReport() {
   const stamp=scan?new Date(scan.at*1000):null;
   const ratio=scan && scan.total ? Math.min(100,100*scan.processed/scan.total).toFixed(1) : 0;
   return `<div class="field-report">${scan?`<section>
-    <div class="run-title"><strong>Library scan</strong><time>${esc(dateText(stamp))}</time></div>
+    <div class="run-title"><strong>Library scan · metadata</strong><time>${esc(dateText(stamp))}</time></div>
     <div class="field-number">${n(scan.processed)} <small>of ${n(scan.total)} selected · ${ratio}%</small></div>
     <progress aria-label="Files processed" value="${Number(scan.processed)}" max="${Number(scan.total)}"></progress>
     <div class="field-facts">${metric(scan.inventory,"inventoried")}${metric(scan.tagged,"tagged")}${metric(scan.failed,"failed")}</div>
     <p>Includes hidden files in the inventory. FileID filters each scan separately. Failed files count toward processed.</p>
     ${types && types.total===scan.inventory ? `<p>${n(types.metadata)} from names or extensions · ${n(types.headers)} header suggestions · ${n(types.unknown)} unclassified. File types are provisional.</p>` : ""}
-    ${analysis ? `<p>Visual analysis · ${n(analysis.captioned)} of ${n(analysis.total)} eligible files have descriptions · ${esc(dateText(analysis.at*1000))}</p>` : ""}
+    ${analysis?.total > 0 ? `<div class="run-title"><strong>Visual analysis</strong><time>${esc(dateText(analysis.at*1000))}</time></div>
+    <div class="field-number">${n(analysis.captioned)} <small>of ${n(analysis.total)} described · ${(100*analysis.captioned/analysis.total).toFixed(2)}%</small></div>
+    <progress aria-label="Descriptions saved" value="${Number(analysis.captioned)}" max="${Number(analysis.total)}"></progress>
+    <p>${n(Math.max(0,analysis.total-analysis.captioned))} without a description, including pending or failed attempts.</p>` : ""}
     <p>${n(scan.sample)} review images · ${n(scan.captions)} captions · ${n(scan.disagree)} without a shared model tag</p>
     ${geometry?.rows?.length ? `<details><summary>Image width check · ${n(geometry.total)} samples</summary><p>Is the image wider than tall? Always answering yes gets ${n(geometry.yes)}/${n(geometry.total)}. Use file dimensions for exact answers.</p>
     ${geometry.rows.map(row=>`<p>${esc(displayName(row.model))} · ${n(row.correct)}/${n(geometry.total)} · ${n(row.blank)} blank · ${n(row.budget)} token limit</p>`).join("")}</details>` : ""}
@@ -126,7 +129,8 @@ function fieldReport() {
     <div class="field-facts">${metric(trial.base,"base correct")}${metric(trial.train,"training examples")}</div>
     <p>Generated file questions with four answer choices. No personal files in training.</p>
     ${transfer ? `<p>New wording and formats · adapter ${n(transfer.adapted)}/${n(transfer.total)}, base ${n(transfer.base)}/${n(transfer.total)}, rules given the task ${n(transfer.rules)}/${n(transfer.total)}.</p>` : ""}
-    ${intent ? `<p>Search intent · adapter ${n(intent.adapted)}/${n(intent.total)}, base ${n(intent.base)}/${n(intent.total)}. Experimental only.</p>` : ""}
+    ${intent ? `<p>Search intent · adapter ${n(intent.adapted)}/${n(intent.total)}, base ${n(intent.base)}/${n(intent.total)}${Number.isInteger(intent.rust)?`, standalone Rust classifier ${n(intent.rust)}/${n(intent.total)}`:""}. Experimental only.</p>` : ""}
+    ${state.embeddedReport?.verified ? `<p>Embedded CPU caption verified on Windows and Linux. The Windows preview omits ${n(state.embeddedReport.files)} external runtime files. Platform libraries and model weights remain.</p>` : ""}
     <a href="../shared/docs/FILEID_MODEL.md">Training plan ↗</a></section>`:""}</div>`;
 }
 

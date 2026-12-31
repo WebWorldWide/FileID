@@ -1,5 +1,11 @@
 # FileID — State
 
+## 2026-12-31 — Embedded model engine
+
+The [offline build](WINDOWS_OFFLINE.md) now offers an explicit `embedded-llm-only` feature. It runs supported model families through FileID, including forced CPU sessions, and disallows external model executables. The package check rejects mixed runtime stages. Removing the compatibility bundle drops 54 files totaling 99,854,899 uncompressed bytes from the tested Windows x64 stage. A generated-image test with CPU mode forced saved a nonempty Qwen3-VL 4B description without a rename proposal on Windows and Ubuntu in WSL. The model-server suite passed 57 Windows and 59 Linux tests with six helper processes excluded on each platform. This checks basic inference and does not establish model quality, speed parity or full desktop acceptance.
+
+An offline Cargo graph inspection of the embedded engine found 19 external normal dependencies on Windows x64 and 11 on Linux x64, excluding procedural macros. The counts cover the Rust dependency graph only. SQLite, OS facilities, desktop frameworks and weights have separate origins. The [standalone intent classifier](FILEID_MODEL.md) uses the standard library alone and scored 29/50 on both platforms. The trained adapter scored 41/50. Neither replaces the existing search path.
+
 ## 2026-12-31 — Local training pilot and drive protection
 
 The [FileID text pilot](FILEID_MODEL.md) trains and replays a low-rank adapter using generated questions. The larger experiment scored 123/192 on held-out names but only 31/96 on unrelated templates, behind the unmodified model at 33/96. An independent search intent pilot scored 41/50 compared with 26/50 for the base. It remains separate from the app and the model default. The production dashboard shows aggregate scan coverage and pilot results when present. The shared catalog now has 320 candidates, including the pinned Inkling 2 Mini GGUF and projector. Inkling returned 22 blanks in 24 attempts with a 64-token limit. At 512 tokens with minimum reasoning requested it achieved 24/24 exact answers. Under those extended settings Qwen2.5-VL 7B scored 23/24, Granite Vision 5 4B scored 20/24 and Qwen3-VL 4B scored 15/24 by answer accuracy. These generated image checks cannot establish real-world caption quality.
