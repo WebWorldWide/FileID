@@ -79,8 +79,14 @@ The Tasks page shows saved descriptions, the number still without a description,
 
 The estimate uses successful saves since the first report. After ten minutes of observations it uses up to the last 30 minutes. A new total, a lower count or a reporting gap resets sampling. If the last report is over four and a half minutes old the dashboard waits for an update. Pauses, retries and file complexity can affect completion time. Only aggregate counts and timestamps are needed.
 
-### Inkling and Qwen
+### Hybrid visual analysis
 
-The local visual pass uses [visual_pass.py](visual_pass.py) to select eligible files without a saved description. It sends up to 100 explicit file IDs to FileID with Inkling 2 Mini, reads the catalog again, then sends only remaining blanks to Qwen2.5-VL 7B. No rename requests are made. FileID checks existing work by model, so the additional cross-model check protects older captions. A small first batch exercises the handoff. A stopped engine or a drive guard failure interrupts the pass instead of silently changing models.
+[visual_pass.py](visual_pass.py) runs a resumable local job in three stages.
 
-The caller supplies the read-only drive checks, engine invocation and export verification. Keep the checkpoint on the local results drive with its matching catalog. The checkpoint records the phase and numeric IDs so a restart can skip saved captions and resume the correct batch. Do not reuse it with a different library. The dashboard gets only aggregate counts, timing and model identifiers. Earlier captions are counted separately. The forecast restarts at the model change. If both models leave a file blank, it stays in the review count.
+1. Qwen2.5-VL 7B describes eligible images, videos and PDFs that have no saved caption. Each batch sends up to 100 explicit IDs. A cross-model check protects existing captions. No stage proposes renames.
+2. Inkling 2 Mini retries only files that are still blank after the first pass.
+3. Inkling independently describes selected Qwen files in a separate catalog copy. Review includes earlier Qwen captions. Short descriptions (under 48 characters or six words), uncertainty phrases and heavy repetition trigger checks. These are screening rules, not measured confidence. Each media type contributes a reproducible 1% sample of its remaining captions, rounded up. Compare the results before accepting changes. The primary catalog retains the original Qwen captions.
+
+Construct `CaptionPass(database, checkpoint, review)` with three distinct local paths. The review path must be unused for a new run. Supply `run(analyze, publish, check)` with callbacks for engine launch, dashboard updates and drive or cancellation checks. The engine callback takes a payload and a boolean. When true, use the review copy and verify its read-only roots before running FileID. A stopped engine interrupts the pass. Resume using the same catalog, checkpoint and review paths.
+
+Keep all three files and exports on the local results drive. The checkpoint records selection IDs, reasons and paths. Only counts, timing and model IDs go to the dashboard. Each stage computes its own ETA. The first-pass estimate excludes retries and independent checks. The dashboard counts missing descriptions and unavailable second opinions separately.

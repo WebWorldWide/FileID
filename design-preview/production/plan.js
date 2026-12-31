@@ -47,11 +47,24 @@ function activeWork() {
 // Use successful writes rather than attempted files. Estimate only while reports are fresh.
 const maxReportGap=270;
 let samples=[];
+function stageSnapshot(scan) {
+  if(!Number.isSafeInteger(scan?.stageTotal)) return scan;
+  return {...scan, captioned:scan.stageDone, total:scan.stageTotal, started:`${scan.started}/${scan.phase}`};
+}
+
 function analysisForecast(scan, start, now=Date.now()/1000) {
+  const hybrid=Number.isSafeInteger(scan.stageTotal);
+  scan=stageSnapshot(scan);
+  start=stageSnapshot(start);
   const {captioned:saved,total,at}=scan;
   const ended={paused:"Paused",error:"Stopped · check scan",review:"Finished · review missing descriptions",
     complete:"Complete",verifying:"Verifying export",preparing:"Switching models"};
+  if(hybrid) {
+    ended.copy="Preparing Inkling checks";
+    ended.review="Finished \u00b7 review needed";
+  }
   if(Object.hasOwn(ended,scan.phase)) { samples=[]; return {label:ended[scan.phase]}; }
+  if(hybrid && saved>=total) return {label:"Finishing stage"};
   if(saved>=total) return {label:scan.primary ? "Verifying export" : "Complete"};
   if(!Number.isFinite(at) || now-at>maxReportGap) return {label:"Waiting for an update"};
   if(at>now+60) return {label:"Checking time"};
@@ -72,7 +85,7 @@ function analysisForecast(scan, start, now=Date.now()/1000) {
   const duration=finish-now;
   const rough=duration>7*86400;
   const left=rough ? Math.ceil(duration/86400)+" days" : durationText(duration);
-  return {label:"About "+left+" remaining", finish, rough, early:!!scan.started && saved-base.captioned<10,
+  return {label:"About "+left+" remaining", finish, rough, early:!!scan.started && (saved-base.captioned<10 || (hybrid && at-base.at<600)),
     perHour:Math.round(3600/secondsPerSave), basis:base===oldest ? "recent pace" : "average pace"};
 }
 
@@ -89,6 +102,22 @@ function scanModels(scan,paused) {
   const modelName=id=>id==="inkling_2_mini_gguf_ud_iq3_xxs" ? "Inkling 2 Mini" :
     id==="qwen2_5_vl_7b_instruct_gguf_q4_k_m" ? "Qwen2.5-VL 7B" : displayName(id);
   const fresh=!paused && Date.now()/1000-scan.at<=maxReportGap;
+  if(Number.isSafeInteger(scan.stageTotal)) {
+    const n=value=>Number(value).toLocaleString();
+    const active=phase=>fresh && scan.phase===phase;
+    const running=active("fallback") || active("checks");
+    const queued=scan.checks ? `${n(scan.checks-scan.samples)} flagged + ${n(scan.samples)} spot checks` :
+      scan.phase==="primary" ? "Blanks, flagged captions and 1% sample" : "No extra checks";
+    return `<div class="scan-models">
+      <span class="${active("primary")?"model-live":""}"><b>${esc(modelName(scan.primary))}</b> \u00b7 ${n(scan.primarySaved)} new${active("primary")?" \u00b7 Running":""}</span>
+      <span class="${running?"model-live":""}"><b>${esc(modelName(scan.fallback))}</b> \u00b7 ${queued}${running?" \u00b7 Running":""}</span>
+      <span>${n(scan.preserved)} earlier captions kept</span>
+      ${scan.blanks?`<span>${n(scan.fallbackSaved)} of ${n(scan.blanks)} blanks filled</span>`:""}
+      ${scan.checked?`<span>${n(scan.checked-scan.missed)} second opinions saved</span>`:""}
+      ${scan.unresolved?`<span>${n(scan.unresolved)} still blank</span>`:""}
+      ${scan.missed?`<span>${n(scan.missed)} checks unavailable</span>`:""}
+    </div>`;
+  }
   const badge=(key,title,model,count)=>{
     const active=fresh && scan.phase===key;
     return `<span class="${active?"model-live":""}">${esc(title)} · <b>${esc(modelName(model))}</b> · ${Number(count).toLocaleString()} saved${active?" · Running":""}</span>`;
@@ -111,7 +140,10 @@ function scanProgress() {
   if(!valid) { el.innerHTML=""; samples=[]; return; }
   const {captioned:saved,total,at}=scan;
   const start=state.analysisStart;
-  const paused=state.mode==="paused" && saved<total;
+  const hybrid=Number.isSafeInteger(scan.stageTotal);
+  const stage=hybrid && ({"primary":"First pass","fallback":"Blank retries","checks":"Quality checks"})[scan.phase];
+  const secondary=stage && scan.phase!=="primary";
+  const paused=state.mode==="paused" && (saved<total || stage);
   if(paused) samples=[];
   const forecast=paused ? {label:"Paused"} : analysisForecast(scan,start);
   const date=forecast.finish && new Date(forecast.finish*1000);
@@ -119,18 +151,24 @@ function scanProgress() {
     year:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}) : "";
   const elapsed=start?.started===scan.started && start?.total===total && Number.isFinite(start.at) && start.at<at && start.captioned<=saved
     ? "<span>"+durationText(at-start.at)+" elapsed</span>" : "";
+  const barValue=secondary ? scan.stageDone : saved;
+  const barTotal=secondary ? scan.stageTotal : total;
+  const heading=stage ? `Visual analysis \u00b7 ${stage}` : "Visual analysis";
+  const barLabel=secondary ? stage : "Saved descriptions";
+  const rate=hybrid ? "files/hr" : "saved/hr";
   const content=`<div class="scan-main">
-      <div class="scan-heading"><strong>Visual analysis</strong>
-        <span>${saved.toLocaleString()} of ${total.toLocaleString()} saved · ${(100*saved/total).toFixed(2)}%</span>
+      <div class="scan-heading"><strong>${heading}</strong>
+        <span>${barValue.toLocaleString()} of ${barTotal.toLocaleString()} ${secondary?"checked":"saved"} · ${(100*barValue/Math.max(1,barTotal)).toFixed(2)}%</span>
       </div>
-      <progress aria-label="Saved descriptions" value="${saved}" max="${total}"></progress>
-      <div class="scan-facts"><span>${(total-saved).toLocaleString()} without a description</span>
-        ${date?`<span>${forecast.perHour.toLocaleString()} saved/hr · ${forecast.basis}</span>`:""}
+      <progress aria-label="${barLabel}" value="${barValue}" max="${Math.max(1,barTotal)}"></progress>
+      <div class="scan-facts"><span>${secondary?`${saved.toLocaleString()} of ${total.toLocaleString()} saved`:`${(total-saved).toLocaleString()} without a description`}</span>
+        ${date?`<span>${forecast.perHour.toLocaleString()} ${rate} · ${forecast.basis}</span>`:""}
         ${elapsed}</div>
     </div>
     <div class="scan-estimate">
       <strong class="analysis-eta">${esc(forecast.label)}</strong>
-      ${date?`<span>${forecast.early?"Early ETA":"ETA"} <time datetime="${date.toISOString()}">${esc(finish)}</time></span>`:""}
+      ${date?`<span>${stage?stage+" ":""}${forecast.early?"early ETA":"ETA"} <time datetime="${date.toISOString()}">${esc(finish)}</time></span>`:""}
+      ${stage==="First pass"?"<span>Inkling review time excluded</span>":stage==="Blank retries"?"<span>Quality checks follow</span>":""}
       ${Number.isFinite(at)?`<time>Updated ${esc(dateText(at*1000))}</time>`:""}
     </div>${scanModels(scan,paused)}`;
   if(el.innerHTML!==content) el.innerHTML=content;

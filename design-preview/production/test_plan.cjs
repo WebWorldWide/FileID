@@ -151,4 +151,20 @@ assert.match(report(14,"review",{unresolved:2}),/2 still blank after both models
 assert.match(report(15,"error"),/Stopped/);
 assert.doesNotMatch(report(16,"paused"),/Running|ETA /);
 assert.match(report(17,"complete",{captioned:50}),/Complete/);
+const hybrid={...pair,primary:pair.fallback,fallback:pair.primary,stageDone:4,stageTotal:34,
+  checked:0,checks:0,samples:0,missed:0,blanks:0};
+const hybridReport=(version,phase,extra={})=>{
+  const scan={...hybrid,phase,...extra};
+  context.planUpdate({...live,version,libraryAnalysis:scan,analysisStart:{...scan,at:now-120,stageDone:0}});
+  return element("#current-scan").innerHTML;
+};
+assert.match(hybridReport(18,"primary"),/First pass early ETA[\s\S]*Inkling review time excluded/);
+assert.match(hybridReport(19,"fallback",{blanks:5,stageTotal:5}),/Blank retries[\s\S]*4 of 5 checked/);
+assert.match(hybridReport(20,"copy"),/Preparing Inkling checks/);
+const checking=hybridReport(21,"checks",{captioned:50,checked:4,checks:10,samples:2,stageTotal:10});
+assert.match(checking,/4 of 10 checked[\s\S]*Quality checks early ETA/);
+assert.match(checking,/Inkling 2 Mini[\s\S]*8 flagged \+ 2 spot checks[\s\S]*Running/);
+assert.doesNotMatch(checking,/Verifying export/);
+assert.match(hybridReport(22,"review",{checked:10,checks:10,missed:2}),/2 checks unavailable/);
+assert.doesNotMatch(hybridReport(23,"paused"),/Running|ETA /);
 console.log("Dashboard ranking, refresh, escaping, navigation and training tasks passed.");
