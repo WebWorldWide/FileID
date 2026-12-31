@@ -1,5 +1,9 @@
 # FileID — State
 
+## 2026-12-31 — Portable file and tag storage
+
+The [new database](../crates/fileid-store/README.md) runs independently with zero external Rust packages. The CLI exports a checked projection from one read transaction and can search it offline. Windows and Ubuntu in WSL produced identical bytes from a frozen catalog. Tests covered stale updates, competing writers, corruption and exact tag results. The desktop catalog still uses SQLite.
+
 ## 2026-12-31 — Embedded model engine
 
 The [offline build](WINDOWS_OFFLINE.md) now offers an explicit `embedded-llm-only` feature. It runs supported model families through FileID, including forced CPU sessions, and disallows external model executables. The package check rejects mixed runtime stages. Removing the compatibility bundle drops 54 files totaling 99,854,899 uncompressed bytes from the tested Windows x64 stage. A generated-image test with CPU mode forced saved a nonempty Qwen3-VL 4B description without a rename proposal on Windows and Ubuntu in WSL. The model-server suite passed 57 Windows and 59 Linux tests with six helper processes excluded on each platform. This checks basic inference and does not establish model quality, speed parity or full desktop acceptance.

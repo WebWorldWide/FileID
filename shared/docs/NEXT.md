@@ -2,6 +2,10 @@
 
 Short, current priorities only: open work, nothing else. History lives in `STATE.md` (newest first) and git; release gates live in `SHIP.md`; the feature ledger lives in `NEXT_VERSION.md`; model choices live in `MODELS.md`. When an item is finished and verified, delete it here.
 
+## Portable database
+
+Before [FileID storage](../crates/fileid-store/README.md) can replace a live catalog, cover the remaining schema and query semantics, incremental writes, concurrent scans, constrained memory, upgrades and recovery. Validate power loss, disk full, destination permissions and rollback on each supported filesystem. Test native macOS and ARM64 alongside Windows and Linux.
+
 ## FileID model pilot
 
 Measure incorrect acceptance on independent search requests including negation, multilingual prompts and mixed intents. Evaluate Inkling 2 Mini on real review tasks before considering it as a default. Complete [base checkpoint and data rights review](FILEID_MODEL.md), freeze an independent evaluation set and compare adapter quality against stock models per device tier. Verify NPU execution on compatible hardware before offering it as an inference option.

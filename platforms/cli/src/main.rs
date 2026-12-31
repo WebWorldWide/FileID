@@ -10,6 +10,7 @@ mod restructure;
 mod scan;
 mod scan_models;
 mod search;
+mod snapshot;
 
 use std::process::ExitCode;
 
@@ -145,6 +146,13 @@ fn run() -> ExitCode {
             similar,
             limit,
         } => search::run(&ctx, &query, similar.as_deref(), limit),
+        Command::SnapshotSearch {
+            path,
+            contains,
+            tags,
+            limit,
+        } => snapshot::search(&ctx, &path, &contains, &tags, limit),
+        Command::Snapshot { path, benchmark } => snapshot::run(&ctx, &path, benchmark),
         Command::Info { target } => info::run(&ctx, &target),
         Command::People => people::run(&ctx),
         Command::Dedupe {
@@ -258,7 +266,15 @@ mod tests {
 
     #[test]
     fn every_command_help_shows_an_example() {
-        for command in ["scan", "search", "info", "dedupe", "restructure", "models"] {
+        for command in [
+            "scan",
+            "search",
+            "snapshot",
+            "info",
+            "dedupe",
+            "restructure",
+            "models",
+        ] {
             let ParseOutcome::ExitZero(text) = args::parse_args(["fileid", command, "--help"])
             else {
                 panic!("{command} --help");

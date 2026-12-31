@@ -26,6 +26,7 @@ name = "fileid"
 path = "src/main.rs"
 
 [dependencies]
+fileid-store = { path = "../../shared/crates/fileid-store" }
 # Reuse the engine crate directly so the IPC/DB contract can never drift:
 # same schema + migrations, same FileKind classification, same restructure
 # rule cascade. `default-features = false` drops the engine's `own-pdf`

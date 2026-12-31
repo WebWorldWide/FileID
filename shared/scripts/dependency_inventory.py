@@ -30,6 +30,7 @@ TARGETS = (
 
 RUST_ROOTS = (
     ("Engine", ROOT / "platforms/windows/src/engine/Cargo.toml", "all", "engine"),
+    ("Portable database", ROOT / "shared/crates/fileid-store/Cargo.toml", "all", "store"),
     ("CLI", ROOT / "platforms/cli/Cargo.toml", "all", "cli"),
     ("TUI", ROOT / "platforms/tui/Cargo.toml", "all", "tui"),
     ("GTK app", ROOT / "platforms/linux/src/app/Cargo.toml", "linux", "linux"),
@@ -37,6 +38,7 @@ RUST_ROOTS = (
 
 CARGO_LOCKS = (
     ("Engine / Windows and Apple engine", ROOT / "platforms/windows/src/engine/Cargo.lock"),
+    ("Portable database", ROOT / "shared/crates/fileid-store/Cargo.lock"),
     ("CLI", ROOT / "platforms/cli/Cargo.lock"),
     ("TUI", ROOT / "platforms/tui/Cargo.lock"),
     ("GTK app", ROOT / "platforms/linux/Cargo.lock"),

@@ -64,8 +64,8 @@ class DependencyInventoryTests(unittest.TestCase):
         self.assertEqual(set(result), {"test"})
 
     def test_product_roots_and_owned_crate_source_are_present(self) -> None:
-        self.assertEqual(len(inventory.owned_crates()), 17)
-        self.assertEqual({kind for _, _, _, kind in inventory.RUST_ROOTS}, {"engine", "cli", "tui", "linux"})
+        self.assertEqual(len(inventory.owned_crates()), 18)
+        self.assertEqual({kind for _, _, _, kind in inventory.RUST_ROOTS}, {"engine", "cli", "tui", "linux", "store"})
         self.assertIn(("Windows ARM64", "aarch64-pc-windows-msvc"), inventory.TARGETS)
 
     def test_license_registry_keeps_bundled_notice_details(self) -> None:

@@ -23,6 +23,16 @@ pub(crate) enum Command {
         similar: Option<String>,
         limit: usize,
     },
+    SnapshotSearch {
+        path: PathBuf,
+        contains: String,
+        tags: Vec<String>,
+        limit: usize,
+    },
+    Snapshot {
+        path: PathBuf,
+        benchmark: bool,
+    },
     Info {
         target: String,
     },
@@ -73,6 +83,7 @@ Usage: fileid [OPTIONS] [COMMAND]
 Commands:
   scan         Index a directory into the library
   search       Search the library
+  snapshot     Export a portable FileID database of file metadata and tags
   info         Show a file's metadata, tags, people, and a text snippet
   people       List person clusters (id, name, face count)
   dedupe       List (or, with `--apply`, remove) duplicate / near-duplicate groups
@@ -103,7 +114,10 @@ fn subcommand_help(cmd: &str, sub: Option<&str>) -> &'static str {
             "Usage: fileid scan [OPTIONS] <PATH>\n\nOptions:\n      --rescan    Reprocess every file, even unchanged ones\n      --models    Run the FULL ML pipeline via the engine (needs installed models)\n  -h, --help      Print help\n\nExamples:\n  fileid scan ~/Documents            fast index: names + plain text, no models\n  fileid scan ~/Pictures --models    full AI scan: tags, faces, visual search"
         }
         ("search", _) => {
-            "Usage: fileid search [OPTIONS] [QUERY]...\n\nOptions:\n      --similar <PATH-OR-ID>  Find files visually/semantically nearest to this file\n      --limit <LIMIT>         Maximum results [default: 50] (1..=10000)\n  -h, --help                  Print help\n\nExamples:\n  fileid search quarterly invoice     words found in names or extracted text\n  fileid search --similar 1234        files that look like file #1234 (needs an AI scan)"
+            "Usage: fileid search [OPTIONS] [QUERY]...\n\nOptions:\n      --snapshot <FILE>       Search paths in a portable database (case sensitive)\n      --tag <TAG>             Require an exact tag with --snapshot (repeatable)\n      --similar <PATH-OR-ID>  Find files visually/semantically nearest to this file\n      --limit <LIMIT>         Maximum results [default: 50] (1..=10000)\n  -h, --help                  Print help\n\nExamples:\n  fileid search quarterly invoice     words found in names or extracted text\n  fileid search --similar 1234        files that look like file #1234 (needs an AI scan)"
+        }
+        ("snapshot", _) => {
+            "Usage: fileid snapshot <NEW.fidb> [--benchmark]\n\nExport file IDs, paths, sizes, kinds, extensions, failure flags and unique tags.\nThe output contains private paths. Store it in a private local directory.\nExisting files are never replaced. This is a search snapshot, not a full backup.\n--benchmark compares warm exact tag lookups.\n\nExamples:\n  fileid snapshot library.fidb\n  fileid search --snapshot library.fidb --tag landscape"
         }
         ("info", _) => {
             "Usage: fileid info <PATH-OR-ID>\n\nOptions:\n  -h, --help  Print help\n\nExamples:\n  fileid info ~/Documents/invoice.pdf\n  fileid info 1234"
@@ -286,9 +300,10 @@ where
     }
 }
 
-const COMMANDS: [&str; 7] = [
+const COMMANDS: [&str; 8] = [
     "scan",
     "search",
+    "snapshot",
     "info",
     "people",
     "dedupe",
@@ -300,6 +315,22 @@ fn parse_command(name: &str, args: &[String]) -> Result<Option<Command>, String>
     match name {
         "scan" => parse_scan(args),
         "search" => parse_search(args),
+        "snapshot" if has_help(args) => Ok(None),
+        "snapshot" => {
+            let (args, benchmark) = match args.last().map(String::as_str) {
+                Some("--benchmark") => (&args[..args.len() - 1], true),
+                _ => (args, false),
+            };
+            match args {
+                [path] if !path.starts_with('-') && path.ends_with(".fidb") => {
+                    Ok(Some(Command::Snapshot {
+                        path: path.into(),
+                        benchmark,
+                    }))
+                }
+                _ => Err("expected <NEW.fidb> [--benchmark]".into()),
+            }
+        }
         "info" => parse_info(args),
         "people" => parse_people(args),
         "dedupe" => parse_dedupe(args),
@@ -365,6 +396,8 @@ fn parse_search(args: &[String]) -> Result<Option<Command>, String> {
         return Ok(None);
     }
     let mut query = Vec::new();
+    let mut snapshot = None;
+    let mut tags = Vec::new();
     let mut similar: Option<String> = None;
     let mut limit: usize = 50;
     let mut after_dd = false;
@@ -383,6 +416,15 @@ fn parse_search(args: &[String]) -> Result<Option<Command>, String> {
                 (a.as_str(), None)
             };
             match flag {
+                "--snapshot" => {
+                    snapshot = Some(PathBuf::from(next_value(
+                        args,
+                        &mut i,
+                        inline,
+                        "--snapshot",
+                    )?));
+                }
+                "--tag" => tags.push(next_value(args, &mut i, inline, "--tag")?),
                 "--similar" => {
                     similar = Some(next_value(args, &mut i, inline, "--similar")?);
                 }
@@ -396,6 +438,24 @@ fn parse_search(args: &[String]) -> Result<Option<Command>, String> {
             query.push(a.clone());
         }
         i += 1;
+    }
+    if let Some(path) = snapshot {
+        if similar.is_some() {
+            return Err("--snapshot cannot be combined with --similar".into());
+        }
+        let contains = query.join(" ");
+        if tags.is_empty() && contains.trim().is_empty() {
+            return Err("provide a path fragment or --tag with --snapshot".into());
+        }
+        return Ok(Some(Command::SnapshotSearch {
+            path,
+            contains,
+            tags,
+            limit,
+        }));
+    }
+    if !tags.is_empty() {
+        return Err("--tag requires --snapshot".into());
     }
     if similar.is_some() && !query.is_empty() {
         return Err(

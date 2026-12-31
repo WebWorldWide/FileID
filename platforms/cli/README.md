@@ -75,6 +75,8 @@ success, so `fileid people` is immediately current.
 | `fileid scan <PATH> --models` | full engine pipeline, followed by face clustering |
 | `fileid search <QUERY…> [--limit N]` | FTS content/OCR search plus literal filename fallback |
 | `fileid search --similar <PATH-OR-ID>` | cosine similarity over stored CLIP embeddings |
+| `fileid snapshot <NEW.fidb> [--benchmark]` | export and verify a private [portable search database](../../shared/crates/fileid-store/README.md) |
+| `fileid search --snapshot <FILE> [--tag TAG]… [FRAGMENT] [--limit N]` | match all exact tags and a literal path fragment without opening the catalog |
 | `fileid info <PATH-OR-ID>` | metadata, flags, tags, people, text, caption, and suggested name |
 | `fileid people` | current person clusters and face counts |
 | `fileid dedupe` / `--exact` | live SHA-256 verification of byte-identical files |

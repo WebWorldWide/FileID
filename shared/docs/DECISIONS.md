@@ -6371,3 +6371,7 @@ Keep the experimental text adapter outside app packages. Use disjoint generated 
 ## 2026-12-31 — Embedded inference distribution
 
 Build a separate `embedded-llm-only` engine for users who want FileID to run its bundled language model without external runners. Do not look up or launch the CLI, start an external server, register its DLL directories or require an executable fingerprint for a CPU lease. Retain weight verification, memory admission and cancellation. Keep the compatibility distribution available while speed, model coverage and device parity remain open. The embedded package still includes third-party model weights, platform libraries, SQLite and networking dependencies.
+
+## 2026-12-31 — Portable storage and hardware support
+
+Use a versioned snapshot of file metadata and unique tags as the first independently readable database. Keep SQLite authoritative for scanning, edits, text, people and model data while the portable format lacks those features and recovery coverage. Rebuild search indexes in memory so the on-disk data stays independent of host layout. The export is private and local. Keep using operating system storage APIs and supported hardware interfaces. No measured requirement justifies a FileID kernel driver or custom device firmware.

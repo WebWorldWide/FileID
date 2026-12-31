@@ -1731,3 +1731,45 @@ fn plain_path(path: PathBuf) -> PathBuf {
         None => path,
     }
 }
+
+#[test]
+fn snapshot_search_stays_offline_and_never_clobbers() {
+    let (corpus, dbdir, db) = scanned_text_library("snapshot");
+    let dest = dbdir.join("library.fidb");
+    let dest = dest.to_str().unwrap();
+    let args = [
+        "--db",
+        db.to_str().unwrap(),
+        "--json",
+        "snapshot",
+        dest,
+        "--benchmark",
+    ];
+    let result = run(&args);
+    assert!(result.status.success(), "{}", stdout(&result));
+    assert_eq!(json(&result)["files"].as_u64(), Some(2));
+    let original = std::fs::read(dest).unwrap();
+    assert!(!run(&args).status.success());
+    assert_eq!(std::fs::read(dest).unwrap(), original);
+    let missing = dbdir.join("never-created.sqlite");
+    let find = run(&[
+        "--db",
+        missing.to_str().unwrap(),
+        "--json",
+        "search",
+        "--snapshot",
+        dest,
+        "report.md",
+    ]);
+    assert!(find.status.success(), "{}", stdout(&find));
+    assert_eq!(json(&find)["count"].as_u64(), Some(1));
+    assert!(!missing.exists());
+    assert!(!run(&["search", "--tag", "sample"]).status.success());
+    assert!(
+        !run(&["search", "--snapshot", dest, "--similar", "123"])
+            .status
+            .success()
+    );
+    let _ = std::fs::remove_dir_all(corpus);
+    let _ = std::fs::remove_dir_all(dbdir);
+}

@@ -29,6 +29,7 @@ dependencies = [
  "fileid-engine",
  "fileid-json",
  "fileid-sqlite",
+ "fileid-store",
 ]
 
 [[package]]
@@ -104,6 +105,10 @@ version = "0.1.0"
 dependencies = [
  "cc",
 ]
+
+[[package]]
+name = "fileid-store"
+version = "0.1.0"
 
 [[package]]
 name = "fileid-unicode"
