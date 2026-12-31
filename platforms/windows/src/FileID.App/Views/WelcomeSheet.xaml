@@ -33,7 +33,7 @@
                         <Image Source="ms-appx:///Assets/Logo/FileID-256.png"
                                Width="48" Height="48" Stretch="Uniform"
                                AutomationProperties.AccessibilityView="Raw" />
-                        <TextBlock Text="Welcome to FileID"
+                        <TextBlock Text="Welcome to FileID" FontFamily="{StaticResource DisplayFontFamily}" FontSize="40" FontWeight="Normal"
                                    VerticalAlignment="Center"
                                    Style="{StaticResource TitleLargeTextBlockStyle}"
                                    AutomationProperties.HeadingLevel="Level1" />

@@ -69,7 +69,7 @@
             <TextBlock x:Name="CardTitleText"
                        Text="Ready to scan"
                        FontFamily="{StaticResource BodyFontFamily}"
-                       FontSize="13"
+                       FontSize="15"
                        FontWeight="SemiBold"
                        Foreground="{ThemeResource Text1Brush}"
                        TextTrimming="CharacterEllipsis"
@@ -78,15 +78,15 @@
                        Grid.Column="1"
                        Text="0%"
                        FontFamily="{StaticResource BodyFontFamily}"
-                       FontSize="12.5"
+                       FontSize="13"
                        FontWeight="SemiBold"
                        Foreground="{ThemeResource Text2Brush}" />
         </Grid>
 
         <ProgressBar x:Name="ScanProgressBar"
-                     Height="6"
-                     MinHeight="6"
-                     CornerRadius="3"
+                     Height="8"
+                     MinHeight="8"
+                     CornerRadius="4"
                      IsIndeterminate="False"
                      Maximum="100"
                      Value="0"
@@ -97,9 +97,9 @@
             <local:SidebarPipelineProgress x:Name="StepsStrip" />
             <Button x:Name="DetailsToggleButton"
                     Style="{StaticResource ShellGhostButtonStyle}"
-                    Width="20"
-                    Height="20"
-                    MinHeight="20"
+                    Width="40"
+                    Height="40"
+                    MinHeight="40"
                     Padding="0"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Bottom"
@@ -138,7 +138,7 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="Found" FontFamily="{StaticResource BodyFontFamily}" FontSize="12" Foreground="{ThemeResource Text3Brush}" />
                 <TextBlock x:Name="StatDiscovered" Grid.Column="1" Text="—" FontFamily="{StaticResource BodyFontFamily}" FontSize="12" FontWeight="Medium" Foreground="{ThemeResource Text1Brush}" />
-                <TextBlock x:Name="EtaText" Grid.Column="2" Text="" FontFamily="{StaticResource BodyFontFamily}" FontSize="11.5" Foreground="{ThemeResource Text3Brush}" />
+                <TextBlock x:Name="EtaText" Grid.Column="2" Text="" FontFamily="{StaticResource BodyFontFamily}" FontSize="12" Foreground="{ThemeResource Text3Brush}" />
             </Grid>
             <Grid x:Name="TaggedStatBorder" ColumnSpacing="6" AutomationProperties.Name="Tagged">
                 <Grid.ColumnDefinitions>
@@ -148,7 +148,7 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="Read" FontFamily="{StaticResource BodyFontFamily}" FontSize="12" Foreground="{ThemeResource Text3Brush}" />
                 <TextBlock x:Name="StatTagged" Grid.Column="1" Text="—" FontFamily="{StaticResource BodyFontFamily}" FontSize="12" FontWeight="Medium" Foreground="{ThemeResource Text1Brush}" />
-                <TextBlock x:Name="StatRate" Grid.Column="2" Text="" FontFamily="{StaticResource BodyFontFamily}" FontSize="11.5" Foreground="{ThemeResource Text3Brush}" />
+                <TextBlock x:Name="StatRate" Grid.Column="2" Text="" FontFamily="{StaticResource BodyFontFamily}" FontSize="12" Foreground="{ThemeResource Text3Brush}" />
             </Grid>
             <Grid x:Name="MemoryStatBorder" ColumnSpacing="6" AutomationProperties.Name="Memory">
                 <Grid.ColumnDefinitions>
@@ -158,7 +158,7 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="Memory" FontFamily="{StaticResource BodyFontFamily}" FontSize="12" Foreground="{ThemeResource Text3Brush}" />
                 <TextBlock x:Name="StatMemory" Grid.Column="1" Text="—" FontFamily="{StaticResource BodyFontFamily}" FontSize="12" FontWeight="Medium" />
-                <TextBlock x:Name="StatAvailable" Grid.Column="2" Text="" FontFamily="{StaticResource BodyFontFamily}" FontSize="11.5" Foreground="{ThemeResource Text3Brush}" />
+                <TextBlock x:Name="StatAvailable" Grid.Column="2" Text="" FontFamily="{StaticResource BodyFontFamily}" FontSize="12" Foreground="{ThemeResource Text3Brush}" />
             </Grid>
             <Grid x:Name="FailuresStatBorder" ColumnSpacing="6" AutomationProperties.Name="Failures">
                 <Grid.ColumnDefinitions>
@@ -173,12 +173,12 @@
         <HyperlinkButton x:Name="NextStepButton"
                          Click="OnNextStepClicked"
                          Padding="0"
-                         MinHeight="22"
+                         MinHeight="40"
                          HorizontalAlignment="Left"
                          Visibility="Collapsed"
                          ToolTipService.ToolTip="Write a description and a clearer name for each file. You can skip this."
-                         AutomationProperties.Name="Optional: describe your files">
-            <TextBlock Text="Optional: describe your files &#x2192;"
+                         AutomationProperties.Name="Deep Analyze, optional. Describe your files.">
+            <TextBlock Text="Deep Analyze · Optional &#x2192;"
                        FontFamily="{StaticResource BodyFontFamily}"
                        FontSize="12"
                        FontWeight="Medium"
@@ -190,8 +190,8 @@
             <StackPanel Orientation="Horizontal" Spacing="6">
                 <Button x:Name="StartScanButton"
                         Style="{StaticResource ShellPrimaryButtonStyle}"
-                        Height="28"
-                        MinHeight="28"
+                        Height="40"
+                        MinHeight="40"
                         Click="OnStartScanClicked"
                         AccessKey="R"
                         ToolTipService.ToolTip="Read every file in this folder (Ctrl+R). Nothing is moved or changed."
@@ -207,8 +207,8 @@
                 </Button>
                 <Button x:Name="PickFolderButton"
                         Style="{StaticResource ShellPrimaryButtonStyle}"
-                        Height="30"
-                        MinHeight="30"
+                        Height="40"
+                        MinHeight="40"
                         Visibility="Collapsed"
                         Click="OnPickFolderClicked"
                         ToolTipService.ToolTip="Choose a folder for FileID to scan (Ctrl+O)"
@@ -221,8 +221,8 @@
             </StackPanel>
             <Button x:Name="RestartEngineButton"
                     Style="{StaticResource ShellPrimaryButtonStyle}"
-                    Height="28"
-                    MinHeight="28"
+                    Height="40"
+                    MinHeight="40"
                     HorizontalAlignment="Left"
                     Click="OnRestartEngineClicked"
                     Visibility="Collapsed"
@@ -256,8 +256,8 @@
                     Visibility="Collapsed">
             <Button x:Name="PauseResumeButton"
                     Style="{StaticResource ShellSecondaryButtonStyle}"
-                    Height="28"
-                    MinHeight="28"
+                    Height="40"
+                    MinHeight="40"
                     Click="OnPauseResumeClicked">
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <FontIcon x:Name="PauseResumeGlyph" FontSize="11" Glyph="&#xE769;" />
@@ -265,8 +265,8 @@
                 </StackPanel>
             </Button>
             <Button Style="{StaticResource ShellGhostButtonStyle}"
-                    Height="28"
-                    MinHeight="28"
+                    Height="40"
+                    MinHeight="40"
                     Content="Stop"
                     Click="OnCancelClicked"
                     ToolTipService.ToolTip="Stop scanning. Scan again later to pick up where it left off."
@@ -280,8 +280,8 @@
                     Visibility="Collapsed">
             <Button x:Name="RescanButton"
                     Style="{StaticResource ShellSecondaryButtonStyle}"
-                    Height="28"
-                    MinHeight="28"
+                    Height="40"
+                    MinHeight="40"
                     Click="OnStartScanClicked"
                     ToolTipService.ToolTip="Look for new or changed files. Files already read are skipped. (Ctrl+R)"
                     AutomationProperties.Name="Rescan">

@@ -221,13 +221,13 @@ public sealed class AdversarialUiSafetyContractTests
             shortcuts, StringComparison.Ordinal);
         Assert.Contains("!Services.UndoStack.Instance.CanUndo",
             shortcuts, StringComparison.Ordinal);
-        Assert.Contains("if (SearchFocusRequested is null) return;",
+        Assert.Contains("if (AppViewModel.Instance.ActiveTab.Id is not (\"library\" or \"favorites\")) return;",
             shortcuts, StringComparison.Ordinal);
 
         var wrapper = Slice(
             mainWindow,
             "private void AddAccelerator",
-            "public event EventHandler? SearchFocusRequested");
+            "internal void FocusLibrarySearch");
         Assert.DoesNotContain("Handled = true", wrapper, StringComparison.Ordinal);
     }
 

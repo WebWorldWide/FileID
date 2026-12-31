@@ -16,23 +16,23 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
         <!-- Centered so the 820-MaxWidth content doesn't pin to the leading edge on wide windows. -->
-        <StackPanel Padding="32,32,32,32" Spacing="20" MaxWidth="820" HorizontalAlignment="Center">
+        <StackPanel Padding="28,12,28,36" Spacing="16" MaxWidth="960" HorizontalAlignment="Stretch">
 
             <StackPanel Spacing="4">
-                <TextBlock Text="Models, GPU acceleration, storage."
+                <TextBlock Text="Manage local models, appearance, storage and scan history."
                            Style="{StaticResource BodyTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            TextWrapping="Wrap" />
             </StackPanel>
 
             <!-- Models card: install and progress per model kind. -->
-            <Border CornerRadius="12"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <Border CornerRadius="16"
+                    Background="{ThemeResource PanelBrush}"
+                    BorderBrush="{ThemeResource HairlineBrush}"
                     BorderThickness="1"
                     Padding="20">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="Local AI" Style="{StaticResource SubtitleTextBlockStyle}"
+                    <TextBlock Text="Local AI" Style="{StaticResource FileIDSectionTitleStyle}"
                                AutomationProperties.HeadingLevel="Level2"/>
                     <TextBlock Style="{StaticResource CaptionTextBlockStyle}"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -175,22 +175,22 @@
 
             <!-- Model catalog: every curated and pinned catalog model for this
                  PC, filtered by memory, with download and benchmarks. -->
-            <Border CornerRadius="12"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <Border CornerRadius="16"
+                    Background="{ThemeResource PanelBrush}"
+                    BorderBrush="{ThemeResource HairlineBrush}"
                     BorderThickness="1"
                     Padding="20">
                 <settings:ModelCatalogCard />
             </Border>
 
             <!-- Engine info. -->
-            <Border CornerRadius="12"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <Border CornerRadius="16"
+                    Background="{ThemeResource PanelBrush}"
+                    BorderBrush="{ThemeResource HairlineBrush}"
                     BorderThickness="1"
                     Padding="20">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="Engine" Style="{StaticResource SubtitleTextBlockStyle}"
+                    <TextBlock Text="Engine" Style="{StaticResource FileIDSectionTitleStyle}"
                                AutomationProperties.HeadingLevel="Level2"/>
                     <TextBlock Text="{x:Bind EngineVersionText, Mode=OneWay}"
                                Style="{StaticResource BodyTextBlockStyle}"/>
@@ -212,13 +212,13 @@
             </Border>
 
             <!-- Performance — detected hardware + Describe Files GPU override. -->
-            <Border CornerRadius="12"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <Border CornerRadius="16"
+                    Background="{ThemeResource PanelBrush}"
+                    BorderBrush="{ThemeResource HairlineBrush}"
                     BorderThickness="1"
                     Padding="20">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="Performance" Style="{StaticResource SubtitleTextBlockStyle}"
+                    <TextBlock Text="Performance" Style="{StaticResource FileIDSectionTitleStyle}"
                                AutomationProperties.HeadingLevel="Level2"/>
 
                     <!-- Detected GPU + adapter name. -->
@@ -293,11 +293,11 @@
             <!-- Advanced: read-only hardware diagnostics and the force-retag and thumbnail-cache actions, collapsed by default. -->
             <Expander HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Stretch"
-                      CornerRadius="12"
+                      CornerRadius="16"
                       Padding="20,8,20,16">
                 <Expander.Header>
                     <TextBlock Text="Advanced (troubleshooting: hardware, tags and thumbnails)"
-                               Style="{StaticResource SubtitleTextBlockStyle}"
+                               Style="{StaticResource FileIDSectionTitleStyle}"
                                AutomationProperties.HeadingLevel="Level2"/>
                 </Expander.Header>
                 <StackPanel Spacing="14">
@@ -382,13 +382,13 @@
             </Expander>
 
             <!-- Appearance (lava lamp, text size). -->
-            <Border CornerRadius="12"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <Border CornerRadius="16"
+                    Background="{ThemeResource PanelBrush}"
+                    BorderBrush="{ThemeResource HairlineBrush}"
                     BorderThickness="1"
                     Padding="20">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="Appearance" Style="{StaticResource SubtitleTextBlockStyle}"
+                    <TextBlock Text="Appearance" Style="{StaticResource FileIDSectionTitleStyle}"
                                AutomationProperties.HeadingLevel="Level2"/>
 
                     <Grid ColumnSpacing="12" MinHeight="28">
@@ -398,19 +398,20 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel Spacing="2">
                             <TextBlock Text="Lava lamp" TextWrapping="Wrap" />
-                            <TextBlock Text="Wax glows rise behind the panes; the light turns lavender while a model runs. Reduce Motion pauses it."
+                            <TextBlock Text="Calm dims the light and slows its movement. Windows motion and transparency settings take priority."
                                        Style="{StaticResource CaptionTextBlockStyle}"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        TextWrapping="Wrap" />
                         </StackPanel>
                         <RadioButtons x:Name="LavaModeRadios"
                                       Grid.Column="1"
-                                      MaxColumns="2"
+                                      MaxColumns="3"
                                       VerticalAlignment="Center"
                                       AutomationProperties.Name="Lava lamp"
-                                      AutomationProperties.HelpText="Wax glows rise behind the panes; the light turns lavender while a model runs. Reduce Motion pauses it."
+                                      AutomationProperties.HelpText="Calm dims the light and slows its movement. Windows motion and transparency settings take priority."
                                       SelectionChanged="OnLavaModeChanged">
                             <RadioButton Content="Full" Tag="full" />
+                            <RadioButton Content="Calm" Tag="calm" />
                             <RadioButton Content="Off" Tag="off" />
                         </RadioButtons>
                     </Grid>
@@ -444,13 +445,13 @@
             </Border>
 
             <!-- Organize Folders granularity. -->
-            <Border CornerRadius="12"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <Border CornerRadius="16"
+                    Background="{ThemeResource PanelBrush}"
+                    BorderBrush="{ThemeResource HairlineBrush}"
                     BorderThickness="1"
                     Padding="20">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="Organize Folders" Style="{StaticResource SubtitleTextBlockStyle}"
+                    <TextBlock Text="Organize Folders" Style="{StaticResource FileIDSectionTitleStyle}"
                                AutomationProperties.HeadingLevel="Level2"/>
 
                     <Grid ColumnSpacing="12" MinHeight="28">
@@ -480,13 +481,13 @@
             </Border>
 
             <!-- Cleanup toggle. -->
-            <Border CornerRadius="12"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <Border CornerRadius="16"
+                    Background="{ThemeResource PanelBrush}"
+                    BorderBrush="{ThemeResource HairlineBrush}"
                     BorderThickness="1"
                     Padding="20">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="Duplicates" Style="{StaticResource SubtitleTextBlockStyle}"
+                    <TextBlock Text="Duplicates" Style="{StaticResource FileIDSectionTitleStyle}"
                                AutomationProperties.HeadingLevel="Level2"/>
 
                     <Grid ColumnSpacing="12" MinHeight="28">
@@ -514,13 +515,13 @@
             <settings:LocationsCard />
 
             <!-- Storage: where the database, thumbnail cache and model cache live. -->
-            <Border CornerRadius="12"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <Border CornerRadius="16"
+                    Background="{ThemeResource PanelBrush}"
+                    BorderBrush="{ThemeResource HairlineBrush}"
                     BorderThickness="1"
                     Padding="20">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="Storage" Style="{StaticResource SubtitleTextBlockStyle}"
+                    <TextBlock Text="Storage" Style="{StaticResource FileIDSectionTitleStyle}"
                                AutomationProperties.HeadingLevel="Level2"/>
                     <Grid ColumnSpacing="12" RowSpacing="6">
                         <Grid.ColumnDefinitions>
@@ -584,13 +585,13 @@
             </Border>
 
             <!-- Recent scans: the 5 newest scan_sessions rows, refreshed whenever the tab opens. -->
-            <Border CornerRadius="12"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <Border CornerRadius="16"
+                    Background="{ThemeResource PanelBrush}"
+                    BorderBrush="{ThemeResource HairlineBrush}"
                     BorderThickness="1"
                     Padding="20">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="Recent scans" Style="{StaticResource SubtitleTextBlockStyle}"
+                    <TextBlock Text="Recent scans" Style="{StaticResource FileIDSectionTitleStyle}"
                                AutomationProperties.HeadingLevel="Level2"/>
                     <TextBlock x:Name="RecentScansEmptyText"
                                Style="{StaticResource CaptionTextBlockStyle}"
@@ -602,13 +603,13 @@
             </Border>
 
             <!-- About. -->
-            <Border CornerRadius="12"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <Border CornerRadius="16"
+                    Background="{ThemeResource PanelBrush}"
+                    BorderBrush="{ThemeResource HairlineBrush}"
                     BorderThickness="1"
                     Padding="20">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="About" Style="{StaticResource SubtitleTextBlockStyle}"
+                    <TextBlock Text="About" Style="{StaticResource FileIDSectionTitleStyle}"
                                AutomationProperties.HeadingLevel="Level2"/>
                     <TextBlock Style="{StaticResource BodyTextBlockStyle}"
                                Text="{x:Bind AppVersionText, Mode=OneWay}"/>

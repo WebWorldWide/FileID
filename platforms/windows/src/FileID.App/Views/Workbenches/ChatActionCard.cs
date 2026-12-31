@@ -8,7 +8,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Windows.UI;
 
 namespace FileID.Views.Workbenches;
 
@@ -44,14 +43,13 @@ internal sealed class ChatActionCard : UserControl
     {
         _action = action;
         var accent = ChatActionPolicy.Accent(action);
-        var accentColor = accent switch
+        _accent = accent switch
         {
-            ChatActionAccent.Danger => Color.FromArgb(0xFF, 0xFF, 0x6A, 0x5E),
-            ChatActionAccent.Gold => Color.FromArgb(0xFF, 0xFF, 0xCC, 0x00),
-            _ => Color.FromArgb(0xFF, 0xA0, 0xE2, 0xEA),
+            ChatActionAccent.Danger => _danger,
+            ChatActionAccent.Gold => ThemeHelper.GetBrushSafe("GoldBrush"),
+            _ => _ai,
         };
-        _accent = new SolidColorBrush(accentColor);
-        var stroke = new SolidColorBrush(Color.FromArgb(0x59, accentColor.R, accentColor.G, accentColor.B));
+        var stroke = accent == ChatActionAccent.Danger ? _danger : ThemeHelper.GetBrushSafe("GoldSelectedStrokeBrush");
 
         var icon = new FontIcon { Glyph = Glyph(action.Kind), FontSize = 12, Foreground = _accent, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetAccessibilityView(icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
@@ -89,8 +87,8 @@ internal sealed class ChatActionCard : UserControl
         _well = new Border
         {
             Padding = new Thickness(10),
-            CornerRadius = new CornerRadius(6),
-            Background = new SolidColorBrush(Color.FromArgb(0x40, 0x00, 0x00, 0x00)),
+            CornerRadius = new CornerRadius(8),
+            Background = ThemeHelper.GetBrushSafe("PageSurfaceBrush"),
             Child = wellStack,
             Visibility = Visibility.Collapsed,
         };
@@ -101,13 +99,13 @@ internal sealed class ChatActionCard : UserControl
         _status.Children.Add(_statusText);
         _status.Visibility = Visibility.Collapsed;
 
-        _primary = ChatActionPolicy.IsDestructive(action) ? Danger(new Button()) : Styled(new Button(), "ShellPrimaryButtonStyle");
+        _primary = ChatActionPolicy.IsDestructive(action) ? Danger(new Button { MinHeight = 44 }) : Styled(new Button { MinHeight = 44 }, "ShellPrimaryButtonStyle");
         _primary.Click += (_, _) => DebugLog.SafeRun("ChatActionCard.Primary", () => _ = DebugLog.SafeRunAsync("ChatActionCard.Run", async () => { if (await ConfirmedAsync()) await _runner.RunAsync(_action); }));
-        _cancel = Styled(new Button { Content = "Cancel" }, "ShellSecondaryButtonStyle");
+        _cancel = Styled(new Button { Content = "Cancel", MinHeight = 44 }, "ShellSecondaryButtonStyle");
         _cancel.Click += (_, _) => DebugLog.SafeRun("ChatActionCard.Cancel", () => _runner.Cancel(_action));
-        _stop = Styled(new Button { Content = "Stop" }, "ShellSecondaryButtonStyle");
+        _stop = Styled(new Button { Content = "Stop", MinHeight = 44 }, "ShellSecondaryButtonStyle");
         _stop.Click += (_, _) => DebugLog.SafeRun("ChatActionCard.Stop", () => _ = DebugLog.SafeRunAsync("ChatActionCard.StopAsync", () => _runner.StopAsync(_action)));
-        _undo = Styled(new Button(), "ShellSecondaryButtonStyle");
+        _undo = Styled(new Button { MinHeight = 44 }, "ShellSecondaryButtonStyle");
         _undo.Click += (_, _) => DebugLog.SafeRun("ChatActionCard.Undo", () => _ = DebugLog.SafeRunAsync("ChatActionCard.UndoAsync", () => _runner.UndoAsync(_action)));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         buttons.Children.Add(_primary);
@@ -124,10 +122,10 @@ internal sealed class ChatActionCard : UserControl
         Content = new Border
         {
             Padding = new Thickness(12),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(12),
             BorderThickness = new Thickness(1),
             BorderBrush = stroke,
-            Background = new SolidColorBrush(Color.FromArgb(0x09, 0xFF, 0xFF, 0xFF)),
+            Background = ThemeHelper.GetBrushSafe("WhiteSubtleFillBrush"),
             Child = stack,
         };
 

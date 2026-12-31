@@ -9,10 +9,10 @@
     mc:Ignorable="d">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Padding="60,60"
+        <StackPanel Padding="32,36"
                     HorizontalAlignment="Center"
                     Spacing="20"
-                    MaxWidth="620">
+                    MaxWidth="660">
 
             <StackPanel Spacing="8">
                 <TextBlock Text="FILEID / GET STARTED"
@@ -25,8 +25,8 @@
                     <TextBlock x:Name="TitleText"
                                Text="FileID"
                                FontFamily="{StaticResource DisplayFontFamily}"
-                               FontSize="56"
-                               FontWeight="Bold"
+                               FontSize="64"
+                               FontWeight="Normal"
                                AutomationProperties.HeadingLevel="Level1">
                         <TextBlock.Foreground>
                             <LinearGradientBrush x:Name="TitleBrush"
@@ -48,12 +48,12 @@
                            TextWrapping="Wrap" />
             </StackPanel>
 
-            <Border CornerRadius="{StaticResource CornerRadiusL}"
-                    Background="{StaticResource PanelBrush}"
+            <Border CornerRadius="16"
+                    Background="{ThemeResource PanelBrush}"
                     BorderBrush="{ThemeResource HairlineBrush}"
                     BorderThickness="1">
                 <StackPanel>
-                    <Border Padding="14,10"
+                    <Border Padding="20,14"
                             Background="{StaticResource PanelHeaderBrush}"
                             BorderBrush="{ThemeResource HairlineStrongBrush}"
                             BorderThickness="0,0,0,1">
@@ -64,7 +64,7 @@
                                    Foreground="{ThemeResource Text1Brush}"
                                    AutomationProperties.HeadingLevel="Level2" />
                     </Border>
-                    <Grid Padding="14,10"
+                    <Grid Padding="20,14"
                           ColumnSpacing="14"
                           BorderBrush="{ThemeResource HairlineSoftBrush}"
                           BorderThickness="0,0,0,1"
@@ -73,8 +73,8 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border Width="18"
-                                Height="18"
+                        <Border Width="24"
+                                Height="24"
                                 Margin="0,1,0,0"
                                 VerticalAlignment="Top"
                                 CornerRadius="{StaticResource CornerRadiusS}"
@@ -82,7 +82,7 @@
                                 BorderThickness="1">
                             <TextBlock Text="1"
                                        FontFamily="{StaticResource MonoFontFamily}"
-                                       FontSize="10.5"
+                                       FontSize="12"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource GoldBrush}"
                                        HorizontalAlignment="Center"
@@ -97,7 +97,7 @@
                                            Foreground="{ThemeResource Text1Brush}" />
                                 <TextBlock Text="LIBRARY"
                                            Style="{StaticResource ShellMetaTextStyle}"
-                                           FontSize="10.5"
+                                           FontSize="12"
                                            VerticalAlignment="Center" />
                             </StackPanel>
                             <TextBlock Text="FileID lists your files so you can start browsing. Originals stay in place."
@@ -107,7 +107,7 @@
                                        TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
-                    <Grid Padding="14,10"
+                    <Grid Padding="20,14"
                           ColumnSpacing="14"
                           BorderBrush="{ThemeResource HairlineSoftBrush}"
                           BorderThickness="0,0,0,1"
@@ -116,8 +116,8 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border Width="18"
-                                Height="18"
+                        <Border Width="24"
+                                Height="24"
                                 Margin="0,1,0,0"
                                 VerticalAlignment="Top"
                                 CornerRadius="{StaticResource CornerRadiusS}"
@@ -125,7 +125,7 @@
                                 BorderThickness="1">
                             <TextBlock Text="2"
                                        FontFamily="{StaticResource MonoFontFamily}"
-                                       FontSize="10.5"
+                                       FontSize="12"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource GoldBrush}"
                                        HorizontalAlignment="Center"
@@ -140,7 +140,7 @@
                                            Foreground="{ThemeResource Text1Brush}" />
                                 <TextBlock Text="TAGS"
                                            Style="{StaticResource ShellMetaTextStyle}"
-                                           FontSize="10.5"
+                                           FontSize="12"
                                            VerticalAlignment="Center" />
                             </StackPanel>
                             <TextBlock Text="Installed models add tags as you browse. You can turn on face grouping separately."
@@ -150,7 +150,7 @@
                                        TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
-                    <Grid Padding="14,10"
+                    <Grid Padding="20,14"
                           ColumnSpacing="14"
                           BorderBrush="{ThemeResource HairlineSoftBrush}"
                           BorderThickness="0,0,0,1"
@@ -159,8 +159,8 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border Width="18"
-                                Height="18"
+                        <Border Width="24"
+                                Height="24"
                                 Margin="0,1,0,0"
                                 VerticalAlignment="Top"
                                 CornerRadius="{StaticResource CornerRadiusS}"
@@ -168,7 +168,7 @@
                                 BorderThickness="1">
                             <TextBlock Text="3"
                                        FontFamily="{StaticResource MonoFontFamily}"
-                                       FontSize="10.5"
+                                       FontSize="12"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource GoldBrush}"
                                        HorizontalAlignment="Center"
@@ -183,7 +183,7 @@
                                            Foreground="{ThemeResource Text1Brush}" />
                                 <TextBlock Text="DESCRIBE FILES"
                                            Style="{StaticResource ShellMetaTextStyle}"
-                                           FontSize="10.5"
+                                           FontSize="12"
                                            VerticalAlignment="Center" />
                             </StackPanel>
                             <TextBlock Text="Choose files for a local model to describe. Review suggested names before renaming anything."
@@ -193,7 +193,7 @@
                                        TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
-                    <Grid Padding="14,10"
+                    <Grid Padding="20,14"
                           ColumnSpacing="14"
                           BorderBrush="{ThemeResource HairlineSoftBrush}"
                           BorderThickness="0,0,0,1"
@@ -202,8 +202,8 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border Width="18"
-                                Height="18"
+                        <Border Width="24"
+                                Height="24"
                                 Margin="0,1,0,0"
                                 VerticalAlignment="Top"
                                 CornerRadius="{StaticResource CornerRadiusS}"
@@ -211,7 +211,7 @@
                                 BorderThickness="1">
                             <TextBlock Text="4"
                                        FontFamily="{StaticResource MonoFontFamily}"
-                                       FontSize="10.5"
+                                       FontSize="12"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource GoldBrush}"
                                        HorizontalAlignment="Center"
@@ -226,7 +226,7 @@
                                            Foreground="{ThemeResource Text1Brush}" />
                                 <TextBlock Text="SEARCH &amp; MOMENTS · CHAT"
                                            Style="{StaticResource ShellMetaTextStyle}"
-                                           FontSize="10.5"
+                                           FontSize="12"
                                            VerticalAlignment="Center" />
                             </StackPanel>
                             <TextBlock Text="Find a photo, video or document by what's in it, or ask a question in Chat."
@@ -236,7 +236,7 @@
                                        TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
-                    <Grid Padding="14,10"
+                    <Grid Padding="20,14"
                           ColumnSpacing="14"
                           BorderBrush="{ThemeResource HairlineSoftBrush}"
                           BorderThickness="0"
@@ -245,8 +245,8 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border Width="18"
-                                Height="18"
+                        <Border Width="24"
+                                Height="24"
                                 Margin="0,1,0,0"
                                 VerticalAlignment="Top"
                                 CornerRadius="{StaticResource CornerRadiusS}"
@@ -254,7 +254,7 @@
                                 BorderThickness="1">
                             <TextBlock Text="5"
                                        FontFamily="{StaticResource MonoFontFamily}"
-                                       FontSize="10.5"
+                                       FontSize="12"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource GoldBrush}"
                                        HorizontalAlignment="Center"
@@ -269,7 +269,7 @@
                                            Foreground="{ThemeResource Text1Brush}" />
                                 <TextBlock Text="DUPLICATES · ORGANIZE FOLDERS"
                                            Style="{StaticResource ShellMetaTextStyle}"
-                                           FontSize="10.5"
+                                           FontSize="12"
                                            VerticalAlignment="Center" />
                             </StackPanel>
                             <TextBlock Text="Move extra copies to Trash and preview a tidier folder layout before anything moves."

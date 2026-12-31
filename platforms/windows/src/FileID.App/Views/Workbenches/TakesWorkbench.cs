@@ -1,5 +1,6 @@
 锘縰sing System.ComponentModel;
 using System.Globalization;
+using System.IO;
 using System.Numerics;
 using FileID.IpcSchema;
 using FileID.Services;
@@ -16,7 +17,6 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Media.Core;
 using Windows.Media.Playback;
 using Windows.System;
-using Windows.UI;
 
 namespace FileID.Views.Workbenches;
 
@@ -59,17 +59,17 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
     private readonly Brush _hairlineStrong = ThemeHelper.GetBrushSafe("HairlineStrongBrush");
     private readonly Brush _panel = ThemeHelper.GetBrushSafe("PanelBrush");
     private readonly Brush _barTrack = ThemeHelper.GetBrushSafe("ProgressTrackBrush");
-    private readonly Brush _paneStroke = new SolidColorBrush(Color.FromArgb(0x1D, 0xFF, 0xFF, 0xFF));
-    private readonly Brush _goldWash = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xCC, 0x00));
-    private readonly Brush _aiWash = new SolidColorBrush(Color.FromArgb(0x1F, 0xB1, 0x9B, 0xCE));
-    private readonly Brush _neutralWash = new SolidColorBrush(Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF));
-    private readonly Brush _well = new SolidColorBrush(Color.FromArgb(0x59, 0x00, 0x00, 0x00));
-    private readonly Brush _badgeBacking = new SolidColorBrush(Color.FromArgb(0x99, 0x00, 0x00, 0x00));
-    private readonly Brush _thumbFill = new SolidColorBrush(Color.FromArgb(0x0A, 0xFF, 0xFF, 0xFF));
-    private readonly Brush _dash = new SolidColorBrush(Color.FromArgb(0x29, 0xFF, 0xFF, 0xFF));
-    private readonly Brush _pillStroke = new SolidColorBrush(Color.FromArgb(0x99, 0xA6, 0xAC, 0xB3));
-    private readonly Brush _neutralBar = new SolidColorBrush(Color.FromArgb(0x99, 0xCF, 0xD3, 0xD8));
-    private readonly Brush _focusRing = new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xCC, 0x00));
+    private readonly Brush _paneStroke = ThemeHelper.GetBrushSafe("HairlineBrush");
+    private readonly Brush _goldWash = ThemeHelper.GetBrushSafe("GoldWashBrush");
+    private readonly Brush _aiWash = ThemeHelper.GetBrushSafe("GoldWashBrush");
+    private readonly Brush _neutralWash = ThemeHelper.GetBrushSafe("WhiteSubtleFillBrush");
+    private readonly Brush _well = ThemeHelper.GetBrushSafe("PageSurfaceBrush");
+    private readonly Brush _badgeBacking = ThemeHelper.GetBrushSafe("PageSurfaceBrush");
+    private readonly Brush _thumbFill = ThemeHelper.GetBrushSafe("WhiteSubtleFillBrush");
+    private readonly Brush _dash = ThemeHelper.GetBrushSafe("HairlineBrush");
+    private readonly Brush _pillStroke = ThemeHelper.GetBrushSafe("HairlineStrongBrush");
+    private readonly Brush _neutralBar = ThemeHelper.GetBrushSafe("Text3Brush");
+    private readonly Brush _focusRing = ThemeHelper.GetBrushSafe("GoldBrush");
 
     private readonly TextBlock _groupHeader = SectionLabel("Possible groups");
     private readonly ProgressBar _groupBar = new() { IsIndeterminate = true, Width = 40, Visibility = Visibility.Collapsed };
@@ -78,20 +78,21 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
 
     private readonly Border _toast;
     private readonly TextBlock _toastText = new() { FontSize = 12.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button _toastUndo = Secondary(new Button { Content = "Undo", MinHeight = 28, Height = 28 });
+    private readonly Button _toastUndo = Secondary(new Button { Content = "Undo", MinHeight = 44 });
 
     private readonly Grid _notice;
     private readonly TextBlock _noticeTitle = new() { FontSize = 28, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _noticeBody = Meta("");
     private readonly StackPanel _firstLoad = new() { Spacing = 10, Padding = new Thickness(0, 24, 0, 24), Visibility = Visibility.Collapsed };
 
-    private readonly StackPanel _review = new() { Spacing = 16, Visibility = Visibility.Collapsed };
-    private readonly TextBlock _title = new() { FontSize = 28 };
-    private readonly TextBlock _date = new() { FontSize = 13, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 5) };
+    private readonly StackPanel _review = new() { Spacing = 24, Visibility = Visibility.Collapsed };
+    private readonly TextBlock _title = new() { FontSize = 32, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _date = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 5) };
     private readonly Border _skipped;
-    private readonly Button _trash = Primary(new Button { Content = "Keep the best, move the other 0 to Trash", Height = 30, MinHeight = 30 });
-    private readonly Button _keepAll = Secondary(new Button { Content = "Keep all", Height = 28 });
-    private readonly Button _skip = Ghost(new Button { Content = "Skip group", MinHeight = 28 });
+    private readonly Button _trash = Secondary(new Button { Content = "Keep the best, move the other 0 to Trash", MinHeight = 44 });
+    private readonly Button _saveFavorites = Primary(new Button { Content = "Save Favorites", MinHeight = 44 });
+    private readonly Button _keepAll = Secondary(new Button { Content = "Keep all", MinHeight = 44 });
+    private readonly Button _skip = Ghost(new Button { Content = "Skip group", MinHeight = 44 });
     private readonly ProgressBar _trashBar = new() { IsIndeterminate = true, Width = 60, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
     private readonly StackPanel _scoring = new() { Spacing = 10, Padding = new Thickness(0, 24, 0, 24), Visibility = Visibility.Collapsed };
     private readonly TextBlock _scoringText = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap };
@@ -103,8 +104,8 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
     private readonly ComparePane _right;
     private readonly StackPanel _filmstrip = new() { Spacing = 8, Visibility = Visibility.Collapsed };
     private readonly TextBlock _stripHeader = SectionLabel("All 0 photos 路 0 to keep");
-    private readonly Button _zoomButton = Ghost(new Button { Content = "Zoom to face", MinHeight = 28 });
-    private readonly Button _askChat = Ghost(new Button { Content = "Ask about all", MinHeight = 28 });
+    private readonly Button _zoomButton = Ghost(new Button { Content = "Zoom to face", MinHeight = 44 });
+    private readonly Button _askChat = Ghost(new Button { Content = "Ask about all", MinHeight = 44 });
     private readonly StackPanel _strip = new() { Orientation = Orientation.Horizontal, Spacing = TileGap, Padding = new Thickness(4) };
     private readonly ScrollViewer _stripScroll;
     private readonly ContentControl _stripHost;
@@ -115,9 +116,9 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         _groupHeader.Foreground = _ai;
         var lookAgain = Ghost(new Button
         {
-            Width = 28,
-            Height = 28,
-            MinHeight = 28,
+            Width = 44,
+            Height = 44,
+            MinHeight = 44,
             Padding = new Thickness(0),
             Content = new FontIcon { Glyph = "\uE72C", FontSize = 11.5 },
         });
@@ -136,9 +137,9 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         header.Children.Add(_groupHeader);
         header.Children.Add(_groupBar);
         header.Children.Add(lookAgain);
-        var intro = Meta("Bursts and repeated clips from your scans. Biggest and newest first.");
-        intro.FontSize = 11.5;
-        intro.Margin = new Thickness(14, 0, 14, 6);
+        var intro = Meta("Photo bursts and repeated clips are grouped here. Open a group to compare the files, then choose what to keep or skip.");
+        intro.FontSize = 13;
+        intro.Margin = new Thickness(14, 0, 14, 8);
         _groupsEmpty.Margin = new Thickness(14, 6, 14, 6);
         _groupsEmpty.Visibility = Visibility.Collapsed;
         var pane = new Grid();
@@ -233,7 +234,7 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         _skipped.VerticalAlignment = VerticalAlignment.Bottom;
         _skipped.Margin = new Thickness(0, 0, 0, 6);
         _skipped.Visibility = Visibility.Collapsed;
-        var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        var heading = new StackPanel { Spacing = 6 };
         heading.Children.Add(_title);
         heading.Children.Add(_date);
         heading.Children.Add(_relationPill);
@@ -242,7 +243,13 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         _review.Children.Add(_reviewIntro);
         ToolTipService.SetToolTip(_keepAll, "Keep every one here and stop suggesting this group");
         ToolTipService.SetToolTip(_skip, "Decide later. Skipped groups move to the bottom of the list.");
-        var actions = Row(_trash, _keepAll, _skip, _saveAsGroup, _trashBar);
+        var actions = new FileID.Theme.Controls.FlowPanel { Spacing = 8 };
+        actions.Children.Add(_saveFavorites);
+        actions.Children.Add(_trash);
+        actions.Children.Add(_keepAll);
+        actions.Children.Add(_skip);
+        actions.Children.Add(_saveAsGroup);
+        actions.Children.Add(_trashBar);
         actions.VerticalAlignment = VerticalAlignment.Center;
         _review.Children.Add(actions);
 
@@ -310,6 +317,7 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         _review.Children.Add(BuildGoalPanel());
 
         _trash.Click += (_, _) => _ = DebugLog.SafeRunAsync("TakesWorkbench.Trash", ConfirmTrashAsync);
+        _saveFavorites.Click += (_, _) => DebugLog.SafeRun("TakesWorkbench.SaveFavorites", SaveFavorites);
         _keepAll.Click += (_, _) => Run(ct => DecideAsync("keepAll", ct));
         _skip.Click += (_, _) => Run(ct => DecideAsync("skip", ct));
         _zoomButton.Click += (_, _) => DebugLog.SafeRun("TakesWorkbench.Zoom", ToggleZoom);
@@ -507,9 +515,10 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
             Foreground = open ? _text1 : _text3,
         };
         SetFont(title, "BodyFontFamily");
+        var kindLabel = group.Kind == "videos" ? "Clips" : "Photos";
         var meta = new TextBlock
         {
-            Text = open ? date : $"{date} 路 Skipped",
+            Text = open ? $"{kindLabel} 路 {date}" : $"{kindLabel} 路 {date} 路 Skipped",
             FontSize = 11.5,
             Foreground = _text3,
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -659,7 +668,9 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
     private void RenderHeader(CatalogTakeAutoGroup group)
     {
         _title.Text = TakeReviewPolicy.GroupTitle(group);
-        _date.Text = TakeReviewPolicy.DateText(group.CapturedAt);
+        var context = new List<string> { FolderName(group), TakeReviewPolicy.DateText(group.CapturedAt) };
+        if (CaptureSpan(group) is { Length: > 0 } span) context.Add(span);
+        _date.Text = string.Join(" 路 ", context);
         _skipped.Visibility = TakeReviewPolicy.IsOpen(group) ? Visibility.Collapsed : Visibility.Visible;
         RenderProposalHeader(group);
     }
@@ -698,6 +709,8 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
     {
         var group = _current;
         var ready = group is not null && _qualities.Count > 0 && !_trashing;
+        _saveFavorites.IsEnabled = ready && _keep.Count > 0;
+        ToolTipService.SetToolTip(_saveFavorites, _keep.Count == 0 ? "Mark one or more files to save them to Favorites." : "Save the marked files to Favorites. Existing favorites stay saved.");
         var (label, reason) = TakeReviewPolicy.TrashButton(_qualities, _keep);
         var readOnly = TakeReviewPolicy.ReadOnlyReason(_qualities, _keep, AppViewModel.Instance.ReadOnlyWrites);
         _trash.Content = label;
@@ -715,6 +728,24 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
             _askChat.Content = ask;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_askChat, $"{ask}: open Chat with these tries attached");
         }
+    }
+
+    private void SaveFavorites()
+    {
+        if (_current is not { } group || _qualities.Count == 0 || _keep.Count == 0) return;
+        var selected = _qualities.Where(quality => _keep.Contains(quality.PrimaryFileID)).ToArray();
+        if (selected.Length == 0) return;
+        try
+        {
+            FavoritesStore.Instance.AddRange(selected.Select(quality => new FavoriteRecord(quality.PrimaryFileID, quality.Path)));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            ShowToast("Couldn抰 save these picks. Your existing favorites are unchanged.", null, PlainToastWindow);
+            return;
+        }
+        var count = selected.Length;
+        ShowToast($"Saved {count} {TakeReviewPolicy.Noun(group, count)} to Favorites. Existing favorites were kept.", null, PlainToastWindow);
     }
 
     private void AskChat()
@@ -861,10 +892,10 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         title.VerticalAlignment = VerticalAlignment.Center;
         var star = new FontIcon { Glyph = "\uE735", FontSize = 10, Foreground = _gold, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetAccessibilityView(star, AccessibilityView.Raw);
-        var keepButton = Ghost(new Button { MinHeight = 28, Padding = new Thickness(6, 0, 6, 0) });
+        var keepButton = Ghost(new Button { MinHeight = 44, Padding = new Thickness(8, 0, 8, 0) });
         var header = new Grid
         {
-            Height = 36,
+            Height = 44,
             Padding = new Thickness(12, 0, 6, 0),
             ColumnSpacing = 8,
             BorderBrush = _hairline,
@@ -896,11 +927,11 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         AutomationProperties.SetName(player, "Video player");
         var play = Primary(new Button
         {
-            Width = 36,
-            Height = 36,
-            MinHeight = 36,
+            Width = 44,
+            Height = 44,
+            MinHeight = 44,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(18),
+            CornerRadius = new CornerRadius(22),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Content = new FontIcon { Glyph = "\uE768", FontSize = 14 },
@@ -1016,7 +1047,11 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         pane.Root.BorderBrush = isBest ? _gold : _paneStroke;
         pane.Root.BorderThickness = new Thickness(isBest ? 2 : 1);
         RenderKeepButton(pane.KeepButton, group, kept);
-        pane.Name.Text = name;
+        var capturedAt = group.Shots.FirstOrDefault(shot => shot.PrimaryFileID == quality.PrimaryFileID)?.CapturedAt;
+        var captureTime = capturedAt is { } seconds
+            ? DateTimeOffset.FromUnixTimeSeconds((long)seconds).ToLocalTime().ToString("h:mm:ss tt", CultureInfo.CurrentCulture)
+            : null;
+        pane.Name.Text = captureTime is null ? name : $"{captureTime} 路 {name}";
         ToolTipService.SetToolTip(pane.Name, quality.Path);
         pane.Raw.Visibility = TakeReviewPolicy.HasRawTwin(quality) ? Visibility.Visible : Visibility.Collapsed;
         var score = TakeReviewPolicy.Score(quality);
@@ -1027,7 +1062,7 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         pane.Bar.ColumnDefinitions[1].Width = new GridLength(1 - fraction, GridUnitType.Star);
         pane.BarFill.Background = isBest ? _gold : _neutralBar;
         RenderChips(pane, quality);
-        AutomationProperties.SetName(pane.Root, TakeReviewPolicy.PaneSpoken(title, group, index + 1, count, name));
+        AutomationProperties.SetName(pane.Root, TakeReviewPolicy.PaneSpoken(title, group, index + 1, count, name) + (captureTime is null ? "" : $", captured at {captureTime}"));
         ShowPicture(pane, quality);
         ApplyZoom(pane);
     }
@@ -1556,6 +1591,26 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         return total >= 3600
             ? $"{total / 3600}:{total / 60 % 60:00}:{total % 60:00}"
             : $"{total / 60}:{total % 60:00}";
+    }
+
+    private static string FolderName(CatalogTakeAutoGroup group)
+    {
+        var path = group.Shots.Count > 0 ? group.Shots[0].Path : null;
+        var directory = path is null ? null : System.IO.Path.GetDirectoryName(path);
+        var name = directory is null ? null : System.IO.Path.GetFileName(directory.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar));
+        return string.IsNullOrWhiteSpace(name) ? "Library" : name;
+    }
+
+    private static string? CaptureSpan(CatalogTakeAutoGroup group)
+    {
+        var captures = group.Shots.Where(shot => shot.CapturedAt.HasValue).Select(shot => shot.CapturedAt!.Value).ToArray();
+        if (captures.Length < 2) return null;
+        var span = TimeSpan.FromSeconds(Math.Max(0, captures.Max() - captures.Min()));
+        return span.TotalSeconds < 1
+            ? "under 1 sec span"
+            : span.TotalSeconds < 60
+            ? $"{Math.Round(span.TotalSeconds):0} sec span"
+            : $"{(int)span.TotalMinutes} min span";
     }
 
     private sealed class ComparePane

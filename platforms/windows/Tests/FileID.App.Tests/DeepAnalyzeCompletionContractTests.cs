@@ -25,7 +25,7 @@ public sealed class DeepAnalyzeCompletionContractTests
         var commands = File.ReadAllText(PathInRepo(
             "platforms", "windows", "src", "engine", "src", "commands",
             "deep_analyze.rs"));
-        Assert.Contains("vlm_full_model = ?", commands, StringComparison.Ordinal);
+        Assert.Contains("vlm_full_model=?2 AND length(trim(vlm_description, char(9,10,13,32))) > 0", commands, StringComparison.Ordinal);
 
         var pipeline = File.ReadAllText(PathInRepo(
             "platforms", "windows", "src", "engine", "src", "pipeline",

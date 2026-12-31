@@ -112,6 +112,7 @@ public sealed partial class DetailHostView : UserControl
         return vm.ActiveTab.Id switch
         {
             "library" => (UIElement)new Library.LibraryView(),
+            "favorites" => (UIElement)new Library.LibraryView(favoritesOnly: true),
             "people" => (UIElement)new People.PeopleView(),
             "cleanup" => (UIElement)new Cleanup.CleanupView(),
             "deepanalyze" => (UIElement)new DeepAnalyze.DeepAnalyzeView(),

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using FileID.IpcSchema;
+using FileID.Services;
 using FileID.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -89,12 +90,22 @@ public sealed partial class BulkRenameSheet : UserControl
                     {
                         try
                         {
-                            return await ReverseConfirmedAsync(
+                            var undone = await ReverseConfirmedAsync(
                                 inverse,
                                 renames => EngineClient.Instance.WaitForBulkActionResultAsync(
                                     "renameFiles",
                                     () => EngineClient.Instance.RenameFilesAsync(renames),
                                     TimeSpan.FromSeconds(30)));
+                            if (undone)
+                            {
+                                foreach (var plan in selectedPlans)
+                                {
+                                    var renamedPath = Path.Combine(Path.GetDirectoryName(plan.CurrentPath) ?? string.Empty, plan.ProposedName.Trim());
+                                    try { FavoritesStore.Instance.UpdatePath(plan.FileId, renamedPath, plan.CurrentPath); }
+                                    catch (Exception ex) { Services.DebugLog.Warn("Bulk rename undo favorites update failed: " + ex.Message); }
+                                }
+                            }
+                            return undone;
                         }
                         catch (Exception ex)
                         {
@@ -120,6 +131,16 @@ public sealed partial class BulkRenameSheet : UserControl
                 return false;
             }
 
+            foreach (var plan in selectedPlans)
+            {
+                var renamedPath = Path.Combine(Path.GetDirectoryName(plan.CurrentPath) ?? string.Empty, plan.ProposedName.Trim());
+                try { FavoritesStore.Instance.UpdatePath(plan.FileId, plan.CurrentPath, renamedPath); }
+                catch (Exception ex)
+                {
+                    StatusText.Text = $"Renamed {result.Succeeded} file(s), but Favorites could not be updated: {ex.Message}";
+                    return true;
+                }
+            }
             StatusText.Text = $"Renamed {result.Succeeded} file(s).";
             return true;
         }

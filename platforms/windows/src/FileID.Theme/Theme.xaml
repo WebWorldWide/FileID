@@ -19,6 +19,21 @@
          Reference them with {ThemeResource} so a theme switch updates live. -->
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">
+            <SolidColorBrush x:Key="SliderTrackValueFill" Color="#FFFFCC00" />
+            <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#FFFFE166" />
+            <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#FFE6B800" />
+            <SolidColorBrush x:Key="SliderThumbBackground" Color="#FFFFCC00" />
+            <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FFFFE166" />
+            <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#FFE6B800" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#FFFFCC00" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#FFFFE166" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#FFE6B800" />
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="#FFFFCC00" />
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="#FFFFE166" />
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPressed" Color="#FFE6B800" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FF080808" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FF080808" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#FF080808" />
             <SolidColorBrush x:Key="Text1Brush" Color="#FFFFFFFF" />
             <SolidColorBrush x:Key="Text2Brush" Color="#FFD6D6D6" />
             <SolidColorBrush x:Key="Text3Brush" Color="#FFA6ACB3" />
@@ -55,7 +70,7 @@
     <!-- Raw <Color> resources so animations and composition paths can read them. Gold is #FFCC00, not #FFD700. -->
     <Color x:Key="GoldColor">#FFFFCC00</Color>
     <Color x:Key="GoldDimColor">#FFCCA300</Color>
-    <Color x:Key="AiColor">#FFB19BCE</Color>
+    <Color x:Key="AiColor">#FFFFCC00</Color>
     <Color x:Key="InfoColor">#FFA0E2EA</Color>
     <Color x:Key="DelightColor">#FFF2A6C0</Color>
 
@@ -80,7 +95,7 @@
     <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
     <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}" />
     <SolidColorBrush x:Key="GoldWashBrush" Color="#12FFCC00" />
-    <SolidColorBrush x:Key="PaneFillBrush" Color="#04FFFFFF" />
+    <SolidColorBrush x:Key="PaneFillBrush" Color="#90171717" />
     <!-- Image badges: black 0.62 backing, 1 px stroke in the badge colour at 0.6. -->
     <SolidColorBrush x:Key="ImageBadgeBackingBrush" Color="#9E000000" />
     <SolidColorBrush x:Key="ImageBadgeStrokeBrush" Color="#99FFFFFF" />
@@ -98,9 +113,17 @@
     <SolidColorBrush x:Key="RailSelectedStrokeBrush" Color="#24FFCC00" />
     <Color x:Key="GoldHoverColor">#FFFFE166</Color>
     <SolidColorBrush x:Key="GoldHoverBrush" Color="{StaticResource GoldHoverColor}" />
-    <SolidColorBrush x:Key="TitleBarBrush" Color="#9E0B0B0C" />
-    <SolidColorBrush x:Key="SidebarSurfaceBrush" Color="#8C0B0B0C" />
-    <SolidColorBrush x:Key="PageSurfaceBrush" Color="#CC0F0F11" />
+    <SolidColorBrush x:Key="TitleBarBrush" Color="#A0080808" />
+    <LinearGradientBrush x:Key="SidebarSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#9C090909" Offset="0" />
+        <GradientStop Color="#AD080808" Offset="0.52" />
+        <GradientStop Color="#59080808" Offset="0.9" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="PageSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#90080808" Offset="0" />
+        <GradientStop Color="#A1080808" Offset="0.5" />
+        <GradientStop Color="#AB080808" Offset="1" />
+    </LinearGradientBrush>
     <SolidColorBrush x:Key="PopoverBrush" Color="#FF161618" />
     <SolidColorBrush x:Key="PanelHeaderBrush" Color="#05FFFFFF" />
     <SolidColorBrush x:Key="ShellControlFillBrush" Color="#47000000" />
@@ -109,40 +132,48 @@
     <SolidColorBrush x:Key="NavSelectedBrush" Color="#1CFFCC00" />
     <SolidColorBrush x:Key="ShellChipSelectedBrush" Color="#24FFCC00" />
     <SolidColorBrush x:Key="SearchHighlightBrush" Color="#14FFCC00" />
-    <SolidColorBrush x:Key="ScanCardBrush" Color="#09FFFFFF" />
-    <SolidColorBrush x:Key="ProgressTrackBrush" Color="#12FFFFFF" />
+    <SolidColorBrush x:Key="ScanCardBrush" Color="#E3101010" />
+    <SolidColorBrush x:Key="ProgressTrackBrush" Color="#2BFFFFFF" />
     <SolidColorBrush x:Key="StepDoneBrush" Color="#B3CFD3D8" />
     <SolidColorBrush x:Key="StepPendingBrush" Color="#1FFFFFFF" />
     <SolidColorBrush x:Key="PausedBrush" Color="#80B9BEC4" />
-    <LinearGradientBrush x:Key="GoldProgressBrush" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#FFFF8A1A" Offset="0" />
-        <GradientStop Color="#FFFFB000" Offset="0.35" />
-        <GradientStop Color="#FFFFCC00" Offset="0.7" />
-        <GradientStop Color="#FFFFE9A3" Offset="1" />
+    <LinearGradientBrush x:Key="GoldProgressBrush" StartPoint="0,0.3" EndPoint="1,0.7">
+        <GradientStop Color="#FFFFCC00" Offset="0.06" />
+        <GradientStop Color="#FFFFF4B1" Offset="0.34" />
+        <GradientStop Color="#FFAFF3D6" Offset="0.51" />
+        <GradientStop Color="#FFC5E5FF" Offset="0.66" />
+        <GradientStop Color="#FFD0B6F8" Offset="0.84" />
+        <GradientStop Color="#FFFFC6DE" Offset="1" />
     </LinearGradientBrush>
-    <LinearGradientBrush x:Key="AiProgressBrush" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#FF7462A6" Offset="0" />
-        <GradientStop Color="#FFB19BCE" Offset="0.6" />
-        <GradientStop Color="#FFDED2F2" Offset="1" />
+    <LinearGradientBrush x:Key="AiProgressBrush" StartPoint="0,0.3" EndPoint="1,0.7">
+        <GradientStop Color="#FFFFCC00" Offset="0.06" />
+        <GradientStop Color="#FFFFF4B1" Offset="0.34" />
+        <GradientStop Color="#FFAFF3D6" Offset="0.51" />
+        <GradientStop Color="#FFC5E5FF" Offset="0.66" />
+        <GradientStop Color="#FFD0B6F8" Offset="0.84" />
+        <GradientStop Color="#FFFFC6DE" Offset="1" />
     </LinearGradientBrush>
-    <LinearGradientBrush x:Key="DoneProgressBrush" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#FFFFB000" Offset="0" />
-        <GradientStop Color="#FFFFCC00" Offset="0.5" />
-        <GradientStop Color="#FFF2A6C0" Offset="1" />
+    <LinearGradientBrush x:Key="DoneProgressBrush" StartPoint="0,0.3" EndPoint="1,0.7">
+        <GradientStop Color="#FFFFCC00" Offset="0.06" />
+        <GradientStop Color="#FFFFF4B1" Offset="0.34" />
+        <GradientStop Color="#FFAFF3D6" Offset="0.51" />
+        <GradientStop Color="#FFC5E5FF" Offset="0.66" />
+        <GradientStop Color="#FFD0B6F8" Offset="0.84" />
+        <GradientStop Color="#FFFFC6DE" Offset="1" />
     </LinearGradientBrush>
     <SolidColorBrush x:Key="InfoProgressBrush" Color="#FFA0E2EA" />
     <!-- Subtle continuous corners: controls small, overlays large. -->
-    <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
-    <CornerRadius x:Key="OverlayCornerRadius">10</CornerRadius>
+    <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
+    <CornerRadius x:Key="OverlayCornerRadius">18</CornerRadius>
     <!-- Brand type (SIL OFL files under Assets/Fonts). Mono stays Cascadia Mono. -->
     <FontFamily x:Key="DisplayFontFamily">ms-appx:///Assets/Fonts/InstrumentSerif-Regular.ttf#Instrument Serif</FontFamily>
     <FontFamily x:Key="BodyFontFamily">ms-appx:///Assets/Fonts/Archivo-Variable.ttf#Archivo</FontFamily>
     <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas</FontFamily>
-    <x:Double x:Key="PageTitleFontSize">34</x:Double>
-    <x:Double x:Key="SectionLabelFontSize">11</x:Double>
-    <x:Double x:Key="MetaFontSize">11.5</x:Double>
-    <x:Double x:Key="TitleBarHeight">48</x:Double>
-    <x:Double x:Key="SidebarWidth">232</x:Double>
+    <x:Double x:Key="PageTitleFontSize">52</x:Double>
+    <x:Double x:Key="SectionLabelFontSize">12</x:Double>
+    <x:Double x:Key="MetaFontSize">13</x:Double>
+    <x:Double x:Key="TitleBarHeight">64</x:Double>
+    <x:Double x:Key="SidebarWidth">264</x:Double>
     <x:Double x:Key="NavRowHeight">50</x:Double>
 
     <!-- ─── Brushes ───────────────────────────────────────────────────── -->
@@ -152,7 +183,7 @@
     <!-- WinUI ToggleSwitch templates derive their on-state from these accent
          resources. Keep the system-native controls on FileID gold as well. -->
     <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FFFFCC00" />
-    <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#FFFFD633" />
+    <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#FFFFE166" />
     <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#FFE6B800" />
     <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="#66FFCC00" />
     <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FF080808" />
@@ -162,11 +193,11 @@
          hover, pressed, and disabled states. WinUI reads these theme keys
          from the application resource dictionaries. -->
     <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#FFFFCC00" />
-    <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#FFFFD633" />
+    <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#FFFFE166" />
     <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#FFE6B800" />
     <SolidColorBrush x:Key="ToggleSwitchFillOnDisabled" Color="#66FFCC00" />
     <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#FFFFCC00" />
-    <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#FFFFD633" />
+    <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#FFFFE166" />
     <SolidColorBrush x:Key="ToggleSwitchStrokeOnPressed" Color="#FFE6B800" />
     <SolidColorBrush x:Key="ToggleSwitchStrokeOnDisabled" Color="#66FFCC00" />
     <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FF080808" />
@@ -228,9 +259,9 @@
     <x:Double x:Key="RadiusL">10</x:Double>
 
     <CornerRadius x:Key="CornerRadiusXs">4</CornerRadius>
-    <CornerRadius x:Key="CornerRadiusS">6</CornerRadius>
-    <CornerRadius x:Key="CornerRadiusM">8</CornerRadius>
-    <CornerRadius x:Key="CornerRadiusL">10</CornerRadius>
+    <CornerRadius x:Key="CornerRadiusS">8</CornerRadius>
+    <CornerRadius x:Key="CornerRadiusM">10</CornerRadius>
+    <CornerRadius x:Key="CornerRadiusL">14</CornerRadius>
 
     <!-- ─── Type ramp ─────────────────────────────────────────────────── -->
     <!-- Explicit sizes matching macOS Theme.swift + Theme.Caption / BadgePill; the stock TextBlock styles are close but not identical. -->
@@ -333,7 +364,7 @@
         <Setter Property="FontFamily" Value="{StaticResource BodyFontFamily}" />
         <Setter Property="FontSize" Value="{StaticResource SectionLabelFontSize}" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="CharacterSpacing" Value="55" />
+        <Setter Property="CharacterSpacing" Value="110" />
         <Setter Property="Foreground" Value="{ThemeResource LabelBrush}" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         <Setter Property="TextWrapping" Value="NoWrap" />
@@ -344,6 +375,14 @@
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{ThemeResource Text3Brush}" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <Style x:Key="FileIDSectionTitleStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DisplayFontFamily}" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FontSize" Value="32" />
+        <Setter Property="Foreground" Value="{ThemeResource Text1Brush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
     <Style x:Key="PageTitleTextStyle" TargetType="TextBlock">

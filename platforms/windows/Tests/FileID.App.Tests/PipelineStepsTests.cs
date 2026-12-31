@@ -59,7 +59,7 @@ public sealed class PipelineStepsTests
         Assert.Contains("\"Not finished\"", mac, StringComparison.Ordinal);
         Assert.Contains("Text(\"Optional: describe your files\")", mac, StringComparison.Ordinal);
         var card = File.ReadAllText(Path.Combine(FindRepoRoot(), "platforms", "windows", "src", "FileID.App", "Views", "Sidebar", "SidebarProcessingControl.xaml"));
-        Assert.Contains("Optional: describe your files &#x2192;", card, StringComparison.Ordinal);
+        Assert.Contains("Deep Analyze · Optional &#x2192;", card, StringComparison.Ordinal);
     }
 
     private static string FindRepoRoot()

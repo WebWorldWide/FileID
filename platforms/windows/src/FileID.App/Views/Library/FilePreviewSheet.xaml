@@ -9,7 +9,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
-    MinWidth="880"
+    MinWidth="920"
     MinHeight="520">
 
     <Grid>
@@ -19,7 +19,7 @@
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0"
-              Padding="20,12"
+              Padding="20,14"
               Background="{ThemeResource SubtleFillColorSecondaryBrush}"
               BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
               BorderThickness="0,0,0,1"
@@ -32,11 +32,13 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
                 <TextBlock x:Name="FileNameText"
                            Style="{StaticResource SubtitleTextBlockStyle}"
+                           FontSize="20"
                            TextTrimming="CharacterEllipsis"
                            AutomationProperties.HeadingLevel="Level1"
                            MaxLines="1" />
@@ -71,6 +73,16 @@
             </StackPanel>
 
             <Button Grid.Column="3"
+                    x:Name="FavoriteButton"
+                    Click="OnFavoriteClicked"
+                    AutomationProperties.Name="Save to Favorites">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <FontIcon x:Name="FavoriteIcon" FontFamily="Segoe UI Symbol" Glyph="&#x2661;" FontSize="14" Foreground="{ThemeResource GoldBrush}" />
+                    <TextBlock x:Name="FavoriteButtonText" Text="Favorite" />
+                </StackPanel>
+            </Button>
+
+            <Button Grid.Column="4"
                     x:Name="AnalyzeButton"
                     Click="OnAnalyzeClicked"
                     ToolTipService.ToolTip="Write a description and a suggested name for this file"
@@ -83,7 +95,7 @@
                 </StackPanel>
             </Button>
 
-            <Button Grid.Column="4"
+            <Button Grid.Column="5"
                     Click="OnOpenClicked"
                     ToolTipService.ToolTip="Open in the default app"
                     AutomationProperties.Name="Open in the default app">
@@ -93,7 +105,7 @@
                 </StackPanel>
             </Button>
 
-            <Button Grid.Column="5"
+            <Button Grid.Column="6"
                     Click="OnRevealClicked"
                     ToolTipService.ToolTip="Show in Explorer"
                     AutomationProperties.Name="Show in Explorer">
@@ -103,7 +115,7 @@
                 </StackPanel>
             </Button>
 
-            <Button Grid.Column="6"
+            <Button Grid.Column="7"
                     x:Name="CloseButton"
                     Click="OnCloseClicked"
                     ToolTipService.ToolTip="Close (Esc)"
@@ -119,13 +131,13 @@
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="360" />
+                <ColumnDefinition Width="380" />
             </Grid.ColumnDefinitions>
 
             <!-- One of PreviewImage, PreviewMedia or PlaceholderPanel is visible at a time. -->
             <Grid Grid.Column="0"
                   x:Name="PreviewCanvas"
-                  Background="#1A000000">
+                  Background="#171717">
 
                 <Image x:Name="PreviewImage"
                        Stretch="Uniform"
@@ -206,7 +218,7 @@
                     BorderThickness="1,0,0,0">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Padding="16" Spacing="14">
+                    <StackPanel Padding="20" Spacing="16">
 
                         <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

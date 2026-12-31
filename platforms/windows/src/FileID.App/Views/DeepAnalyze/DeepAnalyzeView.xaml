@@ -10,7 +10,7 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <!-- Centers the MaxWidth-capped column on wide windows. -->
-        <StackPanel Padding="32,32,32,32" Spacing="20" MaxWidth="980" HorizontalAlignment="Center">
+        <StackPanel Padding="24" Spacing="24" MaxWidth="980" HorizontalAlignment="Center">
 
             <StackPanel Spacing="4">
                 <TextBlock TextWrapping="Wrap"
@@ -410,10 +410,10 @@
                             <Button x:Name="AnalyzeAllButton"
                                     Click="OnAnalyzeAllClicked"
                                     Style="{StaticResource AccentButtonStyle}"
-                                    AutomationProperties.Name="Describe files">
+                                    AutomationProperties.Name="Start Deep Analyze">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon Glyph="&#xE945;" FontSize="13" AutomationProperties.AccessibilityView="Raw" />
-                                    <TextBlock x:Name="AnalyzeAllText" Text="Describe files" />
+                                    <TextBlock x:Name="AnalyzeAllText" Text="Start Deep Analyze" />
                                 </StackPanel>
                             </Button>
                             <Button x:Name="AnalyzeSelectedButton"

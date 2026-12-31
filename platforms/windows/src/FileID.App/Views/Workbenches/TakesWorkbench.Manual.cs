@@ -12,7 +12,6 @@ using Windows.Foundation;
 using Windows.Media.Core;
 using Windows.Media.Playback;
 using Windows.System;
-using Windows.UI;
 
 namespace FileID.Views.Workbenches;
 
@@ -50,34 +49,34 @@ internal sealed partial class TakesWorkbench
     private readonly Brush _warning = ThemeHelper.GetBrushSafe("WarningBrush");
     private readonly Brush _panelHeader = ThemeHelper.GetBrushSafe("PanelHeaderBrush");
     private readonly Brush _hairlineSoft = ThemeHelper.GetBrushSafe("HairlineSoftBrush");
-    private readonly Brush _aiCard = new SolidColorBrush(Color.FromArgb(0x14, 0xB1, 0x9B, 0xCE));
-    private readonly Brush _aiCardStroke = new SolidColorBrush(Color.FromArgb(0x4D, 0xB1, 0x9B, 0xCE));
+    private readonly Brush _aiCard = ThemeHelper.GetBrushSafe("GoldWashBrush");
+    private readonly Brush _aiCardStroke = ThemeHelper.GetBrushSafe("GoldSelectedStrokeBrush");
 
     private readonly TextBlock _eventsHeader = SectionLabel("Your groups · 0");
     private readonly ListView _eventsList = new() { SelectionMode = ListViewSelectionMode.Single, Visibility = Visibility.Collapsed };
     private readonly TextBlock _eventsEmpty = Meta("Groups you make by hand, with a goal, show up here.");
     private readonly TextBox _clipSearch = new() { PlaceholderText = "Search your videos", MaxLength = 2000 };
-    private readonly Button _findRelated = Secondary(new Button { Content = "Find related", Height = 28, MinHeight = 28, IsEnabled = false });
-    private readonly Button _newGroup = Secondary(new Button { Content = "+ New group", Height = 28, MinHeight = 28 });
+    private readonly Button _findRelated = Secondary(new Button { Content = "Find related", MinHeight = 44, IsEnabled = false });
+    private readonly Button _newGroup = Secondary(new Button { Content = "+ New group", MinHeight = 44 });
     private readonly StackPanel _suggestionsBox = new() { Spacing = 8 };
     private readonly Grid _deletedFooter = new() { ColumnSpacing = 8, Padding = new Thickness(14, 8, 14, 8), Visibility = Visibility.Collapsed };
-    private readonly Button _undoDelete = Secondary(new Button { Content = "Undo", Height = 28, MinHeight = 28 });
+    private readonly Button _undoDelete = Secondary(new Button { Content = "Undo", MinHeight = 44 });
 
     private readonly StackPanel _manualPage = new() { Spacing = 16, Visibility = Visibility.Collapsed };
-    private readonly Button _backToSearch = Ghost(new Button { Content = "← Back to Search & Moments", MinHeight = 28, Visibility = Visibility.Collapsed });
+    private readonly Button _backToSearch = Ghost(new Button { Content = "← Back to Search & Moments", MinHeight = 44, Visibility = Visibility.Collapsed });
     private readonly TextBlock _groupTitle = SectionLabel("New group");
     private readonly ProgressBar _manualBusy = new() { IsIndeterminate = true, Width = 60, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
-    private readonly Button _undoEdit = Ghost(new Button { Content = "Undo edit", MinHeight = 28, Visibility = Visibility.Collapsed });
-    private readonly Button _deleteGroup = Ghost(new Button { Content = "Delete", MinHeight = 28, Visibility = Visibility.Collapsed });
+    private readonly Button _undoEdit = Ghost(new Button { Content = "Undo edit", MinHeight = 44, Visibility = Visibility.Collapsed });
+    private readonly Button _deleteGroup = Ghost(new Button { Content = "Delete", MinHeight = 44, Visibility = Visibility.Collapsed });
     private readonly TextBox _titleBox = new() { PlaceholderText = "Group name, e.g. Alex at bat", MaxLength = 200 };
     private readonly TextBox _goalBox = new() { PlaceholderText = "What should happen, e.g. Alex gets a hit", MaxLength = 500 };
     private readonly StackPanel _clipsSection = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _clipsHeader = SectionLabel("Clips · 0 of 0 chosen");
-    private readonly Button _chooseAll = Ghost(new Button { Content = "Choose all", MinHeight = 28 });
+    private readonly Button _chooseAll = Ghost(new Button { Content = "Choose all", MinHeight = 44 });
     private readonly StackPanel _clipRows = new() { Padding = new Thickness(14, 0, 14, 6) };
-    private readonly Button _save = Primary(new Button { Content = "Save group", Height = 28, MinHeight = 28, IsEnabled = false });
-    private readonly Button _score = Secondary(new Button { Content = "Score takes", Height = 28, MinHeight = 28, Visibility = Visibility.Collapsed });
-    private readonly Button _refreshScores = Ghost(new Button { Content = "Refresh scores", MinHeight = 28, Visibility = Visibility.Collapsed });
+    private readonly Button _save = Primary(new Button { Content = "Save group", MinHeight = 44, IsEnabled = false });
+    private readonly Button _score = Secondary(new Button { Content = "Score takes", MinHeight = 44, Visibility = Visibility.Collapsed });
+    private readonly Button _refreshScores = Ghost(new Button { Content = "Refresh scores", MinHeight = 44, Visibility = Visibility.Collapsed });
     private readonly TextBlock _editorNote = Meta("");
     private readonly StackPanel _jobBox = new() { Visibility = Visibility.Collapsed };
     private readonly StackPanel _recommendationBox = new();
@@ -309,7 +308,7 @@ internal sealed partial class TakesWorkbench
 
     private static Button AccentButton(string text, Brush tone, Brush wash)
     {
-        var button = Secondary(new Button { Content = text, Height = 28, MinHeight = 28 });
+        var button = Secondary(new Button { Content = text, MinHeight = 44 });
         button.Foreground = tone;
         button.BorderBrush = tone;
         button.Background = wash;
@@ -815,7 +814,7 @@ internal sealed partial class TakesWorkbench
             var check = new CheckBox
             {
                 Content = TextLine(name, 12, _text1, "MonoFontFamily"),
-                MinHeight = 28,
+                MinHeight = 44,
                 IsChecked = _chosen.Contains(hit.FileID),
             };
             ToolTipService.SetToolTip(check, hit.Path);
@@ -892,10 +891,10 @@ internal sealed partial class TakesWorkbench
         state.VerticalAlignment = VerticalAlignment.Center;
         var percent = TextLine("", 11.5, _text3, "MonoFontFamily");
         percent.VerticalAlignment = VerticalAlignment.Center;
-        var pause = Secondary(new Button { Content = "Pause", Height = 28, MinHeight = 28 });
+        var pause = Secondary(new Button { Content = "Pause", MinHeight = 44 });
         var resume = AccentButton("Resume", _gold, _goldWash);
-        var retry = Secondary(new Button { Content = "Retry", Height = 28, MinHeight = 28 });
-        var cancel = Ghost(new Button { Content = "Cancel", MinHeight = 28 });
+        var retry = Secondary(new Button { Content = "Retry", MinHeight = 44 });
+        var cancel = Ghost(new Button { Content = "Cancel", MinHeight = 44 });
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         controls.Children.Add(pause);
         controls.Children.Add(resume);
@@ -1046,11 +1045,11 @@ internal sealed partial class TakesWorkbench
         AutomationProperties.SetName(player, "Video player");
         var play = Primary(new Button
         {
-            Width = 36,
-            Height = 36,
-            MinHeight = 36,
+            Width = 44,
+            Height = 44,
+            MinHeight = 44,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(18),
+            CornerRadius = new CornerRadius(22),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Content = new FontIcon { Glyph = "", FontSize = 14 },
@@ -1146,7 +1145,7 @@ internal sealed partial class TakesWorkbench
         foreach (var outcome in TakeGroupsPolicy.Outcomes)
         {
             var on = selected == outcome;
-            var plain = new Button { Content = TakeGroupsPolicy.Label(outcome), Height = 28, MinHeight = 28, Padding = new Thickness(10, 0, 10, 0) };
+            var plain = new Button { Content = TakeGroupsPolicy.Label(outcome), MinHeight = 44, Padding = new Thickness(10, 0, 10, 0) };
             var button = on ? Primary(plain) : Secondary(plain);
             AutomationProperties.SetName(button, TakeGroupsPolicy.Spoken(outcome));
             if (on) AutomationProperties.SetItemStatus(button, "Selected");
@@ -1157,7 +1156,7 @@ internal sealed partial class TakesWorkbench
         }
         var prefer = take.Preferred
             ? AccentButton("★ Prefer", _gold, _goldWash)
-            : Secondary(new Button { Content = "☆ Prefer", Height = 28, MinHeight = 28 });
+            : Secondary(new Button { Content = "☆ Prefer", MinHeight = 44 });
         AutomationProperties.SetName(prefer, take.Preferred ? "Preferred" : "Prefer this take");
         if (take.Preferred) AutomationProperties.SetItemStatus(prefer, "Selected");
         var preferFeedback = TakeGroupsPolicy.PreferFeedback(eventID, take);
@@ -1166,9 +1165,9 @@ internal sealed partial class TakesWorkbench
         buttons.Children.Add(prefer);
         var undo = Ghost(new Button
         {
-            Width = 28,
-            Height = 28,
-            MinHeight = 28,
+            Width = 44,
+            Height = 44,
+            MinHeight = 44,
             Padding = new Thickness(0),
             Content = new FontIcon { Glyph = "", FontSize = 12 },
         });

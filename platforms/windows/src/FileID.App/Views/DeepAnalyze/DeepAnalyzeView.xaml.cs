@@ -219,7 +219,8 @@ public sealed partial class DeepAnalyzeView : UserControl
             using (var cmd = conn.CreateCommand())
             {
                 cmd.CommandText =
-                    "SELECT COUNT(*), COALESCE(SUM(CASE WHEN vlm_full_model IS $model THEN 0 ELSE 1 END), 0) "
+                    "SELECT COUNT(*), COALESCE(SUM(CASE WHEN vlm_full_model IS $model "
+                    + "AND length(trim(vlm_description, char(9,10,13,32))) > 0 THEN 0 ELSE 1 END), 0) "
                     + "FROM files WHERE kind IN ('image','video','pdf') AND failed = 0;";
                 cmd.Parameters.AddWithValue("$model", model);
                 using var reader = cmd.ExecuteReader();
@@ -604,10 +605,12 @@ public sealed partial class DeepAnalyzeView : UserControl
 
         AnalyzeAllButton.IsEnabled = blocker is null;
         var count = SkipExistingToggle.IsChecked == true ? _pendingTotal : _eligibleTotal;
-        AnalyzeAllText.Text = count > 0 && _countsModel == _activeModel
-            ? $"Describe {count:N0} file{(count == 1 ? "" : "s")}"
-            : "Describe files";
-        var tip = blocker ?? "Write a description and a suggested name for each file. You can stop at any time.";
+        var analyzeLabel = count > 0 && _countsModel == _activeModel
+            ? $"Start Deep Analyze · {count:N0} file{(count == 1 ? "" : "s")}"
+            : "Start Deep Analyze";
+        AnalyzeAllText.Text = analyzeLabel;
+        AutomationProperties.SetName(AnalyzeAllButton, analyzeLabel);
+        var tip = blocker ?? "Start Deep Analyze for eligible files. FileID writes a description and suggested name, and you can stop at any time.";
         ToolTipService.SetToolTip(AnalyzeAllButton, tip);
         AutomationProperties.SetHelpText(AnalyzeAllButton, tip);
 

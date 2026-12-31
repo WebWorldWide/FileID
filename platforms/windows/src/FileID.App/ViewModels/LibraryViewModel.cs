@@ -22,6 +22,8 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
     private readonly ReadStore _store;
     private readonly ClipSearchService _clip;
     private readonly DispatcherQueue _ui;
+    private readonly bool _favoritesOnly;
+    private readonly FavoritesStore _favorites;
 
     private CancellationTokenSource? _searchCts;
     /// <summary>Linked into every async IO call; cancelled by Dispose so a tab-swap-mid-scan unwinds all in-flight work BEFORE the view disposes the services those calls depend on.</summary>
@@ -39,11 +41,14 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
     private string? _errorMessage;
     private bool _disposed;
 
-    public LibraryViewModel(ReadStore store, ClipSearchService clip, DispatcherQueue ui)
+    public LibraryViewModel(ReadStore store, ClipSearchService clip, DispatcherQueue ui, bool favoritesOnly = false)
     {
         _store = store;
         _clip = clip;
         _ui = ui;
+        _favoritesOnly = favoritesOnly;
+        _favorites = FavoritesStore.Instance;
+        _favorites.Changed += OnFavoritesChanged;
         // This also covers the path where OpenAsync throws and the view's Loaded handler skips RefreshAsync (ErrorMessage would otherwise never be set).
         _store.PropertyChanged += OnServiceErrorChanged;
         _clip.PropertyChanged += OnServiceErrorChanged;
@@ -74,11 +79,21 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
         _searchCts = null;
         _store.PropertyChanged -= OnServiceErrorChanged;
         _clip.PropertyChanged -= OnServiceErrorChanged;
+        _favorites.Changed -= OnFavoritesChanged;
         Items.CollectionChanged -= OnItemsCollectionChanged;
         foreach (var t in Items) t.PropertyChanged -= OnTilePropertyChanged;
         _selected.Clear();
         try { _disposalCts.Dispose(); } catch { /* swallow */ }
     }
+
+    private void OnFavoritesChanged(object? sender, EventArgs e)
+        => _ui.TryEnqueue(() =>
+        {
+            if (_disposed) return;
+            foreach (var tile in Items)
+                tile.IsFavorite = _favorites.IsFavorite(tile.Id, tile.Path);
+            if (_favoritesOnly) ScheduleRefresh();
+        });
 
     public BatchObservableCollection<FileTile> Items { get; } = new();
 
@@ -334,7 +349,31 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
             bool pageable = false;
             bool headOnly = false;
             string? listedKind = null;
-            if (string.IsNullOrWhiteSpace(_query))
+            if (_favoritesOnly && string.IsNullOrWhiteSpace(_query))
+            {
+                var favorites = _favorites.Snapshot();
+                var favoriteRows = new List<FileRow>(favorites.Count);
+                foreach (var chunk in favorites.Chunk(300))
+                {
+                    token.ThrowIfCancellationRequested();
+                    var currentRows = await Task.Run(
+                        () => _store.RowsByIdsAsync(chunk.Select(entry => entry.FileId).ToArray(), token), token)
+                        .ConfigureAwait(false);
+                    var expectedPaths = chunk.ToDictionary(entry => entry.FileId, entry => entry.Path);
+                    foreach (var row in currentRows)
+                    {
+                        if (expectedPaths.TryGetValue(row.Id, out var expectedPath)
+                            && string.Equals(expectedPath, row.Path, StringComparison.OrdinalIgnoreCase)
+                            && (_kindFilter == "all" || string.Equals(row.Kind, _kindFilter, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            favoriteRows.Add(row);
+                        }
+                    }
+                }
+                rows = favoriteRows;
+                total = favoriteRows.Count;
+            }
+            else if (string.IsNullOrWhiteSpace(_query))
             {
                 // FileID.Sqlite's async methods run synchronously (the query runs inline on whatever thread acquires the gate).
                 listedKind = _kindFilter;
@@ -364,7 +403,9 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
                 {
                     continue;
                 }
-                filtered.Add(FileTile.From(r));
+                var tile = FileTile.From(r);
+                tile.IsFavorite = _favorites.IsFavorite(tile.Id, tile.Path);
+                if (!_favoritesOnly || tile.IsFavorite) filtered.Add(tile);
             }
 
             int loaded = rows.Count;
@@ -419,7 +460,9 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
                 {
                     continue;
                 }
-                filtered.Add(FileTile.From(hit.Row));
+            var tile = FileTile.From(hit.Row);
+            tile.IsFavorite = _favorites.IsFavorite(tile.Id, tile.Path);
+            if (!_favoritesOnly || tile.IsFavorite) filtered.Add(tile);
             }
             ApplyOnUi(filtered, myGen);
         }
@@ -467,7 +510,9 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
                 {
                     continue;
                 }
-                filtered.Add(FileTile.From(r));
+                var tile = FileTile.From(r);
+                tile.IsFavorite = _favorites.IsFavorite(tile.Id, tile.Path);
+                if (!_favoritesOnly || tile.IsFavorite) filtered.Add(tile);
             }
             ApplyOnUi(filtered, myGen);
         }
@@ -645,7 +690,12 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
             var rows = await Task.Run(() => _store.RecentAsync(PageSize, token, kind, offset), token).ConfigureAwait(false);
             if (_disposed || token.IsCancellationRequested) return;
             var page = new List<FileTile>(rows.Count);
-            foreach (var r in rows) page.Add(FileTile.From(r));
+            foreach (var r in rows)
+            {
+                var tile = FileTile.From(r);
+                tile.IsFavorite = _favorites.IsFavorite(tile.Id, tile.Path);
+                page.Add(tile);
+            }
             OnUi(() =>
             {
                 if (Interlocked.Read(ref _refreshGen) != gen || Volatile.Read(ref _loadedRows) != offset) return;
@@ -924,6 +974,7 @@ internal sealed class FileTile : INotifyPropertyChanged
         ProposedName = fresh.ProposedName;
         HasFaces = fresh.HasFaces;
         HasText = fresh.HasText;
+        IsFavorite = fresh.IsFavorite;
     }
 
     public string SizeDisplay => FormatSize(SizeBytes);
@@ -956,6 +1007,7 @@ internal sealed class FileTile : INotifyPropertyChanged
             if (DateDisplay.Length > 0) parts.Add(DateDisplay);
             if (HasFaces) parts.Add("contains faces");
             if (HasText) parts.Add("contains text");
+            if (IsFavorite) parts.Add("favorite");
             return string.Join(", ", parts);
         }
     }
@@ -984,6 +1036,23 @@ internal sealed class FileTile : INotifyPropertyChanged
     public bool ShowKindChip => Kind != "other";
 
     public bool HasChips => ShowKindChip || HasTags;
+
+    private bool _isFavorite;
+    public bool IsFavorite
+    {
+        get => _isFavorite;
+        set
+        {
+            if (_isFavorite == value) return;
+            _isFavorite = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsFavorite)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteGlyph)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteActionName)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AccessibleName)));
+        }
+    }
+    public string FavoriteGlyph => IsFavorite ? "\u2665" : "\u2661";
+    public string FavoriteActionName => IsFavorite ? $"Remove {FileName} from Favorites" : $"Save {FileName} to Favorites";
 
     private bool _isSelected;
     public bool IsSelected

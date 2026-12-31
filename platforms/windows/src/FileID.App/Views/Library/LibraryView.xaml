@@ -20,7 +20,7 @@
         <KeyboardAccelerator Key="Escape" Invoked="OnEscapeAccelerator" />
     </UserControl.KeyboardAccelerators>
 
-    <Grid Padding="26,20,26,20" RowSpacing="16">
+    <Grid Padding="24,12,24,16" RowSpacing="4">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -29,7 +29,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" ColumnSpacing="12">
+        <Grid x:Name="LibraryToolbar" Margin="0,0,0,8" Grid.Row="0" ColumnSpacing="8" SizeChanged="OnToolbarSizeChanged">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
@@ -37,18 +37,44 @@
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
+            <StackPanel x:Name="KindButtons" Orientation="Horizontal" Spacing="4"
+                        VerticalAlignment="Center" AutomationProperties.Name="File types">
+                <ToggleButton Content="All" Tag="0" MinHeight="40" MinWidth="44" Padding="12,4"
+                              CornerRadius="10" Click="OnKindButton" AutomationProperties.Name="All" />
+                <ToggleButton Content="Images" Tag="1" MinHeight="40" MinWidth="44" Padding="12,4"
+                              CornerRadius="10" Click="OnKindButton" AutomationProperties.Name="Images" />
+                <ToggleButton Content="Videos" Tag="2" MinHeight="40" MinWidth="44" Padding="12,4"
+                              CornerRadius="10" Click="OnKindButton" AutomationProperties.Name="Videos" />
+                <ToggleButton Content="Docs" Tag="3" MinHeight="40" MinWidth="44" Padding="12,4"
+                              CornerRadius="10" Click="OnKindButton" AutomationProperties.Name="Docs" />
+                <ToggleButton Content="PDFs" Tag="4" MinHeight="40" MinWidth="44" Padding="12,4"
+                              CornerRadius="10" Click="OnKindButton" AutomationProperties.Name="PDFs" />
+                <ToggleButton Content="Audio" Tag="5" MinHeight="40" MinWidth="44" Padding="12,4"
+                              CornerRadius="10" Click="OnKindButton" AutomationProperties.Name="Audio" />
+            </StackPanel>
 
-            <TextBox x:Name="SearchBox"
-                     Grid.Column="0"
-                     Height="36"
-                     PlaceholderText="Filter by name, tag, description or person"
-                     TextChanged="OnSearchChanged"
-                     AutomationProperties.Name="Search files"
-                     AutomationProperties.HelpText="Find files by name, tag, description, person or text inside them (Ctrl+F)"/>
-
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <Slider x:Name="ZoomSlider" Minimum="1" Maximum="4" StepFrequency="1" Value="2"
+                        Width="112" Margin="0,0,8,0" VerticalAlignment="Center"
+                        AutomationProperties.Name="Thumbnail size" ToolTipService.ToolTip="Thumbnail size"
+                        ValueChanged="OnZoomChanged" />
+                <Button x:Name="CycleSize" Width="40" Height="40" Padding="0" Visibility="Collapsed"
+                        Click="OnCycleSize" AutomationProperties.Name="Cycle thumbnail size"
+                        ToolTipService.ToolTip="Cycle thumbnail size">
+                    <FontIcon Glyph="&#xEB9F;" FontSize="16" />
+                </Button>
+                <ToggleButton x:Name="GridMode" Width="40" Height="40" Padding="0" IsChecked="True"
+                              Click="OnViewMode" AutomationProperties.Name="Grid view" ToolTipService.ToolTip="Grid view">
+                    <FontIcon Glyph="&#xE80A;" FontSize="16" />
+                </ToggleButton>
+                <ToggleButton x:Name="ListMode" Width="40" Height="40" Padding="0"
+                              Click="OnViewMode" AutomationProperties.Name="List view" ToolTipService.ToolTip="List view">
+                    <FontIcon Glyph="&#xEA37;" FontSize="16" />
+                </ToggleButton>
+            </StackPanel>
             <ComboBox x:Name="KindFilter"
-                      Grid.Column="1"
-                      Width="160"
+                      Grid.Column="0" Visibility="Collapsed"
+                      HorizontalAlignment="Left" MinHeight="40" MinWidth="120" MaxWidth="192"
                       SelectionChanged="OnKindChanged"
                       SelectedIndex="0"
                       AutomationProperties.Name="Filter by file kind">
@@ -62,13 +88,14 @@
 
             <TextBlock x:Name="ShownCountText"
                        Grid.Column="2"
+                       MaxWidth="132" TextTrimming="CharacterEllipsis"
                        VerticalAlignment="Center"
                        FontFamily="{StaticResource BodyFontFamily}"
-                       FontSize="12"
-                       Foreground="{ThemeResource Text3Brush}" />
+                       FontSize="13"
+                       Foreground="{ThemeResource Text2Brush}" />
 
             <Button x:Name="SelectAllButton"
-                    Grid.Column="3"
+                    Grid.Column="3" MinHeight="40"
                     Click="OnSelectAllClicked"
                     ToolTipService.ToolTip="Select all visible files (Ctrl+A)"
                     AutomationProperties.Name="Select all visible files"
@@ -80,7 +107,7 @@
             </Button>
 
             <Button x:Name="UndoButton"
-                    Grid.Column="4"
+                    Grid.Column="4" MinHeight="40"
                     Click="OnUndoLastClicked"
                     Visibility="Collapsed"
                     ToolTipService.ToolTip="Undo your last change on this page (Ctrl+Z)"
@@ -166,11 +193,11 @@
         <Grid Grid.Row="2"
               x:Name="SelectionBar"
               Visibility="Collapsed"
-              ColumnSpacing="10"
-              Padding="14,10"
+              ColumnSpacing="8"
+              Padding="12,8"
               CornerRadius="10"
-              Background="{ThemeResource AccentFillColorTertiaryBrush}"
-              BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+              Background="{ThemeResource PanelBrush}"
+              BorderBrush="{ThemeResource ControlBorderBrush}"
               BorderThickness="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -179,9 +206,10 @@
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <TextBlock Grid.Column="0"
-                       x:Name="SelectionCountText"
+                       x:Name="SelectionCountText" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MaxLines="1"
                        VerticalAlignment="Center"
                        Style="{StaticResource BodyStrongTextBlockStyle}" />
             <Button Grid.Column="1" x:Name="AskChatButton" Click="OnAskChatSelectedClicked"
@@ -200,7 +228,15 @@
                     <TextBlock Text="Tag…"/>
                 </StackPanel>
             </Button>
-            <Button Grid.Column="3" Click="OnRenameSelectedClicked"
+            <Button Grid.Column="3" Click="OnFavoriteSelectedClicked"
+                    ToolTipService.ToolTip="Save selected files to Favorites"
+                    AutomationProperties.Name="Save selected files to Favorites">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE006;" FontSize="13" />
+                    <TextBlock Text="Favorite" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="4" Click="OnRenameSelectedClicked"
                     ToolTipService.ToolTip="Rename the chosen files"
                     AutomationProperties.Name="Rename selected files">
                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -208,7 +244,7 @@
                     <TextBlock Text="Rename…"/>
                 </StackPanel>
             </Button>
-            <Button Grid.Column="4" Click="OnTrashSelectedClicked"
+            <Button Grid.Column="5" Click="OnTrashSelectedClicked"
                     ToolTipService.ToolTip="Move the chosen files to the Recycle Bin"
                     AutomationProperties.Name="Move selected files to the Recycle Bin">
                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -216,7 +252,7 @@
                     <TextBlock Text="Trash…"/>
                 </StackPanel>
             </Button>
-            <Button Grid.Column="5" Click="OnClearSelectionClicked"
+            <Button Grid.Column="6" Click="OnClearSelectionClicked"
                     Background="Transparent"
                     BorderThickness="0"
                     ToolTipService.ToolTip="Clear selection (Esc)"
@@ -245,8 +281,8 @@
                 <ItemsRepeater.Layout>
                     <UniformGridLayout MinItemWidth="180"
                                        MinItemHeight="248"
-                                       MinRowSpacing="12"
-                                       MinColumnSpacing="12"
+                                       MinRowSpacing="20"
+                                       MinColumnSpacing="16"
                                        ItemsStretch="Fill"/>
                 </ItemsRepeater.Layout>
 
@@ -255,9 +291,9 @@
                         <!-- Height = width + 68 (caption row), set from SizeChanged in OnTileSizeChanged so the image area is square. Binding to ActualWidth does not work: it is not an observable DP, so a OneWay bind reads 0 before layout and never re-fires. -->
                         <Grid x:Name="TileRoot"
                               CornerRadius="12"
-                              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                              BorderThickness="1"
-                              Padding="12"
+                              Background="Transparent"
+                              BorderThickness="0"
+                              Padding="0"
                               SizeChanged="OnTileSizeChanged"
                               Tag="{x:Bind Path}"
                               Tapped="OnTileTapped"
@@ -309,13 +345,17 @@
                                 </MenuFlyout>
                             </Grid.ContextFlyout>
                             <!-- Row 0 is the square image; row 1 is the caption, pinned at 68 DIP so long names or extra chips cannot grow the image area. -->
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="0" />
+                            </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="*"/>
                                 <RowDefinition Height="68"/>
                             </Grid.RowDefinitions>
                             <Border Grid.Row="0"
                                     Background="{ThemeResource SubtleFillColorTertiaryBrush}"
-                                    CornerRadius="8">
+                                    CornerRadius="10">
                                 <Grid>
                                     <!-- Shimmer until the thumbnail loads or fails; ThumbnailFailed swaps it for the broken-image placeholder. -->
                                     <motion:ShimmerView
@@ -335,7 +375,7 @@
                                 </Grid>
                             </Border>
                             <Border Grid.Row="0"
-                                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource ControlBorderBrush}"
                                     BorderThickness="3"
                                     CornerRadius="8"
                                     Visibility="{x:Bind IsSelected, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
@@ -343,12 +383,12 @@
                                       Glyph="&#xE73E;"
                                       FontSize="22"
                                       HorizontalAlignment="Right"
-                                      VerticalAlignment="Top"
-                                      Margin="0,4,4,0"
+                                      VerticalAlignment="Bottom"
+                                      Margin="0,0,8,8"
                                       Foreground="{ThemeResource AccentFillColorDefaultBrush}"
                                       Visibility="{x:Bind IsSelected, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                             <!-- Kind badge first so it reads left to right even when the face and OCR badges are absent. -->
-                            <StackPanel Grid.Row="0"
+                            <StackPanel x:Name="MediaBadges" Grid.Row="0"
                                         Orientation="Horizontal"
                                         Spacing="4"
                                         HorizontalAlignment="Left"
@@ -372,11 +412,30 @@
                                     <FontIcon Glyph="&#xE8C1;" FontSize="12" Foreground="{ThemeResource AiBrush}" />
                                 </Border>
                             </StackPanel>
+                            <Button Grid.Row="0"
+                                    Width="40"
+                                    Height="40"
+                                    MinWidth="40"
+                                    MinHeight="40"
+                                    Padding="0"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Top"
+                                    Margin="8"
+                                    Background="#CC080808"
+                                    Click="OnFavoriteClicked"
+                                    Tapped="OnFavoriteTapped"
+                                    ToolTipService.ToolTip="{x:Bind FavoriteActionName, Mode=OneWay}"
+                                    AutomationProperties.Name="{x:Bind FavoriteActionName, Mode=OneWay}"
+                                    AutomationProperties.HelpText="Saves or removes this file from Favorites">
+                                <FontIcon FontFamily="Segoe UI Symbol" Glyph="{x:Bind FavoriteGlyph, Mode=OneWay}"
+                                          FontSize="20"
+                                          Foreground="{ThemeResource GoldBrush}" />
+                            </Button>
                             <!-- Fixed 68 DIP; overflow is clipped by the row constraint. -->
-                            <StackPanel Grid.Row="1" Spacing="2" Margin="0,8,0,0"
+                            <StackPanel x:Name="TileCaption" Grid.Row="1" Spacing="2" Margin="0,8,0,0"
                                         VerticalAlignment="Top">
                                 <TextBlock Text="{x:Bind FileName}"
-                                           Style="{StaticResource BodyStrongTextBlockStyle}"
+                                           FontFamily="{StaticResource BodyFontFamily}" FontSize="15" FontWeight="Medium"
                                            TextTrimming="CharacterEllipsis"/>
                                 <!-- Gold proposal text; the ToolTip echoes it so truncated text stays discoverable. -->
                                 <TextBlock Text="{x:Bind ProposedName, Mode=OneWay}"

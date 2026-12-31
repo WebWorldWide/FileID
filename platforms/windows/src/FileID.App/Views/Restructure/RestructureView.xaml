@@ -82,7 +82,7 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Padding="26,16,26,20" RowSpacing="16">
+    <Grid Padding="24" RowSpacing="24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>

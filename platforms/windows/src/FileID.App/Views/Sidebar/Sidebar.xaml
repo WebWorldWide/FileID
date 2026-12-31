@@ -1,7 +1,7 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <!--
-    Sidebar — composition root (232 DIP). Hosts:
-      • SidebarTabList           (Browse / Analyze / Act switcher + page rows)
+Sidebar — composition root (264 DIP at desktop size). Hosts:
+      • SidebarTabList           (always-visible grouped page rows)
       • SidebarEngineStatus      (only while the engine is starting / crashed)
       • SidebarQueueList         (pending jobs, hidden when empty)
       • SidebarProcessingControl (the radius-l scan card: title, bar, steps,
@@ -17,29 +17,48 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid Background="{StaticResource SidebarSurfaceBrush}">
+    <Grid Background="{ThemeResource SidebarSurfaceBrush}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="76" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <ScrollViewer Grid.Row="0"
-                      Padding="0,12,0,10"
+        <StackPanel Grid.Row="0"
+                    Orientation="Horizontal"
+                    Spacing="12"
+                    Padding="24,0,16,0"
+                    VerticalAlignment="Center">
+            <Image Source="ms-appx:///Assets/Logo/FileID-96.png"
+                   Width="40"
+                   Height="40"
+                   Stretch="Uniform"
+                   IsHitTestVisible="False"
+                   AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="FileID"
+                       FontFamily="{StaticResource DisplayFontFamily}"
+                       FontSize="30"
+                       Foreground="{ThemeResource Text1Brush}"
+                       VerticalAlignment="Center" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1"
+                      Padding="0,16,0,12"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
                       ZoomMode="Disabled">
             <local:SidebarTabList />
         </ScrollViewer>
 
-        <local:SidebarEngineStatus Grid.Row="1" Margin="12,0,12,10" />
+        <local:SidebarEngineStatus Grid.Row="2" Margin="16,0,16,10" />
 
-        <local:SidebarQueueList Grid.Row="2" Margin="14,0,14,10" />
+        <local:SidebarQueueList Grid.Row="3" Margin="16,0,16,10" />
 
-        <Border Grid.Row="3"
-                Margin="10"
-                Padding="12"
+        <Border Grid.Row="4"
+                Margin="12,0,12,12"
+                Padding="14"
                 CornerRadius="{StaticResource CornerRadiusL}"
                 Background="{StaticResource ScanCardBrush}"
                 BorderBrush="{ThemeResource HairlineBrush}"

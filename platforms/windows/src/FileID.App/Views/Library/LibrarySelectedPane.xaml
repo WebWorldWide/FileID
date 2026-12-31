@@ -12,7 +12,7 @@
     <Grid Background="#590B0B0C">
         <ScrollViewer VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Padding="16" Spacing="14">
+            <StackPanel Padding="18" Spacing="16">
                 <Grid>
                     <TextBlock Text="SELECTED"
                                Style="{StaticResource ShellSectionLabelStyle}"
@@ -33,7 +33,7 @@
                 </Grid>
 
                 <Grid x:Name="PreviewFrame"
-                      Height="167"
+                      Height="180"
                       CornerRadius="{StaticResource CornerRadiusM}"
                       Background="#59000000"
                       BorderBrush="{ThemeResource HairlineBrush}"

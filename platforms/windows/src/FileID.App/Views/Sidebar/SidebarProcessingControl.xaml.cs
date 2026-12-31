@@ -289,7 +289,6 @@ public sealed partial class SidebarProcessingControl : UserControl
         bool showLog = false;
         bool retry = false;
         bool nextStep = false;
-        bool celebrate = false;
         var controls = CardControls.Start;
 
         if (!vm.HasFolder)
@@ -384,7 +383,7 @@ public sealed partial class SidebarProcessingControl : UserControl
             sub = $"{captionsDone.Processed:N0} files described";
             fraction = 1;
             bar = _doneBar;
-            accent = _delight;
+            accent = _text1;
             controls = CardControls.Rescan;
         }
         else if (isCancelled && prog is not null)
@@ -405,8 +404,7 @@ public sealed partial class SidebarProcessingControl : UserControl
             sub = $"{done:N0} files ready to browse";
             fraction = 1;
             bar = _doneBar;
-            accent = _delight;
-            celebrate = true;
+            accent = _text1;
             controls = CardControls.Rescan;
             nextStep = !captionsRunning && !facesRunning && (captionsDone?.Processed ?? 0) == 0 && done > 0;
         }
@@ -416,8 +414,7 @@ public sealed partial class SidebarProcessingControl : UserControl
             sub = $"{_catalogFiles:N0} files ready to browse";
             fraction = 1;
             bar = _doneBar;
-            accent = _delight;
-            celebrate = true;
+            accent = _text1;
             controls = CardControls.Rescan;
             nextStep = (captionsDone?.Processed ?? 0) == 0;
         }
@@ -442,7 +439,7 @@ public sealed partial class SidebarProcessingControl : UserControl
         }
 
         CardTitleText.Text = title;
-        CardTitleText.Foreground = danger ? FailedTextBrush : celebrate ? _delight : _text1;
+        CardTitleText.Foreground = danger ? FailedTextBrush : _text1;
         IdleStatusText.Text = sub;
         IdleStatusText.Foreground = danger ? FailedTextBrush : _idleStatusDefaultBrush;
 

@@ -8,8 +8,8 @@ namespace FileID.Views.Workbenches;
 
 internal sealed partial class TakesWorkbench
 {
-    private readonly TextBox _rankGoalBox = new() { PlaceholderText = TakeReviewPolicy.GoalPlaceholder, MaxLength = 500, MinHeight = 28 };
-    private readonly Button _goalRank = Secondary(new Button { Content = "Rank with AI", Height = 28, MinHeight = 28, IsEnabled = false });
+    private readonly TextBox _rankGoalBox = new() { PlaceholderText = TakeReviewPolicy.GoalPlaceholder, MaxLength = 500, MinHeight = 44 };
+    private readonly Button _goalRank = Secondary(new Button { Content = "Rank with AI", MinHeight = 44, IsEnabled = false });
     private readonly ProgressBar _goalBar = new() { IsIndeterminate = true, Width = 60, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
     private readonly TextBlock _goalSummary = Meta(TakeReviewPolicy.GoalIdleHint);
     private StackPanel? _goalPanel;

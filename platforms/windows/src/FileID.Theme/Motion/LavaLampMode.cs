@@ -1,22 +1,24 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 
 namespace FileID.Theme.Motion;
 
-/// <summary>Settings ▸ Appearance ▸ Lava lamp. Off freezes the wax in its static glow, as on macOS.</summary>
+public enum LampIntensity { Full, Calm, Off }
+
+/// <summary>Only the app settings adapter changes the requested intensity.</summary>
 public sealed class LavaLampMode : INotifyPropertyChanged
 {
     public static LavaLampMode Instance { get; } = new();
 
-    private bool _isOff;
+    private LampIntensity _intensity;
 
-    public bool IsOff
+    public LampIntensity Intensity
     {
-        get => _isOff;
+        get => _intensity;
         set
         {
-            if (_isOff == value) return;
-            _isOff = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsOff)));
+            if (_intensity == value) return;
+            _intensity = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Intensity)));
         }
     }
 

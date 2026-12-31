@@ -6,7 +6,12 @@ internal static class AppearanceApplier
 {
     public static void Apply(AppSettings settings)
     {
-        LavaLampMode.Instance.IsOff = !settings.BackgroundMotionOn;
+        LavaLampMode.Instance.Intensity = settings.LavaMode switch
+        {
+            AppSettings.LavaModeCalm => LampIntensity.Calm,
+            AppSettings.LavaModeOff => LampIntensity.Off,
+            _ => LampIntensity.Full,
+        };
         TextScaler.Instance.Size = settings.TextSize;
     }
 }

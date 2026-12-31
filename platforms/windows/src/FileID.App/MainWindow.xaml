@@ -12,9 +12,9 @@
     Title="FileID"
     mc:Ignorable="d">
 
-    <Grid x:Name="RootLayout">
+    <Grid x:Name="RootLayout" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="48" />
+            <RowDefinition Height="64" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -25,7 +25,7 @@
              TitleBar holds the controls, and MainWindow registers their rects as passthrough regions. -->
         <Grid x:Name="AppTitleBar"
               Grid.Row="0"
-              Background="{StaticResource TitleBarBrush}"
+              Background="{ThemeResource TitleBarBrush}"
               BorderBrush="{ThemeResource HairlineBrush}"
               BorderThickness="0,0,0,1" />
 
@@ -38,9 +38,9 @@
               Drop="OnDrop">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="SidebarColumn"
-                                  Width="232"
-                                  MinWidth="232"
-                                  MaxWidth="232" />
+                                  Width="264"
+                                  MinWidth="264"
+                                  MaxWidth="264" />
                 <ColumnDefinition Width="1" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
@@ -52,7 +52,7 @@
 
             <Grid x:Name="DetailHost"
                   Grid.Column="2"
-                  Background="{StaticResource PageSurfaceBrush}">
+                  Background="{ThemeResource PageSurfaceBrush}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -65,7 +65,7 @@
         <!-- WelcomeSheet host, confined to Row 1 so the title bar stays draggable. A ContentDialog's smoke layer would cover it. -->
         <Grid x:Name="WelcomeOverlay"
               Grid.Row="1"
-              Background="#CC0D0D14"
+              Background="#BB080808"
               Visibility="Collapsed">
             <Border MaxWidth="720"
                     MinWidth="580"
@@ -82,7 +82,7 @@
         <!-- Visible only while a drag is in flight. -->
         <Grid x:Name="DragOverlay"
               Grid.RowSpan="2"
-              Background="#990D0D14"
+              Background="#B3080808"
               Visibility="Collapsed"
               IsHitTestVisible="False">
             <Border Padding="40,32"

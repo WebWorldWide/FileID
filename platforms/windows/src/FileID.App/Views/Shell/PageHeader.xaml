@@ -12,19 +12,20 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid Padding="26,18,26,14"
-          ColumnSpacing="16"
+    <Grid Padding="24,20,24,12"
+          ColumnSpacing="24"
           BorderBrush="{ThemeResource HairlineBrush}"
           BorderThickness="0,0,0,1">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <StackPanel Grid.Column="0" Spacing="7">
+        <StackPanel Grid.Column="0" Spacing="4">
             <TextBlock x:Name="CrumbText"
                        Style="{StaticResource ShellSectionLabelStyle}" />
             <TextBlock x:Name="PageTitleText"
                        Style="{StaticResource PageTitleTextStyle}"
+                       TextWrapping="Wrap"
                        AutomationProperties.HeadingLevel="Level1" />
         </StackPanel>
         <TextBlock x:Name="PageMetaText"
@@ -32,6 +33,8 @@
                    Style="{StaticResource ShellMetaTextStyle}"
                    Foreground="{ThemeResource Text2Brush}"
                    VerticalAlignment="Bottom"
-                   Margin="0,0,0,6" />
+                   Margin="0,0,0,8"
+                   TextWrapping="Wrap"
+                   TextAlignment="Right" />
     </Grid>
 </UserControl>

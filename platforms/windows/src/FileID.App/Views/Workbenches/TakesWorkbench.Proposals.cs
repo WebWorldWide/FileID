@@ -30,14 +30,14 @@ internal sealed partial class TakesWorkbench
     private readonly Brush _info = ThemeHelper.GetBrushSafe("InfoBrush");
     private readonly Brush _infoWash = new SolidColorBrush(Color.FromArgb(0x1F, 0xA0, 0xE2, 0xEA));
     private readonly TextBlock _proposalHeader = SectionLabel("Related tries · 0");
-    private readonly Button _findRelatedTries = Secondary(new Button { Content = "Find related tries", Height = 28, MinHeight = 28 });
+    private readonly Button _findRelatedTries = Secondary(new Button { Content = "Find related tries", MinHeight = 44 });
     private readonly StackPanel _groupingJobBox = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(8, 0, 8, 6) };
     private readonly TextBlock _proposalsEmpty = Meta("");
     private readonly ListView _proposalList = new() { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 300, Padding = new Thickness(0, 4, 0, 4) };
     private readonly Border _relationPill = new() { Padding = new Thickness(6, 2, 6, 2), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed };
     private readonly TextBlock _relationText = new() { FontSize = 10.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     private readonly TextBlock _reviewIntro = Meta("");
-    private readonly Button _saveAsGroup = Secondary(new Button { Content = "Save as group", Height = 28, MinHeight = 28 });
+    private readonly Button _saveAsGroup = Secondary(new Button { Content = "Save as group", MinHeight = 44 });
 
     private StackPanel BuildProposalPane()
     {

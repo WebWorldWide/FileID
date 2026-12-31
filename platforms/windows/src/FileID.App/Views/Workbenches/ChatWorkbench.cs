@@ -10,13 +10,12 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Windows.UI;
 
 namespace FileID.Views.Workbenches;
 
 internal sealed partial class ChatWorkbench : WorkbenchPanel
 {
-    private readonly TextBox _input = new() { PlaceholderText = "Ask about your files (up to 2,000 characters)", MaxLength = 2000, MinWidth = 400 };
+    private readonly TextBox _input = new() { PlaceholderText = "Ask about your files (up to 2,000 characters)", MaxLength = 2000, MinWidth = 0 };
     private readonly CheckBox _useModel = new() { Content = "Written answers from local AI (not available on Windows yet)", IsChecked = false, IsEnabled = ChatFrontendPolicy.SupportsModelGeneration };
     private readonly StackPanel _messageList = new() { Spacing = 20, Padding = new Thickness(0, 4, 12, 4) };
     private readonly StackPanel _actionsHost = new() { Spacing = 10, Margin = new Thickness(12, 20, 12, 4), Visibility = Visibility.Collapsed };
@@ -35,11 +34,11 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
     private readonly Brush _text2 = ThemeHelper.GetBrushSafe("Text2Brush");
     private readonly Brush _text3 = ThemeHelper.GetBrushSafe("Text3Brush");
     private readonly Brush _hairlineStrong = ThemeHelper.GetBrushSafe("HairlineStrongBrush");
-    private readonly Brush _goldRail = new SolidColorBrush(Color.FromArgb(0x80, 0xFF, 0xCC, 0x00));
-    private readonly Brush _aiRail = new SolidColorBrush(Color.FromArgb(0x80, 0xB1, 0x9B, 0xCE));
-    private readonly Brush _chipFill = new SolidColorBrush(Color.FromArgb(0x0A, 0xFF, 0xFF, 0xFF));
-    private readonly Brush _chipActiveFill = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xCC, 0x00));
-    private readonly Brush _chipActiveStroke = new SolidColorBrush(Color.FromArgb(0x80, 0xFF, 0xCC, 0x00));
+    private readonly Brush _goldRail = ThemeHelper.GetBrushSafe("GoldSelectedStrokeBrush");
+    private readonly Brush _aiRail = ThemeHelper.GetBrushSafe("GoldSelectedStrokeBrush");
+    private readonly Brush _chipFill = ThemeHelper.GetBrushSafe("WhiteSubtleFillBrush");
+    private readonly Brush _chipActiveFill = ThemeHelper.GetBrushSafe("GoldSelectedBackgroundBrush");
+    private readonly Brush _chipActiveStroke = ThemeHelper.GetBrushSafe("GoldSelectedStrokeBrush");
     private readonly EvidencePanel _evidence;
     private readonly ChatRequestState _request = new();
     private readonly ChatPresentationRevision _presentation = new();
@@ -52,7 +51,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
     private readonly StackPanel _empty = new() { Spacing = 12, Padding = new Thickness(0, 8, 0, 8) };
     private static readonly string[] Suggestions = { "Find birthday gift opening", "How many videos are from last month?", "How much space do duplicates use?", "Organize my Downloads" };
 
-    public ChatWorkbench() : base("FileID Chat")
+    public ChatWorkbench() : base("Chat")
     {
         _evidence = new EvidencePanel(message => Status.Text = message);
         var lookingIn = new StackPanel { Spacing = 6 };
@@ -65,6 +64,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _clear = Ghost(ActionButton("Clear", ClearAsync));
+        _clear.MinHeight = 44;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_clear, "Delete conversation");
         Grid.SetColumn(_clear, 1);
         header.Children.Add(lookingIn);
@@ -78,7 +78,8 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         _messageScroll = new ScrollViewer
         {
             Content = conversation,
-            Height = 420,
+            MinHeight = 260,
+            MaxHeight = 600,
             MaxWidth = 760,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -98,8 +99,9 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         _busy.Children.Add(busyText);
         Inputs.Children.Add(_busy);
         _input.AcceptsReturn = false;
-        _input.MinHeight = 30;
+        _input.MinHeight = 44;
         _send = Primary(ActionButton("Send", SendAsync));
+        _send.MinHeight = 44;
         var send = _send;
         _input.KeyDown += (_, e) => DebugLog.SafeRun("ChatWorkbench.ReturnSends", () =>
         {
@@ -204,11 +206,17 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
     }
     private void BuildEmptyState()
     {
-        var title = new TextBlock { Text = "Ask your library.", FontSize = 34, Foreground = ThemeHelper.GetBrushSafe("Text1Brush") };
+        var title = new TextBlock
+        {
+            Text = "Ask your library.",
+            FontSize = 46,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = ThemeHelper.GetBrushSafe("Text1Brush"),
+        };
         var body = new TextBlock
         {
             Text = "Ask about files, people and moments in this library, or ask FileID to do something. Answers list the files they come from, and anything that moves, renames or deletes files waits for your OK.",
-            FontSize = 13.5,
+            FontSize = 16,
             TextWrapping = TextWrapping.Wrap,
             MaxWidth = 560,
             HorizontalAlignment = HorizontalAlignment.Left,
@@ -239,7 +247,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
             var button = Secondary(new Button
             {
                 Content = row,
-                Height = 34,
+                MinHeight = 44,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
             });
@@ -413,7 +421,9 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
             return;
         }
         if (action != "history") _presentation.Invalidate();
-        Status.Text = ChatFrontendPolicy.StatusLine(response);
+        Status.Text = action == "history" && response.Status == "completed"
+            ? "Conversation history is stored on this device."
+            : ChatFrontendPolicy.StatusLine(response);
         Render(response, action);
         if (action == "send") NarrowScope(response);
         if (action == "send" && !WorkbenchRequests.IsChatBusy(response.Status)) _sendObservation?.Cancel();
@@ -546,7 +556,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         var chip = Ghost(new Button
         {
             Content = content,
-            MinHeight = 24,
+            MinHeight = 44,
             MaxWidth = 280,
             Padding = new Thickness(8, 2, 8, 2),
             CornerRadius = new CornerRadius(6),

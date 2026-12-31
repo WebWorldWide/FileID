@@ -182,7 +182,11 @@ public sealed partial class SidebarPipelineProgress : UserControl
             _segments[i].Background = i == stage ? accent : i < stage ? _doneBrush : _pendingBrush;
         }
 
-        StepText.Text = text;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, $"Pipeline, {text}");
+        StepText.Text = phase is ScanPhase.Cancelled or ScanPhase.Failed
+            ? "Scan incomplete"
+            : captionsRunning ? "Deep Analyze in progress"
+            : stage == PipelineSteps.Done ? text
+            : stage == 0 ? "Scan · Finding files" : $"Analyze · {PipelineSteps.Labels[stage]}";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, StepText.Text);
     }
 }

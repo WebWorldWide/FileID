@@ -97,7 +97,17 @@ public sealed partial class TitleBar : UserControl
     }
 
     private void OnInteractiveSizeChanged(object sender, SizeChangedEventArgs e)
-        => InteractiveLayoutChanged?.Invoke(this, EventArgs.Empty);
+    {
+        if (ReferenceEquals(sender, Root))
+        {
+            bool compact = e.NewSize.Width < 1008;
+            Root.ColumnSpacing = compact ? 8 : 16;
+            FolderNameText.MaxWidth = compact ? 104 : 180;
+            ActivityButton.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            SearchHint.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        }
+        InteractiveLayoutChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private void OnFolderPanelDismissRequested(object? sender, EventArgs e)
         => DebugLog.SafeRun("TitleBar.OnFolderPanelDismissRequested", () => FolderFlyout.Hide());
@@ -117,6 +127,7 @@ public sealed partial class TitleBar : UserControl
                 case nameof(AppViewModel.LibraryRoots):
                     DispatcherQueue.TryEnqueue(SyncFolder);
                     break;
+                case nameof(AppViewModel.GalleryQuery):
                 case nameof(AppViewModel.ActiveTab):
                     DispatcherQueue.TryEnqueue(SyncPageButtons);
                     break;
@@ -156,6 +167,7 @@ public sealed partial class TitleBar : UserControl
     private void SyncSidebarToggle()
     {
         var visible = AppViewModel.Instance.SidebarVisible;
+        CompactLogo.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
         var label = visible ? "Hide sidebar" : "Show sidebar";
         SidebarToggleGlyph.Foreground = visible ? _text2 : _gold;
         ToolTipService.SetToolTip(SidebarToggleButton, $"{label} (Ctrl+Shift+S)");
@@ -164,6 +176,7 @@ public sealed partial class TitleBar : UserControl
 
     private void SyncFolder()
     {
+        SyncPageButtons();
         var vm = AppViewModel.Instance;
         var title = LibraryScope.Title(vm.Scope, vm.LibraryRoots, vm.HasFolder ? vm.FolderDisplay ?? vm.FolderPath : null);
         var changed = FolderNameText.Text != title;
@@ -181,8 +194,19 @@ public sealed partial class TitleBar : UserControl
         }
     }
 
+    private static bool SearchGallery => AppViewModel.Instance.HasFolder
+        && AppViewModel.Instance.ActiveTab.Id is "library" or "favorites";
+
     private void SyncPageButtons()
     {
+        var vm = AppViewModel.Instance;
+        var label = SearchGallery
+            ? vm.ActiveTab.Id == "favorites" ? "Search favorites" : "Search your library"
+            : "Search or ask";
+        SearchBox.PlaceholderText = label;
+        AutomationProperties.SetName(SearchBox, label);
+        var query = SearchGallery ? vm.GalleryQuery : string.Empty;
+        if (SearchBox.Text != query) SearchBox.Text = query;
         var id = AppViewModel.Instance.ActiveTab.Id;
         StylePageButton(ChatButton, id == SidebarTab.Chat.Id);
         StylePageButton(SettingsButton, id == SidebarTab.Settings.Id);
@@ -242,6 +266,7 @@ public sealed partial class TitleBar : UserControl
         var idle = label == "Idle";
         ActivityDot.Fill = color;
         ActivityLabel.Text = label;
+        ActivityBar.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
         ActivityBar.Foreground = bar;
         SetBar(ActivityBar, fraction);
         ActivityPercent.Visibility = !idle && fraction is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -399,14 +424,32 @@ public sealed partial class TitleBar : UserControl
     private void OnSearchGotFocus(object sender, RoutedEventArgs e)
         => DebugLog.SafeRun(nameof(OnSearchGotFocus), () =>
         {
+            SearchField.BorderBrush = ThemeHelper.GetBrushSafe("FocusRingBrush");
+            if (SearchGallery) return;
             RefreshSuggestions();
             SearchBox.IsSuggestionListOpen = _suggestions.Count > 0;
         });
+
+    private void OnSearchLostFocus(object sender, RoutedEventArgs e)
+        => SearchField.BorderBrush = _controlBorder;
+
+    private void OnSearchKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (!SearchGallery || e.Key != Windows.System.VirtualKey.Escape || SearchBox.Text.Length == 0) return;
+        AppViewModel.Instance.GalleryQuery = SearchBox.Text = string.Empty;
+        e.Handled = true;
+    }
 
     private void OnSearchTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
         => DebugLog.SafeRun(nameof(OnSearchTextChanged), () =>
         {
             if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+            if (SearchGallery)
+            {
+                AppViewModel.Instance.GalleryQuery = sender.Text;
+                sender.IsSuggestionListOpen = false;
+                return;
+            }
             RefreshSuggestions();
             sender.IsSuggestionListOpen = _suggestions.Count > 0;
         });
@@ -414,6 +457,12 @@ public sealed partial class TitleBar : UserControl
     private void OnSearchQuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
         => DebugLog.SafeRun(nameof(OnSearchQuerySubmitted), () =>
         {
+            if (SearchGallery)
+            {
+                AppViewModel.Instance.GalleryQuery = sender.Text;
+                sender.IsSuggestionListOpen = false;
+                return;
+            }
             if (_suggestions.Count == 0) RefreshSuggestions();
             var item = (args.ChosenSuggestion as FrameworkElement)?.Tag as SearchItem
                 ?? (_suggestions.Count > 0 ? _suggestions[0] : null);

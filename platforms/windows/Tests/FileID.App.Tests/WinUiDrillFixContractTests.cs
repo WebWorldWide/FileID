@@ -175,13 +175,14 @@ public sealed class WinUiDrillFixContractTests
     }
 
     [Fact]
-    public void LavaLamp_StartsWithTheWaxCentredSoAnOffLampShowsTheStaticGlow()
+    public void LavaLamp_OffRemovesTheEffectAndReducedMotionKeepsStaticLight()
     {
         var lamp = File.ReadAllText(Path.Combine(RepoRoot, "platforms", "windows", "src", "FileID.Theme", "Motion", "LavaLampBackground.cs"));
-        var build = lamp.IndexOf("private void BuildVisualTree()", StringComparison.Ordinal);
-        var center = lamp.IndexOf("CenterVisual(_goldVisual, _root.Size);", build, StringComparison.Ordinal);
-        var insert = lamp.IndexOf("_root.Children.InsertAtTop(_goldVisual);", build, StringComparison.Ordinal);
-        Assert.True(build >= 0 && center > build && insert > center);
+        Assert.Contains("root.Children.RemoveAll()", lamp, StringComparison.Ordinal);
+        Assert.Contains("solid || mode == LampIntensity.Off", lamp, StringComparison.Ordinal);
+        Assert.Contains("if (!ReducedMotion.Instance.IsReduced) Animate(", lamp, StringComparison.Ordinal);
+        Assert.Contains("LampIntensity.Calm", lamp, StringComparison.Ordinal);
+        Assert.Contains("Tag=\"calm\"", App("Views", "Settings", "SettingsView.xaml"), StringComparison.Ordinal);
     }
 
     [Fact]

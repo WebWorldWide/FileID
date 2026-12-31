@@ -544,6 +544,14 @@ internal sealed class NameStyleCard : UserControl
                 "renameFiles", () => engine.RenameFilesAsync(entries), TimeSpan.FromSeconds(30 + entries.Count / 4.0));
             var confirmed = BulkActionResultTruth.ConfirmedSuccessfulFileIds(result, entries.Select(e => e.FileId));
             var inverse = NameStylePolicy.UndoEntries(rows, entries, confirmed);
+            var rowsById = rows.GroupBy(row => row.FileId).ToDictionary(group => group.Key, group => group.First());
+            foreach (var entry in entries.Where(entry => confirmed.Contains(entry.FileId)))
+            {
+                if (!rowsById.TryGetValue(entry.FileId, out var row)) continue;
+                var renamedPath = Path.Combine(Path.GetDirectoryName(row.Path) ?? string.Empty, entry.NewName);
+                try { FavoritesStore.Instance.UpdatePath(entry.FileId, row.Path, renamedPath); }
+                catch (Exception ex) { DebugLog.Warn("Name style favorites update failed: " + ex.Message); }
+            }
             IReadOnlyList<CatalogNameEdit> edits = naming.Learn ? NameStylePolicy.Edits(rows, confirmed) : [];
             var dispatcher = DispatcherQueue;
             if (inverse.Count > 0)
@@ -556,6 +564,14 @@ internal sealed class NameStyleCard : UserControl
                             "renameFiles", () => engine.RenameFilesAsync(inverse), TimeSpan.FromSeconds(30 + inverse.Count / 4.0)).ConfigureAwait(false);
                         if (back.Action != "renameFiles") return false;
                         var putBack = BulkActionResultTruth.ConfirmedSuccessfulFileIds(back, inverse.Select(e => e.FileId));
+                        foreach (var entry in inverse.Where(entry => putBack.Contains(entry.FileId)))
+                        {
+                            if (!rowsById.TryGetValue(entry.FileId, out var row)) continue;
+                            var renamedPath = Path.Combine(Path.GetDirectoryName(row.Path) ?? string.Empty,
+                                entries.First(original => original.FileId == entry.FileId).NewName);
+                            try { FavoritesStore.Instance.UpdatePath(entry.FileId, renamedPath, row.Path); }
+                            catch (Exception ex) { DebugLog.Warn("Name style undo favorites update failed: " + ex.Message); }
+                        }
                         await UnlearnAsync(engine, dispatcher, edits, putBack).ConfigureAwait(false);
                         return BulkActionResultTruth.ConfirmsExactSuccess(back, inverse.Select(e => e.FileId).ToArray());
                     }

@@ -10,7 +10,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid Padding="32,32,32,24" RowSpacing="20">
+    <Grid Padding="24" RowSpacing="24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -334,10 +334,10 @@
                             Style="{StaticResource AccentButtonStyle}"
                             VerticalAlignment="Center"
                             ToolTipService.ToolTip="Start writing a description and a suggested name for every file. Progress shows on the Describe Files page."
-                            AutomationProperties.Name="Describe files"
+                            AutomationProperties.Name="Open Deep Analyze"
                             AutomationProperties.HelpText="Start writing a description and a suggested name for every file. Progress shows on the Describe Files page.">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Text="Describe files" />
+                            <TextBlock Text="Open Deep Analyze" />
                             <FontIcon FontSize="12" Glyph="&#xE72A;" />
                         </StackPanel>
                     </Button>

@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
-using Windows.UI;
 
 namespace FileID.Views.Workbenches;
 
@@ -17,8 +16,8 @@ internal sealed partial class ChatWorkbench
     private readonly TextBlock _selectionNote = Meta("");
     private readonly HashSet<long> _chosen = new();
     private readonly List<ToggleButton> _selectionTiles = new();
-    private readonly Brush _scopeFill = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xCC, 0x00));
-    private readonly Brush _badgeFill = new SolidColorBrush(Color.FromArgb(0x73, 0x00, 0x00, 0x00));
+    private readonly Brush _scopeFill = ThemeHelper.GetBrushSafe("GoldSelectedBackgroundBrush");
+    private readonly Brush _badgeFill = ThemeHelper.GetBrushSafe("PageSurfaceBrush");
     private IReadOnlyList<CatalogHit> _selectionHits = Array.Empty<CatalogHit>();
     private string? _scopedRequestID;
     private string _lastQuestion = "";
@@ -92,12 +91,12 @@ internal sealed partial class ChatWorkbench
         _selectionThumbs = ThumbnailService.Shared;
         AddSelectionRow("Matches", "yes", _gold, hits);
         AddSelectionRow("Not sure", "unsure", _ai, hits);
-        _askSelection = Secondary(new Button { Content = "Ask about these", Height = 28, MinHeight = 28 });
+        _askSelection = Secondary(new Button { Content = "Ask about these", MinHeight = 44 });
         ToolTipService.SetToolTip(_askSelection, "Ask the next question about only these files");
         _askSelection.Click += (_, _) => DebugLog.SafeRun("ChatWorkbench.AskSelection", AskAboutChosen);
-        _groupSelection = Secondary(new Button { Content = "Make a group", Height = 28, MinHeight = 28 });
+        _groupSelection = Secondary(new Button { Content = "Make a group", MinHeight = 44 });
         _groupSelection.Click += (_, _) => Run(MakeGroupAsync);
-        _allSelection = Ghost(new Button { Content = "Select all", Height = 28, MinHeight = 28 });
+        _allSelection = Ghost(new Button { Content = "Select all", MinHeight = 44 });
         _allSelection.Click += (_, _) => DebugLog.SafeRun("ChatWorkbench.SelectAllResults", ToggleAllResults);
         _selectionHost.Children.Add(Row(_askSelection, _groupSelection, _allSelection));
         _selectionHost.Children.Add(_selectionNote);

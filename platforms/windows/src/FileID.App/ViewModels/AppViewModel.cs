@@ -59,7 +59,15 @@ internal sealed class AppViewModel : INotifyPropertyChanged
     }
 
     private string? _pendingChatDraft;
-    private string? _pendingLibraryQuery;
+    private string _galleryQuery = string.Empty;
+    public string GalleryQuery
+    {
+        get => _galleryQuery;
+        set
+        {
+            if (Set(ref _galleryQuery, value)) LibraryQueryRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     public event EventHandler? ChatDraftRequested;
 
@@ -74,9 +82,8 @@ internal sealed class AppViewModel : INotifyPropertyChanged
 
     public void RequestLibraryQuery(string query)
     {
-        _pendingLibraryQuery = query;
         ActiveTab = SidebarTab.Library;
-        LibraryQueryRequested?.Invoke(this, EventArgs.Empty);
+        GalleryQuery = query;
     }
 
     private IReadOnlyList<CatalogHit>? _pendingTakeCandidates;
@@ -156,13 +163,6 @@ internal sealed class AppViewModel : INotifyPropertyChanged
         var draft = _pendingChatDraft;
         _pendingChatDraft = null;
         return draft;
-    }
-
-    public string? TakeLibraryQuery()
-    {
-        var query = _pendingLibraryQuery;
-        _pendingLibraryQuery = null;
-        return query;
     }
 
     private bool _sidebarVisible;

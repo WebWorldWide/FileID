@@ -10,7 +10,7 @@ namespace FileID.Views.Workbenches;
 internal abstract class WorkbenchPanel : UserControl
 {
     protected EngineClient Engine { get; } = EngineClient.Instance;
-    protected StackPanel Body { get; } = new() { Spacing = 16, Margin = new Thickness(26, 20, 26, 20) };
+    protected StackPanel Body { get; } = new() { Spacing = 24, Margin = new Thickness(24) };
     protected StackPanel Inputs { get; } = new() { Spacing = 10 };
     protected TextBlock Status { get; } = Text("Ready.");
     protected CancellationToken Lifetime => _lifetime?.Token ?? new CancellationToken(true);
@@ -60,6 +60,31 @@ internal abstract class WorkbenchPanel : UserControl
         grid.Children.Add(scroll);
         grid.Children.Add(hairline);
         grid.Children.Add(paneHost);
+        // A fixed-width inspector can leave less than a single control's width on a laptop.
+        // Reuse the same pane below the content so selection and keyboard focus survive resizing.
+        grid.SizeChanged += (_, args) =>
+        {
+            bool stacked = args.NewSize.Width < width + 480;
+            if (stacked == Body.Children.Contains(paneHost)) return;
+            if (stacked)
+            {
+                grid.Children.Remove(paneHost);
+                Grid.SetColumn(scroll, 0);
+                Grid.SetColumnSpan(scroll, 3);
+                hairline.Visibility = Visibility.Collapsed;
+                paneHost.Height = 400;
+                Body.Children.Add(paneHost);
+            }
+            else
+            {
+                Body.Children.Remove(paneHost);
+                paneHost.Height = double.NaN;
+                Grid.SetColumnSpan(scroll, 1);
+                Grid.SetColumn(scroll, paneOnLeft ? 2 : 0);
+                hairline.Visibility = Visibility.Visible;
+                grid.Children.Add(paneHost);
+            }
+        };
         Content = grid;
     }
 
@@ -176,7 +201,7 @@ internal abstract class WorkbenchPanel : UserControl
         {
             RadiusX = 10,
             RadiusY = 10,
-            Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(0x29, 0xFF, 0xFF, 0xFF)),
+            Stroke = ThemeHelper.GetBrushSafe("HairlineBrush"),
             StrokeThickness = 1,
             StrokeDashArray = new DoubleCollection { 5, 4 },
         });

@@ -14,6 +14,20 @@ public class AppSettingsTests
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
     };
 
+    [Theory]
+    [InlineData("full", "full")]
+    [InlineData("calm", "calm")]
+    [InlineData("off", "off")]
+    [InlineData("unknown", "full")]
+    public void LampSettingRoundTripsAndNormalizes(string chosen, string expected)
+    {
+        var json = JsonSerializer.Serialize(new AppSettings { LavaMode = chosen }, s_options);
+        var settings = JsonSerializer.Deserialize<AppSettings>(json, s_options)!;
+        AppSettings.Sanitize(settings);
+        Assert.Equal(expected, settings.LavaMode);
+        Assert.Equal(expected != "off", settings.BackgroundMotionOn);
+    }
+
     [Fact]
     public void NewInstance_HasDocumentedDefaults()
     {

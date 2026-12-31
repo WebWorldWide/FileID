@@ -74,6 +74,7 @@ internal sealed class AppSettings
     public bool ChatUseModel { get; set; } = true;
 
     public const string LavaModeFull = "full";
+    public const string LavaModeCalm = "calm";
     public const string LavaModeOff = "off";
     public const string RestructureGranularityDefault = "normal";
     public const int MaxExcludedFolders = 256;
@@ -197,7 +198,7 @@ internal sealed class AppSettings
         {
             s.SelectedVlmModelKind = "qwen2_5_vl_7b";
         }
-        if (s.LavaMode != LavaModeOff) s.LavaMode = LavaModeFull;
+        if (s.LavaMode is not (LavaModeCalm or LavaModeOff)) s.LavaMode = LavaModeFull;
         if (!TextSizeValues.Contains(s.TextSize)) s.TextSize = "standard";
         if (!RestructureGranularityValues.Contains(s.RestructureGranularity)) s.RestructureGranularity = RestructureGranularityDefault;
         s.DeepAnalyzeExcludedFolders = SanitizeExcludedFolders(s.DeepAnalyzeExcludedFolders);

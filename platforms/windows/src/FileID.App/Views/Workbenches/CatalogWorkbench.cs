@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Windows.UI;
 
 namespace FileID.Views.Workbenches;
 
@@ -54,7 +53,7 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
     private readonly Brush _text2 = ThemeHelper.GetBrushSafe("Text2Brush");
     private readonly Brush _text3 = ThemeHelper.GetBrushSafe("Text3Brush");
     private readonly Brush _ai = ThemeHelper.GetBrushSafe("AiBrush");
-    private readonly Brush _thumbFill = new SolidColorBrush(Color.FromArgb(0x0A, 0xFF, 0xFF, 0xFF));
+    private readonly Brush _thumbFill = ThemeHelper.GetBrushSafe("WhiteSubtleFillBrush");
     private readonly Dictionary<Grid, (Image Image, string Path)> _pendingThumbs = new();
     private ThumbnailService? _thumbs;
     private IReadOnlyList<CatalogHit> _lastHits = Array.Empty<CatalogHit>();
@@ -102,13 +101,13 @@ internal sealed class CatalogWorkbench : WorkbenchPanel
         searchTop.Children.Add(searchControls);
         searchTop.Children.Add(BuildDateFilter(out _anyDate));
 
-        _bestTakes = Secondary(new Button { Content = "Best takes", Height = 28, MinHeight = 28, IsEnabled = false });
+        _bestTakes = Secondary(new Button { Content = "Best takes", MinHeight = 44, IsEnabled = false });
         ToolTipService.SetToolTip(_bestTakes, TakeGroupsPolicy.SearchTooltip(_lastHits));
         _bestTakes.Click += (_, _) => DebugLog.SafeRun("CatalogWorkbench.BestTakes", () =>
         {
             if (TakeGroupsPolicy.CanOpenFromSearch(_lastHits)) AppViewModel.Instance.RequestBestTakes(_lastHits);
         });
-        _askChat = Ghost(new Button { Content = "Ask about these", Height = 28, MinHeight = 28, IsEnabled = false });
+        _askChat = Ghost(new Button { Content = "Ask about these", MinHeight = 44, IsEnabled = false });
         ToolTipService.SetToolTip(_askChat, "Open Chat with these results attached (Ctrl+click picks some, Shift+click a range)");
         _askChat.Click += (_, _) => DebugLog.SafeRun("CatalogWorkbench.AskChat", AskChat);
         var resultsRow = new Grid { ColumnSpacing = 8 };

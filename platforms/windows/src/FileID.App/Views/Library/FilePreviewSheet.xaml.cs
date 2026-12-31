@@ -145,6 +145,8 @@ public sealed partial class FilePreviewSheet : UserControl
     {
         int navGen = System.Threading.Interlocked.Increment(ref _navGen);
         FileId = fileId;
+FilePath = path;
+SyncFavoriteButton();
         // Publish the active file so the Deep Analyze "Analyze current" button can target it.
         FileID.Services.SelectionRegistry.Instance.PreviewedFileId =
             fileId > 0 ? fileId : null;
@@ -167,6 +169,7 @@ public sealed partial class FilePreviewSheet : UserControl
         try
         {
             await SetFileCoreAsync(path, kind, sizeBytes, modifiedAt, navGen);
+            SyncFavoriteButton();
         }
         catch (Exception ex)
         {
@@ -715,12 +718,18 @@ public sealed partial class FilePreviewSheet : UserControl
                     {
                         try
                         {
-                            return await BulkRenameSheet.ReverseConfirmedAsync(
+                            var undone = await BulkRenameSheet.ReverseConfirmedAsync(
                                 new[] { new IpcSchema.RenameEntry(fileId, oldName) },
                                 renames => ViewModels.EngineClient.Instance.WaitForBulkActionResultAsync(
                                     "renameFiles",
                                     () => ViewModels.EngineClient.Instance.RenameFilesAsync(renames),
                                     TimeSpan.FromSeconds(30)));
+                            if (undone)
+                            {
+                                try { Services.FavoritesStore.Instance.UpdatePath(fileId, newPath, oldPath); }
+                                catch (Exception ex) { Services.DebugLog.Warn("Preview rename favorites update failed: " + ex.Message); }
+                            }
+                            return undone;
                         }
                         catch (Exception ex)
                         {
@@ -729,6 +738,9 @@ public sealed partial class FilePreviewSheet : UserControl
                         }
                     });
                 FilePath = newPath;
+                try { Services.FavoritesStore.Instance.UpdatePath(fileId, oldPath, newPath); }
+                catch (Exception ex) { ShowTagStatus("The file was renamed, but Favorites could not be updated: " + ex.Message); }
+                SyncFavoriteButton();
                 FileNameText.Text = name!;
                 foreach (var child in MetadataGrid.Children)
                 {
@@ -873,6 +885,32 @@ public sealed partial class FilePreviewSheet : UserControl
 
     private void OnRevealClicked(object sender, RoutedEventArgs e)
         => Services.DebugLog.SafeRun(nameof(OnRevealClicked), () => Services.SafeOpen.Reveal(FilePath));
+
+    private void OnFavoriteClicked(object sender, RoutedEventArgs e)
+    {
+        if (FileId <= 0 || string.IsNullOrWhiteSpace(FilePath)) return;
+        try
+        {
+            Services.FavoritesStore.Instance.ToggleFavorite(FileId, FilePath);
+        }
+        catch (Exception ex)
+        {
+            Services.DebugLog.Warn("Favorite save failed: " + ex.Message);
+        }
+        SyncFavoriteButton();
+    }
+
+    private void SyncFavoriteButton()
+    {
+        var favorite = FileId > 0 && Services.FavoritesStore.Instance.IsFavorite(FileId, FilePath);
+        FavoriteIcon.Glyph = favorite ? "\u2665" : "\u2661";
+        var label = favorite ? "Remove from Favorites" : "Save to Favorites";
+        var error = Services.FavoritesStore.Instance.LastError;
+        FavoriteButtonText.Text = !favorite && !string.IsNullOrEmpty(error) ? "Unavailable" : favorite ? "Favorited" : "Favorite";
+        if (!string.IsNullOrEmpty(error)) label += ". " + error;
+        ToolTipService.SetToolTip(FavoriteButton, label);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FavoriteButton, label);
+    }
 
     private void OnOpenClicked(object sender, RoutedEventArgs e)
         => Services.DebugLog.SafeRun(nameof(OnOpenClicked), () =>

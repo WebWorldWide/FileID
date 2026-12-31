@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <!--
-    TitleBar: window chrome (48 px). Folder switcher on the left,
+    TitleBar: window chrome (64 DIP). Folder switcher on the left,
     "Search or ask" centred, activity / chat / settings on the right, the
     system caption buttons in the reserved trailing column. 1:1 port of the
     macOS Views/Shell/TitleBar.swift.
@@ -19,7 +19,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid x:Name="Root" Padding="10,0,0,0" ColumnSpacing="12">
+    <Grid x:Name="Root" Padding="16,0,0,0" ColumnSpacing="16">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
@@ -29,17 +29,18 @@
 
         <StackPanel Grid.Column="0"
                     Orientation="Horizontal"
-                    Spacing="10"
+                    Spacing="12"
                     VerticalAlignment="Center">
-            <Image Source="ms-appx:///Assets/Logo/FileID-96.png"
-                   Width="30" Height="30" Stretch="Uniform"
+            <Image x:Name="CompactLogo"
+                   Source="ms-appx:///Assets/Logo/FileID-96.png"
+                   Width="32" Height="32" Stretch="Uniform"
                    IsHitTestVisible="False"
                    AutomationProperties.AccessibilityView="Raw" />
             <Button x:Name="SidebarToggleButton"
                     Style="{StaticResource ShellButtonStyle}"
-                    Width="26"
-                    Height="26"
-                    MinHeight="26"
+                    Width="40"
+                    Height="40"
+                    MinHeight="40"
                     Padding="0"
                     Click="OnSidebarToggleClicked"
                     AutomationProperties.Name="Hide sidebar"
@@ -54,24 +55,15 @@
 
             <Button x:Name="FolderButton"
                     Style="{StaticResource ShellButtonStyle}"
-                    Height="30"
-                    MinHeight="30"
-                    Padding="10,0,10,0"
+                    Height="40"
+                    MinHeight="40"
+                    Padding="12,0,12,0"
                     Background="{StaticResource ShellControlFillBrush}"
                     BorderBrush="{ThemeResource ShellControlBorderBrush}"
                     BorderThickness="1"
                     AutomationProperties.Name="Choose a folder"
                     ToolTipService.ToolTip="Choose which location to show, or add, rescan or close a folder">
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <TextBlock Text="FileID"
-                               FontFamily="{StaticResource DisplayFontFamily}"
-                               FontSize="18"
-                               Foreground="{ThemeResource Text1Brush}"
-                               VerticalAlignment="Center" />
-                    <Border Width="1"
-                            Height="14"
-                            Background="{ThemeResource ControlBorderBrush}"
-                            VerticalAlignment="Center" />
                     <TextBlock x:Name="FolderNameText"
                                Text="Choose a folder"
                                MaxWidth="180"
@@ -103,8 +95,8 @@
                     VerticalAlignment="Center">
             <Button x:Name="ActivityButton"
                     Style="{StaticResource ShellButtonStyle}"
-                    Height="30"
-                    MinHeight="30"
+                    Height="40"
+                    MinHeight="40"
                     Padding="10,0,10,0"
                     Background="{StaticResource ShellControlFillStrongBrush}"
                     BorderBrush="{ThemeResource ShellControlBorderBrush}"
@@ -125,7 +117,7 @@
                                Foreground="{ThemeResource Text1Brush}"
                                VerticalAlignment="Center" />
                     <ProgressBar x:Name="ActivityBar"
-                                 Width="54"
+                                 Width="64"
                                  Height="4"
                                  MinHeight="4"
                                  Maximum="1000"
@@ -327,33 +319,41 @@
             </Button>
 
             <Button x:Name="ChatButton"
-                    Style="{StaticResource ShellIconButtonStyle}"
+                    Style="{StaticResource ShellButtonStyle}"
+                    Padding="12,0"
+                    Height="40"
+                    MinHeight="40"
                     Click="OnChatClicked"
                     AutomationProperties.Name="Open Chat"
                     ToolTipService.ToolTip="Chat">
-                <Image Source="ms-appx:///Assets/Navigation/chat.svg"
-                       Width="20" Height="20" IsHitTestVisible="False"
-                       AutomationProperties.AccessibilityView="Raw" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Image Source="ms-appx:///Assets/Navigation/chat.svg" Width="24" Height="24"
+                           IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock Text="Chat" FontFamily="{StaticResource BodyFontFamily}" VerticalAlignment="Center" />
+                </StackPanel>
             </Button>
 
             <Button x:Name="SettingsButton"
                     Style="{StaticResource ShellIconButtonStyle}"
+                    Width="40"
+                    Height="40"
+                    MinHeight="40"
                     Click="OnSettingsClicked"
                     AutomationProperties.Name="Settings"
                     ToolTipService.ToolTip="Settings (Ctrl+,)">
                 <Image Source="ms-appx:///Assets/Navigation/settings.svg"
-                       Width="20" Height="20" IsHitTestVisible="False"
+                       Width="22" Height="22" IsHitTestVisible="False"
                        AutomationProperties.AccessibilityView="Raw" />
             </Button>
         </StackPanel>
 
         <Grid x:Name="SearchField"
-              Grid.ColumnSpan="4"
-              Width="360"
-              Height="30"
-              Padding="10,0,6,0"
+              Grid.Column="1"
+              MaxWidth="560"
+              Height="40"
+              Padding="12,0,8,0"
               ColumnSpacing="8"
-              HorizontalAlignment="Center"
+              HorizontalAlignment="Stretch"
               VerticalAlignment="Center"
               Background="{StaticResource ShellControlFillStrongBrush}"
               BorderBrush="{ThemeResource ShellControlBorderBrush}"
@@ -380,6 +380,8 @@
                             VerticalAlignment="Center"
                             AutomationProperties.Name="Search or ask"
                             GotFocus="OnSearchGotFocus"
+                            LostFocus="OnSearchLostFocus"
+                            PreviewKeyDown="OnSearchKeyDown"
                             TextChanged="OnSearchTextChanged"
                             QuerySubmitted="OnSearchQuerySubmitted">
                 <AutoSuggestBox.Resources>
@@ -388,13 +390,13 @@
                     <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
                     <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
-                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
-                    <x:Double x:Key="TextControlThemeMinHeight">24</x:Double>
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#FFCC00" />
+                    <x:Double x:Key="TextControlThemeMinHeight">32</x:Double>
                     <Thickness x:Key="TextControlThemePadding">0,2,0,0</Thickness>
                 </AutoSuggestBox.Resources>
             </AutoSuggestBox>
-            <Border Grid.Column="2"
-                    Padding="5,1,5,1"
+            <Border x:Name="SearchHint" Grid.Column="2"
+                    Padding="4,2"
                     VerticalAlignment="Center"
                     BorderBrush="{ThemeResource ShellControlBorderBrush}"
                     BorderThickness="1"

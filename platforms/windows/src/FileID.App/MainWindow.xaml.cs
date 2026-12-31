@@ -22,8 +22,8 @@ namespace FileID;
 
 public sealed partial class MainWindow : Window
 {
-    private const int MinWidth = 1200;
-    private const int MinHeight = 800;
+    private const int MinWidth = 760;
+    private const int MinHeight = 560;
 
     private const int LaunchWidth = 1480;
     private const int LaunchHeight = 980;
@@ -40,7 +40,7 @@ public sealed partial class MainWindow : Window
     private IntPtr _subclassedHwnd = IntPtr.Zero;
     private const uint DpiSubclassId = 0xF11E1D;
 
-    private const double SidebarWidth = 232;
+    private double SidebarWidth => RootLayout.ActualWidth >= 1090 ? 264 : 232;
 
     public MainWindow()
     {
@@ -99,6 +99,7 @@ public sealed partial class MainWindow : Window
         Step("ThemeChanged subscribe", () => ((FrameworkElement)Content).ActualThemeChanged += OnThemeChanged);
 
         Step("AppViewModel subscribe", () => AppViewModel.Instance.PropertyChanged += OnAppViewModelChanged);
+        RootLayout.SizeChanged += (_, _) => ApplySidebarVisibility();
         Step("ApplySidebarVisibility", ApplySidebarVisibility);
         Step("ApplyAppearance", () =>
         {
@@ -299,8 +300,8 @@ public sealed partial class MainWindow : Window
         var work = displayArea.WorkArea;
         int targetW = Math.Min(launchWPx, (int)(work.Width * 0.90));
         int targetH = Math.Min(launchHPx, (int)(work.Height * 0.90));
-        targetW = Math.Max(targetW, minWPx);
-        targetH = Math.Max(targetH, minHPx);
+        targetW = Math.Min(work.Width, Math.Max(targetW, minWPx));
+        targetH = Math.Min(work.Height, Math.Max(targetH, minHPx));
 
         AppWindow.Resize(new Windows.Graphics.SizeInt32(targetW, targetH));
 
@@ -499,13 +500,13 @@ public sealed partial class MainWindow : Window
                 args.Handled = true;
             });
 
-        // Ctrl+F raises SearchFocusRequested for the Library view.
+        // Ctrl+F targets the shared search field on both gallery pages.
         AddAccelerator(VirtualKey.F, VirtualKeyModifiers.Control,
             (_, args) =>
             {
                 if (KeyboardFocusGuard.IsTextEditing(Content.XamlRoot)) return;
-                if (SearchFocusRequested is null) return;
-                SearchFocusRequested.Invoke(this, EventArgs.Empty);
+                if (AppViewModel.Instance.ActiveTab.Id is not ("library" or "favorites")) return;
+                TitleBarHost.FocusSearch();
                 args.Handled = true;
             });
 
@@ -540,7 +541,7 @@ public sealed partial class MainWindow : Window
         ((FrameworkElement)Content).KeyboardAccelerators.Add(accel);
     }
 
-    public event EventHandler? SearchFocusRequested;
+    internal void FocusLibrarySearch() => TitleBarHost.FocusSearch();
 
     private void OnActivated(object sender, WindowActivatedEventArgs e)
     {

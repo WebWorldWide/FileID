@@ -10,6 +10,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.System;
 using Windows.UI.Core;
 
@@ -25,6 +26,8 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
     private DateTime _lastReloadAt = DateTime.MinValue;
     private static readonly TimeSpan LibraryReloadThrottle = TimeSpan.FromSeconds(1);
     private bool _unloaded;
+    private readonly bool _favoritesOnly;
+    private string? _favoritesActionError;
     // ElementPrepared/ElementClearing fire on the UI thread, but LoadThumbAsync's finally-block .Remove can resume on a worker thread after ConfigureAwait(true) without a SyncContext.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<FileTile, CancellationTokenSource> _inflight = new();
     private readonly ClipSearchService _clip;
@@ -37,14 +40,21 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
     private int _focusedIndex = -1;
     private Microsoft.UI.Xaml.Input.KeyEventHandler? _gridKeyHandler;
 
-    public LibraryView()
+    public LibraryView() : this(false)
     {
+    }
+
+    public LibraryView(bool favoritesOnly)
+    {
+        _favoritesOnly = favoritesOnly;
         var paths = AppPaths.DbPath;
         _store = new ReadStore(paths) { Scope = AppViewModel.Instance.Scope };
         _clip = new ClipSearchService(_store);
-        ViewModel = new LibraryViewModel(_store, _clip, Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread());
+        ViewModel = new LibraryViewModel(_store, _clip, Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(), favoritesOnly);
 
         InitializeComponent();
+        SyncKindButtons();
+        GridScroller.SizeChanged += (_, _) => UpdateGridMetrics();
         Unloaded += OnUnloaded;
         // Inline lambdas leak the view + VM graph (~500 KB) every time the tab is navigated away from and back to.
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -81,16 +91,23 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
         };
     }
 
+    internal bool FavoritesOnly => _favoritesOnly;
+
+    private void ReportFavoritesError(Exception ex)
+    {
+        _favoritesActionError = "Favorites could not be saved. " + ex.Message;
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(FooterVisibility));
+    }
+
     private void OnLibraryQueryRequested(object? sender, EventArgs e)
         => DebugLog.SafeRun(nameof(OnLibraryQueryRequested), () => DispatcherQueue.TryEnqueue(ApplyLibraryQueryHandoff));
 
     private void ApplyLibraryQueryHandoff()
     {
         if (_unloaded) return;
-        if (AppViewModel.Instance.TakeLibraryQuery() is { } query)
-        {
-            SearchBox.Text = query;
-        }
+        ViewModel.Query = AppViewModel.Instance.GalleryQuery;
+        SyncBanners();
     }
 
     private void OnUndoStackChanged(object? sender, PropertyChangedEventArgs e)
@@ -141,7 +158,7 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
         bool clipMissingShow = false;
         try
         {
-            var q = SearchBox?.Text ?? string.Empty;
+            var q = ViewModel.Query;
             if (q.Trim().Length >= 3 &&
                 ModelInstallerService.Instance.Clip.Status != ModelInstallStatus.Installed)
             {
@@ -353,6 +370,7 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
     {
         get
         {
+            if (!string.IsNullOrEmpty(_favoritesActionError)) return _favoritesActionError;
             if (!string.IsNullOrEmpty(ViewModel.ErrorMessage))
             {
                 return ViewModel.ErrorMessage!;
@@ -363,6 +381,12 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
             }
             if (ViewModel.Items.Count == 0)
             {
+                if (_favoritesOnly && string.IsNullOrWhiteSpace(ViewModel.Query))
+                {
+                    if (!string.IsNullOrEmpty(FavoritesStore.Instance.LastError))
+                        return "Favorites could not be loaded or saved. " + FavoritesStore.Instance.LastError;
+                    return "No favorites yet. Select the heart on a file to save it here.";
+                }
                 if (!string.IsNullOrWhiteSpace(ViewModel.Query)
                     && (ViewModel.HiddenWeaker > 0 || ViewModel.SearchSummary == "No matches"))
                 {
@@ -378,6 +402,7 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
 
     public Visibility FooterVisibility =>
         ViewModel.IsLoading
+        || !string.IsNullOrEmpty(_favoritesActionError)
         || !string.IsNullOrEmpty(ViewModel.ErrorMessage)
         || ViewModel.HiddenWeaker > 0
         || ViewModel.Items.Count == 0
@@ -386,18 +411,140 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
     private void OnShowWeakerClicked(object sender, RoutedEventArgs e)
         => DebugLog.SafeRun(nameof(OnShowWeakerClicked), () => ViewModel.ShowWeakerMatches());
 
-    private void OnSearchChanged(object sender, TextChangedEventArgs e)
-        => DebugLog.SafeRun(nameof(OnSearchChanged), () =>
+    private static readonly int[] ThumbnailWidths = [136, 180, 236, 304];
+    private const int ColumnGap = 16;
+    private const int RowGap = 20;
+    private const int CaptionHeight = 68;
+    private const int ListHeight = 84;
+    private bool _listMode;
+    private int _zoom = 2;
+    private double _rowHeight = 248;
+
+    private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e) => AdaptToolbar();
+
+    private void AdaptToolbar()
+    {
+        if (LibraryToolbar is null || KindFilter is null || GridMode is null) return;
+        var width = LibraryToolbar.ActualWidth;
+        double scale = new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
+        bool compact = width < 900 * scale;
+        bool iconsOnly = width < 840 * scale;
+        foreach (var child in SelectionBar.Children)
         {
-            ViewModel.Query = SearchBox.Text;
-            SyncBanners();
+            if (child is not Button button) continue;
+            button.MinHeight = button.MinWidth = 40;
+            button.Padding = iconsOnly ? new Thickness(0) : new Thickness(12, 4, 12, 4);
+            if (button.Content is StackPanel panel)
+            {
+                foreach (var part in panel.Children)
+                {
+                    if (part is TextBlock label) label.Visibility = iconsOnly ? Visibility.Collapsed : Visibility.Visible;
+                }
+            }
+        }
+        KindButtons.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        KindFilter.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        ZoomSlider.Visibility = !_listMode && width >= 768 ? Visibility.Visible : Visibility.Collapsed;
+        CycleSize.Visibility = !_listMode && width < 768 ? Visibility.Visible : Visibility.Collapsed;
+        ShownCountText.Visibility = width >= 600 ? Visibility.Visible : Visibility.Collapsed;
+        SelectAllText.Visibility = width >= 540 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnKindButton(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton { Tag: string value } && int.TryParse(value, out int index))
+        {
+            KindFilter.SelectedIndex = index;
+            SyncKindButtons();
+        }
+    }
+
+    private void SyncKindButtons()
+    {
+        if (KindButtons is null || KindFilter is null) return;
+        for (var i = 0; i < KindButtons.Children.Count; i++)
+        {
+            if (KindButtons.Children[i] is ToggleButton option) option.IsChecked = i == KindFilter.SelectedIndex;
+        }
+    }
+
+    private void OnZoomChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        int first = FirstVisibleIndex();
+        _zoom = Math.Clamp((int)e.NewValue, 1, ThumbnailWidths.Length);
+        ReflowFrom(first);
+    }
+
+    private void OnCycleSize(object sender, RoutedEventArgs e)
+        => ZoomSlider.Value = _zoom % ThumbnailWidths.Length + 1;
+
+    private void OnViewMode(object sender, RoutedEventArgs e)
+    {
+        int first = FirstVisibleIndex();
+        _listMode = ReferenceEquals(sender, ListMode);
+        ListMode.IsChecked = _listMode;
+        GridMode.IsChecked = !_listMode;
+        AdaptToolbar();
+        ReflowFrom(first);
+    }
+
+    private int FirstVisibleIndex()
+        => GridScroller is null ? 0 : (int)(GridScroller.VerticalOffset / (_rowHeight + (_listMode ? 8 : RowGap))) * ColumnsPerRow();
+
+    private void ReflowFrom(int first)
+    {
+        if (GridScroller is null || !GridScroller.IsLoaded) return;
+        UpdateGridMetrics();
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!GridScroller.IsLoaded) return;
+            GridScroller.UpdateLayout();
+            double offset = first / ColumnsPerRow() * (_rowHeight + (_listMode ? 8 : RowGap));
+            GridScroller.ChangeView(null, offset, null, disableAnimation: true);
         });
+    }
+
+    private void UpdateGridMetrics()
+    {
+        if (Repeater?.Layout is not UniformGridLayout layout || GridScroller.ActualWidth <= 0) return;
+        double width = GridScroller.ActualWidth;
+        int columns = ColumnsPerRow();
+        double size = Math.Floor((width - (columns - 1) * ColumnGap) / columns);
+        _rowHeight = _listMode ? ListHeight : size + CaptionHeight;
+        layout.MinItemWidth = _listMode ? Math.Max(1, width - 1) : Math.Min(width, ThumbnailWidths[_zoom - 1]);
+        layout.MinItemHeight = _rowHeight;
+        layout.MinRowSpacing = _listMode ? 8 : RowGap;
+        layout.MaximumRowsOrColumns = columns;
+        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(Repeater);
+        for (int i = 0; i < count; i++)
+        {
+            if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(Repeater, i) is Grid grid) ArrangeTile(grid);
+        }
+    }
+
+    private void ArrangeTile(Grid tile)
+    {
+        if (tile.ColumnDefinitions.Count != 2 || tile.RowDefinitions.Count != 2) return;
+        var star = new GridLength(1, GridUnitType.Star);
+        tile.ColumnDefinitions[0].Width = _listMode ? new GridLength(ListHeight) : star;
+        tile.ColumnDefinitions[1].Width = _listMode ? star : new GridLength(0);
+        tile.RowDefinitions[1].Height = new GridLength(_listMode ? 0 : CaptionHeight);
+        if (tile.FindName("TileCaption") is StackPanel caption)
+        {
+            Grid.SetColumn(caption, _listMode ? 1 : 0);
+            Grid.SetRow(caption, _listMode ? 0 : 1);
+            caption.Margin = _listMode ? new Thickness(16, 8, 8, 0) : new Thickness(0, 8, 0, 0);
+        }
+        if (tile.FindName("MediaBadges") is StackPanel badges)
+        {
+            badges.Visibility = _listMode ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
 
     private void OnFocusSearchAccelerator(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         => DebugLog.SafeRun(nameof(OnFocusSearchAccelerator), () =>
         {
-            SearchBox.Focus(FocusState.Keyboard);
-            SearchBox.SelectAll();
+            (App.HostWindow as MainWindow)?.FocusLibrarySearch();
             args.Handled = true;
         });
 
@@ -417,9 +564,9 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
                 args.Handled = true;
                 return;
             }
-            if (!string.IsNullOrEmpty(SearchBox.Text))
+            if (!string.IsNullOrEmpty(ViewModel.Query))
             {
-                SearchBox.Text = string.Empty;
+                AppViewModel.Instance.GalleryQuery = string.Empty;
                 args.Handled = true;
             }
         });
@@ -447,6 +594,7 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
             if (KindFilter.SelectedItem is ComboBoxItem item && item.Tag is string tag)
             {
                 ViewModel.KindFilter = tag;
+                SyncKindButtons();
             }
         });
 
@@ -468,6 +616,7 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
             $"[THUMB] PREPARE idx={args.Index} dcWasNull={el.DataContext is null} resolved={tile is not null}");
         if (tile is null) return;
         el.DataContext = tile;
+        if (el is Grid grid) ArrangeTile(grid);
 
         // The tile is back in the virtualization window: undo the ElementClearing detach so a fresh load can bind.
         tile.IsDetached = false;
@@ -619,8 +768,8 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
             if (sender is not FrameworkElement el) return;
             double w = e.NewSize.Width;
             if (w <= 0) return;
-            double target = w + 68;
-            if (Math.Abs(el.Height - target) > 0.5)
+            double target = _listMode ? ListHeight : w + CaptionHeight;
+            if (double.IsNaN(el.Height) || Math.Abs(el.Height - target) > 0.5)
             {
                 el.Height = target;
                 Services.DebugLog.Debug($"[THUMB] TILE_SIZED w={w:F0} h={target:F0}");
@@ -639,6 +788,34 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
         {
             if (sender is not FrameworkElement el) return;
             ApplyTileScale(el, 1.0f);
+        });
+
+    private void OnFavoriteTapped(object sender, TappedRoutedEventArgs e)
+        => e.Handled = true;
+
+    private void OnFavoriteClicked(object sender, RoutedEventArgs e)
+        => DebugLog.SafeRun(nameof(OnFavoriteClicked), () =>
+        {
+            if (sender is not FrameworkElement { DataContext: FileTile tile }) return;
+            try
+            {
+                FavoritesStore.Instance.ToggleFavorite(tile.Id, tile.Path);
+                _favoritesActionError = null;
+                OnPropertyChanged(nameof(StatusText));
+            }
+            catch (Exception ex) { ReportFavoritesError(ex); }
+        });
+
+    private void OnFavoriteSelectedClicked(object sender, RoutedEventArgs e)
+        => DebugLog.SafeRun(nameof(OnFavoriteSelectedClicked), () =>
+        {
+            try
+            {
+                FavoritesStore.Instance.AddRange(ViewModel.SelectedItems.Select(tile => new FavoriteRecord(tile.Id, tile.Path)));
+                _favoritesActionError = null;
+                OnPropertyChanged(nameof(StatusText));
+            }
+            catch (Exception ex) { ReportFavoritesError(ex); }
         });
 
     private static void ApplyTileScale(FrameworkElement el, float scale)
@@ -857,16 +1034,15 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
 
     private int ColumnsPerRow()
     {
-        double avail = GridScroller.ViewportWidth;
-        if (avail <= 0) avail = Repeater.ActualWidth;
-        const double minItemWidth = 180, colSpacing = 12;
-        int cols = (int)Math.Floor((avail + colSpacing) / (minItemWidth + colSpacing));
+        if (_listMode) return 1;
+        double avail = GridScroller.ActualWidth;
+        int cols = (int)Math.Floor((avail + ColumnGap) / (ThumbnailWidths[_zoom - 1] + ColumnGap));
         return Math.Max(1, cols);
     }
 
     private int VisibleRows()
     {
-        const double rowHeight = 248 + 12;
+        double rowHeight = _rowHeight + (_listMode ? 8 : RowGap);
         int rows = (int)Math.Floor(GridScroller.ViewportHeight / rowHeight);
         return Math.Max(1, rows);
     }

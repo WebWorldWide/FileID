@@ -5,9 +5,10 @@ namespace FileID.ViewModels;
 internal sealed record SidebarTab(string Id, string Label, string IconGlyph)
 {
     public static SidebarTab Library => new("library", "Library", ""); // Photo
+    public static SidebarTab Favorites => new("favorites", "Favorites", "\uEB51");
     public static SidebarTab People => new("people", "People", ""); // People
     public static SidebarTab Cleanup => new("cleanup", "Duplicates", ""); // Delete
-    public static SidebarTab DeepAnalyze => new("deepanalyze", "Describe Files", ""); // FontAwesome equivalent of sparkles
+    public static SidebarTab DeepAnalyze => new("deepanalyze", "Deep Analyze", ""); // FontAwesome equivalent of sparkles
     public static SidebarTab Restructure => new("restructure", "Organize Folders", ""); // FolderHorizontal
     public static SidebarTab Settings => new("settings", "Settings", ""); // Setting
 
@@ -20,7 +21,7 @@ internal sealed record SidebarTab(string Id, string Label, string IconGlyph)
 
     public static IReadOnlyList<SidebarTab> Order { get; } = new[]
     {
-        Library, People, Moments, DeepAnalyze, Chat, Takes, Cleanup, Restructure, Tools,
+        Library, Favorites, People, Moments, DeepAnalyze, Chat, Takes, Cleanup, Restructure, Tools,
     };
 
     public static IReadOnlyList<SidebarTab> ShortcutOrder { get; } = new[]
@@ -30,12 +31,12 @@ internal sealed record SidebarTab(string Id, string Label, string IconGlyph)
 
     public static IReadOnlyList<SidebarTab> All { get; } = new[]
     {
-        Library, People, Moments, DeepAnalyze, Chat, Takes, Cleanup, Restructure, Tools, Settings,
+        Library, Favorites, People, Moments, DeepAnalyze, Chat, Takes, Cleanup, Restructure, Tools, Settings,
     };
 
     public string? Area => Id switch
     {
-        "library" or "people" or "moments" => "Browse",
+        "library" or "favorites" or "people" or "moments" => "Browse",
         "deepanalyze" or "chat" or "takes" => "Analyze",
         "cleanup" or "restructure" or "tools" => "Act",
         _ => null,
@@ -44,6 +45,7 @@ internal sealed record SidebarTab(string Id, string Label, string IconGlyph)
     public string Summary => Id switch
     {
         "library" => "Every scanned file, with search and preview",
+        "favorites" => "Files you saved for quick access",
         "people" => "Faces grouped by person; name them here",
         "moments" => "Search inside videos and documents",
         "deepanalyze" => "Write a description and a better file name for each file",
@@ -56,7 +58,7 @@ internal sealed record SidebarTab(string Id, string Label, string IconGlyph)
         _ => Label,
     };
 
-    public bool RequiresFolder => Id is "library" or "people" or "cleanup" or "deepanalyze" or "restructure";
+    public bool RequiresFolder => Id is "library" or "favorites" or "people" or "cleanup" or "deepanalyze" or "restructure";
 
     public int ShortcutNumber
     {
