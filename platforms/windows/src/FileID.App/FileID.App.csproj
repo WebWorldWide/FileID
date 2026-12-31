@@ -38,6 +38,11 @@
     <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
 
+    <!-- Offline publish is opt-in and leaves Store/MSI behavior unchanged. -->
+    <WindowsAppSDKSelfContained Condition="'$(FileIDOfflineBuild)' == 'true'">true</WindowsAppSDKSelfContained>
+    <DefineConstants Condition="'$(FileIDOfflineBuild)' == 'true'">$(DefineConstants);FILEID_OFFLINE</DefineConstants>
+    <WindowsAppSDKBootstrapInitialize Condition="'$(FileIDOfflineBuild)' == 'true'">false</WindowsAppSDKBootstrapInitialize>
+
     <!-- We provide our own [STAThread] Main in Program.cs so we can run the
          WinAppSDK bootstrapper before XAML touches anything. The XAML
          generator's auto-Main wraps in #if !DISABLE_XAML_GENERATED_MAIN;
@@ -83,7 +88,11 @@
   </Target>
 
   <ItemGroup>
-    <ProjectReference Include="..\FileID.Theme\FileID.Theme.csproj" />
+    <ProjectReference Include="..\FileID.Theme\FileID.Theme.csproj"
+                      AdditionalProperties="WindowsAppSDKSelfContained=false"
+                      Condition="'$(FileIDOfflineBuild)' == 'true'" />
+    <ProjectReference Include="..\FileID.Theme\FileID.Theme.csproj"
+                      Condition="'$(FileIDOfflineBuild)' != 'true'" />
     <ProjectReference Include="..\FileID.IpcSchema\FileID.IpcSchema.csproj" />
     <ProjectReference Include="..\FileID.Sqlite\FileID.Sqlite.csproj" />
   </ItemGroup>

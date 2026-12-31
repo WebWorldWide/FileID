@@ -10,8 +10,18 @@ namespace FileID.Services;
 internal static class SentinelProbe
 {
     public static bool Installed(string modelId) =>
-        InstalledIn(Path.Combine(AppPaths.ModelsDir, ".sentinels"), modelId)
-        && RequiredArtifactsPresent(modelId);
+        (InstalledIn(Path.Combine(AppPaths.ModelsDir, ".sentinels"), modelId)
+        && RequiredArtifactsPresent(modelId)) || Bundled(modelId);
+
+    // UI hint only. The engine independently verifies every pinned artifact before use.
+    internal static bool Bundled(string modelId) =>
+        BundledIn(Path.Combine(AppContext.BaseDirectory, "Models"), modelId, Environment.GetEnvironmentVariable("FILEID_MODELS_DIR"));
+
+    internal static bool BundledIn(string root, string modelId, string? overridePath) =>
+        string.IsNullOrEmpty(overridePath)
+        && modelId is "mobileclip_s2" or "clip_text" or "ram_plus" or "qwen3_vl_4b"
+        && File.Exists(Path.Combine(root, "OFFLINE-MODELS.json"))
+        && RequiredArtifactsPresentIn(root, modelId);
 
     private static bool RequiredArtifactsPresent(string modelId)
         => RequiredArtifactsPresentIn(AppPaths.ModelsDir, modelId);

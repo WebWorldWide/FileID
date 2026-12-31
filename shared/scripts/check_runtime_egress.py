@@ -118,7 +118,7 @@ REVIEWED_NETWORK_SOURCE_SHA256 = {
   "platforms/linux/src/app/src/tabs/settings.rs": "a578ddd87e7eb0e1c038590b1e7f66c008ab9e751b9cf1b0e4466744602ea675",
   "platforms/windows/src/FileID.App/App.xaml.cs": "3c9737ccd509df12ea44219fcdc37b934b10f49593973cdecf50467d55e59f4f",
   "platforms/windows/src/FileID.App/MainWindow.xaml.cs": "27f06a72872aadb136fe15a6bb31330e4761135d7a1ce2d4f4bfa5dbcc855131",
-  "platforms/windows/src/FileID.App/Program.cs": "e2c80a2c0c9d2f1b75485c39a1b821377b578dd17c5e0fa47fc6e66f4243098e",
+  "platforms/windows/src/FileID.App/Program.cs": "7cff14a40d97d8bb1abf508c154d356e1f5b12d3e526b3797445a08d8475e2e6",
   "platforms/windows/src/FileID.App/Services/FolderPickerService.cs": "6334e8e0ab66cb52f6595132387b1ced387440b4a02ef523b2ca12d08c8eb5ef",
   "platforms/windows/src/FileID.App/Services/SafeOpen.cs": "6e38be9b1afa2407064eae5d4b39d18159c635b04efda6bf6e0b565829d713b6",
   "platforms/windows/src/FileID.App/Services/WinVerifyTrustChecker.cs": "ecb3083d052fb488d86704c78ff758a0e9be18ca29d3406fce6ee63f1a58427e",

@@ -33,6 +33,17 @@ public sealed class SentinelProbeTests : IDisposable
     }
 
     [Fact]
+    public void BundledStarterNeedsReceiptAndArtifactsAndRespectsModelOverride()
+    {
+        Touch("OFFLINE-MODELS.json");
+        Assert.False(SentinelProbe.BundledIn(_dir, "mobileclip_s2", null));
+        CreateSized("mobileclip/mobileclip_s2_image.onnx", 1_000_001);
+        Assert.True(SentinelProbe.BundledIn(_dir, "mobileclip_s2", null));
+        Assert.False(SentinelProbe.BundledIn(_dir, "mobileclip_s2", "custom"));
+        Assert.False(SentinelProbe.BundledIn(_dir, "arcface", null));
+    }
+
+    [Fact]
     public void FlatSentinel_ReadsInstalled()
     {
         Touch("llama_runtime_x64.installed");

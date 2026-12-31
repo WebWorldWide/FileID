@@ -3,7 +3,7 @@
 
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
-#if !FILEID_STORE
+#if !FILEID_STORE && !FILEID_OFFLINE
 using Microsoft.Windows.ApplicationModel.DynamicDependency;
 #endif
 using System.Threading;
@@ -74,7 +74,7 @@ internal static class Program
 
         // Unpackaged apps need the bootstrapper before any XAML call. The version must match the
         // WinAppSDK pin in Directory.Packages.props (1.7 = 0x00010007).
-#if !FILEID_STORE
+#if !FILEID_STORE && !FILEID_OFFLINE
         if (!Bootstrap.TryInitialize(0x00010007u, out int hr))
         {
             ShowFatalDialog(
@@ -141,7 +141,7 @@ internal static class Program
         }
         finally
         {
-#if !FILEID_STORE
+#if !FILEID_STORE && !FILEID_OFFLINE
             Trace("Bootstrap.Shutdown");
             Bootstrap.Shutdown();
 #endif

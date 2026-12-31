@@ -350,7 +350,7 @@ public sealed partial class DeepAnalyzeView : UserControl
 
     private static bool VlmWeightsPresent(string kind)
     {
-        try { return VlmWeightDirs.WeightsPresent(AppPaths.ModelsDir, kind); }
+        try { return VlmWeightDirs.WeightsPresent(AppPaths.ModelsDir, kind) || SentinelProbe.Bundled(kind); }
         catch { return false; }
     }
 
