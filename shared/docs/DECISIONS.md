@@ -6359,3 +6359,7 @@ The local planner reads a snapshot of engine availability via listModels and a d
 Use FileID's own in-process engine for the Windows offline evaluation package and expose it through an opt-in Linux build flag. Retain the regular runtime option for broader model coverage and higher resident throughput on the tested RTX 5080. A single cold-start result cannot establish overall speed or model quality.
 
 Validate bundled model files against the registry. Keep downloads and mutable state outside the application directory. Honor explicit model-store overrides so existing installations keep their chosen storage location. Production distribution still requires licensing and signing review.
+
+## 2026-12-31 — Model selection
+
+Compare exact answers within a fixed task, model revision and hardware configuration. Keep throughput separate from quality and give equal scores equal rank. Public synthetic probes are for development. A [FileID model](FILEID_MODEL.md) needs independent holdout evidence and documented rights before becoming a default. Keep the training environment outside the app.

@@ -1,6 +1,7 @@
 """Local progress and benchmark bridge for production.html. No server or package installs."""
 import argparse
 import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -109,6 +110,18 @@ def update(action, task="", status="", note="", by="Codex", evidence=""):
         log(state, task, status, note, by, evidence)
 
 
+def verify_file(path, pin):
+    """Check an installed model artifact against its catalog entry before loading it."""
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        if os.fstat(stream.fileno()).st_size != pin["bytes"]:
+            raise ValueError("Unexpected model file size")
+        for block in iter(lambda: stream.read(4 * 1024 * 1024), b""):
+            digest.update(block)
+    if digest.hexdigest() != pin["sha256"]:
+        raise ValueError("Model checksum mismatch")
+
+
 def inventory(engine):
     """Ask a local engine about installed vision variants without opening the user's catalog."""
     if read()["mode"] != "active":
@@ -161,7 +174,7 @@ def record_inventory(items):
     print(f"{installed} installed vision variants among {len(variants)} matching catalog entries")
 
 
-def bench(plan, runner):
+def bench(plan, runner, runtime="Unspecified", device="Auto"):
     if read()["mode"] != "active":
         raise ValueError("Wait for approval before running tests.")
     binary = Path(runner).resolve(strict=True)
@@ -180,12 +193,17 @@ def bench(plan, runner):
     if not queue:
         raise ValueError("Empty benchmark selection.")
     batch = uuid.uuid4().hex[:10]
+    def status(state, finished, current=None):
+        state["benchRun"] = dict(batch=batch, runtime=runtime, device=device, total=len(queue),
+                                 finished=finished, failed=failed, testing=current, at=int(time.time()))
+
     failed = 0
     for index, key in enumerate(queue, 1):
         with change() as state:
             if state["mode"] != "active":
                 print("Paused before the next model.")
                 return 1
+            status(state, index - 1, key)
             log(state, "", "test", f"Testing {index} of {len(queue)} · {key}", "Model lab")
         try:
             result = subprocess.run([str(binary), key], stdout=subprocess.PIPE, text=True, encoding="utf-8", timeout=1800)
@@ -205,10 +223,13 @@ def bench(plan, runner):
             row = dict(model=key, error=str(error))
         except KeyboardInterrupt:
             with change() as state:
+                status(state, index - 1)
                 log(state, "", "test", f"Stopped batch {batch} during {key}", "Model lab")
             return 130
         with change() as state:
-            state["results"].append(dict(**row, batch=batch, revision=candidates[key]["revision"], suite=request["suite"]))
+            status(state, index)
+            state["results"].append(dict(**row, batch=batch, revision=candidates[key]["revision"],
+                                         suite=request["suite"], runtime=runtime, device=device))
             log(state, "", "test", ("Failed · " if "error" in row else "Measured · ") + key, "Model lab", batch)
         print(json.dumps(row), flush=True)
     return int(failed > 0)
@@ -231,6 +252,10 @@ def main():
     cmd = subs.add_parser("bench")
     cmd.add_argument("plan")
     cmd.add_argument("--runner", required=True, help="Path to the trusted FileID model_bench executable")
+    cmd.add_argument("--runtime", choices=("FileID", "llama.cpp", "Unspecified"), default="Unspecified",
+                     help="Label the runner configuration in Rankings")
+    cmd.add_argument("--device", choices=("Auto", "CPU", "Vulkan"), default="Auto",
+                     help="Label the requested device. Configure the runner separately.")
     args = parser.parse_args()
     if args.action == "catalog":
         models = catalog()
@@ -239,7 +264,7 @@ def main():
     elif args.action == "inventory":
         return inventory(args.engine)
     elif args.action == "bench":
-        return bench(args.plan, args.runner)
+        return bench(args.plan, args.runner, args.runtime, args.device)
     else:
         update(**vars(args))
 

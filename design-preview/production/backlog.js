@@ -56,7 +56,8 @@ window.backlog = [
       ["ML-08","Rank tested models by the user’s goal","Desktop","Required","Compare only matching tasks, suite versions, runtime configurations and hardware. Let people choose quality, speed or low memory. Show raw numbers, ties, missing data and failures. Require a choice before switching the default.","ML-05 ML-07"],
       ["ML-09","Extend support beyond runnable vision models","Desktop","Important","Verify adapters for text, embedding, reranking and speech. Separate Chat-only MLX conversions from models with vision weights. Validate real inputs end to end and report rather than hide unsupported candidates.","ML-01 ML-06"],
       ["ML-10","Protect face grouping and measure false merges","Desktop","Required","Keep face models opt-in with clear removal of vectors and names. Review weight and training data rights before offering a replacement. Measure look-alike false merges and recall on an authorized private holdout. Version embeddings before regrouping.","ML-01","shared/docs/PRIVACY.md"],
-      ["ML-11","Benchmark the release candidates on real hosts","Desktop","Required","Run eligible installed candidates on Apple silicon, Windows CPU and GPU, ARM64 and Linux. Capture repeated trials and failures. Publish separate per-host results and justify defaults from evidence.","ML-08 ML-10"]
+      ["ML-11","Benchmark the release candidates on real hosts","Desktop","Required","Run eligible installed candidates on Apple silicon, Windows CPU and GPU, ARM64 and Linux. Capture repeated trials and failures. Publish separate per-host results and justify defaults from evidence.","ML-08 ML-10"],
+      ["ML-12","Verify NPU inference on compatible Windows hardware","Windows","Important","Confirm DXCore detection on an NPU PC. Run a supported model through a compatible local backend and verify NPU execution with device telemetry. Compare exact answers, memory and latency to CPU and GPU runs. Report fallback and keep the CPU path usable without an NPU.","BASE-02","shared/docs/FILEID_MODEL.md"]
     ]
   },
   {
@@ -85,6 +86,17 @@ window.backlog = [
       ["SHIP-06","Test Linux on a native Wayland desktop","Linux","Required","Install both Flatpak and AppImage outside WSL. Verify portals, read-only volumes, model installs and inference, playback, file moves and uninstall. Record distro and package hashes.","UI-06 CORE-10"],
       ["SHIP-07","Prepare support, upgrade and rollback notes","All platforms","Required","Update model and privacy disclosures, accessibility help, feature matrix, screenshots, license notices and supported OS versions. Rehearse restoring a backup after an upgrade. Document known limitations and support ownership.","CORE-03 DEP-10","README.md"],
       ["SHIP-08","Review evidence and approve the release","All platforms","Required","Re-run CI against the release commit, resolve or explicitly document all remaining issues, verify fresh downloads and checksums and obtain a separate owner release decision. Never publish from the planning page.","SHIP-01 SHIP-03 SHIP-04 SHIP-05 SHIP-06 SHIP-07 CORE-08 CORE-09 ML-11 UI-09"]
+    ]
+  },
+  {
+    "name":"Train a FileID model","icon":9,"source":"shared/docs/FILEID_MODEL.md",
+    "items":[
+      ["TRAIN-01","Choose a base model we can adapt and distribute","All platforms","Important","Compare the unmodified text and vision baselines. Pin the original training checkpoint, tokenizer, projector, model card and license evidence. Review adaptation, distribution, attribution and any additional terms for each component.","BASE-02"],
+      ["TRAIN-02","Build a consented training set and a private holdout","All platforms","Important","Use generated or expressly licensed examples. Track provenance and permitted use, remove sensitive metadata and split by source group before augmentation. Keep personal libraries, public probes and all evaluation fixtures out of training.","TRAIN-01"],
+      ["TRAIN-03","Train a small FileID adapter on Relay","All platforms","Important","Run a reproducible low-rank fine-tuning pilot. Record seeds, data and base revisions, training cost, memory, loss and checkpoint hashes. Keep training tools outside the downloadable app.","TRAIN-02"],
+      ["TRAIN-04","Prove the adapter improves FileID tasks","All platforms","Important","Compare untouched base and adapter on frozen unseen file questions, OCR, grounded captions, safe filenames, abstention and valid structured output. Report per-task accuracy and regressions, uncertainty and independent review.","TRAIN-03 ML-05"],
+      ["TRAIN-05","Package and test the FileID model across device tiers","Desktop","Important","Evaluate merged and quantized variants on CPU, integrated graphics, discrete GPU, Apple silicon and supported NPUs. Retain a small offline option. Verify model hashes, licenses, prompts, memory, thermal behavior and rollback.","TRAIN-04"],
+      ["TRAIN-06","Decide whether to make FileID’s model the default","Desktop","Important","Require better held-out accuracy than the best compatible baseline, no safety regressions, acceptable latency and verified redistribution rights. Publish a model card and obtain approval before changing defaults. Keep prior selections and allow rollback.","TRAIN-05"]
     ]
   }
 ];

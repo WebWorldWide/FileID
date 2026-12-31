@@ -160,7 +160,7 @@ const metrics = {
   peakResidentGB:["Peak memory",1," GB",1], loadSeconds:["Load time",1," s",1]
 };
 let modelQuery="", labTab="catalog", metric="probeAccuracy", selectedBatch="", limit=40;
-let imported=[], picked=new Set();
+let imported=[], picked=new Set(), perfectOnly=false;
 try {
   picked = new Set(JSON.parse(localStorage.getItem("fileid.modelPlan")||"[]").filter(id=>candidates.has(id)));
 } catch {}
@@ -185,7 +185,7 @@ function lastTest(m) {
   if(!row) return "<small>Awaiting a local test</small>";
   if(row.error) return "<small>Last test failed · see Rankings</small>";
   const b=row.benchmark;
-  const readings=[];
+  const readings=[row.runtime,row.device].filter(Boolean);
   if(Number.isFinite(b.secondsPerImage)) readings.push(b.secondsPerImage+" s/image");
   if(Number.isFinite(b.probeAccuracy)) readings.push(Math.round(100*b.probeAccuracy)+"% probes");
   if(Number.isFinite(b.jsonValidRate)) readings.push(Math.round(100*b.jsonValidRate)+"% valid JSON");
@@ -216,12 +216,98 @@ function modelList() {
     ${rows.length?"":'<p class="empty">No matches. Change your catalog filters.</p>'}`;
 }
 
+function displayName(id) {
+  const model=candidates.get(id);
+  return model ? model.name+" · "+model.quantization : id;
+}
+
+function localSummary() {
+  const installed=catalog.filter(m=>onHost(m)?.installed);
+  const latest=new Map();
+  for(const row of state.results) {
+    if(row.suite==="fileid-vision-v1" && candidates.get(row.model)?.revision===row.revision && row.benchmark
+        && (!latest.has(row.model) || Date.parse(latest.get(row.model).measuredAt)<=Date.parse(row.benchmark.measuredAt)))
+      latest.set(row.model,row.benchmark);
+  }
+  const measured=installed.map(m=>latest.get(m.id)).filter(Boolean);
+  const clean=measured.filter(b=>b.probeAccuracy===1 && b.jsonValidRate===1).length;
+  const run=state.benchRun;
+  const job=state.labRun;
+  const stat=(n,label)=>`<div><strong>${n}</strong><small>${label}</small></div>`;
+  const summary=`<div class="lab-counts">${stat(installed.length,"Installed")}${stat(measured.length,"Benchmarked")}${stat(clean,"All probes + JSON")}</div>`;
+  const comparison=state.accuracyRun;
+  const compareLine=comparison ? `<div class="discovery">Vision accuracy · ${esc(comparison.device)} requested · ${comparison.finished}/${comparison.total} tests finished${comparison.testing?" · "+esc(displayName(comparison.testing)):""} · ${esc(new Date(comparison.at*1000).toLocaleTimeString())}</div>` : "";
+  const runLine=compareLine+(run ? `<div class="discovery">${esc(run.runtime)} · ${esc(run.device)} requested · ${run.finished}/${run.total} tests finished · ${run.failed} failed${run.testing?" · "+esc(displayName(run.testing)):""} · ${esc(new Date(run.at*1000).toLocaleTimeString())}</div>` : "");
+  if(!job) return summary+runLine;
+  const download=candidates.get(job.download);
+  const complete=job.installed+job.failed>=job.total && job.measured+job.errors>=job.installed;
+  const stale=Date.now()/1000-job.at>90;
+  const stamp=new Date(job.at*1000).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+  const status=complete?"Batch complete":stale?"Last snapshot":state.mode!=="active"?"Tracking paused":"Current batch";
+  const done=job.measured+job.errors;
+  const progress=(n,max)=>`<progress aria-label="Batch tests finished" value="${n}" max="${max}"></progress>`;
+  return `<div class="lab-overview">${summary}<div class="run-status">
+    <div class="run-title"><strong>${status}</strong><time>${esc(stamp)}</time></div>
+    ${progress(done+job.failed,job.total)}
+    <div>${job.installed} of ${job.total} installed · ${done} tests finished · ${job.failed+job.errors} failed</div>
+    ${download?`<small>Download · ${esc(displayName(job.download))} · ${(job.downloadBytes/1e9).toFixed(2)} / ${(download.size/1e9).toFixed(2)} GB</small>`:""}
+    ${job.testing?`<small>Test · ${esc(displayName(job.testing))}</small>`:""}
+  </div></div>
+  <div class="discovery">Hugging Face · ${job.sources} publishers · ${job.listed} listings · ${job.reviewed} small-model candidates including alternate conversions</div>${runLine}`;
+}
+
+let accuracyMetric = "correct";
+const accuracyLabels = {correct:"All answers",exact:"Exact format",count:"Count",position:"Position",json:"JSON count",presence:"Presence",ocr:"Digits"};
+function accuracyPanel() {
+  const labels=accuracyLabels;
+  function board(rows, suite, title, explanation) {
+    const groups = new Map();
+    const by = suite==="fileid-vision-v3"?accuracyMetric:"correct";
+    const value = row => by==="correct" || by==="exact" ? [row[by],row.total] : row.groups?.[by] || [];
+    for (const row of rows || []) {
+      if (row.suite!==suite || candidates.get(row.model)?.revision!==row.revision || !Number.isInteger(row.correct)
+          || row.correct<0 || row.correct>row.total || row.total!==(suite==="fileid-text-v1"?5:24)) continue;
+      const [hits,total]=value(row);
+      if (!Number.isInteger(hits) || !Number.isInteger(total) || total<=0 || hits<0 || hits>total) continue;
+      const key = [row.hardware,row.device,row.runtime,row.threads && row.threads+" threads"].filter(Boolean).join(" · ");
+      if (!groups.has(key)) groups.set(key,new Map());
+      const latest = groups.get(key);
+      if (!latest.has(row.model) || Date.parse(latest.get(row.model).measuredAt)<=Date.parse(row.measuredAt))
+        latest.set(row.model,row);
+    }
+    return `<section class="accuracy-board"><h3>${title}</h3><p>${explanation}</p>` +
+      ([...groups].map(([key,models])=>{
+        const sorted=[...models.values()].sort((a,b)=>value(b)[0]-value(a)[0] || displayName(a.model).localeCompare(displayName(b.model)));
+        let rank=0;
+        return `<div class="subhead">${esc(key)} · ${models.size} tested</div>` + sorted.map((row,i)=>{
+          const [hits,total]=value(row);
+          if (!i || value(sorted[i-1])[0]!==hits) rank=i+1;
+          const detail=row.groups ? Object.entries(row.groups).map(([k,v])=>labels[k]+" "+v.join("/")).join(" · ") +
+            (Number.isInteger(row.exact)?" · Exact "+row.exact+"/"+row.total:"") + (row.blank?" · "+row.blank+" blank":"")
+            : row.medianSeconds+" s median including startup";
+          return `<div class="rank"><b>#${rank}</b><span class="subject">${esc(displayName(row.model))}
+            <small>${esc(detail)}</small></span><div class="rank-readout"><strong>${hits}/${total}</strong>
+            <div class="meter"><i style="width:${100*hits/total}%"></i></div></div></div>`;
+        }).join("");
+      }).join("") || '<p>No completed tests for the current catalog.</p>') + '</section>';
+  }
+  return '<p>Latest score per model revision and configuration. Ties share a rank. These are synthetic checks. Real photo and document quality still need independent evaluation.</p>' +
+    board(state.accuracyResults,"fileid-vision-v3","Vision accuracy · "+labels[accuracyMetric],"24 questions on generated images. Word answers can end in a period. Correct JSON can have a code fence. Exact format allows neither.") +
+    board(state.textResults,"fileid-text-v1","CPU file questions","Five exact filename or folder answers. Timing includes loading the model for each question.") +
+    (state.accuracyResults?.some(r=>r.suite==="fileid-vision-v2") ?
+      '<details class="earlier"><summary>Earlier vision scores · 32-token test</summary>' +
+      board(state.accuracyResults,"fileid-vision-v2","Earlier vision test","Strict answers with default reasoning settings. Scores are separate from the revised 64-token test.") + '</details>' : "");
+}
+
 function modelLab() {
   const choices = (key,title,values) => `<select id="${key}" aria-label="${title}">${options([["",title], ...values],modelFilters[key])}</select>`;
   area.innerHTML = `<div class="lab">
     <div class="toolbar"><button data-lab="catalog" ${pressed(labTab==="catalog")}>Catalog · ${catalog.length}</button>
-      <button data-lab="results" ${pressed(labTab==="results")}>Rankings</button></div>
-    ${labTab==="catalog"?`<p>${state.inventory ? `<strong>${catalog.filter(m=>onHost(m)?.installed).length} installed vision variants</strong> · ${esc(state.inventory.host==="win32"?"Windows":state.inventory.host)} · Checked ${esc(new Date(state.inventory.at).toLocaleString())}. RAM estimates reflect that check. <button class="link" data-action="installed">Show installed</button>` : "The local runner tests installed GGUF vision models with a projector."} Shared and Apple catalogs overlap.</p>
+      <button data-lab="results" ${pressed(labTab==="results")}>Rankings</button>
+      <button data-lab="accuracy" ${pressed(labTab==="accuracy")}>Accuracy</button></div>
+    <section id="local-summary" aria-label="Installed vision models and current batch">${localSummary()}</section>
+    ${labTab==="accuracy"?`<div class="toolbar"><label for="accuracy-metric">Rank vision models by</label>
+    <select id="accuracy-metric">${options(Object.entries(accuracyLabels),accuracyMetric)}</select></div><div id="accuracy">${accuracyPanel()}</div>`:labTab==="catalog"?`<p>${state.inventory ? `RAM estimates reflect the last ${esc(state.inventory.host==="win32"?"Windows":state.inventory.host)} inventory. <button class="link" data-action="installed">Show installed</button>` : "The local runner tests installed GGUF vision models with a projector."} Shared and Apple catalogs overlap.</p>
       <div class="toolbar">${search("Find a model or repository",modelQuery)}
       ${choices("role","All tasks",[...new Set(catalog.map(m=>m.role))].map(key=>[key,key]))}
       ${choices("format","All formats",[["gguf","GGUF"],["mlx","MLX"]])}
@@ -230,10 +316,11 @@ function modelLab() {
       `<p>Compare one test batch on one machine. Accuracy covers synthetic color, counting and OCR questions. It cannot predict photo or Chat quality.</p>
       <div class="toolbar"><label class="secondary upload">Import benchmark JSONL<input type="file" id="import" accept=".jsonl,.json,.ndjson"></label>
       <select id="metric" aria-label="Rank by">${options(Object.entries(metrics).map(([id,[name]])=>[id,name]),metric)}</select>
-      <select id="batch" aria-label="Run and hardware"></select></div><div id="ranking"></div>`}
+      <select id="batch" aria-label="Run and hardware"></select></div>
+      <label class="passed-filter"><input type="checkbox" id="perfect-only" ${perfectOnly?"checked":""}> Show only models with 5/5 probes and 2/2 valid JSON responses</label><div id="ranking"></div>`}
     </div>`;
   if(labTab==="catalog") modelList();
-  else rankings();
+  else if(labTab==="results") rankings();
 }
 
 function exportPlan() {
@@ -287,7 +374,7 @@ function rankings() {
   const groups=new Map(), failures=[];
   for (const row of [...imported,...state.results.slice().reverse()]) {
     if(row.error) {failures.push(row); continue;}
-    const key=row.batch+" · "+row.benchmark.hardware;
+    const key=[row.batch,row.runtime,row.device,row.suite,row.benchmark.hardware].filter(Boolean).join(" · ");
     if (!groups.has(key)) groups.set(key,[]);
     groups.get(key).push(row);
   }
@@ -296,14 +383,20 @@ function rankings() {
   $("#batch").hidden=!selectedBatch;
   const [title,factor,unit,direction]=metrics[metric];
   const list=groups.get(selectedBatch)||[];
-  const valid=list.filter(row=>Number.isFinite(row.benchmark[metric])).sort((a,b)=>(a.benchmark[metric]-b.benchmark[metric])*direction);
+  const matching=list.filter(row=>!perfectOnly || (row.benchmark.probeAccuracy===1 && row.benchmark.jsonValidRate===1));
+  const valid=matching.filter(row=>Number.isFinite(row.benchmark[metric])).sort((a,b)=>(a.benchmark[metric]-b.benchmark[metric])*direction);
   let rank=0;
   $("#ranking").innerHTML=`<div class="subhead">${title} · ${direction===1?"lower":"higher"} is better</div>
     ${valid.map(({model,benchmark},i)=>{
       if(!i||valid[i-1].benchmark[metric]!==benchmark[metric]) rank=i+1;
-      return `<div class="rank"><b>#${rank}</b><span>${esc(model)}</span><strong>${+(benchmark[metric]*factor).toFixed(4)}${unit}</strong></div>`;
-    }).join("")||`<div class="empty"><h3>${list.length?"Metric unavailable":"No measurements yet"}</h3><p>Import one comparable GGUF vision run, or prepare a test plan from the catalog.</p>${button("catalog","Choose models","secondary")}</div>`}
-    ${list.filter(row=>row.benchmark[metric]==null).map(row=>`<p>${esc(row.model)} · No measurement</p>`).join("")}
+      const pct=n=>Number.isFinite(n)?Math.round(n*100)+"%":"—";
+      const score=benchmark[metric], maximum=valid.at(direction===1?-1:0).benchmark[metric];
+      const width=factor===100?score*100:maximum>0?score/maximum*100:0;
+      return `<div class="rank"><b>#${rank}</b><span class="subject">${esc(displayName(model))}
+        <small>${pct(benchmark.probeAccuracy)} probes · ${pct(benchmark.jsonValidRate)} JSON · ${benchmark.secondsPerImage==null?"—":esc(benchmark.secondsPerImage)+" s/image"}</small></span>
+        <div class="rank-readout"><strong>${+(score*factor).toFixed(4)}${unit}</strong><div class="meter"><i style="width:${width}%"></i></div></div></div>`;
+    }).join("")||`<div class="empty"><h3>${perfectOnly&&list.length?"No matching measurements":list.length?"Metric unavailable":"No measurements yet"}</h3><p>Import one comparable GGUF vision run, or prepare a test plan from the catalog.</p>${button("catalog","Choose models","secondary")}</div>`}
+    ${matching.filter(row=>row.benchmark[metric]==null).map(row=>`<p>${esc(row.model)} · No measurement</p>`).join("")}
     ${failures.length?"<h3>Failed tests across runs</h3>":""}
     ${failures.map(row=>`<p>${esc(row.batch)} · ${esc(row.model)} · ${esc(row.error)}</p>`).join("")}`;
 }
@@ -371,6 +464,8 @@ area.addEventListener("change",({target})=>{
     else picked.delete(target.dataset.model);
     keepPicks();modelList();restore(target);
   }
+  if(id==="perfect-only"){perfectOnly=target.checked;rankings();}
+  if(id==="accuracy-metric"){accuracyMetric=value;$("#accuracy").innerHTML=accuracyPanel();}
   if(id==="metric"){metric=value;rankings();}
   if(id==="batch"){selectedBatch=value;rankings();}
   if(id==="import") {importRun(target.files[0]);target.value="";}
@@ -378,22 +473,32 @@ area.addEventListener("change",({target})=>{
 window.addEventListener("hashchange",()=>{if(state){modal.close();render();window.scrollTo(0,0);}});
 window.planUpdate = data => {
   $("#warning").hidden=true;
-  if(state && state.version===data.version) return;
+  if(state && state.version===data.version) {
+    if(page==="models" && state.labRun && Date.now()/1000-state.labRun.at>90) $("#local-summary").innerHTML=localSummary();
+    return;
+  }
   const initial=!state;
   const inventoryChanged=state?.inventory?.at!==data.inventory?.at;
   const testsChanged=state?.results?.length!==data.results.length;
+  const logChanged=state?.events?.length!==data.events.length || state?.mode!==data.mode;
+  const accuracyChanged=state?.accuracyResults?.length!==data.accuracyResults?.length || state?.textResults?.length!==data.textResults?.length;
   state=data;
-  if(initial) return render();
+  if(initial) {
+    if (state.accuracyResults?.length || state.textResults?.length) labTab="accuracy";
+    return render();
+  }
+  if(page==="models" && $("#local-summary")) $("#local-summary").innerHTML=localSummary();
+  if(!logChanged && !inventoryChanged && !testsChanged && !accuracyChanged) return;
   hero();
   const control=document.activeElement;
   if(page==="tasks"){taskBody();$(".toolbar .primary").textContent=state.mode==="pending"?"Review kickoff":"What's next?";}
   if(page==="activity") activity();
   if(page==="models" && labTab==="results") rankings();
-  if(page==="models" && labTab==="catalog" && inventoryChanged) modelLab();
-  else if(page==="models" && labTab==="catalog" && testsChanged) modelList();
+  if(page==="models" && labTab==="accuracy" && accuracyChanged) $("#accuracy").innerHTML=accuracyPanel();
+  if(page==="models" && labTab==="catalog" && (inventoryChanged||testsChanged)) modelList();
   if(modal.open && currentDetail) showDetail(currentDetail);
   else if(!control.isConnected) restore(control);
-  notice(state.events.at(-1)?.note || "Plan updated");
+  if(logChanged) notice(state.events.at(-1)?.note || "Plan updated");
 };
 
 // Script loading keeps live updates available to a directly opened file:// page.

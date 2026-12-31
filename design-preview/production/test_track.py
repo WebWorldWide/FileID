@@ -62,12 +62,15 @@ class ProductionPlanTests(unittest.TestCase):
         result = {"model":models[0]["id"], "benchmark":{"hardware":"test", "measuredAt":"example", "loadSeconds":1}}
         outputs = [subprocess.CompletedProcess([], 0, json.dumps(result)), subprocess.CompletedProcess([], 1, "{}")]
         with patch("track.sys.platform","darwin"), patch("track.subprocess.run", side_effect=outputs) as run:
-            self.assertEqual(track.bench(plan, track.__file__), 1)
+            self.assertEqual(track.bench(plan, track.__file__, "FileID", "CPU"), 1)
             self.assertEqual([call.args[0][1] for call in run.call_args_list], [m["id"] for m in models])
         a, b = track.read()["results"]
         self.assertEqual(a["batch"], b["batch"])
         self.assertIn("benchmark", a)
         self.assertIn("error", b)
+        self.assertEqual((a["runtime"], b["device"]), ("FileID", "CPU"))
+        run = track.read()["benchRun"]
+        self.assertEqual((run["total"], run["finished"], run["failed"], run["testing"]), (2, 2, 1, None))
         models[0]["revision"] = "stale"
         plan.write_text(json.dumps({"suite":"fileid-vision-v1","models":models}))
         with self.assertRaisesRegex(ValueError, "revision"):

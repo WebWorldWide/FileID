@@ -23,7 +23,7 @@ The page rereads [progress.js](progress.js) every 3.5 seconds while visible. It 
 
 ## Model lab
 
-[Model lab](../production.html#models) lists 311 shared entries plus 214 Apple entries at the audited revision. These are overlapping catalog rows, including alternate quantizations and some weights with additional terms. The picker does not represent every public model, all curated manifest components, proof of licensing, or installed availability. Shared sizes are downloads, Apple sizes are weight bytes. Use the FileID model manager for actual machine fit, terms and installation.
+[Model lab](../production.html#models) lists 319 shared entries plus 214 Apple entries. These are overlapping catalog rows, including alternate quantizations and some weights with additional terms. The picker does not represent every public model, all curated manifest components, proof of licensing, or installed availability. Shared sizes are downloads, Apple sizes are weight bytes. Use the FileID model manager for actual machine fit, terms and installation.
 
 To refresh **Show installed**, run the command below with an engine built from this checkout. The tracker uses a temporary catalog and sends only `listModels` and `shutdown`. It records a snapshot of the matching GGUF vision entries and their memory estimates. Refresh after installing or removing models or changing the model directory. Set `FILEID_MODELS_DIR` in the launching shell if necessary. A matching ID assumes the same engine revision. A green installed label alone does not establish benchmark quality.
 
@@ -46,11 +46,27 @@ The bridge checks the selected ID, revision, format, projector and host against 
 
 **Rankings** also accepts a JSONL file from one comparable invocation of the native example. Each line contains `model` with either `benchmark` or `error`. Imported rows stay in memory and replace the previous import. Keep files under 5 MB and use one measurement per model. The picker separates batches and hardware. Verify external run provenance yourself because the native format lacks a complete suite and runtime fingerprint. Exact ties share rank. Failed tests and missing values stay unranked. Higher probe accuracy, valid JSON rate and token throughput win. Lower load time, seconds per image and peak GB win. Color, counting and OCR probes measure basic behavior. They do not establish subjective image quality or a universal best model.
 
+## Accuracy
+
+The **Accuracy** tab compares the latest completed score for each catalog revision within a suite, runner label and device label. Choose all answers, exact format or an individual task. Ties share a rank. The earlier 32-token vision run stays separate. Results use developer-supplied device labels. Confirm actual placement with device telemetry before making hardware claims.
+
+Run the following developer tools from the repo root after activating the plan. Point them at trusted local binaries and installed weights. Both verify artifact sizes and SHA-256 against the pinned catalog before inference. Neither tool downloads weights or accepts a personal library as evaluation input.
+
+```sh
+python3 -B design-preview/production/accuracy.py --runner /path/to/llama-server --directory /path/to/models/vlm --device none --hardware "Linux x64 CPU" qwen3_vl_2b_instruct_gguf_q4_k_m
+python3 -B design-preview/production/text_bench.py --runner /path/to/llama-completion --directory /path/to/text qwen3_1_7b_gguf_q8_0
+```
+
+Vision expects `catalog-<id>/model.gguf` and `mmproj.gguf` in the same directory. Use `none` for CPU or a device from the runner's `--list-devices`. A temporary, authenticated loopback server runs one model at a time. The tool terminates its own process after use. The v3 test uses generated images, seed 17, temperature zero, 64 output tokens and a request to disable reasoning. It checks four grid counts, four positions, four structured counts, four presence answers and eight four-digit transcriptions. A terminal period on a word and a single Markdown fence around the right JSON object are allowed in the answer score. The exact score rejects both. Both require correct values, preserve leading zeros and reject extra keys. Blank answers count as misses. Use `--show-answers` to inspect synthetic responses on the console.
+
+The CPU test expects `<id>.gguf` in its text directory. It uses four threads and a new process per question. Its timing includes startup. Neither suite is a training set. See the [model pilot](../../shared/docs/FILEID_MODEL.md) for independent evaluation criteria.
+
 ## Maintenance
 
 ```sh
 python3 design-preview/production/track.py catalog
-python3 -B design-preview/production/test_track.py
+python3 -B -m unittest discover -s design-preview/production -p "test*.py"
+node design-preview/production/test_plan.cjs
 ```
 
 Regenerate [catalog.js](catalog.js) after changing the pinned catalogs. Tests exercise task ordering, approval and verification rules, the generated snapshot and a simulated runner in temporary storage. They never download models or change the actual work log.

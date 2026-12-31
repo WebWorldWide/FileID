@@ -1,0 +1,57 @@
+// Exercise the offline dashboard without a browser, server or real progress log.
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const vm = require("node:vm");
+
+const elements = new Map();
+function element(key) {
+  if (!elements.has(key)) elements.set(key, {
+    classList: { toggle() {} }, addEventListener() {}, getContext() { return null; }
+  });
+  return elements.get(key);
+}
+const context = vm.createContext({
+  document: {
+    querySelector: element, querySelectorAll: () => [], addEventListener() {},
+    createElement: element, activeElement: { isConnected:true }
+  },
+  addEventListener() {}, setInterval() {}, clearTimeout() {}, setTimeout() {},
+  location: { hash:"#models" }, localStorage: { getItem: () => null }
+});
+context.window = context;
+for (const file of ["../glyphs.js","backlog.js","catalog.js","plan.js"]) {
+  vm.runInContext(readFileSync(join(__dirname,file), "utf8"),context,{filename:file});
+}
+const models = context.catalog.filter(m => m.runnable).slice(0,4);
+const row = (i,correct,hardware="A") => ({
+  model:models[i].id, revision:models[i].revision, suite:"fileid-vision-v3", total:24,
+  correct, hardware, runtime:"llama.cpp", device:"GPU", measuredAt:"2026-11-01T12:00:00Z",
+  exact:correct-1, groups:{count:[1,4]}
+});
+const first = {
+  version:1, mode:"active", events:[], results:[],
+  accuracyResults:[row(0,10),row(1,15),row(2,15),row(1,8,"<B>"),
+    {...row(2,24),measuredAt:"2026-09-01T12:00:00Z"}, {...row(3,23),revision:"obsolete"}]
+};
+context.planUpdate(first);
+const html = element("#workspace").innerHTML;
+assert.match(html,/Vision accuracy/);
+assert.match(html,/&lt;B&gt;/);
+assert.equal((html.match(/#1</g)||[]).length,3);
+assert.match(html,/#3</);
+assert.doesNotMatch(html,/24\/24|23\/24/);
+assert.ok(html.indexOf("15/24") < html.indexOf("10/24"));
+assert.match(vm.runInContext('accuracyMetric="count"; accuracyPanel()',context),/1\/4/);
+assert.match(vm.runInContext('accuracyMetric="exact"; accuracyPanel()',context),/14\/24/);
+vm.runInContext('accuracyMetric="correct"',context);
+context.planUpdate({...first,version:2,events:[{note:"Complete"}],accuracyResults:[row(2,20)]});
+assert.match(element("#accuracy").innerHTML,/20\/24/);
+vm.runInContext('labTab="results"; modelLab()',context);
+assert.match(element("#ranking").innerHTML,/No measurements yet/);
+vm.runInContext('labTab="catalog"; modelLab()',context);
+assert.match(element("#candidates").innerHTML,/data-/);
+context.location.hash = "#tasks";
+vm.runInContext("render()",context);
+assert.match(element("#workspace").innerHTML,/Train a FileID model/);
+console.log("Dashboard ranking, refresh, escaping, navigation and training tasks passed.");

@@ -2,6 +2,10 @@
 
 Short, current priorities only: open work, nothing else. History lives in `STATE.md` (newest first) and git; release gates live in `SHIP.md`; the feature ledger lives in `NEXT_VERSION.md`; model choices live in `MODELS.md`. When an item is finished and verified, delete it here.
 
+## FileID model pilot
+
+Complete [base checkpoint and data rights review](FILEID_MODEL.md), freeze an independent evaluation set and compare adapter quality against stock models per device tier. Verify NPU execution on compatible hardware before offering it as an inference option.
+
 ## Windows handoff · 2026-12-31
 
 Verify the [offline x64 ZIP](WINDOWS_OFFLINE.md) on a clean, disconnected machine with no model overrides, then review redistribution terms for all included payloads. Repeat the Linux checks on native Wayland and build actual Flatpak, AppImage, Nix and AUR packages. Verify the two default-branch dependency alerts are resolved before release.

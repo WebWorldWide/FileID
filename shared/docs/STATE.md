@@ -1,5 +1,9 @@
 # FileID — State
 
+## 2026-12-31 — Model coverage and accuracy
+
+The [model lab](../../design-preview/production.html#models) now includes 319 shared catalog entries and 214 Apple entries, with overlap. Eight new GGUF candidates have pinned builds. The lab separates CPU file questions from a second, stricter vision test. Windows checks for a dedicated NPU through DXCore. Presence does not demonstrate inference support. The [FileID model pilot](FILEID_MODEL.md) records the training and evaluation work still needed before a default can change.
+
 ## 2026-12-31 — Offline x64 evaluation and WSL validation
 
 The latest local portable build includes the VP8 transform correction and passed repeat scan and description checks. The [dependency inventory](DEPENDENCY-INVENTORY.md) now includes an offline budget for 34 lockfiles. Repository policy checks the budget and offline packaging tests, and release workflows record Windows and Flatpak artifact sizes in their job summaries.
