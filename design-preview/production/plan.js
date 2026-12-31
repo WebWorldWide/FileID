@@ -56,7 +56,9 @@ function analysisForecast(scan, start, now=Date.now()/1000) {
   if(!Number.isFinite(at) || now-at>maxReportGap) return {label:"Waiting for an update"};
   if(at>now+60) return {label:"Checking time"};
   const last=samples.at(-1);
-  if(last && (last.started!==scan.started || last.total!==total || last.at>at || last.captioned>saved || at-last.at>maxReportGap)) samples=[];
+  // A checkpoint resume keeps the pass ID. A tab can miss the pause between polls.
+  if(last && (last.started!==scan.started || last.total!==total || samples[0].at<start?.at ||
+      last.at>at || last.captioned>saved || at-last.at>maxReportGap)) samples=[];
   if(samples.at(-1)?.at!==at) samples.push({at,total,captioned:saved,started:scan.started});
   samples=samples.filter(s=>at-s.at<=1800).slice(-120);
   const oldest=samples[0];

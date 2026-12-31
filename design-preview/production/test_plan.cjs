@@ -124,6 +124,10 @@ const rolling=forecast({at:now+720,captioned:40,total:50},analysisStart,now+720)
 assert.equal(rolling.basis,"recent pace");
 assert.equal(rolling.perHour,100);
 assert.equal(rolling.finish,now+1080);
+// The same pass resumed since the last poll. Discard pre-pause speeds.
+const resumed={at:now+730,captioned:40,total:50};
+assert.equal(forecast({...resumed,at:now+740},resumed,now+740).finish,undefined);
+assert.equal(forecast({...resumed,at:now+850,captioned:42},resumed,now+850).perHour,60);
 assert.equal(eta({at:now+721,captioned:1,total:50},null,now+721),"Estimating time remaining…");
 const pair={...libraryAnalysis,started:now-100,primary:"inkling_2_mini_gguf_ud_iq3_xxs",
   fallback:"qwen2_5_vl_7b_instruct_gguf_q4_k_m",preserved:16,primarySaved:3,fallbackSaved:1};
