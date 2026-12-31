@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "fileid-store"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "Apache-2.0"
+publish = false
+
+[[bin]]
+name = "fileid-db"
+path = "src/main.rs"

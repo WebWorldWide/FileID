@@ -45,6 +45,10 @@ platforms/apple/dist/
 
 # ─── Rust / Cargo (Windows engine, future Linux engine) ─────────────────────
 platforms/windows/src/engine/target/
+shared/crates/fileid-store/target/
+*.fidb
+*.fidb.lock
+*.fidb.*.tmp
 platforms/linux/**/target/
 platforms/linux/target/
 **/*.rs.bk
