@@ -40,6 +40,21 @@ python -B shared/scripts/training/verify_pilot.py /local/base /local/intent
 python -B shared/scripts/training/intent.py
 ```
 
+### Standalone Rust comparison
+
+The [intent baseline](../scripts/training/intent_baseline.rs) trains a five-class linear classifier with word and character features. It uses only the Rust standard library. It embeds the shared [request groups](../scripts/training/intent_groups.tsv) at compile time. The program fits weights in memory at startup and discards them when it exits. It does not need Python, PyTorch, a checkpoint, a network connection or a file catalog. Its output is one category. It has no permission to perform an operation.
+
+Windows and Linux x64 each scored 29/50 on the same requests, including 7/10 for unsupported requests. The adapter is stronger on this set. The Rust comparison was created after seeing the adapter scores, so these are development results. Keep the classifier outside the shipping application.
+
+```sh
+cd shared/scripts/training
+rustc --edition 2024 -O --test intent_baseline.rs -o intent-check
+./intent-check
+rustc --edition 2024 -O -C strip=symbols intent_baseline.rs -o intent-baseline
+./intent-baseline
+./intent-baseline "find the newest file"
+```
+
 Both sets are small development checks. Freeze a larger independently authored set for the next comparison. Include mixed requests, ambiguous dates, unsupported operations, negations and other languages. Compare against a simple keyword system as well as stock models, with separate reporting for incorrect acceptance of unsupported requests.
 
 ## 1. Choose the base and document rights
