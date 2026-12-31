@@ -546,9 +546,15 @@ async fn visual_answers<A: VisualAsker>(
         let prompt = naming::combined_visual_prompt(face_names, include_filename);
         let raw = ask.ask(&prompt, if include_filename { 140 } else { 110 }).await?;
         (description, tags, proposed_name) = naming::parse_combined_visual_completion(&raw, include_filename);
-        if description.is_none() {
+        if description.as_deref().is_none_or(|text| text.trim().is_empty()) {
             let cap_prompt = vlm::caption_prompt_with_faces(face_names);
-            description = Some(ask.ask(&cap_prompt, 80).await?);
+            let caption = ask.ask(&cap_prompt, 80).await?;
+            // Do not clear a previous caption or mark an empty result complete.
+            // A later pass with skip_existing must be able to retry this file.
+            if caption.trim().is_empty() {
+                bail!("The visual model returned no caption after a second request");
+            }
+            description = Some(caption);
         }
         if tags.is_empty() {
             tags = naming::grounded_fallback_tags(description.as_deref().unwrap_or(&raw));
@@ -1411,6 +1417,19 @@ mod tests {
     }
 
     const MODEL_REPLY: &str = "DESCRIPTION: A boy swings a bat.\nTAGS: boy, bat\nFILENAME: boy-swinging-bat";
+
+    #[fileid_rt::test]
+    async fn a_blank_visual_retry_cannot_mark_a_file_complete() {
+        for mode in [AnalyzeMode::Both, AnalyzeMode::CaptionAndTags] {
+            let sent = crate::util::sync::Mutex::new(Vec::new());
+            let reply = Recorder { sent: &sent, reply: " \n\t" };
+            let result = visual_answers(mode, &[], &reply).await;
+            assert!(result.is_err());
+            let requests = sent.into_inner();
+            assert_eq!(requests.len(), 2);
+            assert_eq!(requests[1].1, 80);
+        }
+    }
 
     #[fileid_rt::test]
     async fn a_reviewed_label_skips_the_model_name_request() {

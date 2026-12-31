@@ -6,6 +6,8 @@ The [FileID text pilot](FILEID_MODEL.md) trains and replays a low-rank adapter u
 
 The long vision test has its own dashboard ranking. For the pinned Inkling variant, the persistent llama.cpp server requests at least 512 tokens on ordinary completions and keeps the single-token probe unchanged. Other models keep their existing budgets. The scan overview distinguishes provisional file types from verified dimensions and reports unknown files separately.
 
+A blank caption after the combined visual request and the fallback now fails before persistence. This keeps the previous result intact and lets a later run retry a new file instead of incorrectly skipping it. Existing completion markers are unchanged.
+
 The Windows engine now honors the protected volume name as well as volume flags. An isolated catalog reported all four test roots read-only. The updated in-process WSL and Windows release binaries passed the binary privacy scan.
 
 ## 2026-12-31 — Model coverage and accuracy
