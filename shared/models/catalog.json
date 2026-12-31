@@ -1379,6 +1379,40 @@
    "upstreamCreatedAt": "2025-10-07"
   },
   {
+   "id": "smollm2_360m_instruct_gguf_q4_k_m",
+   "name": "SmolLM2-360M-Instruct",
+   "family": "SmolLM2",
+   "upstream": "HuggingFaceTB/SmolLM2-360M-Instruct",
+   "repo": "bartowski/SmolLM2-360M-Instruct-GGUF",
+   "revision": "7be6f65f1db715fe5dc5a4634c0d459b4eed42ec",
+   "format": "gguf",
+   "role": "text",
+   "quantization": "Q4_K_M",
+   "license": "Apache-2.0",
+   "termsRequired": false,
+   "parametersBillion": 0.36,
+   "activeParametersBillion": null,
+   "downloadBytes": 270590880,
+   "estimatedResidentGB": 0.91,
+   "tier": "tiny",
+   "platforms": [
+    "windows",
+    "linux",
+    "macos"
+   ],
+   "files": [
+    {
+     "role": "model",
+     "path": "SmolLM2-360M-Instruct-Q4_K_M.gguf",
+     "sha256": "2fa3f013dcdd7b99f9b237717fa0b12d75bbb89984cc1274be1471a465bac9c2",
+     "bytes": 270590880,
+     "url": "https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/7be6f65f1db715fe5dc5a4634c0d459b4eed42ec/SmolLM2-360M-Instruct-Q4_K_M.gguf"
+    }
+   ],
+   "status": "candidate",
+   "upstreamCreatedAt": "2024-10-31"
+  },
+  {
    "id": "functiongemma_270m_it_gguf_q8_0",
    "name": "functiongemma-270m-it",
    "family": "functiongemma",
@@ -1583,6 +1617,40 @@
    "upstreamCreatedAt": "2024-06-03"
   },
   {
+   "id": "qwen3_0_6b_gguf_q4_k_m",
+   "name": "Qwen3-0.6B",
+   "family": "Qwen3",
+   "upstream": "Qwen/Qwen3-0.6B",
+   "repo": "unsloth/Qwen3-0.6B-GGUF",
+   "revision": "50968a4468ef4233ed78cd7c3de230dd1d61a56b",
+   "format": "gguf",
+   "role": "text",
+   "quantization": "Q4_K_M",
+   "license": "Apache-2.0",
+   "termsRequired": false,
+   "parametersBillion": 0.6,
+   "activeParametersBillion": null,
+   "downloadBytes": 396705472,
+   "estimatedResidentGB": 1.06,
+   "tier": "tiny",
+   "platforms": [
+    "windows",
+    "linux",
+    "macos"
+   ],
+   "files": [
+    {
+     "role": "model",
+     "path": "Qwen3-0.6B-Q4_K_M.gguf",
+     "sha256": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
+     "bytes": 396705472,
+     "url": "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/50968a4468ef4233ed78cd7c3de230dd1d61a56b/Qwen3-0.6B-Q4_K_M.gguf"
+    }
+   ],
+   "status": "candidate",
+   "upstreamCreatedAt": "2025-04-27"
+  },
+  {
    "id": "qwen3_0_6b_gguf_q4_0",
    "name": "Qwen3-0.6B",
    "family": "Qwen3",
@@ -1649,6 +1717,40 @@
    ],
    "status": "candidate",
    "upstreamCreatedAt": "2024-09-16"
+  },
+  {
+   "id": "qwen3_0_6b_gguf_q8_0",
+   "name": "Qwen3-0.6B",
+   "family": "Qwen3",
+   "upstream": "Qwen/Qwen3-0.6B",
+   "repo": "Qwen/Qwen3-0.6B-GGUF",
+   "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+   "format": "gguf",
+   "role": "text",
+   "quantization": "Q8_0",
+   "license": "Apache-2.0",
+   "termsRequired": false,
+   "parametersBillion": 0.6,
+   "activeParametersBillion": null,
+   "downloadBytes": 639446688,
+   "estimatedResidentGB": 1.34,
+   "tier": "tiny",
+   "platforms": [
+    "windows",
+    "linux",
+    "macos"
+   ],
+   "files": [
+    {
+     "role": "model",
+     "path": "Qwen3-0.6B-Q8_0.gguf",
+     "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+     "bytes": 639446688,
+     "url": "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/23749fefcc72300e3a2ad315e1317431b06b590a/Qwen3-0.6B-Q8_0.gguf"
+    }
+   ],
+   "status": "candidate",
+   "upstreamCreatedAt": "2025-04-27"
   },
   {
    "id": "gemma_3_1b_it_gguf_q4_k_m",
@@ -2263,6 +2365,40 @@
    "upstreamCreatedAt": "2024-07-15"
   },
   {
+   "id": "qwen3_1_7b_gguf_q8_0",
+   "name": "Qwen3-1.7B",
+   "family": "Qwen3",
+   "upstream": "Qwen/Qwen3-1.7B",
+   "repo": "Qwen/Qwen3-1.7B-GGUF",
+   "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+   "format": "gguf",
+   "role": "text",
+   "quantization": "Q8_0",
+   "license": "Apache-2.0",
+   "termsRequired": false,
+   "parametersBillion": 1.7,
+   "activeParametersBillion": null,
+   "downloadBytes": 1834426016,
+   "estimatedResidentGB": 2.71,
+   "tier": "tiny",
+   "platforms": [
+    "windows",
+    "linux",
+    "macos"
+   ],
+   "files": [
+    {
+     "role": "model",
+     "path": "Qwen3-1.7B-Q8_0.gguf",
+     "sha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
+     "bytes": 1834426016,
+     "url": "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/90862c4b9d2787eaed51d12237eafdfe7c5f6077/Qwen3-1.7B-Q8_0.gguf"
+    }
+   ],
+   "status": "candidate",
+   "upstreamCreatedAt": "2025-04-27"
+  },
+  {
    "id": "smollm3_3b_gguf_q4_k_m",
    "name": "SmolLM3-3B",
    "family": "SmolLM3",
@@ -2669,6 +2805,40 @@
    ],
    "status": "candidate",
    "upstreamCreatedAt": "2025-04-27"
+  },
+  {
+   "id": "qwen3_4b_instruct_2507_gguf_q4_k_m",
+   "name": "Qwen3-4B-Instruct-2507",
+   "family": "Qwen3",
+   "upstream": "Qwen/Qwen3-4B-Instruct-2507",
+   "repo": "lmstudio-community/Qwen3-4B-Instruct-2507-GGUF",
+   "revision": "4edb920b6f14e3b9284d4502a6485103d72cde05",
+   "format": "gguf",
+   "role": "text",
+   "quantization": "Q4_K_M",
+   "license": "Apache-2.0",
+   "termsRequired": false,
+   "parametersBillion": 4.0,
+   "activeParametersBillion": null,
+   "downloadBytes": 2497280448,
+   "estimatedResidentGB": 3.47,
+   "tier": "small",
+   "platforms": [
+    "windows",
+    "linux",
+    "macos"
+   ],
+   "files": [
+    {
+     "role": "model",
+     "path": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+     "sha256": "8cdb57cbb880d313736a9bc4e3d3d2485f145b5e19cf33783746e753e82641fc",
+     "bytes": 2497280448,
+     "url": "https://huggingface.co/lmstudio-community/Qwen3-4B-Instruct-2507-GGUF/resolve/4edb920b6f14e3b9284d4502a6485103d72cde05/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+    }
+   ],
+   "status": "candidate",
+   "upstreamCreatedAt": "2025-08-05"
   },
   {
    "id": "frognano_4b_2609_gguf_q4_k_m",
@@ -10018,6 +10188,47 @@
    "upstreamCreatedAt": "2025-01-17"
   },
   {
+   "id": "granite_docling_258m_gguf_bf16",
+   "name": "granite-docling-258M",
+   "family": "granite-docling",
+   "upstream": "ibm-granite/granite-docling-258M",
+   "repo": "ibm-granite/granite-docling-258M-GGUF",
+   "revision": "e1e344cb19bae46a1d5edb4f04a27ebe0c268f72",
+   "format": "gguf",
+   "role": "vision",
+   "quantization": "BF16",
+   "license": "Apache-2.0",
+   "termsRequired": false,
+   "parametersBillion": 0.258,
+   "activeParametersBillion": null,
+   "downloadBytes": 521672832,
+   "estimatedResidentGB": 1.2,
+   "tier": "tiny",
+   "platforms": [
+    "windows",
+    "linux",
+    "macos"
+   ],
+   "files": [
+    {
+     "role": "model",
+     "path": "granite-docling-258M-BF16.gguf",
+     "sha256": "fba182dea1c3adccbf2c5c22971fa7d4479587d83b20607405df1710a3683723",
+     "bytes": 331641120,
+     "url": "https://huggingface.co/ibm-granite/granite-docling-258M-GGUF/resolve/e1e344cb19bae46a1d5edb4f04a27ebe0c268f72/granite-docling-258M-BF16.gguf"
+    },
+    {
+     "role": "projector",
+     "path": "mmproj-model-f16.gguf",
+     "sha256": "4b7b2c4ed3162bd9cb323668c188e2324838b8f8ca4f3f9767f16c4c600d43ad",
+     "bytes": 190031712,
+     "url": "https://huggingface.co/ibm-granite/granite-docling-258M-GGUF/resolve/e1e344cb19bae46a1d5edb4f04a27ebe0c268f72/mmproj-model-f16.gguf"
+    }
+   ],
+   "status": "candidate",
+   "upstreamCreatedAt": "2025-05-19"
+  },
+  {
    "id": "smolvlm2_500m_video_instruct_gguf_q8_0",
    "name": "SmolVLM2-500M-Video-Instruct",
    "family": "SmolVLM2",
@@ -10135,6 +10346,47 @@
      "sha256": "6fdd1b4bdc3d2ae8bd15d783e23260dd07dcf83f45604a21dabfd6efad8f8bc5",
      "bytes": 207345952,
      "url": "https://huggingface.co/lmstudio-community/Qwen3.5-0.8B-GGUF/resolve/26bab2c9369648924251c0ebb3dae012f5147707/mmproj-Qwen3.5-0.8B-BF16.gguf"
+    }
+   ],
+   "status": "candidate",
+   "upstreamCreatedAt": "2026-02-28"
+  },
+  {
+   "id": "qwen3_5_0_8b_gguf_q4_0",
+   "name": "Qwen3.5-0.8B",
+   "family": "Qwen3.5",
+   "upstream": "Qwen/Qwen3.5-0.8B",
+   "repo": "ggml-org/Qwen3.5-0.8B-GGUF",
+   "revision": "1c0b5292de5ccd62235595d1557c0d70d46c3d9d",
+   "format": "gguf",
+   "role": "vision",
+   "quantization": "Q4_0",
+   "license": "Apache-2.0",
+   "termsRequired": false,
+   "parametersBillion": 0.8,
+   "activeParametersBillion": null,
+   "downloadBytes": 770382400,
+   "estimatedResidentGB": 1.49,
+   "tier": "tiny",
+   "platforms": [
+    "windows",
+    "linux",
+    "macos"
+   ],
+   "files": [
+    {
+     "role": "model",
+     "path": "Qwen3.5-0.8B-Q4_0.gguf",
+     "sha256": "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf",
+     "bytes": 563036064,
+     "url": "https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/1c0b5292de5ccd62235595d1557c0d70d46c3d9d/Qwen3.5-0.8B-Q4_0.gguf"
+    },
+    {
+     "role": "projector",
+     "path": "mmproj-Qwen3.5-0.8B-BF16.gguf",
+     "sha256": "e95f653ef9d99f755bff0f1a60856b5f95a040d67a4f81c2a700723c7243b519",
+     "bytes": 207346336,
+     "url": "https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/1c0b5292de5ccd62235595d1557c0d70d46c3d9d/mmproj-Qwen3.5-0.8B-BF16.gguf"
     }
    ],
    "status": "candidate",
@@ -10836,6 +11088,47 @@
    ],
    "status": "candidate",
    "upstreamCreatedAt": "2026-04-16"
+  },
+  {
+   "id": "granite_vision_5_0_4b_gguf_q4_k_m",
+   "name": "granite-vision-5.0-4b",
+   "family": "granite-vision",
+   "upstream": "ibm-granite/granite-vision-5.0-4b",
+   "repo": "ibm-granite/granite-vision-5.0-4b-GGUF",
+   "revision": "ece35908dd121d0c881e24aab3808aac13653b67",
+   "format": "gguf",
+   "role": "vision",
+   "quantization": "Q4_K_M",
+   "license": "Apache-2.0",
+   "termsRequired": false,
+   "parametersBillion": 4.0,
+   "activeParametersBillion": null,
+   "downloadBytes": 3263627264,
+   "estimatedResidentGB": 4.35,
+   "tier": "small",
+   "platforms": [
+    "windows",
+    "linux",
+    "macos"
+   ],
+   "files": [
+    {
+     "role": "model",
+     "path": "granite-vision-5.0-4b-Q4_K_M.gguf",
+     "sha256": "8cb1bfa5965ae5c5693c3d648287f512c70319a2c3fc56841c4abea7247622f9",
+     "bytes": 2099508800,
+     "url": "https://huggingface.co/ibm-granite/granite-vision-5.0-4b-GGUF/resolve/ece35908dd121d0c881e24aab3808aac13653b67/granite-vision-5.0-4b-Q4_K_M.gguf"
+    },
+    {
+     "role": "projector",
+     "path": "mmproj-model-bf16.gguf",
+     "sha256": "1b407f55d5659e6e50e58c02540b47b956d60b20b369460341b3003eec0127ef",
+     "bytes": 1164118464,
+     "url": "https://huggingface.co/ibm-granite/granite-vision-5.0-4b-GGUF/resolve/ece35908dd121d0c881e24aab3808aac13653b67/mmproj-model-bf16.gguf"
+    }
+   ],
+   "status": "candidate",
+   "upstreamCreatedAt": "2026-10-14"
   },
   {
    "id": "qwen3_vl_4b_instruct_gguf_q4_k_m",

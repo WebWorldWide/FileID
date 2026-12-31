@@ -133,10 +133,20 @@ MMPROJ_PREFERENCE = ["f16", "F16", "bf16", "BF16", "Q8_0", "q8_0", "f32"]
 #   name does not carry.
 # - Qwen3-VL-2B Q4_K_M: the Q8_0 build on the ladder needs 4.25 GB free on an
 #   8 GB PC; Q4_K_M with the Q8_0 projector needs 3.3 GB.
+# - The remaining reviewed GGUF entries pin small text and vision models
+#   across Qwen3/Qwen3.5 and Granite, including the SmolLM2 360M fallback.
 REVIEWED_BUILDS = [
     {"repo": "ggml-org/GLM-4.6V-GGUF", "quantization": "Q4_K_M", "parametersBillion": 106.0, "activeParametersBillion": 12.0},
     {"repo": "Qwen/Qwen3-VL-2B-Instruct-GGUF", "quantization": "Q4_K_M", "projector": "Q8_0"},
     {"repo": "Qwen/Qwen3-VL-2B-Instruct-GGUF", "quantization": "Q8_0", "projector": "Q8_0"},
+    {"repo": "ggml-org/Qwen3.5-0.8B-GGUF", "quantization": "Q4_0", "role": "vision", "upstream": "Qwen/Qwen3.5-0.8B", "revision": "1c0b5292de5ccd62235595d1557c0d70d46c3d9d", "license": "Apache-2.0", "files": {"Qwen3.5-0.8B-Q4_0.gguf": "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf", "mmproj-Qwen3.5-0.8B-BF16.gguf": "e95f653ef9d99f755bff0f1a60856b5f95a040d67a4f81c2a700723c7243b519"}},
+    {"repo": "Qwen/Qwen3-0.6B-GGUF", "quantization": "Q8_0", "role": "text", "upstream": "Qwen/Qwen3-0.6B", "revision": "23749fefcc72300e3a2ad315e1317431b06b590a", "license": "Apache-2.0", "files": {"Qwen3-0.6B-Q8_0.gguf": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"}},
+    {"repo": "Qwen/Qwen3-1.7B-GGUF", "quantization": "Q8_0", "role": "text", "upstream": "Qwen/Qwen3-1.7B", "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077", "license": "Apache-2.0", "files": {"Qwen3-1.7B-Q8_0.gguf": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a"}},
+    {"repo": "ibm-granite/granite-vision-5.0-4b-GGUF", "quantization": "Q4_K_M", "role": "vision", "upstream": "ibm-granite/granite-vision-5.0-4b", "revision": "ece35908dd121d0c881e24aab3808aac13653b67", "license": "Apache-2.0", "files": {"granite-vision-5.0-4b-Q4_K_M.gguf": "8cb1bfa5965ae5c5693c3d648287f512c70319a2c3fc56841c4abea7247622f9", "mmproj-model-bf16.gguf": "1b407f55d5659e6e50e58c02540b47b956d60b20b369460341b3003eec0127ef"}},
+    {"repo": "ibm-granite/granite-docling-258M-GGUF", "quantization": "BF16", "role": "vision", "upstream": "ibm-granite/granite-docling-258M", "revision": "e1e344cb19bae46a1d5edb4f04a27ebe0c268f72", "license": "Apache-2.0", "files": {"granite-docling-258M-BF16.gguf": "fba182dea1c3adccbf2c5c22971fa7d4479587d83b20607405df1710a3683723", "mmproj-model-f16.gguf": "4b7b2c4ed3162bd9cb323668c188e2324838b8f8ca4f3f9767f16c4c600d43ad"}},
+    {"repo": "lmstudio-community/Qwen3-4B-Instruct-2507-GGUF", "quantization": "Q4_K_M", "role": "text", "upstream": "Qwen/Qwen3-4B-Instruct-2507", "revision": "4edb920b6f14e3b9284d4502a6485103d72cde05", "license": "Apache-2.0", "files": {"Qwen3-4B-Instruct-2507-Q4_K_M.gguf": "8cdb57cbb880d313736a9bc4e3d3d2485f145b5e19cf33783746e753e82641fc"}},
+    {"repo": "unsloth/Qwen3-0.6B-GGUF", "quantization": "Q4_K_M", "role": "text", "upstream": "Qwen/Qwen3-0.6B", "revision": "50968a4468ef4233ed78cd7c3de230dd1d61a56b", "license": "Apache-2.0", "files": {"Qwen3-0.6B-Q4_K_M.gguf": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a"}},
+    {"repo": "bartowski/SmolLM2-360M-Instruct-GGUF", "quantization": "Q4_K_M", "role": "text", "upstream": "HuggingFaceTB/SmolLM2-360M-Instruct", "revision": "7be6f65f1db715fe5dc5a4634c0d459b4eed42ec", "license": "Apache-2.0", "files": {"SmolLM2-360M-Instruct-Q4_K_M.gguf": "2fa3f013dcdd7b99f9b237717fa0b12d75bbb89984cc1274be1471a465bac9c2"}},
 ]
 
 ROLE_BY_PIPELINE = {
@@ -576,14 +586,35 @@ def add_reviewed_builds(output: Path, upstream_cache: dict) -> int:
     problems: list[str] = []
     entries = {entry["id"]: entry for entry in catalog["entries"]}
     for spec in REVIEWED_BUILDS:
-        info = get(f"models/{spec['repo']}")
+        problems_before = len(problems)
+        endpoint = f"models/{spec['repo']}"
+        if spec.get("revision"):
+            endpoint += f"/revision/{spec['revision']}"
+        info = get(endpoint)
         vetted = vet(info, upstream_cache, lambda reason, repo, detail="": problems.append(f"{repo}: {reason} {detail}".rstrip())) if info else None
         entry = build_gguf_entry(info, *vetted[1:], spec["quantization"], spec.get("projector")) if vetted else None
-        if not entry or entry["role"] != "vision":
-            problems.append(f"{spec['repo']}: no single-file {spec['quantization']} vision build")
+        if not entry or entry["role"] != spec.get("role", "vision"):
+            problems.append(f"{spec['repo']}: no single-file {spec['quantization']} {spec.get('role', 'vision')} build")
+            continue
+        expected = {
+            "upstream": spec.get("upstream"),
+            "revision": spec.get("revision"),
+            "license": spec.get("license"),
+        }
+        for field, value in expected.items():
+            if value is not None and entry[field] != value:
+                problems.append(f"{spec['repo']}: expected {field} {value}, got {entry[field]}")
+        actual_files = {artifact["path"]: artifact["sha256"] for artifact in entry["files"]}
+        if spec.get("files") is not None and actual_files != spec["files"]:
+            problems.append(f"{spec['repo']}: artifact paths or SHA256 values differ from reviewed pins")
+        if len(problems) != problems_before:
             continue
         for key in ("parametersBillion", "activeParametersBillion"):
             entry[key] = spec.get(key, entry[key])
+        existing = entries.get(entry["id"])
+        if existing is not None and existing != entry:
+            problems.append(f"{spec['repo']}: refusing to replace existing catalog entry {entry['id']}")
+            continue
         entries[entry["id"]] = entry
     if problems:
         print("\n".join(f"ERROR: {problem}" for problem in problems), file=sys.stderr)

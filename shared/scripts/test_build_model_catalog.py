@@ -182,17 +182,25 @@ class ReviewedBuildTests(unittest.TestCase):
                 self.assertIsNone(catalog.restricted_reason(spec["repo"]))
                 entries = [e for e in shipped if e["repo"] == spec["repo"] and e["quantization"] == spec["quantization"]]
                 self.assertEqual(len(entries), 1)
-                self.assertEqual([f["role"] for f in entries[0]["files"]], ["model", "projector"])
+                self.assertEqual(entries[0]["role"], spec.get("role", "vision"))
+                self.assertEqual([f["role"] for f in entries[0]["files"]], ["model", "projector"] if entries[0]["role"] == "vision" else ["model"])
+                if spec.get("revision"):
+                    self.assertEqual(entries[0]["revision"], spec["revision"])
+                    self.assertEqual(entries[0]["upstream"], spec["upstream"])
+                    self.assertEqual(entries[0]["license"], spec["license"])
+                    self.assertEqual({f["path"]: f["sha256"] for f in entries[0]["files"]}, spec["files"])
                 self.assertTrue(all(len(f["sha256"]) == 64 and f["url"].count(entries[0]["revision"]) == 1 for f in entries[0]["files"]))
 
     def test_adding_reviewed_builds_leaves_every_other_entry_as_it_is(self) -> None:
         shipped = Path(__file__).resolve().parents[1] / "models/catalog.json"
         before = json.loads(shipped.read_text())
         spec = catalog.REVIEWED_BUILDS[1]
+        reviewed_id = "qwen3_vl_2b_instruct_gguf_q4_k_m"
+        before["entries"] = [entry for entry in before["entries"] if entry["id"] != reviewed_id]
         files = [self.file(name) for name in ["Q-Q4_K_M.gguf", "mmproj-F16.gguf", "mmproj-Q8_0.gguf"]]
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "catalog.json"
-            output.write_text(shipped.read_text())
+            output.write_text(json.dumps(before))
             vetted = ([], "Qwen/Qwen3-VL-2B-Instruct", self.BASE_INFO, "apache-2.0")
             with mock.patch.object(catalog, "get", return_value={**self.INFO, "id": spec["repo"]}), \
                     mock.patch.object(catalog, "vet", return_value=vetted), mock.patch.object(catalog, "gguf_files", return_value=files), \
@@ -201,10 +209,26 @@ class ReviewedBuildTests(unittest.TestCase):
             after = json.loads(output.read_text())
         by_id = {entry["id"]: entry for entry in before["entries"]}
         for entry in after["entries"]:
-            if entry["id"] != "qwen3_vl_2b_instruct_gguf_q4_k_m":
+            if entry["id"] != reviewed_id:
                 self.assertEqual(entry, by_id[entry["id"]])
-        self.assertEqual(len(after["entries"]), len(before["entries"]))
+        self.assertEqual(len(after["entries"]), len(before["entries"]) + 1)
         self.assertEqual(after["entries"], sorted(after["entries"], key=catalog.sort_key))
+
+    def test_reviewed_builds_refuse_to_replace_existing_weights(self) -> None:
+        shipped = Path(__file__).resolve().parents[1] / "models/catalog.json"
+        original = shipped.read_text()
+        spec = {"repo": "test/pinned", "quantization": "Q4_K_M", "role": "vision"}
+        conflicting = {"id": "qwen3_vl_2b_instruct_gguf_q4_k_m", "role": "vision", "name": "changed", "files": [], "parametersBillion": 2.0, "activeParametersBillion": None}
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "catalog.json"
+            output.write_text(original)
+            vetted = ([], "Qwen/Qwen3-VL-2B-Instruct", self.BASE_INFO, "apache-2.0")
+            with mock.patch.object(catalog, "get", return_value=self.INFO), \
+                    mock.patch.object(catalog, "vet", return_value=vetted), \
+                    mock.patch.object(catalog, "build_gguf_entry", return_value=conflicting), \
+                    mock.patch.object(catalog, "REVIEWED_BUILDS", [spec]):
+                self.assertEqual(catalog.add_reviewed_builds(output, {}), 1)
+            self.assertEqual(output.read_text(), original)
 
 
 class LanguageModelTests(unittest.TestCase):
