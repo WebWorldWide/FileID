@@ -390,9 +390,9 @@
                     <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
                     <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
-                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#FFCC00" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
                     <x:Double x:Key="TextControlThemeMinHeight">32</x:Double>
-                    <Thickness x:Key="TextControlThemePadding">0,2,0,0</Thickness>
+                    <Thickness x:Key="TextControlThemePadding">4,2,4,0</Thickness>
                 </AutoSuggestBox.Resources>
             </AutoSuggestBox>
             <Border x:Name="SearchHint" Grid.Column="2"

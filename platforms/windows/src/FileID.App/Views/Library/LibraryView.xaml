@@ -191,7 +191,7 @@
         </StackPanel>
 
         <Grid Grid.Row="2"
-              x:Name="SelectionBar"
+              x:Name="SelectionBar" Margin="0,0,0,8"
               Visibility="Collapsed"
               ColumnSpacing="8"
               Padding="12,8"
@@ -375,7 +375,7 @@
                                 </Grid>
                             </Border>
                             <Border Grid.Row="0"
-                                    BorderBrush="{ThemeResource ControlBorderBrush}"
+                                    BorderBrush="{ThemeResource FocusRingBrush}"
                                     BorderThickness="3"
                                     CornerRadius="8"
                                     Visibility="{x:Bind IsSelected, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
@@ -412,7 +412,7 @@
                                     <FontIcon Glyph="&#xE8C1;" FontSize="12" Foreground="{ThemeResource AiBrush}" />
                                 </Border>
                             </StackPanel>
-                            <Button Grid.Row="0"
+                            <Button Grid.Row="0" x:Name="FavoriteButton"
                                     Width="40"
                                     Height="40"
                                     MinWidth="40"

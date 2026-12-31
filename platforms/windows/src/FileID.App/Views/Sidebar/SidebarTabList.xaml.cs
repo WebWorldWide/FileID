@@ -237,6 +237,14 @@ public sealed partial class SidebarTabList : UserControl
 
             bool enabled = vm.HasFolder || !row.Tab.RequiresFolder;
             row.Button.IsEnabled = enabled;
+            if (selected && enabled && _isLoaded)
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (row.Button.IsLoaded && vm.ActiveTab.Id == row.Tab.Id)
+                        row.Button.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+                });
+            }
         }
     }
 

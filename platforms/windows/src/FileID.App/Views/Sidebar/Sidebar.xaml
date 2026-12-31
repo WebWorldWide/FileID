@@ -22,8 +22,6 @@ Sidebar — composition root (264 DIP at desktop size). Hosts:
             <RowDefinition Height="76" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0"
@@ -52,18 +50,20 @@ Sidebar — composition root (264 DIP at desktop size). Hosts:
             <local:SidebarTabList />
         </ScrollViewer>
 
-        <local:SidebarEngineStatus Grid.Row="2" Margin="16,0,16,10" />
-
-        <local:SidebarQueueList Grid.Row="3" Margin="16,0,16,10" />
-
-        <Border Grid.Row="4"
-                Margin="12,0,12,12"
-                Padding="14"
-                CornerRadius="{StaticResource CornerRadiusL}"
-                Background="{StaticResource ScanCardBrush}"
-                BorderBrush="{ThemeResource HairlineBrush}"
-                BorderThickness="1">
-            <local:SidebarProcessingControl />
-        </Border>
+        <ScrollViewer Grid.Row="2" x:Name="ActivityScroll" HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto" ZoomMode="Disabled">
+            <StackPanel>
+                <local:SidebarEngineStatus Margin="16,0,16,8" />
+                <local:SidebarQueueList Margin="16,0,16,8" />
+                <Border Margin="12,0,12,12"
+                        Padding="12"
+                        CornerRadius="{StaticResource CornerRadiusL}"
+                        Background="{StaticResource ScanCardBrush}"
+                        BorderBrush="{ThemeResource HairlineBrush}"
+                        BorderThickness="1">
+                    <local:SidebarProcessingControl />
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>

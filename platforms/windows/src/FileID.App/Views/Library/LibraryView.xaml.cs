@@ -159,7 +159,7 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
         try
         {
             var q = ViewModel.Query;
-            if (q.Trim().Length >= 3 &&
+            if (!_favoritesOnly && q.Trim().Length >= 3 &&
                 ModelInstallerService.Instance.Clip.Status != ModelInstallStatus.Installed)
             {
                 clipMissingShow = true;
@@ -424,7 +424,7 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
 
     private void AdaptToolbar()
     {
-        if (LibraryToolbar is null || KindFilter is null || GridMode is null) return;
+        if (LibraryToolbar is null || KindFilter is null || GridMode is null || SelectionBar is null) return;
         var width = LibraryToolbar.ActualWidth;
         double scale = new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
         bool compact = width < 900 * scale;
@@ -533,7 +533,12 @@ public sealed partial class LibraryView : UserControl, INotifyPropertyChanged
         {
             Grid.SetColumn(caption, _listMode ? 1 : 0);
             Grid.SetRow(caption, _listMode ? 0 : 1);
-            caption.Margin = _listMode ? new Thickness(16, 8, 8, 0) : new Thickness(0, 8, 0, 0);
+            caption.Margin = _listMode ? new Thickness(16, 8, 64, 0) : new Thickness(0, 8, 0, 0);
+        }
+        if (tile.FindName("FavoriteButton") is Button favorite)
+        {
+            Grid.SetColumn(favorite, _listMode ? 1 : 0);
+            favorite.VerticalAlignment = _listMode ? VerticalAlignment.Center : VerticalAlignment.Top;
         }
         if (tile.FindName("MediaBadges") is StackPanel badges)
         {

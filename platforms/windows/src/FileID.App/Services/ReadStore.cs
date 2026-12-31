@@ -130,15 +130,16 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
     }
 
     public async Task<IReadOnlyList<FileRow>> SearchAsync(
-        string query, int limit, CancellationToken ct, string? kind = null)
+        string query, int limit, CancellationToken ct, string? kind = null, IReadOnlyList<long>? withinIds = null)
     {
-        if (_connection == null)
+        if (_connection == null || withinIds is { Count: 0 })
         {
             return Array.Empty<FileRow>();
         }
         var trimmedSearch = query?.Trim();
         if (string.IsNullOrEmpty(trimmedSearch))
         {
+            if (withinIds is not null) return await RowsByIdsAsync(withinIds, ct).ConfigureAwait(false);
             return await RecentAsync(limit, ct, kind).ConfigureAwait(false);
         }
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -161,6 +162,16 @@ internal sealed class ReadStore : IAsyncDisposable, IDisposable, INotifyProperty
             var kindClause = string.IsNullOrEmpty(kind) || kind == "all" ? "" : " AND f.kind = $kind";
             var scope = _scope;
             kindClause += ScopeClause("f.path_text", scope);
+            if (withinIds is not null)
+            {
+                var keys = new string[withinIds.Count];
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    keys[i] = $"$favorite{i}";
+                    cmd.Parameters.AddWithValue(keys[i], withinIds[i]);
+                }
+                kindClause += $" AND f.id IN ({string.Join(",", keys)})";
+            }
             BindScope(cmd, scope);
 
             cmd.CommandText = $"""

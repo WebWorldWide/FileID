@@ -349,22 +349,24 @@ internal sealed class LibraryViewModel : INotifyPropertyChanged, IDisposable
             bool pageable = false;
             bool headOnly = false;
             string? listedKind = null;
-            if (_favoritesOnly && string.IsNullOrWhiteSpace(_query))
+            if (_favoritesOnly)
             {
                 var favorites = _favorites.Snapshot();
+                var query = _query;
+                var filter = _kindFilter;
                 var favoriteRows = new List<FileRow>(favorites.Count);
                 foreach (var chunk in favorites.Chunk(300))
                 {
                     token.ThrowIfCancellationRequested();
                     var currentRows = await Task.Run(
-                        () => _store.RowsByIdsAsync(chunk.Select(entry => entry.FileId).ToArray(), token), token)
+                        () => _store.SearchAsync(query, chunk.Length, token, filter, chunk.Select(entry => entry.FileId).ToArray()), token)
                         .ConfigureAwait(false);
                     var expectedPaths = chunk.ToDictionary(entry => entry.FileId, entry => entry.Path);
                     foreach (var row in currentRows)
                     {
                         if (expectedPaths.TryGetValue(row.Id, out var expectedPath)
                             && string.Equals(expectedPath, row.Path, StringComparison.OrdinalIgnoreCase)
-                            && (_kindFilter == "all" || string.Equals(row.Kind, _kindFilter, StringComparison.OrdinalIgnoreCase)))
+                            && (filter == "all" || string.Equals(row.Kind, filter, StringComparison.OrdinalIgnoreCase)))
                         {
                             favoriteRows.Add(row);
                         }

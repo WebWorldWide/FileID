@@ -197,14 +197,28 @@ public sealed partial class TitleBar : UserControl
     private static bool SearchGallery => AppViewModel.Instance.HasFolder
         && AppViewModel.Instance.ActiveTab.Id is "library" or "favorites";
 
+    private static TextBox? FindSearchEditor(DependencyObject parent)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is TextBox editor) return editor;
+            if (FindSearchEditor(child) is { } nested) return nested;
+        }
+        return null;
+    }
+
     private void SyncPageButtons()
     {
         var vm = AppViewModel.Instance;
         var label = SearchGallery
             ? vm.ActiveTab.Id == "favorites" ? "Search favorites" : "Search your library"
             : "Search or ask";
-        SearchBox.PlaceholderText = label;
+        if (SearchBox.PlaceholderText != label) SearchBox.PlaceholderText = label;
         AutomationProperties.SetName(SearchBox, label);
+        // The template has its own accessible edit control and can retain the initial name.
+        if (FindSearchEditor(SearchBox) is { } editor) AutomationProperties.SetName(editor, label);
         var query = SearchGallery ? vm.GalleryQuery : string.Empty;
         if (SearchBox.Text != query) SearchBox.Text = query;
         var id = AppViewModel.Instance.ActiveTab.Id;
@@ -425,13 +439,19 @@ public sealed partial class TitleBar : UserControl
         => DebugLog.SafeRun(nameof(OnSearchGotFocus), () =>
         {
             SearchField.BorderBrush = ThemeHelper.GetBrushSafe("FocusRingBrush");
+            SearchField.BorderThickness = new Thickness(2);
+            SearchField.Padding = new Thickness(11, 0, 7, 0);
             if (SearchGallery) return;
             RefreshSuggestions();
             SearchBox.IsSuggestionListOpen = _suggestions.Count > 0;
         });
 
     private void OnSearchLostFocus(object sender, RoutedEventArgs e)
-        => SearchField.BorderBrush = _controlBorder;
+    {
+        SearchField.BorderBrush = _controlBorder;
+        SearchField.BorderThickness = new Thickness(1);
+        SearchField.Padding = new Thickness(12, 0, 8, 0);
+    }
 
     private void OnSearchKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {

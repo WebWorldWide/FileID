@@ -215,7 +215,7 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         };
         var body = new TextBlock
         {
-            Text = "Ask about files, people and moments in this library, or ask FileID to do something. Answers list the files they come from, and anything that moves, renames or deletes files waits for your OK.",
+            Text = "Find a file, a person or a moment. You’ll see matching files and can review changes before FileID moves, renames or deletes anything.",
             FontSize = 16,
             TextWrapping = TextWrapping.Wrap,
             MaxWidth = 560,
@@ -236,13 +236,13 @@ internal sealed partial class ChatWorkbench : WorkbenchPanel
         var list = new StackPanel { Spacing = 6, MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Left };
         foreach (var suggestion in Suggestions)
         {
-            var row = new Grid();
+            var row = new Grid { ColumnSpacing = 16 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var arrow = new TextBlock { Text = "↖", FontSize = 11, Foreground = ThemeHelper.GetBrushSafe("Text3Brush"), VerticalAlignment = VerticalAlignment.Center };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(arrow, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
             Grid.SetColumn(arrow, 1);
-            row.Children.Add(new TextBlock { Text = suggestion, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = suggestion, TextWrapping = TextWrapping.Wrap, FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
             row.Children.Add(arrow);
             var button = Secondary(new Button
             {

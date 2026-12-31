@@ -30,7 +30,7 @@ internal sealed partial class TakesWorkbench
     private readonly Brush _info = ThemeHelper.GetBrushSafe("InfoBrush");
     private readonly Brush _infoWash = new SolidColorBrush(Color.FromArgb(0x1F, 0xA0, 0xE2, 0xEA));
     private readonly TextBlock _proposalHeader = SectionLabel("Related tries · 0");
-    private readonly Button _findRelatedTries = Secondary(new Button { Content = "Find related tries", MinHeight = 44 });
+    private readonly Button _findRelatedTries = Secondary(new Button { Content = "Find tries", MinHeight = 44 });
     private readonly StackPanel _groupingJobBox = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(8, 0, 8, 6) };
     private readonly TextBlock _proposalsEmpty = Meta("");
     private readonly ListView _proposalList = new() { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 300, Padding = new Thickness(0, 4, 0, 4) };
@@ -56,7 +56,7 @@ internal sealed partial class TakesWorkbench
         header.Children.Add(_proposalHeader);
         header.Children.Add(_findRelatedTries);
         var intro = Meta("Tries and other angles of the same moment, found across your whole library. Suggestions never change your files.");
-        intro.FontSize = 11.5;
+        intro.FontSize = 13;
         intro.Margin = new Thickness(14, 0, 14, 6);
         _proposalsEmpty.Margin = new Thickness(14, 6, 14, 6);
         _proposalsEmpty.Visibility = Visibility.Collapsed;

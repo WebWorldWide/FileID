@@ -167,7 +167,8 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         pane.Children.Add(_deletedFooter);
         pane.SizeChanged += (_, e) => DebugLog.SafeRun("TakesWorkbench.PaneSized", () =>
             manualPane.MaxHeight = Math.Max(180, e.NewSize.Height * 0.55));
-        UseSidePane(pane, 280, paneOnLeft: true);
+        pane.MinHeight = 600;
+        UseSidePane(new ScrollViewer { Content = pane, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 304, paneOnLeft: true);
 
         _groupList.ContainerContentChanging += (_, args) => DebugLog.SafeRun("TakesWorkbench.RowRealized", () =>
         {
@@ -625,8 +626,8 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         var anyGroups = _groups.Count > 0;
         _noticeTitle.Text = anyGroups ? "Pick a group" : "No tries to compare yet";
         _noticeBody.Text = anyGroups
-            ? "Choose a possible group on the left to compare its tries."
-            : "After a scan, Best Takes groups bursts and repeated clips here by itself. Scan a folder with photo bursts, or make a group by hand on the left.";
+            ? "Choose a group to compare its shots."
+            : "Scan a folder with photo bursts or repeated clips, or create your own group.";
         _notice.Visibility = Visibility.Visible;
     }
 
@@ -741,7 +742,7 @@ internal sealed partial class TakesWorkbench : WorkbenchPanel
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            ShowToast("Couldn’t save these picks. Your existing favorites are unchanged.", null, PlainToastWindow);
+            ShowToast("Couldn't save these picks. Your existing favorites are unchanged.", null, PlainToastWindow);
             return;
         }
         var count = selected.Length;
