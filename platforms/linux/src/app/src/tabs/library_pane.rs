@@ -390,7 +390,10 @@ impl SelectedPane {
         while let Some(child) = self.facts.first_child() {
             self.facts.remove(&child);
         }
-        self.facts.append(&kv_row("Kind", &row.kind));
+        self.facts.append(&kv_row(
+            "Kind",
+            &super::util::kind_label(&row.kind, &row.extension),
+        ));
         if let Some(date) = fmt_date(row.created_at.or(row.modified_at)) {
             self.facts.append(&kv_row("Captured", &date));
         }

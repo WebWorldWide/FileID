@@ -1001,6 +1001,7 @@ struct LibraryView: View {
         case "doc": "Docs"
         case "pdf": "PDFs"
         case "audio": "Audio"
+        case "model": "3D Models"
         case "other": "Other"
         default: nil
         }
@@ -1014,7 +1015,8 @@ struct LibraryView: View {
             ("Videos",   "video"),
             ("Docs",     "doc"),
             ("PDFs",     "pdf"),
-            ("Audio",    "audio")
+            ("Audio",    "audio"),
+            ("3D Models", "model")
         ] + (store.scopedOtherFiles > 0 || kindFilter == "other" ? [(label: "Other", value: "other")] : []) + unreadableKind
         HStack(spacing: 0) {
             ForEach(Array(kinds.enumerated()), id: \.offset) { _, k in

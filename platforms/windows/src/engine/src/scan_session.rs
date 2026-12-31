@@ -313,7 +313,7 @@ impl ScanSession {
             // Empty when BGE is not on disk, since no doc could embed and the walk would repeat forever.
             let text_embed_gate = text_embed_gate(bge_installed());
             // CLIP ships by default, so an embeddingless `.obj` always stays in the pipeline to backfill its rendered-shape CLIP vector.
-            let model_clip_gate = SKIP_SET_MODEL_CLIP_GATE;
+            let model_clip_gate = format!("{SKIP_SET_MODEL_KIND_GATE}{SKIP_SET_MODEL_CLIP_GATE}");
             // Images catalogued while CLIP was missing stay in the pipeline once it is installed, so a rescan backfills their embeddings and faces.
             let image_clip_gate = if clip_can_embed() { SKIP_SET_IMAGE_CLIP_GATE } else { "" };
             let video_clip_gate = video_clip_gate();
@@ -1568,6 +1568,9 @@ pub(crate) const SKIP_SET_MODEL_CLIP_GATE: &str =
     " AND NOT (kind = 'model' AND extension = 'obj' AND text_stage_done = 0 \
       AND NOT EXISTS (SELECT 1 FROM clip_embeddings \
                       WHERE clip_embeddings.file_id = files.id))";
+
+pub(crate) const SKIP_SET_MODEL_KIND_GATE: &str =
+    " AND NOT (kind = 'other' AND LOWER(extension) IN ('blend','ma','mb','abc','step','stp','iges','igs','dwg','dxf','ifc','ifczip','max','c4d','skp','zpr','sldprt','sldasm','ipt','iam','3d','vrm','bvh','mesh','meshbin','mdl','md2','md3','md5mesh','psk','psa'))";
 
 /// Keeps an image that still lacks a `clip_embeddings` row out of the skip set while CLIP is installed, so a scan run before the model was installed is backfilled by the next rescan.
 pub(crate) const SKIP_SET_IMAGE_CLIP_GATE: &str =
@@ -2853,6 +2856,24 @@ mod tests {
             skip.contains("C:\\M\\corrupt.obj"),
             "an un-renderable .obj whose render already ran (text_stage_done=1) must NOT re-walk forever"
         );
+    }
+
+    #[test]
+    fn model_kind_gate_reclassifies_legacy_other_rows_once() {
+        let conn = fileid_sqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE files (path_text TEXT, kind TEXT, extension TEXT);
+             INSERT INTO files VALUES ('/m/legacy.step', 'other', 'STEP'),
+                                      ('/m/game.uasset', 'other', 'uasset'),
+                                      ('/m/current.step', 'model', 'step');",
+        ).unwrap();
+        let sql = format!("SELECT path_text FROM files WHERE 1 = 1 {SKIP_SET_MODEL_KIND_GATE}");
+        let skip = conn.prepare(&sql).unwrap()
+            .query_map([], |r| r.get::<_, String>(0)).unwrap()
+            .collect::<Result<std::collections::HashSet<_>, _>>().unwrap();
+        assert!(!skip.contains("/m/legacy.step"));
+        assert!(skip.contains("/m/game.uasset"));
+        assert!(skip.contains("/m/current.step"));
     }
 
     #[test]

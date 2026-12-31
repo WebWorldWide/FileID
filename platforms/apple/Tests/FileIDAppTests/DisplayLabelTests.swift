@@ -20,11 +20,16 @@ struct DisplayLabelTests {
         #expect(FileKindLabel.detail(kind: "image", fileExtension: "jpg") == "Image · JPG")
         #expect(FileKindLabel.detail(kind: "pdf", fileExtension: "pdf") == "PDF")
         #expect(FileKindLabel.detail(kind: "audio", fileExtension: "") == "Audio")
+        #expect(FileKindLabel.detail(kind: "model", fileExtension: "blend") == "3D Model · BLEND")
+        #expect(FileKindLabel.detail(kind: "other", fileExtension: "uproject") == "Game Project · UPROJECT")
+        #expect(FileKindLabel.detail(kind: "other", fileExtension: "pak") == "Game Package · PAK")
+        #expect(FileKindLabel.detail(kind: "other", fileExtension: "sav") == "Game Save · SAV")
     }
 
     @Test func pdfIsUppercase() {
         #expect(FileKindLabel.title("pdf") == "PDF")
         #expect(FileKindLabel.title("image") == "Image")
+        #expect(FileKindLabel.title("model") == "3D Model")
     }
 
     @Test func homePathsAreAbbreviated() {

@@ -585,7 +585,7 @@ final class LibraryTileItem: NSCollectionViewItem {
         self.reservesChipRow = reservesChipRow
         self.isChosen = selected
         self.checked = checked
-        badge.text = row.failed ? "Unreadable" : FileKindLabel.title(row.kind)
+        badge.text = row.failed ? "Unreadable" : FileKindLabel.title(kind: row.kind, fileExtension: row.extension)
         let proposed = row.vlmProposedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         name.text = row.url.lastPathComponent
         topLeftText = PageThumbnail.showsTopLeft(kind: row.kind, hasText: row.hasText, tags: tags, fileName: row.url.lastPathComponent)
@@ -607,7 +607,7 @@ final class LibraryTileItem: NSCollectionViewItem {
         view.needsLayout = true
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.button)
-        view.setAccessibilityLabel([row.url.lastPathComponent, proposed.isEmpty ? nil : "suggested name \(proposed)", row.failed ? "couldn’t be read" : FileKindLabel.title(row.kind),
+        view.setAccessibilityLabel([row.url.lastPathComponent, proposed.isEmpty ? nil : "suggested name \(proposed)", row.failed ? "couldn’t be read" : FileKindLabel.detail(kind: row.kind, fileExtension: row.extension),
                                     offline ? "offline" : nil,
                                     shownDate?.formatted(date: .abbreviated, time: .omitted),
                                     row.hasFaces ? "contains faces" : nil, row.hasText ? "contains text" : nil]

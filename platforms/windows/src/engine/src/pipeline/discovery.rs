@@ -117,9 +117,13 @@ impl FileKind {
             | "ape" | "wv" => {
                 FileKind::Audio
             }
-            // 3D models: `.obj` clusters by its rendered shape (CLIP); the rest group under 3D Models/ and are named by Deep Analyze.
+            // 3D and CAD files share the existing model kind; only OBJ has a rendered-shape path.
             "obj" | "stl" | "ply" | "glb" | "gltf" | "fbx" | "usdz" | "usd" | "usda"
-            | "usdc" | "dae" | "3mf" | "3ds" | "off" => FileKind::Model,
+            | "usdc" | "dae" | "3mf" | "3ds" | "off" | "blend" | "ma" | "mb" | "abc"
+            | "step" | "stp" | "iges" | "igs" | "dwg" | "dxf" | "ifc" | "ifczip"
+            | "max" | "c4d" | "skp" | "zpr" | "sldprt" | "sldasm" | "ipt" | "iam"
+            | "3d" | "vrm" | "bvh" | "mesh" | "meshbin" | "mdl" | "md2" | "md3"
+            | "md5mesh" | "psk" | "psa" => FileKind::Model,
             _ => FileKind::Other,
         }
     }
@@ -1208,6 +1212,31 @@ mod tests {
         assert_eq!(FileKind::from_extension("xyz"), FileKind::Other);
     }
 
+    #[test]
+    fn mixed_asset_scan_catalogs_unknown_extensionless_and_game_files_without_parsing() {
+        let dir = std::env::temp_dir().join(format!("fileid-disc-assets-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = [
+            ("opaque", FileKind::Other),
+            ("unknown.xyz", FileKind::Other),
+            ("level.uasset", FileKind::Other),
+            ("save.sav", FileKind::Other),
+            ("content.pak", FileKind::Other),
+            ("part.step", FileKind::Model),
+            ("scene.blend", FileKind::Model),
+        ];
+        let skips: HashMap<SkipFingerprint, (i64, Option<f64>)> = HashMap::new();
+        let errors = AtomicU64::new(0);
+        for (name, expected) in files {
+            let path = dir.join(name);
+            std::fs::write(&path, [0xff, 0x00, 0x81, 0x7f]).unwrap();
+            let file = classify_entry(&path, &skips, &errors).discovered.unwrap();
+            assert_eq!(file.kind, expected, "{name}");
+        }
+        assert_eq!(errors.load(Ordering::Relaxed), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Zero-byte and unsupported-kind files are skipped by the pipeline but still PRESENT, so they must stay in the reconciliation seen-set or a clean walk soft-hides their rows.
     #[test]
     fn skipped_but_present_files_stay_in_the_seen_set() {
@@ -1253,6 +1282,9 @@ mod tests {
         assert_eq!(FileKind::from_extension("stl"), FileKind::Model);
         assert_eq!(FileKind::from_extension("glb"), FileKind::Model);
         assert_eq!(FileKind::from_extension("usdz"), FileKind::Model);
+        for ext in ["step", "stp", "dwg", "max", "c4d", "skp", "sldprt", "vrm", "bvh"] {
+            assert_eq!(FileKind::from_extension(ext), FileKind::Model, "{ext}");
+        }
         assert_eq!(FileKind::from_extension("wmv"), FileKind::Video);
         assert_eq!(FileKind::from_extension("cr3"), FileKind::Image);
         assert_eq!(FileKind::from_extension("mxf"), FileKind::Video);

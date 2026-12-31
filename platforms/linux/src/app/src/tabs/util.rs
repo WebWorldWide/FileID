@@ -21,6 +21,34 @@ pub(super) fn icon_for_kind(kind: &str) -> &'static str {
     }
 }
 
+pub(super) fn kind_title(kind: &str, extension: &str) -> &'static str {
+    let ext = extension.to_ascii_lowercase();
+    match ext.as_str() {
+        "uproject" | "unity" => "Game Project",
+        "pak" | "pck" | "assetbundle" => "Game Package",
+        "uasset" | "prefab" | "tscn" | "gd" => "Game Asset",
+        "sav" | "save" | "ess" | "fos" => "Game Save",
+        _ if kind == "model" => "3D Model",
+        _ if kind == "pdf" => "PDF",
+        _ => match kind {
+            "image" => "Image",
+            "video" => "Video",
+            "audio" => "Audio",
+            "doc" => "Document",
+            _ => "Other",
+        },
+    }
+}
+
+pub(super) fn kind_label(kind: &str, extension: &str) -> String {
+    let title = kind_title(kind, extension);
+    if extension.is_empty() || extension.eq_ignore_ascii_case(kind) {
+        title.to_owned()
+    } else {
+        format!("{title} · {}", extension.to_ascii_uppercase())
+    }
+}
+
 pub(super) fn fmt_date(secs: Option<f64>) -> Option<String> {
     secs.and_then(fileid_engine::util::display::fmt_local_day)
 }
@@ -52,7 +80,18 @@ pub(super) fn decode_px(widget: &impl gtk::prelude::IsA<gtk::Widget>, dim: i32) 
 
 #[cfg(test)]
 mod tests {
-    use super::hidpi_px;
+    use super::{hidpi_px, kind_label, kind_title};
+
+    #[test]
+    fn catalog_kind_labels_include_3d_and_game_types() {
+        assert_eq!(kind_label("model", "blend"), "3D Model · BLEND");
+        assert_eq!(kind_label("other", "uproject"), "Game Project · UPROJECT");
+        assert_eq!(kind_label("other", "pak"), "Game Package · PAK");
+        assert_eq!(kind_label("other", "sav"), "Game Save · SAV");
+        assert_eq!(kind_label("pdf", "pdf"), "PDF");
+        assert_eq!(kind_title("other", "uasset"), "Game Asset");
+        assert_eq!(kind_title("model", "stl"), "3D Model");
+    }
 
     #[test]
     fn decode_sizes_follow_the_display_scale_within_a_cap() {

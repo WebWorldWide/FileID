@@ -15,7 +15,7 @@ use super::library_bulk::BulkBar;
 use super::library_pane::SelectedPane;
 use super::library_selection::{self as picking, PaneView};
 use super::offline_roots::{self, OfflineRoots};
-use super::util::{decode_px, fmt_date, icon_for_kind, icon_paintable};
+use super::util::{decode_px, fmt_date, icon_for_kind, icon_paintable, kind_title};
 use crate::engine_client::{
     CancelToken, EngineClient, EngineEvent, FileRow, QueryChannel, QuerySpec, ThumbReply,
     texture_from_decoded,
@@ -1279,13 +1279,14 @@ fn read_rows_in_order(
 }
 
 fn build_pills(kind_filter: Rc<RefCell<Option<String>>>, reload: Rc<dyn Fn()>) -> gtk::Box {
-    let kinds: [(&str, Option<&str>); 6] = [
+    let kinds: [(&str, Option<&str>); 7] = [
         ("All", None),
         ("Images", Some("image")),
         ("Videos", Some("video")),
         ("Docs", Some("doc")),
         ("PDFs", Some("pdf")),
         ("Audio", Some("audio")),
+        ("3D Models", Some("model")),
     ];
     let pillbox = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
@@ -1498,7 +1499,7 @@ fn bind_tile(
     }
     caption.set_text(&format!(
         "{} · {}",
-        row.kind.to_uppercase(),
+        kind_title(&row.kind, &row.extension),
         file_size_i64(row.size_bytes)
     ));
 

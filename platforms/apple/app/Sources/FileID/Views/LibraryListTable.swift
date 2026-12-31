@@ -596,12 +596,12 @@ final class ListRowView: NSTableRowView {
         let shownDate = sort.shownDate(of: row)
         date.text = shownDate?.formatted(date: .abbreviated, time: .omitted) ?? "—"
         size.text = row.sizeBytes == 0 ? "0 bytes" : ByteCountFormatter.string(fromByteCount: row.sizeBytes, countStyle: .file)
-        kind.text = row.failed ? "Unreadable" : FileKindLabel.title(row.kind)
+        kind.text = row.failed ? "Unreadable" : FileKindLabel.title(kind: row.kind, fileExtension: row.extension)
         checkView.isHidden = !selectMode
         checkView.image = NSImage(systemSymbolName: checked ? "checkmark.circle.fill" : "circle", accessibilityDescription: nil)
         checkView.contentTintColor = checked ? Theme.nsGold : NSColor.white.withAlphaComponent(0.7)
         unreadableGlyph.isHidden = !row.failed
-        setAccessibilityLabel([fileName, described.isEmpty ? nil : "suggested name \(described)", row.failed ? "couldn’t be read" : FileKindLabel.title(row.kind),
+        setAccessibilityLabel([fileName, described.isEmpty ? nil : "suggested name \(described)", row.failed ? "couldn’t be read" : FileKindLabel.detail(kind: row.kind, fileExtension: row.extension),
                                offline ? "offline" : nil, shownDate?.formatted(date: .abbreviated, time: .omitted),
                                ByteCountFormatter.string(fromByteCount: row.sizeBytes, countStyle: .file)]
             .compactMap { $0 }.joined(separator: ", "))

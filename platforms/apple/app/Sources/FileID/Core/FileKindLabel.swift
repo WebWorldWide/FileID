@@ -3,14 +3,32 @@ import FileIDShared
 enum FileKindLabel {
     /// Display name for a catalog `files.kind` value ("pdf" reads as "PDF", not "Pdf").
     static func title(_ kind: String) -> String {
-        kind.lowercased() == "pdf" ? "PDF" : kind.capitalized
+        switch kind.lowercased() {
+        case "pdf": "PDF"
+        case "model": "3D Model"
+        default: kind.capitalized
+        }
+    }
+
+    static func title(kind: String, fileExtension: String) -> String {
+        specializedTitle(for: fileExtension) ?? title(kind)
     }
 
     /// Kind and extension for a details row ("Image · JPG"); a PDF is not shown as "PDF · PDF".
     static func detail(kind: String, fileExtension: String) -> String {
-        let title = title(kind)
+        let title = title(kind: kind, fileExtension: fileExtension)
         let ext = fileExtension.uppercased()
         return ext.isEmpty || ext == title.uppercased() ? title : title + " · " + ext
+    }
+
+    private static func specializedTitle(for fileExtension: String) -> String? {
+        switch fileExtension.lowercased() {
+        case "uproject", "unity": "Game Project"
+        case "pak", "pck", "assetbundle": "Game Package"
+        case "uasset", "prefab", "tscn", "gd": "Game Asset"
+        case "sav", "save", "ess", "fos": "Game Save"
+        default: nil
+        }
     }
 }
 
