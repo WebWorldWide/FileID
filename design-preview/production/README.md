@@ -48,7 +48,7 @@ The bridge checks the selected ID, revision, format, projector and host against 
 
 ## Accuracy
 
-The **Accuracy** tab compares the latest completed score for each catalog revision within a suite, runner label and device label. Choose all answers, exact format or an individual task. Ties share a rank. The earlier 32-token vision run stays separate. Results use developer-supplied device labels. Confirm actual placement with device telemetry before making hardware claims.
+The **Accuracy** tab compares the latest completed score for each catalog revision within a suite, runner label and device label. Choose all answers, exact format or an individual task. Ties share a rank. The memory budget filters by estimated resident GB in the pinned catalog, omitting missing estimates when a limit is set. Allow extra memory for the OS and other applications. The earlier 32-token vision run stays separate. Results use developer-supplied device labels. Confirm actual placement with device telemetry before making hardware claims.
 
 Run the following developer tools from the repo root after activating the plan. Point them at trusted local binaries and installed weights. Both verify artifact sizes and SHA-256 against the pinned catalog before inference. Neither tool downloads weights or accepts a personal library as evaluation input.
 

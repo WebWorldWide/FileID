@@ -32,6 +32,7 @@ def catalog():
         keys = ("id", "name", "repo", "role", "format", "quantization", "license", "platforms", "revision")
         model = {key: entry[key] for key in keys}
         model.update(source="Shared", size=entry["downloadBytes"], terms=entry["termsRequired"],
+                     estimatedResidentGB=entry.get("estimatedResidentGB"),
                      runnable=entry["role"] == "vision" and entry["format"] == "gguf"
                      and {"model", "projector"} <= {part["role"] for part in entry["files"]})
         models.append(model)

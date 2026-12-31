@@ -256,7 +256,7 @@ function localSummary() {
   <div class="discovery">Hugging Face · ${job.sources} publishers · ${job.listed} listings · ${job.reviewed} small-model candidates including alternate conversions</div>${runLine}`;
 }
 
-let accuracyMetric = "correct";
+let accuracyMetric = "correct", memoryLimit = "";
 const accuracyLabels = {correct:"All answers",exact:"Exact format",count:"Count",position:"Position",json:"JSON count",presence:"Presence",ocr:"Digits"};
 function accuracyPanel() {
   const labels=accuracyLabels;
@@ -267,6 +267,8 @@ function accuracyPanel() {
     for (const row of rows || []) {
       if (row.suite!==suite || candidates.get(row.model)?.revision!==row.revision || !Number.isInteger(row.correct)
           || row.correct<0 || row.correct>row.total || row.total!==(suite==="fileid-text-v1"?5:24)) continue;
+      const estimate=candidates.get(row.model)?.estimatedResidentGB;
+      if(memoryLimit && (!Number.isFinite(estimate) || estimate>Number(memoryLimit))) continue;
       const [hits,total]=value(row);
       if (!Number.isInteger(hits) || !Number.isInteger(total) || total<=0 || hits<0 || hits>total) continue;
       const key = [row.hardware,row.device,row.runtime,row.threads && row.threads+" threads"].filter(Boolean).join(" · ");
@@ -282,16 +284,18 @@ function accuracyPanel() {
         return `<div class="subhead">${esc(key)} · ${models.size} tested</div>` + sorted.map((row,i)=>{
           const [hits,total]=value(row);
           if (!i || value(sorted[i-1])[0]!==hits) rank=i+1;
+          const ram=candidates.get(row.model)?.estimatedResidentGB;
+          const memory=Number.isFinite(ram) ? ram.toFixed(2)+" GB est. · " : "";
           const detail=row.groups ? Object.entries(row.groups).map(([k,v])=>labels[k]+" "+v.join("/")).join(" · ") +
             (Number.isInteger(row.exact)?" · Exact "+row.exact+"/"+row.total:"") + (row.blank?" · "+row.blank+" blank":"")
             : row.medianSeconds+" s median including startup";
           return `<div class="rank"><b>#${rank}</b><span class="subject">${esc(displayName(row.model))}
-            <small>${esc(detail)}</small></span><div class="rank-readout"><strong>${hits}/${total}</strong>
+            <small>${esc(memory+detail)}</small></span><div class="rank-readout"><strong>${hits}/${total}</strong>
             <div class="meter"><i style="width:${100*hits/total}%"></i></div></div></div>`;
         }).join("");
-      }).join("") || '<p>No completed tests for the current catalog.</p>') + '</section>';
+      }).join("") || (memoryLimit ? '<p>No measured models fit this estimate. Try a larger memory budget.</p>' : '<p>No completed tests for the current catalog.</p>')) + '</section>';
   }
-  return '<p>Latest score per model revision and configuration. Ties share a rank. These are synthetic checks. Real photo and document quality still need independent evaluation.</p>' +
+  return '<p>Latest score per model revision and configuration. Ties share a rank. Model memory estimates exclude the OS and other apps. These are synthetic checks. Real photo and document quality still need independent evaluation.</p>' +
     board(state.accuracyResults,"fileid-vision-v3","Vision accuracy · "+labels[accuracyMetric],"24 questions on generated images. Word answers can end in a period. Correct JSON can have a code fence. Exact format allows neither.") +
     board(state.textResults,"fileid-text-v1","CPU file questions","Five exact filename or folder answers. Timing includes loading the model for each question.") +
     (state.accuracyResults?.some(r=>r.suite==="fileid-vision-v2") ?
@@ -307,7 +311,9 @@ function modelLab() {
       <button data-lab="accuracy" ${pressed(labTab==="accuracy")}>Accuracy</button></div>
     <section id="local-summary" aria-label="Installed vision models and current batch">${localSummary()}</section>
     ${labTab==="accuracy"?`<div class="toolbar"><label for="accuracy-metric">Rank vision models by</label>
-    <select id="accuracy-metric">${options(Object.entries(accuracyLabels),accuracyMetric)}</select></div><div id="accuracy">${accuracyPanel()}</div>`:labTab==="catalog"?`<p>${state.inventory ? `RAM estimates reflect the last ${esc(state.inventory.host==="win32"?"Windows":state.inventory.host)} inventory. <button class="link" data-action="installed">Show installed</button>` : "The local runner tests installed GGUF vision models with a projector."} Shared and Apple catalogs overlap.</p>
+    <select id="accuracy-metric">${options(Object.entries(accuracyLabels),accuracyMetric)}</select>
+    <label for="memory-limit">Model memory budget</label>
+    <select id="memory-limit">${options([["","Any size"],...[1,2,3,4,6,8,12,16,24].map(gb=>[String(gb),"Up to "+gb+" GB"])],memoryLimit)}</select></div><div id="accuracy">${accuracyPanel()}</div>`:labTab==="catalog"?`<p>${state.inventory ? `RAM estimates reflect the last ${esc(state.inventory.host==="win32"?"Windows":state.inventory.host)} inventory. <button class="link" data-action="installed">Show installed</button>` : "The local runner tests installed GGUF vision models with a projector."} Shared and Apple catalogs overlap.</p>
       <div class="toolbar">${search("Find a model or repository",modelQuery)}
       ${choices("role","All tasks",[...new Set(catalog.map(m=>m.role))].map(key=>[key,key]))}
       ${choices("format","All formats",[["gguf","GGUF"],["mlx","MLX"]])}
@@ -465,6 +471,7 @@ area.addEventListener("change",({target})=>{
     keepPicks();modelList();restore(target);
   }
   if(id==="perfect-only"){perfectOnly=target.checked;rankings();}
+  if(id==="memory-limit"){memoryLimit=value;$("#accuracy").innerHTML=accuracyPanel();}
   if(id==="accuracy-metric"){accuracyMetric=value;$("#accuracy").innerHTML=accuracyPanel();}
   if(id==="metric"){metric=value;rankings();}
   if(id==="batch"){selectedBatch=value;rankings();}
